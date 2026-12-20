@@ -19,10 +19,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-render"
+version = "0.0.0"
+dependencies = [
+ "chart",
+ "engine-api",
+]
+
+[[package]]
 name = "engine"
 version = "0.0.0"
 dependencies = [
  "chart",
+ "chart-render",
  "engine-api",
  "envstore",
  "ingest",
@@ -41,6 +50,10 @@ dependencies = [
  "engine-api",
  "navcore",
 ]
+
+[[package]]
+name = "geodesy"
+version = "0.0.0"
 
 [[package]]
 name = "head"
@@ -63,6 +76,7 @@ name = "navcore"
 version = "0.0.0"
 dependencies = [
  "engine-api",
+ "geodesy",
 ]
 
 [[package]]
@@ -79,5 +93,6 @@ dependencies = [
  "chart",
  "engine-api",
  "envstore",
+ "geodesy",
  "navcore",
 ]

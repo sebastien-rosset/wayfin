@@ -1,4 +1,5 @@
-//! Compiled chart store, portrayal (S-52 and S-101) and the wgpu chart renderer.
+//! Compiled chart store and portrayal (S-52 and S-101).
 //!
-//! Mariner settings are shader inputs: changing them must never trigger recompilation.
+//! Produces GPU-independent drawing instructions, testable as data without a GPU or UI.
+//! Mariner settings are inputs to portrayal: changing them must never trigger recompilation.
 //! Navigation aids and isolated dangers are never decluttered.
