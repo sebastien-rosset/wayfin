@@ -1,0 +1,160 @@
+//! Polar tests for SPEC-0004 criterion 3 and 9, added after review found rhumb lines inaccurate
+//! within about 100 m of a pole. Reference values: RhumbSolve 2.3, `-p 12` (inverse) and `-p 15`
+//! (direct), run as `echo "lat1 lon1 lat2 lon2" | RhumbSolve -i -p 12` and
+//! `echo "0 0 45 s" | RhumbSolve -p 15`.
+
+use super::*;
+
+const WGS84_A: f64 = 6_378_137.0;
+
+fn pos(lat: f64, lon: f64) -> Position {
+    Position::from_degrees(lat, lon).expect("valid test position")
+}
+
+/// Straight-line distance between a position and a latitude and longitude, on WGS84.
+fn chord(a: Position, lat: f64, lon: f64) -> f64 {
+    let ecef = |lat: f64, lon: f64| {
+        let (lat, lon) = (lat.to_radians(), lon.to_radians());
+        let n = WGS84_A / (1.0 - E2 * lat.sin().powi(2)).sqrt();
+        [
+            n * lat.cos() * lon.cos(),
+            n * lat.cos() * lon.sin(),
+            n * (1.0 - E2) * lat.sin(),
+        ]
+    };
+    let (p, q) = (
+        ecef(a.latitude_degrees(), a.longitude_degrees()),
+        ecef(lat, lon),
+    );
+    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+}
+
+#[test]
+fn inverse_within_1_mm_and_1e_9_rad_of_reference_near_a_pole() {
+    // (lat1, lon1, lat2, lon2, course in degrees, distance in metres)
+    let cases: [(f64, f64, f64, f64, f64, f64); 6] = [
+        (
+            0.0,
+            0.0,
+            89.999999,
+            30.0,
+            1.616_806_103_419_105,
+            10_005_949.165_969_003,
+        ),
+        (
+            0.0,
+            0.0,
+            89.999_999_9,
+            30.0,
+            1.438_356_213_488_576,
+            10_005_118.232_433_706,
+        ),
+        (
+            -45.0,
+            0.0,
+            -89.999999,
+            170.0,
+            170.469_970_042_856_2,
+            5_087_230.303_184_885,
+        ),
+        (
+            -89.972,
+            -159.75,
+            89.988,
+            22.09,
+            -10.093_648_348_710_627,
+            20_313_869.283_430_845,
+        ),
+        (
+            0.0,
+            0.0,
+            89.99999,
+            -150.0,
+            -9.153_461_507_274_221,
+            10_130_974.437_572_634,
+        ),
+        (
+            60.0,
+            10.0,
+            -89.9999,
+            -169.9,
+            -168.370_422_632_483_18,
+            17_005_120.079_403_385,
+        ),
+    ];
+    for (lat1, lon1, lat2, lon2, course, distance) in cases {
+        let got = inverse(pos(lat1, lon1), pos(lat2, lon2));
+        let label = format!("({lat1}, {lon1}) -> ({lat2}, {lon2})");
+        assert!(got.distance.metres().is_finite(), "{label}: {got:?}");
+        assert!(
+            (got.distance.metres() - distance).abs() <= 1e-3,
+            "{label}: distance {} expected {distance}",
+            got.distance.metres()
+        );
+        let error = (got.course.radians() - course.to_radians()).abs();
+        assert!(error <= 1e-9, "{label}: course error {error} rad");
+    }
+}
+
+#[test]
+fn direct_within_1_mm_of_reference_and_never_fails_close_to_a_pole() {
+    // From (0, 0) on course 45°; the pole is 10,001,965.729312722 / cos 45° along the line.
+    // (distance in metres, expected latitude, expected longitude)
+    let cases = [
+        (
+            14_144_914.170_571_392,
+            89.999_991_046_965_96,
+            -142.745_162_077_806_75,
+        ),
+        (
+            14_144_915.443_363_6,
+            89.999_999_104_696_6,
+            -10.816_754_369_996_715,
+        ),
+        (
+            14_144_915.570_642_82,
+            89.999_999_910_469_65,
+            121.111_647_094_217_92,
+        ),
+        (
+            14_144_915.584_770_812,
+            89.999_999_999_910_46,
+            156.887_306_823_629_16,
+        ),
+        (
+            14_144_915.584_782_125,
+            89.999_999_999_982_08,
+            -110.916_784_905_389_7,
+        ),
+    ];
+    for (distance, lat, lon) in cases {
+        let got = direct(
+            pos(0.0, 0.0),
+            Angle::from_degrees(45.0),
+            Distance::from_metres(distance),
+        );
+        let Ok(end) = got else {
+            panic!("distance {distance}: {got:?}");
+        };
+        let miss = chord(end, lat, lon);
+        assert!(
+            miss <= 1e-3,
+            "distance {distance}: {end:?} is {miss} m from the reference"
+        );
+    }
+}
+
+#[test]
+fn inverse_and_direct_are_finite_for_positions_a_few_millimetres_from_a_pole() {
+    for offset_deg in [1e-6, 1e-8, 1e-9, 1e-10, 1e-12, 1e-13] {
+        let near = pos(90.0 - offset_deg, 40.0);
+        let r = inverse(pos(10.0, -30.0), near);
+        assert!(
+            r.distance.metres().is_finite(),
+            "offset {offset_deg}: {r:?}"
+        );
+        assert!(r.course.radians().is_finite(), "offset {offset_deg}: {r:?}");
+        let back = direct(pos(10.0, -30.0), r.course, r.distance);
+        assert!(back.is_ok(), "offset {offset_deg}: {back:?}");
+    }
+}
