@@ -158,3 +158,23 @@ fn inverse_and_direct_are_finite_for_positions_a_few_millimetres_from_a_pole() {
         assert!(back.is_ok(), "offset {offset_deg}: {back:?}");
     }
 }
+
+#[test]
+fn path_limits_are_the_distances_along_the_line_to_each_pole() {
+    // echo "60 10 90 50" | RhumbSolve -i -p 12 and echo "60 10 -90 50" | RhumbSolve -i -p 12.
+    let (north, south) = (3_347_892.909_822_210_7, 16_656_038.548_803_233);
+    let start = pos(60.0, 10.0);
+    let near = |got: f64, expected: f64| (got - expected).abs() <= 1e-3;
+
+    let (lo, hi) = path_limits(start, Angle::from_degrees(0.0));
+    assert!(near(lo, -south) && near(hi, north), "{lo} {hi}");
+    let (lo, hi) = path_limits(start, Angle::from_degrees(180.0));
+    assert!(near(lo, -north) && near(hi, south), "{lo} {hi}");
+    // On a course of 45° the distances grow by 1 / cos 45°.
+    let (lo, hi) = path_limits(start, Angle::from_degrees(45.0));
+    let k = core::f64::consts::SQRT_2;
+    assert!(near(lo, -south * k) && near(hi, north * k), "{lo} {hi}");
+    // Along a parallel the line never reaches a pole.
+    let (lo, hi) = path_limits(start, Angle::from_degrees(90.0));
+    assert!(lo < -1e15 && hi > 1e15, "{lo} {hi}");
+}
