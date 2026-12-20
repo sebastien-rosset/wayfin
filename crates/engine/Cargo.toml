@@ -1,0 +1,20 @@
+[package]
+name = "engine"
+description = "Assembles engine services behind the engine API; also the headless engine binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+navcore.workspace = true
+ingest.workspace = true
+chart.workspace = true
+envstore.workspace = true
+route.workspace = true

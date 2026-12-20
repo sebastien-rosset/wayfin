@@ -1,0 +1,4 @@
+//! Routes, route check, look-ahead, coastal routing and weather routing.
+//!
+//! Every route shown as valid has passed the vector route check at the user's safety settings.
+//! The CPU implementation is the reference; any GPU path must agree with it in CI.

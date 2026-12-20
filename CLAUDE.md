@@ -1,0 +1,63 @@
+# Working in this repository
+
+A marine navigation engine and chartplotter (redesign of OpenCPN). Read before any task:
+
+1. `CHARTER.md`: the fixed goal, the five jobs, principles, quality bar, non-goals.
+2. `adr/README.md`: decisions. **Accepted** records are binding. **Proposed** records are the
+   working assumption: follow them and ask before deviating. Never re-argue a decided item in code.
+3. The spec in `specs/` for the task. No spec, no feature work: ask for one or draft one first.
+4. `docs/plan.md` for background; the crate's own `CLAUDE.md` for its invariants.
+
+## Workflow (test-driven, always)
+
+1. Use plan mode for anything beyond a small fix. State which spec item and charter job it serves.
+2. Write failing tests that encode the spec's acceptance criteria (unit tests in
+   `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Stop and ask for review.
+3. After the tests are approved they are listed in `.claude/locked-tests.txt` and a hook blocks
+   edits to them. **Never weaken, delete or rewrite a test to make code pass.** If a locked test
+   looks wrong, stop and explain why.
+4. Implement until tests pass; refactor; run the checks below.
+5. Before finishing, review the change against the spec, the ADRs and the definition of done in
+   `CONTRIBUTING.md`. Use the `reviewer` subagent for anything non-trivial.
+
+## Rules
+
+- **Project name:** the name is a working name. Never write it in code, crate names, binaries,
+  identifiers, paths, environment variables or docs. Say "the project", "the engine" or "the app".
+  It appears only in the README title, the GitHub repository name and the `repository` URL in
+  `Cargo.toml`.
+- **Dependencies:** none may be added without an entry in `tools/allowed-deps.txt` and an ADR.
+  Licences must pass `deny.toml` (MPL-2.0 compatible).
+- **Architecture:** respect crate boundaries (`tools/check-deps.py`). Heads talk to the engine only
+  through `engine-api`. Only `chart-compiler` may use GDAL.
+- **Safety:** parsers never panic on input; no `unwrap` outside tests; no stale value shown as live;
+  navigation aids are never decluttered; nothing reaches the autopilot or alarms from AI code.
+- **Units:** SI internally; convert only in heads.
+- **unsafe:** denied; only crates in `tools/unsafe-allowlist.txt` may use it, each block with a
+  `// SAFETY:` comment.
+- **UI:** build only designed screens and states; unfinished UI stays behind a feature flag. Never
+  approve visual regression baselines; that is the designer's call.
+- **Clean room:** never copy code from OpenCPN or other GPL projects.
+- **Small changes:** one spec item per pull request. Do not refactor unrelated code.
+- **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
+  accepted ADRs, `wit/`, locked tests, `.claude/`, `.github/`.
+
+## Commands
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all
+python3 tools/check-deps.py
+sh tools/check-unsafe.sh
+```
+
+## Crate map
+
+`engine-api` (public API, no internal deps) · `navcore` (data store, nav state, alerts) ·
+`ingest` (NMEA, Signal K) · `chart` (store, portrayal, renderer) · `envstore` (environment,
+timeline) · `route` (checks, coastal and weather routing) · `engine` (assembly, headless binary) ·
+`chart-compiler` · `plugin-host` · `head` (native UI).
+
+Worked example of the workflow: `specs/0002-nmea0183-checksum.md` and
+`crates/ingest/src/nmea0183.rs`.

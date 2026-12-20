@@ -1,0 +1,5 @@
+//! Sensor ingest: NMEA 0183, NMEA 2000 and Signal K.
+//!
+//! All input is untrusted. Parsers return errors and never panic; every parser is fuzzed.
+
+pub mod nmea0183;

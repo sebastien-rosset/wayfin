@@ -1,0 +1,3 @@
+# External crates the workspace may depend on (normal, dev and build dependencies).
+# One crate name per line. Each addition needs a decision record (adr/) and must pass deny.toml.
+# Empty for now: the first ones arrive with the steel thread (for example wgpu, tokio, rusqlite).

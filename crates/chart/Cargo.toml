@@ -1,0 +1,16 @@
+[package]
+name = "chart"
+description = "Compiled chart store, S-52 / S-101 portrayal and the wgpu chart renderer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+navcore.workspace = true

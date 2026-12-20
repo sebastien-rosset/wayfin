@@ -1,0 +1,34 @@
+# Contributing
+
+## Workflow (test-driven)
+
+1. **Spec.** Every change starts from a spec item in `specs/` (copy `specs/TEMPLATE.md`).
+2. **Tests first.** Write failing tests that encode the acceptance criteria. Open them for review.
+3. **Approve the tests.** A maintainer approves them; their paths are added to
+   `.claude/locked-tests.txt`. From then on they change only with maintainer approval.
+4. **Implement** until the tests pass, then refactor.
+5. **Review** against the spec, the decision records and the definition of done.
+
+Decisions that change architecture, dependencies, interfaces or the charter need a decision record
+(`adr/`, see `adr/0000-template.md`). Small pull requests, one spec item each.
+
+## Definition of done
+
+- [ ] Spec item linked; acceptance tests written first and approved
+- [ ] All tests pass; mutation score at or above the crate threshold (`goals/budgets.toml`)
+- [ ] Performance budgets met on Pi hardware (when the change touches a measured path)
+- [ ] Visual diffs approved by the designer; every designed state built (UI changes)
+- [ ] Accessibility checks pass (UI changes)
+- [ ] Decision records followed, or a new one accepted
+- [ ] User-facing docs updated; feature flag removed when the feature is complete
+
+## Sign-off (DCO)
+
+Contributions are accepted under the [Developer Certificate of Origin](https://developercertificate.org/).
+Sign every commit: `git commit -s`. By signing you certify you wrote the change or have the right
+to submit it under the project licence (MPL-2.0).
+
+## Clean-room rule
+
+Do not copy code from OpenCPN or other GPL projects. Use standards (IHO, NMEA, IEC) and public
+specifications as references. OpenCPN may be used as a black-box behavioural reference in tests.

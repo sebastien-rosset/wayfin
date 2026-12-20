@@ -1,0 +1,13 @@
+# Protected paths need maintainer review. Enable "Require review from Code Owners" in branch
+# protection for this to block merges.
+*                        @sebastien-rosset
+/CHARTER.md              @sebastien-rosset
+/goals/                  @sebastien-rosset
+/adr/                    @sebastien-rosset
+/wit/                    @sebastien-rosset
+/.claude/                @sebastien-rosset
+/.github/                @sebastien-rosset
+/deny.toml               @sebastien-rosset
+/tools/                  @sebastien-rosset
+**/tests.rs              @sebastien-rosset
+/crates/*/tests/         @sebastien-rosset

@@ -1,0 +1,16 @@
+[package]
+name = "ingest"
+description = "Sensor ingest: NMEA 0183, NMEA 2000 and Signal K inputs and outputs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+navcore.workspace = true

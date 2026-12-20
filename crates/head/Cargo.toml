@@ -1,0 +1,16 @@
+[package]
+name = "head"
+description = "Native head: the UI application (toolkit chosen in ADR-0004)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+engine.workspace = true
