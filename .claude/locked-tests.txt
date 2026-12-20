@@ -5,3 +5,8 @@
 
 # SPEC-0002
 crates/ingest/src/nmea0183/tests.rs
+
+# SPEC-0004
+crates/geodesy/tests/*.rs
+crates/geodesy/tests/common/**
+crates/geodesy/tests/data/**
