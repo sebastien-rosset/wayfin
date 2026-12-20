@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 engine-api.workspace = true
+geodesy.workspace = true
