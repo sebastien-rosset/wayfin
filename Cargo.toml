@@ -23,6 +23,8 @@ envstore = { path = "crates/envstore" }
 route = { path = "crates/route" }
 engine = { path = "crates/engine" }
 # External crates (tools/allowed-deps.txt).
+# ADR-0022: geodesic direct and inverse (geodesy crate). Default features off (area calculations).
+geographiclib-rs = { version = "0.2", default-features = false }
 # ADR-0022: property tests, dev-dependency only. Default features off (no fork or timeout).
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 

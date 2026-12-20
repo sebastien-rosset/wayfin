@@ -1,6 +1,6 @@
 # SPEC-0004: Geodesy on the WGS84 ellipsoid
 
-- **Status:** Approved (2026-12-20)
+- **Status:** Implemented (2026-12-20)
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0014, ADR-0022
@@ -42,8 +42,10 @@ Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), 
    meridional and polar cases), **when** the inverse is solved, **then** distance is within
    0.1 mm of the reference, and azimuths within the azimuth allowance of the reference except
    within 1 km of the antipodal point, where the distance criterion alone applies. The azimuth
-   allowance is the larger of 1e-9 rad and 1e-10 m divided by the leg length, because a position
-   is resolved only to about a nanometre and a centimetre leg cannot be held to 1e-9 rad.
+   allowance is the larger of 1e-9 rad and 2e-9 m divided by the leg length, because a
+   coordinate in degrees is resolved only to 0.8 to 1.6 nm, and the solver's rounding, which
+   differs between platform maths libraries, adds a similar amount, so a centimetre leg cannot be
+   held to 1e-9 rad.
 2. **Given** the same set, **when** the direct problem is solved from the reference start,
    azimuth and distance, **then** the end position is within 0.1 mm of the reference and the
    final azimuth is within the azimuth allowance (not checked at a pole, where it is undefined).
@@ -89,6 +91,12 @@ budget from the first measurements (a weather solve evaluates in the order of 10
 - Rhumb-line direct: going past a pole returns `BeyondPole`; ending exactly at a pole returns the
   pole; a non-finite azimuth, course or distance returns `NotFinite`. Both direct functions
   therefore return `Result`.
+- Cross-track, along-track and distance to a segment are found by the geodesic intercept
+  iteration. A rhumb line is not defined beyond a pole, so for a rhumb-line leg the extended path
+  stops at the poles, and for a rhumb-line leg reaching above 75° latitude, where the line
+  spirals tightly, the foot is the point of the path closest to the position (searched within one
+  leg length either side of the leg, then refined by the iteration). A rhumb-line leg ending at a
+  pole has the pole as its foot for a position beyond it.
 
 ## Tests
 
@@ -138,6 +146,8 @@ budget from the first measurements (a weather solve evaluates in the order of 10
 | 9 | `crates/geodesy/tests/properties.rs::position_from_radians_accepts_exactly_the_valid_inputs` | property |
 | 9 | `crates/geodesy/tests/properties.rs::no_function_panics_or_returns_nan_for_valid_positions` | property |
 | 9 | `crates/geodesy/fuzz/` | fuzz (deferred to a follow-up PR with its own ADR; the property tests cover this criterion meanwhile) |
+| 3, 9 | `crates/geodesy/src/rhumb_line/tests.rs` (polar inverse and direct against RhumbSolve; finite near a pole; pole limits) | unit |
+| 8 | `crates/geodesy/src/leg/tests.rs` (rhumb legs ending at, or spiralling into, a pole; eight high-latitude legs against brute force) | unit |
 | 10 | `crates/geodesy/tests/properties.rs::repeated_calls_give_bit_identical_results` | property |
 | 10 | Cross-platform agreement: the reference tests run on x86_64 and aarch64 in CI | reference data (pending: CI matrix) |
 | — | `crates/geodesy/benches/geodesy.rs` | benchmark (deferred to a follow-up PR with its own ADR) |
