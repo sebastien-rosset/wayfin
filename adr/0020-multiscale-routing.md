@@ -70,12 +70,33 @@ The router reads chart features, never the rendered chart.
   warning that a light is out of order (S-124) overrides the chart.
 - **Regulation.** Restricted and prohibited areas, anchoring and fishing restrictions, cautions,
   and S-122 protected areas when available.
-- **Traffic separation schemes (COLREGs Rule 10).** The rule is an engine constraint, never
-  switched off by a profile: lanes are used only in their direction of traffic; separation zones
-  are not entered except to cross or in an emergency; a lane is crossed on a heading as nearly as
-  practicable at right angles to the direction of traffic. The profile (ADR-0021) sets the
-  crossing tolerance (maximum deviation of heading from perpendicular, within an engine floor),
-  and whether to avoid schemes altogether when a route around them exists.
+- **Traffic rules (COLREGs Rules 9 and 10)** are engine constraints that depend on the boat and
+  on what it is doing on each leg, never on the chart alone. The boat's length, and whether it is
+  sailing or motoring on the leg (a sailing boat under engine counts as power-driven), are inputs.
+  - **Channels are not mandatory.** Dredged channels, fairways and recommended tracks are
+    navigable water like any other; the router uses them when depth, clearances or the profile's
+    preferences make them the best way, and goes outside them wherever the water is deep enough
+    for this boat. A deep-draft boat is held to a channel by depth, not by a rule.
+  - **In a narrow channel or fairway (Rule 9)**, a leg along it keeps to the starboard side of the
+    channel. Crossing it is allowed; the profile sets how strongly to avoid lingering in or
+    crossing ship channels (Rule 9 requires sailing boats and boats under 20 m not to impede
+    vessels that can navigate safely only within the channel; the route cannot know traffic, so
+    this is a preference plus a caution on the leg).
+  - **Traffic separation schemes (Rule 10).** Using a scheme is never required of the boat. When a
+    route uses a lane, it follows the direction of traffic; it enters a separation zone only to
+    cross; it crosses a lane on a heading as nearly as practicable at right angles to the
+    direction of traffic. When a route does not use the scheme, it keeps clear of it by the
+    profile's margin. Inshore traffic zones are available to sailing boats and boats under 20 m.
+    The profile sets the crossing tolerance (within an engine floor) and whether to avoid schemes
+    when a route around them exists.
+  - Which chart areas count as narrow channels or fairways is taken from the chart (fairways,
+    dredged channels, deep-water routes) and can be adjusted per area by the user, since the
+    rules leave that judgement to the navigator. Results are advisory: the route shows which
+    rules shaped each leg, and the navigator remains responsible for applying the rules to real
+    traffic.
+- **Breaking seas on shoals.** Where a forecast or measured significant wave height exceeds a
+  profile fraction of the local depth (within an engine floor), the area is treated as a hazard
+  for that time, even if it is deep enough for the boat's draft.
 - **Dynamic hazards** (not in the compiled charts): race course marks and keep-out areas,
   user exclusion zones, S-124 warnings including new dangers, S-122 areas. They are held in a
   dynamic hazard index and checked during the search, not only in the final route check.
@@ -139,7 +160,8 @@ is searched and checked under its own effective settings.
 The router (`route`, a core crate) runs one time-dependent search from start to goal with:
 
 - **Mesh moves** in constrained water: edges of the navigable mesh (marinas, channels, straits,
-  island passages). Fairways, recommended tracks and traffic lanes are preferred edges. Channel
+  island passages). Fairways, recommended tracks and traffic lanes carry the profile's preference
+  (positive or negative) and the traffic rules above. Channel
   gates are inferred from pairs of lateral marks facing each other across a channel, using the
   mark category and the direction of buoyage; unpaired marks remain hazards with their
   clearance. Upwind mesh edges are costed by tacking within the available width using the polars
