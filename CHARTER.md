@@ -1,6 +1,6 @@
 # Product charter
 
-**Status:** Draft, awaiting sign-off by the product owner.
+**Status:** Signed off by the product owner on 2026-12-20.
 **Changes:** only through an accepted decision record (see `adr/`). This file is protected by a
 Claude Code hook and by CODEOWNERS.
 
@@ -54,4 +54,4 @@ The budgets in `goals/budgets.toml` are part of this charter. In short:
 
 ## Sign-off
 
-- [ ] Product owner: _name, date_
+- [x] Product owner: Sebastien Rosset, 2026-12-20
