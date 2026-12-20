@@ -22,6 +22,9 @@ chart-render = { path = "crates/chart-render" }
 envstore = { path = "crates/envstore" }
 route = { path = "crates/route" }
 engine = { path = "crates/engine" }
+# External crates (tools/allowed-deps.txt).
+# ADR-0022: property tests, dev-dependency only. Default features off (no fork or timeout).
+proptest = { version = "1.12", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 # Denied everywhere; only crates listed in tools/unsafe-allowlist.txt may opt out.
