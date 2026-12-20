@@ -29,9 +29,11 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | Crate | Role |
 | --- | --- |
 | `engine-api` | Public engine API used by heads, plugins and remote clients. Depends on nothing internal. |
+| `geodesy` | WGS84 positions, legs, cross-track error, projections. |
 | `navcore` | Live data store, navigation state, alert manager. |
 | `ingest` | NMEA 0183, NMEA 2000 and Signal K input and output. |
-| `chart` | Compiled chart store, S-52 / S-101 portrayal, wgpu renderer. |
+| `chart` | Compiled chart store and S-52 / S-101 portrayal, output as drawing instructions. |
+| `chart-render` | wgpu renderer for those drawing instructions. |
 | `envstore` | Environment store and timeline engine. |
 | `route` | Route check, look-ahead, coastal and weather routing. |
 | `engine` | Assembles the engine; headless engine binary. |
@@ -39,7 +41,9 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `plugin-host` | WebAssembly plugin host process. |
 | `head` | Native UI application (toolkit pending ADR-0004). |
 
-Dependency rules between crates are enforced by `tools/check-deps.py` in CI.
+Dependency rules between crates are enforced by `tools/check-deps.py` in CI. The core crates
+(`engine-api`, `geodesy`, `navcore`, `ingest`, `chart`, `envstore`, `route`) can never depend on
+UI, windowing or GPU libraries, so all of their logic is tested headless (ADR-0014).
 
 ## Build and test
 

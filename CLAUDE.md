@@ -29,7 +29,8 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 - **Dependencies:** none may be added without an entry in `tools/allowed-deps.txt` and an ADR.
   Licences must pass `deny.toml` (MPL-2.0 compatible).
 - **Architecture:** respect crate boundaries (`tools/check-deps.py`). Heads talk to the engine only
-  through `engine-api`. Only `chart-compiler` may use GDAL.
+  through `engine-api`. Only `chart-compiler` may use GDAL. Core crates stay free of UI and GPU
+  code (ADR-0014).
 - **Safety:** parsers never panic on input; no `unwrap` outside tests; no stale value shown as live;
   navigation aids are never decluttered; nothing reaches the autopilot or alarms from AI code.
 - **Units:** SI internally; convert only in heads.
@@ -54,10 +55,16 @@ sh tools/check-unsafe.sh
 
 ## Crate map
 
-`engine-api` (public API, no internal deps) · `navcore` (data store, nav state, alerts) ·
-`ingest` (NMEA, Signal K) · `chart` (store, portrayal, renderer) · `envstore` (environment,
-timeline) · `route` (checks, coastal and weather routing) · `engine` (assembly, headless binary) ·
+Core crates (pure logic; no UI, windowing or GPU dependency, even transitively; ADR-0014):
+`engine-api` (public API, no internal deps) · `geodesy` (WGS84, legs, XTE, projections) ·
+`navcore` (data store, nav state, alerts) · `ingest` (NMEA, Signal K) · `chart` (store,
+portrayal, drawing instructions) · `envstore` (environment, timeline) · `route` (checks, coastal
+and weather routing).
+
+Others: `chart-render` (wgpu; only `engine` may use it) · `engine` (assembly, headless binary) ·
 `chart-compiler` · `plugin-host` · `head` (native UI).
+
+Test behaviour in the core crate that owns it, never through a head or a rendered frame.
 
 Worked example of the workflow: `specs/0002-nmea0183-checksum.md` and
 `crates/ingest/src/nmea0183.rs`.
