@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 795ac4f7383f086e67c51848ce3c0316c9f1a03885b0628f6c9cde8a21b38bd2 # shrinks to c = Crossing { lat1: 0.0, lon1: -179.99, lat2: 0.0, lon2: 180.0, plat: 0.0, plon: 180.0, eastbound: false, shift: 150.0 }, turn = 0.5235987755982989, s = 1000.0
+cc 9d29649438e447cf38789ed31f45f49c5ba427339fac1e606e4c22faac2cab17 # shrinks to c = Crossing { lat1: 0.0, lon1: -179.99, lat2: 0.0, lon2: 180.0, plat: 0.0, plon: 180.0, eastbound: false, shift: 150.0 }
+cc 65d80ab68275aa1f87fdf1d526b81d146b0f4704da28ac367c82ff4a5c16cc00 # shrinks to a = Position { lat: 0.0, lon: -3.141592653589793 }, b = Position { lat: 0.0, lon: 0.0 }, p = Position { lat: 0.0, lon: 0.0 }, az = 0.0, s = 0.0
