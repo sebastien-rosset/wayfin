@@ -9,6 +9,7 @@ mod common;
 use common::{
     ANTIPODAL_ZONE_M, AZIMUTH_TOLERANCE_RAD, Failures, GEODESIC_TOLERANCE_M, LEG_TOLERANCE_M,
     RHUMB_LINE_TOLERANCE_M, Row, angle_error, chord_to, distance_from_antipode_deg, pos, rows,
+    scaled_azimuth_error,
 };
 use geodesy::{Angle, DirectError, Distance, Leg, Position, geodesic, rhumb_line};
 
@@ -118,16 +119,19 @@ fn geodesic_inverse_azimuths_within_1e_9_rad_of_reference_outside_1_km_of_antipo
         }
         let got = geodesic::inverse(start(&row), end(&row));
         let (initial, final_) = (got.initial_azimuth.radians(), got.final_azimuth.radians());
-        failures.check(geodesic_azimuth_error(&row, initial, final_), || {
-            format!(
-                "{}: got ({}°, {}°), expected ({}°, {}°)",
-                describe(&row),
-                initial.to_degrees(),
-                final_.to_degrees(),
-                row.s("azi1"),
-                row.s("azi2")
-            )
-        });
+        failures.check(
+            scaled_azimuth_error(geodesic_azimuth_error(&row, initial, final_), row.f("s12")),
+            || {
+                format!(
+                    "{}: got ({}°, {}°), expected ({}°, {}°)",
+                    describe(&row),
+                    initial.to_degrees(),
+                    final_.to_degrees(),
+                    row.s("azi1"),
+                    row.s("azi2")
+                )
+            },
+        );
     }
     failures.finish(750);
 }
@@ -164,6 +168,38 @@ fn geodesic_direct_end_position_within_0_1_mm_of_reference() {
     failures.finish(800);
 }
 
+#[test]
+fn geodesic_direct_final_azimuth_within_1e_9_rad_of_reference() {
+    let mut failures = Failures::new("geodesic direct final azimuth", AZIMUTH_TOLERANCE_RAD);
+    for row in rows(GEODESIC_DIRECT) {
+        // The azimuth at a pole is not defined, and a zero-length leg follows the convention
+        // checked in edge_cases.rs.
+        if row.f("lat2").abs() == 90.0 || row.f("s12") == 0.0 {
+            continue;
+        }
+        let azimuth = Angle::from_degrees(row.f("azi1"));
+        let distance = Distance::from_metres(row.f("s12"));
+        if let Ok(got) = geodesic::direct(start(&row), azimuth, distance) {
+            let got_rad = got.final_azimuth.radians();
+            let expected = row.f("azi2");
+            failures.check(
+                scaled_azimuth_error(angle_error(got_rad, expected.to_radians()), row.f("s12")),
+                || {
+                    format!(
+                        "line {} {}: got {}°, expected {expected}°",
+                        row.line,
+                        row.s("case"),
+                        got_rad.to_degrees()
+                    )
+                },
+            );
+        } else {
+            failures.fail(format!("line {}: unexpected error", row.line));
+        }
+    }
+    failures.finish(700);
+}
+
 // --- Criterion 3 -------------------------------------------------------------------------------
 
 #[test]
@@ -189,13 +225,16 @@ fn rhumb_line_inverse_course_within_1e_9_rad_of_reference() {
     for row in rows(RHUMB_LINE_INVERSE) {
         let got = rhumb_line::inverse(start(&row), end(&row)).course.radians();
         let expected = row.f("azi12");
-        failures.check(angle_error(got, expected.to_radians()), || {
-            format!(
-                "{}: got {}°, expected {expected}°",
-                describe(&row),
-                got.to_degrees()
-            )
-        });
+        failures.check(
+            scaled_azimuth_error(angle_error(got, expected.to_radians()), row.f("s12")),
+            || {
+                format!(
+                    "{}: got {}°, expected {expected}°",
+                    describe(&row),
+                    got.to_degrees()
+                )
+            },
+        );
     }
     failures.finish(350);
 }

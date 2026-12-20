@@ -26,7 +26,10 @@ distances metres; the types make units explicit.
 4. **Rhumb line inverse and direct:** constant-course legs on the ellipsoid.
 5. **Leg:** a geodesic or rhumb-line leg between two positions.
 6. **Cross-track and along-track distance** of a position relative to a leg, signed: positive to
-   starboard of the direction of travel.
+   starboard of the direction of travel. For a geodesic leg, cross-track is the length of the
+   geodesic through the position that meets the leg at right angles, and along-track is the
+   distance along the leg to that point. For a rhumb-line leg, cross-track is the same
+   perpendicular geodesic to the rhumb line, and along-track is measured along the rhumb line.
 7. **Distance from a position to a leg segment** (closest point on the segment, end points
    included) and the closest point itself.
 
@@ -37,13 +40,16 @@ Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), 
 
 1. **Given** the geodesic reference set (random pairs, short, long, nearly antipodal, equatorial,
    meridional and polar cases), **when** the inverse is solved, **then** distance is within
-   0.1 mm of the reference, and azimuths within 1e-9 rad of the reference except within 1 km of
-   the antipodal point, where the distance criterion alone applies.
+   0.1 mm of the reference, and azimuths within the azimuth allowance of the reference except
+   within 1 km of the antipodal point, where the distance criterion alone applies. The azimuth
+   allowance is the larger of 1e-9 rad and 1e-10 m divided by the leg length, because a position
+   is resolved only to about a nanometre and a centimetre leg cannot be held to 1e-9 rad.
 2. **Given** the same set, **when** the direct problem is solved from the reference start,
-   azimuth and distance, **then** the end position is within 0.1 mm of the reference.
+   azimuth and distance, **then** the end position is within 0.1 mm of the reference and the
+   final azimuth is within the azimuth allowance (not checked at a pole, where it is undefined).
 3. **Given** the rhumb-line reference set (including legs along a parallel, along a meridian, crossing
    the antimeridian, and ending at a pole), **when** solved, **then** distance is within 1 mm and
-   the course within 1e-9 rad of the reference.
+   the course within the azimuth allowance of the reference.
 4. **Given** any two valid positions, **when** the inverse and then the direct problem are solved,
    **then** the end position is within 0.1 mm of the second position (property test).
 5. **Given** a leg crossing the antimeridian, **when** any function in scope is used, **then** the
@@ -75,11 +81,21 @@ No entry in `goals/budgets.toml` yet. The benchmarks below record the cost of th
 cross-track and point-to-leg functions on a Raspberry Pi 5 and a laptop; routing will set the
 budget from the first measurements (a weather solve evaluates in the order of 10⁷ legs).
 
+## Conventions
+
+- Coincident positions: distance exactly 0; both azimuths and the rhumb-line course are 0 (north).
+- The same pole given with different longitudes is one position; `Position` keeps the longitude
+  it was given at a pole.
+- Rhumb-line direct: going past a pole returns `BeyondPole`; ending exactly at a pole returns the
+  pole; a non-finite azimuth, course or distance returns `NotFinite`. Both direct functions
+  therefore return `Result`.
+
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `crates/geodesy/tests/reference.rs::geodesic_inverse_distance_within_0_1_mm_of_reference` | reference data |
+| 2 | `crates/geodesy/tests/reference.rs::geodesic_direct_final_azimuth_within_1e_9_rad_of_reference` | reference data |
 | 1 | `crates/geodesy/tests/reference.rs::geodesic_inverse_azimuths_within_1e_9_rad_of_reference_outside_1_km_of_antipode` | reference data |
 | 1, 2, 3, 7, 8 | `crates/geodesy/tests/reference.rs::reference_sets_cover_every_case_the_spec_lists` | reference data (guard) |
 | 2 | `crates/geodesy/tests/reference.rs::geodesic_direct_end_position_within_0_1_mm_of_reference` | reference data |
@@ -121,10 +137,10 @@ budget from the first measurements (a weather solve evaluates in the order of 10
 | 9 | `crates/geodesy/tests/properties.rs::position_from_degrees_accepts_exactly_the_valid_inputs` | property |
 | 9 | `crates/geodesy/tests/properties.rs::position_from_radians_accepts_exactly_the_valid_inputs` | property |
 | 9 | `crates/geodesy/tests/properties.rs::no_function_panics_or_returns_nan_for_valid_positions` | property |
-| 9 | `crates/geodesy/fuzz/` | fuzz (pending: needs a decision on `libfuzzer-sys` or another fuzz dependency) |
+| 9 | `crates/geodesy/fuzz/` | fuzz (deferred to a follow-up PR with its own ADR; the property tests cover this criterion meanwhile) |
 | 10 | `crates/geodesy/tests/properties.rs::repeated_calls_give_bit_identical_results` | property |
 | 10 | Cross-platform agreement: the reference tests run on x86_64 and aarch64 in CI | reference data (pending: CI matrix) |
-| — | `crates/geodesy/benches/geodesy.rs` | benchmark (pending: needs a decision on `criterion` or another benchmark dependency) |
+| — | `crates/geodesy/benches/geodesy.rs` | benchmark (deferred to a follow-up PR with its own ADR) |
 
 Reference data, its generator and the exact commands: `crates/geodesy/tests/data/` (see its
 `README.md`).
