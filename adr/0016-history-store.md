@@ -23,13 +23,24 @@ normal data path or blow the memory budget on a Raspberry Pi.
 
 Option 2.
 
-- **Raw recording.** Every input (NMEA 0183 sentence, NMEA 2000 frame, Signal K delta) is
-  recorded with a monotonic receive timestamp and its connection id, in an append-only,
-  compressed, segmented file. Replaying a recording through the engine is deterministic and is
-  how integration tests feed the engine.
-- **Value history.** Decoded values are kept at full rate for a recent window and downsampled
-  (min, max, mean per bucket, and last value) beyond it. Window lengths and bucket sizes come
-  from the device profile (ADR-0009) and are budgeted in `goals/budgets.toml`.
+- **Recording.** A recording is an append-only, compressed, segmented file holding everything
+  needed to replay a session deterministically:
+  - every input (NMEA 0183 sentence, NMEA 2000 frame, Signal K delta) as received, with a
+    monotonic receive timestamp and its connection id;
+  - a UTC anchor: the system clock against the monotonic clock at start and whenever either is
+    corrected, so sun position, tides and the "now" clock replay exactly;
+  - user and settings inputs: route activation, acknowledgements, manual conditions (crew mode,
+    visibility), changes to settings sets;
+  - the versions of chart, environment and performance data in use, as they change.
+
+  Replaying a recording through the engine is deterministic and is how integration tests feed
+  the engine.
+- **Value history.** Calibrated and derived values of the own boat are kept at full rate for a
+  recent window and downsampled (min, max, mean per bucket, and last value) beyond it. Raw values
+  are not kept in the value history; they can always be recovered from the recording
+  (ADR-0013). Window lengths and bucket sizes come from the device profile (ADR-0009).
+- **Scope.** The value history holds the boats' own live data. Observations from external
+  stations (buoys, ships, shore) are environment data in the environment store (ADR-0007).
 - **High-rate streams.** Paths declared high-rate (motion, attitude, accelerations) go to ring
   buffers read by windowed derived values; only their derived outputs enter the normal data
   store.
@@ -44,6 +55,11 @@ Option 2.
 - Integration tests use recordings; recordings from real boats become regression fixtures.
 - High-rate processing (wave estimation) is testable offline on recorded data.
 - Storage format and segment size need a spec before the dock alpha gate.
+
+## Open
+
+- Budgets for recording size and history windows per device profile, to be added to
+  `goals/budgets.toml` by a maintainer.
 
 ## Revisit when
 
