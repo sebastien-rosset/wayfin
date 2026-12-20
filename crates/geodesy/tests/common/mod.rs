@@ -22,8 +22,8 @@ pub const WGS84_F: f64 = 1.0 / 298.257_223_563;
 pub const GEODESIC_TOLERANCE_M: f64 = 1e-4;
 /// Criterion 1 and 3: azimuths and courses.
 pub const AZIMUTH_TOLERANCE_RAD: f64 = 1e-9;
-/// Criteria 1 to 3: below this separation an azimuth is judged to 1e-10 m across the leg, not 1e-9 rad.
-pub const AZIMUTH_POSITION_RESOLUTION_M: f64 = 1e-10;
+/// Criteria 1 to 3: below this separation an azimuth is judged to 2e-9 m across the leg, not 1e-9 rad.
+pub const AZIMUTH_POSITION_RESOLUTION_M: f64 = 2e-9;
 /// Criterion 1: azimuths are not checked within this distance of the antipodal point.
 pub const ANTIPODAL_ZONE_M: f64 = 1_000.0;
 /// Criterion 3: rhumb line distances and end positions.
@@ -79,8 +79,10 @@ pub fn angle_error(a: f64, b: f64) -> f64 {
 
 /// Scales an azimuth error so it can be compared with `AZIMUTH_TOLERANCE_RAD`.
 ///
-/// The allowance is the larger of 1e-9 rad and 1e-10 m divided by the leg length (spec decision:
-/// a position is only resolved to about a nanometre, so a centimetre leg cannot be held to 1e-9 rad).
+/// The allowance is the larger of 1e-9 rad and 2e-9 m divided by the leg length (spec decision:
+/// a coordinate in degrees is resolved to 0.8 to 1.6 nm, and the solver's last-bit rounding adds
+/// a similar amount that differs between platform maths libraries, so a centimetre leg cannot be
+/// held to 1e-9 rad).
 pub fn scaled_azimuth_error(error_rad: f64, length_m: f64) -> f64 {
     let allowance = AZIMUTH_TOLERANCE_RAD.max(AZIMUTH_POSITION_RESOLUTION_M / length_m.max(1e-300));
     error_rad * (AZIMUTH_TOLERANCE_RAD / allowance)

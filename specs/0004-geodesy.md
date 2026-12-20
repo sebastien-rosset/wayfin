@@ -42,8 +42,10 @@ Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), 
    meridional and polar cases), **when** the inverse is solved, **then** distance is within
    0.1 mm of the reference, and azimuths within the azimuth allowance of the reference except
    within 1 km of the antipodal point, where the distance criterion alone applies. The azimuth
-   allowance is the larger of 1e-9 rad and 1e-10 m divided by the leg length, because a position
-   is resolved only to about a nanometre and a centimetre leg cannot be held to 1e-9 rad.
+   allowance is the larger of 1e-9 rad and 2e-9 m divided by the leg length, because a
+   coordinate in degrees is resolved only to 0.8 to 1.6 nm, and the solver's rounding, which
+   differs between platform maths libraries, adds a similar amount, so a centimetre leg cannot be
+   held to 1e-9 rad.
 2. **Given** the same set, **when** the direct problem is solved from the reference start,
    azimuth and distance, **then** the end position is within 0.1 mm of the reference and the
    final azimuth is within the azimuth allowance (not checked at a pole, where it is undefined).
