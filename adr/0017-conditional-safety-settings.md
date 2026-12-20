@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-20
 - **Decider:** product owner
-- **Amended by:** ADR-0020 (baselines, clearance classes, floors)
+- **Amended by:** ADR-0020 (clearance classes, floors), ADR-0021 (routing profiles)
 
 ## Context
 
@@ -18,7 +18,8 @@ that one of them (alarms, route check, portrayal, routing limits) is missed.
 1. **Single values**, with manual switches added later.
 2. **Rules in CEL** (ADR-0008) computing each threshold. Flexible, but an expression per
    threshold is hard to review and easy to get wrong for safety-critical values.
-3. **Named settings sets**: a user-chosen baseline, plus partial sets switched on by conditions.
+3. **Named settings**: user-chosen settings (routing profiles, ADR-0021, for routing; one set of
+   alarm settings), plus partial condition overrides switched on by conditions.
 
 ## Decision
 
@@ -36,24 +37,24 @@ Option 3.
   larger-is-safer, a maximum for smaller-is-safer), greater than zero. No user, set, plugin or AI
   can change a floor.
 
-### Baseline sets
+### Where settings come from
 
-- Exactly one baseline is active, chosen only by the user: *standard*, or a named baseline such
-  as *racing*. A baseline lists every setting it covers.
-- A baseline may be less safe than *standard*, never beyond a floor; a baseline outside a floor
-  is rejected when saved. Baselines change routing and route-check clearances only; alarm
-  settings (CPA, TCPA, guard zones, anchor watch, alarm delays) always come from *standard* and
-  condition sets.
-- An active non-standard baseline is always shown, and expires at a user-set end time or at
-  restart, whichever comes first.
-- Conditions, AI models, plugins and CEL rules never select or change the baseline.
+- **Routing and route-check settings** come from the routing profile in use (ADR-0021): the
+  profile of the route being planned, or underway the profile of the active route, else the
+  default profile. Profiles are created, chosen and activated only by the user and may be less
+  safe than the shipped *Standard* template, never beyond a floor.
+- **Alarm settings** (CPA, TCPA, guard zones, anchor watch, alarm delays) are one user-edited set,
+  never changed by routing profiles.
+- Conditions, AI models, plugins and CEL rules never select or change the profile in use.
 
 ### Condition sets
 
 - Condition sets (*night*, *reduced visibility*, *heavy weather*, *short-handed*) are partial:
-  each lists only the settings it changes.
-- The **effective value** of a setting is the safest, in its safe direction, among the active
-  baseline and the active condition sets that list it. A condition set can only add safety.
+  each lists only the settings it changes. For routing settings they are part of each profile;
+  alarm settings have their own.
+- The **effective value** of a setting is the safest, in its safe direction, among its own value
+  (from the profile or the alarm settings) and the active condition sets that list it. A
+  condition set can only add safety.
 - Conditions switch condition sets on: darkness (sun position from the fix and UTC time, with the
   twilight choice), visibility (manual, or from a sensor), crew mode (manual), heavy weather
   (measured or forecast wind and sea above user thresholds, with hysteresis).
@@ -68,19 +69,19 @@ Option 3.
 
 - Every consumer (alarms, route check, look-ahead, portrayal of safety depth, routing) reads
   values through one interface that returns the effective value and the sets it came from.
-  Consumers never cache values across a change of conditions or baseline.
-- The active baseline and condition sets, and the reason for each, are always visible, and any
-  change raises a caution.
+  Consumers never cache values across a change of conditions or profile.
+- The profile in use and the active condition sets, and the reason for each, are always visible,
+  and any change raises a caution.
 - The night display mode (palette) and the night condition set are separate: one is how the chart
   looks, the other what the engine checks.
 
 ## Consequences
 
-- Property tests: for any baseline, any combination of condition sets and any setting, the
-  effective value is at least as safe as the baseline's and as each active condition set's value,
-  and never beyond the floor; a baseline beyond a floor fails to save; unknown darkness activates
-  *night*; an AI, plugin or CEL source can never make an effective value less safe; alarm
-  settings never depend on the baseline.
+- Property tests: for any profile or alarm settings, any combination of condition sets and any
+  setting, the effective value is at least as safe as its own value and each active condition
+  set's value, and never beyond the floor; settings beyond a floor fail to save; unknown darkness
+  activates *night*; an AI, plugin or CEL source can never make an effective value less safe;
+  alarm settings never depend on the routing profile.
 - Alarms, route check, portrayal and routing are tested once per set and per transition.
 
 ## Revisit when
