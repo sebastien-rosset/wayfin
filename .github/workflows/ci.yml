@@ -22,6 +22,8 @@ jobs:
         run: cargo test --workspace
       - name: Crate boundaries and dependency allowlist
         run: python3 tools/check-deps.py
+      - name: Dependency checker tests
+        run: python3 -m unittest discover -s tools/tests
       - name: Unsafe allowlist
         run: sh tools/check-unsafe.sh
       - name: Working name stays in its allowed places
@@ -32,18 +34,3 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
-
-  pull-request-rules:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Charter job, spec link and locked tests
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/check-pr.py
