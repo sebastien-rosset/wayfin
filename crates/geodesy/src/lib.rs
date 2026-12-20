@@ -1,5 +1,5 @@
 //! Geodesy on the WGS84 ellipsoid: positions, distances and bearings, great-circle and
-//! rhumb-line legs, cross-track error and map projections.
+//! rhumb-line legs and cross-track error. Map projections are a separate spec.
 //!
 //! Pure computation: no I/O, no UI, no GPU, no other workspace crate. Accuracy targets and test
 //! references are defined per function in its spec; values are checked against GeographicLib.
@@ -8,8 +8,9 @@
 //! [`Angle`] and [`Distance`] types make the unit explicit at every boundary. Azimuths and
 //! courses are measured clockwise from true north.
 //!
-//! The acceptance tests were written first (`tests/reference.rs`, `tests/properties.rs`,
-//! `tests/edge_cases.rs`); the functions below are placeholders until SPEC-0004 is implemented.
+//! Geodesics (the inverse and direct problems) use `geographiclib-rs` behind this crate's own
+//! types (ADR-0022). Rhumb lines, cross-track and along-track distance and the distance to a leg
+//! segment are implemented here.
 
 pub mod geodesic;
 mod leg;
