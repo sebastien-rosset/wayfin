@@ -1,0 +1,68 @@
+# ADR-0018: Routing problem model
+
+- **Status:** Proposed
+- **Date:** 2026-12-20
+- **Decider:** product owner
+
+## Context
+
+The weather and coastal routers will be asked many related questions: one route, the same route
+per model or ensemble member (#2), per departure time, for competitor boats (#3), backward from
+the finish and with sensitivity (#4), with hard sea-state limits (#5) and sail choice (#6). If the
+router reads global state (own ship, "the" forecast, current settings), each of these becomes a
+special case.
+
+## Options
+
+1. **Router reads global engine state.** Quick for the first route; every variant needs plumbing.
+2. **Router solves explicit, self-contained problems.** A problem is data; variants are sets of
+   problems.
+
+## Decision
+
+Option 2. The router, in the `route` core crate, is a pure function of a **routing problem**.
+
+### Problem
+
+- Start and goal, or a sequence of marks and gates; a departure time or window.
+- Boat: performance model id and version (ADR-0015), draft, air draft.
+- Weather selection: sources, model runs and ensemble members, as dataset ids (ADR-0007).
+- Chart data: the compiled chart set and its version.
+- **Safety configuration**, not one set: all settings sets with the conditions that select them
+  (ADR-0017), plus assumptions for conditions the router cannot compute ahead (expected
+  visibility, crew mode by time). Darkness is computed per leg from position and time, so legs at
+  night are checked against the night set.
+- Hard limits, soft cost terms with weights, allowed configurations (sails, motoring rules).
+
+### Who builds it
+
+- **The engine builds problems** from its state (own ship, active settings, loaded forecasts) and
+  exposes them through `engine-api`. Heads display and edit a problem's parameters and submit it;
+  they never assemble one from navigation data (ADR-0003).
+
+### Result
+
+- A timed route, the time-to-go field (kept, so reverse isochrones and sensitivity are queries
+  on it), the sail plan, the limits that were binding and where, and the full problem it answered.
+- **Hard limits are never relaxed.** If no route meets them, the result says so and names the
+  limits and places that block it. Relaxing a limit is a user action that creates a new problem.
+- **Recomputation.** A result can be recomputed while the data it names is still stored. Results
+  record dataset and chart versions; when one is no longer available, the result says it cannot
+  be recomputed rather than silently using newer data. Keeping old forecasts and chart versions
+  for a passage is the stores' choice (ADR-0006, ADR-0007), not the router's.
+
+### Batches and propagation
+
+- Model comparison, ensembles, departure planning and fleet routing are batches of problems
+  differing in one field, solved in parallel within the compute profile (ADR-0009).
+- Forward and backward passes share one propagation core.
+
+## Consequences
+
+- Determinism: the same problem and the same data give the same result; this is a test.
+- Recorded problems from real passages become regression fixtures.
+
+## Revisit when
+
+A routing method cannot be expressed as a problem of this shape (for example interactive
+re-routing with a human in the loop at every step).
