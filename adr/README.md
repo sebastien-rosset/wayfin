@@ -19,4 +19,4 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0011](0011-portrayal-engine.md) | One portrayal engine for S-57 and S-101 | Proposed |
 | [0012](0012-gpu-layer-wgpu.md) | GPU layer: wgpu | Proposed |
 | [0013](0013-data-model-signal-k.md) | Internal data model: Signal K paths, SI units | Proposed |
-| [0014](0014-pure-core-crates.md) | Core crates are pure: no UI, windowing or GPU | Proposed |
+| [0014](0014-pure-core-crates.md) | Core crates are pure: no UI, windowing, GPU or browser code | Proposed |

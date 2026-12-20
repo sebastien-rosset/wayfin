@@ -33,7 +33,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `navcore` | Live data store, navigation state, alert manager. |
 | `ingest` | NMEA 0183, NMEA 2000 and Signal K input and output. |
 | `chart` | Compiled chart store and S-52 / S-101 portrayal, output as drawing instructions. |
-| `chart-render` | wgpu renderer for those drawing instructions. |
+| `chart-render` | wgpu renderer for those drawing instructions (used by `engine` and `head`). |
 | `envstore` | Environment store and timeline engine. |
 | `route` | Route check, look-ahead, coastal and weather routing. |
 | `engine` | Assembles the engine; headless engine binary. |
@@ -43,7 +43,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 
 Dependency rules between crates are enforced by `tools/check-deps.py` in CI. The core crates
 (`engine-api`, `geodesy`, `navcore`, `ingest`, `chart`, `envstore`, `route`) can never depend on
-UI, windowing or GPU libraries, so all of their logic is tested headless (ADR-0014).
+UI, windowing, GPU or browser libraries, so all of their logic is tested headless (ADR-0014).
 
 ## Build and test
 

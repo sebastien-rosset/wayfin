@@ -1,6 +1,6 @@
 [package]
 name = "chart-render"
-description = "GPU chart renderer (wgpu): draws the drawing instructions produced by the chart crate."
+description = "GPU chart renderer (wgpu): draws the drawing instructions produced by the chart crate, evaluating their style rules on the GPU."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
