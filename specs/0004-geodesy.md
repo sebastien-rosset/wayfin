@@ -41,7 +41,7 @@ Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), 
    the antipodal point, where the distance criterion alone applies.
 2. **Given** the same set, **when** the direct problem is solved from the reference start,
    azimuth and distance, **then** the end position is within 0.1 mm of the reference.
-3. **Given** the rhumb reference set (including legs along a parallel, along a meridian, crossing
+3. **Given** the rhumb-line reference set (including legs along a parallel, along a meridian, crossing
    the antimeridian, and ending at a pole), **when** solved, **then** distance is within 1 mm and
    the course within 1e-9 rad of the reference.
 4. **Given** any two valid positions, **when** the inverse and then the direct problem are solved,
