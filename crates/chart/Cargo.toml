@@ -1,6 +1,6 @@
 [package]
 name = "chart"
-description = "Compiled chart store, S-52 / S-101 portrayal and the wgpu chart renderer."
+description = "Compiled chart store and S-52 / S-101 portrayal, producing GPU-independent drawing instructions."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

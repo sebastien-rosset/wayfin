@@ -1,9 +1,13 @@
 # chart
 
-Compiled chart store, portrayal and renderer (ADR-0006, ADR-0011, ADR-0012).
+Compiled chart store and portrayal (ADR-0006, ADR-0011, ADR-0014).
 
-- Mariner settings are shader inputs; changing them never recompiles charts.
+- Core crate: no UI, windowing, GPU or browser dependencies. Output is drawing instructions
+  (data), so portrayal is tested without a GPU.
+- Styling that depends on mariner settings is a parameterised style rule in the instructions.
+  Each rule has a CPU evaluator here, which is the reference; `chart-render` evaluates the same
+  rule with the settings as shader uniforms. Changing settings never recompiles charts.
 - Navigation aids and isolated dangers are never decluttered.
 - Overscale and missing coverage are always marked.
-- Render on demand only. Changes to render paths report frame-time budgets.
-- Portrayal changes need golden-image tests against S-164 / S-64:100 data.
+- Portrayal changes need rule tests here against S-164 / S-64:100 data. End-to-end image
+  conformance runs in `engine` integration tests.

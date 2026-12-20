@@ -3,3 +3,4 @@
 .DS_Store
 /mutants.out*
 .claude/settings.local.json
+__pycache__/

@@ -11,7 +11,8 @@
   battery or thermal throttling, show an estimate first, and may be offloaded to another engine
   on the boat network.
 - Rendering requires a GPU; computation never does. Every heavy kernel has a CPU reference
-  implementation; an optional wgpu compute path must agree with it in CI. Route refinement and the
+  implementation; an optional wgpu compute path must agree with it in CI. GPU compute lives in an accelerator
+  crate outside the core crates, used only by `engine` (ADR-0014). Route refinement and the
   route check always run on the CPU.
 
 ## Open
