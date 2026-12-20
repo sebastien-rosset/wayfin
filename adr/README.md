@@ -20,3 +20,10 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0012](0012-gpu-layer-wgpu.md) | GPU layer: wgpu | Proposed |
 | [0013](0013-data-model-signal-k.md) | Internal data model: Signal K paths, SI units | Proposed |
 | [0014](0014-pure-core-crates.md) | Core crates are pure: no UI, windowing, GPU or browser code | Proposed |
+| [0015](0015-performance-model.md) | One performance model for polars, targets and routing | Proposed |
+| [0016](0016-history-store.md) | History store, raw recording and high-rate data | Proposed |
+| [0017](0017-conditional-safety-settings.md) | Safety settings that change with conditions | Proposed |
+| [0018](0018-routing-problem-model.md) | Routing problem model | Proposed |
+
+Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
+affect a data model or interface the basics define now.
