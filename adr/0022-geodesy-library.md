@@ -32,8 +32,8 @@ with strategies per type and is the common choice.
   `accurate` feature is only for polygon areas). Its types never appear in `geodesy`'s public
   API, so it can be replaced without changing callers.
 - Rhumb lines, cross-track and along-track distance, and distance from a point to a leg are
-  implemented in `geodesy`, from published algorithms (Karney's papers on geodesics and rhumb
-  lines). GeographicLib is MIT licensed, so its code may be consulted and adapted with
+  implemented in `geodesy`, from published algorithms (Karney's papers on geodesics and on
+  rhumb lines). GeographicLib is MIT licensed, so its code may be consulted and adapted with
   attribution; the clean-room rule (CONTRIBUTING.md) concerns GPL code.
 - `proptest` is the property-test framework for all crates, as a dev-dependency only.
 - Reference values for tests are generated with GeographicLib's command-line tools (GeodSolve,
