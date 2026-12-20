@@ -41,9 +41,11 @@ A routing profile is a named, user-owned set of routing settings, each with a de
 - **Hard limits:** maximum true wind and gust, maximum significant wave height, no-go upwind
   angle, and similar.
 - **Preferences and costs:** weights for time, comfort and risk; avoid gybes at night; prefer
-  daylight landfall; prefer traffic lanes and recommended tracks; avoid traffic separation
-  schemes when a route around them exists, and the tolerance for crossing them at right angles
-  (COLREGs Rule 10 itself always applies; ADR-0020).
+  daylight landfall; preference for or against ship channels, fairways and recommended tracks
+  where the boat can safely go outside them; whether to avoid traffic separation schemes when a
+  route around them exists, the margin to keep from schemes not used, and the tolerance for
+  crossing lanes at right angles (COLREGs Rules 9 and 10 themselves always apply; ADR-0020);
+  the wave-height to depth fraction treated as breaking seas on shoals.
 - **Boat use:** allowed sail configurations, reefing policy, multipliers on sail-change and
   manoeuvre costs (higher when short-handed), motoring rules (when to motor, engine speed, fuel
   limit), whether holding position or anchoring to wait is allowed.

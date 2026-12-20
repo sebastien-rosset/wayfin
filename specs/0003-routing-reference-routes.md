@@ -42,11 +42,13 @@ Built from hand-written chart features with the routing-index builder in the `ch
 | S12 | Passage crossing dusk, and the onset of forecast heavy weather | Conditions evaluated per leg |
 | S13 | Traffic separation scheme, a prohibited area, an unsurveyed area | Regulation and unsurveyed water |
 | S14 | Light out of order by S-124 warning; mark with unknown lit status; bridge with unknown clearance; missing water-level prediction | Fail-safe defaults |
-| S15 | Traffic separation scheme across the direct line, with a route around it possible | COLREGs Rule 10 crossing; profile choice to avoid |
+| S15 | Traffic separation scheme across the direct line, with an inshore traffic zone and a route around it | COLREGs Rule 10: crossing, using, or keeping clear |
 | S16 | Strait where a strong current opposes the wind, with an alternative route | Comfort and sea-state costs |
 | S17 | Calm band between two breezes | Motoring rules from the profile |
 | S18 | Landfall reachable before or after dark depending on the route | Daylight landfall preference |
 | S19 | Same problem with a very short solve-time limit | Time limit: best checked route, flagged |
+| S20 | Dredged channel through shallows, solved for a deep-draft and a shallow-draft boat | Channel use from depth, not rules; Rule 9 starboard side |
+| S21 | Shoal deep enough for the boat, with forecast swell large enough to break on it for part of the period | Breaking seas on shoals |
 
 **Reference solutions** for S1 and S8 are analytic. For S2 to S14 the checks are properties
 (safety, constraints, convergence, determinism), not a stored arrival time.
@@ -125,7 +127,8 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     lane against its direction, enters the separation zone only where it crosses, and while
     crossing a lane keeps a heading within the profile's tolerance of perpendicular to the
     direction of traffic; **when** solved with a profile that avoids schemes, **then** the route
-    goes around it.
+    keeps at least the profile's margin from the scheme or uses the inshore traffic zone, and
+    the result lists Rule 10 as shaping those legs.
 19. **Given** S16 and S17, **when** solved with a comfort-weighted profile, **then** the route takes
     the alternative to the wind-against-current strait; **and** in the calm band the boat motors
     exactly when the profile's motoring rule says so, within its fuel limit.
@@ -139,6 +142,12 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     restrictions and depth limits for anchoring, and uses no traffic lane against
     its direction.
 
+23. **Given** S20, **when** solved for the deep-draft boat, **then** the route stays in the channel
+    where outside is too shallow for it and, along the channel, on the starboard side; **when**
+    solved for the shallow-draft boat with a profile that avoids ship channels, **then** the route
+    leaves the channel wherever the depth allows and crosses it rather than following it.
+24. **Given** S21, **when** solved, **then** no leg crosses the shoal while the forecast swell
+    exceeds the profile's breaking fraction of its depth, and the shoal is usable at other times.
 ## Design
 
 No UI in this spec. Results are checked as data.
@@ -175,6 +184,8 @@ These are engine performance targets; each profile's own solve-time limit is a u
 | 20 | `crates/route/tests/reference.rs::daylight_landfall` | unit |
 | 21 | `crates/route/tests/reference.rs::time_limit_returns_checked_route` | unit |
 | 22 | `crates/engine/tests/reference_routes.rs::brisbane_to_drakes_bay` | nightly |
+| 23 | `crates/route/tests/reference.rs::channel_use_by_draft_and_rule_9` | unit |
+| 24 | `crates/route/tests/reference.rs::breaking_seas_on_shoals` | unit |
 
 ## Out of scope
 

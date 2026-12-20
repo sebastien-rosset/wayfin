@@ -25,7 +25,8 @@ Option 2. The router, in the `route` core crate, is a pure function of a **routi
 ### Problem
 
 - Start and goal, optionally with waypoints the route must pass; a departure time or window.
-- Boat: performance model id and version (ADR-0015), length, beam, draft, air draft.
+- Boat: performance model id and version (ADR-0015), length, beam, draft, air draft. Whether it
+  is sailing or motoring is decided per leg by the router (it changes which traffic rules apply).
 - Weather selection: sources, model runs and ensemble members, as dataset ids (ADR-0007).
 - Chart data: the compiled chart set and its version.
 - **Routing profile** (ADR-0021): a profile version chosen by the user, with any
