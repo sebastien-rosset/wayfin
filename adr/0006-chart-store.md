@@ -11,6 +11,11 @@ per-cell coverage and available depth contours; raster charts as WebP tile pyram
 settings are applied at render time as shader inputs. ADR-0014 splits this: `chart` defines
 each settings-dependent style rule and its CPU reference; `chart-render` evaluates it on the GPU.
 
+The store keeps every cell, including overlapping cells of different scales, with coverage and
+data-quality polygons. Next to the display tiles it holds a routing index (ADR-0020): navigable
+mesh, hazard distance fields per clearance class and depth threshold, and a feature index with
+the attributes routing needs, built by the `chart` crate. Display quilting and routing source selection are independent.
+
 ## Open
 
 Tile scheme, quantisation, schema versioning and migration. Record them here before the

@@ -289,7 +289,7 @@ As a plugin it would need its own copies of charts and weather, which is exactly
 
 ### Optimiser
 
-1. **Isochrone search** forward in time from the start, on a time-dependent grid. Steps are pruned against a precomputed raster mask of land and safety depth for the passage area.
+1. **Isochrone search** forward in time from the start, on a time-dependent grid. Steps are pruned against a precomputed raster mask of land and safety depth for the passage area. *(Superseded by ADR-0020: one search with mesh, isochrone and wait moves, resolution chosen by the router, and whole-leg checks against hazard distance fields.)*
 2. **Refinement:** a local optimisation of the best path to remove grid artefacts, then a full route check against the vector chart.
 3. **Parallel and incremental.** It runs on all cores (rayon). Underway, it re-solves from the current position whenever a new forecast arrives or the boat strays from the plan.
 
