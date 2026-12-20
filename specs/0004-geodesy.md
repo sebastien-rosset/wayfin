@@ -1,6 +1,6 @@
 # SPEC-0004: Geodesy on the WGS84 ellipsoid
 
-- **Status:** Draft (needs approval)
+- **Status:** Approved (2026-12-20)
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0014, ADR-0022
@@ -79,17 +79,55 @@ budget from the first measurements (a weather solve evaluates in the order of 10
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 | `crates/geodesy/tests/reference.rs::geodesic_inverse` | reference data |
-| 2 | `crates/geodesy/tests/reference.rs::geodesic_direct` | reference data |
-| 3 | `crates/geodesy/tests/reference.rs::rhumb_inverse_and_direct` | reference data |
-| 4 | `crates/geodesy/tests/properties.rs::inverse_then_direct_round_trip` | property |
-| 5 | `crates/geodesy/tests/properties.rs::antimeridian_invariance` | property |
-| 6 | `crates/geodesy/tests/edge_cases.rs::coincident_points_and_zero_legs` | unit |
-| 7 | `crates/geodesy/tests/reference.rs::cross_and_along_track` | reference data |
-| 8 | `crates/geodesy/tests/properties.rs::distance_to_segment` | property |
-| 9 | `crates/geodesy/tests/properties.rs::no_nan_no_panic` and `crates/geodesy/fuzz/` | property, fuzz |
-| 10 | `crates/geodesy/tests/properties.rs::deterministic` | property |
-| — | `crates/geodesy/benches/geodesy.rs` | benchmark |
+| 1 | `crates/geodesy/tests/reference.rs::geodesic_inverse_distance_within_0_1_mm_of_reference` | reference data |
+| 1 | `crates/geodesy/tests/reference.rs::geodesic_inverse_azimuths_within_1e_9_rad_of_reference_outside_1_km_of_antipode` | reference data |
+| 1, 2, 3, 7, 8 | `crates/geodesy/tests/reference.rs::reference_sets_cover_every_case_the_spec_lists` | reference data (guard) |
+| 2 | `crates/geodesy/tests/reference.rs::geodesic_direct_end_position_within_0_1_mm_of_reference` | reference data |
+| 3 | `crates/geodesy/tests/reference.rs::rhumb_line_inverse_distance_within_1_mm_of_reference` | reference data |
+| 3 | `crates/geodesy/tests/reference.rs::rhumb_line_inverse_course_within_1e_9_rad_of_reference` | reference data |
+| 3 | `crates/geodesy/tests/reference.rs::rhumb_line_direct_end_position_within_1_mm_of_reference` | reference data |
+| 3 | `crates/geodesy/tests/edge_cases.rs::rhumb_line_direct_past_a_pole_is_an_error` | unit |
+| 3 | `crates/geodesy/tests/edge_cases.rs::rhumb_line_direct_from_a_pole_due_south_reaches_the_reference_latitude` | unit |
+| 4 | `crates/geodesy/tests/properties.rs::inverse_then_direct_lands_within_0_1_mm_of_second_position` | property |
+| 4 | `crates/geodesy/tests/properties.rs::inverse_then_direct_round_trip_holds_for_nearly_antipodal_and_very_close_pairs` | property |
+| 5 | `crates/geodesy/tests/properties.rs::antimeridian_geodesic_inverse_equals_result_for_leg_rotated_off_it` | property |
+| 5 | `crates/geodesy/tests/properties.rs::antimeridian_geodesic_direct_equals_result_for_start_rotated_off_it` | property |
+| 5 | `crates/geodesy/tests/properties.rs::antimeridian_rhumb_line_inverse_and_direct_equal_results_for_rotated_leg` | property |
+| 5 | `crates/geodesy/tests/properties.rs::antimeridian_leg_distances_equal_results_for_leg_rotated_off_it` | property |
+| 6 | `crates/geodesy/tests/edge_cases.rs::coincident_positions_have_exactly_zero_geodesic_and_rhumb_line_distance` | unit |
+| 6 | `crates/geodesy/tests/edge_cases.rs::same_pole_given_with_different_longitudes_is_one_position_with_zero_distance` | unit |
+| 6 | `crates/geodesy/tests/edge_cases.rs::coincident_positions_have_azimuths_and_course_of_zero_by_convention` | unit |
+| 6 | `crates/geodesy/tests/edge_cases.rs::zero_length_leg_cross_track_equals_distance_to_its_start` | unit |
+| 6 | `crates/geodesy/tests/edge_cases.rs::zero_length_leg_along_track_is_zero` | unit |
+| 6 | `crates/geodesy/tests/edge_cases.rs::zero_length_leg_distance_is_distance_to_start_and_closest_point_is_start` | unit |
+| 7 | `crates/geodesy/tests/reference.rs::cross_track_within_1_mm_of_intercept_reference_and_positive_to_starboard` | reference data |
+| 7 | `crates/geodesy/tests/reference.rs::along_track_within_1_mm_of_intercept_reference` | reference data |
+| 7 | `crates/geodesy/tests/reference.rs::cross_track_sign_matches_reference_side_of_the_leg` | reference data |
+| 7 | `crates/geodesy/tests/edge_cases.rs::cross_track_is_positive_to_starboard_and_negative_to_port` | unit |
+| 8 | `crates/geodesy/tests/reference.rs::distance_to_segment_within_1_mm_of_reference` | reference data |
+| 8 | `crates/geodesy/tests/reference.rs::closest_point_of_segment_within_1_mm_of_reference` | reference data |
+| 8 | `crates/geodesy/tests/properties.rs::distance_to_segment_matches_brute_force_sampling` | property |
+| 8 | `crates/geodesy/tests/properties.rs::closest_point_lies_on_the_segment` | property |
+| 8 | `crates/geodesy/tests/properties.rs::foot_outside_segment_gives_distance_to_nearer_end_point` | property |
+| 9 | `crates/geodesy/tests/edge_cases.rs::position_from_degrees_rejects_nan` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::position_from_degrees_rejects_infinities` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::position_from_degrees_rejects_latitude_beyond_90_degrees` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::position_from_radians_rejects_invalid_input` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::position_accepts_the_poles_and_keeps_their_longitude` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::longitude_is_normalised_into_minus_180_exclusive_to_180_inclusive` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::longitude_in_radians_is_normalised_into_minus_pi_exclusive_to_pi_inclusive` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::degree_and_radian_accessors_agree` | unit |
+| 9 | `crates/geodesy/tests/edge_cases.rs::direct_problems_reject_non_finite_azimuth_course_or_distance` | unit |
+| 9 | `crates/geodesy/tests/properties.rs::position_from_degrees_accepts_exactly_the_valid_inputs` | property |
+| 9 | `crates/geodesy/tests/properties.rs::position_from_radians_accepts_exactly_the_valid_inputs` | property |
+| 9 | `crates/geodesy/tests/properties.rs::no_function_panics_or_returns_nan_for_valid_positions` | property |
+| 9 | `crates/geodesy/fuzz/` | fuzz (pending: needs a decision on `libfuzzer-sys` or another fuzz dependency) |
+| 10 | `crates/geodesy/tests/properties.rs::repeated_calls_give_bit_identical_results` | property |
+| 10 | Cross-platform agreement: the reference tests run on x86_64 and aarch64 in CI | reference data (pending: CI matrix) |
+| — | `crates/geodesy/benches/geodesy.rs` | benchmark (pending: needs a decision on `criterion` or another benchmark dependency) |
+
+Reference data, its generator and the exact commands: `crates/geodesy/tests/data/` (see its
+`README.md`).
 
 ## Out of scope
 
