@@ -1,4 +1,4 @@
-# Rhumb
+# Wayfin
 
 > **Working name.** The project name appears only in this title, the GitHub repository name and
 > the `repository` URL in `Cargo.toml`. Code, crates, binaries and docs use neutral names, so a

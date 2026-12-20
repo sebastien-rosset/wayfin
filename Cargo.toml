@@ -7,7 +7,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
-repository = "https://github.com/sebastien-rosset/rhumb"
+repository = "https://github.com/sebastien-rosset/wayfin"
 publish = false
 
 # Internal crates. External dependencies must be listed in tools/allowed-deps.txt
