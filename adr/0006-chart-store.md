@@ -13,8 +13,8 @@ each settings-dependent style rule and its CPU reference; `chart-render` evaluat
 
 The store keeps every cell, including overlapping cells of different scales, with coverage and
 data-quality polygons. Next to the display tiles it holds a routing index (ADR-0020): navigable
-mesh, hazard distance fields per class and usage band, and a feature index with the attributes
-routing needs. Display quilting and routing source selection are independent.
+mesh, hazard distance fields per clearance class and depth threshold, and a feature index with
+the attributes routing needs, built by the `chart` crate. Display quilting and routing source selection are independent.
 
 ## Open
 

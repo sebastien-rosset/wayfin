@@ -3,7 +3,8 @@
 - **Status:** Proposed
 - **Date:** 2026-12-20
 - **Decider:** product owner
-- **Amends:** ADR-0006, ADR-0017, ADR-0018 (all Proposed)
+- **Amends:** ADR-0006, ADR-0017, ADR-0018 (all Proposed). Replaces the raster mask and the fixed
+  coastal seam described in `docs/plan.md`.
 
 ## Context
 
@@ -14,141 +15,208 @@ an ocean, to another berth, using everything the charts say (depths, vertical cl
 lights, traffic schemes) and the user's margins for the conditions of each leg. Racing adds
 marks that must be left on a given side and margins far tighter than cruising ones.
 
-Separately, several charts of different scales and quality often cover the same water. The chart
-on screen depends on zoom and quilting; the router must not depend on what happens to be
-displayed.
+Several charts of different scales and quality often cover the same water. The chart on screen
+depends on zoom and quilting; the router must not depend on what happens to be displayed.
 
 ## Options
 
 1. **Isochrones only, with finer user-chosen steps.** Simple; still slow, still unsafe near land,
    still asks the user a question they cannot answer.
 2. **Two routers glued at fixed points** (coastal router to the harbour mouth, weather router
-   offshore). Better, but the hand-over point is guessed, so the combined route is not optimal
-   and timing errors at the seam propagate.
-3. **One time-dependent search with two move generators, adaptive resolution, and checks that do
-   not depend on step size.** More design up front; the user sets an accuracy, not a step.
+   offshore). The hand-over point is guessed, so the combined route is not optimal and timing
+   errors at the seam propagate.
+3. **One time-dependent search with several kinds of moves, adaptive resolution, and hazard
+   checks that do not depend on step size.** More design up front; the user sets an accuracy,
+   not a step.
 
 ## Decision
 
-Option 3.
+Option 3. Safety rules come first in this record; the search design follows.
 
-### One search, two kinds of moves
+### Safety rules for every route
 
-- The router (`route`, a core crate) runs one time-dependent search from the start to the goal.
-  Its moves come from two generators:
-  - **Mesh moves** in constrained water (marinas, channels, straits, island passages): edges of
-    the navigable mesh built when charts are compiled, with channel gates from paired lateral
-    marks and preferred edges along fairways and recommended tracks.
-  - **Isochrone moves** in open water: fans of headings from the performance model (ADR-0015).
-- The mesh exposes **portals** where constrained water opens up (harbour mouths, strait ends, a
-  channel's last gate). The search chooses the portal and the time it is reached as part of the
-  solve; there is no fixed seam.
+- **Every route is checked by the engine** before it is shown as valid, whatever produced it
+  (this router, a plugin optimiser, an offloaded solve, a route the user drew): a vector route
+  check of each leg against the chart features below, under the effective settings of that leg.
+- **Validity names its assumptions:** the baseline set and the condition sets used per leg, and
+  the chart sources per leg. A route checked under one baseline and activated under another is
+  checked again.
+- **Inputs from non-user sources only tighten.** Hard limits and settings in a routing problem
+  that come from AI models, language models, plugins or CEL rules can only make the effective
+  settings safer. A non-standard baseline in a problem must come from a recorded user selection.
+- **Hard limits are never relaxed by the router** (ADR-0018).
 
-### Resolution chosen by the router
+### Chart features used in routing and in the route check
 
-- **Time step** at each front point is the smallest of: clearance to the nearest hazard divided by
-  boat speed; the step allowed by how fast wind, waves and current change along the way; and the
-  time step of the forecast in use. Seconds near rocks, hours mid-ocean.
-- **Headings** always include the angles that matter for the boat (best upwind and downwind VMG,
-  tack and gybe angles, sail crossovers), plus extra headings where the front curves sharply.
-- **Pruning** keeps the best point per sector of the front; sectors are narrow near the start and
-  near hazards, wide offshore.
-- **Accuracy target.** The problem states an accuracy (for example arrival time within 0.5 % or
-  10 minutes). The router compares one step with two half steps where results are uncertain and
-  refines only where they disagree. There is no user setting for time step or heading increment.
+The router reads chart features, never the rendered chart.
 
-### Checks that do not depend on step size
-
-- A **hazard distance field** (signed distance to the nearest hazard, per hazard class) is built
-  when charts are compiled. Every leg is tested as a whole segment against it, never only at its
-  end point. A leg that comes within the margin of a hazard is split and retried, so a large step
-  can cost accuracy but cannot cross land, a shoal or an obstruction.
-- After the search, local optimisation in a corridor removes grid artefacts, then the full route
-  check runs against the vector chart features and the safety configuration of each leg.
-
-### Chart features used by the router
-
-The router reads chart features directly, not the rendered chart. At least:
-
-- **Depth:** depth areas and contours, soundings, isolated dangers with their depth (rocks,
-  wrecks, obstructions), and S-102 bathymetry where available (ADR-0019), against draft plus
-  under-keel clearance plus the predicted water level for the time of passage (ADR-0007).
-- **Vertical clearance:** bridges (fixed, opening, with open and closed clearances), overhead
-  cables and pipes (safe clearance), against air draft plus a margin, corrected for the predicted
-  water level and the clearance's datum. Opening bridges carry schedules where known. Unknown
+- **Depth.** A place is deep enough when
+  `charted depth + predicted water level ≥ draft + under-keel clearance`. Charted depth comes
+  from depth areas and contours, soundings, isolated dangers with their depth (rocks, wrecks,
+  obstructions), and S-102 where available (ADR-0019). Water level may be negative. With no
+  water-level prediction, or one that is stale or past its horizon, the predicted level is taken
+  as zero above chart datum, or the lowest predicted level for the period if that is lower; no
+  tide credit is ever assumed.
+- **Vertical clearance.** A structure can be passed under when
+  `charted clearance − rise of water above the clearance datum ≥ air draft + overhead clearance`.
+  Bridges use their closed clearance unless an opening is scheduled; opening schedules come from
+  the user or a local-knowledge source, not from the ENC. Overhead cables and pipes use their safe
+  clearance. If the separation between the clearance datum and the water-level datum is unknown,
+  the water is taken at the highest level of the period (no credit for low water). An unknown
   clearance is impassable unless the user overrides it for that feature.
-- **Marks and lights:** buoys and beacons with category (lateral, cardinal, isolated danger,
-  safe water, special), and whether they are lit. Unknown lit status counts as unlit, and a
-  navigational warning reporting a light as unlit (S-124) overrides the chart.
-- **Regulation:** traffic separation schemes and their direction, restricted and prohibited
-  areas, anchoring and fishing restrictions, cautions.
+- **Marks and lights.** Buoys and beacons with their category, and whether they are lit. A mark
+  whose lit status is unknown uses the safer of the lit and unlit clearances. A navigational
+  warning that a light is out of order (S-124) overrides the chart.
+- **Regulation.** Traffic separation schemes with their direction, restricted and prohibited
+  areas, anchoring and fishing restrictions, cautions, and S-122 protected areas when available.
+- **Dynamic hazards** (not in the compiled charts): race course marks and keep-out areas,
+  user exclusion zones, S-124 warnings including new dangers, S-122 areas. They are held in a
+  dynamic hazard index and checked during the search, not only in the final route check.
 
 ### Choosing chart sources, independent of display
 
-- The compiled store keeps every cell, including overlaps (ADR-0006). For each place, the router
-  builds its model from the **best available source**: largest compilation scale (navigational
-  purpose band) whose coverage includes it, then better data quality (zone of confidence), then
-  newer edition; S-102 is used where it is more detailed than the ENC. Display quilting is a
+- The compiled store keeps every cell, including overlaps (ADR-0006). Display quilting is a
   separate decision and never changes routing.
-- Where only coarse or low-quality data covers a place, **data-quality margins** are added to the
-  user's margins: lateral margin from the stated position accuracy and depth margin from the
-  stated depth accuracy. Unsurveyed or unknown areas are not navigable unless the user overrides.
-- The result records, per leg, which sources were used, so the user can see that a leg relies on
-  a 1:350,000 chart or on data of low quality.
+- **Depth takes the shallowest source.** Where several sources cover a place (ENC cells of
+  different scales, S-102), the charted depth used is the shallowest among them, and point
+  dangers from every covering source apply. Where sources disagree by more than their stated
+  accuracy, the leg is flagged.
+- **Other features** come from the most detailed source covering the place: smallest display
+  scale (S-101) or highest usage band (S-57), then better data quality, then the most recent issue
+  or update date.
+- **Minimum detail for constrained water.** Mesh moves and any leg within a set distance of
+  hazards need coverage at or above an approach or harbour scale band. Where only coarser data
+  covers constrained water, generalisation may have left out small dangers, so the router does
+  not route there automatically; the user may override per area, and the leg is flagged.
+- **No coverage and unsurveyed areas** (an unsurveyed-area feature, or no chart at all) are not
+  navigable unless the user overrides per area.
+- **Data-quality margins** are added on top of the effective clearances: lateral margin from the
+  stated position accuracy and depth margin from the stated depth accuracy (zone of confidence).
+  Zones C, D and U ("unassessed") get the largest margins and the leg is flagged.
+- The result records the sources used per leg, so the user sees when a leg relies on a small-scale
+  chart or on low-quality data.
+
+### Clearances, baselines and conditions (amends ADR-0017)
+
+- **Geometry.** Clearances are measured from the hull. The boat in the routing problem carries
+  length, beam, draft and air draft (ADR-0018).
+- **Clearance classes:** land and coastline, dangers, lit marks, unlit marks, course marks,
+  structures, traffic-scheme boundaries; plus under-keel and overhead clearance. When a feature
+  belongs to several classes, the safest applies, except that a mark that is an element of the
+  active race course uses the course-mark clearance, because the course requires rounding it.
+- **Baseline sets** are chosen only by the user: *standard*, or a named baseline such as
+  *racing*. A baseline may be less safe than *standard* within the **floors** below. In this
+  record, a baseline changes routing and route-check clearances only; alarm settings (CPA, TCPA,
+  guard zones, anchor watch) are not affected by baselines. An active non-standard baseline is
+  always shown and expires at a user-set end time or at restart, whichever comes first.
+- **Condition sets** (*night*, *reduced visibility*, *heavy weather*, *short-handed*) are
+  partial: each lists only the settings it changes. The effective value of a setting is the
+  safest among the active baseline and the active condition sets that list it. Conditions can
+  therefore only add safety, by construction. Example: a day race may round course marks at 1 m
+  from the hull; a *night* set listing unlit-mark clearance 0.5 NM keeps routes 0.5 NM from unlit
+  marks that are not course marks, and may also list a larger course-mark clearance for night
+  racing.
+- **Floors** are engine constants per setting, in its safe direction: a minimum for
+  larger-is-safer settings, a maximum for smaller-is-safer ones. No user, set, plugin or AI can
+  change them. A baseline outside a floor is rejected when saved. Floors are greater than zero.
+- **Course-mark clearance below position accuracy.** When the course-mark clearance is smaller
+  than the combined uncertainty of the boat's position and the mark's position, the rounding is
+  marked as visual: the route shapes the rounding, and the engine does not claim it is checked.
+- **Heavy weather** is a condition from measured or forecast wind and sea state above user
+  thresholds, with hysteresis. A forecast past its horizon counts as heavy weather present.
+
+### Conditions per leg (amends ADR-0018)
+
+The routing problem carries the baseline, all condition sets and the user's assumptions
+(visibility, crew mode by time). Conditions are evaluated per leg at the time the boat would be
+there: darkness from position and time, heavy weather from the forecast along the leg. Each leg
+is searched and checked under its own effective settings.
+
+### One search, several kinds of moves
+
+The router (`route`, a core crate) runs one time-dependent search from start to goal with:
+
+- **Mesh moves** in constrained water: edges of the navigable mesh (marinas, channels, straits,
+  island passages). Fairways, recommended tracks and traffic lanes are preferred edges. Channel
+  gates are inferred from pairs of lateral marks facing each other across a channel, using the
+  mark category and the direction of buoyage; unpaired marks remain hazards with their
+  clearance. Upwind mesh edges are costed by tacking within the available width using the polars
+  and tack costs (ADR-0015), or by motoring where the problem allows it.
+- **Isochrone moves** in open water: fans of headings from the performance model.
+- **Wait moves:** holding position (motoring or hove-to where the problem allows it) or anchoring
+  where permitted, to wait for tide, current, a bridge opening or weather.
+- **Portals** where constrained water opens up (harbour mouths, strait ends, a channel's last
+  gate). The search chooses the portal and when it is reached; there is no fixed seam.
+
+### Resolution chosen by the router
+
+- **Time step** at each front point is the largest step that respects all of:
+  `(distance to nearest hazard − its clearance) / maximum speed over ground`, where speed over
+  ground includes current; the step allowed by how fast wind, waves and current change along the
+  way; the time step of the forecast in use; and a minimum step. Seconds near rocks, hours
+  mid-ocean. Safety does not depend on this rule (see the leg check below); it controls accuracy
+  and speed.
+- **Headings** always include the angles that matter for the boat (best upwind and downwind VMG,
+  tack and gybe angles, sail crossovers), plus extra headings where the front curves sharply.
+- **Pruning:** a front point is discarded only if another point with the same next course element
+  and the same sail configuration reaches the same sector earlier. Sectors are narrow near the
+  start and near hazards, wide offshore.
+- **Accuracy target.** The problem states a target for arrival time as an absolute and a relative
+  bound; the larger of the two applies (for example 10 minutes or 0.5 %). The router compares one
+  step with two half steps where results are uncertain and refines there. This controls time-step
+  error; the overall accuracy is an estimate, reported with the result and verified on the
+  reference cases (SPEC-0003). There is no user setting for time step or heading increment.
+
+### Leg checks that do not depend on step size
+
+- **Hazard distance fields** are built when charts are compiled: signed distance to the nearest
+  hazard, per clearance class, and for depth at a fixed series of depth thresholds (a place is
+  tested against the deepest threshold not deeper than the required depth, rounding towards
+  shallower). Stored distances are reduced by the field's own resolution error, so they never
+  over-state clearance.
+- Every leg is tested as a whole segment against these fields and the dynamic hazard index,
+  never only at its end point. A leg that comes within a clearance is split and retried, so a
+  large step can cost accuracy but cannot cross land, a shoal or an obstruction.
+- After the search, local optimisation in a corridor removes grid artefacts, then the full engine
+  route check runs.
 
 ### Race courses
 
 - A routing problem may contain a **course**: an ordered list of elements, each one of
-  - a **mark** to leave to port or to starboard (rounding or passing),
+  - a **mark** to leave to port or to starboard,
   - a **gate** of two marks to pass between, optionally in a given direction,
   - a **line** (start or finish) to cross in a given direction,
   - a **keep-out area**.
-- Course marks are positions given by the race (race committee or sailing instructions),
-  optionally linked to a charted mark; the given position wins when they differ.
-- The side is a topological constraint. Each mark adds a virtual barrier on the forbidden side,
-  and the search state carries the index of the next course element, so a route cannot satisfy
-  the course by passing a mark on the wrong side or out of order.
+- Course marks are positions given by the race, optionally linked to a charted mark; the given
+  position wins when they differ. The same mark may appear several times in a course.
+- **Rounding side** is a topological constraint. While an element is next, its mark carries a
+  virtual barrier: a ray from the mark on the side the boat must not pass, pointing away from the
+  course (bisecting the incoming and outgoing legs of the course at that mark). The search state
+  carries the index of the next element, and pruning keeps that index separate, so a route cannot
+  pass a mark on the wrong side or out of order.
 
-### Margins per feature class (amends ADR-0017)
+### Where the code lives
 
-- Safety settings include a **clearance per feature class**: land and coastline, dangers, lit
-  marks, unlit marks, course marks, structures, traffic-scheme boundaries; plus under-keel and
-  overhead clearance. Example: racing by day may allow about 1 m to course marks; night in heavy
-  weather may require 0.5 NM from unlit marks.
-- ADR-0017 is amended to distinguish two kinds of sets:
-  - **Baseline sets** are chosen by the user: *standard*, or a named baseline such as *racing*.
-    A baseline may be less safe than *standard*, only within floors defined per setting (never
-    zero, never below the data-quality margins), only by explicit user selection, never by a
-    condition, AI, plugin or CEL rule. An active non-standard baseline is always shown.
-  - **Condition sets** (*night*, *reduced visibility*, *heavy weather*, *short-handed*) are
-    switched on by conditions as ADR-0017 describes and can only make values safer. They apply on
-    top of the active baseline, safest value wins.
-- *Heavy weather* is a condition from measured or forecast wind and sea state above user
-  thresholds.
-
-### Conditions per leg (amends ADR-0018)
-
-- The routing problem carries the baseline set, all condition sets and the accuracy target.
-- Conditions are evaluated per leg at the time the boat would be there: darkness from position
-  and time, heavy weather from the forecast along the leg, visibility and crew mode from the
-  user's assumptions. Each leg is checked against the margins that would be active on it.
+- The routing index (mesh, portals, gates, distance fields, feature index, coverage and quality)
+  is defined and built by pure code in the `chart` core crate. `chart-compiler` calls it when
+  compiling; tests call it directly on hand-built features.
 
 ## Consequences
 
-- The chart compiler writes a routing index next to the display tiles: the navigable mesh with
-  portals and gates, hazard distance fields per class and per usage band, a feature index with
-  the attributes above, and coverage and quality polygons. Recompiling charts rebuilds it.
-- Routes are deterministic for a given problem and data, and their accuracy is measured against
-  reference solutions (SPEC-0003).
+- The chart compiler writes the routing index next to the display tiles; recompiling charts
+  rebuilds it.
+- Routes are deterministic for a given problem and data.
 - The first coastal and weather routing milestones (beta 1) implement this design directly;
   there is no interim fixed-step router.
+- Budgets: `[routing]` in `goals/budgets.toml` already sets coastal (1.0 s on Pi 5) and weather
+  (30 s on Pi 5, 5 s on a laptop) solve times; dock-to-dock routes need their own entry.
 
 ## Open
 
-- Solve-time budgets per device profile and route class, for a maintainer to add to
-  `goals/budgets.toml`.
-- Floors for baseline sets (per setting), to be set with sailors before beta 1.
-- Datum handling for vertical clearances per producer.
+- Budget for dock-to-dock routes, for a maintainer to add to `goals/budgets.toml`.
+- Floor values per setting, and default clearances per class, set with sailors before beta 1.
+- Datum separation sources per producer for vertical clearances.
+- The scale band required for constrained water, and the distance that counts as "near hazards".
 
 ## Revisit when
 
