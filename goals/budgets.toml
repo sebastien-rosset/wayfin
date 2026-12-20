@@ -1,0 +1,40 @@
+# Performance and quality budgets. Part of CHARTER.md; protected by hooks and CODEOWNERS.
+# CI benchmark jobs read this file. A merge fails if a measured value breaks its budget,
+# or regresses by more than `regression_tolerance` against main.
+
+regression_tolerance = 0.05
+
+[render]
+target_fps_pi5_1080p = 60
+frame_time_p99_ms_pi5 = 16.7
+target_fps_desktop = 120
+touch_to_photon_frames = 1
+
+[startup]
+cold_start_to_live_chart_s_pi5 = 3.0
+
+[memory]
+resident_mb_max = 500
+reference_load = "2000 ENC cells, 200 AIS targets"
+
+[power]
+idle_cpu_percent_max_pi5 = 10
+
+[timeline]
+scrub_fps_min_pi5 = 30
+reference_load = "7-day 0.25 degree forecast over an ocean passage, wind particles on"
+
+[routing]
+coastal_route_s_max_pi5 = 1.0
+coastal_reference = "30 NM harbour to harbour, tide-aware, route-checked"
+weather_route_s_max_pi5 = 30.0
+weather_route_s_max_laptop = 5.0
+weather_reference = "2,500 NM passage, 7-day forecast"
+departure_window_s_max_pi5 = 300.0
+
+[portrayal]
+conformance_pass_rate_min_alpha = 0.90
+test_data = ["IHO S-164", "IHO S-64:100"]
+
+[testing]
+mutation_score_min_core = 0.70

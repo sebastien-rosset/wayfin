@@ -1,0 +1,16 @@
+[package]
+name = "chart-compiler"
+description = "Chart compiler: turns S-57, S-101, S-63, BSB and MBTiles into the compiled chart store. The only crate allowed to use GDAL."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+chart.workspace = true

@@ -1,0 +1,3 @@
+# Crates allowed to opt out of the workspace `unsafe_code = "deny"` lint, one name per line.
+# Each entry needs a decision record; every unsafe block needs a `// SAFETY:` comment.
+# Empty for now. Likely candidates later: chart (GPU interop), plugin-host (shared memory).

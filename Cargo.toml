@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MPL-2.0"
+repository = "https://github.com/sebastien-rosset/rhumb"
+publish = false
+
+# Internal crates. External dependencies must be listed in tools/allowed-deps.txt
+# and justified by an accepted decision record (see adr/).
+[workspace.dependencies]
+engine-api = { path = "crates/engine-api" }
+navcore = { path = "crates/navcore" }
+ingest = { path = "crates/ingest" }
+chart = { path = "crates/chart" }
+envstore = { path = "crates/envstore" }
+route = { path = "crates/route" }
+engine = { path = "crates/engine" }
+
+[workspace.lints.rust]
+# Denied everywhere; only crates listed in tools/unsafe-allowlist.txt may opt out.
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "warn"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,57 @@
+# Rhumb
+
+> **Working name.** The project name appears only in this title, the GitHub repository name and
+> the `repository` URL in `Cargo.toml`. Code, crates, binaries and docs use neutral names, so a
+> rename touches those three places. Please keep it that way (see `CLAUDE.md`).
+
+A modern, offline-first marine navigation engine and chartplotter: a ground-up redesign of
+[OpenCPN](https://opencpn.org) on a Rust engine with a GPU chart renderer, built-in weather and
+coastal routing, customisable dashboards and a touch-first UI.
+
+**Status:** pre-alpha. The repository currently holds the guardrails (charter, decision records,
+specs, CI and Claude Code configuration) and one worked example of the test-first workflow
+(`crates/ingest/src/nmea0183.rs`).
+
+## Start here
+
+| File | What it is |
+| --- | --- |
+| [`CHARTER.md`](CHARTER.md) | What the product is, for whom, the quality bar and the non-goals. The fixed goal. |
+| [`docs/plan.md`](docs/plan.md) | The 12-month technical plan (architecture, choices, roadmap). |
+| [`adr/`](adr/README.md) | Architecture decision records. Accepted records are binding. |
+| [`specs/`](specs/) | One spec per feature, with acceptance criteria and its tests. |
+| [`goals/budgets.toml`](goals/budgets.toml) | Machine-readable performance and quality budgets enforced by CI. |
+| [`CLAUDE.md`](CLAUDE.md) | How Claude Code (and humans) work in this repository. |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Workflow, definition of done, sign-off. |
+
+## Workspace
+
+| Crate | Role |
+| --- | --- |
+| `engine-api` | Public engine API used by heads, plugins and remote clients. Depends on nothing internal. |
+| `navcore` | Live data store, navigation state, alert manager. |
+| `ingest` | NMEA 0183, NMEA 2000 and Signal K input and output. |
+| `chart` | Compiled chart store, S-52 / S-101 portrayal, wgpu renderer. |
+| `envstore` | Environment store and timeline engine. |
+| `route` | Route check, look-ahead, coastal and weather routing. |
+| `engine` | Assembles the engine; headless engine binary. |
+| `chart-compiler` | Chart compiler (the only crate allowed to use GDAL). |
+| `plugin-host` | WebAssembly plugin host process. |
+| `head` | Native UI application (toolkit pending ADR-0004). |
+
+Dependency rules between crates are enforced by `tools/check-deps.py` in CI.
+
+## Build and test
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all
+python3 tools/check-deps.py
+```
+
+The toolchain is pinned in `rust-toolchain.toml`. Claude Code hooks need `jq` installed.
+
+## Licence
+
+[Mozilla Public License 2.0](LICENSE). See [ADR-0001](adr/0001-licence-mpl-2.0.md).

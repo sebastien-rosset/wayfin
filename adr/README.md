@@ -1,0 +1,21 @@
+# Architecture decision records
+
+**Accepted** records are binding and protected: change them only by writing a new record that
+supersedes them. **Proposed** records are the working assumption: follow them, and ask before
+deviating. Full context for each is in `docs/plan.md`.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-licence-mpl-2.0.md) | Licence: MPL-2.0 | Accepted |
+| [0002](0002-core-language-rust.md) | Core language: Rust | Proposed |
+| [0003](0003-engine-head-split.md) | Headless engine plus thin heads | Proposed |
+| [0004](0004-ui-toolkit.md) | UI toolkit: Slint, pending bake-off | Proposed |
+| [0005](0005-plugin-interface.md) | Plugins: WASI 0.3 components in a separate host process | Proposed |
+| [0006](0006-chart-store.md) | Compiled chart store in SQLite | Proposed |
+| [0007](0007-environment-store.md) | Environment store and time model | Proposed |
+| [0008](0008-expression-language.md) | CEL for derived values and alarm rules | Proposed |
+| [0009](0009-compute-profiles.md) | Compute profiles and CPU-reference compute | Proposed |
+| [0010](0010-wasmtime-release-line.md) | Wasmtime release line and patching | Proposed |
+| [0011](0011-portrayal-engine.md) | One portrayal engine for S-57 and S-101 | Proposed |
+| [0012](0012-gpu-layer-wgpu.md) | GPU layer: wgpu | Proposed |
+| [0013](0013-data-model-signal-k.md) | Internal data model: Signal K paths, SI units | Proposed |
