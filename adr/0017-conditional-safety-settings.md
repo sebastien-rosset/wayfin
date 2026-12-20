@@ -28,17 +28,24 @@ Option 3.
 - Each safety setting declares its **safe direction**: larger is safer (safety depth, safety
   contour, CPA, TCPA, route-check clearance, guard-zone radius) or smaller is safer (anchor drag
   radius, maximum wave height and maximum true wind for routing, alarm delays).
-- Settings are grouped in **sets**: *standard* plus named sets such as *night*, *reduced
-  visibility*, *short-handed*. Every value in a non-standard set must be at least as safe as the
-  *standard* value in that setting's safe direction; a set that is less safe on any value is
-  rejected when saved.
-- When several sets are active, each setting takes the **safest** value among them, in its safe
-  direction.
+- Settings are grouped in **sets** of two kinds (ADR-0020):
+  - **Baseline sets**, chosen only by the user: *standard*, or a named baseline such as
+    *racing*. One baseline is active. A baseline may be less safe than *standard* only within
+    the floor defined for each setting; an active non-standard baseline is always shown.
+  - **Condition sets** such as *night*, *reduced visibility*, *heavy weather*, *short-handed*.
+    Every value in a condition set must be at least as safe as the *standard* value in that
+    setting's safe direction; a less safe condition set is rejected when saved.
+- Settings include clearances per chart feature class (land, dangers, lit marks, unlit marks,
+  course marks, structures, traffic-scheme boundaries) and under-keel and overhead clearance.
+- Each setting's effective value is the **safest** among the active baseline and all active
+  condition sets, in its safe direction.
 
 ### Conditions
 
-- Conditions switch sets on: darkness (sun position from the fix and UTC time, with the
-  twilight choice), visibility (manual, or from a sensor), crew mode (manual).
+- Conditions switch condition sets on: darkness (sun position from the fix and UTC time, with
+  the twilight choice), visibility (manual, or from a sensor), crew mode (manual), heavy weather
+  (measured or forecast wind and sea above user thresholds). Conditions never change the
+  baseline.
 - **Fail safe:** if darkness cannot be computed (no valid position or no valid clock), the night
   set is on. A condition whose input is stale counts as present, not absent.
 - **Only the user or engine code may switch a set off.** Conditions from AI models, plugins or
@@ -58,7 +65,8 @@ Option 3.
 ## Consequences
 
 - Property tests: for any combination of sets and any setting, the effective value is at least
-  as safe as *standard* and as each active set; saving a less safe set fails; unknown darkness
+  as safe as the active baseline and as each active condition set, and never less safe than the
+  setting's floor; saving a less safe set fails; unknown darkness
   activates *night*; an AI or plugin source can never make an effective value less safe.
 - Alarms, route check, portrayal and routing are tested once per set and per transition.
 

@@ -30,9 +30,13 @@ Option 2. The router, in the `route` core crate, is a pure function of a **routi
 - Chart data: the compiled chart set and its version.
 - **Safety configuration**, not one set: all settings sets with the conditions that select them
   (ADR-0017), plus assumptions for conditions the router cannot compute ahead (expected
-  visibility, crew mode by time). Darkness is computed per leg from position and time, so legs at
-  night are checked against the night set.
+  visibility, crew mode by time). Conditions are evaluated per leg at the time the boat would be
+  there (darkness from position and time, heavy weather from the forecast), so each leg is
+  checked against the margins active on it (ADR-0020).
 - Hard limits, soft cost terms with weights, allowed configurations (sails, motoring rules).
+- An **accuracy target** for arrival time; the router chooses its own resolution (ADR-0020).
+- Optionally a **race course**: marks with the side to leave them on, gates, lines and keep-out
+  areas, in order (ADR-0020).
 
 ### Who builds it
 
