@@ -9,3 +9,39 @@ Live data uses Signal K paths and SI units internally. Every value carries its s
 and quality. Each path may have several sources with a priority order and staleness timeout;
 failover raises a caution. The engine is a Signal K client and serves v2 Course and Resources
 endpoints. Conversion to display units happens only in heads.
+
+## Additions (2026-12-20)
+
+- **Vessel contexts.** Every value belongs to a vessel context, as in Signal K; `self` is one of
+  them. Nothing in navcore assumes a single boat, so other boats' telemetry and targets fit the
+  same model (#17, #19).
+- **Sensor geometry.** Each sensor has a mounting position on the boat. Navcore can give the
+  position of any reference point (bow, stern, centre of gravity) from antenna offsets and
+  heading, at the sensor's full rate (#12).
+- **Raw, calibrated and derived.** A value is raw (as decoded from the input), calibrated (after
+  an explicit, versioned calibration stage) or derived (computed from other values). The latest
+  raw value of each path stays visible next to the calibrated one, and every input is recorded as
+  received (ADR-0016), so raw data can always be recovered. Calibrated values record the
+  calibration version (#15). A calibration is a proposal the user accepts, never applied
+  automatically.
+- **Sparse targets.** Targets from low-rate sources (satellite race trackers) keep per-source
+  accuracy and fix time. Their age is always shown; extrapolated positions are marked as
+  extrapolated and never shown as live (#19).
+
+### Outputs to the boat's networks (#18)
+
+Values the engine sends on NMEA 2000, NMEA 0183 or Signal K can reach helm displays and the
+autopilot, so they follow these rules:
+
+1. **Only engine-computed values** may be output: values computed by engine code from sensor
+   data, routes and the performance model. Values produced by AI models, language models or
+   plugins are never output, and neither is anything derived from them.
+2. **Autopilot-relevant outputs** (heading, wind, cross-track error, bearing and distance to
+   waypoint, the active leg: APB, RMB and their NMEA 2000 equivalents) are off by default, need
+   explicit user enablement per output, and share the autopilot output watchdog.
+3. **Own identity.** Outputs use the engine's own source address and device identity, never one
+   that impersonates a sensor.
+4. **Stale inputs stop outputs.** When an input to an output goes stale, the output stops; the
+   last value is never repeated. A stopped output raises a caution.
+5. Rate limits apply per output. Vendor-specific messages plug in behind the same path and the
+   same rules.
