@@ -3,7 +3,8 @@
 - **Status:** Proposed
 - **Date:** 2026-12-20
 - **Decider:** product owner
-- **Amends:** ADR-0006, ADR-0017, ADR-0018 (all Proposed). Replaces the raster mask and the fixed
+- **Amends:** ADR-0006, ADR-0017, ADR-0018 (all Proposed). Settings come from routing profiles
+  (ADR-0021). Replaces the raster mask and the fixed
   coastal seam described in `docs/plan.md`.
 
 ## Context
@@ -38,12 +39,12 @@ Option 3. Safety rules come first in this record; the search design follows.
 - **Every route is checked by the engine** before it is shown as valid, whatever produced it
   (this router, a plugin optimiser, an offloaded solve, a route the user drew): a vector route
   check of each leg against the chart features below, under the effective settings of that leg.
-- **Validity names its assumptions:** the baseline set and the condition sets used per leg, and
-  the chart sources per leg. A route checked under one baseline and activated under another is
-  checked again.
+- **Validity names its assumptions:** the routing profile version and the condition sets used per
+  leg, and the chart sources per leg. Activating a route re-checks it if its profile, the charts
+  or the water-level data changed since it was checked.
 - **Inputs from non-user sources only tighten.** Hard limits and settings in a routing problem
   that come from AI models, language models, plugins or CEL rules can only make the effective
-  settings safer. A non-standard baseline in a problem must come from a recorded user selection.
+  settings safer. The profile in a problem must come from a recorded user selection (ADR-0021).
 - **Hard limits are never relaxed by the router** (ADR-0018).
 
 ### Chart features used in routing and in the route check
@@ -96,39 +97,34 @@ The router reads chart features, never the rendered chart.
 - The result records the sources used per leg, so the user sees when a leg relies on a small-scale
   chart or on low-quality data.
 
-### Clearances, baselines and conditions (amends ADR-0017)
+### Clearances and conditions (amends ADR-0017)
 
 - **Geometry.** Clearances are measured from the hull. The boat in the routing problem carries
   length, beam, draft and air draft (ADR-0018).
 - **Clearance classes:** land and coastline, dangers, lit marks, unlit marks, course marks,
-  structures, traffic-scheme boundaries; plus under-keel and overhead clearance. When a feature
-  belongs to several classes, the safest applies, except that a mark that is an element of the
-  active race course uses the course-mark clearance, because the course requires rounding it.
-- **Baseline sets** are chosen only by the user: *standard*, or a named baseline such as
-  *racing*. A baseline may be less safe than *standard* within the **floors** below. In this
-  record, a baseline changes routing and route-check clearances only; alarm settings (CPA, TCPA,
-  guard zones, anchor watch) are not affected by baselines. An active non-standard baseline is
-  always shown and expires at a user-set end time or at restart, whichever comes first.
-- **Condition sets** (*night*, *reduced visibility*, *heavy weather*, *short-handed*) are
-  partial: each lists only the settings it changes. The effective value of a setting is the
-  safest among the active baseline and the active condition sets that list it. Conditions can
-  therefore only add safety, by construction. Example: a day race may round course marks at 1 m
-  from the hull; a *night* set listing unlit-mark clearance 0.5 NM keeps routes 0.5 NM from unlit
-  marks that are not course marks, and may also list a larger course-mark clearance for night
-  racing.
+  structures, traffic-scheme boundaries; plus under-keel and overhead clearance. Their values come
+  from the routing profile (ADR-0021). When a feature belongs to several classes, the safest
+  applies, except that a mark that is an element of the active race course uses the course-mark
+  clearance, because the course requires rounding it.
+- **Conditions only add safety.** Each profile holds partial condition overrides (*night*,
+  *reduced visibility*, *heavy weather*, *short-handed*); the effective value is the safest among
+  the profile's value and the active overrides that list it. Example: an inshore race profile may
+  round course marks at 1 m from the hull by day, while its night override keeps 0.5 NM from unlit
+  marks that are not course marks and may set a larger course-mark clearance.
 - **Floors** are engine constants per setting, in its safe direction: a minimum for
-  larger-is-safer settings, a maximum for smaller-is-safer ones. No user, set, plugin or AI can
-  change them. A baseline outside a floor is rejected when saved. Floors are greater than zero.
+  larger-is-safer settings, a maximum for smaller-is-safer ones, greater than zero. No user,
+  profile, plugin or AI can change them; a profile outside a floor is rejected when saved.
 - **Course-mark clearance below position accuracy.** When the course-mark clearance is smaller
   than the combined uncertainty of the boat's position and the mark's position, the rounding is
   marked as visual: the route shapes the rounding, and the engine does not claim it is checked.
-- **Heavy weather** is a condition from measured or forecast wind and sea state above user
-  thresholds, with hysteresis. A forecast past its horizon counts as heavy weather present.
+- **Heavy weather** is a condition from measured or forecast wind and sea state above the
+  profile's thresholds, with hysteresis. A forecast past its horizon counts as heavy weather
+  present.
 
 ### Conditions per leg (amends ADR-0018)
 
-The routing problem carries the baseline, all condition sets and the user's assumptions
-(visibility, crew mode by time). Conditions are evaluated per leg at the time the boat would be
+The routing problem carries the profile version (with its condition overrides) and the user's
+assumptions (visibility, crew mode by time). Conditions are evaluated per leg at the time the boat would be
 there: darkness from position and time, heavy weather from the forecast along the leg. Each leg
 is searched and checked under its own effective settings.
 
@@ -214,7 +210,7 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 ## Open
 
 - Budget for dock-to-dock routes, for a maintainer to add to `goals/budgets.toml`.
-- Floor values per setting, and default clearances per class, set with sailors before beta 1.
+- Floor values per setting, set with sailors before beta 1 (template defaults: ADR-0021).
 - Datum separation sources per producer for vertical clearances.
 - The scale band required for constrained water, and the distance that counts as "near hazards".
 

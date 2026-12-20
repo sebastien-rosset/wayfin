@@ -28,15 +28,14 @@ Option 2. The router, in the `route` core crate, is a pure function of a **routi
 - Boat: performance model id and version (ADR-0015), length, beam, draft, air draft.
 - Weather selection: sources, model runs and ensemble members, as dataset ids (ADR-0007).
 - Chart data: the compiled chart set and its version.
-- **Safety configuration**, not one set: the active baseline (from a recorded user selection),
-  all condition sets with the conditions that select them (ADR-0017), plus assumptions for conditions the router cannot compute ahead (expected
+- **Routing profile** (ADR-0021): a profile version chosen by the user, with any
+  per-computation overrides the user made. It carries clearances, condition overrides, limits,
+  costs, boat use and the accuracy target. Plus assumptions for conditions the router cannot compute ahead (expected
   visibility, crew mode by time). Conditions are evaluated per leg at the time the boat would be
   there (darkness from position and time, heavy weather from the forecast), so each leg is
   checked against the margins active on it (ADR-0020).
-- Hard limits, soft cost terms with weights, allowed configurations (sails, motoring rules,
-  whether holding position or anchoring to wait is allowed). Values from AI, plugin or CEL
-  sources may only tighten limits and settings (ADR-0020).
-- An **accuracy target** for arrival time; the router chooses its own resolution (ADR-0020).
+- Values from AI, plugin or CEL sources may only tighten the profile's limits and settings
+  (ADR-0020). The router chooses its own resolution from the profile's accuracy target.
 - Optionally a **race course**: marks with the side to leave them on, gates, lines and keep-out
   areas, in order (ADR-0020).
 
@@ -50,7 +49,7 @@ Option 2. The router, in the `route` core crate, is a pure function of a **routi
 
 - A timed route, the time-to-go field (kept, so reverse isochrones and sensitivity are queries
   on it), the sail plan, the limits that were binding and where, and the full problem it answered.
-- Per leg: the chart sources used, the baseline and condition sets in effect, and any flags (low
+- Per leg: the chart sources used, the profile version and condition sets in effect, and any flags (low
   data quality, visual rounding, overridden areas). The estimated accuracy of the arrival time.
 - The route is shown as valid only after the engine route check under each leg's effective
   settings (ADR-0020).

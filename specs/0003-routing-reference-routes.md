@@ -3,7 +3,8 @@
 - **Status:** Draft (needs approval, and the choice of named real-world cases)
 - **Charter job:** Plan
 - **Owner:** product owner
-- **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020
+- **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020,
+  ADR-0021
 
 ## User story
 
@@ -36,7 +37,7 @@ Built from hand-written chart features with the routing-index builder in the `ch
 | S7 | Area covered only by zone-of-confidence D data; area covered only by a small-scale chart | Data-quality margins; minimum detail for constrained water |
 | S8 | Wind shift passing through at a known time | Resolution near weather changes |
 | S9 | Course: three marks with alternating sides, one mark rounded twice, a gate, a finish line, a keep-out area | Course constraints |
-| S10 | Same water: racing baseline by day; night and heavy-weather condition sets at night | Clearances per class and per set |
+| S10 | Same water: an inshore race profile by day; the same profile at night in heavy weather | Clearances per class and per condition |
 | S11 | Start and goal separated by land with no passage deep enough | Infeasible reported, never relaxed |
 | S12 | Passage crossing dusk, and the onset of forecast heavy weather | Conditions evaluated per leg |
 | S13 | Traffic separation scheme, a prohibited area, an unsurveyed area | Regulation and unsurveyed water |
@@ -60,8 +61,8 @@ is approved:
 
 ## Acceptance criteria
 
-Unless stated, "solved" means solved with accuracy target 10 minutes or 0.5 %, the larger
-applying.
+Unless stated, "solved" means solved with a test profile whose accuracy target is 10 minutes or
+0.5 %, the larger applying.
 
 1. **Given** S1 or S8 and an accuracy target, **when** solved, **then** the arrival time is within
    the target of the analytic optimum.
@@ -90,11 +91,11 @@ applying.
    is left on its required side, in course order, including the mark rounded twice; the gate is
    passed between its marks; the finish line is crossed in its direction; and no leg enters the
    keep-out area. **When** one mark's side is reversed, **then** that check confirms the new side.
-9. **Given** S10 by day with the racing baseline, **then** the minimum distance from the hull to
-   each course mark is at most the racing course-mark clearance plus 10 % and at least that
-   clearance, and roundings below position accuracy are marked visual. **Given** night and heavy
-   weather, **then** every unlit mark that is not a course mark is at least the night unlit-mark
-   clearance from the hull.
+9. **Given** S10 by day with the inshore race profile, **then** the minimum distance from the
+   hull to each course mark is at least the profile's course-mark clearance and at most that
+   clearance plus 10 %, and roundings below position accuracy are marked visual. **Given** the
+   same profile at night in heavy weather, **then** every unlit mark that is not a course mark is
+   at least the profile's night unlit-mark clearance from the hull.
 10. **Given** S11, **when** solved, **then** the result is "no route", naming the binding limits and
     where they bind, and no route is returned.
 11. **Given** S1, S2, S3, S8, S9 and R1 to R4, **when** the accuracy target is halved, **then** the
@@ -109,8 +110,8 @@ applying.
     lit status get the unlit clearance (or the lit one if larger); the bridge with unknown clearance
     is not passed; and with no water-level prediction, no tide credit is taken.
 15. **Given** an AI- or plugin-supplied problem field that would loosen a setting or limit, **when**
-    the problem is built, **then** the effective setting is unchanged; a problem naming a
-    non-standard baseline without a recorded user selection is rejected.
+    the problem is built, **then** the effective setting is unchanged; a problem naming a profile
+    without a recorded user selection is rejected.
 16. **Given** the same problem and data, **when** solved twice, **then** the results are identical.
 17. **Given** R1 to R4 on the Standard device profile, **then** solve time is within the
     `[routing]` budgets: coastal cases (R2 to R4) within `coastal_route_s_max_pi5`; R1 within the
