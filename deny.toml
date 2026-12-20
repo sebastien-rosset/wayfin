@@ -27,6 +27,8 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Internal workspace crates are path dependencies without versions; they are never published.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
