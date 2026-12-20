@@ -1,6 +1,6 @@
 # SPEC-0003: Reference routes for the router
 
-- **Status:** Draft (needs approval, and the choice of named real-world cases)
+- **Status:** Approved (2026-12-20); R4 to be named before the real-world tests are written
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020,
@@ -42,6 +42,11 @@ Built from hand-written chart features with the routing-index builder in the `ch
 | S12 | Passage crossing dusk, and the onset of forecast heavy weather | Conditions evaluated per leg |
 | S13 | Traffic separation scheme, a prohibited area, an unsurveyed area | Regulation and unsurveyed water |
 | S14 | Light out of order by S-124 warning; mark with unknown lit status; bridge with unknown clearance; missing water-level prediction | Fail-safe defaults |
+| S15 | Traffic separation scheme across the direct line, with a route around it possible | COLREGs Rule 10 crossing; profile choice to avoid |
+| S16 | Strait where a strong current opposes the wind, with an alternative route | Comfort and sea-state costs |
+| S17 | Calm band between two breezes | Motoring rules from the profile |
+| S18 | Landfall reachable before or after dark depending on the route | Daylight landfall preference |
+| S19 | Same problem with a very short solve-time limit | Time limit: best checked route, flagged |
 
 **Reference solutions** for S1 and S8 are analytic. For S2 to S14 the checks are properties
 (safety, constraints, convergence, determinism), not a stored arrival time.
@@ -49,15 +54,15 @@ Built from hand-written chart features with the routing-index builder in the `ch
 ### Real-world cases (in `crates/engine/tests/`, nightly)
 
 Public data (NOAA ENC; S-102, S-104 and S-111 where published), downloaded by a script and
-compiled by the chart compiler, so they run where compiler and router meet. Named when this spec
-is approved:
+compiled by the chart compiler, so they run where compiler and router meet:
 
 | Id | Case |
 | --- | --- |
-| R1 | Marina berth to an ocean destination berth, including both marina channels |
-| R2 | Narrow strait with tidal current stronger than boat speed at times |
-| R3 | Island chain with narrow passes |
-| R4 | Coastal leg under a bridge with charted vertical clearance |
+| R1 | A San Francisco Bay marina to Kaneohe Bay, Hawaii (the Pacific Cup finish), berth to berth, out through the Golden Gate and the San Francisco traffic separation scheme |
+| R2 | The Golden Gate on a strong ebb |
+| R3 | The San Juan Islands, through narrow passes with strong currents |
+| R4 | A coastal leg under a bridge whose clearance matters for the user's boat (to be named) |
+| R5 | Brisbane Marina, San Francisco Bay, to an anchorage in Drakes Bay: the length of the bay, the Golden Gate, the coast past Point Reyes, arrival at anchor |
 
 ## Acceptance criteria
 
@@ -98,7 +103,7 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
    at least the profile's night unlit-mark clearance from the hull.
 10. **Given** S11, **when** solved, **then** the result is "no route", naming the binding limits and
     where they bind, and no route is returned.
-11. **Given** S1, S2, S3, S8, S9 and R1 to R4, **when** the accuracy target is halved, **then** the
+11. **Given** S1, S2, S3, S8, S9 and R1 to R5, **when** the accuracy target is halved, **then** the
     arrival time changes by less than the original target.
 12. **Given** S12, **when** solved, **then** legs before dusk use the day effective settings and
     legs after use the night ones; legs in forecast heavy weather use the heavy-weather set; the
@@ -113,9 +118,26 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     the problem is built, **then** the effective setting is unchanged; a problem naming a profile
     without a recorded user selection is rejected.
 16. **Given** the same problem and data, **when** solved twice, **then** the results are identical.
-17. **Given** R1 to R4 on the Standard device profile, **then** solve time is within the
-    `[routing]` budgets: coastal cases (R2 to R4) within `coastal_route_s_max_pi5`; R1 within the
-    dock-to-dock budget once a maintainer adds it.
+17. **Given** R2 to R5 on the Standard device profile, **then** solve time is within
+    `coastal_route_s_max_pi5`; **given** R1, within the dock-to-dock budget once a maintainer adds
+    it to `goals/budgets.toml`.
+18. **Given** S15, **when** solved with a profile that allows crossing, **then** the route uses no
+    lane against its direction, enters the separation zone only where it crosses, and while
+    crossing a lane keeps a heading within the profile's tolerance of perpendicular to the
+    direction of traffic; **when** solved with a profile that avoids schemes, **then** the route
+    goes around it.
+19. **Given** S16 and S17, **when** solved with a comfort-weighted profile, **then** the route takes
+    the alternative to the wind-against-current strait; **and** in the calm band the boat motors
+    exactly when the profile's motoring rule says so, within its fuel limit.
+20. **Given** S18 and a profile preferring daylight landfall, **then** the route arrives in
+    daylight if a route within the profile's limits does; otherwise the result says landfall is
+    after dark.
+21. **Given** S19, **then** a result is returned within the profile's time limit plus 10 %; it is
+    either a route that passes criterion 2's checks, flagged with its estimated accuracy when the
+    target was not met, or "no checked route found in time". Never an unchecked route.
+22. **Given** R5, **when** solved, **then** the route ends at the anchorage inside the anchoring
+    restrictions and depth limits for anchoring, and uses no traffic lane against
+    its direction.
 
 ## Design
 
@@ -123,9 +145,9 @@ No UI in this spec. Results are checked as data.
 
 ## Budgets
 
-`[routing]` in `goals/budgets.toml`: `coastal_route_s_max_pi5` (1.0 s) and
-`weather_route_s_max_pi5` (30 s) apply now; a dock-to-dock entry is needed for R1 (ADR-0020,
-Open).
+`[routing]` in `goals/budgets.toml`: `coastal_route_s_max_pi5` (1.0 s) applies to R2 to R5
+(R5 is close to its 30 NM reference); a dock-to-dock entry is needed for R1 (ADR-0020, Open).
+These are engine performance targets; each profile's own solve-time limit is a user setting.
 
 ## Tests
 
@@ -148,6 +170,11 @@ Open).
 | 15 | `crates/route/tests/problem.rs::non_user_sources_only_tighten` | property |
 | 16 | `crates/route/tests/reference.rs::deterministic` | property |
 | 17 | `crates/engine/benches/reference_routes.rs` | benchmark, nightly |
+| 18 | `crates/route/tests/reference.rs::traffic_separation_rule_10` | unit |
+| 19 | `crates/route/tests/reference.rs::comfort_and_motoring` | unit |
+| 20 | `crates/route/tests/reference.rs::daylight_landfall` | unit |
+| 21 | `crates/route/tests/reference.rs::time_limit_returns_checked_route` | unit |
+| 22 | `crates/engine/tests/reference_routes.rs::brisbane_to_drakes_bay` | nightly |
 
 ## Out of scope
 

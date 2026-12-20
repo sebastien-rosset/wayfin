@@ -68,8 +68,14 @@ The router reads chart features, never the rendered chart.
 - **Marks and lights.** Buoys and beacons with their category, and whether they are lit. A mark
   whose lit status is unknown uses the safer of the lit and unlit clearances. A navigational
   warning that a light is out of order (S-124) overrides the chart.
-- **Regulation.** Traffic separation schemes with their direction, restricted and prohibited
-  areas, anchoring and fishing restrictions, cautions, and S-122 protected areas when available.
+- **Regulation.** Restricted and prohibited areas, anchoring and fishing restrictions, cautions,
+  and S-122 protected areas when available.
+- **Traffic separation schemes (COLREGs Rule 10).** The rule is an engine constraint, never
+  switched off by a profile: lanes are used only in their direction of traffic; separation zones
+  are not entered except to cross or in an emergency; a lane is crossed on a heading as nearly as
+  practicable at right angles to the direction of traffic. The profile (ADR-0021) sets the
+  crossing tolerance (maximum deviation of heading from perpendicular, within an engine floor),
+  and whether to avoid schemes altogether when a route around them exists.
 - **Dynamic hazards** (not in the compiled charts): race course marks and keep-out areas,
   user exclusion zones, S-124 warnings including new dangers, S-122 areas. They are held in a
   dynamic hazard index and checked during the search, not only in the final route check.
@@ -162,6 +168,14 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
   step with two half steps where results are uncertain and refines there. This controls time-step
   error; the overall accuracy is an estimate, reported with the result and verified on the
   reference cases (SPEC-0003). There is no user setting for time step or heading increment.
+- **Time limit.** The profile also sets a solve-time limit. If the limit is reached before the
+  accuracy target, the router returns the best route found, with its estimated accuracy and a
+  flag that the target was not met. Safety never depends on the limit: the returned route has
+  passed the same leg checks and the full engine route check. If no route that passes the checks
+  has been found within the limit, the result says so; it never returns an unchecked route.
+- The time limit is the user's choice per profile. The solve-time budgets in
+  `goals/budgets.toml` are the engine's own performance targets on reference cases, checked in
+  CI.
 
 ### Leg checks that do not depend on step size
 
