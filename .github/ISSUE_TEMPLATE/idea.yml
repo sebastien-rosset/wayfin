@@ -1,0 +1,36 @@
+name: Idea
+description: Capture a feature idea. It is triaged, not specified; feature work starts from a spec.
+title: "Idea: "
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: What should the app do, and for whom? One or two sentences is enough.
+    validations:
+      required: true
+  - type: dropdown
+    id: job
+    attributes:
+      label: Charter job
+      description: Which job does it serve? Pick all that apply.
+      multiple: true
+      options: [Plan, Navigate, Anchor, Review, Monitor, Not sure]
+    validations:
+      required: true
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Audience
+      options: [Cruising and offshore, Racing, Both]
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Where you saw it done well, data or hardware it needs, links.
+  - type: markdown
+    attributes:
+      value: >
+        Triage adds: native or plugin (plan, "Native or plugin"), what the architecture needs now
+        (label `arch-now`), and the earliest gate.
