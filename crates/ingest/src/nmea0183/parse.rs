@@ -427,6 +427,52 @@ pub struct Vwr {
     pub speed: Option<f64>,
 }
 
+/// True wind speed and angle (SPEC-0012): the wind relative to the bow, corrected for the boat's
+/// own motion through the water. Not the apparent wind of [`Vwr`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vwt {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Where the true wind comes from relative to the bow: starboard positive, port negative, in
+    /// (-π, π].
+    pub angle: Option<Angle>,
+    /// True wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Air temperature (SPEC-0012). Not the water temperature of [`Mtw`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mta {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Temperature in kelvin.
+    pub temperature: Option<f64>,
+}
+
+/// Meteorological composite (SPEC-0012). Every value is read on its own; the absolute humidity is
+/// checked and not returned (SPEC-0012 Decision 4).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mda {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Barometric pressure in pascal.
+    pub pressure: Option<f64>,
+    /// Air temperature in kelvin.
+    pub air_temperature: Option<f64>,
+    /// Water temperature in kelvin.
+    pub water_temperature: Option<f64>,
+    /// Relative humidity as a ratio from 0 to 1.
+    pub relative_humidity: Option<f64>,
+    /// Dew point in kelvin.
+    pub dew_point: Option<f64>,
+    /// Direction the wind comes from, true, in [0, 2π).
+    pub wind_direction_true: Option<Angle>,
+    /// Direction the wind comes from, magnetic, in [0, 2π).
+    pub wind_direction_magnetic: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub wind_speed: Option<f64>,
+}
+
 /// Water temperature.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mtw {
@@ -711,6 +757,12 @@ pub enum Sentence {
     Gst(Gst),
     /// OSD.
     Osd(Osd),
+    /// MDA.
+    Mda(Mda),
+    /// MTA.
+    Mta(Mta),
+    /// VWT.
+    Vwt(Vwt),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -745,6 +797,9 @@ impl Sentence {
             Sentence::Gsa(_) => "GSA",
             Sentence::Gst(_) => "GST",
             Sentence::Osd(_) => "OSD",
+            Sentence::Mda(_) => "MDA",
+            Sentence::Mta(_) => "MTA",
+            Sentence::Vwt(_) => "VWT",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -778,6 +833,9 @@ impl Sentence {
             Sentence::Gsa(x) => x.talker.as_str(),
             Sentence::Gst(x) => x.talker.as_str(),
             Sentence::Osd(x) => x.talker.as_str(),
+            Sentence::Mda(x) => x.talker.as_str(),
+            Sentence::Mta(x) => x.talker.as_str(),
+            Sentence::Vwt(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -868,6 +926,10 @@ pub enum Field {
     Set,
     /// OSD drift.
     Drift,
+    /// MDA barometric pressure.
+    Pressure,
+    /// MDA humidity.
+    Humidity,
     /// Age of differential data.
     DifferentialAge,
     /// Differential reference station ID.
@@ -901,6 +963,8 @@ pub enum ParseError {
     InvalidTime,
     /// A VTG whose knots and km/h speeds differ by more than 0.1 kn.
     InconsistentSpeed,
+    /// An MDA whose two pressures differ by more than their printed precision allows.
+    InconsistentPressure,
     /// A mode or status indicator that is too long or is not made of the letters it may hold.
     InvalidIndicator(Field),
     /// A ZDA local zone that is malformed, out of range or only half there.
@@ -1167,6 +1231,36 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 9,
         max_fields: 9,
         decode: decode_osd,
+    },
+    SupportedSentence {
+        sentence_type: "MDA",
+        absent_cases: &[
+            "pressure",
+            "air_temperature",
+            "water_temperature",
+            "relative_humidity",
+            "dew_point",
+            "wind_direction_true",
+            "wind_direction_magnetic",
+            "wind_speed",
+        ],
+        min_fields: 20,
+        max_fields: 20,
+        decode: decode_mda,
+    },
+    SupportedSentence {
+        sentence_type: "MTA",
+        absent_cases: &["temperature"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_mta,
+    },
+    SupportedSentence {
+        sentence_type: "VWT",
+        absent_cases: &["angle", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vwt,
     },
 ];
 
@@ -2343,6 +2437,41 @@ fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         speed_reference,
         set,
         drift: drift.map(|value| value * metres_per_second),
+    }))
+}
+
+/// MDA: pressure in inches of mercury and in bars, air temperature, water temperature, relative
+/// humidity, absolute humidity, dew point, wind direction true and magnetic, wind speed in knots
+/// and in metres per second (SPEC-0012).
+fn decode_mda(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    // Red phase: the decoder follows in the green commit.
+    Ok(Sentence::Mda(Mda {
+        talker,
+        pressure: None,
+        air_temperature: None,
+        water_temperature: None,
+        relative_humidity: None,
+        dew_point: None,
+        wind_direction_true: None,
+        wind_direction_magnetic: None,
+        wind_speed: None,
+    }))
+}
+
+/// MTA: air temperature, C (SPEC-0012).
+fn decode_mta(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Mta(Mta {
+        talker,
+        temperature: None,
+    }))
+}
+
+/// VWT: true wind angle 0 to 180, `L` or `R`, speed in knots, m/s and km/h (SPEC-0012).
+fn decode_vwt(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Vwt(Vwt {
+        talker,
+        angle: None,
+        speed: None,
     }))
 }
 

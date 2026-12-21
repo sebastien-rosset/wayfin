@@ -87,7 +87,10 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
     from the talker; they never panic on any input; the table test and the corpus cover each, and the
     fuzz target (ADR-0023) has an address for each.
 11. **Given** the existing tests, **then** they pass unchanged, except the fixtures that list the
-    supported sentences, which are extended; no test is weakened.
+    supported sentences, which are extended, and one change: `unsupported_and_proprietary_sentences`
+    used an MDA as its example of a standard sentence that is not in the table. MDA is supported
+    now, so the example is an XDR (`IIXDR,garbage,,,`), which stays unsupported until #115. It
+    checks what it checked before; no test is weakened.
 
 ## Decisions
 
@@ -190,7 +193,7 @@ addresses added. The names are the plan.
 | 8 | `vwt_example`, `vwt_angle_sides` | unit |
 | 9 | `vwt_speed_units` | unit |
 | 10 | `every_supported_sentence_has_examples`, `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
-| 11 | every existing test, unchanged | unit |
+| 11 | every existing test, unchanged except `unsupported_and_proprietary_sentences` (example sentence) | unit |
 
 ## Out of scope
 
