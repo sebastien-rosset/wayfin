@@ -21,6 +21,7 @@ sys.modules["s57"] = s57
 SPEC.loader.exec_module(s57)
 
 ENC_WA = ROOT / "third-party-data" / "noaa" / "enc-wa"
+TIDES = ROOT / "third-party-data" / "noaa" / "tides"
 FT, UT = bytes([s57.FT]), bytes([s57.UT])
 
 
@@ -103,6 +104,55 @@ class SnapshotTests(unittest.TestCase):
         # put the boats in the classes the spec describes (SPEC-0003 criterion 26).
         clearances = [b[3] for b in self.near(-122.645, 48.407, 0.01) if b[3]]
         self.assertTrue(clearances and max(clearances) > 26.5, clearances)
+
+
+def datums(station):
+    """{name: metres} from a station's datums file. Values are on the station datum (STND = 0)."""
+    (path,) = TIDES.glob(f"{station}-*datums.json")
+    data = json.loads(path.read_text())
+    assert data["units"] == "meters", path
+    return {d["name"]: d["value"] for d in data["datums"]}
+
+
+def predictions(station):
+    (path,) = TIDES.glob(f"{station}-*predictions-2027-*.json")
+    return json.loads(path.read_text())["predictions"]
+
+
+@unittest.skipUnless((TIDES / "FETCHED.json").is_file(), "NOAA tide snapshot not committed yet")
+class TideTests(unittest.TestCase):
+    """The predictions are metres above MLLW (`datum=MLLW` in sources.json); the datums are on the
+    station datum. A bridge clearance above mean high water at time t therefore needs
+    `MHW - MLLW` from the datums, not `MHW`. These tests pin that and the figures R4 relies on."""
+
+    @staticmethod
+    def mean_high(station):
+        v = [float(p["v"]) for p in predictions(station)]
+        highs = [v[i] for i in range(1, len(v) - 1) if v[i] > v[i - 1] and v[i] >= v[i + 1]]
+        return sum(highs) / len(highs)
+
+    def test_mean_predicted_high_water_matches_mhw_above_mllw(self):
+        for station in ["9447659", "9449880", "9414290"]:  # Everett, Friday Harbor, San Francisco
+            d = datums(station)
+            self.assertAlmostEqual(self.mean_high(station), d["MHW"] - d["MLLW"], delta=0.05, msg=station)
+
+    def test_anacortes_high_low_predictions(self):
+        p = predictions("9448794")
+        self.assertGreater(len(p), 1400)
+        self.assertEqual({x["type"] for x in p}, {"H", "L"})
+        highs = [float(x["v"]) for x in p if x["type"] == "H"]
+        self.assertTrue(2.1 < sum(highs) / len(highs) < 2.5)  # the north end's range, above MLLW
+
+    def test_sneeoosh_point_has_everetts_tidal_range_not_friday_harbors(self):
+        # Sneeoosh Point (Skagit Bay, by the south end of the Swinomish Channel) has Friday Harbor as its
+        # control station, yet its range above MLLW is Everett's (about 3.1 m), not Friday Harbor's
+        # (about 2.2 m). Anacortes, at the north end, has a smaller range again (about 2.3 m).
+        def rng(s):
+            d = datums(s)
+            return d["MHW"] - d["MLLW"]
+
+        self.assertAlmostEqual(rng("9448576"), rng("9447659"), delta=0.05)
+        self.assertGreater(rng("9448576") - rng("9449880"), 0.5)
 
 
 if __name__ == "__main__":
