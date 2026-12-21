@@ -1,6 +1,6 @@
 # SPEC-0003: Reference routes for the router
 
-- **Status:** Approved (2026-12-20); R4 to be named before the real-world tests are written
+- **Status:** Approved (2026-12-20); R4 named (2026-12-20), its data licence still to be confirmed
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020,
@@ -56,14 +56,17 @@ Built from hand-written chart features with the routing-index builder in the `ch
 ### Real-world cases (in `crates/engine/tests/`, nightly)
 
 Public data (NOAA ENC; S-102, S-104 and S-111 where published), downloaded by a script and
-compiled by the chart compiler, so they run where compiler and router meet:
+compiled by the chart compiler, so they run where compiler and router meet. R4 is French water,
+so it needs SHOM chart data and tide predictions for Auray; whether they can be used and fetched
+in a nightly test is the licensing question in issue #25. If not, R4 moves to a fixed bridge in
+NOAA data with the same three-boat structure:
 
 | Id | Case |
 | --- | --- |
 | R1 | A San Francisco Bay marina to Kaneohe Bay, Hawaii (the Pacific Cup finish), berth to berth, out through the Golden Gate and the San Francisco traffic separation scheme |
 | R2 | The Golden Gate on a strong ebb |
 | R3 | The San Juan Islands, through narrow passes with strong currents |
-| R4 | A coastal leg under a bridge whose clearance matters for the user's boat (to be named) |
+| R4 | The Pont de Kerplouz (RN165), a fixed bridge over the Rivière d'Auray in the Golfe du Morbihan: from the gulf to the Saint-Goustan quay at Auray, for three test boats that differ only in air draft (15 m, 17 m and 21 m). The bridge has a tide-dependent clearance close to a cruising mast height, and the quay has no way in except under it. Charted clearance and tide level come from the chart data, not from this spec; the indicative figures are an underside about 18.9 m above chart datum and Auray tides of about 0.7 to 4.9 m. |
 | R5 | Brisbane Marina, San Francisco Bay, to an anchorage in Drakes Bay: the length of the bay, the Golden Gate, the coast past Point Reyes, arrival at anchor |
 
 ## Acceptance criteria
@@ -148,6 +151,16 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     leaves the channel wherever the depth allows and crosses it rather than following it.
 24. **Given** S21, **when** solved, **then** no leg crosses the shoal while the forecast swell
     exceeds the profile's breaking fraction of its depth, and the shoal is usable at other times.
+25. **Given** R4 and a departure that would reach the bridge near high water on a large tide,
+    **when** solved for each of the three test boats, **then** (a) the 15 m boat reaches the quay
+    and passes under the bridge only when the independent check (criterion 2) finds
+    `charted clearance − water level ≥ air draft + overhead clearance`; (b) the 17 m boat waits
+    for, and passes in, the window around low water, and the result shows the wait and the window;
+    (c) the 21 m boat gets no route to the quay, and the result names the bridge, its charted
+    clearance and the air draft as the binding limit (criterion 10), while a route to the
+    anchorage below the bridge is still returned; and (d) with the bridge's clearance unknown, no
+    boat passes (criterion 14). The expected outcomes follow from the chart data; the test reads
+    the clearance and tide from it and fails if the data no longer put a boat in the class above.
 ## Design
 
 No UI in this spec. Results are checked as data.
@@ -186,6 +199,7 @@ These are engine performance targets; each profile's own solve-time limit is a u
 | 22 | `crates/engine/tests/reference_routes.rs::brisbane_to_drakes_bay` | nightly |
 | 23 | `crates/route/tests/reference.rs::channel_use_by_draft_and_rule_9` | unit |
 | 24 | `crates/route/tests/reference.rs::breaking_seas_on_shoals` | unit |
+| 25 | `crates/engine/tests/reference_routes.rs::bridge_by_air_draft_r4` | nightly |
 
 ## Out of scope
 
