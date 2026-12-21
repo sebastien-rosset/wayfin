@@ -17,7 +17,7 @@ Tracking issue #73 (AIS decoding) and the AIS line of #80. This spec covers mess
 18, 19, 21, 24 and 27, which carry the position, identity and size of ships, base stations and aids
 to navigation, and the MMSI classes that mark AIS-SART, man-overboard and EPIRB devices. Not part of it,
 each with an issue (Out of scope): the other message types (6 to 17, 20, 22, 23, 25, 26), with the AIS-SART
-text of type 14; the NMEA 2000 form of AIS (PGNs 129038 to 129810, #81); collision assessment (#73 says it
+text of type 14 (#147); the NMEA 2000 form of AIS (PGNs 129038 to 129810, #81); collision assessment (#73 says it
 is a separate spec).
 
 ## Scope
@@ -150,8 +150,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 1. **Where the decoding stops.** The decoder reads ten message types and reports the others as
    `Other`. Alternative: decode the binary messages (6, 8, 25, 26) too. Trade-off: each has several
    application-specific layouts; `gpsd` marks some "not verified", and a wrong layout shows a wrong value
-   to a navigator. Ten types cover about all position and identity traffic of ships, aids and base
-   stations. Recommendation: stop here and track the rest (issue linked in Out of scope). Cost if wrong:
+   to a navigator. The ten types are the position and identity reports of ships, aids and base
+   stations, which is what a chart display needs first. Recommendation: stop here and track the rest
+   (#147). Cost if wrong:
    one more variant per type, no change to what exists.
 2. **The payload is bits, the message is a separate step.** `AisAssembler` gives `AisFrame` (talker,
    own, channel, bits) and `decode(&bits)` gives the message, so a message that decodes badly is a
@@ -221,8 +222,7 @@ See the test modules: `parse/tests.rs` (sentence layer), `ais/tests.rs` (bits, m
 
 Each item links to a deferred issue; none is dropped.
 
-- Message types 6, 7, 8, 9, 10 to 17, 20, 22, 23, 25, 26, with the AIS-SART text of type 14: tracked in a
-  `deferred` issue (the number is in the pull request).
+- Message types 6 to 17, 20, 22, 23, 25 and 26, with the AIS-SART text of type 14: #147.
 - NMEA 2000 AIS PGNs: #81.
 - Collision assessment (CPA, TCPA): its own spec (#73).
 - Joining the two parts of a type 24, remembering static data by MMSI, ageing targets: the store (#69).
