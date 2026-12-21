@@ -5268,7 +5268,8 @@ fn mda_unit_letters() {
 #[test]
 fn mda_temperatures() {
     // Index, and the value that field fills.
-    let pick: [(usize, fn(&Mda) -> Option<f64>); 3] = [
+    type Value = fn(&Mda) -> Option<f64>;
+    let pick: [(usize, Value); 3] = [
         (4, |m| m.air_temperature),
         (6, |m| m.water_temperature),
         (10, |m| m.dew_point),
