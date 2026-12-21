@@ -22,7 +22,7 @@ Later groups are listed in Out of scope.
 ## Scope
 
 Extends `ingest::nmea0183::parse` with three table entries. Everything in SPEC-0005 and SPEC-0009
-(still a draft, #109) applies unchanged: framing (SPEC-0002), absent fields as `None` (criterion 4), number rules (9),
+applies unchanged: framing (SPEC-0002), absent fields as `None` (criterion 4), number rules (9),
 talker independence (11), field counts (12), panic-freedom (13), the table test (15) and the
 unit-letter rule (18); SPEC-0009 criterion 12 (a quantity given in several units must agree within
 the printed precision). A criterion below is only about what is new.
