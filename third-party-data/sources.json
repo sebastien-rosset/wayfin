@@ -1,0 +1,24 @@
+{
+  "sources": [
+    {
+      "id": "iho-s101-portrayal-catalogue",
+      "dest": "third-party-data/iho/s101-portrayal-catalogue-2.0.0",
+      "kind": "git",
+      "url": "https://github.com/iho-ohi/S-101_Portrayal-Catalogue.git",
+      "ref": "v2.0.0",
+      "commit": "b20cef5234b787bebb497e1f0c852142357f3757",
+      "subdir": "PortrayalCatalog",
+      "tree_sha256": "b875bb31541fe678a20eac118d889255902308cebc9a225122afdea33f1189a4"
+    },
+    {
+      "id": "iho-s101-test-datasets",
+      "dest": "third-party-data/iho/s101-test-datasets",
+      "kind": "git",
+      "url": "https://github.com/iho-ohi/S-101-Test-Datasets.git",
+      "ref": "main",
+      "commit": "6fbc77360695ba75db9b460b604cb865caaaa8f4",
+      "subdir": "S-101_Test_DataSets",
+      "tree_sha256": "b1944a54bbca378af6034f1555ddeb85107a6344b2f1aac292f48d374cc1c474"
+    }
+  ]
+}
