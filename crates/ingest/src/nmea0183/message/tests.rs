@@ -287,6 +287,26 @@ fn route_lost_and_inconsistent_sentences() {
     );
 }
 
+// Found by mutation testing: the route assembler's own timeout, pending count and counters.
+#[test]
+fn route_timeout_pending_and_counters() {
+    let mut a = RouteAssembler::new(Limits {
+        max_groups: 4,
+        timeout: ms(500),
+    });
+    assert_eq!(a.push(ms(0), rte("GPRTE,2,1,c,R,A")), Assembled::Pending);
+    assert_eq!(a.pending(), 1);
+    assert_eq!(a.expire(ms(500)), 0);
+    assert_eq!(a.expire(ms(501)), 1);
+    assert_eq!(a.pending(), 0);
+    assert_eq!(a.counters().expired, 1);
+    assert_eq!(
+        a.push(ms(600), rte("GPRTE,2,2,c,R,B")),
+        Assembled::Rejected(Reject::Orphan)
+    );
+    assert_eq!(a.counters().rejected, 1);
+}
+
 // --- Criterion 18 -----------------------------------------------------------------------------
 
 proptest! {
@@ -324,7 +344,7 @@ proptest! {
             } else {
                 let _ = g.push(ms(now), gsv(gsv_pool[which]));
             }
-            if now % 7 == 0 {
+            if now.is_multiple_of(7) {
                 let _ = g.expire(ms(now));
                 let _ = r.expire(ms(now));
             }

@@ -7141,10 +7141,11 @@ fn gsv_ranges() {
     assert_eq!(with(2, "x"), number(Field::Satellites));
     assert_eq!(with(2, "-1"), number(Field::Satellites));
     assert!(with(2, "255").is_ok());
-    // Id: 16 bits.
+    // Id: 0 to 999, the bound of GSA (SPEC-0011, Decision 5), so a satellite is the same in both.
+    assert_eq!(with(3, "1000"), range(Field::Satellite));
     assert_eq!(with(3, "65536"), range(Field::Satellite));
     assert_eq!(with(3, "x"), number(Field::Satellite));
-    assert!(with(3, "65535").is_ok());
+    assert!(with(3, "999").is_ok());
     // Elevation: -90 to 90.
     for bad in ["-91", "90.1", "91"] {
         assert_eq!(with(4, bad), range(Field::Elevation), "elevation {bad:?}");
