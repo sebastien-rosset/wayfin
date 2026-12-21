@@ -2071,21 +2071,21 @@ pub const SUPPORTED: &[SupportedSentence] = &[
 
 /// A proprietary sentence the decoder knows (SPEC-0018, Decision 1): `P`, the manufacturer's three
 /// letters and its own type, as the part of the address after the `P`.
-pub(crate) struct SupportedProprietary {
+#[derive(Debug, Clone, Copy)]
+pub struct SupportedProprietary {
     /// `GRMZ` for `PGRMZ`.
     pub sentence_type: &'static str,
-    /// The fields that may be empty.
+    /// The fields that may be empty, each by name (as for [`SupportedSentence`]).
     pub absent_cases: &'static [&'static str],
     /// Fewest fields.
-    pub min_fields: usize,
+    min_fields: usize,
     /// Most fields.
-    pub max_fields: usize,
-    /// The decoder.
-    pub decode: fn(&[&str]) -> Result<Sentence, ParseError>,
+    max_fields: usize,
+    decode: fn(&[&str]) -> Result<Sentence, ParseError>,
 }
 
 /// The proprietary sentences that are decoded; every other `P` sentence is `Unsupported`.
-pub(crate) const PROPRIETARY: &[SupportedProprietary] = &[
+pub const PROPRIETARY: &[SupportedProprietary] = &[
     SupportedProprietary {
         sentence_type: "GRME",
         absent_cases: &["horizontal", "vertical", "spherical"],
@@ -3489,31 +3489,30 @@ fn decode_vdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// A sentence's place in a group: a whole number 1 to 9. A sentence that cannot be placed in its
+/// A sentence's place in a group: a whole number 1 to `max`. A sentence that cannot be placed in its
 /// group is of no use, so an empty field is out of range, not absent (SPEC-0016, criterion 3).
-fn group_position(text: &str, field: Field) -> Result<u8, ParseError> {
+fn group_position(text: &str, field: Field, max: u8) -> Result<u8, ParseError> {
     match small_integer(text, field)? {
-        Some(value) if (1..=9).contains(&value) => Ok(value),
+        Some(value) if (1..=max).contains(&value) => Ok(value),
         _ => Err(ParseError::OutOfRange(field)),
     }
 }
 
-/// The total and the number of a multi-sentence message, the number no larger than the total.
-fn group_header(total: &str, number: &str) -> Result<(u8, u8), ParseError> {
-    let total = group_position(total, Field::Total)?;
-    let number = group_position(number, Field::Number)?;
+/// The total (1 to `max`) and the number of a multi-sentence message, the number no larger than the
+/// total. The most is 9 for GSV and RTE, and 99 for TXT.
+fn group_header(total: &str, number: &str, max: u8) -> Result<(u8, u8), ParseError> {
+    let total = group_position(total, Field::Total, max)?;
+    let number = group_position(number, Field::Number, max)?;
     if number > total {
         return Err(ParseError::OutOfRange(Field::Number));
     }
     Ok((total, number))
 }
 
-/// An elevation in degrees, -90 to 90 inclusive.
-fn elevation(text: &str) -> Result<Option<Angle>, ParseError> {
-    match number(text, Field::Elevation)? {
-        Some(degrees) if !(-90.0..=90.0).contains(&degrees) => {
-            Err(ParseError::OutOfRange(Field::Elevation))
-        }
+/// A signed angle in degrees, -`limit` to `limit` inclusive (an elevation, a roll, a pitch).
+fn signed_angle(text: &str, field: Field, limit: f64) -> Result<Option<Angle>, ParseError> {
+    match number(text, field)? {
+        Some(degrees) if !(-limit..=limit).contains(&degrees) => Err(ParseError::OutOfRange(field)),
         other => Ok(other.map(Angle::from_degrees)),
     }
 }
@@ -3526,7 +3525,7 @@ fn satellite_block(block: &[&str]) -> Result<Option<SatelliteInView>, ParseError
     }
     Ok(Some(SatelliteInView {
         id: satellite_id(at(block, 0))?,
-        elevation: elevation(at(block, 1))?,
+        elevation: signed_angle(at(block, 1), Field::Elevation, 90.0)?,
         azimuth: angle(at(block, 2), Field::Azimuth)?,
         snr_db: up_to(at(block, 3), Field::Snr, 99.0)?,
     }))
@@ -3552,7 +3551,7 @@ fn decode_gsv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     if extra == 2 {
         return Err(ParseError::FieldCount { found: f.len() });
     }
-    let (total_sentences, number) = group_header(at(f, 0), at(f, 1))?;
+    let (total_sentences, number) = group_header(at(f, 0), at(f, 1), 9)?;
     let satellites_in_view = small_integer(at(f, 2), Field::Satellites)?;
     let (blocks, signal) = if extra == 1 {
         rest.split_at(rest.len() - 1)
@@ -3593,7 +3592,7 @@ fn waypoint_list(entries: &[&str]) -> Result<Vec<WaypointId>, ParseError> {
 
 /// RTE: total, number, mode (`c` or `w`), route id, waypoints (SPEC-0016).
 fn decode_rte(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let (total_sentences, number) = group_header(at(f, 0), at(f, 1))?;
+    let (total_sentences, number) = group_header(at(f, 0), at(f, 1), 9)?;
     let mode = match at(f, 2) {
         "" => None,
         "c" | "C" => Some(RouteMode::Complete),
@@ -3618,8 +3617,8 @@ fn decode_r00(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// A text field of an XDR group, kept as sent; an ASCII control character is an error.
-fn transducer_text(text: &str, field: Field) -> Result<Option<String>, ParseError> {
+/// A text field kept as sent (an XDR group, a TXT, an ALR); an ASCII control character is an error.
+fn plain_text(text: &str, field: Field) -> Result<Option<String>, ParseError> {
     if text.bytes().any(|b| b.is_ascii_control()) {
         return Err(ParseError::InvalidIndicator(field));
     }
@@ -3635,43 +3634,130 @@ fn decode_xdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let mut groups = Vec::with_capacity(f.len() / 4);
     for group in f.chunks_exact(4) {
         groups.push(Transducer {
-            kind: transducer_text(at(group, 0), Field::TransducerType)?,
+            kind: plain_text(at(group, 0), Field::TransducerType)?,
             value: number(at(group, 1), Field::Value)?,
-            unit: transducer_text(at(group, 2), Field::Unit)?,
-            name: transducer_text(at(group, 3), Field::Name)?,
+            unit: plain_text(at(group, 2), Field::Unit)?,
+            name: plain_text(at(group, 3), Field::Name)?,
         });
     }
     Ok(Sentence::Xdr(Xdr { talker, groups }))
 }
 
-/// TXT: stub (SPEC-0018, red phase).
-fn decode_txt(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// An alarm number: a whole number 0 to 999 (SPEC-0018, Decision 4).
+fn alarm_number(text: &str) -> Result<Option<u16>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(Field::Alarm));
+    }
+    match text.parse::<u16>() {
+        Ok(value) if value <= 999 => Ok(Some(value)),
+        _ => Err(ParseError::OutOfRange(Field::Alarm)),
+    }
 }
 
-/// ALR: stub (SPEC-0018, red phase).
-fn decode_alr(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// An `A` or `V` field: `A` is `true`, `V` is `false`, empty is absent.
+fn a_or_v(text: &str, field: Field) -> Result<Option<bool>, ParseError> {
+    match text {
+        "" => Ok(None),
+        "A" => Ok(Some(true)),
+        "V" => Ok(Some(false)),
+        _ => Err(ParseError::InvalidIndicator(field)),
+    }
 }
 
-/// ACK: stub (SPEC-0018, red phase).
-fn decode_ack(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// TXT: total, number, text identifier, text (SPEC-0018). The text is as sent.
+fn decode_txt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let (total_sentences, number) = group_header(at(f, 0), at(f, 1), 99)?;
+    let text_id = match small_integer(at(f, 2), Field::TextId)? {
+        Some(value) if value > 99 => return Err(ParseError::OutOfRange(Field::TextId)),
+        other => other,
+    };
+    Ok(Sentence::Txt(Txt {
+        talker,
+        total_sentences,
+        number,
+        text_id,
+        text: plain_text(at(f, 3), Field::Text)?,
+    }))
 }
 
-/// PGRME: stub (SPEC-0018, red phase).
-fn decode_pgrme(_f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// ALR: time of the change, alarm number, condition, acknowledge state, text (SPEC-0018).
+fn decode_alr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Alr(Alr {
+        talker,
+        time: time(at(f, 0))?,
+        alarm: alarm_number(at(f, 1))?,
+        threshold_exceeded: a_or_v(at(f, 2), Field::Condition)?,
+        acknowledged: a_or_v(at(f, 3), Field::Acknowledge)?,
+        text: plain_text(at(f, 4), Field::Text)?,
+    }))
 }
 
-/// PGRMZ: stub (SPEC-0018, red phase).
-fn decode_pgrmz(_f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// ACK: the alarm number (SPEC-0018).
+fn decode_ack(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Ack(Ack {
+        talker,
+        alarm: alarm_number(at(f, 0))?,
+    }))
 }
 
-/// PASHR: stub (SPEC-0018, red phase).
-fn decode_pashr(_f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// PGRME: horizontal, vertical and spherical position error, each in metres with its `M`.
+fn decode_pgrme(f: &[&str]) -> Result<Sentence, ParseError> {
+    for (value, letter) in [(0, 1), (2, 3), (4, 5)] {
+        unit(at(f, value), at(f, letter), "M", Field::Error)?;
+    }
+    Ok(Sentence::Pgrme(Pgrme {
+        horizontal: non_negative(at(f, 0), Field::Error)?,
+        vertical: non_negative(at(f, 2), Field::Error)?,
+        spherical: non_negative(at(f, 4), Field::Error)?,
+    }))
+}
+
+/// PGRMZ: altitude in feet with `f`, and the fix: 1 none, 2 two-dimensional, 3 three-dimensional.
+fn decode_pgrmz(f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "f", Field::Altitude)?;
+    let fix = match at(f, 2) {
+        "" => None,
+        "1" => Some(FixDimension::NoFix),
+        "2" => Some(FixDimension::TwoD),
+        "3" => Some(FixDimension::ThreeD),
+        _ => return Err(ParseError::InvalidIndicator(Field::Mode)),
+    };
+    Ok(Sentence::Pgrmz(Pgrmz {
+        altitude: number(at(f, 0), Field::Altitude)?.map(|feet| feet * FOOT),
+        fix,
+    }))
+}
+
+/// A status flag of PASHR: one letter or digit, kept as sent.
+fn status_flag(text: &str) -> Result<Option<String>, ParseError> {
+    match text.len() {
+        0 => Ok(None),
+        1 if text.bytes().all(|b| b.is_ascii_alphanumeric()) => Ok(Some(text.to_string())),
+        _ => Err(ParseError::InvalidIndicator(Field::Status)),
+    }
+}
+
+/// PASHR: time, true heading and `T`, roll, pitch, heave, three accuracies, two status flags.
+fn decode_pashr(f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 1), at(f, 2), "T", Field::Heading)?;
+    let accuracy = |index: usize| -> Result<Option<Angle>, ParseError> {
+        Ok(non_negative(at(f, index), Field::Accuracy)?.map(Angle::from_degrees))
+    };
+    Ok(Sentence::Pashr(Pashr {
+        time: time(at(f, 0))?,
+        heading: angle(at(f, 1), Field::Heading)?,
+        roll: signed_angle(at(f, 3), Field::Roll, 180.0)?,
+        pitch: signed_angle(at(f, 4), Field::Pitch, 180.0)?,
+        heave: number(at(f, 5), Field::Heave)?,
+        roll_accuracy: accuracy(6)?,
+        pitch_accuracy: accuracy(7)?,
+        heading_accuracy: accuracy(8)?,
+        aiding: status_flag(at(f, 9))?,
+        imu: status_flag(at(f, 10))?,
+    }))
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
