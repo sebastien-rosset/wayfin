@@ -1619,6 +1619,16 @@ static CORPUS: &[Example] = &[
     ),
     ex(
         "GNS",
+        Absent("differential_age"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,,0123",
+    ),
+    ex(
+        "GNS",
+        Absent("differential_station"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,2.0,",
+    ),
+    ex(
+        "GNS",
         Absent("navigation_status"),
         "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,,,",
     ),
@@ -1695,6 +1705,8 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Gns(g), "altitude") => gns_data(g).altitude.is_none(),
         (Sentence::Gns(g), "geoid_separation") => gns_data(g).geoid_separation.is_none(),
         (Sentence::Gns(g), "navigation_status") => gns_data(g).navigation_status.is_none(),
+        (Sentence::Gns(g), "differential_age") => gns_data(g).differential_age.is_none(),
+        (Sentence::Gns(g), "differential_station") => gns_data(g).differential_station.is_none(),
         (Sentence::Zda(z), "time") => z.time.is_none(),
         (Sentence::Zda(z), "date") => z.date.is_none(),
         (Sentence::Zda(z), "local_zone") => z.local_zone_minutes.is_none(),
@@ -2300,6 +2312,8 @@ fn gns_example() {
         1e-12,
         "geoid separation",
     );
+    assert_eq!(data.differential_age, None);
+    assert_eq!(data.differential_station, None);
     assert_eq!(data.navigation_status, None);
 }
 
@@ -2476,15 +2490,60 @@ fn gns_field_count() {
 }
 
 #[test]
-fn gns_ignores_age_and_station() {
-    // Fields 10 and 11 are not decoded (#102), so whatever they hold changes nothing.
-    let reference = parse_body(GNS).expect("GNS");
-    for (age, station) in [("2.0", "0123"), ("zz", "!!"), ("-1", "x y"), ("", "")] {
+fn gns_differential_age_and_station() {
+    assert!(parse_body(GNS).is_ok(), "guard: a good sentence decodes");
+    let with = |age: &str, station: &str| {
+        parse_body(&body("GNGNS", &GNS_FIELDS, &[(10, age), (11, station)]))
+    };
+    let data = |age: &str, station: &str| match with(age, station) {
+        Ok(Sentence::Gns(g)) => gns_data(&g).clone(),
+        other => panic!("expected a GNS for {age:?} {station:?}, got {other:?}"),
+    };
+    // Seconds, and a station ID written with leading zeros.
+    let d = data("2.0", "0123");
+    assert_close(d.differential_age.expect("age"), 2.0, 1e-12, "age");
+    assert_eq!(d.differential_station, Some(123));
+    assert_eq!(data("0", "0").differential_age, Some(0.0));
+    assert_eq!(data("12", "4095").differential_station, Some(4095));
+    assert_eq!(data("1.5", "7").differential_station, Some(7));
+    // Empty is absent, never zero.
+    let d = data("", "");
+    assert_eq!((d.differential_age, d.differential_station), (None, None));
+    // The age is not negative and a plain decimal; the station is up to four digits, at most 4095.
+    assert_eq!(
+        with("-1", ""),
+        Err(ParseError::OutOfRange(Field::DifferentialAge))
+    );
+    assert_eq!(
+        with("x", ""),
+        Err(ParseError::InvalidNumber(Field::DifferentialAge))
+    );
+    assert_eq!(
+        with("1e1", ""),
+        Err(ParseError::InvalidNumber(Field::DifferentialAge))
+    );
+    assert_eq!(
+        with("", "4096"),
+        Err(ParseError::OutOfRange(Field::DifferentialStation))
+    );
+    for station in ["12a", "-1", "+1", "1.0", "12345", "00000", " 1"] {
         assert_eq!(
-            parse_body(&body("GNGNS", &GNS_FIELDS, &[(10, age), (11, station)])),
-            Ok(reference.clone()),
-            "age {age:?} station {station:?}"
+            with("", station),
+            Err(ParseError::InvalidNumber(Field::DifferentialStation)),
+            "station {station:?}"
         );
+    }
+}
+
+#[test]
+fn gns_void_does_not_read_age_or_station() {
+    for mode in ["N", ""] {
+        let b = body(
+            "GNGNS",
+            &GNS_FIELDS,
+            &[(5, mode), (10, "zz"), (11, "99999")],
+        );
+        void_gns(&b);
     }
 }
 
@@ -2930,4 +2989,22 @@ fn a_west_value_of_zero_is_positive_zero() {
         .expect("variation")
         .radians();
     assert!(radians.is_sign_positive(), "RMC variation: {radians:?}");
+}
+
+#[test]
+fn zda_utc_offset_follows_the_zone_sign() {
+    // The zone is added to local time to obtain UTC: positive in the west, negative in the east.
+    for (hours, minutes, expected) in [
+        ("00", "00", Some(0)),
+        ("08", "00", Some(-480)), // US Pacific standard time
+        ("-05", "30", Some(330)), // India
+        ("-00", "30", Some(30)),  // half an hour east
+        ("00", "30", Some(-30)),  // half an hour west
+        ("-13", "00", Some(780)),
+        ("13", "59", Some(-839)),
+        ("", "", None),
+    ] {
+        let z = zda(&body("GPZDA", &ZDA_FIELDS, &[(4, hours), (5, minutes)]));
+        assert_eq!(z.utc_offset_minutes(), expected, "{hours:?} {minutes:?}");
+    }
 }
