@@ -27,7 +27,7 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0019](0019-s100-gridded-import.md) | Importing S-102, S-104 and S-111 (HDF5) | Accepted |
 | [0020](0020-multiscale-routing.md) | Multi-scale routing from dock to dock | Accepted |
 | [0021](0021-routing-profiles.md) | Named routing profiles | Accepted |
-| [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Proposed |
+| [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Accepted |
 | [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Proposed |
 | [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks | Proposed |
 

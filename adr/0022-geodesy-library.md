@@ -1,6 +1,6 @@
 # ADR-0022: Geodesy library and property-test framework
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 
