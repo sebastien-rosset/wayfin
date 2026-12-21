@@ -362,6 +362,32 @@ fn a_gap_between_ticks_restarts_the_failback_time() {
     );
 }
 
+// The gap rule is exact: a source silent for exactly the timeout is still "continuously usable".
+#[test]
+fn a_gap_of_exactly_the_timeout_does_not_restart_the_failback_time() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    store.apply(secs(0), &sog(), &source("A"), Report::NoValidData);
+    store.apply(secs(0), &sog(), &source("B"), number(2.0));
+    store.tick(secs(0));
+    // A is usable from 1 s on; it speaks again exactly 5 s later, which is not a gap longer than the
+    // timeout, so the failback time (5 s) is over at 6 s.
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    for second in 1..=5 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let _ = store.drain_events();
+    store.apply(secs(6), &sog(), &source("A"), number(1.0));
+    store.apply(secs(6), &sog(), &source("B"), number(2.0));
+    store.tick(secs(6));
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].reason, events[0].at),
+        (ChangeReason::Failback, secs(6))
+    );
+}
+
 // A source that appears later, and is better, takes over only after the failback time; one that is
 // not on the list never does.
 #[test]
