@@ -47,8 +47,11 @@ Option 3, in three steps so that no number is set without a measurement.
    and fails below the threshold; a surviving mutant alone no longer fails it. Equivalent mutants
    are not excluded: they count as missed, which is why there is headroom. The pull request that
    adds a crate to the mutation job adds the crate's score to its description.
-2. **Pull requests run mutation testing on what they change** (`cargo mutants --in-diff`), for the
-   core crates they touch, and the full run stays nightly. Added when the full run passes 10 minutes.
+2. **Pull requests run mutation testing on what they change** (`cargo mutants --in-diff`), and the
+   full run stays nightly. A package is judged against its minimum once at least 10 of its mutants
+   were tested; with fewer the result is reported only, because one survivor in three says little.
+   The full run took 7 minutes on CI for `ingest` alone when this was added (#95), so the diff run
+   was added early, before it reached the 10 minutes that had been the trigger.
 3. **Line coverage is reported, then floored.** CI runs `cargo-llvm-cov` on the core crates and posts
    the per-crate line coverage in the pull request, without failing. After the first report, the
    floor for each crate is set to its measured value minus two points, and it never goes down: a
@@ -67,8 +70,8 @@ that adds a test with no assertion on a result is a review finding.
   `tools/allowed-deps.txt` does not change. It needs the `llvm-tools-preview` component, which the
   toolchain file does not list yet: step 3 adds `llvm-tools-preview` to `rust-toolchain.toml`.
 - Changing a threshold in `goals/budgets.toml` stays a maintainer edit (protected file).
-- The follow-up pull requests are: the score script and nightly change (step 1), the coverage job
-  (step 3), then the diff run (step 2) when the full run is slow enough.
+- The work was done as three pull requests: the score script and nightly change (step 1, #95), the
+  coverage job (step 3, #96) and the diff run (step 2).
 
 ## Revisit when
 

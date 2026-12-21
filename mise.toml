@@ -118,6 +118,14 @@ run = [
   "python3 tools/mutation-score.py",
 ]
 
+[tasks."mutants:diff"]
+description = "Mutation testing on the lines a branch changed against BASE (default origin/main), as CI does for a pull request (ADR-0025). Fails below a package's minimum once 10 mutants are tested. Needs `MISE_ENV=nightly mise install`"
+run = [
+  "git diff -U0 ${BASE:-origin/main}...HEAD -- crates > mutants.diff",
+  "rc=0; cargo mutants --in-diff mutants.diff --no-shuffle -j 2 --exclude 'crates/chart-render/**' --exclude 'crates/head/**' || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+  "python3 tools/mutation-score.py --allow-empty --min-tested 10",
+]
+
 [tasks.bench]
 description = "Geodesy benchmarks (criterion). Report the numbers in the pull request"
 run = "cargo bench -p geodesy"

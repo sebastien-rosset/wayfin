@@ -99,6 +99,48 @@ class ReportTests(unittest.TestCase):
         self.assertIn("none tested", text)
 
 
+class PullRequestRunTests(unittest.TestCase):
+    """The run on changed lines: few mutants, and sometimes none."""
+
+    def report(self, data, **options):
+        return mutation_score.report(mutation_score.tally(data), BUDGETS, **options)
+
+    def test_too_few_mutants_are_reported_and_not_failed(self):
+        text, ok = self.report(outcomes("ingest", caught=1, missed=2), min_tested=10)
+        self.assertTrue(ok)
+        self.assertIn("reported (under 10 tested)", text)
+
+    def test_enough_mutants_are_judged(self):
+        _, ok = self.report(outcomes("ingest", caught=10, missed=3), min_tested=10)  # 0.77 < 0.85
+        self.assertFalse(ok)
+
+    def test_exactly_the_minimum_tested_is_judged(self):
+        _, ok = self.report(outcomes("route", caught=6, missed=4), min_tested=10)  # 0.60 < 0.70
+        self.assertFalse(ok)
+
+    def test_nothing_to_test_passes_when_allowed(self):
+        text, ok = self.report({"outcomes": [{"scenario": "Baseline", "summary": "Success"}]}, allow_empty=True)
+        self.assertTrue(ok)
+        self.assertIn("nothing to test", text)
+
+    def test_only_unviable_mutants_pass_when_allowed(self):
+        _, ok = self.report(outcomes("ingest", caught=0, unviable=3), allow_empty=True)
+        self.assertTrue(ok)
+
+    def test_a_missing_output_folder_passes_when_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(mutation_score.main(["x", tmp, "--allow-empty"]), 0)
+
+    def test_the_options_can_come_in_any_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pathlib.Path(tmp, "outcomes.json").write_text(json.dumps(outcomes("route", caught=1, missed=2)))
+            self.assertEqual(mutation_score.main(["x", "--min-tested", "10", tmp, "--allow-empty"]), 0)
+            self.assertEqual(mutation_score.main(["x", tmp]), 1)
+
+    def test_a_bad_min_tested_is_a_usage_error(self):
+        self.assertEqual(mutation_score.main(["x", "--min-tested", "many"]), 2)
+
+
 class MainTests(unittest.TestCase):
     def test_missing_output_is_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
