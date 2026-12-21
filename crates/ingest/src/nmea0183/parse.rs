@@ -447,6 +447,98 @@ pub struct Vhw {
     pub speed_through_water: Option<f64>,
 }
 
+/// Rate of turn (SPEC-0010).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rot {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<RotData>,
+}
+
+/// The values of a valid [`Rot`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotData {
+    /// Rate of turn in radians per second, positive when the bow turns to starboard.
+    pub rate_of_turn: Option<f64>,
+}
+
+/// Rudder angle sensors. Each rudder has its own status, so each is read on its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rsa {
+    /// Who sent it.
+    pub talker: Talker,
+    /// The starboard (or only) rudder, positive to starboard; `None` if absent or its status is
+    /// not `A`.
+    pub starboard: Option<Angle>,
+    /// The port rudder, positive to starboard; `None` if absent or its status is not `A`.
+    pub port: Option<Angle>,
+}
+
+/// What an [`Rpm`] measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpmSource {
+    /// A shaft (`S`).
+    Shaft,
+    /// An engine (`E`).
+    Engine,
+}
+
+/// Engine or shaft revolutions and propeller pitch.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rpm {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<RpmData>,
+}
+
+/// The values of a valid [`Rpm`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RpmData {
+    /// Shaft or engine.
+    pub source: Option<RpmSource>,
+    /// Engine or shaft number, 0 to 255.
+    pub number: Option<u8>,
+    /// Revolutions per second (hertz).
+    pub speed: Option<f64>,
+    /// Propeller pitch as a fraction of the maximum, -1 to 1; negative is astern.
+    pub pitch: Option<f64>,
+}
+
+/// Distance travelled through the water and, from NMEA 3, over the ground.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vlw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Total distance through the water in metres.
+    pub water_total: Option<f64>,
+    /// Distance through the water since reset in metres.
+    pub water_since_reset: Option<f64>,
+    /// Total distance over the ground in metres.
+    pub ground_total: Option<f64>,
+    /// Distance over the ground since reset in metres.
+    pub ground_since_reset: Option<f64>,
+}
+
+/// Depth below the keel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dbk {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Depth below the keel, metres: from the metres field, else feet, else fathoms.
+    pub depth: Option<f64>,
+}
+
+/// Depth below the surface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dbs {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Depth below the surface, metres: from the metres field, else feet, else fathoms.
+    pub depth: Option<f64>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -496,6 +588,18 @@ pub enum Sentence {
     Mtw(Mtw),
     /// VHW.
     Vhw(Vhw),
+    /// ROT.
+    Rot(Rot),
+    /// RSA.
+    Rsa(Rsa),
+    /// RPM.
+    Rpm(Rpm),
+    /// VLW.
+    Vlw(Vlw),
+    /// DBK.
+    Dbk(Dbk),
+    /// DBS.
+    Dbs(Dbs),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -521,6 +625,12 @@ impl Sentence {
             Sentence::Vwr(_) => "VWR",
             Sentence::Mtw(_) => "MTW",
             Sentence::Vhw(_) => "VHW",
+            Sentence::Rot(_) => "ROT",
+            Sentence::Rsa(_) => "RSA",
+            Sentence::Rpm(_) => "RPM",
+            Sentence::Vlw(_) => "VLW",
+            Sentence::Dbk(_) => "DBK",
+            Sentence::Dbs(_) => "DBS",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -545,6 +655,12 @@ impl Sentence {
             Sentence::Vwr(x) => x.talker.as_str(),
             Sentence::Mtw(x) => x.talker.as_str(),
             Sentence::Vhw(x) => x.talker.as_str(),
+            Sentence::Rot(x) => x.talker.as_str(),
+            Sentence::Rsa(x) => x.talker.as_str(),
+            Sentence::Rpm(x) => x.talker.as_str(),
+            Sentence::Vlw(x) => x.talker.as_str(),
+            Sentence::Dbk(x) => x.talker.as_str(),
+            Sentence::Dbs(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -605,6 +721,20 @@ pub enum Field {
     Temperature,
     /// Heading, magnetic.
     MagneticHeading,
+    /// Rate of turn.
+    RateOfTurn,
+    /// Rudder angle.
+    RudderAngle,
+    /// RPM source letter.
+    Source,
+    /// Engine or shaft number.
+    Number,
+    /// Engine or shaft revolutions.
+    Revolutions,
+    /// Propeller pitch.
+    Pitch,
+    /// Distance travelled.
+    Distance,
     /// Age of differential data.
     DifferentialAge,
     /// Differential reference station ID.
@@ -815,6 +945,55 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 8,
         max_fields: 8,
         decode: decode_vhw,
+    },
+    // SPEC-0010 group 3.
+    SupportedSentence {
+        sentence_type: "ROT",
+        absent_cases: &["rate_of_turn"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_rot,
+    },
+    SupportedSentence {
+        sentence_type: "RSA",
+        absent_cases: &["starboard", "port"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_rsa,
+    },
+    SupportedSentence {
+        sentence_type: "RPM",
+        absent_cases: &["source", "number", "speed", "pitch"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_rpm,
+    },
+    SupportedSentence {
+        sentence_type: "VLW",
+        absent_cases: &[
+            "water_total",
+            "water_since_reset",
+            "ground_total",
+            "ground_since_reset",
+        ],
+        // Four fields, or eight from NMEA 3: nothing in between (checked by the decoder).
+        min_fields: 4,
+        max_fields: 8,
+        decode: decode_vlw,
+    },
+    SupportedSentence {
+        sentence_type: "DBK",
+        absent_cases: &["depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_dbk,
+    },
+    SupportedSentence {
+        sentence_type: "DBS",
+        absent_cases: &["depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_dbs,
     },
 ];
 
@@ -1736,6 +1915,62 @@ fn decode_vhw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         heading_true: angle(at(f, 0), Field::Heading)?,
         heading_magnetic: angle(at(f, 2), Field::MagneticHeading)?,
         speed_through_water,
+    }))
+}
+
+// --- SPEC-0010 decoders -----------------------------------------------------------------------
+//
+// Red phase: these return empty results so the tests compile and fail on what they check.
+
+fn decode_rot(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Rot(Rot {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_rsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Rsa(Rsa {
+        talker,
+        starboard: None,
+        port: None,
+    }))
+}
+
+fn decode_rpm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Rpm(Rpm {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_vlw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Vlw(Vlw {
+        talker,
+        water_total: None,
+        water_since_reset: None,
+        ground_total: None,
+        ground_since_reset: None,
+    }))
+}
+
+fn decode_dbk(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Dbk(Dbk {
+        talker,
+        depth: None,
+    }))
+}
+
+fn decode_dbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Dbs(Dbs {
+        talker,
+        depth: None,
     }))
 }
 

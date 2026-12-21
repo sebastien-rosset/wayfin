@@ -68,7 +68,7 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 6. **Given** an RPM whose status is anything but `A`, **then** it is void and nothing else is read.
    The source is `S` (shaft) or `E` (engine), kept as typed, empty is absent, any other letter is
    `InvalidIndicator(Source)`. The number is a whole number from 0 to 255 (`OutOfRange(Number)` above,
-   `InvalidNumber(Number)` for a sign or a letter); the speed is not negative; the pitch is from -100
+   `InvalidNumber(Number)` for a sign or a letter); the speed is not negative (`OutOfRange(Revolutions)`); the pitch is from -100
    to 100 percent (`OutOfRange(Pitch)` outside); empty values are absent. An RPM has exactly five
    fields.
 
