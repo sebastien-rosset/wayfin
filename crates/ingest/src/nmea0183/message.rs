@@ -1,13 +1,13 @@
-//! Whole messages built from the sentences of a group: GSV satellites and RTE routes.
+//! Whole messages built from the sentences of a group: GSV satellites, RTE routes and TXT texts.
 //!
-//! Spec: `specs/0016-nmea0183-gsv-and-routes.md`. Pure: time is an argument, nothing is read or
+//! Spec: `specs/0016-nmea0183-gsv-and-routes.md` and `specs/0018-nmea0183-text-alarms-vendor.md`. Pure: time is an argument, nothing is read or
 //! written, nothing panics. Each assembler wraps the `assemble::Assembler` of SPEC-0014; use one per
 //! input (SPEC-0014, Decision 1).
 
 use std::time::Duration;
 
 use super::assemble::{Assembler, Counters, GroupKey, Limits, Outcome, Reject};
-use super::parse::{Gsv, RouteMode, Rte, SatelliteInView, Talker, WaypointId};
+use super::parse::{Gsv, RouteMode, Rte, SatelliteInView, Talker, Txt, WaypointId};
 
 /// What a push to a typed assembler did.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +46,53 @@ pub struct Route {
     pub route_id: Option<WaypointId>,
     /// Every waypoint of the route, in the order sent.
     pub waypoints: Vec<WaypointId>,
+}
+
+/// A whole TXT message.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Text {
+    /// Talker.
+    pub talker: Talker,
+    /// The text identifier, as sent.
+    pub text_id: Option<u8>,
+    /// The text of every sentence, joined in order with nothing between (SPEC-0018, Decision 3).
+    pub text: Option<String>,
+}
+
+/// Assembles TXT sentences into a whole message.
+#[derive(Debug)]
+pub struct TextAssembler {
+    inner: Assembler<Txt>,
+}
+
+impl TextAssembler {
+    /// An assembler with the given bounds.
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            inner: Assembler::new(limits),
+        }
+    }
+
+    /// Offers one sentence of a message.
+    pub fn push(&mut self, now: Duration, sentence: Txt) -> Assembled<Text> {
+        let _ = (now, sentence, &mut self.inner);
+        Assembled::Pending
+    }
+
+    /// Discards the messages that have waited too long at `now`; returns how many.
+    pub fn expire(&mut self, now: Duration) -> usize {
+        self.inner.expire(now)
+    }
+
+    /// The number of messages waiting for their next sentence.
+    pub fn pending(&self) -> usize {
+        self.inner.pending()
+    }
+
+    /// The cumulative counters of the underlying assembler.
+    pub fn counters(&self) -> Counters {
+        self.inner.counters()
+    }
 }
 
 /// Assembles GSV sentences into the satellites of a whole group.

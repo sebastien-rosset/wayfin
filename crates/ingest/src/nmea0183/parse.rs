@@ -928,6 +928,103 @@ pub struct Xdr {
     pub groups: Vec<Transducer>,
 }
 
+/// One sentence of a TXT message (SPEC-0018); the whole message is `message::Text`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Txt {
+    /// Talker.
+    pub talker: Talker,
+    /// Sentences in the message, 1 to 99.
+    pub total_sentences: u8,
+    /// This sentence's place in the message, 1 to the total.
+    pub number: u8,
+    /// The text identifier, 0 to 99; its meaning is the sender's.
+    pub text_id: Option<u8>,
+    /// The text of this sentence, as sent.
+    pub text: Option<String>,
+}
+
+/// ALR: the state of one alarm (SPEC-0018). Read only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alr {
+    /// Talker.
+    pub talker: Talker,
+    /// UTC time of the last change of the alarm condition.
+    pub time: Option<UtcTime>,
+    /// The alarm's number at its source, 0 to 999.
+    pub alarm: Option<u16>,
+    /// `A`: the threshold is exceeded; `V`: it is not.
+    pub threshold_exceeded: Option<bool>,
+    /// `A`: acknowledged; `V`: not acknowledged.
+    pub acknowledged: Option<bool>,
+    /// The alarm's description, as sent.
+    pub text: Option<String>,
+}
+
+/// ACK: a device acknowledges an alarm (SPEC-0018). Read only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ack {
+    /// Talker.
+    pub talker: Talker,
+    /// The alarm's number at its source, 0 to 999.
+    pub alarm: Option<u16>,
+}
+
+/// What a receiver reports about its fix (PGRMZ).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixDimension {
+    /// `1`: no fix.
+    NoFix,
+    /// `2`: a two-dimensional fix.
+    TwoD,
+    /// `3`: a three-dimensional fix.
+    ThreeD,
+}
+
+/// PGRME: Garmin's estimated position error, in metres (SPEC-0018).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pgrme {
+    /// Estimated horizontal position error.
+    pub horizontal: Option<f64>,
+    /// Estimated vertical position error.
+    pub vertical: Option<f64>,
+    /// Overall spherical equivalent position error.
+    pub spherical: Option<f64>,
+}
+
+/// PGRMZ: Garmin's altitude (SPEC-0018).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pgrmz {
+    /// Altitude in metres.
+    pub altitude: Option<f64>,
+    /// The fix the altitude comes from.
+    pub fix: Option<FixDimension>,
+}
+
+/// PASHR: Ashtech's attitude (SPEC-0018). Angles are signed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pashr {
+    /// UTC time.
+    pub time: Option<UtcTime>,
+    /// True heading, 0 to 360 (360 is 0).
+    pub heading: Option<Angle>,
+    /// Roll, -180 to 180.
+    pub roll: Option<Angle>,
+    /// Pitch, -180 to 180.
+    pub pitch: Option<Angle>,
+    /// Heave in metres.
+    pub heave: Option<f64>,
+    /// Standard deviation of the roll.
+    pub roll_accuracy: Option<Angle>,
+    /// Standard deviation of the pitch.
+    pub pitch_accuracy: Option<Angle>,
+    /// Standard deviation of the heading.
+    pub heading_accuracy: Option<Angle>,
+    /// The aiding status flag, as sent.
+    pub aiding: Option<String>,
+    /// The IMU status flag, as sent.
+    pub imu: Option<String>,
+}
+
 /// The values of a valid BWC or BWR.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WaypointBearingData {
@@ -1170,6 +1267,18 @@ pub enum Sentence {
     R00(R00),
     /// XDR (transducer measurements, as sent).
     Xdr(Xdr),
+    /// TXT (one sentence of a text message; see `message::TextAssembler`).
+    Txt(Txt),
+    /// ALR (alarm state).
+    Alr(Alr),
+    /// ACK (alarm acknowledged).
+    Ack(Ack),
+    /// PGRME (Garmin, estimated position error).
+    Pgrme(Pgrme),
+    /// PGRMZ (Garmin, altitude).
+    Pgrmz(Pgrmz),
+    /// PASHR (Ashtech, attitude).
+    Pashr(Pashr),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -1224,6 +1333,12 @@ impl Sentence {
             Sentence::Rte(_) => "RTE",
             Sentence::R00(_) => "R00",
             Sentence::Xdr(_) => "XDR",
+            Sentence::Txt(_) => "TXT",
+            Sentence::Alr(_) => "ALR",
+            Sentence::Ack(_) => "ACK",
+            Sentence::Pgrme(_) => "GRME",
+            Sentence::Pgrmz(_) => "GRMZ",
+            Sentence::Pashr(_) => "ASHR",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -1277,6 +1392,10 @@ impl Sentence {
             Sentence::Rte(x) => x.talker.as_str(),
             Sentence::R00(x) => x.talker.as_str(),
             Sentence::Xdr(x) => x.talker.as_str(),
+            Sentence::Txt(x) => x.talker.as_str(),
+            Sentence::Alr(x) => x.talker.as_str(),
+            Sentence::Ack(x) => x.talker.as_str(),
+            Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => "P",
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -1411,6 +1530,26 @@ pub enum Field {
     Unit,
     /// Transducer name of an XDR group.
     Name,
+    /// Text of a TXT or an ALR.
+    Text,
+    /// Text identifier of a TXT.
+    TextId,
+    /// Alarm number of an ALR or an ACK.
+    Alarm,
+    /// Alarm condition of an ALR.
+    Condition,
+    /// Acknowledge state of an ALR.
+    Acknowledge,
+    /// Roll angle.
+    Roll,
+    /// Heave.
+    Heave,
+    /// Accuracy estimate of an angle.
+    Accuracy,
+    /// Estimated position error.
+    Error,
+    /// Status flag of a vendor sentence.
+    Status,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -1907,6 +2046,78 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         max_fields: MAX_XDR_FIELDS,
         decode: decode_xdr,
     },
+    SupportedSentence {
+        sentence_type: "TXT",
+        absent_cases: &["text_id", "text"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_txt,
+    },
+    SupportedSentence {
+        sentence_type: "ALR",
+        absent_cases: &["time", "alarm", "condition", "acknowledge", "text"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_alr,
+    },
+    SupportedSentence {
+        sentence_type: "ACK",
+        absent_cases: &["alarm"],
+        min_fields: 1,
+        max_fields: 1,
+        decode: decode_ack,
+    },
+];
+
+/// A proprietary sentence the decoder knows (SPEC-0018, Decision 1): `P`, the manufacturer's three
+/// letters and its own type, as the part of the address after the `P`.
+pub(crate) struct SupportedProprietary {
+    /// `GRMZ` for `PGRMZ`.
+    pub sentence_type: &'static str,
+    /// The fields that may be empty.
+    pub absent_cases: &'static [&'static str],
+    /// Fewest fields.
+    pub min_fields: usize,
+    /// Most fields.
+    pub max_fields: usize,
+    /// The decoder.
+    pub decode: fn(&[&str]) -> Result<Sentence, ParseError>,
+}
+
+/// The proprietary sentences that are decoded; every other `P` sentence is `Unsupported`.
+pub(crate) const PROPRIETARY: &[SupportedProprietary] = &[
+    SupportedProprietary {
+        sentence_type: "GRME",
+        absent_cases: &["horizontal", "vertical", "spherical"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_pgrme,
+    },
+    SupportedProprietary {
+        sentence_type: "GRMZ",
+        absent_cases: &["altitude", "fix"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_pgrmz,
+    },
+    SupportedProprietary {
+        sentence_type: "ASHR",
+        absent_cases: &[
+            "time",
+            "heading",
+            "roll",
+            "pitch",
+            "heave",
+            "roll_accuracy",
+            "pitch_accuracy",
+            "heading_accuracy",
+            "aiding",
+            "imu",
+        ],
+        min_fields: 11,
+        max_fields: 11,
+        decode: decode_pashr,
+    },
 ];
 
 /// Most fields of an XDR: what a sentence of `MAX_SENTENCE_LEN` characters holds with every group
@@ -1944,10 +2155,18 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
         if rest.len() < 3 {
             return Err(ParseError::InvalidAddress);
         }
-        return Ok(Sentence::Unsupported(Unsupported {
-            talker: "P".to_string(),
-            sentence_type: rest.to_string(),
-        }));
+        let Some(entry) = PROPRIETARY.iter().find(|entry| entry.sentence_type == rest) else {
+            return Ok(Sentence::Unsupported(Unsupported {
+                talker: "P".to_string(),
+                sentence_type: rest.to_string(),
+            }));
+        };
+        if fields.len() < entry.min_fields || fields.len() > entry.max_fields {
+            return Err(ParseError::FieldCount {
+                found: fields.len(),
+            });
+        }
+        return (entry.decode)(&fields);
     }
 
     // A standard sentence: a two-letter talker, then the sentence type.
@@ -3423,6 +3642,36 @@ fn decode_xdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         });
     }
     Ok(Sentence::Xdr(Xdr { talker, groups }))
+}
+
+/// TXT: stub (SPEC-0018, red phase).
+fn decode_txt(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// ALR: stub (SPEC-0018, red phase).
+fn decode_alr(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// ACK: stub (SPEC-0018, red phase).
+fn decode_ack(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// PGRME: stub (SPEC-0018, red phase).
+fn decode_pgrme(_f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// PGRMZ: stub (SPEC-0018, red phase).
+fn decode_pgrmz(_f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// PASHR: stub (SPEC-0018, red phase).
+fn decode_pashr(_f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
