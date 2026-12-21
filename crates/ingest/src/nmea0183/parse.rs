@@ -1,7 +1,8 @@
 //! NMEA 0183 sentences to typed measurements.
 //!
-//! Specs: `specs/0005-nmea0183-sentences.md` and `specs/0007-nmea0183-group-1.md`. [`parse`] applies the SPEC-0002 framing and checksum
-//! check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
+//! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
+//! `specs/0008-nmea0183-rmc-vtg-mode.md` and `specs/0009-nmea0183-wind-water.md`. [`parse`] applies
+//! the SPEC-0002 framing and checksum check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
 //! one table entry, a decoder built from the shared field decoders below, and its tests.
 //!
 //! Nothing here panics on any input: every slice and index is checked, and there is no `unwrap`.
@@ -59,7 +60,8 @@ pub struct Date {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
     /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
-    /// fix (SPEC-0008); GLL, GNS and THS have their own rules (SPEC-0007).
+    /// fix (SPEC-0008); an MWV status that is not `A` (SPEC-0009); GLL, GNS and THS have their own
+    /// rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
     Valid(T),
@@ -368,6 +370,83 @@ pub struct Ths {
     pub status: Validity<ThsData>,
 }
 
+/// What a wind angle is measured against in an MWV (SPEC-0009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindReference {
+    /// `R`: relative, the wind felt on the moving boat (apparent wind).
+    Relative,
+    /// `T`: theoretical, the wind calculated as if the boat stood still: a true wind angle, still
+    /// measured from the bow (not from north).
+    Theoretical,
+}
+
+/// The values of a valid MWV. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MwvData {
+    /// Where the wind comes from, clockwise from the bow, in [0, 2π).
+    pub angle: Option<Angle>,
+    /// What the angle is measured against.
+    pub reference: Option<WindReference>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Wind speed and angle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mwv {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<MwvData>,
+}
+
+/// Wind direction and speed, from north.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mwd {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Direction the wind comes from, true, in [0, 2π).
+    pub direction_true: Option<Angle>,
+    /// Direction the wind comes from, magnetic, in [0, 2π).
+    pub direction_magnetic: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Relative wind speed and angle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vwr {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Where the wind comes from relative to the bow: starboard positive, port negative, in
+    /// (-π, π].
+    pub angle: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Water temperature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mtw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Temperature in kelvin.
+    pub temperature: Option<f64>,
+}
+
+/// Heading and speed through the water.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vhw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading, true, in [0, 2π).
+    pub heading_true: Option<Angle>,
+    /// Heading, magnetic, in [0, 2π).
+    pub heading_magnetic: Option<Angle>,
+    /// Speed through the water in metres per second.
+    pub speed_through_water: Option<f64>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -407,6 +486,16 @@ pub enum Sentence {
     Hdm(Hdm),
     /// THS.
     Ths(Ths),
+    /// MWV.
+    Mwv(Mwv),
+    /// MWD.
+    Mwd(Mwd),
+    /// VWR.
+    Vwr(Vwr),
+    /// MTW.
+    Mtw(Mtw),
+    /// VHW.
+    Vhw(Vhw),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -427,6 +516,11 @@ impl Sentence {
             Sentence::Hdg(_) => "HDG",
             Sentence::Hdm(_) => "HDM",
             Sentence::Ths(_) => "THS",
+            Sentence::Mwv(_) => "MWV",
+            Sentence::Mwd(_) => "MWD",
+            Sentence::Vwr(_) => "VWR",
+            Sentence::Mtw(_) => "MTW",
+            Sentence::Vhw(_) => "VHW",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -446,6 +540,11 @@ impl Sentence {
             Sentence::Hdg(x) => x.talker.as_str(),
             Sentence::Hdm(x) => x.talker.as_str(),
             Sentence::Ths(x) => x.talker.as_str(),
+            Sentence::Mwv(x) => x.talker.as_str(),
+            Sentence::Mwd(x) => x.talker.as_str(),
+            Sentence::Vwr(x) => x.talker.as_str(),
+            Sentence::Mtw(x) => x.talker.as_str(),
+            Sentence::Vhw(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -492,6 +591,20 @@ pub enum Field {
     Mode,
     /// GNS navigational status.
     NavigationStatus,
+    /// Wind angle.
+    WindAngle,
+    /// Wind direction, true.
+    WindDirection,
+    /// Wind direction, magnetic.
+    MagneticWindDirection,
+    /// Wind speed.
+    WindSpeed,
+    /// A wind reference letter.
+    Reference,
+    /// Water temperature.
+    Temperature,
+    /// Heading, magnetic.
+    MagneticHeading,
     /// Age of differential data.
     DifferentialAge,
     /// Differential reference station ID.
@@ -667,6 +780,41 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 2,
         max_fields: 2,
         decode: decode_ths,
+    },
+    SupportedSentence {
+        sentence_type: "MWV",
+        absent_cases: &["angle", "reference", "speed"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_mwv,
+    },
+    SupportedSentence {
+        sentence_type: "MWD",
+        absent_cases: &["direction_true", "direction_magnetic", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_mwd,
+    },
+    SupportedSentence {
+        sentence_type: "VWR",
+        absent_cases: &["angle", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vwr,
+    },
+    SupportedSentence {
+        sentence_type: "MTW",
+        absent_cases: &["temperature"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_mtw,
+    },
+    SupportedSentence {
+        sentence_type: "VHW",
+        absent_cases: &["heading_true", "heading_magnetic", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vhw,
     },
 ];
 
@@ -1417,6 +1565,178 @@ fn decode_ths(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         None => Validity::Void,
     };
     Ok(Sentence::Ths(Ths { talker, status }))
+}
+
+// --- SPEC-0009: MWV, MWD, VWR, MTW, VHW -------------------------------------------------------
+
+/// Metres in one statute mile, exactly.
+const STATUTE_MILE: f64 = 1609.344;
+/// Kelvin at 0 °C.
+const ZERO_CELSIUS: f64 = 273.15;
+
+/// A speed with the rounding its printed precision implies: a field with `d` digits after the
+/// point stands for its value plus or minus half of 10^-`d`, in the field's own unit.
+struct Reading {
+    /// The value in metres per second.
+    value: f64,
+    /// Half the rounding step in metres per second.
+    half_step: f64,
+}
+
+/// Reads a speed field whose unit has already been checked. `metres_per_second` is the size of one
+/// unit of the field. Empty is absent; a negative number is out of range.
+fn reading(
+    text: &str,
+    metres_per_second: f64,
+    field: Field,
+) -> Result<Option<Reading>, ParseError> {
+    let Some(value) = non_negative(text, field)? else {
+        return Ok(None);
+    };
+    let decimals = text.find('.').map_or(0, |point| text.len() - point - 1);
+    // At most a few digits: the field is a number that parsed, and sentences are short.
+    let step = 10f64.powi(i32::try_from(decimals).unwrap_or(i32::MAX));
+    Ok(Some(Reading {
+        value: value * metres_per_second,
+        half_step: 0.5 / step * metres_per_second,
+    }))
+}
+
+/// The speed of a sentence that gives it in several units, in the order they are listed: the first
+/// one present. Two that disagree by more than their printed precision allows are rejected
+/// (SPEC-0009 criterion 12).
+fn agreed_speed(readings: &[Option<Reading>]) -> Result<Option<f64>, ParseError> {
+    let present: Vec<&Reading> = readings.iter().flatten().collect();
+    // Every pair, each with itself too (which always agrees): no index arithmetic to get wrong.
+    let disagree = present.iter().any(|a| {
+        present
+            .iter()
+            .any(|b| (a.value - b.value).abs() > a.half_step + b.half_step)
+    });
+    if disagree {
+        return Err(ParseError::InconsistentSpeed);
+    }
+    Ok(present.first().map(|reading| reading.value))
+}
+
+/// MWV: wind angle, reference, speed, unit, status.
+///
+/// Valid only with status `A`; otherwise void and nothing else is read.
+fn decode_mwv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if at(f, 4) != "A" {
+        return Ok(Sentence::Mwv(Mwv {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    let angle = angle(at(f, 0), Field::WindAngle)?;
+    let reference = match at(f, 1) {
+        "" => None,
+        "R" => Some(WindReference::Relative),
+        "T" => Some(WindReference::Theoretical),
+        _ => return Err(ParseError::InvalidIndicator(Field::Reference)),
+    };
+    let speed = wind_speed(at(f, 2), at(f, 3))?;
+    Ok(Sentence::Mwv(Mwv {
+        talker,
+        status: Validity::Valid(MwvData {
+            angle,
+            reference,
+            speed,
+        }),
+    }))
+}
+
+/// A wind speed with its unit letter `K`, `M`, `N` or `S`, in metres per second. A speed needs its
+/// letter, and a letter must be one of the four.
+fn wind_speed(value: &str, letter: &str) -> Result<Option<f64>, ParseError> {
+    let metres_per_second = match letter {
+        "K" => 1.0 / 3.6,
+        "M" => 1.0,
+        "N" => KNOT,
+        "S" => STATUTE_MILE / 3600.0,
+        "" if value.is_empty() => return Ok(None),
+        _ => return Err(ParseError::InvalidUnit(Field::WindSpeed)),
+    };
+    Ok(non_negative(value, Field::WindSpeed)?.map(|speed| speed * metres_per_second))
+}
+
+/// MWD: true direction, T, magnetic direction, M, speed (kn), N, speed (m/s), M.
+fn decode_mwd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "T", Field::WindDirection)?;
+    unit(at(f, 2), at(f, 3), "M", Field::MagneticWindDirection)?;
+    unit(at(f, 4), at(f, 5), "N", Field::WindSpeed)?;
+    unit(at(f, 6), at(f, 7), "M", Field::WindSpeed)?;
+    let speed = agreed_speed(&[
+        reading(at(f, 4), KNOT, Field::WindSpeed)?,
+        reading(at(f, 6), 1.0, Field::WindSpeed)?,
+    ])?;
+    Ok(Sentence::Mwd(Mwd {
+        talker,
+        direction_true: angle(at(f, 0), Field::WindDirection)?,
+        direction_magnetic: angle(at(f, 2), Field::MagneticWindDirection)?,
+        speed,
+    }))
+}
+
+/// VWR: angle 0 to 180, `L` or `R`, speed in knots, m/s and km/h with their letters.
+fn decode_vwr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 2), at(f, 3), "N", Field::WindSpeed)?;
+    unit(at(f, 4), at(f, 5), "M", Field::WindSpeed)?;
+    unit(at(f, 6), at(f, 7), "K", Field::WindSpeed)?;
+    let angle = match up_to(at(f, 0), Field::WindAngle, 180.0)? {
+        None => None,
+        Some(degrees) => Some(match at(f, 1) {
+            "R" => Angle::from_degrees(degrees),
+            // 180 is the same on both sides: +180. `+ 0.0` turns a negative zero into zero.
+            "L" if degrees >= 180.0 => Angle::from_degrees(degrees),
+            "L" => Angle::from_degrees(-degrees + 0.0),
+            _ => return Err(ParseError::InvalidHemisphere(Field::WindAngle)),
+        }),
+    };
+    let speed = agreed_speed(&[
+        reading(at(f, 2), KNOT, Field::WindSpeed)?,
+        reading(at(f, 4), 1.0, Field::WindSpeed)?,
+        reading(at(f, 6), 1.0 / 3.6, Field::WindSpeed)?,
+    ])?;
+    Ok(Sentence::Vwr(Vwr {
+        talker,
+        angle,
+        speed,
+    }))
+}
+
+/// MTW: temperature in degrees Celsius, C.
+fn decode_mtw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "C", Field::Temperature)?;
+    let temperature = match number(at(f, 0), Field::Temperature)? {
+        Some(celsius) if celsius < -ZERO_CELSIUS => {
+            return Err(ParseError::OutOfRange(Field::Temperature));
+        }
+        other => other.map(|celsius| celsius + ZERO_CELSIUS),
+    };
+    Ok(Sentence::Mtw(Mtw {
+        talker,
+        temperature,
+    }))
+}
+
+/// VHW: true heading, T, magnetic heading, M, speed (kn), N, speed (km/h), K.
+fn decode_vhw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "T", Field::Heading)?;
+    unit(at(f, 2), at(f, 3), "M", Field::MagneticHeading)?;
+    unit(at(f, 4), at(f, 5), "N", Field::Speed)?;
+    unit(at(f, 6), at(f, 7), "K", Field::Speed)?;
+    let speed_through_water = agreed_speed(&[
+        reading(at(f, 4), KNOT, Field::Speed)?,
+        reading(at(f, 6), 1.0 / 3.6, Field::Speed)?,
+    ])?;
+    Ok(Sentence::Vhw(Vhw {
+        talker,
+        heading_true: angle(at(f, 0), Field::Heading)?,
+        heading_magnetic: angle(at(f, 2), Field::MagneticHeading)?,
+        speed_through_water,
+    }))
 }
 
 #[cfg(test)]
