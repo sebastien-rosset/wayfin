@@ -57,6 +57,16 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 - **UI:** build only designed screens and states; unfinished UI stays behind a feature flag. Never
   approve visual regression baselines; that is the designer's call.
 - **Clean room:** never copy code from OpenCPN or other GPL projects.
+- **Decisions for the maintainer:** a choice the maintainer must make goes in the pull request under
+  "Decisions", with enough context to decide without opening the code. That means anything the spec
+  leaves open, anything you added beyond the spec, and anything costly to change later. A list of
+  what the code does is not a decision. One entry each, ordered by cost of changing later:
+  the question; what the change does now; at least one alternative; the trade-off in concrete terms
+  (correctness, safety, performance, API breakage, test time, maintenance), with a measured number
+  where one exists; your recommendation and why; what it costs if you are wrong, and any debt you
+  can see. If you cannot recommend, say what you would need to know. A number or limit you chose
+  (a scope, size, threshold) gets the reason for that number and what happens as the code grows. Say
+  what happens if the maintainer does not answer (merging accepts the entries as written).
 - **Small changes:** one spec item per pull request. Do not refactor unrelated code.
 - **Deferred work is an issue.** Anything a spec, design or implementation postpones, or finds and does not
   fix, gets a GitHub issue labelled `deferred` before the pull request is opened, and the spec's
