@@ -18,10 +18,11 @@ they count as missed, and the threshold leaves room for them (ADR-0025).
 
 Thresholds, in `goals/budgets.toml`:
 
-    [testing]
-    mutation_score_min_core = 0.70        # every package without its own entry
     [testing.mutation_score_min]
+    default = 0.70                        # every package without its own entry, new ones included
     ingest = 0.85                         # optional, per package
+
+A new package needs no edit there: it gets `default`. An entry is added only to raise or lower one.
 
 `cargo mutants` itself exits 2 when a mutant survives; the mise task accepts that and lets this
 script decide. A package with no viable mutant tested fails: a gate that checks nothing is not a gate.
@@ -69,8 +70,13 @@ def score(entry: dict) -> float | None:
 
 
 def threshold(budgets: dict, package: str) -> float:
-    testing = budgets["testing"]
-    return float(testing.get("mutation_score_min", {}).get(package, testing["mutation_score_min_core"]))
+    """The package's own minimum, else `default`. A budgets file with no `default` is an error."""
+    table = budgets.get("testing", {}).get("mutation_score_min", {})
+    if package in table:
+        return float(table[package])
+    if "default" not in table:
+        raise ValueError("goals/budgets.toml has no [testing.mutation_score_min] default")
+    return float(table["default"])
 
 
 def report(packages: dict, budgets: dict, allow_empty: bool = False, min_tested: int = 0) -> tuple[str, bool]:
@@ -130,6 +136,11 @@ def main(argv: list[str]) -> int:
         print(f"{path} not found: did cargo mutants run?", file=sys.stderr)
         return 1
     budgets = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))
+    try:
+        threshold(budgets, "")  # fail early, and clearly, if there is no default
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     text, ok = report(tally(json.loads(path.read_text(encoding="utf-8"))), budgets, allow_empty, min_tested)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
