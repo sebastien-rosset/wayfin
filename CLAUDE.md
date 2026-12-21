@@ -25,7 +25,9 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
    saying which and why in the pull request description (CI lists changed existing tests for the
    reviewer). **Never weaken, delete or rewrite a test to make code or CI pass.** If an existing
    test looks wrong, say so and explain why before changing it.
-4. Implement until tests pass; refactor; run the checks below.
+4. Implement until tests pass; refactor; run the checks below. Implementation finds cases the spec
+   missed: add tests for them as you go, in the same pull request, and add the matching criterion to
+   the spec so spec and tests stay in step. Tests grow with the code.
 5. Before finishing, review the change against the spec, the ADRs and the definition of done in
    `CONTRIBUTING.md`. Use the `reviewer` subagent for anything non-trivial.
 
