@@ -52,8 +52,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    calculated as if the boat were stationary: a true wind angle, still relative to the bow); empty is
    absent; any other letter is `InvalidIndicator(Reference)`.
 4. **Given** the speed unit `K` (km/h), `M` (m/s), `N` (kn) or `S` (statute miles per hour), **then**
-   the speed is converted to m/s; a speed with an empty or other unit letter is `InvalidUnit(WindSpeed)`;
-   an empty unit next to an empty speed is fine.
+   the speed is converted to m/s; a speed with an empty unit letter, and any unit letter that is not one of the four (even next to an
+   empty speed), is `InvalidUnit(WindSpeed)`; an empty unit next to an empty speed is fine.
 5. **Given** an angle from 0 to 360 inclusive (360 is 0, as in SPEC-0005 criterion 7) and a speed that
    is not negative, **then** they are decoded; a value outside is `OutOfRange`; an empty value is
    absent, never zero. An MWV has exactly five fields.
@@ -165,13 +165,13 @@ addresses added. The names are the plan.
 | 2 | `mwv_void_when_status_is_not_a` | unit |
 | 3 | `mwv_reference` | unit |
 | 4 | `mwv_speed_units` | unit |
-| 5 | `mwv_ranges_and_absent_fields`, `mwv_field_count` | unit |
+| 5 | `mwv_ranges_and_absent_fields`, `field_count_and_extensions` (existing, extended) | unit |
 | 6 | `mwd_example` | unit |
-| 7 | `mwd_values_are_independent`, `mwd_units_and_ranges`, `mwd_field_count` | unit |
+| 7 | `mwd_values_are_independent`, `mwd_units_and_ranges`, `field_count_and_extensions` | unit |
 | 8 | `vwr_example_and_signed_angle`, `vwr_angle_rules` | unit |
-| 9 | `vwr_speeds`, `vwr_all_empty`, `vwr_field_count` | unit |
-| 10 | `mtw_example`, `mtw_rules`, `mtw_field_count` | unit |
-| 11 | `vhw_example`, `vhw_rules`, `vhw_field_count` | unit |
+| 9 | `vwr_speeds`, `vwr_all_empty`, `field_count_and_extensions` | unit |
+| 10 | `mtw_example`, `mtw_rules`, `field_count_and_extensions` | unit |
+| 11 | `vhw_example`, `vhw_rules`, `field_count_and_extensions` | unit |
 | 12 | `redundant_speeds_agree_within_their_precision` | unit |
 | 13 | `every_supported_sentence_has_examples`, `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
 | 14 | every existing test, unchanged | unit |
