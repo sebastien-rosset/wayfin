@@ -3055,19 +3055,48 @@ fn decode_bod(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// BWW: stub (SPEC-0015, red phase).
-fn decode_bww(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// BWW: true bearing, `T`, magnetic bearing, `M`, TO waypoint, FROM waypoint (SPEC-0015).
+fn decode_bww(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Bww(Bww {
+        talker,
+        bearing_true: fixed_bearing(at(f, 0), at(f, 1), "T")?,
+        bearing_magnetic: fixed_bearing(at(f, 2), at(f, 3), "M")?,
+        destination: waypoint_id(at(f, 4))?,
+        origin: waypoint_id(at(f, 5))?,
+    }))
 }
 
-/// WNC: stub (SPEC-0015, red phase).
-fn decode_wnc(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// WNC: the distance in nautical miles and in kilometres, TO waypoint, FROM waypoint (SPEC-0015).
+/// Two distances that differ by more than their printed precision allows are rejected.
+fn decode_wnc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "N", Field::Distance)?;
+    unit(at(f, 2), at(f, 3), "K", Field::Distance)?;
+    let distance = agreed(
+        &[
+            reading(at(f, 0), NAUTICAL_MILE, Field::Distance)?,
+            reading(at(f, 2), 1000.0, Field::Distance)?,
+        ],
+        ParseError::InconsistentDistance,
+    )?;
+    Ok(Sentence::Wnc(Wnc {
+        talker,
+        distance,
+        destination: waypoint_id(at(f, 4))?,
+        origin: waypoint_id(at(f, 5))?,
+    }))
 }
 
-/// VDR: stub (SPEC-0015, red phase).
-fn decode_vdr(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// VDR: set true, `T`, set magnetic, `M`, drift in knots, `N` (SPEC-0015).
+fn decode_vdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "T", Field::Set)?;
+    unit(at(f, 2), at(f, 3), "M", Field::Set)?;
+    unit(at(f, 4), at(f, 5), "N", Field::Drift)?;
+    Ok(Sentence::Vdr(Vdr {
+        talker,
+        set_true: angle(at(f, 0), Field::Set)?,
+        set_magnetic: angle(at(f, 2), Field::Set)?,
+        drift: non_negative(at(f, 4), Field::Drift)?.map(|knots| knots * KNOT),
+    }))
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
