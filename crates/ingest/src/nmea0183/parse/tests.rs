@@ -1573,3 +1573,241 @@ fn every_supported_sentence_has_examples() {
         }
     }
 }
+
+// --- Cases found while implementing (criteria 16 to 19) ---------------------------------------
+//
+// The spec did not name these. Each fills a gap that would otherwise let a wrong value through or
+// reject a right one, and each is a criterion in the spec.
+
+#[test]
+fn rmc_status_other_than_a_is_void() {
+    // Only `A` says the data is good; an empty, lower-case or unknown status is not used.
+    for status in ["V", "", "X", "a", "AA", "1"] {
+        let r = rmc(&body("GPRMC", &RMC_FIELDS, &[(1, status)]));
+        assert_eq!(r.status, Validity::Void, "status {status:?}");
+        assert!(r.time.is_some() && r.date.is_some(), "status {status:?}");
+    }
+    assert!(matches!(rmc(RMC).status, Validity::Valid(_)));
+}
+
+#[test]
+fn gga_whole_number_fields_and_hdop() {
+    for (index, field) in [(5, Field::Quality), (6, Field::Satellites)] {
+        let parse_with = |text: &str| parse_body(&body("GPGGA", &GGA_FIELDS, &[(index, text)]));
+        // A sign, a fraction, an exponent or a space is not a whole number.
+        for bad in ["1.5", "-1", "+1", "1e1", " 1", "1 "] {
+            assert_eq!(
+                parse_with(bad),
+                Err(ParseError::InvalidNumber(field)),
+                "{bad:?}"
+            );
+        }
+        // More than a byte is rejected, never saturated.
+        for big in ["256", "300", "9999999999"] {
+            assert_eq!(
+                parse_with(big),
+                Err(ParseError::OutOfRange(field)),
+                "{big:?}"
+            );
+        }
+        assert!(parse_with("255").is_ok());
+    }
+    assert_eq!(
+        parse_body(&body("GPGGA", &GGA_FIELDS, &[(7, "-0.9")])),
+        Err(ParseError::OutOfRange(Field::Hdop))
+    );
+    assert_eq!(
+        gga(&body("GPGGA", &GGA_FIELDS, &[(7, "0")])).hdop,
+        Some(0.0)
+    );
+}
+
+#[test]
+fn gga_unit_letter_is_checked_even_when_the_value_is_empty() {
+    assert_eq!(
+        parse_body(&body("GPGGA", &GGA_FIELDS, &[(8, ""), (9, "F")])),
+        Err(ParseError::InvalidUnit(Field::Altitude))
+    );
+    assert_eq!(
+        parse_body(&body("GPGGA", &GGA_FIELDS, &[(10, ""), (11, "X")])),
+        Err(ParseError::InvalidUnit(Field::GeoidSeparation))
+    );
+    // An empty value with an empty or the right letter is just absent.
+    for letter in ["", "M"] {
+        let g = gga(&body("GPGGA", &GGA_FIELDS, &[(8, ""), (9, letter)]));
+        assert_eq!(g.altitude, None);
+    }
+}
+
+#[test]
+fn gga_no_fix_does_not_read_the_position_fields() {
+    let g = gga(&body(
+        "GPGGA",
+        &GGA_FIELDS,
+        &[(1, "garbage"), (2, "?"), (5, "0")],
+    ));
+    assert_eq!(g.quality, Some(FixQuality::NoFix));
+    assert_eq!(g.position, None);
+    // With a fix the same fields are an error.
+    assert_eq!(
+        parse_body(&body("GPGGA", &GGA_FIELDS, &[(1, "garbage"), (2, "?")])),
+        Err(ParseError::InvalidNumber(Field::Latitude))
+    );
+}
+
+#[test]
+fn a_course_of_360_degrees_is_normalised_to_zero() {
+    let r = rmc(&body("GPRMC", &RMC_FIELDS, &[(7, "360.0")]));
+    assert_angle_deg(rmc_data(&r).course_over_ground, 0.0, "RMC course");
+    let v = vtg(&body("GPVTG", &VTG_FIELDS, &[(0, "360"), (2, "360.00")]));
+    let data = vtg_data(&v);
+    assert_angle_deg(data.course_true, 0.0, "VTG true course");
+    assert_angle_deg(data.course_magnetic, 0.0, "VTG magnetic course");
+    assert_eq!(
+        parse_body(&body("GPVTG", &VTG_FIELDS, &[(0, "360.1")])),
+        Err(ParseError::OutOfRange(Field::Course))
+    );
+}
+
+#[test]
+fn magnetic_variation_is_zero_to_180_with_a_hemisphere() {
+    let with = |value: &str, hemisphere: &str| {
+        parse_body(&body("GPRMC", &RMC_FIELDS, &[(9, value), (10, hemisphere)]))
+    };
+    assert!(with("180.0", "W").is_ok());
+    for (value, hemisphere, expected) in [
+        (
+            "180.1",
+            "E",
+            ParseError::OutOfRange(Field::MagneticVariation),
+        ),
+        (
+            "-3.1",
+            "W",
+            ParseError::OutOfRange(Field::MagneticVariation),
+        ),
+        (
+            "3.1",
+            "",
+            ParseError::InvalidHemisphere(Field::MagneticVariation),
+        ),
+        (
+            "3.1",
+            "N",
+            ParseError::InvalidHemisphere(Field::MagneticVariation),
+        ),
+        (
+            "3.1e0",
+            "E",
+            ParseError::InvalidNumber(Field::MagneticVariation),
+        ),
+    ] {
+        assert_eq!(
+            with(value, hemisphere),
+            Err(expected),
+            "{value} {hemisphere}"
+        );
+    }
+    // An empty value is absent whatever the letter says.
+    assert_eq!(
+        rmc_data(&rmc(&body("GPRMC", &RMC_FIELDS, &[(9, ""), (10, "")]))).magnetic_variation,
+        None
+    );
+}
+
+#[test]
+fn time_is_plain_digits() {
+    // An exponent or a stray character in the fraction is rejected like one in any other number.
+    for field in [
+        "123519.5e1",
+        "123519.0e-1",
+        "123519.",
+        "123519.+5",
+        "123519. 5",
+        "123519.5.5",
+        "12 519",
+        "+23519",
+    ] {
+        let b = body("GPRMC", &RMC_FIELDS, &[(0, field)]);
+        assert_eq!(parse_body(&b), Err(ParseError::InvalidTime), "{field:?}");
+    }
+}
+
+#[test]
+fn addresses_are_upper_case_letters_and_digits() {
+    for address in [
+        "gprmc", "GPrmc", "gpRMC", "GP-MC", "GP MC", "G*RMC", "GP.MC",
+    ] {
+        let b = body(address, &RMC_FIELDS, &[]);
+        assert_eq!(
+            parse_body(&b),
+            Err(ParseError::InvalidAddress),
+            "{address:?}"
+        );
+    }
+}
+
+#[test]
+fn proprietary_addresses_need_a_manufacturer_code() {
+    for address in ["P", "PG", "PGR"] {
+        assert_eq!(
+            parse_body(&format!("{address},1")),
+            Err(ParseError::InvalidAddress),
+            "{address:?}"
+        );
+    }
+    assert_eq!(
+        parse_body("PGRM,1"),
+        Ok(Sentence::Unsupported(Unsupported {
+            talker: "P".to_string(),
+            sentence_type: "GRM".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn unit_letters_are_checked_when_the_value_is_present() {
+    // VTG: T, M, N and K.
+    for (index, letter, field) in [
+        (1, "M", Field::Course),
+        (3, "T", Field::MagneticCourse),
+        (5, "K", Field::Speed),
+        (7, "N", Field::Speed),
+        (1, "", Field::Course),
+        (7, "", Field::Speed),
+    ] {
+        assert_eq!(
+            parse_body(&body("GPVTG", &VTG_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(field)),
+            "VTG field {index} = {letter:?}"
+        );
+    }
+    // HDT: T.
+    for letter in ["M", ""] {
+        assert_eq!(
+            parse_body(&format!("HEHDT,274.07,{letter}")),
+            Err(ParseError::InvalidUnit(Field::Heading)),
+            "HDT {letter:?}"
+        );
+    }
+    // DBT: f, M and F.
+    for (index, letter) in [(1, "M"), (3, "f"), (5, "M"), (1, ""), (3, "")] {
+        assert_eq!(
+            parse_body(&body("SDDBT", &DBT_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(Field::Depth)),
+            "DBT field {index} = {letter:?}"
+        );
+    }
+    // With the value empty, a missing letter is fine, and a wrong one is still wrong.
+    assert_eq!(dbt("SDDBT,,,,,,").depth, None);
+    assert_eq!(hdt("HEHDT,,").heading, None);
+    assert_eq!(
+        parse_body("SDDBT,,x,,,,"),
+        Err(ParseError::InvalidUnit(Field::Depth))
+    );
+    // A void VTG is not read, so its letters do not matter.
+    assert_eq!(
+        vtg(&body("GPVTG", &VTG_FIELDS, &[(1, "X"), (8, "N")])).status,
+        Validity::Void
+    );
+}
