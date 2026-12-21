@@ -275,6 +275,10 @@ pub struct GnsData {
     pub altitude: Option<f64>,
     /// Geoid separation, metres.
     pub geoid_separation: Option<f64>,
+    /// Age of the differential data, seconds.
+    pub differential_age: Option<f64>,
+    /// Differential reference station ID, 0 to 4095.
+    pub differential_station: Option<u16>,
     /// Navigational status, if the sentence has the optional field and it is filled.
     pub navigation_status: Option<NavigationStatus>,
 }
@@ -300,9 +304,17 @@ pub struct Zda {
     /// Date, if present.
     pub date: Option<Date>,
     /// The local zone as sent: hours and minutes as one signed number of minutes, with the sign of
-    /// the hours. **The sign is not interpreted** (SPEC-0007 decision 2, #102): do not turn this
-    /// into a UTC offset.
+    /// the hours. It is the time **added to local time to obtain UTC**, so negative east of
+    /// Greenwich. For the offset of local time from UTC use [`Zda::utc_offset_minutes`].
     pub local_zone_minutes: Option<i16>,
+}
+
+impl Zda {
+    /// Minutes that local time is ahead of UTC (east positive): the local zone with its sign turned.
+    pub fn utc_offset_minutes(&self) -> Option<i16> {
+        // The zone is at most 13 hours 59 minutes, so turning its sign cannot overflow.
+        self.local_zone_minutes.map(|minutes| -minutes)
+    }
 }
 
 /// Heading from a magnetic sensor, with deviation and variation.
@@ -469,6 +481,10 @@ pub enum Field {
     Mode,
     /// GNS navigational status.
     NavigationStatus,
+    /// Age of differential data.
+    DifferentialAge,
+    /// Differential reference station ID.
+    DifferentialStation,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -595,6 +611,8 @@ pub const SUPPORTED: &[SupportedSentence] = &[
             "hdop",
             "altitude",
             "geoid_separation",
+            "differential_age",
+            "differential_station",
             "navigation_status",
         ],
         // Twelve fields; the navigational status (NMEA 4.1) is optional.
@@ -1167,11 +1185,12 @@ fn decode_gll(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// Most constellations a GNS mode field may name. gpsd documents four; this leaves room (#102).
+/// Most constellations a GNS mode field may name. Five are named today (GPS, GLONASS, Galileo,
+/// BeiDou, QZSS); this leaves room (#102).
 const GNS_MAX_MODES: usize = 8;
 
 /// GNS: time, latitude, N/S, longitude, E/W, modes, satellites, HDOP, altitude, geoid separation,
-/// age of differential data and station ID (both ignored, #102), navigational status.
+/// age of differential data, station ID, navigational status.
 ///
 /// The mode field names one mode per constellation. The sentence is void when none of them says the
 /// position is good (including an empty field); then nothing but the time is read.
@@ -1194,6 +1213,8 @@ fn decode_gns(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let hdop = non_negative(at(f, 7), Field::Hdop)?;
     let altitude = number(at(f, 8), Field::Altitude)?;
     let geoid_separation = number(at(f, 9), Field::GeoidSeparation)?;
+    let differential_age = non_negative(at(f, 10), Field::DifferentialAge)?;
+    let differential_station = station_id(at(f, 11))?;
     let navigation_status = match at(f, 12) {
         "" => None,
         "S" => Some(NavigationStatus::Safe),
@@ -1212,9 +1233,28 @@ fn decode_gns(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             hdop,
             altitude,
             geoid_separation,
+            differential_age,
+            differential_station,
             navigation_status,
         }),
     }))
+}
+
+/// The highest differential reference station ID (SPEC-0007 criterion 20).
+const MAX_STATION_ID: u16 = 4095;
+
+/// A differential reference station ID: up to four digits, 0 to 4095, empty is absent.
+fn station_id(text: &str) -> Result<Option<u16>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.len() > 4 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(Field::DifferentialStation));
+    }
+    match text.parse::<u16>() {
+        Ok(id) if id <= MAX_STATION_ID => Ok(Some(id)),
+        _ => Err(ParseError::OutOfRange(Field::DifferentialStation)),
+    }
 }
 
 /// The first year of the GPS epoch: no GNSS time is older, so an earlier ZDA year is a clock that
@@ -1244,7 +1284,8 @@ fn day_month_year(day: &str, month: &str, year: &str) -> Result<Option<Date>, Pa
 }
 
 /// The local zone: hours `hh` or `-hh` up to 13 and minutes `mm` up to 59, as signed minutes with
-/// the sign of the hours. Both empty is absent; only one is invalid. The sign is not interpreted.
+/// the sign of the hours (time added to local time to obtain UTC, criterion 21). Both empty is
+/// absent; only one is invalid.
 fn local_zone(hours: &str, minutes: &str) -> Result<Option<i16>, ParseError> {
     if hours.is_empty() && minutes.is_empty() {
         return Ok(None);
