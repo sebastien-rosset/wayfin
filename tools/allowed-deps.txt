@@ -2,3 +2,5 @@
 # One crate name per line. Each addition needs a decision record (adr/) and must pass deny.toml.
 geographiclib-rs   # ADR-0022: geodesic direct and inverse (geodesy crate)
 proptest           # ADR-0022: property tests, dev-dependency only
+criterion          # ADR-0023: benchmarks, dev-dependency only
+libfuzzer-sys      # ADR-0023: fuzz targets, in separate fuzz packages outside the workspace

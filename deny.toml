@@ -21,6 +21,7 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "CC0-1.0",
+    "NCSA",  # libfuzzer-sys (ADR-0023); permissive, MIT-style
 ]
 confidence-threshold = 0.9
 
