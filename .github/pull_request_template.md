@@ -10,7 +10,7 @@ For each: the question; what the change does now; an alternative; the trade-off,
 
 ## Tests
 
-<!-- Which acceptance criteria each new test covers. Were tests approved before implementation? -->
+<!-- Which acceptance criteria each new test covers. The tests are in a commit before the implementation (red). CI must be green before this leaves draft. -->
 
 ## Budgets
 

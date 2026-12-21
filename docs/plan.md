@@ -682,14 +682,14 @@ Every pull request names the charter job it serves; work that serves none is rej
 ### 3. Test-driven development with Claude
 
 1. A human writes or approves the spec.
-2. Claude, in plan mode, writes the failing tests, with no implementation yet.
-3. A human reviews the tests. **The tests are the contract**; this review is where intent is checked.
-4. Claude implements until the tests pass, then refactors.
+2. Claude, in plan mode, writes the failing tests, with no implementation yet, and opens the pull request as a draft. CI is red.
+3. A human reviews the tests when something needs a decision, or at any time on the draft. **The tests are the contract**; this review is where intent is checked.
+4. Claude implements in the same pull request until CI is green, then refactors. Only a green pull request is marked ready and merged.
 5. A separate reviewer agent and a human review the change against the spec, the decision records and the definition of done.
 
 **Protecting the tests.** The common failure with coding agents is editing a test until it passes. To prevent it:
 
-- Tests are approved by merging the pull request that adds them. They are not frozen afterwards: they change with refactors and spec changes, and a change to an existing test must be explained.
+- Tests are reviewed in the draft pull request that also carries the implementation, and merged with it when CI is green. They are not frozen afterwards: they change with refactors and spec changes, and a change to an existing test must be explained.
 - Code owners require human approval for any test change.
 - CI flags pull requests that change a test and the code it tests together.
 
