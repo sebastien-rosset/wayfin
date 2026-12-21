@@ -26,16 +26,19 @@ adapting or commercially exploiting any part without written permission, and all
 and distribution "for general information" only on a cost-recovery basis, never for profit or gain
 without the Secretariat's written agreement. No separate licence was found for the portrayal
 catalogue files in the registry. An MPL-2.0 repository lets anyone redistribute commercially, which
-the notice does not allow for IHO material, so:
+the notice does not allow for IHO material.
 
-- **No IHO catalogue or presentation-library file goes into the repository or into a release
-  bundle** until the IHO Secretariat has given written permission (the request is drafted in
-  issue #25).
-- The app fetches the catalogues from the IHO registry on first run, pinned to an edition and
-  checked against a hash, and also accepts a folder the user supplies. A fetch by the user's own
-  device is not a redistribution by the project. Tests and CI fetch them the same way.
-- Until permission is given, the portrayal engine reads catalogues only from a path, never from
-  embedded data, so either answer from the IHO needs no code change.
+Decision (2026-12-20): the project is far from a working prototype, so the IHO is not asked yet.
+
+- While the repository is **private**, the catalogues and symbols may be kept in
+  `third-party-data/iho/`, outside the licence of the rest of the repository. No release bundle
+  includes them.
+- **Before the repository or any release is made public**, this is revisited (issue #40): ask the
+  IHO Secretariat (the draft request is in the comments of issue #25), or replace the files with a
+  first-run fetch from the IHO registry (a fetch by the user's own device is not a redistribution
+  by the project), and remove them from the history.
+- The portrayal engine reads catalogues only from a path, never from embedded data, so either
+  answer from the IHO needs no code change.
 
 Not checked: the registry's own terms of use (the page did not load) and whether automated
 downloads are allowed. This is a reading of the published notice, not legal advice.
