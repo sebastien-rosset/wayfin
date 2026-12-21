@@ -16,6 +16,9 @@ const POLE_SNAP_M: f64 = 1e-6;
 /// Longest piece of meridian integrated in one Gauss-Legendre step, in radians.
 const ARC_PIECE_RAD: f64 = 0.3;
 
+/// Latitude difference (radians) below which an inverse problem uses the mid-latitude form.
+const NEAR_PARALLEL_RAD: f64 = 1e-200;
+
 // Five-point Gauss-Legendre nodes and weights on [-1, 1].
 const GL_NODES: [f64; 2] = [0.538_469_310_105_683_1, 0.906_179_845_938_664];
 const GL_WEIGHTS: [f64; 3] = [
@@ -176,6 +179,20 @@ pub fn inverse(a: Position, b: Position) -> RhumbLineInverse {
         return RhumbLineInverse {
             distance: Distance::from_metres(dlon.abs() * prime_vertical_radius(phi1) * phi1.cos()),
             course: Angle::from_radians(FRAC_PI_2.copysign(dlon)),
+        };
+    }
+    // A latitude difference this small only happens next to the equator (elsewhere two distinct
+    // latitudes differ by far more). The ratio of the two vanishing differences below is 0/0 or
+    // badly rounded there, so use the mid-latitude form: the isometric-latitude difference is
+    // `h * M / (N cos phi)` to within a relative error of order h², and so
+    // `distance = hypot(M h, N cos(phi) dlon)` and `course = atan2(N cos(phi) dlon, M h)`.
+    if h.abs() < NEAR_PARALLEL_RAD {
+        let phi_m = phi1 + 0.5 * h;
+        let across = meridian_radius(phi_m) * h;
+        let along = prime_vertical_radius(phi_m) * phi_m.cos() * dlon;
+        return RhumbLineInverse {
+            distance: Distance::from_metres(across.hypot(along)),
+            course: Angle::from_radians(along.atan2(across)),
         };
     }
     let dpsi = isometric_difference(lat1, lat2, h);
