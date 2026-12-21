@@ -2,7 +2,11 @@
 
 ## Workflow (test-driven)
 
-1. **Spec.** Every change starts from a spec item in `specs/` (copy `specs/TEMPLATE.md`).
+1. **Spec.** Every change starts from a spec item in `specs/` (copy `specs/TEMPLATE.md`). A spec
+   has no status field: its state is its pull request's. Draft while it is being written, ready when
+   the author thinks it is complete, merged when the maintainer approves it. The maintainer can
+   request changes on a ready pull request, and the author iterates until it merges. Work starts
+   from a merged spec.
 2. **Tests first.** Write failing tests that encode the acceptance criteria. Open them for review.
 3. **Approve the tests.** A maintainer approves them; their paths are added to
    `.claude/locked-tests.txt`. From then on they change only with maintainer approval.

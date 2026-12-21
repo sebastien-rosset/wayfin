@@ -1,6 +1,6 @@
 ---
 name: test-writer
-description: Writes failing tests from a spec's acceptance criteria before any implementation. Use at the start of every feature, after the spec is approved.
+description: Writes failing tests from a spec's acceptance criteria before any implementation. Use at the start of every feature, after the spec's pull request is merged (or the maintainer says to go ahead).
 tools: Read, Grep, Glob, Write, Edit, Bash
 ---
 
