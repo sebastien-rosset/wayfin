@@ -1,6 +1,6 @@
 # ADR-0020: Multi-scale routing from dock to dock
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 - **Amends:** ADR-0006, ADR-0017, ADR-0018 (all Proposed). Settings come from routing profiles
