@@ -1,0 +1,834 @@
+//! NMEA 0183 sentences to typed measurements.
+//!
+//! Spec: `specs/0005-nmea0183-sentences.md`. [`parse`] applies the SPEC-0002 framing and checksum
+//! check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
+//! one table entry, a decoder built from the shared field decoders below, and its tests.
+//!
+//! Nothing here panics on any input: every slice and index is checked, and there is no `unwrap`.
+
+use geodesy::{Angle, Position};
+
+use super::SentenceError;
+
+/// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Talker([u8; 2]);
+
+impl Talker {
+    /// A talker from exactly two upper-case letters or digits, else `None`.
+    fn from_text(text: &str) -> Option<Self> {
+        let &[first, second] = text.as_bytes() else {
+            return None;
+        };
+        let valid = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+        (valid(first) && valid(second)).then_some(Self([first, second]))
+    }
+
+    /// The identifier as text, for example `"GP"`.
+    pub fn as_str(&self) -> &str {
+        // The bytes are checked to be ASCII letters or digits before a `Talker` is made.
+        std::str::from_utf8(&self.0).unwrap_or("")
+    }
+}
+
+/// UTC time of day as sent in a sentence. Data only, never used for freshness (SPEC-0005 scope).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UtcTime {
+    /// Hour, 0 to 23.
+    pub hour: u8,
+    /// Minute, 0 to 59.
+    pub minute: u8,
+    /// Seconds with any fraction, from 0 up to but not including 60.
+    pub second: f64,
+}
+
+/// A calendar date from an RMC sentence, with the two-digit year already expanded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Date {
+    /// Year, 1980 to 2079.
+    pub year: u16,
+    /// Month, 1 to 12.
+    pub month: u8,
+    /// Day of the month, 1 to 31 and valid for the month.
+    pub day: u8,
+}
+
+/// A sentence that is either void (the sender says its data is not valid) or carries values.
+///
+/// A void sentence carries no position, speed or course, whatever its fields contain.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Validity<T> {
+    /// The sender marked the data not valid (RMC status `V`, VTG mode `N`).
+    Void,
+    /// The data is valid; individual fields may still be absent.
+    Valid(T),
+}
+
+/// The values of a valid RMC. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RmcData {
+    /// Position, or `None` if any of its four fields is empty.
+    pub position: Option<Position>,
+    /// Speed over ground in metres per second.
+    pub speed_over_ground: Option<f64>,
+    /// Course over ground, true, clockwise from north.
+    pub course_over_ground: Option<Angle>,
+    /// Magnetic variation, east positive (so 3.1° west is −3.1°).
+    pub magnetic_variation: Option<Angle>,
+}
+
+/// Recommended minimum navigation data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rmc {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time, if present.
+    pub time: Option<UtcTime>,
+    /// Date, if present.
+    pub date: Option<Date>,
+    /// Void, or the values.
+    pub status: Validity<RmcData>,
+}
+
+/// GGA fix quality indicator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixQuality {
+    /// 0: no fix.
+    NoFix,
+    /// 1: GPS.
+    Gps,
+    /// 2: differential GPS.
+    Differential,
+    /// 4: RTK fixed.
+    RtkFixed,
+    /// 5: RTK float.
+    RtkFloat,
+    /// 6: estimated (dead reckoning).
+    Estimated,
+    /// 7: manual input.
+    Manual,
+    /// 8: simulation.
+    Simulation,
+    /// Any other value, kept as sent.
+    Other(u8),
+}
+
+/// GPS fix data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gga {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time, if present.
+    pub time: Option<UtcTime>,
+    /// Position; always `None` when the quality is [`FixQuality::NoFix`].
+    pub position: Option<Position>,
+    /// Fix quality, if present.
+    pub quality: Option<FixQuality>,
+    /// Satellites in use.
+    pub satellites: Option<u8>,
+    /// Horizontal dilution of precision.
+    pub hdop: Option<f64>,
+    /// Antenna altitude above mean sea level, metres.
+    pub altitude: Option<f64>,
+    /// Geoid separation, metres.
+    pub geoid_separation: Option<f64>,
+}
+
+/// The values of a valid VTG. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VtgData {
+    /// Course over ground, true.
+    pub course_true: Option<Angle>,
+    /// Course over ground, magnetic.
+    pub course_magnetic: Option<Angle>,
+    /// Speed over ground in metres per second.
+    pub speed_over_ground: Option<f64>,
+}
+
+/// Course and speed over ground.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vtg {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (mode indicator `N`), or the values.
+    pub status: Validity<VtgData>,
+}
+
+/// Heading, true.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hdt {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading in [0, 2π) rad.
+    pub heading: Option<Angle>,
+}
+
+/// Depth with the transducer offset.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dpt {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Depth below the transducer, metres.
+    pub depth: Option<f64>,
+    /// Transducer offset, metres, as sent: positive to the waterline, negative to the keel.
+    pub offset: Option<f64>,
+}
+
+/// Depth below the transducer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dbt {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Depth below the transducer, metres: from the metres field, else feet, else fathoms.
+    pub depth: Option<f64>,
+}
+
+/// A valid sentence of a type this decoder does not (yet) decode.
+///
+/// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
+/// the address field (for `$PGRMZ`, `"GRMZ"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsupported {
+    /// Talker identifier as sent.
+    pub talker: String,
+    /// Sentence formatter as sent (`GLL`, `VDM`...).
+    pub sentence_type: String,
+}
+
+/// A decoded sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Sentence {
+    /// RMC.
+    Rmc(Rmc),
+    /// GGA.
+    Gga(Gga),
+    /// VTG.
+    Vtg(Vtg),
+    /// HDT.
+    Hdt(Hdt),
+    /// DPT.
+    Dpt(Dpt),
+    /// DBT.
+    Dbt(Dbt),
+    /// Valid, but not a type in [`SUPPORTED`].
+    Unsupported(Unsupported),
+}
+
+impl Sentence {
+    /// The three-letter sentence type (`"RMC"`), also for [`Sentence::Unsupported`].
+    pub fn sentence_type(&self) -> &str {
+        match self {
+            Sentence::Rmc(_) => "RMC",
+            Sentence::Gga(_) => "GGA",
+            Sentence::Vtg(_) => "VTG",
+            Sentence::Hdt(_) => "HDT",
+            Sentence::Dpt(_) => "DPT",
+            Sentence::Dbt(_) => "DBT",
+            Sentence::Unsupported(u) => &u.sentence_type,
+        }
+    }
+
+    /// The talker identifier as text (`"GP"`), also for [`Sentence::Unsupported`].
+    pub fn talker(&self) -> &str {
+        match self {
+            Sentence::Rmc(x) => x.talker.as_str(),
+            Sentence::Gga(x) => x.talker.as_str(),
+            Sentence::Vtg(x) => x.talker.as_str(),
+            Sentence::Hdt(x) => x.talker.as_str(),
+            Sentence::Dpt(x) => x.talker.as_str(),
+            Sentence::Dbt(x) => x.talker.as_str(),
+            Sentence::Unsupported(u) => &u.talker,
+        }
+    }
+}
+
+/// The field a [`ParseError`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// UTC time.
+    Time,
+    /// Date.
+    Date,
+    /// Latitude.
+    Latitude,
+    /// Longitude.
+    Longitude,
+    /// Speed over ground (knots or km/h).
+    Speed,
+    /// Course over ground, true.
+    Course,
+    /// Course over ground, magnetic.
+    MagneticCourse,
+    /// Magnetic variation.
+    MagneticVariation,
+    /// Heading.
+    Heading,
+    /// GGA fix quality.
+    Quality,
+    /// Satellites in use.
+    Satellites,
+    /// Horizontal dilution of precision.
+    Hdop,
+    /// Antenna altitude.
+    Altitude,
+    /// Geoid separation.
+    GeoidSeparation,
+    /// Depth.
+    Depth,
+    /// Transducer offset.
+    DepthOffset,
+}
+
+/// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseError {
+    /// Framing or checksum failed (SPEC-0002), passed through unchanged.
+    Sentence(SentenceError),
+    /// The address field is not upper-case letters and digits, or is too short: a standard address
+    /// holds a two-letter talker and a sentence type, a proprietary one `P` and a manufacturer code.
+    InvalidAddress,
+    /// Too few or too many fields for the sentence type.
+    FieldCount {
+        /// Number of data fields found after the address.
+        found: usize,
+    },
+    /// Not a plain decimal number: non-numeric, `nan`, `inf`, or with an exponent.
+    InvalidNumber(Field),
+    /// A number outside the range allowed for the field. Never clamped.
+    OutOfRange(Field),
+    /// A hemisphere letter is missing or is not N or S (latitude) or E or W (longitude).
+    InvalidHemisphere(Field),
+    /// A unit letter is missing or is not the one the field requires.
+    InvalidUnit(Field),
+    /// The date is malformed or impossible.
+    InvalidDate,
+    /// The time is malformed or impossible.
+    InvalidTime,
+    /// A VTG whose knots and km/h speeds differ by more than 0.1 kn.
+    InconsistentSpeed,
+}
+
+/// Decodes the fields of one sentence type. Called only after the field count has been checked.
+type Decoder = fn(Talker, &[&str]) -> Result<Sentence, ParseError>;
+
+/// One sentence type the decoder supports.
+#[derive(Debug, Clone, Copy)]
+pub struct SupportedSentence {
+    /// Three-letter sentence type, upper case.
+    pub sentence_type: &'static str,
+    /// The fields that may be empty, each by name. The test corpus needs a valid example with that
+    /// field absent for every name listed here (SPEC-0005 criterion 15).
+    pub absent_cases: &'static [&'static str],
+    /// Fewest data fields after the address.
+    min_fields: usize,
+    /// Most data fields after the address: the standard's fields plus any it allows to be added.
+    max_fields: usize,
+    decode: Decoder,
+}
+
+/// The one table of supported sentence types. [`parse`] dispatches from it, and
+/// `every_supported_sentence_has_examples` reads it: adding an entry without tests fails the build.
+pub const SUPPORTED: &[SupportedSentence] = &[
+    SupportedSentence {
+        sentence_type: "RMC",
+        absent_cases: &["time", "date", "position", "speed", "course", "variation"],
+        // Eleven fields, then the mode (NMEA 2.3) and navigation status (NMEA 4.1).
+        min_fields: 11,
+        max_fields: 13,
+        decode: decode_rmc,
+    },
+    SupportedSentence {
+        sentence_type: "GGA",
+        absent_cases: &[
+            "time",
+            "position",
+            "quality",
+            "satellites",
+            "hdop",
+            "altitude",
+            "geoid_separation",
+        ],
+        min_fields: 14,
+        max_fields: 14,
+        decode: decode_gga,
+    },
+    SupportedSentence {
+        sentence_type: "VTG",
+        absent_cases: &["course_true", "course_magnetic", "speed"],
+        // Eight fields; the mode indicator (NMEA 2.3) is optional.
+        min_fields: 8,
+        max_fields: 9,
+        decode: decode_vtg,
+    },
+    SupportedSentence {
+        sentence_type: "HDT",
+        absent_cases: &["heading"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_hdt,
+    },
+    SupportedSentence {
+        sentence_type: "DPT",
+        absent_cases: &["depth", "offset"],
+        // Depth and offset; the maximum range (NMEA 3.0) is optional and ignored.
+        min_fields: 2,
+        max_fields: 3,
+        decode: decode_dpt,
+    },
+    SupportedSentence {
+        sentence_type: "DBT",
+        absent_cases: &["depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_dbt,
+    },
+];
+
+/// Decodes one sentence: applies the SPEC-0002 framing and checksum check, then the fields.
+///
+/// Pure: no I/O, no clock, no state. Never panics, whatever the input.
+pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
+    let body = super::validate(sentence).map_err(ParseError::Sentence)?;
+    let (address, fields) = match body.split_once(',') {
+        Some((address, rest)) => (address, rest.split(',').collect()),
+        None => (body, Vec::new()),
+    };
+    if !address
+        .bytes()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        return Err(ParseError::InvalidAddress);
+    }
+
+    // A proprietary sentence: `P`, a three-character manufacturer code, then the manufacturer's own
+    // text. It is never decoded, so it is reported whole.
+    if let Some(rest) = address.strip_prefix('P') {
+        if rest.len() < 3 {
+            return Err(ParseError::InvalidAddress);
+        }
+        return Ok(Sentence::Unsupported(Unsupported {
+            talker: "P".to_string(),
+            sentence_type: rest.to_string(),
+        }));
+    }
+
+    // A standard sentence: a two-letter talker, then the sentence type.
+    let (Some(talker_text), Some(sentence_type)) = (address.get(..2), address.get(2..)) else {
+        return Err(ParseError::InvalidAddress);
+    };
+    let Some(talker) = Talker::from_text(talker_text) else {
+        return Err(ParseError::InvalidAddress);
+    };
+    if sentence_type.len() < 3 {
+        return Err(ParseError::InvalidAddress);
+    }
+
+    let Some(entry) = SUPPORTED
+        .iter()
+        .find(|entry| entry.sentence_type == sentence_type)
+    else {
+        return Ok(Sentence::Unsupported(Unsupported {
+            talker: talker_text.to_string(),
+            sentence_type: sentence_type.to_string(),
+        }));
+    };
+    if fields.len() < entry.min_fields || fields.len() > entry.max_fields {
+        return Err(ParseError::FieldCount {
+            found: fields.len(),
+        });
+    }
+    (entry.decode)(talker, &fields)
+}
+
+// --- Shared field decoders --------------------------------------------------------------------
+//
+// Every one treats an empty field as absent (`None`), never as zero, and rejects what it cannot
+// read or what is out of range. None clamps.
+
+/// Metres per second in one knot.
+const KNOT: f64 = 1852.0 / 3600.0;
+/// Knots in one kilometre per hour, for the VTG consistency check.
+const KNOTS_PER_KMH: f64 = 1.0 / 1.852;
+/// Metres in one foot.
+const FOOT: f64 = 0.3048;
+/// Metres in one fathom.
+const FATHOM: f64 = 1.8288;
+/// VTG's two speeds may differ by this many knots before the sentence is rejected.
+const SPEED_TOLERANCE_KNOTS: f64 = 0.1;
+
+/// Field `index`, or the empty string if the sentence has no such field.
+fn at<'a>(fields: &[&'a str], index: usize) -> &'a str {
+    fields.get(index).copied().unwrap_or("")
+}
+
+/// A plain decimal number: digits, a decimal point and a sign, no exponent, never `nan` or `inf`.
+fn number(text: &str, field: Field) -> Result<Option<f64>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if !text
+        .bytes()
+        .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+'))
+    {
+        return Err(ParseError::InvalidNumber(field));
+    }
+    match text.parse::<f64>() {
+        // `+ 0.0` turns a negative zero into zero.
+        Ok(value) if value.is_finite() => Ok(Some(value + 0.0)),
+        _ => Err(ParseError::InvalidNumber(field)),
+    }
+}
+
+/// A number that must not be below zero.
+fn non_negative(text: &str, field: Field) -> Result<Option<f64>, ParseError> {
+    match number(text, field)? {
+        Some(value) if value < 0.0 => Err(ParseError::OutOfRange(field)),
+        other => Ok(other),
+    }
+}
+
+/// A number from zero to `max` inclusive.
+fn up_to(text: &str, field: Field, max: f64) -> Result<Option<f64>, ParseError> {
+    match number(text, field)? {
+        Some(value) if value > max || value < 0.0 => Err(ParseError::OutOfRange(field)),
+        other => Ok(other),
+    }
+}
+
+/// A non-negative whole number that fits a byte (fix quality, satellite count).
+fn small_integer(text: &str, field: Field) -> Result<Option<u8>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(field));
+    }
+    text.parse::<u8>()
+        .map(Some)
+        .map_err(|_| ParseError::OutOfRange(field))
+}
+
+/// An angle in degrees, 0 to 360 inclusive; 360 is north, so it becomes 0.
+fn angle(text: &str, field: Field) -> Result<Option<Angle>, ParseError> {
+    Ok(up_to(text, field, 360.0)?.map(|degrees| {
+        let degrees = if degrees >= 360.0 { 0.0 } else { degrees };
+        Angle::from_degrees(degrees)
+    }))
+}
+
+/// Checks a unit or reference letter. A letter that is present must be the expected one; a missing
+/// letter is an error only when the value it belongs to is present.
+fn unit(value: &str, letter: &str, expected: &str, field: Field) -> Result<(), ParseError> {
+    let wrong = if letter.is_empty() {
+        !value.is_empty()
+    } else {
+        letter != expected
+    };
+    if wrong {
+        Err(ParseError::InvalidUnit(field))
+    } else {
+        Ok(())
+    }
+}
+
+/// What differs between latitude and longitude.
+struct Axis {
+    field: Field,
+    /// Digits of whole degrees: 2 for latitude, 3 for longitude.
+    degree_digits: usize,
+    max_degrees: f64,
+    positive: &'static str,
+    negative: &'static str,
+}
+
+const LATITUDE: Axis = Axis {
+    field: Field::Latitude,
+    degree_digits: 2,
+    max_degrees: 90.0,
+    positive: "N",
+    negative: "S",
+};
+
+const LONGITUDE: Axis = Axis {
+    field: Field::Longitude,
+    degree_digits: 3,
+    max_degrees: 180.0,
+    positive: "E",
+    negative: "W",
+};
+
+/// Degrees and decimal minutes (`ddmm.mmm`, `dddmm.mmm`) and a hemisphere letter, as signed degrees.
+///
+/// An empty value is absent whatever the letter says. A value needs its letter.
+fn coordinate(value: &str, hemisphere: &str, axis: &Axis) -> Result<Option<f64>, ParseError> {
+    let field = axis.field;
+    if number(value, field)?.is_none() {
+        return Ok(None);
+    }
+    let whole_digits = value.split_once('.').map_or(value, |(whole, _)| whole);
+    if whole_digits.len() != axis.degree_digits + 2
+        || !whole_digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(ParseError::InvalidNumber(field));
+    }
+    let degrees = value
+        .get(..axis.degree_digits)
+        .and_then(|text| text.parse::<f64>().ok());
+    let minutes = value
+        .get(axis.degree_digits..)
+        .and_then(|text| text.parse::<f64>().ok());
+    let (Some(degrees), Some(minutes)) = (degrees, minutes) else {
+        return Err(ParseError::InvalidNumber(field));
+    };
+    let sign = if hemisphere == axis.positive {
+        1.0
+    } else if hemisphere == axis.negative {
+        -1.0
+    } else {
+        return Err(ParseError::InvalidHemisphere(field));
+    };
+    let total = degrees + minutes / 60.0;
+    if minutes >= 60.0 || total > axis.max_degrees {
+        return Err(ParseError::OutOfRange(field));
+    }
+    Ok(Some(sign * total))
+}
+
+/// A position from the four fields; absent if either coordinate is absent.
+fn position(
+    latitude: &str,
+    north_south: &str,
+    longitude: &str,
+    east_west: &str,
+) -> Result<Option<Position>, ParseError> {
+    let latitude = coordinate(latitude, north_south, &LATITUDE)?;
+    let longitude = coordinate(longitude, east_west, &LONGITUDE)?;
+    match (latitude, longitude) {
+        (Some(latitude), Some(longitude)) => Position::from_degrees(latitude, longitude)
+            .map(Some)
+            // Both were range-checked, so this is not reachable; report rather than panic.
+            .map_err(|_| ParseError::OutOfRange(Field::Latitude)),
+        _ => Ok(None),
+    }
+}
+
+/// `hhmmss` or `hhmmss.ss`: digits only, hour below 24, minute and second below 60.
+fn time(text: &str) -> Result<Option<UtcTime>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let (whole, fraction) = match text.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (text, None),
+    };
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.len() != 6 || !digits(whole) || fraction.is_some_and(|f| f.is_empty() || !digits(f)) {
+        return Err(ParseError::InvalidTime);
+    }
+    let part = |range: std::ops::Range<usize>| whole.get(range).and_then(|t| t.parse::<u8>().ok());
+    let seconds = text.get(4..).and_then(|t| t.parse::<f64>().ok());
+    let (Some(hour), Some(minute), Some(second)) = (part(0..2), part(2..4), seconds) else {
+        return Err(ParseError::InvalidTime);
+    };
+    if hour > 23 || minute > 59 || !(0.0..60.0).contains(&second) {
+        return Err(ParseError::InvalidTime);
+    }
+    Ok(Some(UtcTime {
+        hour,
+        minute,
+        second,
+    }))
+}
+
+/// `ddmmyy`; years 80 to 99 are 1980 to 1999 and 00 to 79 are 2000 to 2079 (the GPS epoch).
+fn date(text: &str) -> Result<Option<Date>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.len() != 6 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidDate);
+    }
+    let part = |range: std::ops::Range<usize>| text.get(range).and_then(|t| t.parse::<u16>().ok());
+    let (Some(day), Some(month), Some(two_digit_year)) = (part(0..2), part(2..4), part(4..6))
+    else {
+        return Err(ParseError::InvalidDate);
+    };
+    let year = if two_digit_year >= 80 {
+        1900 + two_digit_year
+    } else {
+        2000 + two_digit_year
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return Err(ParseError::InvalidDate),
+    };
+    if day == 0 || day > days_in_month {
+        return Err(ParseError::InvalidDate);
+    }
+    // `day` and `month` are at most 31 and 12 here.
+    match (u8::try_from(day), u8::try_from(month)) {
+        (Ok(day), Ok(month)) => Ok(Some(Date { year, month, day })),
+        _ => Err(ParseError::InvalidDate),
+    }
+}
+
+// --- Sentence decoders ------------------------------------------------------------------------
+//
+// Field numbers are the standard's, counted from zero after the address.
+
+/// RMC: time, status, latitude, N/S, longitude, E/W, speed (kn), course, date, variation, E/W.
+///
+/// Only status `A` is valid data. Anything else, including an empty or unknown status, is void:
+/// when the sender does not say the data is good, it is not used. A void sentence keeps its time
+/// and date and its other fields are not read.
+fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let time = time(at(f, 0))?;
+    let date = date(at(f, 8))?;
+    let status = if at(f, 1) == "A" {
+        Validity::Valid(RmcData {
+            position: position(at(f, 2), at(f, 3), at(f, 4), at(f, 5))?,
+            speed_over_ground: non_negative(at(f, 6), Field::Speed)?.map(|knots| knots * KNOT),
+            course_over_ground: angle(at(f, 7), Field::Course)?,
+            magnetic_variation: variation(at(f, 9), at(f, 10))?,
+        })
+    } else {
+        Validity::Void
+    };
+    Ok(Sentence::Rmc(Rmc {
+        talker,
+        time,
+        date,
+        status,
+    }))
+}
+
+/// Magnetic variation in degrees from 0 to 180 and `E` or `W`; east is positive.
+fn variation(value: &str, hemisphere: &str) -> Result<Option<Angle>, ParseError> {
+    let field = Field::MagneticVariation;
+    let Some(degrees) = up_to(value, field, 180.0)? else {
+        return Ok(None);
+    };
+    match hemisphere {
+        "E" => Ok(Some(Angle::from_degrees(degrees))),
+        "W" => Ok(Some(Angle::from_degrees(-degrees))),
+        _ => Err(ParseError::InvalidHemisphere(field)),
+    }
+}
+
+/// GGA: time, latitude, N/S, longitude, E/W, quality, satellites, HDOP, altitude, M, geoid
+/// separation, M, age of differential data, differential station.
+///
+/// With quality 0 (no fix) the position is absent and its fields are not read.
+fn decode_gga(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let time = time(at(f, 0))?;
+    let quality = small_integer(at(f, 5), Field::Quality)?.map(|n| match n {
+        0 => FixQuality::NoFix,
+        1 => FixQuality::Gps,
+        2 => FixQuality::Differential,
+        4 => FixQuality::RtkFixed,
+        5 => FixQuality::RtkFloat,
+        6 => FixQuality::Estimated,
+        7 => FixQuality::Manual,
+        8 => FixQuality::Simulation,
+        other => FixQuality::Other(other),
+    });
+    let position = if quality == Some(FixQuality::NoFix) {
+        None
+    } else {
+        position(at(f, 1), at(f, 2), at(f, 3), at(f, 4))?
+    };
+    let satellites = small_integer(at(f, 6), Field::Satellites)?;
+    let hdop = non_negative(at(f, 7), Field::Hdop)?;
+    unit(at(f, 8), at(f, 9), "M", Field::Altitude)?;
+    let altitude = number(at(f, 8), Field::Altitude)?;
+    unit(at(f, 10), at(f, 11), "M", Field::GeoidSeparation)?;
+    let geoid_separation = number(at(f, 10), Field::GeoidSeparation)?;
+    Ok(Sentence::Gga(Gga {
+        talker,
+        time,
+        position,
+        quality,
+        satellites,
+        hdop,
+        altitude,
+        geoid_separation,
+    }))
+}
+
+/// VTG: true course, T, magnetic course, M, speed (kn), N, speed (km/h), K, mode.
+///
+/// Speed comes from the knots field, else the km/h field; when both are present and differ by
+/// more than 0.1 kn the sentence is rejected. Mode `N` is void and its other fields are not read.
+fn decode_vtg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if at(f, 8) == "N" {
+        return Ok(Sentence::Vtg(Vtg {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    unit(at(f, 0), at(f, 1), "T", Field::Course)?;
+    unit(at(f, 2), at(f, 3), "M", Field::MagneticCourse)?;
+    unit(at(f, 4), at(f, 5), "N", Field::Speed)?;
+    unit(at(f, 6), at(f, 7), "K", Field::Speed)?;
+    let course_true = angle(at(f, 0), Field::Course)?;
+    let course_magnetic = angle(at(f, 2), Field::MagneticCourse)?;
+    let knots = non_negative(at(f, 4), Field::Speed)?;
+    let kmh = non_negative(at(f, 6), Field::Speed)?;
+    if let (Some(knots), Some(kmh)) = (knots, kmh)
+        && (knots - kmh * KNOTS_PER_KMH).abs() > SPEED_TOLERANCE_KNOTS
+    {
+        return Err(ParseError::InconsistentSpeed);
+    }
+    let speed_over_ground = match (knots, kmh) {
+        (Some(knots), _) => Some(knots * KNOT),
+        (None, Some(kmh)) => Some(kmh / 3.6),
+        (None, None) => None,
+    };
+    Ok(Sentence::Vtg(Vtg {
+        talker,
+        status: Validity::Valid(VtgData {
+            course_true,
+            course_magnetic,
+            speed_over_ground,
+        }),
+    }))
+}
+
+/// HDT: true heading, T.
+fn decode_hdt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "T", Field::Heading)?;
+    Ok(Sentence::Hdt(Hdt {
+        talker,
+        heading: angle(at(f, 0), Field::Heading)?,
+    }))
+}
+
+/// DPT: depth below the transducer (m), transducer offset (m), maximum range (ignored).
+fn decode_dpt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Dpt(Dpt {
+        talker,
+        depth: non_negative(at(f, 0), Field::Depth)?,
+        offset: number(at(f, 1), Field::DepthOffset)?,
+    }))
+}
+
+/// DBT: depth in feet, f, metres, M, fathoms, F. Metres win, else feet, else fathoms.
+fn decode_dbt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "f", Field::Depth)?;
+    unit(at(f, 2), at(f, 3), "M", Field::Depth)?;
+    unit(at(f, 4), at(f, 5), "F", Field::Depth)?;
+    let feet = non_negative(at(f, 0), Field::Depth)?;
+    let metres = non_negative(at(f, 2), Field::Depth)?;
+    let fathoms = non_negative(at(f, 4), Field::Depth)?;
+    let depth = metres
+        .or(feet.map(|feet| feet * FOOT))
+        .or(fathoms.map(|fathoms| fathoms * FATHOM));
+    Ok(Sentence::Dbt(Dbt { talker, depth }))
+}
+
+#[cfg(test)]
+mod tests;
