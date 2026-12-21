@@ -1,6 +1,6 @@
 # Dependabot version updates (security updates are separate and always on).
 #
-# Covered: the Cargo workspace, the fuzz package (its own workspace and lockfile, ADR-0023), the
+# Covered: the Cargo workspace, the fuzz packages (each its own workspace and lockfile, ADR-0023), the
 # GitHub Actions in .github/workflows, and the Rust toolchain pinned in rust-toolchain.toml.
 # Not covered, because Dependabot has no mise ecosystem: the tool versions in mise.toml and
 # mise.fuzz.toml. Check those with `mise run outdated`.
@@ -27,7 +27,8 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: "cargo"
-    directory: "/crates/geodesy/fuzz"
+    directories:
+      - "/crates/*/fuzz"       # every fuzz package, present and future
     schedule:
       interval: "weekly"
       day: "monday"
