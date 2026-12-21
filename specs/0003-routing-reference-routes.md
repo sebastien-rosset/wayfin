@@ -1,6 +1,6 @@
 # SPEC-0003: Reference routes for the router
 
-- **Status:** Approved (2026-12-20); R4a and R4b named (2026-12-20); R4a's data licence is issue #38
+- **Status:** Approved (2026-12-20); the bridge case is R4 (2026-12-20); the French case R4a was dropped (2026-12-20, issue #38)
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020,
@@ -56,19 +56,15 @@ Built from hand-written chart features with the routing-index builder in the `ch
 ### Real-world cases (in `crates/engine/tests/`, nightly)
 
 Public data (NOAA ENC; S-102, S-104 and S-111 where published), downloaded by a script and
-compiled by the chart compiler, so they run where compiler and router meet. R4a is French water and
-needs SHOM chart data and tide predictions for Auray. The SHOM S-57 chart product is licensed for a
-fee (issue #38), so R4a is a local case until that is settled: it runs where the maintainer
-supplies the data and skips otherwise. R4b uses NOAA data only and is the nightly case; if R4a is
-dropped, R4b stands alone:
+compiled by the chart compiler, so they run where compiler and router meet. All of them use NOAA
+data, which a workflow snapshots into the repository (`third-party-data/noaa/`):
 
 | Id | Case |
 | --- | --- |
 | R1 | A San Francisco Bay marina to Kaneohe Bay, Hawaii (the Pacific Cup finish), berth to berth, out through the Golden Gate and the San Francisco traffic separation scheme |
 | R2 | The Golden Gate on a strong ebb |
 | R3 | The San Juan Islands, through narrow passes with strong currents |
-| R4a | The Pont de Kerplouz (RN165), a fixed bridge over the Rivière d'Auray in the Golfe du Morbihan: from the gulf to the Saint-Goustan quay at Auray, for three test boats that differ only in air draft (15 m, 17 m and 21 m). The bridge has a tide-dependent clearance close to a cruising mast height, and the quay has no way in except under it. Charted clearance and tide level come from the chart data, not from this spec; the indicative figures are an underside about 18.9 m above chart datum and Auray tides of about 0.7 to 4.9 m. |
-| R4b | Anacortes to Everett, Washington, by the Swinomish Channel (two bridges, one of them fixed at about 75 ft, 22.9 m, above mean high water) or the other way round Fidalgo Island through Deception Pass (strong current, passable near slack water), for three test boats that differ only in air draft (21 m, 23.5 m and 26.5 m, to be set against the charted clearance). Unlike R4a there is an alternative, and the clearance is referenced to mean high water, not to chart datum. |
+| R4 | Anacortes to Everett, Washington, by the Swinomish Channel (two bridges, one of them fixed at about 75 ft, 22.9 m, above mean high water) or the other way round Fidalgo Island through Deception Pass (strong current, passable near slack water), for three test boats that differ only in air draft (21 m, 23.5 m and 26.5 m, to be set against the charted clearance). There is an alternative way, and the clearance is referenced to mean high water, not to chart datum. |
 | R5 | Brisbane Marina, San Francisco Bay, to an anchorage in Drakes Bay: the length of the bay, the Golden Gate, the coast past Point Reyes, arrival at anchor |
 
 ## Acceptance criteria
@@ -153,25 +149,17 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     leaves the channel wherever the depth allows and crosses it rather than following it.
 24. **Given** S21, **when** solved, **then** no leg crosses the shoal while the forecast swell
     exceeds the profile's breaking fraction of its depth, and the shoal is usable at other times.
-25. **Given** R4a and a departure that would reach the bridge near high water on a large tide,
-    **when** solved for each of the three test boats, **then** (a) the 15 m boat reaches the quay
-    and passes under the bridge only when the independent check (criterion 2) finds
-    `charted clearance − water level ≥ air draft + overhead clearance`; (b) the 17 m boat waits
-    for, and passes in, the window around low water, and the result shows the wait and the window;
-    (c) the 21 m boat gets no route to the quay, and the result names the bridge, its charted
-    clearance and the air draft as the binding limit (criterion 10), while a route to the
-    anchorage below the bridge is still returned; and (d) with the bridge's clearance unknown, no
-    boat passes (criterion 14). The expected outcomes follow from the chart data; the test reads
-    the clearance and tide from it and fails if the data no longer put a boat in the class above.
-26. **Given** R4b, **when** solved for each of the three test boats, **then** (a) the 21 m boat may
+25. *(Withdrawn 2026-12-20 with case R4a. The number stays so that references to criterion 26 and
+    the test table keep their meaning.)*
+26. **Given** R4, **when** solved for each of the three test boats, **then** (a) the 21 m boat may
     use either way and the independent check confirms any pass under the bridges, with the water
     level taken from the bridge's own reference (mean high water) and not from chart datum;
     (b) the 23.5 m boat passes the Swinomish bridges only when the check finds the clearance, and
     otherwise waits for the water level or takes Deception Pass at slack current, whichever the
     profile prefers, and the result says which; (c) the 26.5 m boat never uses the channel,
     takes Deception Pass, and the result names the bridge as the reason the channel was excluded.
-    As for R4a, the test reads the clearance and tide from the data and fails if the data no
-    longer put a boat in the class above.
+    The test reads the clearance and tide from the data and fails if the data no longer put a boat
+    in the class above.
 
 ## Design
 
@@ -212,8 +200,8 @@ These are engine performance targets; each profile's own solve-time limit is a u
 | 22 | `crates/engine/tests/reference_routes.rs::brisbane_to_drakes_bay` | nightly |
 | 23 | `crates/route/tests/reference.rs::channel_use_by_draft_and_rule_9` | unit |
 | 24 | `crates/route/tests/reference.rs::breaking_seas_on_shoals` | unit |
-| 25 | `crates/engine/tests/reference_routes.rs::bridge_by_air_draft_r4a` | nightly |
-| 26 | `crates/engine/tests/reference_routes.rs::bridge_by_air_draft_r4b` | nightly |
+| 25 | (withdrawn) | |
+| 26 | `crates/engine/tests/reference_routes.rs::bridge_by_air_draft` | nightly |
 
 ## Out of scope
 

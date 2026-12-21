@@ -92,14 +92,14 @@ class SnapshotTests(unittest.TestCase):
         self.assertGreater(len(self.bridges), 100)
 
     def test_swinomish_fixed_bridge_is_about_75_ft_and_blocks_two_of_three_r4b_boats(self):
-        # SPEC-0003 R4b: fixed bridge at about 22.9 m above mean high water; boats of 21, 23.5, 26.5 m.
+        # SPEC-0003 R4: fixed bridge at about 22.9 m above mean high water; boats of 21, 23.5, 26.5 m.
         # The chart rounds 75 ft (22.86 m) to 22.8 m.
         for lon, lat in [(-122.502, 48.386), (-122.514, 48.455)]:
             clearances = [b[3] for b in self.near(lon, lat, 0.01) if b[3]]
             self.assertTrue(any(22.7 <= c <= 22.9 for c in clearances), (lon, lat, clearances))
 
     def test_deception_pass_is_charted_higher_than_the_tallest_r4b_boat(self):
-        # Charted 31.6 m near (-122.645, 48.406). R4b needs it above 26.5 m, or the data no longer
+        # Charted 31.6 m near (-122.645, 48.406). R4 needs it above 26.5 m, or the data no longer
         # put the boats in the classes the spec describes (SPEC-0003 criterion 26).
         clearances = [b[3] for b in self.near(-122.645, 48.407, 0.01) if b[3]]
         self.assertTrue(clearances and max(clearances) > 26.5, clearances)
