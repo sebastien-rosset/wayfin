@@ -1,0 +1,84 @@
+# One entry point for tools and tasks (ADR-0024). `mise install` gets the tools below; `mise tasks`
+# lists the tasks; `mise run check` runs everything CI's main job runs. CI calls these same tasks,
+# so a green `mise run check` locally means a green CI job.
+#
+# Rust itself is not listed here: rustup reads rust-toolchain.toml, the single place its version
+# is pinned. Install rustup from https://rustup.rs first.
+
+min_version = "2026.12.0"
+
+[tools]
+python = "3.12"                          # tools/*.py and their tests
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"   # licences and advisories (deny.toml)
+
+[tasks.fmt]
+description = "Check formatting"
+run = "cargo fmt --all -- --check"
+
+[tasks."fmt:fix"]
+description = "Format the code"
+run = "cargo fmt --all"
+
+[tasks.clippy]
+description = "Lints, warnings are errors"
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+[tasks.test]
+description = "Workspace tests"
+run = "cargo test --workspace"
+
+[tasks.deps]
+description = "Crate boundaries and the dependency allowlist (ADR-0003, ADR-0014)"
+run = "python3 tools/check-deps.py"
+
+[tasks.tools-test]
+description = "Tests for the scripts in tools/"
+run = "python3 -m unittest discover -s tools/tests"
+
+[tasks.unsafe]
+description = "Only allowlisted crates may use unsafe"
+run = "sh tools/check-unsafe.sh"
+
+[tasks.name]
+description = "The working project name stays in its allowed places"
+run = "sh tools/check-name.sh"
+
+[tasks.deny]
+description = "Licences and advisories for the workspace and the fuzz packages (ADR-0023)"
+run = [
+  "cargo deny check",
+  "cargo deny --manifest-path crates/geodesy/fuzz/Cargo.toml check",
+]
+
+[tasks.check]
+description = "Everything CI's main job runs, in order. Run this before pushing."
+run = [
+  { task = "fmt" },
+  { task = "clippy" },
+  { task = "test" },
+  { task = "deps" },
+  { task = "tools-test" },
+  { task = "unsafe" },
+  { task = "name" },
+  { task = "deny" },
+  { task = "fuzz-build" },
+]
+
+[tasks.fuzz-build]
+description = "The fuzz packages still compile (they are not workspace members, ADR-0023)"
+run = "cargo check --locked --manifest-path crates/geodesy/fuzz/Cargo.toml"
+
+[tasks.aarch64]
+description = "Geodesy tests on aarch64 under qemu (SPEC-0004 criterion 10). Needs qemu-user and gcc-aarch64-linux-gnu"
+env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc", CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER = "qemu-aarch64 -L /usr/aarch64-linux-gnu" }
+run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
+
+[tasks.bench]
+description = "Geodesy benchmarks (criterion). Report the numbers in the pull request"
+run = "cargo bench -p geodesy"
+
+[tasks.fuzz]
+description = "Fuzz the geodesy crate; pass a time limit in seconds, e.g. `mise run fuzz 60`. Needs nightly Rust and cargo-fuzz (`MISE_ENV=fuzz mise install`)"
+dir = "crates/geodesy"
+run = "cargo +nightly fuzz run geodesy -- -max_total_time=${usage_seconds:-60}"
+usage = 'arg "[seconds]" default="60"'

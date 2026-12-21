@@ -45,6 +45,8 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 
 ## Commands
 
+`mise run check` runs all of the following in CI's order (ADR-0024); `mise tasks` lists the rest.
+
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings

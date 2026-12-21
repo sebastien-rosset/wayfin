@@ -12,6 +12,8 @@
 Decisions that change architecture, dependencies, interfaces or the charter need a decision record
 (`adr/`, see `adr/0000-template.md`). Small pull requests, one spec item each.
 
+Before pushing, run `mise run check` (see the README for setup).
+
 ## Definition of done
 
 - [ ] Spec item linked; acceptance tests written first and approved
