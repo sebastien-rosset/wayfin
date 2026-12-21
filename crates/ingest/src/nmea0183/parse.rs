@@ -3,7 +3,8 @@
 //! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
 //! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
 //! `specs/0010-nmea0183-motion-depth.md`, `specs/0011-nmea0183-gnss-quality-osd.md` and
-//! `specs/0012-nmea0183-meteo-wind.md` and `specs/0013-nmea0183-navigation.md`.
+//! `specs/0012-nmea0183-meteo-wind.md`, `specs/0013-nmea0183-navigation.md` and
+//! `specs/0015-nmea0183-waypoint-leg-and-current.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -798,6 +799,48 @@ pub struct Bod {
     pub origin: Option<WaypointId>,
 }
 
+/// BWW: the bearing from the FROM waypoint to the TO waypoint (SPEC-0015); NMEA 4.00 uses it where
+/// older equipment sends BOD.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bww {
+    /// Talker.
+    pub talker: Talker,
+    /// True bearing.
+    pub bearing_true: Option<Angle>,
+    /// Magnetic bearing.
+    pub bearing_magnetic: Option<Angle>,
+    /// The TO waypoint.
+    pub destination: Option<WaypointId>,
+    /// The FROM waypoint.
+    pub origin: Option<WaypointId>,
+}
+
+/// WNC: the distance from the FROM waypoint to the TO waypoint (SPEC-0015).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wnc {
+    /// Talker.
+    pub talker: Talker,
+    /// Distance in metres.
+    pub distance: Option<f64>,
+    /// The TO waypoint.
+    pub destination: Option<WaypointId>,
+    /// The FROM waypoint.
+    pub origin: Option<WaypointId>,
+}
+
+/// VDR: set and drift of the current (SPEC-0015).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vdr {
+    /// Talker.
+    pub talker: Talker,
+    /// Direction the current flows towards, true.
+    pub set_true: Option<Angle>,
+    /// Direction the current flows towards, magnetic.
+    pub set_magnetic: Option<Angle>,
+    /// Drift (speed of the current) in metres per second.
+    pub drift: Option<f64>,
+}
+
 /// The values of a valid BWC or BWR.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WaypointBearingData {
@@ -1026,6 +1069,12 @@ pub enum Sentence {
     Mta(Mta),
     /// VWT.
     Vwt(Vwt),
+    /// BWW.
+    Bww(Bww),
+    /// WNC.
+    Wnc(Wnc),
+    /// VDR.
+    Vdr(Vdr),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -1073,6 +1122,9 @@ impl Sentence {
             Sentence::Mda(_) => "MDA",
             Sentence::Mta(_) => "MTA",
             Sentence::Vwt(_) => "VWT",
+            Sentence::Bww(_) => "BWW",
+            Sentence::Wnc(_) => "WNC",
+            Sentence::Vdr(_) => "VDR",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -1119,6 +1171,9 @@ impl Sentence {
             Sentence::Mda(x) => x.talker.as_str(),
             Sentence::Mta(x) => x.talker.as_str(),
             Sentence::Vwt(x) => x.talker.as_str(),
+            Sentence::Bww(x) => x.talker.as_str(),
+            Sentence::Wnc(x) => x.talker.as_str(),
+            Sentence::Vdr(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -1266,6 +1321,8 @@ pub enum ParseError {
     InconsistentSpeed,
     /// An MDA whose two pressures differ by more than their printed precision allows.
     InconsistentPressure,
+    /// A WNC whose two distances differ by more than their printed precision allows.
+    InconsistentDistance,
     /// A mode or status indicator that is too long or is not made of the letters it may hold.
     InvalidIndicator(Field),
     /// A ZDA local zone that is malformed, out of range or only half there.
@@ -1670,6 +1727,27 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 8,
         max_fields: 8,
         decode: decode_vwt,
+    },
+    SupportedSentence {
+        sentence_type: "BWW",
+        absent_cases: &["bearing_true", "bearing_magnetic", "destination", "origin"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_bww,
+    },
+    SupportedSentence {
+        sentence_type: "WNC",
+        absent_cases: &["distance", "destination", "origin"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_wnc,
+    },
+    SupportedSentence {
+        sentence_type: "VDR",
+        absent_cases: &["set_true", "set_magnetic", "drift"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_vdr,
     },
 ];
 
@@ -2975,6 +3053,21 @@ fn decode_bod(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         destination: waypoint_id(at(f, 4))?,
         origin: waypoint_id(at(f, 5))?,
     }))
+}
+
+/// BWW: stub (SPEC-0015, red phase).
+fn decode_bww(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// WNC: stub (SPEC-0015, red phase).
+fn decode_wnc(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// VDR: stub (SPEC-0015, red phase).
+fn decode_vdr(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,

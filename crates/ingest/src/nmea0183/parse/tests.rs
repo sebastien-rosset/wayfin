@@ -168,6 +168,13 @@ const XTE_FIELDS: [&str; 6] = ["A", "A", "0.15", "L", "N", "A"];
 const WCV_FIELDS: [&str; 4] = ["4.2", "N", "MARK2", "A"];
 const ZTG_FIELDS: [&str; 3] = ["123519", "014530", "MARK2"];
 const AAM_FIELDS: [&str; 5] = ["V", "V", "0.05", "N", "MARK1"];
+// SPEC-0015 (group 7: BWW, WNC, VDR).
+const BWW: &str = "IIBWW,085.0,T,092.5,M,MARK2,MARK1";
+const WNC: &str = "GPWNC,6.8,N,12.6,K,MARK2,MARK1";
+const VDR: &str = "IIVDR,270.0,T,265.0,M,1.2,N";
+const BWW_FIELDS: [&str; 6] = ["085.0", "T", "092.5", "M", "MARK2", "MARK1"];
+const WNC_FIELDS: [&str; 6] = ["6.8", "N", "12.6", "K", "MARK2", "MARK1"];
+const VDR_FIELDS: [&str; 6] = ["270.0", "T", "265.0", "M", "1.2", "N"];
 const MDA_FIELDS: [&str; 20] = [
     "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65", "", "14.3", "C", "270", "T", "265",
     "M", "12.0", "N", "6.2", "M",
@@ -1225,6 +1232,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Mda(x) => x.talker = talker,
         Sentence::Mta(x) => x.talker = talker,
         Sentence::Vwt(x) => x.talker = talker,
+        Sentence::Bww(x) => x.talker = talker,
+        Sentence::Wnc(x) => x.talker = talker,
+        Sentence::Vdr(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1235,7 +1245,7 @@ fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1308,6 +1318,9 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("WIMDA", MDA_FIELDS.to_vec(), 20, 20),
         ("WIMTA", MTA_FIELDS.to_vec(), 2, 2),
         ("IIVWT", VWT_FIELDS.to_vec(), 8, 8),
+        ("IIBWW", BWW_FIELDS.to_vec(), 6, 6),
+        ("GPWNC", WNC_FIELDS.to_vec(), 6, 6),
+        ("IIVDR", VDR_FIELDS.to_vec(), 6, 6),
     ]
 }
 
@@ -1434,7 +1447,7 @@ fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1520,7 +1533,7 @@ proptest! {
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
             "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM",
-            "WIMDA", "WIMTA", "IIVWT",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1643,6 +1656,42 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("BWW", Valid, BWW),
+    ex(
+        "BWW",
+        Absent("bearing_true"),
+        "IIBWW,,T,092.5,M,MARK2,MARK1",
+    ),
+    ex(
+        "BWW",
+        Absent("bearing_magnetic"),
+        "IIBWW,085.0,T,,M,MARK2,MARK1",
+    ),
+    ex("BWW", Absent("destination"), "IIBWW,085.0,T,092.5,M,,MARK1"),
+    ex("BWW", Absent("origin"), "IIBWW,085.0,T,092.5,M,MARK2,"),
+    ex(
+        "BWW",
+        Rejected(ParseError::InvalidUnit(Field::Bearing)),
+        "IIBWW,085.0,M,092.5,M,MARK2,MARK1",
+    ),
+    ex("WNC", Valid, WNC),
+    ex("WNC", Absent("distance"), "GPWNC,,N,,K,MARK2,MARK1"),
+    ex("WNC", Absent("destination"), "GPWNC,6.8,N,12.6,K,,MARK1"),
+    ex("WNC", Absent("origin"), "GPWNC,6.8,N,12.6,K,MARK2,"),
+    ex(
+        "WNC",
+        Rejected(ParseError::InconsistentDistance),
+        "GPWNC,6.8,N,20.0,K,MARK2,MARK1",
+    ),
+    ex("VDR", Valid, VDR),
+    ex("VDR", Absent("set_true"), "IIVDR,,T,265.0,M,1.2,N"),
+    ex("VDR", Absent("set_magnetic"), "IIVDR,270.0,T,,M,1.2,N"),
+    ex("VDR", Absent("drift"), "IIVDR,270.0,T,265.0,M,,N"),
+    ex(
+        "VDR",
+        Rejected(ParseError::InvalidUnit(Field::Drift)),
+        "IIVDR,270.0,T,265.0,M,1.2,K",
+    ),
     ex("RMC", Valid, RMC),
     ex(
         "RMC",
@@ -2550,7 +2599,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 39,
+        SUPPORTED.len() >= 42,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -6211,6 +6260,9 @@ fn a_sentence_with_every_field_empty_decodes() {
         ("GPWCV", 3),
         ("GPZTG", 3),
         ("GPAAM", 5),
+        ("IIBWW", 6),
+        ("GPWNC", 6),
+        ("IIVDR", 6),
     ] {
         let empty = format!("{address},{}", vec![""; fields].join(","));
         assert!(
@@ -6710,4 +6762,199 @@ fn vwt_speed_units() {
         vwt_with(&[(2, ""), (4, "1.2"), (6, "5.5")]),
         Err(ParseError::InconsistentSpeed)
     );
+}
+
+// --- SPEC-0015 (group 7: BWW, WNC, VDR) -------------------------------------------------------
+
+fn bww(body: &str) -> Bww {
+    match parse_body(body) {
+        Ok(Sentence::Bww(b)) => b,
+        other => panic!("expected a BWW from {body}, got {other:?}"),
+    }
+}
+
+fn wnc(body: &str) -> Wnc {
+    match parse_body(body) {
+        Ok(Sentence::Wnc(w)) => w,
+        other => panic!("expected a WNC from {body}, got {other:?}"),
+    }
+}
+
+fn vdr(body: &str) -> Vdr {
+    match parse_body(body) {
+        Ok(Sentence::Vdr(v)) => v,
+        other => panic!("expected a VDR from {body}, got {other:?}"),
+    }
+}
+
+// Criterion 1: BWW.
+#[test]
+fn bww_example_and_units() {
+    let b = bww(BWW);
+    assert_eq!(b.talker.as_str(), "II");
+    assert_angle_deg(b.bearing_true, 85.0, "true");
+    assert_angle_deg(b.bearing_magnetic, 92.5, "magnetic");
+    assert_eq!(b.destination, id("MARK2"));
+    assert_eq!(b.origin, id("MARK1"));
+
+    // Each field may be empty, and only that one is absent.
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(0, "")])).bearing_true,
+        None
+    );
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(2, "")])).bearing_magnetic,
+        None
+    );
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(4, "")])).destination,
+        None
+    );
+    assert_eq!(bww(&body("IIBWW", &BWW_FIELDS, &[(5, "")])).origin, None);
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(5, "")])).destination,
+        id("MARK2")
+    );
+
+    // 360 is north.
+    assert_angle_deg(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(0, "360.0")])).bearing_true,
+        0.0,
+        "360",
+    );
+    // The letters are fixed, and a value needs its letter.
+    for (index, letter) in [(1, "M"), (3, "T"), (1, ""), (3, ""), (1, "X")] {
+        assert_eq!(
+            parse_body(&body("IIBWW", &BWW_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(Field::Bearing)),
+            "letter {letter:?} at {index}"
+        );
+    }
+    for bad in ["361.0", "-1.0"] {
+        assert_eq!(
+            parse_body(&body("IIBWW", &BWW_FIELDS, &[(0, bad)])),
+            Err(ParseError::OutOfRange(Field::Bearing)),
+            "{bad}"
+        );
+    }
+}
+
+// Criterion 2: WNC.
+#[test]
+fn wnc_example_units_and_agreement() {
+    let w = wnc(WNC);
+    assert_eq!(w.talker.as_str(), "GP");
+    assert_close(
+        w.distance.expect("distance"),
+        6.8 * 1852.0,
+        1e-6,
+        "distance",
+    );
+    assert_eq!(w.destination, id("MARK2"));
+    assert_eq!(w.origin, id("MARK1"));
+
+    // Either unit alone is enough.
+    let nm_only = wnc(&body("GPWNC", &WNC_FIELDS, &[(2, "")]));
+    assert_close(nm_only.distance.expect("nm"), 12_593.6, 1e-6, "nm only");
+    let km_only = wnc(&body("GPWNC", &WNC_FIELDS, &[(0, "")]));
+    assert_close(km_only.distance.expect("km"), 12_600.0, 1e-6, "km only");
+    let neither = wnc(&body("GPWNC", &WNC_FIELDS, &[(0, ""), (2, "")]));
+    assert_eq!(neither.distance, None);
+
+    // Within the printed precision of both (half of 0.1 nm and half of 0.1 km): 106.4 m apart.
+    let close = wnc(&body("GPWNC", &WNC_FIELDS, &[(2, "12.7")]));
+    assert_close(
+        close.distance.expect("first present"),
+        12_593.6,
+        1e-6,
+        "nm first",
+    );
+    // Beyond it: 206.4 m apart.
+    assert_eq!(
+        parse_body(&body("GPWNC", &WNC_FIELDS, &[(2, "12.8")])),
+        Err(ParseError::InconsistentDistance)
+    );
+
+    for (index, letter) in [(1, "K"), (3, "N"), (1, ""), (3, ""), (1, "X")] {
+        assert_eq!(
+            parse_body(&body("GPWNC", &WNC_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(Field::Distance)),
+            "letter {letter:?} at {index}"
+        );
+    }
+    for index in [0, 2] {
+        assert_eq!(
+            parse_body(&body("GPWNC", &WNC_FIELDS, &[(index, "-1.0")])),
+            Err(ParseError::OutOfRange(Field::Distance)),
+            "negative at {index}"
+        );
+    }
+    assert_eq!(
+        wnc(&body("GPWNC", &WNC_FIELDS, &[(4, "")])).destination,
+        None
+    );
+    assert_eq!(wnc(&body("GPWNC", &WNC_FIELDS, &[(5, "")])).origin, None);
+}
+
+// Criterion 3: VDR.
+#[test]
+fn vdr_example_and_units() {
+    let v = vdr(VDR);
+    assert_eq!(v.talker.as_str(), "II");
+    assert_angle_deg(v.set_true, 270.0, "set true");
+    assert_angle_deg(v.set_magnetic, 265.0, "set magnetic");
+    assert_close(
+        v.drift.expect("drift"),
+        1.2 * 1852.0 / 3600.0,
+        1e-9,
+        "drift",
+    );
+
+    assert_eq!(vdr(&body("IIVDR", &VDR_FIELDS, &[(0, "")])).set_true, None);
+    assert_eq!(
+        vdr(&body("IIVDR", &VDR_FIELDS, &[(2, "")])).set_magnetic,
+        None
+    );
+    assert_eq!(vdr(&body("IIVDR", &VDR_FIELDS, &[(4, "")])).drift, None);
+    assert_eq!(
+        vdr(&body("IIVDR", &VDR_FIELDS, &[(4, "0")])).drift,
+        Some(0.0)
+    );
+
+    for (index, letter, field) in [
+        (1, "M", Field::Set),
+        (3, "T", Field::Set),
+        (1, "", Field::Set),
+        (5, "K", Field::Drift),
+        (5, "", Field::Drift),
+        (5, "M", Field::Drift),
+    ] {
+        assert_eq!(
+            parse_body(&body("IIVDR", &VDR_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(field)),
+            "letter {letter:?} at {index}"
+        );
+    }
+    assert_eq!(
+        parse_body(&body("IIVDR", &VDR_FIELDS, &[(0, "361.0")])),
+        Err(ParseError::OutOfRange(Field::Set))
+    );
+    assert_eq!(
+        parse_body(&body("IIVDR", &VDR_FIELDS, &[(4, "-0.1")])),
+        Err(ParseError::OutOfRange(Field::Drift))
+    );
+}
+
+// Criterion 4: the obsolete sentences without a sourced layout stay unsupported.
+#[test]
+fn obsolete_distance_and_route_mode_sentences_stay_unsupported() {
+    // A decoder that rejects everything must not pass: the sentences next to them decode.
+    assert!(parse_body(BWW).is_ok());
+    for kind in ["WDC", "WDR", "WFM"] {
+        let parsed = parse_body(&format!("GP{kind},6.8,N,12.6,K,MARK2,MARK1"));
+        match parsed {
+            Ok(Sentence::Unsupported(u)) => assert_eq!(u.sentence_type, kind),
+            other => panic!("{kind}: expected Unsupported, got {other:?}"),
+        }
+    }
 }
