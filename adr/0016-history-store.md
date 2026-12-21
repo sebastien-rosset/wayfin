@@ -1,6 +1,6 @@
 # ADR-0016: History store, raw recording and high-rate data
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 
