@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::assemble::{Assembler, Counters, GroupKey, Limits, Reject};
+use super::assemble::{Assembler, Counters, GroupKey, Limits, Outcome, Reject};
 use super::parse::{Gsv, RouteMode, Rte, SatelliteInView, Talker, WaypointId};
 
 /// What a push to a typed assembler did.
@@ -64,8 +64,13 @@ impl GsvAssembler {
 
     /// Offers one sentence of a group.
     pub fn push(&mut self, now: Duration, sentence: Gsv) -> Assembled<SatellitesInView> {
-        let _ = (now, sentence, &mut self.inner);
-        Assembled::Pending
+        let key = key(&sentence.talker, "GSV");
+        let (total, number) = (sentence.total_sentences, sentence.number);
+        match self.inner.push(now, key, total, number, sentence) {
+            Outcome::Pending => Assembled::Pending,
+            Outcome::Rejected(reason) => Assembled::Rejected(reason),
+            Outcome::Complete(parts) => combine_satellites(parts),
+        }
     }
 
     /// Discards the groups that have waited too long at `now`; returns how many.
@@ -100,8 +105,13 @@ impl RouteAssembler {
 
     /// Offers one sentence of a route.
     pub fn push(&mut self, now: Duration, sentence: Rte) -> Assembled<Route> {
-        let _ = (now, sentence, &mut self.inner);
-        Assembled::Pending
+        let key = key(&sentence.talker, "RTE");
+        let (total, number) = (sentence.total_sentences, sentence.number);
+        match self.inner.push(now, key, total, number, sentence) {
+            Outcome::Pending => Assembled::Pending,
+            Outcome::Rejected(reason) => Assembled::Rejected(reason),
+            Outcome::Complete(parts) => combine_route(parts),
+        }
     }
 
     /// Discards the routes that have waited too long at `now`; returns how many.
@@ -127,6 +137,46 @@ fn key(talker: &Talker, sentence_type: &str) -> GroupKey {
         sentence_type: sentence_type.to_string(),
         sequence: None,
     }
+}
+
+/// The satellites of a completed group, or `Inconsistent` when its sentences disagree on the count
+/// in view or on the signal id (SPEC-0016, Decision 7).
+fn combine_satellites(parts: Vec<Gsv>) -> Assembled<SatellitesInView> {
+    let Some((first, others)) = parts.split_first() else {
+        return Assembled::Inconsistent;
+    };
+    let agree = others.iter().all(|part| {
+        part.satellites_in_view == first.satellites_in_view && part.signal_id == first.signal_id
+    });
+    if !agree {
+        return Assembled::Inconsistent;
+    }
+    Assembled::Complete(SatellitesInView {
+        talker: first.talker,
+        satellites_in_view: first.satellites_in_view,
+        signal_id: first.signal_id.clone(),
+        satellites: parts.iter().flat_map(|p| p.satellites.clone()).collect(),
+    })
+}
+
+/// The route of a completed group, or `Inconsistent` when its sentences disagree on the mode or the
+/// route id.
+fn combine_route(parts: Vec<Rte>) -> Assembled<Route> {
+    let Some((first, others)) = parts.split_first() else {
+        return Assembled::Inconsistent;
+    };
+    let agree = others
+        .iter()
+        .all(|part| part.mode == first.mode && part.route_id == first.route_id);
+    if !agree {
+        return Assembled::Inconsistent;
+    }
+    Assembled::Complete(Route {
+        talker: first.talker,
+        mode: first.mode,
+        route_id: first.route_id.clone(),
+        waypoints: parts.iter().flat_map(|p| p.waypoints.clone()).collect(),
+    })
 }
 
 #[cfg(test)]

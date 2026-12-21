@@ -3224,19 +3224,133 @@ fn decode_vdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// GSV: stub (SPEC-0016, red phase).
-fn decode_gsv(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// A sentence's place in a group: a whole number 1 to 9. A sentence that cannot be placed in its
+/// group is of no use, so an empty field is out of range, not absent (SPEC-0016, criterion 3).
+fn group_position(text: &str, field: Field) -> Result<u8, ParseError> {
+    match small_integer(text, field)? {
+        Some(value) if (1..=9).contains(&value) => Ok(value),
+        _ => Err(ParseError::OutOfRange(field)),
+    }
 }
 
-/// RTE: stub (SPEC-0016, red phase).
-fn decode_rte(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// The total and the number of a multi-sentence message, the number no larger than the total.
+fn group_header(total: &str, number: &str) -> Result<(u8, u8), ParseError> {
+    let total = group_position(total, Field::Total)?;
+    let number = group_position(number, Field::Number)?;
+    if number > total {
+        return Err(ParseError::OutOfRange(Field::Number));
+    }
+    Ok((total, number))
 }
 
-/// R00: stub (SPEC-0016, red phase).
-fn decode_r00(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// An elevation in degrees, -90 to 90 inclusive.
+fn elevation(text: &str) -> Result<Option<Angle>, ParseError> {
+    match number(text, Field::Elevation)? {
+        Some(degrees) if !(-90.0..=90.0).contains(&degrees) => {
+            Err(ParseError::OutOfRange(Field::Elevation))
+        }
+        other => Ok(other.map(Angle::from_degrees)),
+    }
+}
+
+/// One block of a GSV: id, elevation, azimuth and SNR; the SNR may be missing from the sentence.
+/// A block with nothing in it is padding and is not a satellite (SPEC-0016, Decision 2).
+fn satellite_block(block: &[&str]) -> Result<Option<SatelliteInView>, ParseError> {
+    if block.iter().all(|text| text.is_empty()) {
+        return Ok(None);
+    }
+    Ok(Some(SatelliteInView {
+        id: satellite_id(at(block, 0))?,
+        elevation: elevation(at(block, 1))?,
+        azimuth: angle(at(block, 2), Field::Azimuth)?,
+        snr_db: up_to(at(block, 3), Field::Snr, 99.0)?,
+    }))
+}
+
+/// A GSV signal id: up to two letters or digits, kept as sent (SPEC-0016, Decision 4).
+fn signal_id(text: &str) -> Result<Option<String>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.len() > 2 || !text.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(ParseError::InvalidIndicator(Field::SignalId));
+    }
+    Ok(Some(text.to_string()))
+}
+
+/// GSV: total, number, satellites in view, blocks of id, elevation, azimuth and SNR, and the signal
+/// id of NMEA 4.10 (SPEC-0016). After the three header fields come whole blocks, then either
+/// nothing, one signal id field, or the first three fields of a block (no SNR).
+fn decode_gsv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let rest = f.get(3..).unwrap_or(&[]);
+    let extra = rest.len() % 4;
+    if extra == 2 {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    let (total_sentences, number) = group_header(at(f, 0), at(f, 1))?;
+    let satellites_in_view = small_integer(at(f, 2), Field::Satellites)?;
+    let (blocks, signal) = if extra == 1 {
+        rest.split_at(rest.len() - 1)
+    } else {
+        (rest, &[][..])
+    };
+    let mut satellites = Vec::new();
+    for block in blocks.chunks(4) {
+        satellites.extend(satellite_block(block)?);
+    }
+    Ok(Sentence::Gsv(Gsv {
+        talker,
+        total_sentences,
+        number,
+        satellites_in_view,
+        satellites,
+        signal_id: signal_id(at(signal, 0))?,
+    }))
+}
+
+/// A list of waypoints, each as sent. Empty entries at the end are dropped; an empty one before
+/// another entry is an error, since dropping it would remove a leg without a trace (SPEC-0016,
+/// Decision 6).
+fn waypoint_list(entries: &[&str]) -> Result<Vec<WaypointId>, ParseError> {
+    let used = entries
+        .iter()
+        .rposition(|text| !text.is_empty())
+        .map_or(0, |last| last + 1);
+    let mut waypoints = Vec::new();
+    for text in &entries[..used] {
+        match waypoint_id(text)? {
+            Some(id) => waypoints.push(id),
+            None => return Err(ParseError::EmptyRouteEntry),
+        }
+    }
+    Ok(waypoints)
+}
+
+/// RTE: total, number, mode (`c` or `w`), route id, waypoints (SPEC-0016).
+fn decode_rte(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let (total_sentences, number) = group_header(at(f, 0), at(f, 1))?;
+    let mode = match at(f, 2) {
+        "" => None,
+        "c" | "C" => Some(RouteMode::Complete),
+        "w" | "W" => Some(RouteMode::Working),
+        _ => return Err(ParseError::InvalidIndicator(Field::Mode)),
+    };
+    Ok(Sentence::Rte(Rte {
+        talker,
+        total_sentences,
+        number,
+        mode,
+        route_id: waypoint_id(at(f, 3))?,
+        waypoints: waypoint_list(f.get(4..).unwrap_or(&[]))?,
+    }))
+}
+
+/// R00: the waypoints of the active route (SPEC-0016).
+fn decode_r00(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::R00(R00 {
+        talker,
+        waypoints: waypoint_list(f)?,
+    }))
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,

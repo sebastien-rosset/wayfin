@@ -43,7 +43,8 @@ GSV (one sentence):
 3. **Given** the numbers, **then** the total is a whole number 1 to 9 and the number is 1 to the total,
    else `OutOfRange` with the field (`Total` or `Number`; an empty one too, since the sentence could
    not be placed in its group); the satellites in view are a whole number
-   that fits a byte; a satellite id is a whole number that fits 16 bits; the elevation is from -90 to
+   that fits a byte; a satellite id is a whole number from 0 to 999, the bound of GSA (SPEC-0011, Decision 5), so a
+   satellite is the same in both; the elevation is from -90 to
    90 degrees, the azimuth from 0 to 360 (360 is 0, the angle rule), the SNR from 0 to 99 dB, else
    `OutOfRange` with the field (`Elevation`, `Azimuth`, `Snr`); a non-number is `InvalidNumber` with
    the field.
@@ -133,8 +134,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    code grows: a group is at most 9 sentences of 12, so 108 satellites per talker and signal; if a
    receiver is seen with more, raise it with a capture. Cost if wrong: one constant.
 6. **Waypoints per RTE sentence are bounded by the framing, not by a number of their own.** A route
-   sentence of 256 characters holds at most 119 waypoint ids of one character (123 fields in all, four of them the header), and no source gives a
-   lower figure. Alternative: a limit of 10 or 20. Trade-off: a lower number rejects a long route that
+   sentence of 256 characters holds at most 119 waypoint ids of one character (123 fields in all, four of them the header), and no source gives a lower figure. Alternative: a limit of 10 or 20. Trade-off: a lower number rejects a long route that
    a sender splits unevenly. The route as a whole is at most 9 sentences, so about 1000 waypoints.
    Recommendation: the framing. Cost if wrong: a constant. A trailing empty entry is dropped (many
    senders end the list with a comma) and a middle one is an error, since dropping it would remove a
