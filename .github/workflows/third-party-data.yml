@@ -1,0 +1,64 @@
+name: Third-party data
+
+# Checks the committed third-party data against third-party-data/sources.json, and makes the NOAA
+# snapshots. GitHub runners reach NOAA, so the snapshot is made here: run this workflow by hand
+# ("Run workflow") and it pushes a branch with the new files for review. NOAA's terms are summarised in
+# third-party-data/noaa/README.md. SHOM has no download, so it is not here (issue #38).
+
+on:
+  pull_request:
+    paths:
+      - "tools/fetch_third_party_data.py"
+      - "third-party-data/**"
+      - ".github/workflows/third-party-data.yml"
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "Snapshot ids, space separated (empty means all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Committed folders match the manifest
+        run: python3 tools/fetch_third_party_data.py verify
+
+  # On a pull request: show which cells and how many bytes the snapshot would take, write nothing.
+  snapshot-dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: What a snapshot would select
+        run: |
+          python3 tools/fetch_third_party_data.py snapshot --dry-run | tee dry-run.txt
+          { echo '## Snapshot dry run'; echo '```'; cat dry-run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # By hand: download, select, and push a branch to review. Open the pull request from that branch.
+  snapshot:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Snapshot
+        run: python3 tools/fetch_third_party_data.py snapshot ${{ inputs.ids }}
+      - name: Push a branch with the result
+        run: |
+          branch="snapshot/third-party-data-$(date -u +%Y%m%d-%H%M)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add third-party-data
+          git commit -s -m "Third-party data snapshot $(date -u +%Y-%m-%d)" -m "Made by the third-party-data workflow. See FETCHED.json in each folder for editions and hashes."
+          git push origin "$branch"
+          echo "Pushed branch $branch. Open a pull request from it." >> "$GITHUB_STEP_SUMMARY"
