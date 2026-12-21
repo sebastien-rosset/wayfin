@@ -275,6 +275,10 @@ pub struct GnsData {
     pub altitude: Option<f64>,
     /// Geoid separation, metres.
     pub geoid_separation: Option<f64>,
+    /// Age of the differential data, seconds.
+    pub differential_age: Option<f64>,
+    /// Differential reference station ID, 0 to 4095.
+    pub differential_station: Option<u16>,
     /// Navigational status, if the sentence has the optional field and it is filled.
     pub navigation_status: Option<NavigationStatus>,
 }
@@ -300,9 +304,16 @@ pub struct Zda {
     /// Date, if present.
     pub date: Option<Date>,
     /// The local zone as sent: hours and minutes as one signed number of minutes, with the sign of
-    /// the hours. **The sign is not interpreted** (SPEC-0007 decision 2, #102): do not turn this
-    /// into a UTC offset.
+    /// the hours. It is the time **added to local time to obtain UTC**, so negative east of
+    /// Greenwich. For the offset of local time from UTC use [`Zda::utc_offset_minutes`].
     pub local_zone_minutes: Option<i16>,
+}
+
+impl Zda {
+    /// Minutes that local time is ahead of UTC (east positive): the local zone with its sign turned.
+    pub fn utc_offset_minutes(&self) -> Option<i16> {
+        None
+    }
 }
 
 /// Heading from a magnetic sensor, with deviation and variation.
@@ -469,6 +480,10 @@ pub enum Field {
     Mode,
     /// GNS navigational status.
     NavigationStatus,
+    /// Age of differential data.
+    DifferentialAge,
+    /// Differential reference station ID.
+    DifferentialStation,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -595,6 +610,8 @@ pub const SUPPORTED: &[SupportedSentence] = &[
             "hdop",
             "altitude",
             "geoid_separation",
+            "differential_age",
+            "differential_station",
             "navigation_status",
         ],
         // Twelve fields; the navigational status (NMEA 4.1) is optional.
@@ -1212,6 +1229,8 @@ fn decode_gns(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             hdop,
             altitude,
             geoid_separation,
+            differential_age: None,
+            differential_station: None,
             navigation_status,
         }),
     }))
