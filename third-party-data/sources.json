@@ -73,6 +73,10 @@
       "mode": "snapshot",
       "files": [
         {
+          "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9444900/datums.json?units=metric",
+          "filename": "9444900-port-townsend-wa-datums.json"
+        },
+        {
           "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9448794/tidepredoffsets.json",
           "filename": "9448794-anacortes-wa-tidepredoffsets.json"
         },
