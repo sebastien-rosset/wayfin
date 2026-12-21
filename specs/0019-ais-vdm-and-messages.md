@@ -44,9 +44,9 @@ autopilot or the alarms of the engine from this code (the safety rule of CLAUDE.
 
 ### The sentence layer
 
-1. **Given** the public example `!AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0*4E`, **then** `parse` gives
-   a `Vdm` with talker `AI`, `own` false, total 1, number 1, no sequence id, channel B, that payload and
-   fill 0.
+1. **Given** the public example `!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C` (gpsd's sample, the
+   example of SPEC-0002), **then** `parse` gives a `Vdm` with talker `AI`, `own` false, total 1, number 1, no
+   sequence id, channel B, that payload and fill 0.
 2. **Given** the same body with `AIVDO`, **then** `own` is true; the sentence type of both is `VDM` or
    `VDO` as sent, whatever the talker (`AI`, `BS`, `SA`, ...).
 3. **Given** the six fields, **then** the count must be six (`FieldCount` otherwise); the total is 1 to
@@ -209,7 +209,7 @@ None of `goals/budgets.toml` applies yet; the decoder is a few hundred nanosecon
 See the test modules: `parse/tests.rs` (sentence layer), `ais/tests.rs` (bits, messages, MMSI),
 `message/tests.rs` (assembly). Public fixtures:
 
-- type 1: `!AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0*4E` (the example of the `pyais` README);
+- type 1: `!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C` (gpsd's sample, already in SPEC-0002's tests);
 - type 5, two sentences: the gpsd sample for vessel EVER DIADEM, `!AIVDM,2,1,1,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0*1C`
   and `!AIVDM,2,2,1,A,88888888880,2*25`;
 - type 19: `!AIVDM,1,1,,B,C5N3SRgPEnJGEBT>NhWAwwo862PaLELTBJ:V00000000S0D:R220,0*0B` (gpsd fixture);

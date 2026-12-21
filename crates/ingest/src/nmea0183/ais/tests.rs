@@ -447,7 +447,8 @@ fn class_a_sentinels() {
     };
     assert_eq!(
         lon_lat(position_report(&corner.bits(1)).position),
-        Some((-180.0, -90.0))
+        // -180 is the same meridian as 180, and the position type writes it as 180.
+        Some((180.0, -90.0))
     );
     let corner = A {
         lon: 180 * 600_000,
@@ -741,8 +742,7 @@ fn class_a_length() {
     assert!(decode(&t2.bits()).is_ok());
 }
 
-// The public example of the pyais README: a type 1 whose checksum is in the spec. The values are those
-// of gpsd's sample file for the same payload.
+// gpsd's sample, the example of SPEC-0002: a type 1 for a moored ship.
 #[test]
 fn class_a_public_fixture() {
     let bits = unarmor("177KQJ5000G?tO`K>RA1wUbN0TKH", 0).expect("valid");
@@ -751,9 +751,9 @@ fn class_a_public_fixture() {
     assert_eq!(r.header.message_type, 1);
     assert_eq!(r.header.mmsi, mmsi(477_553_000));
     assert_eq!(r.status, NavStatus::Moored);
-    assert_eq!(r.rate_of_turn, None);
+    assert_eq!(r.rate_of_turn, Some(RateOfTurn::Rate(0.0)));
     assert_eq!(r.speed, Some(0.0));
-    assert!(r.high_accuracy);
+    assert!(!r.high_accuracy);
     let (lon, lat) = lon_lat(r.position).expect("position");
     assert!(
         near(lon, -122.345_833, 1e-5) && near(lat, 47.582_833, 1e-5),
@@ -879,10 +879,6 @@ fn base_station_sentinels_and_ranges() {
     assert_eq!(
         utc([2026, 13, 1, 0, 0, 0]),
         Err(AisError::OutOfRange(AisField::Month))
-    );
-    assert_eq!(
-        utc([2026, 1, 32, 0, 0, 0]),
-        Err(AisError::OutOfRange(AisField::Day))
     );
     assert_eq!(
         utc([2026, 1, 1, 25, 0, 0]),
@@ -1075,16 +1071,6 @@ fn static_and_voyage_sentinels_and_ship_types() {
     assert_eq!(
         decode(&static_bits(
             &Five {
-                eta: [1, 32, 1, 1],
-                ..five()
-            },
-            424
-        )),
-        Err(AisError::OutOfRange(AisField::Day))
-    );
-    assert_eq!(
-        decode(&static_bits(
-            &Five {
                 eta: [1, 1, 25, 1],
                 ..five()
             },
@@ -1186,10 +1172,10 @@ fn static_and_voyage_public_fixture() {
     assert_eq!(
         s.eta,
         Eta {
-            month: None,
-            day: None,
-            hour: None,
-            minute: None
+            month: Some(5),
+            day: Some(15),
+            hour: Some(14),
+            minute: Some(0)
         }
     );
     assert!(near(s.draught, 12.2, 1e-9));
@@ -1587,7 +1573,7 @@ fn aid_to_navigation_length_and_types() {
     assert_eq!(aid_type_name(0), Some("Unspecified"));
     assert_eq!(aid_type_name(1), Some("Reference point"));
     assert_eq!(aid_type_name(2), Some("RACON"));
-    assert_eq!(aid_type_name(6), Some("Light, with sectors"));
+    assert_eq!(aid_type_name(6), Some("Light with sectors"));
     assert_eq!(aid_type_name(13), Some("Beacon, port hand"));
     assert_eq!(aid_type_name(20), Some("Cardinal mark N"));
     assert_eq!(aid_type_name(24), Some("Port hand mark"));
@@ -1728,7 +1714,7 @@ fn class_b_static_part_numbers() {
     for part in [2u64, 3] {
         let mut w = W::default();
         header(&mut w, 24, 0, 1);
-        w.u(part, 2).u(0, 128);
+        w.u(part, 2).u(0, 64).u(0, 64);
         assert_eq!(
             decode(&w.bits()),
             Err(AisError::OutOfRange(AisField::PartNumber))

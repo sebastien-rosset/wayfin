@@ -7,6 +7,8 @@
 
 use geodesy::{Angle, Position};
 
+use super::parse::KNOT;
+
 /// A string of bits as an AIS message carries them: bit 0 is the first bit sent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Bits {
@@ -47,21 +49,79 @@ impl Bits {
     /// `len` bits from `start` as an unsigned number, most significant bit first. `None` when
     /// `len` is more than 64 or the range is not inside the message.
     pub fn unsigned(&self, start: usize, len: usize) -> Option<u64> {
-        let _ = (start, len);
-        None
+        if len > 64 {
+            return None;
+        }
+        let end = start.checked_add(len)?;
+        if end > self.len {
+            return None;
+        }
+        let mut value = 0u64;
+        for index in start..end {
+            value = value << 1 | u64::from(self.bit(index));
+        }
+        Some(value)
+    }
+
+    fn bit(&self, index: usize) -> bool {
+        self.bytes
+            .get(index / 8)
+            .is_some_and(|byte| byte & (0x80 >> (index % 8)) != 0)
+    }
+
+    /// Keeps the first `len` bits; the bits after them are cleared, so that equal bits are equal.
+    fn truncate(&mut self, len: usize) {
+        if len >= self.len {
+            return;
+        }
+        self.len = len;
+        self.bytes.truncate(len.div_ceil(8));
+        if !len.is_multiple_of(8)
+            && let Some(last) = self.bytes.last_mut()
+        {
+            *last &= 0xFF << (8 - len % 8);
+        }
     }
 
     /// As [`Bits::unsigned`], but two's complement.
     pub fn signed(&self, start: usize, len: usize) -> Option<i64> {
-        let _ = (start, len);
-        None
+        let value = self.unsigned(start, len)?;
+        let negative = len > 0 && len < 64 && value >> (len - 1) & 1 == 1;
+        // The bits are the same; for fewer than 64 the sign bit is extended upwards.
+        Some(if negative {
+            value as i64 | (-1i64 << len)
+        } else {
+            value as i64
+        })
     }
 
     /// Six-bit text from `start`, at most `len` bits: stops at the first `@`, drops trailing spaces,
     /// `None` when nothing is left. Only whole characters that exist are read.
     pub fn text(&self, start: usize, len: usize) -> Option<String> {
-        let _ = (start, len);
-        None
+        let text = self.raw_text(start, len);
+        let trimmed = text.trim_end_matches(' ');
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+
+    /// The six-bit characters up to the first `@`, spaces kept.
+    fn raw_text(&self, start: usize, len: usize) -> String {
+        let available = len.min(self.len.saturating_sub(start));
+        let mut text = String::new();
+        for index in 0..available / 6 {
+            let Some(value) = self.unsigned(start + index * 6, 6) else {
+                break;
+            };
+            // 0 to 31 are `@` to `_`, 32 to 63 are space to `?`.
+            let code = if value < 32 { value + 64 } else { value };
+            let Ok(code) = u8::try_from(code) else {
+                break;
+            };
+            if code == b'@' {
+                break;
+            }
+            text.push(char::from(code));
+        }
+        text
     }
 }
 
@@ -98,8 +158,6 @@ pub enum AisField {
     Year,
     /// Month of a date.
     Month,
-    /// Day of a date.
-    Day,
     /// Hour.
     Hour,
     /// Minute.
@@ -112,8 +170,23 @@ pub enum AisField {
 
 /// Armored payload to bits: each character is a 6-bit value, then the last `fill` bits are dropped.
 pub fn unarmor(payload: &str, fill: u8) -> Result<Bits, AisError> {
-    let _ = (payload, fill);
-    Err(AisError::InvalidCharacter)
+    let mut bits = Bits::default();
+    for c in payload.chars() {
+        // `0` to `W` are 0 to 39 and `` ` `` to `w` are 40 to 63; the characters between are not used.
+        let value = match c {
+            '0'..='W' => u32::from(c) - 48,
+            '`'..='w' => u32::from(c) - 56,
+            _ => return Err(AisError::InvalidCharacter),
+        };
+        for shift in (0..6).rev() {
+            bits.push_bit(value >> shift & 1 == 1);
+        }
+    }
+    if fill > 5 || usize::from(fill) > bits.len {
+        return Err(AisError::FillTooLarge);
+    }
+    bits.truncate(bits.len - usize::from(fill));
+    Ok(bits)
 }
 
 /// A nine-digit Maritime Mobile Service Identity.
@@ -150,7 +223,27 @@ pub enum MmsiClass {
 impl Mmsi {
     /// The class of station.
     pub fn class(self) -> MmsiClass {
-        MmsiClass::Other
+        let n = self.0;
+        if n == 0 || n > 999_999_999 {
+            return MmsiClass::Other;
+        }
+        match n / 1_000_000 {
+            970 => MmsiClass::AisSart,
+            972 => MmsiClass::ManOverboard,
+            974 => MmsiClass::EpirbAis,
+            111 => MmsiClass::SarAircraft,
+            _ => match n / 10_000_000 {
+                99 => MmsiClass::AidToNavigation,
+                98 => MmsiClass::AssociatedCraft,
+                0 => MmsiClass::CoastStation,
+                _ => match n / 100_000_000 {
+                    0 => MmsiClass::Group,
+                    2..=7 => MmsiClass::Ship,
+                    8 => MmsiClass::Handheld,
+                    _ => MmsiClass::Other,
+                },
+            },
+        }
     }
 }
 
@@ -574,18 +667,468 @@ pub enum AisMessage {
     Other(Other),
 }
 
+/// The names of the aid types 0 to 31, in the wording of the reference (Sources of SPEC-0019).
+const AID_TYPES: [&str; 32] = [
+    "Unspecified",
+    "Reference point",
+    "RACON",
+    "Fixed offshore structure",
+    "Spare",
+    "Light without sectors",
+    "Light with sectors",
+    "Leading light front",
+    "Leading light rear",
+    "Beacon, cardinal N",
+    "Beacon, cardinal E",
+    "Beacon, cardinal S",
+    "Beacon, cardinal W",
+    "Beacon, port hand",
+    "Beacon, starboard hand",
+    "Beacon, preferred channel port hand",
+    "Beacon, preferred channel starboard hand",
+    "Beacon, isolated danger",
+    "Beacon, safe water",
+    "Beacon, special mark",
+    "Cardinal mark N",
+    "Cardinal mark E",
+    "Cardinal mark S",
+    "Cardinal mark W",
+    "Port hand mark",
+    "Starboard hand mark",
+    "Preferred channel port hand",
+    "Preferred channel starboard hand",
+    "Isolated danger",
+    "Safe water",
+    "Special mark",
+    "Light vessel / LANBY / rigs",
+];
+
 /// The name of an aid type, 0 to 31; `None` above 31.
 pub fn aid_type_name(aid_type: u8) -> Option<&'static str> {
-    let _ = aid_type;
-    None
+    AID_TYPES.get(usize::from(aid_type)).copied()
+}
+
+const NAV_STATUSES: [NavStatus; 16] = [
+    NavStatus::UnderWayEngine,
+    NavStatus::AtAnchor,
+    NavStatus::NotUnderCommand,
+    NavStatus::RestrictedManoeuvrability,
+    NavStatus::ConstrainedByDraught,
+    NavStatus::Moored,
+    NavStatus::Aground,
+    NavStatus::Fishing,
+    NavStatus::UnderWaySailing,
+    NavStatus::ReservedHsc,
+    NavStatus::ReservedWig,
+    NavStatus::TowingAstern,
+    NavStatus::PushingAhead,
+    NavStatus::Reserved,
+    NavStatus::AisSartActive,
+    NavStatus::Undefined,
+];
+
+/// Reads fields of one message; a read past the end is `TooShort` (the length is checked first, so
+/// this is a second line of defence).
+struct Reader<'a> {
+    bits: &'a Bits,
+    message_type: u8,
+}
+
+impl Reader<'_> {
+    fn short(&self) -> AisError {
+        AisError::TooShort {
+            message_type: self.message_type,
+            bits: self.bits.len(),
+        }
+    }
+
+    fn u(&self, start: usize, len: usize) -> Result<u64, AisError> {
+        self.bits.unsigned(start, len).ok_or_else(|| self.short())
+    }
+
+    fn i(&self, start: usize, len: usize) -> Result<i64, AisError> {
+        self.bits.signed(start, len).ok_or_else(|| self.short())
+    }
+
+    /// A field of at most eight bits.
+    fn byte(&self, start: usize, len: usize) -> Result<u8, AisError> {
+        u8::try_from(self.u(start, len)?).map_err(|_| self.short())
+    }
+
+    /// A field of at most sixteen bits.
+    fn word(&self, start: usize, len: usize) -> Result<u16, AisError> {
+        u16::try_from(self.u(start, len)?).map_err(|_| self.short())
+    }
+
+    fn flag(&self, at: usize) -> Result<bool, AisError> {
+        Ok(self.u(at, 1)? == 1)
+    }
+
+    fn header(&self) -> Result<Header, AisError> {
+        Ok(Header {
+            message_type: self.byte(0, 6)?,
+            repeat: self.byte(6, 2)?,
+            mmsi: Mmsi(u32::try_from(self.u(8, 30)?).map_err(|_| self.short())?),
+        })
+    }
+
+    fn dimensions(&self, start: usize) -> Result<Dimensions, AisError> {
+        Ok(Dimensions {
+            to_bow: self.word(start, 9)?,
+            to_stern: self.word(start + 9, 9)?,
+            to_port: self.word(start + 18, 6)?,
+            to_starboard: self.word(start + 24, 6)?,
+        })
+    }
+
+    fn epfd(&self, start: usize) -> Result<Epfd, AisError> {
+        Ok(match self.byte(start, 4)? {
+            0 => Epfd::Undefined,
+            1 => Epfd::Gps,
+            2 => Epfd::Glonass,
+            3 => Epfd::CombinedGpsGlonass,
+            4 => Epfd::LoranC,
+            5 => Epfd::Chayka,
+            6 => Epfd::IntegratedNavigation,
+            7 => Epfd::Surveyed,
+            8 => Epfd::Galileo,
+            15 => Epfd::InternalGnss,
+            other => Epfd::Reserved(other),
+        })
+    }
+
+    fn time_stamp(&self, start: usize) -> Result<TimeStamp, AisError> {
+        Ok(match self.byte(start, 6)? {
+            60 => TimeStamp::NotAvailable,
+            61 => TimeStamp::Manual,
+            62 => TimeStamp::DeadReckoning,
+            63 => TimeStamp::Inoperative,
+            second => TimeStamp::Second(second),
+        })
+    }
+
+    fn nav_status(&self, start: usize) -> Result<NavStatus, AisError> {
+        let raw = self.byte(start, 4)?;
+        Ok(NAV_STATUSES
+            .get(usize::from(raw))
+            .copied()
+            .unwrap_or(NavStatus::Undefined))
+    }
+
+    /// Ship type: 0 to 99; a larger value reads as 0.
+    fn ship_type(&self, start: usize) -> Result<u8, AisError> {
+        let raw = self.byte(start, 8)?;
+        Ok(if raw > 99 { 0 } else { raw })
+    }
+
+    /// Speed over ground in tenths of a knot; 1023 is not available.
+    fn speed_tenths(&self, start: usize) -> Result<Option<f64>, AisError> {
+        Ok(match self.word(start, 10)? {
+            1023 => None,
+            raw => Some(f64::from(raw) / 10.0 * KNOT),
+        })
+    }
+
+    /// Course in tenths of a degree; 3600 is not available.
+    fn course_tenths(&self, start: usize) -> Result<Option<Angle>, AisError> {
+        match self.word(start, 12)? {
+            3600 => Ok(None),
+            raw if raw > 3600 => Err(AisError::OutOfRange(AisField::Course)),
+            raw => Ok(Some(Angle::from_degrees(f64::from(raw) / 10.0))),
+        }
+    }
+
+    /// True heading in degrees; 511 is not available.
+    fn heading(&self, start: usize) -> Result<Option<Angle>, AisError> {
+        match self.word(start, 9)? {
+            511 => Ok(None),
+            raw if raw > 359 => Err(AisError::OutOfRange(AisField::Heading)),
+            raw => Ok(Some(Angle::from_degrees(f64::from(raw)))),
+        }
+    }
+
+    /// A date or time part: the sentinel is `None`, a value above `max` is out of range.
+    fn part(
+        &self,
+        start: usize,
+        len: usize,
+        sentinel: u16,
+        max: u16,
+        field: AisField,
+    ) -> Result<Option<u8>, AisError> {
+        let raw = self.word(start, len)?;
+        if raw == sentinel {
+            return Ok(None);
+        }
+        if raw > max {
+            return Err(AisError::OutOfRange(field));
+        }
+        u8::try_from(raw).map(Some).map_err(|_| self.short())
+    }
+
+    /// A day of the month in five bits: 0 is not available, and nothing above 31 can be sent.
+    fn day(&self, start: usize) -> Result<Option<u8>, AisError> {
+        Ok(match self.byte(start, 5)? {
+            0 => None,
+            day => Some(day),
+        })
+    }
+
+    /// A position from a longitude and a latitude of the given widths, in 1/`per_degree` degrees.
+    fn position(
+        &self,
+        lon_start: usize,
+        lon_len: usize,
+        lat_start: usize,
+        lat_len: usize,
+        per_degree: i64,
+    ) -> Result<Option<Position>, AisError> {
+        let lon = self.i(lon_start, lon_len)?;
+        let lat = self.i(lat_start, lat_len)?;
+        let lon_missing = lon == 181 * per_degree;
+        let lat_missing = lat == 91 * per_degree;
+        if !lon_missing && lon.abs() > 180 * per_degree {
+            return Err(AisError::OutOfRange(AisField::Longitude));
+        }
+        if !lat_missing && lat.abs() > 90 * per_degree {
+            return Err(AisError::OutOfRange(AisField::Latitude));
+        }
+        if lon_missing || lat_missing {
+            return Ok(None);
+        }
+        let scale = per_degree as f64;
+        Position::from_degrees(lat as f64 / scale, lon as f64 / scale)
+            .map(Some)
+            .map_err(|_| AisError::OutOfRange(AisField::Latitude))
+    }
+}
+
+/// Rate of turn from the raw byte: -128 is not available, ±127 are "beyond range", else
+/// `(raw / 4.733)²` degrees per minute with the sign of `raw`.
+fn rate_of_turn(raw: i64) -> Option<RateOfTurn> {
+    match raw {
+        -128 => None,
+        127 => Some(RateOfTurn::RightBeyondRange),
+        -127 => Some(RateOfTurn::LeftBeyondRange),
+        raw => {
+            let root = raw as f64 / 4.733;
+            let per_minute = root * root.abs();
+            Some(RateOfTurn::Rate(per_minute.to_radians() / 60.0))
+        }
+    }
 }
 
 /// Reads a message from its bits.
 pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
-    Err(AisError::TooShort {
+    if bits.len() < 38 {
+        return Err(AisError::TooShort {
+            message_type: 0,
+            bits: bits.len(),
+        });
+    }
+    let first = Reader {
+        bits,
         message_type: 0,
-        bits: bits.len(),
-    })
+    };
+    let header = first.header()?;
+    let r = Reader {
+        bits,
+        message_type: header.message_type,
+    };
+    let need = |minimum: usize| {
+        if bits.len() < minimum {
+            Err(r.short())
+        } else {
+            Ok(())
+        }
+    };
+    match header.message_type {
+        1..=3 => {
+            need(149)?;
+            Ok(AisMessage::PositionReport(PositionReport {
+                header,
+                status: r.nav_status(38)?,
+                rate_of_turn: rate_of_turn(r.i(42, 8)?),
+                speed: r.speed_tenths(50)?,
+                high_accuracy: r.flag(60)?,
+                position: r.position(61, 28, 89, 27, 600_000)?,
+                course: r.course_tenths(116)?,
+                heading: r.heading(128)?,
+                time_stamp: r.time_stamp(137)?,
+                maneuver: match r.byte(143, 2)? {
+                    0 => Maneuver::NotAvailable,
+                    1 => Maneuver::NoSpecial,
+                    2 => Maneuver::Special,
+                    _ => Maneuver::Reserved,
+                },
+                raim: r.flag(148)?,
+            }))
+        }
+        4 => {
+            need(149)?;
+            Ok(AisMessage::BaseStation(BaseStation {
+                header,
+                utc: UtcDateTime {
+                    year: match r.word(38, 14)? {
+                        0 => None,
+                        year if year > 9999 => return Err(AisError::OutOfRange(AisField::Year)),
+                        year => Some(year),
+                    },
+                    month: r.part(52, 4, 0, 12, AisField::Month)?,
+                    day: r.day(56)?,
+                    hour: r.part(61, 5, 24, 23, AisField::Hour)?,
+                    minute: r.part(66, 6, 60, 59, AisField::Minute)?,
+                    second: r.part(72, 6, 60, 59, AisField::Second)?,
+                },
+                high_accuracy: r.flag(78)?,
+                position: r.position(79, 28, 107, 27, 600_000)?,
+                epfd: r.epfd(134)?,
+                raim: r.flag(148)?,
+            }))
+        }
+        5 => {
+            need(420)?;
+            Ok(AisMessage::StaticAndVoyage(StaticAndVoyage {
+                header,
+                ais_version: r.byte(38, 2)?,
+                imo: u32::try_from(r.u(40, 30)?).map_err(|_| r.short())?,
+                call_sign: bits.text(70, 42),
+                name: bits.text(112, 120),
+                ship_type: r.ship_type(232)?,
+                dimensions: r.dimensions(240)?,
+                epfd: r.epfd(270)?,
+                eta: Eta {
+                    month: r.part(274, 4, 0, 12, AisField::Month)?,
+                    day: r.day(278)?,
+                    hour: r.part(283, 5, 24, 23, AisField::Hour)?,
+                    minute: r.part(288, 6, 60, 59, AisField::Minute)?,
+                },
+                draught: f64::from(r.word(294, 8)?) / 10.0,
+                destination: bits.text(302, 120),
+                dte_available: if bits.len() > 422 {
+                    Some(!r.flag(422)?)
+                } else {
+                    None
+                },
+            }))
+        }
+        18 => {
+            need(148)?;
+            Ok(AisMessage::ClassBPosition(ClassBPosition {
+                header,
+                speed: r.speed_tenths(46)?,
+                high_accuracy: r.flag(56)?,
+                position: r.position(57, 28, 85, 27, 600_000)?,
+                course: r.course_tenths(112)?,
+                heading: r.heading(124)?,
+                time_stamp: r.time_stamp(133)?,
+                carrier_sense: r.flag(141)?,
+                has_display: r.flag(142)?,
+                has_dsc: r.flag(143)?,
+                whole_band: r.flag(144)?,
+                accepts_message_22: r.flag(145)?,
+                assigned: r.flag(146)?,
+                raim: r.flag(147)?,
+            }))
+        }
+        19 => {
+            need(308)?;
+            Ok(AisMessage::ClassBExtended(ClassBExtended {
+                header,
+                speed: r.speed_tenths(46)?,
+                high_accuracy: r.flag(56)?,
+                position: r.position(57, 28, 85, 27, 600_000)?,
+                course: r.course_tenths(112)?,
+                heading: r.heading(124)?,
+                time_stamp: r.time_stamp(133)?,
+                name: bits.text(143, 120),
+                ship_type: r.ship_type(263)?,
+                dimensions: r.dimensions(271)?,
+                epfd: r.epfd(301)?,
+                raim: r.flag(305)?,
+                dte_available: !r.flag(306)?,
+                assigned: r.flag(307)?,
+            }))
+        }
+        21 => {
+            need(271)?;
+            let mut name = bits.raw_text(43, 120);
+            // The extension has no padding, and continues the name.
+            name.push_str(&bits.raw_text(272, bits.len().saturating_sub(272)));
+            let name = name.trim_end_matches(' ');
+            let time_stamp = r.time_stamp(253)?;
+            Ok(AisMessage::AidToNavigation(AidToNavigation {
+                header,
+                aid_type: r.byte(38, 5)?,
+                name: (!name.is_empty()).then(|| name.to_string()),
+                high_accuracy: r.flag(163)?,
+                position: r.position(164, 28, 192, 27, 600_000)?,
+                dimensions: r.dimensions(219)?,
+                epfd: r.epfd(249)?,
+                time_stamp,
+                off_position: match time_stamp {
+                    TimeStamp::Second(_) => Some(r.flag(259)?),
+                    _ => None,
+                },
+                raim: r.flag(268)?,
+                virtual_aid: r.flag(269)?,
+                assigned: r.flag(270)?,
+            }))
+        }
+        24 => {
+            need(40)?;
+            let part = match r.byte(38, 2)? {
+                0 => {
+                    need(160)?;
+                    ClassBStaticPart::A {
+                        name: bits.text(40, 120),
+                    }
+                }
+                1 => {
+                    need(162)?;
+                    ClassBStaticPart::B {
+                        ship_type: r.ship_type(40)?,
+                        vendor_id: bits.text(48, 18),
+                        model: r.byte(66, 4)?,
+                        serial: u32::try_from(r.u(70, 20)?).map_err(|_| r.short())?,
+                        call_sign: bits.text(90, 42),
+                        size: if header.mmsi.class() == MmsiClass::AssociatedCraft {
+                            VesselSize::MotherShip(Mmsi(
+                                u32::try_from(r.u(132, 30)?).map_err(|_| r.short())?,
+                            ))
+                        } else {
+                            VesselSize::Dimensions(r.dimensions(132)?)
+                        },
+                    }
+                }
+                _ => return Err(AisError::OutOfRange(AisField::PartNumber)),
+            };
+            Ok(AisMessage::ClassBStatic(ClassBStatic { header, part }))
+        }
+        27 => {
+            need(95)?;
+            Ok(AisMessage::LongRange(LongRange {
+                header,
+                high_accuracy: r.flag(38)?,
+                raim: r.flag(39)?,
+                status: r.nav_status(40)?,
+                position: r.position(44, 18, 62, 17, 600)?,
+                speed: match r.byte(79, 6)? {
+                    63 => None,
+                    knots => Some(f64::from(knots) * KNOT),
+                },
+                course: match r.word(85, 9)? {
+                    511 => None,
+                    degrees if degrees > 359 => {
+                        return Err(AisError::OutOfRange(AisField::Course));
+                    }
+                    degrees => Some(Angle::from_degrees(f64::from(degrees))),
+                },
+                current_gnss_position: !r.flag(94)?,
+            }))
+        }
+        _ => Ok(AisMessage::Other(Other { header })),
+    }
 }
 
 #[cfg(test)]

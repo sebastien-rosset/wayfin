@@ -3733,14 +3733,55 @@ fn a_or_v(text: &str, field: Field) -> Result<Option<bool>, ParseError> {
     }
 }
 
-/// VDM: stub (SPEC-0019, red phase).
-fn decode_vdm(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// VDM: total, number, sequence id, channel, armored payload, fill bits (SPEC-0019).
+fn decode_vdm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    decode_ais_sentence(false, talker, f)
 }
 
-/// VDO: stub (SPEC-0019, red phase).
-fn decode_vdo(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// VDO: the same layout, from this ship's own transponder.
+fn decode_vdo(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    decode_ais_sentence(true, talker, f)
+}
+
+fn decode_ais_sentence(own: bool, talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let (total_sentences, number) = group_header(at(f, 0), at(f, 1), 9)?;
+    let sequence = match small_integer(at(f, 2), Field::Sequence)? {
+        Some(digit) if digit > 9 => return Err(ParseError::OutOfRange(Field::Sequence)),
+        other => other,
+    };
+    let channel = match at(f, 3) {
+        "" => None,
+        "A" => Some(AisChannel::A),
+        "B" => Some(AisChannel::B),
+        "1" => Some(AisChannel::One),
+        "2" => Some(AisChannel::Two),
+        _ => return Err(ParseError::InvalidIndicator(Field::Channel)),
+    };
+    let payload = at(f, 4);
+    if payload.is_empty() {
+        return Err(ParseError::OutOfRange(Field::Payload));
+    }
+    // The 6-bit alphabet: `0` to `W` and `` ` `` to `w`.
+    if !payload
+        .bytes()
+        .all(|b| matches!(b, b'0'..=b'W' | b'`'..=b'w'))
+    {
+        return Err(ParseError::InvalidIndicator(Field::Payload));
+    }
+    let fill_bits = match small_integer(at(f, 5), Field::FillBits)? {
+        Some(fill) if fill <= 5 => fill,
+        _ => return Err(ParseError::OutOfRange(Field::FillBits)),
+    };
+    Ok(Sentence::Vdm(Vdm {
+        talker,
+        own,
+        total_sentences,
+        number,
+        sequence,
+        channel,
+        payload: payload.to_string(),
+        fill_bits,
+    }))
 }
 
 /// TXT: total, number, text identifier, text (SPEC-0018). The text is as sent.
