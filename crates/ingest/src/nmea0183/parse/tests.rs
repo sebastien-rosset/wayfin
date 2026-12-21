@@ -2907,3 +2907,27 @@ fn ths_valid_with_no_heading() {
         Err(ParseError::FieldCount { found: 1 })
     );
 }
+
+#[test]
+fn a_west_value_of_zero_is_positive_zero() {
+    // `-0.0` would compare equal to zero but print as "-0" and differ in its bit pattern; the
+    // number decoder already turns a negative zero into zero, and so does this one (reviewer, #104).
+    let h = hdg(&body(
+        "HCHDG",
+        &HDG_FIELDS,
+        &[(1, "0.0"), (2, "W"), (3, "0.0"), (4, "W")],
+    ));
+    for (name, angle) in [("deviation", h.deviation), ("variation", h.variation)] {
+        let radians = angle.expect(name).radians();
+        assert!(
+            radians == 0.0 && radians.is_sign_positive(),
+            "{name}: {radians:?}"
+        );
+    }
+    let b = body("GPRMC", &RMC_FIELDS, &[(9, "000.0"), (10, "W")]);
+    let radians = rmc_data(&rmc(&b))
+        .magnetic_variation
+        .expect("variation")
+        .radians();
+    assert!(radians.is_sign_positive(), "RMC variation: {radians:?}");
+}
