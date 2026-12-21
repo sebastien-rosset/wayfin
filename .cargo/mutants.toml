@@ -1,0 +1,4 @@
+# A mutant that breaks a thread-and-socket test makes it wait out its patience (3 s) before it
+# fails, and the tests of the transport crate share two threads on a CI runner: the default floor of
+# 20 s counts those mutants as timeouts, which the score counts as missed (tools/mutation-score.py).
+minimum_test_timeout = 60
