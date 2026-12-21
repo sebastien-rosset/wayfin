@@ -1,0 +1,457 @@
+//! Tests for SPEC-0020 criteria 24 to 30 (logs and replay).
+
+use std::time::Duration;
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::nmea0183::checksum;
+use crate::nmea0183::validate;
+use crate::stream::frame::{LineFramer, MAX_LINE_LEN};
+
+fn secs(s: u64) -> Duration {
+    Duration::from_secs(s)
+}
+
+fn ms(m: u64) -> Duration {
+    Duration::from_millis(m)
+}
+
+fn sentence(body: &str) -> String {
+    format!("${body}*{:02X}", checksum(body))
+}
+
+/// A tag block with a `c` entry and a correct checksum.
+fn tag(entries: &str) -> String {
+    format!("\\{entries}*{:02X}\\", checksum(entries))
+}
+
+fn record(at: Duration, bytes: &str) -> Record {
+    Record {
+        at,
+        bytes: bytes.as_bytes().to_vec(),
+    }
+}
+
+// --- criterion 24 -------------------------------------------------------------------------------
+
+#[test]
+fn a_line_is_a_record_with_its_exact_bytes() {
+    let a = sentence("GPXXX,1");
+    let b = sentence("GPXXX,2");
+    for end in ["\r\n", "\n", "\r"] {
+        let log = format!("{a}{end}{b}{end}");
+        let (records, _) = read_log(log.as_bytes(), DEFAULT_GAP);
+        let bytes: Vec<&[u8]> = records.iter().map(|r| r.bytes.as_slice()).collect();
+        assert_eq!(bytes, vec![a.as_bytes(), b.as_bytes()], "{end:?}");
+    }
+}
+
+#[test]
+fn empty_lines_are_skipped_and_a_last_line_needs_no_end() {
+    let a = sentence("GPXXX,1");
+    let log = format!("\r\n\n{a}\r\n\r\n\r\n{a}");
+    let (records, _) = read_log(log.as_bytes(), DEFAULT_GAP);
+    assert_eq!(records.len(), 2);
+    assert_eq!(read_log(b"", DEFAULT_GAP).0, Vec::new());
+    assert_eq!(read_log(b"\r\n\r\n", DEFAULT_GAP).0, Vec::new());
+}
+
+#[test]
+fn bad_input_is_kept_as_it_is() {
+    let good = sentence("GPXXX,1");
+    let wrong_sum = "$GPXXX,1*00";
+    let noise: &[u8] = b"\xFF\x00\xFEnoise";
+    let long = format!("${}", "L".repeat(MAX_LINE_LEN * 2));
+    let mut log = Vec::new();
+    for line in [
+        good.as_bytes(),
+        wrong_sum.as_bytes(),
+        noise,
+        long.as_bytes(),
+    ] {
+        log.extend_from_slice(line);
+        log.extend_from_slice(b"\r\n");
+    }
+    let (records, _) = read_log(&log, DEFAULT_GAP);
+    let bytes: Vec<&[u8]> = records.iter().map(|r| r.bytes.as_slice()).collect();
+    assert_eq!(
+        bytes,
+        vec![
+            good.as_bytes(),
+            wrong_sum.as_bytes(),
+            noise,
+            long.as_bytes()
+        ]
+    );
+}
+
+// --- criterion 25 -------------------------------------------------------------------------------
+
+#[test]
+fn lines_with_no_time_are_a_gap_apart() {
+    let log = "$GPAAA,1*00\r\n$GPBBB,2*00\r\n$GPCCC,3*00\r\n";
+    let (records, stats) = read_log(log.as_bytes(), ms(250));
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(250), ms(500)]);
+    assert_eq!(stats, LogStats::default());
+}
+
+#[test]
+fn the_default_gap_is_100_ms() {
+    assert_eq!(DEFAULT_GAP, ms(100));
+}
+
+#[test]
+fn a_tag_block_time_in_milliseconds_places_a_record() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n{}$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n",
+        tag("c:1700000000000"),
+        tag("c:1700000000250"),
+        tag("c:1700000003000"),
+    );
+    let (records, stats) = read_log(log.as_bytes(), DEFAULT_GAP);
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(250), ms(3000)]);
+    assert_eq!(stats.timed, 3);
+    assert_eq!(stats.time_regressions, 0);
+    // The bytes include the tag block: the replay is of the line as it was.
+    assert!(records[0].bytes.starts_with(b"\\c:1700000000000*"));
+}
+
+#[test]
+fn a_tag_block_time_in_seconds_places_a_record() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n{}$GPBBB,2*00\r\n",
+        tag("c:1700000000"),
+        tag("c:1700000007"),
+    );
+    let (records, _) = read_log(log.as_bytes(), DEFAULT_GAP);
+    assert_eq!(records[1].at - records[0].at, secs(7));
+}
+
+#[test]
+fn a_line_without_a_time_follows_the_one_before_by_the_gap() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n",
+        tag("c:1700000000000"),
+        tag("c:1700000005000"),
+    );
+    let (records, stats) = read_log(log.as_bytes(), ms(100));
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(100), ms(5000)]);
+    assert_eq!(stats.timed, 2);
+}
+
+#[test]
+fn the_first_time_lines_up_with_the_lines_before_it() {
+    // Two lines with no time, then a timed one: it follows them by a gap, and later times are
+    // relative to it.
+    let log = format!(
+        "$GPAAA,1*00\r\n$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n{}$GPDDD,4*00\r\n",
+        tag("c:1700000000000"),
+        tag("c:1700000002000"),
+    );
+    let (records, stats) = read_log(log.as_bytes(), ms(100));
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(100), ms(200), ms(2200)]);
+    assert_eq!(stats.time_regressions, 0);
+}
+
+#[test]
+fn a_time_that_goes_back_is_held_and_counted() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n{}$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n{}$GPDDD,4*00\r\n",
+        tag("c:1700000010000"),
+        tag("c:1700000012000"),
+        tag("c:1700000011000"),
+        tag("c:1700000013000"),
+    );
+    let (records, stats) = read_log(log.as_bytes(), DEFAULT_GAP);
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(2000), ms(2000), ms(3000)]);
+    assert_eq!(stats.time_regressions, 1);
+    assert_eq!(stats.timed, 4);
+}
+
+#[test]
+fn a_tag_block_that_does_not_decode_gives_no_time() {
+    // A wrong tag checksum and a tag block with no c.
+    let log = "\\c:1700000000000*00\\$GPAAA,1*00\r\n\\s:src*00\\$GPBBB,2*00\r\n";
+    let (records, stats) = read_log(log.as_bytes(), ms(100));
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(100)]);
+    assert_eq!(stats.timed, 0);
+}
+
+#[test]
+fn offsets_never_go_down() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n",
+        tag("c:1700000000000"),
+        tag("c:1700000000010"),
+    );
+    // The second line is at 100 ms; the third has a time of 10 ms: held at 100 ms.
+    let (records, stats) = read_log(log.as_bytes(), ms(100));
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(100), ms(100)]);
+    assert_eq!(stats.time_regressions, 1);
+}
+
+// --- criteria 26 and 27 -------------------------------------------------------------------------
+
+fn three() -> Vec<Record> {
+    vec![
+        record(ms(0), "a"),
+        record(ms(1000), "b"),
+        record(ms(3000), "c"),
+    ]
+}
+
+fn delivered(replay: &mut Replay, now: Duration) -> Vec<String> {
+    let mut out = Vec::new();
+    replay.poll(now, |r| {
+        out.push(String::from_utf8_lossy(&r.bytes).into_owned())
+    });
+    out
+}
+
+#[test]
+fn at_real_time_a_record_is_due_at_its_offset() {
+    let mut replay = Replay::new(three(), Speed::Ratio(1.0)).unwrap();
+    assert_eq!(delivered(&mut replay, ms(0)), ["a"]);
+    assert_eq!(delivered(&mut replay, ms(999)), Vec::<String>::new());
+    assert_eq!(delivered(&mut replay, ms(1000)), ["b"]);
+    assert_eq!(delivered(&mut replay, ms(2999)), Vec::<String>::new());
+    assert_eq!(delivered(&mut replay, ms(3000)), ["c"]);
+}
+
+#[test]
+fn twice_as_fast_halves_the_wait_and_half_speed_doubles_it() {
+    let mut fast = Replay::new(three(), Speed::Ratio(2.0)).unwrap();
+    assert_eq!(delivered(&mut fast, ms(0)), ["a"]);
+    assert_eq!(delivered(&mut fast, ms(499)), Vec::<String>::new());
+    assert_eq!(delivered(&mut fast, ms(500)), ["b"]);
+    assert_eq!(delivered(&mut fast, ms(1500)), ["c"]);
+
+    let mut slow = Replay::new(three(), Speed::Ratio(0.5)).unwrap();
+    assert_eq!(delivered(&mut slow, ms(0)), ["a"]);
+    assert_eq!(delivered(&mut slow, ms(1999)), Vec::<String>::new());
+    assert_eq!(delivered(&mut slow, ms(2000)), ["b"]);
+    assert_eq!(delivered(&mut slow, ms(6000)), ["c"]);
+}
+
+#[test]
+fn unpaced_makes_everything_due_at_the_first_poll() {
+    let mut replay = Replay::new(three(), Speed::Unpaced).unwrap();
+    assert_eq!(delivered(&mut replay, ms(0)), ["a", "b", "c"]);
+    assert!(replay.finished());
+}
+
+#[test]
+fn a_late_poll_delivers_everything_due_in_order() {
+    let mut replay = Replay::new(three(), Speed::Ratio(1.0)).unwrap();
+    assert_eq!(delivered(&mut replay, secs(2)), ["a", "b"]);
+    assert_eq!(delivered(&mut replay, secs(100)), ["c"]);
+}
+
+#[test]
+fn a_ratio_must_be_a_usable_number() {
+    for ratio in [
+        0.0,
+        -1.0,
+        -0.001,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        1_000_001.0,
+    ] {
+        assert_eq!(
+            Replay::new(three(), Speed::Ratio(ratio)).unwrap_err(),
+            ReplayError::InvalidSpeed,
+            "{ratio}"
+        );
+    }
+    for ratio in [1e-6, 0.001, 1.0, 1000.0, 1_000_000.0] {
+        assert!(Replay::new(three(), Speed::Ratio(ratio)).is_ok(), "{ratio}");
+    }
+}
+
+#[test]
+fn a_very_slow_replay_does_not_overflow() {
+    let records = vec![record(Duration::MAX, "late")];
+    let mut replay = Replay::new(records, Speed::Ratio(1e-6)).unwrap();
+    assert!(delivered(&mut replay, secs(1)).is_empty());
+    assert!(replay.next_due().is_some());
+}
+
+// --- criterion 28 -------------------------------------------------------------------------------
+
+#[test]
+fn each_record_is_delivered_once() {
+    let mut replay = Replay::new(three(), Speed::Ratio(1.0)).unwrap();
+    assert_eq!(delivered(&mut replay, secs(10)), ["a", "b", "c"]);
+    assert!(delivered(&mut replay, secs(10)).is_empty());
+    assert!(delivered(&mut replay, secs(20)).is_empty());
+}
+
+#[test]
+fn next_due_is_the_wall_time_of_the_next_record() {
+    let mut replay = Replay::new(three(), Speed::Ratio(2.0)).unwrap();
+    assert_eq!(replay.next_due(), Some(ms(0)));
+    delivered(&mut replay, ms(0));
+    assert_eq!(replay.next_due(), Some(ms(500)));
+    delivered(&mut replay, ms(500));
+    assert_eq!(replay.next_due(), Some(ms(1500)));
+    delivered(&mut replay, ms(1500));
+    assert_eq!(replay.next_due(), None);
+}
+
+#[test]
+fn unpaced_next_due_is_zero_until_done() {
+    let mut replay = Replay::new(three(), Speed::Unpaced).unwrap();
+    assert_eq!(replay.next_due(), Some(Duration::ZERO));
+    delivered(&mut replay, ms(0));
+    assert_eq!(replay.next_due(), None);
+}
+
+#[test]
+fn finished_is_true_after_the_last_and_for_an_empty_log() {
+    let mut replay = Replay::new(three(), Speed::Ratio(1.0)).unwrap();
+    assert!(!replay.finished());
+    delivered(&mut replay, ms(1000));
+    assert!(!replay.finished());
+    delivered(&mut replay, ms(3000));
+    assert!(replay.finished());
+    let empty = Replay::new(Vec::new(), Speed::Ratio(1.0)).unwrap();
+    assert!(empty.finished());
+    assert_eq!(empty.next_due(), None);
+}
+
+// --- criterion 29 -------------------------------------------------------------------------------
+
+#[test]
+fn replayed_bad_input_gives_the_errors_the_live_port_gave() {
+    let good1 = sentence("GPXXX,1");
+    let good2 = sentence("GPXXX,2");
+    let wrong_sum = "$GPXXX,3*00";
+    let noise: &[u8] = b"\xFF\x00\xFEnoise";
+    let long = format!("${}", "L".repeat(MAX_LINE_LEN * 2));
+    let mut wire = Vec::new();
+    for line in [
+        good1.as_bytes(),
+        wrong_sum.as_bytes(),
+        noise,
+        long.as_bytes(),
+        good2.as_bytes(),
+    ] {
+        wire.extend_from_slice(line);
+        wire.extend_from_slice(b"\r\n");
+    }
+
+    // What the live port did with the bytes.
+    let verdicts = |lines: Vec<Vec<u8>>| -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| {
+                format!(
+                    "{:?}",
+                    validate(&String::from_utf8_lossy(l)).map(str::to_owned)
+                )
+            })
+            .collect()
+    };
+    let mut live_lines = Vec::new();
+    let mut framer = LineFramer::new();
+    framer.push(&wire, |l| live_lines.push(l.to_vec()));
+    let live = (verdicts(live_lines), framer.stats());
+
+    // What the replay does with the log of the same bytes, at any speed.
+    for speed in [Speed::Unpaced, Speed::Ratio(8.0), Speed::Ratio(1.0)] {
+        let (records, _) = read_log(&wire, DEFAULT_GAP);
+        let mut replay = Replay::new(records, speed).unwrap();
+        let mut stream = Vec::new();
+        replay.poll(secs(1000), |r| {
+            stream.extend_from_slice(&r.bytes);
+            stream.extend_from_slice(b"\r\n");
+        });
+        let mut lines = Vec::new();
+        let mut framer = LineFramer::new();
+        framer.push(&stream, |l| lines.push(l.to_vec()));
+        assert_eq!((verdicts(lines), framer.stats()), live, "{speed:?}");
+    }
+    // Two good sentences, a bad checksum, the noise that has no start (a garbage count) and an overflow.
+    assert_eq!(live.0.len(), 3);
+    assert_eq!(live.1.overflowed, 1);
+    assert!(live.1.garbage_bytes > 0);
+}
+
+// --- criterion 30 -------------------------------------------------------------------------------
+
+#[test]
+fn times_near_the_end_of_the_range_do_not_overflow() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n{}$GPBBB,2*00\r\n",
+        tag("c:99999999999999"),
+        tag("c:999999999999999"),
+    );
+    let (records, _) = read_log(log.as_bytes(), Duration::MAX);
+    assert_eq!(records.len(), 2);
+    let log = "$GPAAA,1*00\r\n$GPBBB,2*00\r\n$GPCCC,3*00\r\n";
+    let (records, _) = read_log(log.as_bytes(), Duration::MAX);
+    assert_eq!(records.len(), 3);
+    assert_eq!(records[2].at, Duration::MAX);
+    let mut replay = Replay::new(records, Speed::Ratio(1.0)).unwrap();
+    replay.poll(Duration::MAX, |_| {});
+    assert!(replay.finished());
+}
+
+proptest! {
+    #[test]
+    fn any_bytes_read_without_panic_and_keep_their_lines(
+        data in proptest::collection::vec(any::<u8>(), 0..2000),
+        gap_ms in 0u64..10_000,
+    ) {
+        let (records, stats) = read_log(&data, ms(gap_ms));
+        let mut previous = Duration::ZERO;
+        for r in &records {
+            prop_assert!(!r.bytes.is_empty());
+            prop_assert!(!r.bytes.contains(&b'\r') && !r.bytes.contains(&b'\n'));
+            prop_assert!(r.at >= previous);
+            previous = r.at;
+        }
+        prop_assert!(stats.timed <= records.len() as u64);
+        prop_assert!(stats.time_regressions <= stats.timed);
+        // Every byte that is not a line end is in some record.
+        let kept: usize = records.iter().map(|r| r.bytes.len()).sum();
+        let expected = data.iter().filter(|b| !matches!(b, b'\r' | b'\n')).count();
+        prop_assert_eq!(kept, expected);
+    }
+
+    #[test]
+    fn a_replay_delivers_every_record_once_in_order_at_any_ratio(
+        offsets in proptest::collection::vec(0u64..100_000, 0..30),
+        ratio in 0.001f64..1000.0,
+        polls in proptest::collection::vec(0u64..200_000, 1..20),
+    ) {
+        let mut at: Vec<u64> = offsets;
+        at.sort_unstable();
+        let records: Vec<Record> = at.iter().enumerate()
+            .map(|(i, a)| Record { at: ms(*a), bytes: i.to_string().into_bytes() })
+            .collect();
+        let total = records.len();
+        let mut replay = Replay::new(records, Speed::Ratio(ratio)).unwrap();
+        let mut seen = Vec::new();
+        let mut now = Duration::ZERO;
+        for p in polls {
+            now += ms(p);
+            replay.poll(now, |r| seen.push(String::from_utf8_lossy(&r.bytes).into_owned().parse::<usize>().unwrap()));
+        }
+        prop_assert!(seen.windows(2).all(|w| w[0] + 1 == w[1]));
+        prop_assert!(seen.len() <= total);
+        // A far later poll delivers the rest, once.
+        replay.poll(Duration::from_secs(10_000_000), |r| seen.push(String::from_utf8_lossy(&r.bytes).into_owned().parse::<usize>().unwrap()));
+        prop_assert_eq!(seen, (0..total).collect::<Vec<_>>());
+        prop_assert!(replay.finished());
+    }
+}
