@@ -17,5 +17,8 @@ Check, in order, and report each as pass or fail with evidence:
    no AI path to alarms or autopilot.
 6. Performance-sensitive paths report budget results.
 7. The working project name does not appear in code, crates, binaries, paths or docs.
+8. The description's "Decisions" section gives every maintainer choice the question, an alternative,
+   the trade-off, a recommendation with its reason, and the cost if wrong (CLAUDE.md, "Decisions for
+   the maintainer"). Fail it for a bare list of what the code does, or a chosen number with no reason.
 
 End with a verdict: approve, or a numbered list of required changes.
