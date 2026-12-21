@@ -8,8 +8,12 @@
 min_version = "2026.12.0"
 
 [tools]
-python = "3.12"                          # tools/*.py and their tests
+python = "3.15.3"                        # tools/*.py and their tests
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"   # licences and advisories (deny.toml)
+
+[tasks.outdated]
+description = "Tools in mise.toml and mise.fuzz.toml with a newer release (Dependabot cannot check them)"
+run = "mise outdated"
 
 [tasks.fmt]
 description = "Check formatting"
