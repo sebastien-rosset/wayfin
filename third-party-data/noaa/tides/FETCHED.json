@@ -1,7 +1,19 @@
 {
   "id": "noaa-tides",
-  "fetched_utc": "2026-12-21T03:37:23Z",
+  "fetched_utc": "2026-12-21T04:17:05Z",
   "files": [
+    {
+      "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9448794/tidepredoffsets.json",
+      "sha256": "086e9f06aaced5c3415c2401658fd1c0d7e02b489f880eea3f9ec0ad4f15cfe6",
+      "bytes": 208,
+      "last_modified": null
+    },
+    {
+      "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9448576/datums.json?units=metric",
+      "sha256": "e2ef4e876f06ad9f657ce48eff9e4848b30442878f3d8e45b4a5ac6eb20410e6",
+      "bytes": 2093,
+      "last_modified": null
+    },
     {
       "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9447659/datums.json?units=metric",
       "sha256": "7e275a5b9f697b63761d6bcca4b9e1badd410adbbae4fbed0fddbc85d0120b04",
@@ -12,12 +24,6 @@
       "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9447659&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
       "sha256": "2b2e82a74cf125cea1c94e78a4a2b02e60a2670ccdf12d0734a7922e42d28940",
       "bytes": 332394,
-      "last_modified": null
-    },
-    {
-      "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9448794/datums.json?units=metric",
-      "sha256": "77f2532a239cc495dadd25e8ebd0116e18d9daf544c382384295117ea17ecb7e",
-      "bytes": 573,
       "last_modified": null
     },
     {
