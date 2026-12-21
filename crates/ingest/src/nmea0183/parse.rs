@@ -75,6 +75,10 @@ pub struct RmcData {
     pub course_over_ground: Option<Angle>,
     /// Magnetic variation, east positive (so 3.1° west is −3.1°).
     pub magnetic_variation: Option<Angle>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
+    /// Navigation status (NMEA 4.1), if the sentence has the field and it is filled.
+    pub navigation_status: Option<NavigationStatus>,
 }
 
 /// Recommended minimum navigation data.
@@ -143,6 +147,8 @@ pub struct VtgData {
     pub course_magnetic: Option<Angle>,
     /// Speed over ground in metres per second.
     pub speed_over_ground: Option<f64>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
 }
 
 /// Course and speed over ground.
@@ -543,7 +549,16 @@ pub struct SupportedSentence {
 pub const SUPPORTED: &[SupportedSentence] = &[
     SupportedSentence {
         sentence_type: "RMC",
-        absent_cases: &["time", "date", "position", "speed", "course", "variation"],
+        absent_cases: &[
+            "time",
+            "date",
+            "position",
+            "speed",
+            "course",
+            "variation",
+            "mode",
+            "navigation_status",
+        ],
         // Eleven fields, then the mode (NMEA 2.3) and navigation status (NMEA 4.1).
         min_fields: 11,
         max_fields: 13,
@@ -566,7 +581,7 @@ pub const SUPPORTED: &[SupportedSentence] = &[
     },
     SupportedSentence {
         sentence_type: "VTG",
-        absent_cases: &["course_true", "course_magnetic", "speed"],
+        absent_cases: &["course_true", "course_magnetic", "speed", "mode"],
         // Eight fields; the mode indicator (NMEA 2.3) is optional.
         min_fields: 8,
         max_fields: 9,
@@ -965,6 +980,8 @@ fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             speed_over_ground: non_negative(at(f, 6), Field::Speed)?.map(|knots| knots * KNOT),
             course_over_ground: angle(at(f, 7), Field::Course)?,
             magnetic_variation: variation(at(f, 9), at(f, 10))?,
+            mode: None,
+            navigation_status: None,
         })
     } else {
         Validity::Void
@@ -1075,6 +1092,7 @@ fn decode_vtg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             course_true,
             course_magnetic,
             speed_over_ground,
+            mode: None,
         }),
     }))
 }
