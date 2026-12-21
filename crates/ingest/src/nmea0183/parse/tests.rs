@@ -1,4 +1,5 @@
-//! Tests for SPEC-0005 (NMEA 0183 sentences to typed measurements).
+//! Tests for SPEC-0005 (NMEA 0183 sentences to typed measurements) and SPEC-0007 (group 1:
+//! GLL, GNS, ZDA, HDG, HDM, THS; the second half of this file).
 //!
 //! Written before the implementation: they fail against the stub in `parse.rs` by design. Every
 //! rejection test names the exact error, and every "never panics" test first checks that a known
@@ -20,6 +21,12 @@ const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDT: &str = "HEHDT,274.07,T";
 const DPT: &str = "SDDPT,10.5,0.5";
 const DBT: &str = "SDDBT,34.4,f,10.5,M,5.7,F";
+const GLL: &str = "GPGLL,4807.038,N,01131.000,E,123519,A,A";
+const GNS: &str = "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,,";
+const ZDA: &str = "GPZDA,123519.00,23,03,1994,00,00";
+const HDG: &str = "HCHDG,98.3,1.2,E,12.6,W";
+const HDM: &str = "HCHDM,98.3,M";
+const THS: &str = "GPTHS,338.0,A";
 
 const RMC_FIELDS: [&str; 11] = [
     "123519",
@@ -54,6 +61,25 @@ const VTG_FIELDS: [&str; 9] = ["054.7", "T", "034.4", "M", "005.5", "N", "010.2"
 const HDT_FIELDS: [&str; 2] = ["274.07", "T"];
 const DPT_FIELDS: [&str; 2] = ["10.5", "0.5"];
 const DBT_FIELDS: [&str; 6] = ["34.4", "f", "10.5", "M", "5.7", "F"];
+const GLL_FIELDS: [&str; 7] = ["4807.038", "N", "01131.000", "E", "123519", "A", "A"];
+const GNS_FIELDS: [&str; 12] = [
+    "123519.00",
+    "4807.038",
+    "N",
+    "01131.000",
+    "E",
+    "AD",
+    "12",
+    "0.9",
+    "545.4",
+    "46.9",
+    "",
+    "",
+];
+const ZDA_FIELDS: [&str; 6] = ["123519.00", "23", "03", "1994", "00", "00"];
+const HDG_FIELDS: [&str; 5] = ["98.3", "1.2", "E", "12.6", "W"];
+const HDM_FIELDS: [&str; 2] = ["98.3", "M"];
+const THS_FIELDS: [&str; 2] = ["338.0", "A"];
 
 /// A body from an address, a base field list and replacements by index.
 fn body(address: &str, base: &[&str], edits: &[(usize, &str)]) -> String {
@@ -126,6 +152,69 @@ fn dbt(body: &str) -> Dbt {
     match parse_body(body) {
         Ok(Sentence::Dbt(d)) => d,
         other => panic!("expected a DBT from {body}, got {other:?}"),
+    }
+}
+
+fn gll(body: &str) -> Gll {
+    match parse_body(body) {
+        Ok(Sentence::Gll(g)) => g,
+        other => panic!("expected a GLL from {body}, got {other:?}"),
+    }
+}
+
+fn gll_data(g: &Gll) -> &GllData {
+    match &g.status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid GLL, got void"),
+    }
+}
+
+fn gns(body: &str) -> Gns {
+    match parse_body(body) {
+        Ok(Sentence::Gns(g)) => g,
+        other => panic!("expected a GNS from {body}, got {other:?}"),
+    }
+}
+
+fn gns_data(g: &Gns) -> &GnsData {
+    match &g.status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid GNS, got void"),
+    }
+}
+
+fn zda(body: &str) -> Zda {
+    match parse_body(body) {
+        Ok(Sentence::Zda(z)) => z,
+        other => panic!("expected a ZDA from {body}, got {other:?}"),
+    }
+}
+
+fn hdg(body: &str) -> Hdg {
+    match parse_body(body) {
+        Ok(Sentence::Hdg(h)) => h,
+        other => panic!("expected an HDG from {body}, got {other:?}"),
+    }
+}
+
+fn hdm(body: &str) -> Hdm {
+    match parse_body(body) {
+        Ok(Sentence::Hdm(h)) => h,
+        other => panic!("expected an HDM from {body}, got {other:?}"),
+    }
+}
+
+fn ths(body: &str) -> Ths {
+    match parse_body(body) {
+        Ok(Sentence::Ths(t)) => t,
+        other => panic!("expected a THS from {body}, got {other:?}"),
+    }
+}
+
+fn ths_data(t: &Ths) -> &ThsData {
+    match &t.status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid THS, got void"),
     }
 }
 
@@ -932,8 +1021,8 @@ fn unsupported_and_proprietary_sentences() {
 
     // A standard sentence that is not in the table, whatever its fields hold.
     assert_eq!(
-        parse_body("GPGLL,4916.45,N,12311.12,W,225444,A,A"),
-        unsupported("GP", "GLL")
+        parse_body("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1"),
+        unsupported("GP", "GSA")
     );
     assert_eq!(parse_body("IIMWV,garbage,,,"), unsupported("II", "MWV"));
     // A sentence whose type only starts like a supported one.
@@ -952,8 +1041,9 @@ fn unsupported_and_proprietary_sentences() {
     assert_eq!(parse_body("PGRMZ,93,f,3"), unsupported("P", "GRMZ"));
 
     // The accessors report the same for an unsupported sentence.
-    let s = parse_body("GPGLL,4916.45,N,12311.12,W,225444,A,A").expect("unsupported, not an error");
-    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GLL"));
+    let s = parse_body("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1")
+        .expect("unsupported, not an error");
+    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GSA"));
 }
 
 #[test]
@@ -971,7 +1061,7 @@ fn framing_errors_pass_through_unchanged() {
         Err(ParseError::Sentence(SentenceError::MissingStart))
     );
     // Also for a type the decoder does not support: the checksum is checked first.
-    let unsupported_bad = "$GPGLL,4916.45,N,12311.12,W,225444,A,A*00";
+    let unsupported_bad = "$GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1*00";
     assert!(matches!(
         parse(unsupported_bad),
         Err(ParseError::Sentence(SentenceError::ChecksumMismatch { .. }))
@@ -996,6 +1086,12 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Hdt(x) => x.talker = talker,
         Sentence::Dpt(x) => x.talker = talker,
         Sentence::Dbt(x) => x.talker = talker,
+        Sentence::Gll(x) => x.talker = talker,
+        Sentence::Gns(x) => x.talker = talker,
+        Sentence::Zda(x) => x.talker = talker,
+        Sentence::Hdg(x) => x.talker = talker,
+        Sentence::Hdm(x) => x.talker = talker,
+        Sentence::Ths(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1003,7 +1099,7 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 
 #[test]
 fn talker_independent() {
-    let samples = [RMC, GGA, VTG, HDT, DPT, DBT];
+    let samples = [RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
         let address_len = sample.find(',').expect("a comma");
@@ -1041,6 +1137,12 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("HEHDT", HDT_FIELDS.to_vec(), 2, 2),
         ("SDDPT", DPT_FIELDS.to_vec(), 2, 3),
         ("SDDBT", DBT_FIELDS.to_vec(), 6, 6),
+        ("GPGLL", GLL_FIELDS.to_vec(), 6, 7),
+        ("GNGNS", GNS_FIELDS.to_vec(), 12, 13),
+        ("GPZDA", ZDA_FIELDS.to_vec(), 6, 6),
+        ("HCHDG", HDG_FIELDS.to_vec(), 5, 5),
+        ("HCHDM", HDM_FIELDS.to_vec(), 2, 2),
+        ("GPTHS", THS_FIELDS.to_vec(), 2, 2),
     ]
 }
 
@@ -1146,10 +1248,22 @@ fn field_probes_cover_every_supported_sentence() {
     assert_eq!(probed, supported);
 }
 
+/// Every supported sentence's example decodes: the guard of the never-panics tests, so a decoder
+/// that rejects everything cannot pass them.
+fn assert_all_examples_decode() {
+    for sample in [RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS] {
+        assert!(
+            parse_body(sample).is_ok(),
+            "guard: {sample} decodes: {:?}",
+            parse_body(sample)
+        );
+    }
+}
+
 /// The framing and address layer: short bodies, every one of them.
 #[test]
 fn never_panics_on_short_bodies() {
-    assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+    assert_all_examples_decode();
 
     // Every ASCII body of up to two bytes, including control characters.
     let ascii: Vec<u8> = (0u8..128).collect();
@@ -1175,7 +1289,7 @@ const FIELD_ALPHABET: &[u8] = b"09.-+eEinfaNSWAVKMT";
 /// how many sentences share a parser.
 #[test]
 fn never_panics_on_any_short_field() {
-    assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+    assert_all_examples_decode();
     for (address, base, _, _) in field_count_cases() {
         for index in 0..base.len() {
             for_each_string(FIELD_ALPHABET, 3, &mut |value| {
@@ -1189,9 +1303,9 @@ fn never_panics_on_any_short_field() {
 /// supported address and for a standard and a proprietary one that are not supported.
 #[test]
 fn never_panics_on_any_field_layout() {
-    assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+    assert_all_examples_decode();
     let mut addresses: Vec<&str> = field_count_cases().iter().map(|case| case.0).collect();
-    addresses.extend(["GPGLL", "PGRMZ"]);
+    addresses.extend(["GPGSA", "PGRMZ"]);
     for address in addresses {
         for_each_string(b",0A", 6, &mut |suffix| {
             let _ = parse_body(&format!("{address},{suffix}"));
@@ -1218,12 +1332,13 @@ proptest! {
     #[test]
     fn never_panics_on_arbitrary_fields(
         address in prop::sample::select(vec![
-            "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "PGRMZ", "AIVDM",
+            "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
+            "HCHDM", "GPTHS", "GPGSA", "PGRMZ", "AIVDM",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
     ) {
-        prop_assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+        assert_all_examples_decode();
         let structured = format!("{address},{}", fields.join(","));
         if structured.len() <= 76 {
             let _ = parse_body(&structured);
@@ -1234,7 +1349,7 @@ proptest! {
     /// Any text at all, with or without framing: an error or a value, never a panic.
     #[test]
     fn never_panics_on_any_text(text in any::<String>()) {
-        prop_assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+        assert_all_examples_decode();
         let _ = parse(&text);
     }
 }
@@ -1457,6 +1572,93 @@ static CORPUS: &[Example] = &[
         Rejected(ParseError::OutOfRange(Field::Depth)),
         "SDDBT,,f,-1.0,M,,F",
     ),
+    // SPEC-0007 group 1.
+    ex("GLL", Valid, GLL),
+    ex("GLL", Absent("time"), "GPGLL,4807.038,N,01131.000,E,,A,A"),
+    ex("GLL", Absent("position"), "GPGLL,,,,,123519,A,A"),
+    ex(
+        "GLL",
+        Absent("mode"),
+        "GPGLL,4807.038,N,01131.000,E,123519,A,",
+    ),
+    ex(
+        "GLL",
+        Rejected(ParseError::InvalidHemisphere(Field::Latitude)),
+        "GPGLL,4807.038,,01131.000,E,123519,A,A",
+    ),
+    ex("GNS", Valid, GNS),
+    ex(
+        "GNS",
+        Absent("time"),
+        "GNGNS,,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,,",
+    ),
+    ex(
+        "GNS",
+        Absent("position"),
+        "GNGNS,123519.00,,,,,AD,12,0.9,545.4,46.9,,",
+    ),
+    ex(
+        "GNS",
+        Absent("satellites"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,,0.9,545.4,46.9,,",
+    ),
+    ex(
+        "GNS",
+        Absent("hdop"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,,545.4,46.9,,",
+    ),
+    ex(
+        "GNS",
+        Absent("altitude"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,,46.9,,",
+    ),
+    ex(
+        "GNS",
+        Absent("geoid_separation"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,,,",
+    ),
+    ex(
+        "GNS",
+        Absent("navigation_status"),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,,,",
+    ),
+    ex(
+        "GNS",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "GNGNS,123519.00,4807.038,N,01131.000,E,a,12,0.9,545.4,46.9,,",
+    ),
+    ex("ZDA", Valid, ZDA),
+    ex("ZDA", Absent("time"), "GPZDA,,23,03,1994,00,00"),
+    ex("ZDA", Absent("date"), "GPZDA,123519.00,,,,00,00"),
+    ex("ZDA", Absent("local_zone"), "GPZDA,123519.00,23,03,1994,,"),
+    ex(
+        "ZDA",
+        Rejected(ParseError::InvalidDate),
+        "GPZDA,123519.00,30,02,1994,00,00",
+    ),
+    ex("HDG", Valid, HDG),
+    ex("HDG", Absent("heading"), "HCHDG,,1.2,E,12.6,W"),
+    ex("HDG", Absent("deviation"), "HCHDG,98.3,,,12.6,W"),
+    ex("HDG", Absent("variation"), "HCHDG,98.3,1.2,E,,"),
+    ex(
+        "HDG",
+        Rejected(ParseError::OutOfRange(Field::Heading)),
+        "HCHDG,361.0,1.2,E,12.6,W",
+    ),
+    ex("HDM", Valid, HDM),
+    ex("HDM", Absent("heading"), "HCHDM,,M"),
+    ex(
+        "HDM",
+        Rejected(ParseError::InvalidUnit(Field::Heading)),
+        "HCHDM,98.3,T",
+    ),
+    ex("THS", Valid, THS),
+    ex("THS", Absent("heading"), "GPTHS,,A"),
+    ex(
+        "THS",
+        Rejected(ParseError::OutOfRange(Field::Heading)),
+        "GPTHS,361.0,A",
+    ),
 ];
 
 /// Whether the named field of a decoded sentence is absent. Panics for a name it does not know,
@@ -1483,6 +1685,24 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Dpt(d), "depth") => d.depth.is_none(),
         (Sentence::Dpt(d), "offset") => d.offset.is_none(),
         (Sentence::Dbt(d), "depth") => d.depth.is_none(),
+        (Sentence::Gll(g), "time") => g.time.is_none(),
+        (Sentence::Gll(g), "position") => gll_data(g).position.is_none(),
+        (Sentence::Gll(g), "mode") => gll_data(g).mode.is_none(),
+        (Sentence::Gns(g), "time") => g.time.is_none(),
+        (Sentence::Gns(g), "position") => gns_data(g).position.is_none(),
+        (Sentence::Gns(g), "satellites") => gns_data(g).satellites.is_none(),
+        (Sentence::Gns(g), "hdop") => gns_data(g).hdop.is_none(),
+        (Sentence::Gns(g), "altitude") => gns_data(g).altitude.is_none(),
+        (Sentence::Gns(g), "geoid_separation") => gns_data(g).geoid_separation.is_none(),
+        (Sentence::Gns(g), "navigation_status") => gns_data(g).navigation_status.is_none(),
+        (Sentence::Zda(z), "time") => z.time.is_none(),
+        (Sentence::Zda(z), "date") => z.date.is_none(),
+        (Sentence::Zda(z), "local_zone") => z.local_zone_minutes.is_none(),
+        (Sentence::Hdg(h), "heading") => h.heading.is_none(),
+        (Sentence::Hdg(h), "deviation") => h.deviation.is_none(),
+        (Sentence::Hdg(h), "variation") => h.variation.is_none(),
+        (Sentence::Hdm(h), "heading") => h.heading.is_none(),
+        (Sentence::Ths(t), "heading") => ths_data(t).heading.is_none(),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -1493,7 +1713,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 6,
+        SUPPORTED.len() >= 12,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -1895,4 +2115,819 @@ fn coordinate_digits_must_be_digits() {
             "{latitude} {longitude}"
         );
     }
+}
+
+// =================================================================================================
+// SPEC-0007: group 1 (GLL, GNS, ZDA, HDG, HDM, THS)
+// =================================================================================================
+//
+// Written before the decoders: they fail against the stubs in `parse.rs` by design. Every rejection
+// test names the exact error, and a valid sentence is checked first wherever a test would otherwise
+// pass for a decoder that rejects everything.
+
+const TIME_123519: UtcTime = UtcTime {
+    hour: 12,
+    minute: 35,
+    second: 19.0,
+};
+
+fn void_gll(body: &str) -> Gll {
+    let g = gll(body);
+    assert_eq!(g.status, Validity::Void, "{body} should be void");
+    g
+}
+
+fn void_gns(body: &str) -> Gns {
+    let g = gns(body);
+    assert_eq!(g.status, Validity::Void, "{body} should be void");
+    g
+}
+
+fn void_ths(body: &str) -> Ths {
+    let t = ths(body);
+    assert_eq!(t.status, Validity::Void, "{body} should be void");
+    t
+}
+
+// --- GLL: criteria 1 to 4 ---------------------------------------------------------------------
+
+#[test]
+fn gll_example() {
+    let g = gll(GLL);
+    assert_eq!(g.talker.as_str(), "GP");
+    assert_eq!(g.time, Some(TIME_123519));
+    let data = gll_data(&g);
+    assert_position(data.position, 48.1173, 11.516_666_666_666_7);
+    assert_eq!(data.mode, Some(PositionMode::Autonomous));
+}
+
+#[test]
+fn gll_void_when_status_or_mode_says_so() {
+    assert!(parse_body(GLL).is_ok(), "guard: a good sentence decodes");
+    // Only status `A` is valid: an empty, lower-case, doubled or unknown status is not used.
+    for status in ["V", "", "X", "a", "AA", "1"] {
+        void_gll(&body("GPGLL", &GLL_FIELDS, &[(5, status)]));
+    }
+    // A mode of `N`, or a letter that is not a mode, voids a sentence whose status says `A`.
+    for mode in ["N", "X", "a", "AA", "1", "V", "C", "U"] {
+        void_gll(&body("GPGLL", &GLL_FIELDS, &[(6, mode)]));
+    }
+    // Void carries no position and no mode, whatever the other fields hold, and is not an error.
+    let garbage = body(
+        "GPGLL",
+        &GLL_FIELDS,
+        &[(0, "zz"), (1, "Q"), (2, "-"), (3, "9"), (6, "N")],
+    );
+    let g = void_gll(&garbage);
+    assert_eq!(g.time, Some(TIME_123519));
+}
+
+#[test]
+fn gll_void_keeps_the_time() {
+    let g = void_gll(&body("GPGLL", &GLL_FIELDS, &[(5, "V")]));
+    assert_eq!(g.time, Some(TIME_123519));
+    let g = void_gll(&body("GPGLL", &GLL_FIELDS, &[(4, ""), (5, "V")]));
+    assert_eq!(g.time, None);
+    // The time is read even when the sentence is void, so a malformed one is still an error.
+    assert_eq!(
+        parse_body(&body("GPGLL", &GLL_FIELDS, &[(4, "256000"), (5, "V")])),
+        Err(ParseError::InvalidTime)
+    );
+}
+
+#[test]
+fn gll_modes_are_kept() {
+    for (letter, expected) in [
+        ("A", PositionMode::Autonomous),
+        ("D", PositionMode::Differential),
+        ("E", PositionMode::Estimated),
+        ("F", PositionMode::RtkFloat),
+        ("M", PositionMode::Manual),
+        ("P", PositionMode::Precise),
+        ("R", PositionMode::RtkInteger),
+        ("S", PositionMode::Simulator),
+    ] {
+        let g = gll(&body("GPGLL", &GLL_FIELDS, &[(6, letter)]));
+        assert_eq!(gll_data(&g).mode, Some(expected), "mode {letter}");
+        assert!(gll_data(&g).position.is_some(), "mode {letter}");
+    }
+}
+
+#[test]
+fn gll_without_a_mode_is_valid() {
+    // Six fields, as NMEA versions before 2.3 sent.
+    let six = GLL.rsplit_once(',').expect("a comma").0;
+    let g = gll(six);
+    assert_eq!(gll_data(&g).mode, None);
+    assert_position(gll_data(&g).position, 48.1173, 11.516_666_666_666_7);
+    // An empty mode field.
+    let g = gll(&body("GPGLL", &GLL_FIELDS, &[(6, "")]));
+    assert_eq!(gll_data(&g).mode, None);
+    assert!(gll_data(&g).position.is_some());
+}
+
+#[test]
+fn gll_field_count() {
+    assert!(parse_body(GLL).is_ok(), "guard: a good sentence decodes");
+    assert!(
+        parse_body("GPGLL,4807.038,N,01131.000,E,123519,A").is_ok(),
+        "guard: six fields are accepted"
+    );
+    assert_eq!(
+        parse_body("GPGLL,4807.038,N,01131.000,E,123519"),
+        Err(ParseError::FieldCount { found: 5 })
+    );
+    assert_eq!(
+        parse_body("GPGLL,4807.038,N,01131.000,E"),
+        Err(ParseError::FieldCount { found: 4 })
+    );
+    assert_eq!(
+        parse_body(&format!("{GLL},")),
+        Err(ParseError::FieldCount { found: 8 })
+    );
+}
+
+#[test]
+fn gll_empty_fields_are_absent() {
+    let time_gone = gll(&body("GPGLL", &GLL_FIELDS, &[(4, "")]));
+    assert_eq!(time_gone.time, None);
+    assert!(gll_data(&time_gone).position.is_some());
+    // A coordinate is absent when its value is empty, with or without its hemisphere letter.
+    for (edits, name) in [
+        (vec![(0, "")], "latitude"),
+        (vec![(0, ""), (1, "")], "latitude and its letter"),
+        (vec![(2, "")], "longitude"),
+        (vec![(2, ""), (3, "")], "longitude and its letter"),
+    ] {
+        let g = gll(&body("GPGLL", &GLL_FIELDS, &edits));
+        assert_eq!(gll_data(&g).position, None, "{name} empty");
+    }
+    // A filled field keeps the shared rules of SPEC-0005 criterion 3.
+    assert_eq!(
+        parse_body(&body("GPGLL", &GLL_FIELDS, &[(1, "")])),
+        Err(ParseError::InvalidHemisphere(Field::Latitude)),
+        "a latitude with no hemisphere letter is rejected, not absent"
+    );
+    assert_eq!(
+        parse_body(&body("GPGLL", &GLL_FIELDS, &[(3, "X")])),
+        Err(ParseError::InvalidHemisphere(Field::Longitude))
+    );
+    assert_eq!(
+        parse_body(&body("GPGLL", &GLL_FIELDS, &[(0, "9100.000")])),
+        Err(ParseError::OutOfRange(Field::Latitude))
+    );
+}
+
+// --- GNS: criteria 5 to 8 ---------------------------------------------------------------------
+
+#[test]
+fn gns_example() {
+    let g = gns(GNS);
+    assert_eq!(g.talker.as_str(), "GN");
+    assert_eq!(g.time, Some(TIME_123519));
+    let data = gns_data(&g);
+    assert_position(data.position, 48.1173, 11.516_666_666_666_7);
+    assert_eq!(
+        data.modes,
+        vec![PositionMode::Autonomous, PositionMode::Differential]
+    );
+    assert_eq!(data.satellites, Some(12));
+    assert_close(data.hdop.expect("hdop"), 0.9, 1e-12, "hdop");
+    assert_close(data.altitude.expect("altitude"), 545.4, 1e-12, "altitude");
+    assert_close(
+        data.geoid_separation.expect("separation"),
+        46.9,
+        1e-12,
+        "geoid separation",
+    );
+    assert_eq!(data.navigation_status, None);
+}
+
+#[test]
+fn gns_mode_letters_per_constellation() {
+    for (letter, expected) in [
+        ("A", PositionMode::Autonomous),
+        ("D", PositionMode::Differential),
+        ("E", PositionMode::Estimated),
+        ("F", PositionMode::RtkFloat),
+        ("M", PositionMode::Manual),
+        ("P", PositionMode::Precise),
+        ("R", PositionMode::RtkInteger),
+        ("S", PositionMode::Simulator),
+    ] {
+        let g = gns(&body("GNGNS", &GNS_FIELDS, &[(5, letter)]));
+        assert_eq!(gns_data(&g).modes, vec![expected], "mode {letter}");
+    }
+    // One letter per constellation, in the order sent, with `N` and unknown letters kept.
+    let g = gns(&body("GNGNS", &GNS_FIELDS, &[(5, "NAXD")]));
+    assert_eq!(
+        gns_data(&g).modes,
+        vec![
+            PositionMode::NotValid,
+            PositionMode::Autonomous,
+            PositionMode::Other('X'),
+            PositionMode::Differential
+        ]
+    );
+    // One valid constellation is enough, and the position is read.
+    let g = gns(&body("GNGNS", &GNS_FIELDS, &[(5, "NR")]));
+    assert!(gns_data(&g).position.is_some());
+}
+
+#[test]
+fn gns_void_when_no_constellation_is_valid() {
+    assert!(parse_body(GNS).is_ok(), "guard: a good sentence decodes");
+    for mode in ["", "N", "NN", "X", "NX", "XYZ", "NNNNNNNN"] {
+        let g = void_gns(&body("GNGNS", &GNS_FIELDS, &[(5, mode)]));
+        assert_eq!(g.time, Some(TIME_123519), "mode {mode:?}");
+    }
+    // Void carries nothing and does not read the other fields.
+    let garbage = body(
+        "GNGNS",
+        &GNS_FIELDS,
+        &[
+            (1, "zz"),
+            (2, "Q"),
+            (6, "999"),
+            (7, "-1"),
+            (8, "x"),
+            (5, "N"),
+        ],
+    );
+    void_gns(&garbage);
+    // The time is read first, so a malformed one is still an error.
+    assert_eq!(
+        parse_body(&body("GNGNS", &GNS_FIELDS, &[(0, "999999"), (5, "N")])),
+        Err(ParseError::InvalidTime)
+    );
+}
+
+#[test]
+fn gns_mode_length_and_characters() {
+    let eight = gns(&body("GNGNS", &GNS_FIELDS, &[(5, "AAAAAAAA")]));
+    assert_eq!(
+        gns_data(&eight).modes.len(),
+        8,
+        "eight letters are accepted"
+    );
+    for mode in ["AAAAAAAAA", "a", "A1", "A ", "A-", "AAAAAAAAAAAAAAAA"] {
+        assert_eq!(
+            parse_body(&body("GNGNS", &GNS_FIELDS, &[(5, mode)])),
+            Err(ParseError::InvalidIndicator(Field::Mode)),
+            "mode {mode:?}"
+        );
+    }
+}
+
+#[test]
+fn gns_numeric_fields() {
+    let with =
+        |index: usize, value: &str| parse_body(&body("GNGNS", &GNS_FIELDS, &[(index, value)]));
+    // Satellites: a whole number up to 255, as for GGA.
+    let g = gns(&body("GNGNS", &GNS_FIELDS, &[(6, "255")]));
+    assert_eq!(gns_data(&g).satellites, Some(255));
+    assert_eq!(
+        with(6, "256"),
+        Err(ParseError::OutOfRange(Field::Satellites))
+    );
+    assert_eq!(
+        with(6, "-1"),
+        Err(ParseError::InvalidNumber(Field::Satellites))
+    );
+    assert_eq!(
+        with(6, "1.5"),
+        Err(ParseError::InvalidNumber(Field::Satellites))
+    );
+    // HDOP is not negative.
+    assert_eq!(with(7, "-0.1"), Err(ParseError::OutOfRange(Field::Hdop)));
+    assert_eq!(with(7, "1e0"), Err(ParseError::InvalidNumber(Field::Hdop)));
+    // Altitude and geoid separation are signed, in metres, with no unit letters.
+    let g = gns(&body("GNGNS", &GNS_FIELDS, &[(8, "-12.5"), (9, "-46.9")]));
+    assert_close(
+        gns_data(&g).altitude.expect("altitude"),
+        -12.5,
+        1e-12,
+        "altitude",
+    );
+    assert_close(
+        gns_data(&g).geoid_separation.expect("separation"),
+        -46.9,
+        1e-12,
+        "separation",
+    );
+    assert_eq!(
+        with(8, "1e3"),
+        Err(ParseError::InvalidNumber(Field::Altitude))
+    );
+    assert_eq!(
+        with(9, "x"),
+        Err(ParseError::InvalidNumber(Field::GeoidSeparation))
+    );
+    // Position follows the shared rules.
+    assert_eq!(
+        with(2, "X"),
+        Err(ParseError::InvalidHemisphere(Field::Latitude))
+    );
+}
+
+#[test]
+fn gns_navigation_status() {
+    for (letter, expected) in [
+        ("S", NavigationStatus::Safe),
+        ("C", NavigationStatus::Caution),
+        ("U", NavigationStatus::Unsafe),
+        ("V", NavigationStatus::NotValid),
+    ] {
+        let mut fields = GNS_FIELDS.to_vec();
+        fields.push(letter);
+        let g = gns(&format!("GNGNS,{}", fields.join(",")));
+        // The status is kept and never voids the sentence.
+        assert_eq!(gns_data(&g).navigation_status, Some(expected), "{letter}");
+        assert!(gns_data(&g).position.is_some(), "{letter}");
+    }
+    // Missing and empty are both absent.
+    assert_eq!(gns_data(&gns(GNS)).navigation_status, None);
+    let g = gns(&format!("GNGNS,{},", GNS_FIELDS.join(",")));
+    assert_eq!(gns_data(&g).navigation_status, None);
+    for letter in ["X", "s", "SS", "1", "N"] {
+        assert_eq!(
+            parse_body(&format!("GNGNS,{},{letter}", GNS_FIELDS.join(","))),
+            Err(ParseError::InvalidIndicator(Field::NavigationStatus)),
+            "status {letter:?}"
+        );
+    }
+}
+
+#[test]
+fn gns_field_count() {
+    assert!(parse_body(GNS).is_ok(), "guard: a good sentence decodes");
+    assert_eq!(
+        parse_body("GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,"),
+        Err(ParseError::FieldCount { found: 11 })
+    );
+    assert_eq!(
+        parse_body("GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9"),
+        Err(ParseError::FieldCount { found: 10 })
+    );
+    assert_eq!(
+        parse_body(&format!("GNGNS,{},,", GNS_FIELDS.join(","))),
+        Err(ParseError::FieldCount { found: 14 })
+    );
+}
+
+#[test]
+fn gns_ignores_age_and_station() {
+    // Fields 10 and 11 are not decoded (#102), so whatever they hold changes nothing.
+    let reference = parse_body(GNS).expect("GNS");
+    for (age, station) in [("2.0", "0123"), ("zz", "!!"), ("-1", "x y"), ("", "")] {
+        assert_eq!(
+            parse_body(&body("GNGNS", &GNS_FIELDS, &[(10, age), (11, station)])),
+            Ok(reference.clone()),
+            "age {age:?} station {station:?}"
+        );
+    }
+}
+
+// --- ZDA: criteria 9 to 11 --------------------------------------------------------------------
+
+#[test]
+fn zda_example() {
+    let z = zda(ZDA);
+    assert_eq!(z.talker.as_str(), "GP");
+    assert_eq!(z.time, Some(TIME_123519));
+    assert_eq!(
+        z.date,
+        Some(Date {
+            year: 1994,
+            month: 3,
+            day: 23
+        })
+    );
+    assert_eq!(z.local_zone_minutes, Some(0));
+}
+
+fn zda_date(day: &str, month: &str, year: &str) -> Result<Option<Date>, ParseError> {
+    match parse_body(&body(
+        "GPZDA",
+        &ZDA_FIELDS,
+        &[(1, day), (2, month), (3, year)],
+    ))? {
+        Sentence::Zda(z) => Ok(z.date),
+        other => panic!("expected a ZDA, got {other:?}"),
+    }
+}
+
+#[test]
+fn zda_date_rules() {
+    let date = |year, month, day| Ok(Some(Date { year, month, day }));
+    assert_eq!(zda_date("29", "02", "2000"), date(2000, 2, 29), "leap year");
+    assert_eq!(zda_date("29", "02", "2024"), date(2024, 2, 29), "leap year");
+    assert_eq!(
+        zda_date("31", "12", "9999"),
+        date(9999, 12, 31),
+        "last year"
+    );
+    assert_eq!(zda_date("01", "01", "1980"), date(1980, 1, 1), "first year");
+    for (day, month, year) in [
+        ("29", "02", "2100"), // not a leap year
+        ("29", "02", "2023"),
+        ("30", "02", "1994"),
+        ("31", "04", "1994"),
+        ("00", "03", "1994"),
+        ("32", "03", "1994"),
+        ("23", "00", "1994"),
+        ("23", "13", "1994"),
+        ("23", "03", "1979"), // before the GPS epoch
+        ("23", "03", "0000"),
+        ("23", "03", "94"), // two digits
+        ("23", "03", "19944"),
+        ("3", "03", "1994"), // one digit
+        ("023", "03", "1994"),
+        ("23", "3", "1994"),
+        ("2a", "03", "1994"),
+        ("+3", "03", "1994"),
+        ("23", "03", "199x"),
+        ("23", "03", "-994"),
+    ] {
+        assert_eq!(
+            zda_date(day, month, year),
+            Err(ParseError::InvalidDate),
+            "{day}/{month}/{year}"
+        );
+    }
+}
+
+#[test]
+fn zda_partial_date_rejected() {
+    assert_eq!(zda_date("", "", ""), Ok(None), "all three empty is absent");
+    assert!(zda_date("23", "03", "1994").is_ok(), "guard");
+    for (day, month, year) in [
+        ("", "03", "1994"),
+        ("23", "", "1994"),
+        ("23", "03", ""),
+        ("", "", "1994"),
+        ("", "03", ""),
+        ("23", "", ""),
+    ] {
+        assert_eq!(
+            zda_date(day, month, year),
+            Err(ParseError::InvalidDate),
+            "{day:?}/{month:?}/{year:?}"
+        );
+    }
+    // The time is independent of the date.
+    let z = zda(&body("GPZDA", &ZDA_FIELDS, &[(0, "")]));
+    assert_eq!(z.time, None);
+    assert!(z.date.is_some());
+    assert_eq!(
+        parse_body(&body("GPZDA", &ZDA_FIELDS, &[(0, "246000")])),
+        Err(ParseError::InvalidTime)
+    );
+}
+
+fn zda_zone(hours: &str, minutes: &str) -> Result<Option<i16>, ParseError> {
+    match parse_body(&body("GPZDA", &ZDA_FIELDS, &[(4, hours), (5, minutes)]))? {
+        Sentence::Zda(z) => Ok(z.local_zone_minutes),
+        other => panic!("expected a ZDA, got {other:?}"),
+    }
+}
+
+#[test]
+fn zda_local_zone() {
+    for (hours, minutes, expected) in [
+        ("00", "00", Some(0)),
+        ("05", "30", Some(330)),
+        ("-05", "30", Some(-330)),
+        ("-00", "30", Some(-30)),
+        ("13", "00", Some(780)),
+        ("-13", "00", Some(-780)),
+        ("13", "01", Some(781)),
+        ("-13", "59", Some(-839)),
+        ("", "", None),
+    ] {
+        assert_eq!(
+            zda_zone(hours, minutes),
+            Ok(expected),
+            "{hours:?} {minutes:?}"
+        );
+    }
+}
+
+#[test]
+fn zda_local_zone_rejects() {
+    assert!(zda_zone("00", "00").is_ok(), "guard");
+    for (hours, minutes) in [
+        ("14", "00"),
+        ("-14", "00"),
+        ("00", "60"),
+        ("05", ""), // half a zone
+        ("", "30"),
+        ("5", "00"), // one digit
+        ("005", "00"),
+        ("+05", "00"),
+        ("05", "-30"), // the sign belongs to the hours
+        ("05", "+30"),
+        ("05", "3"),
+        ("0x", "00"),
+        ("--5", "00"),
+        ("-", "00"),
+        ("05", "3x"),
+    ] {
+        assert_eq!(
+            zda_zone(hours, minutes),
+            Err(ParseError::InvalidLocalZone),
+            "{hours:?} {minutes:?}"
+        );
+    }
+}
+
+// --- HDG, HDM, THS: criteria 12 to 16 ---------------------------------------------------------
+
+#[test]
+fn hdg_example() {
+    let h = hdg(HDG);
+    assert_eq!(h.talker.as_str(), "HC");
+    assert_angle_deg(h.heading, 98.3, "heading");
+    assert_angle_deg(h.deviation, 1.2, "deviation, east is positive");
+    assert_angle_deg(h.variation, -12.6, "variation, west is negative");
+}
+
+#[test]
+fn hdg_fields_are_independent() {
+    assert!(parse_body(HDG).is_ok(), "guard: a good sentence decodes");
+    let h = hdg(&body("HCHDG", &HDG_FIELDS, &[(0, "")]));
+    assert_eq!(h.heading, None);
+    assert!(h.deviation.is_some() && h.variation.is_some());
+    // An empty value is absent whatever its letter says, with or without a letter.
+    for letter in ["", "E", "W", "X"] {
+        let h = hdg(&body("HCHDG", &HDG_FIELDS, &[(1, ""), (2, letter)]));
+        assert_eq!(h.deviation, None, "letter {letter:?}");
+        assert!(
+            h.heading.is_some() && h.variation.is_some(),
+            "letter {letter:?}"
+        );
+        let h = hdg(&body("HCHDG", &HDG_FIELDS, &[(3, ""), (4, letter)]));
+        assert_eq!(h.variation, None, "letter {letter:?}");
+        assert!(
+            h.heading.is_some() && h.deviation.is_some(),
+            "letter {letter:?}"
+        );
+    }
+    // East and west.
+    let h = hdg(&body("HCHDG", &HDG_FIELDS, &[(2, "W"), (4, "E")]));
+    assert_angle_deg(h.deviation, -1.2, "deviation west");
+    assert_angle_deg(h.variation, 12.6, "variation east");
+}
+
+#[test]
+fn hdg_ranges_and_hemispheres() {
+    let with = |edits: &[(usize, &str)]| parse_body(&body("HCHDG", &HDG_FIELDS, edits));
+    // Heading: 0 to 360, and 360 is north.
+    assert_eq!(
+        hdg(&body("HCHDG", &HDG_FIELDS, &[(0, "360.0")]))
+            .heading
+            .map(Angle::radians),
+        Some(0.0)
+    );
+    assert_eq!(
+        hdg(&body("HCHDG", &HDG_FIELDS, &[(0, "0.0")]))
+            .heading
+            .map(Angle::radians),
+        Some(0.0)
+    );
+    assert_eq!(
+        with(&[(0, "360.1")]),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(
+        with(&[(0, "-0.1")]),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(
+        with(&[(0, "1e2")]),
+        Err(ParseError::InvalidNumber(Field::Heading))
+    );
+    // Deviation and variation: 0 to 180 with a letter.
+    let h = hdg(&body(
+        "HCHDG",
+        &HDG_FIELDS,
+        &[(1, "180.0"), (2, "W"), (3, "180.0"), (4, "E")],
+    ));
+    assert_angle_deg(h.deviation, -180.0, "deviation");
+    assert_angle_deg(h.variation, 180.0, "variation");
+    for (value, letter, deviation, expected) in [
+        (
+            "180.1",
+            "E",
+            true,
+            ParseError::OutOfRange(Field::MagneticDeviation),
+        ),
+        (
+            "-1.0",
+            "E",
+            true,
+            ParseError::OutOfRange(Field::MagneticDeviation),
+        ),
+        (
+            "1.0",
+            "",
+            true,
+            ParseError::InvalidHemisphere(Field::MagneticDeviation),
+        ),
+        (
+            "1.0",
+            "N",
+            true,
+            ParseError::InvalidHemisphere(Field::MagneticDeviation),
+        ),
+        (
+            "1.0",
+            "e",
+            true,
+            ParseError::InvalidHemisphere(Field::MagneticDeviation),
+        ),
+        (
+            "1e0",
+            "E",
+            true,
+            ParseError::InvalidNumber(Field::MagneticDeviation),
+        ),
+        (
+            "180.1",
+            "W",
+            false,
+            ParseError::OutOfRange(Field::MagneticVariation),
+        ),
+        (
+            "-1.0",
+            "W",
+            false,
+            ParseError::OutOfRange(Field::MagneticVariation),
+        ),
+        (
+            "1.0",
+            "",
+            false,
+            ParseError::InvalidHemisphere(Field::MagneticVariation),
+        ),
+        (
+            "1.0",
+            "S",
+            false,
+            ParseError::InvalidHemisphere(Field::MagneticVariation),
+        ),
+        (
+            "1e0",
+            "W",
+            false,
+            ParseError::InvalidNumber(Field::MagneticVariation),
+        ),
+    ] {
+        let result = if deviation {
+            with(&[(1, value), (2, letter)])
+        } else {
+            with(&[(3, value), (4, letter)])
+        };
+        assert_eq!(result, Err(expected), "{value} {letter}");
+    }
+}
+
+#[test]
+fn hdg_field_count() {
+    assert!(parse_body(HDG).is_ok(), "guard: a good sentence decodes");
+    assert_eq!(
+        parse_body("HCHDG,98.3,1.2,E,12.6"),
+        Err(ParseError::FieldCount { found: 4 })
+    );
+    assert_eq!(
+        parse_body(&format!("{HDG},")),
+        Err(ParseError::FieldCount { found: 6 })
+    );
+}
+
+#[test]
+fn hdm_example_and_unit() {
+    let h = hdm(HDM);
+    assert_eq!(h.talker.as_str(), "HC");
+    assert_angle_deg(h.heading, 98.3, "heading");
+    // The letter must be `M` when the heading is present, and a missing one is an error then.
+    for letter in ["", "T", "m", "MM", "N"] {
+        assert_eq!(
+            parse_body(&body("HCHDM", &HDM_FIELDS, &[(1, letter)])),
+            Err(ParseError::InvalidUnit(Field::Heading)),
+            "letter {letter:?}"
+        );
+    }
+    // With no heading, the letter is not needed and an empty heading is absent.
+    for letter in ["", "M"] {
+        let h = hdm(&body("HCHDM", &HDM_FIELDS, &[(0, ""), (1, letter)]));
+        assert_eq!(h.heading, None, "letter {letter:?}");
+    }
+    assert_eq!(
+        parse_body("HCHDM,98.3"),
+        Err(ParseError::FieldCount { found: 1 })
+    );
+}
+
+#[test]
+fn hdm_360_is_zero() {
+    assert_eq!(hdm("HCHDM,360.0,M").heading.map(Angle::radians), Some(0.0));
+    assert_eq!(hdm("HCHDM,0.0,M").heading.map(Angle::radians), Some(0.0));
+    let almost = hdm("HCHDM,359.99,M").heading.expect("heading").radians();
+    assert!((0.0..TAU).contains(&almost));
+    assert_close(almost, 359.99_f64.to_radians(), 1e-12, "359.99");
+    assert_eq!(
+        parse_body("HCHDM,360.1,M"),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(
+        parse_body("HCHDM,-1,M"),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+}
+
+#[test]
+fn ths_example() {
+    let t = ths(THS);
+    assert_eq!(t.talker.as_str(), "GP");
+    let data = ths_data(&t);
+    assert_angle_deg(data.heading, 338.0, "heading");
+    assert_eq!(data.mode, HeadingMode::Autonomous);
+}
+
+#[test]
+fn ths_valid_modes_are_kept() {
+    for (letter, expected) in [
+        ("A", HeadingMode::Autonomous),
+        ("E", HeadingMode::Estimated),
+        ("M", HeadingMode::Manual),
+        ("S", HeadingMode::Simulator),
+    ] {
+        let t = ths(&body("GPTHS", &THS_FIELDS, &[(1, letter)]));
+        assert_eq!(ths_data(&t).mode, expected, "mode {letter}");
+        assert_angle_deg(ths_data(&t).heading, 338.0, "heading");
+    }
+}
+
+#[test]
+fn ths_void_modes() {
+    assert!(parse_body(THS).is_ok(), "guard: a good sentence decodes");
+    for mode in ["V", "", "X", "a", "AA", "N", "1", "D"] {
+        void_ths(&body("GPTHS", &THS_FIELDS, &[(1, mode)]));
+        // The heading is not read, so a malformed one does not matter.
+        void_ths(&body("GPTHS", &THS_FIELDS, &[(0, "zz"), (1, mode)]));
+        void_ths(&body("GPTHS", &THS_FIELDS, &[(0, "999"), (1, mode)]));
+    }
+}
+
+#[test]
+fn ths_valid_with_no_heading() {
+    let t = ths(&body("GPTHS", &THS_FIELDS, &[(0, "")]));
+    assert_eq!(ths_data(&t).heading, None);
+    assert_eq!(ths_data(&t).mode, HeadingMode::Autonomous);
+    // 360 is north; anything outside 0 to 360 is rejected, not clamped.
+    assert_eq!(
+        ths_data(&ths("GPTHS,360.0,A")).heading.map(Angle::radians),
+        Some(0.0)
+    );
+    assert_eq!(
+        parse_body("GPTHS,360.1,A"),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(
+        parse_body("GPTHS,-1.0,A"),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(
+        parse_body("GPTHS,1e2,A"),
+        Err(ParseError::InvalidNumber(Field::Heading))
+    );
+    assert_eq!(
+        parse_body("GPTHS,338.0"),
+        Err(ParseError::FieldCount { found: 1 })
+    );
+}
+
+#[test]
+fn a_west_value_of_zero_is_positive_zero() {
+    // `-0.0` would compare equal to zero but print as "-0" and differ in its bit pattern; the
+    // number decoder already turns a negative zero into zero, and so does this one (reviewer, #104).
+    let h = hdg(&body(
+        "HCHDG",
+        &HDG_FIELDS,
+        &[(1, "0.0"), (2, "W"), (3, "0.0"), (4, "W")],
+    ));
+    for (name, angle) in [("deviation", h.deviation), ("variation", h.variation)] {
+        let radians = angle.expect(name).radians();
+        assert!(
+            radians == 0.0 && radians.is_sign_positive(),
+            "{name}: {radians:?}"
+        );
+    }
+    let b = body("GPRMC", &RMC_FIELDS, &[(9, "000.0"), (10, "W")]);
+    let radians = rmc_data(&rmc(&b))
+        .magnetic_variation
+        .expect("variation")
+        .radians();
+    assert!(radians.is_sign_positive(), "RMC variation: {radians:?}");
 }
