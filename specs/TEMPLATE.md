@@ -1,6 +1,9 @@
 # SPEC-NNNN: Title
 
-- **Status:** Draft | Approved | Implemented
+- **Status:** Approved
+<!-- Merging the pull request that adds this spec is the approval; keep `Approved`. Use
+     `Draft (reason)` only if it is merged on purpose before it is ready, and `Implemented (date)`
+     in the pull request that makes every criterion pass. -->
 - **Charter job:** Plan | Navigate | Anchor | Review | Monitor
 - **Owner:**
 - **Decision records:** ADR-NNNN (if any)
