@@ -1,9 +1,8 @@
 //! Tests for SPEC-0005 (NMEA 0183 sentences to typed measurements).
 //!
-//! Written before the implementation and not yet locked: they fail against the stub in
-//! `parse.rs` by design. Every rejection test names the exact error, and every "never panics"
-//! test first checks that a known good sentence decodes, so a stub that returns an error for
-//! everything cannot pass them.
+//! Written before the implementation: they fail against the stub in `parse.rs` by design. Every
+//! rejection test names the exact error, and every "never panics" test first checks that a known
+//! good sentence decodes, so a stub that returns an error for everything cannot pass them.
 
 use std::f64::consts::TAU;
 
@@ -1133,32 +1132,69 @@ fn for_each_string(alphabet: &[u8], max_len: usize, f: &mut impl FnMut(&str)) {
     }
 }
 
+/// The probes below take their sentences from `field_count_cases`, so a type added to `SUPPORTED`
+/// fails here until it has a base example to probe.
 #[test]
-fn never_panics_on_short_inputs() {
+fn field_probes_cover_every_supported_sentence() {
+    let mut probed: Vec<&str> = field_count_cases()
+        .iter()
+        .map(|case| &case.0[2..])
+        .collect();
+    let mut supported: Vec<&str> = SUPPORTED.iter().map(|s| s.sentence_type).collect();
+    probed.sort_unstable();
+    supported.sort_unstable();
+    assert_eq!(probed, supported);
+}
+
+/// The framing and address layer: short bodies, every one of them.
+#[test]
+fn never_panics_on_short_bodies() {
     assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
 
-    // Every ASCII body of up to three bytes, including control characters.
-    let all_ascii: Vec<u8> = (0u8..128).collect();
-    for_each_string(&all_ascii, 3, &mut |b| {
+    // Every ASCII body of up to two bytes, including control characters.
+    let ascii: Vec<u8> = (0u8..128).collect();
+    for_each_string(&ascii, 2, &mut |b| {
         let _ = parse_body(b);
     });
 
-    // Every printable suffix of up to two bytes after each sentence's address and a comma.
+    // Every printable body of up to three bytes.
     let printable: Vec<u8> = (0x20u8..0x7F).collect();
-    let addresses = [
-        "GPRMC,", "GPGGA,", "GPVTG,", "HEHDT,", "SDDPT,", "SDDBT,", "GPGLL,", "PGRMZ,",
-    ];
-    for address in addresses {
-        for_each_string(&printable, 2, &mut |suffix| {
-            let _ = parse_body(&format!("{address}{suffix}"));
-        });
-    }
+    for_each_string(&printable, 3, &mut |b| {
+        let _ = parse_body(b);
+    });
+}
 
-    // Longer suffixes, up to five bytes, over the characters that structure a sentence.
-    let structural = b",.-09ANEWSVK";
+/// The characters that decide what a field parser does: digits at both ends of the range, the
+/// sign, the decimal point, the exponent, the letters that spell `inf` and `nan`, and the
+/// hemisphere, status, unit and reference letters.
+const FIELD_ALPHABET: &[u8] = b"09.-+eEinfaNSWAVKMT";
+
+/// The field parsers: every field of every supported sentence takes every value of up to three
+/// bytes over `FIELD_ALPHABET`, with the other fields valid so the sentence gets that far. The
+/// cost is about 7,000 parses per field and does not depend on the number of sentences or on
+/// how many sentences share a parser.
+#[test]
+fn never_panics_on_any_short_field() {
+    assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+    for (address, base, _, _) in field_count_cases() {
+        for index in 0..base.len() {
+            for_each_string(FIELD_ALPHABET, 3, &mut |value| {
+                let _ = parse_body(&body(address, &base, &[(index, value)]));
+            });
+        }
+    }
+}
+
+/// The field splitter: how many fields there are and which of them are empty, for every
+/// supported address and for a standard and a proprietary one that are not supported.
+#[test]
+fn never_panics_on_any_field_layout() {
+    assert!(parse_body(RMC).is_ok(), "guard: a good sentence decodes");
+    let mut addresses: Vec<&str> = field_count_cases().iter().map(|case| case.0).collect();
+    addresses.extend(["GPGLL", "PGRMZ"]);
     for address in addresses {
-        for_each_string(structural, 5, &mut |suffix| {
-            let _ = parse_body(&format!("{address}{suffix}"));
+        for_each_string(b",0A", 6, &mut |suffix| {
+            let _ = parse_body(&format!("{address},{suffix}"));
         });
     }
 }
