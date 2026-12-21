@@ -40,6 +40,12 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   approve visual regression baselines; that is the designer's call.
 - **Clean room:** never copy code from OpenCPN or other GPL projects.
 - **Small changes:** one spec item per pull request. Do not refactor unrelated code.
+- **Deferred work is an issue.** Anything a spec, design or implementation postpones, or finds and does not
+  fix, gets a GitHub issue labelled `deferred` before the pull request is opened, and the spec's
+  "Out of scope" links to it. Partial support is a milestone, never the outcome: where the goal is
+  broad coverage (protocols, sentences, PGNs, chart products), a tracking issue lists what is left and
+  stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
+  number.
 - **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
   accepted ADRs, `wit/`, locked tests, `.claude/`, `.github/`.
 
