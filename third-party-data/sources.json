@@ -19,6 +19,75 @@
       "commit": "6fbc77360695ba75db9b460b604cb865caaaa8f4",
       "subdir": "S-101_Test_DataSets",
       "tree_sha256": "b1944a54bbca378af6034f1555ddeb85107a6344b2f1aac292f48d374cc1c474"
+    },
+    {
+      "id": "noaa-enc-wa",
+      "dest": "third-party-data/.cache/noaa-enc-wa",
+      "kind": "http",
+      "files": [
+        {
+          "url": "https://www.charts.noaa.gov/ENCs/WA_ENCs.zip",
+          "unzip": true
+        }
+      ]
+    },
+    {
+      "id": "noaa-enc-ca",
+      "dest": "third-party-data/.cache/noaa-enc-ca",
+      "kind": "http",
+      "files": [
+        {
+          "url": "https://www.charts.noaa.gov/ENCs/CA_ENCs.zip",
+          "unzip": true
+        }
+      ]
+    },
+    {
+      "id": "noaa-tides",
+      "dest": "third-party-data/.cache/noaa-tides",
+      "kind": "http",
+      "files": [
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9447659/datums.json?units=metric",
+          "filename": "9447659-everett-wa-datums.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9447659&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
+          "filename": "9447659-everett-wa-predictions-2027-hourly.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9448794/datums.json?units=metric",
+          "filename": "9448794-anacortes-wa-datums.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9448794&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
+          "filename": "9448794-anacortes-wa-predictions-2027-hourly.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9449880/datums.json?units=metric",
+          "filename": "9449880-friday-harbor-wa-datums.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9449880&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
+          "filename": "9449880-friday-harbor-wa-predictions-2027-hourly.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290/datums.json?units=metric",
+          "filename": "9414290-san-francisco-ca-datums.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9414290&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
+          "filename": "9414290-san-francisco-ca-predictions-2027-hourly.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9415020/datums.json?units=metric",
+          "filename": "9415020-point-reyes-ca-datums.json"
+        },
+        {
+          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9415020&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
+          "filename": "9415020-point-reyes-ca-predictions-2027-hourly.json"
+        }
+      ]
     }
   ]
 }

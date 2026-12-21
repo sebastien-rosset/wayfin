@@ -42,5 +42,9 @@ A fetch is deterministic: it downloads the pinned commit and fails if the result
 hash. An update is never silent. It rewrites the manifest and the folder, and the diff is reviewed
 in a pull request, together with the edition and date in the folder's README. Files under
 `third-party-data/` are stored byte for byte (`.gitattributes`), so the hashes hold on every
-platform. NOAA and SHOM entries will use the `url` kind (pinned by SHA-256) once those downloads
-can be reached; NOAA publishes new editions weekly, so a NOAA update is a deliberate step too.
+platform.
+
+**Live sources** (NOAA) have no hash to pin to and are not committed. `fetch --live-only` downloads
+them into `third-party-data/.cache/` (ignored by git) with a `FETCHED.json` that records what was
+fetched; `verify` skips them. See `noaa/README.md`. **SHOM** has no download: its S-57 charts are
+sold under a licence (issue #38), so nothing can be fetched until someone holds one.
