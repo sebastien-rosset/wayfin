@@ -1,0 +1,24 @@
+[package]
+name = "navcore-fuzz"
+description = "Fuzz target for the live data store (SPEC-0006 criterion 17). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+navcore = { path = ".." }
+
+[[bin]]
+name = "store_apply"
+path = "fuzz_targets/store_apply.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
+[workspace]
