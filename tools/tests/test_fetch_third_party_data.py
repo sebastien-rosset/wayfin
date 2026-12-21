@@ -249,6 +249,14 @@ class SnapshotTests(unittest.TestCase):
         finally:
             tpd.ROOT, tpd.MANIFEST = saved, saved_manifest
 
+    def test_an_error_object_in_a_json_answer_is_refused(self):
+        (self.site / "bad.json").write_text(json.dumps({"error": {"message": "no data for this station"}}))
+        entry = {"id": "t", "dest": "third-party-data/noaa/t", "kind": "http", "mode": "snapshot",
+                 "files": [{"url": f"{self.base}/bad.json", "filename": "bad.json"}]}
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(entry, root=self.root)
+        self.assertFalse((self.root / entry["dest"]).exists())
+
     def test_a_missing_url_is_an_error_not_a_traceback(self):
         with self.assertRaises(SystemExit):
             tpd.download(f"{self.base}/nope.zip", tries=1)

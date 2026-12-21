@@ -81,8 +81,8 @@
           "filename": "9448794-anacortes-wa-datums.json"
         },
         {
-          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9448794&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
-          "filename": "9448794-anacortes-wa-predictions-2027-hourly.json"
+          "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9448794&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=hilo&format=json",
+          "filename": "9448794-anacortes-wa-predictions-2027-high-low.json"
         },
         {
           "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9449880/datums.json?units=metric",
