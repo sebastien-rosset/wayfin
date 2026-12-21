@@ -906,6 +906,28 @@ pub struct R00 {
     pub waypoints: Vec<WaypointId>,
 }
 
+/// One transducer group of an XDR, as sent (SPEC-0017).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transducer {
+    /// The type letter, uninterpreted.
+    pub kind: Option<String>,
+    /// The measurement, in the sender's unit.
+    pub value: Option<f64>,
+    /// The unit letter, uninterpreted (several letters stand for two units).
+    pub unit: Option<String>,
+    /// The sender's name for the transducer.
+    pub name: Option<String>,
+}
+
+/// XDR: every group of a transducer measurement sentence, in order, as sent (SPEC-0017).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Xdr {
+    /// Talker.
+    pub talker: Talker,
+    /// The groups.
+    pub groups: Vec<Transducer>,
+}
+
 /// The values of a valid BWC or BWR.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WaypointBearingData {
@@ -1146,6 +1168,8 @@ pub enum Sentence {
     Rte(Rte),
     /// R00.
     R00(R00),
+    /// XDR (transducer measurements, as sent).
+    Xdr(Xdr),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -1199,6 +1223,7 @@ impl Sentence {
             Sentence::Gsv(_) => "GSV",
             Sentence::Rte(_) => "RTE",
             Sentence::R00(_) => "R00",
+            Sentence::Xdr(_) => "XDR",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -1251,6 +1276,7 @@ impl Sentence {
             Sentence::Gsv(x) => x.talker.as_str(),
             Sentence::Rte(x) => x.talker.as_str(),
             Sentence::R00(x) => x.talker.as_str(),
+            Sentence::Xdr(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -1377,6 +1403,14 @@ pub enum Field {
     Snr,
     /// Signal id of a GSV.
     SignalId,
+    /// Transducer type letter of an XDR group.
+    TransducerType,
+    /// Measurement value of an XDR group.
+    Value,
+    /// Unit letter of an XDR group.
+    Unit,
+    /// Transducer name of an XDR group.
+    Name,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -1866,7 +1900,19 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         max_fields: MAX_LIST_FIELDS,
         decode: decode_r00,
     },
+    SupportedSentence {
+        sentence_type: "XDR",
+        absent_cases: &["type", "value", "unit", "name"],
+        min_fields: 4,
+        max_fields: MAX_XDR_FIELDS,
+        decode: decode_xdr,
+    },
 ];
+
+/// Most fields of an XDR: what a sentence of `MAX_SENTENCE_LEN` characters holds with every group
+/// made of four empty fields (SPEC-0017, Decision 5): `$`, a five-character address, a comma in
+/// front of each field, `*` and the checksum.
+const MAX_XDR_FIELDS: usize = (MAX_SENTENCE_LEN - 4 - 5) / 4 * 4;
 
 /// Most satellite blocks in one GSV sentence (SPEC-0016, Decision 5).
 const MAX_GSV_BLOCKS: usize = 12;
@@ -3351,6 +3397,11 @@ fn decode_r00(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         talker,
         waypoints: waypoint_list(f)?,
     }))
+}
+
+/// XDR: stub (SPEC-0017, red phase).
+fn decode_xdr(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
