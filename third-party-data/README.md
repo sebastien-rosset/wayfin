@@ -1,0 +1,28 @@
+# Third-party data for development and tests
+
+**This repository is private.** The folders here hold chart data, portrayal catalogues and
+symbols that other organisations publish under their own terms. They are **not** covered by the
+repository's MPL-2.0 licence, and some of those terms do not allow redistribution.
+
+**Before this repository is made public (or any of its contents is released), revisit this folder**
+(issue #40): for each source below, either get permission, replace the files with a script that
+fetches them, or remove them, and remove them from the git history too (not only from the latest
+commit). Release bundles never include this folder.
+
+| Folder | What | Terms | Status |
+| --- | --- | --- | --- |
+| `iho/` | S-101 portrayal catalogue, S-52 Annex A:100 presentation library, symbols | IHO copyright notice: written permission needed; cost-recovery distribution for general information only (issue #25, ADR-0011) | permission not requested yet; kept private on purpose |
+| `shom/` | French ENCs and tide data for SPEC-0003 R4a | SHOM licence, fees apply (issue #38) | empty; needs a SHOM licence held by the maintainer |
+| `noaa/` | US ENCs and tide data for SPEC-0003 R1 to R3, R4b and R5 | US government publication; terms not yet checked here | empty; can be refetched by script |
+
+## Rules
+
+- Each folder has a `README.md` saying where the files came from, the date, the edition or
+  version, and the terms; keep it up to date when you add or replace files.
+- Nothing in here is edited by hand. Replace a file only with a newer copy from the source.
+- Files stay under 50 MB each (GitHub refuses 100 MB). Larger data goes through Git LFS, decided
+  when needed, or stays outside the repository and is fetched.
+- Code never depends on this folder directly: it takes a path (the portrayal engine reads
+  catalogues from a path, ADR-0011), so the data can move without code changes.
+- Tests that need data in a folder that is empty skip, saying which file is missing; they do not
+  fail, so a fresh clone still builds and tests.
