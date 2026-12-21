@@ -22,7 +22,7 @@ Later groups are listed in Out of scope.
 ## Scope
 
 Extends `ingest::nmea0183::parse` with three table entries. Everything in SPEC-0005 and SPEC-0009
-applies unchanged: framing (SPEC-0002), absent fields as `None` (criterion 4), number rules (9),
+(still a draft, #109) applies unchanged: framing (SPEC-0002), absent fields as `None` (criterion 4), number rules (9),
 talker independence (11), field counts (12), panic-freedom (13), the table test (15) and the
 unit-letter rule (18); SPEC-0009 criterion 12 (a quantity given in several units must agree within
 the printed precision). A criterion below is only about what is new.
@@ -61,7 +61,7 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    from 0 to 1 (`OutOfRange(Humidity)` outside, `InvalidNumber(Humidity)` for a non-number); empty is
    absent. **Given** the absolute humidity (field 10), **then** it must be a number or empty
    (`InvalidNumber(Humidity)`) and is not returned (Decisions, #116).
-6. **Given** the wind direction and speed, **then** they follow MWD (SPEC-0009 criteria 4 and 12):
+6. **Given** the wind direction and speed, **then** they follow MWD (SPEC-0009 criteria 6, 7 and 12):
    the directions are 0 to 360 (360 is 0), the speed in knots and in metres per second must agree,
    the first one present is used.
 
@@ -76,10 +76,10 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 8. **Given** `$IIVWT,75.0,R,1.0,N,0.51,M,1.85,K`, **then** the true wind comes from 75° to starboard of
    the bow (+75°) at 0.514 m/s. An angle with `L` is negative, `R` positive, 180 is +180 on both
    sides, the angle is 0 to 180 (`OutOfRange(WindAngle)`), any other letter is
-   `InvalidHemisphere(WindAngle)`, as VWR (SPEC-0009 criterion 6).
+   `InvalidHemisphere(WindAngle)`, as VWR (SPEC-0009 criterion 8).
 9. **Given** the speeds in knots, metres per second and kilometres per hour, **then** the letters `N`,
    `M`, `K` are required and the three must agree within their printed precision
-   (`InconsistentSpeed`), as VWR. A VWT has exactly eight fields.
+   (`InconsistentSpeed`), as VWR (SPEC-0009 criterion 9). A VWT has exactly eight fields.
 
 **All**
 
