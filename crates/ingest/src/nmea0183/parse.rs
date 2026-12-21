@@ -2756,84 +2756,270 @@ fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 }
 
 // --- Navigation sentences (SPEC-0013) ---------------------------------------------------------
-// Red phase: the decoders follow in the green commit.
 
-fn decode_apb(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// A waypoint identifier: empty is absent; anything else is kept as sent, unless it holds an ASCII
+/// control character (it is shown and recorded). The framing already bounds its length.
+fn waypoint_id(text: &str) -> Result<Option<WaypointId>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if text.bytes().any(|b| b.is_ascii_control()) {
+        return Err(ParseError::InvalidWaypointId(Field::WaypointId));
+    }
+    Ok(Some(WaypointId(text.to_string())))
+}
+
+/// An arrival flag: `A` is `true`, `V` is `false`, empty is absent.
+fn arrival_flag(text: &str) -> Result<Option<bool>, ParseError> {
+    match text {
+        "" => Ok(None),
+        "A" => Ok(Some(true)),
+        "V" => Ok(Some(false)),
+        _ => Err(ParseError::InvalidIndicator(Field::Arrival)),
+    }
+}
+
+/// A bearing with the reference letter next to it (`T` or `M`). A letter that is not one of them is
+/// an error; a missing letter is an error only when the bearing is there. Never converted.
+fn bearing(value: &str, letter: &str) -> Result<Option<Bearing>, ParseError> {
+    let reference = match letter {
+        "T" => Some(BearingReference::True),
+        "M" => Some(BearingReference::Magnetic),
+        "" if value.is_empty() => None,
+        _ => return Err(ParseError::InvalidIndicator(Field::BearingReference)),
+    };
+    let angle = angle(value, Field::Bearing)?;
+    Ok(angle
+        .zip(reference)
+        .map(|(angle, reference)| Bearing { angle, reference }))
+}
+
+/// A bearing whose letter the sentence fixes (`T` or `M`).
+fn fixed_bearing(value: &str, letter: &str, expected: &str) -> Result<Option<Angle>, ParseError> {
+    unit(value, letter, expected, Field::Bearing)?;
+    angle(value, Field::Bearing)
+}
+
+/// A distance in nautical miles with its unit letter, returned in metres.
+fn nautical_miles(value: &str, letter: &str, field: Field) -> Result<Option<f64>, ParseError> {
+    unit(value, letter, "N", field)?;
+    Ok(non_negative(value, field)?.map(|miles| miles * NAUTICAL_MILE))
+}
+
+/// A cross-track error: the magnitude in nautical miles, with its unit letter unless the sentence
+/// has none (RMB), and the sender's `L` or `R`. An invalid letter is an error even without a
+/// magnitude; with no magnitude there is no cross-track error.
+fn cross_track(
+    magnitude: &str,
+    direction: &str,
+    unit_letter: Option<&str>,
+) -> Result<Option<CrossTrack>, ParseError> {
+    let steer = match direction {
+        "" => None,
+        "L" => Some(Steer::Left),
+        "R" => Some(Steer::Right),
+        _ => return Err(ParseError::InvalidIndicator(Field::Steer)),
+    };
+    let distance = match unit_letter {
+        Some(letter) => nautical_miles(magnitude, letter, Field::CrossTrack)?,
+        None => non_negative(magnitude, Field::CrossTrack)?.map(|miles| miles * NAUTICAL_MILE),
+    };
+    Ok(distance.map(|distance| CrossTrack { distance, steer }))
+}
+
+/// Whether the two status fields of an APB or XTE let the data through: the first must be `A`
+/// and the second (the Loran-C cycle lock) must not be `V` (SPEC-0013, Decision 3).
+fn statuses_allow(first: &str, second: &str) -> bool {
+    first == "A" && second != "V"
+}
+
+/// APB: status, cycle-lock status, cross-track error, direction to steer, unit, arrival circle,
+/// perpendicular, bearing origin to destination and its reference, destination, bearing to the
+/// destination and its reference, heading to steer and its reference.
+fn decode_apb(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !statuses_allow(at(f, 0), at(f, 1)) {
+        return Ok(Sentence::Apb(Apb {
+            talker,
+            status: Validity::Void,
+        }));
+    }
     Ok(Sentence::Apb(Apb {
         talker,
-        status: Validity::Void,
+        status: Validity::Valid(ApbData {
+            cross_track: cross_track(at(f, 2), at(f, 3), Some(at(f, 4)))?,
+            arrival_circle_entered: arrival_flag(at(f, 5))?,
+            perpendicular_passed: arrival_flag(at(f, 6))?,
+            bearing_origin_to_destination: bearing(at(f, 7), at(f, 8))?,
+            destination: waypoint_id(at(f, 9))?,
+            bearing_to_destination: bearing(at(f, 10), at(f, 11))?,
+            heading_to_steer: bearing(at(f, 12), at(f, 13))?,
+        }),
     }))
 }
 
-fn decode_bod(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// BOD: true bearing, `T`, magnetic bearing, `M`, destination and (when a route is active) origin.
+fn decode_bod(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Bod(Bod {
         talker,
-        bearing_true: None,
-        bearing_magnetic: None,
-        destination: None,
-        origin: None,
+        bearing_true: fixed_bearing(at(f, 0), at(f, 1), "T")?,
+        bearing_magnetic: fixed_bearing(at(f, 2), at(f, 3), "M")?,
+        destination: waypoint_id(at(f, 4))?,
+        origin: waypoint_id(at(f, 5))?,
     }))
 }
 
-fn decode_bwc(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
+/// distance in nautical miles, waypoint and mode. Void when the mode does not say the position is
+/// live (SPEC-0008), in which case no other field is read.
+fn waypoint_bearing(f: &[&str]) -> Result<Validity<WaypointBearingData>, ParseError> {
+    let Some(mode) = optional_mode(at(f, 12)) else {
+        return Ok(Validity::Void);
+    };
+    Ok(Validity::Valid(WaypointBearingData {
+        time: time(at(f, 0))?,
+        position: position(at(f, 1), at(f, 2), at(f, 3), at(f, 4))?,
+        bearing_true: fixed_bearing(at(f, 5), at(f, 6), "T")?,
+        bearing_magnetic: fixed_bearing(at(f, 7), at(f, 8), "M")?,
+        distance: nautical_miles(at(f, 9), at(f, 10), Field::Distance)?,
+        waypoint: waypoint_id(at(f, 11))?,
+        mode,
+    }))
+}
+
+/// BWC: bearing and distance to a waypoint along a great circle.
+fn decode_bwc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Bwc(Bwc {
         talker,
-        status: Validity::Void,
+        status: waypoint_bearing(f)?,
     }))
 }
 
-fn decode_bwr(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// BWR: the same along a rhumb line.
+fn decode_bwr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Bwr(Bwr {
         talker,
-        status: Validity::Void,
+        status: waypoint_bearing(f)?,
     }))
 }
 
-fn decode_rmb(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// RMB: status, cross-track error, direction to steer, origin, destination, destination position,
+/// range (nautical miles), true bearing, closing velocity (knots), arrival and mode.
+///
+/// Void when the status is not `A` or the mode does not say the position is live.
+fn decode_rmb(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let Some(mode) = optional_mode(at(f, 13)).filter(|_| at(f, 0) == "A") else {
+        return Ok(Sentence::Rmb(Rmb {
+            talker,
+            status: Validity::Void,
+        }));
+    };
     Ok(Sentence::Rmb(Rmb {
         talker,
-        status: Validity::Void,
+        status: Validity::Valid(RmbData {
+            cross_track: cross_track(at(f, 1), at(f, 2), None)?,
+            origin: waypoint_id(at(f, 3))?,
+            destination: waypoint_id(at(f, 4))?,
+            destination_position: position(at(f, 5), at(f, 6), at(f, 7), at(f, 8))?,
+            range: non_negative(at(f, 9), Field::Range)?.map(|miles| miles * NAUTICAL_MILE),
+            bearing: angle(at(f, 10), Field::Bearing)?,
+            closing_velocity: number(at(f, 11), Field::ClosingVelocity)?.map(|knots| knots * KNOT),
+            arrival: arrival_flag(at(f, 12))?,
+            mode,
+        }),
     }))
 }
 
-fn decode_wpl(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// WPL: latitude, N/S, longitude, E/W and the name.
+fn decode_wpl(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Wpl(Wpl {
         talker,
-        position: None,
-        name: None,
+        position: position(at(f, 0), at(f, 1), at(f, 2), at(f, 3))?,
+        name: waypoint_id(at(f, 4))?,
     }))
 }
 
-fn decode_xte(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// XTE: status, cycle-lock status, cross-track error, direction to steer, unit and mode.
+fn decode_xte(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let mode = optional_mode(at(f, 5)).filter(|_| statuses_allow(at(f, 0), at(f, 1)));
+    let Some(mode) = mode else {
+        return Ok(Sentence::Xte(Xte {
+            talker,
+            status: Validity::Void,
+        }));
+    };
     Ok(Sentence::Xte(Xte {
         talker,
-        status: Validity::Void,
+        status: Validity::Valid(XteData {
+            cross_track: cross_track(at(f, 2), at(f, 3), Some(at(f, 4)))?,
+            mode,
+        }),
     }))
 }
 
-fn decode_wcv(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// WCV: closing velocity in knots, `N`, waypoint and mode. An empty or missing mode is accepted.
+fn decode_wcv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let Some(mode) = optional_mode(at(f, 3)) else {
+        return Ok(Sentence::Wcv(Wcv {
+            talker,
+            status: Validity::Void,
+        }));
+    };
+    unit(at(f, 0), at(f, 1), "N", Field::ClosingVelocity)?;
     Ok(Sentence::Wcv(Wcv {
         talker,
-        status: Validity::Void,
+        status: Validity::Valid(WcvData {
+            closing_velocity: number(at(f, 0), Field::ClosingVelocity)?.map(|knots| knots * KNOT),
+            waypoint: waypoint_id(at(f, 2))?,
+            mode,
+        }),
     }))
 }
 
-fn decode_ztg(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// `hhmmss` or `hhmmss.ss` as seconds: `hh` up to 99, `mm` and `ss` below 60 (SPEC-0013,
+/// Decision 6).
+fn duration(text: &str) -> Result<Option<f64>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let (whole, fraction) = match text.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (text, None),
+    };
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.len() != 6 || !digits(whole) || fraction.is_some_and(|f| f.is_empty() || !digits(f)) {
+        return Err(ParseError::InvalidDuration);
+    }
+    let part = |range: std::ops::Range<usize>| whole.get(range).and_then(|t| t.parse::<u8>().ok());
+    let seconds = text.get(4..).and_then(|t| t.parse::<f64>().ok());
+    let (Some(hours), Some(minutes), Some(seconds)) = (part(0..2), part(2..4), seconds) else {
+        return Err(ParseError::InvalidDuration);
+    };
+    if minutes > 59 || !(0.0..60.0).contains(&seconds) {
+        return Err(ParseError::InvalidDuration);
+    }
+    Ok(Some(
+        f64::from(hours) * 3600.0 + f64::from(minutes) * 60.0 + seconds,
+    ))
+}
+
+/// ZTG: UTC time, time remaining and the destination.
+fn decode_ztg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Ztg(Ztg {
         talker,
-        time: None,
-        time_remaining: None,
-        destination: None,
+        time: time(at(f, 0))?,
+        time_remaining: duration(at(f, 1))?,
+        destination: waypoint_id(at(f, 2))?,
     }))
 }
 
-fn decode_aam(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+/// AAM: arrival circle, perpendicular, radius in nautical miles, `N` and the waypoint.
+fn decode_aam(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Aam(Aam {
         talker,
-        arrival_circle_entered: None,
-        perpendicular_passed: None,
-        radius: None,
-        waypoint: None,
+        arrival_circle_entered: arrival_flag(at(f, 0))?,
+        perpendicular_passed: arrival_flag(at(f, 1))?,
+        radius: nautical_miles(at(f, 2), at(f, 3), Field::Radius)?,
+        waypoint: waypoint_id(at(f, 4))?,
     }))
 }
 
