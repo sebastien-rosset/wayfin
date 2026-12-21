@@ -725,8 +725,8 @@ impl WaypointId {
 
     /// A name that can be written to a sentence (SPEC-0022, criterion 6).
     pub fn for_output(text: &str) -> Result<Self, super::encode::EncodeError> {
-        let _ = text;
-        Err(super::encode::EncodeError::InvalidName)
+        super::encode::check_name(text)?;
+        Ok(Self(text.to_string()))
     }
 }
 
