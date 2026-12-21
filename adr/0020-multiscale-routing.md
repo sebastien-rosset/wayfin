@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
-- **Amends:** ADR-0006, ADR-0017, ADR-0018 (all Proposed). Settings come from routing profiles
+- **Amends:** ADR-0006, ADR-0017, ADR-0018 (ADR-0006 is still Proposed; the others are accepted with this record). Settings come from routing profiles
   (ADR-0021). Replaces the raster mask and the fixed
   coastal seam described in `docs/plan.md`.
 
