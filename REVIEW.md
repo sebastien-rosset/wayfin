@@ -9,6 +9,8 @@ Apply to every pull request, by humans and by automated review. Block the change
    description says which. Tests added during implementation for cases the spec missed are welcome
    when the spec gains the matching criterion. A test weakened, deleted or rewritten to make code or
    CI pass blocks the change. A test and the code it tests changing together gets a closer look.
+   The tests were committed before the code that makes them pass, and CI is green: a pull request
+   that fails CI stays a draft and is not merged.
 3. **Decisions.** Nothing contradicts an ADR (an out-of-date ADR is fixed in its own pull request).
    A new dependency, interface change or architecture change comes with an ADR.
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside
