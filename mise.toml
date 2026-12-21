@@ -114,7 +114,7 @@ run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
 description = "Mutation testing: fails when a package's score is below its minimum in goals/budgets.toml (ADR-0025); surviving mutants alone do not fail it. Add crates as they gain code. Needs `MISE_ENV=nightly mise install` (cargo-mutants)"
 run = [
   # cargo-mutants exits 2 when a mutant survives and 3 on a timeout; tools/mutation-score.py decides.
-  "cargo mutants --package ingest --no-shuffle; rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
+  "rc=0; cargo mutants --package ingest --no-shuffle || rc=$?; [ $rc -eq 0 ] || [ $rc -eq 2 ] || [ $rc -eq 3 ] || exit $rc",
   "python3 tools/mutation-score.py",
 ]
 
