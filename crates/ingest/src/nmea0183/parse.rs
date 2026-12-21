@@ -1,11 +1,11 @@
 //! NMEA 0183 sentences to typed measurements.
 //!
 //! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
-//! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md` and
-//! `specs/0010-nmea0183-motion-depth.md` and
-//! `specs/0011-nmea0183-gnss-quality-osd.md`. [`parse`] applies
-//! the SPEC-0002 framing and checksum check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
-//! one table entry, a decoder built from the shared field decoders below, and its tests.
+//! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
+//! `specs/0010-nmea0183-motion-depth.md` and `specs/0011-nmea0183-gnss-quality-osd.md`.
+//! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
+//! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
+//! the shared field decoders below, and its tests.
 //!
 //! Nothing here panics on any input: every slice and index is checked, and there is no `unwrap`.
 
@@ -860,7 +860,7 @@ pub enum Field {
     Dilution,
     /// GSA GNSS system ID.
     System,
-    /// A GST standard deviation.
+    /// A GST error statistic: the RMS residual, an ellipse axis or a deviation.
     Deviation,
     /// GST error ellipse orientation.
     Orientation,
@@ -2227,7 +2227,7 @@ fn decode_dbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 // --- SPEC-0011 decoders -----------------------------------------------------------------------
 
-/// The largest satellite ID a GSA may carry (SPEC-0011, Decision 3).
+/// The largest satellite ID a GSA may carry (SPEC-0011, Decision 5).
 const MAX_SATELLITE_ID: u16 = 999;
 
 /// One satellite slot of a GSA: empty, or a whole number from 0 to [`MAX_SATELLITE_ID`].
@@ -2247,7 +2247,7 @@ fn satellite_id(text: &str) -> Result<Option<u16>, ParseError> {
 /// GSA: selection mode, fix mode, twelve satellite slots, PDOP, HDOP, VDOP and, from NMEA 4.11, the
 /// GNSS system ID.
 ///
-/// There is no validity flag: a fix mode of 1 is kept, not voided (SPEC-0011, Decision 1).
+/// There is no validity flag: a fix mode of 1 is kept, not voided (SPEC-0011, Decision 3).
 fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let selection = match at(f, 0) {
         "" => None,
@@ -2282,7 +2282,7 @@ fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 /// GST: time, RMS residual, error ellipse (two axes, orientation) and the three deviations.
 ///
-/// There is no validity flag and no upper bound (SPEC-0011, Decision 6).
+/// There is no validity flag and no upper bound (SPEC-0011, Decision 5).
 fn decode_gst(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Gst(Gst {
         talker,

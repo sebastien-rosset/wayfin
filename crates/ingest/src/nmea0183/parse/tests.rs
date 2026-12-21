@@ -4838,6 +4838,8 @@ fn gst_ranges() {
             "value {index}"
         );
         assert!(gst_with(&[(index, "0.0")]).is_ok(), "zero at {index}");
+        // No upper bound (SPEC-0011 Decision 5): a later "sensible limit" must change the spec.
+        assert!(gst_with(&[(index, "99999.9")]).is_ok(), "large at {index}");
     }
     // Orientation: 0 to 360, and 360 is 0.
     assert_angle_deg(
