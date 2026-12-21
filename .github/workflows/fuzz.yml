@@ -29,15 +29,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
-      - name: Install nightly and cargo-fuzz
-        run: |
-          rustup toolchain install nightly --profile minimal
-          cargo install cargo-fuzz --locked
+      - name: Install nightly Rust
+        run: rustup toolchain install nightly --profile minimal
+      - uses: jdx/mise-action@v5
+        with:
+          mise_env: fuzz            # mise.fuzz.toml adds cargo-fuzz
       - name: Fuzz
-        working-directory: crates/${{ matrix.crate }}
         env:
+          MISE_ENV: fuzz
           SECONDS_TO_RUN: ${{ github.event_name == 'pull_request' && '60' || '1200' }}
-        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=$SECONDS_TO_RUN
+        run: mise run fuzz $SECONDS_TO_RUN
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

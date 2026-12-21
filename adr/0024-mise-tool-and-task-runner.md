@@ -42,9 +42,9 @@ Use mise (option 5).
   file; CI and local runs agree once CI calls the tasks.
 - **Harder:** contributors need mise and rustup installed. The task list in `mise.toml` is now the
   source of truth, and `CLAUDE.md` mirrors only its headline commands.
-- **Not enforced yet:** `.github/` is protected, so a maintainer switches CI jobs to
-  `mise run <task>` (using `jdx/mise-action`) in a separate change. Until then the workflow file
-  and `mise.toml` must be kept in step by hand, and the drift risk above remains.
+- **CI uses the tasks:** each job in `.github/workflows/` runs one `mise run <task>` through
+  `jdx/mise-action`, so the command list lives only in `mise.toml`. A workflow that bypasses mise
+  is a drift risk and should be reviewed as one.
 - Scripts and the commands they wrap stay runnable without mise.
 
 ## Revisit when
