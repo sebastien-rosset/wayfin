@@ -16,6 +16,7 @@ use crate::nmea0183::checksum;
 
 /// Bodies (the text between `$` and `*`) of the examples used throughout.
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
+const RMC_FULL: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,S";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDT: &str = "HEHDT,274.07,T";
@@ -40,6 +41,22 @@ const RMC_FIELDS: [&str; 11] = [
     "230394",
     "003.1",
     "W",
+];
+/// The RMC of NMEA 4.1: the eleven fields, the mode and the navigation status (SPEC-0008).
+const RMC_FULL_FIELDS: [&str; 13] = [
+    "123519",
+    "A",
+    "4807.038",
+    "N",
+    "01131.000",
+    "E",
+    "022.4",
+    "084.4",
+    "230394",
+    "003.1",
+    "W",
+    "A",
+    "S",
 ];
 const GGA_FIELDS: [&str; 14] = [
     "123519",
@@ -1108,7 +1125,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 
 #[test]
 fn talker_independent() {
-    let samples = [RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS];
+    let samples = [
+        RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS,
+    ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
         let address_len = sample.find(',').expect("a comma");
@@ -1140,7 +1159,7 @@ fn talker_independent() {
 /// Accepted field counts per sentence type: (address, base fields, minimum, maximum).
 fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
     vec![
-        ("GPRMC", RMC_FIELDS.to_vec(), 11, 13),
+        ("GPRMC", RMC_FULL_FIELDS.to_vec(), 11, 13),
         ("GPGGA", GGA_FIELDS.to_vec(), 14, 14),
         ("GPVTG", VTG_FIELDS.to_vec(), 8, 9),
         ("HEHDT", HDT_FIELDS.to_vec(), 2, 2),

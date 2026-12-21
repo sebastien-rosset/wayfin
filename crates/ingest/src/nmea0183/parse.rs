@@ -58,7 +58,8 @@ pub struct Date {
 /// A void sentence carries no position, speed or course, whatever its fields contain.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
-    /// The sender marked the data not valid (RMC status `V`, VTG mode `N`).
+    /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
+    /// fix (SPEC-0008); GLL, GNS and THS have their own rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
     Valid(T),
@@ -78,6 +79,10 @@ pub struct RmcData {
     /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
     pub mode: Option<PositionMode>,
     /// Navigation status (NMEA 4.1), if the sentence has the field and it is filled.
+    ///
+    /// **A valid RMC may carry `Caution`, `Unsafe` or `NotValid`.** `Validity::Valid` says the
+    /// receiver has a live fix, not that the position is safe to navigate by; whoever uses this
+    /// value must look at the status (what the store does with it is decided in #69).
     pub navigation_status: Option<NavigationStatus>,
 }
 
@@ -968,9 +973,11 @@ fn calendar_date(day: u16, month: u16, year: u16) -> Result<Date, ParseError> {
 
 /// RMC: time, status, latitude, N/S, longitude, E/W, speed (kn), course, date, variation, E/W.
 ///
-/// Only status `A` is valid data. Anything else, including an empty or unknown status, is void:
-/// when the sender does not say the data is good, it is not used. A void sentence keeps its time
-/// and date and its other fields are not read.
+/// Valid only with status `A` and a mode that is empty (or missing) or a live fix (`A`, `D`, `F`,
+/// `P`, `R`). Anything else, including an empty or unknown status and the modes `N`, `E`, `M` and
+/// `S`, is void: when the sender does not say the data is good, it is not used. A void sentence
+/// keeps its time and date and its other fields are not read. The navigation status is decoded
+/// only for a valid sentence and never makes it void.
 fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let time = time(at(f, 0))?;
     let date = date(at(f, 8))?;
@@ -1063,7 +1070,8 @@ fn decode_gga(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 /// VTG: true course, T, magnetic course, M, speed (kn), N, speed (km/h), K, mode.
 ///
 /// Speed comes from the knots field, else the km/h field; when both are present and differ by
-/// more than 0.1 kn the sentence is rejected. Mode `N` is void and its other fields are not read.
+/// more than 0.1 kn the sentence is rejected. A mode that is not a live fix (`N`, `E`, `M`, `S`, an
+/// unknown letter) is void and its other fields are not read; an empty or missing mode is valid.
 fn decode_vtg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     // Void unless the mode is empty (or missing, before NMEA 2.3) or says the fix is live
     // (SPEC-0008); then nothing else is read.
