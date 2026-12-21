@@ -3482,7 +3482,7 @@ fn mwv_ranges_and_absent_fields() {
     );
     let m = mwv(&body("WIMWV", &MWV_FIELDS, &[(0, "")]));
     assert_eq!(mwv_data(&m).angle, None);
-    assert_eq!(mwv_data(&mwv(MWV)).speed.is_some(), true);
+    assert!(mwv_data(&mwv(MWV)).speed.is_some());
 }
 
 // MWD: criteria 6 and 7
