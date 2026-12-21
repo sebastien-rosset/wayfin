@@ -43,7 +43,7 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 
 **MDA**
 
-1. **Given** `$WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M`,
+1. **Given** `$WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M`,
    **then** the pressure is 101 320.8 Pa (the inches of mercury, which come first), the air
    temperature 294.65 K, the water temperature 291.35 K, the relative humidity 0.65, the dew point
    287.45 K, the wind direction 270.0° true and 265.0° magnetic, and the wind speed 6.173 m/s (the
@@ -87,7 +87,10 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
     from the talker; they never panic on any input; the table test and the corpus cover each, and the
     fuzz target (ADR-0023) has an address for each.
 11. **Given** the existing tests, **then** they pass unchanged, except the fixtures that list the
-    supported sentences, which are extended; no test is weakened.
+    supported sentences, which are extended, and one change: `unsupported_and_proprietary_sentences`
+    used an MDA as its example of a standard sentence that is not in the table. MDA is supported
+    now, so the example is an XDR (`IIXDR,garbage,,,`), which stays unsupported until #115. It
+    checks what it checked before; no test is weakened.
 
 ## Decisions
 
@@ -137,6 +140,14 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
      as speeds (SPEC-0009 criterion 12). Alternative: a fixed 1 hPa. A fixed number is easy to
      explain but wrong for a sender that prints more digits.
    - Recommendation: as chosen. If wrong: each is a named constant and a test.
+6. **MDA keeps SPEC-0002's limit of 80 characters.** A fully populated MDA is longer: the example of
+   criterion 1 had to be shortened to fit (`65` for `65.0`, `270` for `270.0`), and real weather
+   stations that print every digit send sentences over the limit. Alternative: raise the limit for
+   everything, or make it a setting of the connection. Trade-off: a strict limit drops real data
+   silently (the user sees "no wind", not "too long"), but a larger one changes what "valid" means
+   for every sentence and is not this spec's to decide. Recommendation: keep the limit here, and
+   decide it in #119 with lengths from real logs. If wrong: some real MDA sentences are rejected
+   until #119 is done; the decoder itself needs no change.
 
 ## Sources
 
@@ -190,13 +201,13 @@ addresses added. The names are the plan.
 | 8 | `vwt_example`, `vwt_angle_sides` | unit |
 | 9 | `vwt_speed_units` | unit |
 | 10 | `every_supported_sentence_has_examples`, `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
-| 11 | every existing test, unchanged | unit |
+| 11 | every existing test, unchanged except `unsupported_and_proprietary_sentences` (example sentence) | unit |
 
 ## Out of scope
 
 Each is a deferred item of #80, one spec per group; none is dropped.
 
-- XDR (#115), MDA's absolute humidity (#116).
+- XDR (#115), MDA's absolute humidity (#116), the 80-character limit (#119).
 - GSV (#72), the navigation sentences (APB, BOD, BWC, BWR, RMB, RTE, WPL, XTE, WCV, ZTG, AAM), TXT,
   ALR, ACK, DSC, DSE, AIS (#73) and the vendor sentences: later groups of #80.
 - What the store does with these values: #69 and later specs.
