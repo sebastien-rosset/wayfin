@@ -10,9 +10,11 @@ description: Implement one spec item from a merged spec test-first, from tests t
    every state. If not, stop and say what is missing.
 2. **Plan.** In plan mode, list the files to touch, the crates involved, the ADRs that apply and the
    budgets in `goals/budgets.toml` that the change must meet. Wait for approval.
-3. **Tests first.** Use the `test-writer` subagent. Stop for human review of the tests. After
-   approval, a maintainer adds them to `.claude/locked-tests.txt`.
+3. **Tests first.** Use the `test-writer` subagent. Open them as a pull request and stop for
+   human review. Merging it is the approval; nothing else to record, and nothing is locked.
 4. **Implement** the smallest change that makes the tests pass; then refactor with tests green.
+   When you find a case the spec missed, add a test for it and a criterion to the spec in the same
+   pull request; do not leave it untested.
 5. **Check:** `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`,
    `python3 tools/check-deps.py`, `sh tools/check-unsafe.sh`. For render or routing paths, run the
    benchmarks and report against budgets.
