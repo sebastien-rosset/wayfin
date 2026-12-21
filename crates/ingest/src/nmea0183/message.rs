@@ -75,8 +75,13 @@ impl TextAssembler {
 
     /// Offers one sentence of a message.
     pub fn push(&mut self, now: Duration, sentence: Txt) -> Assembled<Text> {
-        let _ = (now, sentence, &mut self.inner);
-        Assembled::Pending
+        let key = key(&sentence.talker, "TXT");
+        let (total, number) = (sentence.total_sentences, sentence.number);
+        match self.inner.push(now, key, total, number, sentence) {
+            Outcome::Pending => Assembled::Pending,
+            Outcome::Rejected(reason) => Assembled::Rejected(reason),
+            Outcome::Complete(parts) => combine_text(parts),
+        }
     }
 
     /// Discards the messages that have waited too long at `now`; returns how many.
@@ -223,6 +228,29 @@ fn combine_route(parts: Vec<Rte>) -> Assembled<Route> {
         mode: first.mode,
         route_id: first.route_id.clone(),
         waypoints: parts.iter().flat_map(|p| p.waypoints.clone()).collect(),
+    })
+}
+
+/// The text of a completed message, or `Inconsistent` when its sentences disagree on the text
+/// identifier. The text is the parts joined with nothing between them (SPEC-0018, Decision 3), and
+/// absent when every part is.
+fn combine_text(parts: Vec<Txt>) -> Assembled<Text> {
+    let Some((first, others)) = parts.split_first() else {
+        return Assembled::Inconsistent;
+    };
+    if !others.iter().all(|part| part.text_id == first.text_id) {
+        return Assembled::Inconsistent;
+    }
+    let mut text: Option<String> = None;
+    for part in &parts {
+        if let Some(piece) = &part.text {
+            text.get_or_insert_with(String::new).push_str(piece);
+        }
+    }
+    Assembled::Complete(Text {
+        talker: first.talker,
+        text_id: first.text_id,
+        text,
     })
 }
 
