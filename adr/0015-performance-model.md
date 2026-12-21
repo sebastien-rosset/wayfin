@@ -1,6 +1,6 @@
 # ADR-0015: One performance model for polars, targets and routing
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 

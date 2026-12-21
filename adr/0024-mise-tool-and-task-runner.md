@@ -1,6 +1,6 @@
 # ADR-0024: mise for tool versions and tasks
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner / maintainer
 

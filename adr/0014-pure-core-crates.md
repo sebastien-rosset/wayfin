@@ -1,6 +1,6 @@
 # ADR-0014: Core crates are pure: no UI, windowing, GPU or browser code
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 - **Amends:** ADR-0003, ADR-0006, ADR-0009 (all Proposed)
