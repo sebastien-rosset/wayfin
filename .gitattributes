@@ -1,0 +1,2 @@
+# Third-party data is stored byte for byte so that its hashes in sources.json stay valid.
+third-party-data/** -text
