@@ -175,6 +175,17 @@ const VDR: &str = "IIVDR,270.0,T,265.0,M,1.2,N";
 const BWW_FIELDS: [&str; 6] = ["085.0", "T", "092.5", "M", "MARK2", "MARK1"];
 const WNC_FIELDS: [&str; 6] = ["6.8", "N", "12.6", "K", "MARK2", "MARK1"];
 const VDR_FIELDS: [&str; 6] = ["270.0", "T", "265.0", "M", "1.2", "N"];
+// SPEC-0016 (group 8: GSV, RTE, R00).
+const GSV: &str = "GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00";
+const GSV_LAST: &str = "GLGSV,3,3,09,88,07,028";
+const RTE: &str = "GPRTE,2,1,c,ROUTE1,A,B,C";
+const R00: &str = "GPR00,A,B,C";
+const GSV_FIELDS: [&str; 19] = [
+    "3", "1", "11", "03", "03", "111", "00", "04", "15", "270", "00", "06", "01", "010", "00",
+    "13", "06", "292", "00",
+];
+const RTE_FIELDS: [&str; 7] = ["2", "1", "c", "ROUTE1", "A", "B", "C"];
+const R00_FIELDS: [&str; 3] = ["A", "B", "C"];
 const MDA_FIELDS: [&str; 20] = [
     "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65", "", "14.3", "C", "270", "T", "265",
     "M", "12.0", "N", "6.2", "M",
@@ -1132,9 +1143,10 @@ fn unsupported_and_proprietary_sentences() {
     };
 
     // A standard sentence that is not in the table, whatever its fields hold.
+    // (GSV was the example until SPEC-0016 made it supported; GRS stands in, Decision 9.)
     assert_eq!(
-        parse_body("GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00"),
-        unsupported("GP", "GSV")
+        parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,"),
+        unsupported("GP", "GRS")
     );
     assert_eq!(parse_body("IIXDR,garbage,,,"), unsupported("II", "XDR"));
     // A sentence whose type only starts like a supported one (RMB became supported in SPEC-0013,
@@ -1154,9 +1166,9 @@ fn unsupported_and_proprietary_sentences() {
     assert_eq!(parse_body("PGRMZ,93,f,3"), unsupported("P", "GRMZ"));
 
     // The accessors report the same for an unsupported sentence.
-    let s = parse_body("GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00")
-        .expect("unsupported, not an error");
-    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GSV"));
+    let s =
+        parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,").expect("unsupported, not an error");
+    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GRS"));
 }
 
 #[test]
@@ -1174,7 +1186,7 @@ fn framing_errors_pass_through_unchanged() {
         Err(ParseError::Sentence(SentenceError::MissingStart))
     );
     // Also for a type the decoder does not support: the checksum is checked first.
-    let unsupported_bad = "$GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00*00";
+    let unsupported_bad = "$GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,*00";
     assert!(matches!(
         parse(unsupported_bad),
         Err(ParseError::Sentence(SentenceError::ChecksumMismatch { .. }))
@@ -1235,6 +1247,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Bww(x) => x.talker = talker,
         Sentence::Wnc(x) => x.talker = talker,
         Sentence::Vdr(x) => x.talker = talker,
+        Sentence::Gsv(x) => x.talker = talker,
+        Sentence::Rte(x) => x.talker = talker,
+        Sentence::R00(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1245,7 +1260,7 @@ fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1321,6 +1336,11 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("IIBWW", BWW_FIELDS.to_vec(), 6, 6),
         ("GPWNC", WNC_FIELDS.to_vec(), 6, 6),
         ("IIVDR", VDR_FIELDS.to_vec(), 6, 6),
+        // GSV: blocks of four after three, so some counts in between are rejected by
+        // `gsv_field_counts`; RTE and R00 are lists that the framing bounds.
+        ("GPGSV", GSV_FIELDS.to_vec(), 3, 52),
+        ("GPRTE", RTE_FIELDS.to_vec(), 4, 123),
+        ("GPR00", R00_FIELDS.to_vec(), 1, 123),
     ]
 }
 
@@ -1447,7 +1467,7 @@ fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1502,7 +1522,7 @@ fn never_panics_on_any_short_field() {
 fn never_panics_on_any_field_layout() {
     assert_all_examples_decode();
     let mut addresses: Vec<&str> = field_count_cases().iter().map(|case| case.0).collect();
-    addresses.extend(["GPGSV", "PGRMZ"]);
+    addresses.extend(["GPGRS", "PGRMZ"]);
     for address in addresses {
         for_each_string(b",0A", 6, &mut |suffix| {
             let _ = parse_body(&format!("{address},{suffix}"));
@@ -1533,7 +1553,7 @@ proptest! {
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
             "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM",
-            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1692,6 +1712,33 @@ static CORPUS: &[Example] = &[
         Rejected(ParseError::InvalidUnit(Field::Drift)),
         "IIVDR,270.0,T,265.0,M,1.2,K",
     ),
+    ex("GSV", Valid, GSV),
+    ex("GSV", Valid, GSV_LAST),
+    ex(
+        "GSV",
+        Absent("satellites_in_view"),
+        "GPGSV,3,1,,03,03,111,00",
+    ),
+    ex("GSV", Absent("satellite_id"), "GPGSV,3,1,11,,03,111,00"),
+    ex("GSV", Absent("elevation"), "GPGSV,3,1,11,03,,111,00"),
+    ex("GSV", Absent("azimuth"), "GPGSV,3,1,11,03,03,,00"),
+    ex("GSV", Absent("snr"), "GPGSV,3,1,11,03,03,111,"),
+    ex("GSV", Absent("signal_id"), "GPGSV,3,1,11,03,03,111,00,"),
+    ex(
+        "GSV",
+        Rejected(ParseError::OutOfRange(Field::Total)),
+        "GPGSV,0,1,11,03,03,111,00",
+    ),
+    ex("RTE", Valid, RTE),
+    ex("RTE", Absent("mode"), "GPRTE,2,1,,ROUTE1,A,B,C"),
+    ex("RTE", Absent("route_id"), "GPRTE,2,1,c,,A,B,C"),
+    ex(
+        "RTE",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "GPRTE,2,1,x,ROUTE1,A,B,C",
+    ),
+    ex("R00", Valid, R00),
+    ex("R00", Rejected(ParseError::EmptyRouteEntry), "GPR00,A,,C"),
     ex("RMC", Valid, RMC),
     ex(
         "RMC",
@@ -2599,6 +2646,16 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Vdr(v), "set_true") => v.set_true.is_none(),
         (Sentence::Vdr(v), "set_magnetic") => v.set_magnetic.is_none(),
         (Sentence::Vdr(v), "drift") => v.drift.is_none(),
+        (Sentence::Gsv(g), "satellites_in_view") => g.satellites_in_view.is_none(),
+        (Sentence::Gsv(g), "satellite_id") => g.satellites.first().is_some_and(|s| s.id.is_none()),
+        (Sentence::Gsv(g), "elevation") => {
+            g.satellites.first().is_some_and(|s| s.elevation.is_none())
+        }
+        (Sentence::Gsv(g), "azimuth") => g.satellites.first().is_some_and(|s| s.azimuth.is_none()),
+        (Sentence::Gsv(g), "snr") => g.satellites.first().is_some_and(|s| s.snr_db.is_none()),
+        (Sentence::Gsv(g), "signal_id") => g.signal_id.is_none(),
+        (Sentence::Rte(r), "mode") => r.mode.is_none(),
+        (Sentence::Rte(r), "route_id") => r.route_id.is_none(),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -2609,7 +2666,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 42,
+        SUPPORTED.len() >= 45,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -6273,6 +6330,7 @@ fn a_sentence_with_every_field_empty_decodes() {
         ("IIBWW", 6),
         ("GPWNC", 6),
         ("IIVDR", 6),
+        ("GPR00", 1),
     ] {
         let empty = format!("{address},{}", vec![""; fields].join(","));
         assert!(
@@ -6967,4 +7025,353 @@ fn obsolete_distance_and_route_mode_sentences_stay_unsupported() {
             other => panic!("{kind}: expected Unsupported, got {other:?}"),
         }
     }
+}
+
+// --- SPEC-0016 (group 8: GSV, RTE, R00) -------------------------------------------------------
+
+fn gsv(body: &str) -> Gsv {
+    match parse_body(body) {
+        Ok(Sentence::Gsv(g)) => g,
+        other => panic!("expected a GSV from {body}, got {other:?}"),
+    }
+}
+
+fn rte(body: &str) -> Rte {
+    match parse_body(body) {
+        Ok(Sentence::Rte(r)) => r,
+        other => panic!("expected an RTE from {body}, got {other:?}"),
+    }
+}
+
+fn r00(body: &str) -> R00 {
+    match parse_body(body) {
+        Ok(Sentence::R00(r)) => r,
+        other => panic!("expected an R00 from {body}, got {other:?}"),
+    }
+}
+
+fn ids(texts: &[&str]) -> Vec<WaypointId> {
+    texts.iter().map(|t| WaypointId((*t).to_string())).collect()
+}
+
+// Criterion 1: the two public examples.
+#[test]
+fn gsv_examples() {
+    let g = gsv(GSV);
+    assert_eq!(g.talker.as_str(), "GP");
+    assert_eq!((g.total_sentences, g.number), (3, 1));
+    assert_eq!(g.satellites_in_view, Some(11));
+    assert_eq!(g.signal_id, None);
+    let expected = [
+        (3, 3.0, 111.0),
+        (4, 15.0, 270.0),
+        (6, 1.0, 10.0),
+        (13, 6.0, 292.0),
+    ];
+    assert_eq!(g.satellites.len(), expected.len());
+    for (satellite, (id, elevation, azimuth)) in g.satellites.iter().zip(expected) {
+        assert_eq!(satellite.id, Some(id));
+        assert_angle_deg(satellite.elevation, elevation, "elevation");
+        assert_angle_deg(satellite.azimuth, azimuth, "azimuth");
+        assert_eq!(satellite.snr_db, Some(0.0));
+    }
+
+    // The last satellite has no SNR field at all.
+    let g = gsv(GSV_LAST);
+    assert_eq!(g.talker.as_str(), "GL");
+    assert_eq!((g.total_sentences, g.number), (3, 3));
+    assert_eq!(g.satellites_in_view, Some(9));
+    assert_eq!(g.satellites.len(), 1);
+    assert_eq!(g.satellites[0].id, Some(88));
+    assert_angle_deg(g.satellites[0].elevation, 7.0, "elevation");
+    assert_angle_deg(g.satellites[0].azimuth, 28.0, "azimuth");
+    assert_eq!(g.satellites[0].snr_db, None);
+}
+
+// Criterion 2: every field of a block may be empty; an empty block is padding.
+#[test]
+fn gsv_empty_fields_and_padding() {
+    // Only the empty field is absent.
+    let first = |edit: usize| gsv(&body("GPGSV", &GSV_FIELDS, &[(edit, "")])).satellites[0].clone();
+    assert_eq!(first(3).id, None);
+    assert_eq!(first(3).snr_db, Some(0.0));
+    assert_eq!(first(4).elevation, None);
+    assert_eq!(first(4).id, Some(3));
+    assert_eq!(first(5).azimuth, None);
+    assert_eq!(first(6).snr_db, None);
+    assert_eq!(first(6).id, Some(3));
+
+    // An id with nothing else is a satellite; a block with nothing in it is padding.
+    let g = gsv("GPGSV,1,1,03,07,,,,,,,,05,10,20,30");
+    assert_eq!(g.satellites.len(), 2);
+    assert_eq!(g.satellites[0].id, Some(7));
+    assert_eq!(g.satellites[0].elevation, None);
+    assert_eq!(g.satellites[1].id, Some(5));
+    assert_eq!(g.satellites[1].snr_db, Some(30.0));
+
+    // A sentence of padding only, as a receiver sends when nothing is in view.
+    let g = gsv("GPGSV,1,1,00,,,,");
+    assert_eq!(g.satellites_in_view, Some(0));
+    assert!(g.satellites.is_empty());
+    assert!(gsv("GPGSV,1,1,00").satellites.is_empty());
+}
+
+// Criterion 3: the ranges.
+#[test]
+fn gsv_ranges() {
+    let with = |index: usize, text: &str| parse_body(&body("GPGSV", &GSV_FIELDS, &[(index, text)]));
+    let range = |field| Err(ParseError::OutOfRange(field));
+    let number = |field| Err(ParseError::InvalidNumber(field));
+
+    // Total: 1 to 9, and a sentence cannot be placed without one.
+    for bad in ["0", "10", "256", ""] {
+        assert_eq!(with(0, bad), range(Field::Total), "total {bad:?}");
+    }
+    assert_eq!(with(0, "x"), number(Field::Total));
+    assert!(with(0, "9").is_ok());
+    // Number: 1 to the total.
+    for bad in ["0", "4", "256", ""] {
+        assert_eq!(with(1, bad), range(Field::Number), "number {bad:?}");
+    }
+    assert_eq!(with(1, "x"), number(Field::Number));
+    assert!(with(1, "3").is_ok());
+
+    // Satellites in view: a byte.
+    assert_eq!(with(2, "256"), range(Field::Satellites));
+    assert_eq!(with(2, "x"), number(Field::Satellites));
+    assert_eq!(with(2, "-1"), number(Field::Satellites));
+    assert!(with(2, "255").is_ok());
+    // Id: 16 bits.
+    assert_eq!(with(3, "65536"), range(Field::Satellite));
+    assert_eq!(with(3, "x"), number(Field::Satellite));
+    assert!(with(3, "65535").is_ok());
+    // Elevation: -90 to 90.
+    for bad in ["-91", "90.1", "91"] {
+        assert_eq!(with(4, bad), range(Field::Elevation), "elevation {bad:?}");
+    }
+    assert_eq!(with(4, "x"), number(Field::Elevation));
+    assert_angle_deg(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(4, "-90")])).satellites[0].elevation,
+        -90.0,
+        "south",
+    );
+    assert_angle_deg(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(4, "90")])).satellites[0].elevation,
+        90.0,
+        "zenith",
+    );
+    // Azimuth: 0 to 360, and 360 is 0.
+    for bad in ["-1", "360.1", "361"] {
+        assert_eq!(with(5, bad), range(Field::Azimuth), "azimuth {bad:?}");
+    }
+    assert_eq!(with(5, "x"), number(Field::Azimuth));
+    assert_angle_deg(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(5, "360")])).satellites[0].azimuth,
+        0.0,
+        "north",
+    );
+    // SNR: 0 to 99 dB.
+    for bad in ["-1", "99.1", "100"] {
+        assert_eq!(with(6, bad), range(Field::Snr), "snr {bad:?}");
+    }
+    assert_eq!(with(6, "x"), number(Field::Snr));
+    assert_eq!(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(6, "99")])).satellites[0].snr_db,
+        Some(99.0)
+    );
+}
+
+// Criterion 4: three fields, blocks of four, then one more field or the first three of a block.
+#[test]
+fn gsv_field_counts() {
+    let sentence = |count: usize| {
+        let stream = ["1", "10", "100", "20"];
+        let mut fields = vec!["1".to_string(), "1".to_string(), "5".to_string()];
+        for i in 0..count.saturating_sub(3) {
+            fields.push(stream[i % 4].to_string());
+        }
+        fields.truncate(count);
+        format!("GPGSV,{}", fields.join(","))
+    };
+    for count in 3..=52 {
+        let result = parse_body(&sentence(count));
+        match (count - 3) % 4 {
+            2 => assert_eq!(
+                result,
+                Err(ParseError::FieldCount { found: count }),
+                "{count} fields"
+            ),
+            _ => {
+                let g = match result {
+                    Ok(Sentence::Gsv(g)) => g,
+                    other => panic!("{count} fields: {other:?}"),
+                };
+                let blocks = (count - 3).div_ceil(4) - usize::from((count - 3) % 4 == 1);
+                assert_eq!(g.satellites.len(), blocks, "{count} fields");
+                assert_eq!(
+                    g.signal_id.is_some(),
+                    (count - 3) % 4 == 1,
+                    "{count} fields"
+                );
+            }
+        }
+    }
+    // Two fields are too few; a thirteenth block, or a signal id after twelve, is too many.
+    assert_eq!(
+        parse_body(&sentence(2)),
+        Err(ParseError::FieldCount { found: 2 })
+    );
+    assert_eq!(
+        parse_body(&sentence(54)),
+        Err(ParseError::FieldCount { found: 54 })
+    );
+    assert_eq!(
+        parse_body(&sentence(55)),
+        Err(ParseError::FieldCount { found: 55 })
+    );
+    assert_eq!(
+        parse_body(&sentence(56)),
+        Err(ParseError::FieldCount { found: 56 })
+    );
+}
+
+// Criterion 5: the signal id.
+#[test]
+fn gsv_signal_id() {
+    let g = gsv("GPGSV,1,1,01,03,03,111,00,1");
+    assert_eq!(g.signal_id.as_deref(), Some("1"));
+    assert_eq!(g.satellites.len(), 1);
+    assert_eq!(
+        gsv("GPGSV,1,1,01,03,03,111,00,A1").signal_id.as_deref(),
+        Some("A1")
+    );
+    assert_eq!(gsv("GPGSV,1,1,01,03,03,111,00,").signal_id, None);
+    // With no satellite at all.
+    assert_eq!(gsv("GPGSV,1,1,00,7").signal_id.as_deref(), Some("7"));
+    for bad in ["ABC", "a-", "1 ", "\u{1}", "-1"] {
+        assert_eq!(
+            parse_body(&format!("GPGSV,1,1,01,03,03,111,00,{bad}")),
+            Err(ParseError::InvalidIndicator(Field::SignalId)),
+            "{bad:?}"
+        );
+    }
+}
+
+// Criterion 11: the examples.
+#[test]
+fn rte_examples() {
+    let r = rte("GPRTE,1,1,c,0");
+    assert_eq!(r.talker.as_str(), "GP");
+    assert_eq!((r.total_sentences, r.number), (1, 1));
+    assert_eq!(r.mode, Some(RouteMode::Complete));
+    assert_eq!(r.route_id, id("0"));
+    assert!(r.waypoints.is_empty());
+
+    let r = rte(RTE);
+    assert_eq!((r.total_sentences, r.number), (2, 1));
+    assert_eq!(r.mode, Some(RouteMode::Complete));
+    assert_eq!(r.route_id, id("ROUTE1"));
+    assert_eq!(r.waypoints, ids(&["A", "B", "C"]));
+}
+
+// Criterion 12: the mode.
+#[test]
+fn rte_modes() {
+    let with = |mode: &str| parse_body(&body("GPRTE", &RTE_FIELDS, &[(2, mode)]));
+    for (text, expected) in [
+        ("c", Some(RouteMode::Complete)),
+        ("C", Some(RouteMode::Complete)),
+        ("w", Some(RouteMode::Working)),
+        ("W", Some(RouteMode::Working)),
+        ("", None),
+    ] {
+        assert_eq!(
+            rte(&body("GPRTE", &RTE_FIELDS, &[(2, text)])).mode,
+            expected
+        );
+    }
+    for bad in ["x", "cc", "1", " ", "cw"] {
+        assert_eq!(
+            with(bad),
+            Err(ParseError::InvalidIndicator(Field::Mode)),
+            "{bad:?}"
+        );
+    }
+}
+
+// Criterion 13: the total and the number, as for GSV.
+#[test]
+fn rte_total_and_number() {
+    let with = |index: usize, text: &str| parse_body(&body("GPRTE", &RTE_FIELDS, &[(index, text)]));
+    for bad in ["0", "10", ""] {
+        assert_eq!(
+            with(0, bad),
+            Err(ParseError::OutOfRange(Field::Total)),
+            "{bad:?}"
+        );
+    }
+    for bad in ["0", "3", ""] {
+        assert_eq!(
+            with(1, bad),
+            Err(ParseError::OutOfRange(Field::Number)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(with(0, "x"), Err(ParseError::InvalidNumber(Field::Total)));
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Number)));
+    assert!(with(0, "9").is_ok());
+    assert!(with(1, "2").is_ok());
+}
+
+// Criterion 14: the entries.
+#[test]
+fn rte_waypoint_entries() {
+    // Absent route id, and an id kept as sent.
+    assert_eq!(rte(&body("GPRTE", &RTE_FIELDS, &[(3, "")])).route_id, None);
+    assert_eq!(
+        rte(&body("GPRTE", &RTE_FIELDS, &[(3, "Route 1")])).route_id,
+        id("Route 1")
+    );
+    // Empty entries at the end are dropped; the list before them is intact.
+    assert_eq!(rte("GPRTE,1,1,c,R1,A,B,,,").waypoints, ids(&["A", "B"]));
+    assert!(rte("GPRTE,1,1,c,R1,,,").waypoints.is_empty());
+    // An empty entry before another is an error, even the first.
+    for bad in [
+        "GPRTE,1,1,c,R1,A,,B",
+        "GPRTE,1,1,c,R1,,A",
+        "GPRTE,1,1,c,R1,A,,,B,",
+    ] {
+        assert_eq!(parse_body(bad), Err(ParseError::EmptyRouteEntry), "{bad:?}");
+    }
+    // A control character, in the id and in a waypoint.
+    let bad = Err(ParseError::InvalidWaypointId(Field::WaypointId));
+    assert_eq!(
+        parse_body(&body("GPRTE", &RTE_FIELDS, &[(3, "\u{1}")])),
+        bad
+    );
+    assert_eq!(parse_body(&body("GPRTE", &RTE_FIELDS, &[(5, "B\t")])), bad);
+    // The most the framing allows: 119 one-character waypoints.
+    let many = format!("GPRTE,1,1,c,R{}", ",W".repeat(119));
+    assert_eq!(rte(&many).waypoints.len(), 119);
+}
+
+// Criterion 15: R00.
+#[test]
+fn r00_examples() {
+    let r = r00(R00);
+    assert_eq!(r.talker.as_str(), "GP");
+    assert_eq!(r.waypoints, ids(&["A", "B", "C"]));
+    // One empty field is an empty list; trailing empties are dropped, a middle one is an error.
+    assert!(r00("GPR00,").waypoints.is_empty());
+    assert_eq!(r00("GPR00,A,B,,").waypoints, ids(&["A", "B"]));
+    assert_eq!(parse_body("GPR00,A,,C"), Err(ParseError::EmptyRouteEntry));
+    assert_eq!(parse_body("GPR00,,A"), Err(ParseError::EmptyRouteEntry));
+    assert_eq!(
+        parse_body(&body("GPR00", &R00_FIELDS, &[(1, "\u{1}")])),
+        Err(ParseError::InvalidWaypointId(Field::WaypointId))
+    );
+    assert_eq!(
+        parse_body("GPR00"),
+        Err(ParseError::FieldCount { found: 0 })
+    );
 }

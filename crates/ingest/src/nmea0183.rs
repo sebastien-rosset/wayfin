@@ -71,6 +71,7 @@ pub fn validate(sentence: &str) -> Result<&str, SentenceError> {
 }
 
 pub mod assemble;
+pub mod message;
 pub mod parse;
 pub mod tag;
 
