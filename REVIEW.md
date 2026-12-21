@@ -9,6 +9,8 @@ Apply to every pull request, by humans and by automated review. Block the change
    description says which. Tests added during implementation for cases the spec missed are welcome
    when the spec gains the matching criterion. A test weakened, deleted or rewritten to make code or
    CI pass blocks the change. A test and the code it tests changing together gets a closer look.
+   The tests were committed before the code that makes them pass, and CI is green: a pull request
+   that fails CI stays a draft and is not merged.
 3. **Decisions.** Nothing contradicts an ADR (an out-of-date ADR is fixed in its own pull request).
    A new dependency, interface change or architecture change comes with an ADR.
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside
@@ -19,3 +21,7 @@ Apply to every pull request, by humans and by automated review. Block the change
    No placeholder UI outside a feature flag.
 7. **Performance.** Changes to measured paths report budget results from Pi hardware.
 8. **Naming.** The working project name does not appear in code, crates, binaries, paths or docs.
+9. **Decisions are explained.** Every choice the maintainer must make has an entry with the question,
+   the alternative, the trade-off, a recommendation with its reason, and the cost if wrong. A bare
+   list of what the code does, a number with no reason, or a "please check" with no context fails
+   this rule.

@@ -14,24 +14,29 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
    Start feature work only from a merged spec, or when the maintainer tells you to go ahead on one
    that is still open. Never add `Approved`, `Draft` or `Implemented` to a spec, and never open a
    commit just to record an approval. Open every pull request as a draft and mark it ready only
-   when you consider it complete.
+   when CI is green and you consider it complete.
 4. `docs/plan.md` for background; the crate's own `CLAUDE.md` for its invariants.
 
 ## Workflow (test-driven, always)
 
 1. Use plan mode for anything beyond a small fix. State which spec item and charter job it serves.
-2. Write failing tests that encode the spec's acceptance criteria (unit tests in
-   `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Stop and ask for review.
-3. Merging the pull request that adds the tests is the maintainer's approval of them. Tests are
-   code: refactor them with the code, and change them when the spec changes or a test is wrong,
-   saying which and why in the pull request description (CI lists changed existing tests for the
-   reviewer). **Never weaken, delete or rewrite a test to make code or CI pass.** If an existing
-   test looks wrong, say so and explain why before changing it.
-4. Implement until tests pass; refactor; run the checks below. Implementation finds cases the spec
-   missed: add tests for them as you go, in the same pull request, and add the matching criterion to
-   the spec so spec and tests stay in step. Tests grow with the code.
-5. Before finishing, review the change against the spec, the ADRs and the definition of done in
-   `CONTRIBUTING.md`. Use the `reviewer` subagent for anything non-trivial.
+2. **Red.** Write failing tests that encode the spec's acceptance criteria (unit tests in
+   `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Commit them on their own and
+   open the pull request as a **draft**. CI is expected to fail at this point, and the draft is what
+   keeps a failing pull request from merging.
+3. **Pause only if you need the maintainer.** If something needs a decision (the "Decisions" section
+   of the description), stop and ask. Otherwise carry on: the maintainer can review the draft at any
+   time. Approval is the pull request's state or the maintainer's reply, never a commit.
+4. **Green.** Implement in the same pull request until the tests pass and CI is green; commit as you
+   go. Implementation finds cases the spec missed: add tests for them as you go, and add the
+   matching criterion to the spec so spec and tests stay in step. Tests are code: refactor them with
+   the code, and change them when the spec changes or a test is wrong, saying which and why in the
+   description (CI lists changed existing tests for the reviewer). **Never weaken, delete or rewrite
+   a test to make code or CI pass.** If an existing test looks wrong, say so and explain why first.
+5. **Refactor** (optional), with the tests green.
+6. Before marking the pull request ready, review the change against the spec, the ADRs and the
+   definition of done in `CONTRIBUTING.md` (use the `reviewer` subagent for anything non-trivial) and
+   run the checks below. **A pull request whose CI fails is never marked ready and never merged.**
 
 ## Rules
 
@@ -57,6 +62,16 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 - **UI:** build only designed screens and states; unfinished UI stays behind a feature flag. Never
   approve visual regression baselines; that is the designer's call.
 - **Clean room:** never copy code from OpenCPN or other GPL projects.
+- **Decisions for the maintainer:** a choice the maintainer must make goes in the pull request under
+  "Decisions", with enough context to decide without opening the code. That means anything the spec
+  leaves open, anything you added beyond the spec, and anything costly to change later. A list of
+  what the code does is not a decision. One entry each, ordered by cost of changing later:
+  the question; what the change does now; at least one alternative; the trade-off in concrete terms
+  (correctness, safety, performance, API breakage, test time, maintenance), with a measured number
+  where one exists; your recommendation and why; what it costs if you are wrong, and any debt you
+  can see. If you cannot recommend, say what you would need to know. A number or limit you chose
+  (a scope, size, threshold) gets the reason for that number and what happens as the code grows. Say
+  what happens if the maintainer does not answer (merging accepts the entries as written).
 - **Small changes:** one spec item per pull request. Do not refactor unrelated code.
 - **Deferred work is an issue.** Anything a spec, design or implementation postpones, or finds and does not
   fix, gets a GitHub issue labelled `deferred` before the pull request is opened, and the spec's
@@ -64,8 +79,12 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   broad coverage (protocols, sentences, PGNs, chart products), a tracking issue lists what is left and
   stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
   number.
-- **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
-  `wit/`, `.claude/`, `.github/`.
+- **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`, `wit/`,
+  the hooks and their configuration (`.claude/hooks/`, `.claude/settings.json`) and the files that
+  gate merging (`.github/CODEOWNERS`, `.github/workflows/ci.yml`, `.github/workflows/pr-rules.yml`).
+  Every other file, including the other workflows, `dependabot.yml`, the PR template, agents and
+  skills, you change in an ordinary pull request. CODEOWNERS still requires the maintainer's review
+  of every pull request.
 
 ## Commands
 
