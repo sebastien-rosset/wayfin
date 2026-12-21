@@ -14,19 +14,22 @@ or hand-typed position is never shown as a live fix.
 
 This closes #101. SPEC-0005 decodes an RMC from its status field alone and a VTG from the mode `N`
 alone, so an RMC with status `A` and mode `S` (simulator) comes out as an ordinary fix. SPEC-0007
-set the rule for the sentences it added (GLL, GNS, THS); this brings RMC and VTG in line with it,
-with the same types and the same letters. It is not a new sentence, so it is one entry changed in
-`SUPPORTED` for each of the two, not a new group of #80.
+set a rule for the sentences it added (GLL, GNS, THS) with the same types and letters; this spec uses
+them for RMC and VTG too, but is **stricter**: GLL, GNS and THS keep `E`, `M` and `S` as typed modes
+and void only `N` and unknown letters, while RMC and VTG void `E`, `M` and `S` as well. Making the
+five agree is #108. It is not a new sentence, so it is one entry changed in `SUPPORTED` for each of
+the two, not a new group of #80.
 
 ## Scope
 
 Extends `ingest::nmea0183::parse`. It changes SPEC-0005 criteria 2, 6 and 16 only as far as the
 criteria below say, and SPEC-0005 carries a pointer to this spec. Everything else in SPEC-0005 and
 SPEC-0007 applies unchanged, in particular the rule of SPEC-0007 "Mode indicators": **data is used
-only when the sender says it is valid.** The mode letters are those of `PositionMode`: valid ones
-are `A` autonomous, `D` differential, `F` RTK float, `P` precise and `R` RTK integer; `E` estimated,
-`M` manual input, `S` simulator and `N` data not valid are not, and neither is any other letter
-(see Sources and Decisions).
+only when the sender says it is valid.** The mode letters are those of `PositionMode`. Here the ones
+that say the fix is live are `A` autonomous, `D` differential, `F` RTK float, `P` precise and `R`
+RTK integer; `E` estimated, `M` manual input, `S` simulator and `N` data not valid are not, and
+neither is any other letter. This is stricter than SPEC-0007, where `E`, `M` and `S` count as valid
+(Decisions 1, #108).
 
 Public type changes (the crate is not published; callers are the tests):
 
@@ -74,8 +77,12 @@ Examples are the RMC and VTG of SPEC-0005 with the extra fields appended
    unknown letters, so the five sentences now disagree (#108). RMC and
    VTG stay strict because a simulated or hand-typed position must never come out as a fix, and a
    receiver that follows the standard sends status `V` with these modes in any case, so only
-   self-contradicting sentences change. Cost if wrong: a dead-reckoned RMC with status `A` is
-   dropped; one criterion to relax. Making the five agree is a decision for the maintainer.
+   self-contradicting sentences change. Alternative: keep them as typed values, as GLL, GNS and THS
+   do. Trade-off: that keeps dead-reckoned positions, but a simulated fix then reaches the store as
+   data that every consumer must remember to check, and the store (#69) does not exist yet.
+   Recommendation: void, until #69 says what a mode means for the store. Cost if wrong: a
+   dead-reckoned RMC with status `A` is dropped; one criterion to relax. Making the five sentences
+   agree is a decision for the maintainer (#108).
 2. **An empty mode with status `A` is valid.** Receivers before NMEA 2.3 sent no mode;
    dropping a sentence for lacking one would lose every position from old equipment. An empty
    field is read the same way. Same as GLL.
@@ -85,7 +92,7 @@ Examples are the RMC and VTG of SPEC-0005 with the extra fields appended
 
 ## Sources
 
-Public references only (ADR-0026): the same as SPEC-0007, which lists them (gpsd's NMEA page for RMC
+Public references only (ADR-0026): those of SPEC-0007, which lists them (gpsd's NMEA page for RMC
 and VTG field layouts and the mode letters, Furuno and Simrad manuals for the rule that status is `V`
 for every mode but `A` and `D`, Trimble and Signal K for the mode letters of the newer positioning
 systems). Nothing new was read for this spec. The RMC navigation status is not described by any
@@ -111,10 +118,10 @@ request may add more.
 | --- | --- | --- |
 | 1 | `rmc_valid_modes_are_kept` | unit |
 | 2 | `rmc_void_when_mode_says_so`, `rmc_void_by_mode_reads_nothing_else` | unit |
-| 3 | `rmc_without_a_mode_is_valid`, `rmc_status_other_than_a_is_void` (existing) | unit |
-| 4 | `rmc_navigation_status`, `rmc_field_count` | unit |
+| 3 | `rmc_without_a_mode_is_valid`, `rmc_status_other_than_a_is_void` (existing), `rmc_void_when_mode_says_so` | unit |
+| 4 | `rmc_navigation_status`, `field_count_and_extensions` (existing, now with a thirteen-field RMC) | unit |
 | 5 | `vtg_valid_modes_are_kept`, `vtg_void_when_mode_says_so`, `vtg_without_a_mode_is_valid` | unit |
-| 6 | `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
+| 6 | `talker_independent` (with a full RMC), `never_panics_on_*` (now probing the mode and status fields), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
 | 7 | `vtg_mode_n_is_void`, `newer_version_extensions_are_ignored` (changed, said in the PR) | unit |
 
 ## Out of scope
