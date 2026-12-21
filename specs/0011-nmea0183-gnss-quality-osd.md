@@ -106,54 +106,63 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 
 Ordered by cost of changing later. If the maintainer does not answer, merging accepts them as written.
 
-1. **A GSA with fix mode 1 (no fix) is not void; the fix mode is a typed value.** Alternative: void the
-   whole sentence when the fix mode says there is no fix, as RMC does with status `V`. Trade-off:
+1. **Public type shapes.** `Gsa`, `Gst` and `Osd` and their enums (`GsaSelection`, `GsaFix`,
+   `OsdReference`) are public, and GSA's satellites are a `Vec<u16>` of the IDs present, not twelve
+   slots. Eight new public `Field` variants name what was wrong: `FixMode`, `Satellite`, `Dilution`,
+   `System`, `Deviation`, `Orientation`, `Set`, `Drift`. Alternatives: twelve optional slots that
+   keep the position of each field; reuse existing `Field` names. Trade-off: the sentence's slots
+   carry no meaning (receivers fill them from the left), and a list is what every consumer wants; a
+   slot array needs no allocation, which does not matter at a few sentences per second. An error that
+   names the field tells a user which value of which sentence was wrong; reusing `Speed` for a drift
+   would mislead. Recommendation: the list and the specific names. If wrong: a public type or an enum
+   variant changes, with every consumer (today only the tests; the store of #69 later). Making
+   `Field` and `ParseError` `#[non_exhaustive]` would limit that cost; it is a separate change.
+2. **The GSA system ID is kept as the number sent, not an enum.** Alternative: an enum of GPS,
+   GLONASS, Galileo, BeiDou, QZSS, NavIC. Trade-off: the sources agree on 1 to 4 but gpsd notes that
+   the same page also describes the field as a signal set, and receivers differ on 5 and 6; an enum
+   would commit to a mapping that may be wrong, and a number loses nothing. Recommendation: the
+   number, until a consumer needs the name. If wrong: add an enum and keep the number beside it,
+   which breaks nothing that reads the number.
+3. **A GSA with fix mode 1 (no fix) is not void; the fix mode is a typed value.** Alternative: void
+   the whole sentence when the fix mode says there is no fix, as RMC does with status `V`. Trade-off:
    GSA has no validity flag, only a fix mode, and the dilutions of a receiver that has lost its fix
    are still what the receiver reports (many send the last ones, or 99.99). Voiding would hide the
    fact that the receiver is alive and answering; keeping the value lets the store decide, and the
    store is where "this source has no fix" is combined with GGA, RMC and GLL (#69). The risk is a
    consumer that shows DOP as if it described a position. Recommendation: typed, not void, and the
-   type's documentation says to read the fix first. If wrong: one function and its tests.
-2. **The GSA system ID is kept as the number sent, not an enum.** Alternative: an enum of GPS,
-   GLONASS, Galileo, BeiDou, QZSS, NavIC. Trade-off: the sources agree on 1 to 4 but one of them
-   notes that the same page also describes the field as a signal set, and receivers differ on
-   5 and 6; an enum would commit to a mapping that may be wrong, and a number loses nothing.
-   Recommendation: the number, until a consumer needs the name. If wrong: add an enum and keep the
-   number beside it.
-3. **GSA satellites are a list of the IDs present, not twelve slots.** Alternative: twelve optional
-   slots that keep the position of each field. Trade-off: the sentence's slots carry no meaning
-   (receivers fill them from the left), and a list is what every consumer wants; a slot array needs
-   no allocation, which does not matter at a few sentences per second. Recommendation: the list. If
-   wrong: a type change in one place. **A number I chose:** an ID is at most 999. No source gives
-   a range; the standard's own numbering is two digits (1 to 96) and receivers add a third for the
-   later systems, so 999 is the widest that is still an ID. Larger is a corrupt field and is rejected,
-   not clamped. A named constant moves the limit.
+   type's documentation says to read the fix first. If wrong: one function and its tests; and until
+   it is changed, a consumer may have shown a stale dilution.
 4. **OSD: the status voids the heading only.** The status field is the heading status (the Furuno
    manuals call it "heading status"), and the sentence has no flag for the course, speed, set or
    drift. Alternative: void the whole sentence when it is not `A`, as ROT and RPM do. Trade-off: a
    gyro failure with a working log would then lose a good speed; reading the rest as usual keeps it,
    at the risk that a sender that flags its heading invalid also sends bad speeds, which the
    references and the cross-checks of #69 are for. Recommendation: the heading only, the same rule
-   as the two rudders of RSA (SPEC-0010 Decision 2). If wrong: one function.
-5. **OSD `S` (statute miles per hour) is accepted as a speed unit.** Only one manual lists it. Same
-   reasoning as MWV `S` (SPEC-0009 Decision 9): accepting costs one constant, rejecting loses real
-   sentences. If wrong: remove one arm.
-6. **GST has no validity and no upper bound on its values.** The sources give no status field and no
-   range. A deviation of 1000 m decodes. Alternative: a generous limit. Trade-off: a corrupt field that
-   passes the checksum is rare, and judging whether an error estimate is plausible is the store's job
-   (#69), which marks a value suspect rather than losing it. Recommendation: none here. If wrong: add
-   constants.
-7. **New public `Field` variants** `FixMode`, `Satellite`, `Dilution`, `System`, `Deviation`, `Orientation`, `Set`, `Drift`; the output
-   types `Gsa`, `Gst`, `Osd` and their enums are public. Alternative: reuse existing names. Trade-off:
-   an error that names the field tells a user which value of which sentence was wrong. Recommendation:
-   specific names. If wrong: renames. Making `Field` and `ParseError` `#[non_exhaustive]` would limit
-   that cost; it is a separate change.
+   as the two rudders of RSA (SPEC-0010 Decision 3). If wrong: one function.
+5. **Numbers I chose, and why.**
+   - **A satellite ID is at most 999.** No source gives a range; the standard's own numbering is two
+     digits (1 to 96) and receivers add a third for the later systems, so 999 is the widest that is
+     still an ID. Alternative: 0 to 99, which would drop the three-digit IDs some receivers send for
+     SBAS and QZSS, a real sentence lost for a corruption check that a checksum mostly does already.
+     Larger is a corrupt field and is rejected, not clamped. A named constant moves the limit.
+   - **The system ID is 0 to 255** (it must fit the byte the type uses; a real value is one digit).
+   - **GST has no upper bound on its values.** The sources give no status field and no range. A
+     deviation of 1000 m decodes. Alternative: a generous limit. Trade-off: a corrupt field that
+     passes the checksum is rare, and judging whether an error estimate is plausible is the store's
+     job (#69), which marks a value suspect rather than losing it; a limit would drop a real, bad
+     fix, which is the one a navigator most wants to see. Recommendation: none here. If wrong: add
+     constants.
+   - Recommendation: as chosen. If wrong: one named constant and one test each.
+6. **OSD `S` (statute miles per hour) is accepted as a speed unit.** Only one manual lists it.
+   Alternative: reject it as `InvalidUnit`. Same reasoning as MWV `S` (SPEC-0009 Decision 9):
+   accepting costs one constant, rejecting loses real sentences. If wrong: remove one arm.
 
 ## Sources
 
 Public references only (ADR-0026). Excerpts from web search results and one fetched page, not whole
-documents; the standards were not consulted, and no open-source parser's code was read, only its
-documentation.
+documents; the standards were not consulted. Nothing was copied from any project's code or tests, and
+no open-source parser's code was read for its logic; some search excerpts showed field-name comments
+from open-source files, which were used only to confirm field order, not as a source for a rule.
 
 - gpsd's NMEA reference (gpsd.gitlab.io/gpsd/NMEA.html): the layouts of GSA (selection mode `M`/`A`,
   fix mode 1 to 3, twelve satellite IDs with empty fields allowed, PDOP, HDOP, VDOP, the NMEA 4.11
@@ -169,13 +178,19 @@ documentation.
   system ID as the 18th from NMEA 4.11; GST field list and units (metres, orientation in degrees
   from true north).
 - Leica GR10 and Xsens documentation: GSA examples with empty satellite fields; GST layout.
-- **Not confirmed in a second source:** the OSD speed unit `S`; the GSA system ID values beyond 1 to 4
-  (gpsd only); the maximum satellite ID (Decision 3 is a choice). If a receiver disagrees, the
-  criterion changes before the code.
+- **Resting on one source, not confirmed in a second:**
+  - the OSD reference letters and their meaning, and the rule that the status is the heading's
+    only: the Furuno manuals (gpsd leaves the letters undefined);
+  - the OSD speed unit `S`: the FAR-28x7 manual only;
+  - the GSA system ID values beyond 1 to 4: gpsd only;
+  - the maximum satellite ID and the system ID limit: choices (Decision 5), not sources.
+  If a receiver disagrees, the criterion changes before the code.
 
 ## Design
 
-No UI. Results are checked as data.
+No UI. Results are checked as data. GSA's satellite list reuses one helper (`satellite_id`), and the
+OSD reference letters one (`osd_reference`); the speed and drift of OSD share the unit rule of the
+other speed fields.
 
 ## Budgets
 
