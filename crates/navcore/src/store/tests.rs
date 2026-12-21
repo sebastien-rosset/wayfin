@@ -311,6 +311,18 @@ fn a_time_from_the_future_is_ignored_or_never_fresh() {
     let all = held.sources(&sog(), secs(100));
     let only = all[0].reading.as_ref().expect("the reading is listed");
     assert_eq!(only.freshness, Freshness::Stale);
+    // The limit is exact: 10 s ahead of the latest tick is accepted, one nanosecond more is not.
+    let mut store = Store::new(Config::new());
+    store.tick(secs(5));
+    store.apply(secs(15), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.ignored(), 0);
+    store.apply(
+        Monotonic::from_nanos(15_000_000_001),
+        &sog(),
+        &source("B"),
+        number(1.0),
+    );
+    assert_eq!(store.ignored(), 1);
     // The distance is configurable, and zero means no report may be ahead of the latest tick.
     let mut store = Store::new(Config::new().with_max_future(Duration::ZERO));
     store.tick(secs(5));
