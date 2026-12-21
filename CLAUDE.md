@@ -74,8 +74,12 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   broad coverage (protocols, sentences, PGNs, chart products), a tracking issue lists what is left and
   stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
   number.
-- **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
-  `wit/`, `.claude/`, `.github/`.
+- **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`, `wit/`,
+  the hooks and their configuration (`.claude/hooks/`, `.claude/settings.json`) and the files that
+  gate merging (`.github/CODEOWNERS`, `.github/workflows/ci.yml`, `.github/workflows/pr-rules.yml`).
+  Every other file, including the other workflows, `dependabot.yml`, the PR template, agents and
+  skills, you change in an ordinary pull request. CODEOWNERS still requires the maintainer's review
+  of every pull request.
 
 ## Commands
 
