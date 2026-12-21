@@ -35,6 +35,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks |
 | [0025](0025-test-quality-goals.md) | Test quality goals: mutation score gate, line coverage floor |
 | [0026](0026-nmea-definition-sources.md) | Where NMEA 0183 and NMEA 2000 definitions come from |
+| [0027](0027-snapshot-cell.md) | How readers get the store's snapshot: a bounded-hold lock, not "no locks" |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
