@@ -7,14 +7,20 @@
    the author thinks it is complete, merged when the maintainer approves it. The maintainer can
    request changes on a ready pull request, and the author iterates until it merges. Work starts
    from a merged spec.
-2. **Tests first.** Write failing tests that encode the acceptance criteria. Open them for review.
-3. **Approve the tests.** The maintainer reviews the pull request and may request changes; merging
-   it is the approval. Tests are not frozen afterwards: they are refactored with the code and change
-   with the spec. A pull request that changes a test that already existed says why in its description
-   (CI lists them for the reviewer). A test is never changed to make code or CI pass.
-4. **Implement** until the tests pass, then refactor. Implementation finds cases the spec missed;
-   add tests for them as you go, in the same pull request, with the matching criterion in the spec.
-5. **Review** against the spec, the decision records and the definition of done.
+2. **Red.** Write failing tests that encode the acceptance criteria, commit them on their own and
+   open the pull request as a draft. CI is expected to fail; the draft keeps it from merging.
+3. **Pause if needed.** If the description has decisions for the maintainer, the author waits for an
+   answer; otherwise the author carries on and the maintainer can review the draft at any time. The
+   maintainer may request changes to the tests or the code. Approval is the pull request's state
+   (ready, merged) or the maintainer's reply, never an edit to the content.
+4. **Green.** Implement in the same pull request until the tests pass and CI is green, then refactor.
+   Implementation finds cases the spec missed; add tests for them as you go, with the matching
+   criterion in the spec. Tests are not frozen: they are refactored with the code and change with the
+   spec. A change to a test that already existed says why in the description (CI lists them for the
+   reviewer). A test is never changed to make code or CI pass.
+5. **Ready and merged.** The author marks the pull request ready when CI is green and the change is
+   reviewed against the spec, the decision records and the definition of done. A pull request that
+   fails CI is never marked ready or merged.
 
 Decisions that change architecture, dependencies, interfaces or the charter need a decision record
 (`adr/`, see `adr/0000-template.md`). Small pull requests, one spec item each.
