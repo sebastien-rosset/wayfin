@@ -47,6 +47,8 @@ Survey (2001), NOAA Electronic Navigational Charts (ENC), doi:10.25923/jyyk-j845
   has Everett's range (about 3.1 m) although NOAA names Friday Harbor as its control station;
   Friday Harbor's range is about 1 m smaller. Anacortes (north end) has predictions but no datums of its
   own (it is a subordinate station of Port Townsend, 9444900) and its predicted highs average about 2.3 m
-  above MLLW. Which station gives the water level at which bridge is a choice for the R4 test, to be made
+  above MLLW. Its mean high water above MLLW is the Port Townsend one times the 0.96 height ratio in
+  `9448794-anacortes-wa-tidepredoffsets.json`: 0.96 x (3.414 - 1.025) = 2.29 m, which agrees with the
+  predicted highs to 0.02 m. That is why Port Townsend's datums are in `tides/`. Which station gives the water level at which bridge is a choice for the R4 test, to be made
   in the R4 implementation; the data above only rules out using Friday Harbor's datums with Everett's
   predictions, or the reverse.
