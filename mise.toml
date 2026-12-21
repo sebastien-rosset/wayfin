@@ -47,6 +47,14 @@ run = "sh tools/check-unsafe.sh"
 description = "The working project name stays in its allowed places"
 run = "sh tools/check-name.sh"
 
+[tasks."data:verify"]
+description = "Committed third-party data matches third-party-data/sources.json (offline)"
+run = "python3 tools/fetch_third_party_data.py verify"
+
+[tasks."data:snapshot-dry-run"]
+description = "Download NOAA's catalogue and cells to a temp folder and report what a snapshot would keep"
+run = "python3 tools/fetch_third_party_data.py snapshot --dry-run"
+
 [tasks.deny]
 description = "Licences and advisories for the workspace and the fuzz packages (ADR-0023)"
 run = [
@@ -64,6 +72,7 @@ run = [
   { task = "tools-test" },
   { task = "unsafe" },
   { task = "name" },
+  { task = "data:verify" },
 ]
 
 [tasks.check]
