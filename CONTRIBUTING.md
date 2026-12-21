@@ -30,6 +30,11 @@ Contributions are accepted under the [Developer Certificate of Origin](https://d
 Sign every commit: `git commit -s`. By signing you certify you wrote the change or have the right
 to submit it under the project licence (MPL-2.0).
 
+The pull request rules check (`tools/check-pr.py`) fails a pull request that has a commit without a
+`Signed-off-by:` line matching the author's or the committer's email. Merge commits and commits by
+GitHub bots (Dependabot) are exempt. To fix: `git rebase --signoff origin/main`, then push with
+`--force-with-lease`.
+
 ## Clean-room rule
 
 Do not copy code from OpenCPN or other GPL projects. Use standards (IHO, NMEA, IEC) and public
