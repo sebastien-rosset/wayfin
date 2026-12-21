@@ -65,13 +65,14 @@ the usual `$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W` an
    makes the position absent.
 5. **Given** a GGA, **then** the quality indicator is decoded (0 no fix, 1 GPS, 2 differential,
    4 RTK fixed, 5 RTK float, 6 estimated, 7 manual, 8 simulation; any other value is kept as
-   `Other(n)`); with quality 0 the position is absent; satellites, HDOP, altitude and geoid
+   `Other(n)`); with quality 0 the position is absent and its fields are not read; satellites, HDOP, altitude and geoid
    separation are decoded with their units checked (`M` only; any other unit is an error).
 6. **Given** a VTG, **then** true and magnetic course and speed are decoded; speed comes from the
    knots field when present, else from the km/h field (1 km/h is exactly 1/3.6 m/s); when both are
    present and differ by more than 0.1 kn, the sentence is rejected as inconsistent; a mode
    indicator `N` (data not valid) returns it as void.
-7. **Given** an HDT, **then** the heading is in [0, 2π) rad; a value of 360.0° is normalised to 0.
+7. **Given** an HDT, **then** the heading is in [0, 2π) rad; a value of 360.0° is normalised to 0,
+   and so is a course of 360.0° in RMC and VTG.
 8. **Given** a DPT, **then** depth below the transducer and the offset are decoded in metres;
    **given** a DBT, **then** the metres field is used, else feet (exactly 0.3048 m) or fathoms
    (exactly 1.8288 m); a negative depth is rejected.
@@ -98,6 +99,21 @@ the usual `$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W` an
     in the test corpus, and that `parse` handles every entry; adding a sentence to the table without
     tests fails the build.
 
+16. **Given** an RMC whose status is anything but `A` (`V`, empty, lower-case or unknown), **then**
+    it is void, as in criterion 2: data is used only when the sender says it is valid.
+17. **Given** a GGA quality indicator or satellite count that is not a whole number (a sign, a
+    fraction, an exponent), **then** it is rejected as not a number; **given** one above 255, **then**
+    it is rejected as out of range, never saturated; **given** a negative HDOP or a magnetic
+    variation outside 0 to 180° or without an `E` or `W`, **then** the sentence is rejected.
+18. **Given** a unit or reference letter (GGA `M`; VTG `T`, `M`, `N`, `K`; HDT `T`; DBT `f`, `M`,
+    `F`), **then** a letter that is present must be the expected one, and a missing letter is an
+    error only when the value it belongs to is present. A void VTG is not read.
+19. **Given** a time field, **then** it is `hhmmss` with an optional fraction of digits, the hour
+    below 24 and the minute and second below 60, and no exponent or sign; **given** an address,
+    **then** it is upper-case letters and digits, at least five characters for a standard sentence
+    (a two-letter talker and a type) and `P` and a manufacturer code of at least three characters for
+    a proprietary one. Otherwise the sentence is rejected (`InvalidTime`, `InvalidAddress`).
+
 ## Design
 
 No UI. Results are checked as data.
@@ -120,15 +136,19 @@ a new cargo-fuzz package (ADR-0023).
 | 4 | `empty_fields_are_absent_not_zero` | unit |
 | 5 | `gga_quality_and_units`, `gga_no_fix_has_no_position` | unit |
 | 6 | `vtg_speed_source_and_consistency`, `vtg_mode_n_is_void` | unit |
-| 7 | `hdt_range_and_360` | unit |
+| 7 | `hdt_range_and_360`, `a_course_of_360_degrees_is_normalised_to_zero` | unit |
 | 8 | `dpt_offset`, `dbt_unit_preference`, `negative_depth_rejected` | unit |
 | 9 | `out_of_range_and_non_finite_numbers_rejected` | unit / property |
 | 10 | `unsupported_and_proprietary_sentences` | unit |
 | 11 | `talker_independent` | unit |
 | 12 | `field_count_and_extensions` | unit |
-| 13 | `never_panics_on_short_inputs`, `never_panics_on_arbitrary_fields`, `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | exhaustive / property / fuzz |
+| 13 | `never_panics_on_short_bodies`, `never_panics_on_any_short_field`, `never_panics_on_any_field_layout`, `never_panics_on_arbitrary_fields`, `never_panics_on_any_text`, `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | exhaustive / property / fuzz |
 | 14 | `rmc_date_two_digit_year`, `rmc_impossible_date_rejected` | unit |
-| 15 | `every_supported_sentence_has_examples` | unit |
+| 15 | `every_supported_sentence_has_examples`, `field_probes_cover_every_supported_sentence` | unit |
+| 16 | `rmc_status_other_than_a_is_void` | unit |
+| 17 | `gga_whole_number_fields_and_hdop`, `magnetic_variation_is_zero_to_180_with_a_hemisphere`, `gga_no_fix_does_not_read_the_position_fields` | unit |
+| 18 | `gga_unit_letter_is_checked_even_when_the_value_is_empty`, `unit_letters_are_checked_when_the_value_is_present` | unit |
+| 19 | `rmc_impossible_time_rejected`, `time_is_plain_digits`, `short_addresses_are_rejected`, `addresses_are_upper_case_letters_and_digits`, `proprietary_addresses_need_a_manufacturer_code` | unit |
 
 ## Out of scope
 
