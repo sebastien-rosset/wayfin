@@ -71,7 +71,7 @@ Examples are the RMC and VTG of SPEC-0005 with the extra fields appended
 1. **`E`, `M` and `S` make an RMC or VTG void.** #101 proposed keeping them as typed values.
    *Correction made when implementing:* the first version of this decision said SPEC-0007 voids them
    for GLL, GNS and THS. It does not: those keep `E`, `M` and `S` as typed modes and void only `N` and
-   unknown letters, so the five sentences now disagree (tracked in an issue, `deferred`). RMC and
+   unknown letters, so the five sentences now disagree (#108). RMC and
    VTG stay strict because a simulated or hand-typed position must never come out as a fix, and a
    receiver that follows the standard sends status `V` with these modes in any case, so only
    self-contradicting sentences change. Cost if wrong: a dead-reckoned RMC with status `A` is
