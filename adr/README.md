@@ -19,17 +19,17 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0011](0011-portrayal-engine.md) | One portrayal engine for S-57 and S-101 | Proposed |
 | [0012](0012-gpu-layer-wgpu.md) | GPU layer: wgpu | Proposed |
 | [0013](0013-data-model-signal-k.md) | Internal data model: Signal K paths, SI units | Proposed |
-| [0014](0014-pure-core-crates.md) | Core crates are pure: no UI, windowing, GPU or browser code | Proposed |
-| [0015](0015-performance-model.md) | One performance model for polars, targets and routing | Proposed |
-| [0016](0016-history-store.md) | History store, raw recording and high-rate data | Proposed |
-| [0017](0017-conditional-safety-settings.md) | Safety settings that change with conditions | Proposed |
-| [0018](0018-routing-problem-model.md) | Routing problem model | Proposed |
-| [0019](0019-s100-gridded-import.md) | Importing S-102, S-104 and S-111 (HDF5) | Proposed |
-| [0020](0020-multiscale-routing.md) | Multi-scale routing from dock to dock | Proposed |
-| [0021](0021-routing-profiles.md) | Named routing profiles | Proposed |
-| [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Proposed |
-| [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Proposed |
-| [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks | Proposed |
+| [0014](0014-pure-core-crates.md) | Core crates are pure: no UI, windowing, GPU or browser code | Accepted |
+| [0015](0015-performance-model.md) | One performance model for polars, targets and routing | Accepted |
+| [0016](0016-history-store.md) | History store, raw recording and high-rate data | Accepted |
+| [0017](0017-conditional-safety-settings.md) | Safety settings that change with conditions | Accepted |
+| [0018](0018-routing-problem-model.md) | Routing problem model | Accepted |
+| [0019](0019-s100-gridded-import.md) | Importing S-102, S-104 and S-111 (HDF5) | Accepted |
+| [0020](0020-multiscale-routing.md) | Multi-scale routing from dock to dock | Accepted |
+| [0021](0021-routing-profiles.md) | Named routing profiles | Accepted |
+| [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Accepted |
+| [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Accepted |
+| [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks | Accepted |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
