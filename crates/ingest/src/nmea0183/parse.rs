@@ -540,6 +540,109 @@ pub struct Dbs {
     pub depth: Option<f64>,
 }
 
+/// How a GNSS receiver picked its fix mode (GSA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GsaSelection {
+    /// Forced to 2D or 3D by the operator (`M`).
+    Manual,
+    /// Chosen by the receiver (`A`).
+    Automatic,
+}
+
+/// The fix mode of a GSA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GsaFix {
+    /// No fix (1).
+    NoFix,
+    /// A two-dimensional fix (2).
+    Fix2d,
+    /// A three-dimensional fix (3).
+    Fix3d,
+}
+
+/// Dilution of precision and the satellites used (SPEC-0011).
+///
+/// A GSA has no validity flag, only a fix mode: read [`Gsa::fix`] before using the dilutions, which
+/// describe a position only when there is a fix.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gsa {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Manual or automatic selection of the fix mode.
+    pub selection: Option<GsaSelection>,
+    /// The fix mode.
+    pub fix: Option<GsaFix>,
+    /// The IDs of the satellites used, in the order sent, without the empty slots.
+    pub satellites: Vec<u16>,
+    /// Position dilution of precision.
+    pub pdop: Option<f64>,
+    /// Horizontal dilution of precision.
+    pub hdop: Option<f64>,
+    /// Vertical dilution of precision.
+    pub vdop: Option<f64>,
+    /// The GNSS system ID of NMEA 4.11, as the number sent.
+    pub system_id: Option<u8>,
+}
+
+/// Pseudorange error statistics (SPEC-0011).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gst {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time of the fix the statistics belong to.
+    pub time: Option<UtcTime>,
+    /// RMS of the standard deviation of the range inputs, metres.
+    pub rms: Option<f64>,
+    /// Standard deviation of the semi-major axis of the error ellipse, metres.
+    pub semi_major: Option<f64>,
+    /// Standard deviation of the semi-minor axis of the error ellipse, metres.
+    pub semi_minor: Option<f64>,
+    /// Orientation of the semi-major axis, from true north, in [0, 2π).
+    pub orientation: Option<Angle>,
+    /// Standard deviation of the latitude error, metres.
+    pub latitude_deviation: Option<f64>,
+    /// Standard deviation of the longitude error, metres.
+    pub longitude_deviation: Option<f64>,
+    /// Standard deviation of the altitude error, metres.
+    pub altitude_deviation: Option<f64>,
+}
+
+/// What an OSD course or speed is referenced to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsdReference {
+    /// Bottom tracking log (`B`).
+    BottomTrack,
+    /// Manually entered (`M`).
+    Manual,
+    /// Water referenced (`W`).
+    Water,
+    /// Radar tracking of a fixed target (`R`).
+    Radar,
+    /// Positioning system ground reference (`P`).
+    PositioningSystem,
+}
+
+/// Own ship data (SPEC-0011). The status applies to the heading only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Osd {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading, true, in [0, 2π); `None` if absent or its status is not `A`.
+    pub heading: Option<Angle>,
+    /// Vessel course, true, in [0, 2π).
+    pub course: Option<Angle>,
+    /// What the course is referenced to.
+    pub course_reference: Option<OsdReference>,
+    /// Vessel speed in metres per second.
+    pub speed: Option<f64>,
+    /// What the speed is referenced to.
+    pub speed_reference: Option<OsdReference>,
+    /// Set (direction of the current), true, in [0, 2π).
+    pub set: Option<Angle>,
+    /// Drift (speed of the current) in metres per second.
+    pub drift: Option<f64>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -601,6 +704,12 @@ pub enum Sentence {
     Dbk(Dbk),
     /// DBS.
     Dbs(Dbs),
+    /// GSA.
+    Gsa(Gsa),
+    /// GST.
+    Gst(Gst),
+    /// OSD.
+    Osd(Osd),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -632,6 +741,9 @@ impl Sentence {
             Sentence::Vlw(_) => "VLW",
             Sentence::Dbk(_) => "DBK",
             Sentence::Dbs(_) => "DBS",
+            Sentence::Gsa(_) => "GSA",
+            Sentence::Gst(_) => "GST",
+            Sentence::Osd(_) => "OSD",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -662,6 +774,9 @@ impl Sentence {
             Sentence::Vlw(x) => x.talker.as_str(),
             Sentence::Dbk(x) => x.talker.as_str(),
             Sentence::Dbs(x) => x.talker.as_str(),
+            Sentence::Gsa(x) => x.talker.as_str(),
+            Sentence::Gst(x) => x.talker.as_str(),
+            Sentence::Osd(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -736,6 +851,22 @@ pub enum Field {
     Pitch,
     /// Distance travelled.
     Distance,
+    /// GSA fix mode.
+    FixMode,
+    /// GSA satellite ID.
+    Satellite,
+    /// Dilution of precision.
+    Dilution,
+    /// GSA GNSS system ID.
+    System,
+    /// A GST standard deviation.
+    Deviation,
+    /// GST error ellipse orientation.
+    Orientation,
+    /// OSD set.
+    Set,
+    /// OSD drift.
+    Drift,
     /// Age of differential data.
     DifferentialAge,
     /// Differential reference station ID.
@@ -995,6 +1126,46 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 6,
         max_fields: 6,
         decode: decode_dbs,
+    },
+    // SPEC-0011 group 4.
+    SupportedSentence {
+        sentence_type: "GSA",
+        absent_cases: &["selection", "fix", "pdop", "hdop", "vdop", "system_id"],
+        // Seventeen fields; the GNSS system ID (NMEA 4.11) is optional.
+        min_fields: 17,
+        max_fields: 18,
+        decode: decode_gsa,
+    },
+    SupportedSentence {
+        sentence_type: "GST",
+        absent_cases: &[
+            "time",
+            "rms",
+            "semi_major",
+            "semi_minor",
+            "orientation",
+            "latitude_deviation",
+            "longitude_deviation",
+            "altitude_deviation",
+        ],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_gst,
+    },
+    SupportedSentence {
+        sentence_type: "OSD",
+        absent_cases: &[
+            "heading",
+            "course",
+            "course_reference",
+            "speed",
+            "speed_reference",
+            "set",
+            "drift",
+        ],
+        min_fields: 9,
+        max_fields: 9,
+        decode: decode_osd,
     },
 ];
 
@@ -2051,6 +2222,53 @@ fn decode_dbk(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 fn decode_dbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let depth = depth_in_three_units(f)?;
     Ok(Sentence::Dbs(Dbs { talker, depth }))
+}
+
+// --- SPEC-0011 decoders -----------------------------------------------------------------------
+//
+// Red phase: these return empty results so the tests compile and fail on what they check.
+
+fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Gsa(Gsa {
+        talker,
+        selection: None,
+        fix: None,
+        satellites: Vec::new(),
+        pdop: None,
+        hdop: None,
+        vdop: None,
+        system_id: None,
+    }))
+}
+
+fn decode_gst(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Gst(Gst {
+        talker,
+        time: None,
+        rms: None,
+        semi_major: None,
+        semi_minor: None,
+        orientation: None,
+        latitude_deviation: None,
+        longitude_deviation: None,
+        altitude_deviation: None,
+    }))
+}
+
+fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let _ = f;
+    Ok(Sentence::Osd(Osd {
+        talker,
+        heading: None,
+        course: None,
+        course_reference: None,
+        speed: None,
+        speed_reference: None,
+        set: None,
+        drift: None,
+    }))
 }
 
 #[cfg(test)]
