@@ -1,9 +1,9 @@
 name: Third-party data
 
-# Checks the committed third-party data against third-party-data/sources.json, and downloads the live
-# sources (NOAA charts and tide predictions) on a runner. GitHub runners reach NOAA; nothing from NOAA
-# is committed (third-party-data/noaa/README.md). The result is kept as an artifact for the nightly
-# tests. SHOM has no download, so it is not here (issue #38).
+# Checks the committed third-party data against third-party-data/sources.json, and makes the NOAA
+# snapshots. GitHub runners reach NOAA, so the snapshot is made here: run this workflow by hand
+# ("Run workflow") and it pushes a branch with the new files for review. NOAA's terms are summarised in
+# third-party-data/noaa/README.md. SHOM has no download, so it is not here (issue #38).
 
 on:
   pull_request:
@@ -11,9 +11,12 @@ on:
       - "tools/fetch_third_party_data.py"
       - "third-party-data/**"
       - ".github/workflows/third-party-data.yml"
-  schedule:
-    - cron: "47 6 * * *"      # before the nightly job at 07:17 UTC
   workflow_dispatch:
+    inputs:
+      ids:
+        description: "Snapshot ids, space separated (empty means all)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -26,32 +29,36 @@ jobs:
       - name: Committed folders match the manifest
         run: python3 tools/fetch_third_party_data.py verify
 
-  fetch-live:
+  # On a pull request: show which cells and how many bytes the snapshot would take, write nothing.
+  snapshot-dry-run:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Download NOAA ENC cells and tide predictions
-        run: python3 tools/fetch_third_party_data.py fetch --live-only
-      - name: What was fetched
+      - name: What a snapshot would select
         run: |
-          {
-            echo "## Live third-party data"
-            for f in third-party-data/.cache/*/FETCHED.json; do
-              python3 - "$f" <<'PY'
-          import json, sys
-          r = json.load(open(sys.argv[1]))
-          print(f"### {r['id']} ({r['fetched_utc']})")
-          print("| File | Bytes | Last-Modified | SHA-256 |\n| --- | --- | --- | --- |")
-          for x in r["files"]:
-              print(f"| {x['url']} | {x['bytes']} | {x['last_modified'] or ''} | `{x['sha256'][:16]}` |")
-          PY
-            done
-            du -sh third-party-data/.cache/*
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: noaa-data
-          path: third-party-data/.cache
-          include-hidden-files: true      # the folder name starts with a dot
-          retention-days: 3
+          python3 tools/fetch_third_party_data.py snapshot --dry-run | tee dry-run.txt
+          { echo '## Snapshot dry run'; echo '```'; cat dry-run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # By hand: download, select, and push a branch to review. Open the pull request from that branch.
+  snapshot:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Snapshot
+        run: python3 tools/fetch_third_party_data.py snapshot ${{ inputs.ids }}
+      - name: Push a branch with the result
+        run: |
+          branch="snapshot/third-party-data-$(date -u +%Y%m%d-%H%M)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add third-party-data
+          git commit -s -m "Third-party data snapshot $(date -u +%Y-%m-%d)" -m "Made by the third-party-data workflow. See FETCHED.json in each folder for editions and hashes."
+          git push origin "$branch"
+          echo "Pushed branch $branch. Open a pull request from it." >> "$GITHUB_STEP_SUMMARY"
