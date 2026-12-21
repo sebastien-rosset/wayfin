@@ -6,12 +6,16 @@ protected_reason() {
   case "$rel" in
     CHARTER.md|goals/budgets.toml) echo "charter and budgets"; return ;;
     wit/*) echo "plugin interface contract"; return ;;
-    .claude/*|.github/*) echo "tooling and CI configuration"; return ;;
+    .claude/settings.json|.claude/hooks/*) echo "hooks and their configuration"; return ;;
+    .github/CODEOWNERS|.github/workflows/ci.yml|.github/workflows/pr-rules.yml)
+      echo "review and CI gates"; return ;;
   esac
 }
 
 # protected_patterns ROOT prints literal paths and patterns, one per line, for the Bash check.
 protected_patterns() {
   root=$1
-  printf '%s\n' CHARTER.md goals/budgets.toml wit/ .claude/ .github/
+  printf '%s\n' CHARTER.md goals/budgets.toml wit/ \
+    .claude/settings.json .claude/hooks/ \
+    .github/CODEOWNERS .github/workflows/ci.yml .github/workflows/pr-rules.yml
 }
