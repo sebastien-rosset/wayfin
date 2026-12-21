@@ -8,6 +8,9 @@
 //! Nothing here reads the wall clock, opens a file or a socket, or knows a sentence: time is passed
 //! in as [`Monotonic`] instants (see [`Clock`]), so a recorded session replays to the same result.
 
+// Indexing can panic; this module goes through `get`, `get_mut` and iterators (criterion 17).
+#![deny(clippy::indexing_slicing)]
+
 mod cell;
 mod clock;
 
@@ -190,6 +193,7 @@ pub struct Config {
     publish_interval: Duration,
     default_timeout: Duration,
     default_failback: Duration,
+    max_future: Duration,
     paths: HashMap<Key, PathConfig>,
 }
 
@@ -200,6 +204,7 @@ impl Config {
             publish_interval: Duration::from_millis(50),
             default_timeout: Duration::from_secs(5),
             default_failback: Duration::from_secs(5),
+            max_future: Duration::from_secs(10),
             paths: HashMap::new(),
         }
     }
@@ -225,6 +230,14 @@ impl Config {
     /// The failback time of every key without its own.
     pub fn with_default_failback(mut self, failback: Duration) -> Self {
         self.default_failback = failback;
+        self
+    }
+
+    /// How far ahead of the store's latest tick a report's time may be (default 10 s). A report
+    /// further ahead is ignored and counted, and a value received further ahead of the reader's
+    /// `now` is never fresh: a corrupted or replayed timestamp must not keep a dead source alive.
+    pub fn with_max_future(mut self, max_future: Duration) -> Self {
+        self.max_future = max_future;
         self
     }
 
@@ -278,7 +291,9 @@ pub enum SourceHealth {
     NoValidData,
 }
 
-/// One source's last word on a key, selected or not.
+/// One source's last word on a key, selected or not. A source that said "no valid data" keeps its
+/// earlier reading here, which can still say `Fresh` for a while: look at `health` and `selected`
+/// before showing it as a value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SourceReading {
     /// The source.
@@ -298,6 +313,14 @@ struct Sample {
     received: Monotonic,
 }
 
+impl Sample {
+    /// Fresh at `now`: not older than `timeout`, and not received more than `max_future` after
+    /// `now` (a time from the future is a bad clock, not a recent value).
+    fn is_fresh(&self, now: Monotonic, timeout: Duration, max_future: Duration) -> bool {
+        self.received <= now.plus(max_future) && now.since(self.received) <= timeout
+    }
+}
+
 #[derive(Debug, Clone)]
 struct SourceState {
     id: SourceId,
@@ -310,6 +333,7 @@ struct SourceState {
 #[derive(Debug, Clone)]
 struct PathState {
     timeout: Duration,
+    max_future: Duration,
     sources: Vec<SourceState>,
     selected: Option<usize>,
 }
@@ -324,7 +348,7 @@ impl PathState {
             source: source.id.clone(),
             received: sample.received,
             age,
-            freshness: if age <= self.timeout {
+            freshness: if sample.is_fresh(now, self.timeout, self.max_future) {
                 Freshness::Fresh
             } else {
                 Freshness::Stale
@@ -458,12 +482,7 @@ impl Entry {
     }
 
     fn usable(&self, index: usize, now: Monotonic) -> bool {
-        self.shared.sources.get(index).is_some_and(|source| {
-            source.health == SourceHealth::Good
-                && source
-                    .sample
-                    .is_some_and(|sample| now.since(sample.received) <= self.shared.timeout)
-        })
+        source_usable(&self.shared, index, now)
     }
 }
 
@@ -478,6 +497,7 @@ pub struct Store {
     sequence: u64,
     last_publish: Option<Monotonic>,
     last_tick: Monotonic,
+    ticked: bool,
     dirty: bool,
     events: Vec<SourceChanged>,
     ignored: u64,
@@ -493,6 +513,7 @@ impl Store {
             sequence: 0,
             last_publish: None,
             last_tick: Monotonic::ZERO,
+            ticked: false,
             dirty: false,
             events: Vec::new(),
             ignored: 0,
@@ -514,14 +535,20 @@ impl Store {
         std::mem::take(&mut self.events)
     }
 
-    /// Applies one report that arrived at `at`. A report older than the source's previous one is
-    /// ignored and counted. Nothing is selected or published until the next [`Store::tick`].
+    /// Applies one report that arrived at `at`. A report older than the source's previous one, or
+    /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
+    /// Nothing is selected or published until the next [`Store::tick`].
     pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
+        if self.ticked && at > self.last_tick.plus(self.config.max_future) {
+            self.ignored = self.ignored.saturating_add(1);
+            return;
+        }
         let entry = self.entries.entry(key.clone()).or_insert_with(|| {
             let path_config = self.config.paths.get(key);
             Entry {
                 shared: Arc::new(PathState {
                     timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
+                    max_future: self.config.max_future,
                     sources: Vec::new(),
                     selected: None,
                 }),
@@ -538,11 +565,16 @@ impl Store {
             .iter()
             .position(|known| known.id == *source);
         if let Some(index) = position
-            && at < entry.shared.sources[index].last_arrival
+            && entry
+                .shared
+                .sources
+                .get(index)
+                .is_some_and(|known| at < known.last_arrival)
         {
             self.ignored = self.ignored.saturating_add(1);
             return;
         }
+        let timeout = entry.shared.timeout;
         let path = Arc::make_mut(&mut entry.shared);
         let index = position.unwrap_or_else(|| {
             path.sources.push(SourceState {
@@ -552,9 +584,17 @@ impl Store {
                 last_arrival: at,
             });
             entry.usable_since.push(None);
-            path.sources.len() - 1
+            path.sources.len().saturating_sub(1)
         });
-        let state = &mut path.sources[index];
+        let Some(state) = path.sources.get_mut(index) else {
+            return;
+        };
+        // A source that went quiet for longer than the timeout, or said it has no data, is no
+        // longer "continuously usable", even if no tick saw the gap.
+        let broken = at.since(state.last_arrival) > timeout || report == Report::NoValidData;
+        if broken && let Some(since) = entry.usable_since.get_mut(index) {
+            *since = None;
+        }
         state.last_arrival = at;
         match report {
             Report::Value { value, quality } => {
@@ -580,6 +620,7 @@ impl Store {
             return false;
         }
         self.last_tick = now;
+        self.ticked = true;
         let mut events = Vec::new();
         for (key, entry) in &mut self.entries {
             if let Some(change) = select(entry, now) {
@@ -631,6 +672,16 @@ impl Store {
     }
 }
 
+/// Whether a source's last report is a value that is fresh at `now`.
+fn source_usable(path: &PathState, index: usize, now: Monotonic) -> bool {
+    path.sources.get(index).is_some_and(|source| {
+        source.health == SourceHealth::Good
+            && source
+                .sample
+                .is_some_and(|sample| sample.is_fresh(now, path.timeout, path.max_future))
+    })
+}
+
 struct Change {
     to: Option<usize>,
     reason: ChangeReason,
@@ -640,9 +691,9 @@ struct Change {
 /// Returns a change if the selection must move.
 fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
     let count = entry.shared.sources.len();
-    for index in 0..count {
-        let usable = entry.usable(index, now);
-        let since = &mut entry.usable_since[index];
+    // No allocation here: this runs for every key on every tick.
+    for (index, since) in entry.usable_since.iter_mut().enumerate() {
+        let usable = source_usable(&entry.shared, index, now);
         *since = if usable { since.or(Some(now)) } else { None };
     }
     // The usable source with the best rank.
@@ -665,8 +716,12 @@ fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
             Some(Change { to: best, reason })
         }
         (Some(current), Some(best)) if best != current => {
-            let steady =
-                entry.usable_since[best].is_some_and(|since| now.since(since) >= entry.failback);
+            let steady = entry
+                .usable_since
+                .get(best)
+                .copied()
+                .flatten()
+                .is_some_and(|since| now.since(since) >= entry.failback);
             steady.then_some(Change {
                 to: Some(best),
                 reason: ChangeReason::Failback,

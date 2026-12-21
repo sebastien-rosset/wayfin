@@ -4,7 +4,9 @@
 //! 60 Hz; one writer applying 3000 reports per second and ticking at 20 Hz. It reports the 99th
 //! percentile of `SnapshotCell::load`, the mean time of `apply` per report and the time of a publish
 //! (a tick that publishes) against the proposed budgets in `goals/budgets.toml`, and enforces
-//! nothing. Run with `cargo bench -p navcore --bench store [seconds]`; the default is 5 seconds.
+//! nothing. Run with `cargo bench -p navcore --bench store -- [seconds] [stress]`; the default is 5 seconds. With
+//! `stress` the readers load in a tight loop, to see contention on the lock; the budgets are for the
+//! reference load without it.
 //!
 //! This is the one place in the crate that reads the real clock to measure, which is the point of it.
 #![allow(
@@ -44,10 +46,15 @@ fn verdict(value: f64, budget: f64) -> &'static str {
 
 fn main() {
     // `cargo bench` passes `--bench`; the only argument that matters is a number of seconds.
-    let seconds = std::env::args()
+    let arguments: Vec<String> = std::env::args().collect();
+    let seconds = arguments
+        .iter()
         .filter_map(|argument| argument.parse::<u64>().ok())
         .next()
         .unwrap_or(5);
+    // `stress`: readers load in a tight loop instead of at 60 Hz, so the lock is contended and a
+    // reader that waits for the writer shows up in the 99th percentile of `load`.
+    let stress = arguments.iter().any(|argument| argument == "stress");
     let keys: Vec<Key> = (0..KEYS)
         .map(|n| Key::own(&format!("bench.key{n}")).expect("a valid path"))
         .collect();
@@ -63,8 +70,7 @@ fn main() {
 
     let done = AtomicBool::new(false);
     let mut load_us: Vec<f64> = Vec::new();
-    let mut apply_total = Duration::ZERO;
-    let mut applied = 0u64;
+    let mut apply_us: Vec<f64> = Vec::new();
     let mut publish_us: Vec<f64> = Vec::new();
 
     std::thread::scope(|scope| {
@@ -81,7 +87,9 @@ fn main() {
                         for key in keys.iter().skip(reader).step_by(KEYS / 20) {
                             std::hint::black_box(held.get(key, now));
                         }
-                        std::thread::sleep(Duration::from_micros(1_000_000 / READER_HZ));
+                        if !stress {
+                            std::thread::sleep(Duration::from_micros(1_000_000 / READER_HZ));
+                        }
                     }
                     samples
                 })
@@ -99,8 +107,7 @@ fn main() {
                 let at = clock.now();
                 let start = Instant::now();
                 store.apply(at, key, &source, Report::good(Value::Number(sent as f64)));
-                apply_total += start.elapsed();
-                applied += 1;
+                apply_us.push(start.elapsed().as_nanos() as f64 / 1000.0);
                 sent += 1;
             }
             if Instant::now() >= next_tick {
@@ -121,11 +128,19 @@ fn main() {
 
     load_us.sort_by(f64::total_cmp);
     publish_us.sort_by(f64::total_cmp);
+    apply_us.sort_by(f64::total_cmp);
+    let applied = apply_us.len();
     let load_p99 = percentile(&load_us, 0.99);
-    let apply_mean = apply_total.as_nanos() as f64 / 1000.0 / applied.max(1) as f64;
+    let apply_mean = apply_us.iter().sum::<f64>() / applied.max(1) as f64;
     let publish_p99 = percentile(&publish_us, 0.99);
     println!(
-        "store benchmark: {KEYS} keys, {READERS} readers at {READER_HZ} Hz, {REPORTS_PER_SECOND} reports/s, tick {TICK_HZ} Hz, {seconds} s"
+        "store benchmark{}: {KEYS} keys, {READERS} readers {}, {REPORTS_PER_SECOND} reports/s, tick {TICK_HZ} Hz, {seconds} s",
+        if stress { " (stress)" } else { "" },
+        if stress {
+            "in a tight loop".to_string()
+        } else {
+            format!("at {READER_HZ} Hz")
+        }
     );
     println!(
         "  load    p99 {load_p99:8.3} us  (p50 {:.3}, max {:.3}, n {})  budget {LOAD_P99_US} us: {}",
@@ -135,7 +150,9 @@ fn main() {
         verdict(load_p99, LOAD_P99_US)
     );
     println!(
-        "  apply   mean {apply_mean:7.3} us  (n {applied})  budget {APPLY_US} us: {}",
+        "  apply   mean {apply_mean:7.3} us  (p99 {:.3}, max {:.3}, n {applied})  budget {APPLY_US} us (mean): {}",
+        percentile(&apply_us, 0.99),
+        percentile(&apply_us, 1.0),
         verdict(apply_mean, APPLY_US)
     );
     println!(
