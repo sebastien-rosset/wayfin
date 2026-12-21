@@ -1,0 +1,4 @@
+# Extra tools for fuzzing only, so `mise install` stays fast for everyone else.
+# Use with `MISE_ENV=fuzz mise install` (ADR-0024). Nightly Rust: `rustup toolchain install nightly --profile minimal`.
+[tools]
+"cargo:cargo-fuzz" = "latest"
