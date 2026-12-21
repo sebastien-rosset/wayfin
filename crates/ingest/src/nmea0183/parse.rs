@@ -58,7 +58,8 @@ pub struct Date {
 /// A void sentence carries no position, speed or course, whatever its fields contain.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
-    /// The sender marked the data not valid (RMC status `V`, VTG mode `N`).
+    /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
+    /// fix (SPEC-0008); GLL, GNS and THS have their own rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
     Valid(T),
@@ -75,6 +76,14 @@ pub struct RmcData {
     pub course_over_ground: Option<Angle>,
     /// Magnetic variation, east positive (so 3.1° west is −3.1°).
     pub magnetic_variation: Option<Angle>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
+    /// Navigation status (NMEA 4.1), if the sentence has the field and it is filled.
+    ///
+    /// **A valid RMC may carry `Caution`, `Unsafe` or `NotValid`.** `Validity::Valid` says the
+    /// receiver has a live fix, not that the position is safe to navigate by; whoever uses this
+    /// value must look at the status (what the store does with it is decided in #69).
+    pub navigation_status: Option<NavigationStatus>,
 }
 
 /// Recommended minimum navigation data.
@@ -143,6 +152,8 @@ pub struct VtgData {
     pub course_magnetic: Option<Angle>,
     /// Speed over ground in metres per second.
     pub speed_over_ground: Option<f64>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
 }
 
 /// Course and speed over ground.
@@ -150,7 +161,7 @@ pub struct VtgData {
 pub struct Vtg {
     /// Who sent it.
     pub talker: Talker,
-    /// Void (mode indicator `N`), or the values.
+    /// Void (the mode says the data is not a live fix, SPEC-0008), or the values.
     pub status: Validity<VtgData>,
 }
 
@@ -543,7 +554,16 @@ pub struct SupportedSentence {
 pub const SUPPORTED: &[SupportedSentence] = &[
     SupportedSentence {
         sentence_type: "RMC",
-        absent_cases: &["time", "date", "position", "speed", "course", "variation"],
+        absent_cases: &[
+            "time",
+            "date",
+            "position",
+            "speed",
+            "course",
+            "variation",
+            "mode",
+            "navigation_status",
+        ],
         // Eleven fields, then the mode (NMEA 2.3) and navigation status (NMEA 4.1).
         min_fields: 11,
         max_fields: 13,
@@ -566,7 +586,7 @@ pub const SUPPORTED: &[SupportedSentence] = &[
     },
     SupportedSentence {
         sentence_type: "VTG",
-        absent_cases: &["course_true", "course_magnetic", "speed"],
+        absent_cases: &["course_true", "course_magnetic", "speed", "mode"],
         // Eight fields; the mode indicator (NMEA 2.3) is optional.
         min_fields: 8,
         max_fields: 9,
@@ -953,18 +973,25 @@ fn calendar_date(day: u16, month: u16, year: u16) -> Result<Date, ParseError> {
 
 /// RMC: time, status, latitude, N/S, longitude, E/W, speed (kn), course, date, variation, E/W.
 ///
-/// Only status `A` is valid data. Anything else, including an empty or unknown status, is void:
-/// when the sender does not say the data is good, it is not used. A void sentence keeps its time
-/// and date and its other fields are not read.
+/// Valid only with status `A` and a mode that is empty (or missing) or a live fix (`A`, `D`, `F`,
+/// `P`, `R`). Anything else, including an empty or unknown status and the modes `N`, `E`, `M` and
+/// `S`, is void: when the sender does not say the data is good, it is not used. A void sentence
+/// keeps its time and date and its other fields are not read. The navigation status is decoded
+/// only for a valid sentence and never makes it void.
 fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let time = time(at(f, 0))?;
     let date = date(at(f, 8))?;
-    let status = if at(f, 1) == "A" {
+    // Valid only with status `A` and a mode that is empty (or missing, before NMEA 2.3) or says
+    // the data is good (SPEC-0008). Otherwise void, and nothing but time and date is read.
+    let mode = optional_mode(at(f, 11));
+    let status = if at(f, 1) == "A" && mode.is_some() {
         Validity::Valid(RmcData {
             position: position(at(f, 2), at(f, 3), at(f, 4), at(f, 5))?,
             speed_over_ground: non_negative(at(f, 6), Field::Speed)?.map(|knots| knots * KNOT),
             course_over_ground: angle(at(f, 7), Field::Course)?,
             magnetic_variation: variation(at(f, 9), at(f, 10))?,
+            mode: mode.flatten(),
+            navigation_status: navigation_status(at(f, 12))?,
         })
     } else {
         Validity::Void
@@ -1043,14 +1070,17 @@ fn decode_gga(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 /// VTG: true course, T, magnetic course, M, speed (kn), N, speed (km/h), K, mode.
 ///
 /// Speed comes from the knots field, else the km/h field; when both are present and differ by
-/// more than 0.1 kn the sentence is rejected. Mode `N` is void and its other fields are not read.
+/// more than 0.1 kn the sentence is rejected. A mode that is not a live fix (`N`, `E`, `M`, `S`, an
+/// unknown letter) is void and its other fields are not read; an empty or missing mode is valid.
 fn decode_vtg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    if at(f, 8) == "N" {
+    // Void unless the mode is empty (or missing, before NMEA 2.3) or says the fix is live
+    // (SPEC-0008); then nothing else is read.
+    let Some(mode) = optional_mode(at(f, 8)) else {
         return Ok(Sentence::Vtg(Vtg {
             talker,
             status: Validity::Void,
         }));
-    }
+    };
     unit(at(f, 0), at(f, 1), "T", Field::Course)?;
     unit(at(f, 2), at(f, 3), "M", Field::MagneticCourse)?;
     unit(at(f, 4), at(f, 5), "N", Field::Speed)?;
@@ -1075,6 +1105,7 @@ fn decode_vtg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             course_true,
             course_magnetic,
             speed_over_ground,
+            mode,
         }),
     }))
 }
@@ -1148,6 +1179,41 @@ fn position_mode(letter: char) -> PositionMode {
     }
 }
 
+/// The mode field of an RMC or VTG (SPEC-0008): `Some(None)` when it is empty (or missing, before
+/// NMEA 2.3), `Some(Some(mode))` for a mode that says the position is a live fix, and `None` for
+/// anything else, which makes the sentence void: `N`, the simulator, manual and estimated modes,
+/// a letter that is not a mode, and more than one character.
+fn optional_mode(text: &str) -> Option<Option<PositionMode>> {
+    match letters(text) {
+        Letters::Empty => Some(None),
+        Letters::One(letter) => {
+            let mode = position_mode(letter);
+            matches!(
+                mode,
+                PositionMode::Autonomous
+                    | PositionMode::Differential
+                    | PositionMode::RtkFloat
+                    | PositionMode::Precise
+                    | PositionMode::RtkInteger
+            )
+            .then_some(Some(mode))
+        }
+        Letters::Many => None,
+    }
+}
+
+/// The NMEA 4.1 navigation status: `S`, `C`, `U` or `V`; empty is absent.
+fn navigation_status(text: &str) -> Result<Option<NavigationStatus>, ParseError> {
+    match text {
+        "" => Ok(None),
+        "S" => Ok(Some(NavigationStatus::Safe)),
+        "C" => Ok(Some(NavigationStatus::Caution)),
+        "U" => Ok(Some(NavigationStatus::Unsafe)),
+        "V" => Ok(Some(NavigationStatus::NotValid)),
+        _ => Err(ParseError::InvalidIndicator(Field::NavigationStatus)),
+    }
+}
+
 /// Whether the sender says its position is good.
 fn says_valid(mode: PositionMode) -> bool {
     !matches!(mode, PositionMode::NotValid | PositionMode::Other(_))
@@ -1215,14 +1281,7 @@ fn decode_gns(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let geoid_separation = number(at(f, 9), Field::GeoidSeparation)?;
     let differential_age = non_negative(at(f, 10), Field::DifferentialAge)?;
     let differential_station = station_id(at(f, 11))?;
-    let navigation_status = match at(f, 12) {
-        "" => None,
-        "S" => Some(NavigationStatus::Safe),
-        "C" => Some(NavigationStatus::Caution),
-        "U" => Some(NavigationStatus::Unsafe),
-        "V" => Some(NavigationStatus::NotValid),
-        _ => return Err(ParseError::InvalidIndicator(Field::NavigationStatus)),
-    };
+    let navigation_status = navigation_status(at(f, 12))?;
     Ok(Sentence::Gns(Gns {
         talker,
         time,

@@ -16,6 +16,7 @@ use crate::nmea0183::checksum;
 
 /// Bodies (the text between `$` and `*`) of the examples used throughout.
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
+const RMC_FULL: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,S";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDT: &str = "HEHDT,274.07,T";
@@ -40,6 +41,22 @@ const RMC_FIELDS: [&str; 11] = [
     "230394",
     "003.1",
     "W",
+];
+/// The RMC of NMEA 4.1: the eleven fields, the mode and the navigation status (SPEC-0008).
+const RMC_FULL_FIELDS: [&str; 13] = [
+    "123519",
+    "A",
+    "4807.038",
+    "N",
+    "01131.000",
+    "E",
+    "022.4",
+    "084.4",
+    "230394",
+    "003.1",
+    "W",
+    "A",
+    "S",
 ];
 const GGA_FIELDS: [&str; 14] = [
     "123519",
@@ -795,13 +812,22 @@ fn vtg_mode_n_is_void() {
         "mode N is data not valid, whatever the fields hold"
     );
 
-    // Other modes, and no mode field at all (before NMEA 2.3), are valid.
-    for mode in ["A", "D", "E", "S"] {
+    // SPEC-0008: a mode that says the data is good is valid and kept; `E`, `M`, `S` and any letter
+    // that is not a mode are void too (they were valid before this spec).
+    for mode in ["E", "M", "S", "X", "AA"] {
         let v = vtg(&body("GPVTG", &VTG_FIELDS, &[(8, mode)]));
-        assert!(matches!(v.status, Validity::Valid(_)), "mode {mode}");
+        assert_eq!(v.status, Validity::Void, "mode {mode}");
     }
+    for (mode, expected) in [
+        ("A", PositionMode::Autonomous),
+        ("D", PositionMode::Differential),
+    ] {
+        let v = vtg(&body("GPVTG", &VTG_FIELDS, &[(8, mode)]));
+        assert_eq!(vtg_data(&v).mode, Some(expected), "mode {mode}");
+    }
+    // No mode field at all (before NMEA 2.3) is valid, with the mode absent.
     let eight_fields = VTG.rsplit_once(',').expect("a comma").0;
-    assert!(matches!(vtg(eight_fields).status, Validity::Valid(_)));
+    assert_eq!(vtg_data(&vtg(eight_fields)).mode, None);
 }
 
 // --- Criterion 7 ------------------------------------------------------------------------------
@@ -1099,7 +1125,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 
 #[test]
 fn talker_independent() {
-    let samples = [RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS];
+    let samples = [
+        RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS,
+    ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
         let address_len = sample.find(',').expect("a comma");
@@ -1131,7 +1159,7 @@ fn talker_independent() {
 /// Accepted field counts per sentence type: (address, base fields, minimum, maximum).
 fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
     vec![
-        ("GPRMC", RMC_FIELDS.to_vec(), 11, 13),
+        ("GPRMC", RMC_FULL_FIELDS.to_vec(), 11, 13),
         ("GPGGA", GGA_FIELDS.to_vec(), 14, 14),
         ("GPVTG", VTG_FIELDS.to_vec(), 8, 9),
         ("HEHDT", HDT_FIELDS.to_vec(), 2, 2),
@@ -1188,15 +1216,30 @@ fn field_count_and_extensions() {
 
 #[test]
 fn newer_version_extensions_are_ignored() {
-    // RMC: mode indicator (NMEA 2.3) and navigation status (NMEA 4.1) after the 11 fields.
-    let base = parse_body(RMC).expect("RMC");
-    assert_eq!(parse_body(&format!("{RMC},A")), Ok(base.clone()));
-    assert_eq!(parse_body(&format!("{RMC},D")), Ok(base.clone()));
-    assert_eq!(parse_body(&format!("{RMC},A,S")), Ok(base));
+    // RMC: mode indicator (NMEA 2.3) and navigation status (NMEA 4.1) after the 11 fields. They are
+    // decoded since SPEC-0008, so apart from them the result is that of the 11-field sentence.
+    let cleared = |body: &str| match parse_body(body) {
+        Ok(Sentence::Rmc(mut r)) => {
+            if let Validity::Valid(data) = &mut r.status {
+                data.mode = None;
+                data.navigation_status = None;
+            }
+            Sentence::Rmc(r)
+        }
+        other => panic!("expected an RMC from {body}, got {other:?}"),
+    };
+    let base = cleared(RMC);
+    assert_eq!(cleared(&format!("{RMC},A")), base);
+    assert_eq!(cleared(&format!("{RMC},D")), base);
+    assert_eq!(cleared(&format!("{RMC},A,S")), base);
 
-    // VTG: the mode indicator is optional.
+    // VTG: the mode indicator is optional; apart from it the sentence is the same.
     let without_mode = VTG.rsplit_once(',').expect("a comma").0;
-    assert_eq!(parse_body(without_mode), parse_body(VTG));
+    let mut expected = vtg(VTG);
+    if let Validity::Valid(data) = &mut expected.status {
+        data.mode = None;
+    }
+    assert_eq!(parse_body(without_mode), Ok(Sentence::Vtg(expected)));
 
     // DPT: the maximum-range field.
     assert_eq!(parse_body("SDDPT,10.5,0.5,"), parse_body(DPT));
@@ -1482,6 +1525,22 @@ static CORPUS: &[Example] = &[
         Absent("course"),
         "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,,230394,003.1,W",
     ),
+    ex("RMC", Absent("mode"), RMC),
+    ex(
+        "RMC",
+        Absent("navigation_status"),
+        "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A",
+    ),
+    ex(
+        "RMC",
+        Rejected(ParseError::InvalidIndicator(Field::NavigationStatus)),
+        "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,X",
+    ),
+    ex(
+        "VTG",
+        Absent("mode"),
+        "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K",
+    ),
     ex(
         "RMC",
         Absent("variation"),
@@ -1681,6 +1740,8 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Rmc(r), "speed") => rmc_data(r).speed_over_ground.is_none(),
         (Sentence::Rmc(r), "course") => rmc_data(r).course_over_ground.is_none(),
         (Sentence::Rmc(r), "variation") => rmc_data(r).magnetic_variation.is_none(),
+        (Sentence::Rmc(r), "mode") => rmc_data(r).mode.is_none(),
+        (Sentence::Rmc(r), "navigation_status") => rmc_data(r).navigation_status.is_none(),
         (Sentence::Gga(g), "time") => g.time.is_none(),
         (Sentence::Gga(g), "position") => g.position.is_none(),
         (Sentence::Gga(g), "quality") => g.quality.is_none(),
@@ -1691,6 +1752,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Vtg(v), "course_true") => vtg_data(v).course_true.is_none(),
         (Sentence::Vtg(v), "course_magnetic") => vtg_data(v).course_magnetic.is_none(),
         (Sentence::Vtg(v), "speed") => vtg_data(v).speed_over_ground.is_none(),
+        (Sentence::Vtg(v), "mode") => vtg_data(v).mode.is_none(),
         (Sentence::Hdt(h), "heading") => h.heading.is_none(),
         (Sentence::Dpt(d), "depth") => d.depth.is_none(),
         (Sentence::Dpt(d), "offset") => d.offset.is_none(),
@@ -3007,4 +3069,145 @@ fn zda_utc_offset_follows_the_zone_sign() {
         let z = zda(&body("GPZDA", &ZDA_FIELDS, &[(4, hours), (5, minutes)]));
         assert_eq!(z.utc_offset_minutes(), expected, "{hours:?} {minutes:?}");
     }
+}
+
+// --- SPEC-0008: RMC and VTG mode indicator and navigation status ------------------------------
+
+const VALID_MODES: [(&str, PositionMode); 5] = [
+    ("A", PositionMode::Autonomous),
+    ("D", PositionMode::Differential),
+    ("F", PositionMode::RtkFloat),
+    ("P", PositionMode::Precise),
+    ("R", PositionMode::RtkInteger),
+];
+
+/// Modes that make an RMC or VTG void: not valid, not a mode letter, or more than one letter.
+const VOID_MODES: [&str; 9] = ["N", "E", "M", "S", "X", "a", "1", "AA", "AD"];
+
+#[test]
+fn rmc_valid_modes_are_kept() {
+    let plain = rmc(RMC);
+    for (letter, mode) in VALID_MODES {
+        let r = rmc(&format!("{RMC},{letter}"));
+        let data = rmc_data(&r);
+        assert_eq!(data.mode, Some(mode), "mode {letter}");
+        // Everything else is as in the sentence without a mode.
+        assert_eq!(data.position, rmc_data(&plain).position, "mode {letter}");
+        assert_eq!(
+            data.speed_over_ground,
+            rmc_data(&plain).speed_over_ground,
+            "mode {letter}"
+        );
+        assert_eq!((r.time, r.date), (plain.time, plain.date), "mode {letter}");
+    }
+}
+
+#[test]
+fn rmc_void_when_mode_says_so() {
+    for mode in VOID_MODES {
+        let r = rmc(&format!("{RMC},{mode}"));
+        assert_eq!(r.status, Validity::Void, "mode {mode:?}");
+        assert!(r.time.is_some() && r.date.is_some(), "mode {mode:?}");
+    }
+    // Status `V` is void whatever the mode says (criterion 16 of SPEC-0005, unchanged).
+    for (letter, _) in VALID_MODES {
+        let b = body("GPRMC", &RMC_FIELDS, &[(1, "V")]);
+        assert_eq!(rmc(&format!("{b},{letter}")).status, Validity::Void);
+    }
+}
+
+#[test]
+fn rmc_void_by_mode_reads_nothing_else() {
+    // Garbage in every value field is not an error when the mode already says void.
+    let b = body(
+        "GPRMC",
+        &RMC_FIELDS,
+        &[
+            (2, "abc"),
+            (3, "X"),
+            (6, "nan"),
+            (7, "999"),
+            (9, "zz"),
+            (10, "?"),
+        ],
+    );
+    for mode in ["N", "S"] {
+        let r = rmc(&format!("{b},{mode},X"));
+        assert_eq!(r.status, Validity::Void, "mode {mode}");
+        assert_eq!(r.time, Some(TIME_123519));
+    }
+    // The same garbage with a good mode is still an error, so the guard above proves something.
+    assert!(parse_body(&format!("{b},A")).is_err());
+}
+
+#[test]
+fn rmc_without_a_mode_is_valid() {
+    assert_eq!(rmc_data(&rmc(RMC)).mode, None);
+    let r = rmc(&format!("{RMC},"));
+    assert_eq!(rmc_data(&r).mode, None);
+    // An empty mode next to a filled navigation status.
+    let r = rmc(&format!("{RMC},,S"));
+    assert_eq!(rmc_data(&r).mode, None);
+    assert_eq!(rmc_data(&r).navigation_status, Some(NavigationStatus::Safe));
+}
+
+#[test]
+fn rmc_navigation_status() {
+    for (letter, expected) in [
+        ("S", NavigationStatus::Safe),
+        ("C", NavigationStatus::Caution),
+        ("U", NavigationStatus::Unsafe),
+        ("V", NavigationStatus::NotValid),
+    ] {
+        let r = rmc(&format!("{RMC},A,{letter}"));
+        assert_eq!(rmc_data(&r).navigation_status, Some(expected), "{letter}");
+        assert_eq!(rmc_data(&r).mode, Some(PositionMode::Autonomous));
+    }
+    assert_eq!(rmc_data(&rmc(&format!("{RMC},A,"))).navigation_status, None);
+    for bad in ["X", "s", "SS", "1"] {
+        assert_eq!(
+            parse_body(&format!("{RMC},A,{bad}")),
+            Err(ParseError::InvalidIndicator(Field::NavigationStatus)),
+            "status {bad:?}"
+        );
+    }
+    // A void sentence does not read it: by mode, and by status.
+    assert_eq!(rmc(&format!("{RMC},N,X")).status, Validity::Void);
+    let b = body("GPRMC", &RMC_FIELDS, &[(1, "V")]);
+    assert_eq!(rmc(&format!("{b},A,X")).status, Validity::Void);
+}
+
+#[test]
+fn vtg_valid_modes_are_kept() {
+    for (letter, mode) in VALID_MODES {
+        let v = vtg(&body("GPVTG", &VTG_FIELDS, &[(8, letter)]));
+        assert_eq!(vtg_data(&v).mode, Some(mode), "mode {letter}");
+        assert_close(
+            vtg_data(&v).speed_over_ground.expect("speed"),
+            5.5 * KNOT,
+            1e-9,
+            "speed",
+        );
+    }
+}
+
+#[test]
+fn vtg_void_when_mode_says_so() {
+    for mode in VOID_MODES {
+        let v = vtg(&body("GPVTG", &VTG_FIELDS, &[(8, mode)]));
+        assert_eq!(v.status, Validity::Void, "mode {mode:?}");
+    }
+    // Nothing else is read: a wrong unit letter is not an error in a void sentence ...
+    let wrong_unit = body("GPVTG", &VTG_FIELDS, &[(1, "X"), (8, "S")]);
+    assert_eq!(vtg(&wrong_unit).status, Validity::Void);
+    // ... but it is with a good mode, so the case above proves something.
+    assert!(parse_body(&body("GPVTG", &VTG_FIELDS, &[(1, "X")])).is_err());
+}
+
+#[test]
+fn vtg_without_a_mode_is_valid() {
+    let v = vtg(&body("GPVTG", &VTG_FIELDS, &[(8, "")]));
+    assert_eq!(vtg_data(&v).mode, None);
+    let eight = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K";
+    assert_eq!(vtg_data(&vtg(eight)).mode, None);
 }
