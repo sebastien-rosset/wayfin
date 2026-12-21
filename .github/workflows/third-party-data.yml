@@ -1,0 +1,57 @@
+name: Third-party data
+
+# Checks the committed third-party data against third-party-data/sources.json, and downloads the live
+# sources (NOAA charts and tide predictions) on a runner. GitHub runners reach NOAA; nothing from NOAA
+# is committed (third-party-data/noaa/README.md). The result is kept as an artifact for the nightly
+# tests. SHOM has no download, so it is not here (issue #38).
+
+on:
+  pull_request:
+    paths:
+      - "tools/fetch_third_party_data.py"
+      - "third-party-data/**"
+      - ".github/workflows/third-party-data.yml"
+  schedule:
+    - cron: "47 6 * * *"      # before the nightly job at 07:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Committed folders match the manifest
+        run: python3 tools/fetch_third_party_data.py verify
+
+  fetch-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download NOAA ENC cells and tide predictions
+        run: python3 tools/fetch_third_party_data.py fetch --live-only
+      - name: What was fetched
+        run: |
+          {
+            echo "## Live third-party data"
+            for f in third-party-data/.cache/*/FETCHED.json; do
+              python3 - "$f" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print(f"### {r['id']} ({r['fetched_utc']})")
+          print("| File | Bytes | Last-Modified | SHA-256 |\n| --- | --- | --- | --- |")
+          for x in r["files"]:
+              print(f"| {x['url']} | {x['bytes']} | {x['last_modified'] or ''} | `{x['sha256'][:16]}` |")
+          PY
+            done
+            du -sh third-party-data/.cache/*
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noaa-data
+          path: third-party-data/.cache
+          include-hidden-files: true      # the folder name starts with a dot
+          retention-days: 3
