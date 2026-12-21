@@ -1466,8 +1466,8 @@ proptest! {
         address in prop::sample::select(vec![
             "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
-            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "WIMDA", "WIMTA", "IIVWT", "GPGSV", "PGRMZ",
-            "AIVDM",
+            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "WIMDA", "WIMTA", "IIVWT", "GPGSV",
+            "PGRMZ", "AIVDM",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -5256,7 +5256,7 @@ fn mda_unit_letters() {
             );
         }
     }
-    // An empty letter next to an empty value is fine, and so is a wrong letter next to none.
+    // An empty letter next to an empty value is fine; a wrong letter is not, even next to none.
     assert!(mda_with(&[(0, ""), (1, ""), (2, ""), (3, "")]).is_ok());
     assert_eq!(
         mda_with(&[(4, ""), (5, "F")]),
@@ -5487,4 +5487,16 @@ fn vwt_speed_units() {
     }
     assert_eq!(vwt_with(&[(2, "30.0")]), Err(ParseError::InconsistentSpeed));
     assert_eq!(vwt_with(&[(6, "50.0")]), Err(ParseError::InconsistentSpeed));
+    // The rule is "no more than": two readings that differ by exactly their combined printed
+    // precision agree (1.2 m/s and 5 km/h are 0.0500 + 0.1389 m/s apart), and a hair more does not.
+    for (m_s, km_h) in [("1.2", "5"), ("1.3", "4")] {
+        assert!(
+            vwt_with(&[(2, ""), (4, m_s), (6, km_h)]).is_ok(),
+            "{m_s} m/s with {km_h} km/h"
+        );
+    }
+    assert_eq!(
+        vwt_with(&[(2, ""), (4, "1.2"), (6, "5.5")]),
+        Err(ParseError::InconsistentSpeed)
+    );
 }
