@@ -1,6 +1,5 @@
 # SPEC-0001: Steel thread at production polish
 
-- **Status:** Draft (needs design frames and approval)
 - **Charter job:** Navigate
 - **Decision records:** ADR-0003, ADR-0004, ADR-0006, ADR-0011, ADR-0012, ADR-0013
 
@@ -11,6 +10,9 @@ and rotate smoothly, day or night, so that I trust the app from the first minute
 
 This is a thin slice through every layer, built to production quality. It sets the bar for all
 later work.
+
+Not ready to implement: the design frames are missing ("To be linked" below) and the acceptance
+criteria are a draft.
 
 ## Acceptance criteria (draft)
 
