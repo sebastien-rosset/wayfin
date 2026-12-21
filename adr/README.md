@@ -29,6 +29,7 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0021](0021-routing-profiles.md) | Named routing profiles | Proposed |
 | [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Proposed |
 | [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Proposed |
+| [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks | Proposed |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.

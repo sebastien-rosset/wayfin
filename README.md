@@ -47,14 +47,16 @@ UI, windowing, GPU or browser libraries, so all of their logic is tested headles
 
 ## Build and test
 
+Install [rustup](https://rustup.rs) and [mise](https://mise.jdx.dev), then:
+
 ```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all
-python3 tools/check-deps.py
+mise install        # Python and cargo-deny at the pinned versions (ADR-0024)
+mise run check      # everything CI's main job runs: format, lints, tests, boundaries, licences
+mise tasks          # all tasks: bench, fuzz, aarch64, ...
 ```
 
-The toolchain is pinned in `rust-toolchain.toml`. Claude Code hooks need `jq` installed.
+The plain `cargo` commands still work. The Rust version is pinned in `rust-toolchain.toml`; the other
+tools in `mise.toml`. Claude Code hooks need `jq` installed.
 
 ## Licence
 
