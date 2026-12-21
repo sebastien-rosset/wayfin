@@ -28,7 +28,7 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0020](0020-multiscale-routing.md) | Multi-scale routing from dock to dock | Accepted |
 | [0021](0021-routing-profiles.md) | Named routing profiles | Accepted |
 | [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Accepted |
-| [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Proposed |
+| [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Accepted |
 | [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks | Proposed |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
