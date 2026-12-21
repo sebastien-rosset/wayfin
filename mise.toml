@@ -9,7 +9,7 @@ min_version = "2026.12.0"
 
 [settings]
 lockfile = true                          # mise.lock holds versions, URLs and checksums (written by the mise lock workflow)
-lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]   # no Intel Mac: cargo-deny has no build for it
 
 [tools]
 python = "3.15.3"                        # tools/*.py and their tests
