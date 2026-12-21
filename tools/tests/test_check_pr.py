@@ -87,5 +87,91 @@ class SignoffTests(unittest.TestCase):
         self.assertEqual(self.repo.bad(), [])
 
 
+class ExistingTestsTests(unittest.TestCase):
+    """Test files that already existed and were changed are reported; new test files are not."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = pathlib.Path(self.tmp.name)
+        (self.path / ".claude").mkdir()
+        (self.path / ".claude" / "test-paths.txt").write_text(
+            "# comment\n\n*/tests.rs\ncrates/*/tests/*\n"
+        )
+        self.repo = Repo(self.path)
+        self.write("crates/a/src/lib.rs", "pub fn f() {}\n")
+        self.write("crates/a/src/m/tests.rs", "// existing unit tests\n")
+        self.write("crates/a/tests/it.rs", "// existing integration test\n")
+        self.write("crates/a/tests/data/x.json", "{}\n")
+        self.commit("tests on main")
+        self.base = self.repo.git("rev-parse", "HEAD").strip()
+
+    def write(self, rel, text):
+        p = self.path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def commit(self, message):
+        self.repo.git("add", "-A")
+        self.repo.commit(message)
+
+    def changed(self):
+        return sorted(check_pr.changed_existing_tests(self.base, "HEAD", cwd=self.path))
+
+    def test_adding_tests_is_not_reported(self):
+        self.write("crates/a/src/n/tests.rs", "// new\n")
+        self.write("crates/a/tests/new.rs", "// new\n")
+        self.write("crates/a/tests/data/y.json", "{}\n")
+        self.commit("add tests")
+        self.assertEqual(self.changed(), [])
+
+    def test_modifying_an_existing_test_is_reported(self):
+        self.write("crates/a/src/m/tests.rs", "// refactored\n")
+        self.write("crates/a/tests/data/x.json", "[]\n")
+        self.commit("edit tests")
+        self.assertEqual(self.changed(), ["crates/a/src/m/tests.rs", "crates/a/tests/data/x.json"])
+
+    def test_deleting_an_existing_test_is_reported(self):
+        (self.path / "crates/a/tests/it.rs").unlink()
+        self.commit("delete test")
+        self.assertEqual(self.changed(), ["crates/a/tests/it.rs"])
+
+    def test_renaming_an_existing_test_is_reported(self):
+        self.repo.git("mv", "crates/a/tests/it.rs", "crates/a/tests/renamed.rs")
+        self.commit("rename test")
+        self.assertEqual(self.changed(), ["crates/a/tests/it.rs"])
+
+    def test_non_test_files_are_not_reported(self):
+        self.write("crates/a/src/lib.rs", "pub fn f() { /* changed */ }\n")
+        self.commit("edit code")
+        self.assertEqual(self.changed(), [])
+
+    def test_a_test_added_and_then_revised_in_the_same_pull_request_is_not_reported(self):
+        self.write("crates/a/tests/new.rs", "// v1\n")
+        self.commit("add")
+        self.write("crates/a/tests/new.rs", "// v2 after review\n")
+        self.commit("revise")
+        self.assertEqual(self.changed(), [])
+
+    def test_changed_tests_never_fail_the_check(self):
+        import os
+        from unittest import mock
+
+        env = {
+            "PR_BODY": "Charter job: None\nSpec: none, test",
+            "BASE_SHA": "a" * 40,
+            "HEAD_SHA": "b" * 40,
+        }
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(check_pr, "changed_existing_tests", return_value=["crates/a/tests/it.rs"]),
+            mock.patch.object(check_pr, "unsigned_commits", return_value=[]),
+            mock.patch("builtins.print") as printed,
+        ):
+            self.assertEqual(check_pr.main(), 0)
+        output = " ".join(str(c.args[0]) for c in printed.call_args_list)
+        self.assertIn("crates/a/tests/it.rs", output)
+
+
 if __name__ == "__main__":
     unittest.main()

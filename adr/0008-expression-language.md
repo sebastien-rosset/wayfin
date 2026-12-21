@@ -1,6 +1,5 @@
 # ADR-0008: Expression language for derived values and alarm rules
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

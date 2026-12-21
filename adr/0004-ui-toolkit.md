@@ -1,6 +1,6 @@
 # ADR-0004: UI toolkit for native heads
 
-- **Status:** Proposed (decided by the month-2 bake-off)
+- **Open:** decided by the month-2 bake-off
 - **Date:** 2026-12-20
 
 ## Context

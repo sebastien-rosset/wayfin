@@ -1,6 +1,5 @@
 # SPEC-0002: NMEA 0183 framing and checksum validation
 
-- **Status:** Implemented (worked example of the test-first workflow)
 - **Charter job:** Navigate
 - **Decision records:** ADR-0013
 

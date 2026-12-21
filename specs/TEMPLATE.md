@@ -1,6 +1,5 @@
 # SPEC-NNNN: Title
 
-- **Status:** Draft | Approved | Implemented
 - **Charter job:** Plan | Navigate | Anchor | Review | Monitor
 - **Owner:**
 - **Decision records:** ADR-NNNN (if any)

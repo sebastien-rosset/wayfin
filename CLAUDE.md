@@ -3,9 +3,18 @@
 A marine navigation engine and chartplotter (redesign of OpenCPN). Read before any task:
 
 1. `CHARTER.md`: the fixed goal, the five jobs, principles, quality bar, non-goals.
-2. `adr/README.md`: decisions. **Accepted** records are binding. **Proposed** records are the
-   working assumption: follow them and ask before deviating. Never re-argue a decided item in code.
+2. `adr/README.md`: decisions. ADRs on `main` are the current direction: follow them. They are high
+   level and are updated as the work teaches us, in a pull request of their own (merging it is the
+   approval). Never work around one in code or change one inside an unrelated pull request, and ask
+   before deviating. Never re-argue a decided item in code.
 3. The spec in `specs/` for the task. No spec, no feature work: ask for one or draft one first.
+   A spec file has no status field. Its state is that of its pull request: **draft** while you are
+   writing it, **ready** when you think it is done and want review (the maintainer may still
+   request changes; iterate until it merges), **merged** when the maintainer has approved it.
+   Start feature work only from a merged spec, or when the maintainer tells you to go ahead on one
+   that is still open. Never add `Approved`, `Draft` or `Implemented` to a spec, and never open a
+   commit just to record an approval. Open every pull request as a draft and mark it ready only
+   when you consider it complete.
 4. `docs/plan.md` for background; the crate's own `CLAUDE.md` for its invariants.
 
 ## Workflow (test-driven, always)
@@ -13,10 +22,14 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 1. Use plan mode for anything beyond a small fix. State which spec item and charter job it serves.
 2. Write failing tests that encode the spec's acceptance criteria (unit tests in
    `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Stop and ask for review.
-3. After the tests are approved they are listed in `.claude/locked-tests.txt` and a hook blocks
-   edits to them. **Never weaken, delete or rewrite a test to make code pass.** If a locked test
-   looks wrong, stop and explain why.
-4. Implement until tests pass; refactor; run the checks below.
+3. Merging the pull request that adds the tests is the maintainer's approval of them. Tests are
+   code: refactor them with the code, and change them when the spec changes or a test is wrong,
+   saying which and why in the pull request description (CI lists changed existing tests for the
+   reviewer). **Never weaken, delete or rewrite a test to make code or CI pass.** If an existing
+   test looks wrong, say so and explain why before changing it.
+4. Implement until tests pass; refactor; run the checks below. Implementation finds cases the spec
+   missed: add tests for them as you go, in the same pull request, and add the matching criterion to
+   the spec so spec and tests stay in step. Tests grow with the code.
 5. Before finishing, review the change against the spec, the ADRs and the definition of done in
    `CONTRIBUTING.md`. Use the `reviewer` subagent for anything non-trivial.
 
@@ -33,6 +46,11 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   GPU and browser code (ADR-0014).
 - **Safety:** parsers never panic on input; no `unwrap` outside tests; no stale value shown as live;
   navigation aids are never decluttered; nothing reaches the autopilot or alarms from AI code.
+- **Fuzzing is normal development, not a separate step.** Code that parses or decodes external input
+  (sentences, charts, files, network data) gets a fuzz target in the same pull request, and so does
+  any crate where fuzzing would find bugs the tests cannot. Put it in `crates/<crate>/fuzz` (ADR-0023).
+  CI finds fuzz packages by itself, so adding one edits no workflow or configuration file. A crash
+  becomes a regression test before the fix.
 - **Units:** SI internally; convert only in heads.
 - **unsafe:** denied; only crates in `tools/unsafe-allowlist.txt` may use it, each block with a
   `// SAFETY:` comment.
@@ -47,7 +65,7 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
   number.
 - **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
-  accepted ADRs, `wit/`, locked tests, `.claude/`, `.github/`.
+  `wit/`, `.claude/`, `.github/`.
 
 ## Commands
 

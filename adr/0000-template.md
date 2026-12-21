@@ -1,6 +1,9 @@
 # ADR-NNNN: Title
 
-- **Status:** Proposed | Accepted | Superseded by ADR-NNNN
+<!-- No status field. An ADR on `main` is the current direction, and merging its pull request is
+     the approval. Add `- **Superseded by:** ADR-NNNN` here, in the pull request of the ADR that
+     replaces this one. Use `- **Open:** <what is still to be decided or checked>` for a decision
+     that is made but waits on a fact or an experiment. -->
 - **Date:** YYYY-MM-DD
 - **Decider:** product owner / maintainer
 

@@ -1,7 +1,6 @@
 //! NMEA 0183 sentence framing and checksum validation.
 //!
-//! Spec: `specs/0002-nmea0183-checksum.md`. Tests in `nmea0183/tests.rs` were written first
-//! and are locked in `.claude/locked-tests.txt`.
+//! Spec: `specs/0002-nmea0183-checksum.md`. Tests in `nmea0183/tests.rs` were written first.
 
 /// Longest sentence allowed, excluding the trailing `<CR><LF>` (82 characters including them).
 pub const MAX_SENTENCE_LEN: usize = 80;
