@@ -1,0 +1,5 @@
+# Extra tools for the coverage report only, so `mise install` stays fast for everyone else.
+# Use with `MISE_ENV=coverage mise install` (ADR-0024, ADR-0025). Built from source with cargo.
+# Needs the llvm-tools-preview Rust component, which rust-toolchain.toml lists.
+[tools]
+"cargo:cargo-llvm-cov" = "0.9.4"

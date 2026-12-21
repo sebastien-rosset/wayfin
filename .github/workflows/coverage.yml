@@ -1,0 +1,47 @@
+name: Coverage
+
+# Line coverage per crate (ADR-0025). Reports on every pull request that touches code, in the job
+# summary; it fails only for a crate that has a floor in goals/budgets.toml and is below it. The
+# mutation score, not this, is the quality gate (tools/mutation-score.py).
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "tools/coverage-report.py"
+      - "mise.toml"
+      - "mise.coverage.toml"
+      - "mise.coverage.lock"
+      - "goals/budgets.toml"
+      - ".github/workflows/coverage.yml"
+  schedule:
+    - cron: "29 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2   # reads rust-toolchain.toml, with llvm-tools-preview
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+          mise_env: coverage          # mise.coverage.toml adds cargo-llvm-cov
+      - name: Line coverage
+        env:
+          MISE_ENV: coverage
+        run: mise run coverage
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage
+          path: target/coverage.json
+          if-no-files-found: ignore
