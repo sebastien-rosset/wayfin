@@ -44,10 +44,15 @@ For benchmarks:
   `[workspace]` table so that `libfuzzer-sys` never enters the core workspace, with a committed
   `Cargo.lock`. Fuzz packages are run with `cargo +nightly fuzz run <target>` from the crate folder.
   Nightly is used for fuzzing only; nothing else depends on it.
+- Fuzz packages are discovered, never listed: `tools/fuzz-targets.py` finds every
+  `crates/*/fuzz/Cargo.toml` and its `[[bin]]` targets, and CI, `mise run deny`, `mise run
+  fuzz-build`, the fuzz workflow and Dependabot all work from that. Adding fuzzing to a crate is
+  files under `crates/<crate>/fuzz` plus the lock file, in the same pull request as the code, and
+  edits no workflow or configuration file.
 - Benchmarks use criterion as a dev-dependency, with default features off and only
   `cargo_bench_support`. Benchmarks live in `crates/<crate>/benches/`, with `harness = false`.
 - `tools/allowed-deps.txt` lists `criterion` and `libfuzzer-sys`. `deny.toml` adds `NCSA` to the
-  allowed licences, and CI checks the fuzz package's dependencies with it.
+  allowed licences, and CI checks every fuzz package's dependencies with it.
 - Benchmark results are reported in the pull request and in the spec. A benchmark has no pass or
   fail threshold until `goals/budgets.toml` has a budget for it; budgets are set from measured
   results on target hardware (Raspberry Pi class), not from a laptop.
@@ -55,8 +60,8 @@ For benchmarks:
 ## Consequences
 
 - The workspace builds and tests on stable only. CI type-checks each fuzz package on stable and runs
-  a short fuzz smoke test on nightly when a crate with a fuzz package changes, plus a longer
-  scheduled run. Both live in `.github/` and need a maintainer.
+  a short fuzz smoke test on nightly for each crate with a fuzz package that a pull request
+  changes, plus a longer scheduled run of all of them.
 - Crashes found by fuzzing are turned into regression tests in the crate's own test folder before the
   fix, never fixed by weakening a test.
 - Fuzz corpora are not committed; crash inputs are, as regression tests.
