@@ -1,6 +1,6 @@
 [package]
 name = "ingest-fuzz"
-description = "Fuzz target for NMEA 0183 sentence decoding (SPEC-0005 criterion 13). Not part of the workspace."
+description = "Fuzz targets for NMEA 0183 sentence decoding, tag blocks and fragment assembly (SPEC-0005, SPEC-0014). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -16,6 +16,13 @@ ingest = { path = ".." }
 [[bin]]
 name = "nmea0183_parse"
 path = "fuzz_targets/nmea0183_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nmea0183_tag_assemble"
+path = "fuzz_targets/nmea0183_tag_assemble.rs"
 test = false
 doc = false
 bench = false

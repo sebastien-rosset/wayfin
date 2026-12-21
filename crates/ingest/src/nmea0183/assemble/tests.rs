@@ -184,7 +184,8 @@ fn orphan_out_of_order_and_changed_total() {
     assert_eq!(a.pending(), 0);
 
     let c = a.counters();
-    assert_eq!((c.broken, c.rejected), (3, 6));
+    // Five fragments were rejected: two orphans, two out of order, one with a changed total.
+    assert_eq!((c.broken, c.rejected), (3, 5));
 }
 
 // --- Criterion 21 -----------------------------------------------------------------------------
