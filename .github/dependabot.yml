@@ -1,0 +1,58 @@
+# Dependabot version updates (security updates are separate and always on).
+#
+# Covered: the Cargo workspace, the fuzz package (its own workspace and lockfile, ADR-0023), the
+# GitHub Actions in .github/workflows, and the Rust toolchain pinned in rust-toolchain.toml.
+# Not covered, because Dependabot has no mise ecosystem: the tool versions in mise.toml and
+# mise.fuzz.toml. Check those with `mise run outdated`.
+#
+# A new dependency still needs an entry in tools/allowed-deps.txt and an ADR (CLAUDE.md); Dependabot
+# only moves the versions of dependencies that are already allowed. Every bump is a pull request that
+# has to pass the same CI, and a Rust toolchain bump has to pass clippy with warnings as errors.
+# The cooldown waits a week after a release before proposing it, which gives time for a yanked or
+# compromised release to be noticed. Security updates ignore the cooldown.
+
+version: 2
+
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies"]
+    groups:
+      rust-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "cargo"
+    directory: "/crates/geodesy/fuzz"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies"]
+    groups:
+      fuzz-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies"]
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies"]

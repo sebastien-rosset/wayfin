@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   pull-request-rules:
+    # Dependabot cannot write a charter job or spec line. Its pull requests change versions only and
+    # cannot touch locked tests; CI still runs on them.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
