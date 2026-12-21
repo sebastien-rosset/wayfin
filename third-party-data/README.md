@@ -12,8 +12,7 @@ commit). Release bundles never include this folder.
 | Folder | What | Terms | Status |
 | --- | --- | --- | --- |
 | `iho/` | S-101 portrayal catalogue, S-52 Annex A:100 presentation library, symbols | IHO copyright notice: written permission needed; cost-recovery distribution for general information only (issue #25, ADR-0011) | permission not requested yet; kept private on purpose |
-| `shom/` | French ENCs and tide data for SPEC-0003 R4a | SHOM licence, fees apply (issue #38) | empty; needs a SHOM licence held by the maintainer |
-| `noaa/` | US ENCs and tide data for SPEC-0003 R1 to R3, R4b and R5 | US government publication; terms not yet checked here | empty; can be refetched by script |
+| `noaa/` | US ENCs and tide data for SPEC-0003 R1 to R5 | US government publication; terms summarised in `noaa/README.md`; revisit before going public (issue #40) | committed snapshot, refreshed by the workflow |
 
 ## Rules
 
@@ -49,5 +48,4 @@ platform.
 `third-party-data.yml` downloads the current files, keeps the cells for the route areas and pushes the
 result as a branch for review; `verify` then checks the committed folder like any other, and
 `snapshot --dry-run` reports what would be selected without writing anything. `fetch` never touches
-a snapshot. See `noaa/README.md`. **SHOM** has no download: its S-57 charts are
-sold under a licence (issue #38), so nothing can be fetched until someone holds one.
+a snapshot. See `noaa/README.md`.
