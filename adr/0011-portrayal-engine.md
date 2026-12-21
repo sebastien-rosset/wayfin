@@ -1,6 +1,6 @@
 # ADR-0011: Portrayal engine
 
-- **Status:** Proposed (needs one fact checked in month 1)
+- **Open:** needs one fact checked in month 1
 - **Date:** 2026-12-20
 
 ## Context

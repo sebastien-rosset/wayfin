@@ -689,7 +689,7 @@ Every pull request names the charter job it serves; work that serves none is rej
 
 **Protecting the tests.** The common failure with coding agents is editing a test until it passes. To prevent it:
 
-- Approved test files are locked during implementation tasks by a hook that blocks edits to them.
+- Tests are approved by merging the pull request that adds them. They are not frozen afterwards: they change with refactors and spec changes, and a change to an existing test must be explained.
 - Code owners require human approval for any test change.
 - CI flags pull requests that change a test and the code it tests together.
 
@@ -706,7 +706,7 @@ Every pull request names the charter job it serves; work that serves none is rej
 | CLAUDE.md files | Root file: charter summary, architecture rules, build and test commands, the workflow above, the definition of done. One per crate for its invariants (“never block the render thread”, “SI units only”, “no panics in parsers”) | [Memory and CLAUDE.md](https://code.claude.com/docs/en/memory.md), [large codebases](https://code.claude.com/docs/en/large-codebases.md) |
 | Skills | Repeatable workflows: feature from spec, new portrayal rule, new dashboard widget, new NMEA 2000 message, performance investigation | [Skills](https://code.claude.com/docs/en/skills.md) |
 | Subagents with limited tools | Test writer (tests folder only), implementer, read-only reviewer, UI-polish reviewer that compares screenshots with design frames | [Subagents](https://code.claude.com/docs/en/sub-agents.md) |
-| Hooks | Format and lint after edits; run affected tests before a task can finish; block edits to locked tests, decision records, the charter and the WIT interfaces | [Hooks](https://code.claude.com/docs/en/hooks-guide.md), [enforcing steps](https://code.claude.com/docs/en/best-practices.md) |
+| Hooks | Format and lint after edits; run affected tests before a task can finish; block edits to decision records, the charter and the WIT interfaces | [Hooks](https://code.claude.com/docs/en/hooks-guide.md), [enforcing steps](https://code.claude.com/docs/en/best-practices.md) |
 | Plan mode | Required for any task beyond a small fix; the plan is reviewed before edits | [Common workflows](https://code.claude.com/docs/en/common-workflows.md) |
 | Automated review | Claude review on every pull request with project rules, plus human review for architecture-sensitive paths | [Code review](https://code.claude.com/docs/en/code-review.md), [custom rules](https://code.claude.com/docs/en/code-review-customize.md), [GitHub Actions](https://code.claude.com/docs/en/github-actions.md) |
 
@@ -760,7 +760,7 @@ The first month builds the guardrails and one polished slice, not features. By d
 
 - [ ] Cargo workspace with the crate boundaries from the architecture; pinned toolchain
 - [ ] CI with format, lint, tests, dependency rules, cargo-deny, interface diff checks
-- [ ] Root and per-crate CLAUDE.md, REVIEW.md, the first skills, subagents and hooks (locked tests, protected paths)
+- [ ] Root and per-crate CLAUDE.md, REVIEW.md, the first skills, subagents and hooks (protected paths)
 - [ ] Pi 5 and Pi 4 hardware runners; first frame-time and startup benchmarks
 - [ ] Spec template, decision record template, pull request template with charter job and spec link
 
