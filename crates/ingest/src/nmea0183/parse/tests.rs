@@ -1824,6 +1824,11 @@ static CORPUS: &[Example] = &[
         "IIVHW,054.7,T,,M,05.5,N,10.2,K",
     ),
     ex("VHW", Absent("speed"), "IIVHW,054.7,T,034.4,M,,N,,K"),
+    ex(
+        "VHW",
+        Rejected(ParseError::InconsistentSpeed),
+        "IIVHW,054.7,T,034.4,M,05.5,N,99.9,K",
+    ),
     // SPEC-0010 group 3.
     ex("ROT", Valid, ROT),
     ex("ROT", Absent("rate_of_turn"), "HEROT,,A"),
@@ -1882,11 +1887,6 @@ static CORPUS: &[Example] = &[
         "DBS",
         Rejected(ParseError::OutOfRange(Field::Depth)),
         "SDDBS,,f,-1.0,M,,F",
-    ),
-    ex(
-        "VHW",
-        Rejected(ParseError::InconsistentSpeed),
-        "IIVHW,054.7,T,034.4,M,05.5,N,99.9,K",
     ),
     ex("THS", Valid, THS),
     ex("THS", Absent("heading"), "GPTHS,,A"),
