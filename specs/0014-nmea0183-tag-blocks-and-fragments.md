@@ -176,14 +176,14 @@ Ordered by cost of changing later. Merging accepts them as written.
    exposed. Assembling the sentences it groups (anything, not only fragmenting types) needs the
    semantics of a group that the one public source describes in a single sentence. Alternative: build
    a second assembler keyed by `g` now. Trade-off: guessing what a consumer would do with an assembled
-   group of unlike sentences against waiting for a real capture. Recommendation: defer (issue below).
+   group of unlike sentences against waiting for a real capture. Recommendation: defer (#141).
    Cost if wrong: a second `Assembler` instance keyed by the group id, which this design allows.
 8. **Unknown keys are kept as names, not errors.** The NMEA 4.00 form of the block (IEC 62320-1) uses
    other keys (the source names `i` for text and `x` for a line count). A block with them is not an
    error: the sentence and the keys of 4.10 are still delivered, and `unknown_keys` lists the letters
    so a diagnostic can show them. Alternative: reject. Trade-off: rejecting would drop the metadata of
    every 4.00 sender for no gain. Their values are not decoded: I have no second source for them
-   (issue below). Recommendation: as written.
+   (#142). Recommendation: as written.
 9. **No existing test changes.** Both modules are new and `validate` and `parse` are untouched.
 
 ## Design
@@ -242,8 +242,8 @@ In `crates/ingest/src/nmea0183/tag/tests.rs`, `crates/ingest/src/nmea0183/assemb
 Each item links to a deferred issue; none is dropped.
 
 - Assembling the sentences of a tag block group (`g`) that are not fragments of one message, and the
-  semantics of `n`, `r`, `d` and `t` beyond decoding them: the issue is opened with this PR.
-- The NMEA 4.00 tag keys (`i`, `x` and others) decoded: the issue is opened with this PR.
+  semantics of `n`, `r`, `d` and `t` beyond decoding them: #141.
+- The NMEA 4.00 tag keys (`i`, `x` and others) decoded: #142.
 - Reading a stream into lines (resynchronising after garbage, serial, TCP, UDP): #71.
 - Which sentences use the assembler: GSV, TXT and RTE (this PR, own specs), AIS (#73).
 

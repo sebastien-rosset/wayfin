@@ -78,12 +78,28 @@ pub struct Counters {
     pub rejected: u64,
 }
 
+/// A message that is waiting for its next fragment.
+#[derive(Debug)]
+struct Group<T> {
+    key: GroupKey,
+    total: u8,
+    parts: Vec<T>,
+    /// When the last fragment arrived; never goes back, whatever the caller's clock does.
+    last: Duration,
+}
+
 /// Collects fragments into messages, within the bounds of its [`Limits`].
 #[derive(Debug)]
 pub struct Assembler<T> {
     limits: Limits,
     counters: Counters,
-    _parts: std::marker::PhantomData<T>,
+    /// The waiting groups, in the order they were started.
+    groups: Vec<Group<T>>,
+}
+
+/// Adds one to a counter, stopping at the top instead of wrapping.
+fn bump(counter: &mut u64) {
+    *counter = counter.saturating_add(1);
 }
 
 impl<T> Assembler<T> {
@@ -92,7 +108,7 @@ impl<T> Assembler<T> {
         Self {
             limits,
             counters: Counters::default(),
-            _parts: std::marker::PhantomData,
+            groups: Vec::new(),
         }
     }
 
@@ -106,24 +122,104 @@ impl<T> Assembler<T> {
         number: u8,
         part: T,
     ) -> Outcome<T> {
-        let _ = (now, key, total, number, part, self.limits);
-        Outcome::Pending
+        self.expire(now);
+        if total == 0 || total > MAX_FRAGMENTS || number == 0 || number > total {
+            return self.reject(Reject::InvalidFragment);
+        }
+        if total == 1 {
+            return Outcome::Complete(vec![part]);
+        }
+        let position = self.groups.iter().position(|group| group.key == key);
+
+        if number == 1 {
+            match position {
+                Some(index) => {
+                    self.groups.remove(index);
+                    bump(&mut self.counters.replaced);
+                }
+                None => {
+                    if self.groups.len() >= self.limits.max_groups.max(1) {
+                        self.evict_oldest();
+                    }
+                }
+            }
+            self.groups.push(Group {
+                key,
+                total,
+                parts: vec![part],
+                last: now,
+            });
+            return Outcome::Pending;
+        }
+
+        let Some(index) = position else {
+            return self.reject(Reject::Orphan);
+        };
+        let Some(group) = self.groups.get_mut(index) else {
+            return self.reject(Reject::Orphan);
+        };
+        let broken = if group.total != total {
+            Some(Reject::TotalChanged)
+        } else if usize::from(number) != group.parts.len() + 1 {
+            Some(Reject::OutOfOrder)
+        } else {
+            None
+        };
+        if let Some(reason) = broken {
+            self.groups.remove(index);
+            bump(&mut self.counters.broken);
+            return self.reject(reason);
+        }
+        group.parts.push(part);
+        group.last = group.last.max(now);
+        if number < total {
+            return Outcome::Pending;
+        }
+        bump(&mut self.counters.completed);
+        Outcome::Complete(self.groups.remove(index).parts)
     }
 
     /// Discards the groups that have waited too long at `now`; returns how many.
     pub fn expire(&mut self, now: Duration) -> usize {
-        let _ = now;
-        0
+        let timeout = self.limits.timeout;
+        let before = self.groups.len();
+        self.groups
+            .retain(|group| now.saturating_sub(group.last) <= timeout);
+        let expired = before - self.groups.len();
+        for _ in 0..expired {
+            bump(&mut self.counters.expired);
+        }
+        expired
     }
 
     /// The number of groups waiting for their next fragment.
     pub fn pending(&self) -> usize {
-        0
+        self.groups.len()
     }
 
     /// The cumulative counters.
     pub fn counters(&self) -> Counters {
         self.counters
+    }
+
+    /// Counts a rejected fragment and says why.
+    fn reject(&mut self, reason: Reject) -> Outcome<T> {
+        bump(&mut self.counters.rejected);
+        Outcome::Rejected(reason)
+    }
+
+    /// Drops the group whose last fragment is oldest; the one started first if several are.
+    fn evict_oldest(&mut self) {
+        let mut oldest: Option<(usize, Duration)> = None;
+        for (index, group) in self.groups.iter().enumerate() {
+            if oldest.is_none_or(|(_, last)| group.last < last) {
+                oldest = Some((index, group.last));
+            }
+        }
+        if let Some((index, _)) = oldest {
+            self.groups.remove(index);
+            bump(&mut self.counters.evicted);
+        }
     }
 }
 

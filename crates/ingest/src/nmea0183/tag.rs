@@ -90,12 +90,162 @@ pub struct Split<'a> {
     pub sentence: &'a str,
 }
 
+/// Seconds and milliseconds meet here: 10^11 seconds is the year 5138, 10^11 milliseconds is 1973.
+const MILLISECONDS_FROM: u64 = 100_000_000_000;
+/// Most digits a `c` value may have.
+const MAX_TIME_DIGITS: usize = 15;
+/// Most characters a `d` or `t` value may have.
+const MAX_SHORT_TEXT: usize = 15;
+
 /// Splits a tag block off the front of a line and decodes it.
+///
+/// A line that does not start with a backslash has no block and comes back whole. Only a missing
+/// closing backslash or a block that is too long is an error here, because without the closing
+/// backslash the sentence cannot be found; any other fault is reported in [`Split::tag`] and the
+/// sentence is still returned (SPEC-0014, Decision 2).
 pub fn split(line: &str) -> Result<Split<'_>, TagError> {
+    let Some(rest) = line.strip_prefix('\\') else {
+        return Ok(Split {
+            tag: None,
+            sentence: line,
+        });
+    };
+    let Some((block, sentence)) = rest.split_once('\\') else {
+        return Err(TagError::Unterminated);
+    };
+    if block.len() > MAX_TAG_BLOCK_LEN {
+        return Err(TagError::TooLong(block.len()));
+    }
     Ok(Split {
-        tag: None,
-        sentence: line,
+        tag: Some(decode(block)),
+        sentence,
     })
+}
+
+/// Decodes the text between the two backslashes: `entries*hh`.
+fn decode(block: &str) -> Result<TagBlock, TagError> {
+    if !block.is_ascii() {
+        return Err(TagError::NonAscii);
+    }
+    let (content, digits) = block.rsplit_once('*').ok_or(TagError::MissingChecksum)?;
+    if digits.len() != 2 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(TagError::InvalidChecksumDigits);
+    }
+    let transmitted =
+        u8::from_str_radix(digits, 16).map_err(|_| TagError::InvalidChecksumDigits)?;
+    let computed = super::checksum(content);
+    if computed != transmitted {
+        return Err(TagError::ChecksumMismatch {
+            computed,
+            transmitted,
+        });
+    }
+
+    let mut tag = TagBlock::default();
+    if content.is_empty() {
+        return Ok(tag);
+    }
+    let mut seen: Vec<char> = Vec::new();
+    for entry in content.split(',') {
+        if entry.is_empty() {
+            return Err(TagError::EmptyField);
+        }
+        let (key, value) = entry.split_once(':').ok_or(TagError::MissingColon)?;
+        let key = letter(key).ok_or(TagError::InvalidKey)?;
+        if seen.contains(&key) {
+            return Err(TagError::DuplicateKey(key));
+        }
+        seen.push(key);
+        let invalid = TagError::InvalidValue(key);
+        match key {
+            'c' => tag.time = time(value).map_err(|()| invalid)?,
+            's' => tag.source = text(value, usize::MAX).map_err(|()| invalid)?,
+            'd' => tag.destination = text(value, MAX_SHORT_TEXT).map_err(|()| invalid)?,
+            't' => tag.text = text(value, MAX_SHORT_TEXT).map_err(|()| invalid)?,
+            'n' => tag.line_count = positive(value).map_err(|()| invalid)?,
+            'r' => tag.relative_time = positive(value).map_err(|()| invalid)?,
+            'g' => tag.group = group(value).map_err(|()| invalid)?,
+            other => tag.unknown_keys.push(other),
+        }
+    }
+    Ok(tag)
+}
+
+/// The key as a character, if it is exactly one ASCII letter.
+fn letter(key: &str) -> Option<char> {
+    let mut chars = key.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_ascii_alphabetic() => Some(c),
+        _ => None,
+    }
+}
+
+/// An unsigned decimal number: digits only, no sign, no space, no fraction.
+fn unsigned<T: std::str::FromStr>(value: &str) -> Result<T, ()> {
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(());
+    }
+    value.parse().map_err(|_| ())
+}
+
+/// An empty value is absent; otherwise a number above zero.
+fn positive<T: std::str::FromStr + PartialEq + Default>(value: &str) -> Result<Option<T>, ()> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let number: T = unsigned(value)?;
+    if number == T::default() {
+        return Err(());
+    }
+    Ok(Some(number))
+}
+
+/// The `c` entry: seconds or milliseconds by size (SPEC-0014, Decision 5).
+fn time(value: &str) -> Result<Option<TagTime>, ()> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() > MAX_TIME_DIGITS {
+        return Err(());
+    }
+    let number: u64 = unsigned(value)?;
+    Ok(Some(if number < MILLISECONDS_FROM {
+        TagTime::Seconds(number)
+    } else {
+        TagTime::Milliseconds(number)
+    }))
+}
+
+/// Printable ASCII other than `*`, at most `max` characters; empty is absent.
+fn text(value: &str, max: usize) -> Result<Option<String>, ()> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let printable = value
+        .bytes()
+        .all(|b| (0x20..=0x7e).contains(&b) && b != b'*');
+    if !printable || value.len() > max {
+        return Err(());
+    }
+    Ok(Some(value.to_string()))
+}
+
+/// The `g` entry: `number-total-id`, with 1 <= number <= total.
+fn group(value: &str) -> Result<Option<TagGroup>, ()> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let mut parts = value.split('-');
+    let (Some(number), Some(total), Some(id), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(());
+    };
+    let (number, total, id): (u32, u32, u32) = (unsigned(number)?, unsigned(total)?, unsigned(id)?);
+    if number == 0 || number > total {
+        return Err(());
+    }
+    Ok(Some(TagGroup { number, total, id }))
 }
 
 #[cfg(test)]
