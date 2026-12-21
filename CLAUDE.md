@@ -74,6 +74,19 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   can see. If you cannot recommend, say what you would need to know. A number or limit you chose
   (a scope, size, threshold) gets the reason for that number and what happens as the code grows. Say
   what happens if the maintainer does not answer (merging accepts the entries as written).
+- **Real cases outrank the letter of a rule.** The charter, the ADRs and these rules were written
+  before the cases were known, and real ones will show where they are too rigid (a device that sends
+  what the standard says it should not; a need nobody foresaw). When a real, legitimate use seems to
+  break a principle, be pragmatic and do the right thing for the crew and the five jobs: do not
+  apply the rule mechanically, and do not work around it silently either. Say so in the pull request
+  under "Decisions": the real case with a concrete example, the rule it meets, what keeping the
+  rule costs the user, what bending it costs, your recommendation, and the cost if you are wrong.
+  A rule in an ADR or a spec is changed in a pull request of its own (merging is the approval); a
+  rule in this file you may propose to change the same way; `CHARTER.md` is protected, so a charter
+  change needs the maintainer. Open a `deferred` issue for the case so the pattern is visible. This
+  is about being too strict, not about convenience: the safety rules (parsers never panic, no stale
+  value shown as live, nothing from AI code reaches the autopilot or alarms) are not bent to make a
+  test or a deadline pass; a case that seems to need it goes to the maintainer first.
 - **Small changes:** one spec item per pull request. Do not refactor unrelated code.
 - **Deferred work is an issue.** Anything a spec, design or implementation postpones, or finds and does not
   fix, gets a GitHub issue labelled `deferred` before the pull request is opened, and the spec's
