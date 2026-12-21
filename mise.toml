@@ -17,11 +17,11 @@ python = "3.15.3"                        # tools/*.py and their tests
 
 [tasks.lock]
 description = "Rewrite the lock files for every environment. Needs network; the mise lock workflow runs it, so you need not"
-run = ["mise lock", "MISE_ENV=fuzz mise lock", "MISE_ENV=nightly mise lock"]
+run = ["mise lock", "MISE_ENV=fuzz mise lock", "MISE_ENV=nightly mise lock", "MISE_ENV=coverage mise lock"]
 
 [tasks."lock:check"]
 description = "Lock files match the tool versions (offline)"
-run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=nightly mise lock --check"]
+run = ["mise lock --check", "MISE_ENV=fuzz mise lock --check", "MISE_ENV=nightly mise lock --check", "MISE_ENV=coverage mise lock --check"]
 
 [tasks.outdated]
 description = "Tools in mise.toml and mise.fuzz.toml with a newer release (Dependabot cannot check them)"
@@ -113,6 +113,13 @@ run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
 [tasks.mutants]
 description = "Mutation testing: fails when a mutant survives, which means a test is missing. Add crates as they gain code. Needs `MISE_ENV=nightly mise install` (cargo-mutants)"
 run = "cargo mutants --package ingest --no-shuffle"
+
+[tasks.coverage]
+description = "Line coverage per crate (ADR-0025): reports, and fails only below a crate's floor in goals/budgets.toml. Needs `MISE_ENV=coverage mise install` (cargo-llvm-cov) and the llvm-tools-preview component"
+run = [
+  "cargo llvm-cov --workspace --exclude chart-render --exclude head --ignore-filename-regex '(/tests/|/tests\\.rs$)' --json --summary-only --output-path target/coverage.json",
+  "python3 tools/coverage-report.py target/coverage.json",
+]
 
 [tasks.bench]
 description = "Geodesy benchmarks (criterion). Report the numbers in the pull request"
