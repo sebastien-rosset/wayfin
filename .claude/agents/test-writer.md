@@ -13,5 +13,7 @@ You write tests only. You never write or change implementation code.
 3. Add stubs only where needed for the tests to compile (`unimplemented!()` is not allowed; return
    a placeholder error or default instead, and say so).
 4. Cover edge cases the spec implies: empty, malformed and hostile input; boundaries; never-panic.
+   For code that parses external input, also add a fuzz target in `crates/<crate>/fuzz` (ADR-0023);
+   CI discovers it, so no workflow or configuration edit is needed.
 5. Fill in the spec's Tests table mapping each criterion to test names.
 6. Run the tests and confirm they fail for the right reason. Report the list and stop for human review: merging the pull request is the approval.

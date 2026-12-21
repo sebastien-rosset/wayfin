@@ -1,13 +1,17 @@
 name: Fuzz
 
 # Coverage-guided fuzzing (ADR-0023). Needs nightly Rust and cargo-fuzz; the workspace itself builds
-# on the pinned stable toolchain. A short run on pull requests that touch a fuzzed crate, a longer
-# one every week. Add a crate to the matrix when it gets a fuzz package.
+# on the pinned stable toolchain. Every fuzz package is found by tools/fuzz-targets.py
+# (crates/<crate>/fuzz), so adding one needs no edit here. A short run on pull requests for each
+# crate they change, a longer one every week for all of them.
 
 on:
   pull_request:
     paths:
-      - "crates/geodesy/**"
+      - "crates/**"
+      - "tools/fuzz-targets.py"
+      - "mise.toml"
+      - "mise.fuzz.toml"
       - ".github/workflows/fuzz.yml"
   schedule:
     - cron: "43 5 * * 0"
@@ -17,15 +21,35 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      any: ${{ steps.matrix.outputs.any }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: matrix
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: |
+          if [ -n "$BASE" ]; then
+            matrix=$(python3 tools/fuzz-targets.py matrix --base "$BASE")
+          else
+            matrix=$(python3 tools/fuzz-targets.py matrix)
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "any=$(python3 -c 'import json,sys; print(str(bool(json.loads(sys.argv[1])["include"])).lower())' "$matrix")" >> "$GITHUB_OUTPUT"
+
   fuzz:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - crate: geodesy
-            target: geodesy
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
@@ -39,9 +63,9 @@ jobs:
         env:
           MISE_ENV: fuzz
           SECONDS_TO_RUN: ${{ github.event_name == 'pull_request' && '60' || '1200' }}
-        run: mise run fuzz $SECONDS_TO_RUN
+        run: mise run fuzz ${{ matrix.crate }} ${{ matrix.target }} $SECONDS_TO_RUN
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: fuzz-crashes-${{ matrix.crate }}
+          name: fuzz-crashes-${{ matrix.crate }}-${{ matrix.target }}
           path: crates/${{ matrix.crate }}/fuzz/artifacts
