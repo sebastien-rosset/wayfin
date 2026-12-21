@@ -14,6 +14,16 @@ so that a bad or empty field can never turn into a position, a speed or a depth 
 As a maintainer, I want the decoder to be pure and to accept any bytes without panicking, so that
 a noisy serial line, a bad log file or a hostile network peer cannot crash the engine.
 
+## Coverage goal
+
+The goal is broad support of NMEA 0183: every sentence a boat can send, not a chosen few. The six
+sentences below are the first increment of the tracking issue #80, which lists the rest and stays
+open until each sentence is supported or has a recorded reason why not. This spec therefore builds
+the decoder so that adding a sentence is a small, uniform change: one table of supported sentence
+types that the dispatcher and the tests both read (criterion 15), shared field decoders (position,
+time, angle, speed, depth, with the unit rules of criteria 3 to 9), and one test and one fuzz case
+per sentence. Nothing here is a reason to stop at six.
+
 ## Scope
 
 A pure function in the `ingest` core crate: `parse(sentence) -> Result<Sentence, ParseError>`. It
@@ -84,6 +94,11 @@ the usual `$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W` an
     00 to 79 are 2000 to 2079 (the GPS epoch); an impossible date (30 February, month 13) is
     rejected.
 
+15. **Given** the table of supported sentence types, **then** a test checks that every entry has at
+    least one valid example, one example per documented absent-field case and one rejected example
+    in the test corpus, and that `parse` handles every entry; adding a sentence to the table without
+    tests fails the build.
+
 ## Design
 
 No UI. Results are checked as data.
@@ -114,10 +129,19 @@ a new cargo-fuzz package (ADR-0023).
 | 12 | `field_count_and_extensions` | unit |
 | 13 | `never_panics_on_short_inputs`, `never_panics_on_arbitrary_fields`, `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | exhaustive / property / fuzz |
 | 14 | `rmc_date_two_digit_year`, `rmc_impossible_date_rejected` | unit |
+| 15 | `every_supported_sentence_has_examples` | unit |
 
 ## Out of scope
 
-Anything stateful: timestamps on arrival, staleness, source priority and failover, plausibility
-across sentences (position jumps), merging sentences into one fix (SPEC-0006, in `navcore`).
-Other sentences (GLL, HDG, HDM, MWV, MWD, VHW, XDR, ZDA, APB, RMB), AIS, tag blocks, NMEA 2000 and
-Signal K. Output sentences (ADR-0013 output rules). Baud-rate detection and transport.
+Each item is tracked as a GitHub issue; none is dropped.
+
+- All other NMEA 0183 sentences (GLL, HDG, HDM, MWV, MWD, VHW, XDR, ZDA, APB, RMB and the rest of
+  the standard): #80.
+- Where the definitions come from, for 0183 and 2000: #68.
+- Anything stateful (arrival timestamps, staleness, source priority and failover, plausibility
+  across sentences, merging sentences into one fix): #69 (SPEC-0006).
+- Transports, line framing from a byte stream and baud-rate detection: #71.
+- Tag blocks and multi-sentence messages: #72.
+- AIS: #73.
+- Output sentences (ADR-0013 output rules): #74.
+- NMEA 2000, its PGNs and its transports: #81 and #82. Signal K: #70.
