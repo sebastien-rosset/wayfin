@@ -66,7 +66,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    from true north, and the latitude, longitude and altitude deviations 2.1, 1.7 and 3.9 m. A GST has
    exactly eight fields.
 6. **Given** a GST, **then** each value is read on its own and an empty one is absent, never zero; the
-   five lengths and the three deviations are not negative (`OutOfRange` with the field), the
+   three lengths (the RMS residual and the two axes) and the three deviations, six values in all, are
+   not negative (`OutOfRange` with the field), the
    orientation is 0 to 360 (360 is 0, as in SPEC-0005 criterion 7); a non-number is `InvalidNumber`.
    The time follows SPEC-0005 criterion 3.
 
@@ -107,8 +108,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 Ordered by cost of changing later. If the maintainer does not answer, merging accepts them as written.
 
 1. **Public type shapes.** `Gsa`, `Gst` and `Osd` and their enums (`GsaSelection`, `GsaFix`,
-   `OsdReference`) are public, and GSA's satellites are a `Vec<u16>` of the IDs present, not twelve
-   slots. Eight new public `Field` variants name what was wrong: `FixMode`, `Satellite`, `Dilution`,
+   `OsdReference`) are public, GSA's satellites are a `Vec<u16>` of the IDs present, not twelve
+   slots, and the system ID is a `u8`. Eight new public `Field` variants name what was wrong: `FixMode`, `Satellite`, `Dilution`,
    `System`, `Deviation`, `Orientation`, `Set`, `Drift`. Alternatives: twelve optional slots that
    keep the position of each field; reuse existing `Field` names. Trade-off: the sentence's slots
    carry no meaning (receivers fill them from the left), and a list is what every consumer wants; a
@@ -126,7 +127,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 3. **A GSA with fix mode 1 (no fix) is not void; the fix mode is a typed value.** Alternative: void
    the whole sentence when the fix mode says there is no fix, as RMC does with status `V`. Trade-off:
    GSA has no validity flag, only a fix mode, and the dilutions of a receiver that has lost its fix
-   are still what the receiver reports (many send the last ones, or 99.99). Voiding would hide the
+   are still what the receiver reports (some send the last ones, or a placeholder such as 99.99: my understanding from using such
+   receivers, not from a source). Voiding would hide the
    fact that the receiver is alive and answering; keeping the value lets the store decide, and the
    store is where "this source has no fix" is combined with GGA, RMC and GLL (#69). The risk is a
    consumer that shows DOP as if it described a position. Recommendation: typed, not void, and the
@@ -137,15 +139,18 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    drift. Alternative: void the whole sentence when it is not `A`, as ROT and RPM do. Trade-off: a
    gyro failure with a working log would then lose a good speed; reading the rest as usual keeps it,
    at the risk that a sender that flags its heading invalid also sends bad speeds, which the
-   references and the cross-checks of #69 are for. Recommendation: the heading only, the same rule
-   as the two rudders of RSA (SPEC-0010 Decision 3). If wrong: one function.
+   references and the cross-checks of #69 are for. A heading field behind a status other than `A` is not parsed, so malformed text there is accepted
+   (criterion 8), and "voided" and "absent" both end up as `None`, as for the rudders of RSA.
+   Recommendation: the heading only, the same rule as the two rudders of RSA (SPEC-0010 Decision 3).
+   If wrong: one function.
 5. **Numbers I chose, and why.**
-   - **A satellite ID is at most 999.** No source gives a range; the standard's own numbering is two
-     digits (1 to 96) and receivers add a third for the later systems, so 999 is the widest that is
-     still an ID. Alternative: 0 to 99, which would drop the three-digit IDs some receivers send for
+   - **A satellite ID is at most 999.** No source gives a range; as I understand it (unverified) the
+     classic numbering is two digits and receivers add a third for SBAS and the later systems, so 999
+     is the widest that is still an ID. Alternative: 0 to 99, which would drop the three-digit IDs some receivers send for
      SBAS and QZSS, a real sentence lost for a corruption check that a checksum mostly does already.
      Larger is a corrupt field and is rejected, not clamped. A named constant moves the limit.
-   - **The system ID is 0 to 255** (it must fit the byte the type uses; a real value is one digit).
+   - **The system ID is 0 to 255.** A real value is one digit; the byte is the type of Decision 1, and the
+     wider range avoids rejecting a sender that uses a number beyond the six systems.
    - **GST has no upper bound on its values.** The sources give no status field and no range. A
      deviation of 1000 m decodes. Alternative: a generous limit. Trade-off: a corrupt field that
      passes the checksum is rare, and judging whether an error estimate is plausible is the store's
@@ -183,7 +188,9 @@ from open-source files, which were used only to confirm field order, not as a so
     only: the Furuno manuals (gpsd leaves the letters undefined);
   - the OSD speed unit `S`: the FAR-28x7 manual only;
   - the GSA system ID values beyond 1 to 4: gpsd only;
-  - the maximum satellite ID and the system ID limit: choices (Decision 5), not sources.
+  - the maximum satellite ID, the system ID limit, the non-negative rule for GST values and the
+    dilutions, and the 0 to 360 orientation: choices (Decision 5), not sources; the numbering of
+    satellite IDs is the author's understanding, not a source.
   If a receiver disagrees, the criterion changes before the code.
 
 ## Design
