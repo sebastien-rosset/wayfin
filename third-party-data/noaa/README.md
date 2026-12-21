@@ -14,7 +14,7 @@ in `sources.json` (`max_bytes`) stops a box change from pulling in a whole state
 | --- | --- | --- | --- |
 | `enc-wa/` | `noaa-enc-wa` | ENC cells touching the Anacortes to Everett and San Juan Islands boxes | `charts.noaa.gov/ENCs/` (catalogue `WA_ENCProdCat_19115.xml`) |
 | `enc-ca/` | `noaa-enc-ca` | ENC cells touching the San Francisco Bay to Drakes Bay box | `charts.noaa.gov/ENCs/` (catalogue `CA_ENCProdCat_19115.xml`) |
-| `tides/` | `noaa-tides` | Tidal datums and 2027 tide predictions (hourly; Anacortes only high and low waters, it is a subordinate station): Everett 9447659, Anacortes 9448794, Friday Harbor 9449880, San Francisco 9414290, Point Reyes 9415020 | NOAA CO-OPS, `api.tidesandcurrents.noaa.gov` |
+| `tides/` | `noaa-tides` | Tidal datums and 2027 tide predictions (hourly, except Anacortes: high and low waters) for Everett 9447659, Anacortes 9448794, Friday Harbor 9449880, San Francisco 9414290 and Point Reyes 9415020; Anacortes is a subordinate station with no datums of its own, so its prediction offsets (`tidepredoffsets`, reference station and height and time differences) are kept instead; datums for Sneeoosh Point 9448576 (Skagit Bay, the nearest station with datums to the Swinomish Channel; its control station is Friday Harbor) | NOAA CO-OPS, `api.tidesandcurrents.noaa.gov` |
 
 Each folder has a `FETCHED.json`: when it was fetched and, for each cell, its name, edition, issue
 date, size and SHA-256. Quote it in any test result that depends on this data. Station numbers come
