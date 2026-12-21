@@ -1,6 +1,6 @@
 # SPEC-0003: Reference routes for the router
 
-- **Status:** Approved (2026-12-20); R4a and R4b named (2026-12-20); R4a's data licence still to be confirmed
+- **Status:** Approved (2026-12-20); R4a and R4b named (2026-12-20); R4a's data licence is issue #38
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020,
@@ -56,10 +56,11 @@ Built from hand-written chart features with the routing-index builder in the `ch
 ### Real-world cases (in `crates/engine/tests/`, nightly)
 
 Public data (NOAA ENC; S-102, S-104 and S-111 where published), downloaded by a script and
-compiled by the chart compiler, so they run where compiler and router meet. R4a is French water,
-so it needs SHOM chart data and tide predictions for Auray; whether they can be used and fetched
-in a nightly test is the licensing question in issue #25. R4b uses NOAA data only and is the
-fallback if R4a cannot run (R4a then moves to a NOAA fixed bridge with the same three-boat structure):
+compiled by the chart compiler, so they run where compiler and router meet. R4a is French water and
+needs SHOM chart data and tide predictions for Auray. The SHOM S-57 chart product is licensed for a
+fee (issue #38), so R4a is a local case until that is settled: it runs where the maintainer
+supplies the data and skips otherwise. R4b uses NOAA data only and is the nightly case; if R4a is
+dropped, R4b stands alone:
 
 | Id | Case |
 | --- | --- |
