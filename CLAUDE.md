@@ -45,15 +45,22 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 
 ## Commands
 
-`mise run check` runs all of the following in CI's order (ADR-0024); `mise tasks` lists the rest.
+`mise run check` is the one command to run before pushing (ADR-0024). It runs, in order: `fmt`,
+`clippy`, `test`, `deps` (crate boundaries), `tools-test`, `unsafe`, `name`, `data:verify`, `deny`
+(licences and advisories, workspace and fuzz packages) and `fuzz-build`. CI runs the same tasks.
+`mise tasks` lists the rest (`bench`, `fuzz`, `aarch64`, `mutants`, `data:*`, `outdated`).
+
+The tasks wrap these commands, which still work on their own:
 
 ```sh
-cargo test --workspace
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all
+cargo test --workspace
 python3 tools/check-deps.py
 python3 -m unittest discover -s tools/tests   # when tools/ changes
 sh tools/check-unsafe.sh
+sh tools/check-name.sh
+python3 tools/fetch_third_party_data.py verify
 ```
 
 ## Crate map
