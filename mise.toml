@@ -77,6 +77,7 @@ description = "Licences and advisories for the workspace and the fuzz packages (
 run = [
   "cargo deny check",
   "cargo deny --manifest-path crates/geodesy/fuzz/Cargo.toml check",
+  "cargo deny --manifest-path crates/ingest/fuzz/Cargo.toml check",
 ]
 
 [tasks."check:code"]
@@ -103,7 +104,10 @@ run = [
 
 [tasks.fuzz-build]
 description = "The fuzz packages still compile (they are not workspace members, ADR-0023)"
-run = "cargo check --locked --manifest-path crates/geodesy/fuzz/Cargo.toml"
+run = [
+  "cargo check --locked --manifest-path crates/geodesy/fuzz/Cargo.toml",
+  "cargo check --locked --manifest-path crates/ingest/fuzz/Cargo.toml",
+]
 
 [tasks.aarch64]
 description = "Geodesy tests on aarch64 under qemu (SPEC-0004 criterion 10). Needs qemu-user and gcc-aarch64-linux-gnu"
@@ -122,4 +126,10 @@ run = "cargo bench -p geodesy"
 description = "Fuzz the geodesy crate; pass a time limit in seconds, e.g. `mise run fuzz 60`. Needs nightly Rust and cargo-fuzz (`MISE_ENV=fuzz mise install`)"
 dir = "crates/geodesy"
 run = "cargo +nightly fuzz run geodesy -- -max_total_time=${usage_seconds:-60}"
+usage = 'arg "[seconds]" default="60"'
+
+[tasks."fuzz:ingest"]
+description = "Fuzz NMEA 0183 decoding; pass a time limit in seconds, e.g. `mise run fuzz:ingest 60`. Needs nightly Rust and cargo-fuzz (`MISE_ENV=fuzz mise install`)"
+dir = "crates/ingest"
+run = "cargo +nightly fuzz run nmea0183_parse -- -max_total_time=${usage_seconds:-60}"
 usage = 'arg "[seconds]" default="60"'

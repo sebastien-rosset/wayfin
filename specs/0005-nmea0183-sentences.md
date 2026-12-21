@@ -1,6 +1,6 @@
 # SPEC-0005: NMEA 0183 sentences to typed measurements
 
-- **Status:** Draft
+- **Status:** Approved
 - **Charter job:** Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0013, ADR-0014, ADR-0023
