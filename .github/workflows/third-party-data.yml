@@ -64,7 +64,7 @@ jobs:
         run: mise run data:snapshot ${{ inputs.ids }}
       - name: Push a branch with the result
         run: |
-          branch="snapshot/third-party-data-$(date -u +%Y%m%d-%H%M)"
+          branch="snapshot/third-party-data-$(date -u +%Y%m%d-%H%M%S)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
