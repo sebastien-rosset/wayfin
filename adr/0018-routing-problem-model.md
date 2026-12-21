@@ -1,6 +1,6 @@
 # ADR-0018: Routing problem model
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 
