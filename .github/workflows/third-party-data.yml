@@ -3,7 +3,7 @@ name: Third-party data
 # Checks the committed third-party data against third-party-data/sources.json, and makes the NOAA
 # snapshots. GitHub runners reach NOAA, so the snapshot is made here: run this workflow by hand
 # ("Run workflow") and it pushes a branch with the new files for review. NOAA's terms are summarised in
-# third-party-data/noaa/README.md. SHOM has no download, so it is not here (issue #38).
+# third-party-data/noaa/README.md.
 
 on:
   pull_request:
