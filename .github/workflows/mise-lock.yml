@@ -42,10 +42,6 @@ jobs:
           name: mise-lock-files
           path: mise*.lock
           if-no-files-found: ignore
-      - name: TEMPORARY print lock files
-        if: always()
-        run: |
-          for f in mise*.lock; do echo "BEGIN-$f $(sha256sum "$f" | cut -d' ' -f1)"; base64 -w0 "$f"; echo; echo "END-$f"; done
       - name: Regenerating changes nothing
         run: |
           if [ -n "$(git status --porcelain -- 'mise*.lock')" ]; then
