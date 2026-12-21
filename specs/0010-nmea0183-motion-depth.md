@@ -68,7 +68,7 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 6. **Given** an RPM whose status is anything but `A`, **then** it is void and nothing else is read.
    The source is `S` (shaft) or `E` (engine), kept as typed, empty is absent, any other letter is
    `InvalidIndicator(Source)`. The number is a whole number from 0 to 255 (`OutOfRange(Number)` above,
-   `InvalidNumber(Number)` for a sign or a letter); the speed is not negative; the pitch is from -100
+   `InvalidNumber(Number)` for a sign or a letter); the speed is not negative (`OutOfRange(Revolutions)`); the pitch is from -100
    to 100 percent (`OutOfRange(Pitch)` outside); empty values are absent. An RPM has exactly five
    fields.
 
@@ -94,31 +94,74 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
     the talker; they never panic on any input; the table test and the corpus cover each, and the
     fuzz target (ADR-0023) has an address for each.
 12. **Given** the existing tests, **then** they pass unchanged, except the fixtures that list the
-    supported sentences, which are extended; no test is weakened.
+    supported sentences, which are extended (the sample lists, the field-count table, the corpus and
+    its absent-field checks, the proptest addresses and the table-size floor); no test is weakened.
 
 ## Decisions
 
-1. **Numbers I chose, and why.** (a) A rudder angle is at most 180° either way: no source gives a
-   range; a rudder cannot turn further, and an azimuth thruster that reports through RSA is still
-   inside it. A larger value is a corrupt field. Rejecting too small a limit would drop real
-   sentences, so the limit is the widest that still means something. (b) An engine or shaft number is
-   0 to 255: no source gives a range and a boat has a handful; 255 is the largest that fits a byte.
-   (c) Pitch is -100 to 100 percent: it is a percentage of the maximum. (d) The rate of turn is at most
-   9999.9 per minute, the range one manufacturer's manual gives. As the code grows, the limits stay in
-   named constants so one change moves them.
-2. **A rudder's status voids that rudder only**, not the whole RSA: the sentence carries two
+Ordered by cost of changing later. If the maintainer does not answer, merging accepts them as written.
+
+1. **Public type shapes.** ROT and RPM are `Validity<RotData>` and `Validity<RpmData>` (a status that
+   is not `A` voids the sentence, as MWV does). RSA is two `Option<Angle>` (starboard, port), VLW four
+   `Option<f64>`, and DBK and DBS are their own types like DBT. `RpmSource` is a new public enum
+   (`Shaft`, `Engine`) and the engine or shaft number is `Option<u8>`. Alternative for RSA: a
+   `Validity` per rudder, so a reader could tell a bad status from an absent field. Trade-off: RSA has
+   no sentence-level status, only one per sensor; "no value" covers an empty field, a bad status and a
+   boat with one rudder, and no caller needs the difference today (nothing is shown as live either
+   way). A wrapper per rudder is more types for no current reader. Alternative for DBK and DBS: reuse
+   `Dbt`. Trade-off: a DBK is not a DBT, and a consumer that matches on the type must be able to tell
+   them apart. Recommendation: as above. If wrong: a public type changes, with every consumer of the
+   decoder (today only the tests; once the store of #69 consumes them, each mapping).
+2. **Units inside the types.** Rate of turn in rad/s, rudder angle as an `Angle` (rad), engine speed in
+   hertz, pitch as a ratio of the maximum from -1 to 1, distances in metres. Alternative: the units as
+   sent (degrees per minute, percent, revolutions per minute, nautical miles). Trade-off: ADR-0013
+   says SI inside and conversion only in heads; the sent units would make every consumer convert, and
+   a mistake in one of them is a silent error. Recommendation: SI. If wrong: the same public types as
+   Decision 1.
+3. **A rudder's status voids that rudder only**, not the whole RSA: the sentence carries two
    independent sensors, each with its own status. Alternative: void the sentence if either is bad.
    Trade-off: a twin-rudder boat with one failed sensor would lose the good one too. Recommendation:
    per rudder. If wrong: one function.
-3. **The RSA result carries `Option<Angle>` per rudder, not a validity wrapper.** "No value" covers an
-   empty field, a bad status and a missing second rudder; callers cannot tell them apart, and none
-   needs to (nothing is shown as live). Alternative: a `Validity` per rudder. Recommendation: the
-   simple form until a consumer needs the difference.
-4. **VLW accepts four or eight fields and nothing between.** The standard grew from four to eight
-   fields (NMEA 3); five to seven is a truncated sentence. Alternative: accept 4 to 8. Recommendation:
-   reject.
-5. **Pitch is a ratio, engine speed is in hertz.** Alternatives: percent and revolutions per minute as
-   sent. ADR-0013 says SI inside; a ratio and hertz are the SI forms. Heads convert for display.
+4. **New public `Field` variants:** `RateOfTurn`, `RudderAngle`, `Source`, `Number`, `Revolutions`,
+   `Pitch`, `Distance`. Alternative: reuse existing names (`Speed` for the engine speed, for
+   example). Trade-off: an error that names the field tells a user which value of which sentence was
+   wrong; `Speed` for engine revolutions would mislead. Recommendation: specific names. If wrong: a
+   rename of an enum variant. Making `Field` and `ParseError` `#[non_exhaustive]` would limit that
+   cost; it is a separate change.
+5. **Numbers I chose, and why.**
+   - **Rudder angle at most 180 degrees either way.** No source gives a range; a rudder cannot turn
+     further, and an azimuth thruster reporting through RSA is still inside it. Alternative: 90 degrees
+     (the usual mechanical limit of a rudder): it would drop the sentences of azimuth drives and of
+     any sensor that reports a full circle. Alternative: no limit: a corrupt field would decode.
+   - **Engine or shaft number 0 to 255.** No source gives a range; a boat has a handful and 255 is
+     the largest that fits a byte. Alternative: 0 to 9: it would drop a ship with more than ten
+     shafts or a bank of generators, which nobody here needs, at the price of a real constraint nobody
+     has confirmed.
+   - **Pitch within 100 percent either way**: it is a percentage of the maximum, so more is corrupt.
+   - **Rate of turn at most 9999.9 degrees per minute either way.** One manufacturer's manual gives
+     this range. Alternative: no limit, or the physical limit of a ship (a few hundred degrees per
+     minute): the manual's figure is the only one with a source.
+   - **No upper bound on a distance or an engine speed.** Furuno lists 0 to 999999.999 nautical
+     miles for a VLW, but a counter that rolls over or a larger one is not a corrupt field, and
+     plausibility is judged by the store (#69), which marks a value suspect instead of losing it.
+     Alternative: enforce Furuno's range. It would drop a real log on a vessel that has sailed more.
+   - Recommendation: as chosen. If wrong: each is a named constant and a test; one line to move. As
+     the code grows, the limits stay in named constants so one change moves them.
+6. **VLW accepts four or eight fields and nothing between.** The standard grew from four to eight
+   fields (NMEA 3); five to seven is a truncated sentence. The table entry says `min_fields: 4,
+   max_fields: 8` and the decoder rejects the three in between; the entry carries a comment, and the
+   test `vlw_field_count` pins the rule. Alternative: accept 4 to 8, or give the table a way to say
+   "4 or 8". Trade-off: the second keeps the table honest for a generic consumer at the price of one
+   more field on every entry. Recommendation: the decoder rule and the comment, until a second
+   sentence needs the same. If wrong: add the field to the table, one change.
+7. **Other projects' documentation as a cross-check.** ADR-0026 lists the references the project may
+   use (gpsd's page, manufacturer manuals, Signal K's parser and owned logs). I also looked at the
+   published documentation of go-nmea, nmea-kit and nmea_plus, and at the field-name comments of
+   their source files that appeared in search results, for field order and letters only; nothing was
+   copied and no code was read for its logic. Alternative: drop them from the Sources and rely on
+   gpsd and the manuals. Trade-off: the layouts of RSA and RPM then rest on gpsd alone. Recommendation:
+   keep them as a cross-check, marked where a claim rests on them. If wrong: remove the lines and the
+   claims marked as resting on them lose their second source.
 
 ## Sources
 
@@ -134,14 +177,21 @@ documents; the standards were not consulted.
 - Trimble and Oceansat manuals: ROT layout and status.
 - Simrad ES80 and TV80 manuals: VLW water distances, total and since reset, and the eight-field form
   with ground distances.
-- Open-source parsers read for field order and letters only, not copied: go-nmea (ROT, RPM, VLW),
-  nmea-kit (ROT), nmea_plus (RSA) and the eye4software HydroMagic documentation (DBK, DBS examples).
-- **Not confirmed in a second source:** the RSA layout (gpsd and nmea_plus field names only) and the
-  RPM source letters (gpsd and go-nmea). If a receiver disagrees, the criterion changes before the code.
+- Other open-source parsers, documentation and field-name comments only (Decision 7): go-nmea (ROT,
+  RPM, VLW), nmea-kit (ROT), nmea_plus (RSA) and the eye4software HydroMagic documentation (DBK, DBS
+  examples).
+- **Resting on one source, not confirmed in a second:**
+  - the whole RPM layout (field order, status position, revolutions per minute, pitch in percent, the
+    sign of pitch): gpsd and go-nmea, and the `S`/`E` letters on the same two;
+  - the RSA layout and its sign convention: gpsd and nmea_plus's field names;
+  - the 9999.9 limit of ROT: one manufacturer (Furuno);
+  - the rudder, engine number and pitch limits: choices (Decision 5), not sources.
+  If a receiver disagrees, the criterion changes before the code.
 
 ## Design
 
-No UI. Results are checked as data.
+No UI. Results are checked as data. DBK and DBS share one depth decoder with DBT (metres, else feet,
+else fathoms); DBT's behaviour is unchanged and its tests pass as they are.
 
 ## Budgets
 
