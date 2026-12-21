@@ -46,6 +46,11 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   GPU and browser code (ADR-0014).
 - **Safety:** parsers never panic on input; no `unwrap` outside tests; no stale value shown as live;
   navigation aids are never decluttered; nothing reaches the autopilot or alarms from AI code.
+- **Fuzzing is normal development, not a separate step.** Code that parses or decodes external input
+  (sentences, charts, files, network data) gets a fuzz target in the same pull request, and so does
+  any crate where fuzzing would find bugs the tests cannot. Put it in `crates/<crate>/fuzz` (ADR-0023).
+  CI finds fuzz packages by itself, so adding one edits no workflow or configuration file. A crash
+  becomes a regression test before the fix.
 - **Units:** SI internally; convert only in heads.
 - **unsafe:** denied; only crates in `tools/unsafe-allowlist.txt` may use it, each block with a
   `// SAFETY:` comment.
