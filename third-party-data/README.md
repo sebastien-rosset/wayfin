@@ -26,3 +26,21 @@ commit). Release bundles never include this folder.
   catalogues from a path, ADR-0011), so the data can move without code changes.
 - Tests that need data in a folder that is empty skip, saying which file is missing; they do not
   fail, so a fresh clone still builds and tests.
+
+## Reproducing and updating the data
+
+`sources.json` pins every folder that comes from a git repository or a download: URL, tag, exact
+commit and a SHA-256 of the folder's names and bytes. `tools/fetch_third_party_data.py` uses it:
+
+```sh
+python3 tools/fetch_third_party_data.py verify            # offline: folders match the manifest
+python3 tools/fetch_third_party_data.py fetch [id ...]    # recreate a folder from its pinned commit
+python3 tools/fetch_third_party_data.py update ID --ref REF   # move a git source to a newer tag
+```
+
+A fetch is deterministic: it downloads the pinned commit and fails if the result does not match the
+hash. An update is never silent. It rewrites the manifest and the folder, and the diff is reviewed
+in a pull request, together with the edition and date in the folder's README. Files under
+`third-party-data/` are stored byte for byte (`.gitattributes`), so the hashes hold on every
+platform. NOAA and SHOM entries will use the `url` kind (pinned by SHA-256) once those downloads
+can be reached; NOAA publishes new editions weekly, so a NOAA update is a deliberate step too.
