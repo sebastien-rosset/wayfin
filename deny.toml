@@ -9,7 +9,7 @@ yanked = "deny"
 
 [licenses]
 # Compatible with distributing this project under MPL-2.0, including on iOS.
-# Copyleft licences (GPL, LGPL, AGPL) are not allowed without an accepted decision record.
+# Copyleft licences (GPL, LGPL, AGPL) are not allowed without a decision record.
 allow = [
     "MIT",
     "Apache-2.0",

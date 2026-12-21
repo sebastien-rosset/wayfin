@@ -1,6 +1,5 @@
 # ADR-0019: Importing S-102, S-104 and S-111 (HDF5)
 
-- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 

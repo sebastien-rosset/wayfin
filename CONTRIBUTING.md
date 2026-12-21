@@ -25,7 +25,7 @@ Before pushing, run `mise run check` (see the README for setup).
 - [ ] Performance budgets met on Pi hardware (when the change touches a measured path)
 - [ ] Visual diffs approved by the designer; every designed state built (UI changes)
 - [ ] Accessibility checks pass (UI changes)
-- [ ] Decision records followed, or a new one accepted
+- [ ] Decision records followed, or a new or updated one in its own pull request
 - [ ] Work deferred or found along the way is a GitHub issue (label `deferred`), linked from the spec's "Out of scope"
 - [ ] User-facing docs updated; feature flag removed when the feature is complete
 
