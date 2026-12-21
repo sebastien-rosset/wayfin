@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::ais::Bits;
+use super::ais::{Bits, unarmor};
 use super::assemble::{Assembler, Counters, GroupKey, Limits, Outcome, Reject};
 use super::parse::{
     AisChannel, Gsv, RouteMode, Rte, SatelliteInView, Talker, Txt, Vdm, WaypointId,
@@ -91,8 +91,19 @@ impl AisAssembler {
 
     /// Offers one sentence of a message.
     pub fn push(&mut self, now: Duration, sentence: Vdm) -> Assembled<AisFrame> {
-        let _ = (now, sentence, &mut self.inner);
-        Assembled::Pending
+        // VDM and VDO are different groups: a message from another ship is never completed by one
+        // from this ship (SPEC-0019 criterion 11).
+        let key = GroupKey {
+            talker: sentence.talker.as_str().to_string(),
+            sentence_type: if sentence.own { "VDO" } else { "VDM" }.to_string(),
+            sequence: sentence.sequence,
+        };
+        let (total, number) = (sentence.total_sentences, sentence.number);
+        match self.inner.push(now, key, total, number, sentence) {
+            Outcome::Pending => Assembled::Pending,
+            Outcome::Rejected(reason) => Assembled::Rejected(reason),
+            Outcome::Complete(parts) => combine_ais(parts),
+        }
     }
 
     /// Drops the groups that have waited longer than the timeout; the number dropped.
@@ -281,6 +292,31 @@ fn combine_route(parts: Vec<Rte>) -> Assembled<Route> {
         route_id: first.route_id.clone(),
         waypoints: parts.iter().flat_map(|p| p.waypoints.clone()).collect(),
     })
+}
+
+/// The payload of a completed AIS message, or `Inconsistent` when a sentence before the last has
+/// padding bits or the sentences name different channels (SPEC-0019 criterion 10).
+fn combine_ais(parts: Vec<Vdm>) -> Assembled<AisFrame> {
+    let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
+        return Assembled::Inconsistent;
+    };
+    let padded_early = parts
+        .iter()
+        .take(parts.len() - 1)
+        .any(|part| part.fill_bits != 0);
+    if padded_early || parts.iter().any(|part| part.channel != first.channel) {
+        return Assembled::Inconsistent;
+    }
+    let payload: String = parts.iter().map(|part| part.payload.as_str()).collect();
+    match unarmor(&payload, last.fill_bits) {
+        Ok(bits) => Assembled::Complete(AisFrame {
+            talker: first.talker,
+            own: first.own,
+            channel: first.channel,
+            bits,
+        }),
+        Err(_) => Assembled::Inconsistent,
+    }
 }
 
 /// The text of a completed message, or `Inconsistent` when its sentences disagree on the text

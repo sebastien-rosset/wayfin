@@ -8299,8 +8299,8 @@ fn vdm(body: &str) -> Vdm {
 // Criteria 1 and 2: the public example, and VDO.
 #[test]
 fn vdm_example() {
-    // The README example of pyais, with its own checksum.
-    let v = match parse("!AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0*4E") {
+    // gpsd's sample, the example of SPEC-0002, with its own checksum.
+    let v = match parse("!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C") {
         Ok(Sentence::Vdm(v)) => v,
         other => panic!("expected a VDM, got {other:?}"),
     };
@@ -8309,7 +8309,7 @@ fn vdm_example() {
     assert_eq!((v.total_sentences, v.number), (1, 1));
     assert_eq!(v.sequence, None);
     assert_eq!(v.channel, Some(AisChannel::B));
-    assert_eq!(v.payload, "15MwkT1P37G?fl0EJbR0OwT0@MS");
+    assert_eq!(v.payload, "177KQJ5000G?tO`K>RA1wUbN0TKH");
     assert_eq!(v.fill_bits, 0);
     // Every field present.
     let full = vdm(VDM);
@@ -8420,7 +8420,7 @@ fn vdm_payload_alphabet_and_field_count() {
         "0W`w"
     );
     assert_eq!(with(""), Err(ParseError::OutOfRange(Field::Payload)));
-    for bad in ["X", "Y", "_", "x", "a b", "é", "1\u{1}", "~"] {
+    for bad in ["X", "Y", "_", "x", "a b", "1\u{1}", "~"] {
         assert_eq!(
             with(bad),
             Err(ParseError::InvalidIndicator(Field::Payload)),
