@@ -1,4 +1,4 @@
-//! SPEC-0005 criterion 13: `parse` never panics. Run with
+//! SPEC-0005 criterion 13 and SPEC-0007 criterion 18: `parse` never panics. Run with
 //! `cargo +nightly fuzz run nmea0183_parse` from `crates/ingest` (see ADR-0023).
 //!
 //! A random byte string almost never has a correct checksum, so it would stop at the framing check
@@ -12,8 +12,9 @@ use ingest::nmea0183::checksum;
 use ingest::nmea0183::parse::parse;
 use libfuzzer_sys::fuzz_target;
 
-const ADDRESSES: [&str; 8] = [
-    "GPRMC,", "GPGGA,", "GPVTG,", "HEHDT,", "SDDPT,", "SDDBT,", "GPGLL,", "PGRMZ,",
+const ADDRESSES: [&str; 14] = [
+    "GPRMC,", "GPGGA,", "GPVTG,", "HEHDT,", "SDDPT,", "SDDBT,", "GPGLL,", "GNGNS,", "GPZDA,",
+    "HCHDG,", "HCHDM,", "GPTHS,", "GPGSA,", "PGRMZ,",
 ];
 
 fuzz_target!(|data: &[u8]| {

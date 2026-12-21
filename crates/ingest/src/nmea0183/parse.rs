@@ -1,6 +1,6 @@
 //! NMEA 0183 sentences to typed measurements.
 //!
-//! Spec: `specs/0005-nmea0183-sentences.md`. [`parse`] applies the SPEC-0002 framing and checksum
+//! Specs: `specs/0005-nmea0183-sentences.md` and `specs/0007-nmea0183-group-1.md`. [`parse`] applies the SPEC-0002 framing and checksum
 //! check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
 //! one table entry, a decoder built from the shared field decoders below, and its tests.
 //!
@@ -906,7 +906,12 @@ fn date(text: &str) -> Result<Option<Date>, ParseError> {
     } else {
         2000 + two_digit_year
     };
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    calendar_date(day, month, year).map(Some)
+}
+
+/// A date that exists in the Gregorian calendar.
+fn calendar_date(day: u16, month: u16, year: u16) -> Result<Date, ParseError> {
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
     let days_in_month = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -919,7 +924,7 @@ fn date(text: &str) -> Result<Option<Date>, ParseError> {
     }
     // `day` and `month` are at most 31 and 12 here.
     match (u8::try_from(day), u8::try_from(month)) {
-        (Ok(day), Ok(month)) => Ok(Some(Date { year, month, day })),
+        (Ok(day), Ok(month)) => Ok(Date { year, month, day }),
         _ => Err(ParseError::InvalidDate),
     }
 }
@@ -956,7 +961,16 @@ fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 /// Magnetic variation in degrees from 0 to 180 and `E` or `W`; east is positive.
 fn variation(value: &str, hemisphere: &str) -> Result<Option<Angle>, ParseError> {
-    let field = Field::MagneticVariation;
+    east_west_angle(value, hemisphere, Field::MagneticVariation)
+}
+
+/// An angle from 0 to 180 degrees with `E` or `W` (variation, deviation); east is positive. An
+/// empty value is absent whatever the letter says. A value needs its letter.
+fn east_west_angle(
+    value: &str,
+    hemisphere: &str,
+    field: Field,
+) -> Result<Option<Angle>, ParseError> {
     let Some(degrees) = up_to(value, field, 180.0)? else {
         return Ok(None);
     };
@@ -1078,30 +1092,230 @@ fn decode_dbt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Dbt(Dbt { talker, depth }))
 }
 
-// --- SPEC-0007 decoders: stubs until the tests below the spec are green -----------------------
+// --- SPEC-0007 decoders -----------------------------------------------------------------------
+//
+// The mode indicators decide whether the data is used, and they are kept: data is used only when
+// the sender says it is valid, and a simulated or hand-typed value is never taken for a live one.
 
-fn decode_gll(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// What a mode field holds: nothing, one character or more.
+enum Letters {
+    Empty,
+    One(char),
+    Many,
 }
 
-fn decode_gns(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+fn letters(text: &str) -> Letters {
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (None, _) => Letters::Empty,
+        (Some(letter), None) => Letters::One(letter),
+        _ => Letters::Many,
+    }
 }
 
-fn decode_zda(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// A position mode letter; `N` and any letter that is not a mode are kept as they are.
+fn position_mode(letter: char) -> PositionMode {
+    match letter {
+        'A' => PositionMode::Autonomous,
+        'D' => PositionMode::Differential,
+        'E' => PositionMode::Estimated,
+        'F' => PositionMode::RtkFloat,
+        'M' => PositionMode::Manual,
+        'P' => PositionMode::Precise,
+        'R' => PositionMode::RtkInteger,
+        'S' => PositionMode::Simulator,
+        'N' => PositionMode::NotValid,
+        other => PositionMode::Other(other),
+    }
 }
 
-fn decode_hdg(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// Whether the sender says its position is good.
+fn says_valid(mode: PositionMode) -> bool {
+    !matches!(mode, PositionMode::NotValid | PositionMode::Other(_))
 }
 
-fn decode_hdm(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// GLL: latitude, N/S, longitude, E/W, time, status, mode.
+///
+/// Valid only with status `A` and a mode that is empty (or missing, before NMEA 2.3) or one of the
+/// letters that say the position is good. Otherwise void: the time is kept, nothing else is read.
+fn decode_gll(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let time = time(at(f, 4))?;
+    let void = Sentence::Gll(Gll {
+        talker,
+        time,
+        status: Validity::Void,
+    });
+    if at(f, 5) != "A" {
+        return Ok(void);
+    }
+    let mode = match letters(at(f, 6)) {
+        Letters::Empty => None,
+        Letters::One(letter) => Some(position_mode(letter)),
+        Letters::Many => return Ok(void),
+    };
+    if mode.is_some_and(|mode| !says_valid(mode)) {
+        return Ok(void);
+    }
+    Ok(Sentence::Gll(Gll {
+        talker,
+        time,
+        status: Validity::Valid(GllData {
+            position: position(at(f, 0), at(f, 1), at(f, 2), at(f, 3))?,
+            mode,
+        }),
+    }))
 }
 
-fn decode_ths(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// Most constellations a GNS mode field may name. gpsd documents four; this leaves room (#102).
+const GNS_MAX_MODES: usize = 8;
+
+/// GNS: time, latitude, N/S, longitude, E/W, modes, satellites, HDOP, altitude, geoid separation,
+/// age of differential data and station ID (both ignored, #102), navigational status.
+///
+/// The mode field names one mode per constellation. The sentence is void when none of them says the
+/// position is good (including an empty field); then nothing but the time is read.
+fn decode_gns(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let time = time(at(f, 0))?;
+    let mode_text = at(f, 5);
+    if mode_text.len() > GNS_MAX_MODES || !mode_text.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(ParseError::InvalidIndicator(Field::Mode));
+    }
+    let modes: Vec<PositionMode> = mode_text.chars().map(position_mode).collect();
+    if !modes.iter().copied().any(says_valid) {
+        return Ok(Sentence::Gns(Gns {
+            talker,
+            time,
+            status: Validity::Void,
+        }));
+    }
+    let position = position(at(f, 1), at(f, 2), at(f, 3), at(f, 4))?;
+    let satellites = small_integer(at(f, 6), Field::Satellites)?;
+    let hdop = non_negative(at(f, 7), Field::Hdop)?;
+    let altitude = number(at(f, 8), Field::Altitude)?;
+    let geoid_separation = number(at(f, 9), Field::GeoidSeparation)?;
+    let navigation_status = match at(f, 12) {
+        "" => None,
+        "S" => Some(NavigationStatus::Safe),
+        "C" => Some(NavigationStatus::Caution),
+        "U" => Some(NavigationStatus::Unsafe),
+        "V" => Some(NavigationStatus::NotValid),
+        _ => return Err(ParseError::InvalidIndicator(Field::NavigationStatus)),
+    };
+    Ok(Sentence::Gns(Gns {
+        talker,
+        time,
+        status: Validity::Valid(GnsData {
+            modes,
+            position,
+            satellites,
+            hdop,
+            altitude,
+            geoid_separation,
+            navigation_status,
+        }),
+    }))
+}
+
+/// The first year of the GPS epoch: no GNSS time is older, so an earlier ZDA year is a clock that
+/// has not been set (SPEC-0007 decision 4).
+const FIRST_YEAR: u16 = 1980;
+
+/// Day, month and year as `dd`, `mm` and `yyyy`. All three empty is absent; some empty is invalid.
+fn day_month_year(day: &str, month: &str, year: &str) -> Result<Option<Date>, ParseError> {
+    if day.is_empty() && month.is_empty() && year.is_empty() {
+        return Ok(None);
+    }
+    let digits = |text: &str, length: usize| {
+        if text.len() == length && text.bytes().all(|b| b.is_ascii_digit()) {
+            text.parse::<u16>().ok()
+        } else {
+            None
+        }
+    };
+    let (Some(day), Some(month), Some(year)) = (digits(day, 2), digits(month, 2), digits(year, 4))
+    else {
+        return Err(ParseError::InvalidDate);
+    };
+    if year < FIRST_YEAR {
+        return Err(ParseError::InvalidDate);
+    }
+    calendar_date(day, month, year).map(Some)
+}
+
+/// The local zone: hours `hh` or `-hh` up to 13 and minutes `mm` up to 59, as signed minutes with
+/// the sign of the hours. Both empty is absent; only one is invalid. The sign is not interpreted.
+fn local_zone(hours: &str, minutes: &str) -> Result<Option<i16>, ParseError> {
+    if hours.is_empty() && minutes.is_empty() {
+        return Ok(None);
+    }
+    let (negative, hour_digits) = match hours.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, hours),
+    };
+    let two_digits = |text: &str| {
+        if text.len() == 2 && text.bytes().all(|b| b.is_ascii_digit()) {
+            text.parse::<i16>().ok()
+        } else {
+            None
+        }
+    };
+    let (Some(hours), Some(minutes)) = (two_digits(hour_digits), two_digits(minutes)) else {
+        return Err(ParseError::InvalidLocalZone);
+    };
+    if hours > 13 || minutes > 59 {
+        return Err(ParseError::InvalidLocalZone);
+    }
+    let total = hours * 60 + minutes;
+    Ok(Some(if negative { -total } else { total }))
+}
+
+/// ZDA: time, day, month, year, local zone hours, local zone minutes.
+fn decode_zda(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Zda(Zda {
+        talker,
+        time: time(at(f, 0))?,
+        date: day_month_year(at(f, 1), at(f, 2), at(f, 3))?,
+        local_zone_minutes: local_zone(at(f, 4), at(f, 5))?,
+    }))
+}
+
+/// HDG: magnetic heading, deviation, E/W, variation, E/W.
+fn decode_hdg(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Hdg(Hdg {
+        talker,
+        heading: angle(at(f, 0), Field::Heading)?,
+        deviation: east_west_angle(at(f, 1), at(f, 2), Field::MagneticDeviation)?,
+        variation: east_west_angle(at(f, 3), at(f, 4), Field::MagneticVariation)?,
+    }))
+}
+
+/// HDM: magnetic heading, M.
+fn decode_hdm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "M", Field::Heading)?;
+    Ok(Sentence::Hdm(Hdm {
+        talker,
+        heading: angle(at(f, 0), Field::Heading)?,
+    }))
+}
+
+/// THS: true heading, mode. Valid only with mode `A`, `E`, `M` or `S`; anything else, including an
+/// empty or unknown mode, is void and the heading is not read.
+fn decode_ths(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let mode = match at(f, 1) {
+        "A" => Some(HeadingMode::Autonomous),
+        "E" => Some(HeadingMode::Estimated),
+        "M" => Some(HeadingMode::Manual),
+        "S" => Some(HeadingMode::Simulator),
+        _ => None,
+    };
+    let status = match mode {
+        Some(mode) => Validity::Valid(ThsData {
+            heading: angle(at(f, 0), Field::Heading)?,
+            mode,
+        }),
+        None => Validity::Void,
+    };
+    Ok(Sentence::Ths(Ths { talker, status }))
 }
 
 #[cfg(test)]
