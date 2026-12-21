@@ -1,7 +1,8 @@
 //! NMEA 0183 sentences to typed measurements.
 //!
-//! Specs: `specs/0005-nmea0183-sentences.md` and `specs/0007-nmea0183-group-1.md`. [`parse`] applies the SPEC-0002 framing and checksum
-//! check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
+//! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
+//! `specs/0008-nmea0183-rmc-vtg-mode.md` and `specs/0009-nmea0183-wind-water.md`. [`parse`] applies
+//! the SPEC-0002 framing and checksum check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
 //! one table entry, a decoder built from the shared field decoders below, and its tests.
 //!
 //! Nothing here panics on any input: every slice and index is checked, and there is no `unwrap`.
@@ -59,7 +60,8 @@ pub struct Date {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
     /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
-    /// fix (SPEC-0008); GLL, GNS and THS have their own rules (SPEC-0007).
+    /// fix (SPEC-0008); an MWV status that is not `A` (SPEC-0009); GLL, GNS and THS have their own
+    /// rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
     Valid(T),
