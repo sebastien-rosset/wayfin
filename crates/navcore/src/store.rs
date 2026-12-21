@@ -653,7 +653,6 @@ fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
         .map(|(_, index)| index);
     let current = entry.shared.selected;
     match (current, best) {
-        (None, None) => None,
         (None, Some(best)) => Some(Change {
             to: Some(best),
             reason: ChangeReason::Selected,
@@ -673,6 +672,7 @@ fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
                 reason: ChangeReason::Failback,
             })
         }
+        // Nothing selected and nothing usable, or the selected source is still the best.
         _ => None,
     }
 }
