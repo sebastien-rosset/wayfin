@@ -23,7 +23,7 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0015](0015-performance-model.md) | One performance model for polars, targets and routing | Accepted |
 | [0016](0016-history-store.md) | History store, raw recording and high-rate data | Accepted |
 | [0017](0017-conditional-safety-settings.md) | Safety settings that change with conditions | Accepted |
-| [0018](0018-routing-problem-model.md) | Routing problem model | Proposed |
+| [0018](0018-routing-problem-model.md) | Routing problem model | Accepted |
 | [0019](0019-s100-gridded-import.md) | Importing S-102, S-104 and S-111 (HDF5) | Proposed |
 | [0020](0020-multiscale-routing.md) | Multi-scale routing from dock to dock | Proposed |
 | [0021](0021-routing-profiles.md) | Named routing profiles | Proposed |
