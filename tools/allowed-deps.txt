@@ -4,3 +4,4 @@ geographiclib-rs   # ADR-0022: geodesic direct and inverse (geodesy crate)
 proptest           # ADR-0022: property tests, dev-dependency only
 criterion          # ADR-0023: benchmarks, dev-dependency only
 libfuzzer-sys      # ADR-0023: fuzz targets, in separate fuzz packages outside the workspace
+serialport         # ADR-0028: serial ports (transport crate), default features off
