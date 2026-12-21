@@ -1,6 +1,6 @@
 # ADR-0017: Safety settings that change with conditions
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 - **Amended by:** ADR-0020 (clearance classes, floors), ADR-0021 (routing profiles)
