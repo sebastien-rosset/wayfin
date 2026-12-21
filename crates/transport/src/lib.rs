@@ -1,0 +1,18 @@
+//! I/O for NMEA 0183 inputs: TCP, UDP, serial ports and log files.
+//!
+//! Spec: `specs/0021-nmea0183-transports.md`, ADR-0028. The logic of a byte stream is `ingest::stream`
+//! (SPEC-0020); this crate opens the port or socket, waits for bytes with a timeout, and reports lines and
+//! states as events on a channel the caller owns.
+
+pub mod connection;
+pub mod file;
+pub mod serial;
+pub mod tcp;
+pub mod udp;
+
+pub use connection::{
+    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Kind, Reason, State, Stats, spawn,
+};
+
+#[cfg(test)]
+mod testkit;
