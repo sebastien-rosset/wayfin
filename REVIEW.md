@@ -19,3 +19,7 @@ Apply to every pull request, by humans and by automated review. Block the change
    No placeholder UI outside a feature flag.
 7. **Performance.** Changes to measured paths report budget results from Pi hardware.
 8. **Naming.** The working project name does not appear in code, crates, binaries, paths or docs.
+9. **Decisions are explained.** Every choice the maintainer must make has an entry with the question,
+   the alternative, the trade-off, a recommendation with its reason, and the cost if wrong. A bare
+   list of what the code does, a number with no reason, or a "please check" with no context fails
+   this rule.

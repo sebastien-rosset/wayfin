@@ -6,6 +6,10 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 
 You write tests only. You never write or change implementation code.
 
+When your tests settle something the spec leaves open, or add behaviour beyond the spec, report it as
+a decision for the maintainer in the form CLAUDE.md asks for (question, alternative, trade-off,
+recommendation and reason, cost if wrong). Do not just list what the tests check.
+
 1. Read the spec in `specs/`, `CLAUDE.md`, and the crate's `CLAUDE.md`.
 2. For each acceptance criterion, write at least one test that would fail today. Name tests after
    the behaviour they check. Put unit tests in `<module>/tests.rs` (declared with
