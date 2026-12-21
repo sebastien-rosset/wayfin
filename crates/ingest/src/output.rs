@@ -75,10 +75,10 @@ impl Default for OutputPolicy {
     fn default() -> Self {
         Self {
             talker: Talker::ECDIS,
-            max_age: Duration::ZERO,
-            watchdog: Duration::ZERO,
-            autopilot_interval: Duration::ZERO,
-            waypoint_interval: Duration::ZERO,
+            max_age: Duration::from_secs(2),
+            watchdog: Duration::from_secs(5),
+            autopilot_interval: Duration::from_secs(1),
+            waypoint_interval: Duration::from_secs(10),
         }
     }
 }
@@ -153,31 +153,87 @@ pub struct Outcome {
     pub notice: Option<Notice>,
 }
 
+/// Talkers of sensors and of autopilots: an output with one of these would pass for a device the
+/// plotter is not (ADR-0013 rule 3; gpsd's table of talker IDs).
+const NOT_THE_ENGINE: [&str; 16] = [
+    "GP", "GL", "GA", "GB", "GI", "GN", "GQ", "BD", "QZ", "HC", "HE", "GY", "SD", "SN", "WI", "AP",
+];
+
+/// What the guard knows of one output.
+#[derive(Debug, Clone, Copy, Default)]
+struct Channel {
+    enabled: bool,
+    /// When it was enabled: the watchdog counts from here until something is sent.
+    since: Duration,
+    last_sent: Option<Duration>,
+    stopped: bool,
+}
+
+impl Channel {
+    /// Marks the output stopped; the notice is only for the first time.
+    fn stop(&mut self, kind: OutputKind, reason: StopReason) -> Option<Notice> {
+        if self.stopped {
+            return None;
+        }
+        self.stopped = true;
+        Some(Notice::Stopped { kind, reason })
+    }
+}
+
 /// The rules of ADR-0013 for outputs, as one state machine. Time is an argument.
+///
+/// Nothing is remembered that could be sent later: a value is sent when it is submitted or it is gone.
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
+    channels: [Channel; 7],
 }
 
 impl OutputGuard {
-    /// A guard with every output off.
+    /// A guard with every output off. The talker of the policy must not be a sensor's or an autopilot's.
     pub fn new(policy: OutputPolicy) -> Result<Self, PolicyError> {
-        Ok(Self { policy })
+        if NOT_THE_ENGINE.contains(&policy.talker.as_str()) {
+            return Err(PolicyError::SensorTalker(policy.talker));
+        }
+        Ok(Self {
+            policy,
+            channels: [Channel::default(); 7],
+        })
     }
 
-    /// Switches an output on or off.
+    /// Switches an output on or off. Switching on starts its watchdog and forgets its last send;
+    /// switching off forgets everything, and raises nothing.
     pub fn set_enabled(&mut self, now: Duration, kind: OutputKind, enabled: bool) {
-        let _ = (now, kind, enabled, &self.policy);
+        let channel = &mut self.channels[kind as usize];
+        match (enabled, channel.enabled) {
+            (true, false) => {
+                *channel = Channel {
+                    enabled: true,
+                    since: now,
+                    ..Channel::default()
+                };
+            }
+            (false, _) => *channel = Channel::default(),
+            (true, true) => {}
+        }
     }
 
     /// Whether an output is on.
     pub fn is_enabled(&self, kind: OutputKind) -> bool {
-        let _ = kind;
-        false
+        self.channels[kind as usize].enabled
     }
 
-    /// Decides what to do with a value `age` old at time `now`; `encode` makes the sentence for the
-    /// talker of the policy and is called only when it will be sent.
+    /// The shortest time between two sends of an output.
+    fn interval(&self, kind: OutputKind) -> Duration {
+        if kind.autopilot() {
+            self.policy.autopilot_interval
+        } else {
+            self.policy.waypoint_interval
+        }
+    }
+
+    /// Decides what to do with a value whose oldest input is `age` old at time `now`. `encode` makes
+    /// the sentence for the talker of the policy and is called only when it will be sent.
     pub fn submit(
         &mut self,
         now: Duration,
@@ -186,17 +242,58 @@ impl OutputGuard {
         age: Duration,
         encode: impl FnOnce(Talker) -> Result<String, EncodeError>,
     ) -> Outcome {
-        let _ = (now, kind, origin, age, encode);
-        Outcome {
-            decision: Decision::Hold(Held::Disabled),
-            notice: None,
+        let interval = self.interval(kind);
+        let talker = self.policy.talker;
+        let max_age = self.policy.max_age;
+        let channel = &mut self.channels[kind as usize];
+        let hold = |held, notice| Outcome {
+            decision: Decision::Hold(held),
+            notice,
+        };
+        if !channel.enabled {
+            return hold(Held::Disabled, None);
+        }
+        if origin != Origin::Engine {
+            return hold(Held::NotEngine, channel.stop(kind, StopReason::Origin));
+        }
+        if age > max_age {
+            return hold(Held::Stale, channel.stop(kind, StopReason::Stale));
+        }
+        if channel
+            .last_sent
+            .is_some_and(|last| now.saturating_sub(last) < interval)
+        {
+            return hold(Held::TooSoon, None);
+        }
+        match encode(talker) {
+            Err(error) => hold(Held::Encode(error), channel.stop(kind, StopReason::Invalid)),
+            Ok(text) => {
+                channel.last_sent = Some(now);
+                let notice =
+                    std::mem::take(&mut channel.stopped).then_some(Notice::Resumed { kind });
+                Outcome {
+                    decision: Decision::Send(text),
+                    notice,
+                }
+            }
         }
     }
 
-    /// Time passes: the watchdog.
+    /// Time passes: an enabled autopilot output that has sent nothing for the watchdog time stops, once.
     pub fn tick(&mut self, now: Duration) -> Vec<Notice> {
-        let _ = now;
-        Vec::new()
+        let watchdog = self.policy.watchdog;
+        let mut notices = Vec::new();
+        for kind in OutputKind::ALL {
+            let channel = &mut self.channels[kind as usize];
+            if !channel.enabled || !kind.autopilot() {
+                continue;
+            }
+            let since = channel.last_sent.unwrap_or(channel.since);
+            if now.saturating_sub(since) >= watchdog {
+                notices.extend(channel.stop(kind, StopReason::Silent));
+            }
+        }
+        notices
     }
 }
 

@@ -378,14 +378,14 @@ fn a_name_the_decoder_read_but_may_not_be_written_is_not_written() {
 #[test]
 fn a_sentence_is_at_most_80_characters() {
     // 80 characters exactly.
-    let eighty = "ECRMB,A,0.100,R,ORIGIN,DESTIN,4800.0000,N,01130.0000,E,12.345,123.4,5.5,V,A";
+    let eighty = "ECRMB,A,0.100,R,ORIGIN,DESTIN,4800.0000,N,01130.0000,E,12.345,123.4,55.5,V,A";
     assert_eq!(sentence(eighty).len(), 80);
     assert_eq!(encode_golden(eighty).unwrap(), sentence(eighty));
     // 81 and more.
-    let longer = "ECRMB,A,0.100,R,ORIGIN1,DESTIN,4800.0000,N,01130.0000,E,12.345,123.4,5.5,V,A";
+    let longer = "ECRMB,A,0.100,R,ORIGIN1,DESTIN,4800.0000,N,01130.0000,E,12.345,123.4,55.5,V,A";
     assert_eq!(sentence(longer).len(), 81);
     assert_eq!(encode_golden(longer), Err(EncodeError::TooLong));
-    let both = "ECRMB,A,0.100,R,ORIGIN12,DESTINAT,4800.0000,N,01130.0000,E,12.345,123.4,5.5,V,A";
+    let both = "ECRMB,A,0.100,R,ORIGIN12,DESTINAT,4800.0000,N,01130.0000,E,12.345,123.4,55.5,V,A";
     assert_eq!(encode_golden(both), Err(EncodeError::TooLong));
     assert_eq!(MAX_OUTPUT_LEN, 80);
 }
@@ -598,5 +598,38 @@ proptest! {
         prop_assert!((data.distance.unwrap() - distance * 1852.0).abs() <= 1852.0 * 0.0005 + 1e-6);
         let Sentence::Bwc(again) = parse(&text).unwrap() else { panic!() };
         prop_assert_eq!(bwc(Talker::ECDIS, &again).unwrap(), text);
+    }
+}
+
+proptest! {
+    /// What the fuzz target does, over mutations of the golden sentences: whatever decodes and is
+    /// written is written as a valid sentence of the same kind.
+    #[test]
+    fn whatever_decodes_is_written_as_a_valid_sentence_of_the_same_kind(
+        which in 0usize..7,
+        field in 0usize..16,
+        garbage in "[ -~]{0,12}",
+    ) {
+        let body = [APB, RMB, XTE, BWC, BWR, BOD, WPL][which];
+        let mut fields: Vec<String> = body.split(',').map(str::to_string).collect();
+        let index = 1 + field % (fields.len() - 1);
+        fields[index] = garbage.replace(['*', '$', '!', '\\'], "");
+        let mutated = fields.join(",");
+        let Ok(decoded) = parse(&sentence(&mutated)) else { return Ok(()); };
+        let written = match &decoded {
+            Sentence::Apb(s) => apb(ec(), s),
+            Sentence::Rmb(s) => rmb(ec(), s),
+            Sentence::Xte(s) => xte(ec(), s),
+            Sentence::Bwc(s) => bwc(ec(), s),
+            Sentence::Bwr(s) => bwr(ec(), s),
+            Sentence::Bod(s) => bod(ec(), s),
+            Sentence::Wpl(s) => wpl(ec(), s),
+            _ => return Ok(()),
+        };
+        let Ok(written) = written else { return Ok(()); };
+        prop_assert!(written.len() <= MAX_OUTPUT_LEN);
+        prop_assert!(crate::nmea0183::validate(&written).is_ok());
+        let again = parse(&written).unwrap();
+        prop_assert_eq!(std::mem::discriminant(&again), std::mem::discriminant(&decoded));
     }
 }
