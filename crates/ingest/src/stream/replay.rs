@@ -129,13 +129,21 @@ impl Replay {
 
     /// Delivers every record due at wall time `now` (counted from the start of the replay), once.
     pub fn poll(&mut self, now: Duration, mut deliver: impl FnMut(&Record)) {
-        while let Some(record) = self.records.get(self.next) {
-            if self.due(record) > now {
-                break;
-            }
+        while let Some(record) = self.take_due(now) {
             deliver(record);
-            self.next += 1;
         }
+    }
+
+    /// The next record if it is due at wall time `now`, once: a caller that must hand records on one at a
+    /// time (a reader with a buffer) uses this instead of [`Replay::poll`], so that an unpaced replay of a
+    /// large log is not copied into memory whole.
+    pub fn take_due(&mut self, now: Duration) -> Option<&Record> {
+        let record = self.records.get(self.next)?;
+        if self.due(record) > now {
+            return None;
+        }
+        self.next += 1;
+        Some(record)
     }
 
     /// The wall time at which the next record is due; `None` when none is left.

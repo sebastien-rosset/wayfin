@@ -2,7 +2,12 @@
 
 use std::io;
 
-use crate::connection::{Endpoint, Kind};
+use serialport::{DataBits, FlowControl, Parity, StopBits};
+
+use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
+
+/// The speed a port is opened at when the caller gives none: the standard one (SPEC-0020, Decision 5).
+const DEFAULT_BAUD: u32 = 4800;
 
 /// Opens the serial port at `path` (`/dev/ttyUSB0`, `COM3`): 8 data bits, no parity, one stop bit.
 #[derive(Debug, Clone)]
@@ -21,13 +26,18 @@ impl Endpoint for Serial {
     type Reader = Box<dyn serialport::SerialPort>;
 
     fn open(&mut self, baud: Option<u32>) -> io::Result<Self::Reader> {
-        let _ = (baud, &self.path);
-        Err(io::ErrorKind::Unsupported.into())
+        serialport::new(&self.path, baud.unwrap_or(DEFAULT_BAUD))
+            .data_bits(DataBits::Eight)
+            .parity(Parity::None)
+            .stop_bits(StopBits::One)
+            .flow_control(FlowControl::None)
+            .timeout(READ_TIMEOUT)
+            .open()
+            .map_err(io::Error::from)
     }
 
     fn set_baud(&mut self, reader: &mut Self::Reader, baud: u32) -> io::Result<()> {
-        let _ = (reader, baud);
-        Err(io::ErrorKind::Unsupported.into())
+        reader.set_baud_rate(baud).map_err(io::Error::from)
     }
 
     fn kind(&self) -> Kind {

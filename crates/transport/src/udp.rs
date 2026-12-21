@@ -3,7 +3,7 @@
 use std::io::{self, Read};
 use std::net::UdpSocket;
 
-use crate::connection::{Endpoint, Kind};
+use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
 /// Binds to `address` (`host:port`) and reads datagrams.
 #[derive(Debug, Clone)]
@@ -34,8 +34,10 @@ impl Endpoint for Udp {
     type Reader = UdpReader;
 
     fn open(&mut self, baud: Option<u32>) -> io::Result<UdpReader> {
-        let _ = (baud, &self.address);
-        Err(io::ErrorKind::Unsupported.into())
+        let _ = baud;
+        let socket = UdpSocket::bind(&self.address)?;
+        socket.set_read_timeout(Some(READ_TIMEOUT))?;
+        Ok(UdpReader(socket))
     }
 
     fn kind(&self) -> Kind {

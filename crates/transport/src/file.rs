@@ -1,12 +1,16 @@
 //! A log file endpoint: replay at a speed ratio (SPEC-0021 criterion 9).
 
+use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use ingest::stream::replay::Speed;
+use ingest::stream::replay::{Replay, Speed, read_log};
 
-use crate::connection::{Endpoint, Kind};
+use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
+
+/// What follows each record, so that the framer sees the line as a port would have given it.
+const LINE_END: &[u8] = b"\r\n";
 
 /// Replays the log at `path`.
 #[derive(Debug, Clone)]
@@ -29,12 +33,36 @@ impl LogFile {
 
 /// The lines of a log, released when they are due.
 #[derive(Debug)]
-pub struct LogReader;
+pub struct LogReader {
+    replay: Replay,
+    started: Instant,
+    /// The rest of the record being handed out, with its line end.
+    pending: VecDeque<u8>,
+}
 
 impl Read for LogReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let _ = buf;
-        Ok(0)
+        if self.pending.is_empty() {
+            let elapsed = self.started.elapsed();
+            match self.replay.take_due(elapsed) {
+                Some(record) => {
+                    self.pending.extend(&record.bytes);
+                    self.pending.extend(LINE_END);
+                }
+                None => {
+                    let Some(due) = self.replay.next_due() else {
+                        return Ok(0);
+                    };
+                    std::thread::sleep(due.saturating_sub(elapsed).min(READ_TIMEOUT));
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+            }
+        }
+        let n = buf.len().min(self.pending.len());
+        for (slot, byte) in buf.iter_mut().zip(self.pending.drain(..n)) {
+            *slot = byte;
+        }
+        Ok(n)
     }
 }
 
@@ -42,8 +70,16 @@ impl Endpoint for LogFile {
     type Reader = LogReader;
 
     fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader> {
-        let _ = (baud, &self.path, self.speed, self.default_gap);
-        Err(io::ErrorKind::Unsupported.into())
+        let _ = baud;
+        let data = std::fs::read(&self.path)?;
+        let (records, _stats) = read_log(&data, self.default_gap);
+        let replay = Replay::new(records, self.speed)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
+        Ok(LogReader {
+            replay,
+            started: Instant::now(),
+            pending: VecDeque::new(),
+        })
     }
 
     fn kind(&self) -> Kind {

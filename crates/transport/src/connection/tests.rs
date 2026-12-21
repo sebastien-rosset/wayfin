@@ -568,8 +568,12 @@ fn a_full_channel_drops_lines_never_states_and_never_stalls() {
 }
 
 #[test]
-fn a_gone_receiver_ends_the_thread() {
-    let (handle, rx) = start(Scripted::stream(vec![vec![]]), quick_config());
+fn a_gone_receiver_ends_the_thread_at_its_next_event() {
+    // The channel cannot say that its receiver is gone; only a send fails (SPEC-0021, Decision 9). So
+    // the connection has something to send after the receiver is dropped.
+    let mut steps = vec![Step::Timeout; 50];
+    steps.push(Step::Bytes(good(1)));
+    let (handle, rx) = start(Scripted::stream(vec![steps]), quick_config());
     collect_until(&rx, |e| states(e).contains(&State::Connected));
     drop(rx);
     let deadline = Instant::now() + Duration::from_secs(2);
