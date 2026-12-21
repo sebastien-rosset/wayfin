@@ -1279,6 +1279,8 @@ pub enum Sentence {
     Pgrmz(Pgrmz),
     /// PASHR (Ashtech, attitude).
     Pashr(Pashr),
+    /// VDM or VDO (one sentence of an AIS message; see `message::AisAssembler`).
+    Vdm(Vdm),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -1338,6 +1340,13 @@ impl Sentence {
             Sentence::Ack(_) => "ACK",
             Sentence::Pgrme(_) => "GRME",
             Sentence::Pgrmz(_) => "GRMZ",
+            Sentence::Vdm(x) => {
+                if x.own {
+                    "VDO"
+                } else {
+                    "VDM"
+                }
+            }
             Sentence::Pashr(_) => "ASHR",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
@@ -1396,6 +1405,7 @@ impl Sentence {
             Sentence::Alr(x) => x.talker.as_str(),
             Sentence::Ack(x) => x.talker.as_str(),
             Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => "P",
+            Sentence::Vdm(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -1550,6 +1560,14 @@ pub enum Field {
     Error,
     /// Status flag of a vendor sentence.
     Status,
+    /// Sequence id of a multi-sentence AIS message.
+    Sequence,
+    /// Radio channel of an AIS message.
+    Channel,
+    /// Armored payload of an AIS message.
+    Payload,
+    /// Number of padding bits at the end of an AIS payload.
+    FillBits,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -1593,6 +1611,40 @@ pub enum ParseError {
     InvalidWaypointId(Field),
     /// A duration that is not `hhmmss` with optional decimals, with minutes and seconds below 60.
     InvalidDuration,
+}
+
+/// The radio channel of an AIS sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AisChannel {
+    /// `A`: 161.975 MHz.
+    A,
+    /// `B`: 162.025 MHz.
+    B,
+    /// `1`: channel A as some receivers write it.
+    One,
+    /// `2`: channel B as some receivers write it.
+    Two,
+}
+
+/// VDM or VDO: one sentence of an AIS message (SPEC-0019).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vdm {
+    /// Who sent it (`AI`, `BS`, `SA`...).
+    pub talker: Talker,
+    /// True for VDO (this ship's own transponder), false for VDM (another station).
+    pub own: bool,
+    /// Sentences in the message, 1 to 9.
+    pub total_sentences: u8,
+    /// This sentence's place, 1 to the total.
+    pub number: u8,
+    /// Ties the sentences of one message together; absent on single-sentence messages.
+    pub sequence: Option<u8>,
+    /// Channel, if given.
+    pub channel: Option<AisChannel>,
+    /// The armored payload of this sentence, only the characters of the 6-bit alphabet.
+    pub payload: String,
+    /// Padding bits at the end of this payload, 0 to 5 (only the last sentence has any).
+    pub fill_bits: u8,
 }
 
 /// Decodes the fields of one sentence type. Called only after the field count has been checked.
@@ -2047,6 +2099,20 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         decode: decode_xdr,
     },
     SupportedSentence {
+        sentence_type: "VDM",
+        absent_cases: &["sequence", "channel"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_vdm,
+    },
+    SupportedSentence {
+        sentence_type: "VDO",
+        absent_cases: &["sequence", "channel"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_vdo,
+    },
+    SupportedSentence {
         sentence_type: "TXT",
         absent_cases: &["text_id", "text"],
         min_fields: 4,
@@ -2203,7 +2269,7 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
 // read or what is out of range. None clamps.
 
 /// Metres per second in one knot.
-const KNOT: f64 = 1852.0 / 3600.0;
+pub(super) const KNOT: f64 = 1852.0 / 3600.0;
 /// Knots in one kilometre per hour, for the VTG consistency check.
 const KNOTS_PER_KMH: f64 = 1.0 / 1.852;
 /// Metres in one foot.
@@ -3665,6 +3731,16 @@ fn a_or_v(text: &str, field: Field) -> Result<Option<bool>, ParseError> {
         "V" => Ok(Some(false)),
         _ => Err(ParseError::InvalidIndicator(field)),
     }
+}
+
+/// VDM: stub (SPEC-0019, red phase).
+fn decode_vdm(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// VDO: stub (SPEC-0019, red phase).
+fn decode_vdo(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
 }
 
 /// TXT: total, number, text identifier, text (SPEC-0018). The text is as sent.

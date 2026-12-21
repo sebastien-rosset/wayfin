@@ -186,6 +186,11 @@ const GSV_FIELDS: [&str; 19] = [
 ];
 const RTE_FIELDS: [&str; 7] = ["2", "1", "c", "ROUTE1", "A", "B", "C"];
 const R00_FIELDS: [&str; 3] = ["A", "B", "C"];
+// SPEC-0019 (AIS sentence layer: VDM, VDO).
+const VDM: &str = "AIVDM,2,1,3,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0";
+const VDO: &str = "AIVDO,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0";
+const VDM_FIELDS: [&str; 6] = ["2", "1", "3", "A", "15MwkT1P37G?fl0EJbR0OwT0@MS", "0"];
+
 // SPEC-0018 (group 10: TXT, ALR, ACK, PGRME, PGRMZ, PASHR).
 const TXT: &str = "GNTXT,01,01,02,u-blox AG - www.u-blox.com";
 const ALR: &str = "GPALR,123045.00,015,A,V,Depth alarm";
@@ -1188,10 +1193,11 @@ fn unsupported_and_proprietary_sentences() {
         unsupported("GP", "RMX")
     );
 
-    // An encapsulated sentence.
+    // An encapsulated sentence. (VDM was the example until SPEC-0019 made it supported; ABM, the
+    // addressed binary message, stands in, Decision 7 of SPEC-0019.)
     assert_eq!(
-        parse("!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C"),
-        unsupported("AI", "VDM")
+        parse("!AIABM,1,1,0,123456789,0,0,A,Hi,0*3B"),
+        unsupported("AI", "ABM")
     );
 
     // A proprietary sentence: the talker is `P`, the type is the rest of the address. (PGRMZ was
@@ -1287,6 +1293,7 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Txt(x) => x.talker = talker,
         Sentence::Alr(x) => x.talker = talker,
         Sentence::Ack(x) => x.talker = talker,
+        Sentence::Vdm(x) => x.talker = talker,
         Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => {
             panic!("proprietary sentences have no Talker")
         }
@@ -1301,7 +1308,7 @@ fn talker_independent() {
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
         RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
-        TXT, ALR, ACK,
+        TXT, ALR, ACK, VDM, VDO,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1388,6 +1395,8 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GNTXT", TXT_FIELDS.to_vec(), 4, 4),
         ("GPALR", ALR_FIELDS.to_vec(), 5, 5),
         ("GPACK", ACK_FIELDS.to_vec(), 1, 1),
+        ("AIVDM", VDM_FIELDS.to_vec(), 6, 6),
+        ("AIVDO", VDM_FIELDS.to_vec(), 6, 6),
     ]
 }
 
@@ -1515,7 +1524,7 @@ fn assert_all_examples_decode() {
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
         XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
-        ACK, PGRME, PGRMZ, PASHR,
+        ACK, PGRME, PGRMZ, PASHR, VDM, VDO,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1600,7 +1609,7 @@ proptest! {
             "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
-            "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM",
+            "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM", "AIVDO",
             "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
@@ -1826,6 +1835,34 @@ static CORPUS: &[Example] = &[
     ),
     ex("ACK", Valid, ACK),
     ex("ACK", Absent("alarm"), "GPACK,"),
+    ex("VDM", Valid, VDM),
+    ex(
+        "VDM",
+        Absent("sequence"),
+        "AIVDM,1,1,,A,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex(
+        "VDM",
+        Absent("channel"),
+        "AIVDM,1,1,,,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex(
+        "VDM",
+        Rejected(ParseError::InvalidIndicator(Field::Channel)),
+        "AIVDM,1,1,,C,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex("VDO", Valid, VDO),
+    ex("VDO", Absent("sequence"), VDO),
+    ex(
+        "VDO",
+        Absent("channel"),
+        "AIVDO,1,1,,,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex(
+        "VDO",
+        Rejected(ParseError::OutOfRange(Field::FillBits)),
+        "AIVDO,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,6",
+    ),
     ex(
         "ACK",
         Rejected(ParseError::OutOfRange(Field::Alarm)),
@@ -2750,6 +2787,8 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Rte(r), "route_id") => r.route_id.is_none(),
         (Sentence::Txt(t), "text_id") => t.text_id.is_none(),
         (Sentence::Txt(t), "text") => t.text.is_none(),
+        (Sentence::Vdm(v), "sequence") => v.sequence.is_none(),
+        (Sentence::Vdm(v), "channel") => v.channel.is_none(),
         (Sentence::Alr(a), "time") => a.time.is_none(),
         (Sentence::Alr(a), "alarm") => a.alarm.is_none(),
         (Sentence::Alr(a), "condition") => a.threshold_exceeded.is_none(),
@@ -2785,7 +2824,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 49,
+        SUPPORTED.len() >= 51,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -8246,4 +8285,165 @@ fn pashr_fields() {
     let p = pashr(&body("PASHR", &PASHR_FIELDS, &[(0, "")]));
     assert_eq!(p.time, None);
     assert!(p.heading.is_some() && p.roll.is_some());
+}
+
+// --- SPEC-0019 (the AIS sentence layer: VDM and VDO) -------------------------------------------
+
+fn vdm(body: &str) -> Vdm {
+    match parse_body(body) {
+        Ok(Sentence::Vdm(v)) => v,
+        other => panic!("expected a VDM or VDO from {body}, got {other:?}"),
+    }
+}
+
+// Criteria 1 and 2: the public example, and VDO.
+#[test]
+fn vdm_example() {
+    // The README example of pyais, with its own checksum.
+    let v = match parse("!AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0*4E") {
+        Ok(Sentence::Vdm(v)) => v,
+        other => panic!("expected a VDM, got {other:?}"),
+    };
+    assert_eq!(v.talker.as_str(), "AI");
+    assert!(!v.own);
+    assert_eq!((v.total_sentences, v.number), (1, 1));
+    assert_eq!(v.sequence, None);
+    assert_eq!(v.channel, Some(AisChannel::B));
+    assert_eq!(v.payload, "15MwkT1P37G?fl0EJbR0OwT0@MS");
+    assert_eq!(v.fill_bits, 0);
+    // Every field present.
+    let full = vdm(VDM);
+    assert_eq!((full.total_sentences, full.number), (2, 1));
+    assert_eq!(full.sequence, Some(3));
+    assert_eq!(full.channel, Some(AisChannel::A));
+    assert_eq!(full.payload.len(), 60);
+    assert_eq!(full.fill_bits, 0);
+    let last = vdm("AIVDM,2,2,3,A,88888888880,2");
+    assert_eq!(
+        (last.total_sentences, last.number, last.fill_bits),
+        (2, 2, 2)
+    );
+}
+
+#[test]
+fn vdo_is_the_own_ship_and_talkers_vary() {
+    let own = vdm(VDO);
+    assert!(own.own);
+    assert_eq!(own.talker.as_str(), "AI");
+    assert_eq!(parse_body(VDO).expect("decodes").sentence_type(), "VDO");
+    assert_eq!(parse_body(VDM).expect("decodes").sentence_type(), "VDM");
+    for talker in ["BS", "SA", "AB", "AD", "AN", "AR", "AX"] {
+        let text = format!("{talker}VDM,1,1,,A,15MwkT1P37G?fl0EJbR0OwT0@MS,0");
+        let v = vdm(&text);
+        assert_eq!(v.talker.as_str(), talker);
+        assert!(!v.own);
+        assert_eq!(parse_body(&text).expect("decodes").talker(), talker);
+    }
+}
+
+// Criterion 3: the field rules.
+#[test]
+fn vdm_fields() {
+    let with = |index: usize, text: &str| parse_body(&body("AIVDM", &VDM_FIELDS, &[(index, text)]));
+    // Total 1 to 9; number 1 to the total.
+    for total in ["0", "10", "", "x"] {
+        assert!(with(0, total).is_err(), "total {total:?}");
+    }
+    assert_eq!(with(0, "0"), Err(ParseError::OutOfRange(Field::Total)));
+    assert_eq!(with(0, "10"), Err(ParseError::OutOfRange(Field::Total)));
+    assert_eq!(with(0, "9").map(|_| ()), Ok(()));
+    assert_eq!(with(1, "0"), Err(ParseError::OutOfRange(Field::Number)));
+    assert_eq!(with(1, "3"), Err(ParseError::OutOfRange(Field::Number)));
+    assert_eq!(
+        with(1, "").map(|_| ()),
+        Err(ParseError::OutOfRange(Field::Number))
+    );
+    assert_eq!(with(1, "2").map(|_| ()), Ok(()));
+    // Sequence id: empty or one digit.
+    assert_eq!(vdm(&body("AIVDM", &VDM_FIELDS, &[(2, "")])).sequence, None);
+    for digit in 0..=9u8 {
+        assert_eq!(
+            vdm(&body("AIVDM", &VDM_FIELDS, &[(2, &digit.to_string())])).sequence,
+            Some(digit)
+        );
+    }
+    assert_eq!(with(2, "10"), Err(ParseError::OutOfRange(Field::Sequence)));
+    assert_eq!(
+        with(2, "x"),
+        Err(ParseError::InvalidNumber(Field::Sequence))
+    );
+    assert_eq!(
+        with(2, "-1"),
+        Err(ParseError::InvalidNumber(Field::Sequence))
+    );
+    // Channel.
+    for (text, channel) in [
+        ("A", Some(AisChannel::A)),
+        ("B", Some(AisChannel::B)),
+        ("1", Some(AisChannel::One)),
+        ("2", Some(AisChannel::Two)),
+        ("", None),
+    ] {
+        assert_eq!(
+            vdm(&body("AIVDM", &VDM_FIELDS, &[(3, text)])).channel,
+            channel,
+            "{text:?}"
+        );
+    }
+    for bad in ["C", "a", "3", "AB", "0"] {
+        assert_eq!(
+            with(3, bad),
+            Err(ParseError::InvalidIndicator(Field::Channel)),
+            "{bad:?}"
+        );
+    }
+    // Fill bits 0 to 5.
+    for fill in 0..=5u8 {
+        assert_eq!(
+            vdm(&body("AIVDM", &VDM_FIELDS, &[(5, &fill.to_string())])).fill_bits,
+            fill
+        );
+    }
+    assert_eq!(with(5, "6"), Err(ParseError::OutOfRange(Field::FillBits)));
+    assert_eq!(with(5, ""), Err(ParseError::OutOfRange(Field::FillBits)));
+    assert_eq!(
+        with(5, "x"),
+        Err(ParseError::InvalidNumber(Field::FillBits))
+    );
+}
+
+#[test]
+fn vdm_payload_alphabet_and_field_count() {
+    let with = |text: &str| parse_body(&body("AIVDM", &VDM_FIELDS, &[(4, text)]));
+    assert_eq!(
+        vdm(&body("AIVDM", &VDM_FIELDS, &[(4, "0W`w")])).payload,
+        "0W`w"
+    );
+    assert_eq!(with(""), Err(ParseError::OutOfRange(Field::Payload)));
+    for bad in ["X", "Y", "_", "x", "a b", "é", "1\u{1}", "~"] {
+        assert_eq!(
+            with(bad),
+            Err(ParseError::InvalidIndicator(Field::Payload)),
+            "{bad:?}"
+        );
+    }
+    for ok in ["0", "9", ":", "@", "W", "`", "a", "w"] {
+        assert!(with(ok).is_ok(), "{ok:?}");
+    }
+    // The count is six.
+    assert_eq!(
+        parse_body("AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS"),
+        Err(ParseError::FieldCount { found: 5 })
+    );
+    assert_eq!(
+        parse_body("AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0,0"),
+        Err(ParseError::FieldCount { found: 7 })
+    );
+}
+
+// Criterion 4: a multi-sentence message without a sequence id still decodes here.
+#[test]
+fn vdm_without_a_sequence_id_decodes() {
+    let v = vdm("AIVDM,2,1,,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0");
+    assert_eq!((v.total_sentences, v.number, v.sequence), (2, 1, None));
 }
