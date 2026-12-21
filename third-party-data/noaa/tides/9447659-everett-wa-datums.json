@@ -1,0 +1,106 @@
+{
+  "accepted": "May 27 2003",
+  "superseded": "",
+  "epoch": "1983-2001",
+  "units": "meters",
+  "OrthometricDatum": "NAVD88",
+  "datums": [
+    {
+      "name": "STND",
+      "description": "Station Datum",
+      "value": 0.0
+    },
+    {
+      "name": "MHHW",
+      "description": "Mean Higher-High Water",
+      "value": 3.3
+    },
+    {
+      "name": "MHW",
+      "description": "Mean High Water",
+      "value": 3.034
+    },
+    {
+      "name": "DTL",
+      "description": "Mean Diurnal Tide Level",
+      "value": 1.609
+    },
+    {
+      "name": "MTL",
+      "description": "Mean Tide Level",
+      "value": 1.904
+    },
+    {
+      "name": "MSL",
+      "description": "Mean Sea Level",
+      "value": 1.896
+    },
+    {
+      "name": "MLW",
+      "description": "Mean Low Water",
+      "value": 0.774
+    },
+    {
+      "name": "MLLW",
+      "description": "Mean Lower-Low Water",
+      "value": -0.08
+    },
+    {
+      "name": "GT",
+      "description": "Great Diurnal Range",
+      "value": 3.381
+    },
+    {
+      "name": "MN",
+      "description": "Mean Range of Tide",
+      "value": 2.259
+    },
+    {
+      "name": "DHQ",
+      "description": "Mean Diurnal High Water Inequality",
+      "value": 0.266
+    },
+    {
+      "name": "DLQ",
+      "description": "Mean Diurnal Low Water Inequality",
+      "value": 0.855
+    },
+    {
+      "name": "HWI",
+      "description": "Greenwich High Water Interval (in hours)",
+      "value": 0.411
+    },
+    {
+      "name": "LWI",
+      "description": "Greenwich Low Water Interval (in hours)",
+      "value": 6.613
+    },
+    {
+      "name": "NAVD88",
+      "description": "North American Vertical Datum of 1988",
+      "value": 0.54
+    }
+  ],
+  "LAT": -1.384,
+  "LATdate": "20260615",
+  "LATtime": "18:42",
+  "HAT": 3.9359999,
+  "HATdate": "20010111",
+  "HATtime": "14:54",
+  "min": null,
+  "mindate": "",
+  "mintime": "",
+  "max": null,
+  "maxdate": "",
+  "maxtime": "",
+  "disclaimers": {
+    "disclaimers": [],
+    "self": null
+  },
+  "DatumAnalysisPeriod": [
+    "12/01/1995 - 01/31/1996"
+  ],
+  "NGSLink": "",
+  "ctrlStation": "9447130 Seattle, WA",
+  "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9447659/datums.json"
+}

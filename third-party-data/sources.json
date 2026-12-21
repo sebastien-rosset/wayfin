@@ -42,7 +42,9 @@
             48.8
           ]
         }
-      }
+      },
+      "tree_sha256": "f0f4a2dcf199749376e09d79fdf58fbce8a1be35c3d93b53b0b2378eeb46fa1c",
+      "snapshot_utc": "2026-12-21T03:37:04Z"
     },
     {
       "id": "noaa-enc-ca",
@@ -60,7 +62,9 @@
             38.2
           ]
         }
-      }
+      },
+      "tree_sha256": "7cad1fff834128010c3da675895822d79afd8e30887dde5377fa8dad92ac5487",
+      "snapshot_utc": "2026-12-21T03:37:17Z"
     },
     {
       "id": "noaa-tides",
@@ -108,7 +112,9 @@
           "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&application=project-tests&station=9415020&begin_date=20270101&end_date=20271231&datum=MLLW&time_zone=gmt&units=metric&interval=h&format=json",
           "filename": "9415020-point-reyes-ca-predictions-2027-hourly.json"
         }
-      ]
+      ],
+      "tree_sha256": "7717491ae37fdfb4d12eb914369c381ddb7cf9945216e990ae2bc0e7ffabb2b7",
+      "snapshot_utc": "2026-12-21T03:37:23Z"
     }
   ]
 }
