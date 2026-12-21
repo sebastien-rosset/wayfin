@@ -13,13 +13,6 @@ protected_reason() {
       fi
       return ;;
   esac
-  lock="$root/.claude/locked-tests.txt"
-  [ -f "$lock" ] || return
-  while IFS= read -r pat || [ -n "$pat" ]; do
-    case "$pat" in ''|'#'*) continue ;; esac
-    # shellcheck disable=SC2254
-    case "$rel" in $pat) echo "locked test; tests change only with maintainer approval"; return ;; esac
-  done < "$lock"
 }
 
 # protected_patterns ROOT prints literal paths and patterns, one per line, for the Bash check.
@@ -27,5 +20,4 @@ protected_patterns() {
   root=$1
   printf '%s\n' CHARTER.md goals/budgets.toml wit/ .claude/ .github/
   grep -l '^- \*\*Status:\*\* Accepted' "$root"/adr/[0-9]*.md 2>/dev/null | sed "s|^$root/||"
-  [ -f "$root/.claude/locked-tests.txt" ] && grep -v -e '^#' -e '^$' "$root/.claude/locked-tests.txt"
 }

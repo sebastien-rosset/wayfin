@@ -4,9 +4,10 @@ Apply to every pull request, by humans and by automated review. Block the change
 
 1. **Traceability.** The description names a charter job and links one spec item. The change does
    only what that spec item asks.
-2. **Tests first.** New behaviour has tests that map to acceptance criteria. No locked test was
-   weakened, deleted or rewritten. A test and the code it tests changing together needs a
-   maintainer's explicit approval.
+2. **Tests first.** New behaviour has tests that map to acceptance criteria. Tests are not frozen:
+   a test that already existed may change for a refactor, a spec change or a bug in the test, and the
+   description says which. A test weakened, deleted or rewritten to make code or CI pass blocks the
+   change. A test and the code it tests changing together gets a closer look.
 3. **Decisions.** Nothing contradicts an accepted ADR. A new dependency, interface change or
    architecture change comes with an ADR.
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside

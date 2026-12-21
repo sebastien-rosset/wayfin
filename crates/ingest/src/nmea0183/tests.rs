@@ -1,4 +1,4 @@
-//! Tests for SPEC-0002. Locked: see .claude/locked-tests.txt.
+//! Tests for SPEC-0002.
 
 use super::*;
 
