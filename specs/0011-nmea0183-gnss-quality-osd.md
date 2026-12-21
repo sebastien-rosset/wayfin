@@ -56,7 +56,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    whole number from 0 to 999 (`OutOfRange(Satellite)` above, `InvalidNumber(Satellite)` for a sign, a
    point or a letter). **Given** the three dilutions, **then** each is a number that is not negative
    (`OutOfRange(Dilution)`, `InvalidNumber(Dilution)`); empty is absent, never zero. The system is a
-   whole number from 0 to 255, empty is absent.
+   whole number from 0 to 255 (`OutOfRange(System)` above, `InvalidNumber(System)` for a sign, a point
+   or a letter), empty is absent.
 
 **GST**
 
@@ -137,7 +138,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    passes the checksum is rare, and judging whether an error estimate is plausible is the store's job
    (#69), which marks a value suspect rather than losing it. Recommendation: none here. If wrong: add
    constants.
-7. **New public `Field` variants** `FixMode`, `Satellite`, `Dilution`, `Set`, `Drift`; the output
+7. **New public `Field` variants** `FixMode`, `Satellite`, `Dilution`, `System`, `Deviation`, `Orientation`, `Set`, `Drift`; the output
    types `Gsa`, `Gst`, `Osd` and their enums are public. Alternative: reuse existing names. Trade-off:
    an error that names the field tells a user which value of which sentence was wrong. Recommendation:
    specific names. If wrong: renames. Making `Field` and `ParseError` `#[non_exhaustive]` would limit
