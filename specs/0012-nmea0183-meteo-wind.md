@@ -140,6 +140,14 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
      as speeds (SPEC-0009 criterion 12). Alternative: a fixed 1 hPa. A fixed number is easy to
      explain but wrong for a sender that prints more digits.
    - Recommendation: as chosen. If wrong: each is a named constant and a test.
+6. **MDA keeps SPEC-0002's limit of 80 characters.** A fully populated MDA is longer: the example of
+   criterion 1 had to be shortened to fit (`65` for `65.0`, `270` for `270.0`), and real weather
+   stations that print every digit send sentences over the limit. Alternative: raise the limit for
+   everything, or make it a setting of the connection. Trade-off: a strict limit drops real data
+   silently (the user sees "no wind", not "too long"), but a larger one changes what "valid" means
+   for every sentence and is not this spec's to decide. Recommendation: keep the limit here, and
+   decide it in #119 with lengths from real logs. If wrong: some real MDA sentences are rejected
+   until #119 is done; the decoder itself needs no change.
 
 ## Sources
 
@@ -199,7 +207,7 @@ addresses added. The names are the plan.
 
 Each is a deferred item of #80, one spec per group; none is dropped.
 
-- XDR (#115), MDA's absolute humidity (#116).
+- XDR (#115), MDA's absolute humidity (#116), the 80-character limit (#119).
 - GSV (#72), the navigation sentences (APB, BOD, BWC, BWR, RMB, RTE, WPL, XTE, WCV, ZTG, AAM), TXT,
   ALR, ACK, DSC, DSE, AIS (#73) and the vendor sentences: later groups of #80.
 - What the store does with these values: #69 and later specs.
