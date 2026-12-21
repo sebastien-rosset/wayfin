@@ -36,6 +36,7 @@ commit and a SHA-256 of the folder's names and bytes. `tools/fetch_third_party_d
 python3 tools/fetch_third_party_data.py verify            # offline: folders match the manifest
 python3 tools/fetch_third_party_data.py fetch [id ...]    # recreate a folder from its pinned commit
 python3 tools/fetch_third_party_data.py update ID --ref REF   # move a git source to a newer tag
+python3 tools/fetch_third_party_data.py snapshot [--dry-run]  # refresh NOAA snapshots (the workflow does this)
 ```
 
 A fetch is deterministic: it downloads the pinned commit and fails if the result does not match the
@@ -44,7 +45,9 @@ in a pull request, together with the edition and date in the folder's README. Fi
 `third-party-data/` are stored byte for byte (`.gitattributes`), so the hashes hold on every
 platform.
 
-**Live sources** (NOAA) have no hash to pin to and are not committed. `fetch --live-only` downloads
-them into `third-party-data/.cache/` (ignored by git) with a `FETCHED.json` that records what was
-fetched; `verify` skips them. See `noaa/README.md`. **SHOM** has no download: its S-57 charts are
+**Snapshots** (NOAA) change under us every week, so they have no fixed commit to pin. The workflow
+`third-party-data.yml` downloads the current files, keeps the cells for the route areas and pushes the
+result as a branch for review; `verify` then checks the committed folder like any other, and
+`snapshot --dry-run` reports what would be selected without writing anything. `fetch` never touches
+a snapshot. See `noaa/README.md`. **SHOM** has no download: its S-57 charts are
 sold under a licence (issue #38), so nothing can be fetched until someone holds one.
