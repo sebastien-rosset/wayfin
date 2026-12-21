@@ -1,6 +1,5 @@
 # ADR-0003: Headless engine plus thin heads
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision
