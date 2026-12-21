@@ -157,7 +157,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    drains after each tick. If wrong: the alert manager (#127) wraps it in a channel.
 7. **Numbers I chose, and why.**
    - **Publish interval 50 ms (20 Hz).** From `docs/plan.md`: a display refreshes at 60 Hz or less and
-     a human sees a value change at about 10 Hz; 20 Hz is twice that. Alternative: 10 Hz (cheaper,
+     a person reads a changing number at about 10 Hz or less (my estimate, not a source); 20 Hz is twice that. Alternative: 10 Hz (cheaper,
      perceptibly slower on a wind display) or 60 Hz (one publish per frame, three times the copying).
      Consumers that need more subscribe to the stream (#126).
    - **Default timeout 5 s.** A GNSS receiver at 1 Hz sends five sentences in that time, so five
