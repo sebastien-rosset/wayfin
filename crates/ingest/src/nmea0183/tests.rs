@@ -69,19 +69,65 @@ fn rejects_malformed_checksum_digits() {
     );
 }
 
+/// A framed sentence of exactly `length` characters (before the line end) with a correct checksum.
+fn sentence_of_length(length: usize) -> String {
+    // `$` + body + `*` + two checksum digits.
+    let body = "A".repeat(length - 4);
+    format!("${body}*{:02X}", checksum(&body))
+}
+
 #[test]
 fn accepts_sentence_at_maximum_length() {
-    // `$` + body + `*` + two checksum digits = MAX_SENTENCE_LEN characters.
-    let body = "A".repeat(MAX_SENTENCE_LEN - 4);
-    let sentence = format!("${body}*{:02X}", checksum(&body));
-    assert_eq!(sentence.len(), MAX_SENTENCE_LEN);
-    assert_eq!(validate(&sentence), Ok(body.as_str()));
+    // The limit is written out, so it cannot move without this test failing (SPEC-0002, Decision 3).
+    let sentence = sentence_of_length(256);
+    assert_eq!(sentence.len(), 256);
+    assert_eq!(MAX_SENTENCE_LEN, 256);
+    assert_eq!(validate(&sentence), Ok(&sentence[1..sentence.len() - 3]));
 }
 
 #[test]
 fn rejects_overlong_sentence() {
-    let long = format!("${}*00", "A".repeat(MAX_SENTENCE_LEN));
-    assert_eq!(validate(&long), Err(SentenceError::TooLong(long.len())));
+    let long = sentence_of_length(257);
+    assert_eq!(validate(&long), Err(SentenceError::TooLong(257)));
+    // The line end does not count, and a very long line is rejected without being read further.
+    assert_eq!(
+        validate(&format!("{long}\r\n")),
+        Err(SentenceError::TooLong(257))
+    );
+    assert_eq!(
+        validate(&format!("${}*00", "A".repeat(100_000))),
+        Err(SentenceError::TooLong(100_006))
+    );
+}
+
+#[test]
+fn accepts_sentences_longer_than_the_standard() {
+    // The standard allows 80 characters before the line end; real senders exceed it (#119).
+    for length in [81, 82, 83, 101, 128, 255] {
+        let sentence = sentence_of_length(length);
+        assert!(validate(&sentence).is_ok(), "length {length}");
+        assert!(
+            validate(&format!("{sentence}\r\n")).is_ok(),
+            "length {length} with CRLF"
+        );
+    }
+}
+
+#[test]
+fn a_fully_populated_sentence_decodes() {
+    // A GGA with every digit a receiver can print (90 characters) and a long station ID: the
+    // framing accepts it and the decoder returns its values.
+    let body =
+        "GPGGA,123519.123,4807.038123,N,01131.000123,E,1,12,0.90,545.400,M,-134.567,M,12.5,0123";
+    let sentence = format!("${body}*{:02X}", checksum(body));
+    assert!(
+        sentence.len() > 80,
+        "the example must be over the old limit"
+    );
+    assert!(matches!(
+        parse::parse(&sentence),
+        Ok(parse::Sentence::Gga(_))
+    ));
 }
 
 #[test]
