@@ -205,6 +205,18 @@ def fetch_select(entry: dict, out: pathlib.Path) -> dict:
     return {"catalogue": select["catalogue"], "cells": record}
 
 
+def reject_error_body(entry_id: str, spec: dict, data: bytes) -> None:
+    """APIs such as NOAA CO-OPS answer a bad request with HTTP 200 and an error object."""
+    if not spec["filename"].endswith(".json"):
+        return
+    try:
+        body = json.loads(data)
+    except ValueError:
+        raise SystemExit(f"{entry_id}: {spec['url']} did not return JSON")
+    if isinstance(body, dict) and "error" in body:
+        raise SystemExit(f"{entry_id}: {spec['url']} returned an error: {body['error']}")
+
+
 def fetch_files(entry: dict, work: pathlib.Path, out: pathlib.Path) -> list:
     record = []
     for spec in entry["files"]:
@@ -215,6 +227,7 @@ def fetch_files(entry: dict, work: pathlib.Path, out: pathlib.Path) -> list:
         if spec.get("unzip"):
             extract_zip(data, out)
         else:
+            reject_error_body(entry["id"], spec, data)
             (out / spec["filename"]).write_bytes(data)
         record.append({"url": spec["url"], "sha256": digest, "bytes": len(data),
                        "last_modified": headers.get("Last-Modified")})
