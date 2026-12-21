@@ -36,5 +36,8 @@ departure_window_s_max_pi5 = 300.0
 conformance_pass_rate_min_alpha = 0.90
 test_data = ["IHO S-164", "IHO S-64:100"]
 
-[testing]
-mutation_score_min_core = 0.70
+# Minimum mutation score per package (ADR-0025, tools/mutation-score.py). A package without an
+# entry gets `default`, so a new crate needs no edit here; add an entry only to raise or lower one.
+[testing.mutation_score_min]
+default = 0.70
+ingest = 0.85                     # decoders of external input: the first score was 0.935, then 0.965
