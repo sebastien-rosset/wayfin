@@ -976,7 +976,8 @@ fn east_west_angle(
     };
     match hemisphere {
         "E" => Ok(Some(Angle::from_degrees(degrees))),
-        "W" => Ok(Some(Angle::from_degrees(-degrees))),
+        // `+ 0.0` turns a negative zero (west of zero) into zero.
+        "W" => Ok(Some(Angle::from_degrees(-degrees + 0.0))),
         _ => Err(ParseError::InvalidHemisphere(field)),
     }
 }
