@@ -33,6 +33,9 @@ const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 const GSA_SYSTEM: &str = "GNGSA,A,3,65,66,67,81,,,,,,,,,1.5,0.9,1.2,2";
 const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
 const OSD: &str = "IIOSD,274.1,A,270.5,W,5.5,W,090.0,0.8,N";
+const MDA: &str = "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M";
+const MTA: &str = "WIMTA,21.5,C";
+const VWT: &str = "IIVWT,75.0,R,1.0,N,0.51,M,1.85,K";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDT: &str = "HEHDT,274.07,T";
@@ -136,6 +139,12 @@ const GST_FIELDS: [&str; 8] = [
     "3.9",
 ];
 const OSD_FIELDS: [&str; 9] = ["274.1", "A", "270.5", "W", "5.5", "W", "090.0", "0.8", "N"];
+const MDA_FIELDS: [&str; 20] = [
+    "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65", "", "14.3", "C", "270", "T", "265",
+    "M", "12.0", "N", "6.2", "M",
+];
+const MTA_FIELDS: [&str; 2] = ["21.5", "C"];
+const VWT_FIELDS: [&str; 8] = ["75.0", "R", "1.0", "N", "0.51", "M", "1.85", "K"];
 /// The eight-field VLW of NMEA 3 and later.
 const VLW_FIELDS: [&str; 8] = ["123.4", "N", "5.6", "N", "200.0", "N", "7.8", "N"];
 
@@ -1091,7 +1100,7 @@ fn unsupported_and_proprietary_sentences() {
         parse_body("GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00"),
         unsupported("GP", "GSV")
     );
-    assert_eq!(parse_body("IIMDA,garbage,,,"), unsupported("II", "MDA"));
+    assert_eq!(parse_body("IIXDR,garbage,,,"), unsupported("II", "XDR"));
     // A sentence whose type only starts like a supported one.
     assert_eq!(
         parse_body("GPRMB,A,0.66,L,003,004,"),
@@ -1173,6 +1182,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Gsa(x) => x.talker = talker,
         Sentence::Gst(x) => x.talker = talker,
         Sentence::Osd(x) => x.talker = talker,
+        Sentence::Mda(x) => x.talker = talker,
+        Sentence::Mta(x) => x.talker = talker,
+        Sentence::Vwt(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1182,7 +1194,7 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
-        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD,
+        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, MDA, MTA, VWT,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1242,6 +1254,9 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GPGSA", GSA_FIELDS.to_vec(), 17, 18),
         ("GPGST", GST_FIELDS.to_vec(), 8, 8),
         ("IIOSD", OSD_FIELDS.to_vec(), 9, 9),
+        ("WIMDA", MDA_FIELDS.to_vec(), 20, 20),
+        ("WIMTA", MTA_FIELDS.to_vec(), 2, 2),
+        ("IIVWT", VWT_FIELDS.to_vec(), 8, 8),
     ]
 }
 
@@ -1367,7 +1382,7 @@ fn field_probes_cover_every_supported_sentence() {
 fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
-        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD,
+        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, MDA, MTA, VWT,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1451,7 +1466,8 @@ proptest! {
         address in prop::sample::select(vec![
             "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
-            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "GPGSV", "PGRMZ", "AIVDM",
+            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "WIMDA", "WIMTA", "IIVWT", "GPGSV",
+            "PGRMZ", "AIVDM",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -2014,6 +2030,67 @@ static CORPUS: &[Example] = &[
         Rejected(ParseError::InvalidUnit(Field::Speed)),
         "IIOSD,274.1,A,270.5,W,5.5,W,090.0,0.8,X",
     ),
+    ex("MDA", Valid, MDA),
+    ex(
+        "MDA",
+        Absent("pressure"),
+        "WIMDA,,I,,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("air_temperature"),
+        "WIMDA,29.92,I,1.013,B,,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("water_temperature"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("relative_humidity"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,,,14.3,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("dew_point"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("wind_direction_true"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,,T,265,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("wind_direction_magnetic"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,,M,12.0,N,6.2,M",
+    ),
+    ex(
+        "MDA",
+        Absent("wind_speed"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,,N,,M",
+    ),
+    ex(
+        "MDA",
+        Rejected(ParseError::InconsistentPressure),
+        "WIMDA,29.92,I,1.100,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex("MTA", Valid, MTA),
+    ex("MTA", Absent("temperature"), "WIMTA,,C"),
+    ex(
+        "MTA",
+        Rejected(ParseError::InvalidUnit(Field::Temperature)),
+        "WIMTA,21.5,F",
+    ),
+    ex("VWT", Valid, VWT),
+    ex("VWT", Absent("angle"), "IIVWT,,,1.0,N,0.51,M,1.85,K"),
+    ex("VWT", Absent("speed"), "IIVWT,75.0,R,,N,,M,,K"),
+    ex(
+        "VWT",
+        Rejected(ParseError::InvalidHemisphere(Field::WindAngle)),
+        "IIVWT,75.0,X,1.0,N,0.51,M,1.85,K",
+    ),
     ex("DBS", Valid, DBS),
     ex("DBS", Absent("depth"), "SDDBS,,f,,M,,F"),
     ex(
@@ -2123,6 +2200,17 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Osd(o), "speed_reference") => o.speed_reference.is_none(),
         (Sentence::Osd(o), "set") => o.set.is_none(),
         (Sentence::Osd(o), "drift") => o.drift.is_none(),
+        (Sentence::Mda(m), "pressure") => m.pressure.is_none(),
+        (Sentence::Mda(m), "air_temperature") => m.air_temperature.is_none(),
+        (Sentence::Mda(m), "water_temperature") => m.water_temperature.is_none(),
+        (Sentence::Mda(m), "relative_humidity") => m.relative_humidity.is_none(),
+        (Sentence::Mda(m), "dew_point") => m.dew_point.is_none(),
+        (Sentence::Mda(m), "wind_direction_true") => m.wind_direction_true.is_none(),
+        (Sentence::Mda(m), "wind_direction_magnetic") => m.wind_direction_magnetic.is_none(),
+        (Sentence::Mda(m), "wind_speed") => m.wind_speed.is_none(),
+        (Sentence::Mta(m), "temperature") => m.temperature.is_none(),
+        (Sentence::Vwt(v), "angle") => v.angle.is_none(),
+        (Sentence::Vwt(v), "speed") => v.speed.is_none(),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -2133,7 +2221,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 26,
+        SUPPORTED.len() >= 29,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -5029,4 +5117,386 @@ fn osd_ranges() {
         let value = if index == 4 { o.speed } else { o.drift };
         assert_eq!(value, Some(0.0), "{field:?} zero");
     }
+}
+
+// --- SPEC-0012 (group 5: MDA, MTA, VWT) -------------------------------------------------------
+
+/// One inch of mercury in pascal (SPEC-0012 Scope).
+const INCH_OF_MERCURY: f64 = 3386.389;
+
+fn mda(body: &str) -> Mda {
+    match parse_body(body) {
+        Ok(Sentence::Mda(m)) => m,
+        other => panic!("expected an MDA from {body}, got {other:?}"),
+    }
+}
+
+fn mda_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("WIMDA", &MDA_FIELDS, edits))
+}
+
+fn mda_ok(edits: &[(usize, &str)]) -> Mda {
+    mda(&body("WIMDA", &MDA_FIELDS, edits))
+}
+
+fn mta(body: &str) -> Mta {
+    match parse_body(body) {
+        Ok(Sentence::Mta(m)) => m,
+        other => panic!("expected an MTA from {body}, got {other:?}"),
+    }
+}
+
+fn vwt(body: &str) -> Vwt {
+    match parse_body(body) {
+        Ok(Sentence::Vwt(v)) => v,
+        other => panic!("expected a VWT from {body}, got {other:?}"),
+    }
+}
+
+fn vwt_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("IIVWT", &VWT_FIELDS, edits))
+}
+
+// MDA: criterion 1
+#[test]
+fn mda_example() {
+    let m = mda(MDA);
+    assert_eq!(m.talker.as_str(), "WI");
+    // The inches of mercury come first.
+    assert_close(
+        m.pressure.expect("pressure"),
+        29.92 * INCH_OF_MERCURY,
+        1e-6,
+        "pressure",
+    );
+    assert_close(m.air_temperature.expect("air"), 294.65, 1e-9, "air");
+    assert_close(m.water_temperature.expect("water"), 291.35, 1e-9, "water");
+    assert_close(
+        m.relative_humidity.expect("humidity"),
+        0.65,
+        1e-12,
+        "humidity",
+    );
+    assert_close(m.dew_point.expect("dew point"), 287.45, 1e-9, "dew point");
+    assert_angle_deg(m.wind_direction_true, 270.0, "true");
+    assert_angle_deg(m.wind_direction_magnetic, 265.0, "magnetic");
+    // The knots come first.
+    assert_close(m.wind_speed.expect("speed"), 12.0 * KNOT, 1e-9, "speed");
+}
+
+// MDA: criterion 2
+#[test]
+fn mda_pressure_units() {
+    // Inches of mercury alone, bars alone.
+    let m = mda_ok(&[(2, ""), (3, "")]);
+    assert_close(
+        m.pressure.expect("inHg"),
+        29.92 * INCH_OF_MERCURY,
+        1e-6,
+        "inHg",
+    );
+    let m = mda_ok(&[(0, ""), (1, "")]);
+    assert_close(m.pressure.expect("bar"), 101_300.0, 1e-6, "bar");
+    // Neither: absent, whatever the letters say.
+    assert_eq!(mda_ok(&[(0, ""), (2, "")]).pressure, None);
+    // Two pressures agree within what their printed precision allows, and no further.
+    assert!(mda_with(&[(2, "1.0133")]).is_ok(), "9 Pa apart");
+    assert_eq!(
+        mda_with(&[(2, "1.0135")]),
+        Err(ParseError::InconsistentPressure),
+        "29 Pa apart, 0.0001 bar and 0.01 inHg"
+    );
+    assert_eq!(
+        mda_with(&[(2, "1.100")]),
+        Err(ParseError::InconsistentPressure)
+    );
+    assert_eq!(
+        mda_with(&[(0, "10.00")]),
+        Err(ParseError::InconsistentPressure)
+    );
+    // Negative, malformed; zero is a pressure; no upper bound.
+    for index in [0, 2] {
+        assert_eq!(
+            mda_with(&[(index, "-0.01")]),
+            Err(ParseError::OutOfRange(Field::Pressure)),
+            "field {index}"
+        );
+        assert_eq!(
+            mda_with(&[(index, "abc")]),
+            Err(ParseError::InvalidNumber(Field::Pressure)),
+            "field {index}"
+        );
+    }
+    let m = mda_ok(&[(0, "0.00"), (2, "0.000")]);
+    assert_eq!(m.pressure, Some(0.0));
+    let m = mda_ok(&[(0, ""), (1, ""), (2, "2.000")]);
+    assert_close(m.pressure.expect("2 bar"), 200_000.0, 1e-6, "2 bar");
+}
+
+// MDA: criterion 3
+#[test]
+fn mda_unit_letters() {
+    let letters = [
+        (1, Field::Pressure),
+        (3, Field::Pressure),
+        (5, Field::Temperature),
+        (7, Field::Temperature),
+        (11, Field::Temperature),
+        (13, Field::WindDirection),
+        (15, Field::MagneticWindDirection),
+        (17, Field::WindSpeed),
+        (19, Field::WindSpeed),
+    ];
+    for (index, field) in letters {
+        for bad in ["X", "c", "CC", ""] {
+            assert_eq!(
+                mda_with(&[(index, bad)]),
+                Err(ParseError::InvalidUnit(field)),
+                "field {index} letter {bad:?}"
+            );
+        }
+    }
+    // An empty letter next to an empty value is fine; a wrong letter is not, even next to none.
+    assert!(mda_with(&[(0, ""), (1, ""), (2, ""), (3, "")]).is_ok());
+    assert_eq!(
+        mda_with(&[(4, ""), (5, "F")]),
+        Err(ParseError::InvalidUnit(Field::Temperature))
+    );
+}
+
+// MDA: criterion 4
+#[test]
+fn mda_temperatures() {
+    // Index, and the value that field fills.
+    type Value = fn(&Mda) -> Option<f64>;
+    let pick: [(usize, Value); 3] = [
+        (4, |m| m.air_temperature),
+        (6, |m| m.water_temperature),
+        (10, |m| m.dew_point),
+    ];
+    for (index, value) in pick {
+        assert_close(
+            value(&mda_ok(&[(index, "-273.15")])).expect("absolute zero"),
+            0.0,
+            1e-9,
+            "0 K",
+        );
+        assert_eq!(
+            mda_with(&[(index, "-273.16")]),
+            Err(ParseError::OutOfRange(Field::Temperature)),
+            "field {index}"
+        );
+        assert_eq!(
+            mda_with(&[(index, "abc")]),
+            Err(ParseError::InvalidNumber(Field::Temperature)),
+            "field {index}"
+        );
+    }
+    // Each is read on its own.
+    assert_eq!(mda_ok(&[(4, "")]).air_temperature, None);
+    assert!(mda_ok(&[(4, "")]).water_temperature.is_some());
+    assert_eq!(mda_ok(&[(6, "")]).water_temperature, None);
+    assert!(mda_ok(&[(6, "")]).dew_point.is_some());
+    assert_eq!(mda_ok(&[(10, "")]).dew_point, None);
+    assert!(mda_ok(&[(10, "")]).air_temperature.is_some());
+}
+
+// MDA: criterion 5
+#[test]
+fn mda_humidity() {
+    assert_eq!(mda_ok(&[(8, "0.0")]).relative_humidity, Some(0.0));
+    assert_eq!(mda_ok(&[(8, "100.0")]).relative_humidity, Some(1.0));
+    assert_eq!(mda_ok(&[(8, "")]).relative_humidity, None);
+    for bad in ["100.1", "-0.1"] {
+        assert_eq!(
+            mda_with(&[(8, bad)]),
+            Err(ParseError::OutOfRange(Field::Humidity)),
+            "humidity {bad:?}"
+        );
+    }
+    assert_eq!(
+        mda_with(&[(8, "abc")]),
+        Err(ParseError::InvalidNumber(Field::Humidity))
+    );
+    // The absolute humidity is checked and not returned: a number or empty, and nothing changes.
+    let without = mda_with(&[(9, "")]).expect("empty");
+    assert_eq!(mda_with(&[(9, "50")]).expect("number"), without);
+    assert_eq!(
+        mda_with(&[(9, "abc")]),
+        Err(ParseError::InvalidNumber(Field::Humidity))
+    );
+}
+
+// MDA: criterion 6
+#[test]
+fn mda_wind() {
+    assert_angle_deg(
+        mda_ok(&[(12, "360.0")]).wind_direction_true,
+        0.0,
+        "360 true",
+    );
+    assert_angle_deg(
+        mda_ok(&[(14, "360.0")]).wind_direction_magnetic,
+        0.0,
+        "360 magnetic",
+    );
+    assert_eq!(
+        mda_with(&[(12, "360.1")]),
+        Err(ParseError::OutOfRange(Field::WindDirection))
+    );
+    assert_eq!(
+        mda_with(&[(14, "-0.1")]),
+        Err(ParseError::OutOfRange(Field::MagneticWindDirection))
+    );
+    assert_eq!(mda_ok(&[(12, "")]).wind_direction_true, None);
+    assert!(mda_ok(&[(12, "")]).wind_direction_magnetic.is_some());
+    // Speed: knots first, then m/s; they must agree within their printed precision.
+    let m = mda_ok(&[(16, "")]);
+    assert_close(m.wind_speed.expect("m/s"), 6.2, 1e-12, "m/s");
+    let m = mda_ok(&[(18, "")]);
+    assert_close(m.wind_speed.expect("knots"), 12.0 * KNOT, 1e-9, "knots");
+    assert_eq!(mda_ok(&[(16, ""), (18, "")]).wind_speed, None);
+    assert_eq!(
+        mda_with(&[(16, "30.0")]),
+        Err(ParseError::InconsistentSpeed)
+    );
+    for index in [16, 18] {
+        assert_eq!(
+            mda_with(&[(index, "-1.0")]),
+            Err(ParseError::OutOfRange(Field::WindSpeed)),
+            "field {index}"
+        );
+    }
+}
+
+// MTA: criterion 7
+#[test]
+fn mta_example_and_rules() {
+    let m = mta(MTA);
+    assert_eq!(m.talker.as_str(), "WI");
+    assert_close(m.temperature.expect("temperature"), 294.65, 1e-9, "kelvin");
+    let with = |edits: &[(usize, &str)]| parse_body(&body("WIMTA", &MTA_FIELDS, edits));
+    for bad in ["F", "", "c", "CC"] {
+        assert_eq!(
+            with(&[(1, bad)]),
+            Err(ParseError::InvalidUnit(Field::Temperature)),
+            "unit {bad:?}"
+        );
+    }
+    assert_close(
+        mta(&body("WIMTA", &MTA_FIELDS, &[(0, "-273.15")]))
+            .temperature
+            .expect("zero"),
+        0.0,
+        1e-9,
+        "0 K",
+    );
+    assert_eq!(
+        with(&[(0, "-273.16")]),
+        Err(ParseError::OutOfRange(Field::Temperature))
+    );
+    assert_eq!(
+        with(&[(0, "abc")]),
+        Err(ParseError::InvalidNumber(Field::Temperature))
+    );
+    // Empty is absent, with or without its letter.
+    for letter in ["C", ""] {
+        assert_eq!(
+            mta(&body("WIMTA", &MTA_FIELDS, &[(0, ""), (1, letter)])).temperature,
+            None
+        );
+    }
+}
+
+// VWT: criterion 8
+#[test]
+fn vwt_example() {
+    let v = vwt(VWT);
+    assert_eq!(v.talker.as_str(), "II");
+    assert_angle_deg(v.angle, 75.0, "starboard");
+    // Knots first.
+    assert_close(v.speed.expect("speed"), KNOT, 1e-9, "speed");
+}
+
+#[test]
+fn vwt_angle_sides() {
+    assert_angle_deg(
+        vwt(&body("IIVWT", &VWT_FIELDS, &[(1, "L")])).angle,
+        -75.0,
+        "port",
+    );
+    for side in ["L", "R"] {
+        let v = vwt(&body("IIVWT", &VWT_FIELDS, &[(0, "180.0"), (1, side)]));
+        assert_close(
+            v.angle.expect("angle").radians(),
+            std::f64::consts::PI,
+            1e-12,
+            side,
+        );
+        let v = vwt(&body("IIVWT", &VWT_FIELDS, &[(0, "0.0"), (1, side)]));
+        let zero = v.angle.expect("angle").radians();
+        assert!(zero == 0.0 && zero.is_sign_positive(), "zero on {side}");
+    }
+    for bad in ["180.1", "-1.0"] {
+        assert_eq!(
+            vwt_with(&[(0, bad)]),
+            Err(ParseError::OutOfRange(Field::WindAngle)),
+            "angle {bad:?}"
+        );
+    }
+    assert_eq!(
+        vwt_with(&[(0, "abc")]),
+        Err(ParseError::InvalidNumber(Field::WindAngle))
+    );
+    for bad in ["", "X", "l", "LR"] {
+        assert_eq!(
+            vwt_with(&[(1, bad)]),
+            Err(ParseError::InvalidHemisphere(Field::WindAngle)),
+            "letter {bad:?}"
+        );
+    }
+    // An empty value is absent whatever the letter says.
+    for letter in ["", "X", "L"] {
+        assert_eq!(
+            vwt(&body("IIVWT", &VWT_FIELDS, &[(0, ""), (1, letter)])).angle,
+            None
+        );
+    }
+}
+
+// VWT: criterion 9
+#[test]
+fn vwt_speed_units() {
+    let v = vwt(&body("IIVWT", &VWT_FIELDS, &[(2, "")]));
+    assert_close(v.speed.expect("m/s"), 0.51, 1e-12, "m/s");
+    let v = vwt(&body("IIVWT", &VWT_FIELDS, &[(2, ""), (4, "")]));
+    assert_close(v.speed.expect("km/h"), 1.85 / 3.6, 1e-12, "km/h");
+    for (index, bad) in [(3, "M"), (3, ""), (5, "N"), (5, ""), (7, "M"), (7, "")] {
+        assert_eq!(
+            vwt_with(&[(index, bad)]),
+            Err(ParseError::InvalidUnit(Field::WindSpeed)),
+            "field {index} letter {bad:?}"
+        );
+    }
+    for index in [2, 4, 6] {
+        assert_eq!(
+            vwt_with(&[(index, "-1.0")]),
+            Err(ParseError::OutOfRange(Field::WindSpeed)),
+            "field {index}"
+        );
+    }
+    assert_eq!(vwt_with(&[(2, "30.0")]), Err(ParseError::InconsistentSpeed));
+    assert_eq!(vwt_with(&[(6, "50.0")]), Err(ParseError::InconsistentSpeed));
+    // The rule is "no more than": two readings that differ by exactly their combined printed
+    // precision agree (1.2 m/s and 5 km/h are 0.0500 + 0.1389 m/s apart), and a hair more does not.
+    for (m_s, km_h) in [("1.2", "5"), ("1.3", "4")] {
+        assert!(
+            vwt_with(&[(2, ""), (4, m_s), (6, km_h)]).is_ok(),
+            "{m_s} m/s with {km_h} km/h"
+        );
+    }
+    assert_eq!(
+        vwt_with(&[(2, ""), (4, "1.2"), (6, "5.5")]),
+        Err(ParseError::InconsistentSpeed)
+    );
 }
