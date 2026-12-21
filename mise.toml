@@ -55,6 +55,11 @@ run = "python3 tools/fetch_third_party_data.py verify"
 description = "Download NOAA's catalogue and cells to a temp folder and report what a snapshot would keep"
 run = "python3 tools/fetch_third_party_data.py snapshot --dry-run"
 
+[tasks."data:snapshot"]
+description = "Refresh NOAA snapshots (all, or the ids given). The third-party-data workflow runs this on GitHub"
+usage = 'arg "[ids]..." var=#true'
+run = "python3 tools/fetch_third_party_data.py snapshot ${usage_ids:-}"
+
 [tasks.deny]
 description = "Licences and advisories for the workspace and the fuzz packages (ADR-0023)"
 run = [
@@ -91,6 +96,10 @@ run = "cargo check --locked --manifest-path crates/geodesy/fuzz/Cargo.toml"
 description = "Geodesy tests on aarch64 under qemu (SPEC-0004 criterion 10). Needs qemu-user and gcc-aarch64-linux-gnu"
 env = { CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER = "aarch64-linux-gnu-gcc", CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER = "qemu-aarch64 -L /usr/aarch64-linux-gnu" }
 run = "cargo test -p geodesy --target aarch64-unknown-linux-gnu"
+
+[tasks.mutants]
+description = "Mutation testing: fails when a mutant survives, which means a test is missing. Add crates as they gain code. Needs `MISE_ENV=nightly mise install` (cargo-mutants)"
+run = "cargo mutants --package ingest --no-shuffle"
 
 [tasks.bench]
 description = "Geodesy benchmarks (criterion). Report the numbers in the pull request"
