@@ -9,6 +9,17 @@ exploited without written permission; distribution for general information is al
 cost-recovery basis only (issue #25, ADR-0011). The IHO has not been asked yet. These files are kept
 here because the repository is private; do not publish them.
 
-| File | Source URL | Edition | Date fetched |
+| Folder | Source | Edition | Date fetched |
 | --- | --- | --- | --- |
-| (none yet) | | | |
+| `s101-portrayal-catalogue-2.0.0/` | https://github.com/iho-ohi/S-101_Portrayal-Catalogue, tag `v2.0.0`, commit `b20cef5234b787bebb497e1f0c852142357f3757`, folder `PortrayalCatalog` (the `portrayal_catalogue.xml`, Lua rules, symbols, colour profiles, area fills, line styles and alert catalogue) | S-101 Portrayal Catalogue 2.0.0 (the edition listed for S-101 Ed.2.0.0 on the IHO S100Resources page; `main` is already at 2.1.0) | 2026-12-20 |
+| `s101-test-datasets/` | https://github.com/iho-ohi/S-101-Test-Datasets, folder `S-101_Test_DataSets` (cells, docs, exchange sets), commit `6fbc77360695ba75db9b460b604cb865caaaa8f4` | work in progress toward S-101 Edition 2.0.0; some cells have known errors (the IHO README says so) | 2026-12-20 |
+
+Neither GitHub repository has a licence file, so the terms are the IHO notice above. The tests that
+need these files read them from these folders.
+
+## Not here
+
+- **S-52 Annex A:100 Edition 5.0.0** (the presentation library for S-57 ENCs). The IHO says it is
+  supplied as part of the package for those who sign up to the S-100 Security Scheme, so it is not
+  a public download. Needed only if the S-57 path uses it (the open question in ADR-0011).
+- The **S-164** and **S-158** test datasets (about 25 MB) and the older S-101 1.2 cells.
