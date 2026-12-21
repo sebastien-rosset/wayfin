@@ -1,5 +1,5 @@
 # One entry point for tools and tasks (ADR-0024). `mise install` gets the tools below; `mise tasks`
-# lists the tasks; `mise run check` runs everything CI's main job runs. CI calls these same tasks,
+# lists the tasks; `mise run check` runs the checks CI runs on a pull request. CI calls these same tasks,
 # so a green `mise run check` locally means a green CI job.
 #
 # Rust itself is not listed here: rustup reads rust-toolchain.toml, the single place its version
@@ -50,8 +50,8 @@ run = [
   "cargo deny --manifest-path crates/geodesy/fuzz/Cargo.toml check",
 ]
 
-[tasks.check]
-description = "Everything CI's main job runs, in order. Run this before pushing."
+[tasks."check:code"]
+description = "Format, lints, tests and the repository's own checks (CI's main job)"
 run = [
   { task = "fmt" },
   { task = "clippy" },
@@ -60,6 +60,12 @@ run = [
   { task = "tools-test" },
   { task = "unsafe" },
   { task = "name" },
+]
+
+[tasks.check]
+description = "Everything CI runs on a pull request except aarch64 and fuzzing. Run this before pushing."
+run = [
+  { task = "check:code" },
   { task = "deny" },
   { task = "fuzz-build" },
 ]
