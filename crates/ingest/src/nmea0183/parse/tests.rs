@@ -17,6 +17,11 @@ use crate::nmea0183::checksum;
 /// Bodies (the text between `$` and `*`) of the examples used throughout.
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
 const RMC_FULL: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,S";
+const MWV: &str = "WIMWV,045.0,R,12.5,N,A";
+const MWD: &str = "IIMWD,270.0,T,262.5,M,12.5,N,6.4,M";
+const VWR: &str = "IIVWR,075.0,R,12.5,N,6.4,M,23.2,K";
+const MTW: &str = "IIMTW,18.5,C";
+const VHW: &str = "IIVHW,054.7,T,034.4,M,05.5,N,10.2,K";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDT: &str = "HEHDT,274.07,T";
@@ -97,6 +102,11 @@ const ZDA_FIELDS: [&str; 6] = ["123519.00", "23", "03", "1994", "00", "00"];
 const HDG_FIELDS: [&str; 5] = ["98.3", "1.2", "E", "12.6", "W"];
 const HDM_FIELDS: [&str; 2] = ["98.3", "M"];
 const THS_FIELDS: [&str; 2] = ["338.0", "A"];
+const MWV_FIELDS: [&str; 5] = ["045.0", "R", "12.5", "N", "A"];
+const MWD_FIELDS: [&str; 8] = ["270.0", "T", "262.5", "M", "12.5", "N", "6.4", "M"];
+const VWR_FIELDS: [&str; 8] = ["075.0", "R", "12.5", "N", "6.4", "M", "23.2", "K"];
+const MTW_FIELDS: [&str; 2] = ["18.5", "C"];
+const VHW_FIELDS: [&str; 8] = ["054.7", "T", "034.4", "M", "05.5", "N", "10.2", "K"];
 
 /// A body from an address, a base field list and replacements by index.
 fn body(address: &str, base: &[&str], edits: &[(usize, &str)]) -> String {
@@ -1050,7 +1060,7 @@ fn unsupported_and_proprietary_sentences() {
         parse_body("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1"),
         unsupported("GP", "GSA")
     );
-    assert_eq!(parse_body("IIMWV,garbage,,,"), unsupported("II", "MWV"));
+    assert_eq!(parse_body("IIMDA,garbage,,,"), unsupported("II", "MDA"));
     // A sentence whose type only starts like a supported one.
     assert_eq!(
         parse_body("GPRMB,A,0.66,L,003,004,"),
@@ -1118,6 +1128,11 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Hdg(x) => x.talker = talker,
         Sentence::Hdm(x) => x.talker = talker,
         Sentence::Ths(x) => x.talker = talker,
+        Sentence::Mwv(x) => x.talker = talker,
+        Sentence::Mwd(x) => x.talker = talker,
+        Sentence::Vwr(x) => x.talker = talker,
+        Sentence::Mtw(x) => x.talker = talker,
+        Sentence::Vhw(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1126,7 +1141,8 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 #[test]
 fn talker_independent() {
     let samples = [
-        RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS,
+        RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
+        VHW,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1171,6 +1187,11 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("HCHDG", HDG_FIELDS.to_vec(), 5, 5),
         ("HCHDM", HDM_FIELDS.to_vec(), 2, 2),
         ("GPTHS", THS_FIELDS.to_vec(), 2, 2),
+        ("WIMWV", MWV_FIELDS.to_vec(), 5, 5),
+        ("IIMWD", MWD_FIELDS.to_vec(), 8, 8),
+        ("IIVWR", VWR_FIELDS.to_vec(), 8, 8),
+        ("IIMTW", MTW_FIELDS.to_vec(), 2, 2),
+        ("IIVHW", VHW_FIELDS.to_vec(), 8, 8),
     ]
 }
 
@@ -1294,7 +1315,9 @@ fn field_probes_cover_every_supported_sentence() {
 /// Every supported sentence's example decodes: the guard of the never-panics tests, so a decoder
 /// that rejects everything cannot pass them.
 fn assert_all_examples_decode() {
-    for sample in [RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS] {
+    for sample in [
+        RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW,
+    ] {
         assert!(
             parse_body(sample).is_ok(),
             "guard: {sample} decodes: {:?}",
@@ -1324,7 +1347,7 @@ fn never_panics_on_short_bodies() {
 /// The characters that decide what a field parser does: digits at both ends of the range, the
 /// sign, the decimal point, the exponent, the letters that spell `inf` and `nan`, and the
 /// hemisphere, status, unit and reference letters.
-const FIELD_ALPHABET: &[u8] = b"09.-+eEinfaNSWAVKMT";
+const FIELD_ALPHABET: &[u8] = b"09.-+eEinfaNSWAVKMTRLC";
 
 /// The field parsers: every field of every supported sentence takes every value of up to three
 /// bytes over `FIELD_ALPHABET`, with the other fields valid so the sentence gets that far. The
@@ -1376,7 +1399,7 @@ proptest! {
     fn never_panics_on_arbitrary_fields(
         address in prop::sample::select(vec![
             "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
-            "HCHDM", "GPTHS", "GPGSA", "PGRMZ", "AIVDM",
+            "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "GPGSA", "PGRMZ", "AIVDM",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1721,6 +1744,64 @@ static CORPUS: &[Example] = &[
         Rejected(ParseError::InvalidUnit(Field::Heading)),
         "HCHDM,98.3,T",
     ),
+    ex("MWV", Valid, MWV),
+    ex("MWV", Absent("angle"), "WIMWV,,R,12.5,N,A"),
+    ex("MWV", Absent("reference"), "WIMWV,045.0,,12.5,N,A"),
+    ex("MWV", Absent("speed"), "WIMWV,045.0,R,,N,A"),
+    ex(
+        "MWV",
+        Rejected(ParseError::InvalidUnit(Field::WindSpeed)),
+        "WIMWV,045.0,R,12.5,X,A",
+    ),
+    ex("MWD", Valid, MWD),
+    ex(
+        "MWD",
+        Absent("direction_true"),
+        "IIMWD,,T,262.5,M,12.5,N,6.4,M",
+    ),
+    ex(
+        "MWD",
+        Absent("direction_magnetic"),
+        "IIMWD,270.0,T,,M,12.5,N,6.4,M",
+    ),
+    ex("MWD", Absent("speed"), "IIMWD,270.0,T,262.5,M,,N,,M"),
+    ex(
+        "MWD",
+        Rejected(ParseError::InvalidUnit(Field::WindDirection)),
+        "IIMWD,270.0,X,262.5,M,12.5,N,6.4,M",
+    ),
+    ex("VWR", Valid, VWR),
+    ex("VWR", Absent("angle"), "IIVWR,,,12.5,N,6.4,M,23.2,K"),
+    ex("VWR", Absent("speed"), "IIVWR,075.0,R,,N,,M,,K"),
+    ex(
+        "VWR",
+        Rejected(ParseError::InvalidHemisphere(Field::WindAngle)),
+        "IIVWR,075.0,X,12.5,N,6.4,M,23.2,K",
+    ),
+    ex("MTW", Valid, MTW),
+    ex("MTW", Absent("temperature"), "IIMTW,,C"),
+    ex(
+        "MTW",
+        Rejected(ParseError::InvalidUnit(Field::Temperature)),
+        "IIMTW,18.5,F",
+    ),
+    ex("VHW", Valid, VHW),
+    ex(
+        "VHW",
+        Absent("heading_true"),
+        "IIVHW,,T,034.4,M,05.5,N,10.2,K",
+    ),
+    ex(
+        "VHW",
+        Absent("heading_magnetic"),
+        "IIVHW,054.7,T,,M,05.5,N,10.2,K",
+    ),
+    ex("VHW", Absent("speed"), "IIVHW,054.7,T,034.4,M,,N,,K"),
+    ex(
+        "VHW",
+        Rejected(ParseError::InconsistentSpeed),
+        "IIVHW,054.7,T,034.4,M,05.5,N,99.9,K",
+    ),
     ex("THS", Valid, THS),
     ex("THS", Absent("heading"), "GPTHS,,A"),
     ex(
@@ -1777,6 +1858,18 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Hdg(h), "variation") => h.variation.is_none(),
         (Sentence::Hdm(h), "heading") => h.heading.is_none(),
         (Sentence::Ths(t), "heading") => ths_data(t).heading.is_none(),
+        (Sentence::Mwv(m), "angle") => mwv_data(m).angle.is_none(),
+        (Sentence::Mwv(m), "reference") => mwv_data(m).reference.is_none(),
+        (Sentence::Mwv(m), "speed") => mwv_data(m).speed.is_none(),
+        (Sentence::Mwd(m), "direction_true") => m.direction_true.is_none(),
+        (Sentence::Mwd(m), "direction_magnetic") => m.direction_magnetic.is_none(),
+        (Sentence::Mwd(m), "speed") => m.speed.is_none(),
+        (Sentence::Vwr(v), "angle") => v.angle.is_none(),
+        (Sentence::Vwr(v), "speed") => v.speed.is_none(),
+        (Sentence::Mtw(m), "temperature") => m.temperature.is_none(),
+        (Sentence::Vhw(v), "heading_true") => v.heading_true.is_none(),
+        (Sentence::Vhw(v), "heading_magnetic") => v.heading_magnetic.is_none(),
+        (Sentence::Vhw(v), "speed") => v.speed_through_water.is_none(),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -1787,7 +1880,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 12,
+        SUPPORTED.len() >= 17,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -3210,4 +3303,499 @@ fn vtg_without_a_mode_is_valid() {
     assert_eq!(vtg_data(&v).mode, None);
     let eight = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K";
     assert_eq!(vtg_data(&vtg(eight)).mode, None);
+}
+
+// --- SPEC-0009: MWV, MWD, VWR, MTW, VHW -------------------------------------------------------
+
+fn mwv(body: &str) -> Mwv {
+    match parse_body(body) {
+        Ok(Sentence::Mwv(m)) => m,
+        other => panic!("expected an MWV from {body}, got {other:?}"),
+    }
+}
+
+fn mwv_data(m: &Mwv) -> &MwvData {
+    match &m.status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid MWV, got void"),
+    }
+}
+
+fn mwd(body: &str) -> Mwd {
+    match parse_body(body) {
+        Ok(Sentence::Mwd(m)) => m,
+        other => panic!("expected an MWD from {body}, got {other:?}"),
+    }
+}
+
+fn vwr(body: &str) -> Vwr {
+    match parse_body(body) {
+        Ok(Sentence::Vwr(v)) => v,
+        other => panic!("expected a VWR from {body}, got {other:?}"),
+    }
+}
+
+fn mtw(body: &str) -> Mtw {
+    match parse_body(body) {
+        Ok(Sentence::Mtw(m)) => m,
+        other => panic!("expected an MTW from {body}, got {other:?}"),
+    }
+}
+
+fn vhw(body: &str) -> Vhw {
+    match parse_body(body) {
+        Ok(Sentence::Vhw(v)) => v,
+        other => panic!("expected a VHW from {body}, got {other:?}"),
+    }
+}
+
+fn mwv_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("WIMWV", &MWV_FIELDS, edits))
+}
+
+fn mwd_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("IIMWD", &MWD_FIELDS, edits))
+}
+
+fn vwr_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("IIVWR", &VWR_FIELDS, edits))
+}
+
+fn vhw_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("IIVHW", &VHW_FIELDS, edits))
+}
+
+/// One statute mile in metres, exactly.
+const STATUTE_MILE: f64 = 1609.344;
+
+// MWV: criteria 1 to 5
+
+#[test]
+fn mwv_example() {
+    let m = mwv(MWV);
+    assert_eq!(m.talker.as_str(), "WI");
+    let data = mwv_data(&m);
+    assert_angle_deg(data.angle, 45.0, "angle");
+    assert_eq!(data.reference, Some(WindReference::Relative));
+    assert_close(data.speed.expect("speed"), 12.5 * KNOT, 1e-9, "speed");
+    assert_close(12.5 * KNOT, 6.4306, 1e-4, "the spec's figure");
+}
+
+#[test]
+fn mwv_void_when_status_is_not_a() {
+    assert!(matches!(mwv(MWV).status, Validity::Valid(_)), "guard");
+    for status in ["V", "", "X", "a", "AA", "1"] {
+        // Garbage in every other field is not an error when the status says void.
+        let edits = [(0, "abc"), (1, "Z"), (2, "nan"), (3, "Q"), (4, status)];
+        assert_eq!(
+            mwv(&body("WIMWV", &MWV_FIELDS, &edits)).status,
+            Validity::Void,
+            "status {status:?}"
+        );
+        assert_eq!(
+            mwv(&body("WIMWV", &MWV_FIELDS, &[(4, status)])).status,
+            Validity::Void,
+            "status {status:?}"
+        );
+    }
+}
+
+#[test]
+fn mwv_reference() {
+    for (letter, expected) in [
+        ("R", Some(WindReference::Relative)),
+        ("T", Some(WindReference::Theoretical)),
+        ("", None),
+    ] {
+        let m = mwv(&body("WIMWV", &MWV_FIELDS, &[(1, letter)]));
+        assert_eq!(mwv_data(&m).reference, expected, "reference {letter:?}");
+    }
+    for bad in ["X", "r", "RR", "1"] {
+        assert_eq!(
+            mwv_with(&[(1, bad)]),
+            Err(ParseError::InvalidIndicator(Field::Reference)),
+            "reference {bad:?}"
+        );
+    }
+}
+
+#[test]
+fn mwv_speed_units() {
+    for (unit, speed, expected) in [
+        ("K", "36.0", 10.0),
+        ("M", "7.5", 7.5),
+        ("N", "10.0", 10.0 * KNOT),
+        ("S", "10.0", 10.0 * STATUTE_MILE / 3600.0),
+    ] {
+        let m = mwv(&body("WIMWV", &MWV_FIELDS, &[(2, speed), (3, unit)]));
+        assert_close(mwv_data(&m).speed.expect("speed"), expected, 1e-9, unit);
+    }
+    // A speed needs one of the four letters; so does a letter on its own when it is not one of them.
+    for bad in ["", "X", "k", "KN", "1"] {
+        assert_eq!(
+            mwv_with(&[(3, bad)]),
+            Err(ParseError::InvalidUnit(Field::WindSpeed)),
+            "unit {bad:?}"
+        );
+    }
+    assert_eq!(
+        mwv_with(&[(2, ""), (3, "X")]),
+        Err(ParseError::InvalidUnit(Field::WindSpeed))
+    );
+    // No speed and no unit, or a unit and no speed, is fine.
+    for unit in ["", "N"] {
+        let m = mwv(&body("WIMWV", &MWV_FIELDS, &[(2, ""), (3, unit)]));
+        assert_eq!(mwv_data(&m).speed, None, "unit {unit:?}");
+    }
+}
+
+#[test]
+fn mwv_ranges_and_absent_fields() {
+    let m = mwv(&body("WIMWV", &MWV_FIELDS, &[(0, "360.0")]));
+    let angle = mwv_data(&m).angle.expect("angle");
+    assert_eq!(angle.radians(), 0.0);
+    assert!(angle.radians().is_sign_positive());
+    assert_angle_deg(
+        mwv_data(&mwv(&body("WIMWV", &MWV_FIELDS, &[(0, "359.9")]))).angle,
+        359.9,
+        "359.9",
+    );
+    assert_eq!(
+        mwv_with(&[(0, "360.1")]),
+        Err(ParseError::OutOfRange(Field::WindAngle))
+    );
+    assert_eq!(
+        mwv_with(&[(0, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::WindAngle))
+    );
+    assert_eq!(
+        mwv_with(&[(0, "abc")]),
+        Err(ParseError::InvalidNumber(Field::WindAngle))
+    );
+    assert_eq!(
+        mwv_with(&[(2, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::WindSpeed))
+    );
+    assert_eq!(
+        mwv_with(&[(2, "x")]),
+        Err(ParseError::InvalidNumber(Field::WindSpeed))
+    );
+    let m = mwv(&body("WIMWV", &MWV_FIELDS, &[(0, "")]));
+    assert_eq!(mwv_data(&m).angle, None);
+    assert_eq!(mwv_data(&mwv(MWV)).speed.is_some(), true);
+}
+
+// MWD: criteria 6 and 7
+
+#[test]
+fn mwd_example() {
+    let m = mwd(MWD);
+    assert_eq!(m.talker.as_str(), "II");
+    assert_angle_deg(m.direction_true, 270.0, "true direction");
+    assert_angle_deg(m.direction_magnetic, 262.5, "magnetic direction");
+    assert_close(
+        m.speed.expect("speed"),
+        12.5 * KNOT,
+        1e-9,
+        "speed from knots",
+    );
+}
+
+#[test]
+fn mwd_values_are_independent() {
+    let m = mwd(&body("IIMWD", &MWD_FIELDS, &[(0, "")]));
+    assert_eq!(m.direction_true, None);
+    assert_angle_deg(m.direction_magnetic, 262.5, "magnetic");
+    assert!(m.speed.is_some());
+    let m = mwd(&body("IIMWD", &MWD_FIELDS, &[(2, "")]));
+    assert_angle_deg(m.direction_true, 270.0, "true");
+    assert_eq!(m.direction_magnetic, None);
+    // The speed in m/s alone, and the one in knots alone.
+    let m = mwd(&body("IIMWD", &MWD_FIELDS, &[(4, "")]));
+    assert_close(m.speed.expect("m/s"), 6.4, 1e-12, "m/s");
+    let m = mwd(&body("IIMWD", &MWD_FIELDS, &[(6, "")]));
+    assert_close(m.speed.expect("knots"), 12.5 * KNOT, 1e-9, "knots");
+    let m = mwd(&body("IIMWD", &MWD_FIELDS, &[(4, ""), (6, "")]));
+    assert_eq!(m.speed, None);
+}
+
+#[test]
+fn mwd_units_and_ranges() {
+    for (index, bad, field) in [
+        (1, "M", Field::WindDirection),
+        (1, "", Field::WindDirection),
+        (3, "T", Field::MagneticWindDirection),
+        (3, "", Field::MagneticWindDirection),
+        (5, "K", Field::WindSpeed),
+        (5, "", Field::WindSpeed),
+        (7, "N", Field::WindSpeed),
+        (7, "", Field::WindSpeed),
+    ] {
+        assert_eq!(
+            mwd_with(&[(index, bad)]),
+            Err(ParseError::InvalidUnit(field)),
+            "field {index} letter {bad:?}"
+        );
+    }
+    let m = mwd(&body("IIMWD", &MWD_FIELDS, &[(0, "360.0"), (2, "360.0")]));
+    assert_eq!(m.direction_true.expect("true").radians(), 0.0);
+    assert_eq!(m.direction_magnetic.expect("magnetic").radians(), 0.0);
+    assert_eq!(
+        mwd_with(&[(0, "360.1")]),
+        Err(ParseError::OutOfRange(Field::WindDirection))
+    );
+    assert_eq!(
+        mwd_with(&[(2, "-0.1")]),
+        Err(ParseError::OutOfRange(Field::MagneticWindDirection))
+    );
+    assert_eq!(
+        mwd_with(&[(0, "x")]),
+        Err(ParseError::InvalidNumber(Field::WindDirection))
+    );
+    assert_eq!(
+        mwd_with(&[(4, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::WindSpeed))
+    );
+    assert_eq!(
+        mwd_with(&[(6, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::WindSpeed))
+    );
+    // Two speeds that disagree.
+    assert_eq!(mwd_with(&[(6, "3.0")]), Err(ParseError::InconsistentSpeed));
+}
+
+// VWR: criteria 8 and 9
+
+#[test]
+fn vwr_example_and_signed_angle() {
+    let v = vwr(VWR);
+    assert_eq!(v.talker.as_str(), "II");
+    assert_angle_deg(v.angle, 75.0, "starboard");
+    assert_close(v.speed.expect("speed"), 12.5 * KNOT, 1e-9, "speed");
+    assert_angle_deg(
+        vwr(&body("IIVWR", &VWR_FIELDS, &[(1, "L")])).angle,
+        -75.0,
+        "port",
+    );
+    // 180 on either side is +180; 0 on either side is positive zero.
+    for side in ["L", "R"] {
+        let v = vwr(&body("IIVWR", &VWR_FIELDS, &[(0, "180.0"), (1, side)]));
+        assert_close(
+            v.angle.expect("angle").radians(),
+            std::f64::consts::PI,
+            1e-12,
+            side,
+        );
+        let v = vwr(&body("IIVWR", &VWR_FIELDS, &[(0, "0.0"), (1, side)]));
+        let zero = v.angle.expect("angle").radians();
+        assert!(
+            zero == 0.0 && zero.is_sign_positive(),
+            "zero on side {side}"
+        );
+    }
+}
+
+#[test]
+fn vwr_angle_rules() {
+    assert_eq!(
+        vwr_with(&[(0, "180.1")]),
+        Err(ParseError::OutOfRange(Field::WindAngle))
+    );
+    assert_eq!(
+        vwr_with(&[(0, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::WindAngle))
+    );
+    assert_eq!(
+        vwr_with(&[(0, "abc")]),
+        Err(ParseError::InvalidNumber(Field::WindAngle))
+    );
+    for bad in ["", "X", "l", "LR"] {
+        assert_eq!(
+            vwr_with(&[(1, bad)]),
+            Err(ParseError::InvalidHemisphere(Field::WindAngle)),
+            "letter {bad:?}"
+        );
+    }
+    // An empty value is absent whatever the letter says.
+    for letter in ["", "X", "L"] {
+        assert_eq!(
+            vwr(&body("IIVWR", &VWR_FIELDS, &[(0, ""), (1, letter)])).angle,
+            None
+        );
+    }
+}
+
+#[test]
+fn vwr_speeds() {
+    // Knots first, then m/s, then km/h.
+    assert_close(vwr(VWR).speed.expect("knots"), 12.5 * KNOT, 1e-9, "knots");
+    let v = vwr(&body("IIVWR", &VWR_FIELDS, &[(2, "")]));
+    assert_close(v.speed.expect("m/s"), 6.4, 1e-12, "m/s");
+    let v = vwr(&body("IIVWR", &VWR_FIELDS, &[(2, ""), (4, "")]));
+    assert_close(v.speed.expect("km/h"), 23.2 / 3.6, 1e-12, "km/h");
+    for (index, bad) in [(3, "M"), (3, ""), (5, "N"), (5, ""), (7, "M"), (7, "")] {
+        assert_eq!(
+            vwr_with(&[(index, bad)]),
+            Err(ParseError::InvalidUnit(Field::WindSpeed)),
+            "field {index} letter {bad:?}"
+        );
+    }
+    for index in [2, 4, 6] {
+        assert_eq!(
+            vwr_with(&[(index, "-1.0")]),
+            Err(ParseError::OutOfRange(Field::WindSpeed)),
+            "field {index}"
+        );
+    }
+    assert_eq!(vwr_with(&[(2, "30.0")]), Err(ParseError::InconsistentSpeed));
+    assert_eq!(vwr_with(&[(6, "50.0")]), Err(ParseError::InconsistentSpeed));
+}
+
+#[test]
+fn vwr_all_empty() {
+    let empty = ["", "", "", "", "", "", "", ""];
+    let v = vwr(&body("IIVWR", &empty, &[]));
+    assert_eq!((v.angle, v.speed), (None, None));
+}
+
+// MTW: criterion 10
+
+#[test]
+fn mtw_example() {
+    let m = mtw(MTW);
+    assert_eq!(m.talker.as_str(), "II");
+    assert_close(m.temperature.expect("temperature"), 291.65, 1e-9, "kelvin");
+}
+
+#[test]
+fn mtw_rules() {
+    let with = |edits: &[(usize, &str)]| parse_body(&body("IIMTW", &MTW_FIELDS, edits));
+    for bad in ["F", "", "c", "CC"] {
+        assert_eq!(
+            with(&[(1, bad)]),
+            Err(ParseError::InvalidUnit(Field::Temperature)),
+            "unit {bad:?}"
+        );
+    }
+    // Absolute zero is the lowest temperature there is.
+    assert_close(
+        mtw(&body("IIMTW", &MTW_FIELDS, &[(0, "-273.15")]))
+            .temperature
+            .expect("zero"),
+        0.0,
+        1e-9,
+        "0 K",
+    );
+    assert_eq!(
+        with(&[(0, "-273.16")]),
+        Err(ParseError::OutOfRange(Field::Temperature))
+    );
+    assert_eq!(
+        with(&[(0, "abc")]),
+        Err(ParseError::InvalidNumber(Field::Temperature))
+    );
+    assert_eq!(
+        mtw(&body("IIMTW", &MTW_FIELDS, &[(0, "")])).temperature,
+        None
+    );
+    // An empty value and no unit is fine; a wrong unit is an error even next to an empty value.
+    assert_eq!(
+        mtw(&body("IIMTW", &MTW_FIELDS, &[(0, ""), (1, "")])).temperature,
+        None
+    );
+    assert_eq!(
+        with(&[(0, ""), (1, "F")]),
+        Err(ParseError::InvalidUnit(Field::Temperature))
+    );
+}
+
+// VHW: criterion 11
+
+#[test]
+fn vhw_example() {
+    let v = vhw(VHW);
+    assert_eq!(v.talker.as_str(), "II");
+    assert_angle_deg(v.heading_true, 54.7, "true heading");
+    assert_angle_deg(v.heading_magnetic, 34.4, "magnetic heading");
+    assert_close(
+        v.speed_through_water.expect("speed"),
+        5.5 * KNOT,
+        1e-9,
+        "speed",
+    );
+    assert_close(5.5 * KNOT, 2.83, 1e-3, "the spec's figure");
+}
+
+#[test]
+fn vhw_rules() {
+    let v = vhw(&body("IIVHW", &VHW_FIELDS, &[(0, "360.0"), (2, "360.0")]));
+    assert_eq!(v.heading_true.expect("true").radians(), 0.0);
+    assert_eq!(v.heading_magnetic.expect("magnetic").radians(), 0.0);
+    assert_eq!(
+        vhw_with(&[(0, "360.1")]),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(
+        vhw_with(&[(2, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::MagneticHeading))
+    );
+    for (index, bad, field) in [
+        (1, "M", Field::Heading),
+        (1, "", Field::Heading),
+        (3, "T", Field::MagneticHeading),
+        (3, "", Field::MagneticHeading),
+        (5, "K", Field::Speed),
+        (5, "", Field::Speed),
+        (7, "N", Field::Speed),
+        (7, "", Field::Speed),
+    ] {
+        assert_eq!(
+            vhw_with(&[(index, bad)]),
+            Err(ParseError::InvalidUnit(field)),
+            "field {index} letter {bad:?}"
+        );
+    }
+    // Knots first, then km/h; negative speeds and speeds that disagree are rejected.
+    let v = vhw(&body("IIVHW", &VHW_FIELDS, &[(4, "")]));
+    assert_close(
+        v.speed_through_water.expect("km/h"),
+        10.2 / 3.6,
+        1e-12,
+        "km/h",
+    );
+    assert_eq!(
+        vhw_with(&[(4, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::Speed))
+    );
+    assert_eq!(
+        vhw_with(&[(6, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::Speed))
+    );
+    assert_eq!(vhw_with(&[(6, "30.0")]), Err(ParseError::InconsistentSpeed));
+}
+
+// Criterion 12
+
+#[test]
+fn redundant_speeds_agree_within_their_precision() {
+    // Knots against km/h, with m/s left empty.
+    let pair =
+        |knots: &str, kmh: &str| vwr_with(&[(2, knots), (4, ""), (5, ""), (6, kmh)]).map(|_| ());
+    // Agree: the printed precision of each makes the ranges overlap.
+    assert_eq!(pair("1.0", "1.85"), Ok(()));
+    assert_eq!(pair("5.4", "10"), Ok(()));
+    // 10 km/h is 5.40 kn, 0.2 kn from 5.2: more than VTG's fixed 0.1 kn, but 5.2 and 10 are each
+    // printed coarsely enough to agree.
+    assert_eq!(pair("5.2", "10"), Ok(()));
+    // Disagree.
+    assert_eq!(pair("6.0", "10"), Err(ParseError::InconsistentSpeed));
+    assert_eq!(pair("5.0", "10"), Err(ParseError::InconsistentSpeed));
+    assert_eq!(pair("1.0", "3.0"), Err(ParseError::InconsistentSpeed));
+    // Knots against m/s, with km/h left empty.
+    let pair =
+        |knots: &str, ms: &str| vwr_with(&[(2, knots), (4, ms), (6, ""), (7, "")]).map(|_| ());
+    assert_eq!(pair("1.0", "0.51"), Ok(()));
+    assert_eq!(pair("12.5", "6.4"), Ok(()));
+    assert_eq!(pair("1.0", "0.4"), Err(ParseError::InconsistentSpeed));
+    assert_eq!(pair("1.0", "0.6"), Err(ParseError::InconsistentSpeed));
 }
