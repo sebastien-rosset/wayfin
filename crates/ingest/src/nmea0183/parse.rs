@@ -3399,9 +3399,30 @@ fn decode_r00(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// XDR: stub (SPEC-0017, red phase).
-fn decode_xdr(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    Err(ParseError::InvalidAddress)
+/// A text field of an XDR group, kept as sent; an ASCII control character is an error.
+fn transducer_text(text: &str, field: Field) -> Result<Option<String>, ParseError> {
+    if text.bytes().any(|b| b.is_ascii_control()) {
+        return Err(ParseError::InvalidIndicator(field));
+    }
+    Ok((!text.is_empty()).then(|| text.to_string()))
+}
+
+/// XDR: groups of type, value, unit and name, each kept as sent (SPEC-0017). The meaning of a group
+/// is not decided here (Decision 1).
+fn decode_xdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !f.len().is_multiple_of(4) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    let mut groups = Vec::with_capacity(f.len() / 4);
+    for group in f.chunks_exact(4) {
+        groups.push(Transducer {
+            kind: transducer_text(at(group, 0), Field::TransducerType)?,
+            value: number(at(group, 1), Field::Value)?,
+            unit: transducer_text(at(group, 2), Field::Unit)?,
+            name: transducer_text(at(group, 3), Field::Name)?,
+        });
+    }
+    Ok(Sentence::Xdr(Xdr { talker, groups }))
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
