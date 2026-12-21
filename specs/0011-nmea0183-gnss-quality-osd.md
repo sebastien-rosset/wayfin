@@ -95,7 +95,12 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
     the talker; they never panic on any input; the table test and the corpus cover each, and the fuzz
     target (ADR-0023) has an address for each.
 13. **Given** the existing tests, **then** they pass unchanged, except the fixtures that list the
-    supported sentences, which are extended; no test is weakened.
+    supported sentences, which are extended, and one change: four tests used a GSA as their example
+    of a valid sentence of an unsupported type (`unsupported_and_proprietary_sentences`,
+    `framing_errors_pass_through_unchanged`, and the address lists of `never_panics_on_any_field_layout`
+    and `never_panics_on_arbitrary_fields`). GSA is supported now, so the example is a GSV, which stays
+    unsupported until multi-sentence assembly (#72). Each checks what it checked before; no test is
+    weakened.
 
 ## Decisions
 
@@ -196,7 +201,7 @@ addresses added. The names are the plan.
 | 10 | `osd_speed_unit` | unit |
 | 11 | `osd_ranges` | unit |
 | 12 | `every_supported_sentence_has_examples`, `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
-| 13 | every existing test, unchanged | unit |
+| 13 | every existing test, unchanged except the four named in criterion 13 (example sentence) | unit |
 
 ## Out of scope
 
