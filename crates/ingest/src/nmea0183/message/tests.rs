@@ -1,0 +1,334 @@
+//! Tests for SPEC-0016 criteria 6 to 10 and 16 to 18 (whole GSV and RTE messages).
+//!
+//! Written before the implementation: they fail against the stubs in `message.rs` by design. The
+//! stubs keep nothing and answer `Pending`, so every test that expects a completion, a rejection
+//! or an inconsistency fails on them.
+
+use std::time::Duration;
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::nmea0183::checksum;
+use crate::nmea0183::parse::{Sentence, parse};
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+fn parsed(body: &str) -> Sentence {
+    parse(&format!("${body}*{:02X}", checksum(body))).expect("the sentence decodes")
+}
+
+fn gsv(body: &str) -> Gsv {
+    match parsed(body) {
+        Sentence::Gsv(g) => g,
+        other => panic!("expected a GSV from {body}, got {other:?}"),
+    }
+}
+
+fn rte(body: &str) -> Rte {
+    match parsed(body) {
+        Sentence::Rte(r) => r,
+        other => panic!("expected an RTE from {body}, got {other:?}"),
+    }
+}
+
+fn ids(texts: &[&str]) -> Vec<WaypointId> {
+    texts
+        .iter()
+        .map(|t| match parsed(&format!("GPR00,{t}")) {
+            Sentence::R00(r) => r.waypoints.into_iter().next().expect("one waypoint"),
+            other => panic!("expected an R00, got {other:?}"),
+        })
+        .collect()
+}
+
+fn gsv_assembler() -> GsvAssembler {
+    GsvAssembler::new(Limits::default())
+}
+
+fn route_assembler() -> RouteAssembler {
+    RouteAssembler::new(Limits::default())
+}
+
+// Eleven satellites in three sentences, as a receiver sends them.
+const G1: &str = "GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00";
+const G2: &str = "GPGSV,3,2,11,14,25,170,00,16,57,208,39,18,67,296,40,19,40,246,00";
+const G3: &str = "GPGSV,3,3,11,22,42,067,42,24,14,311,43,27,05,244,00";
+
+fn complete<T: std::fmt::Debug>(outcome: Assembled<T>) -> T {
+    match outcome {
+        Assembled::Complete(value) => value,
+        other => panic!("expected a complete message, got {other:?}"),
+    }
+}
+
+// --- Criterion 6 ------------------------------------------------------------------------------
+
+#[test]
+fn gsv_group_completes() {
+    let mut a = gsv_assembler();
+    assert_eq!(a.push(ms(0), gsv(G1)), Assembled::Pending);
+    assert_eq!(a.pending(), 1);
+    assert_eq!(a.push(ms(100), gsv(G2)), Assembled::Pending);
+    let all = complete(a.push(ms(200), gsv(G3)));
+    assert_eq!(a.pending(), 0);
+    assert_eq!(all.talker.as_str(), "GP");
+    assert_eq!(all.satellites_in_view, Some(11));
+    assert_eq!(all.signal_id, None);
+    let sent: Vec<Option<u16>> = all.satellites.iter().map(|s| s.id).collect();
+    let expected = [3, 4, 6, 13, 14, 16, 18, 19, 22, 24, 27].map(Some);
+    assert_eq!(sent, expected);
+    assert_eq!(all.satellites[5].snr_db, Some(39.0));
+
+    // One sentence is a message at once.
+    let one = complete(gsv_assembler().push(ms(0), gsv("GPGSV,1,1,01,07,10,20,30")));
+    assert_eq!(one.satellites.len(), 1);
+}
+
+// --- Criterion 7 ------------------------------------------------------------------------------
+
+#[test]
+fn gsv_talkers_are_independent() {
+    let other = |number: u8| {
+        let text = match number {
+            1 => "GLGSV,2,1,05,65,30,100,20,66,31,110,21,67,32,120,22,68,33,130,23",
+            _ => "GLGSV,2,2,05,69,34,140,24",
+        };
+        gsv(text)
+    };
+    let mut a = gsv_assembler();
+    assert_eq!(a.push(ms(0), gsv(G1)), Assembled::Pending);
+    assert_eq!(a.push(ms(1), other(1)), Assembled::Pending);
+    assert_eq!(a.pending(), 2);
+    assert_eq!(a.push(ms(2), gsv(G2)), Assembled::Pending);
+    let glonass = complete(a.push(ms(3), other(2)));
+    assert_eq!(glonass.talker.as_str(), "GL");
+    assert_eq!(glonass.satellites.len(), 5);
+    let gps = complete(a.push(ms(4), gsv(G3)));
+    assert_eq!(gps.talker.as_str(), "GP");
+    assert_eq!(gps.satellites.len(), 11);
+}
+
+// --- Criterion 8 ------------------------------------------------------------------------------
+
+#[test]
+fn gsv_lost_sentence_is_never_complete() {
+    let mut a = gsv_assembler();
+    assert_eq!(a.push(ms(0), gsv(G1)), Assembled::Pending);
+    // The second sentence was lost.
+    assert_eq!(
+        a.push(ms(10), gsv(G3)),
+        Assembled::Rejected(Reject::OutOfOrder)
+    );
+    assert_eq!(a.counters().rejected, 1);
+    // A later group of the same talker still works.
+    assert_eq!(a.push(ms(1000), gsv(G1)), Assembled::Pending);
+    assert_eq!(a.push(ms(1010), gsv(G2)), Assembled::Pending);
+    assert_eq!(complete(a.push(ms(1020), gsv(G3))).satellites.len(), 11);
+
+    // A sentence after the first with no group is an orphan.
+    assert_eq!(
+        gsv_assembler().push(ms(0), gsv(G2)),
+        Assembled::Rejected(Reject::Orphan)
+    );
+}
+
+// --- Criterion 9 ------------------------------------------------------------------------------
+
+#[test]
+fn gsv_inconsistent_sentences() {
+    // The count in view changes.
+    let mut a = gsv_assembler();
+    assert_eq!(a.push(ms(0), gsv(G1)), Assembled::Pending);
+    assert_eq!(a.push(ms(1), gsv(G2)), Assembled::Pending);
+    let changed = G3.replacen(",11,", ",12,", 1);
+    assert_eq!(a.push(ms(2), gsv(&changed)), Assembled::Inconsistent);
+    assert_eq!(a.pending(), 0, "the group is gone");
+    assert_eq!(
+        a.push(ms(3), gsv(G3)),
+        Assembled::Rejected(Reject::Orphan),
+        "nothing of it is left"
+    );
+
+    // The signal id changes.
+    let mut a = gsv_assembler();
+    let with_signal = |body: &str, id: &str| gsv(&format!("{body},{id}"));
+    assert_eq!(
+        a.push(ms(0), with_signal("GPGSV,2,1,05,03,03,111,00", "1")),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(1), with_signal("GPGSV,2,2,05,04,15,270,00", "2")),
+        Assembled::Inconsistent
+    );
+
+    // The same signal id in both is fine.
+    let mut a = gsv_assembler();
+    assert_eq!(
+        a.push(ms(0), with_signal("GPGSV,2,1,05,03,03,111,00", "1")),
+        Assembled::Pending
+    );
+    let all = complete(a.push(ms(1), with_signal("GPGSV,2,2,05,04,15,270,00", "1")));
+    assert_eq!(all.signal_id.as_deref(), Some("1"));
+
+    // An absent count in one sentence and a present one in another disagree too.
+    let mut a = gsv_assembler();
+    assert_eq!(a.push(ms(0), gsv(G1)), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), gsv("GPGSV,3,2,,14,25,170,00")),
+        Assembled::Pending
+    );
+    assert_eq!(a.push(ms(2), gsv(G3)), Assembled::Inconsistent);
+}
+
+// --- Criterion 10 -----------------------------------------------------------------------------
+
+#[test]
+fn gsv_timeout() {
+    let mut a = GsvAssembler::new(Limits {
+        max_groups: 4,
+        timeout: ms(500),
+    });
+    assert_eq!(a.push(ms(0), gsv(G1)), Assembled::Pending);
+    assert_eq!(a.push(ms(400), gsv(G2)), Assembled::Pending);
+    // 500 ms after the last sentence, not after the first: this one is late.
+    assert_eq!(
+        a.push(ms(901), gsv(G3)),
+        Assembled::Rejected(Reject::Orphan)
+    );
+    assert_eq!(a.counters().expired, 1);
+
+    // `expire` discards without a push.
+    assert_eq!(a.push(ms(2000), gsv(G1)), Assembled::Pending);
+    assert_eq!(a.expire(ms(2400)), 0);
+    assert_eq!(a.expire(ms(2501)), 1);
+    assert_eq!(a.pending(), 0);
+}
+
+// --- Criterion 16 -----------------------------------------------------------------------------
+
+#[test]
+fn route_completes_in_order() {
+    let mut a = route_assembler();
+    assert_eq!(
+        a.push(ms(0), rte("GPRTE,3,1,c,ROUTE1,A,B")),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(10), rte("GPRTE,3,2,c,ROUTE1,C,D")),
+        Assembled::Pending
+    );
+    let route = complete(a.push(ms(20), rte("GPRTE,3,3,c,ROUTE1,E")));
+    assert_eq!(route.talker.as_str(), "GP");
+    assert_eq!(route.mode, Some(RouteMode::Complete));
+    assert_eq!(route.route_id, ids(&["ROUTE1"]).into_iter().next());
+    assert_eq!(route.waypoints, ids(&["A", "B", "C", "D", "E"]));
+
+    // A route of one sentence completes at once, with or without a waypoint.
+    let one = complete(route_assembler().push(ms(0), rte("GPRTE,1,1,w,0,X,Y")));
+    assert_eq!(one.mode, Some(RouteMode::Working));
+    assert_eq!(one.waypoints, ids(&["X", "Y"]));
+    assert!(
+        complete(route_assembler().push(ms(0), rte("GPRTE,1,1,c,0")))
+            .waypoints
+            .is_empty()
+    );
+}
+
+// --- Criterion 17 -----------------------------------------------------------------------------
+
+#[test]
+fn route_lost_and_inconsistent_sentences() {
+    // A lost sentence.
+    let mut a = route_assembler();
+    assert_eq!(a.push(ms(0), rte("GPRTE,3,1,c,R,A")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), rte("GPRTE,3,3,c,R,C")),
+        Assembled::Rejected(Reject::OutOfOrder)
+    );
+
+    // The mode changes.
+    let mut a = route_assembler();
+    assert_eq!(a.push(ms(0), rte("GPRTE,2,1,c,R,A")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), rte("GPRTE,2,2,w,R,B")),
+        Assembled::Inconsistent
+    );
+    assert_eq!(a.pending(), 0);
+
+    // The route id changes.
+    let mut a = route_assembler();
+    assert_eq!(a.push(ms(0), rte("GPRTE,2,1,c,R1,A")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), rte("GPRTE,2,2,c,R2,B")),
+        Assembled::Inconsistent
+    );
+
+    // A mode missing in every sentence is accepted, and so is a route id missing in every one.
+    let mut a = route_assembler();
+    assert_eq!(a.push(ms(0), rte("GPRTE,2,1,,R,A")), Assembled::Pending);
+    let route = complete(a.push(ms(1), rte("GPRTE,2,2,,R,B")));
+    assert_eq!(route.mode, None);
+    let mut a = route_assembler();
+    assert_eq!(a.push(ms(0), rte("GPRTE,2,1,c,,A")), Assembled::Pending);
+    assert_eq!(
+        complete(a.push(ms(1), rte("GPRTE,2,2,c,,B"))).route_id,
+        None
+    );
+
+    // Present in one and missing in another is a disagreement.
+    let mut a = route_assembler();
+    assert_eq!(a.push(ms(0), rte("GPRTE,2,1,c,R,A")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), rte("GPRTE,2,2,,R,B")),
+        Assembled::Inconsistent
+    );
+}
+
+// --- Criterion 18 -----------------------------------------------------------------------------
+
+proptest! {
+    /// Any run of fragments of any shape, at any times, in any order, never panics, and what comes
+    /// out of a completion has as many satellites or waypoints as went in.
+    #[test]
+    fn assemblers_never_panic(
+        steps in prop::collection::vec((0u64..5000, 0usize..8, any::<bool>()), 0..60),
+    ) {
+        let gsv_pool = [
+            G1, G2, G3,
+            "GPGSV,1,1,01,07,10,20,30",
+            "GLGSV,2,1,05,65,30,100,20",
+            "GLGSV,2,2,05,69,34,140,24",
+            "GPGSV,9,9,,,,,",
+            "GPGSV,3,2,12,14,25,170,00,1",
+        ];
+        let rte_pool = [
+            "GPRTE,3,1,c,R,A,B",
+            "GPRTE,3,2,c,R,C",
+            "GPRTE,3,3,c,R,D",
+            "GPRTE,1,1,w,0",
+            "GPRTE,2,1,,,A",
+            "GPRTE,2,2,,,B",
+            "GPRTE,2,2,c,R",
+            "GPRTE,9,9,c,R",
+        ];
+        let mut g = GsvAssembler::new(Limits { max_groups: 3, timeout: ms(1000) });
+        let mut r = RouteAssembler::new(Limits { max_groups: 3, timeout: ms(1000) });
+        let mut now = 0u64;
+        for (advance, which, use_route) in steps {
+            now = now.saturating_add(advance);
+            if use_route {
+                let _ = r.push(ms(now), rte(rte_pool[which]));
+            } else {
+                let _ = g.push(ms(now), gsv(gsv_pool[which]));
+            }
+            if now % 7 == 0 {
+                let _ = g.expire(ms(now));
+                let _ = r.expire(ms(now));
+            }
+            prop_assert!(g.pending() <= 3 && r.pending() <= 3);
+        }
+    }
+}

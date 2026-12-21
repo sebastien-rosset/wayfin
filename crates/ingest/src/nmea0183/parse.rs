@@ -4,7 +4,7 @@
 //! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
 //! `specs/0010-nmea0183-motion-depth.md`, `specs/0011-nmea0183-gnss-quality-osd.md` and
 //! `specs/0012-nmea0183-meteo-wind.md`, `specs/0013-nmea0183-navigation.md` and
-//! `specs/0015-nmea0183-waypoint-leg-and-current.md`.
+//! `specs/0015-nmea0183-waypoint-leg-and-current.md` and `specs/0016-nmea0183-gsv-and-routes.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -13,7 +13,7 @@
 
 use geodesy::{Angle, Position};
 
-use super::SentenceError;
+use super::{MAX_SENTENCE_LEN, SentenceError};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -841,6 +841,71 @@ pub struct Vdr {
     pub drift: Option<f64>,
 }
 
+/// One satellite of a GSV block (SPEC-0016).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SatelliteInView {
+    /// Satellite id or PRN.
+    pub id: Option<u16>,
+    /// Elevation above the horizon, -90 to 90 degrees.
+    pub elevation: Option<Angle>,
+    /// Azimuth, degrees true.
+    pub azimuth: Option<Angle>,
+    /// Signal-to-noise ratio in dB; `None` for a satellite that is not tracked.
+    pub snr_db: Option<f64>,
+}
+
+/// One sentence of a GSV group (SPEC-0016); the whole group is `message::SatellitesInView`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gsv {
+    /// Talker.
+    pub talker: Talker,
+    /// Sentences in the group, 1 to 9.
+    pub total_sentences: u8,
+    /// This sentence's place in the group, 1 to the total.
+    pub number: u8,
+    /// Satellites in view, as the sender counts them.
+    pub satellites_in_view: Option<u8>,
+    /// The satellites of this sentence (padding blocks left out).
+    pub satellites: Vec<SatelliteInView>,
+    /// The signal id of NMEA 4.10 and later, as sent and not interpreted (SPEC-0016, Decision 4).
+    pub signal_id: Option<String>,
+}
+
+/// Whether an RTE lists the whole route or the part being sailed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteMode {
+    /// `c`: every waypoint of the route.
+    Complete,
+    /// `w`: the waypoint just left, the one heading to, then the rest.
+    Working,
+}
+
+/// One sentence of an RTE route (SPEC-0016); the whole route is `message::Route`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rte {
+    /// Talker.
+    pub talker: Talker,
+    /// Sentences in the route, 1 to 9.
+    pub total_sentences: u8,
+    /// This sentence's place in the route, 1 to the total.
+    pub number: u8,
+    /// Complete or working route.
+    pub mode: Option<RouteMode>,
+    /// The route's identifier, as sent.
+    pub route_id: Option<WaypointId>,
+    /// The waypoints of this sentence, in order.
+    pub waypoints: Vec<WaypointId>,
+}
+
+/// R00: the waypoints of the active route (SPEC-0016).
+#[derive(Debug, Clone, PartialEq)]
+pub struct R00 {
+    /// Talker.
+    pub talker: Talker,
+    /// The waypoints, in order.
+    pub waypoints: Vec<WaypointId>,
+}
+
 /// The values of a valid BWC or BWR.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WaypointBearingData {
@@ -1075,6 +1140,12 @@ pub enum Sentence {
     Wnc(Wnc),
     /// VDR.
     Vdr(Vdr),
+    /// GSV (one sentence of the group; see `message::GsvAssembler`).
+    Gsv(Gsv),
+    /// RTE (one sentence of the route; see `message::RouteAssembler`).
+    Rte(Rte),
+    /// R00.
+    R00(R00),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -1125,6 +1196,9 @@ impl Sentence {
             Sentence::Bww(_) => "BWW",
             Sentence::Wnc(_) => "WNC",
             Sentence::Vdr(_) => "VDR",
+            Sentence::Gsv(_) => "GSV",
+            Sentence::Rte(_) => "RTE",
+            Sentence::R00(_) => "R00",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -1174,6 +1248,9 @@ impl Sentence {
             Sentence::Bww(x) => x.talker.as_str(),
             Sentence::Wnc(x) => x.talker.as_str(),
             Sentence::Vdr(x) => x.talker.as_str(),
+            Sentence::Gsv(x) => x.talker.as_str(),
+            Sentence::Rte(x) => x.talker.as_str(),
+            Sentence::R00(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -1290,6 +1367,16 @@ pub enum Field {
     Radius,
     /// Range to a waypoint.
     Range,
+    /// Total number of sentences in a multi-sentence message.
+    Total,
+    /// Elevation of a satellite.
+    Elevation,
+    /// Azimuth of a satellite.
+    Azimuth,
+    /// Signal-to-noise ratio of a satellite.
+    Snr,
+    /// Signal id of a GSV.
+    SignalId,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -1323,6 +1410,8 @@ pub enum ParseError {
     InconsistentPressure,
     /// A WNC whose two distances differ by more than their printed precision allows.
     InconsistentDistance,
+    /// An empty waypoint entry in the middle of a route list.
+    EmptyRouteEntry,
     /// A mode or status indicator that is too long or is not made of the letters it may hold.
     InvalidIndicator(Field),
     /// A ZDA local zone that is malformed, out of range or only half there.
@@ -1749,7 +1838,43 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         max_fields: 6,
         decode: decode_vdr,
     },
+    SupportedSentence {
+        sentence_type: "GSV",
+        absent_cases: &[
+            "satellites_in_view",
+            "satellite_id",
+            "elevation",
+            "azimuth",
+            "snr",
+            "signal_id",
+        ],
+        min_fields: 3,
+        max_fields: 3 + 4 * MAX_GSV_BLOCKS + 1,
+        decode: decode_gsv,
+    },
+    SupportedSentence {
+        sentence_type: "RTE",
+        absent_cases: &["mode", "route_id"],
+        min_fields: 4,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_rte,
+    },
+    SupportedSentence {
+        sentence_type: "R00",
+        absent_cases: &[],
+        min_fields: 1,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_r00,
+    },
 ];
+
+/// Most satellite blocks in one GSV sentence (SPEC-0016, Decision 5).
+const MAX_GSV_BLOCKS: usize = 12;
+
+/// Most fields of a list sentence (RTE, R00): what a sentence of `MAX_SENTENCE_LEN` characters
+/// holds with a one-character entry in every field (SPEC-0016, Decision 6). The sentence is
+/// `$`, a five-character address, the fields each with its comma, `*` and the checksum.
+const MAX_LIST_FIELDS: usize = (MAX_SENTENCE_LEN - 4 - 5) / 2;
 
 /// Decodes one sentence: applies the SPEC-0002 framing and checksum check, then the fields.
 ///
@@ -3097,6 +3222,21 @@ fn decode_vdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         set_magnetic: angle(at(f, 2), Field::Set)?,
         drift: non_negative(at(f, 4), Field::Drift)?.map(|knots| knots * KNOT),
     }))
+}
+
+/// GSV: stub (SPEC-0016, red phase).
+fn decode_gsv(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// RTE: stub (SPEC-0016, red phase).
+fn decode_rte(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+/// R00: stub (SPEC-0016, red phase).
+fn decode_r00(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
 }
 
 /// The fields of BWC and BWR, which are the same: time, position, true bearing, magnetic bearing,
