@@ -75,7 +75,7 @@ jobs:
             echo "Lock files are already current." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          branch="mise-lock/$(date -u +%Y%m%d-%H%M%S)"
+          branch="mise-lock-$(date -u +%Y%m%d-%H%M%S)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
