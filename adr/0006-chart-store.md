@@ -1,6 +1,5 @@
 # ADR-0006: Compiled chart store
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

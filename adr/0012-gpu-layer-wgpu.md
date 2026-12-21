@@ -1,6 +1,5 @@
 # ADR-0012: GPU layer wgpu
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

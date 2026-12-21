@@ -18,7 +18,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | --- | --- |
 | [`CHARTER.md`](CHARTER.md) | What the product is, for whom, the quality bar and the non-goals. The fixed goal. |
 | [`docs/plan.md`](docs/plan.md) | The 12-month technical plan (architecture, choices, roadmap). |
-| [`adr/`](adr/README.md) | Architecture decision records. Accepted records are binding. |
+| [`adr/`](adr/README.md) | Architecture decision records: the current design direction. |
 | [`specs/`](specs/) | One spec per feature, with acceptance criteria and its tests. |
 | [`goals/budgets.toml`](goals/budgets.toml) | Machine-readable performance and quality budgets enforced by CI. |
 | [`CLAUDE.md`](CLAUDE.md) | How Claude Code (and humans) work in this repository. |

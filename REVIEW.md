@@ -9,8 +9,8 @@ Apply to every pull request, by humans and by automated review. Block the change
    description says which. Tests added during implementation for cases the spec missed are welcome
    when the spec gains the matching criterion. A test weakened, deleted or rewritten to make code or
    CI pass blocks the change. A test and the code it tests changing together gets a closer look.
-3. **Decisions.** Nothing contradicts an accepted ADR. A new dependency, interface change or
-   architecture change comes with an ADR.
+3. **Decisions.** Nothing contradicts an ADR (an out-of-date ADR is fixed in its own pull request).
+   A new dependency, interface change or architecture change comes with an ADR.
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside
    `chart-compiler`. No new `unsafe` outside the allowlist.
 5. **Safety.** No panics on external input, no `unwrap` outside tests, no stale data shown as live,

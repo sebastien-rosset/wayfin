@@ -3,8 +3,10 @@
 A marine navigation engine and chartplotter (redesign of OpenCPN). Read before any task:
 
 1. `CHARTER.md`: the fixed goal, the five jobs, principles, quality bar, non-goals.
-2. `adr/README.md`: decisions. **Accepted** records are binding. **Proposed** records are the
-   working assumption: follow them and ask before deviating. Never re-argue a decided item in code.
+2. `adr/README.md`: decisions. ADRs on `main` are the current direction: follow them. They are high
+   level and are updated as the work teaches us, in a pull request of their own (merging it is the
+   approval). Never work around one in code or change one inside an unrelated pull request, and ask
+   before deviating. Never re-argue a decided item in code.
 3. The spec in `specs/` for the task. No spec, no feature work: ask for one or draft one first.
    A spec file has no status field. Its state is that of its pull request: **draft** while you are
    writing it, **ready** when you think it is done and want review (the maintainer may still
@@ -58,7 +60,7 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
   number.
 - **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
-  accepted ADRs, `wit/`, `.claude/`, `.github/`.
+  `wit/`, `.claude/`, `.github/`.
 
 ## Commands
 

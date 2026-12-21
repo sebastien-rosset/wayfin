@@ -1,6 +1,5 @@
 # ADR-0001: Licence MPL-2.0
 
-- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 
