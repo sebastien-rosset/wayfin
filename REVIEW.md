@@ -5,8 +5,10 @@ Apply to every pull request, by humans and by automated review. Block the change
 1. **Traceability.** The description names a charter job and links one spec item. The change does
    only what that spec item asks.
 2. **Tests first.** New behaviour has tests that map to acceptance criteria. Tests are not frozen:
-   a test that already existed may change for a refactor, a spec change or a bug in the test, and the
-   description says which. Tests added during implementation for cases the spec missed are welcome
+   a test that already existed may change to improve correctness or coverage (a refactor, a spec
+   change, a bug in the test, a missing case, a stronger assertion), and the description says which.
+   A change that makes a test accept more or check less needs a spec change or a bug in the test as
+   its reason. Tests added during implementation for cases the spec missed are welcome
    when the spec gains the matching criterion. A test weakened, deleted or rewritten to make code or
    CI pass blocks the change. A test and the code it tests changing together gets a closer look.
    The tests were committed before the code that makes them pass, and CI is green: a pull request
