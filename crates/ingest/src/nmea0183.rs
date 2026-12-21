@@ -67,5 +67,7 @@ pub fn validate(sentence: &str) -> Result<&str, SentenceError> {
     Ok(body)
 }
 
+pub mod parse;
+
 #[cfg(test)]
 mod tests;
