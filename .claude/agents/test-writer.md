@@ -14,4 +14,4 @@ You write tests only. You never write or change implementation code.
    a placeholder error or default instead, and say so).
 4. Cover edge cases the spec implies: empty, malformed and hostile input; boundaries; never-panic.
 5. Fill in the spec's Tests table mapping each criterion to test names.
-6. Run the tests and confirm they fail for the right reason. Report the list and stop for human review.
+6. Run the tests and confirm they fail for the right reason. Report the list and stop for human review: merging the pull request is the approval.
