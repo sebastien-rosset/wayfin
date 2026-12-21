@@ -9,6 +9,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use super::*;
+use crate::nmea0183::ais::unarmor;
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
 
@@ -285,6 +286,239 @@ fn route_lost_and_inconsistent_sentences() {
         a.push(ms(1), rte("GPRTE,2,2,,R,B")),
         Assembled::Inconsistent
     );
+}
+
+fn vdm(body: &str) -> Vdm {
+    match parsed(body) {
+        Sentence::Vdm(v) => v,
+        other => panic!("expected a VDM from {body}, got {other:?}"),
+    }
+}
+
+const SINGLE: &str = "AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0";
+const EVER_1: &str = "55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8";
+const EVER_2: &str = "88888888880";
+
+fn part(
+    kind: &str,
+    total: u8,
+    number: u8,
+    sequence: &str,
+    channel: &str,
+    payload: &str,
+    fill: u8,
+) -> Vdm {
+    vdm(&format!(
+        "AI{kind},{total},{number},{sequence},{channel},{payload},{fill}"
+    ))
+}
+
+// SPEC-0019 criterion 7: one sentence is a message.
+#[test]
+fn ais_single_sentence_completes_at_once() {
+    let mut a = AisAssembler::new(Limits::default());
+    let frame = complete(a.push(ms(0), vdm(SINGLE)));
+    assert_eq!(frame.talker.as_str(), "AI");
+    assert!(!frame.own);
+    assert_eq!(frame.channel, Some(AisChannel::B));
+    assert_eq!(
+        frame.bits,
+        unarmor("15MwkT1P37G?fl0EJbR0OwT0@MS", 0).expect("valid")
+    );
+    assert_eq!(a.pending(), 0);
+    // VDO is the own ship; the padding bits are dropped.
+    let own = complete(a.push(ms(1), vdm("AIVDO,1,1,,,ww,2")));
+    assert!(own.own);
+    assert_eq!(own.channel, None);
+    assert_eq!(own.bits.len(), 10);
+}
+
+// Criterion 8: the public two-sentence type 5.
+#[test]
+fn ais_two_sentences_assemble() {
+    let mut a = AisAssembler::new(Limits::default());
+    assert_eq!(
+        a.push(ms(0), part("VDM", 2, 1, "1", "A", EVER_1, 0)),
+        Assembled::Pending
+    );
+    assert_eq!(a.pending(), 1);
+    let frame = complete(a.push(ms(5), part("VDM", 2, 2, "1", "A", EVER_2, 2)));
+    assert_eq!(a.pending(), 0);
+    assert_eq!(a.counters().completed, 1);
+    assert_eq!(frame.bits.len(), 424);
+    assert_eq!(frame.channel, Some(AisChannel::A));
+    let whole = unarmor(&format!("{EVER_1}{EVER_2}"), 2).expect("valid");
+    assert_eq!(frame.bits, whole);
+    match crate::nmea0183::ais::decode(&frame.bits) {
+        Ok(crate::nmea0183::ais::AisMessage::StaticAndVoyage(s)) => {
+            assert_eq!(s.name.as_deref(), Some("EVER DIADEM"));
+        }
+        other => panic!("expected static and voyage data, got {other:?}"),
+    }
+}
+
+// Criteria 9 and 11: interleaving, and VDM against VDO.
+#[test]
+fn ais_sequences_are_separate_groups() {
+    let mut a = AisAssembler::new(Limits::default());
+    assert_eq!(
+        a.push(ms(0), part("VDM", 2, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(1), part("VDM", 2, 1, "2", "B", "111", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(a.pending(), 2);
+    let second = complete(a.push(ms(2), part("VDM", 2, 2, "2", "B", "222", 0)));
+    assert_eq!(second.bits, unarmor("111222", 0).expect("valid"));
+    let first = complete(a.push(ms(3), part("VDM", 2, 2, "1", "A", "333", 0)));
+    assert_eq!(first.bits, unarmor("000333", 0).expect("valid"));
+    assert_eq!(a.pending(), 0);
+    // The own ship's message with the same sequence id is another group.
+    assert_eq!(
+        a.push(ms(4), part("VDM", 2, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(5), part("VDO", 2, 1, "1", "A", "444", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(a.pending(), 2);
+    let own = complete(a.push(ms(6), part("VDO", 2, 2, "1", "A", "555", 0)));
+    assert!(own.own);
+    assert_eq!(own.bits, unarmor("444555", 0).expect("valid"));
+    let other = complete(a.push(ms(7), part("VDM", 2, 2, "1", "A", "666", 0)));
+    assert!(!other.own);
+    assert_eq!(other.bits, unarmor("000666", 0).expect("valid"));
+    // Another talker is another group, too.
+    let bs = |number: u8, payload: &str| vdm(&format!("BSVDM,2,{number},1,A,{payload},0"));
+    assert_eq!(a.push(ms(8), bs(1, "777")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(9), part("VDM", 2, 1, "1", "A", "888", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(complete(a.push(ms(10), bs(2, "999"))).talker.as_str(), "BS");
+    assert_eq!(
+        complete(a.push(ms(11), part("VDM", 2, 2, "1", "A", "000", 0)))
+            .talker
+            .as_str(),
+        "AI"
+    );
+}
+
+// Criterion 9: the outcomes of SPEC-0014.
+#[test]
+fn ais_rejections_and_timeout() {
+    let mut a = AisAssembler::new(Limits {
+        max_groups: 4,
+        timeout: ms(500),
+    });
+    assert_eq!(
+        a.push(ms(0), part("VDM", 2, 2, "1", "A", "000", 0)),
+        Assembled::Rejected(Reject::Orphan)
+    );
+    assert_eq!(
+        a.push(ms(1), part("VDM", 3, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(2), part("VDM", 3, 3, "1", "A", "000", 0)),
+        Assembled::Rejected(Reject::OutOfOrder)
+    );
+    assert_eq!(
+        a.push(ms(3), part("VDM", 3, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(4), part("VDM", 2, 2, "1", "A", "000", 0)),
+        Assembled::Rejected(Reject::TotalChanged)
+    );
+    assert_eq!(a.counters().broken, 2);
+    // A group that waits too long is dropped.
+    assert_eq!(
+        a.push(ms(10), part("VDM", 2, 1, "5", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(a.expire(ms(511)), 1);
+    assert_eq!(a.counters().expired, 1);
+    assert_eq!(a.pending(), 0);
+    assert_eq!(
+        a.push(ms(600), part("VDM", 2, 2, "5", "A", "000", 0)),
+        Assembled::Rejected(Reject::Orphan)
+    );
+}
+
+// Criterion 10: only the last sentence may have padding, and one channel per message.
+#[test]
+fn ais_inconsistent_groups() {
+    let mut a = AisAssembler::new(Limits::default());
+    assert_eq!(
+        a.push(ms(0), part("VDM", 2, 1, "1", "A", "000", 2)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(1), part("VDM", 2, 2, "1", "A", "000", 0)),
+        Assembled::Inconsistent
+    );
+    assert_eq!(a.pending(), 0);
+    assert_eq!(
+        a.push(ms(2), part("VDM", 2, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(3), part("VDM", 2, 2, "1", "B", "000", 0)),
+        Assembled::Inconsistent
+    );
+    assert_eq!(a.pending(), 0);
+    // A missing channel on one sentence and a channel on the other is a difference too.
+    assert_eq!(
+        a.push(ms(4), part("VDM", 2, 1, "1", "", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(5), part("VDM", 2, 2, "1", "A", "000", 0)),
+        Assembled::Inconsistent
+    );
+    // Padding on the last sentence only is right, and so is padding on a middle sentence of zero.
+    assert_eq!(
+        a.push(ms(6), part("VDM", 3, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(7), part("VDM", 3, 2, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert!(matches!(
+        a.push(ms(8), part("VDM", 3, 3, "1", "A", "000", 5)),
+        Assembled::Complete(_)
+    ));
+    // A fill larger than the last payload has bits: 5 bits of a one-character payload are fine,
+    // a fill that leaves nothing is allowed, one more is not.
+    assert!(matches!(
+        a.push(ms(9), part("VDM", 1, 1, "", "A", "0", 5)),
+        Assembled::Complete(_)
+    ));
+}
+
+#[test]
+fn ais_counters_pass_through() {
+    let mut a = AisAssembler::new(Limits {
+        max_groups: 1,
+        timeout: ms(100),
+    });
+    assert_eq!(
+        a.push(ms(0), part("VDM", 2, 1, "1", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(1), part("VDM", 2, 1, "2", "A", "000", 0)),
+        Assembled::Pending
+    );
+    assert_eq!(a.counters().evicted, 1);
+    assert_eq!(a.pending(), 1);
+    assert_eq!(a.expire(ms(500)), 1);
+    assert_eq!(a.counters().expired, 1);
 }
 
 fn txt(body: &str) -> Txt {

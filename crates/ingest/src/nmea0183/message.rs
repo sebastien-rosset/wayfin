@@ -6,8 +6,11 @@
 
 use std::time::Duration;
 
+use super::ais::Bits;
 use super::assemble::{Assembler, Counters, GroupKey, Limits, Outcome, Reject};
-use super::parse::{Gsv, RouteMode, Rte, SatelliteInView, Talker, Txt, WaypointId};
+use super::parse::{
+    AisChannel, Gsv, RouteMode, Rte, SatelliteInView, Talker, Txt, Vdm, WaypointId,
+};
 
 /// What a push to a typed assembler did.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +60,55 @@ pub struct Text {
     pub text_id: Option<u8>,
     /// The text of every sentence, joined in order with nothing between (SPEC-0018, Decision 3).
     pub text: Option<String>,
+}
+
+/// The payload of a whole AIS message (SPEC-0019): read it with [`super::ais::decode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AisFrame {
+    /// Talker of the sentences.
+    pub talker: Talker,
+    /// True for VDO (this ship's own transponder), false for VDM.
+    pub own: bool,
+    /// The channel the sentences named, if any.
+    pub channel: Option<AisChannel>,
+    /// The payload bits, without the padding.
+    pub bits: Bits,
+}
+
+/// Assembles VDM and VDO sentences into whole AIS payloads.
+#[derive(Debug)]
+pub struct AisAssembler {
+    inner: Assembler<Vdm>,
+}
+
+impl AisAssembler {
+    /// An assembler with the given bounds.
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            inner: Assembler::new(limits),
+        }
+    }
+
+    /// Offers one sentence of a message.
+    pub fn push(&mut self, now: Duration, sentence: Vdm) -> Assembled<AisFrame> {
+        let _ = (now, sentence, &mut self.inner);
+        Assembled::Pending
+    }
+
+    /// Drops the groups that have waited longer than the timeout; the number dropped.
+    pub fn expire(&mut self, now: Duration) -> usize {
+        self.inner.expire(now)
+    }
+
+    /// Groups waiting for more sentences.
+    pub fn pending(&self) -> usize {
+        self.inner.pending()
+    }
+
+    /// What the assembler has done so far.
+    pub fn counters(&self) -> Counters {
+        self.inner.counters()
+    }
 }
 
 /// Assembles TXT sentences into a whole message.
