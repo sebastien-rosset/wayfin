@@ -186,6 +186,31 @@ const GSV_FIELDS: [&str; 19] = [
 ];
 const RTE_FIELDS: [&str; 7] = ["2", "1", "c", "ROUTE1", "A", "B", "C"];
 const R00_FIELDS: [&str; 3] = ["A", "B", "C"];
+// SPEC-0018 (group 10: TXT, ALR, ACK, PGRME, PGRMZ, PASHR).
+const TXT: &str = "GNTXT,01,01,02,u-blox AG - www.u-blox.com";
+const ALR: &str = "GPALR,123045.00,015,A,V,Depth alarm";
+const ACK: &str = "GPACK,015";
+const PGRME: &str = "PGRME,15.0,M,45.0,M,25.0,M";
+const PGRMZ: &str = "PGRMZ,2282,f,3";
+const PASHR: &str = "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0";
+const TXT_FIELDS: [&str; 4] = ["01", "01", "02", "hello"];
+const ALR_FIELDS: [&str; 5] = ["123045.00", "015", "A", "V", "Depth alarm"];
+const ACK_FIELDS: [&str; 1] = ["015"];
+const PGRME_FIELDS: [&str; 6] = ["15.0", "M", "45.0", "M", "25.0", "M"];
+const PGRMZ_FIELDS: [&str; 3] = ["2282", "f", "3"];
+const PASHR_FIELDS: [&str; 11] = [
+    "085335.000",
+    "224.19",
+    "T",
+    "-01.26",
+    "+00.83",
+    "+00.00",
+    "0.101",
+    "0.113",
+    "0.267",
+    "1",
+    "0",
+];
 // SPEC-0017 (group 9: XDR).
 const XDR: &str = "HCXDR,A,171,D,PITCH,A,-37,D,ROLL,G,367,,MAGX,G,2420,,MAGY,G,-8984,,MAGZ";
 const XDR_FIELDS: [&str; 20] = [
@@ -1169,8 +1194,9 @@ fn unsupported_and_proprietary_sentences() {
         unsupported("AI", "VDM")
     );
 
-    // A proprietary sentence: the talker is `P`, the type is the rest of the address.
-    assert_eq!(parse_body("PGRMZ,93,f,3"), unsupported("P", "GRMZ"));
+    // A proprietary sentence: the talker is `P`, the type is the rest of the address. (PGRMZ was
+    // the example until SPEC-0018 made it supported; PGRMM stands in, Decision 7.)
+    assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
 
     // The accessors report the same for an unsupported sentence.
     let s =
@@ -1258,6 +1284,12 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Rte(x) => x.talker = talker,
         Sentence::R00(x) => x.talker = talker,
         Sentence::Xdr(x) => x.talker = talker,
+        Sentence::Txt(x) => x.talker = talker,
+        Sentence::Alr(x) => x.talker = talker,
+        Sentence::Ack(x) => x.talker = talker,
+        Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => {
+            panic!("proprietary sentences have no Talker")
+        }
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1269,6 +1301,7 @@ fn talker_independent() {
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
         RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
+        TXT, ALR, ACK,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1352,6 +1385,9 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         // XDR: groups of four, so only multiples of four are accepted (`xdr_field_counts`). The
         // base is empty fields: 245 fields with text would not fit in 256 characters.
         ("HCXDR", vec![""; 4], 4, 244),
+        ("GNTXT", TXT_FIELDS.to_vec(), 4, 4),
+        ("GPALR", ALR_FIELDS.to_vec(), 5, 5),
+        ("GPACK", ACK_FIELDS.to_vec(), 1, 1),
     ]
 }
 
@@ -1478,7 +1514,8 @@ fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
+        ACK, PGRME, PGRMZ, PASHR,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1533,7 +1570,7 @@ fn never_panics_on_any_short_field() {
 fn never_panics_on_any_field_layout() {
     assert_all_examples_decode();
     let mut addresses: Vec<&str> = field_count_cases().iter().map(|case| case.0).collect();
-    addresses.extend(["GPGRS", "PGRMZ"]);
+    addresses.extend(["GPGRS", "PGRMM", "PGRME", "PGRMZ", "PASHR"]);
     for address in addresses {
         for_each_string(b",0A", 6, &mut |suffix| {
             let _ = parse_body(&format!("{address},{suffix}"));
@@ -1564,7 +1601,7 @@ proptest! {
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
             "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM",
-            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1759,6 +1796,40 @@ static CORPUS: &[Example] = &[
         "XDR",
         Rejected(ParseError::InvalidNumber(Field::Value)),
         "HCXDR,A,x,D,PITCH",
+    ),
+    ex("TXT", Valid, TXT),
+    ex("TXT", Absent("text_id"), "GNTXT,01,01,,hello"),
+    ex("TXT", Absent("text"), "GNTXT,01,01,02,"),
+    ex(
+        "TXT",
+        Rejected(ParseError::OutOfRange(Field::Total)),
+        "GNTXT,00,01,02,hello",
+    ),
+    ex("ALR", Valid, ALR),
+    ex("ALR", Absent("time"), "GPALR,,015,A,V,Depth alarm"),
+    ex("ALR", Absent("alarm"), "GPALR,123045.00,,A,V,Depth alarm"),
+    ex(
+        "ALR",
+        Absent("condition"),
+        "GPALR,123045.00,015,,V,Depth alarm",
+    ),
+    ex(
+        "ALR",
+        Absent("acknowledge"),
+        "GPALR,123045.00,015,A,,Depth alarm",
+    ),
+    ex("ALR", Absent("text"), "GPALR,123045.00,015,A,V,"),
+    ex(
+        "ALR",
+        Rejected(ParseError::InvalidIndicator(Field::Condition)),
+        "GPALR,123045.00,015,X,V,Depth alarm",
+    ),
+    ex("ACK", Valid, ACK),
+    ex("ACK", Absent("alarm"), "GPACK,"),
+    ex(
+        "ACK",
+        Rejected(ParseError::OutOfRange(Field::Alarm)),
+        "GPACK,1000",
     ),
     ex("RMC", Valid, RMC),
     ex(
@@ -2677,6 +2748,29 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Gsv(g), "signal_id") => g.signal_id.is_none(),
         (Sentence::Rte(r), "mode") => r.mode.is_none(),
         (Sentence::Rte(r), "route_id") => r.route_id.is_none(),
+        (Sentence::Txt(t), "text_id") => t.text_id.is_none(),
+        (Sentence::Txt(t), "text") => t.text.is_none(),
+        (Sentence::Alr(a), "time") => a.time.is_none(),
+        (Sentence::Alr(a), "alarm") => a.alarm.is_none(),
+        (Sentence::Alr(a), "condition") => a.threshold_exceeded.is_none(),
+        (Sentence::Alr(a), "acknowledge") => a.acknowledged.is_none(),
+        (Sentence::Alr(a), "text") => a.text.is_none(),
+        (Sentence::Ack(a), "alarm") => a.alarm.is_none(),
+        (Sentence::Pgrme(p), "horizontal") => p.horizontal.is_none(),
+        (Sentence::Pgrme(p), "vertical") => p.vertical.is_none(),
+        (Sentence::Pgrme(p), "spherical") => p.spherical.is_none(),
+        (Sentence::Pgrmz(p), "altitude") => p.altitude.is_none(),
+        (Sentence::Pgrmz(p), "fix") => p.fix.is_none(),
+        (Sentence::Pashr(p), "time") => p.time.is_none(),
+        (Sentence::Pashr(p), "heading") => p.heading.is_none(),
+        (Sentence::Pashr(p), "roll") => p.roll.is_none(),
+        (Sentence::Pashr(p), "pitch") => p.pitch.is_none(),
+        (Sentence::Pashr(p), "heave") => p.heave.is_none(),
+        (Sentence::Pashr(p), "roll_accuracy") => p.roll_accuracy.is_none(),
+        (Sentence::Pashr(p), "pitch_accuracy") => p.pitch_accuracy.is_none(),
+        (Sentence::Pashr(p), "heading_accuracy") => p.heading_accuracy.is_none(),
+        (Sentence::Pashr(p), "aiding") => p.aiding.is_none(),
+        (Sentence::Pashr(p), "imu") => p.imu.is_none(),
         (Sentence::Xdr(x), "type") => x.groups.first().is_some_and(|g| g.kind.is_none()),
         (Sentence::Xdr(x), "value") => x.groups.first().is_some_and(|g| g.value.is_none()),
         (Sentence::Xdr(x), "unit") => x.groups.first().is_some_and(|g| g.unit.is_none()),
@@ -2691,7 +2785,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 46,
+        SUPPORTED.len() >= 49,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -6358,6 +6452,8 @@ fn a_sentence_with_every_field_empty_decodes() {
         ("GPR00", 1),
         ("HCXDR", 4),
         ("HCXDR", 8),
+        ("GPALR", 5),
+        ("GPACK", 1),
     ] {
         let empty = format!("{address},{}", vec![""; fields].join(","));
         assert!(
@@ -7587,4 +7683,567 @@ fn xdr_groups_are_not_merged() {
         [Some("TEMP"), Some("TEMP"), Some("AIR"), Some("TEMP")]
     );
     assert_eq!(x.groups[0], x.groups[1]);
+}
+
+// --- SPEC-0018 (group 10: TXT, ALR, ACK, PGRME, PGRMZ, PASHR) ---------------------------------
+
+fn txt(body: &str) -> Txt {
+    match parse_body(body) {
+        Ok(Sentence::Txt(t)) => t,
+        other => panic!("expected a TXT from {body}, got {other:?}"),
+    }
+}
+
+fn alr(body: &str) -> Alr {
+    match parse_body(body) {
+        Ok(Sentence::Alr(a)) => a,
+        other => panic!("expected an ALR from {body}, got {other:?}"),
+    }
+}
+
+fn ack(body: &str) -> Ack {
+    match parse_body(body) {
+        Ok(Sentence::Ack(a)) => a,
+        other => panic!("expected an ACK from {body}, got {other:?}"),
+    }
+}
+
+fn pgrme(body: &str) -> Pgrme {
+    match parse_body(body) {
+        Ok(Sentence::Pgrme(p)) => p,
+        other => panic!("expected a PGRME from {body}, got {other:?}"),
+    }
+}
+
+fn pgrmz(body: &str) -> Pgrmz {
+    match parse_body(body) {
+        Ok(Sentence::Pgrmz(p)) => p,
+        other => panic!("expected a PGRMZ from {body}, got {other:?}"),
+    }
+}
+
+fn pashr(body: &str) -> Pashr {
+    match parse_body(body) {
+        Ok(Sentence::Pashr(p)) => p,
+        other => panic!("expected a PASHR from {body}, got {other:?}"),
+    }
+}
+
+/// The proprietary sentences: their examples and the cases that are absent or rejected.
+const PROPRIETARY_CORPUS: &[Example] = &[
+    ex("GRME", Valid, PGRME),
+    ex("GRME", Absent("horizontal"), "PGRME,,M,45.0,M,25.0,M"),
+    ex("GRME", Absent("vertical"), "PGRME,15.0,M,,M,25.0,M"),
+    ex("GRME", Absent("spherical"), "PGRME,15.0,M,45.0,M,,M"),
+    ex(
+        "GRME",
+        Rejected(ParseError::InvalidUnit(Field::Error)),
+        "PGRME,15.0,F,45.0,M,25.0,M",
+    ),
+    ex("GRMZ", Valid, PGRMZ),
+    ex("GRMZ", Absent("altitude"), "PGRMZ,,f,3"),
+    ex("GRMZ", Absent("fix"), "PGRMZ,2282,f,"),
+    ex(
+        "GRMZ",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "PGRMZ,2282,f,4",
+    ),
+    ex("ASHR", Valid, PASHR),
+    ex(
+        "ASHR",
+        Absent("time"),
+        "PASHR,,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("heading"),
+        "PASHR,085335.000,,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("roll"),
+        "PASHR,085335.000,224.19,T,,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("pitch"),
+        "PASHR,085335.000,224.19,T,-01.26,,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("heave"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("roll_accuracy"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("pitch_accuracy"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("heading_accuracy"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("aiding"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("imu"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,",
+    ),
+    ex(
+        "ASHR",
+        Rejected(ParseError::InvalidUnit(Field::Heading)),
+        "PASHR,085335.000,224.19,M,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+];
+
+#[test]
+fn proprietary_sentences_have_examples() {
+    assert_eq!(PROPRIETARY.len(), 3, "the table of proprietary sentences");
+    for entry in PROPRIETARY {
+        let own: Vec<&Example> = PROPRIETARY_CORPUS
+            .iter()
+            .filter(|e| e.sentence_type == entry.sentence_type)
+            .collect();
+        assert!(
+            own.iter().any(|e| matches!(e.kind, Valid)),
+            "{}",
+            entry.sentence_type
+        );
+        assert!(
+            own.iter().any(|e| matches!(e.kind, Rejected(_))),
+            "{}",
+            entry.sentence_type
+        );
+        for case in entry.absent_cases {
+            assert!(
+                own.iter()
+                    .any(|e| matches!(e.kind, Absent(name) if name == *case)),
+                "{}: no example with {case} absent",
+                entry.sentence_type
+            );
+        }
+        for e in own {
+            let result = parse_body(e.body);
+            match e.kind {
+                Valid => {
+                    let s = result.unwrap_or_else(|err| panic!("{}: {err:?}", e.body));
+                    assert_eq!(s.sentence_type(), entry.sentence_type, "{}", e.body);
+                    assert_eq!(s.talker(), "P");
+                }
+                Absent(case) => {
+                    let s = result.unwrap_or_else(|err| panic!("{}: {err:?}", e.body));
+                    assert!(is_absent(&s, case), "{}: {case} should be absent", e.body);
+                }
+                Rejected(expected) => assert_eq!(result, Err(expected), "{}", e.body),
+            }
+        }
+    }
+    for example in PROPRIETARY_CORPUS {
+        assert!(
+            PROPRIETARY
+                .iter()
+                .any(|e| e.sentence_type == example.sentence_type),
+            "{}",
+            example.body
+        );
+    }
+}
+
+/// Too few and too many fields, for each proprietary sentence.
+#[test]
+fn proprietary_field_counts() {
+    for (address, base, min, max) in [
+        ("PGRME", PGRME_FIELDS.to_vec(), 6, 6),
+        ("PGRMZ", PGRMZ_FIELDS.to_vec(), 3, 3),
+        ("PASHR", PASHR_FIELDS.to_vec(), 11, 11),
+    ] {
+        let few = format!("{address},{}", base[..min - 1].join(","));
+        assert_eq!(
+            parse_body(&few),
+            Err(ParseError::FieldCount { found: min - 1 }),
+            "{address}"
+        );
+        let mut many = base.clone();
+        many.resize(max + 1, "");
+        assert_eq!(
+            parse_body(&format!("{address},{}", many.join(","))),
+            Err(ParseError::FieldCount { found: max + 1 }),
+            "{address}"
+        );
+        assert_eq!(
+            parse_body(address),
+            Err(ParseError::FieldCount { found: 0 })
+        );
+    }
+}
+
+// Criterion 13: only the three.
+#[test]
+fn only_three_proprietary_sentences_are_decoded() {
+    // A decoder that rejects everything must not pass.
+    assert!(parse_body(PGRMZ).is_ok());
+    let unsupported = |talker: &str, sentence_type: &str| {
+        Ok(Sentence::Unsupported(Unsupported {
+            talker: talker.to_string(),
+            sentence_type: sentence_type.to_string(),
+        }))
+    };
+    assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
+    assert_eq!(parse_body("PGRMO,,3"), unsupported("P", "GRMO"));
+    assert_eq!(parse_body("PASHS,RST"), unsupported("P", "ASHS"));
+    // A standard sentence whose type happens to be a vendor's is not the vendor's.
+    assert_eq!(parse_body("GPGRMZ,2282,f,3"), unsupported("GP", "GRMZ"));
+}
+
+// Criterion 1: TXT.
+#[test]
+fn txt_example() {
+    let t = txt(TXT);
+    assert_eq!(t.talker.as_str(), "GN");
+    assert_eq!((t.total_sentences, t.number), (1, 1));
+    assert_eq!(t.text_id, Some(2));
+    assert_eq!(t.text.as_deref(), Some("u-blox AG - www.u-blox.com"));
+}
+
+// Criterion 2: TXT numbers.
+#[test]
+fn txt_numbers() {
+    let with = |index: usize, text: &str| parse_body(&body("GNTXT", &TXT_FIELDS, &[(index, text)]));
+    for bad in ["0", "00", "100", "256", ""] {
+        assert_eq!(
+            with(0, bad),
+            Err(ParseError::OutOfRange(Field::Total)),
+            "total {bad:?}"
+        );
+    }
+    assert_eq!(with(0, "x"), Err(ParseError::InvalidNumber(Field::Total)));
+    assert_eq!(
+        txt(&body("GNTXT", &TXT_FIELDS, &[(0, "99"), (1, "99")])).total_sentences,
+        99
+    );
+    for bad in ["0", "02", "256", ""] {
+        assert_eq!(
+            with(1, bad),
+            Err(ParseError::OutOfRange(Field::Number)),
+            "number {bad:?}"
+        );
+    }
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Number)));
+    assert_eq!(with(2, "100"), Err(ParseError::OutOfRange(Field::TextId)));
+    assert_eq!(with(2, "x"), Err(ParseError::InvalidNumber(Field::TextId)));
+    assert_eq!(
+        with(2, "1.5"),
+        Err(ParseError::InvalidNumber(Field::TextId))
+    );
+    assert_eq!(txt(&body("GNTXT", &TXT_FIELDS, &[(2, "")])).text_id, None);
+    assert_eq!(
+        txt(&body("GNTXT", &TXT_FIELDS, &[(2, "0")])).text_id,
+        Some(0)
+    );
+    assert_eq!(
+        txt(&body("GNTXT", &TXT_FIELDS, &[(2, "99")])).text_id,
+        Some(99)
+    );
+}
+
+// Criterion 3: TXT text.
+#[test]
+fn txt_text() {
+    for text in ["hello world", "  padded  ", "ANTSTATUS=OPEN", "a"] {
+        assert_eq!(
+            txt(&body("GNTXT", &TXT_FIELDS, &[(3, text)]))
+                .text
+                .as_deref(),
+            Some(text)
+        );
+    }
+    assert_eq!(txt(&body("GNTXT", &TXT_FIELDS, &[(3, "")])).text, None);
+    assert_eq!(
+        parse_body(&body("GNTXT", &TXT_FIELDS, &[(3, "a\u{1}b")])),
+        Err(ParseError::InvalidIndicator(Field::Text))
+    );
+    // A comma is a field delimiter, so it makes a fifth field (Decision 2).
+    assert_eq!(
+        parse_body("GNTXT,01,01,02,a,b"),
+        Err(ParseError::FieldCount { found: 5 })
+    );
+}
+
+// Criterion 6: ALR.
+#[test]
+fn alr_example() {
+    let a = alr(ALR);
+    assert_eq!(a.talker.as_str(), "GP");
+    let time = a.time.expect("time");
+    assert_eq!((time.hour, time.minute), (12, 30));
+    assert_close(time.second, 45.0, 1e-9, "second");
+    assert_eq!(a.alarm, Some(15));
+    assert_eq!(a.threshold_exceeded, Some(true));
+    assert_eq!(a.acknowledged, Some(false));
+    assert_eq!(a.text.as_deref(), Some("Depth alarm"));
+    let b = alr("GPALR,000000.00,999,V,A,Engine");
+    assert_eq!(b.alarm, Some(999));
+    assert_eq!(b.threshold_exceeded, Some(false));
+    assert_eq!(b.acknowledged, Some(true));
+}
+
+// Criterion 7: ALR fields.
+#[test]
+fn alr_fields() {
+    let with = |index: usize, text: &str| parse_body(&body("GPALR", &ALR_FIELDS, &[(index, text)]));
+    // Only the empty field is absent.
+    let empty = |index: usize| alr(&body("GPALR", &ALR_FIELDS, &[(index, "")]));
+    assert_eq!(empty(0).time, None);
+    assert_eq!(empty(0).alarm, Some(15));
+    assert_eq!(empty(1).alarm, None);
+    assert_eq!(empty(1).threshold_exceeded, Some(true));
+    assert_eq!(empty(2).threshold_exceeded, None);
+    assert_eq!(empty(2).acknowledged, Some(false));
+    assert_eq!(empty(3).acknowledged, None);
+    assert_eq!(empty(3).threshold_exceeded, Some(true));
+    assert_eq!(empty(4).text, None);
+    assert_eq!(empty(4).alarm, Some(15));
+    // The alarm number.
+    assert_eq!(with(1, "1000"), Err(ParseError::OutOfRange(Field::Alarm)));
+    assert_eq!(with(1, "65536"), Err(ParseError::OutOfRange(Field::Alarm)));
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Alarm)));
+    assert_eq!(with(1, "-1"), Err(ParseError::InvalidNumber(Field::Alarm)));
+    assert_eq!(alr(&body("GPALR", &ALR_FIELDS, &[(1, "0")])).alarm, Some(0));
+    // The letters, upper case only.
+    for bad in ["a", "X", "AA", "1"] {
+        assert_eq!(
+            with(2, bad),
+            Err(ParseError::InvalidIndicator(Field::Condition)),
+            "{bad:?}"
+        );
+        assert_eq!(
+            with(3, bad),
+            Err(ParseError::InvalidIndicator(Field::Acknowledge)),
+            "{bad:?}"
+        );
+    }
+    // The text.
+    assert_eq!(
+        with(4, "a\tb"),
+        Err(ParseError::InvalidIndicator(Field::Text))
+    );
+    assert_eq!(
+        alr(&body("GPALR", &ALR_FIELDS, &[(4, "Low  battery 12.1V")]))
+            .text
+            .as_deref(),
+        Some("Low  battery 12.1V")
+    );
+}
+
+// Criterion 8: counts, and ACK.
+#[test]
+fn alr_and_ack_field_counts() {
+    assert_eq!(ack(ACK).alarm, Some(15));
+    assert_eq!(ack("GPACK,0").alarm, Some(0));
+    assert_eq!(ack("GPACK,999").alarm, Some(999));
+    assert_eq!(ack("GPACK,").alarm, None);
+    assert_eq!(
+        parse_body("GPACK,1000"),
+        Err(ParseError::OutOfRange(Field::Alarm))
+    );
+    assert_eq!(
+        parse_body("GPACK,x"),
+        Err(ParseError::InvalidNumber(Field::Alarm))
+    );
+    assert_eq!(
+        parse_body("GPACK"),
+        Err(ParseError::FieldCount { found: 0 })
+    );
+    assert_eq!(
+        parse_body("GPACK,1,2"),
+        Err(ParseError::FieldCount { found: 2 })
+    );
+    assert_eq!(
+        parse_body("GPALR,123045.00,015,A,V"),
+        Err(ParseError::FieldCount { found: 4 })
+    );
+    assert_eq!(
+        parse_body("GPALR,123045.00,015,A,V,text,more"),
+        Err(ParseError::FieldCount { found: 6 })
+    );
+}
+
+// Criterion 9: PGRME.
+#[test]
+fn pgrme_example_and_unit() {
+    let p = pgrme(PGRME);
+    assert_eq!(p.horizontal, Some(15.0));
+    assert_eq!(p.vertical, Some(45.0));
+    assert_eq!(p.spherical, Some(25.0));
+    assert_eq!(parse_body(PGRME).expect("decodes").talker(), "P");
+    // A unit that is not `M`, or missing next to a value, is rejected, in each of the three places.
+    for index in [1, 3, 5] {
+        for bad in ["F", "m", "", "MM"] {
+            assert_eq!(
+                parse_body(&body("PGRME", &PGRME_FIELDS, &[(index, bad)])),
+                Err(ParseError::InvalidUnit(Field::Error)),
+                "unit {index} {bad:?}"
+            );
+        }
+    }
+    assert_eq!(
+        parse_body(&body("PGRME", &PGRME_FIELDS, &[(0, "-1")])),
+        Err(ParseError::OutOfRange(Field::Error))
+    );
+    assert_eq!(
+        parse_body(&body("PGRME", &PGRME_FIELDS, &[(2, "x")])),
+        Err(ParseError::InvalidNumber(Field::Error))
+    );
+    assert_eq!(
+        pgrme(&body("PGRME", &PGRME_FIELDS, &[(4, "0")])).spherical,
+        Some(0.0)
+    );
+}
+
+// Criterion 10: PGRMZ.
+#[test]
+fn pgrmz_example_and_mode() {
+    let p = pgrmz(PGRMZ);
+    assert_close(
+        p.altitude.expect("altitude"),
+        2282.0 * 0.3048,
+        1e-9,
+        "altitude",
+    );
+    assert_eq!(p.fix, Some(FixDimension::ThreeD));
+    assert_close(
+        pgrmz("PGRMZ,-12,f,2").altitude.expect("altitude"),
+        -12.0 * 0.3048,
+        1e-9,
+        "below sea level",
+    );
+    assert_eq!(pgrmz("PGRMZ,0,f,1").fix, Some(FixDimension::NoFix));
+    assert_eq!(pgrmz("PGRMZ,0,f,2").fix, Some(FixDimension::TwoD));
+    for bad in ["0", "4", "x", "33", " 3"] {
+        assert_eq!(
+            parse_body(&format!("PGRMZ,2282,f,{bad}")),
+            Err(ParseError::InvalidIndicator(Field::Mode)),
+            "{bad:?}"
+        );
+    }
+    for bad in ["F", "M", "m", ""] {
+        assert_eq!(
+            parse_body(&format!("PGRMZ,2282,{bad},3")),
+            Err(ParseError::InvalidUnit(Field::Altitude)),
+            "{bad:?}"
+        );
+    }
+    // A missing unit is an error only when the value is present.
+    assert_eq!(pgrmz("PGRMZ,,,3").altitude, None);
+    assert_eq!(
+        parse_body("PGRMZ,x,f,3"),
+        Err(ParseError::InvalidNumber(Field::Altitude))
+    );
+}
+
+// Criterion 11: PASHR.
+#[test]
+fn pashr_example() {
+    let p = pashr(PASHR);
+    let time = p.time.expect("time");
+    assert_eq!((time.hour, time.minute), (8, 53));
+    assert_close(time.second, 35.0, 1e-9, "second");
+    assert_angle_deg(p.heading, 224.19, "heading");
+    assert_angle_deg(p.roll, -1.26, "roll");
+    assert_angle_deg(p.pitch, 0.83, "pitch");
+    assert_eq!(p.heave, Some(0.0));
+    assert_angle_deg(p.roll_accuracy, 0.101, "roll accuracy");
+    assert_angle_deg(p.pitch_accuracy, 0.113, "pitch accuracy");
+    assert_angle_deg(p.heading_accuracy, 0.267, "heading accuracy");
+    assert_eq!(p.aiding.as_deref(), Some("1"));
+    assert_eq!(p.imu.as_deref(), Some("0"));
+}
+
+// Criterion 12: PASHR fields.
+#[test]
+fn pashr_fields() {
+    let with =
+        |index: usize, text: &str| parse_body(&body("PASHR", &PASHR_FIELDS, &[(index, text)]));
+    assert_angle_deg(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(1, "360")])).heading,
+        0.0,
+        "north",
+    );
+    assert_eq!(
+        with(1, "360.1"),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(with(1, "-1"), Err(ParseError::OutOfRange(Field::Heading)));
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Heading)));
+    for bad in ["t", "M", "TT"] {
+        assert_eq!(
+            with(2, bad),
+            Err(ParseError::InvalidUnit(Field::Heading)),
+            "{bad:?}"
+        );
+    }
+    // A missing unit is an error only when the heading is present.
+    assert_eq!(with(2, ""), Err(ParseError::InvalidUnit(Field::Heading)));
+    assert_eq!(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(1, ""), (2, "")])).heading,
+        None
+    );
+    // Roll and pitch: -180 to 180.
+    for (index, field) in [(3, Field::Roll), (4, Field::Pitch)] {
+        assert_eq!(with(index, "180.1"), Err(ParseError::OutOfRange(field)));
+        assert_eq!(with(index, "-180.1"), Err(ParseError::OutOfRange(field)));
+        assert_eq!(with(index, "x"), Err(ParseError::InvalidNumber(field)));
+    }
+    assert_angle_deg(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(3, "-180")])).roll,
+        -180.0,
+        "roll",
+    );
+    assert_angle_deg(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(4, "180")])).pitch,
+        180.0,
+        "pitch",
+    );
+    assert_eq!(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(5, "-3.5")])).heave,
+        Some(-3.5)
+    );
+    assert_eq!(with(5, "x"), Err(ParseError::InvalidNumber(Field::Heave)));
+    for (index, field) in [
+        (6, Field::Accuracy),
+        (7, Field::Accuracy),
+        (8, Field::Accuracy),
+    ] {
+        assert_eq!(with(index, "-0.1"), Err(ParseError::OutOfRange(field)));
+        assert_eq!(with(index, "x"), Err(ParseError::InvalidNumber(field)));
+    }
+    // The flags: one letter or digit, kept as sent.
+    for index in [9, 10] {
+        for good in ["0", "9", "A", "z"] {
+            let p = pashr(&body("PASHR", &PASHR_FIELDS, &[(index, good)]));
+            let flag = if index == 9 { p.aiding } else { p.imu };
+            assert_eq!(flag.as_deref(), Some(good));
+        }
+        for bad in ["ab", "-", " ", "\u{1}"] {
+            assert_eq!(
+                with(index, bad),
+                Err(ParseError::InvalidIndicator(Field::Status)),
+                "{index} {bad:?}"
+            );
+        }
+    }
+    // Each empty field is absent alone.
+    let p = pashr(&body("PASHR", &PASHR_FIELDS, &[(0, "")]));
+    assert_eq!(p.time, None);
+    assert!(p.heading.is_some() && p.roll.is_some());
 }

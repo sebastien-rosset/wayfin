@@ -287,6 +287,109 @@ fn route_lost_and_inconsistent_sentences() {
     );
 }
 
+fn txt(body: &str) -> Txt {
+    match parsed(body) {
+        Sentence::Txt(t) => t,
+        other => panic!("expected a TXT from {body}, got {other:?}"),
+    }
+}
+
+// SPEC-0018 criterion 5: TXT messages.
+#[test]
+fn text_message_assembles() {
+    let mut a = TextAssembler::new(Limits::default());
+    assert_eq!(
+        a.push(ms(0), txt("GNTXT,03,01,02,Hello ")),
+        Assembled::Pending
+    );
+    assert_eq!(
+        a.push(ms(10), txt("GNTXT,03,02,02,wor")),
+        Assembled::Pending
+    );
+    let all = complete(a.push(ms(20), txt("GNTXT,03,03,02,ld")));
+    assert_eq!(all.talker.as_str(), "GN");
+    assert_eq!(all.text_id, Some(2));
+    assert_eq!(all.text.as_deref(), Some("Hello world"));
+    assert_eq!(a.pending(), 0);
+
+    // One sentence is a message at once; a text that is empty in every sentence stays absent.
+    let one =
+        complete(TextAssembler::new(Limits::default()).push(ms(0), txt("GNTXT,01,01,00,Fix")));
+    assert_eq!(one.text.as_deref(), Some("Fix"));
+    assert_eq!(one.text_id, Some(0));
+    let mut empty = TextAssembler::new(Limits::default());
+    assert_eq!(
+        empty.push(ms(0), txt("GNTXT,02,01,01,")),
+        Assembled::Pending
+    );
+    assert_eq!(
+        complete(empty.push(ms(1), txt("GNTXT,02,02,01,"))).text,
+        None
+    );
+    // An empty text in one sentence is nothing between the others.
+    let mut gap = TextAssembler::new(Limits::default());
+    assert_eq!(gap.push(ms(0), txt("GNTXT,03,01,01,a")), Assembled::Pending);
+    assert_eq!(gap.push(ms(1), txt("GNTXT,03,02,01,")), Assembled::Pending);
+    assert_eq!(
+        complete(gap.push(ms(2), txt("GNTXT,03,03,01,b")))
+            .text
+            .as_deref(),
+        Some("ab")
+    );
+
+    // The text identifier changes: the sentences came from two messages.
+    let mut a = TextAssembler::new(Limits::default());
+    assert_eq!(a.push(ms(0), txt("GNTXT,02,01,01,a")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), txt("GNTXT,02,02,02,b")),
+        Assembled::Inconsistent
+    );
+    assert_eq!(a.pending(), 0);
+
+    // A lost sentence, an orphan, a timeout, a message of ten sentences.
+    let mut a = TextAssembler::new(Limits {
+        max_groups: 4,
+        timeout: ms(500),
+    });
+    assert_eq!(a.push(ms(0), txt("GNTXT,03,01,01,a")), Assembled::Pending);
+    assert_eq!(
+        a.push(ms(1), txt("GNTXT,03,03,01,c")),
+        Assembled::Rejected(Reject::OutOfOrder)
+    );
+    assert_eq!(
+        a.push(ms(2), txt("GNTXT,03,02,01,b")),
+        Assembled::Rejected(Reject::Orphan)
+    );
+    assert_eq!(
+        a.push(ms(1000), txt("GNTXT,02,01,01,a")),
+        Assembled::Pending
+    );
+    assert_eq!(a.pending(), 1);
+    assert_eq!(a.expire(ms(1501)), 1);
+    assert_eq!(a.counters().expired, 1);
+    assert_eq!(
+        a.push(ms(2000), txt("GNTXT,10,01,01,a")),
+        Assembled::Rejected(Reject::InvalidFragment)
+    );
+    // Messages of two talkers do not mix.
+    let mut a = TextAssembler::new(Limits::default());
+    assert_eq!(a.push(ms(0), txt("GNTXT,02,01,01,x")), Assembled::Pending);
+    assert_eq!(a.push(ms(1), txt("GPTXT,02,01,01,y")), Assembled::Pending);
+    assert_eq!(a.pending(), 2);
+    assert_eq!(
+        complete(a.push(ms(2), txt("GPTXT,02,02,01,z")))
+            .text
+            .as_deref(),
+        Some("yz")
+    );
+    assert_eq!(
+        complete(a.push(ms(3), txt("GNTXT,02,02,01,w")))
+            .text
+            .as_deref(),
+        Some("xw")
+    );
+}
+
 // Found by mutation testing: the route assembler's own timeout, pending count and counters.
 #[test]
 fn route_timeout_pending_and_counters() {
