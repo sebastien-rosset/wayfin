@@ -1,0 +1,148 @@
+//! Benchmark of the live data store (SPEC-0006, criterion 18).
+//!
+//! Reference load: 1000 keys; 16 reader threads each loading the snapshot and reading 20 keys at
+//! 60 Hz; one writer applying 3000 reports per second and ticking at 20 Hz. It reports the 99th
+//! percentile of `SnapshotCell::load`, the mean time of `apply` per report and the time of a publish
+//! (a tick that publishes) against the proposed budgets in `goals/budgets.toml`, and enforces
+//! nothing. Run with `cargo bench -p navcore --bench store [seconds]`; the default is 5 seconds.
+//!
+//! This is the one place in the crate that reads the real clock to measure, which is the point of it.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::expect_used,
+    clippy::print_stdout,
+    clippy::print_stderr
+)]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use navcore::store::{Clock, Config, Key, Report, SourceId, Store, SystemClock, Value};
+
+const KEYS: usize = 1000;
+const READERS: usize = 16;
+const READER_HZ: u64 = 60;
+const REPORTS_PER_SECOND: u64 = 3000;
+const TICK_HZ: u64 = 20;
+
+/// The proposed budgets, in microseconds (`[store]` in `goals/budgets.toml`).
+const LOAD_P99_US: f64 = 2.0;
+const APPLY_US: f64 = 2.0;
+const PUBLISH_US: f64 = 500.0;
+
+fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+    if sorted.is_empty() {
+        return f64::NAN;
+    }
+    let index = ((sorted.len() as f64 - 1.0) * fraction).round() as usize;
+    sorted[index.min(sorted.len() - 1)]
+}
+
+fn verdict(value: f64, budget: f64) -> &'static str {
+    if value <= budget { "within" } else { "OVER" }
+}
+
+fn main() {
+    // `cargo bench` passes `--bench`; the only argument that matters is a number of seconds.
+    let seconds = std::env::args()
+        .filter_map(|argument| argument.parse::<u64>().ok())
+        .next()
+        .unwrap_or(5);
+    let keys: Vec<Key> = (0..KEYS)
+        .map(|n| Key::own(&format!("bench.key{n}")).expect("a valid path"))
+        .collect();
+    let source = SourceId::new("bench");
+    let clock = SystemClock::new();
+    let mut store = Store::new(Config::new());
+    let cell = store.cell();
+    // Fill and publish once, so readers have 1000 keys from the start.
+    for key in &keys {
+        store.apply(clock.now(), key, &source, Report::good(Value::Number(0.0)));
+    }
+    store.tick(clock.now());
+
+    let done = AtomicBool::new(false);
+    let mut load_us: Vec<f64> = Vec::new();
+    let mut apply_total = Duration::ZERO;
+    let mut applied = 0u64;
+    let mut publish_us: Vec<f64> = Vec::new();
+
+    std::thread::scope(|scope| {
+        let readers: Vec<_> = (0..READERS)
+            .map(|reader| {
+                let (cell, keys, clock, done) = (&cell, &keys, &clock, &done);
+                scope.spawn(move || {
+                    let mut samples = Vec::new();
+                    while !done.load(Ordering::Acquire) {
+                        let start = Instant::now();
+                        let held = cell.load();
+                        samples.push(start.elapsed().as_nanos() as f64 / 1000.0);
+                        let now = clock.now();
+                        for key in keys.iter().skip(reader).step_by(KEYS / 20) {
+                            std::hint::black_box(held.get(key, now));
+                        }
+                        std::thread::sleep(Duration::from_micros(1_000_000 / READER_HZ));
+                    }
+                    samples
+                })
+            })
+            .collect();
+
+        let begin = Instant::now();
+        let mut next_tick = begin;
+        let mut sent = 0u64;
+        while begin.elapsed() < Duration::from_secs(seconds) {
+            // Reports are due at a steady rate: catch up to where the clock says we should be.
+            let due = (begin.elapsed().as_secs_f64() * REPORTS_PER_SECOND as f64) as u64;
+            while sent < due {
+                let key = &keys[(sent as usize * 7) % KEYS];
+                let at = clock.now();
+                let start = Instant::now();
+                store.apply(at, key, &source, Report::good(Value::Number(sent as f64)));
+                apply_total += start.elapsed();
+                applied += 1;
+                sent += 1;
+            }
+            if Instant::now() >= next_tick {
+                let start = Instant::now();
+                let published = store.tick(clock.now());
+                if published {
+                    publish_us.push(start.elapsed().as_nanos() as f64 / 1000.0);
+                }
+                next_tick += Duration::from_micros(1_000_000 / TICK_HZ);
+            }
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        done.store(true, Ordering::Release);
+        for reader in readers {
+            load_us.extend(reader.join().expect("a reader did not panic"));
+        }
+    });
+
+    load_us.sort_by(f64::total_cmp);
+    publish_us.sort_by(f64::total_cmp);
+    let load_p99 = percentile(&load_us, 0.99);
+    let apply_mean = apply_total.as_nanos() as f64 / 1000.0 / applied.max(1) as f64;
+    let publish_p99 = percentile(&publish_us, 0.99);
+    println!(
+        "store benchmark: {KEYS} keys, {READERS} readers at {READER_HZ} Hz, {REPORTS_PER_SECOND} reports/s, tick {TICK_HZ} Hz, {seconds} s"
+    );
+    println!(
+        "  load    p99 {load_p99:8.3} us  (p50 {:.3}, max {:.3}, n {})  budget {LOAD_P99_US} us: {}",
+        percentile(&load_us, 0.5),
+        percentile(&load_us, 1.0),
+        load_us.len(),
+        verdict(load_p99, LOAD_P99_US)
+    );
+    println!(
+        "  apply   mean {apply_mean:7.3} us  (n {applied})  budget {APPLY_US} us: {}",
+        verdict(apply_mean, APPLY_US)
+    );
+    println!(
+        "  publish p99 {publish_p99:8.3} us  (p50 {:.3}, max {:.3}, n {})  budget {PUBLISH_US} us: {}",
+        percentile(&publish_us, 0.5),
+        percentile(&publish_us, 1.0),
+        publish_us.len(),
+        verdict(publish_p99, PUBLISH_US)
+    );
+}

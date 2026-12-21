@@ -1,0 +1,681 @@
+//! The live data store (SPEC-0006).
+//!
+//! One writer ([`Store`]) applies reports from sources, chooses the best source for each key and
+//! publishes immutable [`Snapshot`]s through a [`SnapshotCell`]. Readers load the latest snapshot
+//! and ask it for values; whether a value is fresh is worked out at the moment of the read, from the
+//! reader's own `now`, so a snapshot never claims a value is live that has since aged.
+//!
+//! Nothing here reads the wall clock, opens a file or a socket, or knows a sentence: time is passed
+//! in as [`Monotonic`] instants (see [`Clock`]), so a recorded session replays to the same result.
+
+mod cell;
+mod clock;
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::time::Duration;
+
+use geodesy::Position;
+
+pub use cell::SnapshotCell;
+pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
+
+// --- Keys, values and sources -------------------------------------------------------------------
+
+/// A Signal K path such as `navigation.speedOverGround`: dot-separated, non-empty segments of ASCII
+/// letters, digits, `_` and `-`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Path(Arc<str>);
+
+/// Why a [`Path`] was rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidPath;
+
+impl Path {
+    /// Checks and keeps a path.
+    pub fn new(text: &str) -> Result<Self, InvalidPath> {
+        let valid = !text.is_empty()
+            && text.split('.').all(|segment| {
+                !segment.is_empty()
+                    && segment
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            });
+        if valid {
+            Ok(Self(Arc::from(text)))
+        } else {
+            Err(InvalidPath)
+        }
+    }
+
+    /// The path as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Whose data a key is about (ADR-0013: nothing may assume a single boat).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Context {
+    /// This vessel.
+    SelfVessel,
+    /// Another vessel, by identifier (an AIS target, say).
+    Other(Arc<str>),
+}
+
+/// What a value is about: a vessel and a path.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Key {
+    /// The vessel.
+    pub context: Context,
+    /// The path.
+    pub path: Path,
+}
+
+impl Key {
+    /// A key from its parts.
+    pub fn new(context: Context, path: Path) -> Self {
+        Self { context, path }
+    }
+
+    /// A key of this vessel.
+    pub fn own(path: &str) -> Result<Self, InvalidPath> {
+        Ok(Self::new(Context::SelfVessel, Path::new(path)?))
+    }
+}
+
+/// Who reported a value: a connection or device. Cheap to clone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SourceId(Arc<str>);
+
+impl SourceId {
+    /// A source from its name.
+    pub fn new(name: &str) -> Self {
+        Self(Arc::from(name))
+    }
+
+    /// The name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A stored value, in SI units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Value {
+    /// A number in the SI unit of its path (metres, metres per second, radians, kelvin, pascal...).
+    Number(f64),
+    /// A position.
+    Position(Position),
+}
+
+/// How far a value can be trusted, as its source says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quality {
+    /// Nothing is known against it.
+    Good,
+    /// A check (plausibility, #120) doubts it. Nothing in this spec sets it; it is stored and returned.
+    Suspect,
+}
+
+/// What a source tells the store.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Report {
+    /// A value.
+    Value {
+        /// The value.
+        value: Value,
+        /// Its quality.
+        quality: Quality,
+    },
+    /// The source is alive and says it has no valid data (a void sentence, SPEC-0008). The source
+    /// fails over at once; its earlier value is kept as its last reading, marked as such.
+    NoValidData,
+}
+
+impl Report {
+    /// A good value.
+    pub fn good(value: Value) -> Self {
+        Self::Value {
+            value,
+            quality: Quality::Good,
+        }
+    }
+}
+
+// --- Configuration ------------------------------------------------------------------------------
+
+/// Why a configuration was rejected: a duration of zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZeroDuration;
+
+/// Settings of one key: its staleness timeout, its failback time and its source priority.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PathConfig {
+    timeout: Duration,
+    failback: Option<Duration>,
+    priority: Vec<SourceId>,
+}
+
+impl PathConfig {
+    /// A key that goes stale after `timeout` (not zero) and takes sources in order of first arrival.
+    pub fn new(timeout: Duration) -> Result<Self, ZeroDuration> {
+        if timeout.is_zero() {
+            return Err(ZeroDuration);
+        }
+        Ok(Self {
+            timeout,
+            failback: None,
+            priority: Vec::new(),
+        })
+    }
+
+    /// The sources allowed to be selected, best first. A source not in the list is kept as a reading
+    /// and never selected.
+    pub fn with_priority(mut self, priority: Vec<SourceId>) -> Self {
+        self.priority = priority;
+        self
+    }
+
+    /// How long a better source must be usable without a break before it is selected again.
+    pub fn with_failback(mut self, failback: Duration) -> Self {
+        self.failback = Some(failback);
+        self
+    }
+}
+
+/// Settings of a store (SPEC-0006, Decision 7).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    publish_interval: Duration,
+    default_timeout: Duration,
+    default_failback: Duration,
+    paths: HashMap<Key, PathConfig>,
+}
+
+impl Config {
+    /// Publish at most every 50 ms, go stale after 5 s, switch back after 5 s.
+    pub fn new() -> Self {
+        Self {
+            publish_interval: Duration::from_millis(50),
+            default_timeout: Duration::from_secs(5),
+            default_failback: Duration::from_secs(5),
+            paths: HashMap::new(),
+        }
+    }
+
+    /// The least time between two snapshots (not zero).
+    pub fn with_publish_interval(mut self, interval: Duration) -> Result<Self, ZeroDuration> {
+        if interval.is_zero() {
+            return Err(ZeroDuration);
+        }
+        self.publish_interval = interval;
+        Ok(self)
+    }
+
+    /// The staleness timeout of every key without its own (not zero).
+    pub fn with_default_timeout(mut self, timeout: Duration) -> Result<Self, ZeroDuration> {
+        if timeout.is_zero() {
+            return Err(ZeroDuration);
+        }
+        self.default_timeout = timeout;
+        Ok(self)
+    }
+
+    /// The failback time of every key without its own.
+    pub fn with_default_failback(mut self, failback: Duration) -> Self {
+        self.default_failback = failback;
+        self
+    }
+
+    /// Settings for one key.
+    pub fn with_path(mut self, key: Key, config: PathConfig) -> Self {
+        self.paths.insert(key, config);
+        self
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// --- What readers see ---------------------------------------------------------------------------
+
+/// Whether a value is recent enough to be shown as live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Freshness {
+    /// Received within the key's timeout.
+    Fresh,
+    /// Older than the key's timeout: never shown as live.
+    Stale,
+}
+
+/// A value with where it came from and how old it is at the time of the read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// The value.
+    pub value: Value,
+    /// Who reported it.
+    pub source: SourceId,
+    /// When it arrived.
+    pub received: Monotonic,
+    /// Its age at the time of the read.
+    pub age: Duration,
+    /// Fresh or stale at the time of the read.
+    pub freshness: Freshness,
+    /// Its quality.
+    pub quality: Quality,
+}
+
+/// What a source last said it was doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceHealth {
+    /// Its last report was a value.
+    Good,
+    /// Its last report said it has no valid data.
+    NoValidData,
+}
+
+/// One source's last word on a key, selected or not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceReading {
+    /// The source.
+    pub source: SourceId,
+    /// Its last value, if it ever sent one.
+    pub reading: Option<Reading>,
+    /// Whether its last report was a value or "no valid data".
+    pub health: SourceHealth,
+    /// Whether it is the source the key's value comes from.
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    value: Value,
+    quality: Quality,
+    received: Monotonic,
+}
+
+#[derive(Debug, Clone)]
+struct SourceState {
+    id: SourceId,
+    sample: Option<Sample>,
+    health: SourceHealth,
+    last_arrival: Monotonic,
+}
+
+/// Everything known about one key; shared between snapshots until it changes.
+#[derive(Debug, Clone)]
+struct PathState {
+    timeout: Duration,
+    sources: Vec<SourceState>,
+    selected: Option<usize>,
+}
+
+impl PathState {
+    fn reading(&self, index: usize, now: Monotonic) -> Option<Reading> {
+        let source = self.sources.get(index)?;
+        let sample = source.sample?;
+        let age = now.since(sample.received);
+        Some(Reading {
+            value: sample.value,
+            source: source.id.clone(),
+            received: sample.received,
+            age,
+            freshness: if age <= self.timeout {
+                Freshness::Fresh
+            } else {
+                Freshness::Stale
+            },
+            quality: sample.quality,
+        })
+    }
+}
+
+/// An immutable view of every key at one instant.
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    sequence: u64,
+    published: Monotonic,
+    keys: HashMap<Key, Arc<PathState>>,
+}
+
+impl Snapshot {
+    /// A snapshot with no keys, sequence 0.
+    pub fn empty() -> Self {
+        Self {
+            sequence: 0,
+            published: Monotonic::ZERO,
+            keys: HashMap::new(),
+        }
+    }
+
+    /// Larger for every snapshot the store publishes.
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    /// When the store published it.
+    pub fn published_at(&self) -> Monotonic {
+        self.published
+    }
+
+    /// How many keys it holds.
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    /// Whether it holds no keys.
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// The value of a key as the reader at `now` sees it: the selected source's last value, fresh
+    /// or stale by its age. `None` when no source is selected: never the last value as live.
+    pub fn get(&self, key: &Key, now: Monotonic) -> Option<Reading> {
+        let path = self.keys.get(key)?;
+        path.reading(path.selected?, now)
+    }
+
+    /// The source selected for a key, if any.
+    pub fn selected(&self, key: &Key) -> Option<&SourceId> {
+        let path = self.keys.get(key)?;
+        Some(&path.sources.get(path.selected?)?.id)
+    }
+
+    /// Every source's last word on a key, in the order they first reported.
+    pub fn sources(&self, key: &Key, now: Monotonic) -> Vec<SourceReading> {
+        let Some(path) = self.keys.get(key) else {
+            return Vec::new();
+        };
+        path.sources
+            .iter()
+            .enumerate()
+            .map(|(index, source)| SourceReading {
+                source: source.id.clone(),
+                reading: path.reading(index, now),
+                health: source.health,
+                selected: path.selected == Some(index),
+            })
+            .collect()
+    }
+}
+
+// --- Events -------------------------------------------------------------------------------------
+
+/// Why the selected source of a key changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeReason {
+    /// The selected source sent nothing for longer than the key's timeout.
+    Timeout,
+    /// The selected source said it has no valid data.
+    NoValidData,
+    /// A better source had been usable without a break for the failback time.
+    Failback,
+    /// A first selection, or a selection after there was none.
+    Selected,
+}
+
+/// The selected source of a key changed (ADR-0013: failover raises a caution; the alert manager
+/// that does so is #127).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceChanged {
+    /// The key.
+    pub key: Key,
+    /// The source before, if any.
+    pub from: Option<SourceId>,
+    /// The source after, if any.
+    pub to: Option<SourceId>,
+    /// Why.
+    pub reason: ChangeReason,
+    /// The tick that found it.
+    pub at: Monotonic,
+}
+
+// --- The writer ---------------------------------------------------------------------------------
+
+/// The writer's own bookkeeping for a key: the shared state, and what only the writer needs.
+#[derive(Debug)]
+struct Entry {
+    shared: Arc<PathState>,
+    /// Since when each source (by index) has been usable without a break.
+    usable_since: Vec<Option<Monotonic>>,
+    priority: Vec<SourceId>,
+    failback: Duration,
+}
+
+impl Entry {
+    /// The position of a source in the order of preference: its place in the priority list, or its
+    /// order of arrival when the key has no list. `None`: never selected.
+    fn rank(&self, index: usize) -> Option<usize> {
+        if self.priority.is_empty() {
+            return Some(index);
+        }
+        let id = &self.shared.sources.get(index)?.id;
+        self.priority.iter().position(|listed| listed == id)
+    }
+
+    fn usable(&self, index: usize, now: Monotonic) -> bool {
+        self.shared.sources.get(index).is_some_and(|source| {
+            source.health == SourceHealth::Good
+                && source
+                    .sample
+                    .is_some_and(|sample| now.since(sample.received) <= self.shared.timeout)
+        })
+    }
+}
+
+/// The single writer of the store.
+#[derive(Debug)]
+pub struct Store {
+    config: Config,
+    // Ordered, so ticks visit keys (and raise events) in the same order on every run: a replayed
+    // session gives the same events (SPEC-0006, criterion 5).
+    entries: BTreeMap<Key, Entry>,
+    cell: SnapshotCell,
+    sequence: u64,
+    last_publish: Option<Monotonic>,
+    last_tick: Monotonic,
+    dirty: bool,
+    events: Vec<SourceChanged>,
+    ignored: u64,
+}
+
+impl Store {
+    /// An empty store.
+    pub fn new(config: Config) -> Self {
+        Self {
+            config,
+            entries: BTreeMap::new(),
+            cell: SnapshotCell::new(Arc::new(Snapshot::empty())),
+            sequence: 0,
+            last_publish: None,
+            last_tick: Monotonic::ZERO,
+            dirty: false,
+            events: Vec::new(),
+            ignored: 0,
+        }
+    }
+
+    /// The cell readers load snapshots from. Clones share it.
+    pub fn cell(&self) -> SnapshotCell {
+        self.cell.clone()
+    }
+
+    /// Reports and ticks that were ignored because their time went backwards.
+    pub fn ignored(&self) -> u64 {
+        self.ignored
+    }
+
+    /// Takes the source-change events raised since the last call.
+    pub fn drain_events(&mut self) -> Vec<SourceChanged> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Applies one report that arrived at `at`. A report older than the source's previous one is
+    /// ignored and counted. Nothing is selected or published until the next [`Store::tick`].
+    pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
+        let entry = self.entries.entry(key.clone()).or_insert_with(|| {
+            let path_config = self.config.paths.get(key);
+            Entry {
+                shared: Arc::new(PathState {
+                    timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
+                    sources: Vec::new(),
+                    selected: None,
+                }),
+                usable_since: Vec::new(),
+                priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
+                failback: path_config
+                    .and_then(|c| c.failback)
+                    .unwrap_or(self.config.default_failback),
+            }
+        });
+        let position = entry
+            .shared
+            .sources
+            .iter()
+            .position(|known| known.id == *source);
+        if let Some(index) = position
+            && at < entry.shared.sources[index].last_arrival
+        {
+            self.ignored = self.ignored.saturating_add(1);
+            return;
+        }
+        let path = Arc::make_mut(&mut entry.shared);
+        let index = position.unwrap_or_else(|| {
+            path.sources.push(SourceState {
+                id: source.clone(),
+                sample: None,
+                health: SourceHealth::Good,
+                last_arrival: at,
+            });
+            entry.usable_since.push(None);
+            path.sources.len() - 1
+        });
+        let state = &mut path.sources[index];
+        state.last_arrival = at;
+        match report {
+            Report::Value { value, quality } => {
+                state.sample = Some(Sample {
+                    value,
+                    quality,
+                    received: at,
+                });
+                state.health = SourceHealth::Good;
+            }
+            Report::NoValidData => state.health = SourceHealth::NoValidData,
+        }
+        self.dirty = true;
+    }
+
+    /// Looks at every key at `now`: fails over, switches back, raises events, and publishes a new
+    /// snapshot if anything changed and at least the publish interval has passed since the last one.
+    /// Returns whether a snapshot was published. A `now` before the previous tick is ignored and
+    /// counted.
+    pub fn tick(&mut self, now: Monotonic) -> bool {
+        if now < self.last_tick {
+            self.ignored = self.ignored.saturating_add(1);
+            return false;
+        }
+        self.last_tick = now;
+        let mut events = Vec::new();
+        for (key, entry) in &mut self.entries {
+            if let Some(change) = select(entry, now) {
+                let path = Arc::make_mut(&mut entry.shared);
+                let from = path
+                    .selected
+                    .and_then(|i| path.sources.get(i))
+                    .map(|s| s.id.clone());
+                path.selected = change.to;
+                let to = change
+                    .to
+                    .and_then(|i| path.sources.get(i))
+                    .map(|s| s.id.clone());
+                events.push(SourceChanged {
+                    key: key.clone(),
+                    from,
+                    to,
+                    reason: change.reason,
+                    at: now,
+                });
+                self.dirty = true;
+            }
+        }
+        self.events.extend(events);
+        self.publish_if_due(now)
+    }
+
+    fn publish_if_due(&mut self, now: Monotonic) -> bool {
+        let due = self
+            .last_publish
+            .is_none_or(|last| now.since(last) >= self.config.publish_interval);
+        if !self.dirty || !due {
+            return false;
+        }
+        self.sequence = self.sequence.saturating_add(1);
+        let keys = self
+            .entries
+            .iter()
+            .map(|(key, entry)| (key.clone(), Arc::clone(&entry.shared)))
+            .collect();
+        self.cell.store(Arc::new(Snapshot {
+            sequence: self.sequence,
+            published: now,
+            keys,
+        }));
+        self.last_publish = Some(now);
+        self.dirty = false;
+        true
+    }
+}
+
+struct Change {
+    to: Option<usize>,
+    reason: ChangeReason,
+}
+
+/// Decides which source a key should use at `now`, and updates how long each has been usable.
+/// Returns a change if the selection must move.
+fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
+    let count = entry.shared.sources.len();
+    for index in 0..count {
+        let usable = entry.usable(index, now);
+        let since = &mut entry.usable_since[index];
+        *since = if usable { since.or(Some(now)) } else { None };
+    }
+    // The usable source with the best rank.
+    let best = (0..count)
+        .filter(|&index| entry.usable(index, now))
+        .filter_map(|index| entry.rank(index).map(|rank| (rank, index)))
+        .min()
+        .map(|(_, index)| index);
+    let current = entry.shared.selected;
+    match (current, best) {
+        (None, None) => None,
+        (None, Some(best)) => Some(Change {
+            to: Some(best),
+            reason: ChangeReason::Selected,
+        }),
+        (Some(current), best) if !entry.usable(current, now) => {
+            let reason = match entry.shared.sources.get(current).map(|s| s.health) {
+                Some(SourceHealth::NoValidData) => ChangeReason::NoValidData,
+                _ => ChangeReason::Timeout,
+            };
+            Some(Change { to: best, reason })
+        }
+        (Some(current), Some(best)) if best != current => {
+            let steady =
+                entry.usable_since[best].is_some_and(|since| now.since(since) >= entry.failback);
+            steady.then_some(Change {
+                to: Some(best),
+                reason: ChangeReason::Failback,
+            })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;
