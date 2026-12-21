@@ -34,3 +34,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
+      # Fuzz packages are outside the workspace (ADR-0023), so check their dependencies too.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: crates/geodesy/fuzz/Cargo.toml
+
+  # SPEC-0004 criterion 10: results agree across x86_64 and aarch64. Runs the geodesy tests for
+  # aarch64 under qemu user-mode emulation. This checks results, not speed.
+  aarch64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: qemu-aarch64 -L /usr/aarch64-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1   # reads rust-toolchain.toml (has the target)
+      - name: Install the cross linker and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Geodesy tests on aarch64
+        run: cargo test -p geodesy --target aarch64-unknown-linux-gnu
+
+  # Fuzz packages are not workspace members (ADR-0023); make sure they still compile.
+  fuzz-packages-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Geodesy fuzz package
+        run: cargo check --locked --manifest-path crates/geodesy/fuzz/Cargo.toml

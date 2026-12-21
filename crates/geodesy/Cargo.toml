@@ -15,4 +15,9 @@ workspace = true
 geographiclib-rs.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "geodesy"
+harness = false
