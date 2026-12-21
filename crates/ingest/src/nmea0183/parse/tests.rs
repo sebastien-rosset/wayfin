@@ -1811,3 +1811,88 @@ fn unit_letters_are_checked_when_the_value_is_present() {
         Validity::Void
     );
 }
+
+// --- Boundaries the mutation run showed were not pinned (criteria 3, 14 and 19) ---------------
+
+#[test]
+fn days_in_each_month_and_leap_years() {
+    let date = |text: &str| parse_body(&body("GPRMC", &RMC_FIELDS, &[(8, text)])).map(|_| ());
+    // Last valid day of every month in a non-leap year (2023), and one past it.
+    for (month, last) in [
+        (1, 31),
+        (2, 28),
+        (3, 31),
+        (4, 30),
+        (5, 31),
+        (6, 30),
+        (7, 31),
+        (8, 31),
+        (9, 30),
+        (10, 31),
+        (11, 30),
+        (12, 31),
+    ] {
+        assert_eq!(
+            date(&format!("{last:02}{month:02}23")),
+            Ok(()),
+            "{last}/{month}"
+        );
+        assert_eq!(
+            date(&format!("{:02}{month:02}23", last + 1)),
+            Err(ParseError::InvalidDate),
+            "{}/{month}",
+            last + 1
+        );
+    }
+    // 29 February: a leap year (2024, 2000 and 1996) and a common one (2023, 2001).
+    for year in ["24", "00", "96"] {
+        assert_eq!(date(&format!("2902{year}")), Ok(()), "29 Feb {year}");
+    }
+    for year in ["23", "01", "97"] {
+        assert_eq!(
+            date(&format!("2902{year}")),
+            Err(ParseError::InvalidDate),
+            "29 Feb {year}"
+        );
+    }
+    assert_eq!(date("300224"), Err(ParseError::InvalidDate));
+    assert_eq!(date("010023"), Err(ParseError::InvalidDate));
+    assert_eq!(date("011323"), Err(ParseError::InvalidDate));
+    assert_eq!(date("000123"), Err(ParseError::InvalidDate));
+}
+
+#[test]
+fn time_accepts_its_last_valid_value() {
+    let time = |text: &str| parse_body(&body("GPRMC", &RMC_FIELDS, &[(0, text)])).map(|_| ());
+    for ok in ["000000", "235959", "235959.999", "120000.0"] {
+        assert_eq!(time(ok), Ok(()), "{ok}");
+    }
+    for bad in ["240000", "236000", "235960", "235960.0"] {
+        assert_eq!(time(bad), Err(ParseError::InvalidTime), "{bad}");
+    }
+}
+
+#[test]
+fn a_negative_zero_is_read_as_zero() {
+    // `-0` is a legal way to write zero, and it must not leave a sign bit behind.
+    let g = gga(&body("GPGGA", &GGA_FIELDS, &[(7, "-0"), (8, "-0.0")]));
+    for (value, what) in [(g.hdop, "HDOP"), (g.altitude, "altitude")] {
+        let value = value.unwrap_or(f64::NAN);
+        assert_eq!(value, 0.0, "{what}");
+        assert!(value.is_sign_positive(), "{what} kept a negative sign");
+    }
+    let d = dpt("SDDPT,10.0,-0.0");
+    assert!(d.offset.unwrap_or(f64::NAN).is_sign_positive());
+}
+
+#[test]
+fn coordinate_digits_must_be_digits() {
+    // Right length, wrong characters: the length check alone would let these through.
+    for (latitude, longitude) in [("48x7.038", "01131.000"), ("4807.038", "0113a.000")] {
+        let b = body("GPGGA", &GGA_FIELDS, &[(1, latitude), (3, longitude)]);
+        assert!(
+            matches!(parse_body(&b), Err(ParseError::InvalidNumber(_))),
+            "{latitude} {longitude}"
+        );
+    }
+}
