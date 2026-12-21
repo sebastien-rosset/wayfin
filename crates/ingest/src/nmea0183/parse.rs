@@ -2,7 +2,8 @@
 //!
 //! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
 //! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md` and
-//! `specs/0010-nmea0183-motion-depth.md`. [`parse`] applies
+//! `specs/0010-nmea0183-motion-depth.md` and
+//! `specs/0011-nmea0183-gnss-quality-osd.md`. [`parse`] applies
 //! the SPEC-0002 framing and checksum check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
 //! one table entry, a decoder built from the shared field decoders below, and its tests.
 //!
@@ -2225,49 +2226,123 @@ fn decode_dbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 }
 
 // --- SPEC-0011 decoders -----------------------------------------------------------------------
-//
-// Red phase: these return empty results so the tests compile and fail on what they check.
 
+/// The largest satellite ID a GSA may carry (SPEC-0011, Decision 3).
+const MAX_SATELLITE_ID: u16 = 999;
+
+/// One satellite slot of a GSA: empty, or a whole number from 0 to [`MAX_SATELLITE_ID`].
+fn satellite_id(text: &str) -> Result<Option<u16>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(Field::Satellite));
+    }
+    match text.parse::<u16>() {
+        Ok(id) if id <= MAX_SATELLITE_ID => Ok(Some(id)),
+        _ => Err(ParseError::OutOfRange(Field::Satellite)),
+    }
+}
+
+/// GSA: selection mode, fix mode, twelve satellite slots, PDOP, HDOP, VDOP and, from NMEA 4.11, the
+/// GNSS system ID.
+///
+/// There is no validity flag: a fix mode of 1 is kept, not voided (SPEC-0011, Decision 1).
 fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
+    let selection = match at(f, 0) {
+        "" => None,
+        "M" => Some(GsaSelection::Manual),
+        "A" => Some(GsaSelection::Automatic),
+        _ => return Err(ParseError::InvalidIndicator(Field::Mode)),
+    };
+    let fix = match small_integer(at(f, 1), Field::FixMode)? {
+        None => None,
+        Some(1) => Some(GsaFix::NoFix),
+        Some(2) => Some(GsaFix::Fix2d),
+        Some(3) => Some(GsaFix::Fix3d),
+        Some(_) => return Err(ParseError::OutOfRange(Field::FixMode)),
+    };
+    let mut satellites = Vec::new();
+    for slot in 2..14 {
+        if let Some(id) = satellite_id(at(f, slot))? {
+            satellites.push(id);
+        }
+    }
     Ok(Sentence::Gsa(Gsa {
         talker,
-        selection: None,
-        fix: None,
-        satellites: Vec::new(),
-        pdop: None,
-        hdop: None,
-        vdop: None,
-        system_id: None,
+        selection,
+        fix,
+        satellites,
+        pdop: non_negative(at(f, 14), Field::Dilution)?,
+        hdop: non_negative(at(f, 15), Field::Dilution)?,
+        vdop: non_negative(at(f, 16), Field::Dilution)?,
+        system_id: small_integer(at(f, 17), Field::System)?,
     }))
 }
 
+/// GST: time, RMS residual, error ellipse (two axes, orientation) and the three deviations.
+///
+/// There is no validity flag and no upper bound (SPEC-0011, Decision 6).
 fn decode_gst(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
     Ok(Sentence::Gst(Gst {
         talker,
-        time: None,
-        rms: None,
-        semi_major: None,
-        semi_minor: None,
-        orientation: None,
-        latitude_deviation: None,
-        longitude_deviation: None,
-        altitude_deviation: None,
+        time: time(at(f, 0))?,
+        rms: non_negative(at(f, 1), Field::Deviation)?,
+        semi_major: non_negative(at(f, 2), Field::Deviation)?,
+        semi_minor: non_negative(at(f, 3), Field::Deviation)?,
+        orientation: angle(at(f, 4), Field::Orientation)?,
+        latitude_deviation: non_negative(at(f, 5), Field::Deviation)?,
+        longitude_deviation: non_negative(at(f, 6), Field::Deviation)?,
+        altitude_deviation: non_negative(at(f, 7), Field::Deviation)?,
     }))
 }
 
+/// An OSD reference letter: `B`, `M`, `W`, `R` or `P`; empty is absent.
+fn osd_reference(text: &str) -> Result<Option<OsdReference>, ParseError> {
+    match text {
+        "" => Ok(None),
+        "B" => Ok(Some(OsdReference::BottomTrack)),
+        "M" => Ok(Some(OsdReference::Manual)),
+        "W" => Ok(Some(OsdReference::Water)),
+        "R" => Ok(Some(OsdReference::Radar)),
+        "P" => Ok(Some(OsdReference::PositioningSystem)),
+        _ => Err(ParseError::InvalidIndicator(Field::Reference)),
+    }
+}
+
+/// OSD: heading, heading status, course, course reference, speed, speed reference, set, drift and
+/// the speed unit.
+///
+/// The status applies to the heading only (SPEC-0011, Decision 4). The unit applies to the speed and
+/// the drift.
 fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
+    let heading = if at(f, 1) == "A" {
+        angle(at(f, 0), Field::Heading)?
+    } else {
+        None
+    };
+    let course = angle(at(f, 2), Field::Course)?;
+    let course_reference = osd_reference(at(f, 3))?;
+    let speed = non_negative(at(f, 4), Field::Speed)?;
+    let speed_reference = osd_reference(at(f, 5))?;
+    let set = angle(at(f, 6), Field::Set)?;
+    let drift = non_negative(at(f, 7), Field::Drift)?;
+    let metres_per_second = match at(f, 8) {
+        "K" => 1.0 / 3.6,
+        "N" => KNOT,
+        "S" => STATUTE_MILE / 3600.0,
+        "" if speed.is_none() && drift.is_none() => 1.0,
+        _ => return Err(ParseError::InvalidUnit(Field::Speed)),
+    };
     Ok(Sentence::Osd(Osd {
         talker,
-        heading: None,
-        course: None,
-        course_reference: None,
-        speed: None,
-        speed_reference: None,
-        set: None,
-        drift: None,
+        heading,
+        course,
+        course_reference,
+        speed: speed.map(|value| value * metres_per_second),
+        speed_reference,
+        set,
+        drift: drift.map(|value| value * metres_per_second),
     }))
 }
 
