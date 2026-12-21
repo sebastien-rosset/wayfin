@@ -52,8 +52,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    calculated as if the boat were stationary: a true wind angle, still relative to the bow); empty is
    absent; any other letter is `InvalidIndicator(Reference)`.
 4. **Given** the speed unit `K` (km/h), `M` (m/s), `N` (kn) or `S` (statute miles per hour), **then**
-   the speed is converted to m/s; a speed with an empty or other unit letter is `InvalidUnit(WindSpeed)`;
-   an empty unit next to an empty speed is fine.
+   the speed is converted to m/s; a speed with an empty unit letter, and any unit letter that is not one of the four (even next to an
+   empty speed), is `InvalidUnit(WindSpeed)`; an empty unit next to an empty speed is fine.
 5. **Given** an angle from 0 to 360 inclusive (360 is 0, as in SPEC-0005 criterion 7) and a speed that
    is not negative, **then** they are decoded; a value outside is `OutOfRange`; an empty value is
    absent, never zero. An MWV has exactly five fields.
@@ -103,35 +103,75 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 13. **Given** the five sentences with any supported talker, **then** the result is the same apart from
     the talker; they never panic on any input; the table test (SPEC-0005 criterion 15) and the
     corpus cover each, and the fuzz target (ADR-0023) has an address for each.
-14. **Given** the existing tests, **then** they pass unchanged; the fixtures that list the supported
-    sentences are extended, and no test is weakened.
+14. **Given** the existing tests, **then** they pass unchanged, except where a change is listed
+    here; the fixtures that list the supported sentences are extended, and no test is weakened. The
+    one change: `unsupported_and_proprietary_sentences` used an MWV as its example of an unsupported
+    sentence; MWV is supported now, so the example is an MDA (a later group of #80), and the test
+    checks what it checked before. A later group that supports MDA changes it again.
 
 ## Decisions
 
-1. **A cross-check of redundant speeds that follows the precision printed, not a fixed number.**
-   MWD, VWR and VHW send the same speed in two or three units. Alternatives: no check (take the first
-   unit present); the fixed 0.1 kn of VTG. Trade-off: instruments round differently. Airmar's manual
-   says VWR km/h is "to the nearest km/h", which is up to 0.27 kn off the knots value, and MWD m/s to
-   0.1 is up to 0.097 kn, so a fixed 0.1 kn rejects real sentences while no check passes a corrupted
-   field. Comparing intervals loses neither. Cost: about twenty lines and a test for the helper.
-   Recommendation: the precision rule. If wrong: a sentence is rejected that should pass; one
-   function to change. VTG keeps its 0.1 kn for now: changing it would alter SPEC-0005 and is not
-   needed for any sentence seen.
-2. **`T` in MWV is `Theoretical`, not "true".** The Airmar and Vaisala manuals say theoretical (the
-   wind calculated as if the boat stood still) and gpsd says true; both mean a true wind angle
-   measured from the bow. The name follows the manuals so that nobody reads it as an angle from north.
-3. **MWV `S` (statute miles per hour) is accepted.** Airmar lists it. It costs one constant.
-4. **VWR is decoded although the standards body no longer recommends it for new designs** (MWV is
-   recommended). Real instruments still send it, and #80 asks for broad coverage.
+Ordered by cost of changing later. If the maintainer does not answer, merging accepts them as written.
+
+1. **VWR angle is one signed `Angle` in (-pi, pi], starboard positive.** `L` gives the negative of the
+   magnitude, 180 on either side is +180 degrees. Alternative: an unsigned angle plus a side enum, as
+   the sentence sends it. Trade-off: one signed value is what every consumer of wind angle wants (the
+   same sign as the performance model's true wind angle, ADR-0015) and cannot hold an invalid
+   combination; the side enum keeps the wire form but every caller must recombine it. Recommendation:
+   signed. If wrong: a public type changes, with the callers of the one decoder. Debt: 180 degrees
+   loses its side.
+2. **Public `Field` variants** `WindAngle`, `WindDirection`, `MagneticWindDirection`, `WindSpeed`,
+   `Reference`, `Temperature`, `MagneticHeading`. Alternative: reuse `Angle` and `Speed` for all.
+   Trade-off: an error that names the field tells a user which value of which sentence was wrong;
+   reuse is fewer variants but vaguer errors. `Reference` is generic on purpose (MWV today, others
+   later). Recommendation: specific names. If wrong: a rename of an enum variant. Making `Field` and
+   `ParseError` `#[non_exhaustive]` would limit that cost; it is a separate change not made here.
+3. **MWV is void on anything but `A`, including an empty status.** Alternative: void only on `V`
+   and read an empty status as valid. Trade-off: SPEC-0005 criterion 16 says data is used only when
+   the sender says it is valid; an empty status says nothing, and treating it as valid would show
+   wind from a sender that never vouched for it. Cost of the stricter rule: a sender that omits the
+   status loses its wind. Recommendation: void. If wrong: a one-line change in `decode_mwv`.
+4. **Redundant speeds are cross-checked by the precision printed, not a fixed number.** MWD, VWR and
+   VHW send the same speed in two or three units. Alternatives: no check; the fixed 0.1 kn of VTG.
+   Trade-off: Airmar's manual says the VWR km/h value is "to the nearest km/h", up to 0.27 kn from
+   the knots value, so a fixed 0.1 kn rejects real VWR sentences. For MWD, a m/s value printed to
+   0.1 is up to 0.097 kn from the knots value: this is arithmetic, no manual was found that says
+   MWD does it, and the rule is the same one. No check passes a corrupted field. Comparing intervals
+   loses neither. Recommendation: the precision rule. If wrong: a real sentence is rejected; one
+   function. VTG keeps its 0.1 kn: changing it would alter SPEC-0005 and no sentence seen needs it.
+5. **The speed returned is the first present field in the order knots, m/s, km/h**, even when a later
+   field is more precise (`12,N,6.43,M` gives 12 kn). Alternative: the most precise present field.
+   Trade-off: the fixed order is predictable and matches criterion 7; "most precise" would make the
+   value depend on how many digits a sender printed. The difference is below the precision of the
+   sensors. Recommendation: the fixed order. If wrong: one line.
+6. **No upper bound on speeds and temperature** (a wind speed of 99999999 kn decodes). No source gives
+   one, and a limit that is too low rejects real sentences from a fast boat or a hot engine room.
+   Alternative: a generous limit with a named constant. Trade-off: a corrupt field that still passes
+   the checksum is rare, and rejecting implausible values is the plausibility check of #69, which
+   marks a value suspect instead of losing it. Recommendation: none here. If wrong: add constants.
+7. **VHW headings are 0 to 360** (360 is 0), like the other headings. Nothing found says otherwise.
+   If a receiver sends something else the criterion changes before the code. The MTW and VHW layouts
+   rest on gpsd alone (see Sources).
+8. **`T` in MWV is `Theoretical`, not "true".** Alternative: a `True` variant, as gpsd names it.
+   Trade-off: the manuals say theoretical (the wind calculated as if the boat stood still), which is a
+   true wind angle measured from the bow; "true" invites reading it as an angle from north.
+   Recommendation: `Theoretical`. If wrong: a variant rename.
+9. **MWV `S` (statute miles per hour) is accepted.** Alternative: reject it as `InvalidUnit`.
+   Trade-off: Airmar lists it, so rejecting loses real sentences; accepting costs one constant.
+   Recommendation: accept. If wrong: remove one arm.
+10. **VWR is decoded although gpsd lists it as obsolete** (MWV replaces it). Alternative: leave it
+    out. Trade-off: real instruments still send it and #80 asks for broad coverage; the cost is one
+    decoder and its tests. Recommendation: decode. If wrong: remove the table entry.
 
 ## Sources
 
 Public references only (ADR-0026). Excerpts from web search results and one fetched page, not whole
-documents; the standards were not consulted.
+documents; the standards were not consulted, and no open-source parser's code was read, only its
+documentation and published field lists.
 
 - gpsd's NMEA reference (gpsd.gitlab.io/gpsd/NMEA.html): the field layouts of MWV, MWD, VWR (listed
   there as obsolete), MTW and VHW, and the letters `A`/`V`, `R`/`T`, `T`/`M`, `L`/`R`, `N`, `M`, `K`,
-  `C`. The page's list of MWV speed units was cut off in the copy read.
+  `C`. gpsd names MWV `T` "true". The page's list of MWV speed units was cut off in the copy read.
 - Airmar PB200 and LB150 WeatherStation manuals (manualsdir.com excerpts): MWV reference `R` relative
   (apparent wind), `T` theoretical; units `K`, `M`, `N`, `S`; status `A`/`V`; blank fields when
   invalid; VWR with angle 0 to 180 and `L`/`R`, three speeds `N`, `M`, `K` with the km/h one to the
@@ -139,11 +179,11 @@ documents; the standards were not consulted.
 - Vaisala WAC155, WMT700 and WS425 manuals: MWV layout, units `K`, `M`, `N`, status; with `V` the
   speed and direction fields are left empty.
 - Furuno DS-60 and FCR-2807 manuals: MWV layout; "data is used in case of A, not used in case of V".
-- Open-source parsers read for field order and letters only, not copied: go-nmea (MWV, MWD, VWR) and
-  pynmea2's documentation (VWR field names).
-- **Not confirmed in a second source:** the MTW and VHW layouts (gpsd only), and the range of the
-  VHW headings (taken as 0 to 360 like the other headings). Both are in Decisions of the
-  implementation pull request if a receiver disagrees.
+- go-nmea's documentation and pynmea2's documentation (field names and letters of MWV, MWD and VWR),
+  not their source code.
+- **Not confirmed in a second source:** the MTW and VHW layouts (gpsd only), the range of the VHW
+  headings (Decision 7), and the MWD m/s precision (Decision 4 is arithmetic). If a receiver
+  disagrees, the criterion changes before the code.
 
 ## Design
 
@@ -165,16 +205,16 @@ addresses added. The names are the plan.
 | 2 | `mwv_void_when_status_is_not_a` | unit |
 | 3 | `mwv_reference` | unit |
 | 4 | `mwv_speed_units` | unit |
-| 5 | `mwv_ranges_and_absent_fields`, `mwv_field_count` | unit |
+| 5 | `mwv_ranges_and_absent_fields`, `field_count_and_extensions` (existing, extended) | unit |
 | 6 | `mwd_example` | unit |
-| 7 | `mwd_values_are_independent`, `mwd_units_and_ranges`, `mwd_field_count` | unit |
+| 7 | `mwd_values_are_independent`, `mwd_units_and_ranges`, `field_count_and_extensions` | unit |
 | 8 | `vwr_example_and_signed_angle`, `vwr_angle_rules` | unit |
-| 9 | `vwr_speeds`, `vwr_all_empty`, `vwr_field_count` | unit |
-| 10 | `mtw_example`, `mtw_rules`, `mtw_field_count` | unit |
-| 11 | `vhw_example`, `vhw_rules`, `vhw_field_count` | unit |
+| 9 | `vwr_speeds`, `vwr_all_empty`, `field_count_and_extensions` | unit |
+| 10 | `mtw_example`, `mtw_rules`, `field_count_and_extensions` | unit |
+| 11 | `vhw_example`, `vhw_rules`, `field_count_and_extensions` | unit |
 | 12 | `redundant_speeds_agree_within_their_precision` | unit |
 | 13 | `every_supported_sentence_has_examples`, `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
-| 14 | every existing test, unchanged | unit |
+| 14 | every existing test, unchanged except `unsupported_and_proprietary_sentences` (example sentence) | unit |
 
 ## Out of scope
 
