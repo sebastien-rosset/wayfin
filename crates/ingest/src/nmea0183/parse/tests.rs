@@ -22,6 +22,13 @@ const MWD: &str = "IIMWD,270.0,T,262.5,M,12.5,N,6.4,M";
 const VWR: &str = "IIVWR,075.0,R,12.5,N,6.4,M,23.2,K";
 const MTW: &str = "IIMTW,18.5,C";
 const VHW: &str = "IIVHW,054.7,T,034.4,M,05.5,N,10.2,K";
+const ROT: &str = "HEROT,-11.2,A";
+const RSA: &str = "ERRSA,-5.0,A,3.5,A";
+const RPM: &str = "ERRPM,S,1,740.0,50.0,A";
+const VLW: &str = "VWVLW,123.4,N,5.6,N";
+const VLW_FULL: &str = "VWVLW,123.4,N,5.6,N,200.0,N,7.8,N";
+const DBK: &str = "SDDBK,34.4,f,10.5,M,5.7,F";
+const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDT: &str = "HEHDT,274.07,T";
@@ -107,6 +114,11 @@ const MWD_FIELDS: [&str; 8] = ["270.0", "T", "262.5", "M", "12.5", "N", "6.4", "
 const VWR_FIELDS: [&str; 8] = ["075.0", "R", "12.5", "N", "6.4", "M", "23.2", "K"];
 const MTW_FIELDS: [&str; 2] = ["18.5", "C"];
 const VHW_FIELDS: [&str; 8] = ["054.7", "T", "034.4", "M", "05.5", "N", "10.2", "K"];
+const ROT_FIELDS: [&str; 2] = ["-11.2", "A"];
+const RSA_FIELDS: [&str; 4] = ["-5.0", "A", "3.5", "A"];
+const RPM_FIELDS: [&str; 5] = ["S", "1", "740.0", "50.0", "A"];
+/// The eight-field VLW of NMEA 3 and later.
+const VLW_FIELDS: [&str; 8] = ["123.4", "N", "5.6", "N", "200.0", "N", "7.8", "N"];
 
 /// A body from an address, a base field list and replacements by index.
 fn body(address: &str, base: &[&str], edits: &[(usize, &str)]) -> String {
@@ -1133,6 +1145,12 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Vwr(x) => x.talker = talker,
         Sentence::Mtw(x) => x.talker = talker,
         Sentence::Vhw(x) => x.talker = talker,
+        Sentence::Rot(x) => x.talker = talker,
+        Sentence::Rsa(x) => x.talker = talker,
+        Sentence::Rpm(x) => x.talker = talker,
+        Sentence::Vlw(x) => x.talker = talker,
+        Sentence::Dbk(x) => x.talker = talker,
+        Sentence::Dbs(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1142,7 +1160,7 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
-        VHW,
+        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1192,6 +1210,13 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("IIVWR", VWR_FIELDS.to_vec(), 8, 8),
         ("IIMTW", MTW_FIELDS.to_vec(), 2, 2),
         ("IIVHW", VHW_FIELDS.to_vec(), 8, 8),
+        ("HEROT", ROT_FIELDS.to_vec(), 2, 2),
+        ("ERRSA", RSA_FIELDS.to_vec(), 4, 4),
+        ("ERRPM", RPM_FIELDS.to_vec(), 5, 5),
+        // Four fields, or eight; five to seven are rejected by `vlw_field_count`.
+        ("VWVLW", VLW_FIELDS.to_vec(), 4, 8),
+        ("SDDBK", DBT_FIELDS.to_vec(), 6, 6),
+        ("SDDBS", DBT_FIELDS.to_vec(), 6, 6),
     ]
 }
 
@@ -1316,7 +1341,8 @@ fn field_probes_cover_every_supported_sentence() {
 /// that rejects everything cannot pass them.
 fn assert_all_examples_decode() {
     for sample in [
-        RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW,
+        RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
+        RSA, RPM, VLW, VLW_FULL, DBK, DBS,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1399,7 +1425,8 @@ proptest! {
     fn never_panics_on_arbitrary_fields(
         address in prop::sample::select(vec![
             "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
-            "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "GPGSA", "PGRMZ", "AIVDM",
+            "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
+            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "PGRMZ", "AIVDM",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1797,6 +1824,65 @@ static CORPUS: &[Example] = &[
         "IIVHW,054.7,T,,M,05.5,N,10.2,K",
     ),
     ex("VHW", Absent("speed"), "IIVHW,054.7,T,034.4,M,,N,,K"),
+    // SPEC-0010 group 3.
+    ex("ROT", Valid, ROT),
+    ex("ROT", Absent("rate_of_turn"), "HEROT,,A"),
+    ex(
+        "ROT",
+        Rejected(ParseError::OutOfRange(Field::RateOfTurn)),
+        "HEROT,10000.0,A",
+    ),
+    ex("RSA", Valid, RSA),
+    ex("RSA", Absent("starboard"), "ERRSA,,A,3.5,A"),
+    ex("RSA", Absent("port"), "ERRSA,-5.0,A,,"),
+    ex(
+        "RSA",
+        Rejected(ParseError::OutOfRange(Field::RudderAngle)),
+        "ERRSA,181.0,A,3.5,A",
+    ),
+    ex("RPM", Valid, RPM),
+    ex("RPM", Absent("source"), "ERRPM,,1,740.0,50.0,A"),
+    ex("RPM", Absent("number"), "ERRPM,S,,740.0,50.0,A"),
+    ex("RPM", Absent("speed"), "ERRPM,S,1,,50.0,A"),
+    ex("RPM", Absent("pitch"), "ERRPM,S,1,740.0,,A"),
+    ex(
+        "RPM",
+        Rejected(ParseError::InvalidIndicator(Field::Source)),
+        "ERRPM,X,1,740.0,50.0,A",
+    ),
+    ex("VLW", Valid, VLW),
+    ex("VLW", Valid, VLW_FULL),
+    ex("VLW", Absent("water_total"), "VWVLW,,N,5.6,N"),
+    ex("VLW", Absent("water_since_reset"), "VWVLW,123.4,N,,N"),
+    ex(
+        "VLW",
+        Absent("ground_total"),
+        "VWVLW,123.4,N,5.6,N,,N,7.8,N",
+    ),
+    ex(
+        "VLW",
+        Absent("ground_since_reset"),
+        "VWVLW,123.4,N,5.6,N,200.0,N,,N",
+    ),
+    ex(
+        "VLW",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "VWVLW,123.4,K,5.6,N",
+    ),
+    ex("DBK", Valid, DBK),
+    ex("DBK", Absent("depth"), "SDDBK,,f,,M,,F"),
+    ex(
+        "DBK",
+        Rejected(ParseError::OutOfRange(Field::Depth)),
+        "SDDBK,,f,-1.0,M,,F",
+    ),
+    ex("DBS", Valid, DBS),
+    ex("DBS", Absent("depth"), "SDDBS,,f,,M,,F"),
+    ex(
+        "DBS",
+        Rejected(ParseError::OutOfRange(Field::Depth)),
+        "SDDBS,,f,-1.0,M,,F",
+    ),
     ex(
         "VHW",
         Rejected(ParseError::InconsistentSpeed),
@@ -1870,6 +1956,19 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Vhw(v), "heading_true") => v.heading_true.is_none(),
         (Sentence::Vhw(v), "heading_magnetic") => v.heading_magnetic.is_none(),
         (Sentence::Vhw(v), "speed") => v.speed_through_water.is_none(),
+        (Sentence::Rot(r), "rate_of_turn") => rot_data(r).rate_of_turn.is_none(),
+        (Sentence::Rsa(r), "starboard") => r.starboard.is_none(),
+        (Sentence::Rsa(r), "port") => r.port.is_none(),
+        (Sentence::Rpm(r), "source") => rpm_data(r).source.is_none(),
+        (Sentence::Rpm(r), "number") => rpm_data(r).number.is_none(),
+        (Sentence::Rpm(r), "speed") => rpm_data(r).speed.is_none(),
+        (Sentence::Rpm(r), "pitch") => rpm_data(r).pitch.is_none(),
+        (Sentence::Vlw(v), "water_total") => v.water_total.is_none(),
+        (Sentence::Vlw(v), "water_since_reset") => v.water_since_reset.is_none(),
+        (Sentence::Vlw(v), "ground_total") => v.ground_total.is_none(),
+        (Sentence::Vlw(v), "ground_since_reset") => v.ground_since_reset.is_none(),
+        (Sentence::Dbk(d), "depth") => d.depth.is_none(),
+        (Sentence::Dbs(d), "depth") => d.depth.is_none(),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -1880,7 +1979,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 17,
+        SUPPORTED.len() >= 23,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -3798,4 +3897,532 @@ fn redundant_speeds_agree_within_their_precision() {
     assert_eq!(pair("12.5", "6.4"), Ok(()));
     assert_eq!(pair("1.0", "0.4"), Err(ParseError::InconsistentSpeed));
     assert_eq!(pair("1.0", "0.6"), Err(ParseError::InconsistentSpeed));
+}
+
+// --- SPEC-0010 (group 3: ROT, RSA, RPM, VLW, DBK, DBS) -----------------------------------------
+
+fn rot(body: &str) -> Rot {
+    match parse_body(body) {
+        Ok(Sentence::Rot(r)) => r,
+        other => panic!("expected a ROT from {body}, got {other:?}"),
+    }
+}
+
+fn rot_data(r: &Rot) -> &RotData {
+    match &r.status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid ROT, got void"),
+    }
+}
+
+fn rsa(body: &str) -> Rsa {
+    match parse_body(body) {
+        Ok(Sentence::Rsa(r)) => r,
+        other => panic!("expected an RSA from {body}, got {other:?}"),
+    }
+}
+
+fn rpm(body: &str) -> Rpm {
+    match parse_body(body) {
+        Ok(Sentence::Rpm(r)) => r,
+        other => panic!("expected an RPM from {body}, got {other:?}"),
+    }
+}
+
+fn rpm_data(r: &Rpm) -> &RpmData {
+    match &r.status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid RPM, got void"),
+    }
+}
+
+fn vlw(body: &str) -> Vlw {
+    match parse_body(body) {
+        Ok(Sentence::Vlw(v)) => v,
+        other => panic!("expected a VLW from {body}, got {other:?}"),
+    }
+}
+
+fn rot_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("HEROT", &ROT_FIELDS, edits))
+}
+
+fn rsa_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("ERRSA", &RSA_FIELDS, edits))
+}
+
+fn rpm_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("ERRPM", &RPM_FIELDS, edits))
+}
+
+fn vlw_with(edits: &[(usize, &str)]) -> Result<Sentence, ParseError> {
+    parse_body(&body("VWVLW", &VLW_FIELDS, edits))
+}
+
+/// One nautical mile in metres, exactly.
+const NAUTICAL_MILE: f64 = 1852.0;
+
+// ROT: criteria 1 and 2
+
+#[test]
+fn rot_example() {
+    let r = rot(ROT);
+    assert_eq!(r.talker.as_str(), "HE");
+    let rate = rot_data(&r).rate_of_turn.expect("rate");
+    // 11.2 degrees per minute to port, in radians per second.
+    assert_close(rate, -11.2 * std::f64::consts::PI / 10800.0, 1e-12, "rate");
+    assert_close(rate, -0.0032579, 1e-7, "the spec's figure");
+    // The bow turning to starboard is positive.
+    let starboard = rot("HEROT,11.2,A");
+    assert_close(
+        rot_data(&starboard).rate_of_turn.expect("rate"),
+        -rate,
+        1e-12,
+        "sign",
+    );
+}
+
+#[test]
+fn rot_void_and_ranges() {
+    assert!(matches!(rot(ROT).status, Validity::Valid(_)), "guard");
+    for status in ["V", "", "X", "a", "AA"] {
+        // The rate is not read when the status says void, even if it is garbage.
+        for rate in ["-11.2", "abc", "99999"] {
+            assert_eq!(
+                rot_with(&[(0, rate), (1, status)]),
+                Ok(Sentence::Rot(Rot {
+                    talker: rot(ROT).talker,
+                    status: Validity::Void
+                })),
+                "status {status:?}, rate {rate:?}"
+            );
+        }
+    }
+    // The limit is 9999.9 degrees per minute either way.
+    let limit = 9999.9 * std::f64::consts::PI / 10800.0;
+    assert_close(
+        rot_data(&rot("HEROT,9999.9,A")).rate_of_turn.expect("rate"),
+        limit,
+        1e-12,
+        "upper limit",
+    );
+    assert_close(
+        rot_data(&rot("HEROT,-9999.9,A"))
+            .rate_of_turn
+            .expect("rate"),
+        -limit,
+        1e-12,
+        "lower limit",
+    );
+    for rate in ["10000.0", "-10000.0", "9999.91", "-9999.91"] {
+        assert_eq!(
+            rot_with(&[(0, rate)]),
+            Err(ParseError::OutOfRange(Field::RateOfTurn)),
+            "rate {rate:?}"
+        );
+    }
+    assert_eq!(
+        rot_with(&[(0, "abc")]),
+        Err(ParseError::InvalidNumber(Field::RateOfTurn))
+    );
+    // Empty is absent, never zero; zero is a rate.
+    assert_eq!(rot_data(&rot("HEROT,,A")).rate_of_turn, None);
+    assert_eq!(rot_data(&rot("HEROT,0.0,A")).rate_of_turn, Some(0.0));
+}
+
+// RSA: criteria 3 and 4
+
+#[test]
+fn rsa_example() {
+    let r = rsa(RSA);
+    assert_eq!(r.talker.as_str(), "ER");
+    assert_angle_deg(r.starboard, -5.0, "starboard rudder, 5 degrees to port");
+    assert_angle_deg(r.port, 3.5, "port rudder, 3.5 degrees to starboard");
+    assert_close(
+        r.starboard.expect("angle").radians(),
+        -0.0873,
+        1e-4,
+        "the spec's figure",
+    );
+}
+
+#[test]
+fn rsa_each_rudder_has_its_own_status() {
+    assert!(
+        rsa(RSA).starboard.is_some() && rsa(RSA).port.is_some(),
+        "guard"
+    );
+    for status in ["V", "", "X", "a", "AA"] {
+        // A bad status on the starboard rudder removes that rudder only, whatever its angle says.
+        for angle in ["-5.0", "abc", "999"] {
+            let r = rsa(&body("ERRSA", &RSA_FIELDS, &[(0, angle), (1, status)]));
+            assert_eq!(
+                r.starboard, None,
+                "starboard, status {status:?}, angle {angle:?}"
+            );
+            assert_angle_deg(r.port, 3.5, "port rudder is read as usual");
+        }
+        for angle in ["3.5", "abc", "999"] {
+            let r = rsa(&body("ERRSA", &RSA_FIELDS, &[(2, angle), (3, status)]));
+            assert_eq!(r.port, None, "port, status {status:?}, angle {angle:?}");
+            assert_angle_deg(r.starboard, -5.0, "starboard rudder is read as usual");
+        }
+    }
+    let both = rsa(&body("ERRSA", &RSA_FIELDS, &[(1, "V"), (3, "V")]));
+    assert_eq!((both.starboard, both.port), (None, None));
+    // Straight ahead is an angle, not an absent value.
+    let zero = rsa(&body("ERRSA", &RSA_FIELDS, &[(0, "0.0"), (2, "0.0")]));
+    assert_angle_deg(zero.starboard, 0.0, "starboard zero");
+    assert_angle_deg(zero.port, 0.0, "port zero");
+}
+
+#[test]
+fn rsa_ranges() {
+    // 180 degrees either way is the limit, for each rudder.
+    for (index, rudder) in [(0usize, "starboard"), (2, "port")] {
+        for (text, degrees) in [("180.0", 180.0), ("-180.0", -180.0)] {
+            let r = rsa(&body("ERRSA", &RSA_FIELDS, &[(index, text)]));
+            let angle = if index == 0 { r.starboard } else { r.port };
+            assert_angle_deg(angle, degrees, rudder);
+        }
+        for text in ["180.1", "-180.1", "360.0"] {
+            assert_eq!(
+                rsa_with(&[(index, text)]),
+                Err(ParseError::OutOfRange(Field::RudderAngle)),
+                "{rudder} {text:?}"
+            );
+        }
+        assert_eq!(
+            rsa_with(&[(index, "abc")]),
+            Err(ParseError::InvalidNumber(Field::RudderAngle)),
+            "{rudder}"
+        );
+        // Empty with status A is absent.
+        let r = rsa(&body("ERRSA", &RSA_FIELDS, &[(index, "")]));
+        assert_eq!(
+            if index == 0 { r.starboard } else { r.port },
+            None,
+            "{rudder}"
+        );
+    }
+    // A boat with one rudder sends the port fields empty.
+    let single = rsa("ERRSA,-5.0,A,,");
+    assert_angle_deg(single.starboard, -5.0, "the only rudder");
+    assert_eq!(single.port, None);
+}
+
+// RPM: criteria 5 and 6
+
+#[test]
+fn rpm_example() {
+    let r = rpm(RPM);
+    assert_eq!(r.talker.as_str(), "ER");
+    let data = rpm_data(&r);
+    assert_eq!(data.source, Some(RpmSource::Shaft));
+    assert_eq!(data.number, Some(1));
+    assert_close(
+        data.speed.expect("speed"),
+        740.0 / 60.0,
+        1e-12,
+        "740 rpm in hertz",
+    );
+    assert_close(
+        data.speed.expect("speed"),
+        12.333,
+        1e-3,
+        "the spec's figure",
+    );
+    assert_close(data.pitch.expect("pitch"), 0.5, 1e-12, "pitch");
+    let engine = rpm("ERRPM,E,2,1500.0,-100.0,A");
+    assert_eq!(rpm_data(&engine).source, Some(RpmSource::Engine));
+    assert_close(
+        rpm_data(&engine).pitch.expect("pitch"),
+        -1.0,
+        1e-12,
+        "full astern",
+    );
+}
+
+#[test]
+fn rpm_void_and_rules() {
+    assert!(matches!(rpm(RPM).status, Validity::Valid(_)), "guard");
+    for status in ["V", "", "X", "a", "AA"] {
+        // Nothing else is read: garbage in every other field is not an error.
+        let garbage = [(0, "Z"), (1, "x"), (2, "-5"), (3, "999"), (4, status)];
+        for edits in [&garbage[..], &[(4, status)][..]] {
+            assert_eq!(
+                parse_body(&body("ERRPM", &RPM_FIELDS, edits)),
+                Ok(Sentence::Rpm(Rpm {
+                    talker: rpm(RPM).talker,
+                    status: Validity::Void
+                })),
+                "status {status:?}"
+            );
+        }
+    }
+    // Source: S or E as typed; empty is absent; anything else is an error.
+    for bad in ["X", "s", "e", "SE", "1"] {
+        assert_eq!(
+            rpm_with(&[(0, bad)]),
+            Err(ParseError::InvalidIndicator(Field::Source)),
+            "source {bad:?}"
+        );
+    }
+    assert_eq!(
+        rpm_data(&rpm(&body("ERRPM", &RPM_FIELDS, &[(0, "")]))).source,
+        None
+    );
+    // Number: a whole number from 0 to 255.
+    for (text, expected) in [("0", 0u8), ("255", 255)] {
+        let r = rpm(&body("ERRPM", &RPM_FIELDS, &[(1, text)]));
+        assert_eq!(rpm_data(&r).number, Some(expected));
+    }
+    assert_eq!(
+        rpm_with(&[(1, "256")]),
+        Err(ParseError::OutOfRange(Field::Number))
+    );
+    for bad in ["-1", "1a", "1.0", "+1"] {
+        assert_eq!(
+            rpm_with(&[(1, bad)]),
+            Err(ParseError::InvalidNumber(Field::Number)),
+            "number {bad:?}"
+        );
+    }
+    assert_eq!(
+        rpm_data(&rpm(&body("ERRPM", &RPM_FIELDS, &[(1, "")]))).number,
+        None
+    );
+    // Speed: not negative; zero is a speed.
+    assert_eq!(
+        rpm_with(&[(2, "-1.0")]),
+        Err(ParseError::OutOfRange(Field::Revolutions))
+    );
+    assert_eq!(
+        rpm_with(&[(2, "abc")]),
+        Err(ParseError::InvalidNumber(Field::Revolutions))
+    );
+    assert_eq!(
+        rpm_data(&rpm(&body("ERRPM", &RPM_FIELDS, &[(2, "0")]))).speed,
+        Some(0.0)
+    );
+    assert_eq!(
+        rpm_data(&rpm(&body("ERRPM", &RPM_FIELDS, &[(2, "")]))).speed,
+        None
+    );
+    // Pitch: -100 to 100 percent, as a ratio; negative is astern.
+    for (text, ratio) in [("100", 1.0), ("-100", -1.0), ("-50.0", -0.5), ("0", 0.0)] {
+        let r = rpm(&body("ERRPM", &RPM_FIELDS, &[(3, text)]));
+        assert_close(rpm_data(&r).pitch.expect("pitch"), ratio, 1e-12, text);
+    }
+    for bad in ["100.1", "-100.1", "1000"] {
+        assert_eq!(
+            rpm_with(&[(3, bad)]),
+            Err(ParseError::OutOfRange(Field::Pitch)),
+            "pitch {bad:?}"
+        );
+    }
+    assert_eq!(
+        rpm_with(&[(3, "abc")]),
+        Err(ParseError::InvalidNumber(Field::Pitch))
+    );
+    assert_eq!(
+        rpm_data(&rpm(&body("ERRPM", &RPM_FIELDS, &[(3, "")]))).pitch,
+        None
+    );
+}
+
+// VLW: criteria 7 to 9
+
+#[test]
+fn vlw_example() {
+    let v = vlw(VLW);
+    assert_eq!(v.talker.as_str(), "VW");
+    assert_close(
+        v.water_total.expect("total"),
+        123.4 * NAUTICAL_MILE,
+        1e-6,
+        "total",
+    );
+    assert_close(
+        v.water_since_reset.expect("trip"),
+        5.6 * NAUTICAL_MILE,
+        1e-6,
+        "since reset",
+    );
+    assert_close(
+        v.water_total.expect("total"),
+        228_537.0,
+        1.0,
+        "the spec's figure",
+    );
+    assert_close(
+        v.water_since_reset.expect("trip"),
+        10_371.0,
+        1.0,
+        "the spec's figure",
+    );
+    assert_eq!((v.ground_total, v.ground_since_reset), (None, None));
+}
+
+#[test]
+fn vlw_ground_distances() {
+    let v = vlw(VLW_FULL);
+    assert_close(
+        v.water_total.expect("total"),
+        123.4 * NAUTICAL_MILE,
+        1e-6,
+        "water total",
+    );
+    assert_close(
+        v.water_since_reset.expect("trip"),
+        5.6 * NAUTICAL_MILE,
+        1e-6,
+        "water trip",
+    );
+    assert_close(
+        v.ground_total.expect("total"),
+        200.0 * NAUTICAL_MILE,
+        1e-6,
+        "ground total",
+    );
+    assert_close(
+        v.ground_since_reset.expect("trip"),
+        7.8 * NAUTICAL_MILE,
+        1e-6,
+        "ground trip",
+    );
+}
+
+#[test]
+fn vlw_field_count() {
+    assert!(
+        parse_body(VLW).is_ok() && parse_body(VLW_FULL).is_ok(),
+        "guard"
+    );
+    let first = |n: usize| format!("VWVLW,{}", VLW_FIELDS[..n].join(","));
+    for n in [4, 8] {
+        assert!(parse_body(&first(n)).is_ok(), "{n} fields");
+    }
+    for n in [5, 6, 7] {
+        assert_eq!(
+            parse_body(&first(n)),
+            Err(ParseError::FieldCount { found: n }),
+            "{n} fields"
+        );
+    }
+    assert_eq!(
+        parse_body(&first(3)),
+        Err(ParseError::FieldCount { found: 3 })
+    );
+    let nine = format!("{},", first(8));
+    assert_eq!(parse_body(&nine), Err(ParseError::FieldCount { found: 9 }));
+}
+
+#[test]
+fn vlw_unit_and_range() {
+    let unit = ParseError::InvalidUnit(Field::Distance);
+    // Each of the four letters must be N, also when its value is empty.
+    for index in [1usize, 3, 5, 7] {
+        for letter in ["K", "M", "n", "NN", "X"] {
+            assert_eq!(
+                vlw_with(&[(index, letter)]),
+                Err(unit),
+                "letter {letter:?} at {index}"
+            );
+            assert_eq!(
+                vlw_with(&[(index - 1, ""), (index, letter)]),
+                Err(unit),
+                "letter {letter:?} next to an empty value at {index}"
+            );
+        }
+        // A value needs its letter; an empty value with an empty letter is absent.
+        assert_eq!(
+            vlw_with(&[(index, "")]),
+            Err(unit),
+            "missing letter at {index}"
+        );
+        assert!(
+            vlw_with(&[(index - 1, ""), (index, "")]).is_ok(),
+            "empty value and letter at {index}"
+        );
+    }
+    // A distance is not negative; zero is a distance.
+    for index in [0usize, 2, 4, 6] {
+        assert_eq!(
+            vlw_with(&[(index, "-0.1")]),
+            Err(ParseError::OutOfRange(Field::Distance)),
+            "negative at {index}"
+        );
+        assert_eq!(
+            vlw_with(&[(index, "abc")]),
+            Err(ParseError::InvalidNumber(Field::Distance)),
+            "text at {index}"
+        );
+    }
+    assert_eq!(
+        vlw(&body("VWVLW", &VLW_FIELDS, &[(0, "0.0")])).water_total,
+        Some(0.0)
+    );
+}
+
+// DBK and DBS: criterion 10
+
+/// The depth of a DBT, DBK or DBS, whichever the body is.
+fn any_depth(body: &str) -> Result<Option<f64>, ParseError> {
+    match parse_body(body)? {
+        Sentence::Dbt(d) => Ok(d.depth),
+        Sentence::Dbk(d) => Ok(d.depth),
+        Sentence::Dbs(d) => Ok(d.depth),
+        other => panic!("expected a depth sentence from {body}, got {other:?}"),
+    }
+}
+
+#[test]
+fn dbk_and_dbs_decode_like_dbt() {
+    let cases = [
+        "{a},34.4,f,10.0,M,5.7,F",
+        "{a},34.4,f,,M,5.7,F",
+        "{a},,f,,M,5.7,F",
+        "{a},10.0,f,,M,,F",
+        "{a},,f,,M,1.0,F",
+        "{a},,f,,M,,F",
+        "{a},,f,-1.0,M,,F",
+        "{a},-3.0,f,,M,,F",
+        "{a},,f,,M,-1.0,F",
+        "{a},34.4,m,10.0,M,5.7,F",
+        "{a},34.4,f,10.0,m,5.7,F",
+        "{a},34.4,f,10.0,M,5.7,f",
+        "{a},34.4,,10.0,M,5.7,F",
+        "{a},abc,f,10.0,M,5.7,F",
+    ];
+    for case in cases {
+        let dbt = any_depth(&case.replace("{a}", "SDDBT"));
+        for address in ["SDDBK", "SDDBS"] {
+            assert_eq!(
+                any_depth(&case.replace("{a}", address)),
+                dbt,
+                "{address} like DBT for {case}"
+            );
+        }
+    }
+    // Guards: DBT's own results are the values the spec describes, so "like DBT" is not "like
+    // nothing".
+    assert_eq!(any_depth("SDDBK,34.4,f,10.0,M,5.7,F"), Ok(Some(10.0)));
+    assert_eq!(
+        any_depth("SDDBS,,f,-1.0,M,,F"),
+        Err(ParseError::OutOfRange(Field::Depth))
+    );
+    assert_eq!(
+        any_depth("SDDBK,34.4,x,10.0,M,5.7,F"),
+        Err(ParseError::InvalidUnit(Field::Depth))
+    );
+    // Each type comes back as itself.
+    assert!(matches!(parse_body(DBK), Ok(Sentence::Dbk(_))));
+    assert!(matches!(parse_body(DBS), Ok(Sentence::Dbs(_))));
+    assert!(matches!(parse_body(DBT), Ok(Sentence::Dbt(_))));
+    let Ok(Sentence::Dbk(d)) = parse_body("SDDBK,,f,,M,5.7,F") else {
+        panic!("a DBK")
+    };
+    assert_eq!(d.talker.as_str(), "SD");
+    assert_close(d.depth.expect("depth"), 5.7 * FATHOM, 1e-12, "fathoms");
 }
