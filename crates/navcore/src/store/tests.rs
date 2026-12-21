@@ -1,0 +1,857 @@
+//! Tests for SPEC-0006 (the live data store). Times come from `Monotonic` values; a test never
+//! sleeps. Every expected value is written out, not computed with the code under test.
+
+use proptest::prelude::*;
+
+use super::*;
+
+fn ms(millis: u64) -> Monotonic {
+    Monotonic::from_millis(millis)
+}
+
+fn secs(seconds: u64) -> Monotonic {
+    Monotonic::from_secs(seconds)
+}
+
+fn key(path: &str) -> Key {
+    Key::own(path).expect("a valid path")
+}
+
+fn source(name: &str) -> SourceId {
+    SourceId::new(name)
+}
+
+fn number(value: f64) -> Report {
+    Report::good(Value::Number(value))
+}
+
+fn sog() -> Key {
+    key("navigation.speedOverGround")
+}
+
+/// The value of a reading, which must be a number.
+fn value_of(reading: &Reading) -> f64 {
+    match reading.value {
+        Value::Number(value) => value,
+        Value::Position(_) => panic!("expected a number"),
+    }
+}
+
+/// The snapshot a store has published.
+fn snapshot(store: &Store) -> Arc<Snapshot> {
+    store.cell().load()
+}
+
+/// A store whose key has the sources `names` in that priority order.
+fn store_with_priority(path: &Key, names: &[&str]) -> Store {
+    let config = Config::new().with_path(
+        path.clone(),
+        PathConfig::new(Duration::from_secs(5))
+            .expect("a timeout")
+            .with_priority(names.iter().map(|name| source(name)).collect()),
+    );
+    Store::new(config)
+}
+
+// Criterion 1.
+#[test]
+fn first_report_is_visible() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(10), &sog(), &source("A"), number(12.4));
+    assert!(store.tick(secs(10)), "the first tick publishes");
+    let reading = snapshot(&store).get(&sog(), secs(10)).expect("a value");
+    assert_eq!(reading.value, Value::Number(12.4));
+    assert_eq!(reading.source, source("A"));
+    assert_eq!(reading.received, secs(10));
+    assert_eq!(reading.quality, Quality::Good);
+    assert_eq!(reading.freshness, Freshness::Fresh);
+    assert_eq!(reading.age, Duration::ZERO);
+    // Another vessel's key is not this vessel's key.
+    let other = Key::new(
+        Context::Other(Arc::from("urn:mrn:imo:mmsi:123456789")),
+        Path::new("navigation.speedOverGround").expect("a path"),
+    );
+    assert!(snapshot(&store).get(&other, secs(10)).is_none());
+}
+
+// Criterion 2.
+#[test]
+fn snapshots_are_immutable() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    let held = snapshot(&store);
+    let before = held.get(&sog(), secs(1)).expect("a value");
+    for step in 2..20 {
+        store.apply(secs(step), &sog(), &source("A"), number(step as f64));
+        store.apply(
+            secs(step),
+            &key("navigation.courseOverGroundTrue"),
+            &source("A"),
+            number(0.5),
+        );
+        store.apply(secs(step), &sog(), &source("B"), number(99.0));
+        store.tick(secs(step));
+    }
+    assert_eq!(
+        held.get(&sog(), secs(1)),
+        Some(before),
+        "a held snapshot never changes"
+    );
+    assert_eq!(
+        held.len(),
+        1,
+        "no key appears in a snapshot that was published before it"
+    );
+    assert_eq!(held.sources(&sog(), secs(1)).len(), 1, "nor a source");
+    let latest = snapshot(&store);
+    assert_eq!(
+        value_of(&latest.get(&sog(), secs(19)).expect("value")),
+        19.0
+    );
+    assert_eq!(latest.len(), 2);
+}
+
+// Criterion 3.
+#[test]
+fn staleness_is_worked_out_at_read() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(10), &sog(), &source("A"), number(5.0));
+    store.tick(secs(10));
+    let held = snapshot(&store);
+    let at = |instant| held.get(&sog(), instant).expect("a value");
+    assert_eq!(at(ms(14_999)).freshness, Freshness::Fresh);
+    assert_eq!(at(ms(14_999)).age, Duration::from_millis(4_999));
+    // Exactly the timeout is still fresh: "older than the timeout" is stale.
+    assert_eq!(at(secs(15)).freshness, Freshness::Fresh);
+    assert_eq!(at(ms(15_001)).freshness, Freshness::Stale);
+    assert_eq!(at(ms(15_001)).age, Duration::from_millis(5_001));
+    // The same snapshot gives different answers at different times; nothing was published between.
+    assert_eq!(snapshot(&store).sequence(), held.sequence());
+    // A reader whose clock is before the arrival gets an age of zero, not a panic.
+    assert_eq!(at(secs(9)).age, Duration::ZERO);
+}
+
+// Criterion 4.
+#[test]
+fn per_path_timeouts() {
+    let slow = key("environment.water.temperature");
+    let config = Config::new().with_path(
+        sog(),
+        PathConfig::new(Duration::from_secs(2)).expect("a timeout"),
+    );
+    let mut store = Store::new(config);
+    store.apply(secs(0), &sog(), &source("A"), number(1.0));
+    store.apply(secs(0), &slow, &source("A"), number(290.0));
+    store.tick(secs(0));
+    let held = snapshot(&store);
+    assert_eq!(
+        held.get(&sog(), ms(2_001)).expect("v").freshness,
+        Freshness::Stale
+    );
+    assert_eq!(
+        held.get(&slow, ms(2_001)).expect("v").freshness,
+        Freshness::Fresh
+    );
+    assert_eq!(
+        held.get(&slow, ms(5_001)).expect("v").freshness,
+        Freshness::Stale
+    );
+}
+
+#[test]
+fn zero_timeout_is_rejected() {
+    assert_eq!(PathConfig::new(Duration::ZERO), Err(ZeroDuration));
+    assert_eq!(
+        Config::new().with_default_timeout(Duration::ZERO),
+        Err(ZeroDuration)
+    );
+    assert_eq!(
+        Config::new().with_publish_interval(Duration::ZERO),
+        Err(ZeroDuration)
+    );
+    assert!(
+        Config::new()
+            .with_default_timeout(Duration::from_nanos(1))
+            .is_ok()
+    );
+}
+
+/// One step of a scripted session, for the determinism and never-panics tests.
+#[derive(Debug, Clone)]
+enum Step {
+    Apply {
+        at: u64,
+        key: usize,
+        source: usize,
+        report: Option<f64>,
+    },
+    Tick {
+        at: u64,
+    },
+}
+
+/// Times in nanoseconds: mostly a 30 s session, sometimes anything at all, so corrupted and
+/// out-of-order timestamps are exercised (criterion 17).
+fn time_strategy() -> impl Strategy<Value = u64> {
+    prop_oneof![
+        8 => (0u64..30_000).prop_map(|millis| millis * 1_000_000),
+        1 => any::<u64>(),
+    ]
+}
+
+fn step_strategy() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        (
+            time_strategy(),
+            0usize..3,
+            0usize..3,
+            prop::option::of(-1.0e6f64..1.0e6)
+        )
+            .prop_map(|(at, key, source, report)| Step::Apply {
+                at,
+                key,
+                source,
+                report
+            }),
+        time_strategy().prop_map(|at| Step::Tick { at }),
+    ]
+}
+
+/// Runs a script and returns everything observable: the events, every published sequence number,
+/// the final readings of every key and the ignored count. After every tick that publishes it also
+/// checks that nothing stale is shown as live: a key that has a value has a selected source whose
+/// health is good and whose reading is fresh at the tick's time.
+fn run(steps: &[Step]) -> (Vec<SourceChanged>, Vec<u64>, Vec<Vec<SourceReading>>, u64) {
+    let keys = [key("a.b"), key("a.c"), key("d.e")];
+    let sources = [source("A"), source("B"), source("C")];
+    let mut store = Store::new(Config::new());
+    let mut events = Vec::new();
+    let mut sequences = Vec::new();
+    for step in steps {
+        match step {
+            Step::Apply {
+                at,
+                key,
+                source,
+                report,
+            } => {
+                let report = report.map_or(Report::NoValidData, number);
+                store.apply(
+                    Monotonic::from_nanos(*at),
+                    &keys[*key],
+                    &sources[*source],
+                    report,
+                );
+            }
+            Step::Tick { at } => {
+                let now = Monotonic::from_nanos(*at);
+                if store.tick(now) {
+                    sequences.push(snapshot(&store).sequence());
+                    let held = snapshot(&store);
+                    for key in &keys {
+                        if let Some(reading) = held.get(key, now) {
+                            assert_eq!(reading.freshness, Freshness::Fresh, "{key:?} at {now:?}");
+                            let all = held.sources(key, now);
+                            let chosen =
+                                all.iter().find(|s| s.selected).expect("a selected source");
+                            assert_eq!(chosen.health, SourceHealth::Good);
+                            assert_eq!(chosen.source, reading.source);
+                        }
+                    }
+                }
+                events.extend(store.drain_events());
+            }
+        }
+    }
+    let held = snapshot(&store);
+    let readings = keys.iter().map(|k| held.sources(k, secs(40))).collect();
+    (events, sequences, readings, store.ignored())
+}
+
+// Criterion 5.
+proptest! {
+    #[test]
+    fn replay_is_deterministic(steps in prop::collection::vec(step_strategy(), 0..60)) {
+        prop_assert_eq!(run(&steps), run(&steps));
+    }
+
+    // Criterion 17: no sequence of reports, ticks and reads panics, whatever the times (including
+    // times at the ends of the range), the sequence numbers that were published only go up, and
+    // `run` checks after every publish that no stale value is shown as live (criterion 3).
+    #[test]
+    fn never_panics_on_any_sequence(steps in prop::collection::vec(step_strategy(), 0..80)) {
+        let (_, sequences, _, _) = run(&steps);
+        prop_assert!(sequences.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+}
+
+// Criterion 17: a time far ahead of the store's clock keeps nothing alive.
+#[test]
+fn a_time_from_the_future_is_ignored_or_never_fresh() {
+    let far = Monotonic::from_nanos(u64::MAX);
+    // After the first tick a report far ahead of it is ignored and counted.
+    let mut store = Store::new(Config::new());
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    store.apply(far, &sog(), &source("A"), number(9.0));
+    assert_eq!(store.ignored(), 1);
+    store.apply(secs(2), &sog(), &source("A"), number(2.0));
+    assert_eq!(store.ignored(), 1, "the source is not deaf afterwards");
+    // A report within the allowed distance is accepted.
+    store.apply(secs(11), &sog(), &source("A"), number(3.0));
+    assert_eq!(store.ignored(), 1);
+    // Before any tick there is nothing to compare with, so the report is kept; but a reader never
+    // sees it as fresh, and the source is never selected, so a bad clock does not keep it alive.
+    let mut store = Store::new(Config::new());
+    store.apply(far, &sog(), &source("A"), number(9.0));
+    store.tick(secs(100));
+    let held = snapshot(&store);
+    assert_eq!(held.get(&sog(), secs(100)), None);
+    let all = held.sources(&sog(), secs(100));
+    let only = all[0].reading.as_ref().expect("the reading is listed");
+    assert_eq!(only.freshness, Freshness::Stale);
+    // The limit is exact: 10 s ahead of the latest tick is accepted, one nanosecond more is not.
+    let mut store = Store::new(Config::new());
+    store.tick(secs(5));
+    store.apply(secs(15), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.ignored(), 0);
+    store.apply(
+        Monotonic::from_nanos(15_000_000_001),
+        &sog(),
+        &source("B"),
+        number(1.0),
+    );
+    assert_eq!(store.ignored(), 1);
+    // The distance is configurable, and zero means no report may be ahead of the latest tick.
+    let mut store = Store::new(Config::new().with_max_future(Duration::ZERO));
+    store.tick(secs(5));
+    store.apply(secs(6), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.ignored(), 1);
+    store.apply(secs(5), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.ignored(), 1);
+}
+
+// Decision 5: a source that was silent for longer than the timeout is not "continuously usable"
+// just because no tick saw the gap.
+#[test]
+fn a_gap_between_ticks_restarts_the_failback_time() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    store.apply(secs(0), &sog(), &source("A"), Report::NoValidData);
+    store.apply(secs(0), &sog(), &source("B"), number(2.0));
+    store.tick(secs(0));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    // A comes back, and is seen usable once at 0.3 s; then no tick runs for 8.7 s.
+    store.apply(ms(200), &sog(), &source("A"), number(1.0));
+    store.tick(ms(300));
+    let _ = store.drain_events();
+    for second in 9..=13 {
+        store.apply(secs(second), &sog(), &source("A"), number(1.0));
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000 + 100, second * 1000 + 900);
+        assert!(store.drain_events().is_empty(), "at {second} s");
+    }
+    store.apply(secs(14), &sog(), &source("A"), number(1.0));
+    store.apply(secs(14), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 14_000, 14_900);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].reason, events[0].at),
+        (ChangeReason::Failback, ms(14_100))
+    );
+}
+
+// The gap rule is exact: a source silent for exactly the timeout is still "continuously usable".
+#[test]
+fn a_gap_of_exactly_the_timeout_does_not_restart_the_failback_time() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    store.apply(secs(0), &sog(), &source("A"), Report::NoValidData);
+    store.apply(secs(0), &sog(), &source("B"), number(2.0));
+    store.tick(secs(0));
+    // A is usable from 1 s on; it speaks again exactly 5 s later, which is not a gap longer than the
+    // timeout, so the failback time (5 s) is over at 6 s.
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    for second in 1..=5 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let _ = store.drain_events();
+    store.apply(secs(6), &sog(), &source("A"), number(1.0));
+    store.apply(secs(6), &sog(), &source("B"), number(2.0));
+    store.tick(secs(6));
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].reason, events[0].at),
+        (ChangeReason::Failback, secs(6))
+    );
+}
+
+// A source that appears later, and is better, takes over only after the failback time; one that is
+// not on the list never does.
+#[test]
+fn a_better_source_that_arrives_later_waits_for_the_failback_time() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    for second in 0..=9 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        store.apply(secs(second), &sog(), &source("Z"), number(3.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let _ = store.drain_events();
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    for second in 10..=15 {
+        store.apply(secs(second), &sog(), &source("A"), number(1.0));
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        store.apply(secs(second), &sog(), &source("Z"), number(3.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].to, Some(source("A")));
+    assert_eq!(events[0].reason, ChangeReason::Failback);
+    assert_eq!(events[0].at, secs(15));
+}
+
+// Criterion 6.
+#[test]
+fn priority_and_visible_alternatives() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    store.apply(secs(1), &sog(), &source("B"), number(2.0));
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    let held = snapshot(&store);
+    let reading = held.get(&sog(), secs(1)).expect("value");
+    assert_eq!((value_of(&reading), reading.source), (1.0, source("A")));
+    let all = held.sources(&sog(), secs(1));
+    assert_eq!(all.len(), 2);
+    let b = all
+        .iter()
+        .find(|s| s.source == source("B"))
+        .expect("B is listed");
+    assert!(!b.selected);
+    assert_eq!(b.health, SourceHealth::Good);
+    assert_eq!(value_of(b.reading.as_ref().expect("B's reading")), 2.0);
+    assert!(
+        all.iter()
+            .find(|s| s.source == source("A"))
+            .expect("A")
+            .selected
+    );
+}
+
+/// A store with A (best) and B, both reporting every second up to `until` seconds, ticked every
+/// 100 ms. Returns the store with the initial events drained.
+fn two_sources_until(until: u64) -> Store {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    for second in 0..=until {
+        store.apply(secs(second), &sog(), &source("A"), number(1.0));
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let _ = store.drain_events();
+    store
+}
+
+/// Ticks every 100 ms from `from_ms` to `to_ms`.
+fn tick_through(store: &mut Store, from_ms: u64, to_ms: u64) {
+    let mut at = from_ms;
+    while at <= to_ms {
+        store.tick(ms(at));
+        at += 100;
+    }
+}
+
+// Criterion 7.
+#[test]
+fn failover_on_timeout() {
+    let mut store = two_sources_until(3);
+    // A falls silent after 3 s; B keeps reporting.
+    for second in 4..=9 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    let event = &events[0];
+    assert_eq!(event.key, sog());
+    assert_eq!(event.from, Some(source("A")));
+    assert_eq!(event.to, Some(source("B")));
+    assert_eq!(event.reason, ChangeReason::Timeout);
+    // A's last report was at 3 s, so it times out after 8 s and the tick at 8.1 s finds it.
+    assert_eq!(event.at, ms(8_100));
+    let reading = snapshot(&store).get(&sog(), secs(9)).expect("value");
+    assert_eq!((value_of(&reading), reading.source), (2.0, source("B")));
+}
+
+// Criterion 8.
+#[test]
+fn void_source_fails_at_once() {
+    let mut store = two_sources_until(3);
+    store.apply(ms(4_000), &sog(), &source("A"), Report::NoValidData);
+    store.tick(ms(4_050));
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].reason, ChangeReason::NoValidData);
+    assert_eq!(events[0].at, ms(4_050));
+    assert_eq!(
+        (events[0].from.clone(), events[0].to.clone()),
+        (Some(source("A")), Some(source("B")))
+    );
+    let held = snapshot(&store);
+    let reading = held.get(&sog(), ms(4_050)).expect("value");
+    assert_eq!(reading.source, source("B"));
+    // A's earlier value is not the key's value, and is still listed, marked.
+    let a = held
+        .sources(&sog(), ms(4_050))
+        .into_iter()
+        .find(|s| s.source == source("A"))
+        .expect("A");
+    assert_eq!(a.health, SourceHealth::NoValidData);
+    assert!(!a.selected);
+    assert_eq!(value_of(a.reading.as_ref().expect("A's last reading")), 1.0);
+    // A source that was never valid is listed with no reading.
+    store.apply(ms(4_100), &sog(), &source("C"), Report::NoValidData);
+    store.tick(ms(4_200));
+    let c = snapshot(&store)
+        .sources(&sog(), ms(4_200))
+        .into_iter()
+        .find(|s| s.source == source("C"))
+        .expect("C");
+    assert_eq!((c.reading, c.health), (None, SourceHealth::NoValidData));
+}
+
+// Criterion 9.
+#[test]
+fn failback_needs_the_hysteresis_time() {
+    let mut store = two_sources_until(3);
+    // A fails at once and B takes over.
+    store.apply(secs(4), &sog(), &source("A"), Report::NoValidData);
+    tick_through(&mut store, 4_000, 4_900);
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    let _ = store.drain_events();
+    // A recovers at 20 s and reports every second; B keeps reporting too.
+    for second in 5..=19 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    assert!(store.drain_events().is_empty());
+    for second in 20..=24 {
+        store.apply(secs(second), &sog(), &source("A"), number(1.0));
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    // 4.9 s after the first good report at 20 s: still B, no event.
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    assert!(store.drain_events().is_empty());
+    store.apply(secs(25), &sog(), &source("A"), number(1.0));
+    store.apply(secs(25), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 25_000, 25_900);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].reason, ChangeReason::Failback);
+    assert_eq!(
+        (events[0].from.clone(), events[0].to.clone()),
+        (Some(source("B")), Some(source("A")))
+    );
+    assert_eq!(events[0].at, secs(25));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("A")));
+}
+
+#[test]
+fn flapping_source_never_switches() {
+    let mut store = two_sources_until(3);
+    store.apply(secs(4), &sog(), &source("A"), Report::NoValidData);
+    tick_through(&mut store, 4_000, 4_900);
+    let _ = store.drain_events();
+    // A alternates good and bad every second for 40 s; B keeps reporting.
+    for second in 5..=45 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        let report = if second % 2 == 0 {
+            number(1.0)
+        } else {
+            Report::NoValidData
+        };
+        store.apply(secs(second), &sog(), &source("A"), report);
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+        assert_eq!(
+            snapshot(&store).selected(&sog()),
+            Some(&source("B")),
+            "at {second} s"
+        );
+    }
+    assert!(store.drain_events().is_empty());
+}
+
+// Criterion 10.
+#[test]
+fn no_usable_source_means_no_value() {
+    let mut store = two_sources_until(3);
+    // B says it has no valid data; A falls silent. Nothing is usable.
+    store.apply(secs(4), &sog(), &source("B"), Report::NoValidData);
+    tick_through(&mut store, 4_000, 9_000);
+    let held = snapshot(&store);
+    assert_eq!(held.get(&sog(), secs(9)), None);
+    assert_eq!(held.selected(&sog()), None);
+    // The change to "no source" is one event, with `to: None`. Which source was selected before it
+    // does not matter here: A timed out, or B said it has no data, whichever the tick found first.
+    let events = store.drain_events();
+    let last = events.last().expect("an event");
+    assert_eq!(last.to, None);
+    assert_eq!(
+        events.iter().filter(|e| e.to.is_none()).count(),
+        1,
+        "{events:?}"
+    );
+}
+
+// Criterion 11.
+#[test]
+fn single_source_has_no_failover() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(1), &sog(), &source("A"), number(3.0));
+    tick_through(&mut store, 1_000, 5_000);
+    let _ = store.drain_events();
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("A")));
+    tick_through(&mut store, 5_100, 9_000);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].to, None);
+    assert_eq!(events[0].reason, ChangeReason::Timeout);
+    // The key has no value, but the source's last reading stays visible, stale, with its age.
+    let held = snapshot(&store);
+    assert_eq!(held.get(&sog(), secs(9)), None);
+    let only = held.sources(&sog(), secs(9));
+    assert_eq!(only.len(), 1);
+    let reading = only[0].reading.as_ref().expect("the last reading");
+    assert_eq!(
+        (value_of(reading), reading.freshness),
+        (3.0, Freshness::Stale)
+    );
+    assert_eq!(reading.age, Duration::from_secs(8));
+    // No further event while it stays silent.
+    tick_through(&mut store, 9_100, 12_000);
+    assert!(store.drain_events().is_empty());
+    // When it speaks again it is selected again, and that is an event too.
+    store.apply(secs(13), &sog(), &source("A"), number(4.0));
+    tick_through(&mut store, 13_000, 13_300);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (
+            events[0].from.clone(),
+            events[0].to.clone(),
+            events[0].reason
+        ),
+        (None, Some(source("A")), ChangeReason::Selected)
+    );
+}
+
+// Criterion 12.
+#[test]
+fn unlisted_and_unconfigured_sources() {
+    // Listed: only A may be selected; C reports and is kept.
+    let mut store = store_with_priority(&sog(), &["A"]);
+    store.apply(secs(1), &sog(), &source("C"), number(7.0));
+    store.tick(secs(1));
+    assert_eq!(
+        snapshot(&store).selected(&sog()),
+        None,
+        "an unlisted source is never selected"
+    );
+    assert_eq!(snapshot(&store).get(&sog(), secs(1)), None);
+    assert_eq!(snapshot(&store).sources(&sog(), secs(1)).len(), 1);
+    store.apply(secs(2), &sog(), &source("A"), number(1.0));
+    store.tick(secs(2));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("A")));
+    // No list: the first source to report is first in line, and keeps its place.
+    let mut store = Store::new(Config::new());
+    store.apply(secs(1), &sog(), &source("B"), number(2.0));
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+}
+
+// Criterion 13.
+#[test]
+fn publish_is_rate_limited_and_idle_publishes_nothing() {
+    let mut store = Store::new(Config::new());
+    store.apply(ms(0), &sog(), &source("A"), number(1.0));
+    assert!(store.tick(ms(0)));
+    let first = snapshot(&store);
+    // Many reports inside one interval: no snapshot until the interval has passed.
+    for step in 1..=40 {
+        store.apply(ms(step), &sog(), &source("A"), number(step as f64));
+        assert!(!store.tick(ms(step)), "at {step} ms");
+    }
+    assert!(Arc::ptr_eq(&first, &snapshot(&store)));
+    assert!(store.tick(ms(50)), "the interval has passed");
+    let second = snapshot(&store);
+    assert_eq!(value_of(&second.get(&sog(), ms(50)).expect("v")), 40.0);
+    // Nothing changed: nothing is published, and readers keep the same Arc.
+    for at in [100, 200, 300, 1_000] {
+        assert!(!store.tick(ms(at)), "idle at {at} ms");
+    }
+    assert!(Arc::ptr_eq(&second, &snapshot(&store)));
+}
+
+// Criterion 14.
+#[test]
+fn sequence_numbers_never_go_down() {
+    let mut store = Store::new(Config::new());
+    let cell = store.cell();
+    assert_eq!(cell.load().sequence(), 0);
+    let mut last = 0;
+    for step in 0..50u64 {
+        store.apply(ms(step * 60), &sog(), &source("A"), number(step as f64));
+        assert!(store.tick(ms(step * 60)));
+        let now = cell.load().sequence();
+        assert!(now > last, "{now} after {last}");
+        last = now;
+        assert_eq!(
+            cell.load().sequence(),
+            now,
+            "a second load does not go down"
+        );
+    }
+    assert_eq!(last, 50);
+}
+
+// Criterion 17: time going backwards is ignored and counted.
+#[test]
+fn time_going_backwards_is_ignored_and_counted() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(10), &sog(), &source("A"), number(1.0));
+    store.apply(secs(5), &sog(), &source("A"), number(2.0));
+    assert_eq!(store.ignored(), 1);
+    store.tick(secs(10));
+    assert_eq!(
+        value_of(&snapshot(&store).get(&sog(), secs(10)).expect("v")),
+        1.0
+    );
+    assert!(
+        !store.tick(secs(9)),
+        "a tick before the previous one does nothing"
+    );
+    assert_eq!(store.ignored(), 2);
+    // Another source has its own time.
+    store.apply(secs(6), &sog(), &source("B"), number(3.0));
+    assert_eq!(store.ignored(), 2);
+}
+
+#[test]
+fn paths_are_checked() {
+    for good in [
+        "navigation.speedOverGround",
+        "a",
+        "electrical.batteries.0.voltage",
+        "a_b-c.d",
+    ] {
+        assert!(Path::new(good).is_ok(), "{good}");
+    }
+    for bad in ["", ".", "a.", ".a", "a..b", "a b", "a/b", "é", "a.b\n"] {
+        assert_eq!(Path::new(bad), Err(InvalidPath), "{bad:?}");
+    }
+}
+
+#[test]
+fn names_are_kept() {
+    assert_eq!(Path::new("a.b-c_1").expect("a path").as_str(), "a.b-c_1");
+    assert_eq!(source("GPS 1").as_str(), "GPS 1");
+    assert_eq!(sog().path.as_str(), "navigation.speedOverGround");
+}
+
+#[test]
+fn snapshot_size() {
+    let empty = Snapshot::empty();
+    assert!(empty.is_empty());
+    assert_eq!(empty.len(), 0);
+    assert_eq!(
+        (empty.sequence(), empty.published_at()),
+        (0, Monotonic::ZERO)
+    );
+    let mut store = Store::new(Config::new());
+    store.apply(secs(2), &sog(), &source("A"), number(1.0));
+    store.tick(secs(2));
+    let held = snapshot(&store);
+    assert!(!held.is_empty());
+    assert_eq!(held.len(), 1);
+    assert_eq!(held.published_at(), secs(2));
+}
+
+// Criterion 17: two reports at the same instant from one source are both applied; only a report
+// older than the source's previous one is ignored.
+#[test]
+fn a_report_at_the_same_instant_is_applied() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(3), &sog(), &source("A"), number(1.0));
+    store.apply(secs(3), &sog(), &source("A"), number(2.0));
+    assert_eq!(store.ignored(), 0);
+    store.tick(secs(3));
+    assert_eq!(
+        value_of(&snapshot(&store).get(&sog(), secs(3)).expect("v")),
+        2.0
+    );
+}
+
+// Decision 7: the default failback time applies to keys without their own, and can be changed.
+#[test]
+fn default_failback_is_configurable() {
+    let config = Config::new()
+        .with_default_failback(Duration::from_secs(1))
+        .with_path(
+            sog(),
+            PathConfig::new(Duration::from_secs(5))
+                .expect("a timeout")
+                .with_priority(vec![source("A"), source("B")]),
+        );
+    let mut store = Store::new(config);
+    // A is void from the start, so B is selected; then A recovers at 10 s.
+    store.apply(secs(0), &sog(), &source("A"), Report::NoValidData);
+    for second in 0..=10 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    let _ = store.drain_events();
+    store.apply(secs(11), &sog(), &source("A"), number(1.0));
+    store.apply(secs(11), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 11_000, 11_900);
+    assert!(
+        store.drain_events().is_empty(),
+        "less than the failback time has passed"
+    );
+    store.apply(secs(12), &sog(), &source("A"), number(1.0));
+    store.apply(secs(12), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 12_000, 12_900);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].reason, events[0].at),
+        (ChangeReason::Failback, secs(12))
+    );
+}
+
+#[test]
+fn clocks() {
+    let clock = ManualClock::new();
+    assert_eq!(clock.now(), Monotonic::ZERO);
+    clock.advance(Duration::from_millis(1_500));
+    assert_eq!(clock.now(), ms(1_500));
+    let shared = clock.clone();
+    shared.set(secs(7));
+    assert_eq!(clock.now(), secs(7));
+    assert_eq!(secs(7).as_nanos(), 7_000_000_000);
+    assert_eq!(Monotonic::from_nanos(5).as_nanos(), 5);
+    assert_eq!(secs(7).since(secs(5)), Duration::from_secs(2));
+    assert_eq!(secs(5).since(secs(7)), Duration::ZERO);
+    assert_eq!(
+        secs(1).plus(Duration::from_millis(5)),
+        Monotonic::from_nanos(1_005_000_000)
+    );
+    clock.set(Monotonic::from_nanos(u64::MAX));
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(clock.now(), Monotonic::from_nanos(u64::MAX), "saturates");
+    let system = SystemClock::new();
+    assert!(system.now() <= system.now());
+}

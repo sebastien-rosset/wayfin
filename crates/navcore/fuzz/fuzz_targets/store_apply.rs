@@ -1,0 +1,81 @@
+//! Any sequence of reports, ticks and reads, in any order and with any times, must not panic,
+//! must keep sequence numbers going up, and must never show a stale value as live
+//! (SPEC-0006, criteria 3 and 17).
+#![no_main]
+
+use std::time::Duration;
+
+use libfuzzer_sys::fuzz_target;
+use navcore::store::{
+    Config, Context, Freshness, Key, Monotonic, Path, PathConfig, Report, SourceId, Store, Value,
+};
+
+fuzz_target!(|data: &[u8]| {
+    let keys: Vec<Key> = (0..3)
+        .filter_map(|n| Key::own(&format!("fuzz.key{n}")).ok())
+        .chain(
+            Path::new("fuzz.other")
+                .ok()
+                .map(|path| Key::new(Context::Other("target".into()), path)),
+        )
+        .collect();
+    let sources: Vec<SourceId> = (0..4)
+        .map(|n| SourceId::new(&format!("source{n}")))
+        .collect();
+    // The first key has a priority list and a short timeout; the others use the defaults.
+    let mut config = Config::new();
+    if let (Some(first), Ok(path_config)) = (keys.first(), PathConfig::new(Duration::from_secs(2)))
+    {
+        config = config.with_path(
+            first.clone(),
+            path_config.with_priority(sources.iter().take(2).cloned().collect()),
+        );
+    }
+    let mut store = Store::new(config);
+    let cell = store.cell();
+    let mut last_sequence = 0;
+    // Each step is eight bytes: what to do, which key and source, a time and a value. The time is
+    // usually a few minutes, sometimes anywhere in the range of `u64`.
+    for step in data.chunks_exact(8) {
+        let raw = u64::from(u16::from_le_bytes([step[2], step[3]]));
+        let at = if step[6] & 7 == 0 {
+            Monotonic::from_nanos(raw << 48)
+        } else {
+            Monotonic::from_millis(raw * 10)
+        };
+        let Some(key) = keys.get(usize::from(step[1] & 3)) else {
+            continue;
+        };
+        let Some(source) = sources.get(usize::from(step[1] >> 2 & 3)) else {
+            continue;
+        };
+        match step[0] % 4 {
+            0 => store.apply(
+                at,
+                key,
+                source,
+                Report::good(Value::Number(f64::from(step[4]) - f64::from(step[5]))),
+            ),
+            1 => store.apply(at, key, source, Report::NoValidData),
+            2 => {
+                if store.tick(at) {
+                    let held = cell.load();
+                    for key in &keys {
+                        if let Some(reading) = held.get(key, at) {
+                            assert_eq!(reading.freshness, Freshness::Fresh, "stale shown as live");
+                        }
+                    }
+                }
+                let _ = store.drain_events();
+            }
+            _ => {
+                let held = cell.load();
+                let _ = held.get(key, at);
+                let _ = held.sources(key, at);
+            }
+        }
+        let sequence = cell.load().sequence();
+        assert!(sequence >= last_sequence, "the sequence number went down");
+        last_sequence = sequence;
+    }
+});
