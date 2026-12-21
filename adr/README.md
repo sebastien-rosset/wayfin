@@ -33,6 +33,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0022](0022-geodesy-library.md) | Geodesy library and property-test framework |
 | [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling |
 | [0024](0024-mise-tool-and-task-runner.md) | mise for tool versions and tasks |
+| [0025](0025-test-quality-goals.md) | Test quality goals: mutation score gate, line coverage floor |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
