@@ -1,7 +1,8 @@
 //! NMEA 0183 sentences to typed measurements.
 //!
 //! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
-//! `specs/0008-nmea0183-rmc-vtg-mode.md` and `specs/0009-nmea0183-wind-water.md`. [`parse`] applies
+//! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md` and
+//! `specs/0010-nmea0183-motion-depth.md`. [`parse`] applies
 //! the SPEC-0002 framing and checksum check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
 //! one table entry, a decoder built from the shared field decoders below, and its tests.
 //!
@@ -60,7 +61,7 @@ pub struct Date {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
     /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
-    /// fix (SPEC-0008); an MWV status that is not `A` (SPEC-0009); GLL, GNS and THS have their own
+    /// fix (SPEC-0008); an MWV, ROT or RPM status that is not `A` (SPEC-0009, SPEC-0010); GLL, GNS and THS have their own
     /// rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
@@ -1457,16 +1458,21 @@ fn decode_dpt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 /// DBT: depth in feet, f, metres, M, fathoms, F. Metres win, else feet, else fathoms.
 fn decode_dbt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let depth = depth_in_three_units(f)?;
+    Ok(Sentence::Dbt(Dbt { talker, depth }))
+}
+
+/// The depth of a DBT, DBK or DBS, which share one layout: metres win, else feet, else fathoms.
+fn depth_in_three_units(f: &[&str]) -> Result<Option<f64>, ParseError> {
     unit(at(f, 0), at(f, 1), "f", Field::Depth)?;
     unit(at(f, 2), at(f, 3), "M", Field::Depth)?;
     unit(at(f, 4), at(f, 5), "F", Field::Depth)?;
     let feet = non_negative(at(f, 0), Field::Depth)?;
     let metres = non_negative(at(f, 2), Field::Depth)?;
     let fathoms = non_negative(at(f, 4), Field::Depth)?;
-    let depth = metres
+    Ok(metres
         .or(feet.map(|feet| feet * FOOT))
-        .or(fathoms.map(|fathoms| fathoms * FATHOM));
-    Ok(Sentence::Dbt(Dbt { talker, depth }))
+        .or(fathoms.map(|fathoms| fathoms * FATHOM)))
 }
 
 // --- SPEC-0007 decoders -----------------------------------------------------------------------
@@ -1919,59 +1925,132 @@ fn decode_vhw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 }
 
 // --- SPEC-0010 decoders -----------------------------------------------------------------------
-//
-// Red phase: these return empty results so the tests compile and fail on what they check.
 
+/// Metres in one nautical mile.
+const NAUTICAL_MILE: f64 = 1852.0;
+/// Radians per second in one degree per minute.
+const DEGREE_PER_MINUTE: f64 = std::f64::consts::PI / 10_800.0;
+/// The largest rate of turn a ROT may carry, in degrees per minute either way (SPEC-0010,
+/// Decision 1).
+const MAX_RATE_OF_TURN: f64 = 9999.9;
+/// The largest rudder angle, in degrees either way (SPEC-0010, Decision 1).
+const MAX_RUDDER_ANGLE: f64 = 180.0;
+/// The largest propeller pitch, in percent of the maximum either way (SPEC-0010, Decision 1).
+const MAX_PITCH: f64 = 100.0;
+
+/// ROT: rate of turn in degrees per minute (negative: the bow turns to port), status.
+///
+/// Valid only with status `A`; otherwise void and the rate is not read.
 fn decode_rot(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
+    if at(f, 1) != "A" {
+        return Ok(Sentence::Rot(Rot {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    let rate_of_turn = match number(at(f, 0), Field::RateOfTurn)? {
+        Some(rate) if rate.abs() > MAX_RATE_OF_TURN => {
+            return Err(ParseError::OutOfRange(Field::RateOfTurn));
+        }
+        other => other.map(|rate| rate * DEGREE_PER_MINUTE),
+    };
     Ok(Sentence::Rot(Rot {
         talker,
-        status: Validity::Void,
+        status: Validity::Valid(RotData { rate_of_turn }),
     }))
 }
 
+/// One rudder of an RSA: an angle in degrees (negative to port) and its status. A status that is
+/// not `A` gives no angle and the angle is not read.
+fn rudder(angle: &str, status: &str) -> Result<Option<Angle>, ParseError> {
+    if status != "A" {
+        return Ok(None);
+    }
+    match number(angle, Field::RudderAngle)? {
+        Some(degrees) if degrees.abs() > MAX_RUDDER_ANGLE => {
+            Err(ParseError::OutOfRange(Field::RudderAngle))
+        }
+        other => Ok(other.map(Angle::from_degrees)),
+    }
+}
+
+/// RSA: starboard (or only) rudder angle, status, port rudder angle, status.
 fn decode_rsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
     Ok(Sentence::Rsa(Rsa {
         talker,
-        starboard: None,
-        port: None,
+        starboard: rudder(at(f, 0), at(f, 1))?,
+        port: rudder(at(f, 2), at(f, 3))?,
     }))
 }
 
+/// RPM: source `S` or `E`, number, revolutions per minute, pitch in percent, status.
+///
+/// Valid only with status `A`; otherwise void and nothing else is read.
 fn decode_rpm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
+    if at(f, 4) != "A" {
+        return Ok(Sentence::Rpm(Rpm {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    let source = match at(f, 0) {
+        "" => None,
+        "S" => Some(RpmSource::Shaft),
+        "E" => Some(RpmSource::Engine),
+        _ => return Err(ParseError::InvalidIndicator(Field::Source)),
+    };
+    let number_of_source = small_integer(at(f, 1), Field::Number)?;
+    let speed = non_negative(at(f, 2), Field::Revolutions)?.map(|rpm| rpm / 60.0);
+    let pitch = match number(at(f, 3), Field::Pitch)? {
+        Some(percent) if percent.abs() > MAX_PITCH => {
+            return Err(ParseError::OutOfRange(Field::Pitch));
+        }
+        other => other.map(|percent| percent / 100.0),
+    };
     Ok(Sentence::Rpm(Rpm {
         talker,
-        status: Validity::Void,
+        status: Validity::Valid(RpmData {
+            source,
+            number: number_of_source,
+            speed,
+            pitch,
+        }),
     }))
 }
 
+/// A VLW distance in nautical miles, `N`, as metres. The letter is checked even next to an empty
+/// value.
+fn distance(f: &[&str], index: usize) -> Result<Option<f64>, ParseError> {
+    unit(at(f, index), at(f, index + 1), "N", Field::Distance)?;
+    Ok(non_negative(at(f, index), Field::Distance)?.map(|miles| miles * NAUTICAL_MILE))
+}
+
+/// VLW: total and since-reset distance through the water, then (NMEA 3) over the ground.
+///
+/// Four fields or eight; the table accepts 4 to 8, and this rejects the three in between.
 fn decode_vlw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
+    if !matches!(f.len(), 4 | 8) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
     Ok(Sentence::Vlw(Vlw {
         talker,
-        water_total: None,
-        water_since_reset: None,
-        ground_total: None,
-        ground_since_reset: None,
+        water_total: distance(f, 0)?,
+        water_since_reset: distance(f, 2)?,
+        ground_total: distance(f, 4)?,
+        ground_since_reset: distance(f, 6)?,
     }))
 }
 
+/// DBK: depth below the keel, laid out and decoded like a DBT.
 fn decode_dbk(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
-    Ok(Sentence::Dbk(Dbk {
-        talker,
-        depth: None,
-    }))
+    let depth = depth_in_three_units(f)?;
+    Ok(Sentence::Dbk(Dbk { talker, depth }))
 }
 
+/// DBS: depth below the surface, laid out and decoded like a DBT.
 fn decode_dbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    let _ = f;
-    Ok(Sentence::Dbs(Dbs {
-        talker,
-        depth: None,
-    }))
+    let depth = depth_in_three_units(f)?;
+    Ok(Sentence::Dbs(Dbs { talker, depth }))
 }
 
 #[cfg(test)]
