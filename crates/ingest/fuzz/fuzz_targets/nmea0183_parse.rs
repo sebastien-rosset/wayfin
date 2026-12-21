@@ -15,7 +15,8 @@ use libfuzzer_sys::fuzz_target;
 const ADDRESSES: [&str; 28] = [
     "GPRMC,", "GPGGA,", "GPVTG,", "HEHDT,", "SDDPT,", "SDDBT,", "GPGLL,", "GNGNS,", "GPZDA,",
     "HCHDG,", "HCHDM,", "GPTHS,", "WIMWV,", "IIMWD,", "IIVWR,", "IIMTW,", "IIVHW,", "HEROT,",
-    "ERRSA,", "ERRPM,", "VWVLW,", "SDDBK,", "SDDBS,", "GPGSA,", "GPGST,", "IIOSD,", "GPGSV,", "PGRMZ,",
+    "ERRSA,", "ERRPM,", "VWVLW,", "SDDBK,", "SDDBS,", "GPGSA,", "GPGST,", "IIOSD,", "GPGSV,",
+    "PGRMZ,",
 ];
 
 fuzz_target!(|data: &[u8]| {
