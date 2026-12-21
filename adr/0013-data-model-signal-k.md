@@ -1,6 +1,5 @@
 # ADR-0013: Internal data model
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

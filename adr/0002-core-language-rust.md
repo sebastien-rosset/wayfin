@@ -1,6 +1,5 @@
 # ADR-0002: Core language Rust
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Context

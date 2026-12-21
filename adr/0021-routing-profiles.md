@@ -1,9 +1,8 @@
 # ADR-0021: Named routing profiles
 
-- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
-- **Amends:** ADR-0017, ADR-0018, ADR-0020 (accepted with this record). Replaces the "baseline sets" of
+- **Amends:** ADR-0017, ADR-0018, ADR-0020. Replaces the "baseline sets" of
   ADR-0017 and ADR-0020.
 
 ## Context

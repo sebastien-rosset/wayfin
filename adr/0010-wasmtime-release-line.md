@@ -1,6 +1,5 @@
 # ADR-0010: Wasmtime release line and patching
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Context
