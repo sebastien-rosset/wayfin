@@ -1,0 +1,22 @@
+# Clippy reads one clippy.toml per crate and does not merge it with the workspace one, so the
+# workspace's settings are repeated here.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# SPEC-0006 and ADR-0027: no lock guard is visible outside `store::cell`, and the real clock is read
+# in one place. The two modules allow these calls where they are made.
+disallowed-methods = [
+    { path = "std::sync::RwLock::read", reason = "readers load snapshots through SnapshotCell (ADR-0027)" },
+    { path = "std::sync::RwLock::write", reason = "the writer publishes through SnapshotCell (ADR-0027)" },
+    { path = "std::sync::RwLock::try_read", reason = "readers load snapshots through SnapshotCell (ADR-0027)" },
+    { path = "std::sync::RwLock::try_write", reason = "the writer publishes through SnapshotCell (ADR-0027)" },
+    { path = "std::sync::Mutex::try_lock", reason = "no lock guards in navcore outside SnapshotCell (ADR-0027)" },
+    { path = "std::sync::Mutex::lock", reason = "no lock guards in navcore outside SnapshotCell (ADR-0027)" },
+    { path = "std::time::Instant::now", reason = "time is passed in as Monotonic; only SystemClock reads the clock" },
+    { path = "std::time::Instant::elapsed", reason = "time is passed in as Monotonic; only SystemClock reads the clock" },
+    { path = "std::time::SystemTime::elapsed", reason = "time is passed in as Monotonic; only SystemClock reads the clock" },
+    { path = "std::time::SystemTime::now", reason = "time is passed in as Monotonic; only SystemClock reads the clock" },
+]

@@ -23,7 +23,7 @@ the encoding of any sentence.
 ## Scope
 
 Extends `ingest::nmea0183::parse` with ten table entries. Everything in SPEC-0005, SPEC-0009 and
-SPEC-0012 applies unchanged: framing (SPEC-0002, including the limit of characters before CRLF: 80 today, 256 if #138 merges; nothing here depends on the number),
+SPEC-0012 applies unchanged: framing (SPEC-0002, including the limit of 256 characters before CRLF),
 absent fields as `None` (SPEC-0005 criterion 4), number rules (9), talker independence (11), field
 counts (12), panic-freedom (13), the table test (15), the unit-letter rule (18), and the mode rule of
 SPEC-0008 (a mode that is not a live fix makes the sentence void). A criterion below is only about
@@ -58,7 +58,7 @@ without their checksum; the tests add it.
 
 1. **Given** a waypoint ID field, **then** an empty one is absent; any other is kept as the sender wrote
    it (a `WaypointId`); an ID with an ASCII control character is `InvalidWaypointId` with the field
-   of the ID. SPEC-0002 already limits a sentence to 80 printable ASCII characters, so an ID is shorter
+   of the ID. SPEC-0002 already limits a sentence to 256 printable ASCII characters, so an ID is shorter
    than that (Decision 4).
 2. **Given** a bearing and its reference letter (`T` or `M`), **then** the value is a `Bearing` that
    keeps its reference; the angle follows the angle rule (0 to 360 inclusive, 360 is north and becomes 0), a letter that is not `T` or `M`
@@ -167,14 +167,14 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    data goes absent, nothing wrong is shown) but the loss is invisible except as a missing value.
    Recommendation: as written, because the source says `V` is a warning. Cost if wrong: a one-line
    change, and a test for each reported sender.
-4. **Waypoint IDs have no limit of their own.** The framing already stops a sentence at 80 ASCII
-   characters, so an ID in any of these sentences is under 70 characters (the shortest, WPL, uses 33
-   for the rest); a separate cap would add a rejection path and save no memory. One vendor's
+4. **Waypoint IDs have no limit of their own.** The framing already stops a sentence at 256 ASCII
+   characters, so an ID in any of these sentences is under 250 characters (the shortest, WPL, uses 33
+   for the rest; the limit was 80 when this was drafted and #138 raised it); a separate cap would add a rejection path and save no memory. One vendor's
    interface manual gives 15 characters for an RMB destination ID; a second limit would reject
    senders that exceed it, which is the opposite of the broad-coverage goal. Alternative: reject
    above 15, 16 or 32. Recommendation: none; ASCII control characters are rejected because an ID is
-   shown and recorded. What happens as the code grows: if #119 raises the sentence limit, an ID
-   limit becomes necessary and is added then, with a test.
+   shown and recorded. What happens as the code grows: the longest ID is bounded by the sentence
+   limit; if memory per sentence ever matters, an ID limit is added then, with a test.
 5. **BWC and BWR are two sentences** with a shared data type, not one with a "method" flag. Great
    circle and rhumb line differ in meaning (the bearing along a great circle changes along the leg),
    and a sentence's type is already what the table keys on. Alternative: `WaypointBearing { method }`.
@@ -278,6 +278,6 @@ Each item links to a deferred issue; none is dropped.
 - Encoding sentences for an autopilot or another device: #130.
 - A mode indicator on APB: #131.
 - XDR (needs a data model): #115. GSV (multi-sentence) and the rest of #80: #72, #80.
-- Sentences over 80 characters (a long waypoint name and mode can exceed it): #119.
+- Sentences over 256 characters: #137 (recording them; the limit itself was raised in SPEC-0002).
 - Which store path a leg statement goes to, and comparing it with the engine's own cross-track error:
   #121.
