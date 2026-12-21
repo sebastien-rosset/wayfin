@@ -1605,12 +1605,14 @@ fn reading(
 /// (SPEC-0009 criterion 12).
 fn agreed_speed(readings: &[Option<Reading>]) -> Result<Option<f64>, ParseError> {
     let present: Vec<&Reading> = readings.iter().flatten().collect();
-    for (index, a) in present.iter().enumerate() {
-        for b in &present[index + 1..] {
-            if (a.value - b.value).abs() > a.half_step + b.half_step + 1e-9 {
-                return Err(ParseError::InconsistentSpeed);
-            }
-        }
+    // Every pair, each with itself too (which always agrees): no index arithmetic to get wrong.
+    let disagree = present.iter().any(|a| {
+        present
+            .iter()
+            .any(|b| (a.value - b.value).abs() > a.half_step + b.half_step)
+    });
+    if disagree {
+        return Err(ParseError::InconsistentSpeed);
     }
     Ok(present.first().map(|reading| reading.value))
 }
