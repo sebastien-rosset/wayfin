@@ -120,7 +120,7 @@ No UI. Results are checked as data.
 
 ## Budgets
 
-`testing.mutation_score_min_core` (0.70) applies to `ingest`, and the nightly mutation job already
+`testing.mutation_score_min.ingest` (0.85) applies to `ingest`, and the nightly mutation job already
 runs on it. No performance budget; parsing is not on any measured path yet.
 
 ## Tests
