@@ -61,7 +61,7 @@ without their checksum; the tests add it.
    of the ID. SPEC-0002 already limits a sentence to 80 printable ASCII characters, so an ID is shorter
    than that (Decision 4).
 2. **Given** a bearing and its reference letter (`T` or `M`), **then** the value is a `Bearing` that
-   keeps its reference; the angle is 0 to below 360 (the angle rule), a letter that is not `T` or `M`
+   keeps its reference; the angle follows the angle rule (0 to 360 inclusive, 360 is north and becomes 0), a letter that is not `T` or `M`
    is `InvalidIndicator`, and where a sentence fixes the letter (BOD, BWC, BWR: `T` then `M`) a
    different letter is `InvalidUnit`. A true and a magnetic bearing are never converted into each
    other (Decision 1).
@@ -70,7 +70,7 @@ without their checksum; the tests add it.
 4. **Given** a cross-track error and its direction, **then** the magnitude is metres and
    non-negative (as 3), and the direction is the sender's `L` or `R` kept as `Steer::Left` or
    `Steer::Right`; any other letter is `InvalidIndicator`; an empty magnitude gives no cross-track
-   error, whatever the letter; a magnitude with an empty direction gives a magnitude and no side
+   error (a valid letter is ignored there, an invalid one is still an error); a magnitude with an empty direction gives a magnitude and no side
    (Decision 1). A cross-track error is never returned as a signed number.
 5. **Given** an arrival flag, **then** `A` is `true`, `V` is `false`, empty is absent, anything else
    is `InvalidIndicator`.
@@ -129,7 +129,7 @@ without their checksum; the tests add it.
 18. **Given** any bytes, **then** the decoder neither panics nor allocates more than the length of
     the sentence (a fuzz target covers the ten new addresses).
 19. **Given** the existing sentences, **then** their results are unchanged (the existing tests pass
-    unchanged, except as listed in Decisions).
+    unchanged, except the one listed in Decision 9).
 
 ## Decisions
 
@@ -194,6 +194,10 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    Alternative: accept 15 and read the last as a mode. Trade-off: guessing a field I cannot source
    against rejecting a sender that has one. Recommendation: 14 until a source is found (#131). Cost
    if wrong: some autopilot-feeding plotters are not decoded; the failure is visible.
+9. **One existing test changes.** `unsupported_and_proprietary_sentences` used `GPRMB,A,0.66,L,003,004,`
+   as its example of a sentence whose type "only starts like a supported one". RMB is supported now,
+   so the example becomes `GPRMX,A,0.66,L,003,004,` and the assertion is the same. It is a change
+   forced by the new support, not a weaker check. Recommendation: as written.
 
 ## Sources
 

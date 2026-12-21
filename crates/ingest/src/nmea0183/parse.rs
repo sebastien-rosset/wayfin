@@ -2,7 +2,8 @@
 //!
 //! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
 //! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
-//! `specs/0010-nmea0183-motion-depth.md` and `specs/0011-nmea0183-gnss-quality-osd.md`.
+//! `specs/0010-nmea0183-motion-depth.md`, `specs/0011-nmea0183-gnss-quality-osd.md` and
+//! `specs/0013-nmea0183-navigation.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -656,6 +657,248 @@ pub struct Unsupported {
     pub sentence_type: String,
 }
 
+/// A waypoint identifier exactly as the sender wrote it (SPEC-0013, Decision 4): non-empty ASCII
+/// without control characters. The framing already bounds its length.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaypointId(String);
+
+impl WaypointId {
+    /// The identifier as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Whether a bearing is true or magnetic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BearingReference {
+    /// `T`.
+    True,
+    /// `M`.
+    Magnetic,
+}
+
+/// A bearing with the reference its sender used. A true and a magnetic bearing are never converted
+/// into each other: that needs the variation, which the decoder does not have (SPEC-0013, Decision 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bearing {
+    /// The angle, 0 up to but not including 360 degrees.
+    pub angle: Angle,
+    /// What the angle is measured from.
+    pub reference: BearingReference,
+}
+
+/// Which way a sender says to steer to get back on the track (`L` or `R`). It is the opposite of the
+/// side of the track the boat is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Steer {
+    /// `L`.
+    Left,
+    /// `R`.
+    Right,
+}
+
+/// A cross-track error as a sender states it: a distance and the way it says to steer. Never a
+/// signed number (SPEC-0013, Decision 1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CrossTrack {
+    /// Distance from the track in metres, not negative.
+    pub distance: f64,
+    /// The way to steer, if the sender gave one.
+    pub steer: Option<Steer>,
+}
+
+/// The values of a valid APB. Absent fields are `None`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApbData {
+    /// Cross-track error.
+    pub cross_track: Option<CrossTrack>,
+    /// Arrival circle entered (`A`) or not (`V`).
+    pub arrival_circle_entered: Option<bool>,
+    /// Perpendicular to the track at the waypoint passed (`A`) or not (`V`).
+    pub perpendicular_passed: Option<bool>,
+    /// Bearing from the origin to the destination waypoint.
+    pub bearing_origin_to_destination: Option<Bearing>,
+    /// Destination waypoint.
+    pub destination: Option<WaypointId>,
+    /// Bearing from the present position to the destination.
+    pub bearing_to_destination: Option<Bearing>,
+    /// The heading the sender says to steer.
+    pub heading_to_steer: Option<Bearing>,
+}
+
+/// APB: autopilot sentence B (SPEC-0013). Another device's statement; nothing here reaches an
+/// autopilot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Apb {
+    /// Talker.
+    pub talker: Talker,
+    /// Void, or the values.
+    pub status: Validity<ApbData>,
+}
+
+/// BOD: the bearing from the origin waypoint to the destination waypoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bod {
+    /// Talker.
+    pub talker: Talker,
+    /// True bearing.
+    pub bearing_true: Option<Angle>,
+    /// Magnetic bearing.
+    pub bearing_magnetic: Option<Angle>,
+    /// Destination waypoint.
+    pub destination: Option<WaypointId>,
+    /// Origin waypoint; absent in a plain GOTO.
+    pub origin: Option<WaypointId>,
+}
+
+/// The values of a valid BWC or BWR.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaypointBearingData {
+    /// UTC time of the fix.
+    pub time: Option<UtcTime>,
+    /// Position of the waypoint.
+    pub position: Option<Position>,
+    /// True bearing to the waypoint.
+    pub bearing_true: Option<Angle>,
+    /// Magnetic bearing to the waypoint.
+    pub bearing_magnetic: Option<Angle>,
+    /// Distance to the waypoint in metres.
+    pub distance: Option<f64>,
+    /// The waypoint.
+    pub waypoint: Option<WaypointId>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
+}
+
+/// BWC: bearing and distance to a waypoint along a great circle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bwc {
+    /// Talker.
+    pub talker: Talker,
+    /// Void (the mode says the position is not live), or the values.
+    pub status: Validity<WaypointBearingData>,
+}
+
+/// BWR: bearing and distance to a waypoint along a rhumb line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bwr {
+    /// Talker.
+    pub talker: Talker,
+    /// Void (the mode says the position is not live), or the values.
+    pub status: Validity<WaypointBearingData>,
+}
+
+/// The values of a valid RMB.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RmbData {
+    /// Cross-track error.
+    pub cross_track: Option<CrossTrack>,
+    /// Origin waypoint.
+    pub origin: Option<WaypointId>,
+    /// Destination waypoint.
+    pub destination: Option<WaypointId>,
+    /// Position of the destination.
+    pub destination_position: Option<Position>,
+    /// Range to the destination in metres.
+    pub range: Option<f64>,
+    /// True bearing to the destination.
+    pub bearing: Option<Angle>,
+    /// Closing velocity towards the destination in metres per second; negative when moving away.
+    pub closing_velocity: Option<f64>,
+    /// Arrival: `A` is `true`, `V` is `false`. Whether the sender means the circle, the
+    /// perpendicular, or either, differs between manuals (SPEC-0013, Sources).
+    pub arrival: Option<bool>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
+}
+
+/// RMB: recommended minimum navigation information.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rmb {
+    /// Talker.
+    pub talker: Talker,
+    /// Void (status not `A`, or a mode that is not live), or the values.
+    pub status: Validity<RmbData>,
+}
+
+/// WPL: the position and name of one waypoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wpl {
+    /// Talker.
+    pub talker: Talker,
+    /// Position.
+    pub position: Option<Position>,
+    /// Name.
+    pub name: Option<WaypointId>,
+}
+
+/// The values of a valid XTE.
+#[derive(Debug, Clone, PartialEq)]
+pub struct XteData {
+    /// Cross-track error.
+    pub cross_track: Option<CrossTrack>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
+}
+
+/// XTE: measured cross-track error.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Xte {
+    /// Talker.
+    pub talker: Talker,
+    /// Void (a status that is not `A`, or a mode that is not live), or the values.
+    pub status: Validity<XteData>,
+}
+
+/// The values of a valid WCV.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WcvData {
+    /// Closing velocity in metres per second; negative when moving away.
+    pub closing_velocity: Option<f64>,
+    /// The waypoint.
+    pub waypoint: Option<WaypointId>,
+    /// Positioning mode; absent when the sentence has none.
+    pub mode: Option<PositionMode>,
+}
+
+/// WCV: waypoint closure velocity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wcv {
+    /// Talker.
+    pub talker: Talker,
+    /// Void (a mode that is not live), or the values.
+    pub status: Validity<WcvData>,
+}
+
+/// ZTG: UTC and time to the destination waypoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ztg {
+    /// Talker.
+    pub talker: Talker,
+    /// UTC time of observation.
+    pub time: Option<UtcTime>,
+    /// Time remaining in seconds, up to 99 h 59 min 59.99 s.
+    pub time_remaining: Option<f64>,
+    /// Destination waypoint.
+    pub destination: Option<WaypointId>,
+}
+
+/// AAM: waypoint arrival alarm. It has no status: it is never void.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Aam {
+    /// Talker.
+    pub talker: Talker,
+    /// Arrival circle entered (`A`) or not (`V`).
+    pub arrival_circle_entered: Option<bool>,
+    /// Perpendicular to the track at the waypoint passed (`A`) or not (`V`).
+    pub perpendicular_passed: Option<bool>,
+    /// Arrival circle radius in metres.
+    pub radius: Option<f64>,
+    /// The waypoint.
+    pub waypoint: Option<WaypointId>,
+}
+
 /// A decoded sentence.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Sentence {
@@ -711,6 +954,26 @@ pub enum Sentence {
     Gst(Gst),
     /// OSD.
     Osd(Osd),
+    /// APB.
+    Apb(Apb),
+    /// BOD.
+    Bod(Bod),
+    /// BWC.
+    Bwc(Bwc),
+    /// BWR.
+    Bwr(Bwr),
+    /// RMB.
+    Rmb(Rmb),
+    /// WPL.
+    Wpl(Wpl),
+    /// XTE.
+    Xte(Xte),
+    /// WCV.
+    Wcv(Wcv),
+    /// ZTG.
+    Ztg(Ztg),
+    /// AAM.
+    Aam(Aam),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -745,6 +1008,16 @@ impl Sentence {
             Sentence::Gsa(_) => "GSA",
             Sentence::Gst(_) => "GST",
             Sentence::Osd(_) => "OSD",
+            Sentence::Apb(_) => "APB",
+            Sentence::Bod(_) => "BOD",
+            Sentence::Bwc(_) => "BWC",
+            Sentence::Bwr(_) => "BWR",
+            Sentence::Rmb(_) => "RMB",
+            Sentence::Wpl(_) => "WPL",
+            Sentence::Xte(_) => "XTE",
+            Sentence::Wcv(_) => "WCV",
+            Sentence::Ztg(_) => "ZTG",
+            Sentence::Aam(_) => "AAM",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -778,6 +1051,16 @@ impl Sentence {
             Sentence::Gsa(x) => x.talker.as_str(),
             Sentence::Gst(x) => x.talker.as_str(),
             Sentence::Osd(x) => x.talker.as_str(),
+            Sentence::Apb(x) => x.talker.as_str(),
+            Sentence::Bod(x) => x.talker.as_str(),
+            Sentence::Bwc(x) => x.talker.as_str(),
+            Sentence::Bwr(x) => x.talker.as_str(),
+            Sentence::Rmb(x) => x.talker.as_str(),
+            Sentence::Wpl(x) => x.talker.as_str(),
+            Sentence::Xte(x) => x.talker.as_str(),
+            Sentence::Wcv(x) => x.talker.as_str(),
+            Sentence::Ztg(x) => x.talker.as_str(),
+            Sentence::Aam(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -872,6 +1155,24 @@ pub enum Field {
     DifferentialAge,
     /// Differential reference station ID.
     DifferentialStation,
+    /// A waypoint identifier.
+    WaypointId,
+    /// A bearing.
+    Bearing,
+    /// A bearing reference letter (`T` or `M`).
+    BearingReference,
+    /// A cross-track error.
+    CrossTrack,
+    /// The direction to steer (`L` or `R`).
+    Steer,
+    /// An arrival flag (`A` or `V`).
+    Arrival,
+    /// Closing velocity towards a waypoint.
+    ClosingVelocity,
+    /// Arrival circle radius.
+    Radius,
+    /// Range to a waypoint.
+    Range,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -905,6 +1206,10 @@ pub enum ParseError {
     InvalidIndicator(Field),
     /// A ZDA local zone that is malformed, out of range or only half there.
     InvalidLocalZone,
+    /// A waypoint identifier with an ASCII control character.
+    InvalidWaypointId(Field),
+    /// A duration that is not `hhmmss` with optional decimals, with minutes and seconds below 60.
+    InvalidDuration,
 }
 
 /// Decodes the fields of one sentence type. Called only after the field count has been checked.
@@ -1167,6 +1472,110 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 9,
         max_fields: 9,
         decode: decode_osd,
+    },
+    SupportedSentence {
+        sentence_type: "APB",
+        absent_cases: &[
+            "cross_track",
+            "arrival_circle",
+            "perpendicular",
+            "bearing_origin",
+            "destination",
+            "bearing_destination",
+            "heading_to_steer",
+        ],
+        min_fields: 14,
+        max_fields: 14,
+        decode: decode_apb,
+    },
+    SupportedSentence {
+        sentence_type: "BOD",
+        absent_cases: &["bearing_true", "bearing_magnetic", "destination", "origin"],
+        min_fields: 5,
+        max_fields: 6,
+        decode: decode_bod,
+    },
+    SupportedSentence {
+        sentence_type: "BWC",
+        absent_cases: &[
+            "time",
+            "position",
+            "bearing_true",
+            "bearing_magnetic",
+            "distance",
+            "waypoint",
+            "mode",
+        ],
+        min_fields: 12,
+        max_fields: 13,
+        decode: decode_bwc,
+    },
+    SupportedSentence {
+        sentence_type: "BWR",
+        absent_cases: &[
+            "time",
+            "position",
+            "bearing_true",
+            "bearing_magnetic",
+            "distance",
+            "waypoint",
+            "mode",
+        ],
+        min_fields: 12,
+        max_fields: 13,
+        decode: decode_bwr,
+    },
+    SupportedSentence {
+        sentence_type: "RMB",
+        absent_cases: &[
+            "cross_track",
+            "origin",
+            "destination",
+            "position",
+            "range",
+            "bearing",
+            "closing_velocity",
+            "arrival",
+            "mode",
+        ],
+        min_fields: 13,
+        max_fields: 14,
+        decode: decode_rmb,
+    },
+    SupportedSentence {
+        sentence_type: "WPL",
+        absent_cases: &["position", "name"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_wpl,
+    },
+    SupportedSentence {
+        sentence_type: "XTE",
+        absent_cases: &["cross_track", "mode"],
+        min_fields: 5,
+        max_fields: 6,
+        decode: decode_xte,
+    },
+    SupportedSentence {
+        sentence_type: "WCV",
+        absent_cases: &["closing_velocity", "waypoint", "mode"],
+        min_fields: 3,
+        max_fields: 4,
+        decode: decode_wcv,
+    },
+    SupportedSentence {
+        sentence_type: "ZTG",
+        absent_cases: &["time", "time_remaining", "destination"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_ztg,
+    },
+    SupportedSentence {
+        sentence_type: "AAM",
+        absent_cases: &["arrival_circle", "perpendicular", "radius", "waypoint"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_aam,
     },
 ];
 
@@ -2343,6 +2752,88 @@ fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         speed_reference,
         set,
         drift: drift.map(|value| value * metres_per_second),
+    }))
+}
+
+// --- Navigation sentences (SPEC-0013) ---------------------------------------------------------
+// Red phase: the decoders follow in the green commit.
+
+fn decode_apb(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Apb(Apb {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_bod(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Bod(Bod {
+        talker,
+        bearing_true: None,
+        bearing_magnetic: None,
+        destination: None,
+        origin: None,
+    }))
+}
+
+fn decode_bwc(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Bwc(Bwc {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_bwr(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Bwr(Bwr {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_rmb(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Rmb(Rmb {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_wpl(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Wpl(Wpl {
+        talker,
+        position: None,
+        name: None,
+    }))
+}
+
+fn decode_xte(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Xte(Xte {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_wcv(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Wcv(Wcv {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_ztg(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Ztg(Ztg {
+        talker,
+        time: None,
+        time_remaining: None,
+        destination: None,
+    }))
+}
+
+fn decode_aam(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Aam(Aam {
+        talker,
+        arrival_circle_entered: None,
+        perpendicular_passed: None,
+        radius: None,
+        waypoint: None,
     }))
 }
 
