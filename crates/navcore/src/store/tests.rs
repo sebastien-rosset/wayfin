@@ -606,6 +606,84 @@ fn paths_are_checked() {
 }
 
 #[test]
+fn names_are_kept() {
+    assert_eq!(Path::new("a.b-c_1").expect("a path").as_str(), "a.b-c_1");
+    assert_eq!(source("GPS 1").as_str(), "GPS 1");
+    assert_eq!(sog().path.as_str(), "navigation.speedOverGround");
+}
+
+#[test]
+fn snapshot_size() {
+    let empty = Snapshot::empty();
+    assert!(empty.is_empty());
+    assert_eq!(empty.len(), 0);
+    assert_eq!(
+        (empty.sequence(), empty.published_at()),
+        (0, Monotonic::ZERO)
+    );
+    let mut store = Store::new(Config::new());
+    store.apply(secs(2), &sog(), &source("A"), number(1.0));
+    store.tick(secs(2));
+    let held = snapshot(&store);
+    assert!(!held.is_empty());
+    assert_eq!(held.len(), 1);
+    assert_eq!(held.published_at(), secs(2));
+}
+
+// Criterion 17: two reports at the same instant from one source are both applied; only a report
+// older than the source's previous one is ignored.
+#[test]
+fn a_report_at_the_same_instant_is_applied() {
+    let mut store = Store::new(Config::new());
+    store.apply(secs(3), &sog(), &source("A"), number(1.0));
+    store.apply(secs(3), &sog(), &source("A"), number(2.0));
+    assert_eq!(store.ignored(), 0);
+    store.tick(secs(3));
+    assert_eq!(
+        value_of(&snapshot(&store).get(&sog(), secs(3)).expect("v")),
+        2.0
+    );
+}
+
+// Decision 7: the default failback time applies to keys without their own, and can be changed.
+#[test]
+fn default_failback_is_configurable() {
+    let config = Config::new()
+        .with_default_failback(Duration::from_secs(1))
+        .with_path(
+            sog(),
+            PathConfig::new(Duration::from_secs(5))
+                .expect("a timeout")
+                .with_priority(vec![source("A"), source("B")]),
+        );
+    let mut store = Store::new(config);
+    // A is void from the start, so B is selected; then A recovers at 10 s.
+    store.apply(secs(0), &sog(), &source("A"), Report::NoValidData);
+    for second in 0..=10 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    let _ = store.drain_events();
+    store.apply(secs(11), &sog(), &source("A"), number(1.0));
+    store.apply(secs(11), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 11_000, 11_900);
+    assert!(
+        store.drain_events().is_empty(),
+        "less than the failback time has passed"
+    );
+    store.apply(secs(12), &sog(), &source("A"), number(1.0));
+    store.apply(secs(12), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 12_000, 12_900);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].reason, events[0].at),
+        (ChangeReason::Failback, secs(12))
+    );
+}
+
+#[test]
 fn clocks() {
     let clock = ManualClock::new();
     assert_eq!(clock.now(), Monotonic::ZERO);
@@ -614,6 +692,8 @@ fn clocks() {
     let shared = clock.clone();
     shared.set(secs(7));
     assert_eq!(clock.now(), secs(7));
+    assert_eq!(secs(7).as_nanos(), 7_000_000_000);
+    assert_eq!(Monotonic::from_nanos(5).as_nanos(), 5);
     assert_eq!(secs(7).since(secs(5)), Duration::from_secs(2));
     assert_eq!(secs(5).since(secs(7)), Duration::ZERO);
     assert_eq!(
