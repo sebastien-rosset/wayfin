@@ -2,7 +2,8 @@
 //!
 //! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
 //! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
-//! `specs/0010-nmea0183-motion-depth.md` and `specs/0011-nmea0183-gnss-quality-osd.md`.
+//! `specs/0010-nmea0183-motion-depth.md`, `specs/0011-nmea0183-gnss-quality-osd.md` and
+//! `specs/0012-nmea0183-meteo-wind.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -2025,8 +2026,8 @@ const STATUTE_MILE: f64 = 1609.344;
 /// Kelvin at 0 °C.
 const ZERO_CELSIUS: f64 = 273.15;
 
-/// A speed with the rounding its printed precision implies: a field with `d` digits after the
-/// point stands for its value plus or minus half of 10^-`d`, in the field's own unit.
+/// A speed or a pressure with the rounding its printed precision implies: a field with `d` digits
+/// after the point stands for its value plus or minus half of 10^-`d`, in the field's own unit.
 struct Reading {
     /// The value in the SI unit of its quantity (metres per second, pascal).
     value: f64,
@@ -2034,13 +2035,10 @@ struct Reading {
     half_step: f64,
 }
 
-/// Reads a non-negative field whose unit has already been checked. `metres_per_second` is the size
-/// of one unit of the field in the SI unit of the quantity (a speed, or a pressure in pascal). Empty is absent; a negative number is out of range.
-fn reading(
-    text: &str,
-    metres_per_second: f64,
-    field: Field,
-) -> Result<Option<Reading>, ParseError> {
+/// Reads a non-negative field whose unit has already been checked. `unit_size` is the size of one
+/// unit of the field in the SI unit of the quantity (metres per second for a speed, pascal for a
+/// pressure). Empty is absent; a negative number is out of range.
+fn reading(text: &str, unit_size: f64, field: Field) -> Result<Option<Reading>, ParseError> {
     let Some(value) = non_negative(text, field)? else {
         return Ok(None);
     };
@@ -2048,8 +2046,8 @@ fn reading(
     // At most a few digits: the field is a number that parsed, and sentences are short.
     let step = 10f64.powi(i32::try_from(decimals).unwrap_or(i32::MAX));
     Ok(Some(Reading {
-        value: value * metres_per_second,
-        half_step: 0.5 / step * metres_per_second,
+        value: value * unit_size,
+        half_step: 0.5 / step * unit_size,
     }))
 }
 
