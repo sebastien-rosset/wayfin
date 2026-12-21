@@ -2,7 +2,6 @@
 //! one ends when a counted amount of work is done.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
 
 use navcore::store::{Config, Freshness, Key, Monotonic, Report, SourceId, Store, Value};
 
@@ -101,7 +100,7 @@ fn a_held_snapshot_blocks_nothing() {
         let holder = scope.spawn(|| {
             // Holds the snapshot until the writer is done, then checks it did not change.
             while !released.load(Ordering::Acquire) {
-                std::thread::sleep(Duration::from_millis(1));
+                std::thread::yield_now();
             }
             let reading = held.get(&key, Monotonic::ZERO).expect("the held value");
             (held.sequence(), number(&reading))

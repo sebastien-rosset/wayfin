@@ -134,8 +134,8 @@ run = [
 ]
 
 [tasks.bench]
-description = "Geodesy benchmarks (criterion). Report the numbers in the pull request"
-run = "cargo bench -p geodesy"
+description = "Benchmarks: geodesy (criterion) and the navcore store. Report the numbers in the pull request"
+run = ["cargo bench -p geodesy", "cargo bench -p navcore --bench store"]
 
 [tasks.fuzz]
 description = "Fuzz one target, e.g. `mise run fuzz geodesy geodesy 60` (crate, target, seconds). `python3 tools/fuzz-targets.py list` shows them. Needs nightly Rust and cargo-fuzz (`MISE_ENV=fuzz mise install`)"

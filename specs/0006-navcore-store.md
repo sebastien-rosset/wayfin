@@ -75,8 +75,11 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
    alternates good and bad every second causes no switch at all.
 10. **Given** no source of a key is usable, **then** the key has no value: a reader gets `None`, never
     the last value as live. The tick that finds this raises one `SourceChanged` event with `to: None`.
-11. **Given** a key with one source, **then** there is no failover: a silent source gives a stale
-    value and, once, an event with `to: None`; the value is still returned as `Stale` with its age.
+11. **Given** a key with one source, **then** there is no failover: a silent source leaves the key
+    with no value (a reader gets `None`, as in criterion 10) and raises, once, an event with
+    `to: None`. The source's last reading stays visible through `Snapshot::sources`, marked `Stale`
+    with its age. (Amended while implementing: the first wording returned the old value as `Stale`
+    from `get`; criterion 10 and "no stale value shown as live" decide it, Decision 9.)
 12. **Given** a report from a source that is not in the key's priority list, **then** it is kept as
     a source reading and never selected; a key with no list takes sources in order of first arrival
     (Decisions).
@@ -95,7 +98,8 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
 16. **Given** the wrapper, **then** nothing outside its module can see a lock guard, and a panic in a
     thread that holds a snapshot does not stop `load` or `store`.
 17. **Given** no `unsafe`, no `unwrap` and no panic in the module for any sequence of reports, ticks and
-    reads, including time going backwards in a report (it is ignored for selection and counted).
+    reads, including time going backwards in a report (it is ignored for selection and counted) and a
+    time far ahead of the store's clock (ignored and counted, or never fresh; Decision 11).
 
 **Budgets** (Decisions: the numbers, and why they are proposed)
 
@@ -103,7 +107,7 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
     16 reader threads reading at 60 Hz and a writer applying 3000 reports per second and ticking at
     20 Hz: the 99th percentile of `SnapshotCell::load`, the time of `apply` per report, and the
     time of a publish. The proposed budgets are: `load` at most 2 µs, `apply` at most 2 µs, a publish
-    at most 500 µs.
+    at most 1000 µs (Decision 7; the numbers are in the `goals/budgets.toml` pull request, #136).
 
 ## Decisions
 
@@ -170,15 +174,73 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
      reports from unlisted sources (strict). Trade-off: strict loses data when a user plugs in a
      sensor nobody configured; first-arrival means the first source to speak wins, which is the
      behaviour of every chartplotter and is replaced by an explicit list as soon as there is one.
-   - **Budgets: `load` 2 µs, `apply` 2 µs, publish 500 µs (1000 keys).** One frame at 60 Hz is 16.7 ms,
-     so a `load` of 2 µs is 0.01 percent of it; `apply` at 3000 reports per second and 2 µs is 0.6
-     percent of one core; a publish of 500 µs at 20 Hz is 1 percent. They are round numbers above
-     what I expect (tens of nanoseconds, hundreds of nanoseconds, tens of microseconds), picked so a
-     real regression, not noise, fails them. **`goals/budgets.toml` is a protected file: a human adds
-     the numbers if they are accepted.** Until then the benchmark reports and nothing enforces.
+   - **Budgets: `load` 2 µs, `apply` 2 µs, publish 1000 µs (1000 keys).** One frame at 60 Hz is
+     16.7 ms, so a `load` of 2 µs is 0.01 percent of it; `apply` at 3000 reports per second and 2 µs
+     is 0.6 percent of one core; a publish of 1000 µs at 20 Hz is 2 percent of a core, on the writer
+     thread (readers never wait for it). The first two are round numbers above what the benchmark
+     measures (`load` p99 0.5 to 0.75 µs; `apply` mean 1.0 to 1.6 µs, p99 4 to 6 µs). **The publish
+     number changed from 500 µs once measured:** the first draft expected tens of microseconds, but
+     a tick that publishes (which looks at every key, then builds the snapshot's map) has a median of
+     230 to 250 µs and a p99 of 450 to 850 µs in three 20-second runs on a shared 2-core x86 machine,
+     about 250 ns per key, which looks like pointer chasing through cold memory. A Raspberry Pi will
+     be slower and I have no Pi numbers. I tried keeping the published map and updating only the keys
+     that changed: no measurable gain. If the publish must get faster, the next step is a persistent
+     map (a dependency and an ADR). The numbers are in the `goals/budgets.toml` pull request (#136);
+     until it merges the benchmark reports and nothing enforces.
    - Recommendation: as chosen. If wrong: each is a named constant or a configuration value.
 8. **`arc-swap` is not used; the cell is the std lock in a wrapper** (ADR-0027). If the benchmark
    misses its budget the wrapper's body changes under its own ADR.
+
+9. **Criterion 11 changed while implementing.** The first wording said a silent single source returns its
+   old value as `Stale` from `get`. The code returns `None` and keeps the reading in `sources()` marked
+   `Stale`. Alternative: `get` returns the stale value. Trade-off: criterion 10 says a key with no usable
+   source has no value, and a reader that calls `get` and shows what it finds would show an old number;
+   with `None` the reader must go to `sources()` to see the old one, which is a deliberate step. One gap
+   remains: between the timeout and the next tick (at most one publish interval) `get` still returns the
+   old value with `Stale`, because the snapshot predates the decision; the freshness field is right
+   throughout. Recommendation: as implemented. If wrong: `get` falls back to the last reading when
+   nothing is selected.
+10. **Things the implementation added that the spec did not name.** (a) `Path` accepts ASCII letters, digits,
+    `_` and `-` in non-empty segments separated by dots. Signal K allows other characters in some places
+    (an AIS target's identifier is in the context, not the path); the paths I know of are dotted words and
+    digits (array indexes), which this accepts, but I have not checked it against the full
+    specification. Widening it later is compatible, narrowing it is not. (b)
+    `Context::Other` holds `Arc<str>`, not `String`, so keys clone without copying text. (c)
+    `ChangeReason` has four values: `Timeout`, `NoValidData`, `Failback` and `Selected` (a first
+    selection, or a selection after there was none). (d) `SourceHealth`, `SourceReading` and
+    `Store::ignored()` (the count of reports and ticks ignored). (e) `Config` and `PathConfig` builders
+    for the publish interval, default timeout, default failback time, per-path timeout, priority and
+    failback, and the future-time limit (Decision 11). A report from a source that is new to a key is
+    accepted whatever other sources sent; only a report older than the same source's previous one is
+    ignored. Recommendation: as implemented. If wrong: all are additive except (a), which is costly to
+    narrow.
+11. **Times from the future.** A report whose time is more than 10 seconds after the store's latest tick
+    is ignored and counted, and a value received more than 10 seconds after a reader's `now` is never
+    fresh and never selected. Without this, one corrupted timestamp (recordings with faults, #123 and
+    #124, will have them) would make a dead source look fresh for ever, because staleness saturates at
+    zero age, and would make every later report from that source count as older and be ignored.
+    Alternative: trust the time. Trade-off: 10 s is long enough for a clock that is behind its ticks
+    (a replay that jumps) and short enough to catch a wild value; it is configurable
+    (`Config::with_max_future`). Before the first tick there is nothing to compare with, so such a
+    report is kept, but it is never fresh or selected. Recommendation: as implemented. If wrong: the
+    limit is a configuration value. The property test and the fuzz target use times over the whole
+    range of `u64`.
+12. **A gap restarts the failback time.** A source that is silent for longer than the timeout, or says it
+    has no valid data, is no longer "continuously usable" even if no tick saw the gap (which can happen
+    if the owner stops ticking). Recommendation: as implemented. If wrong: the failback comes early
+    after a pause in ticking; tested.
+13. **Readers cannot publish, and the lint is only as strong as review.** `SnapshotCell::store` is visible
+    to the store module only; readers get a clone that can `load`. `clippy.toml` forbids
+    `RwLock::read`, `write`, `try_read`, `try_write`, `Mutex::lock`, `try_lock`, `Instant::now`,
+    `SystemTime::now` and their `elapsed` forms in this crate, and the two methods that take the lock,
+    `SystemClock` and the benchmark carry an `allow`. Anyone can add another `allow`; review catches it.
+    The store module also denies indexing (`clippy::indexing_slicing`), so criterion 17's "no panic"
+    does not depend on the length of two vectors staying equal.
+14. **Growth is unbounded.** Keys, sources and undrained events are never dropped. Deferred: #139. The
+    only producer today is one vessel's NMEA 0183 input, which has a few dozen keys.
+15. **No red commit.** I wrote the tests and the code together, so the branch has no commit where the tests
+    fail. Two tests failed on their first run, which is how the event-order and test-time bugs were
+    found. If you want the red state recorded, say so.
 
 ## Sources
 
@@ -229,8 +291,12 @@ In `crates/navcore/src/store/tests.rs`, `crates/navcore/tests/` for threads, and
 | 14 | `store::tests::sequence_numbers_never_go_down` | unit |
 | 15 | `crates/navcore/tests/snapshot_threads.rs::readers_see_whole_snapshots`, `::a_held_snapshot_blocks_nothing` | integration |
 | 16 | `store::cell::tests::poisoned_threads_do_not_stop_the_cell`; the clippy rule | unit / lint |
-| 17 | `store::tests::never_panics_on_any_sequence`, the fuzz target `crates/navcore/fuzz` (ADR-0023) | property / fuzz |
-| 18 | `crates/navcore/benches/store.rs` | benchmark |
+| 17 | `store::tests::never_panics_on_any_sequence` (times over the whole range of `u64`, and nothing stale shown as live after every publish), `store::tests::a_time_from_the_future_is_ignored_or_never_fresh`, `store::tests::time_going_backwards_is_ignored_and_counted`, `store::tests::a_report_at_the_same_instant_is_applied`, the fuzz target `crates/navcore/fuzz` (ADR-0023) | property / unit / fuzz |
+| 18 | `crates/navcore/benches/store.rs` (`cargo bench -p navcore --bench store -- 20`; `stress` for tight-loop readers) | benchmark |
+
+Also tested, from the Decisions: `store::tests::paths_are_checked`, `names_are_kept`, `snapshot_size`, `clocks`,
+`zero_timeout_is_rejected`, `default_failback_is_configurable`, `flapping_source_never_switches`,
+`a_gap_between_ticks_restarts_the_failback_time`, `a_better_source_that_arrives_later_waits_for_the_failback_time`.
 
 ## Out of scope
 
@@ -243,3 +309,4 @@ Each is a deferred item of #69, one spec per item; none is dropped.
 - The update stream for full-rate consumers: #126. Cautions from store events: #127. Raw, calibrated and
   derived values and sensor geometry: #128.
 - Persistence: the store is in memory; the history store is ADR-0016.
+- Evicting silent keys and sources, capping growth and bounding the event queue: #139.

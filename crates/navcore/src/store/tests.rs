@@ -181,36 +181,47 @@ fn zero_timeout_is_rejected() {
 #[derive(Debug, Clone)]
 enum Step {
     Apply {
-        at_ms: u64,
+        at: u64,
         key: usize,
         source: usize,
         report: Option<f64>,
     },
     Tick {
-        at_ms: u64,
+        at: u64,
     },
+}
+
+/// Times in nanoseconds: mostly a 30 s session, sometimes anything at all, so corrupted and
+/// out-of-order timestamps are exercised (criterion 17).
+fn time_strategy() -> impl Strategy<Value = u64> {
+    prop_oneof![
+        8 => (0u64..30_000).prop_map(|millis| millis * 1_000_000),
+        1 => any::<u64>(),
+    ]
 }
 
 fn step_strategy() -> impl Strategy<Value = Step> {
     prop_oneof![
         (
-            0u64..30_000,
+            time_strategy(),
             0usize..3,
             0usize..3,
             prop::option::of(-1.0e6f64..1.0e6)
         )
-            .prop_map(|(at_ms, key, source, report)| Step::Apply {
-                at_ms,
+            .prop_map(|(at, key, source, report)| Step::Apply {
+                at,
                 key,
                 source,
                 report
             }),
-        (0u64..30_000).prop_map(|at_ms| Step::Tick { at_ms }),
+        time_strategy().prop_map(|at| Step::Tick { at }),
     ]
 }
 
 /// Runs a script and returns everything observable: the events, every published sequence number,
-/// the final readings of every key and the ignored count.
+/// the final readings of every key and the ignored count. After every tick that publishes it also
+/// checks that nothing stale is shown as live: a key that has a value has a selected source whose
+/// health is good and whose reading is fresh at the tick's time.
 fn run(steps: &[Step]) -> (Vec<SourceChanged>, Vec<u64>, Vec<Vec<SourceReading>>, u64) {
     let keys = [key("a.b"), key("a.c"), key("d.e")];
     let sources = [source("A"), source("B"), source("C")];
@@ -220,17 +231,34 @@ fn run(steps: &[Step]) -> (Vec<SourceChanged>, Vec<u64>, Vec<Vec<SourceReading>>
     for step in steps {
         match step {
             Step::Apply {
-                at_ms,
+                at,
                 key,
                 source,
                 report,
             } => {
                 let report = report.map_or(Report::NoValidData, number);
-                store.apply(ms(*at_ms), &keys[*key], &sources[*source], report);
+                store.apply(
+                    Monotonic::from_nanos(*at),
+                    &keys[*key],
+                    &sources[*source],
+                    report,
+                );
             }
-            Step::Tick { at_ms } => {
-                if store.tick(ms(*at_ms)) {
+            Step::Tick { at } => {
+                let now = Monotonic::from_nanos(*at);
+                if store.tick(now) {
                     sequences.push(snapshot(&store).sequence());
+                    let held = snapshot(&store);
+                    for key in &keys {
+                        if let Some(reading) = held.get(key, now) {
+                            assert_eq!(reading.freshness, Freshness::Fresh, "{key:?} at {now:?}");
+                            let all = held.sources(key, now);
+                            let chosen =
+                                all.iter().find(|s| s.selected).expect("a selected source");
+                            assert_eq!(chosen.health, SourceHealth::Good);
+                            assert_eq!(chosen.source, reading.source);
+                        }
+                    }
                 }
                 events.extend(store.drain_events());
             }
@@ -248,20 +276,103 @@ proptest! {
         prop_assert_eq!(run(&steps), run(&steps));
     }
 
-    // Criterion 17: no sequence of reports, ticks and reads panics, whatever the times, and the
-    // sequence numbers that were published only go up.
+    // Criterion 17: no sequence of reports, ticks and reads panics, whatever the times (including
+    // times at the ends of the range), the sequence numbers that were published only go up, and
+    // `run` checks after every publish that no stale value is shown as live (criterion 3).
     #[test]
     fn never_panics_on_any_sequence(steps in prop::collection::vec(step_strategy(), 0..80)) {
-        let (_, sequences, readings, _) = run(&steps);
+        let (_, sequences, _, _) = run(&steps);
         prop_assert!(sequences.windows(2).all(|pair| pair[0] < pair[1]));
-        for key_readings in readings {
-            for reading in key_readings {
-                if let Some(reading) = reading.reading {
-                    prop_assert!(reading.age <= Duration::from_secs(40) + Duration::from_millis(30_001));
-                }
-            }
-        }
     }
+}
+
+// Criterion 17: a time far ahead of the store's clock keeps nothing alive.
+#[test]
+fn a_time_from_the_future_is_ignored_or_never_fresh() {
+    let far = Monotonic::from_nanos(u64::MAX);
+    // After the first tick a report far ahead of it is ignored and counted.
+    let mut store = Store::new(Config::new());
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    store.apply(far, &sog(), &source("A"), number(9.0));
+    assert_eq!(store.ignored(), 1);
+    store.apply(secs(2), &sog(), &source("A"), number(2.0));
+    assert_eq!(store.ignored(), 1, "the source is not deaf afterwards");
+    // A report within the allowed distance is accepted.
+    store.apply(secs(11), &sog(), &source("A"), number(3.0));
+    assert_eq!(store.ignored(), 1);
+    // Before any tick there is nothing to compare with, so the report is kept; but a reader never
+    // sees it as fresh, and the source is never selected, so a bad clock does not keep it alive.
+    let mut store = Store::new(Config::new());
+    store.apply(far, &sog(), &source("A"), number(9.0));
+    store.tick(secs(100));
+    let held = snapshot(&store);
+    assert_eq!(held.get(&sog(), secs(100)), None);
+    let all = held.sources(&sog(), secs(100));
+    let only = all[0].reading.as_ref().expect("the reading is listed");
+    assert_eq!(only.freshness, Freshness::Stale);
+    // The distance is configurable, and zero means no report may be ahead of the latest tick.
+    let mut store = Store::new(Config::new().with_max_future(Duration::ZERO));
+    store.tick(secs(5));
+    store.apply(secs(6), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.ignored(), 1);
+    store.apply(secs(5), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.ignored(), 1);
+}
+
+// Decision 5: a source that was silent for longer than the timeout is not "continuously usable"
+// just because no tick saw the gap.
+#[test]
+fn a_gap_between_ticks_restarts_the_failback_time() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    store.apply(secs(0), &sog(), &source("A"), Report::NoValidData);
+    store.apply(secs(0), &sog(), &source("B"), number(2.0));
+    store.tick(secs(0));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    // A comes back, and is seen usable once at 0.3 s; then no tick runs for 8.7 s.
+    store.apply(ms(200), &sog(), &source("A"), number(1.0));
+    store.tick(ms(300));
+    let _ = store.drain_events();
+    for second in 9..=13 {
+        store.apply(secs(second), &sog(), &source("A"), number(1.0));
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        tick_through(&mut store, second * 1000 + 100, second * 1000 + 900);
+        assert!(store.drain_events().is_empty(), "at {second} s");
+    }
+    store.apply(secs(14), &sog(), &source("A"), number(1.0));
+    store.apply(secs(14), &sog(), &source("B"), number(2.0));
+    tick_through(&mut store, 14_000, 14_900);
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(
+        (events[0].reason, events[0].at),
+        (ChangeReason::Failback, ms(14_100))
+    );
+}
+
+// A source that appears later, and is better, takes over only after the failback time; one that is
+// not on the list never does.
+#[test]
+fn a_better_source_that_arrives_later_waits_for_the_failback_time() {
+    let mut store = store_with_priority(&sog(), &["A", "B"]);
+    for second in 0..=9 {
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        store.apply(secs(second), &sog(), &source("Z"), number(3.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let _ = store.drain_events();
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("B")));
+    for second in 10..=15 {
+        store.apply(secs(second), &sog(), &source("A"), number(1.0));
+        store.apply(secs(second), &sog(), &source("B"), number(2.0));
+        store.apply(secs(second), &sog(), &source("Z"), number(3.0));
+        tick_through(&mut store, second * 1000, second * 1000 + 900);
+    }
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].to, Some(source("A")));
+    assert_eq!(events[0].reason, ChangeReason::Failback);
+    assert_eq!(events[0].at, secs(15));
 }
 
 // Criterion 6.
@@ -444,8 +555,8 @@ fn no_usable_source_means_no_value() {
     let held = snapshot(&store);
     assert_eq!(held.get(&sog(), secs(9)), None);
     assert_eq!(held.selected(&sog()), None);
-    // Exactly one event says so, with `to: None`: B was selected after A's timeout... or A until it
-    // failed; either way the last change ends with no source.
+    // The change to "no source" is one event, with `to: None`. Which source was selected before it
+    // does not matter here: A timed out, or B said it has no data, whichever the tick found first.
     let events = store.drain_events();
     let last = events.last().expect("an event");
     assert_eq!(last.to, None);

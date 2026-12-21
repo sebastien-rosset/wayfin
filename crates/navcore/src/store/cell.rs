@@ -15,10 +15,10 @@ pub struct SnapshotCell {
     inner: Arc<RwLock<Arc<Snapshot>>>,
 }
 
-// The only module that may take the lock (clippy.toml forbids `RwLock::read` and `write` elsewhere
-// in this crate). A poisoned lock is recovered: the value inside is a whole `Arc`, so a panic in
-// another thread cannot leave it half written.
-#[allow(clippy::disallowed_methods)]
+// The only module that may take the lock (clippy.toml forbids the lock calls elsewhere in this
+// crate, `try_` forms included). A poisoned lock is recovered: the value inside is a whole `Arc`,
+// so a panic in another thread cannot leave it half written. The allow is on the two methods that
+// take the lock, not on the impl, so a method added here is checked.
 impl SnapshotCell {
     /// A cell holding `initial`.
     pub fn new(initial: Arc<Snapshot>) -> Self {
@@ -28,14 +28,17 @@ impl SnapshotCell {
     }
 
     /// The latest snapshot: one pointer copy under the lock.
+    #[allow(clippy::disallowed_methods)]
     pub fn load(&self) -> Arc<Snapshot> {
         let guard = self.inner.read().unwrap_or_else(PoisonError::into_inner);
         Arc::clone(&guard)
     }
 
     /// Publishes a snapshot: one pointer swap under the lock. The old snapshot is dropped after the
-    /// lock is released, so a large snapshot never frees memory while readers wait.
-    pub fn store(&self, snapshot: Arc<Snapshot>) {
+    /// lock is released, so a large snapshot never frees memory while readers wait. Only the store
+    /// publishes: readers hold a clone of the cell and can call `load` and nothing else.
+    #[allow(clippy::disallowed_methods)]
+    pub(super) fn store(&self, snapshot: Arc<Snapshot>) {
         let old = {
             let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
             std::mem::replace(&mut *guard, snapshot)
