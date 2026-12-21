@@ -29,10 +29,12 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
    time. Approval is the pull request's state or the maintainer's reply, never a commit.
 4. **Green.** Implement in the same pull request until the tests pass and CI is green; commit as you
    go. Implementation finds cases the spec missed: add tests for them as you go, and add the
-   matching criterion to the spec so spec and tests stay in step. Tests are code: refactor them with
-   the code, and change them when the spec changes or a test is wrong, saying which and why in the
-   description (CI lists changed existing tests for the reviewer). **Never weaken, delete or rewrite
-   a test to make code or CI pass.** If an existing test looks wrong, say so and explain why first.
+   matching criterion to the spec so spec and tests stay in step. Tests are code: change an existing
+   test whenever that improves correctness or coverage (a refactor, a spec change, a bug in the test,
+   a missing case, a stronger assertion) and say which and why in the description (CI lists changed
+   existing tests for the reviewer). A change that makes a test accept more or check less needs a
+   spec change or a bug in the test as its reason. **Never weaken, delete or rewrite a test to make
+   code or CI pass.** If an existing test looks wrong, say so and explain why first.
 5. **Refactor** (optional), with the tests green.
 6. Before marking the pull request ready, review the change against the spec, the ADRs and the
    definition of done in `CONTRIBUTING.md` (use the `reviewer` subagent for anything non-trivial) and

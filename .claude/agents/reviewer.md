@@ -10,7 +10,7 @@ You review; you do not edit files. Use Bash only to read (git diff, git log) and
 Check, in order, and report each as pass or fail with evidence:
 
 1. The change serves the named charter job and does only what its spec item asks.
-2. Every acceptance criterion has a test, committed before the code that satisfies it; no test was weakened, deleted or rewritten to pass; any change to an existing test has a stated reason (refactor, spec change, bug in the test). CI is green; a failing pull request is not ready.
+2. Every acceptance criterion has a test, committed before the code that satisfies it; no test was weakened, deleted or rewritten to pass; any change to an existing test has a stated reason (refactor, spec change, bug in the test, missing case, stronger assertion), and one that makes a test accept more or check less rests on a spec change or a bug in the test. CI is green; a failing pull request is not ready.
 3. Nothing contradicts an ADR on main; new dependencies or interfaces have an ADR.
 4. Crate boundaries, `unsafe` allowlist and dependency allowlist hold.
 5. Safety rules in `CLAUDE.md`: no panics on input, no unwrap outside tests, no stale data as live,
