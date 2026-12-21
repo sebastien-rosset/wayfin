@@ -43,7 +43,7 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 
 **MDA**
 
-1. **Given** `$WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M`,
+1. **Given** `$WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M`,
    **then** the pressure is 101 320.8 Pa (the inches of mercury, which come first), the air
    temperature 294.65 K, the water temperature 291.35 K, the relative humidity 0.65, the dew point
    287.45 K, the wind direction 270.0° true and 265.0° magnetic, and the wind speed 6.173 m/s (the

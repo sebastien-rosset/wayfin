@@ -33,7 +33,7 @@ const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 const GSA_SYSTEM: &str = "GNGSA,A,3,65,66,67,81,,,,,,,,,1.5,0.9,1.2,2";
 const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
 const OSD: &str = "IIOSD,274.1,A,270.5,W,5.5,W,090.0,0.8,N";
-const MDA: &str = "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M";
+const MDA: &str = "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M";
 const MTA: &str = "WIMTA,21.5,C";
 const VWT: &str = "IIVWT,75.0,R,1.0,N,0.51,M,1.85,K";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
@@ -140,8 +140,8 @@ const GST_FIELDS: [&str; 8] = [
 ];
 const OSD_FIELDS: [&str; 9] = ["274.1", "A", "270.5", "W", "5.5", "W", "090.0", "0.8", "N"];
 const MDA_FIELDS: [&str; 20] = [
-    "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65.0", "", "14.3", "C", "270.0", "T",
-    "265.0", "M", "12.0", "N", "6.2", "M",
+    "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65", "", "14.3", "C", "270", "T", "265",
+    "M", "12.0", "N", "6.2", "M",
 ];
 const MTA_FIELDS: [&str; 2] = ["21.5", "C"];
 const VWT_FIELDS: [&str; 8] = ["75.0", "R", "1.0", "N", "0.51", "M", "1.85", "K"];
@@ -2034,47 +2034,47 @@ static CORPUS: &[Example] = &[
     ex(
         "MDA",
         Absent("pressure"),
-        "WIMDA,,I,,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,,I,,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("air_temperature"),
-        "WIMDA,29.92,I,1.013,B,,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.013,B,,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("water_temperature"),
-        "WIMDA,29.92,I,1.013,B,21.5,C,,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.013,B,21.5,C,,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("relative_humidity"),
-        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,,,14.3,C,270,T,265,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("dew_point"),
-        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,,C,270.0,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,,C,270,T,265,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("wind_direction_true"),
-        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,14.3,C,,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,,T,265,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("wind_direction_magnetic"),
-        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,,M,12.0,N,6.2,M",
     ),
     ex(
         "MDA",
         Absent("wind_speed"),
-        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,,N,,M",
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,,N,,M",
     ),
     ex(
         "MDA",
         Rejected(ParseError::InconsistentPressure),
-        "WIMDA,29.92,I,1.100,B,21.5,C,18.2,C,65.0,,14.3,C,270.0,T,265.0,M,12.0,N,6.2,M",
+        "WIMDA,29.92,I,1.100,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
     ),
     ex("MTA", Valid, MTA),
     ex("MTA", Absent("temperature"), "WIMTA,,C"),
@@ -5267,13 +5267,15 @@ fn mda_unit_letters() {
 // MDA: criterion 4
 #[test]
 fn mda_temperatures() {
-    for index in [4, 6, 10] {
+    // Index, and the value that field fills.
+    let pick: [(usize, fn(&Mda) -> Option<f64>); 3] = [
+        (4, |m| m.air_temperature),
+        (6, |m| m.water_temperature),
+        (10, |m| m.dew_point),
+    ];
+    for (index, value) in pick {
         assert_close(
-            mda_ok(&[(index, "-273.15")])
-                .air_temperature
-                .or(mda_ok(&[(index, "-273.15")]).water_temperature)
-                .or(mda_ok(&[(index, "-273.15")]).dew_point)
-                .expect("absolute zero"),
+            value(&mda_ok(&[(index, "-273.15")])).expect("absolute zero"),
             0.0,
             1e-9,
             "0 K",
