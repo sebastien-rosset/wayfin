@@ -33,4 +33,5 @@ Which entries in `goals/budgets.toml` apply, and any extra limits for this featu
 
 ## Out of scope
 
-What this spec deliberately does not cover.
+What this spec deliberately does not cover. Each item links to a GitHub issue (label `deferred`);
+nothing is dropped silently. If the goal is broad coverage, say so and link the tracking issue.

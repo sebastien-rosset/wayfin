@@ -22,6 +22,7 @@ Before pushing, run `mise run check` (see the README for setup).
 - [ ] Visual diffs approved by the designer; every designed state built (UI changes)
 - [ ] Accessibility checks pass (UI changes)
 - [ ] Decision records followed, or a new one accepted
+- [ ] Work deferred or found along the way is a GitHub issue (label `deferred`), linked from the spec's "Out of scope"
 - [ ] User-facing docs updated; feature flag removed when the feature is complete
 
 ## Sign-off (DCO)
