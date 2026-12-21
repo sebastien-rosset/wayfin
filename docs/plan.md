@@ -422,7 +422,7 @@ All sensor data flows into one typed, timestamped store. Every consumer (rendere
 | Source | Transport | Implementation |
 | --- | --- | --- |
 | NMEA 0183 | Serial, TCP, UDP | Async readers; checksum and plausibility filters; automatic baud-rate detection on serial ports |
-| NMEA 2000 | SocketCAN on Linux; Actisense, Yacht Devices and iKonvert gateways | PGN decoding from the canboat database (licence to confirm); fast-packet reassembly |
+| NMEA 2000 | SocketCAN on Linux; Actisense, Yacht Devices and iKonvert gateways | PGN decoding from the canboat database, vendored at a pinned release and turned into Rust tables by a script (ADR-0026); fast-packet reassembly |
 | Signal K | WebSocket deltas, REST | Client by default (v1 stream and v2 APIs) with mDNS discovery; the engine also serves v2 Course and Resources endpoints |
 | AIS | Any of the above | Full message-type decoding; class A/B, AtoN, SART, MOB and EPIRB handling |
 | Internal GNSS | Platform location APIs on Android and iOS | Lower priority than boat sensors unless they go stale |
@@ -818,7 +818,7 @@ The biggest risk is S-52 fidelity, not the code stack: a modern UI on an inaccur
 - [ ] Plugin WIT interface v0: sensor, waypoint, layer and panel worlds
 - [ ] Compiled chart store format and versioning
 - [ ] Hardware floor: confirm dropping Pi 3 and 32-bit ARM
-- [ ] Canboat PGN database licence for NMEA 2000 decoding
+- [x] Canboat PGN database licence for NMEA 2000 decoding: Apache-2.0 repository, residual copyright question open (ADR-0026)
 - [ ] Environment store chunk layout and supported weather models
 - [ ] Expression language for derived values and alarm rules (CEL or alternative)
 - [ ] Dashboard layout document schema, shared with plugin widget definitions
