@@ -11,7 +11,7 @@ repository = "https://github.com/sebastien-rosset/wayfin"
 publish = false
 
 # Internal crates. External dependencies must be listed in tools/allowed-deps.txt
-# and justified by an accepted decision record (see adr/).
+# and justified by a decision record (see adr/).
 [workspace.dependencies]
 engine-api = { path = "crates/engine-api" }
 geodesy = { path = "crates/geodesy" }

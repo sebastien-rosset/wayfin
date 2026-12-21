@@ -1,6 +1,5 @@
 # ADR-0005: Plugin interface
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

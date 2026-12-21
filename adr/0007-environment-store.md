@@ -1,6 +1,5 @@
 # ADR-0007: Environment store and time model
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

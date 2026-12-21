@@ -1,6 +1,5 @@
 # ADR-0023: Fuzzing and benchmark tooling
 
-- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Decider:** product owner
 
