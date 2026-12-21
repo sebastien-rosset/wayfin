@@ -2589,6 +2589,16 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Mta(m), "temperature") => m.temperature.is_none(),
         (Sentence::Vwt(v), "angle") => v.angle.is_none(),
         (Sentence::Vwt(v), "speed") => v.speed.is_none(),
+        (Sentence::Bww(b), "bearing_true") => b.bearing_true.is_none(),
+        (Sentence::Bww(b), "bearing_magnetic") => b.bearing_magnetic.is_none(),
+        (Sentence::Bww(b), "destination") => b.destination.is_none(),
+        (Sentence::Bww(b), "origin") => b.origin.is_none(),
+        (Sentence::Wnc(w), "distance") => w.distance.is_none(),
+        (Sentence::Wnc(w), "destination") => w.destination.is_none(),
+        (Sentence::Wnc(w), "origin") => w.origin.is_none(),
+        (Sentence::Vdr(v), "set_true") => v.set_true.is_none(),
+        (Sentence::Vdr(v), "set_magnetic") => v.set_magnetic.is_none(),
+        (Sentence::Vdr(v), "drift") => v.drift.is_none(),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
