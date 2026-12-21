@@ -14,7 +14,7 @@ mutation_score = importlib.util.module_from_spec(SPEC)
 sys.modules["mutation_score"] = mutation_score
 SPEC.loader.exec_module(mutation_score)
 
-BUDGETS = {"testing": {"mutation_score_min_core": 0.70, "mutation_score_min": {"ingest": 0.85}}}
+BUDGETS = {"testing": {"mutation_score_min": {"default": 0.70, "ingest": 0.85}}}
 
 
 def outcome(package: str, summary: str, name: str = "m") -> dict:
@@ -53,11 +53,31 @@ class ThresholdTests(unittest.TestCase):
         self.assertEqual(mutation_score.threshold(BUDGETS, "route"), 0.70)
 
     def test_the_default_alone_is_enough(self):
-        self.assertEqual(mutation_score.threshold({"testing": {"mutation_score_min_core": 0.7}}, "ingest"), 0.7)
+        budgets = {"testing": {"mutation_score_min": {"default": 0.7}}}
+        self.assertEqual(mutation_score.threshold(budgets, "ingest"), 0.7)
 
-    def test_the_real_budgets_file_has_the_default(self):
+    def test_a_package_added_later_gets_the_default(self):
+        self.assertEqual(mutation_score.threshold(BUDGETS, "a-crate-that-does-not-exist-yet"), 0.70)
+
+    def test_no_default_is_an_error_even_for_a_package_with_an_entry_missing(self):
+        for budgets in ({}, {"testing": {}}, {"testing": {"mutation_score_min": {"ingest": 0.85}}}):
+            with self.assertRaises(ValueError):
+                mutation_score.threshold(budgets, "route")
+
+    def test_a_package_entry_does_not_need_a_default(self):
+        budgets = {"testing": {"mutation_score_min": {"ingest": 0.85}}}
+        self.assertEqual(mutation_score.threshold(budgets, "ingest"), 0.85)
+
+    def test_the_real_budgets_file_has_a_default_and_it_is_a_fraction(self):
         budgets = tomllib.loads(mutation_score.BUDGETS.read_text(encoding="utf-8"))
-        self.assertGreater(mutation_score.threshold(budgets, "any-crate"), 0)
+        default = budgets["testing"]["mutation_score_min"]["default"]
+        self.assertTrue(0 < default <= 1)
+        self.assertEqual(mutation_score.threshold(budgets, "any-crate"), default)
+
+    def test_every_entry_in_the_real_budgets_file_is_a_fraction(self):
+        budgets = tomllib.loads(mutation_score.BUDGETS.read_text(encoding="utf-8"))
+        for package, value in budgets["testing"]["mutation_score_min"].items():
+            self.assertTrue(0 < value <= 1, package)
 
 
 class ReportTests(unittest.TestCase):
