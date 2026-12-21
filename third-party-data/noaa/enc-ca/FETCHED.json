@@ -1,0 +1,1267 @@
+{
+  "id": "noaa-enc-ca",
+  "fetched_utc": "2026-12-21T03:37:17Z",
+  "catalogue": "https://www.charts.noaa.gov/ENCs/CA_ENCProdCat_19115.xml",
+  "cells": [
+    {
+      "name": "US1GLBCD",
+      "url": "https://www.charts.noaa.gov/ENCs/US1GLBCD.zip",
+      "issued": "2026-11-18",
+      "edition": "1.4",
+      "bbox": [
+        -134.4,
+        15.0,
+        -116.3333334,
+        38.4
+      ],
+      "bytes": 710040,
+      "sha256": "0a7f0df0af3d2ce290dbc13b72ae09a6f3f5154bb80ffcc1dc9f6f2cbe4c5169",
+      "last_modified": "Sat, 19 Dec 2026 05:52:03 GMT"
+    },
+    {
+      "name": "US2PACUY",
+      "url": "https://www.charts.noaa.gov/ENCs/US2PACUY.zip",
+      "issued": "2026-10-07",
+      "edition": "1.5",
+      "bbox": [
+        -124.8,
+        33.6,
+        -120.0,
+        38.4
+      ],
+      "bytes": 345014,
+      "sha256": "ba602993e12e6d825fc106be64b503b1b6663510d01e359292b1b87f64e1179a",
+      "last_modified": "Sat, 19 Dec 2026 05:51:44 GMT"
+    },
+    {
+      "name": "US3CA1GE",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1GE.zip",
+      "issued": "2026-11-12",
+      "edition": "1.2",
+      "bbox": [
+        -123.6,
+        37.2,
+        -122.4,
+        38.4
+      ],
+      "bytes": 577184,
+      "sha256": "0e809d5b086d9e6c1acf3283589675aab4eab2d9276abd442669178d11e702fc",
+      "last_modified": "Sat, 19 Dec 2026 05:51:16 GMT"
+    },
+    {
+      "name": "US3CA1GF",
+      "url": "https://www.charts.noaa.gov/ENCs/US3CA1GF.zip",
+      "issued": "2026-08-11",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        37.2,
+        -121.2,
+        38.4
+      ],
+      "bytes": 118480,
+      "sha256": "2bf043215edda079b04da8c47e45ae7253f6292401e1cc8b3cc3379e5bd01b2b",
+      "last_modified": "Sat, 19 Dec 2026 05:51:16 GMT"
+    },
+    {
+      "name": "US4CA1AH",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1AH.zip",
+      "issued": "2026-01-16",
+      "edition": "1.0",
+      "bbox": [
+        -123.3,
+        37.2,
+        -123.0,
+        37.5
+      ],
+      "bytes": 14665,
+      "sha256": "b86f7394ea3e163de102908dba779d71d9c78af286ee615fea6421ecf49790d4",
+      "last_modified": "Sat, 19 Dec 2026 05:48:19 GMT"
+    },
+    {
+      "name": "US4CA1AI",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1AI.zip",
+      "issued": "2026-01-16",
+      "edition": "1.0",
+      "bbox": [
+        -123.0,
+        37.2,
+        -122.7,
+        37.5
+      ],
+      "bytes": 24657,
+      "sha256": "1efc5fbd1f27e055adf9bc29d961231efebded4a45bbe6f1154cb9fdb51f352e",
+      "last_modified": "Sat, 19 Dec 2026 05:48:19 GMT"
+    },
+    {
+      "name": "US4CA1AJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1AJ.zip",
+      "issued": "2026-01-16",
+      "edition": "1.0",
+      "bbox": [
+        -122.7,
+        37.2,
+        -122.4,
+        37.5
+      ],
+      "bytes": 107326,
+      "sha256": "0fe1796762ce195fd0afc44f55df6e64ed2b67c0c071a20a44cca11720edaec2",
+      "last_modified": "Sat, 19 Dec 2026 05:48:18 GMT"
+    },
+    {
+      "name": "US4CA1AK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1AK.zip",
+      "issued": "2026-06-15",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        37.2,
+        -122.1,
+        37.5
+      ],
+      "bytes": 75808,
+      "sha256": "542871590aa729acb3a49c39b86403f56d9f03f5266e0f20e52779c56a30bccd",
+      "last_modified": "Sat, 19 Dec 2026 05:48:18 GMT"
+    },
+    {
+      "name": "US4CA1AL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA1AL.zip",
+      "issued": "2026-06-15",
+      "edition": "1.0",
+      "bbox": [
+        -122.1,
+        37.2,
+        -121.8,
+        37.5
+      ],
+      "bytes": 120739,
+      "sha256": "df46429b90c425a9f47c5a8f721537ca4b4b88313da44cecca412d28c5a2b5c5",
+      "last_modified": "Sat, 19 Dec 2026 05:48:18 GMT"
+    },
+    {
+      "name": "US4CA2BH",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2BH.zip",
+      "issued": "2026-01-16",
+      "edition": "1.0",
+      "bbox": [
+        -123.3,
+        37.5,
+        -123.0,
+        37.8
+      ],
+      "bytes": 72024,
+      "sha256": "c2af0b4ffa7dd6b4af5e8856a44916a5d62dcbabaa57de573f73a11e0a425f98",
+      "last_modified": "Sat, 19 Dec 2026 05:48:06 GMT"
+    },
+    {
+      "name": "US4CA2BI",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2BI.zip",
+      "issued": "2026-01-16",
+      "edition": "1.0",
+      "bbox": [
+        -123.0,
+        37.5,
+        -122.7,
+        37.8
+      ],
+      "bytes": 57502,
+      "sha256": "d3dcdc0b600bd8f0ef1395d48c8c2812511714dd9687bc6144b82438fc7064df",
+      "last_modified": "Sat, 19 Dec 2026 05:48:05 GMT"
+    },
+    {
+      "name": "US4CA2BJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2BJ.zip",
+      "issued": "2026-07-17",
+      "edition": "2.0",
+      "bbox": [
+        -122.7,
+        37.5,
+        -122.4,
+        37.8
+      ],
+      "bytes": 153321,
+      "sha256": "fe8fac4626a72b4f3da1b71719710dab0ce292f2be65541a8b5a33339bf96856",
+      "last_modified": "Sat, 19 Dec 2026 05:48:05 GMT"
+    },
+    {
+      "name": "US4CA2BK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2BK.zip",
+      "issued": "2026-07-21",
+      "edition": "1.1",
+      "bbox": [
+        -122.4,
+        37.5,
+        -122.1,
+        37.8
+      ],
+      "bytes": 1083842,
+      "sha256": "78cf97137dd3ed784eb975ff0daa0b67647e80c4e9222e8f12aeb1d61dae9734",
+      "last_modified": "Sat, 19 Dec 2026 05:48:05 GMT"
+    },
+    {
+      "name": "US4CA2BL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2BL.zip",
+      "issued": "2026-06-15",
+      "edition": "1.0",
+      "bbox": [
+        -122.1,
+        37.5,
+        -121.8,
+        37.8
+      ],
+      "bytes": 38121,
+      "sha256": "20fbda25bd99409712880935fd99b270c0fbf058e5560432fefa0af1fee3dcdb",
+      "last_modified": "Sat, 19 Dec 2026 05:48:05 GMT"
+    },
+    {
+      "name": "US4CA2CH",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2CH.zip",
+      "issued": "2026-01-16",
+      "edition": "1.0",
+      "bbox": [
+        -123.3,
+        37.8,
+        -123.0,
+        38.1
+      ],
+      "bytes": 85629,
+      "sha256": "52a41a7e4c5ed5e8efad53c76d4c6ae360e7dab777aff7bfaf5f554dd472118b",
+      "last_modified": "Sat, 19 Dec 2026 05:48:04 GMT"
+    },
+    {
+      "name": "US4CA2CI",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2CI.zip",
+      "issued": "2026-06-15",
+      "edition": "1.0",
+      "bbox": [
+        -123.0,
+        37.8,
+        -122.7,
+        38.1
+      ],
+      "bytes": 207347,
+      "sha256": "f8474587fae462eb84ef478d30d76f8fd31bb088ca866374f532e7a7890de977",
+      "last_modified": "Sat, 19 Dec 2026 05:48:04 GMT"
+    },
+    {
+      "name": "US4CA2CJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2CJ.zip",
+      "issued": "2026-11-12",
+      "edition": "1.2",
+      "bbox": [
+        -122.7,
+        37.8,
+        -122.4,
+        38.1
+      ],
+      "bytes": 887547,
+      "sha256": "7970278fa8627d00edb05fdaec3f46c3788b34969aab601981310c4a28caf395",
+      "last_modified": "Sat, 19 Dec 2026 05:48:04 GMT"
+    },
+    {
+      "name": "US4CA2CK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2CK.zip",
+      "issued": "2026-10-28",
+      "edition": "1.2",
+      "bbox": [
+        -122.4,
+        37.8,
+        -122.1,
+        38.1
+      ],
+      "bytes": 801757,
+      "sha256": "d6183f87f66e177235bcb4de52ecfef19d9452caacb2529a920ffb542a05aadb",
+      "last_modified": "Sat, 19 Dec 2026 05:48:03 GMT"
+    },
+    {
+      "name": "US4CA2CL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2CL.zip",
+      "issued": "2026-11-12",
+      "edition": "1.1",
+      "bbox": [
+        -122.1,
+        37.8,
+        -121.8,
+        38.1
+      ],
+      "bytes": 723465,
+      "sha256": "aff4abb936229137b37b84cf09a640844dbb4a14df754b2af7dc2de87af4c151",
+      "last_modified": "Sat, 19 Dec 2026 05:48:03 GMT"
+    },
+    {
+      "name": "US4CA2DH",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2DH.zip",
+      "issued": "2026-10-21",
+      "edition": "1.2",
+      "bbox": [
+        -123.3,
+        38.1,
+        -123.0,
+        38.4
+      ],
+      "bytes": 155890,
+      "sha256": "fe7b0b44a4a8c5dbcb727a557c2c347ecd25cf7aedbf0af061675e89485555de",
+      "last_modified": "Sat, 19 Dec 2026 05:48:02 GMT"
+    },
+    {
+      "name": "US4CA2DI",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2DI.zip",
+      "issued": "2026-07-21",
+      "edition": "1.1",
+      "bbox": [
+        -123.0,
+        38.1,
+        -122.7,
+        38.4
+      ],
+      "bytes": 282437,
+      "sha256": "ce67ab536d87c0debdd716c5c1eac20c251b9ef93bce5c08e532b240922c0f45",
+      "last_modified": "Sat, 19 Dec 2026 05:48:02 GMT"
+    },
+    {
+      "name": "US4CA2DJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2DJ.zip",
+      "issued": "2026-07-21",
+      "edition": "1.1",
+      "bbox": [
+        -122.7,
+        38.1,
+        -122.4,
+        38.4
+      ],
+      "bytes": 343334,
+      "sha256": "d27dbc3dbdba39a5d2031a6b666b83784f83feeb2ed86ae99fe511214f9cf39c",
+      "last_modified": "Sat, 19 Dec 2026 05:48:01 GMT"
+    },
+    {
+      "name": "US4CA2DK",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2DK.zip",
+      "issued": "2026-09-29",
+      "edition": "1.2",
+      "bbox": [
+        -122.4,
+        38.1,
+        -122.1,
+        38.4
+      ],
+      "bytes": 345544,
+      "sha256": "75d5e63e9731ae9bc4039630f4e6c3d11477522309b6ed42219dba008aaa41e9",
+      "last_modified": "Sat, 19 Dec 2026 05:48:01 GMT"
+    },
+    {
+      "name": "US4CA2DL",
+      "url": "https://www.charts.noaa.gov/ENCs/US4CA2DL.zip",
+      "issued": "2026-08-20",
+      "edition": "1.1",
+      "bbox": [
+        -122.1,
+        38.1,
+        -121.8,
+        38.4
+      ],
+      "bytes": 484568,
+      "sha256": "e3102b653c80131c828e5eaae045da4b247b0a4711b68f475f4f56fd0c9d2daa",
+      "last_modified": "Sat, 19 Dec 2026 05:48:01 GMT"
+    },
+    {
+      "name": "US5CA11M",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA11M.zip",
+      "issued": "2026-03-10",
+      "edition": "8.0",
+      "bbox": [
+        -123.0260722,
+        37.6832626,
+        -122.987649,
+        37.7099461
+      ],
+      "bytes": 47437,
+      "sha256": "ad1bdfdf00f7310851990c686b8b52667806a8a2843d21a0c711b5ba5046eeab",
+      "last_modified": "Sat, 19 Dec 2026 05:42:05 GMT"
+    },
+    {
+      "name": "US5CA4HA",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4HA.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -123.075,
+        38.025,
+        -123.0,
+        38.1
+      ],
+      "bytes": 25829,
+      "sha256": "173021970279114f7253721f6962b0adc6b053d3dacb4971de35529a5ce17686",
+      "last_modified": "Sat, 19 Dec 2026 05:41:54 GMT"
+    },
+    {
+      "name": "US5CA4HB",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4HB.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -123.0,
+        38.025,
+        -122.925,
+        38.1
+      ],
+      "bytes": 49830,
+      "sha256": "f3c5fe6800a585e4c17832231d93a305a33202cc5f8b2e26506613068261d31d",
+      "last_modified": "Sat, 19 Dec 2026 05:41:54 GMT"
+    },
+    {
+      "name": "US5CA4HC",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4HC.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -122.925,
+        38.025,
+        -122.85,
+        38.1
+      ],
+      "bytes": 29762,
+      "sha256": "e5a180dcb186e5cf0bf91bf98bda44773a8760ec654e78c7683235635926eeed",
+      "last_modified": "Sat, 19 Dec 2026 05:41:54 GMT"
+    },
+    {
+      "name": "US5CA4HD",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4HD.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -122.85,
+        38.025,
+        -122.775,
+        38.1
+      ],
+      "bytes": 26926,
+      "sha256": "9b7f6da6804fc103bcfb410d53ce42f24b56d1c92930ab20832c5d08122f3645",
+      "last_modified": "Sat, 19 Dec 2026 05:41:54 GMT"
+    },
+    {
+      "name": "US5CA4IA",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4IA.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -123.075,
+        38.1,
+        -123.0,
+        38.175
+      ],
+      "bytes": 17716,
+      "sha256": "3a594b13c70f8f8f47b099e11ecd7e88debc56abe227388873c19e86b42ba282",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5CA4IB",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4IB.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -123.0,
+        38.1,
+        -122.925,
+        38.175
+      ],
+      "bytes": 32705,
+      "sha256": "0cc18b196e9d297e6b359c7d7891902138d4e1f6295893d78ff8567e17f5303f",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5CA4IC",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4IC.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -122.925,
+        38.1,
+        -122.85,
+        38.175
+      ],
+      "bytes": 73546,
+      "sha256": "3aa7ea16bd992a02a84ff65facec7f583e91778cd6afb9841de75c829c2227d9",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5CA4ID",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4ID.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -122.85,
+        38.1,
+        -122.775,
+        38.175
+      ],
+      "bytes": 14085,
+      "sha256": "46cfbd87cbef466b8a0d7b73dbadd10f7e557d42a61ef060ad5e78ec7d9dfa14",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5CA4JA",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4JA.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -123.075,
+        38.175,
+        -123.0,
+        38.25
+      ],
+      "bytes": 15702,
+      "sha256": "43b01a42483ea1fafaf2d69faa6b500013047a2f8514d209a2691cf56711ce7f",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5CA4JB",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4JB.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -123.0,
+        38.175,
+        -122.925,
+        38.25
+      ],
+      "bytes": 169678,
+      "sha256": "6b0f9f658846ec82e1d89c15be71ef8c65393ae4e91945f973771481efd61608",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5CA4JC",
+      "url": "https://www.charts.noaa.gov/ENCs/US5CA4JC.zip",
+      "issued": "2025-12-17",
+      "edition": "1.0",
+      "bbox": [
+        -122.925,
+        38.175,
+        -122.85,
+        38.25
+      ],
+      "bytes": 26118,
+      "sha256": "34b98b11ebca8ae8a977a106ba7c54ef4a2bb7bddb2d3d517f83326975d1755d",
+      "last_modified": "Sat, 19 Dec 2026 05:41:53 GMT"
+    },
+    {
+      "name": "US5OAKAF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKAF.zip",
+      "issued": "2026-02-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.55,
+        37.425,
+        -122.475,
+        37.5
+      ],
+      "bytes": 51962,
+      "sha256": "f199ccf929390d22633f4f23e9be601e7668fe9a876b62d38134998b79f7efde",
+      "last_modified": "Sat, 19 Dec 2026 05:34:52 GMT"
+    },
+    {
+      "name": "US5OAKAG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKAG.zip",
+      "issued": "2026-02-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.475,
+        37.425,
+        -122.4,
+        37.5
+      ],
+      "bytes": 47186,
+      "sha256": "e3106feb774a02f155384d1e094038b728ad544c3f8528e3697d35bb32ed6525",
+      "last_modified": "Sat, 19 Dec 2026 05:34:52 GMT"
+    },
+    {
+      "name": "US5OAKAJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKAJ.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.25,
+        37.425,
+        -122.175,
+        37.5
+      ],
+      "bytes": 38046,
+      "sha256": "9fa2d779e0196b5e04646e874dfe7cfe2039bbfabdb4039e3295ce06b86ea5ef",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKBF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKBF.zip",
+      "issued": "2026-02-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.55,
+        37.5,
+        -122.475,
+        37.575
+      ],
+      "bytes": 61026,
+      "sha256": "d10f66762adcbf51b568db5b7fc0a836b002d472948fe70c43cdc1f4e34449f5",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKBG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKBG.zip",
+      "issued": "2026-02-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.475,
+        37.5,
+        -122.4,
+        37.575
+      ],
+      "bytes": 13225,
+      "sha256": "99372607f5695f82daab068dfede3d115521a97ee1f17be46a7937d3ef1221b2",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKBI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKBI.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.5,
+        -122.25,
+        37.575
+      ],
+      "bytes": 68401,
+      "sha256": "d6389f780ddeabc504b2f548e7d91dcead7fffe14e9f9e94081c0b6462a07113",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKBJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKBJ.zip",
+      "issued": "2026-02-25",
+      "edition": "1.1",
+      "bbox": [
+        -122.25,
+        37.5,
+        -122.175,
+        37.575
+      ],
+      "bytes": 351924,
+      "sha256": "9eb9fd844abdd02c89febd007f48d9f7504033903230e39685c1b711745f7c59",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKCH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKCH.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        37.575,
+        -122.325,
+        37.65
+      ],
+      "bytes": 60415,
+      "sha256": "ec1e738f7d6c429cdd8caf12b2d76725595c0f5a3847b34b7991235850190e79",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKCI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKCI.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.575,
+        -122.25,
+        37.65
+      ],
+      "bytes": 70213,
+      "sha256": "fe05fc1a1859c93d060bc02831f0566be19fe959c544bd308a3cf3b91c3157fb",
+      "last_modified": "Sat, 19 Dec 2026 05:34:51 GMT"
+    },
+    {
+      "name": "US5OAKCJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKCJ.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.25,
+        37.575,
+        -122.175,
+        37.65
+      ],
+      "bytes": 33105,
+      "sha256": "a7657fdff312c2e239de32634b90fda62c927fb9e76cacbf79d096a4a614f941",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKDG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKDG.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.475,
+        37.65,
+        -122.4,
+        37.725
+      ],
+      "bytes": 10127,
+      "sha256": "2aac9f54c49e1de5759ae9a64680146886bbc9ec39ecc8c875a191ea3b1b3580",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKDH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKDH.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        37.65,
+        -122.325,
+        37.725
+      ],
+      "bytes": 95064,
+      "sha256": "7b8dced7136d41196f2987ef61c76478cf2af5c3c43e0b2824920712ff07f7fe",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKDI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKDI.zip",
+      "issued": "2025-09-03",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.65,
+        -122.25,
+        37.725
+      ],
+      "bytes": 48635,
+      "sha256": "77a1c323d523ba914debb63a01caf2695731d5b54899796a56801a13ab67dfb1",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKDJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKDJ.zip",
+      "issued": "2025-09-24",
+      "edition": "1.1",
+      "bbox": [
+        -122.25,
+        37.65,
+        -122.175,
+        37.725
+      ],
+      "bytes": 59045,
+      "sha256": "44a0bfce786bcb635b4d091a4a86f74f69ed40007dd1f02bb9407f48d4cdc199",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKED",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKED.zip",
+      "issued": "2026-07-16",
+      "edition": "1.1",
+      "bbox": [
+        -122.7,
+        37.725,
+        -122.625,
+        37.8
+      ],
+      "bytes": 19745,
+      "sha256": "7573f82576745a2fe92b05ec9f9ba24b8e83a81b61e376e79244e9d70a416e1e",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKEE",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKEE.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.625,
+        37.725,
+        -122.55,
+        37.8
+      ],
+      "bytes": 25654,
+      "sha256": "50c5368699cedcc688fbca3cd0d2b43aee433b70c4efa3575658189fc3c47b4c",
+      "last_modified": "Sat, 19 Dec 2026 05:34:50 GMT"
+    },
+    {
+      "name": "US5OAKEF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKEF.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.55,
+        37.725,
+        -122.475,
+        37.8
+      ],
+      "bytes": 48235,
+      "sha256": "56be022c0d08c1341ab286087c241a529edcdaaf5f620b9d2a4d31c4e3e10c3a",
+      "last_modified": "Sat, 19 Dec 2026 05:34:49 GMT"
+    },
+    {
+      "name": "US5OAKEG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKEG.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.475,
+        37.725,
+        -122.4,
+        37.8
+      ],
+      "bytes": 9091,
+      "sha256": "8c4c241b0b2acf44a47b7ff8eb03c579f060cf1cbc56b39c68bc42d28bedd8fa",
+      "last_modified": "Sat, 19 Dec 2026 05:34:49 GMT"
+    },
+    {
+      "name": "US5OAKEH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKEH.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        37.725,
+        -122.325,
+        37.8
+      ],
+      "bytes": 219037,
+      "sha256": "98b056108112f9de98dee7777c5ad8b88872105fbd689b9189f28ae43856b9ca",
+      "last_modified": "Sat, 19 Dec 2026 05:34:49 GMT"
+    },
+    {
+      "name": "US5OAKEI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKEI.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.725,
+        -122.25,
+        37.8
+      ],
+      "bytes": 191253,
+      "sha256": "5b9f966a5a9715c80fa67f776baf51edb098956d69669c0a959872f5ea591336",
+      "last_modified": "Sat, 19 Dec 2026 05:34:49 GMT"
+    },
+    {
+      "name": "US5OAKEJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKEJ.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.25,
+        37.725,
+        -122.175,
+        37.8
+      ],
+      "bytes": 145854,
+      "sha256": "655a3646a3a315d38027cbe5442cad8bf66b0ed6204ff783187d149c67eb2700",
+      "last_modified": "Sat, 19 Dec 2026 05:34:49 GMT"
+    },
+    {
+      "name": "US5OAKFE",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKFE.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.625,
+        37.8,
+        -122.55,
+        37.875
+      ],
+      "bytes": 43179,
+      "sha256": "602811ad24caf59376ba29cb33b9a21fac126d4d499f46d98c0cd98d524e602a",
+      "last_modified": "Sat, 19 Dec 2026 05:34:48 GMT"
+    },
+    {
+      "name": "US5OAKFF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKFF.zip",
+      "issued": "2026-11-12",
+      "edition": "1.3",
+      "bbox": [
+        -122.55,
+        37.8,
+        -122.475,
+        37.875
+      ],
+      "bytes": 131921,
+      "sha256": "3d59792ea03344212a3ce687b298df850d9184362246b6827638093cea361420",
+      "last_modified": "Sat, 19 Dec 2026 05:34:48 GMT"
+    },
+    {
+      "name": "US5OAKFG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKFG.zip",
+      "issued": "2026-04-22",
+      "edition": "1.2",
+      "bbox": [
+        -122.475,
+        37.8,
+        -122.4,
+        37.875
+      ],
+      "bytes": 292172,
+      "sha256": "cb8b3bf398c03f05086546c0163fa99350fc8c33e8074c490e49f686541ab347",
+      "last_modified": "Sat, 19 Dec 2026 05:34:48 GMT"
+    },
+    {
+      "name": "US5OAKFH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKFH.zip",
+      "issued": "2026-10-28",
+      "edition": "1.1",
+      "bbox": [
+        -122.4,
+        37.8,
+        -122.325,
+        37.875
+      ],
+      "bytes": 169969,
+      "sha256": "2f76e12914064a9d3069af3a2dbdb88a9bc905226dc2f96a7309576b2d2575ed",
+      "last_modified": "Sat, 19 Dec 2026 05:34:48 GMT"
+    },
+    {
+      "name": "US5OAKFI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKFI.zip",
+      "issued": "2025-12-05",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.8,
+        -122.25,
+        37.875
+      ],
+      "bytes": 78404,
+      "sha256": "596e525566de0a1c9c68f930bccf7862d7ff77f7dffe751ef95ab585f1b61251",
+      "last_modified": "Sat, 19 Dec 2026 05:34:47 GMT"
+    },
+    {
+      "name": "US5OAKGF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKGF.zip",
+      "issued": "2026-02-18",
+      "edition": "1.1",
+      "bbox": [
+        -122.55,
+        37.875,
+        -122.475,
+        37.95
+      ],
+      "bytes": 122878,
+      "sha256": "4f5bf87b5b951f65aaa69dcf346082b81e81995cd9fbefd9193c4f09fcd4791f",
+      "last_modified": "Sat, 19 Dec 2026 05:34:47 GMT"
+    },
+    {
+      "name": "US5OAKGG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKGG.zip",
+      "issued": "2026-04-22",
+      "edition": "1.1",
+      "bbox": [
+        -122.475,
+        37.875,
+        -122.4,
+        37.95
+      ],
+      "bytes": 197376,
+      "sha256": "7495d1f41863778a34dd635de0a2b2a1eb64bd05c15ca40388b3901071a9be8c",
+      "last_modified": "Sat, 19 Dec 2026 05:34:47 GMT"
+    },
+    {
+      "name": "US5OAKGH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKGH.zip",
+      "issued": "2025-12-17",
+      "edition": "1.1",
+      "bbox": [
+        -122.4,
+        37.875,
+        -122.325,
+        37.95
+      ],
+      "bytes": 151649,
+      "sha256": "a912292e83b9bc0d6f7d4502208bd156590f470fe52551905cf87be0c893d01a",
+      "last_modified": "Sat, 19 Dec 2026 05:34:47 GMT"
+    },
+    {
+      "name": "US5OAKGI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKGI.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.875,
+        -122.25,
+        37.95
+      ],
+      "bytes": 30585,
+      "sha256": "2645ff803030a285d5de93072437db22f3bd5c2dc29562175f6b300e933b8d40",
+      "last_modified": "Sat, 19 Dec 2026 05:34:47 GMT"
+    },
+    {
+      "name": "US5OAKHF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKHF.zip",
+      "issued": "2026-05-06",
+      "edition": "1.2",
+      "bbox": [
+        -122.55,
+        37.95,
+        -122.475,
+        38.025
+      ],
+      "bytes": 74942,
+      "sha256": "dc06d6fff845d8ad864dacd0f90e82523c70e76a23c07098fb1c6e053d8ae203",
+      "last_modified": "Sat, 19 Dec 2026 05:34:47 GMT"
+    },
+    {
+      "name": "US5OAKHG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKHG.zip",
+      "issued": "2026-02-02",
+      "edition": "1.3",
+      "bbox": [
+        -122.475,
+        37.95,
+        -122.4,
+        38.025
+      ],
+      "bytes": 139807,
+      "sha256": "d9d276ded60d2c2547431d85d312d8e2685107deecd992b108c836d9dcc90654",
+      "last_modified": "Sat, 19 Dec 2026 05:34:46 GMT"
+    },
+    {
+      "name": "US5OAKHH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKHH.zip",
+      "issued": "2026-01-28",
+      "edition": "1.2",
+      "bbox": [
+        -122.4,
+        37.95,
+        -122.325,
+        38.025
+      ],
+      "bytes": 76718,
+      "sha256": "67195f817c3a4c4c9bf9c4fc8d7f325c14716697bbcbbb5edf76fef2c8316030",
+      "last_modified": "Sat, 19 Dec 2026 05:34:46 GMT"
+    },
+    {
+      "name": "US5OAKHI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKHI.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        37.95,
+        -122.25,
+        38.025
+      ],
+      "bytes": 21200,
+      "sha256": "40051a3da1296bf3d453eb332d6a409330325478b561b0ddcbe7145c1a177bab",
+      "last_modified": "Sat, 19 Dec 2026 05:34:46 GMT"
+    },
+    {
+      "name": "US5OAKHK",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKHK.zip",
+      "issued": "2026-01-30",
+      "edition": "1.0",
+      "bbox": [
+        -122.175,
+        37.95,
+        -122.1,
+        38.025
+      ],
+      "bytes": 29981,
+      "sha256": "0861be3c6b0f3c00449b2044aab2732609e19cc7d2ce110d15b442d76c8d8c83",
+      "last_modified": "Sat, 19 Dec 2026 05:34:46 GMT"
+    },
+    {
+      "name": "US5OAKHL",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKHL.zip",
+      "issued": "2026-01-30",
+      "edition": "1.0",
+      "bbox": [
+        -122.1,
+        37.95,
+        -122.025,
+        38.025
+      ],
+      "bytes": 20092,
+      "sha256": "9ca1aaec5ab06096ae3ef5d80245b507ce62c2bdf5c630ba9db77caf6105ad69",
+      "last_modified": "Sat, 19 Dec 2026 05:34:46 GMT"
+    },
+    {
+      "name": "US5OAKIF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIF.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.55,
+        38.025,
+        -122.475,
+        38.1
+      ],
+      "bytes": 67584,
+      "sha256": "2e6012a5d00e915960c57e8128cffc0f9ab8b50e1d388dd2b50a74554987fe6d",
+      "last_modified": "Sat, 19 Dec 2026 05:34:44 GMT"
+    },
+    {
+      "name": "US5OAKIG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIG.zip",
+      "issued": "2025-12-30",
+      "edition": "1.1",
+      "bbox": [
+        -122.475,
+        38.025,
+        -122.4,
+        38.1
+      ],
+      "bytes": 23428,
+      "sha256": "3dd85980e4355910f0b928324bc5c7b75e289c53657f9db10dec716c9156b8f2",
+      "last_modified": "Sat, 19 Dec 2026 05:34:44 GMT"
+    },
+    {
+      "name": "US5OAKIH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIH.zip",
+      "issued": "2026-03-20",
+      "edition": "1.3",
+      "bbox": [
+        -122.4,
+        38.025,
+        -122.325,
+        38.1
+      ],
+      "bytes": 39069,
+      "sha256": "0627924fc24ae1e1dabbcc686fc2d93c204d95207c5f686382cae512d428e6c3",
+      "last_modified": "Sat, 19 Dec 2026 05:34:44 GMT"
+    },
+    {
+      "name": "US5OAKII",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKII.zip",
+      "issued": "2026-05-18",
+      "edition": "2.2",
+      "bbox": [
+        -122.325,
+        38.025,
+        -122.25,
+        38.1
+      ],
+      "bytes": 149848,
+      "sha256": "74befdea3fb812e5c26b90820acf3ac868e3510eae8832c8b7454ceeb3259a53",
+      "last_modified": "Sat, 19 Dec 2026 05:34:44 GMT"
+    },
+    {
+      "name": "US5OAKIJ",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIJ.zip",
+      "issued": "2026-01-30",
+      "edition": "1.0",
+      "bbox": [
+        -122.25,
+        38.025,
+        -122.175,
+        38.1
+      ],
+      "bytes": 172834,
+      "sha256": "1f3775b428ce7ee0458359a91b44f8e3ab6a8ee3de8b42e8dd497ecdd50bcf23",
+      "last_modified": "Sat, 19 Dec 2026 05:34:44 GMT"
+    },
+    {
+      "name": "US5OAKIK",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIK.zip",
+      "issued": "2026-01-30",
+      "edition": "1.0",
+      "bbox": [
+        -122.175,
+        38.025,
+        -122.1,
+        38.1
+      ],
+      "bytes": 265716,
+      "sha256": "1dbded373a1df8d3d1a1f56216d1e910f51024fa44437fd039ecdc145108d233",
+      "last_modified": "Sat, 19 Dec 2026 05:34:43 GMT"
+    },
+    {
+      "name": "US5OAKIL",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIL.zip",
+      "issued": "2026-01-30",
+      "edition": "1.0",
+      "bbox": [
+        -122.1,
+        38.025,
+        -122.025,
+        38.1
+      ],
+      "bytes": 293643,
+      "sha256": "ca794e823a2071732b4fa6304304fdd0c0698b766df1efcce5d15fdcf1693bc4",
+      "last_modified": "Sat, 19 Dec 2026 05:34:43 GMT"
+    },
+    {
+      "name": "US5OAKIM",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKIM.zip",
+      "issued": "2026-04-22",
+      "edition": "1.1",
+      "bbox": [
+        -122.025,
+        38.025,
+        -121.95,
+        38.1
+      ],
+      "bytes": 350595,
+      "sha256": "0d344ad8940c57f7c1df0062b87496df461f605acc2b2038aa388f6ca99e46d0",
+      "last_modified": "Sat, 19 Dec 2026 05:34:43 GMT"
+    },
+    {
+      "name": "US5OAKJF",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKJF.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.55,
+        38.1,
+        -122.475,
+        38.175
+      ],
+      "bytes": 125444,
+      "sha256": "d04b3cca188bfcd9db07eaed432505f62a271ecffe7689abb2aa92c9b1e0fe13",
+      "last_modified": "Sat, 19 Dec 2026 05:34:42 GMT"
+    },
+    {
+      "name": "US5OAKJG",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKJG.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.475,
+        38.1,
+        -122.4,
+        38.175
+      ],
+      "bytes": 77552,
+      "sha256": "e75b6aa6cc961bb457612bad7d32f91a196639714995d5b5ab1729d8c2ed019a",
+      "last_modified": "Sat, 19 Dec 2026 05:34:41 GMT"
+    },
+    {
+      "name": "US5OAKJH",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKJH.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.4,
+        38.1,
+        -122.325,
+        38.175
+      ],
+      "bytes": 66197,
+      "sha256": "05d091d05b5b0e74a357e543742b0b9d3bf08cd6d995b9e0e4c80e7addfe7fa2",
+      "last_modified": "Sat, 19 Dec 2026 05:34:41 GMT"
+    },
+    {
+      "name": "US5OAKJI",
+      "url": "https://www.charts.noaa.gov/ENCs/US5OAKJI.zip",
+      "issued": "2025-09-24",
+      "edition": "1.0",
+      "bbox": [
+        -122.325,
+        38.1,
+        -122.25,
+        38.175
+      ],
+      "bytes": 139351,
+      "sha256": "6af63658e2a86d79261e8897e9a1a3e1ccc21af14aafa57ff150fe186ec40513",
+      "last_modified": "Sat, 19 Dec 2026 05:34:41 GMT"
+    }
+  ]
+}
