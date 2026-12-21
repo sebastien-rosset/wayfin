@@ -132,8 +132,8 @@ a new cargo-fuzz package (ADR-0023).
 | --- | --- | --- |
 | 1 | `ingest::nmea0183::parse::tests::rmc_example` | unit |
 | 2 | `rmc_void_carries_no_values` | unit |
-| 3 | `position_signs_and_precision`, `position_rejects_bad_minutes_range_and_hemisphere` | unit / property |
-| 4 | `empty_fields_are_absent_not_zero` | unit |
+| 3 | `position_signs_and_precision`, `position_rejects_bad_minutes_range_and_hemisphere`, `coordinate_digits_must_be_digits` | unit / property |
+| 4 | `empty_fields_are_absent_not_zero`, `a_negative_zero_is_read_as_zero` | unit |
 | 5 | `gga_quality_and_units`, `gga_no_fix_has_no_position` | unit |
 | 6 | `vtg_speed_source_and_consistency`, `vtg_mode_n_is_void` | unit |
 | 7 | `hdt_range_and_360`, `a_course_of_360_degrees_is_normalised_to_zero` | unit |
@@ -143,12 +143,12 @@ a new cargo-fuzz package (ADR-0023).
 | 11 | `talker_independent` | unit |
 | 12 | `field_count_and_extensions` | unit |
 | 13 | `never_panics_on_short_bodies`, `never_panics_on_any_short_field`, `never_panics_on_any_field_layout`, `never_panics_on_arbitrary_fields`, `never_panics_on_any_text`, `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | exhaustive / property / fuzz |
-| 14 | `rmc_date_two_digit_year`, `rmc_impossible_date_rejected` | unit |
+| 14 | `rmc_date_two_digit_year`, `rmc_impossible_date_rejected`, `days_in_each_month_and_leap_years` | unit |
 | 15 | `every_supported_sentence_has_examples`, `field_probes_cover_every_supported_sentence` | unit |
 | 16 | `rmc_status_other_than_a_is_void` | unit |
 | 17 | `gga_whole_number_fields_and_hdop`, `magnetic_variation_is_zero_to_180_with_a_hemisphere`, `gga_no_fix_does_not_read_the_position_fields` | unit |
 | 18 | `gga_unit_letter_is_checked_even_when_the_value_is_empty`, `unit_letters_are_checked_when_the_value_is_present` | unit |
-| 19 | `rmc_impossible_time_rejected`, `time_is_plain_digits`, `short_addresses_are_rejected`, `addresses_are_upper_case_letters_and_digits`, `proprietary_addresses_need_a_manufacturer_code` | unit |
+| 19 | `rmc_impossible_time_rejected`, `time_is_plain_digits`, `time_accepts_its_last_valid_value`, `short_addresses_are_rejected`, `addresses_are_upper_case_letters_and_digits`, `proprietary_addresses_need_a_manufacturer_code` | unit |
 
 ## Out of scope
 
