@@ -1,6 +1,5 @@
 # ADR-0009: Compute profiles and reference compute
 
-- **Status:** Proposed
 - **Date:** 2026-12-20
 
 ## Decision

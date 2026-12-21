@@ -7,7 +7,7 @@ Apply to every pull request, by humans and by automated review. Block the change
 2. **Tests first.** New behaviour has tests that map to acceptance criteria. No locked test was
    weakened, deleted or rewritten. A test and the code it tests changing together needs a
    maintainer's explicit approval.
-3. **Decisions.** Nothing contradicts an accepted ADR. A new dependency, interface change or
+3. **Decisions.** Nothing contradicts an ADR (an out-of-date ADR is fixed in its own pull request). A new dependency, interface change or
    architecture change comes with an ADR.
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside
    `chart-compiler`. No new `unsafe` outside the allowlist.
