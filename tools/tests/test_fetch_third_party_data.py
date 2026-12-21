@@ -3,12 +3,18 @@
 Run: python3 -m unittest discover -s tools/tests
 """
 
+import functools
+import http.server
 import importlib.util
+import io
+import json
 import pathlib
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("fetch_tpd", HERE.parent / "fetch_third_party_data.py")
@@ -94,6 +100,76 @@ class FetchTests(unittest.TestCase):
         # Offline check of the real data: the same thing CI can run.
         for entry in tpd.load_manifest():
             self.assertIsNone(tpd.check_entry(entry), entry["id"])
+
+
+class LiveHttpTests(unittest.TestCase):
+    """http sources, against a throwaway local server."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+        self.site = self.tmp / "site"
+        self.site.mkdir()
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            z.writestr("ENC_ROOT/US5XX01M/US5XX01M.000", "cell")
+        (self.site / "cells.zip").write_bytes(buffer.getvalue())
+        (self.site / "tides.json").write_text(json.dumps({"predictions": [1, 2]}))
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        handler = functools.partial(Quiet, directory=str(self.site))
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+        self.root = self.tmp / "repo"
+        self.root.mkdir()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self._tmp.cleanup()
+
+    def entry(self, **extra):
+        return {"id": "live", "dest": "third-party-data/.cache/live", "kind": "http", "files": [
+            {"url": f"{self.base}/cells.zip", "unzip": True},
+            {"url": f"{self.base}/tides.json", "filename": "tides.json"},
+        ], **extra}
+
+    def test_live_fetch_unzips_saves_and_records_what_was_fetched(self):
+        tpd.fetch_entry(self.entry(), root=self.root)
+        dest = self.root / "third-party-data/.cache/live"
+        self.assertTrue((dest / "ENC_ROOT/US5XX01M/US5XX01M.000").is_file())
+        self.assertEqual(json.loads((dest / "tides.json").read_text())["predictions"], [1, 2])
+        record = json.loads((dest / "FETCHED.json").read_text())
+        self.assertEqual(record["id"], "live")
+        self.assertEqual(len(record["files"]), 2)
+        self.assertEqual(len(record["files"][0]["sha256"]), 64)
+        self.assertRegex(record["fetched_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+    def test_live_entries_have_nothing_to_verify(self):
+        self.assertIsNone(tpd.check_entry(self.entry(), root=self.root))
+
+    def test_pinned_file_with_the_wrong_hash_is_refused(self):
+        entry = self.entry()
+        entry["files"][1]["sha256"] = "0" * 64
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(entry, root=self.root)
+        self.assertFalse((self.root / entry["dest"]).exists())
+
+    def test_pinned_file_with_the_right_hash_is_accepted(self):
+        import hashlib
+        entry = self.entry()
+        entry["files"][1]["sha256"] = hashlib.sha256((self.site / "tides.json").read_bytes()).hexdigest()
+        tpd.fetch_entry(entry, root=self.root)
+        self.assertTrue((self.root / entry["dest"] / "tides.json").is_file())
+
+    def test_a_missing_url_is_an_error_not_a_traceback(self):
+        entry = self.entry()
+        entry["files"][0]["url"] = f"{self.base}/nope.zip"
+        with self.assertRaises(SystemExit):
+            tpd.download(entry["files"][0]["url"], tries=1)
 
 
 if __name__ == "__main__":
