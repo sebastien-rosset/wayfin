@@ -102,27 +102,62 @@ class FetchTests(unittest.TestCase):
             self.assertIsNone(tpd.check_entry(entry), entry["id"])
 
 
-class LiveHttpTests(unittest.TestCase):
-    """http sources, against a throwaway local server."""
+CATALOGUE = """<?xml version="1.0" encoding="UTF-8"?>
+<DS_Series xmlns="http://www.isotc211.org/2005/gmd" xmlns:gco="http://www.isotc211.org/2005/gco"
+           xmlns:gml="http://www.opengis.net/gml/3.2">
+{cells}
+</DS_Series>
+"""
+
+CELL = """<composedOf><DS_DataSet><has><MD_Metadata>
+  <identificationInfo><MD_DataIdentification>
+    <citation><CI_Citation>
+      <title><gco:CharacterString>{name}</gco:CharacterString></title>
+      <date><CI_Date><date><gco:Date>2026-12-01</gco:Date></date>
+        <dateType><CI_DateTypeCode codeListValue="publication">publication</CI_DateTypeCode></dateType></CI_Date></date>
+      <edition><gco:CharacterString>{edition}</gco:CharacterString></edition>
+    </CI_Citation></citation>
+    <extent><EX_Extent><geographicElement><EX_BoundingPolygon><polygon><gml:Polygon><gml:exterior><gml:LinearRing>
+      <gml:pos>{s} {w}</gml:pos><gml:pos>{s} {e}</gml:pos><gml:pos>{n} {e}</gml:pos><gml:pos>{n} {w}</gml:pos><gml:pos>{s} {w}</gml:pos>
+    </gml:LinearRing></gml:exterior></gml:Polygon></polygon></EX_BoundingPolygon></geographicElement></EX_Extent></extent>
+  </MD_DataIdentification></identificationInfo>
+  <distributionInfo><MD_Distribution><transferOptions><MD_DigitalTransferOptions><onLine><CI_OnlineResource>
+    <linkage><URL>{base}/{name}.zip</URL></linkage>
+  </CI_OnlineResource></onLine></MD_DigitalTransferOptions></transferOptions></MD_Distribution></distributionInfo>
+</MD_Metadata></has></DS_DataSet></composedOf>"""
+
+# name, west, south, east, north
+CELLS = [("US5IN01M", -122.7, 48.3, -122.5, 48.5),   # inside the box
+         ("US2WIDE1", -130.0, 40.0, -120.0, 50.0),   # overview cell that covers the box
+         ("US5OUT01", -120.0, 35.0, -119.0, 36.0)]   # far away
+
+
+class SnapshotTests(unittest.TestCase):
+    """http sources and snapshots, against a throwaway local server."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._tmp.name)
         self.site = self.tmp / "site"
         self.site.mkdir()
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as z:
-            z.writestr("ENC_ROOT/US5XX01M/US5XX01M.000", "cell")
-        (self.site / "cells.zip").write_bytes(buffer.getvalue())
+        for name, *_ in CELLS:
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as z:
+                z.writestr(f"ENC_ROOT/{name}/{name}.000", name)
+            (self.site / f"{name}.zip").write_bytes(buffer.getvalue())
         (self.site / "tides.json").write_text(json.dumps({"predictions": [1, 2]}))
+
         class Quiet(http.server.SimpleHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
-        handler = functools.partial(Quiet, directory=str(self.site))
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), functools.partial(Quiet, directory=str(self.site)))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
+        cells = "\n".join(CELL.format(name=n, edition="3", w=w, s=s, e=e, n=nn, base=self.base)
+                          for n, w, s, e, nn in CELLS)
+        (self.site / "cat.xml").write_text(CATALOGUE.format(cells=cells))
         self.root = self.tmp / "repo"
         self.root.mkdir()
 
@@ -131,45 +166,92 @@ class LiveHttpTests(unittest.TestCase):
         self.server.server_close()
         self._tmp.cleanup()
 
-    def entry(self, **extra):
-        return {"id": "live", "dest": "third-party-data/.cache/live", "kind": "http", "files": [
-            {"url": f"{self.base}/cells.zip", "unzip": True},
-            {"url": f"{self.base}/tides.json", "filename": "tides.json"},
-        ], **extra}
+    def enc_entry(self, **select):
+        return {"id": "enc", "dest": "third-party-data/noaa/enc", "kind": "http", "mode": "snapshot",
+                "select": {"catalogue": f"{self.base}/cat.xml",
+                           "bboxes": {"area": [-122.8, 48.2, -122.4, 48.6]}, **select}}
 
-    def test_live_fetch_unzips_saves_and_records_what_was_fetched(self):
-        tpd.fetch_entry(self.entry(), root=self.root)
-        dest = self.root / "third-party-data/.cache/live"
-        self.assertTrue((dest / "ENC_ROOT/US5XX01M/US5XX01M.000").is_file())
-        self.assertEqual(json.loads((dest / "tides.json").read_text())["predictions"], [1, 2])
+    def test_catalogue_is_parsed_with_name_box_edition_date_and_url(self):
+        cells = {c["name"]: c for c in tpd.parse_catalogue((self.site / "cat.xml").read_bytes())}
+        self.assertEqual(set(cells), {n for n, *_ in CELLS})
+        cell = cells["US5IN01M"]
+        self.assertEqual(cell["bbox"], [-122.7, 48.3, -122.5, 48.5])
+        self.assertEqual((cell["edition"], cell["issued"]), ("3", "2026-12-01"))
+        self.assertEqual(cell["url"], f"{self.base}/US5IN01M.zip")
+
+    def test_selection_keeps_cells_that_touch_a_box_and_drops_the_rest(self):
+        entry = self.enc_entry()
+        tpd.fetch_entry(entry, root=self.root)
+        dest = self.root / entry["dest"]
+        self.assertTrue((dest / "US5IN01M/ENC_ROOT/US5IN01M/US5IN01M.000").is_file())
+        self.assertTrue((dest / "US2WIDE1").is_dir())
+        self.assertFalse((dest / "US5OUT01").exists())
         record = json.loads((dest / "FETCHED.json").read_text())
-        self.assertEqual(record["id"], "live")
-        self.assertEqual(len(record["files"]), 2)
-        self.assertEqual(len(record["files"][0]["sha256"]), 64)
+        self.assertEqual([c["name"] for c in record["cells"]], ["US2WIDE1", "US5IN01M"])
+        self.assertEqual(len(record["cells"][0]["sha256"]), 64)
         self.assertRegex(record["fetched_utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
-    def test_live_entries_have_nothing_to_verify(self):
-        self.assertIsNone(tpd.check_entry(self.entry(), root=self.root))
+    def test_selection_over_the_size_limit_is_refused(self):
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(self.enc_entry(max_bytes=10), root=self.root)
 
-    def test_pinned_file_with_the_wrong_hash_is_refused(self):
-        entry = self.entry()
-        entry["files"][1]["sha256"] = "0" * 64
+    def test_an_empty_selection_is_an_error(self):
+        entry = self.enc_entry(bboxes={"nowhere": [10, 10, 11, 11]})
         with self.assertRaises(SystemExit):
             tpd.fetch_entry(entry, root=self.root)
-        self.assertFalse((self.root / entry["dest"]).exists())
 
-    def test_pinned_file_with_the_right_hash_is_accepted(self):
-        import hashlib
-        entry = self.entry()
-        entry["files"][1]["sha256"] = hashlib.sha256((self.site / "tides.json").read_bytes()).hexdigest()
+    def test_files_are_saved_and_a_wrong_pinned_hash_is_refused(self):
+        entry = {"id": "t", "dest": "third-party-data/noaa/t", "kind": "http", "mode": "snapshot",
+                 "files": [{"url": f"{self.base}/tides.json", "filename": "tides.json"}]}
         tpd.fetch_entry(entry, root=self.root)
-        self.assertTrue((self.root / entry["dest"] / "tides.json").is_file())
+        self.assertEqual(json.loads((self.root / entry["dest"] / "tides.json").read_text())["predictions"], [1, 2])
+        entry["files"][0]["sha256"] = "0" * 64
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(entry, root=self.root)
+
+    def test_snapshot_command_records_the_hash_and_verify_then_passes(self):
+        manifest = self.tmp / "sources.json"
+        entry = self.enc_entry()
+        tpd.save_manifest([entry], manifest)
+        tpd.ROOT, saved = self.root, tpd.ROOT
+        tpd.MANIFEST, saved_manifest = manifest, tpd.MANIFEST
+        try:
+            self.assertEqual(tpd.main(["snapshot"]), 0)
+            [updated] = tpd.load_manifest(manifest)
+            self.assertEqual(len(updated["tree_sha256"]), 64)
+            self.assertIn("snapshot_utc", updated)
+            self.assertIsNone(tpd.check_entry(updated, root=self.root))
+            (self.root / updated["dest"] / "US2WIDE1" / "extra").write_text("x")
+            self.assertIn("does not match", tpd.check_entry(updated, root=self.root))
+        finally:
+            tpd.ROOT, tpd.MANIFEST = saved, saved_manifest
+
+    def test_dry_run_changes_nothing(self):
+        manifest = self.tmp / "sources.json"
+        tpd.save_manifest([self.enc_entry()], manifest)
+        tpd.ROOT, saved = self.root, tpd.ROOT
+        tpd.MANIFEST, saved_manifest = manifest, tpd.MANIFEST
+        try:
+            self.assertEqual(tpd.main(["snapshot", "--dry-run"]), 0)
+            self.assertFalse((self.root / "third-party-data").exists())
+            self.assertNotIn("tree_sha256", tpd.load_manifest(manifest)[0])
+        finally:
+            tpd.ROOT, tpd.MANIFEST = saved, saved_manifest
+
+    def test_fetch_leaves_snapshot_entries_alone(self):
+        manifest = self.tmp / "sources.json"
+        tpd.save_manifest([self.enc_entry()], manifest)
+        tpd.ROOT, saved = self.root, tpd.ROOT
+        tpd.MANIFEST, saved_manifest = manifest, tpd.MANIFEST
+        try:
+            self.assertEqual(tpd.main(["fetch"]), 0)
+            self.assertFalse((self.root / "third-party-data").exists())
+        finally:
+            tpd.ROOT, tpd.MANIFEST = saved, saved_manifest
 
     def test_a_missing_url_is_an_error_not_a_traceback(self):
-        entry = self.entry()
-        entry["files"][0]["url"] = f"{self.base}/nope.zip"
         with self.assertRaises(SystemExit):
-            tpd.download(entry["files"][0]["url"], tries=1)
+            tpd.download(f"{self.base}/nope.zip", tries=1)
 
 
 if __name__ == "__main__":

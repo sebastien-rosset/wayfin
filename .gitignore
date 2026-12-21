@@ -7,6 +7,3 @@ __pycache__/
 /crates/*/fuzz/target
 /crates/*/fuzz/corpus
 /crates/*/fuzz/artifacts
-
-# Live third-party downloads (tools/fetch_third_party_data.py fetch --live-only)
-/third-party-data/.cache/

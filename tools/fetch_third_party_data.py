@@ -1,27 +1,32 @@
 #!/usr/bin/env python3
 """Fetch, verify and update the third-party data in third-party-data/ (see its README).
 
-The manifest `third-party-data/sources.json` has two kinds of entry.
+The manifest `third-party-data/sources.json` describes every source. There are three kinds:
 
-* Pinned: a git source with an exact commit, or an http file with a SHA-256. The folder is committed
-  and `tree_sha256` is its hash, so a build can always recreate the same files and an update is an
-  explicit, reviewable change.
-* Live: an http source with no hash (NOAA publishes new editions weekly, and its terms discourage
-  keeping copies in other repositories). It is downloaded into the ignored folder
-  third-party-data/.cache/ every time, with a FETCHED.json that records what was fetched and when.
+* git: a repository at an exact commit (`fetch` recreates it; `update` moves it to a newer tag).
+* http with `sha256` on each file: a download pinned by hash (`fetch` recreates it).
+* http `"mode": "snapshot"`: a source that changes under us (NOAA publishes weekly). `snapshot`
+  downloads the current files, keeps what the entry selects and records the folder's hash. The
+  folder is committed, so builds work offline; `fetch` does not touch it, and a refresh is an
+  explicit `snapshot` followed by a reviewed commit. FETCHED.json in the folder records what was
+  downloaded, when, and each file's edition, size and SHA-256.
 
-    python3 tools/fetch_third_party_data.py verify            # offline: folders match the manifest
-    python3 tools/fetch_third_party_data.py fetch [id ...]    # download the pinned version
-    python3 tools/fetch_third_party_data.py fetch --live-only # only the live sources (CI, nightly)
-    python3 tools/fetch_third_party_data.py update ID --ref REF   # move a git source to REF
+    python3 tools/fetch_third_party_data.py verify               # offline: folders match the manifest
+    python3 tools/fetch_third_party_data.py fetch [id ...]       # recreate pinned folders
+    python3 tools/fetch_third_party_data.py update ID --ref REF  # move a git source to REF
+    python3 tools/fetch_third_party_data.py snapshot [id ...]    # refresh snapshot folders
+    python3 tools/fetch_third_party_data.py snapshot --dry-run   # download to a temp dir, report only
 
-`update` rewrites the manifest and the folder; review `git diff --stat` and commit. Only the
-Python standard library and `git` are used.
+A snapshot entry may have `select`: {"catalogue": URL of an ISO 19115 ENC product catalogue,
+"bboxes": {"name": [west, south, east, north]}, "max_bytes": N}. Every cell whose bounding box
+touches one of the boxes is downloaded into dest/<cell>/. Only the Python standard library and
+`git` are used.
 """
 
 import argparse
 import datetime
 import hashlib
+import io
 import json
 import pathlib
 import shutil
@@ -31,6 +36,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -46,12 +52,12 @@ def tree_hash(folder: pathlib.Path) -> str:
     return outer.hexdigest()
 
 
-def load_manifest(path: pathlib.Path = MANIFEST) -> list:
-    return json.loads(path.read_text(encoding="utf-8"))["sources"]
+def load_manifest(path: pathlib.Path | None = None) -> list:
+    return json.loads((path or MANIFEST).read_text(encoding="utf-8"))["sources"]
 
 
-def save_manifest(sources: list, path: pathlib.Path = MANIFEST) -> None:
-    path.write_text(json.dumps({"sources": sources}, indent=2) + "\n", encoding="utf-8")
+def save_manifest(sources: list, path: pathlib.Path | None = None) -> None:
+    (path or MANIFEST).write_text(json.dumps({"sources": sources}, indent=2) + "\n", encoding="utf-8")
 
 
 def git(*args: str, cwd: pathlib.Path | None = None) -> str:
@@ -95,55 +101,153 @@ def download(url: str, tries: int = 3) -> tuple:
     raise SystemExit(f"{url}: no attempts made")
 
 
-def is_live(entry: dict) -> bool:
-    """Live sources have no hash to pin to; they are fetched into an ignored folder every time."""
-    return "tree_sha256" not in entry
+def is_snapshot(entry: dict) -> bool:
+    return entry.get("mode") == "snapshot"
 
 
-def fetch_entry(entry: dict, root: pathlib.Path = ROOT, commit: str | None = None) -> None:
-    dest = root / entry["dest"]
+def local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def child(element, name: str):
+    return next((c for c in element if local(c.tag) == name), None)
+
+
+def chain(element, *names: str):
+    for name in names:
+        if element is None:
+            return None
+        element = child(element, name)
+    return element
+
+
+def text(element) -> str | None:
+    return element.text.strip() if element is not None and element.text else None
+
+
+def parse_catalogue(xml: bytes) -> list:
+    """The cells of an ISO 19115 ENC product catalogue (NOAA's layout): name, bbox, edition,
+    issue date and download URL. Matches on local element names, so namespace prefixes do not matter."""
+    cells = []
+    for meta in ET.fromstring(xml).iter():
+        if local(meta.tag) != "MD_Metadata":
+            continue
+        ident = chain(meta, "identificationInfo", "MD_DataIdentification")
+        citation = chain(ident, "citation", "CI_Citation")
+        name = text(chain(citation, "title", "CharacterString"))
+        lats, lons = [], []
+        for node in ident.iter() if ident is not None else []:
+            tag = local(node.tag)
+            if tag in ("pos", "posList") and node.text:
+                numbers = [float(x) for x in node.text.split()]
+                lats += numbers[0::2]
+                lons += numbers[1::2]
+            elif tag == "westBoundLongitude":
+                lons.append(float(text(chain(node, "Decimal"))))
+            elif tag == "eastBoundLongitude":
+                lons.append(float(text(chain(node, "Decimal"))))
+            elif tag == "southBoundLatitude":
+                lats.append(float(text(chain(node, "Decimal"))))
+            elif tag == "northBoundLatitude":
+                lats.append(float(text(chain(node, "Decimal"))))
+        issued = None
+        for date in citation.iter() if citation is not None else []:
+            if local(date.tag) == "CI_Date":
+                kind = chain(date, "dateType", "CI_DateTypeCode")
+                if kind is not None and kind.get("codeListValue") == "publication":
+                    issued = text(chain(date, "date", "Date"))
+        url = None
+        for node in meta.iter():
+            if local(node.tag) == "URL" and node.text:
+                url = node.text.strip()
+                break
+        if name and url and lats and lons:
+            cells.append({
+                "name": name, "url": url, "issued": issued,
+                "edition": text(chain(citation, "edition", "CharacterString")),
+                "bbox": [min(lons), min(lats), max(lons), max(lats)],
+            })
+    return cells
+
+
+def touches(cell_bbox: list, box: list) -> bool:
+    return not (cell_bbox[2] < box[0] or cell_bbox[0] > box[2] or cell_bbox[3] < box[1] or cell_bbox[1] > box[3])
+
+
+def now_utc() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def extract_zip(data: bytes, into: pathlib.Path) -> None:
+    into.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        z.extractall(into)
+
+
+def fetch_select(entry: dict, out: pathlib.Path) -> dict:
+    """Download the cells that the entry selects into out/<cell>/. Returns the FETCHED.json body."""
+    select = entry["select"]
+    catalogue, _ = download(select["catalogue"])
+    chosen = [c for c in parse_catalogue(catalogue)
+              if any(touches(c["bbox"], box) for box in select["bboxes"].values())]
+    if not chosen:
+        raise SystemExit(f"{entry['id']}: the catalogue has no cell inside the selected boxes")
+    record, total = [], 0
+    for cell in sorted(chosen, key=lambda c: c["name"]):
+        data, headers = download(cell["url"])
+        total += len(data)
+        if total > select.get("max_bytes", 1 << 62):
+            raise SystemExit(f"{entry['id']}: more than max_bytes ({select['max_bytes']}) selected; "
+                             "narrow the boxes or raise the limit on purpose")
+        extract_zip(data, out / cell["name"])
+        record.append({**cell, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                       "last_modified": headers.get("Last-Modified")})
+    return {"catalogue": select["catalogue"], "cells": record}
+
+
+def fetch_files(entry: dict, work: pathlib.Path, out: pathlib.Path) -> list:
+    record = []
+    for spec in entry["files"]:
+        data, headers = download(spec["url"])
+        digest = hashlib.sha256(data).hexdigest()
+        if "sha256" in spec and digest != spec["sha256"]:
+            raise SystemExit(f"{entry['id']}: {spec['url']} does not match its pinned SHA-256")
+        if spec.get("unzip"):
+            extract_zip(data, out)
+        else:
+            (out / spec["filename"]).write_bytes(data)
+        record.append({"url": spec["url"], "sha256": digest, "bytes": len(data),
+                       "last_modified": headers.get("Last-Modified")})
+    return record
+
+
+def fetch_entry(entry: dict, root: pathlib.Path | None = None, commit: str | None = None,
+                dest: pathlib.Path | None = None) -> None:
+    """Download an entry into its folder (or `dest`). Snapshot entries get a FETCHED.json."""
+    dest = dest or (root or ROOT) / entry["dest"]
     with tempfile.TemporaryDirectory() as tmp:
         work = pathlib.Path(tmp)
+        out = work / "out"
+        out.mkdir()
         if entry["kind"] == "git":
             checkout_git(entry["url"], commit or entry["commit"], work / "src")
-            replace_folder(work / "src" / entry.get("subdir", "."), dest)
+            out = work / "src" / entry.get("subdir", ".")
         elif entry["kind"] == "http":
-            out = work / "out"
-            out.mkdir()
-            record = []
-            for spec in entry["files"]:
-                data, headers = download(spec["url"])
-                digest = hashlib.sha256(data).hexdigest()
-                if "sha256" in spec and digest != spec["sha256"]:
-                    raise SystemExit(f"{entry['id']}: {spec['url']} does not match its pinned SHA-256")
-                if spec.get("unzip"):
-                    archive = work / "download.zip"
-                    archive.write_bytes(data)
-                    with zipfile.ZipFile(archive) as z:
-                        z.extractall(out)
-                    archive.unlink()
-                else:
-                    (out / spec["filename"]).write_bytes(data)
-                record.append({
-                    "url": spec["url"], "sha256": digest, "bytes": len(data),
-                    "last_modified": headers.get("Last-Modified"),
-                })
-            if is_live(entry):
-                (out / "FETCHED.json").write_text(json.dumps({
-                    "id": entry["id"],
-                    "fetched_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "files": record,
-                }, indent=2) + "\n", encoding="utf-8")
-            replace_folder(out, dest)
+            body = fetch_select(entry, out) if "select" in entry else {"files": fetch_files(entry, work, out)}
+            if is_snapshot(entry):
+                (out / "FETCHED.json").write_text(
+                    json.dumps({"id": entry["id"], "fetched_utc": now_utc(), **body}, indent=2) + "\n",
+                    encoding="utf-8")
         else:
             raise SystemExit(f"{entry['id']}: unknown kind {entry['kind']!r}")
+        replace_folder(out, dest)
 
 
-def check_entry(entry: dict, root: pathlib.Path = ROOT) -> str | None:
+def check_entry(entry: dict, root: pathlib.Path | None = None) -> str | None:
     """None if the folder matches the manifest, else a message."""
-    if is_live(entry):
-        return None
-    dest = root / entry["dest"]
+    if is_snapshot(entry) and "tree_sha256" not in entry:
+        return None  # not snapshotted yet; verify reports it as pending
+    dest = (root or ROOT) / entry["dest"]
     if not dest.is_dir():
         return f"{entry['id']}: {entry['dest']} is missing (run: fetch {entry['id']})"
     if tree_hash(dest) != entry["tree_sha256"]:
@@ -151,27 +255,56 @@ def check_entry(entry: dict, root: pathlib.Path = ROOT) -> str | None:
     return None
 
 
+def selected(sources: list, ids: list, want) -> list:
+    wanted = [e for e in sources if (not ids or e["id"] in ids) and want(e)]
+    unknown = set(ids) - {e["id"] for e in sources}
+    if unknown:
+        raise SystemExit("unknown id: " + ", ".join(sorted(unknown)))
+    return wanted
+
+
 def command_verify(args) -> int:
-    problems = [m for m in (check_entry(e) for e in load_manifest()) if m]
+    sources = load_manifest()
+    problems = [m for m in (check_entry(e) for e in sources) if m]
     for message in problems:
         print(message)
+    for entry in sources:
+        if is_snapshot(entry) and "tree_sha256" not in entry:
+            print(f"{entry['id']}: no snapshot yet (the snapshot workflow or `snapshot {entry['id']}` makes one)")
     if not problems:
         print("Third-party data matches the manifest.")
     return 1 if problems else 0
 
 
 def command_fetch(args) -> int:
-    sources = load_manifest()
-    wanted = [e for e in sources if (not args.ids or e["id"] in args.ids)
-              and (not args.live_only or is_live(e))]
-    if args.ids and not args.live_only and len(wanted) != len(set(args.ids)):
-        raise SystemExit("unknown id in " + ", ".join(args.ids))
-    for entry in wanted:
+    for entry in selected(load_manifest(), args.ids, lambda e: not is_snapshot(e)):
         fetch_entry(entry)
-        problem = check_entry(entry)  # live sources have nothing to compare to
+        problem = check_entry(entry)
         if problem:
             raise SystemExit(problem + " after fetching: the source changed or the manifest is wrong")
         print(f"fetched {entry['id']}")
+    return 0
+
+
+def command_snapshot(args) -> int:
+    sources = load_manifest()
+    for entry in selected(sources, args.ids, is_snapshot):
+        if args.dry_run:
+            with tempfile.TemporaryDirectory() as tmp:
+                fetch_entry(entry, dest=pathlib.Path(tmp) / "dry")
+                record = json.loads((pathlib.Path(tmp) / "dry" / "FETCHED.json").read_text())
+                size = sum(f.stat().st_size for f in (pathlib.Path(tmp) / "dry").rglob("*") if f.is_file())
+            items = record.get("cells") or record.get("files") or []
+            print(f"{entry['id']}: {len(items)} items, {size / 1048576:.1f} MiB unpacked")
+            for item in items:
+                print("  ", item.get("name") or item["url"], item.get("edition") or "", item.get("issued") or "",
+                      f"{item['bytes'] / 1024:.0f} KiB")
+            continue
+        fetch_entry(entry)
+        entry["tree_sha256"] = tree_hash(ROOT / entry["dest"])
+        entry["snapshot_utc"] = now_utc()
+        save_manifest(sources)
+        print(f"snapshot {entry['id']}: {entry['dest']}. Review `git diff --stat`, then commit.")
     return 0
 
 
@@ -195,8 +328,11 @@ def main(argv: list | None = None) -> int:
     sub.add_parser("verify").set_defaults(run=command_verify)
     fetch = sub.add_parser("fetch")
     fetch.add_argument("ids", nargs="*")
-    fetch.add_argument("--live-only", action="store_true", help="only sources without a pinned hash")
     fetch.set_defaults(run=command_fetch)
+    snap = sub.add_parser("snapshot")
+    snap.add_argument("ids", nargs="*")
+    snap.add_argument("--dry-run", action="store_true", help="download to a temporary folder and report")
+    snap.set_defaults(run=command_snapshot)
     update = sub.add_parser("update")
     update.add_argument("id")
     update.add_argument("--ref", required=True)

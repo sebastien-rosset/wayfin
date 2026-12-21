@@ -22,30 +22,51 @@
     },
     {
       "id": "noaa-enc-wa",
-      "dest": "third-party-data/.cache/noaa-enc-wa",
+      "dest": "third-party-data/noaa/enc-wa",
       "kind": "http",
-      "files": [
-        {
-          "url": "https://www.charts.noaa.gov/ENCs/WA_ENCs.zip",
-          "unzip": true
+      "mode": "snapshot",
+      "select": {
+        "catalogue": "https://www.charts.noaa.gov/ENCs/WA_ENCProdCat_19115.xml",
+        "max_bytes": 30000000,
+        "bboxes": {
+          "anacortes-to-everett": [
+            -122.85,
+            47.9,
+            -122.1,
+            48.6
+          ],
+          "san-juan-islands": [
+            -123.3,
+            48.3,
+            -122.5,
+            48.8
+          ]
         }
-      ]
+      }
     },
     {
       "id": "noaa-enc-ca",
-      "dest": "third-party-data/.cache/noaa-enc-ca",
+      "dest": "third-party-data/noaa/enc-ca",
       "kind": "http",
-      "files": [
-        {
-          "url": "https://www.charts.noaa.gov/ENCs/CA_ENCs.zip",
-          "unzip": true
+      "mode": "snapshot",
+      "select": {
+        "catalogue": "https://www.charts.noaa.gov/ENCs/CA_ENCProdCat_19115.xml",
+        "max_bytes": 30000000,
+        "bboxes": {
+          "san-francisco-bay-to-drakes-bay": [
+            -123.1,
+            37.4,
+            -122.0,
+            38.2
+          ]
         }
-      ]
+      }
     },
     {
       "id": "noaa-tides",
-      "dest": "third-party-data/.cache/noaa-tides",
+      "dest": "third-party-data/noaa/tides",
       "kind": "http",
+      "mode": "snapshot",
       "files": [
         {
           "url": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9447659/datums.json?units=metric",
