@@ -33,3 +33,20 @@ discouraged, and then the agreement must be shown to everyone who reaches the fi
 website must be referenced. This repository is private and the snapshot is test data, which is why
 it is kept here; **revisit before the repository goes public (issue #40).** Cite as: Office of Coast
 Survey (2001), NOAA Electronic Navigational Charts (ENC), doi:10.25923/jyyk-j845.
+
+## Tide levels and datums (for bridges charted above mean high water)
+
+- **Predictions are metres above MLLW** (`datum=MLLW` in `sources.json`). **Datums are metres on the
+  station datum**, where MLLW is not zero: Everett's MLLW is -0.08 m and Friday Harbor's is 1.174 m. The
+  height of mean high water above MLLW is therefore `MHW - MLLW` (Everett 3.114 m, Friday Harbor 2.167 m,
+  Sneeoosh Point 3.108 m), never `MHW` alone. Mixing the two puts a bridge clearance wrong by up to 1.2 m.
+- Checked against the data: the mean of each station's predicted high waters for 2027 is within 0.02 m
+  of `MHW - MLLW` (Everett, Friday Harbor, San Francisco). `tools/tests/test_third_party_data_content.py`
+  keeps that true.
+- **For the Swinomish Channel** the range changes along the channel. Sneeoosh Point (Skagit Bay, south end)
+  has Everett's range (about 3.1 m) although NOAA names Friday Harbor as its control station;
+  Friday Harbor's range is about 1 m smaller. Anacortes (north end) has predictions but no datums of its
+  own (it is a subordinate station of Port Townsend, 9444900) and its predicted highs average about 2.3 m
+  above MLLW. Which station gives the water level at which bridge is a choice for the R4 test, to be made
+  in the R4 implementation; the data above only rules out using Friday Harbor's datums with Everett's
+  predictions, or the reverse.
