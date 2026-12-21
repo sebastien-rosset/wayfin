@@ -25,7 +25,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Committed folders match the manifest
         run: python3 tools/fetch_third_party_data.py verify
 
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: What a snapshot would select
         run: |
           python3 tools/fetch_third_party_data.py snapshot --dry-run | tee dry-run.txt
@@ -49,7 +49,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Snapshot
         run: python3 tools/fetch_third_party_data.py snapshot ${{ inputs.ids }}
       - name: Push a branch with the result
