@@ -1,6 +1,6 @@
 # NOAA data (United States)
 
-Used by SPEC-0003 cases R1 to R3, R4b and R5 (San Francisco Bay, the Golden Gate, Drakes Bay, the
+Used by SPEC-0003 cases R1 to R5 (San Francisco Bay, the Golden Gate, Drakes Bay, the
 San Juan Islands, the Swinomish Channel, Deception Pass, Anacortes to Everett).
 
 The data is committed as a **dated snapshot**, so the project builds and tests offline. A GitHub
