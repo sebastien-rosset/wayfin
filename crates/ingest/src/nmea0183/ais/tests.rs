@@ -285,6 +285,9 @@ fn mmsi_classes() {
         (975_000_000, Other),
         (900_000_000, Other),
         (980_000_000 - 1, Other),
+        (999_999_999, AidToNavigation),
+        (1_000_000_000, Other),
+        (u32::MAX, Other),
     ] {
         assert_eq!(mmsi(value).class(), class, "{value}");
     }
@@ -1903,4 +1906,34 @@ proptest! {
         let (text, fill) = armor(&bits);
         prop_assert_eq!(unarmor(&text, fill), Ok(bits));
     }
+}
+
+#[test]
+fn truncate_clears_the_bits_after_the_length() {
+    for len in 0..=16 {
+        let mut bits = Bits::from_bits([true; 16]);
+        bits.truncate(len);
+        assert_eq!(bits, Bits::from_bits(vec![true; len]), "{len}");
+    }
+    // A length at or past the end changes nothing.
+    let mut bits = Bits::from_bits([true; 5]);
+    bits.truncate(5);
+    assert_eq!(bits, Bits::from_bits([true; 5]));
+    bits.truncate(9);
+    assert_eq!(bits, Bits::from_bits([true; 5]));
+}
+
+#[test]
+fn signed_at_the_widest_lengths() {
+    let ones = Bits::from_bits([true; 64]);
+    assert_eq!(ones.signed(0, 63), Some(-1));
+    let mut top = vec![true];
+    top.extend([false; 62]);
+    assert_eq!(Bits::from_bits(top).signed(0, 63), Some(-(1i64 << 62)));
+    let mut positive = vec![false];
+    positive.extend([true; 62]);
+    assert_eq!(
+        Bits::from_bits(positive).signed(0, 63),
+        Some((1i64 << 62) - 1)
+    );
 }

@@ -58,7 +58,7 @@ impl Bits {
         }
         let mut value = 0u64;
         for index in start..end {
-            value = value << 1 | u64::from(self.bit(index));
+            value = value * 2 + u64::from(self.bit(index));
         }
         Some(value)
     }
@@ -87,9 +87,9 @@ impl Bits {
     pub fn signed(&self, start: usize, len: usize) -> Option<i64> {
         let value = self.unsigned(start, len)?;
         let negative = len > 0 && len < 64 && value >> (len - 1) & 1 == 1;
-        // The bits are the same; for fewer than 64 the sign bit is extended upwards.
+        // The bits are the same; for fewer than 64 the value is moved down by 2^len.
         Some(if negative {
-            value as i64 | (-1i64 << len)
+            (value as i64).wrapping_sub(1i64 << len)
         } else {
             value as i64
         })
@@ -224,7 +224,8 @@ impl Mmsi {
     /// The class of station.
     pub fn class(self) -> MmsiClass {
         let n = self.0;
-        if n == 0 || n > 999_999_999 {
+        // Zero is no station; a number of more than nine digits falls through to `Other` below.
+        if n == 0 {
             return MmsiClass::Other;
         }
         match n / 1_000_000 {
@@ -833,8 +834,8 @@ impl Reader<'_> {
     fn course_tenths(&self, start: usize) -> Result<Option<Angle>, AisError> {
         match self.word(start, 12)? {
             3600 => Ok(None),
-            raw if raw > 3600 => Err(AisError::OutOfRange(AisField::Course)),
-            raw => Ok(Some(Angle::from_degrees(f64::from(raw) / 10.0))),
+            raw @ 0..=3599 => Ok(Some(Angle::from_degrees(f64::from(raw) / 10.0))),
+            _ => Err(AisError::OutOfRange(AisField::Course)),
         }
     }
 
