@@ -183,6 +183,168 @@ pub struct Dbt {
     pub depth: Option<f64>,
 }
 
+/// What a position sender says about where its position came from (GLL, GNS mode indicator).
+///
+/// `NotValid` and `Other` never appear in a valid GLL, which is void instead; in a GNS they say
+/// what one constellation reported (SPEC-0007, mode indicators).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PositionMode {
+    /// `A`: autonomous.
+    Autonomous,
+    /// `D`: differential.
+    Differential,
+    /// `E`: estimated (dead reckoning).
+    Estimated,
+    /// `F`: RTK float.
+    RtkFloat,
+    /// `M`: manual input.
+    Manual,
+    /// `P`: precise.
+    Precise,
+    /// `R`: RTK integer.
+    RtkInteger,
+    /// `S`: simulator.
+    Simulator,
+    /// `N`: data not valid.
+    NotValid,
+    /// Any other upper-case letter, kept as sent.
+    Other(char),
+}
+
+/// What a heading sender says about its heading (THS mode indicator). `V` (not valid) is void.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HeadingMode {
+    /// `A`: autonomous.
+    Autonomous,
+    /// `E`: estimated.
+    Estimated,
+    /// `M`: manual input.
+    Manual,
+    /// `S`: simulator.
+    Simulator,
+}
+
+/// GNS navigational status, as sent. It never voids the sentence: the store decides (#69).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NavigationStatus {
+    /// `S`: safe.
+    Safe,
+    /// `C`: caution.
+    Caution,
+    /// `U`: unsafe.
+    Unsafe,
+    /// `V`: navigational status not valid.
+    NotValid,
+}
+
+/// The values of a valid GLL. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GllData {
+    /// Position, or `None` if any of its four fields is empty.
+    pub position: Option<Position>,
+    /// Mode indicator, or `None` when empty or missing (sentences before NMEA 2.3 have none).
+    pub mode: Option<PositionMode>,
+}
+
+/// Geographic position, latitude and longitude.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gll {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time of the position, if present. Kept when the sentence is void.
+    pub time: Option<UtcTime>,
+    /// Void, or the values.
+    pub status: Validity<GllData>,
+}
+
+/// The values of a valid GNS. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GnsData {
+    /// One mode per constellation, in the order sent (GPS first, GLONASS second, then the later ones).
+    pub modes: Vec<PositionMode>,
+    /// Position, or `None` if any of its four fields is empty.
+    pub position: Option<Position>,
+    /// Satellites in use.
+    pub satellites: Option<u8>,
+    /// Horizontal dilution of precision.
+    pub hdop: Option<f64>,
+    /// Antenna altitude above mean sea level, metres.
+    pub altitude: Option<f64>,
+    /// Geoid separation, metres.
+    pub geoid_separation: Option<f64>,
+    /// Navigational status, if the sentence has the optional field and it is filled.
+    pub navigation_status: Option<NavigationStatus>,
+}
+
+/// GNSS fix data of a receiver that uses more than one constellation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gns {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time of the position, if present. Kept when the sentence is void.
+    pub time: Option<UtcTime>,
+    /// Void, or the values.
+    pub status: Validity<GnsData>,
+}
+
+/// Time and date, with the local zone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Zda {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time, if present.
+    pub time: Option<UtcTime>,
+    /// Date, if present.
+    pub date: Option<Date>,
+    /// The local zone as sent: hours and minutes as one signed number of minutes, with the sign of
+    /// the hours. **The sign is not interpreted** (SPEC-0007 decision 2, #102): do not turn this
+    /// into a UTC offset.
+    pub local_zone_minutes: Option<i16>,
+}
+
+/// Heading from a magnetic sensor, with deviation and variation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hdg {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Magnetic heading in [0, 2π) rad.
+    pub heading: Option<Angle>,
+    /// Magnetic deviation, east positive.
+    pub deviation: Option<Angle>,
+    /// Magnetic variation, east positive.
+    pub variation: Option<Angle>,
+}
+
+/// Heading, magnetic.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hdm {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading in [0, 2π) rad.
+    pub heading: Option<Angle>,
+}
+
+/// The values of a valid THS.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThsData {
+    /// True heading in [0, 2π) rad, or `None` when the field is empty.
+    pub heading: Option<Angle>,
+    /// Who says it is good.
+    pub mode: HeadingMode,
+}
+
+/// True heading and status.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ths {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void, or the values.
+    pub status: Validity<ThsData>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -210,6 +372,18 @@ pub enum Sentence {
     Dpt(Dpt),
     /// DBT.
     Dbt(Dbt),
+    /// GLL.
+    Gll(Gll),
+    /// GNS.
+    Gns(Gns),
+    /// ZDA.
+    Zda(Zda),
+    /// HDG.
+    Hdg(Hdg),
+    /// HDM.
+    Hdm(Hdm),
+    /// THS.
+    Ths(Ths),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -224,6 +398,12 @@ impl Sentence {
             Sentence::Hdt(_) => "HDT",
             Sentence::Dpt(_) => "DPT",
             Sentence::Dbt(_) => "DBT",
+            Sentence::Gll(_) => "GLL",
+            Sentence::Gns(_) => "GNS",
+            Sentence::Zda(_) => "ZDA",
+            Sentence::Hdg(_) => "HDG",
+            Sentence::Hdm(_) => "HDM",
+            Sentence::Ths(_) => "THS",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -237,6 +417,12 @@ impl Sentence {
             Sentence::Hdt(x) => x.talker.as_str(),
             Sentence::Dpt(x) => x.talker.as_str(),
             Sentence::Dbt(x) => x.talker.as_str(),
+            Sentence::Gll(x) => x.talker.as_str(),
+            Sentence::Gns(x) => x.talker.as_str(),
+            Sentence::Zda(x) => x.talker.as_str(),
+            Sentence::Hdg(x) => x.talker.as_str(),
+            Sentence::Hdm(x) => x.talker.as_str(),
+            Sentence::Ths(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -277,6 +463,12 @@ pub enum Field {
     Depth,
     /// Transducer offset.
     DepthOffset,
+    /// Magnetic deviation.
+    MagneticDeviation,
+    /// A mode indicator.
+    Mode,
+    /// GNS navigational status.
+    NavigationStatus,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -306,6 +498,10 @@ pub enum ParseError {
     InvalidTime,
     /// A VTG whose knots and km/h speeds differ by more than 0.1 kn.
     InconsistentSpeed,
+    /// A mode or status indicator that is too long or is not made of the letters it may hold.
+    InvalidIndicator(Field),
+    /// A ZDA local zone that is malformed, out of range or only half there.
+    InvalidLocalZone,
 }
 
 /// Decodes the fields of one sentence type. Called only after the field count has been checked.
@@ -381,6 +577,58 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 6,
         max_fields: 6,
         decode: decode_dbt,
+    },
+    SupportedSentence {
+        sentence_type: "GLL",
+        absent_cases: &["time", "position", "mode"],
+        // Six fields; the mode indicator (NMEA 2.3) is optional.
+        min_fields: 6,
+        max_fields: 7,
+        decode: decode_gll,
+    },
+    SupportedSentence {
+        sentence_type: "GNS",
+        absent_cases: &[
+            "time",
+            "position",
+            "satellites",
+            "hdop",
+            "altitude",
+            "geoid_separation",
+            "navigation_status",
+        ],
+        // Twelve fields; the navigational status (NMEA 4.1) is optional.
+        min_fields: 12,
+        max_fields: 13,
+        decode: decode_gns,
+    },
+    SupportedSentence {
+        sentence_type: "ZDA",
+        absent_cases: &["time", "date", "local_zone"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_zda,
+    },
+    SupportedSentence {
+        sentence_type: "HDG",
+        absent_cases: &["heading", "deviation", "variation"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_hdg,
+    },
+    SupportedSentence {
+        sentence_type: "HDM",
+        absent_cases: &["heading"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_hdm,
+    },
+    SupportedSentence {
+        sentence_type: "THS",
+        absent_cases: &["heading"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_ths,
     },
 ];
 
@@ -828,6 +1076,32 @@ fn decode_dbt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         .or(feet.map(|feet| feet * FOOT))
         .or(fathoms.map(|fathoms| fathoms * FATHOM));
     Ok(Sentence::Dbt(Dbt { talker, depth }))
+}
+
+// --- SPEC-0007 decoders: stubs until the tests below the spec are green -----------------------
+
+fn decode_gll(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+fn decode_gns(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+fn decode_zda(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+fn decode_hdg(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+fn decode_hdm(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
+}
+
+fn decode_ths(_talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::InvalidAddress)
 }
 
 #[cfg(test)]
