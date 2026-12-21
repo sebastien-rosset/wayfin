@@ -368,6 +368,83 @@ pub struct Ths {
     pub status: Validity<ThsData>,
 }
 
+/// What a wind angle is measured against in an MWV (SPEC-0009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindReference {
+    /// `R`: relative, the wind felt on the moving boat (apparent wind).
+    Relative,
+    /// `T`: theoretical, the wind calculated as if the boat stood still: a true wind angle, still
+    /// measured from the bow (not from north).
+    Theoretical,
+}
+
+/// The values of a valid MWV. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MwvData {
+    /// Where the wind comes from, clockwise from the bow, in [0, 2π).
+    pub angle: Option<Angle>,
+    /// What the angle is measured against.
+    pub reference: Option<WindReference>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Wind speed and angle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mwv {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<MwvData>,
+}
+
+/// Wind direction and speed, from north.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mwd {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Direction the wind comes from, true, in [0, 2π).
+    pub direction_true: Option<Angle>,
+    /// Direction the wind comes from, magnetic, in [0, 2π).
+    pub direction_magnetic: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Relative wind speed and angle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vwr {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Where the wind comes from relative to the bow: starboard positive, port negative, in
+    /// (-π, π].
+    pub angle: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Water temperature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mtw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Temperature in kelvin.
+    pub temperature: Option<f64>,
+}
+
+/// Heading and speed through the water.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vhw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading, true, in [0, 2π).
+    pub heading_true: Option<Angle>,
+    /// Heading, magnetic, in [0, 2π).
+    pub heading_magnetic: Option<Angle>,
+    /// Speed through the water in metres per second.
+    pub speed_through_water: Option<f64>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -407,6 +484,16 @@ pub enum Sentence {
     Hdm(Hdm),
     /// THS.
     Ths(Ths),
+    /// MWV.
+    Mwv(Mwv),
+    /// MWD.
+    Mwd(Mwd),
+    /// VWR.
+    Vwr(Vwr),
+    /// MTW.
+    Mtw(Mtw),
+    /// VHW.
+    Vhw(Vhw),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -427,6 +514,11 @@ impl Sentence {
             Sentence::Hdg(_) => "HDG",
             Sentence::Hdm(_) => "HDM",
             Sentence::Ths(_) => "THS",
+            Sentence::Mwv(_) => "MWV",
+            Sentence::Mwd(_) => "MWD",
+            Sentence::Vwr(_) => "VWR",
+            Sentence::Mtw(_) => "MTW",
+            Sentence::Vhw(_) => "VHW",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -446,6 +538,11 @@ impl Sentence {
             Sentence::Hdg(x) => x.talker.as_str(),
             Sentence::Hdm(x) => x.talker.as_str(),
             Sentence::Ths(x) => x.talker.as_str(),
+            Sentence::Mwv(x) => x.talker.as_str(),
+            Sentence::Mwd(x) => x.talker.as_str(),
+            Sentence::Vwr(x) => x.talker.as_str(),
+            Sentence::Mtw(x) => x.talker.as_str(),
+            Sentence::Vhw(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -492,6 +589,20 @@ pub enum Field {
     Mode,
     /// GNS navigational status.
     NavigationStatus,
+    /// Wind angle.
+    WindAngle,
+    /// Wind direction, true.
+    WindDirection,
+    /// Wind direction, magnetic.
+    MagneticWindDirection,
+    /// Wind speed.
+    WindSpeed,
+    /// A wind reference letter.
+    Reference,
+    /// Water temperature.
+    Temperature,
+    /// Heading, magnetic.
+    MagneticHeading,
     /// Age of differential data.
     DifferentialAge,
     /// Differential reference station ID.
@@ -667,6 +778,41 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 2,
         max_fields: 2,
         decode: decode_ths,
+    },
+    SupportedSentence {
+        sentence_type: "MWV",
+        absent_cases: &["angle", "reference", "speed"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_mwv,
+    },
+    SupportedSentence {
+        sentence_type: "MWD",
+        absent_cases: &["direction_true", "direction_magnetic", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_mwd,
+    },
+    SupportedSentence {
+        sentence_type: "VWR",
+        absent_cases: &["angle", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vwr,
+    },
+    SupportedSentence {
+        sentence_type: "MTW",
+        absent_cases: &["temperature"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_mtw,
+    },
+    SupportedSentence {
+        sentence_type: "VHW",
+        absent_cases: &["heading_true", "heading_magnetic", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vhw,
     },
 ];
 
@@ -1417,6 +1563,48 @@ fn decode_ths(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         None => Validity::Void,
     };
     Ok(Sentence::Ths(Ths { talker, status }))
+}
+
+// SPEC-0009 (stubs: the decoders are written after the tests).
+
+fn decode_mwv(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Mwv(Mwv {
+        talker,
+        status: Validity::Void,
+    }))
+}
+
+fn decode_mwd(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Mwd(Mwd {
+        talker,
+        direction_true: None,
+        direction_magnetic: None,
+        speed: None,
+    }))
+}
+
+fn decode_vwr(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Vwr(Vwr {
+        talker,
+        angle: None,
+        speed: None,
+    }))
+}
+
+fn decode_mtw(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Mtw(Mtw {
+        talker,
+        temperature: None,
+    }))
+}
+
+fn decode_vhw(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Vhw(Vhw {
+        talker,
+        heading_true: None,
+        heading_magnetic: None,
+        speed_through_water: None,
+    }))
 }
 
 #[cfg(test)]
