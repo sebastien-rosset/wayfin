@@ -5469,6 +5469,10 @@ const NM: f64 = 1852.0;
 #[test]
 fn waypoint_ids() {
     assert_eq!(wpl(WPL).name, id("MARK1"));
+    assert_eq!(
+        wpl(WPL).name.as_ref().map(WaypointId::as_str),
+        Some("MARK1")
+    );
     assert_eq!(wpl(&body("ECWPL", &WPL_FIELDS, &[(4, "")])).name, None);
     // Kept as the sender wrote it: spaces, lower case and punctuation are not touched.
     for name in [
@@ -5498,6 +5502,27 @@ fn waypoint_ids() {
         bad
     );
     assert_eq!(parse_body(&body("GPZTG", &ZTG_FIELDS, &[(2, "\t")])), bad);
+    // The other sentences that carry an ID reject the same way, in each field that holds one.
+    assert_eq!(
+        parse_body(&body("ECBOD", &BOD_FIELDS, &[(4, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("ECBOD", &BOD_FIELDS, &[(5, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPBWC", &BWC_FIELDS, &[(11, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPBWR", &BWC_FIELDS, &[(11, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPRMB", &RMB_FIELDS, &[(3, "\u{1}")])),
+        bad
+    );
 }
 
 // Criterion 2: bearings and their references.
@@ -5869,14 +5894,24 @@ fn apb_example_and_voids() {
             "status {status:?}"
         );
     }
-    assert_eq!(
-        apb(&body("ECAPB", &APB_FIELDS, &[(1, "V")])).status,
-        Validity::Void
-    );
-    assert!(matches!(
-        apb(&body("ECAPB", &APB_FIELDS, &[(1, "")])).status,
-        Validity::Valid(_)
-    ));
+    // Field 2 is live only when it is `A` or empty: `V` and anything else the standard does not
+    // define voids, as for field 1 (SPEC-0013 Decision 3).
+    for status in ["V", "X", "v", "a", "AA", "1"] {
+        assert_eq!(
+            apb(&body("ECAPB", &APB_FIELDS, &[(1, status)])).status,
+            Validity::Void,
+            "second status {status:?}"
+        );
+    }
+    for status in ["", "A"] {
+        assert!(
+            matches!(
+                apb(&body("ECAPB", &APB_FIELDS, &[(1, status)])).status,
+                Validity::Valid(_)
+            ),
+            "second status {status:?}"
+        );
+    }
     // A void APB carries nothing, whatever its fields say, and its other fields are not read.
     assert_eq!(
         apb(&body("ECAPB", &APB_FIELDS, &[(0, "V"), (7, "999.9")])).status,
@@ -6041,6 +6076,17 @@ fn xte_example_and_void() {
     assert_eq!(xte("GPXTE,V,V,,,N,S").status, Validity::Void);
     assert_eq!(xte("GPXTE,V,A,0.15,L,N,A").status, Validity::Void);
     assert_eq!(xte("GPXTE,A,V,0.15,L,N,A").status, Validity::Void);
+    for status in ["X", "v", "a", "AA", "1"] {
+        assert_eq!(
+            xte(&format!("GPXTE,A,{status},0.15,L,N,A")).status,
+            Validity::Void,
+            "second status {status:?}"
+        );
+    }
+    assert!(matches!(
+        xte("GPXTE,A,A,0.15,L,N,A").status,
+        Validity::Valid(_)
+    ));
     assert!(matches!(
         xte("GPXTE,A,,0.15,L,N,A").status,
         Validity::Valid(_)
@@ -6054,6 +6100,37 @@ fn xte_example_and_void() {
         xte("GPXTE,A,A,0.15,L,N").status,
         Validity::Valid(_)
     ));
+}
+
+// Criterion 17: a sentence with every field empty decodes, to nothing: absent, or void for the
+// sentences that carry a status.
+#[test]
+fn a_sentence_with_every_field_empty_decodes() {
+    for (address, fields) in [
+        ("ECAPB", 14),
+        ("ECBOD", 6),
+        ("ECBOD", 5),
+        ("GPBWC", 13),
+        ("GPBWC", 12),
+        ("GPBWR", 13),
+        ("GPBWR", 12),
+        ("GPRMB", 14),
+        ("GPRMB", 13),
+        ("ECWPL", 5),
+        ("GPXTE", 6),
+        ("GPXTE", 5),
+        ("GPWCV", 4),
+        ("GPWCV", 3),
+        ("GPZTG", 3),
+        ("GPAAM", 5),
+    ] {
+        let empty = format!("{address},{}", vec![""; fields].join(","));
+        assert!(
+            parse_body(&empty).is_ok(),
+            "{address} with {fields} empty fields: {:?}",
+            parse_body(&empty)
+        );
+    }
 }
 
 // Criterion 14: WCV.
@@ -6121,6 +6198,11 @@ fn ztg_example_and_limits() {
         "three days",
     );
     for bad in [
+        // Five digits and 4-digit forms are not `hhmmss`; seconds out of range in a seven-digit one.
+        "14530",
+        "01453",
+        "01453.5",
+        "0145301.5",
         "996059",
         "995960",
         "1530",
