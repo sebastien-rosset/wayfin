@@ -2,8 +2,12 @@
 //!
 //! Spec: `specs/0002-nmea0183-checksum.md`. Tests in `nmea0183/tests.rs` were written first.
 
-/// Longest sentence allowed, excluding the trailing `<CR><LF>` (82 characters including them).
-pub const MAX_SENTENCE_LEN: usize = 80;
+/// Longest sentence accepted, excluding the trailing `<CR><LF>`.
+///
+/// The standard allows 80 characters (82 with the line end), and real senders exceed it, so the
+/// limit is 256: more than twice the longest fully populated sentence of the table, and still a
+/// bound a line assembler can buffer (SPEC-0002, Decision 1).
+pub const MAX_SENTENCE_LEN: usize = 256;
 
 /// Why a sentence was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
