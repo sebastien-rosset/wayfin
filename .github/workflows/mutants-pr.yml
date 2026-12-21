@@ -1,0 +1,46 @@
+name: Mutation testing on changes
+
+# ADR-0025: mutation testing of the lines a pull request changes, so a weak test is found before
+# merging and not the next night. The full run stays in nightly.yml. It fails when a package that
+# has at least 10 tested mutants scores below its minimum in goals/budgets.toml
+# (tools/mutation-score.py); with fewer it only reports.
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "tools/mutation-score.py"
+      - "mise.toml"
+      - "mise.nightly.toml"
+      - ".github/workflows/mutants-pr.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  mutants-on-diff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+          mise_env: nightly           # mise.nightly.toml adds cargo-mutants
+      - name: Mutation testing on the changed lines
+        env:
+          MISE_ENV: nightly
+          BASE: origin/${{ github.base_ref }}
+        run: mise run mutants:diff
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutants-on-diff
+          path: |
+            mutants.out
+            mutants.diff
+          if-no-files-found: ignore
