@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit.
-# Blocks edits to protected files: the charter and budgets, plugin interface contracts and tooling
-# configuration.
+# Blocks edits to protected files: the charter and budgets, plugin interface contracts, the hooks
+# and their configuration, and the files that gate merging (CODEOWNERS, ci.yml, pr-rules.yml).
+# Other workflows, agents, skills and templates are ordinary files; CODEOWNERS still requires the
+# maintainer's review of every pull request.
 # A maintainer can make a deliberate change by starting Claude Code with ALLOW_PROTECTED_EDITS=1.
 set -u
 input=$(cat)
