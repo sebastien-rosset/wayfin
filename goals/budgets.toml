@@ -32,6 +32,13 @@ weather_route_s_max_laptop = 5.0
 weather_reference = "2,500 NM passage, 7-day forecast"
 departure_window_s_max_pi5 = 300.0
 
+[store]
+# SPEC-0006, criterion 18. Reference load: 1000 keys, 16 reader threads at 60 Hz, a writer applying
+# 3000 reports per second and publishing at 20 Hz.
+snapshot_load_p99_us_max = 2.0
+apply_report_us_max = 2.0
+publish_1000_keys_us_max = 500.0
+
 [portrayal]
 conformance_pass_rate_min_alpha = 0.90
 test_data = ["IHO S-164", "IHO S-64:100"]
