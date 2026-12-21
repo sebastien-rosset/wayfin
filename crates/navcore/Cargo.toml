@@ -14,3 +14,11 @@ workspace = true
 [dependencies]
 engine-api.workspace = true
 geodesy.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+# Plain `main`, no benchmark framework: no new dependency (ADR-0027).
+[[bench]]
+name = "store"
+harness = false

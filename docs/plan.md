@@ -98,7 +98,7 @@ The chart engine is highlighted because portrayal fidelity is the main technical
 
 **Process model.** By default the engine and a native head share one process, with the API as an in-memory boundary. The same API is exposed over the network for web heads and multi-screen boats, so being remote is a deployment choice, not a separate code path.
 
-**Concurrency.** Async I/O tasks feed the live data store; the store publishes immutable snapshots (arc-swap) at up to 20 Hz. The renderer and UI read the latest snapshot without locks, and a dedicated render thread draws only when the snapshot, the view or an animation changes.
+**Concurrency.** Async I/O tasks feed the live data store; the store publishes immutable snapshots at up to 20 Hz. The renderer and UI read the latest snapshot through a wrapper whose lock is held for one pointer copy (ADR-0027; `arc-swap` if its benchmark ever requires it), and a dedicated render thread draws only when the snapshot, the view or an animation changes.
 
 ## Key technical choices
 
@@ -415,7 +415,7 @@ Within the year: learned polars, sensor calibration, the MCP tool interface, tem
 
 ## Navigation core, sensors, data model
 
-All sensor data flows into one typed, timestamped store. Every consumer (renderer, alarms, UI, plugins) reads immutable snapshots of it, so nothing locks and every computation can be replayed from a log.
+All sensor data flows into one typed, timestamped store. Every consumer (renderer, alarms, UI, plugins) reads immutable snapshots of it, so no reader holds a lock beyond a pointer copy and every computation can be replayed from a log.
 
 ### Sensor ingest
 
