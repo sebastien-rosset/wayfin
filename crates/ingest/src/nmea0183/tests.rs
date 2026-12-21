@@ -96,7 +96,7 @@ fn rejects_overlong_sentence() {
     );
     assert_eq!(
         validate(&format!("${}*00", "A".repeat(100_000))),
-        Err(SentenceError::TooLong(100_006))
+        Err(SentenceError::TooLong(100_004))
     );
 }
 
