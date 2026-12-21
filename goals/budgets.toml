@@ -41,3 +41,9 @@ test_data = ["IHO S-164", "IHO S-64:100"]
 [testing.mutation_score_min]
 default = 0.70
 ingest = 0.85                     # decoders of external input: the first score was 0.935, then 0.965
+
+# Minimum line coverage per crate (ADR-0025, tools/coverage-report.py). A floor only rises. A crate
+# gets one when it has real code and a measured baseline; the placeholder crates have none yet.
+[testing.line_coverage_min]
+geodesy = 0.96                    # baseline 0.987 (477 lines)
+ingest = 0.96                     # baseline 0.981 (372 lines)
