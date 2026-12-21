@@ -13,9 +13,11 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1   # reads rust-toolchain.toml
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2   # reads rust-toolchain.toml
       - uses: jdx/mise-action@v5                          # reads mise.toml, caches the tools
+        with:
+          version: 2026.12.14
       - name: Format, lints, tests, boundaries, tool tests, unsafe, name
         run: mise run check:code
 
@@ -23,9 +25,11 @@ jobs:
   licences-and-advisories:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
       - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
       - run: mise run deny
 
   # SPEC-0004 criterion 10: results agree across x86_64 and aarch64. Runs the geodesy tests for
@@ -34,9 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1   # reads rust-toolchain.toml (has the target)
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2   # reads rust-toolchain.toml (has the target)
       - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
       - name: Install the cross linker and qemu
         run: |
           sudo apt-get update
@@ -48,8 +54,10 @@ jobs:
   fuzz-packages-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
       - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
       - name: Geodesy fuzz package
         run: mise run fuzz-build
