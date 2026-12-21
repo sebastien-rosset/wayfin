@@ -20,6 +20,12 @@ const AUTO_BAUD_SILENCE: Duration = Duration::from_secs(30);
 /// The size of a read: larger than any datagram a network of Ethernet frames carries (Decision 4).
 const READ_BUFFER: usize = 4096;
 
+/// How long a stop waits for the thread before it leaves it to end by itself.
+const STOP_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How often a stop looks at whether the thread has ended.
+const STOP_STEP: Duration = Duration::from_millis(1);
+
 /// How long a state waits between looks at a full channel.
 const RETRY_STEP: Duration = Duration::from_millis(5);
 
@@ -216,10 +222,9 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Stops the connection and waits for its thread.
-    pub fn stop(self) {
-        drop(self);
-    }
+    /// Stops the connection and waits for its thread (see the `Drop` of the handle). Taking `self` is the
+    /// whole of it: the handle's drop does the work.
+    pub fn stop(self) {}
 
     /// The counters.
     pub fn stats(&self) -> Stats {
@@ -237,9 +242,19 @@ impl Handle {
 }
 
 impl Drop for Handle {
+    /// Tells the thread to stop and waits for it, but not for ever: a thread that has not ended after
+    /// [`STOP_PATIENCE`] (stuck in a connect, a name lookup or a driver that ignores its read timeout) is
+    /// left to end by itself. It has been told to stop, and it checks at every step.
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        let deadline = Instant::now() + STOP_PATIENCE;
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(STOP_STEP);
+        }
+        if thread.is_finished() {
             // A panic in the thread has nothing to add to a shutdown.
             let _ = thread.join();
         }
@@ -264,7 +279,7 @@ pub fn spawn<E: Endpoint>(
         origin,
         events,
         shared: Arc::clone(&shared),
-        random: seed(connection, origin),
+        random: seed(connection, origin.elapsed().subsec_nanos()),
         framer_total: FramerStats::default(),
     };
     let thread = std::thread::Builder::new()
@@ -276,9 +291,18 @@ pub fn spawn<E: Endpoint>(
     })
 }
 
-/// A starting value for the jitter: it only has to differ between connections and runs.
-fn seed(connection: ConnectionId, origin: Instant) -> u32 {
-    (u32::from(connection).wrapping_mul(2_654_435_761) ^ origin.elapsed().subsec_nanos()) | 1
+/// A starting value for the jitter: it only has to differ between connections and runs, and never be
+/// zero (which xorshift would keep for ever).
+fn seed(connection: ConnectionId, nanos: u32) -> u32 {
+    (u32::from(connection).wrapping_mul(2_654_435_761) ^ nanos) | 1
+}
+
+/// The next value of a xorshift sequence (no dependency for a few bits of spread).
+fn next_random(mut x: u32) -> u32 {
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    x
 }
 
 /// Why a session ended.
@@ -333,14 +357,10 @@ impl<E: Endpoint> Worker<E> {
         self.origin.elapsed()
     }
 
-    /// The next jitter value (xorshift: no dependency for a few bits of spread).
+    /// The next jitter value.
     fn jitter(&mut self) -> u32 {
-        let mut x = self.random;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        self.random = x;
-        x
+        self.random = next_random(self.random);
+        self.random
     }
 
     fn run(mut self) {
@@ -364,21 +384,13 @@ impl<E: Endpoint> Worker<E> {
                         }
                     }
                 },
-                Action::WaitUntil(time) => self.wait_until(time),
+                // One step, then the stop flag is looked at again.
+                Action::WaitUntil(time) => {
+                    std::thread::sleep(time.saturating_sub(self.now()).min(self.config.poll));
+                }
                 // Nothing is open here, so there is nothing to close and nothing to wait for.
                 Action::Idle | Action::Close => std::thread::sleep(self.config.poll),
             }
-        }
-    }
-
-    /// Sleeps until `time`, in steps, so that a stop is seen.
-    fn wait_until(&self, time: Duration) {
-        while !self.shared.stopped() {
-            let now = self.now();
-            if now >= time {
-                return;
-            }
-            std::thread::sleep((time - now).min(self.config.poll));
         }
     }
 
