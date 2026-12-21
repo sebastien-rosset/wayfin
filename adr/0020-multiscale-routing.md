@@ -241,11 +241,14 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 - The first coastal and weather routing milestones (beta 1) implement this design directly;
   there is no interim fixed-step router.
 - Budgets: `[routing]` in `goals/budgets.toml` already sets coastal (1.0 s on Pi 5) and weather
-  (30 s on Pi 5, 5 s on a laptop) solve times; dock-to-dock routes need their own entry.
+  (30 s on Pi 5, 5 s on a laptop) solve times. Dock-to-dock routes deliberately have no budget
+  yet: it would be a guess before a solver exists. Until then the profile's own time limit
+  governs, and the first measurements on R1 set the target.
 
 ## Open
 
-- Budget for dock-to-dock routes, for a maintainer to add to `goals/budgets.toml`.
+- Budget for dock-to-dock routes: not set on purpose. Set it from the first R1 measurements on
+  reference hardware, with a maintainer adding it to `goals/budgets.toml`.
 - Floor values per setting, set with sailors before beta 1 (template defaults: ADR-0021).
 - Datum separation sources per producer for vertical clearances.
 - The scale band required for constrained water, and the distance that counts as "near hazards".
