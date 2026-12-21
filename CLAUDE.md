@@ -22,10 +22,14 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 1. Use plan mode for anything beyond a small fix. State which spec item and charter job it serves.
 2. Write failing tests that encode the spec's acceptance criteria (unit tests in
    `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Stop and ask for review.
-3. After the tests are approved they are listed in `.claude/locked-tests.txt` and a hook blocks
-   edits to them. **Never weaken, delete or rewrite a test to make code pass.** If a locked test
-   looks wrong, stop and explain why.
-4. Implement until tests pass; refactor; run the checks below.
+3. Merging the pull request that adds the tests is the maintainer's approval of them. Tests are
+   code: refactor them with the code, and change them when the spec changes or a test is wrong,
+   saying which and why in the pull request description (CI lists changed existing tests for the
+   reviewer). **Never weaken, delete or rewrite a test to make code or CI pass.** If an existing
+   test looks wrong, say so and explain why before changing it.
+4. Implement until tests pass; refactor; run the checks below. Implementation finds cases the spec
+   missed: add tests for them as you go, in the same pull request, and add the matching criterion to
+   the spec so spec and tests stay in step. Tests grow with the code.
 5. Before finishing, review the change against the spec, the ADRs and the definition of done in
    `CONTRIBUTING.md`. Use the `reviewer` subagent for anything non-trivial.
 
@@ -56,7 +60,7 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
   number.
 - **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`,
-  `wit/`, merged tests, `.claude/`, `.github/`.
+  `wit/`, `.claude/`, `.github/`.
 
 ## Commands
 

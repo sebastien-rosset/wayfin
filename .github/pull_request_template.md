@@ -18,6 +18,6 @@ Spec: <!-- specs/NNNN-title.md, or "none, <reason>" for tooling and docs -->
 ## Checklist
 
 - [ ] Only what the spec item asks; no unrelated refactoring
-- [ ] No locked test changed (or the `tests-approved` label is set by a maintainer)
+- [ ] Existing tests changed only for a refactor, a spec change or a bug in the test, and the description says which; none weakened to pass
 - [ ] ADRs followed, or a new one included
 - [ ] No new dependency without `tools/allowed-deps.txt` and an ADR

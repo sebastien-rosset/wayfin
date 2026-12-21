@@ -58,7 +58,7 @@ For benchmarks:
   a short fuzz smoke test on nightly when a crate with a fuzz package changes, plus a longer
   scheduled run. Both live in `.github/` and need a maintainer.
 - Crashes found by fuzzing are turned into regression tests in the crate's own test folder before the
-  fix, never fixed by changing a locked test.
+  fix, never fixed by weakening a test.
 - Fuzz corpora are not committed; crash inputs are, as regression tests.
 - The criterion dependency tree is part of every `cargo build --all-targets`, so it is a dev-only
   cost; `cargo-deny` checks it with the rest of the workspace.

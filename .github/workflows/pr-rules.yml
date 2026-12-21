@@ -3,7 +3,7 @@ name: Pull request rules
 # Separate from CI so that editing a pull request description re-runs only these rules.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read
@@ -11,17 +11,16 @@ permissions:
 jobs:
   pull-request-rules:
     # Dependabot cannot write a charter job or spec line. Its pull requests change versions only and
-    # cannot touch locked tests; CI still runs on them.
+    # cannot touch tests; CI still runs on them.
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Charter job, spec link and locked tests
+      - name: Charter job, spec link and sign-off
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 tools/check-pr.py

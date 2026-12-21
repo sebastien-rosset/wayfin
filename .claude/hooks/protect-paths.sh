@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook for Edit, Write, MultiEdit and NotebookEdit.
-# Blocks edits to protected files: the charter and budgets, plugin interface contracts, tooling
-# configuration and tests that are on main.
+# Blocks edits to protected files: the charter and budgets, plugin interface contracts and tooling
+# configuration.
 # A maintainer can make a deliberate change by starting Claude Code with ALLOW_PROTECTED_EDITS=1.
 set -u
 input=$(cat)

@@ -1,0 +1,7 @@
+# Which files are tests (shell glob patterns, relative to the repo root; `*` also matches `/`).
+# CI uses this to list, in the pull request's checks, the test files that already existed and were
+# changed or deleted, so the reviewer looks at each one. Nothing is locked or blocked: tests are
+# code and change with the code (refactors, spec changes, bugs in a test). What is never allowed is
+# changing a test to make code or CI pass.
+*/tests.rs
+crates/*/tests/*
