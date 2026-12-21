@@ -631,3 +631,181 @@ fn the_configurations_carry_the_numbers_of_the_spec() {
     assert_eq!(log.policy.silence_timeout, None);
     assert_eq!(log.baud, BaudMode::NotSerial);
 }
+
+// --- found by mutation testing ------------------------------------------------------------------
+
+/// A reader that says when it is dropped, which is when its thread has ended.
+struct Flagged {
+    inner: ScriptedReader,
+    block: Option<Duration>,
+    gone: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Read for Flagged {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(block) = self.block {
+            // A driver that ignores its read timeout.
+            std::thread::sleep(block);
+        }
+        self.inner.read(buf)
+    }
+}
+
+impl Drop for Flagged {
+    fn drop(&mut self) {
+        self.gone.store(true, Ordering::SeqCst);
+    }
+}
+
+struct FlaggedEndpoint {
+    block: Option<Duration>,
+    gone: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Endpoint for FlaggedEndpoint {
+    type Reader = Flagged;
+
+    fn open(&mut self, _baud: Option<u32>) -> io::Result<Flagged> {
+        Ok(Flagged {
+            inner: ScriptedReader {
+                steps: VecDeque::new(),
+            },
+            block: self.block,
+            gone: Arc::clone(&self.gone),
+        })
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Stream
+    }
+}
+
+#[test]
+fn stop_returns_when_the_thread_has_ended_not_before() {
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let endpoint = FlaggedEndpoint {
+        block: None,
+        gone: Arc::clone(&gone),
+    };
+    let (handle, rx) = start(endpoint, quick_config());
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    assert!(!handle.is_finished());
+    assert!(!gone.load(Ordering::SeqCst));
+    handle.stop();
+    assert!(gone.load(Ordering::SeqCst), "the reader outlived the stop");
+}
+
+#[test]
+fn a_thread_that_ignores_the_read_timeout_is_left_behind_after_two_seconds() {
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let endpoint = FlaggedEndpoint {
+        block: Some(Duration::from_millis(3200)),
+        gone: Arc::clone(&gone),
+    };
+    let (handle, rx) = start(endpoint, quick_config());
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    let started = Instant::now();
+    handle.stop();
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+    assert!(waited < Duration::from_millis(3000), "{waited:?}");
+    // It has been told to stop, and it ends by itself.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !gone.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(gone.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_retry_waits_for_its_time_and_no_longer_than_that() {
+    // A coarse poll must not make the retry late: the wait is the time that is left, at most one poll.
+    let mut endpoint = Scripted::stream(vec![]);
+    endpoint.refuse_always = true;
+    let mut config = quick_config();
+    config.poll = Duration::from_secs(1);
+    config.policy.initial_backoff = Duration::from_millis(100);
+    config.policy.max_backoff = Duration::from_millis(100);
+    let (handle, rx) = start(endpoint.clone(), config);
+    let events = collect_until(&rx, |e| {
+        states(e)
+            .iter()
+            .filter(|s| matches!(s, State::Disconnected(_)))
+            .count()
+            >= 2
+    });
+    let failed: Vec<Duration> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::State {
+                at,
+                state: State::Disconnected(_),
+                ..
+            } => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(failed.len(), 2, "{events:?}");
+    let gap = failed[1] - failed[0];
+    assert!(gap >= Duration::from_millis(95), "{gap:?}");
+    assert!(gap < Duration::from_millis(500), "{gap:?}");
+    handle.stop();
+}
+
+#[test]
+fn a_datagram_is_flushed_to_a_receiver_that_is_gone_and_the_thread_ends() {
+    let mut steps = vec![Step::Timeout; 50];
+    // No line end: only the flush at the end of the datagram makes it a line.
+    steps.push(Step::Bytes(sentence(1).into_bytes()));
+    let endpoint = Scripted::new(Kind::Datagram, vec![steps]);
+    let (handle, rx) = start(endpoint, quick_config());
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    drop(rx);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !handle.is_finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(handle.is_finished());
+}
+
+#[test]
+fn an_endpoint_that_cannot_change_speed_says_so() {
+    let mut endpoint = Scripted::stream(vec![vec![]]);
+    let mut reader = endpoint.open(None).unwrap();
+    let error = endpoint.set_baud(&mut reader, 9600).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn the_jitter_is_a_xorshift_sequence_that_never_reaches_zero() {
+    assert_eq!(next_random(1), 270_369);
+    assert_eq!(next_random(270_369), 67_634_689);
+    assert_eq!(next_random(12_345), 3_336_926_330);
+    assert_ne!(next_random(u32::MAX), 0);
+}
+
+#[test]
+fn the_seed_differs_by_connection_and_time_and_is_never_zero() {
+    assert_eq!(seed(0, 0), 1);
+    assert_eq!(seed(1, 0), 2_654_435_761);
+    assert_eq!(seed(2, 5), 1_013_904_231);
+    assert_eq!(seed(7, 1_000_000), 1_401_622_935);
+}
+
+#[test]
+fn the_framer_counters_of_every_connection_are_summed() {
+    let endpoint = Scripted::stream(vec![
+        vec![Step::Bytes(b"xx".to_vec()), Step::Bytes(good(1)), Step::Eof],
+        vec![Step::Bytes(b"yyy".to_vec()), Step::Bytes(good(2))],
+    ]);
+    let (handle, rx) = start(endpoint, quick_config());
+    collect_until(&rx, |e| count_lines(e) >= 2);
+    let deadline = Instant::now() + PATIENCE;
+    while handle.stats().framer.lines < 2 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let framer = handle.stats().framer;
+    assert_eq!(framer.lines, 2);
+    assert_eq!(framer.garbage_bytes, 5);
+    handle.stop();
+}
