@@ -2828,9 +2828,10 @@ fn cross_track(
 }
 
 /// Whether the two status fields of an APB or XTE let the data through: the first must be `A`
-/// and the second (the Loran-C cycle lock) must not be `V` (SPEC-0013, Decision 3).
+/// and the second (the Loran-C cycle lock) must be `A` or empty. `V`, and any letter the standard
+/// does not define there, voids, as for the first field (SPEC-0013, Decision 3).
 fn statuses_allow(first: &str, second: &str) -> bool {
-    first == "A" && second != "V"
+    first == "A" && (second.is_empty() || second == "A")
 }
 
 /// APB: status, cycle-lock status, cross-track error, direction to steer, unit, arrival circle,

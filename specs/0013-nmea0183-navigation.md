@@ -23,7 +23,7 @@ the encoding of any sentence.
 ## Scope
 
 Extends `ingest::nmea0183::parse` with ten table entries. Everything in SPEC-0005, SPEC-0009 and
-SPEC-0012 applies unchanged: framing (SPEC-0002, including the limit of 80 characters before CRLF),
+SPEC-0012 applies unchanged: framing (SPEC-0002, including the limit of characters before CRLF: 80 today, 256 if #138 merges; nothing here depends on the number),
 absent fields as `None` (SPEC-0005 criterion 4), number rules (9), talker independence (11), field
 counts (12), panic-freedom (13), the table test (15), the unit-letter rule (18), and the mode rule of
 SPEC-0008 (a mode that is not a live fix makes the sentence void). A criterion below is only about
@@ -88,8 +88,8 @@ without their checksum; the tests add it.
    the cross-track error is 463.0 m, steer left; arrival circle and perpendicular both `false`; the
    bearing from origin to destination 87.5° true; the destination `MARK1`; the bearing to the
    destination 90.0° true; the heading to steer 92.0° true. An APB has exactly 14 fields. Field 1
-   must be `A`, otherwise (`V`, empty, any other letter) the sentence is void. Field 2 `V` makes it
-   void too; empty or `A` does not (Decision 3). The cross-track unit letter is `N`.
+   must be `A`, otherwise (`V`, empty, any other letter) the sentence is void. Field 2 is live only when
+   it is empty or `A`: `V`, or any other letter or text, makes it void too (Decision 3). The cross-track unit letter is `N`.
 9. **BOD.** **Given** `$ECBOD,085.0,T,092.5,M,MARK2,MARK1`, **then** the true bearing is 85.0°, the
    magnetic bearing 92.5°, the destination `MARK2` and the origin `MARK1`. A BOD with five fields
    (no origin: a plain GOTO) has no origin. A BOD has five or six fields.
@@ -156,10 +156,12 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    what happens on a stale input, what an operator sees) and tests that decode what it encodes;
    putting it here would make the safety rule an afterthought of a decoding spec. Recommendation:
    separate, #130. Cost if wrong: none now; a later spec.
-3. **Void rules.** Void: APB and XTE with field 1 not `A`, or field 2 `V`; RMB with status not `A`; any
-   mode that is not live (criterion 6). Not void: field 2 empty or `A`; the arrival flags (they are
+3. **Void rules.** Void: APB and XTE with field 1 not `A`, or field 2 anything but empty or `A`; RMB with
+   status not `A`; any mode that is not live (criterion 6). Not void: field 2 empty or `A`; the arrival flags (they are
    information, not validity); WCV with no mode (the source is inconsistent about it, see Sources).
-   Alternative: also void when field 2 is not `A`. Trade-off: a sender that always sends `V` in field 2
+   (A first draft voided only on `V` and so believed any other letter in field 2, `X` or `v` or a
+   garbled byte; a review found it and it now follows field 1, which already voided on any other
+   letter, and RMC's status.) Alternative: also void when field 2 is empty. Trade-off: a sender that always sends `V` in field 2
    (a Loran-C "cycle lock" flag, which has no meaning on a GPS boat) has all its APB and XTE dropped;
    a sender that really has a warning would otherwise be believed. Dropping is the safe failure (the
    data goes absent, nothing wrong is shown) but the loss is invisible except as a missing value.
@@ -210,7 +212,9 @@ standards were not consulted.
 - Manufacturer manuals found by search (Furuno GP-150, GP-80, FR-1500 and FR-2105 excerpts, a JRC
   JR-8600 excerpt, Magellan and Garmin manuals): RMB layout and the statuses `A`/`V` (a warning),
   direction to steer `L`/`R`, the arrival status, the closing velocity in knots, and the mode
-  indicator (Edition 2). Garmin manuals list which of these sentences the devices send, and not
+  indicator (Edition 2). One of these manuals gives 15 characters for an RMB destination ID
+  (Decision 4), and one RMB example shows a closing velocity of `-0.0` (Decision 7); I did not record
+  which manual, and these two points rest on that one excerpt each. Garmin manuals list which of these sentences the devices send, and not
   their layouts.
 - Other open-source parsers, field-name comments only (go-nmea and nmea_plus for RMB) and Novatel's
   OEM7 documentation for GPRMB (the closing velocity may be negative; a range above 999.9 nm is
@@ -261,7 +265,7 @@ them.
 | 14 | `parse::tests::wcv_example` | unit |
 | 15 | `parse::tests::ztg_example_and_limits` | unit |
 | 16 | `parse::tests::aam_example` | unit |
-| 17 | `parse::tests::navigation_field_counts_and_absence`, `parse::tests::table_covers_all_sentences` | unit |
+| 17 | `parse::tests::a_sentence_with_every_field_empty_decodes`, and the existing generic tests, extended for the ten sentences: `field_count_and_extensions`, `field_probes_cover_every_supported_sentence`, `every_supported_sentence_has_examples` | unit |
 | 18 | `parse::tests::parse_never_panics` (extended), `crates/ingest/fuzz` | property / fuzz |
 | 19 | the existing tests | unit |
 
