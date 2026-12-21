@@ -93,7 +93,8 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 `mise run check` is the one command to run before pushing (ADR-0024). It runs, in order: `fmt`,
 `clippy`, `test`, `deps` (crate boundaries), `tools-test`, `unsafe`, `name`, `data:verify`, `deny`
 (licences and advisories, workspace and fuzz packages) and `fuzz-build`. CI runs the same tasks.
-`mise tasks` lists the rest (`bench`, `fuzz`, `aarch64`, `mutants`, `coverage`, `data:*`, `outdated`).
+`mise tasks` lists the rest (`bench`, `fuzz`, `aarch64`, `mutants`, `mutants:diff`, `coverage`, `data:*`,
+`outdated`).
 
 The tasks wrap these commands, which still work on their own:
 
