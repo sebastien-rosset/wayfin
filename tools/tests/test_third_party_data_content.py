@@ -154,6 +154,20 @@ class TideTests(unittest.TestCase):
         self.assertAlmostEqual(rng("9448576"), rng("9447659"), delta=0.05)
         self.assertGreater(rng("9448576") - rng("9449880"), 0.5)
 
+    @unittest.skipUnless(list(TIDES.glob("9444900-*datums.json")), "Port Townsend datums not in the snapshot yet")
+    def test_anacortes_mean_high_water_follows_from_its_reference_station(self):
+        # Anacortes is a subordinate station with no datums. NOAA predicts it from Port Townsend (9444900)
+        # with a height ratio of 0.96 for high water (tidepredoffsets.json). Its mean high water above MLLW
+        # is then about 0.96 * (MHW - MLLW at Port Townsend), and the predicted highs agree with that.
+        (path,) = TIDES.glob("9448794-*tidepredoffsets.json")
+        offsets = json.loads(path.read_text())
+        self.assertEqual(offsets["refStationId"], "9444900")
+        self.assertEqual(offsets["heightAdjustedType"], "R")
+        ref = datums("9444900")
+        derived = offsets["heightOffsetHighTide"] * (ref["MHW"] - ref["MLLW"])
+        highs = [float(x["v"]) for x in predictions("9448794") if x["type"] == "H"]
+        self.assertAlmostEqual(sum(highs) / len(highs), derived, delta=0.05)
+
 
 if __name__ == "__main__":
     unittest.main()
