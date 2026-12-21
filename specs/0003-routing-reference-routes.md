@@ -121,8 +121,8 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     without a recorded user selection is rejected.
 16. **Given** the same problem and data, **when** solved twice, **then** the results are identical.
 17. **Given** R2 to R5 on the Standard device profile, **then** solve time is within
-    `coastal_route_s_max_pi5`; **given** R1, within the dock-to-dock budget once a maintainer adds
-    it to `goals/budgets.toml`.
+    `coastal_route_s_max_pi5`; **given** R1, the solve time is measured and reported (no budget
+    until the first measurements set one; ADR-0020, Open).
 18. **Given** S15, **when** solved with a profile that allows crossing, **then** the route uses no
     lane against its direction, enters the separation zone only where it crosses, and while
     crossing a lane keeps a heading within the profile's tolerance of perpendicular to the
@@ -155,7 +155,8 @@ No UI in this spec. Results are checked as data.
 ## Budgets
 
 `[routing]` in `goals/budgets.toml`: `coastal_route_s_max_pi5` (1.0 s) applies to R2 to R5
-(R5 is close to its 30 NM reference); a dock-to-dock entry is needed for R1 (ADR-0020, Open).
+(R5 is close to its 30 NM reference); R1 has no budget yet, deliberately: it is measured and reported until the first results set a
+target (ADR-0020, Open).
 These are engine performance targets; each profile's own solve-time limit is a user setting.
 
 ## Tests
