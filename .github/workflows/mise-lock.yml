@@ -1,0 +1,85 @@
+name: mise lock
+
+# Writes mise.lock (and mise.fuzz.lock, mise.nightly.lock): the exact version, download URL and
+# checksum of every tool in mise.toml, for every platform we use. Developers' machines may not be able
+# to reach the download hosts; GitHub runners can. Run this workflow by hand ("Run workflow") after you
+# change a tool version in mise.toml, mise.fuzz.toml or mise.nightly.toml. It pushes a branch with the
+# lock files to open a pull request from. ADR-0024.
+#
+# On a pull request that changes the tool files it only checks that the lock files are current.
+
+on:
+  pull_request:
+    paths:
+      - "mise.toml"
+      - "mise.*.toml"
+      - "mise.lock"
+      - "mise.*.lock"
+      - ".github/workflows/mise-lock.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lock-is-current:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+          install: false
+          cache: false
+      - name: Regenerate the lock files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise run lock
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mise-lock-files
+          path: mise*.lock
+          if-no-files-found: ignore
+      - name: Regenerating changes nothing
+        run: |
+          if [ -n "$(git status --porcelain -- 'mise*.lock')" ]; then
+            git status --short -- 'mise*.lock'
+            echo "::error::Lock files are out of date. Run the 'mise lock' workflow and merge its branch."
+            exit 1
+          fi
+      - name: Lock files satisfy a locked install
+        run: mise run lock:check
+
+  lock:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+          install: false
+          cache: false
+      - name: Lock
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise run lock
+      - name: Push a branch with the result
+        run: |
+          if git diff --quiet -- . && [ -z "$(git ls-files --others --exclude-standard 'mise*.lock')" ]; then
+            echo "Lock files are already current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="mise-lock/$(date -u +%Y%m%d-%H%M)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add mise.toml mise.*.toml 'mise*.lock'
+          git commit -s -m "mise lock files $(date -u +%Y-%m-%d)" -m "Made by the mise lock workflow."
+          git push origin "$branch"
+          echo "Pushed branch $branch. Open a pull request from it." >> "$GITHUB_STEP_SUMMARY"
