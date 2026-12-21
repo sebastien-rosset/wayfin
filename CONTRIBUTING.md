@@ -15,9 +15,11 @@
    (ready, merged) or the maintainer's reply, never an edit to the content.
 4. **Green.** Implement in the same pull request until the tests pass and CI is green, then refactor.
    Implementation finds cases the spec missed; add tests for them as you go, with the matching
-   criterion in the spec. Tests are not frozen: they are refactored with the code and change with the
-   spec. A change to a test that already existed says why in the description (CI lists them for the
-   reviewer). A test is never changed to make code or CI pass.
+   criterion in the spec. Tests are not frozen: they change whenever that improves correctness or
+   coverage (a refactor, a spec change, a bug in the test, a missing case, a stronger assertion). A
+   change to a test that already existed says why in the description (CI lists them for the
+   reviewer). A change that makes a test accept more or check less needs a spec change or a bug in
+   the test as its reason. A test is never changed to make code or CI pass.
 5. **Ready and merged.** The author marks the pull request ready when CI is green and the change is
    reviewed against the spec, the decision records and the definition of done. A pull request that
    fails CI is never marked ready or merged.

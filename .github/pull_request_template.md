@@ -23,6 +23,6 @@ For each: the question; what the change does now; an alternative; the trade-off,
 ## Checklist
 
 - [ ] Only what the spec item asks; no unrelated refactoring
-- [ ] Existing tests changed only for a refactor, a spec change or a bug in the test, and the description says which; none weakened to pass
+- [ ] Existing tests changed only to improve correctness or coverage (refactor, spec change, bug in the test, missing case, stronger assertion), and the description says which; none weakened to pass
 - [ ] ADRs followed, or a new one included
 - [ ] No new dependency without `tools/allowed-deps.txt` and an ADR
