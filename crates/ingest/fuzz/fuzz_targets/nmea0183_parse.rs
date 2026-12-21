@@ -12,10 +12,10 @@ use ingest::nmea0183::checksum;
 use ingest::nmea0183::parse::parse;
 use libfuzzer_sys::fuzz_target;
 
-const ADDRESSES: [&str; 19] = [
+const ADDRESSES: [&str; 25] = [
     "GPRMC,", "GPGGA,", "GPVTG,", "HEHDT,", "SDDPT,", "SDDBT,", "GPGLL,", "GNGNS,", "GPZDA,",
-    "HCHDG,", "HCHDM,", "GPTHS,", "WIMWV,", "IIMWD,", "IIVWR,", "IIMTW,", "IIVHW,", "GPGSA,",
-    "PGRMZ,",
+    "HCHDG,", "HCHDM,", "GPTHS,", "WIMWV,", "IIMWD,", "IIVWR,", "IIMTW,", "IIVHW,", "HEROT,",
+    "ERRSA,", "ERRPM,", "VWVLW,", "SDDBK,", "SDDBS,", "GPGSA,", "PGRMZ,",
 ];
 
 fuzz_target!(|data: &[u8]| {
