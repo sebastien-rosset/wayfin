@@ -4,7 +4,13 @@
 Reads the `mutants.out/outcomes.json` that `cargo mutants` writes, computes each package's score,
 compares it with its threshold in `goals/budgets.toml` and exits non-zero if any package is below.
 
-    python3 tools/mutation-score.py [OUT_DIR]          # OUT_DIR defaults to mutants.out
+    python3 tools/mutation-score.py [OUT_DIR] [--allow-empty] [--min-tested N]
+                                                         # OUT_DIR defaults to mutants.out
+
+`--allow-empty`: nothing to test (no output, or no viable mutant) passes with a note. A pull request
+that changes no mutable code has no mutants. `--min-tested N`: a package with fewer than N tested
+mutants is reported but not failed, since one survivor in three says little. Both are for the
+pull-request run on changed lines; the nightly run uses neither.
 
 score = caught / (caught + missed + timeouts). Unviable mutants (they do not compile) are left out.
 A timeout counts as missed: the tests did not stop that mutant. Equivalent mutants are not excluded;
@@ -67,26 +73,34 @@ def threshold(budgets: dict, package: str) -> float:
     return float(testing.get("mutation_score_min", {}).get(package, testing["mutation_score_min_core"]))
 
 
-def report(packages: dict, budgets: dict) -> tuple[str, bool]:
+def report(packages: dict, budgets: dict, allow_empty: bool = False, min_tested: int = 0) -> tuple[str, bool]:
     """A Markdown report and whether every package passes."""
     lines = [
         "| Package | Caught | Missed | Unviable | Score | Minimum | Result |",
         "| --- | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
-    ok = bool(packages)
+    ok = bool(packages) or allow_empty
     for name in sorted(packages):
         entry = packages[name]
         value = score(entry)
         minimum = threshold(budgets, name)
-        passed = value is not None and value >= minimum
+        tested = entry["caught"] + entry["missed"]
+        if value is None and allow_empty:
+            result, passed = "nothing to test", True
+        elif tested < min_tested:
+            result, passed = f"reported (under {min_tested} tested)", True
+        elif value is not None and value >= minimum:
+            result, passed = "pass", True
+        else:
+            result, passed = "FAIL", False
         ok = ok and passed
         shown = "none tested" if value is None else f"{value:.3f}"
         lines.append(
             f"| {name} | {entry['caught']} | {entry['missed']} | {entry['unviable']} | {shown} "
-            f"| {minimum:.2f} | {'pass' if passed else 'FAIL'} |"
+            f"| {minimum:.2f} | {result} |"
         )
     if not packages:
-        lines.append("| (no mutants were tested) | | | | | | FAIL |")
+        lines.append(f"| (no mutants were tested) | | | | | | {'nothing to test' if allow_empty else 'FAIL'} |")
     survivors = [(name, s) for name in sorted(packages) for s in packages[name]["survivors"]]
     if survivors:
         lines += ["", "Surviving mutants (read each: a real gap needs a test, an equivalent one needs nothing):", ""]
@@ -95,13 +109,28 @@ def report(packages: dict, budgets: dict) -> tuple[str, bool]:
 
 
 def main(argv: list[str]) -> int:
-    out_dir = pathlib.Path(argv[1] if len(argv) > 1 else "mutants.out")
+    args = argv[1:]
+    allow_empty = "--allow-empty" in args
+    args = [a for a in args if a != "--allow-empty"]
+    min_tested = 0
+    if "--min-tested" in args:
+        index = args.index("--min-tested")
+        try:
+            min_tested = int(args[index + 1])
+        except (IndexError, ValueError):
+            print("--min-tested needs a whole number", file=sys.stderr)
+            return 2
+        del args[index : index + 2]
+    out_dir = pathlib.Path(args[0] if args else "mutants.out")
     path = out_dir / "outcomes.json"
     if not path.is_file():
+        if allow_empty:
+            print(f"{path} not found: no mutants were generated, nothing to test.")
+            return 0
         print(f"{path} not found: did cargo mutants run?", file=sys.stderr)
         return 1
     budgets = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))
-    text, ok = report(tally(json.loads(path.read_text(encoding="utf-8"))), budgets)
+    text, ok = report(tally(json.loads(path.read_text(encoding="utf-8"))), budgets, allow_empty, min_tested)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
