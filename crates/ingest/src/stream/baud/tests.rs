@@ -46,15 +46,11 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(config.window, secs(3));
 }
 
-/// The rates a silent port goes through, one window at a time.
-fn rates_of_a_silent_port(mut d: BaudDetector, steps: usize) -> Vec<u32> {
+/// The rates a silent port goes through, ticked once a window.
+fn rates_of_a_silent_port(mut d: BaudDetector, steps: u64) -> Vec<u32> {
     let mut rates = vec![d.current()];
-    let mut now = Duration::ZERO;
-    for _ in 0..steps {
-        now += secs(3);
-        d.tick(now); // starts the window
-        d.tick(now + secs(3));
-        now += secs(3);
+    for step in 0..=steps {
+        d.tick(secs(3 * step));
         let c = d.current();
         if rates.last() != Some(&c) {
             rates.push(c);
