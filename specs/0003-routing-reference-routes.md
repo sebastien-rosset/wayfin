@@ -1,6 +1,5 @@
 # SPEC-0003: Reference routes for the router
 
-- **Status:** Approved (2026-12-20); the bridge case is R4 (2026-12-20); the French case R4a was dropped (2026-12-20, issue #38)
 - **Charter job:** Plan
 - **Owner:** product owner
 - **Decision records:** ADR-0006, ADR-0007, ADR-0015, ADR-0017, ADR-0018, ADR-0019, ADR-0020,

@@ -6,12 +6,13 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
 2. `adr/README.md`: decisions. **Accepted** records are binding. **Proposed** records are the
    working assumption: follow them and ask before deviating. Never re-argue a decided item in code.
 3. The spec in `specs/` for the task. No spec, no feature work: ask for one or draft one first.
-   **Merging the pull request that adds or changes a spec is the maintainer's approval of it.**
-   A spec on `main` is approved unless its status line says `Draft`; do not ask for approval
-   again and do not open a commit just to record it. A new spec is written with `Status: Approved`,
-   which takes effect when its pull request merges. Use `Draft (reason)` only for a spec that is
-   merged on purpose before it is ready (for example while design frames are missing); feature work
-   does not start from a draft.
+   A spec file has no status field. Its state is that of its pull request: **draft** while you are
+   writing it, **ready** when you think it is done and want review (the maintainer may still
+   request changes; iterate until it merges), **merged** when the maintainer has approved it.
+   Start feature work only from a merged spec, or when the maintainer tells you to go ahead on one
+   that is still open. Never add `Approved`, `Draft` or `Implemented` to a spec, and never open a
+   commit just to record an approval. Open every pull request as a draft and mark it ready only
+   when you consider it complete.
 4. `docs/plan.md` for background; the crate's own `CLAUDE.md` for its invariants.
 
 ## Workflow (test-driven, always)

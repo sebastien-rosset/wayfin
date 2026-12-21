@@ -1,6 +1,5 @@
 # SPEC-0004: Geodesy on the WGS84 ellipsoid
 
-- **Status:** Implemented (2026-12-20)
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
 - **Decision records:** ADR-0014, ADR-0022
