@@ -28,11 +28,12 @@ jobs:
             target: geodesy
     steps:
       - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Install nightly Rust
         run: rustup toolchain install nightly --profile minimal
       - uses: jdx/mise-action@v5
         with:
+          version: 2026.12.14
           mise_env: fuzz            # mise.fuzz.toml adds cargo-fuzz
       - name: Fuzz
         env:

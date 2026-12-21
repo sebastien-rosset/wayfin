@@ -35,6 +35,13 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 unsafe_code = "deny"
 missing_docs = "warn"
 
+[workspace.lints.cargo]
+# Cargo 1.100 warns about declared but unused dependencies. The crates that have no code yet declare
+# the internal dependencies they are planned to have (tools/check-deps.py checks them against the
+# crate map). Allowed until those crates have code; then change this to "warn" so a dependency that
+# is really unused is caught.
+unused_dependencies = "allow"
+
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "warn"
