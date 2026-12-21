@@ -13,8 +13,13 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
    request changes; iterate until it merges), **merged** when the maintainer has approved it.
    Start feature work only from a merged spec, or when the maintainer tells you to go ahead on one
    that is still open. Never add `Approved`, `Draft` or `Implemented` to a spec, and never open a
-   commit just to record an approval. Open every pull request as a draft and mark it ready only
-   when CI is green and you consider it complete.
+   commit just to record an approval. **Draft means more commits are coming; ready means
+   review it now**, so the maintainer can tell them apart at a glance. Open a pull request as a
+   draft when you will push more to it: the red tests of a feature, work that waits on a decision, a
+   part that is not written yet. Open it ready when it is complete and you expect it to pass: the
+   local checks are green and you have nothing more to add (a spec, an ADR, a small change). If CI
+   then fails, convert it back to a draft until it is green. A pull request whose CI fails is never
+   left ready and never merged.
 4. `docs/plan.md` for background; the crate's own `CLAUDE.md` for its invariants.
 
 ## Workflow (test-driven, always)
