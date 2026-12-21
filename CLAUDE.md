@@ -14,24 +14,29 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
    Start feature work only from a merged spec, or when the maintainer tells you to go ahead on one
    that is still open. Never add `Approved`, `Draft` or `Implemented` to a spec, and never open a
    commit just to record an approval. Open every pull request as a draft and mark it ready only
-   when you consider it complete.
+   when CI is green and you consider it complete.
 4. `docs/plan.md` for background; the crate's own `CLAUDE.md` for its invariants.
 
 ## Workflow (test-driven, always)
 
 1. Use plan mode for anything beyond a small fix. State which spec item and charter job it serves.
-2. Write failing tests that encode the spec's acceptance criteria (unit tests in
-   `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Stop and ask for review.
-3. Merging the pull request that adds the tests is the maintainer's approval of them. Tests are
-   code: refactor them with the code, and change them when the spec changes or a test is wrong,
-   saying which and why in the pull request description (CI lists changed existing tests for the
-   reviewer). **Never weaken, delete or rewrite a test to make code or CI pass.** If an existing
-   test looks wrong, say so and explain why before changing it.
-4. Implement until tests pass; refactor; run the checks below. Implementation finds cases the spec
-   missed: add tests for them as you go, in the same pull request, and add the matching criterion to
-   the spec so spec and tests stay in step. Tests grow with the code.
-5. Before finishing, review the change against the spec, the ADRs and the definition of done in
-   `CONTRIBUTING.md`. Use the `reviewer` subagent for anything non-trivial.
+2. **Red.** Write failing tests that encode the spec's acceptance criteria (unit tests in
+   `<module>/tests.rs`, integration tests in `crates/<crate>/tests/`). Commit them on their own and
+   open the pull request as a **draft**. CI is expected to fail at this point, and the draft is what
+   keeps a failing pull request from merging.
+3. **Pause only if you need the maintainer.** If something needs a decision (the "Decisions" section
+   of the description), stop and ask. Otherwise carry on: the maintainer can review the draft at any
+   time. Approval is the pull request's state or the maintainer's reply, never a commit.
+4. **Green.** Implement in the same pull request until the tests pass and CI is green; commit as you
+   go. Implementation finds cases the spec missed: add tests for them as you go, and add the
+   matching criterion to the spec so spec and tests stay in step. Tests are code: refactor them with
+   the code, and change them when the spec changes or a test is wrong, saying which and why in the
+   description (CI lists changed existing tests for the reviewer). **Never weaken, delete or rewrite
+   a test to make code or CI pass.** If an existing test looks wrong, say so and explain why first.
+5. **Refactor** (optional), with the tests green.
+6. Before marking the pull request ready, review the change against the spec, the ADRs and the
+   definition of done in `CONTRIBUTING.md` (use the `reviewer` subagent for anything non-trivial) and
+   run the checks below. **A pull request whose CI fails is never marked ready and never merged.**
 
 ## Rules
 
