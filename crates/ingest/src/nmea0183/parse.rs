@@ -62,8 +62,8 @@ pub struct Date {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
     /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
-    /// fix (SPEC-0008); an MWV, ROT or RPM status that is not `A` (SPEC-0009, SPEC-0010); GLL, GNS and THS have their own
-    /// rules (SPEC-0007).
+    /// fix (SPEC-0008); an MWV, ROT or RPM status that is not `A` (SPEC-0009, SPEC-0010); GLL, GNS
+    /// and THS have their own rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
     Valid(T),
