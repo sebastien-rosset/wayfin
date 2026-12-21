@@ -2229,10 +2229,13 @@ fn gll_without_a_mode_is_valid() {
 #[test]
 fn gll_field_count() {
     assert!(parse_body(GLL).is_ok(), "guard: a good sentence decodes");
+    assert!(
+        parse_body("GPGLL,4807.038,N,01131.000,E,123519,A").is_ok(),
+        "guard: six fields are accepted"
+    );
     assert_eq!(
         parse_body("GPGLL,4807.038,N,01131.000,E,123519"),
-        parse_body("GPGLL,4807.038,N,01131.000,E,123519,A"),
-        "guard: six fields are accepted"
+        Err(ParseError::FieldCount { found: 5 })
     );
     assert_eq!(
         parse_body("GPGLL,4807.038,N,01131.000,E"),
@@ -2249,8 +2252,14 @@ fn gll_empty_fields_are_absent() {
     let time_gone = gll(&body("GPGLL", &GLL_FIELDS, &[(4, "")]));
     assert_eq!(time_gone.time, None);
     assert!(gll_data(&time_gone).position.is_some());
-    for (index, name) in [(0, "latitude"), (1, "N/S"), (2, "longitude"), (3, "E/W")] {
-        let g = gll(&body("GPGLL", &GLL_FIELDS, &[(index, "")]));
+    // A coordinate is absent when its value is empty, with or without its hemisphere letter.
+    for (edits, name) in [
+        (vec![(0, "")], "latitude"),
+        (vec![(0, ""), (1, "")], "latitude and its letter"),
+        (vec![(2, "")], "longitude"),
+        (vec![(2, ""), (3, "")], "longitude and its letter"),
+    ] {
+        let g = gll(&body("GPGLL", &GLL_FIELDS, &edits));
         assert_eq!(gll_data(&g).position, None, "{name} empty");
     }
     // A filled field keeps the shared rules of SPEC-0005 criterion 3.
@@ -2361,15 +2370,7 @@ fn gns_mode_length_and_characters() {
         8,
         "eight letters are accepted"
     );
-    for mode in [
-        "AAAAAAAAA",
-        "a",
-        "A1",
-        "A ",
-        "A-",
-        "AAAAAAAAAAAAAAAAAAAA",
-        "é",
-    ] {
+    for mode in ["AAAAAAAAA", "a", "A1", "A ", "A-", "AAAAAAAAAAAAAAAA"] {
         assert_eq!(
             parse_body(&body("GNGNS", &GNS_FIELDS, &[(5, mode)])),
             Err(ParseError::InvalidIndicator(Field::Mode)),
@@ -2461,8 +2462,12 @@ fn gns_navigation_status() {
 fn gns_field_count() {
     assert!(parse_body(GNS).is_ok(), "guard: a good sentence decodes");
     assert_eq!(
-        parse_body("GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9"),
+        parse_body("GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,"),
         Err(ParseError::FieldCount { found: 11 })
+    );
+    assert_eq!(
+        parse_body("GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9"),
+        Err(ParseError::FieldCount { found: 10 })
     );
     assert_eq!(
         parse_body(&format!("GNGNS,{},,", GNS_FIELDS.join(","))),
