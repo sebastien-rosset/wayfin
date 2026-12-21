@@ -186,6 +186,12 @@ const GSV_FIELDS: [&str; 19] = [
 ];
 const RTE_FIELDS: [&str; 7] = ["2", "1", "c", "ROUTE1", "A", "B", "C"];
 const R00_FIELDS: [&str; 3] = ["A", "B", "C"];
+// SPEC-0017 (group 9: XDR).
+const XDR: &str = "HCXDR,A,171,D,PITCH,A,-37,D,ROLL,G,367,,MAGX,G,2420,,MAGY,G,-8984,,MAGZ";
+const XDR_FIELDS: [&str; 20] = [
+    "A", "171", "D", "PITCH", "A", "-37", "D", "ROLL", "G", "367", "", "MAGX", "G", "2420", "",
+    "MAGY", "G", "-8984", "", "MAGZ",
+];
 const MDA_FIELDS: [&str; 20] = [
     "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65", "", "14.3", "C", "270", "T", "265",
     "M", "12.0", "N", "6.2", "M",
@@ -1148,7 +1154,8 @@ fn unsupported_and_proprietary_sentences() {
         parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,"),
         unsupported("GP", "GRS")
     );
-    assert_eq!(parse_body("IIXDR,garbage,,,"), unsupported("II", "XDR"));
+    // (XDR was the example until SPEC-0017 made it supported; VPW stands in, Decision 7.)
+    assert_eq!(parse_body("IIVPW,garbage,,,"), unsupported("II", "VPW"));
     // A sentence whose type only starts like a supported one (RMB became supported in SPEC-0013,
     // so the example moves to RMX).
     assert_eq!(
@@ -1250,6 +1257,7 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Gsv(x) => x.talker = talker,
         Sentence::Rte(x) => x.talker = talker,
         Sentence::R00(x) => x.talker = talker,
+        Sentence::Xdr(x) => x.talker = talker,
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1260,7 +1268,7 @@ fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1341,6 +1349,9 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GPGSV", GSV_FIELDS.to_vec(), 3, 52),
         ("GPRTE", RTE_FIELDS.to_vec(), 4, 123),
         ("GPR00", R00_FIELDS.to_vec(), 1, 123),
+        // XDR: groups of four, so only multiples of four are accepted (`xdr_field_counts`). The
+        // base is empty fields: 245 fields with text would not fit in 256 characters.
+        ("HCXDR", vec![""; 4], 4, 244),
     ]
 }
 
@@ -1467,7 +1478,7 @@ fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1553,7 +1564,7 @@ proptest! {
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
             "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM",
-            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1739,6 +1750,16 @@ static CORPUS: &[Example] = &[
     ),
     ex("R00", Valid, R00),
     ex("R00", Rejected(ParseError::EmptyRouteEntry), "GPR00,A,,C"),
+    ex("XDR", Valid, XDR),
+    ex("XDR", Absent("type"), "HCXDR,,171,D,PITCH"),
+    ex("XDR", Absent("value"), "HCXDR,A,,D,PITCH"),
+    ex("XDR", Absent("unit"), "HCXDR,A,171,,PITCH"),
+    ex("XDR", Absent("name"), "HCXDR,A,171,D,"),
+    ex(
+        "XDR",
+        Rejected(ParseError::InvalidNumber(Field::Value)),
+        "HCXDR,A,x,D,PITCH",
+    ),
     ex("RMC", Valid, RMC),
     ex(
         "RMC",
@@ -2656,6 +2677,10 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Gsv(g), "signal_id") => g.signal_id.is_none(),
         (Sentence::Rte(r), "mode") => r.mode.is_none(),
         (Sentence::Rte(r), "route_id") => r.route_id.is_none(),
+        (Sentence::Xdr(x), "type") => x.groups.first().is_some_and(|g| g.kind.is_none()),
+        (Sentence::Xdr(x), "value") => x.groups.first().is_some_and(|g| g.value.is_none()),
+        (Sentence::Xdr(x), "unit") => x.groups.first().is_some_and(|g| g.unit.is_none()),
+        (Sentence::Xdr(x), "name") => x.groups.first().is_some_and(|g| g.name.is_none()),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -2666,7 +2691,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 45,
+        SUPPORTED.len() >= 46,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -6331,6 +6356,8 @@ fn a_sentence_with_every_field_empty_decodes() {
         ("GPWNC", 6),
         ("IIVDR", 6),
         ("GPR00", 1),
+        ("HCXDR", 4),
+        ("HCXDR", 8),
     ] {
         let empty = format!("{address},{}", vec![""; fields].join(","));
         assert!(
@@ -7375,4 +7402,189 @@ fn r00_examples() {
         parse_body("GPR00"),
         Err(ParseError::FieldCount { found: 0 })
     );
+}
+
+// --- SPEC-0017 (group 9: XDR) -----------------------------------------------------------------
+
+fn xdr(body: &str) -> Xdr {
+    match parse_body(body) {
+        Ok(Sentence::Xdr(x)) => x,
+        other => panic!("expected an XDR from {body}, got {other:?}"),
+    }
+}
+
+fn group(kind: &str, value: f64, unit: &str, name: &str) -> Transducer {
+    let text = |t: &str| (!t.is_empty()).then(|| t.to_string());
+    Transducer {
+        kind: text(kind),
+        value: Some(value),
+        unit: text(unit),
+        name: text(name),
+    }
+}
+
+// Criterion 1: the public example.
+#[test]
+fn xdr_example() {
+    let x = xdr(XDR);
+    assert_eq!(x.talker.as_str(), "HC");
+    assert_eq!(
+        x.groups,
+        vec![
+            group("A", 171.0, "D", "PITCH"),
+            group("A", -37.0, "D", "ROLL"),
+            group("G", 367.0, "", "MAGX"),
+            group("G", 2420.0, "", "MAGY"),
+            group("G", -8984.0, "", "MAGZ"),
+        ]
+    );
+}
+
+// Criterion 2: each field of a group may be empty, and only that one is absent.
+#[test]
+fn xdr_empty_fields() {
+    for (index, check) in [(0, 0usize), (1, 1), (2, 2), (3, 3)] {
+        let x = xdr(&body("HCXDR", &XDR_FIELDS, &[(index, "")]));
+        let first = &x.groups[0];
+        let absent = [
+            first.kind.is_none(),
+            first.value.is_none(),
+            first.unit.is_none(),
+            first.name.is_none(),
+        ];
+        for (i, is_absent) in absent.iter().enumerate() {
+            assert_eq!(*is_absent, i == check, "field {index}, part {i}");
+        }
+        assert_eq!(x.groups.len(), 5, "the other groups are untouched");
+        assert_eq!(x.groups[1], group("A", -37.0, "D", "ROLL"));
+    }
+    // Groups that are all empty are groups (Decision 3), in any place.
+    let x = xdr("HCXDR,,,,,A,1,D,N,,,,");
+    assert_eq!(x.groups.len(), 3);
+    assert_eq!(
+        x.groups[0],
+        Transducer {
+            kind: None,
+            value: None,
+            unit: None,
+            name: None
+        }
+    );
+    assert_eq!(x.groups[1], group("A", 1.0, "D", "N"));
+    assert_eq!(x.groups[2], x.groups[0]);
+    assert_eq!(xdr("HCXDR,,,,").groups.len(), 1);
+}
+
+// Criterion 3: the value.
+#[test]
+fn xdr_values() {
+    let with = |text: &str| parse_body(&body("HCXDR", &XDR_FIELDS, &[(1, text)]));
+    for (text, expected) in [
+        ("0", 0.0),
+        ("-0", 0.0),
+        ("12.5", 12.5),
+        ("+3", 3.0),
+        ("-8984", -8984.0),
+        ("00042", 42.0),
+    ] {
+        assert_eq!(
+            xdr(&body("HCXDR", &XDR_FIELDS, &[(1, text)])).groups[0].value,
+            Some(expected),
+            "{text:?}"
+        );
+    }
+    for bad in ["x", "1e3", "1 2", "NaN", "inf", "--1"] {
+        assert_eq!(
+            with(bad),
+            Err(ParseError::InvalidNumber(Field::Value)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(with("x"), Err(ParseError::InvalidNumber(Field::Value)));
+    // A bad value in a later group rejects the sentence too.
+    assert_eq!(
+        parse_body(&body("HCXDR", &XDR_FIELDS, &[(17, "?")])),
+        Err(ParseError::InvalidNumber(Field::Value))
+    );
+}
+
+// Criterion 4: the text fields are kept as sent.
+#[test]
+fn xdr_text_fields() {
+    let x = xdr("HCXDR,ab,1,m/s,Tank 1 (port)");
+    assert_eq!(x.groups[0].kind.as_deref(), Some("ab"));
+    assert_eq!(x.groups[0].unit.as_deref(), Some("m/s"));
+    assert_eq!(x.groups[0].name.as_deref(), Some("Tank 1 (port)"));
+    // A name as long as the framing allows.
+    let long = "N".repeat(200);
+    let x = xdr(&format!("HCXDR,A,1,D,{long}"));
+    assert_eq!(x.groups[0].name.as_deref(), Some(long.as_str()));
+    // A control character, in each text field.
+    for (index, field) in [
+        (0, Field::TransducerType),
+        (2, Field::Unit),
+        (3, Field::Name),
+    ] {
+        assert_eq!(
+            parse_body(&body("HCXDR", &XDR_FIELDS, &[(index, "\u{1}")])),
+            Err(ParseError::InvalidIndicator(field)),
+            "field {index}"
+        );
+        assert_eq!(
+            parse_body(&body("HCXDR", &XDR_FIELDS, &[(index + 4, "\t")])),
+            Err(ParseError::InvalidIndicator(field)),
+            "field {}",
+            index + 4
+        );
+    }
+    // The same in the last group.
+    assert_eq!(
+        parse_body(&body("HCXDR", &XDR_FIELDS, &[(19, "\u{7f}")])),
+        Err(ParseError::InvalidIndicator(Field::Name))
+    );
+}
+
+// Criterion 5: groups of four.
+#[test]
+fn xdr_field_counts() {
+    let sentence = |count: usize| {
+        let group = ["A", "1", "D", "N"];
+        let fields: Vec<&str> = (0..count).map(|i| group[i % 4]).collect();
+        format!("HCXDR,{}", fields.join(","))
+    };
+    for count in 1..=48 {
+        let result = parse_body(&sentence(count));
+        if count % 4 == 0 {
+            assert_eq!(xdr(&sentence(count)).groups.len(), count / 4, "{count}");
+        } else {
+            assert_eq!(
+                result,
+                Err(ParseError::FieldCount { found: count }),
+                "{count} fields"
+            );
+        }
+    }
+    assert_eq!(
+        parse_body("HCXDR"),
+        Err(ParseError::FieldCount { found: 0 })
+    );
+    // The most the framing allows: 61 groups of empty fields, and no more.
+    assert_eq!(xdr(&format!("HCXDR{}", ",".repeat(244))).groups.len(), 61);
+    // 245 fields still fit the framing and are not a whole number of groups.
+    assert_eq!(
+        parse_body(&format!("HCXDR{}", ",".repeat(245))),
+        Err(ParseError::FieldCount { found: 245 })
+    );
+}
+
+// Criterion 6: nothing is merged, reordered or dropped.
+#[test]
+fn xdr_groups_are_not_merged() {
+    let x = xdr("HCXDR,C,21.5,C,TEMP,C,21.5,C,TEMP,C,18.0,C,AIR,C,21.5,C,TEMP");
+    let names: Vec<_> = x.groups.iter().map(|g| g.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [Some("TEMP"), Some("TEMP"), Some("AIR"), Some("TEMP")]
+    );
+    assert_eq!(x.groups[0], x.groups[1]);
 }
