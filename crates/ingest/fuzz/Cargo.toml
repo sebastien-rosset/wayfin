@@ -41,5 +41,19 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "stream_frame"
+path = "fuzz_targets/stream_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "replay_log"
+path = "fuzz_targets/replay_log.rs"
+test = false
+doc = false
+bench = false
+
 # Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
 [workspace]

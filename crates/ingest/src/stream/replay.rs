@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use crate::nmea0183::tag::{self, TagTime};
+
 /// The gap between lines that carry no time (SPEC-0020, Decision 8).
 pub const DEFAULT_GAP: Duration = Duration::from_millis(100);
 
@@ -24,9 +26,63 @@ pub struct LogStats {
 }
 
 /// Reads a log: one record per non-empty line.
+///
+/// A line that starts with a tag block holding a `c` time (SPEC-0014) is placed by it: the first such
+/// line follows the line before it by `default_gap` and later ones keep their distances from it. A line
+/// with no time follows the one before by `default_gap`. Offsets never go down: a time that is earlier
+/// than the line before is held there and counted.
 pub fn read_log(data: &[u8], default_gap: Duration) -> (Vec<Record>, LogStats) {
-    let _ = (data, default_gap);
-    (Vec::new(), LogStats::default())
+    let mut records: Vec<Record> = Vec::new();
+    let mut stats = LogStats::default();
+    // The first tag time and the offset it was given.
+    let mut anchor: Option<(Duration, Duration)> = None;
+    for line in data.split(|b| matches!(b, b'\r' | b'\n')) {
+        if line.is_empty() {
+            continue;
+        }
+        let previous = records.last().map(|r| r.at);
+        let base = previous.map_or(Duration::ZERO, |p| p.saturating_add(default_gap));
+        let at = match tag_time(line) {
+            None => base,
+            Some(time) => {
+                stats.timed += 1;
+                match anchor {
+                    None => {
+                        anchor = Some((time, base));
+                        base
+                    }
+                    Some((first, offset)) => {
+                        let computed = offset.saturating_add(time.saturating_sub(first));
+                        match previous {
+                            Some(p) if computed < p => {
+                                stats.time_regressions += 1;
+                                p
+                            }
+                            _ => computed,
+                        }
+                    }
+                }
+            }
+        };
+        records.push(Record {
+            at,
+            bytes: line.to_vec(),
+        });
+    }
+    (records, stats)
+}
+
+/// The `c` time of the tag block at the start of a line, if there is a good one.
+fn tag_time(line: &[u8]) -> Option<Duration> {
+    if line.first() != Some(&b'\\') {
+        return None;
+    }
+    let text = std::str::from_utf8(line).ok()?;
+    let split = tag::split(text).ok()?;
+    match split.tag?.ok()?.time? {
+        TagTime::Seconds(s) => Some(Duration::from_secs(s)),
+        TagTime::Milliseconds(ms) => Some(Duration::from_millis(ms)),
+    }
 }
 
 /// How fast a replay runs.
@@ -53,9 +109,17 @@ pub struct Replay {
     next: usize,
 }
 
+/// Largest ratio accepted.
+const MAX_RATIO: f64 = 1_000_000.0;
+
 impl Replay {
     /// A replay of `records`, which must be in order of `at`.
     pub fn new(records: Vec<Record>, speed: Speed) -> Result<Self, ReplayError> {
+        if let Speed::Ratio(ratio) = speed
+            && !(ratio.is_finite() && ratio > 0.0 && ratio <= MAX_RATIO)
+        {
+            return Err(ReplayError::InvalidSpeed);
+        }
         Ok(Self {
             records,
             speed,
@@ -64,18 +128,34 @@ impl Replay {
     }
 
     /// Delivers every record due at wall time `now` (counted from the start of the replay), once.
-    pub fn poll(&mut self, now: Duration, deliver: impl FnMut(&Record)) {
-        let _ = (now, deliver, self.speed);
+    pub fn poll(&mut self, now: Duration, mut deliver: impl FnMut(&Record)) {
+        while let Some(record) = self.records.get(self.next) {
+            if self.due(record) > now {
+                break;
+            }
+            deliver(record);
+            self.next += 1;
+        }
     }
 
     /// The wall time at which the next record is due; `None` when none is left.
     pub fn next_due(&self) -> Option<Duration> {
-        self.records.get(self.next).map(|record| record.at)
+        self.records.get(self.next).map(|record| self.due(record))
     }
 
     /// Every record has been delivered.
     pub fn finished(&self) -> bool {
-        false
+        self.next >= self.records.len()
+    }
+
+    /// When a record is due, in wall time.
+    fn due(&self, record: &Record) -> Duration {
+        match self.speed {
+            Speed::Unpaced => Duration::ZERO,
+            Speed::Ratio(1.0) => record.at,
+            Speed::Ratio(ratio) => Duration::try_from_secs_f64(record.at.as_secs_f64() / ratio)
+                .unwrap_or(Duration::MAX),
+        }
     }
 }
 
