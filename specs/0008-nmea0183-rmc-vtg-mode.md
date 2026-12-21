@@ -68,14 +68,14 @@ Examples are the RMC and VTG of SPEC-0005 with the extra fields appended
 
 ## Decisions
 
-1. **`E`, `M` and `S` make an RMC or VTG void, as in GLL.** #101 proposed keeping them as typed
-   values. SPEC-0007 decided the opposite for GLL, GNS and THS (any mode that does not say the data
-   is good is void, and nothing but the time is read), and one rule for every sentence is easier to
-   keep right than two. A receiver that follows the standard sends status `V` with these modes in
-   any case, so what changes is only the sentences that contradict themselves. Cost of the
-   alternative (keeping them): a simulated position reaches the store flagged but present, and every
-   consumer must remember to look at the flag. Recommendation: void. If wrong: a dead-reckoned RMC
-   with status `A` is dropped; one criterion to relax.
+1. **`E`, `M` and `S` make an RMC or VTG void.** #101 proposed keeping them as typed values.
+   *Correction made when implementing:* the first version of this decision said SPEC-0007 voids them
+   for GLL, GNS and THS. It does not: those keep `E`, `M` and `S` as typed modes and void only `N` and
+   unknown letters, so the five sentences now disagree (tracked in an issue, `deferred`). RMC and
+   VTG stay strict because a simulated or hand-typed position must never come out as a fix, and a
+   receiver that follows the standard sends status `V` with these modes in any case, so only
+   self-contradicting sentences change. Cost if wrong: a dead-reckoned RMC with status `A` is
+   dropped; one criterion to relax. Making the five agree is a decision for the maintainer.
 2. **An empty mode with status `A` is valid.** Receivers before NMEA 2.3 sent no mode;
    dropping a sentence for lacking one would lose every position from old equipment. An empty
    field is read the same way. Same as GLL.
