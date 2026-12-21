@@ -785,6 +785,15 @@ fn the_jitter_is_a_xorshift_sequence_that_never_reaches_zero() {
 }
 
 #[test]
+fn the_jitter_steps_its_state_and_gives_the_new_value() {
+    let mut state = 1;
+    assert_eq!(jitter(&mut state), 270_369);
+    assert_eq!(state, 270_369);
+    assert_eq!(jitter(&mut state), 67_634_689);
+    assert_eq!(state, 67_634_689);
+}
+
+#[test]
 fn the_seed_differs_by_connection_and_time_and_is_never_zero() {
     assert_eq!(seed(0, 0), 1);
     assert_eq!(seed(1, 0), 2_654_435_761);

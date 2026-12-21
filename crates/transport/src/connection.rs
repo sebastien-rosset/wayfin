@@ -297,6 +297,12 @@ fn seed(connection: ConnectionId, nanos: u32) -> u32 {
     (u32::from(connection).wrapping_mul(2_654_435_761) ^ nanos) | 1
 }
 
+/// Steps a xorshift state and gives the new value as the jitter.
+fn jitter(state: &mut u32) -> u32 {
+    *state = next_random(*state);
+    *state
+}
+
 /// The next value of a xorshift sequence (no dependency for a few bits of spread).
 fn next_random(mut x: u32) -> u32 {
     x ^= x << 13;
@@ -357,12 +363,6 @@ impl<E: Endpoint> Worker<E> {
         self.origin.elapsed()
     }
 
-    /// The next jitter value.
-    fn jitter(&mut self) -> u32 {
-        self.random = next_random(self.random);
-        self.random
-    }
-
     fn run(mut self) {
         let mut link = Link::new(self.config.policy);
         let mut detection: Detection = match self.config.baud {
@@ -377,7 +377,7 @@ impl<E: Endpoint> Worker<E> {
                     End::Done => return,
                     End::Lost(reason) => {
                         // A link that is still opening takes this as a failed open.
-                        let jitter = self.jitter();
+                        let jitter = jitter(&mut self.random);
                         link.lost(self.now(), jitter);
                         if !self.send_state(State::Disconnected(reason)) {
                             return;

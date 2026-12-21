@@ -9,7 +9,7 @@ use ingest::stream::link::LinkPolicy;
 use crate::connection::{Config, Event, State};
 
 /// How long a test waits for something that should happen.
-pub const PATIENCE: Duration = Duration::from_secs(5);
+pub const PATIENCE: Duration = Duration::from_secs(3);
 
 pub fn channel(capacity: usize) -> (SyncSender<Event>, Receiver<Event>) {
     sync_channel(capacity)
