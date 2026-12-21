@@ -79,9 +79,26 @@ No UI.
 
 ## Budgets
 
-No entry in `goals/budgets.toml` yet. The benchmarks below record the cost of the inverse, direct,
-cross-track and point-to-leg functions on a Raspberry Pi 5 and a laptop; routing will set the
-budget from the first measurements (a weather solve evaluates in the order of 10⁷ legs).
+No entry in `goals/budgets.toml` yet. The benchmark (`cargo bench -p geodesy`) records the cost of
+the inverse, direct, cross-track and point-to-leg functions; routing will set the budget from the
+first measurements on target hardware (a weather solve evaluates in the order of 10⁷ legs).
+
+First measurements, release build on the development machine (a cloud x86_64 VM, not Raspberry Pi
+hardware; median of criterion samples, 2026-12-20):
+
+| Function | Time |
+|---|---|
+| geodesic inverse, short and long | 0.44 µs, 0.72 µs |
+| geodesic direct, 100 km | 0.25 µs |
+| rhumb-line inverse | 0.18 µs |
+| rhumb-line direct, 100 km | 0.98 µs |
+| geodesic leg: cross-track, along-track, distance to segment | 2.5 µs, 2.4 µs, 3.3 µs |
+| rhumb leg: cross-track, distance to segment | 7.2 µs, 7.8 µs |
+| rhumb leg reaching above 75° latitude: distance to segment (search path) | 258 µs |
+
+The polar search path is two orders of magnitude slower than the iteration; it is used only for
+rhumb legs that reach above 75° latitude or when the iteration does not converge. Pi 5 numbers are
+a follow-up (the CI aarch64 job runs under emulation and says nothing about speed).
 
 ## Conventions
 
@@ -145,12 +162,12 @@ budget from the first measurements (a weather solve evaluates in the order of 10
 | 9 | `crates/geodesy/tests/properties.rs::position_from_degrees_accepts_exactly_the_valid_inputs` | property |
 | 9 | `crates/geodesy/tests/properties.rs::position_from_radians_accepts_exactly_the_valid_inputs` | property |
 | 9 | `crates/geodesy/tests/properties.rs::no_function_panics_or_returns_nan_for_valid_positions` | property |
-| 9 | `crates/geodesy/fuzz/` | fuzz (deferred to a follow-up PR with its own ADR; the property tests cover this criterion meanwhile) |
+| 9 | `crates/geodesy/fuzz/fuzz_targets/geodesy.rs` | fuzz (ADR-0023; run `cargo +nightly fuzz run geodesy` in `crates/geodesy`; CI smoke run in `.github/workflows/fuzz.yml`) |
 | 3, 9 | `crates/geodesy/src/rhumb_line/tests.rs` (polar inverse and direct against RhumbSolve; finite near a pole; pole limits) | unit |
 | 8 | `crates/geodesy/src/leg/tests.rs` (rhumb legs ending at, or spiralling into, a pole; eight high-latitude legs against brute force) | unit |
 | 10 | `crates/geodesy/tests/properties.rs::repeated_calls_give_bit_identical_results` | property |
-| 10 | Cross-platform agreement: the reference tests run on x86_64 and aarch64 in CI | reference data (pending: CI matrix) |
-| — | `crates/geodesy/benches/geodesy.rs` | benchmark (deferred to a follow-up PR with its own ADR) |
+| 10 | Cross-platform agreement: the reference tests run on x86_64 and aarch64 in CI | reference data and the property tests (CI job `aarch64`, qemu user-mode emulation of `aarch64-unknown-linux-gnu`) |
+| — | `crates/geodesy/benches/geodesy.rs` | benchmark (criterion, ADR-0023; results above) |
 
 Reference data, its generator and the exact commands: `crates/geodesy/tests/data/` (see its
 `README.md`).

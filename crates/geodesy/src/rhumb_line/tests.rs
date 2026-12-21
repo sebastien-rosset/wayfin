@@ -178,3 +178,41 @@ fn path_limits_are_the_distances_along_the_line_to_each_pole() {
     let (lo, hi) = path_limits(start, Angle::from_degrees(90.0));
     assert!(lo < -1e15 && hi > 1e15, "{lo} {hi}");
 }
+
+/// Found by the fuzz target (ADR-0023): two positions on the equator side of the world whose
+/// latitudes differ by a subnormal amount made the inverse return NaN, because both the meridian
+/// arc and the isometric-latitude difference vanish and their ratio is 0/0. A line that is
+/// parallel to the equator to within 1e-200 rad is a parallel.
+#[test]
+fn inverse_is_finite_and_accurate_when_latitudes_differ_by_a_subnormal_amount() {
+    // The failing fuzz input: latitudes 3.16e-322 and 3.5e-323 degrees, longitudes 0 and -180.
+    let r = inverse(pos(3.16e-322, 0.0), pos(3.5e-323, -180.0));
+    let half_equator = core::f64::consts::PI * WGS84_A;
+    assert!(
+        (r.distance.metres() - half_equator).abs() < 1e-3,
+        "{}",
+        r.distance.metres()
+    );
+    assert!((r.course.radians().abs() - core::f64::consts::FRAC_PI_2).abs() < 1e-12);
+
+    // Sweep the size of the latitude difference, in both directions, across the equator and away
+    // from it: the distance along the equator for a 179.9° longitude difference does not depend
+    // on it, to within the 1 mm the rest of the crate keeps.
+    let expected = 179.9_f64.to_radians() * WGS84_A;
+    for exp in (-324..=-100).step_by(4) {
+        let tiny = 10f64.powi(exp);
+        for (la, lb) in [(tiny, 0.0), (0.0, tiny), (tiny, 2.0 * tiny), (-tiny, tiny)] {
+            let r = inverse(pos(la, 0.0), pos(lb, 179.9));
+            assert!(
+                (r.distance.metres() - expected).abs() < 1e-3,
+                "{la:e} {lb:e}: {}",
+                r.distance.metres()
+            );
+            assert!(
+                (r.course.radians().abs() - core::f64::consts::FRAC_PI_2).abs() < 1e-12,
+                "{la:e} {lb:e}: {}",
+                r.course.radians()
+            );
+        }
+    }
+}

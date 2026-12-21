@@ -4,3 +4,6 @@
 /mutants.out*
 .claude/settings.local.json
 __pycache__/
+/crates/*/fuzz/target
+/crates/*/fuzz/corpus
+/crates/*/fuzz/artifacts

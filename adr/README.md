@@ -28,6 +28,7 @@ deviating. Full context for each is in `docs/plan.md`.
 | [0020](0020-multiscale-routing.md) | Multi-scale routing from dock to dock | Proposed |
 | [0021](0021-routing-profiles.md) | Named routing profiles | Proposed |
 | [0022](0022-geodesy-library.md) | Geodesy library and property-test framework | Proposed |
+| [0023](0023-fuzzing-and-benchmarks.md) | Fuzzing and benchmark tooling | Proposed |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
