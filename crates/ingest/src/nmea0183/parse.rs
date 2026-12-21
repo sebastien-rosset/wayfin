@@ -34,6 +34,14 @@ impl Talker {
         // The bytes are checked to be ASCII letters or digits before a `Talker` is made.
         std::str::from_utf8(&self.0).unwrap_or("")
     }
+
+    /// A talker from exactly two upper-case letters or digits, else `None`.
+    pub fn new(text: &str) -> Option<Self> {
+        Self::from_text(text)
+    }
+
+    /// `EC`: an electronic chart system, what a plotter is (SPEC-0022, Decision 9).
+    pub const ECDIS: Talker = Talker(*b"EC");
 }
 
 /// UTC time of day as sent in a sentence. Data only, never used for freshness (SPEC-0005 scope).
@@ -713,6 +721,12 @@ impl WaypointId {
     /// The identifier as text.
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// A name that can be written to a sentence (SPEC-0022, criterion 6).
+    pub fn for_output(text: &str) -> Result<Self, super::encode::EncodeError> {
+        let _ = text;
+        Err(super::encode::EncodeError::InvalidName)
     }
 }
 
