@@ -109,7 +109,9 @@ Replay (`stream::replay`):
 27. **Given** a ratio that is zero, negative, not finite or above 1 000 000, **then** `Replay::new` is an
     error.
 28. **Given** `poll`, **then** each record is delivered once, in order, `next_due` says how long to wait, and
-    `finished` is true after the last.
+    `finished` is true after the last. `take_due` does the same one record per call, for a reader that hands
+    records on one at a time (added with SPEC-0021, so that an unpaced replay of a large log is not copied
+    into memory whole).
 29. **Given** a log of good lines, a bad checksum, binary noise and an overlong line, **then** replaying it
     through `LineFramer` and `validate` gives exactly the errors a live port with the same bytes gives
     (golden test).

@@ -138,7 +138,8 @@ and weather routing).
 
 Others: `chart-render` (wgpu; only `engine` and `head` may use it) · `engine` (assembly,
 headless binary, end-to-end chart conformance) · `chart-compiler` · `plugin-host` · `head`
-(native UI).
+(native UI) · `transport` (serial ports, sockets and log files as lines; threads and I/O; only `engine`
+may use it; ADR-0028).
 
 Test behaviour in the core crate that owns it, never through a head or a rendered frame.
 

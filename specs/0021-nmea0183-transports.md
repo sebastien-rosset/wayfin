@@ -67,11 +67,13 @@ All with a loopback socket, a pseudo-terminal or a fake endpoint, never real har
    checksums, noise and overlong lines, as the framer treats them live), then `Ended`, and the thread ends; at a
    ratio, lines are not delivered before their time.
 10. **Given** `stop` (or dropping the handle), **then** the thread ends within one second, also while it waits
-    in a read, in a back-off or in a send to a full channel.
+    in a read, in a back-off or in a send to a full channel. The exception is a TCP connect in progress
+    (at most 3 s) or a name being resolved, which the standard library cannot interrupt (Decision 5).
 11. **Given** a consumer that does not read and a channel that is full, **then** the reader keeps reading, lines
     are dropped and counted in `Stats::dropped`, `State` events are not dropped (they wait for room), and
     `stop` still works.
-12. **Given** a receiver that is gone, **then** the thread ends.
+12. **Given** a receiver that is gone, **then** the thread ends at its next event, a line or a state, and at
+    the latest when `stop` is called or the handle is dropped (Decision 9).
 13. **Given** `Stats`, **then** it counts the bytes read, the lines delivered and dropped, and carries the
     framer's counters (SPEC-0020).
 14. **Given** `Config::tcp()`, `udp()`, `serial(mode)` and `log()`, **then** they carry the numbers of Decision 5.
@@ -106,7 +108,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    after 3 s (long enough for a Wi-Fi gateway that is waking up, short enough that a dead address is retried at
    the pace of the back-off), `udp()` and a fixed-speed `serial` have none (a quiet bus is normal), and a
    detected-speed `serial` has 30 s, so a device whose speed was changed is found again: the port is reopened
-   and detection starts with the last speed. A replay's `log()` has none. 30 s is long enough for the quietest
+   and detection starts with the last speed. A replay's `log()` has none. Reads time out after 100 ms on every endpoint, which is also the
+   step of the loop's own waits. 30 s is long enough for the quietest
    AIS-only talker to send one message and short enough that a user who changed a setting waits half a minute at
    most.
 6. **TCP is client only.** A device that connects to the engine needs a listener, a decision about who may
@@ -116,6 +119,13 @@ Ordered by cost of changing later. Merging accepts them as written.
    broadcast port apart; nothing needs it yet. Cost if wrong: one field.
 8. **Thread per connection, not a pool.** At ten connections the cost is a few megabytes of stack
    (ten threads of 2 MiB virtual, a few kilobytes resident); the simplicity is the point (ADR-0028).
+9. **A gone receiver is noticed at the next event, not before.** The standard library's channel has no way
+   to ask whether the receiver is alive: only a send fails. A connection that is quiet (a fixed-speed port with
+   nothing on the bus, a UDP socket) therefore lives on until it has something to send, or until `stop`.
+   Alternatives: a heartbeat event (every consumer would have to ignore it, and it would hide the silence
+   that `Silent` reports), or a channel crate with an `is_disconnected` check (a dependency, ADR-0028, for a
+   case in which the owner of the receiver also owns the `Handle` and drops both). Cost if wrong: an
+   idle thread and its socket or port stay open until the handle is dropped.
 
 ## Design
 

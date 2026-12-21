@@ -159,6 +159,21 @@ fn the_first_time_lines_up_with_the_lines_before_it() {
 }
 
 #[test]
+fn two_lines_with_the_same_time_are_not_a_regression() {
+    let log = format!(
+        "{}$GPAAA,1*00\r\n{}$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n",
+        tag("c:1700000010000"),
+        tag("c:1700000011000"),
+        tag("c:1700000011000"),
+    );
+    let (records, stats) = read_log(log.as_bytes(), DEFAULT_GAP);
+    let at: Vec<Duration> = records.iter().map(|r| r.at).collect();
+    assert_eq!(at, vec![ms(0), ms(1000), ms(1000)]);
+    assert_eq!(stats.timed, 3);
+    assert_eq!(stats.time_regressions, 0);
+}
+
+#[test]
 fn a_time_that_goes_back_is_held_and_counted() {
     let log = format!(
         "{}$GPAAA,1*00\r\n{}$GPBBB,2*00\r\n{}$GPCCC,3*00\r\n{}$GPDDD,4*00\r\n",
@@ -253,6 +268,38 @@ fn a_late_poll_delivers_everything_due_in_order() {
     let mut replay = Replay::new(three(), Speed::Ratio(1.0)).unwrap();
     assert_eq!(delivered(&mut replay, secs(2)), ["a", "b"]);
     assert_eq!(delivered(&mut replay, secs(100)), ["c"]);
+}
+
+#[test]
+fn take_due_gives_one_record_at_a_time_and_only_when_due() {
+    let mut replay = Replay::new(three(), Speed::Ratio(1.0)).unwrap();
+    assert_eq!(
+        replay.take_due(ms(0)).map(|r| r.bytes.clone()),
+        Some(b"a".to_vec())
+    );
+    assert!(replay.take_due(ms(999)).is_none());
+    // Both of the others are due at 5 s, but each call gives one.
+    assert_eq!(
+        replay.take_due(secs(5)).map(|r| r.bytes.clone()),
+        Some(b"b".to_vec())
+    );
+    assert!(!replay.finished());
+    assert_eq!(
+        replay.take_due(secs(5)).map(|r| r.bytes.clone()),
+        Some(b"c".to_vec())
+    );
+    assert!(replay.finished());
+    assert!(replay.take_due(secs(100)).is_none());
+}
+
+#[test]
+fn take_due_on_an_unpaced_replay_gives_every_record_in_order() {
+    let mut replay = Replay::new(three(), Speed::Unpaced).unwrap();
+    let mut got = Vec::new();
+    while let Some(record) = replay.take_due(ms(0)) {
+        got.push(record.bytes.clone());
+    }
+    assert_eq!(got, [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
 }
 
 #[test]
