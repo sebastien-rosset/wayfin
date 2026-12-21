@@ -20,4 +20,7 @@ recommendation and reason, cost if wrong). Do not just list what the tests check
    For code that parses external input, also add a fuzz target in `crates/<crate>/fuzz` (ADR-0023);
    CI discovers it, so no workflow or configuration edit is needed.
 5. Fill in the spec's Tests table mapping each criterion to test names.
-6. Run the tests and confirm they fail for the right reason. Report the list and stop for human review: merging the pull request is the approval.
+6. Run the tests and confirm they fail for the right reason. Commit them on their own and open the
+   pull request as a draft: CI is expected to fail (the red phase), and the same pull request gets
+   the implementation. Report the list and any decisions for the maintainer. Do not mark it ready or
+   merge it.
