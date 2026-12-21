@@ -1,8 +1,11 @@
 //! NMEA 0183 sentences to typed measurements.
 //!
-//! Specs: `specs/0005-nmea0183-sentences.md` and `specs/0007-nmea0183-group-1.md`. [`parse`] applies the SPEC-0002 framing and checksum
-//! check, looks the sentence type up in [`SUPPORTED`] and decodes its fields. Adding a sentence is
-//! one table entry, a decoder built from the shared field decoders below, and its tests.
+//! Specs: `specs/0005-nmea0183-sentences.md`, `specs/0007-nmea0183-group-1.md`,
+//! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
+//! `specs/0010-nmea0183-motion-depth.md` and `specs/0011-nmea0183-gnss-quality-osd.md`.
+//! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
+//! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
+//! the shared field decoders below, and its tests.
 //!
 //! Nothing here panics on any input: every slice and index is checked, and there is no `unwrap`.
 
@@ -59,7 +62,8 @@ pub struct Date {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Validity<T> {
     /// The sender marked the data not valid: RMC status `V`, or an RMC or VTG mode that is not a live
-    /// fix (SPEC-0008); GLL, GNS and THS have their own rules (SPEC-0007).
+    /// fix (SPEC-0008); an MWV, ROT or RPM status that is not `A` (SPEC-0009, SPEC-0010); GLL, GNS
+    /// and THS have their own rules (SPEC-0007).
     Void,
     /// The data is valid; individual fields may still be absent.
     Valid(T),
@@ -368,6 +372,278 @@ pub struct Ths {
     pub status: Validity<ThsData>,
 }
 
+/// What a wind angle is measured against in an MWV (SPEC-0009).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindReference {
+    /// `R`: relative, the wind felt on the moving boat (apparent wind).
+    Relative,
+    /// `T`: theoretical, the wind calculated as if the boat stood still: a true wind angle, still
+    /// measured from the bow (not from north).
+    Theoretical,
+}
+
+/// The values of a valid MWV. Absent fields are `None`, never zero.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MwvData {
+    /// Where the wind comes from, clockwise from the bow, in [0, 2π).
+    pub angle: Option<Angle>,
+    /// What the angle is measured against.
+    pub reference: Option<WindReference>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Wind speed and angle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mwv {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<MwvData>,
+}
+
+/// Wind direction and speed, from north.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mwd {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Direction the wind comes from, true, in [0, 2π).
+    pub direction_true: Option<Angle>,
+    /// Direction the wind comes from, magnetic, in [0, 2π).
+    pub direction_magnetic: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Relative wind speed and angle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vwr {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Where the wind comes from relative to the bow: starboard positive, port negative, in
+    /// (-π, π].
+    pub angle: Option<Angle>,
+    /// Wind speed in metres per second.
+    pub speed: Option<f64>,
+}
+
+/// Water temperature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mtw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Temperature in kelvin.
+    pub temperature: Option<f64>,
+}
+
+/// Heading and speed through the water.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vhw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading, true, in [0, 2π).
+    pub heading_true: Option<Angle>,
+    /// Heading, magnetic, in [0, 2π).
+    pub heading_magnetic: Option<Angle>,
+    /// Speed through the water in metres per second.
+    pub speed_through_water: Option<f64>,
+}
+
+/// Rate of turn (SPEC-0010).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rot {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<RotData>,
+}
+
+/// The values of a valid [`Rot`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotData {
+    /// Rate of turn in radians per second, positive when the bow turns to starboard.
+    pub rate_of_turn: Option<f64>,
+}
+
+/// Rudder angle sensors. Each rudder has its own status, so each is read on its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rsa {
+    /// Who sent it.
+    pub talker: Talker,
+    /// The starboard (or only) rudder, positive to starboard; `None` if absent or its status is
+    /// not `A`.
+    pub starboard: Option<Angle>,
+    /// The port rudder, positive to starboard; `None` if absent or its status is not `A`.
+    pub port: Option<Angle>,
+}
+
+/// What an [`Rpm`] measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RpmSource {
+    /// A shaft (`S`).
+    Shaft,
+    /// An engine (`E`).
+    Engine,
+}
+
+/// Engine or shaft revolutions and propeller pitch.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rpm {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Void (status not `A`), or the values.
+    pub status: Validity<RpmData>,
+}
+
+/// The values of a valid [`Rpm`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RpmData {
+    /// Shaft or engine.
+    pub source: Option<RpmSource>,
+    /// Engine or shaft number, 0 to 255.
+    pub number: Option<u8>,
+    /// Revolutions per second (hertz).
+    pub speed: Option<f64>,
+    /// Propeller pitch as a fraction of the maximum, -1 to 1; negative is astern.
+    pub pitch: Option<f64>,
+}
+
+/// Distance travelled through the water and, from NMEA 3, over the ground.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vlw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Total distance through the water in metres.
+    pub water_total: Option<f64>,
+    /// Distance through the water since reset in metres.
+    pub water_since_reset: Option<f64>,
+    /// Total distance over the ground in metres.
+    pub ground_total: Option<f64>,
+    /// Distance over the ground since reset in metres.
+    pub ground_since_reset: Option<f64>,
+}
+
+/// Depth below the keel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dbk {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Depth below the keel, metres: from the metres field, else feet, else fathoms.
+    pub depth: Option<f64>,
+}
+
+/// Depth below the surface.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dbs {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Depth below the surface, metres: from the metres field, else feet, else fathoms.
+    pub depth: Option<f64>,
+}
+
+/// How a GNSS receiver picked its fix mode (GSA).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GsaSelection {
+    /// Forced to 2D or 3D by the operator (`M`).
+    Manual,
+    /// Chosen by the receiver (`A`).
+    Automatic,
+}
+
+/// The fix mode of a GSA.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GsaFix {
+    /// No fix (1).
+    NoFix,
+    /// A two-dimensional fix (2).
+    Fix2d,
+    /// A three-dimensional fix (3).
+    Fix3d,
+}
+
+/// Dilution of precision and the satellites used (SPEC-0011).
+///
+/// A GSA has no validity flag, only a fix mode: read [`Gsa::fix`] before using the dilutions, which
+/// describe a position only when there is a fix.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gsa {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Manual or automatic selection of the fix mode.
+    pub selection: Option<GsaSelection>,
+    /// The fix mode.
+    pub fix: Option<GsaFix>,
+    /// The IDs of the satellites used, in the order sent, without the empty slots.
+    pub satellites: Vec<u16>,
+    /// Position dilution of precision.
+    pub pdop: Option<f64>,
+    /// Horizontal dilution of precision.
+    pub hdop: Option<f64>,
+    /// Vertical dilution of precision.
+    pub vdop: Option<f64>,
+    /// The GNSS system ID of NMEA 4.11, as the number sent.
+    pub system_id: Option<u8>,
+}
+
+/// Pseudorange error statistics (SPEC-0011).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gst {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time of the fix the statistics belong to.
+    pub time: Option<UtcTime>,
+    /// RMS of the standard deviation of the range inputs, metres.
+    pub rms: Option<f64>,
+    /// Standard deviation of the semi-major axis of the error ellipse, metres.
+    pub semi_major: Option<f64>,
+    /// Standard deviation of the semi-minor axis of the error ellipse, metres.
+    pub semi_minor: Option<f64>,
+    /// Orientation of the semi-major axis, from true north, in [0, 2π).
+    pub orientation: Option<Angle>,
+    /// Standard deviation of the latitude error, metres.
+    pub latitude_deviation: Option<f64>,
+    /// Standard deviation of the longitude error, metres.
+    pub longitude_deviation: Option<f64>,
+    /// Standard deviation of the altitude error, metres.
+    pub altitude_deviation: Option<f64>,
+}
+
+/// What an OSD course or speed is referenced to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsdReference {
+    /// Bottom tracking log (`B`).
+    BottomTrack,
+    /// Manually entered (`M`).
+    Manual,
+    /// Water referenced (`W`).
+    Water,
+    /// Radar tracking of a fixed target (`R`).
+    Radar,
+    /// Positioning system ground reference (`P`).
+    PositioningSystem,
+}
+
+/// Own ship data (SPEC-0011). The status applies to the heading only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Osd {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Heading, true, in [0, 2π); `None` if absent or its status is not `A`.
+    pub heading: Option<Angle>,
+    /// Vessel course, true, in [0, 2π).
+    pub course: Option<Angle>,
+    /// What the course is referenced to.
+    pub course_reference: Option<OsdReference>,
+    /// Vessel speed in metres per second.
+    pub speed: Option<f64>,
+    /// What the speed is referenced to.
+    pub speed_reference: Option<OsdReference>,
+    /// Set (direction of the current), true, in [0, 2π).
+    pub set: Option<Angle>,
+    /// Drift (speed of the current) in metres per second.
+    pub drift: Option<f64>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -407,6 +683,34 @@ pub enum Sentence {
     Hdm(Hdm),
     /// THS.
     Ths(Ths),
+    /// MWV.
+    Mwv(Mwv),
+    /// MWD.
+    Mwd(Mwd),
+    /// VWR.
+    Vwr(Vwr),
+    /// MTW.
+    Mtw(Mtw),
+    /// VHW.
+    Vhw(Vhw),
+    /// ROT.
+    Rot(Rot),
+    /// RSA.
+    Rsa(Rsa),
+    /// RPM.
+    Rpm(Rpm),
+    /// VLW.
+    Vlw(Vlw),
+    /// DBK.
+    Dbk(Dbk),
+    /// DBS.
+    Dbs(Dbs),
+    /// GSA.
+    Gsa(Gsa),
+    /// GST.
+    Gst(Gst),
+    /// OSD.
+    Osd(Osd),
     /// Valid, but not a type in [`SUPPORTED`].
     Unsupported(Unsupported),
 }
@@ -427,6 +731,20 @@ impl Sentence {
             Sentence::Hdg(_) => "HDG",
             Sentence::Hdm(_) => "HDM",
             Sentence::Ths(_) => "THS",
+            Sentence::Mwv(_) => "MWV",
+            Sentence::Mwd(_) => "MWD",
+            Sentence::Vwr(_) => "VWR",
+            Sentence::Mtw(_) => "MTW",
+            Sentence::Vhw(_) => "VHW",
+            Sentence::Rot(_) => "ROT",
+            Sentence::Rsa(_) => "RSA",
+            Sentence::Rpm(_) => "RPM",
+            Sentence::Vlw(_) => "VLW",
+            Sentence::Dbk(_) => "DBK",
+            Sentence::Dbs(_) => "DBS",
+            Sentence::Gsa(_) => "GSA",
+            Sentence::Gst(_) => "GST",
+            Sentence::Osd(_) => "OSD",
             Sentence::Unsupported(u) => &u.sentence_type,
         }
     }
@@ -446,6 +764,20 @@ impl Sentence {
             Sentence::Hdg(x) => x.talker.as_str(),
             Sentence::Hdm(x) => x.talker.as_str(),
             Sentence::Ths(x) => x.talker.as_str(),
+            Sentence::Mwv(x) => x.talker.as_str(),
+            Sentence::Mwd(x) => x.talker.as_str(),
+            Sentence::Vwr(x) => x.talker.as_str(),
+            Sentence::Mtw(x) => x.talker.as_str(),
+            Sentence::Vhw(x) => x.talker.as_str(),
+            Sentence::Rot(x) => x.talker.as_str(),
+            Sentence::Rsa(x) => x.talker.as_str(),
+            Sentence::Rpm(x) => x.talker.as_str(),
+            Sentence::Vlw(x) => x.talker.as_str(),
+            Sentence::Dbk(x) => x.talker.as_str(),
+            Sentence::Dbs(x) => x.talker.as_str(),
+            Sentence::Gsa(x) => x.talker.as_str(),
+            Sentence::Gst(x) => x.talker.as_str(),
+            Sentence::Osd(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
     }
@@ -492,6 +824,50 @@ pub enum Field {
     Mode,
     /// GNS navigational status.
     NavigationStatus,
+    /// Wind angle.
+    WindAngle,
+    /// Wind direction, true.
+    WindDirection,
+    /// Wind direction, magnetic.
+    MagneticWindDirection,
+    /// Wind speed.
+    WindSpeed,
+    /// A wind reference letter.
+    Reference,
+    /// Water temperature.
+    Temperature,
+    /// Heading, magnetic.
+    MagneticHeading,
+    /// Rate of turn.
+    RateOfTurn,
+    /// Rudder angle.
+    RudderAngle,
+    /// RPM source letter.
+    Source,
+    /// Engine or shaft number.
+    Number,
+    /// Engine or shaft revolutions.
+    Revolutions,
+    /// Propeller pitch.
+    Pitch,
+    /// Distance travelled.
+    Distance,
+    /// GSA fix mode.
+    FixMode,
+    /// GSA satellite ID.
+    Satellite,
+    /// Dilution of precision.
+    Dilution,
+    /// GSA GNSS system ID.
+    System,
+    /// A GST error statistic: the RMS residual, an ellipse axis or a deviation.
+    Deviation,
+    /// GST error ellipse orientation.
+    Orientation,
+    /// OSD set.
+    Set,
+    /// OSD drift.
+    Drift,
     /// Age of differential data.
     DifferentialAge,
     /// Differential reference station ID.
@@ -667,6 +1043,130 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 2,
         max_fields: 2,
         decode: decode_ths,
+    },
+    SupportedSentence {
+        sentence_type: "MWV",
+        absent_cases: &["angle", "reference", "speed"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_mwv,
+    },
+    SupportedSentence {
+        sentence_type: "MWD",
+        absent_cases: &["direction_true", "direction_magnetic", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_mwd,
+    },
+    SupportedSentence {
+        sentence_type: "VWR",
+        absent_cases: &["angle", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vwr,
+    },
+    SupportedSentence {
+        sentence_type: "MTW",
+        absent_cases: &["temperature"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_mtw,
+    },
+    SupportedSentence {
+        sentence_type: "VHW",
+        absent_cases: &["heading_true", "heading_magnetic", "speed"],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_vhw,
+    },
+    // SPEC-0010 group 3.
+    SupportedSentence {
+        sentence_type: "ROT",
+        absent_cases: &["rate_of_turn"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_rot,
+    },
+    SupportedSentence {
+        sentence_type: "RSA",
+        absent_cases: &["starboard", "port"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_rsa,
+    },
+    SupportedSentence {
+        sentence_type: "RPM",
+        absent_cases: &["source", "number", "speed", "pitch"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_rpm,
+    },
+    SupportedSentence {
+        sentence_type: "VLW",
+        absent_cases: &[
+            "water_total",
+            "water_since_reset",
+            "ground_total",
+            "ground_since_reset",
+        ],
+        // Four fields, or eight from NMEA 3: nothing in between (checked by the decoder).
+        min_fields: 4,
+        max_fields: 8,
+        decode: decode_vlw,
+    },
+    SupportedSentence {
+        sentence_type: "DBK",
+        absent_cases: &["depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_dbk,
+    },
+    SupportedSentence {
+        sentence_type: "DBS",
+        absent_cases: &["depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_dbs,
+    },
+    // SPEC-0011 group 4.
+    SupportedSentence {
+        sentence_type: "GSA",
+        absent_cases: &["selection", "fix", "pdop", "hdop", "vdop", "system_id"],
+        // Seventeen fields; the GNSS system ID (NMEA 4.11) is optional.
+        min_fields: 17,
+        max_fields: 18,
+        decode: decode_gsa,
+    },
+    SupportedSentence {
+        sentence_type: "GST",
+        absent_cases: &[
+            "time",
+            "rms",
+            "semi_major",
+            "semi_minor",
+            "orientation",
+            "latitude_deviation",
+            "longitude_deviation",
+            "altitude_deviation",
+        ],
+        min_fields: 8,
+        max_fields: 8,
+        decode: decode_gst,
+    },
+    SupportedSentence {
+        sentence_type: "OSD",
+        absent_cases: &[
+            "heading",
+            "course",
+            "course_reference",
+            "speed",
+            "speed_reference",
+            "set",
+            "drift",
+        ],
+        min_fields: 9,
+        max_fields: 9,
+        decode: decode_osd,
     },
 ];
 
@@ -1130,16 +1630,21 @@ fn decode_dpt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 /// DBT: depth in feet, f, metres, M, fathoms, F. Metres win, else feet, else fathoms.
 fn decode_dbt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let depth = depth_in_three_units(f)?;
+    Ok(Sentence::Dbt(Dbt { talker, depth }))
+}
+
+/// The depth of a DBT, DBK or DBS, which share one layout: metres win, else feet, else fathoms.
+fn depth_in_three_units(f: &[&str]) -> Result<Option<f64>, ParseError> {
     unit(at(f, 0), at(f, 1), "f", Field::Depth)?;
     unit(at(f, 2), at(f, 3), "M", Field::Depth)?;
     unit(at(f, 4), at(f, 5), "F", Field::Depth)?;
     let feet = non_negative(at(f, 0), Field::Depth)?;
     let metres = non_negative(at(f, 2), Field::Depth)?;
     let fathoms = non_negative(at(f, 4), Field::Depth)?;
-    let depth = metres
+    Ok(metres
         .or(feet.map(|feet| feet * FOOT))
-        .or(fathoms.map(|fathoms| fathoms * FATHOM));
-    Ok(Sentence::Dbt(Dbt { talker, depth }))
+        .or(fathoms.map(|fathoms| fathoms * FATHOM)))
 }
 
 // --- SPEC-0007 decoders -----------------------------------------------------------------------
@@ -1417,6 +1922,428 @@ fn decode_ths(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         None => Validity::Void,
     };
     Ok(Sentence::Ths(Ths { talker, status }))
+}
+
+// --- SPEC-0009: MWV, MWD, VWR, MTW, VHW -------------------------------------------------------
+
+/// Metres in one statute mile, exactly.
+const STATUTE_MILE: f64 = 1609.344;
+/// Kelvin at 0 °C.
+const ZERO_CELSIUS: f64 = 273.15;
+
+/// A speed with the rounding its printed precision implies: a field with `d` digits after the
+/// point stands for its value plus or minus half of 10^-`d`, in the field's own unit.
+struct Reading {
+    /// The value in metres per second.
+    value: f64,
+    /// Half the rounding step in metres per second.
+    half_step: f64,
+}
+
+/// Reads a speed field whose unit has already been checked. `metres_per_second` is the size of one
+/// unit of the field. Empty is absent; a negative number is out of range.
+fn reading(
+    text: &str,
+    metres_per_second: f64,
+    field: Field,
+) -> Result<Option<Reading>, ParseError> {
+    let Some(value) = non_negative(text, field)? else {
+        return Ok(None);
+    };
+    let decimals = text.find('.').map_or(0, |point| text.len() - point - 1);
+    // At most a few digits: the field is a number that parsed, and sentences are short.
+    let step = 10f64.powi(i32::try_from(decimals).unwrap_or(i32::MAX));
+    Ok(Some(Reading {
+        value: value * metres_per_second,
+        half_step: 0.5 / step * metres_per_second,
+    }))
+}
+
+/// The speed of a sentence that gives it in several units, in the order they are listed: the first
+/// one present. Two that disagree by more than their printed precision allows are rejected
+/// (SPEC-0009 criterion 12).
+fn agreed_speed(readings: &[Option<Reading>]) -> Result<Option<f64>, ParseError> {
+    let present: Vec<&Reading> = readings.iter().flatten().collect();
+    // Every pair, each with itself too (which always agrees): no index arithmetic to get wrong.
+    let disagree = present.iter().any(|a| {
+        present
+            .iter()
+            .any(|b| (a.value - b.value).abs() > a.half_step + b.half_step)
+    });
+    if disagree {
+        return Err(ParseError::InconsistentSpeed);
+    }
+    Ok(present.first().map(|reading| reading.value))
+}
+
+/// MWV: wind angle, reference, speed, unit, status.
+///
+/// Valid only with status `A`; otherwise void and nothing else is read.
+fn decode_mwv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if at(f, 4) != "A" {
+        return Ok(Sentence::Mwv(Mwv {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    let angle = angle(at(f, 0), Field::WindAngle)?;
+    let reference = match at(f, 1) {
+        "" => None,
+        "R" => Some(WindReference::Relative),
+        "T" => Some(WindReference::Theoretical),
+        _ => return Err(ParseError::InvalidIndicator(Field::Reference)),
+    };
+    let speed = wind_speed(at(f, 2), at(f, 3))?;
+    Ok(Sentence::Mwv(Mwv {
+        talker,
+        status: Validity::Valid(MwvData {
+            angle,
+            reference,
+            speed,
+        }),
+    }))
+}
+
+/// A wind speed with its unit letter `K`, `M`, `N` or `S`, in metres per second. A speed needs its
+/// letter, and a letter must be one of the four.
+fn wind_speed(value: &str, letter: &str) -> Result<Option<f64>, ParseError> {
+    let metres_per_second = match letter {
+        "K" => 1.0 / 3.6,
+        "M" => 1.0,
+        "N" => KNOT,
+        "S" => STATUTE_MILE / 3600.0,
+        "" if value.is_empty() => return Ok(None),
+        _ => return Err(ParseError::InvalidUnit(Field::WindSpeed)),
+    };
+    Ok(non_negative(value, Field::WindSpeed)?.map(|speed| speed * metres_per_second))
+}
+
+/// MWD: true direction, T, magnetic direction, M, speed (kn), N, speed (m/s), M.
+fn decode_mwd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "T", Field::WindDirection)?;
+    unit(at(f, 2), at(f, 3), "M", Field::MagneticWindDirection)?;
+    unit(at(f, 4), at(f, 5), "N", Field::WindSpeed)?;
+    unit(at(f, 6), at(f, 7), "M", Field::WindSpeed)?;
+    let speed = agreed_speed(&[
+        reading(at(f, 4), KNOT, Field::WindSpeed)?,
+        reading(at(f, 6), 1.0, Field::WindSpeed)?,
+    ])?;
+    Ok(Sentence::Mwd(Mwd {
+        talker,
+        direction_true: angle(at(f, 0), Field::WindDirection)?,
+        direction_magnetic: angle(at(f, 2), Field::MagneticWindDirection)?,
+        speed,
+    }))
+}
+
+/// VWR: angle 0 to 180, `L` or `R`, speed in knots, m/s and km/h with their letters.
+fn decode_vwr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 2), at(f, 3), "N", Field::WindSpeed)?;
+    unit(at(f, 4), at(f, 5), "M", Field::WindSpeed)?;
+    unit(at(f, 6), at(f, 7), "K", Field::WindSpeed)?;
+    let angle = match up_to(at(f, 0), Field::WindAngle, 180.0)? {
+        None => None,
+        Some(degrees) => Some(match at(f, 1) {
+            "R" => Angle::from_degrees(degrees),
+            // 180 is the same on both sides: +180. `+ 0.0` turns a negative zero into zero.
+            "L" if degrees >= 180.0 => Angle::from_degrees(degrees),
+            "L" => Angle::from_degrees(-degrees + 0.0),
+            _ => return Err(ParseError::InvalidHemisphere(Field::WindAngle)),
+        }),
+    };
+    let speed = agreed_speed(&[
+        reading(at(f, 2), KNOT, Field::WindSpeed)?,
+        reading(at(f, 4), 1.0, Field::WindSpeed)?,
+        reading(at(f, 6), 1.0 / 3.6, Field::WindSpeed)?,
+    ])?;
+    Ok(Sentence::Vwr(Vwr {
+        talker,
+        angle,
+        speed,
+    }))
+}
+
+/// MTW: temperature in degrees Celsius, C.
+fn decode_mtw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "C", Field::Temperature)?;
+    let temperature = match number(at(f, 0), Field::Temperature)? {
+        Some(celsius) if celsius < -ZERO_CELSIUS => {
+            return Err(ParseError::OutOfRange(Field::Temperature));
+        }
+        other => other.map(|celsius| celsius + ZERO_CELSIUS),
+    };
+    Ok(Sentence::Mtw(Mtw {
+        talker,
+        temperature,
+    }))
+}
+
+/// VHW: true heading, T, magnetic heading, M, speed (kn), N, speed (km/h), K.
+fn decode_vhw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "T", Field::Heading)?;
+    unit(at(f, 2), at(f, 3), "M", Field::MagneticHeading)?;
+    unit(at(f, 4), at(f, 5), "N", Field::Speed)?;
+    unit(at(f, 6), at(f, 7), "K", Field::Speed)?;
+    let speed_through_water = agreed_speed(&[
+        reading(at(f, 4), KNOT, Field::Speed)?,
+        reading(at(f, 6), 1.0 / 3.6, Field::Speed)?,
+    ])?;
+    Ok(Sentence::Vhw(Vhw {
+        talker,
+        heading_true: angle(at(f, 0), Field::Heading)?,
+        heading_magnetic: angle(at(f, 2), Field::MagneticHeading)?,
+        speed_through_water,
+    }))
+}
+
+// --- SPEC-0010 decoders -----------------------------------------------------------------------
+
+/// Metres in one nautical mile.
+const NAUTICAL_MILE: f64 = 1852.0;
+/// Radians per second in one degree per minute.
+const DEGREE_PER_MINUTE: f64 = std::f64::consts::PI / 10_800.0;
+/// The largest rate of turn a ROT may carry, in degrees per minute either way (SPEC-0010,
+/// Decision 1).
+const MAX_RATE_OF_TURN: f64 = 9999.9;
+/// The largest rudder angle, in degrees either way (SPEC-0010, Decision 1).
+const MAX_RUDDER_ANGLE: f64 = 180.0;
+/// The largest propeller pitch, in percent of the maximum either way (SPEC-0010, Decision 1).
+const MAX_PITCH: f64 = 100.0;
+
+/// ROT: rate of turn in degrees per minute (negative: the bow turns to port), status.
+///
+/// Valid only with status `A`; otherwise void and the rate is not read.
+fn decode_rot(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if at(f, 1) != "A" {
+        return Ok(Sentence::Rot(Rot {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    let rate_of_turn = match number(at(f, 0), Field::RateOfTurn)? {
+        Some(rate) if rate.abs() > MAX_RATE_OF_TURN => {
+            return Err(ParseError::OutOfRange(Field::RateOfTurn));
+        }
+        other => other.map(|rate| rate * DEGREE_PER_MINUTE),
+    };
+    Ok(Sentence::Rot(Rot {
+        talker,
+        status: Validity::Valid(RotData { rate_of_turn }),
+    }))
+}
+
+/// One rudder of an RSA: an angle in degrees (negative to port) and its status. A status that is
+/// not `A` gives no angle and the angle is not read.
+fn rudder(angle: &str, status: &str) -> Result<Option<Angle>, ParseError> {
+    if status != "A" {
+        return Ok(None);
+    }
+    match number(angle, Field::RudderAngle)? {
+        Some(degrees) if degrees.abs() > MAX_RUDDER_ANGLE => {
+            Err(ParseError::OutOfRange(Field::RudderAngle))
+        }
+        other => Ok(other.map(Angle::from_degrees)),
+    }
+}
+
+/// RSA: starboard (or only) rudder angle, status, port rudder angle, status.
+fn decode_rsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Rsa(Rsa {
+        talker,
+        starboard: rudder(at(f, 0), at(f, 1))?,
+        port: rudder(at(f, 2), at(f, 3))?,
+    }))
+}
+
+/// RPM: source `S` or `E`, number, revolutions per minute, pitch in percent, status.
+///
+/// Valid only with status `A`; otherwise void and nothing else is read.
+fn decode_rpm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if at(f, 4) != "A" {
+        return Ok(Sentence::Rpm(Rpm {
+            talker,
+            status: Validity::Void,
+        }));
+    }
+    let source = match at(f, 0) {
+        "" => None,
+        "S" => Some(RpmSource::Shaft),
+        "E" => Some(RpmSource::Engine),
+        _ => return Err(ParseError::InvalidIndicator(Field::Source)),
+    };
+    let number_of_source = small_integer(at(f, 1), Field::Number)?;
+    let speed = non_negative(at(f, 2), Field::Revolutions)?.map(|rpm| rpm / 60.0);
+    let pitch = match number(at(f, 3), Field::Pitch)? {
+        Some(percent) if percent.abs() > MAX_PITCH => {
+            return Err(ParseError::OutOfRange(Field::Pitch));
+        }
+        other => other.map(|percent| percent / 100.0),
+    };
+    Ok(Sentence::Rpm(Rpm {
+        talker,
+        status: Validity::Valid(RpmData {
+            source,
+            number: number_of_source,
+            speed,
+            pitch,
+        }),
+    }))
+}
+
+/// A VLW distance in nautical miles, `N`, as metres. The letter is checked even next to an empty
+/// value.
+fn distance(f: &[&str], index: usize) -> Result<Option<f64>, ParseError> {
+    unit(at(f, index), at(f, index + 1), "N", Field::Distance)?;
+    Ok(non_negative(at(f, index), Field::Distance)?.map(|miles| miles * NAUTICAL_MILE))
+}
+
+/// VLW: total and since-reset distance through the water, then (NMEA 3) over the ground.
+///
+/// Four fields or eight; the table accepts 4 to 8, and this rejects the three in between.
+fn decode_vlw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !matches!(f.len(), 4 | 8) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    Ok(Sentence::Vlw(Vlw {
+        talker,
+        water_total: distance(f, 0)?,
+        water_since_reset: distance(f, 2)?,
+        ground_total: distance(f, 4)?,
+        ground_since_reset: distance(f, 6)?,
+    }))
+}
+
+/// DBK: depth below the keel, laid out and decoded like a DBT.
+fn decode_dbk(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let depth = depth_in_three_units(f)?;
+    Ok(Sentence::Dbk(Dbk { talker, depth }))
+}
+
+/// DBS: depth below the surface, laid out and decoded like a DBT.
+fn decode_dbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let depth = depth_in_three_units(f)?;
+    Ok(Sentence::Dbs(Dbs { talker, depth }))
+}
+
+// --- SPEC-0011 decoders -----------------------------------------------------------------------
+
+/// The largest satellite ID a GSA may carry (SPEC-0011, Decision 5).
+const MAX_SATELLITE_ID: u16 = 999;
+
+/// One satellite slot of a GSA: empty, or a whole number from 0 to [`MAX_SATELLITE_ID`].
+fn satellite_id(text: &str) -> Result<Option<u16>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(Field::Satellite));
+    }
+    match text.parse::<u16>() {
+        Ok(id) if id <= MAX_SATELLITE_ID => Ok(Some(id)),
+        _ => Err(ParseError::OutOfRange(Field::Satellite)),
+    }
+}
+
+/// GSA: selection mode, fix mode, twelve satellite slots, PDOP, HDOP, VDOP and, from NMEA 4.11, the
+/// GNSS system ID.
+///
+/// There is no validity flag: a fix mode of 1 is kept, not voided (SPEC-0011, Decision 3).
+fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let selection = match at(f, 0) {
+        "" => None,
+        "M" => Some(GsaSelection::Manual),
+        "A" => Some(GsaSelection::Automatic),
+        _ => return Err(ParseError::InvalidIndicator(Field::Mode)),
+    };
+    let fix = match small_integer(at(f, 1), Field::FixMode)? {
+        None => None,
+        Some(1) => Some(GsaFix::NoFix),
+        Some(2) => Some(GsaFix::Fix2d),
+        Some(3) => Some(GsaFix::Fix3d),
+        Some(_) => return Err(ParseError::OutOfRange(Field::FixMode)),
+    };
+    let mut satellites = Vec::new();
+    for slot in 2..14 {
+        if let Some(id) = satellite_id(at(f, slot))? {
+            satellites.push(id);
+        }
+    }
+    Ok(Sentence::Gsa(Gsa {
+        talker,
+        selection,
+        fix,
+        satellites,
+        pdop: non_negative(at(f, 14), Field::Dilution)?,
+        hdop: non_negative(at(f, 15), Field::Dilution)?,
+        vdop: non_negative(at(f, 16), Field::Dilution)?,
+        system_id: small_integer(at(f, 17), Field::System)?,
+    }))
+}
+
+/// GST: time, RMS residual, error ellipse (two axes, orientation) and the three deviations.
+///
+/// There is no validity flag and no upper bound (SPEC-0011, Decision 5).
+fn decode_gst(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Gst(Gst {
+        talker,
+        time: time(at(f, 0))?,
+        rms: non_negative(at(f, 1), Field::Deviation)?,
+        semi_major: non_negative(at(f, 2), Field::Deviation)?,
+        semi_minor: non_negative(at(f, 3), Field::Deviation)?,
+        orientation: angle(at(f, 4), Field::Orientation)?,
+        latitude_deviation: non_negative(at(f, 5), Field::Deviation)?,
+        longitude_deviation: non_negative(at(f, 6), Field::Deviation)?,
+        altitude_deviation: non_negative(at(f, 7), Field::Deviation)?,
+    }))
+}
+
+/// An OSD reference letter: `B`, `M`, `W`, `R` or `P`; empty is absent.
+fn osd_reference(text: &str) -> Result<Option<OsdReference>, ParseError> {
+    match text {
+        "" => Ok(None),
+        "B" => Ok(Some(OsdReference::BottomTrack)),
+        "M" => Ok(Some(OsdReference::Manual)),
+        "W" => Ok(Some(OsdReference::Water)),
+        "R" => Ok(Some(OsdReference::Radar)),
+        "P" => Ok(Some(OsdReference::PositioningSystem)),
+        _ => Err(ParseError::InvalidIndicator(Field::Reference)),
+    }
+}
+
+/// OSD: heading, heading status, course, course reference, speed, speed reference, set, drift and
+/// the speed unit.
+///
+/// The status applies to the heading only (SPEC-0011, Decision 4). The unit applies to the speed and
+/// the drift.
+fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let heading = if at(f, 1) == "A" {
+        angle(at(f, 0), Field::Heading)?
+    } else {
+        None
+    };
+    let course = angle(at(f, 2), Field::Course)?;
+    let course_reference = osd_reference(at(f, 3))?;
+    let speed = non_negative(at(f, 4), Field::Speed)?;
+    let speed_reference = osd_reference(at(f, 5))?;
+    let set = angle(at(f, 6), Field::Set)?;
+    let drift = non_negative(at(f, 7), Field::Drift)?;
+    let metres_per_second = match at(f, 8) {
+        "K" => 1.0 / 3.6,
+        "N" => KNOT,
+        "S" => STATUTE_MILE / 3600.0,
+        "" if speed.is_none() && drift.is_none() => 1.0,
+        _ => return Err(ParseError::InvalidUnit(Field::Speed)),
+    };
+    Ok(Sentence::Osd(Osd {
+        talker,
+        heading,
+        course,
+        course_reference,
+        speed: speed.map(|value| value * metres_per_second),
+        speed_reference,
+        set,
+        drift: drift.map(|value| value * metres_per_second),
+    }))
 }
 
 #[cfg(test)]
