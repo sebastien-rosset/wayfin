@@ -11,6 +11,7 @@ on:
       - "tools/fetch_third_party_data.py"
       - "third-party-data/**"
       - ".github/workflows/third-party-data.yml"
+      - "mise.toml"
   workflow_dispatch:
     inputs:
       ids:
@@ -26,8 +27,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
       - name: Committed folders match the manifest
-        run: python3 tools/fetch_third_party_data.py verify
+        run: mise run data:verify
 
   # On a pull request: show which cells and how many bytes the snapshot would take, write nothing.
   snapshot-dry-run:
@@ -36,9 +40,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
       - name: What a snapshot would select
         run: |
-          python3 tools/fetch_third_party_data.py snapshot --dry-run | tee dry-run.txt
+          mise run -q data:snapshot-dry-run | tee dry-run.txt
           { echo '## Snapshot dry run'; echo '```'; cat dry-run.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   # By hand: download, select, and push a branch to review. Open the pull request from that branch.
@@ -50,8 +57,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
       - name: Snapshot
-        run: python3 tools/fetch_third_party_data.py snapshot ${{ inputs.ids }}
+        run: mise run data:snapshot ${{ inputs.ids }}
       - name: Push a branch with the result
         run: |
           branch="snapshot/third-party-data-$(date -u +%Y%m%d-%H%M)"

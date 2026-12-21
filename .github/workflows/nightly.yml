@@ -1,6 +1,10 @@
 name: Nightly
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/nightly.yml"
+      - "mise.nightly.toml"
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
@@ -14,12 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions-rust-lang/setup-rust-toolchain@v2
-      - uses: taiki-e/install-action@v2
+      - uses: jdx/mise-action@v5
         with:
-          tool: cargo-mutants@27.1.0
-      # Fails when a mutant survives, which means a test is missing. Add crates as they gain code.
+          version: 2026.12.14
+          mise_env: nightly           # mise.nightly.toml adds cargo-mutants
       - name: Mutation testing
-        run: cargo mutants --package ingest --no-shuffle
+        env:
+          MISE_ENV: nightly
+        run: mise run mutants
       - uses: actions/upload-artifact@v7
         if: always()
         with:

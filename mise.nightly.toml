@@ -1,0 +1,4 @@
+# Extra tools for the nightly job only, so `mise install` stays fast for everyone else.
+# Use with `MISE_ENV=nightly mise install` (ADR-0024). Built from source with cargo.
+[tools]
+"cargo:cargo-mutants" = "27.1.0"
