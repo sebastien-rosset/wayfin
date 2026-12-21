@@ -6,8 +6,9 @@ Apply to every pull request, by humans and by automated review. Block the change
    only what that spec item asks.
 2. **Tests first.** New behaviour has tests that map to acceptance criteria. Tests are not frozen:
    a test that already existed may change for a refactor, a spec change or a bug in the test, and the
-   description says which. A test weakened, deleted or rewritten to make code or CI pass blocks the
-   change. A test and the code it tests changing together gets a closer look.
+   description says which. Tests added during implementation for cases the spec missed are welcome
+   when the spec gains the matching criterion. A test weakened, deleted or rewritten to make code or
+   CI pass blocks the change. A test and the code it tests changing together gets a closer look.
 3. **Decisions.** Nothing contradicts an accepted ADR. A new dependency, interface change or
    architecture change comes with an ADR.
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside

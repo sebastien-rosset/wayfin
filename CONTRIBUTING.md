@@ -12,7 +12,8 @@
    it is the approval. Tests are not frozen afterwards: they are refactored with the code and change
    with the spec. A pull request that changes a test that already existed says why in its description
    (CI lists them for the reviewer). A test is never changed to make code or CI pass.
-4. **Implement** until the tests pass, then refactor.
+4. **Implement** until the tests pass, then refactor. Implementation finds cases the spec missed;
+   add tests for them as you go, in the same pull request, with the matching criterion in the spec.
 5. **Review** against the spec, the decision records and the definition of done.
 
 Decisions that change architecture, dependencies, interfaces or the charter need a decision record
