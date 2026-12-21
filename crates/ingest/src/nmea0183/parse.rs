@@ -2028,14 +2028,14 @@ const ZERO_CELSIUS: f64 = 273.15;
 /// A speed with the rounding its printed precision implies: a field with `d` digits after the
 /// point stands for its value plus or minus half of 10^-`d`, in the field's own unit.
 struct Reading {
-    /// The value in metres per second.
+    /// The value in the SI unit of its quantity (metres per second, pascal).
     value: f64,
-    /// Half the rounding step in metres per second.
+    /// Half the rounding step in that unit.
     half_step: f64,
 }
 
-/// Reads a speed field whose unit has already been checked. `metres_per_second` is the size of one
-/// unit of the field. Empty is absent; a negative number is out of range.
+/// Reads a non-negative field whose unit has already been checked. `metres_per_second` is the size
+/// of one unit of the field in the SI unit of the quantity (a speed, or a pressure in pascal). Empty is absent; a negative number is out of range.
 fn reading(
     text: &str,
     metres_per_second: f64,
@@ -2057,6 +2057,13 @@ fn reading(
 /// one present. Two that disagree by more than their printed precision allows are rejected
 /// (SPEC-0009 criterion 12).
 fn agreed_speed(readings: &[Option<Reading>]) -> Result<Option<f64>, ParseError> {
+    agreed(readings, ParseError::InconsistentSpeed)
+}
+
+/// The value of a quantity that a sentence gives in several units: the first one present, or
+/// `error` when two disagree by more than their printed precision allows. Speeds and the pressure
+/// of MDA use the same rule (SPEC-0012 Design).
+fn agreed(readings: &[Option<Reading>], error: ParseError) -> Result<Option<f64>, ParseError> {
     let present: Vec<&Reading> = readings.iter().flatten().collect();
     // Every pair, each with itself too (which always agrees): no index arithmetic to get wrong.
     let disagree = present.iter().any(|a| {
@@ -2065,7 +2072,7 @@ fn agreed_speed(readings: &[Option<Reading>]) -> Result<Option<f64>, ParseError>
             .any(|b| (a.value - b.value).abs() > a.half_step + b.half_step)
     });
     if disagree {
-        return Err(ParseError::InconsistentSpeed);
+        return Err(error);
     }
     Ok(present.first().map(|reading| reading.value))
 }
@@ -2132,6 +2139,17 @@ fn decode_mwd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 /// VWR: angle 0 to 180, `L` or `R`, speed in knots, m/s and km/h with their letters.
 fn decode_vwr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let (angle, speed) = relative_wind(f)?;
+    Ok(Sentence::Vwr(Vwr {
+        talker,
+        angle,
+        speed,
+    }))
+}
+
+/// The fields VWR and VWT share (SPEC-0009 criteria 8 and 9, SPEC-0012 criteria 8 and 9): an
+/// angle from 0 to 180 with `L` or `R`, and a speed in knots, m/s and km/h with their letters.
+fn relative_wind(f: &[&str]) -> Result<(Option<Angle>, Option<f64>), ParseError> {
     unit(at(f, 2), at(f, 3), "N", Field::WindSpeed)?;
     unit(at(f, 4), at(f, 5), "M", Field::WindSpeed)?;
     unit(at(f, 6), at(f, 7), "K", Field::WindSpeed)?;
@@ -2150,26 +2168,25 @@ fn decode_vwr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         reading(at(f, 4), 1.0, Field::WindSpeed)?,
         reading(at(f, 6), 1.0 / 3.6, Field::WindSpeed)?,
     ])?;
-    Ok(Sentence::Vwr(Vwr {
-        talker,
-        angle,
-        speed,
-    }))
+    Ok((angle, speed))
 }
 
 /// MTW: temperature in degrees Celsius, C.
 fn decode_mtw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    unit(at(f, 0), at(f, 1), "C", Field::Temperature)?;
-    let temperature = match number(at(f, 0), Field::Temperature)? {
-        Some(celsius) if celsius < -ZERO_CELSIUS => {
-            return Err(ParseError::OutOfRange(Field::Temperature));
-        }
-        other => other.map(|celsius| celsius + ZERO_CELSIUS),
-    };
     Ok(Sentence::Mtw(Mtw {
         talker,
-        temperature,
+        temperature: temperature(at(f, 0), at(f, 1))?,
     }))
+}
+
+/// A temperature in degrees Celsius with its unit letter, in kelvin. Empty is absent; below
+/// absolute zero is out of range (SPEC-0009 criterion 10, SPEC-0012 criteria 4 and 7).
+fn temperature(value: &str, letter: &str) -> Result<Option<f64>, ParseError> {
+    unit(value, letter, "C", Field::Temperature)?;
+    match number(value, Field::Temperature)? {
+        Some(celsius) if celsius < -ZERO_CELSIUS => Err(ParseError::OutOfRange(Field::Temperature)),
+        other => Ok(other.map(|celsius| celsius + ZERO_CELSIUS)),
+    }
 }
 
 /// VHW: true heading, T, magnetic heading, M, speed (kn), N, speed (km/h), K.
@@ -2440,38 +2457,67 @@ fn decode_osd(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
+/// One bar in pascal.
+const BAR: f64 = 100_000.0;
+/// One inch of mercury in pascal (SPEC-0012 Scope).
+const INCH_OF_MERCURY: f64 = 3386.389;
+
 /// MDA: pressure in inches of mercury and in bars, air temperature, water temperature, relative
 /// humidity, absolute humidity, dew point, wind direction true and magnetic, wind speed in knots
 /// and in metres per second (SPEC-0012).
-fn decode_mda(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
-    // Red phase: the decoder follows in the green commit.
+fn decode_mda(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    unit(at(f, 0), at(f, 1), "I", Field::Pressure)?;
+    unit(at(f, 2), at(f, 3), "B", Field::Pressure)?;
+    unit(at(f, 10), at(f, 11), "C", Field::Temperature)?;
+    unit(at(f, 12), at(f, 13), "T", Field::WindDirection)?;
+    unit(at(f, 14), at(f, 15), "M", Field::MagneticWindDirection)?;
+    unit(at(f, 16), at(f, 17), "N", Field::WindSpeed)?;
+    unit(at(f, 18), at(f, 19), "M", Field::WindSpeed)?;
+    let pressure = agreed(
+        &[
+            reading(at(f, 0), INCH_OF_MERCURY, Field::Pressure)?,
+            reading(at(f, 2), BAR, Field::Pressure)?,
+        ],
+        ParseError::InconsistentPressure,
+    )?;
+    let air_temperature = temperature(at(f, 4), at(f, 5))?;
+    let water_temperature = temperature(at(f, 6), at(f, 7))?;
+    let relative_humidity = up_to(at(f, 8), Field::Humidity, 100.0)?.map(|percent| percent / 100.0);
+    // Checked as a number and not returned: its unit is not settled (SPEC-0012 Decision 4, #116).
+    number(at(f, 9), Field::Humidity)?;
+    let dew_point = temperature(at(f, 10), at(f, 11))?;
+    let wind_speed = agreed_speed(&[
+        reading(at(f, 16), KNOT, Field::WindSpeed)?,
+        reading(at(f, 18), 1.0, Field::WindSpeed)?,
+    ])?;
     Ok(Sentence::Mda(Mda {
         talker,
-        pressure: None,
-        air_temperature: None,
-        water_temperature: None,
-        relative_humidity: None,
-        dew_point: None,
-        wind_direction_true: None,
-        wind_direction_magnetic: None,
-        wind_speed: None,
+        pressure,
+        air_temperature,
+        water_temperature,
+        relative_humidity,
+        dew_point,
+        wind_direction_true: angle(at(f, 12), Field::WindDirection)?,
+        wind_direction_magnetic: angle(at(f, 14), Field::MagneticWindDirection)?,
+        wind_speed,
     }))
 }
 
 /// MTA: air temperature, C (SPEC-0012).
-fn decode_mta(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+fn decode_mta(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Mta(Mta {
         talker,
-        temperature: None,
+        temperature: temperature(at(f, 0), at(f, 1))?,
     }))
 }
 
 /// VWT: true wind angle 0 to 180, `L` or `R`, speed in knots, m/s and km/h (SPEC-0012).
-fn decode_vwt(talker: Talker, _f: &[&str]) -> Result<Sentence, ParseError> {
+fn decode_vwt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let (angle, speed) = relative_wind(f)?;
     Ok(Sentence::Vwt(Vwt {
         talker,
-        angle: None,
-        speed: None,
+        angle,
+        speed,
     }))
 }
 
