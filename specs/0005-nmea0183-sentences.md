@@ -70,7 +70,7 @@ the usual `$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W` an
 6. **Given** a VTG, **then** true and magnetic course and speed are decoded; speed comes from the
    knots field when present, else from the km/h field (1 km/h is exactly 1/3.6 m/s); when both are
    present and differ by more than 0.1 kn, the sentence is rejected as inconsistent; a mode
-   indicator `N` (data not valid) returns it as void.
+   indicator `N` (data not valid) returns it as void (the other modes: SPEC-0008).
 7. **Given** an HDT, **then** the heading is in [0, 2π) rad; a value of 360.0° is normalised to 0,
    and so is a course of 360.0° in RMC and VTG.
 8. **Given** a DPT, **then** depth below the transducer and the offset are decoded in metres;
@@ -100,7 +100,8 @@ the usual `$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W` an
     tests fails the build.
 
 16. **Given** an RMC whose status is anything but `A` (`V`, empty, lower-case or unknown), **then**
-    it is void, as in criterion 2: data is used only when the sender says it is valid.
+    it is void, as in criterion 2: data is used only when the sender says it is valid. (An RMC with
+    status `A` and a mode that is not valid is also void: SPEC-0008.)
 17. **Given** a GGA quality indicator or satellite count that is not a whole number (a sign, a
     fraction, an exponent), **then** it is rejected as not a number; **given** one above 255, **then**
     it is rejected as out of range, never saturated; **given** a negative HDOP or a magnetic
