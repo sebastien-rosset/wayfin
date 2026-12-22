@@ -219,7 +219,8 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
     and a test case, with no new branch in `entries` (checked by the tests of criterion 2 running over
     `ROWS` itself).
 13. **Given** a GGA with a position and a quality of 1, 2, 4 or 5, **then** its position and altitude give a value; with 0, 6,
-    7, 8, another number or none, `NoValidData`. Its other rows are the same for every quality.
+    7, 8, another number or none, `NoValidData`. Its other rows are the same for every quality, except
+    `methodQuality` (SPEC-0053).
 14. **Given** a store built from `store_config`, **then** a sentence from any talker on a given connection
     (`GPRMC`, `GNRMC`, `IIRMC`) can be selected with the rank of its type; two talkers of one type on one
     connection are taken in order of first arrival; the first connection given is preferred to the
@@ -378,7 +379,8 @@ If the maintainer does not answer, merging accepts these entries as written.
 
 ## Out of scope
 
-- Fields that are not numbers or positions (fix quality, navigation status, modes as text): #172.
+- Fields that are not numbers or positions: fix quality, navigation status and mode are in SPEC-0053; the GSA
+  fix mode is in #173.
 - Fields with no Signal K path, or no place in the store yet (GST, GSA satellites and vertical dilution,
   VLW distances over the ground, time, XDR, the navigation and route sentences, alarms, the vendor
   sentences, RPM, OSD, the DPT offset and the second rudder of RSA): #173.

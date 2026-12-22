@@ -67,9 +67,15 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("navigation.trip.log", "m"),
         ("steering.rudderAngle", "rad"),
     ];
+    // Positions and codes (SPEC-0053) are not numbers; their own tests print them.
+    let not_numbers = [
+        "navigation.position",
+        "navigation.gnss.methodQuality",
+        "navigation.gnss.integrity",
+    ];
     for row in ROWS {
         assert!(
-            row.path == "navigation.position" || units.iter().any(|(p, _)| *p == row.path),
+            not_numbers.contains(&row.path) || units.iter().any(|(p, _)| *p == row.path),
             "no unit is expected for {}",
             row.path
         );
@@ -81,6 +87,25 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         assert_eq!(
             text(&store, 100),
             format!("{path} 1.5000 {unit} from a age 0.1 s\n")
+        );
+    }
+}
+
+// SPEC-0053, criterion 8.
+#[test]
+fn a_code_is_printed_as_it_is_with_no_unit() {
+    for (path, word) in [
+        ("navigation.gnss.methodQuality", "Estimated (DR) mode"),
+        ("navigation.gnss.integrity", "no Integrity checking"),
+    ] {
+        let mut store = Store::new(Config::new());
+        let value = Report::good(Value::Code(word));
+        let key = Key::own(path).expect("path");
+        store.apply(ms(0), &key, &SourceId::new("a"), value);
+        store.tick(ms(100));
+        assert_eq!(
+            text(&store, 100),
+            format!("{path} {word} from a age 0.1 s\n")
         );
     }
 }
