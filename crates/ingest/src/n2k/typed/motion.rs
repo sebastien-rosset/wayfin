@@ -5,7 +5,10 @@
 
 use geodesy::Angle;
 
-use super::{Decoded, DirectionReference};
+use super::gnss::{byte, lookup};
+use super::{
+    Decoded, DirectionReference, code, direction_reference, number, signed_angle, unsigned_angle,
+};
 
 /// Where a heave's delay comes from (the database's `DELAY_SOURCE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,39 +88,50 @@ pub struct VesselSpeedComponents {
     pub stern_ground: Option<f64>,
 }
 
-pub(super) fn leeway(_d: &Decoded<'_>) -> Leeway {
+pub(super) fn leeway(d: &Decoded<'_>) -> Leeway {
     Leeway {
-        sid: None,
-        leeway: None,
+        sid: byte(d, "sid"),
+        leeway: signed_angle(number(d, "leewayAngle")),
     }
 }
 
-pub(super) fn heave(_d: &Decoded<'_>) -> Heave {
+pub(super) fn heave(d: &Decoded<'_>) -> Heave {
     Heave {
-        sid: None,
-        heave: None,
-        delay: None,
-        delay_source: None,
+        sid: byte(d, "sid"),
+        heave: number(d, "heave"),
+        delay: number(d, "delay").filter(|s| *s >= 0.0),
+        delay_source: lookup(d, "delaySource", DelaySource::from_code),
     }
 }
 
-pub(super) fn set_and_drift(_d: &Decoded<'_>) -> SetAndDrift {
-    SetAndDrift {
-        sid: None,
-        reference: None,
-        set: None,
-        drift: None,
+pub(super) fn set_and_drift(d: &Decoded<'_>) -> SetAndDrift {
+    let drift = number(d, "drift").filter(|v| *v >= 0.0);
+    let sid = byte(d, "sid");
+    // The reference "error" removes the set, not the drift (Decision 2).
+    match direction_reference(code(d, "setReference")) {
+        Ok(reference) => SetAndDrift {
+            sid,
+            reference,
+            set: unsigned_angle(number(d, "set")),
+            drift,
+        },
+        Err(()) => SetAndDrift {
+            sid,
+            reference: None,
+            set: None,
+            drift,
+        },
     }
 }
 
-pub(super) fn vessel_speed_components(_d: &Decoded<'_>) -> VesselSpeedComponents {
+pub(super) fn vessel_speed_components(d: &Decoded<'_>) -> VesselSpeedComponents {
     VesselSpeedComponents {
-        water_longitudinal: None,
-        water_transverse: None,
-        ground_longitudinal: None,
-        ground_transverse: None,
-        stern_water: None,
-        stern_ground: None,
+        water_longitudinal: number(d, "longitudinalSpeedWaterReferenced"),
+        water_transverse: number(d, "transverseSpeedWaterReferenced"),
+        ground_longitudinal: number(d, "longitudinalSpeedGroundReferenced"),
+        ground_transverse: number(d, "transverseSpeedGroundReferenced"),
+        stern_water: number(d, "sternSpeedWaterReferenced"),
+        stern_ground: number(d, "sternSpeedGroundReferenced"),
     }
 }
 
