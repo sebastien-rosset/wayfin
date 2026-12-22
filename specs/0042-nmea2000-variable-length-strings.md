@@ -113,7 +113,7 @@ text; the padding; a loop over every definition and every payload length for pan
 test_gen_pgn_tables.py`: the new kinds, `variable`, and the header.
 
 Existing tests that change, and why: `the_table_has_the_definitions_the_generator_reported` (the counts: 606 definitions, 337 numbers and 4,891 fields, not 536, 299 and 4,212); `a_number_without_a_fixed_layout_has_no_definition` (names 126998, which has
-a layout now; it names 129792, which has none); the test that counts the repeating sets (39, not 21), the test that checks the offsets follow each other (it
+a layout now; it names 129792, which has none), and the same change in `a_number_without_a_definition_does_not_decode`; `units_convert_to_si` gains a case, `Pa/hr` (the one unit that only the string definitions use: 130324 mooredBuoyStationData's pressure tendency rate, converted to Pa/s so that `every_unit_the_table_uses_is_known_to_to_si` keeps its rule); the test that counts the repeating sets (39, not 21), the test that checks the offsets follow each other (it
 stops at the first string, which has no width of its own); and the `STRING_FIX` test that expects U+FFFD (it
 expects the Latin-1 character, Decision 3). In `tools/tests/test_gen_pgn_tables.py`, `test_a_variable_length_string_is_listed_with_its_type` is removed (its opposite is now the rule, and `StringFieldTests` tests it), and `test_every_type_that_waits_for_160_is_left_out` no longer lists the two string types, and the table of kinds gains them. None is weakened: each follows from the spec.
 
