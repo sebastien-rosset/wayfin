@@ -50,6 +50,7 @@ test_data = ["IHO S-164", "IHO S-64:100"]
 [testing.mutation_score_min]
 default = 0.70
 ingest = 0.85                     # decoders of external input: the first score was 0.935, then 0.965
+transport = 0.85                  # sockets, serial ports and threads: no mutant missed in the first run (SPEC-0021)
 
 # Minimum line coverage per crate (ADR-0025, tools/coverage-report.py). A floor only rises. A crate
 # gets one when it has real code and a measured baseline; the placeholder crates have none yet.
