@@ -65,3 +65,14 @@ fn a_port_that_does_not_exist_is_an_open_failure_and_is_retried() {
     );
     handle.stop();
 }
+
+#[test]
+fn the_speed_of_an_open_port_is_changed() {
+    let (_master, slave) = TTYPort::pair().unwrap();
+    let path = slave.name().unwrap();
+    let mut serial = Serial::new(path);
+    let mut port = serial.open(Some(4800)).unwrap();
+    assert_eq!(port.baud_rate().unwrap(), 4800);
+    serial.set_baud(&mut port, 38400).unwrap();
+    assert_eq!(port.baud_rate().unwrap(), 38400);
+}

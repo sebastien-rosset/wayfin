@@ -79,7 +79,7 @@ fn coordinate(
 ) -> [String; 2] {
     let units = (degrees.abs() * 60.0 * 10_000.0).round() as u64;
     let (whole, rest) = (units / 600_000, units % 600_000);
-    let letter = if degrees < 0.0 && units != 0 {
+    let letter = if units != 0 && degrees.is_sign_negative() {
         negative
     } else {
         positive
