@@ -7,9 +7,13 @@ use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::Mmsi;
 
-use super::gnss::{GnssMethod, UtcStamp};
-use super::steering::BearingMode;
-use super::{Decoded, DirectionReference};
+use super::gnss::{GnssMethod, UtcStamp, byte, lookup, utc_of};
+use super::network::whole;
+use super::steering::{BearingMode, yes_no};
+use super::{
+    Decoded, DirectionReference, code, direction_reference, number, position_in_range,
+    signed_angle, unsigned_angle,
+};
 
 /// The state of a man overboard emitter (the database's `MOB_STATUS`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,66 +185,95 @@ pub struct AltitudeDelta {
     pub altitude_delta: Option<f64>,
 }
 
-pub(super) fn man_overboard(_d: &Decoded<'_>) -> ManOverboard {
+/// Seconds since midnight: from 0 up to but not including 86401 (a leap second is a second).
+const TIME_LIMIT: f64 = 86_401.0;
+
+/// The reference of a course and whether the sender says the course is in error.
+fn reference_of(d: &Decoded<'_>, id: &str) -> (Option<DirectionReference>, bool) {
+    match direction_reference(code(d, id)) {
+        Ok(reference) => (reference, false),
+        Err(()) => (None, true),
+    }
+}
+
+pub(super) fn man_overboard(d: &Decoded<'_>) -> ManOverboard {
+    let (reference, in_error) = reference_of(d, "cogReference");
+    let position = match (number(d, "latitude"), number(d, "longitude")) {
+        (Some(lat), Some(lon)) => position_in_range(lat, lon),
+        _ => None,
+    };
     ManOverboard {
-        sid: None,
-        emitter_id: None,
-        status: None,
-        activation_time: None,
-        position_source: None,
-        position_time: UtcStamp {
-            days: None,
-            seconds: None,
+        sid: byte(d, "sid"),
+        emitter_id: whole(d, "mobEmitterId"),
+        status: lookup(d, "manOverboardStatus", MobStatus::from_code),
+        activation_time: number(d, "activationTime").filter(|s| (0.0..TIME_LIMIT).contains(s)),
+        position_source: lookup(d, "positionSource", MobPositionSource::from_code),
+        position_time: utc_of(d, "positionDate", "positionTime"),
+        position,
+        reference,
+        course: if in_error {
+            None
+        } else {
+            unsigned_angle(number(d, "cog"))
         },
-        position: None,
-        reference: None,
-        course: None,
-        speed: None,
-        origin_mmsi: None,
-        battery_low: None,
+        speed: number(d, "sog"),
+        origin_mmsi: code(d, "mmsiOfVesselOfOrigin")
+            .and_then(|c| u32::try_from(c).ok())
+            .map(Mmsi),
+        battery_low: yes_no(d, "mobEmitterBatteryLowStatus"),
     }
 }
 
-pub(super) fn time_to_mark(_d: &Decoded<'_>) -> TimeToMark {
+pub(super) fn time_to_mark(d: &Decoded<'_>) -> TimeToMark {
     TimeToMark {
-        sid: None,
-        time_to_mark: None,
-        mark_type: None,
-        mark_id: None,
+        sid: byte(d, "sid"),
+        time_to_mark: number(d, "timeToMark"),
+        mark_type: lookup(d, "markType", MarkType::from_code),
+        mark_id: whole(d, "markId"),
     }
 }
 
-pub(super) fn bearing_and_distance(_d: &Decoded<'_>) -> BearingAndDistance {
+pub(super) fn bearing_and_distance(d: &Decoded<'_>) -> BearingAndDistance {
+    let (reference, in_error) = reference_of(d, "bearingReference");
     BearingAndDistance {
-        sid: None,
-        reference: None,
-        mode: None,
-        bearing: None,
-        distance: None,
-        origin_type: None,
-        destination_type: None,
-        origin_id: None,
-        destination_id: None,
+        sid: byte(d, "sid"),
+        reference,
+        mode: lookup(d, "calculationType", BearingMode::from_code),
+        bearing: if in_error {
+            None
+        } else {
+            unsigned_angle(number(d, "bearingOriginToDestination"))
+        },
+        distance: number(d, "distance"),
+        origin_type: lookup(d, "originMarkType", MarkType::from_code),
+        destination_type: lookup(d, "destinationMarkType", MarkType::from_code),
+        origin_id: whole(d, "originMarkId"),
+        destination_id: whole(d, "destinationMarkId"),
     }
 }
 
-pub(super) fn position_delta(_d: &Decoded<'_>) -> PositionDelta {
+pub(super) fn position_delta(d: &Decoded<'_>) -> PositionDelta {
     PositionDelta {
-        sid: None,
-        time_delta: None,
-        latitude_delta: None,
-        longitude_delta: None,
+        sid: byte(d, "sid"),
+        time_delta: number(d, "timeDelta"),
+        latitude_delta: signed_angle(number(d, "latitudeDelta")),
+        longitude_delta: signed_angle(number(d, "longitudeDelta")),
     }
 }
 
-pub(super) fn altitude_delta(_d: &Decoded<'_>) -> AltitudeDelta {
+pub(super) fn altitude_delta(d: &Decoded<'_>) -> AltitudeDelta {
+    let (reference, in_error) = reference_of(d, "direction");
     AltitudeDelta {
-        sid: None,
-        time_delta: None,
-        method: None,
-        reference: None,
-        course: None,
-        altitude_delta: None,
+        sid: byte(d, "sid"),
+        time_delta: number(d, "timeDelta"),
+        method: lookup(d, "gnssQuality", GnssMethod::from_code),
+        reference,
+        course: if in_error {
+            None
+        } else {
+            unsigned_angle(number(d, "cog"))
+        },
+        altitude_delta: number(d, "altitudeDelta"),
     }
 }
 
