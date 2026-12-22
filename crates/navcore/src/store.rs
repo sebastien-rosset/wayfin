@@ -123,7 +123,11 @@ impl SourcePattern {
     pub fn matches(&self, source: &SourceId) -> bool {
         match self {
             Self::Exact(id) => id == source,
-            Self::Between { .. } => false,
+            Self::Between { prefix, suffix } => source
+                .as_str()
+                .strip_prefix(&**prefix)
+                .and_then(|rest| rest.strip_suffix(&**suffix))
+                .is_some_and(|middle| !middle.is_empty() && !middle.contains(':')),
         }
     }
 }
