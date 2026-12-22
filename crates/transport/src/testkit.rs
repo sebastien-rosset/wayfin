@@ -122,3 +122,24 @@ pub fn accept(listener: &std::net::TcpListener) -> std::net::TcpStream {
         }
     }
 }
+
+/// The stats of `handle` once `ready` holds. The thread delivers a line before it publishes the
+/// counters, so a test that reads them right after a line event can read the old ones; it must wait.
+/// Panics after [`PATIENCE`].
+pub fn stats_when(
+    handle: &crate::connection::Handle,
+    mut ready: impl FnMut(&crate::connection::Stats) -> bool,
+) -> crate::connection::Stats {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let stats = handle.stats();
+        if ready(&stats) {
+            return stats;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the stats never got there: {stats:?}"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
