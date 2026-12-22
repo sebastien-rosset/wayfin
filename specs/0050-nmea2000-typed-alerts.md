@@ -109,6 +109,12 @@ None of `goals/budgets.toml` applies.
 the codes beyond them; every field's unknown, out-of-range and reserved values; the repeated sets with zero, one and
 several repetitions and with a cut payload; short payloads; a loop over the five numbers for panics.
 
+## Corrections to the red tests
+
+The red tests of `alerts/tests.rs` had one wrong assertion, found in green: the response test required special
+values in the two fields of 126984 that have none in the database (an ISO NAME and a 2-bit lookup). It now asserts
+that they have none, so a database that adds one fails the test, and the all-ones name has its own test.
+
 ## Changes to existing tests
 
 Two lists of numbers that must stay untyped named alert PGNs, which are typed now; neither test loses an assertion

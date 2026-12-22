@@ -499,24 +499,12 @@ fn an_alert_response_has_every_field() {
 
 #[test]
 fn what_an_alert_response_does_not_know_is_absent() {
-    let mut written = 0;
+    // Neither field has a special value in the database (an ISO NAME has its all-ones case, tested above, and
+    // a 2-bit lookup has none), so there is nothing to write; a later database that adds one fails here.
     for id in ["acknowledgeSourceNetworkIdName", "responseCommand"] {
-        for which in SPECIALS {
-            let mut p = full_response();
-            if !special(&mut p, RESPONSE, id, which) {
-                continue;
-            }
-            written += 1;
-            let mut expected = response(&full_response());
-            if id == "responseCommand" {
-                expected.command = None;
-            } else {
-                expected.acknowledge_source = None;
-            }
-            assert_eq!(response(&p), expected, "{id} {which:?}");
-        }
+        let f = info(RESPONSE, id);
+        assert!(f.unknown.is_none() && f.out_of_range.is_none() && f.reserved.is_none());
     }
-    assert!(written >= 2, "{written}");
     let mut p = full_response();
     code(&mut p, RESPONSE, "responseCommand", 2);
     assert_eq!(response(&p).command, Some(AlertResponseCommand::TestOff));
