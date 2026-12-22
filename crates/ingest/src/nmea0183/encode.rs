@@ -53,19 +53,31 @@ fn degrees(angle: Angle, field: &'static str) -> Result<String, EncodeError> {
     Ok(format!("{}.{}", tenths / 10, tenths % 10))
 }
 
+/// The largest number of thousandths or tenths written: far beyond any real distance or speed (10^9
+/// nautical miles), small enough for an `f64` to count exactly and for the sentence to hold.
+const LARGEST_COUNT: f64 = 1.0e12;
+
 /// A distance in nautical miles to a thousandth, from metres; never negative.
 fn miles(metres: f64, field: &'static str) -> Result<String, EncodeError> {
     let metres = finite(metres, field)?;
     if metres < 0.0 {
         return Err(EncodeError::InvalidNumber(field));
     }
-    let thousandths = (metres / NAUTICAL_MILE * 1000.0).round() as u64;
+    let thousandths = (metres / NAUTICAL_MILE * 1000.0).round();
+    if thousandths >= LARGEST_COUNT {
+        return Err(EncodeError::OutOfRange(field));
+    }
+    let thousandths = thousandths as u64;
     Ok(format!("{}.{:03}", thousandths / 1000, thousandths % 1000))
 }
 
 /// A speed in knots to a tenth, from metres per second; negative when moving away.
 fn knots(metres_per_second: f64, field: &'static str) -> Result<String, EncodeError> {
-    let tenths = (finite(metres_per_second, field)? / KNOT * 10.0).round() as i64;
+    let tenths = (finite(metres_per_second, field)? / KNOT * 10.0).round();
+    if tenths.abs() >= LARGEST_COUNT {
+        return Err(EncodeError::OutOfRange(field));
+    }
+    let tenths = tenths as i64;
     let sign = if tenths < 0 { "-" } else { "" };
     let tenths = tenths.unsigned_abs();
     Ok(format!("{sign}{}.{}", tenths / 10, tenths % 10))
@@ -175,15 +187,15 @@ fn cross_track(error: Option<CrossTrack>) -> Result<[String; 2], EncodeError> {
     let Some(error) = error else {
         return Ok([String::new(), String::new()]);
     };
+    let distance = miles(error.distance, "cross-track error")?;
     let steer = match error.steer {
         Some(Steer::Left) => "L",
         Some(Steer::Right) => "R",
-        None => "",
+        // No side is needed for no error; for any other an autopilot would have to choose one.
+        None if distance == "0.000" => "",
+        None => return Err(EncodeError::NoDirection),
     };
-    Ok([
-        miles(error.distance, "cross-track error")?,
-        steer.to_string(),
-    ])
+    Ok([distance, steer.to_string()])
 }
 
 /// A bearing and its reference letter.
