@@ -82,10 +82,8 @@ impl Endpoint for LogFile {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let mut data = Vec::new();
-        file.take(MAX_LOG_LEN + 1).read_to_end(&mut data)?;
-        if data.len() as u64 > MAX_LOG_LEN {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
+        // A file that grows while it is read is cut at the limit.
+        file.take(MAX_LOG_LEN).read_to_end(&mut data)?;
         let (records, _stats) = read_log(&data, self.default_gap);
         let replay = Replay::new(records, self.speed)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
