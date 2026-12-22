@@ -50,7 +50,7 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
    release is looked at, not guessed at), a bit length of 0, a field that does not follow the previous one
    (a gap or an overlap), one that would end past the definition's fixed length, a resolution that is
    not a finite positive number, and a special value that does not fit in 63 bits.
-4. Repeating field sets (20 of the 536 definitions) are written as `Repeat { start_field, size, count_field }`
+4. Repeating field sets (21 of the 536 definitions) are written as `Repeat { start_field, size, count_field }`
    (1-based field orders, as the database gives them, `count_field` absent when it gives none). In every
    fixed-layout definition the set is the last `size` fields; a definition where it is not, or that has a
    second set, is left out of the table with the reason (criterion 3).
@@ -58,8 +58,7 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
 ### Reading (`ingest::n2k::pgn`)
 
 5. `definitions(pgn)` returns the fixed-layout definitions with that number, sorted by number and in the
-   database's order within one (several for the manufacturer-specific numbers and for 126208's group
-   functions); `Definition { pgn, id, fields: &[FieldInfo], repeat: Option<Repeat> }`. A definition's
+   database's order within one (several for the manufacturer-specific numbers; the match fields tell them apart); `Definition { pgn, id, fields: &[FieldInfo], repeat: Option<Repeat> }`. A definition's
    `id` is the same as its row in the catalogue.
 6. `read_bits(payload, bit_offset, bit_length, signed) -> Option<i128>` extracts the bits (bit 0 is the
    least significant bit of byte 0; the value is little-endian) as an unsigned or two's-complement signed
@@ -83,7 +82,8 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
    themselves with factor 1. A test lists every unit used by the table and fails for one the function does not know
    (so a new database release is looked at). `Decoded` carries the unit it reports after conversion.
 10. `decode(pgn, payload) -> Option<Decoded>` picks the first definition of the number whose `match_value` fields
-    all equal the payload's (for example 126208's group function code), reads each field and returns
+    all equal the payload's (for example the group function code of 126208, whose acknowledge form is the only one
+    with a fixed layout), reads each field and returns
     `Decoded { definition, fields: Vec<DecodedField> }`; a `DecodedField` has `info`, `repetition` (0 outside a repeating set,
     the index of the repetition inside it), `value` and `unit`. A payload shorter than the definition's `min_length` (or
     `length`) is decoded as far as it goes, with the missing fields `Unknown`, because senders cut trailing
@@ -112,7 +112,7 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
 Ordered by cost of changing later. Merging accepts them as written.
 
 1. **Generated data, one `FieldInfo` per field in a static table.** The generated `fields.rs` has about 4,200
-   field rows at roughly 170 bytes of source each: about 700 KB of source, and a few hundred KB in the
+   field rows at roughly 220 bytes of source each: about 1.1 MB of source, and a few hundred KB in the
    binary. Alternative: a compact binary blob or a `build.rs` generating at compile time. Trade-off: a blob is
    smaller but cannot be reviewed in a diff; `build.rs` makes the build depend on the vendored data. The
    checked-in file is reviewable whole, and `--check` keeps it honest. Recommendation: checked-in
@@ -146,7 +146,7 @@ No UI. API in `ingest::n2k::pgn` (`definitions`, `read_bits`, `to_si`, `decode`,
 
 ## Budgets
 
-None of `goals/budgets.toml` applies. Source of `fields.rs` is about 700 KB (Decision 1); decoding one message is a
+None of `goals/budgets.toml` applies. Source of `fields.rs` is about 1.1 MB (Decision 1); decoding one message is a
 few microseconds (to be measured with the green phase and reported in the PR).
 
 ## Tests

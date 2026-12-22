@@ -156,15 +156,12 @@ fn position_rapid_update_has_two_signed_32_bit_fields_in_degrees() {
 }
 
 #[test]
-fn the_group_function_numbers_have_one_definition_each_with_a_match_value() {
+fn only_the_acknowledge_group_function_has_a_fixed_layout() {
+    // The request, command, read and write group functions have key/value fields (#160).
     let defs = definitions(126208);
-    let matches: Vec<(&str, Option<i64>)> = defs
-        .iter()
-        .map(|d| (d.id, d.fields[0].match_value))
-        .collect();
-    assert!(matches.contains(&("nmeaRequestGroupFunction", Some(0))));
-    assert!(matches.contains(&("nmeaCommandGroupFunction", Some(1))));
-    assert!(matches.contains(&("nmeaAcknowledgeGroupFunction", Some(2))));
+    assert_eq!(defs.len(), 1);
+    assert_eq!(defs[0].id, "nmeaAcknowledgeGroupFunction");
+    assert_eq!(defs[0].fields[0].match_value, Some(2));
 }
 
 #[test]
@@ -185,7 +182,7 @@ fn a_repeating_set_is_the_last_fields_and_a_count_field_comes_before_it() {
             }
         }
     }
-    assert_eq!(repeating, 20);
+    assert_eq!(repeating, 21);
 }
 
 #[test]
@@ -280,11 +277,11 @@ fn water_depth_and_wind_speed_use_their_resolutions() {
 
     let mut wind = [0u8; 8];
     put(&mut wind, 8, 16, 515); // 5.15 m/s
-    put(&mut wind, 24, 16, 15_708); // 1.5708 rad
+    put(&mut wind, 24, 16, 12_345); // 1.2345 rad
     put(&mut wind, 40, 3, 2);
     let d = decode(130306, &wind).unwrap();
     assert!((number(&d, "windSpeed") - 5.15).abs() < 1e-9);
-    assert!((number(&d, "windAngle") - 1.5708).abs() < 1e-9);
+    assert!((number(&d, "windAngle") - 1.2345).abs() < 1e-9);
     assert_eq!(field(&d, "reference").value, Value::Code(2));
 }
 
@@ -352,18 +349,17 @@ fn a_string_loses_its_padding_and_keeps_its_text() {
 }
 
 #[test]
-fn the_group_function_code_picks_the_definition() {
+fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
     let mut p = [0u8; 11];
-    for (code, id) in [
-        (0, "nmeaRequestGroupFunction"),
-        (1, "nmeaCommandGroupFunction"),
-        (2, "nmeaAcknowledgeGroupFunction"),
-    ] {
+    p[0] = 2;
+    assert_eq!(
+        decode(126208, &p).unwrap().definition.id,
+        "nmeaAcknowledgeGroupFunction"
+    );
+    for code in [0, 1, 3, 7, 255] {
         p[0] = code;
-        assert_eq!(decode(126208, &p).unwrap().definition.id, id);
+        assert!(decode(126208, &p).is_none(), "code {code}");
     }
-    p[0] = 7;
-    assert!(decode(126208, &p).is_none());
 }
 
 #[test]
