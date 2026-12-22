@@ -28,6 +28,16 @@ enum Mode {
     Discarding,
 }
 
+/// How a stream's bytes become lines (SPEC-0025).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Framing {
+    /// NMEA 0183: a line starts at `$`, `!` or `\\` and a start character before an end cuts it.
+    #[default]
+    Nmea0183,
+    /// Text lines (NMEA 2000 gateways): a line is the bytes between line ends, whatever they are.
+    Text,
+}
+
 /// Turns the bytes of a stream into lines, whatever the chunks and whatever noise lies between.
 ///
 /// A line starts at `$`, `!` or `\` (a tag block) and ends at a carriage return or a line feed; a
@@ -35,6 +45,7 @@ enum Mode {
 /// and no more than [`MAX_LINE_LEN`] bytes are held.
 #[derive(Debug, Clone, Default)]
 pub struct LineFramer {
+    framing: Framing,
     buf: Vec<u8>,
     mode: Mode,
     /// The line began with a backslash and its closing one has not come.
@@ -45,9 +56,17 @@ pub struct LineFramer {
 }
 
 impl LineFramer {
-    /// An empty framer.
+    /// An empty framer for NMEA 0183.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An empty framer with the given framing.
+    pub fn with_framing(framing: Framing) -> Self {
+        Self {
+            framing,
+            ..Self::default()
+        }
     }
 
     /// Feeds a chunk; `line` is called for each whole line, without its end.
@@ -98,6 +117,10 @@ impl LineFramer {
     }
 
     fn byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
+        if self.framing == Framing::Text {
+            self.text_byte(byte, line);
+            return;
+        }
         let end = matches!(byte, b'\r' | b'\n');
         let start = matches!(byte, b'$' | b'!');
         if self.mode == Mode::Discarding {
@@ -135,6 +158,25 @@ impl LineFramer {
             self.sentence |= start;
             self.buf.push(byte);
         }
+        if self.buf.len() >= MAX_LINE_LEN {
+            self.overflow();
+        }
+    }
+
+    /// One byte of a text stream: a line is what lies between line ends; one of
+    /// [`MAX_LINE_LEN`] bytes or more is dropped whole.
+    fn text_byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
+        if matches!(byte, b'\r' | b'\n') {
+            if self.mode == Mode::Collecting {
+                self.emit(line);
+            }
+            self.reset();
+            return;
+        }
+        if self.mode == Mode::Discarding {
+            return;
+        }
+        self.buf.push(byte);
         if self.buf.len() >= MAX_LINE_LEN {
             self.overflow();
         }
