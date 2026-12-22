@@ -34,6 +34,7 @@ pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -
         };
         let value = match reading.value {
             Value::Number(number) => format!("{number:.4} {}", unit(path)),
+            Value::Code(code) => code.to_owned(),
             Value::Position(position) => format!(
                 "{:.6} {:.6} deg",
                 position.latitude_degrees(),

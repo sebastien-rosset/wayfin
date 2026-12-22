@@ -139,6 +139,8 @@ pub enum Value {
     Number(f64),
     /// A position.
     Position(Position),
+    /// A word from a fixed list (SPEC-0053), such as the method of a fix.
+    Code(&'static str),
 }
 
 /// How far a value can be trusted, as its source says.

@@ -1,4 +1,5 @@
-//! Tests for SPEC-0031 (which sentence field fills which path of the store).
+//! Tests for SPEC-0031 (which sentence field fills which path of the store) and SPEC-0053 (the
+//! codes among them: the method of the fix and its integrity).
 //!
 //! [`cases`] is the table of the spec, transcribed by hand with an example sentence and its value for
 //! each row; the values are literals with their unit conversions written out, never computed with the
@@ -15,11 +16,12 @@ use crate::nmea0183::parse::parse;
 
 // --- The table of the spec, as data ---------------------------------------------------------------
 
-const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
+/// The RMC example with the mode and the navigational status filled.
+const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,S";
 const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 const GLL: &str = "GPGLL,4807.038,N,01131.000,E,123519,A,A";
-/// The GNS example with the differential age and station filled.
-const GNS: &str = "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,2.5,0120";
+/// The GNS example with the differential age, station and navigational status filled.
+const GNS: &str = "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,2.5,0120,S";
 const VTG: &str = "GPVTG,054.7,T,034.4,M,005.5,N,010.2,K,A";
 const HDG: &str = "HCHDG,98.3,1.2,E,12.6,W";
 const HDM: &str = "HCHDM,98.3,M";
@@ -68,15 +70,18 @@ enum Want {
     Num(f64),
     /// Latitude and longitude in degrees.
     Pos(f64, f64),
+    Code(&'static str),
     NoData,
 }
-use Want::{NoData, Num, Pos};
+use Want::{Code, NoData, Num, Pos};
 
 /// 48 degrees 07.038 minutes north, 11 degrees 31.000 minutes east.
 const FIX: Want = Pos(48.0 + 7.038 / 60.0, 11.0 + 31.0 / 60.0);
 
 const POSITION: &str = "navigation.position";
 const ALTITUDE: &str = "navigation.gnss.antennaAltitude";
+const METHOD: &str = "navigation.gnss.methodQuality";
+const INTEGRITY: &str = "navigation.gnss.integrity";
 
 /// One row of the spec's table and what it reads in an example.
 struct Case {
@@ -123,6 +128,13 @@ fn cases() -> Vec<Case> {
         case(GNS, "navigation.gnss.geoidalSeparation", 10, 2, &[9], Num(46.9)),
         case(GNS, "navigation.gnss.differentialAge", 10, 1, &[10], Num(2.5)),
         case(GNS, "navigation.gnss.differentialReference", 10, 1, &[11], Num(120.0)),
+        // Codes (SPEC-0053). The GNS modes are `AD`: the best live one is `D`.
+        case(GGA, METHOD, 5, 1, &[5], Code("GNSS Fix")),
+        case(GNS, METHOD, 5, 2, &[5], Code("DGNSS fix")),
+        case(RMC, METHOD, 5, 3, &[11], Code("GNSS Fix")),
+        case(GLL, METHOD, 5, 4, &[6], Code("GNSS Fix")),
+        case(GNS, INTEGRITY, 5, 1, &[12], Code("Safe")),
+        case(RMC, INTEGRITY, 5, 2, &[12], Code("Safe")),
         // Heading, turn and rudder.
         case(THS, "navigation.headingTrue", 2, 1, &[0], Num(338.0 * DEG)),
         case(HDT, "navigation.headingTrue", 2, 2, &[0], Num(274.07 * DEG)),
@@ -225,6 +237,32 @@ fn without_fix(mut wants: Vec<(&'static str, Want)>) -> Vec<(&'static str, Want)
     wants
 }
 
+/// `wants` with this `methodQuality`, or without the path.
+fn with_method(
+    mut wants: Vec<(&'static str, Want)>,
+    method: Option<Want>,
+) -> Vec<(&'static str, Want)> {
+    wants.retain(|(path, _)| *path != METHOD);
+    wants.extend(method.map(|want| (METHOD, want)));
+    wants
+}
+
+/// The word of `methodQuality` for a mode letter, as the table of SPEC-0053 has it.
+fn mode_word(letter: &str) -> &'static str {
+    match letter {
+        "N" => "no GPS",
+        "A" => "GNSS Fix",
+        "D" => "DGNSS fix",
+        "P" => "Precise GNSS",
+        "R" => "RTK fixed integer",
+        "F" => "RTK float",
+        "E" => "Estimated (DR) mode",
+        "M" => "Manual input",
+        "S" => "Simulator mode",
+        other => panic!("no word for the mode {other}"),
+    }
+}
+
 fn close(actual: f64, expected: f64) -> bool {
     (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0)
 }
@@ -235,6 +273,7 @@ fn agrees(report: &Report, want: Want) -> bool {
         (Report::Value { value, quality }, want) if *quality == Quality::Good => {
             match (value, want) {
                 (Value::Number(number), Num(expected)) => close(*number, expected),
+                (Value::Code(code), Code(expected)) => *code == expected,
                 (Value::Position(p), Pos(latitude, longitude)) => {
                     close(p.latitude_degrees(), latitude) && close(p.longitude_degrees(), longitude)
                 }
@@ -406,27 +445,36 @@ fn a_void_sentence_gives_no_valid_data_on_every_row() {
 // Criterion 4.
 #[test]
 fn a_mode_that_is_not_live_gives_no_valid_data() {
-    let rmc = format!("{RMC},A");
-    // The example, the example with a mode, the mode's field and the live letters. An empty mode is
-    // the sentence of an older device; a THS has no mode of a differential or a precise fix.
-    for (example, body, mode, live) in [
-        (GLL, GLL, 6, "ADFPR"),
-        (RMC, rmc.as_str(), 11, "ADFPR"),
-        (VTG, VTG, 8, "ADFPR"),
-        (THS, THS, 1, "A"),
+    // The example, the mode's field and the live letters. An empty mode is the sentence of an older
+    // device; a THS has no mode of a differential or a precise fix.
+    for (body, mode, live) in [
+        (GLL, 6, "ADFPR"),
+        (RMC, 11, "ADFPR"),
+        (VTG, 8, "ADFPR"),
+        (THS, 1, "A"),
     ] {
+        // Only GLL and RMC have a `methodQuality` row (SPEC-0053).
+        let has_method = [GLL, RMC].contains(&body);
         for letter in ('A'..='Z').map(String::from) {
             let edited = with_fields(body, &[mode], &letter);
+            let method = has_method.then(|| Code(mode_word(&letter)));
             if live.contains(&letter) {
-                assert_entries(&edited, wants(example));
+                let wants = wants(body);
+                if has_method {
+                    assert_entries(&edited, with_method(wants, method));
+                } else {
+                    assert_entries(&edited, wants);
+                }
+            } else if body == GLL && "EMS".contains(&letter) {
+                // Not void: the sentence still says how the position was made.
+                assert_entries(&edited, with_method(all_no_data("GLL"), method));
             } else {
                 assert_entries(&edited, all_no_data(&body[2..5]));
             }
         }
     }
-    for (body, mode) in [(GLL, 6), (VTG, 8)] {
-        assert_entries(&with_fields(body, &[mode], ""), wants(body));
-    }
+    assert_entries(&with_fields(GLL, &[6], ""), with_method(wants(GLL), None));
+    assert_entries(&with_fields(VTG, &[8], ""), wants(VTG));
     assert_entries(&with_fields(THS, &[1], ""), all_no_data("THS"));
 }
 
@@ -434,12 +482,29 @@ fn a_mode_that_is_not_live_gives_no_valid_data() {
 #[test]
 fn a_gns_with_several_modes() {
     let gns = |modes| with_fields(GNS, &[5], modes);
-    for modes in ["AN", "DA", "NA", "NNR", "FP"] {
-        assert_entries(&gns(modes), wants(GNS));
+    for (modes, word) in [
+        ("AN", "GNSS Fix"),
+        ("DA", "DGNSS fix"),
+        ("NA", "GNSS Fix"),
+        ("NNR", "RTK fixed integer"),
+        ("FP", "RTK float"),
+    ] {
+        assert_entries(&gns(modes), with_method(wants(GNS), Some(Code(word))));
     }
     // One system that is simulated, estimated, manual or undefined voids the position and the altitude.
-    for modes in ["AS", "EN", "SA", "AE", "MA", "AX", "NM", "ANNS"] {
-        assert_entries(&gns(modes), without_fix(wants(GNS)));
+    // An unknown letter beside a live one does not enter the word (SPEC-0053's rule for a GNS).
+    for (modes, word) in [
+        ("AS", "Simulator mode"),
+        ("EN", "Estimated (DR) mode"),
+        ("SA", "Simulator mode"),
+        ("AE", "Estimated (DR) mode"),
+        ("MA", "Manual input"),
+        ("AX", "GNSS Fix"),
+        ("NM", "Manual input"),
+        ("ANNS", "Simulator mode"),
+    ] {
+        let wants = without_fix(wants(GNS));
+        assert_entries(&gns(modes), with_method(wants, Some(Code(word))));
     }
     // No system says its data is good: the sentence is void, so every row is.
     for modes in ["NN", "NX"] {
@@ -460,6 +525,14 @@ fn an_absent_field_gives_no_entry() {
                     *want = Num(98.3 * DEG);
                 }
             }
+        }
+        // The quality of a GGA also says whether its position is live, and a GNS without modes is
+        // void as a whole.
+        if case.path == METHOD && case.body == GGA {
+            others = without_fix(others);
+        }
+        if case.path == METHOD && case.body == GNS {
+            others = all_no_data("GNS");
         }
         assert_entries(&with_fields(case.body, case.fields, ""), others);
     }
@@ -512,11 +585,28 @@ fn the_source_and_the_key_of_an_entry() {
 // Criterion 13.
 #[test]
 fn a_gga_quality_that_is_not_live_gives_no_valid_position() {
-    for quality in ["1", "2", "4", "5"] {
-        assert_entries(&with_fields(GGA, &[5], quality), wants(GGA));
+    // The other rows are the same for every quality, except `methodQuality` (SPEC-0053).
+    for (quality, method) in [
+        ("1", Code("GNSS Fix")),
+        ("2", Code("DGNSS fix")),
+        ("4", Code("RTK fixed integer")),
+        ("5", Code("RTK float")),
+    ] {
+        let wants = with_method(wants(GGA), Some(method));
+        assert_entries(&with_fields(GGA, &[5], quality), wants);
     }
-    for quality in ["0", "6", "7", "8", "3", "9", "255", ""] {
-        assert_entries(&with_fields(GGA, &[5], quality), without_fix(wants(GGA)));
+    for (quality, method) in [
+        ("0", Some(Code("no GPS"))),
+        ("6", Some(Code("Estimated (DR) mode"))),
+        ("7", Some(Code("Manual input"))),
+        ("8", Some(Code("Simulator mode"))),
+        ("3", Some(Code("Precise GNSS"))),
+        ("9", Some(NoData)),
+        ("255", Some(NoData)),
+        ("", None),
+    ] {
+        let wants = with_method(without_fix(wants(GGA)), method);
+        assert_entries(&with_fields(GGA, &[5], quality), wants);
     }
 }
 
@@ -555,14 +645,15 @@ fn a_wind_angle_has_one_range_whatever_the_sentence() {
 // Criterion 16. A receiver that lost its fix sends empty fields.
 #[test]
 fn an_empty_position_that_is_not_live_gives_no_valid_data() {
-    for (body, position, mode, letter) in [
-        (GGA, [1, 2, 3, 4], 5, "0"),
-        (GGA, [1, 2, 3, 4], 5, "6"),
-        (GLL, [0, 1, 2, 3], 6, "E"),
-        (GNS, [1, 2, 3, 4], 5, "EN"),
+    for (body, position, mode, letter, word) in [
+        (GGA, [1, 2, 3, 4], 5, "0", "no GPS"),
+        (GGA, [1, 2, 3, 4], 5, "6", "Estimated (DR) mode"),
+        (GLL, [0, 1, 2, 3], 6, "E", "Estimated (DR) mode"),
+        (GNS, [1, 2, 3, 4], 5, "EN", "Estimated (DR) mode"),
     ] {
         let edited = with_fields(&with_fields(body, &position, ""), &[mode], letter);
-        assert_entries(&edited, without_fix(wants(body)));
+        let wants = with_method(without_fix(wants(body)), Some(Code(word)));
+        assert_entries(&edited, wants);
     }
 }
 
@@ -813,4 +904,268 @@ fn any_talker_is_selected_by_the_rank_of_its_type() {
         let expected = source(&format!("{given}:GPGGA"));
         assert_eq!(selected(&[given, other], &arrivals), expected);
     }
+}
+
+// --- Codes (SPEC-0053) ----------------------------------------------------------------------------
+
+/// The words of the two paths in the Signal K schema (`gnss.methodQuality` and `gnss.integrity`).
+const METHOD_WORDS: [&str; 9] = [
+    "no GPS",
+    "GNSS Fix",
+    "DGNSS fix",
+    "Precise GNSS",
+    "RTK fixed integer",
+    "RTK float",
+    "Estimated (DR) mode",
+    "Manual input",
+    "Simulator mode",
+];
+const INTEGRITY_WORDS: [&str; 4] = ["Safe", "Caution", "Unsafe", "no Integrity checking"];
+
+/// What a body says about a path, if anything.
+fn report_of(body: &str, path: &str) -> Option<Report> {
+    let found = entries_of(body);
+    let key = own(path);
+    found
+        .into_iter()
+        .find(|entry| entry.key == key)
+        .map(|entry| entry.report)
+}
+
+fn code(word: &'static str) -> Option<Report> {
+    Some(Report::good(Value::Code(word)))
+}
+
+// SPEC-0053, criterion 2.
+#[test]
+fn a_gga_quality_gives_its_method_word() {
+    for (quality, word) in ["0", "1", "2", "3", "4", "5", "6", "7", "8"]
+        .into_iter()
+        .zip([
+            "no GPS",
+            "GNSS Fix",
+            "DGNSS fix",
+            "Precise GNSS",
+            "RTK fixed integer",
+            "RTK float",
+            "Estimated (DR) mode",
+            "Manual input",
+            "Simulator mode",
+        ])
+    {
+        let body = with_fields(GGA, &[5], quality);
+        assert_eq!(report_of(&body, METHOD), code(word), "{body}");
+    }
+}
+
+// SPEC-0053, criterion 3. An RMC keeps only the live modes (E, M and S void it), a GLL every mode
+// but `N`, and a GNS every mode, though one that says only `N` is void.
+#[test]
+fn a_mode_letter_that_its_decoder_keeps_gives_its_method_word() {
+    for (body, field, kept) in [
+        (RMC, 11, "ADFPR"),
+        (GLL, 6, "ADEFMPRS"),
+        (GNS, 5, "ADEFMPRS"),
+    ] {
+        for letter in kept.chars().map(String::from) {
+            let edited = with_fields(body, &[field], &letter);
+            assert_eq!(
+                report_of(&edited, METHOD),
+                code(mode_word(&letter)),
+                "{edited}"
+            );
+        }
+    }
+}
+
+// SPEC-0053, criterion 3: every GNS of two or three systems. The word is that of the first letter of
+// this order that any system has: simulator, manual, estimated, then the best live mode.
+#[test]
+fn a_gns_with_mixed_modes_gives_one_method_word() {
+    const LETTERS: [char; 9] = ['A', 'D', 'E', 'F', 'M', 'N', 'P', 'R', 'S'];
+    let check = |modes: String| {
+        let order = ['S', 'M', 'E', 'R', 'F', 'P', 'D', 'A'];
+        // Only `N`: the sentence is void.
+        let expected = order
+            .into_iter()
+            .find(|&letter| modes.contains(letter))
+            .map_or(Some(Report::NoValidData), |letter| {
+                code(mode_word(&letter.to_string()))
+            });
+        let body = with_fields(GNS, &[5], &modes);
+        assert_eq!(report_of(&body, METHOD), expected, "{modes}");
+    };
+    for a in LETTERS {
+        for b in LETTERS {
+            check(String::from_iter([a, b]));
+            for c in LETTERS {
+                check(String::from_iter([a, b, c]));
+            }
+        }
+    }
+    // The most systems the decoder takes, the deciding one last.
+    check("AAAAAAAS".to_owned());
+    check("NNNNNNNR".to_owned());
+}
+
+// SPEC-0053, criterion 4.
+#[test]
+fn a_navigational_status_gives_its_integrity_word() {
+    for (body, field) in [(RMC, 12), (GNS, 12)] {
+        for (status, word) in [
+            ("S", "Safe"),
+            ("C", "Caution"),
+            ("U", "Unsafe"),
+            ("V", "no Integrity checking"),
+        ] {
+            let edited = with_fields(body, &[field], status);
+            assert_eq!(report_of(&edited, INTEGRITY), code(word), "{edited}");
+        }
+        assert_eq!(report_of(&with_fields(body, &[field], ""), INTEGRITY), None);
+    }
+}
+
+// SPEC-0053, criteria 4 and 5: sentences of older devices, which end before the new fields, give
+// their other rows and no entry for a field they do not have.
+#[test]
+fn a_sentence_without_the_mode_or_status_field_gives_no_entry_for_it() {
+    for (full, fields) in [(RMC, 2), (GNS, 1), (GLL, 1)] {
+        let mut parts: Vec<&str> = full.split(',').collect();
+        parts.truncate(parts.len() - fields);
+        let short = parts.join(",");
+        let mut expected = wants(full);
+        expected.retain(|(path, _)| *path != INTEGRITY && (*path != METHOD || full == GNS));
+        assert_entries(&short, expected);
+    }
+}
+
+// SPEC-0053, criterion 5.
+#[test]
+fn an_unknown_quality_or_mode_and_a_void_sentence_give_no_valid_codes() {
+    let no_data = Some(Report::NoValidData);
+    for quality in ["9", "10", "255"] {
+        let body = with_fields(GGA, &[5], quality);
+        assert_eq!(report_of(&body, METHOD), no_data, "{body}");
+    }
+    for (body, field) in [(RMC, 11), (GLL, 6), (GNS, 5)] {
+        let edited = with_fields(body, &[field], "X");
+        assert_eq!(report_of(&edited, METHOD), no_data, "{edited}");
+    }
+    for body in [
+        with_fields(RMC, &[1], "V"),
+        with_fields(GLL, &[5], "V"),
+        with_fields(GNS, &[5], "NN"),
+    ] {
+        assert_eq!(report_of(&body, METHOD), no_data, "{body}");
+    }
+    // Void without a status in the sentence too: every row of its type.
+    let void = with_fields(RMC, &[1, 11, 12], "");
+    assert_eq!(report_of(&void, INTEGRITY), no_data, "{void}");
+    assert_eq!(report_of(&void, METHOD), no_data, "{void}");
+}
+
+// SPEC-0053, criterion 6 (Decision 1).
+#[test]
+fn an_unsafe_or_caution_status_does_not_remove_the_position() {
+    for body in [RMC, GNS] {
+        for (status, word) in [("U", "Unsafe"), ("C", "Caution")] {
+            let edited = with_fields(body, &[12], status);
+            assert_eq!(report_of(&edited, INTEGRITY), code(word), "{edited}");
+            let position = report_of(&edited, POSITION).expect("a position");
+            assert!(agrees(&position, FIX), "{edited}: {position:?}");
+        }
+    }
+}
+
+// SPEC-0053, criteria 2 and 3: a code is a value in the store while the position of the same
+// sentence is not live.
+#[test]
+fn a_simulated_fix_is_named_in_the_store_and_its_position_is_not_given() {
+    for body in [with_fields(GGA, &[5], "8"), with_fields(GLL, &[6], "S")] {
+        let mut rig = Rig::new(&["gps1"]);
+        rig.receive("gps1", &body);
+        let snapshot = rig.tick_at(0);
+        let reading = snapshot.get(&own(METHOD), Monotonic::ZERO);
+        let value = reading.map(|reading| reading.value);
+        assert_eq!(value, Some(Value::Code("Simulator mode")), "{body}");
+        assert_eq!(
+            snapshot.get(&own(POSITION), Monotonic::ZERO),
+            None,
+            "{body}"
+        );
+    }
+}
+
+// SPEC-0053, criterion 7: whatever a sentence says in its quality, mode and status fields, a code is
+// a word of its path's list.
+proptest! {
+    #[test]
+    fn every_code_is_in_the_signal_k_list_of_its_path(
+        quality in "|[0-9]{1,3}",
+        mode in "|[A-Z]{1,9}",
+        status in "|[SCUVX]",
+        valid in "[AV]",
+    ) {
+        for body in [
+            with_fields(GGA, &[5], &quality),
+            with_fields(&with_fields(RMC, &[11], &mode), &[12], &status),
+            with_fields(&with_fields(GNS, &[5], &mode), &[12], &status),
+            with_fields(&with_fields(GLL, &[6], &mode), &[5], &valid),
+        ] {
+            let Ok(parsed) = parse(&format!("${body}*{:02X}", checksum(&body))) else {
+                continue;
+            };
+            for entry in entries(&parsed, &Origin::new("gps1")) {
+                let path = entry.key.path.as_str();
+                let words: &[&str] = match path {
+                    METHOD => &METHOD_WORDS,
+                    INTEGRITY => &INTEGRITY_WORDS,
+                    _ => &[],
+                };
+                if let Report::Value { value, .. } = entry.report {
+                    match value {
+                        Value::Code(word) => prop_assert!(words.contains(&word), "{}: {}", body, word),
+                        _ => prop_assert!(words.is_empty(), "{}: {} is not a code", body, path),
+                    }
+                }
+            }
+        }
+    }
+}
+
+// SPEC-0053, criterion 7: every row that gives a code, with every input that it knows.
+#[test]
+fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
+    let mut bodies = Vec::new();
+    for quality in 0..=9 {
+        bodies.push(with_fields(GGA, &[5], &quality.to_string()));
+    }
+    for letter in ('A'..='Z').map(String::from) {
+        bodies.push(with_fields(RMC, &[11], &letter));
+        bodies.push(with_fields(GNS, &[5], &letter));
+        bodies.push(with_fields(GLL, &[6], &letter));
+    }
+    for status in ["S", "C", "U", "V"] {
+        bodies.push(with_fields(RMC, &[12], status));
+        bodies.push(with_fields(GNS, &[12], status));
+    }
+    let mut seen: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for body in &bodies {
+        for (path, key) in [(METHOD, own(METHOD)), (INTEGRITY, own(INTEGRITY))] {
+            for entry in entries_of(body)
+                .into_iter()
+                .filter(|entry| entry.key == key)
+            {
+                if let Report::Value {
+                    value: Value::Code(word),
+                    ..
+                } = entry.report
+                {
+                    seen.entry(path).or_default().insert(word);
+                }
+            }
+        }
+    }
+    assert_eq!(seen.get(METHOD), Some(&BTreeSet::from(METHOD_WORDS)));
+    assert_eq!(seen.get(INTEGRITY), Some(&BTreeSet::from(INTEGRITY_WORDS)));
 }
