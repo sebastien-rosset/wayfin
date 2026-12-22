@@ -18,10 +18,18 @@ on:
 permissions:
   contents: read
 
+# The run is split over SHARDS runners (cargo mutants --shard k/n), each within the 30-minute limit,
+# and one job, which keeps the name `mutants-on-diff`, judges all of them together.
+
 jobs:
-  mutants-on-diff:
+  mutants-shard:
+    name: mutants-shard (${{ matrix.shard }} of 12)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,16 +39,36 @@ jobs:
         with:
           version: 2026.12.14
           mise_env: nightly           # mise.nightly.toml adds cargo-mutants
-      - name: Mutation testing on the changed lines
+      - name: Mutation testing on the changed lines (one shard)
         env:
           MISE_ENV: nightly
           BASE: origin/${{ github.base_ref }}
-        run: mise run mutants:diff
+          SHARD: ${{ matrix.shard }}/12
+        run: mise run mutants:diff:run
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mutants-on-diff
+          name: mutants-shard-${{ matrix.shard }}
           path: |
             mutants.out
             mutants.diff
           if-no-files-found: ignore
+
+  mutants-on-diff:
+    needs: mutants-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every shard ran
+        if: needs.mutants-shard.result != 'success'
+        run: |
+          echo "A shard did not finish (${{ needs.mutants-shard.result }}): the score cannot be judged." >&2
+          exit 1
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutants-shard-*
+          path: shards
+      - name: Judge the shards together
+        run: python3 tools/mutation-score.py --allow-empty --min-tested 10 shards/*/mutants.out
