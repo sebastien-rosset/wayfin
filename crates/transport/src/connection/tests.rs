@@ -594,7 +594,7 @@ fn stats_count_bytes_lines_and_what_the_framer_dropped() {
         quick_config(),
     );
     collect_until(&rx, |e| count_lines(e) >= 2);
-    let stats = handle.stats();
+    let stats = stats_when(&handle, |s| s.framer.lines >= 2);
     assert_eq!(stats.bytes, total);
     assert_eq!(stats.lines, 2);
     assert_eq!(stats.dropped, 0);

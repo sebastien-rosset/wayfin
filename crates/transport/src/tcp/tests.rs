@@ -257,7 +257,7 @@ fn the_stats_count_text_lines_and_overflows() {
     peer.write_all(format!("{}\n{RAW_A}\n", "x".repeat(2000)).as_bytes())
         .unwrap();
     let _ = collect_until(&rx, |e| count_lines(e) >= 1);
-    let stats = handle.stats();
+    let stats = stats_when(&handle, |s| s.framer.lines >= 1);
     assert_eq!(stats.lines, 1);
     assert_eq!(stats.framer.overflowed, 1);
     assert_eq!(stats.framer.garbage_bytes, 0);
@@ -274,7 +274,7 @@ fn a_tcp_connection_counts_the_sentences_over_the_standard_length() {
     let line = format!("${body}*{:02X}\r\n", ingest::nmea0183::checksum(&body));
     peer.write_all(format!("{line}{line}").as_bytes()).unwrap();
     let _ = collect_until(&rx, |e| count_lines(e) >= 2);
-    let stats = handle.stats();
+    let stats = stats_when(&handle, |s| s.framer.lines >= 2);
     assert_eq!((stats.framer.lines, stats.framer.over_standard), (2, 2));
     handle.stop();
 }
