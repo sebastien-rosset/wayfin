@@ -198,7 +198,7 @@ const RANGE_SLACK: f64 = 1e-12;
 /// A field's quantity, when the message has one (not unknown, out of range or reserved).
 fn number(d: &Decoded<'_>, id: &str) -> Option<f64> {
     match d.fields.iter().find(|f| f.info.id == id)?.value {
-        Value::Number(n) if n.is_finite() => Some(n),
+        Value::Number(n) => Some(n),
         _ => None,
     }
 }
@@ -237,16 +237,23 @@ fn direction_reference(raw: Option<u64>) -> Result<Option<DirectionReference>, (
 
 fn position_rapid(d: &Decoded<'_>) -> PositionRapid {
     let position = match (number(d, "latitude"), number(d, "longitude")) {
-        // `Position` wraps a longitude beyond a half turn; a sender that sends one is wrong, so it
-        // is refused here. The slack is far below one step of the raw value (1e-7 degrees).
-        (Some(lat), Some(lon))
-            if lat.abs() <= PI / 2.0 + RANGE_SLACK && lon.abs() <= PI + RANGE_SLACK =>
-        {
-            Position::from_radians(lat.clamp(-PI / 2.0, PI / 2.0), lon.clamp(-PI, PI)).ok()
-        }
+        (Some(lat), Some(lon)) => position_in_range(lat, lon),
         _ => None,
     };
     PositionRapid { position }
+}
+
+/// A position from radians. `Position` wraps a longitude beyond a half turn; a sender that sends one
+/// is wrong, so it is refused here. The slack is far below one step of the raw value (1e-7 degrees).
+fn position_in_range(latitude: f64, longitude: f64) -> Option<Position> {
+    if latitude.abs() > PI / 2.0 + RANGE_SLACK || longitude.abs() > PI + RANGE_SLACK {
+        return None;
+    }
+    Position::from_radians(
+        latitude.clamp(-PI / 2.0, PI / 2.0),
+        longitude.clamp(-PI, PI),
+    )
+    .ok()
 }
 
 fn cog_sog(d: &Decoded<'_>) -> CogSog {
