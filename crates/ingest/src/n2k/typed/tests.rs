@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::n2k::pgn::{FieldInfo, definitions};
-use core::f64::consts::PI;
+use core::f64::consts::{PI, TAU};
 
 fn info(pgn: u32, id: &str) -> &'static FieldInfo {
     definitions(pgn)[0]
@@ -194,8 +194,8 @@ fn an_error_reference_removes_the_course_and_an_unknown_one_only_the_reference()
 
 #[test]
 fn a_course_must_be_below_a_full_turn() {
-    assert!(cog_sog(0, 6.2831, 0.0).course.is_some());
-    assert_eq!(cog_sog(0, 6.2832, 0.0).course, None);
+    assert!(cog_sog(0, TAU - 1e-4, 0.0).course.is_some());
+    assert_eq!(cog_sog(0, TAU + 5e-5, 0.0).course, None);
     assert!(cog_sog(0, 0.0, 0.0).course.is_some());
 }
 
@@ -253,14 +253,14 @@ fn an_error_reference_removes_every_angle_of_a_heading() {
 #[test]
 fn signed_angles_must_be_within_half_a_turn() {
     let mut p = blank(8);
-    set(&mut p, 127250, "deviation", 3.1415);
-    set(&mut p, 127250, "variation", -3.1415);
+    set(&mut p, 127250, "deviation", PI - 1e-4);
+    set(&mut p, 127250, "variation", -(PI - 1e-4));
     let Some(Typed::Heading(v)) = typed(127250, &p) else {
         panic!()
     };
     assert!(v.deviation.is_some() && v.variation.is_some());
-    set(&mut p, 127250, "deviation", 3.1417);
-    set(&mut p, 127250, "variation", -3.1417);
+    set(&mut p, 127250, "deviation", PI + 1e-4);
+    set(&mut p, 127250, "variation", -(PI + 1e-4));
     let Some(Typed::Heading(v)) = typed(127250, &p) else {
         panic!()
     };
@@ -471,8 +471,8 @@ fn a_wind_angle_without_a_known_reference_is_absent_and_the_speed_stays() {
 
 #[test]
 fn a_wind_angle_must_be_below_a_full_turn() {
-    assert!(wind(2, 6.2831).angle.is_some());
-    assert_eq!(wind(2, 6.2832).angle, None);
+    assert!(wind(2, TAU - 1e-4).angle.is_some());
+    assert_eq!(wind(2, TAU + 5e-5).angle, None);
 }
 
 #[test]
