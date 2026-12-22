@@ -102,3 +102,14 @@ The vendored canboat 9.2.0 database: the field layouts of 129038 and 129039 and 
 `AIS_SPECIAL_MANEUVER`, `TIME_STAMP`, `POSITION_ACCURACY`, `RAIM_FLAG`, `AIS_TYPE`, `AIS_BAND`, `AIS_MODE` and
 `YES_NO_1BIT` (legal question in SPEC-0026 Decision 6). The meaning of the AIS values themselves is that of the
 repository's NMEA 0183 AIS decoder (SPEC-0019). No NMEA or ITU standard was read or copied.
+
+## Changes to the red tests
+
+Two tests of the red commit were wrong and are fixed in the green commit; neither accepts more or checks less
+than it meant to:
+
+- `the_rate_of_turn_keeps_its_sign` used a rate of 0.0001 rad/s, which is not a multiple of the field's step
+  (3.125e-5); it now uses 0.0003125. A bug in the test.
+- `an_all_ones_payload_has_no_values_at_all` took a payload of all ones for unknown values; for a signed
+  coordinate all ones is -1e-7 degrees. It is now `a_payload_of_unknown_values_has_no_values_at_all`, which
+  writes each field's own unknown value from the database and asserts the same absences. A bug in the test.

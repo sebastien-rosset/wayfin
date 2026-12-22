@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::pgn::definitions;
 use crate::n2k::typed::tests::{blank, code, info, set, unknown, write};
 use crate::n2k::typed::{Typed, typed};
 use core::f64::consts::TAU;
@@ -278,7 +279,7 @@ fn a_zero_is_a_number_not_an_absence() {
 
 #[test]
 fn the_rate_of_turn_keeps_its_sign() {
-    for rate in [-0.5, -0.0001, 0.0001, 0.5] {
+    for rate in [-0.5, -0.0003125, 0.0003125, 0.5] {
         let mut p = full_a();
         set(&mut p, A, "rateOfTurn", rate);
         assert!(is(class_a(&p).rate_of_turn, rate), "{rate}");
@@ -560,8 +561,22 @@ fn every_prefix_and_every_fill_decodes_without_a_panic() {
 }
 
 #[test]
-fn an_all_ones_payload_has_no_values_at_all() {
-    let a = class_a(&[0xFF; 28]);
+fn a_payload_of_unknown_values_has_no_values_at_all() {
+    // All ones is not unknown for a signed field (a latitude of -1e-7 degrees), so each field gets its own
+    // unknown value from the database.
+    let mut p = vec![0u8; 28];
+    for f in definitions(A)[0].fields {
+        if let Some(raw) = f.unknown {
+            write(
+                &mut p,
+                usize::from(f.bit_offset),
+                usize::from(f.bit_length),
+                raw as u64,
+            );
+        }
+    }
+    let a = class_a(&p);
+    assert_eq!(a.message_type, None);
     assert_eq!(a.mmsi, None);
     assert_eq!(a.position, None);
     assert_eq!(a.course, None);
@@ -570,9 +585,23 @@ fn an_all_ones_payload_has_no_values_at_all() {
     assert_eq!(a.rate_of_turn, None);
     assert_eq!(a.nav_status, None);
     assert_eq!(a.sequence_id, None);
-    assert_eq!(a.message_type, None);
-    let b = class_b(&[0xFF; 27]);
+    let mut p = vec![0u8; 27];
+    for f in definitions(B)[0].fields {
+        if let Some(raw) = f.unknown {
+            write(
+                &mut p,
+                usize::from(f.bit_offset),
+                usize::from(f.bit_length),
+                raw as u64,
+            );
+        }
+    }
+    let b = class_b(&p);
+    assert_eq!(b.message_type, None);
     assert_eq!(b.mmsi, None);
     assert_eq!(b.position, None);
+    assert_eq!(b.course, None);
+    assert_eq!(b.speed, None);
+    assert_eq!(b.heading, None);
     assert_eq!(b.sequence_id, None);
 }

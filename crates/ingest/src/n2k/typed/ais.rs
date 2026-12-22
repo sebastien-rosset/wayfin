@@ -7,7 +7,9 @@ use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Maneuver, Mmsi, NavStatus, TimeStamp};
 
-use super::Decoded;
+use super::gnss::{byte, lookup};
+use super::steering::yes_no;
+use super::{Decoded, code, number, position_in_range, unsigned_angle};
 
 /// PGN 129038: a class A position report.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,44 +83,127 @@ pub struct AisClassBPosition {
     pub assigned: Option<bool>,
 }
 
-pub(super) fn class_a(_d: &Decoded<'_>) -> AisClassAPosition {
-    AisClassAPosition {
-        message_type: None,
-        repeat: None,
-        mmsi: None,
-        position: None,
-        high_accuracy: None,
-        raim: None,
-        time_stamp: None,
-        course: None,
-        speed: None,
-        heading: None,
-        rate_of_turn: None,
-        nav_status: None,
-        maneuver: None,
-        sequence_id: None,
+/// The fields of the two reports that are the same.
+struct Common {
+    message_type: Option<u8>,
+    repeat: Option<u8>,
+    mmsi: Option<Mmsi>,
+    position: Option<Position>,
+    high_accuracy: Option<bool>,
+    raim: Option<bool>,
+    time_stamp: Option<TimeStamp>,
+    course: Option<Angle>,
+    speed: Option<f64>,
+    heading: Option<Angle>,
+    sequence_id: Option<u8>,
+}
+
+fn common(d: &Decoded<'_>) -> Common {
+    let position = match (number(d, "latitude"), number(d, "longitude")) {
+        (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
+        _ => None,
+    };
+    Common {
+        message_type: lookup(d, "messageId", |c| u8::try_from(c).ok()),
+        repeat: lookup(d, "repeatIndicator", |c| u8::try_from(c).ok()),
+        mmsi: code(d, "userId")
+            .and_then(|c| u32::try_from(c).ok())
+            .map(Mmsi),
+        position,
+        high_accuracy: yes_no(d, "positionAccuracy"),
+        raim: yes_no(d, "raim"),
+        time_stamp: lookup(d, "timeStamp", time_stamp),
+        course: unsigned_angle(number(d, "cog")),
+        speed: number(d, "sog").filter(|s| *s >= 0.0),
+        heading: unsigned_angle(number(d, "heading")),
+        sequence_id: byte(d, "sequenceId"),
     }
 }
 
-pub(super) fn class_b(_d: &Decoded<'_>) -> AisClassBPosition {
+/// The time stamp of a code: a second, or one of the four reasons for none.
+fn time_stamp(code: u64) -> Option<TimeStamp> {
+    Some(match code {
+        0..=59 => TimeStamp::Second(code as u8),
+        60 => TimeStamp::NotAvailable,
+        61 => TimeStamp::Manual,
+        62 => TimeStamp::DeadReckoning,
+        63 => TimeStamp::Inoperative,
+        _ => return None,
+    })
+}
+
+/// The navigation status of a code of the database (`NAV_STATUS`); 13 and 15 have no name there
+/// (Decision 2).
+fn nav_status(code: u64) -> Option<NavStatus> {
+    Some(match code {
+        0 => NavStatus::UnderWayEngine,
+        1 => NavStatus::AtAnchor,
+        2 => NavStatus::NotUnderCommand,
+        3 => NavStatus::RestrictedManoeuvrability,
+        4 => NavStatus::ConstrainedByDraught,
+        5 => NavStatus::Moored,
+        6 => NavStatus::Aground,
+        7 => NavStatus::Fishing,
+        8 => NavStatus::UnderWaySailing,
+        9 => NavStatus::ReservedHsc,
+        10 => NavStatus::ReservedWig,
+        11 => NavStatus::TowingAstern,
+        12 => NavStatus::PushingAhead,
+        14 => NavStatus::AisSartActive,
+        _ => return None,
+    })
+}
+
+fn maneuver(code: u64) -> Option<Maneuver> {
+    Some(match code {
+        0 => Maneuver::NotAvailable,
+        1 => Maneuver::NoSpecial,
+        2 => Maneuver::Special,
+        3 => Maneuver::Reserved,
+        _ => return None,
+    })
+}
+
+pub(super) fn class_a(d: &Decoded<'_>) -> AisClassAPosition {
+    let c = common(d);
+    AisClassAPosition {
+        message_type: c.message_type,
+        repeat: c.repeat,
+        mmsi: c.mmsi,
+        position: c.position,
+        high_accuracy: c.high_accuracy,
+        raim: c.raim,
+        time_stamp: c.time_stamp,
+        course: c.course,
+        speed: c.speed,
+        heading: c.heading,
+        rate_of_turn: number(d, "rateOfTurn"),
+        nav_status: lookup(d, "navStatus", nav_status),
+        maneuver: lookup(d, "specialManeuverIndicator", maneuver),
+        sequence_id: c.sequence_id,
+    }
+}
+
+pub(super) fn class_b(d: &Decoded<'_>) -> AisClassBPosition {
+    let c = common(d);
     AisClassBPosition {
-        message_type: None,
-        repeat: None,
-        mmsi: None,
-        position: None,
-        high_accuracy: None,
-        raim: None,
-        time_stamp: None,
-        course: None,
-        speed: None,
-        heading: None,
-        sequence_id: None,
-        carrier_sense: None,
-        has_display: None,
-        has_dsc: None,
-        whole_band: None,
-        accepts_message_22: None,
-        assigned: None,
+        message_type: c.message_type,
+        repeat: c.repeat,
+        mmsi: c.mmsi,
+        position: c.position,
+        high_accuracy: c.high_accuracy,
+        raim: c.raim,
+        time_stamp: c.time_stamp,
+        course: c.course,
+        speed: c.speed,
+        heading: c.heading,
+        sequence_id: c.sequence_id,
+        carrier_sense: yes_no(d, "unitType"),
+        has_display: yes_no(d, "integratedDisplay"),
+        has_dsc: yes_no(d, "dsc"),
+        whole_band: yes_no(d, "band"),
+        accepts_message_22: yes_no(d, "canHandleMsg22"),
+        assigned: yes_no(d, "aisMode"),
     }
 }
 
