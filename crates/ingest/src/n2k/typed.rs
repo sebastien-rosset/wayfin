@@ -12,6 +12,7 @@ use super::pgn::{Decoded, Value, decode};
 mod environment;
 mod gnss;
 mod power;
+mod steering;
 
 pub use environment::{
     Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
@@ -24,6 +25,10 @@ pub use gnss::{
 pub use power::{
     Battery, DcStatus, DcType, EngineCondition, EngineDynamic, EngineRapid, EngineStatus1,
     EngineStatus2, EngineWarning, FluidLevel, FluidType,
+};
+pub use steering::{
+    BearingMode, CrossTrackError, DataMode, DirectionData, DistanceLog, Gear, NavigationData,
+    Rudder, RudderDirection, Transmission, TransmissionFlag, TransmissionStatus,
 };
 
 /// What a course or heading is measured against.
@@ -207,14 +212,27 @@ pub enum Typed {
     GnssPosition(GnssPosition),
     /// PGN 129539.
     GnssDops(GnssDops),
+    /// PGN 127245.
+    Rudder(Rudder),
+    /// PGN 127493.
+    Transmission(Transmission),
+    /// PGN 128275.
+    DistanceLog(DistanceLog),
+    /// PGN 129283.
+    CrossTrackError(CrossTrackError),
+    /// PGN 129284.
+    NavigationData(NavigationData),
+    /// PGN 130577.
+    DirectionData(DirectionData),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036 and SPEC-0037 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037 and SPEC-0038 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
-        | 127508 | 126992 | 129033 | 129029 | 129539 => decode(pgn, payload)?,
+        | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
+        | 129284 | 130577 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -250,6 +268,12 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129033 => Typed::TimeDate(gnss::time_date(&d)),
         129029 => Typed::GnssPosition(gnss::gnss_position(&d)),
         129539 => Typed::GnssDops(gnss::gnss_dops(&d)),
+        127245 => Typed::Rudder(steering::rudder(&d)),
+        127493 => Typed::Transmission(steering::transmission(&d)),
+        128275 => Typed::DistanceLog(steering::distance_log(&d)),
+        129283 => Typed::CrossTrackError(steering::cross_track_error(&d)),
+        129284 => Typed::NavigationData(steering::navigation_data(&d)),
+        130577 => Typed::DirectionData(steering::direction_data(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
