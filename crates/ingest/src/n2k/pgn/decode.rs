@@ -103,6 +103,7 @@ pub fn to_si(unit: &str) -> Option<(f64, &'static str)> {
         "kWh" => (3_600_000.0, "J"),
         "Ah" => (3600.0, "C"),
         "rpm" => (PI / 30.0, "rad/s"),
+        "Pa/hr" => (1.0 / 3600.0, "Pa/s"),
         "m" => (1.0, "m"),
         "s" => (1.0, "s"),
         "rad" => (1.0, "rad"),
@@ -138,15 +139,11 @@ pub fn decode(pgn: u32, payload: &[u8]) -> Option<Decoded<'_>> {
 
 /// Reads a payload with one definition.
 pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded<'a> {
+    if definition.is_variable() {
+        return read_variable(definition, payload);
+    }
     let mut fields = Vec::new();
-    let (plain, set) = match definition.repeat {
-        Some(repeat) => definition.fields.split_at(
-            usize::from(repeat.start_field)
-                .saturating_sub(1)
-                .min(definition.fields.len()),
-        ),
-        None => (definition.fields, &definition.fields[..0]),
-    };
+    let (plain, set) = split(definition);
     for info in plain {
         push(&mut fields, info, payload, 0, 0);
     }
@@ -174,6 +171,129 @@ pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> De
         }
     }
     Decoded { definition, fields }
+}
+
+/// The fields outside the repeating set, and the fields of the set.
+fn split(definition: &'static Definition) -> (&'static [FieldInfo], &'static [FieldInfo]) {
+    match definition.repeat {
+        Some(repeat) => definition.fields.split_at(
+            usize::from(repeat.start_field)
+                .saturating_sub(1)
+                .min(definition.fields.len()),
+        ),
+        None => (definition.fields, &definition.fields[..0]),
+    }
+}
+
+/// Where the reader of a variable definition is (SPEC-0042): a position in bits that only moves
+/// forward, and whether it was lost (a string that cannot be read leaves no way to find the next field).
+#[derive(Default)]
+struct Cursor {
+    bit: usize,
+    lost: bool,
+}
+
+/// Reads a payload with a definition that has strings: the fields in order from a cursor, and a repeating
+/// set repetition by repetition. A repetition that is cut by the end of the payload is not returned.
+fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded<'a> {
+    let mut fields = Vec::new();
+    let (plain, set) = split(definition);
+    let mut cursor = Cursor::default();
+    for info in plain {
+        step(&mut fields, info, payload, &mut cursor, 0);
+    }
+    if let (Some(repeat), false) = (definition.repeat, set.is_empty()) {
+        let counted = repeat
+            .count_field
+            .and_then(|order| definition.fields.get(usize::from(order).checked_sub(1)?))
+            .and_then(|counter| fields.iter().find(|f| core::ptr::eq(f.info, counter)))
+            .and_then(|f| match f.value {
+                Value::Number(n) if n >= 0.0 => Some(n as usize),
+                Value::Code(n) => usize::try_from(n).ok(),
+                _ => None,
+            });
+        for repetition in 0..counted.unwrap_or(MAX_REPEATS).min(MAX_REPEATS) {
+            let (kept, from) = (fields.len(), cursor.bit);
+            for info in set {
+                step(&mut fields, info, payload, &mut cursor, repetition);
+            }
+            if cursor.lost || cursor.bit > payload.len().saturating_mul(8) {
+                fields.truncate(kept);
+                break;
+            }
+            if cursor.bit == from {
+                break;
+            }
+        }
+    }
+    Decoded { definition, fields }
+}
+
+/// Reads one field of a variable definition at the cursor and moves the cursor past it.
+fn step<'a>(
+    out: &mut Vec<DecodedField<'a>>,
+    info: &'static FieldInfo,
+    payload: &'a [u8],
+    cursor: &mut Cursor,
+    repetition: usize,
+) {
+    let hidden = matches!(info.kind, FieldKind::Reserved | FieldKind::Spare);
+    let (value, unit) = if cursor.lost {
+        (Value::Unknown, info.unit)
+    } else if matches!(info.kind, FieldKind::StringLau | FieldKind::StringLz) {
+        match string_at(info.kind, payload, cursor.bit) {
+            Some((value, next)) => {
+                cursor.bit = next;
+                (value, info.unit)
+            }
+            None => {
+                cursor.lost = true;
+                (Value::Unknown, info.unit)
+            }
+        }
+    } else {
+        // Before the first string the cursor is where the table says; after it the table has no offset.
+        let shift = cursor.bit.saturating_sub(usize::from(info.bit_offset));
+        cursor.bit = cursor.bit.saturating_add(usize::from(info.bit_length));
+        value_of(info, payload, shift)
+    };
+    if !hidden {
+        out.push(DecodedField {
+            info,
+            repetition,
+            value,
+            unit,
+        });
+    }
+}
+
+/// A string whose length is in the payload, read at a bit position, and the position after it. `None`
+/// when it cannot be read and the fields after it cannot be found (SPEC-0042 criteria 3, 4 and 6); a
+/// control byte that is not known gives `Value::Unknown` and a position, since the length is known.
+fn string_at<'a>(kind: FieldKind, payload: &[u8], bit: usize) -> Option<(Value<'a>, usize)> {
+    if !bit.is_multiple_of(8) {
+        return None;
+    }
+    let at = bit / 8;
+    let length = usize::from(*payload.get(at)?);
+    if kind == FieldKind::StringLz {
+        let characters = payload.get(at + 1..=at + length)?;
+        // The zero byte that ends it is skipped; a payload that ends before it is still read.
+        let end = at + 1 + length;
+        let next = if end < payload.len() { end + 1 } else { end };
+        return Some((Value::Text(text(characters)), next * 8));
+    }
+    if length < 2 {
+        return None;
+    }
+    let whole = payload.get(at..at + length)?;
+    let characters = whole.get(2..)?;
+    let value = match whole.get(1)? {
+        1 => Value::Text(text(characters)),
+        0 => Value::Text(text_utf16(characters)),
+        _ => Value::Unknown,
+    };
+    Some((value, (at + length) * 8))
 }
 
 fn matches(definition: &Definition, payload: &[u8]) -> bool {
@@ -304,13 +424,30 @@ fn float<'a>(info: &FieldInfo, payload: &[u8], offset: usize) -> Value<'a> {
     }
 }
 
-/// Strips the padding a sender adds at the end of a string.
+/// A string without the padding a sender adds at its end: UTF-8 when the bytes are well formed UTF-8
+/// and ISO 8859-1 otherwise (SPEC-0042 Decision 3).
 fn text(bytes: &[u8]) -> String {
     let end = bytes
         .iter()
         .rposition(|b| !matches!(b, 0x00 | 0xFF | b'@'))
         .map_or(0, |i| i + 1);
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
+    let body = &bytes[..end];
+    match core::str::from_utf8(body) {
+        Ok(text) => text.to_owned(),
+        Err(_) => body.iter().map(|b| char::from(*b)).collect(),
+    }
+}
+
+/// UTF-16, little-endian, without its padding; a lone surrogate becomes U+FFFD. An odd last byte is
+/// dropped.
+fn text_utf16(bytes: &[u8]) -> String {
+    let units = bytes
+        .chunks_exact(2)
+        .filter_map(|pair| <[u8; 2]>::try_from(pair).ok().map(u16::from_le_bytes));
+    let decoded: String = char::decode_utf16(units)
+        .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect();
+    decoded.trim_end_matches(['\0', '\u{ffff}', '@']).to_owned()
 }
 
 /// Converts a quantity to SI when its unit is known; anything else keeps the database's unit.

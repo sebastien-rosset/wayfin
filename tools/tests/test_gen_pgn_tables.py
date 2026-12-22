@@ -361,7 +361,7 @@ class StringFieldTests(unittest.TestCase):
         out = self.render(
             simple_field(1, "count", "NUMBER", 0, 8),
             simple_field(2, "id", "NUMBER", 8, 16),
-            string_field(3, "name"),
+            string_field(3, "name", BitOffset=24),
             RepeatingFieldSet1Size=2, RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
         )
         self.assertIn("[Definition; 1]", out)
@@ -548,8 +548,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 536]", out)
-        self.assertEqual(out.count("    FieldInfo {"), 4212)
+        self.assertIn("[Definition; 606]", out)
+        self.assertEqual(out.count("    FieldInfo {"), 4891)
 
 
 class CheckedInTests(unittest.TestCase):

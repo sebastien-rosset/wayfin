@@ -1,7 +1,7 @@
 //! Tests for SPEC-0027. Payloads are built by hand from the vendored definitions.
 
 use super::*;
-use crate::n2k::pgn::{FieldKind, all_definitions, definitions, lookup};
+use crate::n2k::pgn::{FieldKind, Repeat, all_definitions, definitions, lookup};
 
 /// Writes `value` into `bits` bits at `offset` of `payload`, bit 0 being the least significant bit of byte 0.
 fn put(payload: &mut [u8], offset: usize, bits: usize, value: u64) {
@@ -399,7 +399,8 @@ fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
 #[test]
 fn a_number_without_a_definition_does_not_decode() {
     assert!(decode(1, &[0u8; 8]).is_none());
-    assert!(decode(126998, &[0u8; 20]).is_none());
+    // 129792 has a field with no bit length: no layout.
+    assert!(decode(129792, &[0u8; 20]).is_none());
 }
 
 #[test]
@@ -529,7 +530,7 @@ fn the_cap_is_255() {
 
 #[test]
 fn units_convert_to_si() {
-    let cases: [(&str, f64, &str); 9] = [
+    let cases: [(&str, f64, &str); 10] = [
         ("deg", core::f64::consts::PI / 180.0, "rad"),
         ("semi-circle", core::f64::consts::PI, "rad"),
         ("semi-circle/s", core::f64::consts::PI, "rad/s"),
@@ -539,6 +540,7 @@ fn units_convert_to_si() {
         ("km/h", 1.0 / 3.6, "m/s"),
         ("kWh", 3_600_000.0, "J"),
         ("rpm", core::f64::consts::PI / 30.0, "rad/s"),
+        ("Pa/hr", 1.0 / 3600.0, "Pa/s"),
     ];
     for (unit, factor, si) in cases {
         let (f, name) = to_si(unit).unwrap_or_else(|| panic!("{unit}"));
@@ -1183,7 +1185,7 @@ fn a_string_lz_is_read_with_its_zero_byte() {
         let payload = with(&tail);
         let d = decode(130820, &payload).expect("decodes");
         assert_eq!(d.definition.id, "fusionTrackName");
-        assert_eq!(field(&d, "sourceId").value, Value::Code(7));
+        assert_eq!(field(&d, "sourceId").value, Value::Number(7.0));
         assert_eq!(field(&d, "track").value, text_value("Song"));
     }
     // The text is cut short: unknown. A length of 0 is the empty string.
@@ -1205,11 +1207,8 @@ fn route(count: u16, waypoints: &[(u16, &[u8], f64, f64)]) -> Vec<u8> {
     p[2..4].copy_from_slice(&count.to_le_bytes());
     p[4..6].copy_from_slice(&7u16.to_le_bytes());
     p[6..8].copy_from_slice(&9u16.to_le_bytes());
+    // The route name starts at byte 9; the reserved byte that follows it comes before the set.
     p.extend(lau(b"Home"));
-    // The reserved byte that follows the route name, then the set.
-    p[8] = 0;
-    let name_end = 8 + 2 + 4;
-    p.truncate(name_end);
     p.push(0xFF);
     for (id, name, lat, lon) in waypoints {
         p.extend_from_slice(&id.to_le_bytes());
@@ -1371,4 +1370,38 @@ fn no_variable_definition_panics_or_runs_away_on_any_payload() {
         }
     }
     assert!(seen > 70 * 400);
+}
+
+#[test]
+fn a_repetition_that_does_not_move_the_cursor_ends_the_set() {
+    // A string, then a set whose only field has no width: every repetition would read the same place.
+    static FIELDS: [FieldInfo; 2] = [
+        FieldInfo {
+            id: "s",
+            kind: FieldKind::StringLau,
+            bit_length: 0,
+            ..BASE
+        },
+        FieldInfo {
+            id: "x",
+            kind: FieldKind::Number,
+            bit_offset: 0,
+            bit_length: 0,
+            ..BASE
+        },
+    ];
+    static DEFINITION: Definition = Definition {
+        pgn: 1,
+        id: "still",
+        fields: &FIELDS,
+        repeat: Some(Repeat {
+            start_field: 2,
+            size: 1,
+            count_field: None,
+        }),
+    };
+    let payload = lau(b"a");
+    let d = read(&DEFINITION, &payload);
+    assert_eq!(d.fields.iter().filter(|f| f.info.id == "x").count(), 1);
+    assert_eq!(d.fields[0].value, text_value("a"));
 }
