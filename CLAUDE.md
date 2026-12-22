@@ -99,6 +99,24 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
   broad coverage (protocols, sentences, PGNs, chart products), a tracking issue lists what is left and
   stays open until it is done or each gap has a recorded reason. No TODO comment without an issue
   number.
+- **Every issue has an end.** Issues must not accumulate, so:
+  - **Done when.** An issue you open ends with a `Done when:` sentence that someone can check (a
+    merged spec, a decoder with a fuzz target, a number measured). No checkable end, no issue: write
+    it into the spec or the pull request instead. A tracker is a checklist of linked issues and
+    closes when every box is ticked or has a recorded reason; never open a bare umbrella.
+  - **A pull request names its issues.** The description has a line `Closes #N` for each issue the
+    change finishes, and `Part of #N` for one it only advances, never both for the same issue. Say
+    `Issues: none` when there is none. `Closes` works only when the pull request merges into `main`:
+    in a stack, put it on the pull request that reaches `main`, or close the issue by hand with a
+    comment linking the merged pull request.
+  - **Split, do not carry.** If a pull request finishes only part of an issue, do not leave the
+    issue open because "a bit remains". Before marking the pull request ready, edit the issue to
+    say what this pull request does (and its `Done when`), open a new `deferred` issue for the
+    rest with its own `Done when` and a link back, and use `Closes` for the narrowed one.
+  - **Close what is finished.** When you find an issue that is already done, superseded or a
+    duplicate, close it with a comment that links the merged pull request, spec or issue that
+    settles it. When you start a task, glance at the open issues it touches. Never close an issue
+    that still has an unrecorded gap.
 - **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`, `wit/`,
   the hooks and their configuration (`.claude/hooks/`, `.claude/settings.json`) and the files that
   gate merging (`.github/CODEOWNERS`, `.github/workflows/ci.yml`, `.github/workflows/pr-rules.yml`).
