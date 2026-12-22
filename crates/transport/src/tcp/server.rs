@@ -6,7 +6,7 @@
 
 use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -188,8 +188,8 @@ pub struct ServerStats {
 #[derive(Debug, Default)]
 struct Shared {
     stop: AtomicBool,
-    /// Connections handed out and not yet closed.
-    live: AtomicUsize,
+    /// For each place, whether it has a peer that is not yet closed.
+    busy: [AtomicBool; MAX_LIMIT],
     stats: Mutex<ServerStats>,
 }
 
@@ -204,9 +204,9 @@ impl Shared {
 #[derive(Debug)]
 pub struct TcpServer {
     local: SocketAddr,
-    limit: usize,
     shared: Arc<Shared>,
-    peers: Arc<Mutex<Receiver<Accepted>>>,
+    /// The peers of each place, one queue for each.
+    peers: Vec<Arc<Mutex<Receiver<Accepted>>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -225,13 +225,13 @@ impl TcpServer {
         listener.set_nonblocking(true).map_err(ServerError::Bind)?;
         let local = listener.local_addr().map_err(ServerError::Bind)?;
         let shared = Arc::new(Shared::default());
-        let (sender, receiver) = mpsc::channel();
+        let (senders, receivers): (Vec<_>, Vec<_>) =
+            (0..config.limit).map(|_| mpsc::channel()).unzip();
         let acceptor = Acceptor {
             listener,
             allowlist: config.allowlist,
-            limit: config.limit,
             shared: Arc::clone(&shared),
-            sender,
+            senders,
         };
         let thread = std::thread::Builder::new()
             .name("tcp-server".to_owned())
@@ -239,9 +239,11 @@ impl TcpServer {
             .map_err(ServerError::Bind)?;
         Ok(Self {
             local,
-            limit: config.limit,
             shared,
-            peers: Arc::new(Mutex::new(receiver)),
+            peers: receivers
+                .into_iter()
+                .map(|receiver| Arc::new(Mutex::new(receiver)))
+                .collect(),
             thread: Some(thread),
         })
     }
@@ -251,12 +253,13 @@ impl TcpServer {
         self.local
     }
 
-    /// One endpoint for each place (as many as the limit).
+    /// One endpoint for each place (as many as the limit), in order: a peer takes the first free one.
     pub fn places(&self) -> Vec<ServerEndpoint> {
-        (0..self.limit)
-            .map(|_| ServerEndpoint {
+        self.peers
+            .iter()
+            .map(|peers| ServerEndpoint {
                 shared: Arc::clone(&self.shared),
-                peers: Arc::clone(&self.peers),
+                peers: Arc::clone(peers),
             })
             .collect()
     }
@@ -287,9 +290,9 @@ impl Drop for TcpServer {
 struct Acceptor {
     listener: TcpListener,
     allowlist: Allowlist,
-    limit: usize,
     shared: Arc<Shared>,
-    sender: Sender<Accepted>,
+    /// One for each place.
+    senders: Vec<Sender<Accepted>>,
 }
 
 impl Acceptor {
@@ -313,21 +316,29 @@ impl Acceptor {
             self.shared.count(|s| s.refused_not_allowed += 1);
             return;
         }
-        if self.shared.live.load(Ordering::Relaxed) >= self.limit {
+        // Only this thread takes a place, so a free one stays free until it is taken below.
+        let free = self
+            .senders
+            .iter()
+            .zip(&self.shared.busy)
+            .enumerate()
+            .find(|(_, (_, busy))| !busy.load(Ordering::Relaxed));
+        let Some((place, (sender, busy))) = free else {
             self.shared.count(|s| s.refused_full += 1);
             return;
-        }
+        };
         // The stream may inherit the listener's non-blocking mode; the reads wait, with a timeout.
         if prepare(&stream).is_err() {
             return;
         }
-        self.shared.live.fetch_add(1, Ordering::Relaxed);
+        busy.store(true, Ordering::Relaxed);
         let accepted = Accepted {
             stream,
             shared: Arc::clone(&self.shared),
+            place,
         };
         // If the places are gone the send fails, and dropping the peer frees its place again.
-        if self.sender.send(accepted).is_ok() {
+        if sender.send(accepted).is_ok() {
             self.shared.count(|s| s.accepted += 1);
         }
     }
@@ -352,6 +363,7 @@ pub struct ServerEndpoint {
 pub struct Accepted {
     stream: TcpStream,
     shared: Arc<Shared>,
+    place: usize,
 }
 
 impl Read for Accepted {
@@ -362,7 +374,9 @@ impl Read for Accepted {
 
 impl Drop for Accepted {
     fn drop(&mut self) {
-        self.shared.live.fetch_sub(1, Ordering::Relaxed);
+        if let Some(busy) = self.shared.busy.get(self.place) {
+            busy.store(false, Ordering::Relaxed);
+        }
     }
 }
 

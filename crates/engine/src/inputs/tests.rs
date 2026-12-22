@@ -144,6 +144,7 @@ fn lines_are_counted_by_connection_and_outcome() {
     assert_eq!(p.statuses().len(), 2);
     let a = Status {
         state: None,
+        down: None,
         lines: 5,
         used: 1,
         not_text: 1,
@@ -172,6 +173,23 @@ fn the_state_and_reason_of_a_connection_are_kept() {
     }
     assert_eq!(p.statuses()[0].state, None);
     assert_eq!(p.statuses()[1].state, Some(state));
+}
+
+#[test]
+fn the_reason_stays_while_retrying_and_goes_once_connected() {
+    let mut p = pipeline(&["a"]);
+    let mut state = |state| {
+        p.handle(&Event::State {
+            connection: 0,
+            at: Duration::ZERO,
+            state,
+        });
+        p.statuses()[0].down
+    };
+    let reason = Reason::Closed;
+    assert_eq!(state(State::Disconnected(reason)), Some(reason));
+    assert_eq!(state(State::Connecting), Some(reason));
+    assert_eq!(state(State::Connected), None);
 }
 
 #[test]

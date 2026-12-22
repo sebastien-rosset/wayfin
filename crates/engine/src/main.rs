@@ -1,38 +1,35 @@
 //! The headless engine: the connections named on the command line, and their live values printed
 //! (SPEC-0051).
 
-#![allow(clippy::print_stdout, clippy::print_stderr)]
-
+use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use engine::inputs::{Inputs, settings};
 use ingest::mapping::ROWS;
-use navcore::store::{Freshness, Key, Monotonic, Snapshot, Value};
+use navcore::store::{Freshness, Key, Monotonic, Snapshot, SourceHealth, Value};
 use transport::State;
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if arguments.is_empty() {
-        eprintln!("usage: engine name=kind:address ...");
-        return ExitCode::FAILURE;
-    }
+    let arguments: Result<Vec<String>, _> = std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.into_string())
+        .collect();
+    let arguments = match arguments {
+        Ok(arguments) if !arguments.is_empty() => arguments,
+        Ok(_) => return fail("usage: engine name=kind:address ..."),
+        Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
+    };
     let connections = match settings::parse(&arguments) {
         Ok(connections) => connections,
-        Err(error) => {
-            eprintln!("{}", error.0);
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return fail(&error.0),
     };
     let mut inputs = match Inputs::start(&connections) {
         Ok(inputs) => inputs,
-        Err(error) => {
-            eprintln!("{}", error.0);
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return fail(&error.0),
     };
     let mut paths: Vec<&str> = ROWS.iter().map(|row| row.path).collect();
     paths.sort_unstable();
@@ -44,12 +41,27 @@ fn main() -> ExitCode {
         inputs.run_once();
         report_states(&inputs, &mut states);
         if printed.elapsed() >= PRINT_EVERY {
-            print_values(&inputs.pipeline().cell().load(), inputs.now(), &paths);
+            // Nobody reads the output any more: there is nothing left to do.
+            if print_values(&inputs.pipeline().cell().load(), inputs.now(), &paths).is_err() {
+                return ExitCode::SUCCESS;
+            }
             printed = Instant::now();
         }
     }
-    print_values(&inputs.pipeline().cell().load(), inputs.now(), &paths);
+    // A closed output at the very end is no failure either.
+    let _ = print_values(&inputs.pipeline().cell().load(), inputs.now(), &paths);
     ExitCode::SUCCESS
+}
+
+/// Says why on the error output.
+fn fail(why: &str) -> ExitCode {
+    say(why);
+    ExitCode::FAILURE
+}
+
+/// One line on the error output; there is nowhere to report that it is closed.
+fn say(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
 }
 
 /// Says on the error output when a connection goes down and why.
@@ -58,32 +70,31 @@ fn report_states(inputs: &Inputs, states: &mut [Option<State>]) {
     for ((name, status), last) in inputs.names().iter().zip(statuses).zip(states) {
         if status.state != *last {
             if let Some(State::Disconnected(reason)) = status.state {
-                eprintln!("{name}: disconnected: {reason:?}");
+                say(&format!("{name}: disconnected: {reason:?}"));
             }
             *last = status.state;
         }
     }
 }
 
-/// One line for each path that has a value: the selected one, or else the newest, marked stale if it
-/// is.
-fn print_values(snapshot: &Snapshot, now: Monotonic, paths: &[&str]) {
+/// One line for each path that has a value: the selected one, or else the newest, marked as not live.
+fn print_values(snapshot: &Snapshot, now: Monotonic, paths: &[&str]) -> io::Result<()> {
+    let mut out = io::stdout().lock();
     for &path in paths {
         let Ok(key) = Key::own(path) else {
             continue;
         };
         let sources = snapshot.sources(&key, now);
-        let reading = sources
+        let found = sources
             .iter()
-            .find(|s| s.selected)
-            .and_then(|s| s.reading.as_ref())
-            .or_else(|| {
+            .filter(|s| s.selected)
+            .chain(
                 sources
                     .iter()
-                    .filter_map(|s| s.reading.as_ref())
-                    .max_by_key(|r| r.received)
-            });
-        let Some(reading) = reading else {
+                    .max_by_key(|s| s.reading.as_ref().map(|r| r.received)),
+            )
+            .find_map(|s| Some((s, s.reading.as_ref()?)));
+        let Some((source, reading)) = found else {
             continue;
         };
         let value = match reading.value {
@@ -94,16 +105,20 @@ fn print_values(snapshot: &Snapshot, now: Monotonic, paths: &[&str]) {
                 position.longitude_degrees()
             ),
         };
-        let stale = match reading.freshness {
-            Freshness::Fresh => "",
-            Freshness::Stale => " stale",
+        // Live only if the store selected it and it is still fresh.
+        let mark = match (source.health, reading.freshness) {
+            (SourceHealth::NoValidData, _) => " no valid data",
+            (_, Freshness::Fresh) if source.selected => "",
+            _ => " stale",
         };
-        println!(
-            "{path} {value} from {} age {:.1} s{stale}",
+        writeln!(
+            out,
+            "{path} {value} from {} age {:.1} s{mark}",
             reading.source.as_str(),
             reading.age.as_secs_f64()
-        );
+        )?;
     }
+    out.flush()
 }
 
 /// The SI unit of a path of the mapping; empty for a count or a ratio without one.

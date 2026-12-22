@@ -16,7 +16,7 @@ use transport::serial::Serial;
 use transport::tcp::Tcp;
 use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, TcpServer};
 use transport::udp::Udp;
-use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, State, spawn};
+use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, spawn};
 
 use settings::{Baud, Connection, Kind};
 
@@ -34,6 +34,8 @@ const LOG_GAP: Duration = Duration::from_millis(100);
 pub struct Status {
     /// The last state its thread reported.
     pub state: Option<State>,
+    /// Why it last went down; kept while it is retried, cleared when it is connected again.
+    pub down: Option<Reason>,
     /// Lines read.
     pub lines: u64,
     /// Lines that gave entries for the store.
@@ -83,6 +85,11 @@ impl Pipeline {
             } => {
                 if let Some(status) = self.statuses.get_mut(usize::from(*connection)) {
                     status.state = Some(*state);
+                    match *state {
+                        State::Disconnected(reason) => status.down = Some(reason),
+                        State::Connected => status.down = None,
+                        _ => {}
+                    }
                 }
             }
         }
@@ -263,6 +270,15 @@ impl Inputs {
     /// Every connection has ended (only logs end) and its events have been taken.
     pub fn is_finished(&self) -> bool {
         self.finished
+    }
+}
+
+impl Drop for Inputs {
+    /// Tells every connection to stop before any is waited for, so that the waits do not add up.
+    fn drop(&mut self) {
+        for handle in &self.handles {
+            handle.signal_stop();
+        }
     }
 }
 
