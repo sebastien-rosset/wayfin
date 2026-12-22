@@ -3,8 +3,9 @@
 
 use std::time::Duration;
 
-use crate::nmea0183::encode::EncodeError;
+use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
+use crate::nmea0183::validate;
 
 /// The sentences that can be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36,6 +37,19 @@ impl OutputKind {
         OutputKind::Bod,
         OutputKind::Wpl,
     ];
+
+    /// The three letters of its sentence.
+    fn formatter(self) -> &'static str {
+        match self {
+            OutputKind::Apb => "APB",
+            OutputKind::Rmb => "RMB",
+            OutputKind::Xte => "XTE",
+            OutputKind::Bwc => "BWC",
+            OutputKind::Bwr => "BWR",
+            OutputKind::Bod => "BOD",
+            OutputKind::Wpl => "WPL",
+        }
+    }
 
     /// An output an autopilot steers by: it shares the watchdog (ADR-0013 rule 2).
     pub fn autopilot(self) -> bool {
@@ -131,10 +145,11 @@ pub enum Held {
     Stale,
     /// Too soon after the last send.
     TooSoon,
-    /// The encoder gave a sentence that is not the one asked for.
-    Rejected,
     /// The encoder refused.
     Encode(EncodeError),
+    /// The encoder gave a sentence that is not the one asked for: another talker, another sentence, a
+    /// bad checksum or too long.
+    Rejected,
 }
 
 /// What to do with a value.
@@ -269,6 +284,9 @@ impl OutputGuard {
         }
         match encode(talker) {
             Err(error) => hold(Held::Encode(error), channel.stop(kind, StopReason::Invalid)),
+            Ok(text) if !is_the_sentence(&text, talker, kind) => {
+                hold(Held::Rejected, channel.stop(kind, StopReason::Invalid))
+            }
             Ok(text) => {
                 channel.last_sent = Some(now);
                 let notice =
@@ -297,6 +315,15 @@ impl OutputGuard {
         }
         notices
     }
+}
+
+/// Whether `text` is the sentence of `kind` from `talker`: `$`, the talker and the formatter, a comma, a
+/// right checksum, no line end and at most [`MAX_OUTPUT_LEN`] characters (SPEC-0022, criterion 23).
+fn is_the_sentence(text: &str, talker: Talker, kind: OutputKind) -> bool {
+    let start = format!("${}{},", talker.as_str(), kind.formatter());
+    text.len() <= MAX_OUTPUT_LEN
+        && text.starts_with(&start)
+        && validate(text).is_ok_and(|body| body.len() + 4 == text.len())
 }
 
 #[cfg(test)]
