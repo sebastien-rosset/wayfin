@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 536);
+    assert_eq!(all.len(), 606);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), 299);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 4212);
+    assert_eq!(numbers.len(), 337);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 4891);
 }
 
 #[test]
@@ -126,8 +126,8 @@ fn definitions_are_sorted_and_each_has_a_catalogue_row_of_the_same_id() {
 fn a_number_without_a_fixed_layout_has_no_definition() {
     assert!(definitions(1).is_empty());
     assert!(definitions(0x3FFFF).is_empty());
-    // 126998 configuration information has variable-length strings (#160).
-    assert!(definitions(126998).is_empty());
+    // 129792 has a field with no bit length that waits for #160.
+    assert!(definitions(129792).is_empty());
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn a_repeating_set_is_the_last_fields_and_a_count_field_comes_before_it() {
             }
         }
     }
-    assert_eq!(repeating, 21);
+    assert_eq!(repeating, 39);
 }
 
 #[test]
@@ -190,11 +190,45 @@ fn fields_follow_each_other_without_a_gap_or_an_overlap() {
     for d in all_definitions() {
         let mut next = 0;
         for f in d.fields {
+            // The offsets of a definition with a string mean something up to the first string, which
+            // has no width of its own (SPEC-0042 criterion 1).
+            if matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz) {
+                assert_eq!(f.bit_offset, next, "{} {}", d.id, f.id);
+                assert_eq!(f.bit_length, 0, "{} {}", d.id, f.id);
+                break;
+            }
             assert_eq!(f.bit_offset, next, "{} {}", d.id, f.id);
             assert!(f.bit_length > 0, "{} {}", d.id, f.id);
             next += f.bit_length;
         }
     }
+}
+
+#[test]
+fn a_definition_is_variable_when_it_has_a_string_and_the_fields_after_it_have_no_offset() {
+    let variable: Vec<_> = all_definitions()
+        .iter()
+        .filter(|d| d.is_variable())
+        .collect();
+    assert_eq!(variable.len(), 70);
+    for d in &variable {
+        let first = d
+            .fields
+            .iter()
+            .position(|f| matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz))
+            .expect("a string");
+        for f in &d.fields[first + 1..] {
+            assert_eq!(f.bit_offset, 0, "{} {}", d.id, f.id);
+        }
+    }
+    assert!(
+        all_definitions()
+            .iter()
+            .filter(|d| !d.is_variable())
+            .all(|d| d.fields.iter().all(|f| f.bit_length > 0))
+    );
+    // The one string definition left out: its repeating set is not last.
+    assert!(definitions(130571).is_empty());
 }
 
 // ---- decoding (criteria 7 to 12 and 15)
@@ -787,7 +821,8 @@ fn text_loses_only_the_padding_at_its_end() {
     assert_eq!(text(b"@@\0\xFF"), "");
     assert_eq!(text(b"@A"), "@A");
     assert_eq!(text(b""), "");
-    assert_eq!(text(&[b'A', 0xC3]), "A\u{fffd}");
+    // Bytes that are not well formed UTF-8 are ISO 8859-1 (SPEC-0042 Decision 3).
+    assert_eq!(text(&[b'A', 0xC3]), "A\u{c3}");
 }
 
 #[test]
@@ -931,4 +966,409 @@ fn gnss_position_data_decodes_its_64_bit_position() {
     let d = decode(129029, &p).unwrap();
     assert!((number(&d, "latitude") - 37.6f64.to_radians()).abs() < 1e-12);
     assert!((number(&d, "longitude") + 122.5f64.to_radians()).abs() < 1e-12);
+}
+
+// ---- variable-length strings (SPEC-0042)
+
+/// A `STRING_LAU` of one-byte characters, framed as the first device of the database's comment does.
+fn lau(text: &[u8]) -> Vec<u8> {
+    let mut v = vec![(text.len() + 2) as u8, 1];
+    v.extend_from_slice(text);
+    v
+}
+
+/// A `STRING_LAU` framed with a zero byte that the length counts (the second device of the comment).
+fn lau_zero(text: &[u8]) -> Vec<u8> {
+    let mut v = vec![(text.len() + 3) as u8, 1];
+    v.extend_from_slice(text);
+    v.push(0);
+    v
+}
+
+/// A `STRING_LZ`.
+fn lz(text: &[u8]) -> Vec<u8> {
+    let mut v = vec![text.len() as u8];
+    v.extend_from_slice(text);
+    v.push(0);
+    v
+}
+
+fn texts(d: &Decoded<'_>) -> Vec<Value<'static>> {
+    d.fields
+        .iter()
+        .map(|f| match &f.value {
+            Value::Text(t) => Value::Text(t.clone()),
+            Value::Unknown => Value::Unknown,
+            other => panic!("{} is {other:?}", f.info.id),
+        })
+        .collect()
+}
+
+fn text_value(s: &str) -> Value<'static> {
+    Value::Text(s.to_owned())
+}
+
+#[test]
+fn a_definition_of_strings_alone_is_read_string_by_string() {
+    // 126998: three strings.
+    let defs = definitions(126998);
+    assert_eq!(defs.len(), 1);
+    assert!(defs[0].is_variable());
+    assert_eq!(defs[0].fields.len(), 3);
+    assert!(
+        defs[0]
+            .fields
+            .iter()
+            .all(|f| f.kind == FieldKind::StringLau && f.bit_length == 0)
+    );
+    let mut p = lau(b"Port engine room");
+    p.extend(lau(b""));
+    p.extend(lau(b"Maker"));
+    let d = decode(126998, &p).expect("decodes");
+    assert_eq!(
+        texts(&d),
+        [
+            text_value("Port engine room"),
+            text_value(""),
+            text_value("Maker")
+        ]
+    );
+    assert!(d.fields.iter().all(|f| f.repetition == 0));
+}
+
+#[test]
+fn both_framings_of_a_string_lau_give_the_same_text() {
+    for p in [
+        [lau(b"Bilge"), lau(b"A"), lau(b"B")].concat(),
+        [lau_zero(b"Bilge"), lau_zero(b"A"), lau_zero(b"B")].concat(),
+    ] {
+        let d = decode(126998, &p).expect("decodes");
+        assert_eq!(
+            texts(&d),
+            [text_value("Bilge"), text_value("A"), text_value("B")]
+        );
+    }
+}
+
+#[test]
+fn a_text_is_utf8_when_it_is_well_formed_and_latin_1_otherwise() {
+    // A Fusion sends C5 AB for U+016B; a B&G sends E6 for U+00E6 (the comment of the database).
+    let p = [lau(&[0xC5, 0xAB]), lau(&[0xE6]), lau(&[b'A', 0xC3])].concat();
+    let d = decode(126998, &p).expect("decodes");
+    assert_eq!(
+        texts(&d),
+        [
+            text_value("\u{16b}"),
+            text_value("\u{e6}"),
+            text_value("A\u{c3}")
+        ]
+    );
+}
+
+#[test]
+fn the_padding_of_a_string_lau_is_removed_and_spaces_are_kept() {
+    let p = [lau(b"AB \0\0"), lau(b"C@@"), lau(&[b'D', 0xFF])].concat();
+    let d = decode(126998, &p).expect("decodes");
+    assert_eq!(
+        texts(&d),
+        [text_value("AB "), text_value("C"), text_value("D")]
+    );
+}
+
+#[test]
+fn control_byte_0_is_utf16_little_endian() {
+    // "A\u{e9}" then a zero unit of padding; a lone surrogate becomes U+FFFD.
+    let mut utf16 = vec![10u8, 0, b'A', 0, 0xE9, 0, 0, 0];
+    utf16.truncate(8);
+    utf16[0] = 8;
+    let surrogate = vec![6u8, 0, 0x00, 0xD8, b'B', 0];
+    let p = [utf16, surrogate, lau(b"")].concat();
+    let d = decode(126998, &p).expect("decodes");
+    assert_eq!(
+        texts(&d),
+        [
+            text_value("A\u{e9}"),
+            text_value("\u{fffd}B"),
+            text_value("")
+        ]
+    );
+}
+
+#[test]
+fn an_unknown_control_byte_is_unknown_and_the_reading_goes_on() {
+    let p = [vec![4u8, 2, b'x', b'y'], lau(b"Second"), lau(b"Third")].concat();
+    let d = decode(126998, &p).expect("decodes");
+    assert_eq!(
+        texts(&d),
+        [Value::Unknown, text_value("Second"), text_value("Third")]
+    );
+}
+
+#[test]
+fn a_length_below_two_ends_the_reading() {
+    for first in [0u8, 1] {
+        let p = [vec![first, 1], lau(b"Second"), lau(b"Third")].concat();
+        let d = decode(126998, &p).expect("decodes");
+        assert_eq!(
+            texts(&d),
+            [Value::Unknown, Value::Unknown, Value::Unknown],
+            "{first}"
+        );
+    }
+    // A length of 2 is the empty string and the reading goes on.
+    let p = [lau(b""), lau(b"x"), lau(b"y")].concat();
+    assert_eq!(
+        texts(&decode(126998, &p).expect("decodes")),
+        [text_value(""), text_value("x"), text_value("y")]
+    );
+}
+
+#[test]
+fn a_string_that_runs_past_the_payload_is_unknown_with_everything_after_it() {
+    let full = [lau(b"First"), lau(b"Second"), lau(b"Third")].concat();
+    // Cut inside the second string, at its header and at the end of the first.
+    for end in [full.len() - 8, 8, 7, 1, 0] {
+        let d = decode(126998, &full[..end]).expect("decodes");
+        let got = texts(&d);
+        assert_eq!(got.len(), 3, "{end}");
+        let first_whole = end >= 7;
+        assert_eq!(got[0] != Value::Unknown, first_whole, "{end}");
+        assert_eq!(got[1], Value::Unknown, "{end}");
+        assert_eq!(got[2], Value::Unknown, "{end}");
+    }
+    // Whole payloads of every length keep the three fields and read nothing wrong.
+    for end in 0..=full.len() {
+        let got = texts(&decode(126998, &full[..end]).expect("decodes"));
+        assert_eq!(got.len(), 3);
+    }
+}
+
+#[test]
+fn fixed_fields_before_strings_are_read_at_their_offsets() {
+    // 127498: instance (8 bits), rated speed (16 bits, 0.25 rpm), then two strings.
+    let defs = definitions(127498);
+    assert_eq!(defs.len(), 1);
+    let mut p = vec![3u8];
+    p.extend_from_slice(&4000u16.to_le_bytes());
+    p.extend(lau(b"VIN123"));
+    p.extend(lau(b"1.0"));
+    let d = decode(127498, &p).expect("decodes");
+    assert_eq!(field(&d, "instance").value, Value::Code(3));
+    let rpm = 1000.0 * core::f64::consts::PI / 30.0;
+    assert!((number(&d, "ratedEngineSpeed") - rpm).abs() < 1e-9);
+    assert_eq!(field(&d, "vin").value, text_value("VIN123"));
+    assert_eq!(field(&d, "softwareId").value, text_value("1.0"));
+    // Cut inside the first string: the fixed fields stay, the strings are unknown.
+    let cut = decode(127498, &p[..6]).expect("decodes");
+    assert_eq!(field(&cut, "instance").value, Value::Code(3));
+    assert_eq!(field(&cut, "vin").value, Value::Unknown);
+    assert_eq!(field(&cut, "softwareId").value, Value::Unknown);
+}
+
+#[test]
+fn a_string_lz_is_read_with_its_zero_byte() {
+    // 130820 fusionTrackName: manufacturer 419, industry 4, message 32773, source, index, then the string.
+    let mut p = vec![0u8; 9];
+    put(&mut p, 0, 11, 419);
+    put(&mut p, 13, 3, 4);
+    put(&mut p, 16, 16, 32773);
+    p[4] = 7;
+    p[5..9].copy_from_slice(&12u32.to_le_bytes());
+    let with = |tail: &[u8]| [p.clone(), tail.to_vec()].concat();
+    for tail in [lz(b"Song"), {
+        let mut v = lz(b"Song");
+        v.pop();
+        v
+    }] {
+        let payload = with(&tail);
+        let d = decode(130820, &payload).expect("decodes");
+        assert_eq!(d.definition.id, "fusionTrackName");
+        assert_eq!(field(&d, "sourceId").value, Value::Code(7));
+        assert_eq!(field(&d, "track").value, text_value("Song"));
+    }
+    // The text is cut short: unknown. A length of 0 is the empty string.
+    let payload = with(&[9, b'a', b'b']);
+    let d = decode(130820, &payload).expect("decodes");
+    assert_eq!(field(&d, "track").value, Value::Unknown);
+    let payload = with(&[0, 0]);
+    let d = decode(130820, &payload).expect("decodes");
+    assert_eq!(field(&d, "track").value, text_value(""));
+    // Padding and the encoding rule are those of every string.
+    let payload = with(&lz(&[b'S', 0xE6, b'@']));
+    let d = decode(130820, &payload).expect("decodes");
+    assert_eq!(field(&d, "track").value, text_value("S\u{e6}"));
+}
+
+/// 129285: the plain fields, then a set of (wpId, wpName, latitude, longitude) counted by `nitems`.
+fn route(count: u16, waypoints: &[(u16, &[u8], f64, f64)]) -> Vec<u8> {
+    let mut p = vec![0u8; 9];
+    p[2..4].copy_from_slice(&count.to_le_bytes());
+    p[4..6].copy_from_slice(&7u16.to_le_bytes());
+    p[6..8].copy_from_slice(&9u16.to_le_bytes());
+    p.extend(lau(b"Home"));
+    // The reserved byte that follows the route name, then the set.
+    p[8] = 0;
+    let name_end = 8 + 2 + 4;
+    p.truncate(name_end);
+    p.push(0xFF);
+    for (id, name, lat, lon) in waypoints {
+        p.extend_from_slice(&id.to_le_bytes());
+        p.extend(lau(name));
+        p.extend_from_slice(&((lat / 1e-7).round() as i32).to_le_bytes());
+        p.extend_from_slice(&((lon / 1e-7).round() as i32).to_le_bytes());
+    }
+    p
+}
+
+#[test]
+fn a_repeating_set_with_a_string_is_read_repetition_by_repetition() {
+    let wps: [(u16, &[u8], f64, f64); 2] =
+        [(1, b"Alpha", 37.5, -122.25), (2, b"Bravo!", 38.0, -123.0)];
+    let p = route(2, &wps);
+    let d = decode(129285, &p).expect("decodes");
+    assert_eq!(field(&d, "nitems").value, Value::Number(2.0));
+    assert_eq!(field(&d, "routeName").value, text_value("Home"));
+    let names: Vec<_> = d.fields.iter().filter(|f| f.info.id == "wpName").collect();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[0].repetition, 0);
+    assert_eq!(names[1].repetition, 1);
+    assert_eq!(names[0].value, text_value("Alpha"));
+    assert_eq!(names[1].value, text_value("Bravo!"));
+    let ids: Vec<_> = d
+        .fields
+        .iter()
+        .filter(|f| f.info.id == "wpId")
+        .map(|f| f.value.clone())
+        .collect();
+    assert_eq!(ids, [Value::Number(1.0), Value::Number(2.0)]);
+    let lats: Vec<f64> = d
+        .fields
+        .iter()
+        .filter(|f| f.info.id == "wpLatitude")
+        .map(|f| match f.value {
+            Value::Number(n) => n,
+            _ => f64::NAN,
+        })
+        .collect();
+    assert!((lats[0] - 37.5f64.to_radians()).abs() < 1e-9);
+    assert!((lats[1] - 38.0f64.to_radians()).abs() < 1e-9);
+}
+
+#[test]
+fn the_count_field_and_the_payload_bound_a_variable_set() {
+    let wps: [(u16, &[u8], f64, f64); 2] =
+        [(1, b"Alpha", 37.5, -122.25), (2, b"Bravo", 38.0, -123.0)];
+    let count = |p: &[u8]| {
+        decode(129285, p)
+            .expect("decodes")
+            .fields
+            .iter()
+            .filter(|f| f.info.id == "wpId")
+            .count()
+    };
+    // The count says 5, the payload holds 2.
+    assert_eq!(count(&route(5, &wps)), 2);
+    // The count says 1, the payload holds 2.
+    assert_eq!(count(&route(1, &wps)), 1);
+    assert_eq!(count(&route(0, &wps)), 0);
+    // A repetition that is cut is not returned, at every length.
+    let full = route(2, &wps);
+    let first_end = route(2, &wps[..1]).len();
+    for end in 0..=full.len() {
+        let n = count(&full[..end]);
+        let expected = if end >= full.len() {
+            2
+        } else if end >= first_end {
+            1
+        } else {
+            0
+        };
+        assert_eq!(n, expected, "{end}");
+    }
+}
+
+#[test]
+fn a_variable_set_is_bounded_by_the_most_repetitions() {
+    let one: (u16, &[u8], f64, f64) = (1, b"", 0.0, 0.0);
+    let many = vec![one; MAX_REPEATS + 40];
+    let p = route(u16::MAX, &many);
+    let d = decode(129285, &p).expect("decodes");
+    assert_eq!(
+        d.fields.iter().filter(|f| f.info.id == "wpId").count(),
+        MAX_REPEATS
+    );
+}
+
+#[test]
+fn a_string_that_is_not_at_a_byte_boundary_is_unknown_with_everything_after_it() {
+    static FIELDS: [FieldInfo; 3] = [
+        FieldInfo {
+            id: "a",
+            kind: FieldKind::Number,
+            bit_offset: 0,
+            bit_length: 4,
+            ..BASE
+        },
+        FieldInfo {
+            id: "s",
+            kind: FieldKind::StringLau,
+            bit_offset: 4,
+            bit_length: 0,
+            ..BASE
+        },
+        FieldInfo {
+            id: "b",
+            kind: FieldKind::Number,
+            bit_offset: 0,
+            bit_length: 8,
+            ..BASE
+        },
+    ];
+    static DEFINITION: Definition = Definition {
+        pgn: 1,
+        id: "unaligned",
+        fields: &FIELDS,
+        repeat: None,
+    };
+    let payload = [0x05, 3, 1, b'x'];
+    let d = read(&DEFINITION, &payload);
+    assert_eq!(d.fields.len(), 3);
+    assert_eq!(d.fields[0].value, Value::Number(5.0));
+    assert_eq!(d.fields[1].value, Value::Unknown);
+    assert_eq!(d.fields[2].value, Value::Unknown);
+}
+
+#[test]
+fn the_fixed_definitions_read_as_before() {
+    // 129025 and 127250 are fixed: the reader of a variable definition is not used.
+    assert!(!definitions(129025)[0].is_variable());
+    let mut p = [0u8; 8];
+    put(&mut p, 0, 32, signed((37.6f64 / 1e-7).round() as i64, 32));
+    let d = decode(129025, &p).expect("decodes");
+    assert!((number(&d, "latitude") - 37.6f64.to_radians()).abs() < 1e-9);
+}
+
+#[test]
+fn no_variable_definition_panics_or_runs_away_on_any_payload() {
+    let payloads: Vec<Vec<u8>> = (0..=80usize)
+        .flat_map(|len| [0x00u8, 0x01, 0x02, 0x7F, 0xFF, 0xA5].map(|b| vec![b; len]))
+        .collect();
+    let mut seen = 0;
+    for d in all_definitions().iter().filter(|d| d.is_variable()) {
+        for p in &payloads {
+            let decoded = read(d, p);
+            seen += 1;
+            assert!(
+                decoded.fields.len() <= d.fields.len() * (MAX_REPEATS + 1),
+                "{}",
+                d.id
+            );
+            for f in &decoded.fields {
+                if let Value::Text(t) = &f.value {
+                    assert!(t.len() <= p.len() * 3, "{} {}", d.id, f.info.id);
+                }
+            }
+        }
+    }
+    assert!(seen > 70 * 400);
 }
