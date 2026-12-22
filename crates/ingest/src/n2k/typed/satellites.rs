@@ -146,7 +146,7 @@ fn quarter_turn(radians: Option<f64>) -> Option<Angle> {
 }
 
 /// The text of a field, when it is not empty.
-fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
+pub(super) fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
     match &d.fields.iter().find(|f| f.info.id == id)?.value {
         Value::Text(t) if !t.is_empty() => Some(t.clone()),
         _ => None,
