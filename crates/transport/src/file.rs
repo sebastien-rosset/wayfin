@@ -12,6 +12,10 @@ use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 /// What follows each record, so that the framer sees the line as a port would have given it.
 const LINE_END: &[u8] = b"\r\n";
 
+/// The largest log that is opened: 64 MiB, about 900 000 lines (SPEC-0021, Decision 10). The whole file
+/// is read and its lines are copied into a list, so a log takes two to three times its size in memory.
+pub const MAX_LOG_LEN: u64 = 64 * 1024 * 1024;
+
 /// Replays the log at `path`.
 #[derive(Debug, Clone)]
 pub struct LogFile {
@@ -71,7 +75,17 @@ impl Endpoint for LogFile {
 
     fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader> {
         let _ = baud;
-        let data = std::fs::read(&self.path)?;
+        let file = std::fs::File::open(&self.path)?;
+        let meta = file.metadata()?;
+        // Not a pipe or a device, which may never end, and not a file too large to hold.
+        if !meta.is_file() || meta.len() > MAX_LOG_LEN {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut data = Vec::new();
+        file.take(MAX_LOG_LEN + 1).read_to_end(&mut data)?;
+        if data.len() as u64 > MAX_LOG_LEN {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let (records, _stats) = read_log(&data, self.default_gap);
         let replay = Replay::new(records, self.speed)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;

@@ -108,10 +108,12 @@ impl Link {
 
     /// The open succeeded.
     pub fn opened(&mut self, now: Duration) {
-        self.state = State::Up {
-            since: now,
-            last_data: now,
-        };
+        if self.state == State::Opening {
+            self.state = State::Up {
+                since: now,
+                last_data: now,
+            };
+        }
     }
 
     /// The open failed.
