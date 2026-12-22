@@ -42,7 +42,7 @@ alert manager, and nothing here sends a message.
      `alert_category` an `AlertCategory` (navigational, technical); a code outside the table is `None`;
    - the system, sub-system, instance, index and occurrence as numbers as sent, `alert_id` as a `u16`;
    - `data_source` the ISO NAME of the device that raised the alert, as one little-endian `u64` (as in
-     `AddressClaim.name`);
+     `AddressClaim.name`), `None` when all 64 bits are ones (Decision 5);
    - `language` the number of `ALERT_LANGUAGE_ID` as sent (Decision 2), `description` and `location` the two
      texts, as for 126998.
 5. **Absent stays absent.** A field that is unknown, out of range or reserved in the message, or missing from a
@@ -73,7 +73,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    written one. Cost if wrong: one comparison.
 4. **The rated engine speed is in radians per second.** The database gives it in revolutions per minute and
    `pgn::decode` converts every unit to SI (SPEC-0027); the head converts back. Cost if wrong: none.
-5. **Three PGNs in one pull request.** The repository's rule is one spec item per pull request; the three share
+5. **An ISO NAME of all ones in an alert is "no device".** A 64-bit field of all ones is "not available" everywhere
+   else in the database, and a NAME that really is all ones cannot be claimed on the bus. Alternative: keep it as
+   sent. Trade-off: an alert would show a device that does not exist. Cost if wrong: one comparison.
+6. **Three PGNs in one pull request.** The repository's rule is one spec item per pull request; the three share
    the string reading of SPEC-0042 and the text helper, and none is large. Cost if wrong: split the pull request.
 
 ## Design
