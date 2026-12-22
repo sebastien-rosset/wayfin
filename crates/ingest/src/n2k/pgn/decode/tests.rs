@@ -897,3 +897,38 @@ fn a_field_in_a_later_repetition_is_read_further_on() {
     assert_eq!(value_of(&F, &[1, 2, 3], 16).0, Value::Number(3.0));
     assert_eq!(value_of(&F, &[1, 2, 3], 24).0, Value::Unknown);
 }
+
+#[test]
+fn a_wide_field_with_a_resolution_is_a_quantity_and_one_counted_in_ones_is_a_code() {
+    static SCALED: FieldInfo = FieldInfo {
+        bit_length: 64,
+        signed: true,
+        resolution: 1e-16,
+        ..BASE
+    };
+    let raw = (37.6f64 / 1e-16).round() as i64;
+    let Value::Number(n) = one(&SCALED, &raw.to_le_bytes()).0 else {
+        panic!()
+    };
+    assert!((n - 37.6).abs() < 1e-12);
+    static COUNTED: FieldInfo = FieldInfo {
+        bit_length: 64,
+        ..BASE
+    };
+    assert_eq!(one(&COUNTED, &raw.to_le_bytes()).0, Value::Code(raw as u64));
+}
+
+#[test]
+fn gnss_position_data_decodes_its_64_bit_position() {
+    let mut p = vec![0u8; 43];
+    put(&mut p, 0, 8, 3); // sid
+    put(&mut p, 8, 16, 20_000); // date
+    put(&mut p, 24, 32, 432_000_000); // time
+    let lat = (37.6f64 / 1e-16).round() as i64;
+    let lon = (-122.5f64 / 1e-16).round() as i64;
+    p[7..15].copy_from_slice(&lat.to_le_bytes());
+    p[15..23].copy_from_slice(&lon.to_le_bytes());
+    let d = decode(129029, &p).unwrap();
+    assert!((number(&d, "latitude") - 37.6f64.to_radians()).abs() < 1e-12);
+    assert!((number(&d, "longitude") + 122.5f64.to_radians()).abs() < 1e-12);
+}
