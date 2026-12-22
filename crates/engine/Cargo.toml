@@ -19,3 +19,8 @@ chart.workspace = true
 chart-render.workspace = true
 envstore.workspace = true
 route.workspace = true
+transport.workspace = true
+geodesy.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

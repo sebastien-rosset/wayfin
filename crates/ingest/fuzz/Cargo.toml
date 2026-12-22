@@ -1,6 +1,6 @@
 [package]
 name = "ingest-fuzz"
-description = "Fuzz targets for NMEA 0183 sentence decoding, tag blocks, fragment assembly, whole messages, AIS payloads and NMEA 2000 frames and gateway lines (SPEC-0005, SPEC-0014, SPEC-0016, SPEC-0019, SPEC-0024, SPEC-0025). Not part of the workspace."
+description = "Fuzz targets for NMEA 0183 sentence decoding, tag blocks, fragment assembly, whole messages, AIS payloads, received lines and NMEA 2000 frames and gateway lines (SPEC-0005, SPEC-0014, SPEC-0016, SPEC-0019, SPEC-0024, SPEC-0025, SPEC-0051). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -86,6 +86,13 @@ bench = false
 [[bin]]
 name = "n2k_stream"
 path = "fuzz_targets/n2k_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "receive"
+path = "fuzz_targets/receive.rs"
 test = false
 doc = false
 bench = false
