@@ -3,7 +3,10 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. These are values read from the bus: nothing is switched and nothing raises an alarm.
 
-use super::Decoded;
+use super::gnss::{at, byte, lookup};
+use super::power::instance;
+use super::{Decoded, number};
+use crate::n2k::pgn::Value;
 
 /// An AC line (the database's `AC_LINE` and `LINE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,61 +245,112 @@ pub struct DcVoltageCurrent {
     pub current: Option<f64>,
 }
 
-pub(super) fn ac_input(_d: &Decoded<'_>) -> AcInputStatus {
+/// A field of one repetition as a quantity.
+fn value_at(d: &Decoded<'_>, id: &str, n: usize) -> Option<f64> {
+    match at(d, id, n) {
+        Some(Value::Number(v)) => Some(*v),
+        _ => None,
+    }
+}
+
+/// A field of one repetition as a lookup.
+fn lookup_at<T>(d: &Decoded<'_>, id: &str, n: usize, from: fn(u64) -> Option<T>) -> Option<T> {
+    match at(d, id, n) {
+        Some(Value::Code(c)) => from(*c),
+        _ => None,
+    }
+}
+
+/// A power factor: from -1 to 1 (SPEC-0052 Decision 3).
+fn power_factor(d: &Decoded<'_>, n: usize) -> Option<f64> {
+    value_at(d, "powerFactor", n).filter(|p| (-1.0..=1.0).contains(p))
+}
+
+/// How many lines `pgn::decode` returned.
+fn line_total(d: &Decoded<'_>) -> usize {
+    d.fields.iter().filter(|f| f.info.id == "line").count()
+}
+
+pub(super) fn ac_input(d: &Decoded<'_>) -> AcInputStatus {
     AcInputStatus {
-        instance: None,
-        line_count: None,
-        lines: Vec::new(),
+        instance: instance(d),
+        line_count: byte(d, "numberOfLines"),
+        lines: (0..line_total(d))
+            .map(|n| AcInputLine {
+                line: lookup_at(d, "line", n, AcLine::from_code),
+                acceptability: lookup_at(d, "acceptability", n, Acceptability::from_code),
+                voltage: value_at(d, "voltage", n),
+                current: value_at(d, "current", n),
+                frequency: value_at(d, "frequency", n),
+                breaker_size: value_at(d, "breakerSize", n),
+                real_power: value_at(d, "realPower", n),
+                reactive_power: value_at(d, "reactivePower", n),
+                power_factor: power_factor(d, n),
+            })
+            .collect(),
     }
 }
 
-pub(super) fn ac_output(_d: &Decoded<'_>) -> AcOutputStatus {
+pub(super) fn ac_output(d: &Decoded<'_>) -> AcOutputStatus {
     AcOutputStatus {
-        instance: None,
-        line_count: None,
-        lines: Vec::new(),
+        instance: instance(d),
+        line_count: byte(d, "numberOfLines"),
+        lines: (0..line_total(d))
+            .map(|n| AcOutputLine {
+                line: lookup_at(d, "line", n, AcLine::from_code),
+                waveform: lookup_at(d, "waveform", n, Waveform::from_code),
+                voltage: value_at(d, "voltage", n),
+                current: value_at(d, "current", n),
+                frequency: value_at(d, "frequency", n),
+                breaker_size: value_at(d, "breakerSize", n),
+                real_power: value_at(d, "realPower", n),
+                reactive_power: value_at(d, "reactivePower", n),
+                power_factor: power_factor(d, n),
+            })
+            .collect(),
     }
 }
 
-pub(super) fn ac_power(_d: &Decoded<'_>, phase: AcPhase) -> AcPower {
+pub(super) fn ac_power(d: &Decoded<'_>, phase: AcPhase) -> AcPower {
     AcPower {
         phase,
-        sid: None,
-        connection: None,
-        rms_current: None,
-        power: None,
+        sid: byte(d, "sid"),
+        connection: byte(d, "connectionNumber"),
+        rms_current: number(d, "acRmsCurrent"),
+        power: number(d, "power"),
     }
 }
 
-pub(super) fn ac_voltage(_d: &Decoded<'_>, phase: AcPhase) -> AcVoltage {
+pub(super) fn ac_voltage(d: &Decoded<'_>, phase: AcPhase) -> AcVoltage {
     AcVoltage {
         phase,
-        sid: None,
-        connection: None,
-        line_to_neutral: None,
-        line_to_line: None,
-        frequency: None,
+        sid: byte(d, "sid"),
+        connection: byte(d, "connectionNumber"),
+        line_to_neutral: number(d, "acVoltageLineToNeutral"),
+        line_to_line: number(d, "acVoltageLineToLine"),
+        frequency: number(d, "frequency"),
     }
 }
 
-pub(super) fn converter_status(_d: &Decoded<'_>) -> ConverterStatus {
+pub(super) fn converter_status(d: &Decoded<'_>) -> ConverterStatus {
+    let condition = |id: &str| lookup(d, id, ConverterCondition::from_code);
     ConverterStatus {
-        sid: None,
-        connection: None,
-        state: None,
-        temperature: None,
-        overload: None,
-        low_dc_voltage: None,
-        ripple: None,
+        sid: byte(d, "sid"),
+        connection: byte(d, "connectionNumber"),
+        state: lookup(d, "operatingState", ConverterState::from_code),
+        temperature: condition("temperatureState"),
+        overload: condition("overloadState"),
+        low_dc_voltage: condition("lowDcVoltageState"),
+        ripple: condition("rippleState"),
     }
 }
 
-pub(super) fn dc_voltage_current(_d: &Decoded<'_>) -> DcVoltageCurrent {
+pub(super) fn dc_voltage_current(d: &Decoded<'_>) -> DcVoltageCurrent {
     DcVoltageCurrent {
-        sid: None,
-        connection: None,
-        voltage: None,
-        current: None,
+        sid: byte(d, "sid"),
+        connection: byte(d, "connectionNumber"),
+        voltage: number(d, "dcVoltage"),
+        current: number(d, "dcCurrent"),
     }
 }
 
