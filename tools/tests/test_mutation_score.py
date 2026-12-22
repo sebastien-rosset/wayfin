@@ -172,5 +172,63 @@ class MainTests(unittest.TestCase):
             self.assertEqual(mutation_score.main(["x", tmp]), 0)
 
 
+class ShardedRunTests(unittest.TestCase):
+    """A pull request run split over shards: every shard writes its own folder, one gate judges all."""
+
+    def folder(self, tmp: str, name: str, data: dict | None) -> str:
+        path = pathlib.Path(tmp, name)
+        path.mkdir()
+        if data is not None:
+            (path / "outcomes.json").write_text(json.dumps(data))
+        return str(path)
+
+    def test_merge_puts_the_outcomes_of_every_shard_together(self):
+        merged = mutation_score.merge([outcomes("ingest", caught=2), outcomes("ingest", caught=3, missed=1)])
+        packages = mutation_score.tally(merged)
+        self.assertEqual((packages["ingest"]["caught"], packages["ingest"]["missed"]), (5, 1))
+
+    def test_merge_of_nothing_is_empty(self):
+        self.assertEqual(mutation_score.tally(mutation_score.merge([])), {})
+
+    def test_the_minimum_tested_counts_all_shards_not_each(self):
+        # Each shard alone has 8 tested (reported, not judged); together 16 are tested at 0.75 < 0.85.
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.folder(tmp, "a", outcomes("ingest", caught=6, missed=2))
+            b = self.folder(tmp, "b", outcomes("ingest", caught=6, missed=2))
+            self.assertEqual(mutation_score.main(["x", a, "--min-tested", "10"]), 0)
+            self.assertEqual(mutation_score.main(["x", a, b, "--min-tested", "10"]), 1)
+
+    def test_shards_that_pass_together_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.folder(tmp, "a", outcomes("ingest", caught=9, missed=1))
+            b = self.folder(tmp, "b", outcomes("ingest", caught=10))
+            self.assertEqual(mutation_score.main(["x", a, b, "--min-tested", "10"]), 0)
+
+    def test_a_shard_with_no_mutants_is_skipped_when_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.folder(tmp, "a", outcomes("ingest", caught=10))
+            b = self.folder(tmp, "b", None)
+            self.assertEqual(mutation_score.main(["x", a, b, "--allow-empty"]), 0)
+            self.assertEqual(mutation_score.main(["x", b, a, "--allow-empty"]), 0)
+
+    def test_a_shard_with_no_output_is_an_error_when_not_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.folder(tmp, "a", outcomes("ingest", caught=10))
+            b = self.folder(tmp, "b", None)
+            self.assertEqual(mutation_score.main(["x", a, b]), 1)
+
+    def test_all_shards_empty_passes_when_allowed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.folder(tmp, "a", None)
+            b = self.folder(tmp, "b", None)
+            self.assertEqual(mutation_score.main(["x", a, b, "--allow-empty"]), 0)
+
+    def test_a_package_in_only_one_shard_is_judged_on_its_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.folder(tmp, "a", outcomes("ingest", caught=10))
+            b = self.folder(tmp, "b", outcomes("route", caught=5, missed=5))
+            self.assertEqual(mutation_score.main(["x", a, b, "--min-tested", "10"]), 1)  # route 0.5 < 0.7
+
+
 if __name__ == "__main__":
     unittest.main()
