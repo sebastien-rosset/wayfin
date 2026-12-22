@@ -79,8 +79,14 @@ All with a loopback socket, a pseudo-terminal or a fake endpoint, never real har
     framer's counters (SPEC-0020).
 14. **Given** `Config::tcp()`, `udp()`, `serial(mode)` and `log()`, **then** they carry the numbers of Decision 5.
 15. **Mutation score** of the new code is at least 0.85 (ADR-0025).
-16. **Given** a log file over `MAX_LOG_LEN` (64 MiB) or one that is not a regular file (a directory, a pipe, a
-    device), **then** opening it fails with `InvalidInput`; a file of exactly `MAX_LOG_LEN` opens (Decision 10).
+16. **Given** a log file of any size, **then** it is read as it is replayed, never whole: opening it takes no
+    time or memory in proportion to its size (a 2 GiB file whose first lines are good gives them at once),
+    the memory held is the read buffer (8 KiB) and the start of the line being placed (1 024 bytes), and
+    the bytes delivered are those of the file, each non-empty line (ended by `CR`, `LF` or the end of the
+    file) followed by `CR LF`, however long the line (a line longer than 1 024 bytes is passed on in pieces,
+    so the framer sees what it would have seen from a port). Lines are placed by `Timeline` (SPEC-0020,
+    criterion 32), the first 1 024 bytes of a line deciding its time. A directory is refused with
+    `InvalidInput`; a read error ends the connection as `ReadFailed` (Decision 10).
 
 ## Decisions
 
@@ -129,15 +135,19 @@ Ordered by cost of changing later. Merging accepts them as written.
    that `Silent` reports), or a channel crate with an `is_disconnected` check (a dependency, ADR-0028, for a
    case in which the owner of the receiver also owns the `Handle` and drops both). Cost if wrong: an
    idle thread and its socket or port stay open until the handle is dropped.
-10. **A log is read whole, up to 64 MiB.** `LogFile` reads the file into memory and `read_log` copies its lines
-    into a list, so a log takes two to three times its size; a larger file, a pipe, a device and a directory
-    are refused (`InvalidInput`), so that a path such as `/dev/zero` cannot use all the memory. 64 MiB is
-    about 900 000 lines, about four hours of a port at 60 lines a second and more than a day of a typical
-    boat's ten, and costs at most about 200 MB of memory; it grows with nothing in this code and is a constant
-    to raise. Alternative: read line by line (#151), which needs `Replay` to take an iterator and makes the
-    memory flat; the recordings of ADR-0016 will be larger than 64 MiB. Recommendation: the limit now, the
-    streaming reader in #151 before recordings are replayed. Cost if wrong: a long recording is refused,
-    visibly, with an open failure.
+10. **A log is streamed.** `LogFile` reads the file through a buffer and places each line with `Timeline`
+    when it reaches it; nothing is kept of the lines already delivered. A first version read the file whole
+    (limit 64 MiB, two to three times the file in memory) and refused what was larger, which would have
+    refused a day of a busy boat's recording and a three-week one many times over; this replaces it. The
+    numbers: a read buffer of 8 KiB (the standard buffer; a larger one saves system calls and gains nothing
+    at a hundred lines a second), and 1 024 bytes of a line held to find its time, twice the framer's longest
+    line (512) and six times the longest tag block (160, SPEC-0014): a line that long is noise,
+    and what follows the first 1 024 bytes is passed on without being looked at. Alternatives:
+    keep the whole-file read with a limit (rejected above); memory-map the file (a dependency, and `unsafe`,
+    which the project denies). What it costs: a read error in the middle of a log ends the connection as
+    `ReadFailed` and the connection is opened again from the start, as a reconnection of a serial port
+    would be; a log on a disk that fails replays from the top until it is stopped. Recommendation: as written. The
+    recording format of ADR-0016 may need a reader of its own (#148). Cost if wrong: a replay that restarts after a read error instead of ending.
 
 ## Design
 
@@ -167,7 +177,7 @@ pseudo-terminal pair and runs on Unix only; the speed-detection tests use a fake
 
 ## Out of scope
 
-Tracked together in #149 (and, for the streaming log reader and the serial flush, #151):
+Tracked together in #149 (and, for the serial flush and the other review follow-ups, #151):
 
 - Feeding `Line` events to the engine (tag split, validate, parse, the store), and the configuration of
   connections in the headless engine.

@@ -25,6 +25,51 @@ pub struct LogStats {
     pub time_regressions: u64,
 }
 
+/// Places the lines of a log one at a time, as [`read_log`] does (SPEC-0020, criterion 32).
+#[derive(Debug, Clone)]
+pub struct Timeline {
+    default_gap: Duration,
+    previous: Option<Duration>,
+    anchor: Option<(Duration, Duration)>,
+    stats: LogStats,
+}
+
+impl Timeline {
+    /// A timeline whose lines with no time are `default_gap` apart.
+    pub fn new(default_gap: Duration) -> Self {
+        Self {
+            default_gap,
+            previous: None,
+            anchor: None,
+            stats: LogStats::default(),
+        }
+    }
+
+    /// The offset of the next line, which is `line` (non-empty, without its end).
+    pub fn place(&mut self, line: &[u8]) -> Duration {
+        let _ = (line, self.default_gap, self.previous, self.anchor);
+        Duration::ZERO
+    }
+
+    /// What has been found so far.
+    pub fn stats(&self) -> LogStats {
+        self.stats
+    }
+}
+
+/// The wall time at which a record at offset `at` is due.
+pub fn due(speed: Speed, at: Duration) -> Duration {
+    let _ = (speed, at);
+    Duration::ZERO
+}
+
+impl Speed {
+    /// The speed, if it is one a replay accepts.
+    pub fn check(self) -> Result<Self, ReplayError> {
+        Ok(self)
+    }
+}
+
 /// Reads a log: one record per non-empty line.
 ///
 /// A line that starts with a tag block holding a `c` time (SPEC-0014) is placed by it: the first such
