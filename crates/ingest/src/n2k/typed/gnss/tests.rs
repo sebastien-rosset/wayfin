@@ -117,7 +117,7 @@ fn each_pgn_gives_its_own_variant() {
     assert!(matches!(typed(DOPS, &[0; 8]), Some(Typed::GnssDops(_))));
     // The neighbours are not in the table.
     for pgn in [
-        126991, 126993, 129028, 129030, 129032, 129034, 129538, 129541,
+        126991, 126994, 129028, 129030, 129032, 129034, 129538, 129541,
     ] {
         assert_eq!(typed(pgn, &[0; GNSS_FIXED]), None, "{pgn}");
     }
