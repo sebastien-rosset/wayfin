@@ -942,6 +942,14 @@ pub struct Transducer {
     pub name: Option<String>,
 }
 
+impl Transducer {
+    /// The group in SI units, when its type and unit letters are in the table of SPEC-0033; `None`
+    /// for any other group, which stays as sent.
+    pub fn measurement(&self) -> Option<super::transducer::Measurement> {
+        super::transducer::measure(self)
+    }
+}
+
 /// XDR: every group of a transducer measurement sentence, in order, as sent (SPEC-0017).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Xdr {
