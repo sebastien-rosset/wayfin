@@ -13,6 +13,7 @@ mod environment;
 mod gnss;
 mod network;
 mod power;
+mod route;
 mod satellites;
 mod steering;
 mod texts;
@@ -33,6 +34,7 @@ pub use power::{
     Battery, DcStatus, DcType, EngineCondition, EngineDynamic, EngineRapid, EngineStatus1,
     EngineStatus2, EngineWarning, FluidLevel, FluidType,
 };
+pub use route::{RouteDirection, RouteInformation, RouteWaypoint};
 pub use satellites::{
     Datum, GnssSystem, RangeResidualMode, Satellite, SatelliteStatus, SatellitesInView,
 };
@@ -255,16 +257,18 @@ pub enum Typed {
     EngineStatic(EngineStatic),
     /// PGN 126985.
     AlertText(AlertText),
+    /// PGN 129285.
+    RouteInformation(RouteInformation),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040 and SPEC-0043 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0043 and SPEC-0044 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 126998
-        | 127498 | 126985 => decode(pgn, payload)?,
+        | 127498 | 126985 | 129285 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -316,6 +320,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         126998 => Typed::ConfigurationInformation(texts::configuration_information(&d)),
         127498 => Typed::EngineStatic(texts::engine_static(&d)),
         126985 => Typed::AlertText(texts::alert_text(&d)),
+        129285 => Typed::RouteInformation(route::route_information(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
