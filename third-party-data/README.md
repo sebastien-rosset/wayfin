@@ -13,6 +13,7 @@ commit). Release bundles never include this folder.
 | --- | --- | --- | --- |
 | `iho/` | S-101 portrayal catalogue, S-52 Annex A:100 presentation library, symbols | IHO copyright notice: written permission needed; cost-recovery distribution for general information only (issue #25, ADR-0011) | permission not requested yet; kept private on purpose |
 | `noaa/` | US ENCs and tide data for SPEC-0003 R1 to R5 | US government publication; terms summarised in `noaa/README.md`; revisit before going public (issue #40) | committed snapshot, refreshed by the workflow |
+| `canboat/` | The NMEA 2000 PGN database (canboat 9.2.0), source of the generated PGN tables (ADR-0026) | Apache-2.0 repository; NMEA claims copyright on the database content, no separate licence stated; see `canboat/README.md` (issue #40, ADR-0026 "Open") | pinned file, fetched by `tools/fetch_third_party_data.py` |
 
 ## Rules
 
