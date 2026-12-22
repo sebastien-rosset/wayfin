@@ -136,7 +136,8 @@ impl FastPacketAssembler {
             if last {
                 return Reassembled::Message(whole(payload[..total].to_vec()));
             }
-            while self.open.len() >= self.limits.max_messages.max(1) {
+            // The count never exceeds the limit, so one eviction makes room.
+            if self.open.len() >= self.limits.max_messages.max(1) {
                 self.evict_oldest();
             }
             self.open.push(Open {
