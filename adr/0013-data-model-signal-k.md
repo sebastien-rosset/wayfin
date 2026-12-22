@@ -1,6 +1,6 @@
 # ADR-0013: Internal data model
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values
 
 ## Decision
 
@@ -32,9 +32,10 @@ endpoints. Conversion to display units happens only in heads.
 Values the engine sends on NMEA 2000, NMEA 0183 or Signal K can reach helm displays and the
 autopilot, so they follow these rules:
 
-1. **Only engine-computed values** may be output: values computed by engine code from sensor
-   data, routes and the performance model. Values produced by AI models, language models or
-   plugins are never output, and neither is anything derived from them.
+1. **Only two kinds of value** may be output: values computed by engine code from sensor data,
+   routes and the performance model, and measured values relayed from an input (rule 6). Values
+   produced by AI models, language models or plugins are never output, and neither is anything
+   derived from them.
 2. **Autopilot-relevant outputs** (heading, wind, cross-track error, bearing and distance to
    waypoint, the active leg: APB, RMB and their NMEA 2000 equivalents) are off by default, need
    explicit user enablement per output, and share the autopilot output watchdog.
@@ -44,3 +45,16 @@ autopilot, so they follow these rules:
    last value is never repeated. A stopped output raises a caution.
 5. Rate limits apply per output. Vendor-specific messages plug in behind the same path and the
    same rules.
+6. **Relaying** (converting a measured value from one network or protocol to another) follows
+   rules 1 to 5 and also these:
+   - **Opt-in.** Off by default, and enabled by the user for each output and each kind of data.
+   - **Only live values.** A value is relayed only while it is the selected value of its path,
+     fresh and of good quality. Estimated, manual, simulated, suspect and stale values are not.
+   - **No loops.** A value is never sent back to the connection or bus it came from, and input that
+     carries the engine's own identity is never relayed.
+   - **Age is kept.** A value is sent at most once for each report received, never repeated on a
+     timer and never later than its staleness timeout.
+   - **Autopilot-relevant data** (rule 2) stays under rule 2 when it is relayed.
+
+   Relaying covers values the engine has decoded into a path. Forwarding raw sentences or messages
+   it does not decode, and AIS, are not covered; each needs a change to this record.
