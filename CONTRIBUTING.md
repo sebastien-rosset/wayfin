@@ -38,6 +38,7 @@ Before pushing, run `mise run check` (see the README for setup).
 - [ ] Accessibility checks pass (UI changes)
 - [ ] Decision records followed, or a new or updated one in its own pull request
 - [ ] Work deferred or found along the way is a GitHub issue (label `deferred`), linked from the spec's "Out of scope"
+- [ ] The description lists the issues it finishes (`Closes #N`) or advances (`Part of #N`); an issue it only partly finishes is split first, so each issue has a `Done when` and ends
 - [ ] User-facing docs updated; feature flag removed when the feature is complete
 
 ## Sign-off (DCO)

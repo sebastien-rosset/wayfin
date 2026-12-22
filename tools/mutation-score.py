@@ -4,13 +4,17 @@
 Reads the `mutants.out/outcomes.json` that `cargo mutants` writes, computes each package's score,
 compares it with its threshold in `goals/budgets.toml` and exits non-zero if any package is below.
 
-    python3 tools/mutation-score.py [OUT_DIR] [--allow-empty] [--min-tested N]
+    python3 tools/mutation-score.py [OUT_DIR ...] [--allow-empty] [--min-tested N]
                                                          # OUT_DIR defaults to mutants.out
 
 `--allow-empty`: nothing to test (no output, or no viable mutant) passes with a note. A pull request
 that changes no mutable code has no mutants. `--min-tested N`: a package with fewer than N tested
 mutants is reported but not failed, since one survivor in three says little. Both are for the
 pull-request run on changed lines; the nightly run uses neither.
+
+Several folders are one run split over shards (`cargo mutants --shard k/n`): their outcomes are merged
+and judged once, so `--min-tested` counts the mutants of every shard. A folder without outcomes is a
+shard that had nothing to test: skipped with `--allow-empty`, an error without it.
 
 score = caught / (caught + missed + timeouts). Unviable mutants (they do not compile) are left out.
 A timeout counts as missed: the tests did not stop that mutant. Equivalent mutants are not excluded;
@@ -62,6 +66,11 @@ def tally(outcomes: dict) -> dict:
         elif summary == UNVIABLE:
             entry["unviable"] += 1
     return packages
+
+
+def merge(runs: list[dict]) -> dict:
+    """One outcomes dictionary from those of several shards."""
+    return {"outcomes": [row for run in runs for row in run.get("outcomes", [])]}
 
 
 def score(entry: dict) -> float | None:
@@ -127,21 +136,24 @@ def main(argv: list[str]) -> int:
             print("--min-tested needs a whole number", file=sys.stderr)
             return 2
         del args[index : index + 2]
-    out_dir = pathlib.Path(args[0] if args else "mutants.out")
-    path = out_dir / "outcomes.json"
-    if not path.is_file():
-        if allow_empty:
+    out_dirs = [pathlib.Path(a) for a in args] or [pathlib.Path("mutants.out")]
+    runs = []
+    for out_dir in out_dirs:
+        path = out_dir / "outcomes.json"
+        if path.is_file():
+            runs.append(json.loads(path.read_text(encoding="utf-8")))
+        elif allow_empty:
             print(f"{path} not found: no mutants were generated, nothing to test.")
-            return 0
-        print(f"{path} not found: did cargo mutants run?", file=sys.stderr)
-        return 1
+        else:
+            print(f"{path} not found: did cargo mutants run?", file=sys.stderr)
+            return 1
     budgets = tomllib.loads(BUDGETS.read_text(encoding="utf-8"))
     try:
         threshold(budgets, "")  # fail early, and clearly, if there is no default
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
-    text, ok = report(tally(json.loads(path.read_text(encoding="utf-8"))), budgets, allow_empty, min_tested)
+    text, ok = report(tally(merge(runs)), budgets, allow_empty, min_tested)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
