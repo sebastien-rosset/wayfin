@@ -261,64 +261,117 @@ pub struct GnssDops {
 
 /// Seconds in a day.
 const DAY: f64 = 86_400.0;
+/// Seconds of a day up to which a time is kept: the database's range, with room for a leap second.
+const TIME_LIMIT: f64 = 86_401.0;
+/// The largest local offset, seconds: 24 hours (Decision 3).
+const OFFSET_LIMIT: f64 = 86_400.0;
+/// The largest altitude, metres: 100 km (Decision 4).
+const ALTITUDE_LIMIT: f64 = 100_000.0;
 
 impl UtcStamp {
     /// Seconds since 1970-01-01T00:00:00Z when both the date and the time are known.
     pub fn unix_seconds(&self) -> Option<f64> {
-        let _ = DAY;
-        None
+        Some(f64::from(self.days?) * DAY + self.seconds?)
     }
 }
 
-fn empty_utc() -> UtcStamp {
+/// A whole number of one byte, as sent.
+fn byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
+    number(d, id).and_then(|n| u8::try_from(n as u64).ok())
+}
+
+fn utc(d: &Decoded<'_>) -> UtcStamp {
     UtcStamp {
-        days: None,
-        seconds: None,
+        days: number(d, "date").and_then(|n| u32::try_from(n as u64).ok()),
+        seconds: number(d, "time").filter(|s| (0.0..TIME_LIMIT).contains(s)),
     }
 }
 
-pub(super) fn system_time(_d: &Decoded<'_>) -> SystemTime {
-    let _ = (code(_d, ""), number(_d, ""), None::<&Value<'_>>);
+/// A dilution of precision: not negative (Decision 5).
+fn dilution(d: &Decoded<'_>, id: &str) -> Option<f64> {
+    number(d, id).filter(|v| *v >= 0.0)
+}
+
+fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
+    code(d, id).and_then(from)
+}
+
+/// The value of a field of one repetition of a repeating set.
+fn at<'a>(d: &'a Decoded<'_>, id: &str, repetition: usize) -> Option<&'a Value<'a>> {
+    d.fields
+        .iter()
+        .find(|f| f.info.id == id && f.repetition == repetition)
+        .map(|f| &f.value)
+}
+
+fn reference_stations(d: &Decoded<'_>) -> Vec<ReferenceStation> {
+    let count = d
+        .fields
+        .iter()
+        .filter(|f| f.info.id == "referenceStationType")
+        .count();
+    (0..count)
+        .map(|n| ReferenceStation {
+            station_type: match at(d, "referenceStationType", n) {
+                Some(Value::Code(c)) => GnssType::from_code(*c),
+                _ => None,
+            },
+            id: match at(d, "referenceStationId", n) {
+                Some(Value::Number(v)) => u16::try_from(*v as u64).ok(),
+                _ => None,
+            },
+            age_of_correction: match at(d, "ageOfDgnssCorrections", n) {
+                Some(Value::Number(v)) => Some(*v),
+                _ => None,
+            },
+        })
+        .collect()
+}
+
+pub(super) fn system_time(d: &Decoded<'_>) -> SystemTime {
     SystemTime {
-        sid: None,
-        source: None,
-        utc: empty_utc(),
+        sid: byte(d, "sid"),
+        source: lookup(d, "source", TimeSource::from_code),
+        utc: utc(d),
     }
 }
 
-pub(super) fn time_date(_d: &Decoded<'_>) -> TimeDate {
+pub(super) fn time_date(d: &Decoded<'_>) -> TimeDate {
     TimeDate {
-        utc: empty_utc(),
-        local_offset: None,
+        utc: utc(d),
+        local_offset: number(d, "localOffset").filter(|o| o.abs() <= OFFSET_LIMIT),
     }
 }
 
-pub(super) fn gnss_position(_d: &Decoded<'_>) -> GnssPosition {
-    let _ = position_in_range;
+pub(super) fn gnss_position(d: &Decoded<'_>) -> GnssPosition {
+    let position = match (number(d, "latitude"), number(d, "longitude")) {
+        (Some(lat), Some(lon)) => position_in_range(lat, lon),
+        _ => None,
+    };
     GnssPosition {
-        sid: None,
-        utc: empty_utc(),
-        position: None,
-        altitude: None,
-        gnss_type: None,
-        method: None,
-        integrity: None,
-        satellites: None,
-        hdop: None,
-        pdop: None,
-        geoidal_separation: None,
-        reference_stations: Vec::new(),
+        sid: byte(d, "sid"),
+        utc: utc(d),
+        position,
+        altitude: number(d, "altitude").filter(|a| a.abs() <= ALTITUDE_LIMIT),
+        gnss_type: lookup(d, "gnssType", GnssType::from_code),
+        method: lookup(d, "method", GnssMethod::from_code),
+        integrity: lookup(d, "integrity", GnssIntegrity::from_code),
+        satellites: byte(d, "numberOfSvs"),
+        hdop: dilution(d, "hdop"),
+        pdop: dilution(d, "pdop"),
+        geoidal_separation: number(d, "geoidalSeparation"),
+        reference_stations: reference_stations(d),
     }
 }
 
-pub(super) fn gnss_dops(_d: &Decoded<'_>) -> GnssDops {
+pub(super) fn gnss_dops(d: &Decoded<'_>) -> GnssDops {
     GnssDops {
-        sid: None,
-        desired_mode: None,
-        actual_mode: None,
-        hdop: None,
-        vdop: None,
-        tdop: None,
+        sid: byte(d, "sid"),
+        desired_mode: lookup(d, "desiredMode", GnssMode::from_code),
+        actual_mode: lookup(d, "actualMode", GnssMode::from_code),
+        hdop: dilution(d, "hdop"),
+        vdop: dilution(d, "vdop"),
+        tdop: dilution(d, "tdop"),
     }
 }
 
