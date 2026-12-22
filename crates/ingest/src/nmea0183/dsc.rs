@@ -260,7 +260,9 @@ struct Coded {
 }
 
 impl Coded {
-    /// The ten digits of a position field, or `None` when they do not make a position.
+    /// The ten digits of a position field, or `None` when they do not make a position. A latitude
+    /// beyond 90 degrees is refused later, by `Position`; a longitude would be wrapped by it, so it is
+    /// checked here.
     fn parse(text: &str) -> Option<Self> {
         if text.len() != 10 || !all_digits(text) {
             return None;
@@ -277,8 +279,6 @@ impl Coded {
         let inside = quadrant <= 3
             && coded.latitude_minutes < 60
             && coded.longitude_minutes < 60
-            && (coded.latitude_degrees < 90
-                || (coded.latitude_degrees == 90 && coded.latitude_minutes == 0))
             && (coded.longitude_degrees < 180
                 || (coded.longitude_degrees == 180 && coded.longitude_minutes == 0));
         inside.then_some(coded)
