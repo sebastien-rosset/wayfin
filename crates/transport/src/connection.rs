@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
-use ingest::stream::frame::{FramerStats, LineFramer};
+use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
 
 /// How long a read on any endpoint waits before it reports "nothing yet" (SPEC-0021, Decision 5).
@@ -87,6 +87,8 @@ pub struct Config {
     pub poll: Duration,
     /// How the speed is detected.
     pub detector: BaudConfig,
+    /// How the bytes become lines (SPEC-0025).
+    pub framing: Framing,
 }
 
 impl Config {
@@ -97,7 +99,14 @@ impl Config {
             baud: BaudMode::NotSerial,
             poll: Duration::from_millis(100),
             detector: BaudConfig::default(),
+            framing: Framing::Nmea0183,
         }
+    }
+
+    /// The same settings with another framing.
+    pub fn with_framing(mut self, framing: Framing) -> Self {
+        self.framing = framing;
+        self
     }
 
     /// A UDP listener: quiet is normal.
@@ -340,6 +349,7 @@ fn add(a: FramerStats, b: FramerStats) -> FramerStats {
         garbage_bytes: a.garbage_bytes.saturating_add(b.garbage_bytes),
         cut: a.cut.saturating_add(b.cut),
         overflowed: a.overflowed.saturating_add(b.overflowed),
+        over_standard: a.over_standard.saturating_add(b.over_standard),
     }
 }
 
@@ -510,7 +520,7 @@ impl<E: Endpoint> Worker<E> {
             return End::Done;
         }
         let kind = self.endpoint.kind();
-        let mut framer = LineFramer::new();
+        let mut framer = LineFramer::with_framing(self.config.framing);
         let mut locked = detection.is_none();
         let mut buffer = [0u8; READ_BUFFER];
         let end = loop {
@@ -549,7 +559,7 @@ impl<E: Endpoint> Worker<E> {
                     match self.detect(detection, &mut reader, &mut rate, chunk) {
                         Ok(Detected::Locked) => {
                             locked = true;
-                            framer = LineFramer::new();
+                            framer = LineFramer::with_framing(self.config.framing);
                         }
                         Ok(Detected::Probing) => {}
                         Err(end) => break end,

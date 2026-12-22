@@ -408,3 +408,284 @@ fn a_sentence_after_four_kilobytes_of_noise_comes_out_whole() {
     assert_eq!(stats.garbage_bytes, 4096);
     assert!(validate(std::str::from_utf8(&lines[0]).unwrap()).is_ok());
 }
+
+// --- SPEC-0025 criteria 1 to 5: text framing ----------------------------------------------------
+
+fn text_lines(chunks: &[&[u8]]) -> (Vec<Vec<u8>>, FramerStats) {
+    let mut framer = LineFramer::with_framing(Framing::Text);
+    let mut lines = Vec::new();
+    for chunk in chunks {
+        framer.push(chunk, |l| lines.push(l.to_vec()));
+    }
+    (lines, framer.stats())
+}
+
+#[test]
+fn the_default_framing_is_nmea0183() {
+    assert_eq!(Framing::default(), Framing::Nmea0183);
+    // The same bytes: the NMEA 0183 framer drops what does not start with a start character.
+    assert!(one(b"17:33:21.108 R 19F51323 01 02\r\n").is_empty());
+    let mut framer = LineFramer::with_framing(Framing::Nmea0183);
+    let mut lines = Vec::new();
+    framer.push(b"17:33:21.108 R 19F51323 01 02\r\n", |l| {
+        lines.push(l.to_vec())
+    });
+    assert!(lines.is_empty());
+}
+
+#[test]
+fn text_lines_start_anywhere() {
+    let (lines, stats) =
+        text_lines(&[b"17:33:21.108 R 19F51323 01 02\r\nA173321.107 23FF7 1F513 01\n"]);
+    assert_eq!(
+        lines,
+        vec![
+            b"17:33:21.108 R 19F51323 01 02".to_vec(),
+            b"A173321.107 23FF7 1F513 01".to_vec()
+        ]
+    );
+    assert_eq!(stats.lines, 2);
+    assert_eq!(stats.garbage_bytes, 0);
+    assert_eq!(stats.cut, 0);
+}
+
+#[test]
+fn text_lines_end_at_every_kind_of_line_end_and_empty_lines_give_nothing() {
+    for end in ["\r\n", "\n", "\r"] {
+        let input = format!("one{end}two{end}");
+        assert_eq!(
+            text_lines(&[input.as_bytes()]).0,
+            vec![b"one".to_vec(), b"two".to_vec()],
+            "{end:?}"
+        );
+    }
+    assert_eq!(
+        text_lines(&[b"\r\n\n\r\r\nx\r\n\r\n\n"]).0,
+        vec![b"x".to_vec()]
+    );
+}
+
+#[test]
+fn start_characters_do_not_cut_or_start_a_text_line() {
+    let (lines, stats) = text_lines(&[b"a$b!c\\d$GPGGA,1*00\n"]);
+    assert_eq!(lines, vec![b"a$b!c\\d$GPGGA,1*00".to_vec()]);
+    assert_eq!((stats.cut, stats.garbage_bytes), (0, 0));
+    // A line made of nothing but start characters is a line.
+    assert_eq!(text_lines(&[b"$!\\\n"]).0, vec![b"$!\\".to_vec()]);
+}
+
+#[test]
+fn text_lines_are_the_same_whatever_the_chunks() {
+    let input = b"first line\r\nsecond $ line\nthird\r";
+    let whole = text_lines(&[input]).0;
+    assert_eq!(whole.len(), 3);
+    for size in 1..input.len() {
+        let chunks: Vec<&[u8]> = input.chunks(size).collect();
+        assert_eq!(text_lines(&chunks).0, whole, "{size}");
+    }
+}
+
+#[test]
+fn a_text_line_of_511_bytes_is_kept_and_512_is_dropped() {
+    let keep = vec![b'x'; MAX_LINE_LEN - 1];
+    let drop = vec![b'y'; MAX_LINE_LEN];
+    let mut input = keep.clone();
+    input.push(b'\n');
+    input.extend_from_slice(&drop);
+    input.extend_from_slice(b"\nafter\n");
+    let (lines, stats) = text_lines(&[&input]);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0] == keep, "the 511 bytes come out whole");
+    assert_eq!(lines[1], b"after".to_vec());
+    assert_eq!(stats.overflowed, 1);
+}
+
+#[test]
+fn after_a_text_overflow_everything_up_to_the_next_end_is_dropped_and_counted_once() {
+    let mut input = vec![b'z'; 3 * MAX_LINE_LEN];
+    input.extend_from_slice(b"\r\nok\r\n");
+    let (lines, stats) = text_lines(&[&input]);
+    assert_eq!(lines, vec![b"ok".to_vec()]);
+    assert_eq!(stats.overflowed, 1);
+    assert_eq!(stats.lines, 1);
+}
+
+#[test]
+fn a_text_line_dropped_in_pieces_is_still_one_overflow() {
+    let mut framer = LineFramer::with_framing(Framing::Text);
+    let mut lines = 0;
+    for _ in 0..40 {
+        framer.push(&[b'q'; 100], |_| lines += 1);
+        assert!(framer.buffered() <= MAX_LINE_LEN);
+    }
+    framer.push(b"\nnext\n", |_| lines += 1);
+    assert_eq!((lines, framer.stats().overflowed), (1, 1));
+}
+
+#[test]
+fn text_finish_hands_over_the_line_without_an_end_and_empties_the_framer() {
+    let mut framer = LineFramer::with_framing(Framing::Text);
+    let mut lines = Vec::new();
+    framer.push(b"done\nnot yet", |l| lines.push(l.to_vec()));
+    assert_eq!(lines, vec![b"done".to_vec()]);
+    framer.finish(|l| lines.push(l.to_vec()));
+    assert_eq!(lines, vec![b"done".to_vec(), b"not yet".to_vec()]);
+    assert_eq!(framer.buffered(), 0);
+    framer.finish(|l| lines.push(l.to_vec()));
+    assert_eq!(lines.len(), 2);
+}
+
+#[test]
+fn text_finish_drops_a_line_that_overflowed() {
+    let mut framer = LineFramer::with_framing(Framing::Text);
+    let mut lines = 0;
+    framer.push(&[b'w'; 2 * MAX_LINE_LEN], |_| lines += 1);
+    framer.finish(|_| lines += 1);
+    assert_eq!(lines, 0);
+    // And it takes lines again.
+    framer.push(b"next\n", |_| lines += 1);
+    assert_eq!(lines, 1);
+}
+
+proptest! {
+    #[test]
+    fn text_framing_never_panics_and_never_holds_more_than_the_limit(
+        chunks in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..700), 0..12),
+    ) {
+        let mut framer = LineFramer::with_framing(Framing::Text);
+        for chunk in &chunks {
+            framer.push(chunk, |line| {
+                assert!(line.len() < MAX_LINE_LEN);
+                assert!(!line.is_empty());
+                assert!(!line.contains(&b'\n') && !line.contains(&b'\r'));
+            });
+            prop_assert!(framer.buffered() <= MAX_LINE_LEN);
+        }
+        framer.finish(|_| {});
+        prop_assert_eq!(framer.buffered(), 0);
+    }
+}
+
+// --- SPEC-0029: sentences longer than the standard ----------------------------------------------
+
+use crate::nmea0183::STANDARD_SENTENCE_LEN;
+
+/// A sentence of exactly `len` bytes with a correct checksum, without its end.
+fn sentence_of(len: usize) -> String {
+    sentence(&"X".repeat(len - 4))
+}
+
+fn over(chunks: &[&[u8]]) -> u64 {
+    lines_of(chunks).1.over_standard
+}
+
+#[test]
+fn the_standard_length_is_80() {
+    assert_eq!(STANDARD_SENTENCE_LEN, 80);
+}
+
+#[test]
+fn a_sentence_of_80_is_not_counted_and_one_of_81_is() {
+    assert_eq!(over(&[format!("{}\r\n", sentence_of(80)).as_bytes()]), 0);
+    assert_eq!(over(&[format!("{}\r\n", sentence_of(81)).as_bytes()]), 1);
+    assert_eq!(over(&[format!("{}\r\n", sentence_of(256)).as_bytes()]), 1);
+}
+
+#[test]
+fn every_long_sentence_is_counted_once() {
+    let long = sentence_of(100);
+    let short = sentence_of(60);
+    let input = format!("{long}\r\n{short}\r\n{long}\r\n{long}\r\n");
+    assert_eq!(over(&[input.as_bytes()]), 3);
+}
+
+#[test]
+fn an_encapsulated_sentence_has_the_same_limit() {
+    let long = sentence_of(90).replacen('$', "!", 1);
+    let short = sentence_of(80).replacen('$', "!", 1);
+    assert_eq!(over(&[format!("{long}\r\n{short}\r\n").as_bytes()]), 1);
+}
+
+#[test]
+fn a_tag_block_does_not_count_towards_the_length() {
+    let tag = format!("\\{}\\", "s:abcdefghijklmnopqrstuvwxyz0123456*00");
+    assert!(tag.len() >= 38);
+    assert_eq!(
+        over(&[format!("{tag}{}\r\n", sentence_of(80)).as_bytes()]),
+        0
+    );
+    assert_eq!(
+        over(&[format!("{tag}{}\r\n", sentence_of(81)).as_bytes()]),
+        1
+    );
+}
+
+#[test]
+fn a_line_with_only_a_tag_block_is_not_counted() {
+    let tag = format!(
+        "\\{}\\",
+        "c:1234567890123456789012345678901234567890123456789012345678901234567890*00"
+    );
+    assert_eq!(over(&[format!("{tag}\r\n").as_bytes()]), 0);
+}
+
+#[test]
+fn a_sentence_cut_by_the_next_one_is_counted_by_its_own_length() {
+    let long = &sentence_of(100)[..95];
+    let next = sentence_of(50);
+    let input = format!("{long}{next}\r\n");
+    let (lines, stats) = lines_of(&[input.as_bytes()]);
+    assert_eq!(lines.len(), 2);
+    assert_eq!((stats.cut, stats.over_standard), (1, 1));
+}
+
+#[test]
+fn a_long_sentence_handed_over_by_finish_is_counted() {
+    let mut framer = LineFramer::new();
+    framer.push(sentence_of(90).as_bytes(), |_| {});
+    assert_eq!(framer.stats().over_standard, 0);
+    framer.finish(|_| {});
+    assert_eq!(framer.stats().over_standard, 1);
+}
+
+#[test]
+fn a_line_dropped_as_too_long_is_counted_as_overflow_only() {
+    let input = format!("${}\r\n", "A".repeat(MAX_LINE_LEN + 10));
+    let (lines, stats) = lines_of(&[input.as_bytes()]);
+    assert!(lines.is_empty());
+    assert_eq!((stats.overflowed, stats.over_standard), (1, 0));
+}
+
+#[test]
+fn the_count_does_not_depend_on_the_chunking() {
+    let input = format!(
+        "{}\r\n{}\r\n{}\r\n",
+        sentence_of(90),
+        sentence_of(80),
+        sentence_of(200)
+    );
+    let bytes = input.as_bytes();
+    let singles: Vec<&[u8]> = bytes.chunks(1).collect();
+    assert_eq!(over(&singles), 2);
+    assert_eq!(over(&[bytes]), 2);
+    let sevens: Vec<&[u8]> = bytes.chunks(7).collect();
+    assert_eq!(over(&sevens), 2);
+}
+
+#[test]
+fn counting_does_not_change_the_lines() {
+    let input = format!("{}\r\n{}\r\n", sentence_of(90), sentence_of(60));
+    let lines = one(input.as_bytes());
+    assert_eq!(
+        lines,
+        vec![sentence_of(90).into_bytes(), sentence_of(60).into_bytes()]
+    );
+}
+
+#[test]
+fn text_framing_never_counts() {
+    let mut framer = LineFramer::with_framing(Framing::Text);
+    let line = format!("{}\r\n", "A".repeat(300));
+    framer.push(line.as_bytes(), |_| {});
+    assert_eq!(framer.stats().over_standard, 0);
+}

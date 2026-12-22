@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Generates the PGN catalogue of `ingest::n2k::pgn` from the vendored canboat database (SPEC-0026).
+
+    python3 tools/gen_pgn_tables.py            # write catalogue.rs and fields.rs in crates/ingest/src/n2k/pgn/
+    python3 tools/gen_pgn_tables.py --check    # fail if either file is not what would be written
+
+The database is `third-party-data/canboat/canboat-9.2.0/canboat.json` (ADR-0026, option 4). The output is
+the same for the same input: rows sorted by PGN and, within a number, in the database's order; no dates.
+The eight "fallback" definitions describe a range of numbers, not a PGN: they are not rows, but the
+script checks that each is there and has the type the hand-written ranges of `pgn.rs` assume, so a new
+release that changes them is looked at and not guessed at.
+
+`fields.rs` (SPEC-0027) holds the fields of the definitions whose layout is fixed. The others are
+left out, and listed with the reason in a comment at the top of that file.
+"""
+
+import hashlib
+import json
+import math
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-9.2.0" / "canboat.json"
+OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "pgn" / "catalogue.rs"
+FIELDS_OUTPUT = OUTPUT.with_name("fields.rs")
+
+# The database's type of a definition, and the variant of `Transmission` it becomes.
+TRANSMISSION = {"Single": "Single", "Fast": "Fast", "ISO": "Iso"}
+
+# The fallback definition of each range, by its first number, and its type. `pgn.rs` has the ranges:
+# 59392 to 65535 single; 126208 to 126975 and 130816 to 131071 fast; 126976 to 130815 per number.
+FALLBACKS = {
+    59392: "Single",
+    61184: "Single",
+    61440: "Single",
+    65280: "Single",
+    126208: "Fast",
+    126720: "Fast",
+    126976: "Mixed",
+    130816: "Fast",
+}
+
+MAX_PGN = 0x3FFFF
+
+# The database's type of a field, and the variant of `FieldKind` it becomes (SPEC-0027).
+FIELD_KINDS = {
+    "NUMBER": "Number",
+    "LOOKUP": "Lookup",
+    "INDIRECT_LOOKUP": "IndirectLookup",
+    "BITLOOKUP": "BitLookup",
+    "RESERVED": "Reserved",
+    "SPARE": "Spare",
+    "BINARY": "Binary",
+    "STRING_FIX": "StringFix",
+    "TIME": "Time",
+    "DATE": "Date",
+    "MMSI": "Mmsi",
+    "DURATION": "Duration",
+    "FLOAT": "Float",
+    "PGN": "Pgn",
+    "ADDRESS": "Address",
+    "ISO_NAME": "IsoName",
+    "DECIMAL": "Decimal",
+}
+
+# Types the generator knows it cannot read yet (#160): a definition with one is left out.
+UNREADABLE_FIELD_TYPES = {
+    "STRING_LAU",
+    "STRING_LZ",
+    "DYNAMIC_FIELD_KEY",
+    "DYNAMIC_FIELD_LENGTH",
+    "DYNAMIC_FIELD_VALUE",
+    "FIELD_INDEX",
+    "VARIABLE",
+}
+
+# A special value must fit in an `i64` (and its sign must not need the 64th bit).
+SPECIAL_VALUES = (("UnknownValue", "unknown"), ("OutOfRangeValue", "out_of_range"), ("ReservedValue", "reserved"))
+
+
+class GeneratorError(Exception):
+    """The database is not what the generator was written for."""
+
+
+def rust_string(text: str) -> str:
+    """A Rust string literal in ASCII: quotes, backslashes, control characters and non-ASCII escaped."""
+    out = []
+    for char in text:
+        if char == '"':
+            out.append('\\"')
+        elif char == "\\":
+            out.append("\\\\")
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\t":
+            out.append("\\t")
+        elif char == "\r":
+            out.append("\\r")
+        elif " " <= char <= "~":
+            out.append(char)
+        else:
+            out.append(f"\\u{{{ord(char):x}}}")
+    return '"' + "".join(out) + '"'
+
+
+def option(value) -> str:
+    return "None" if value is None else f"Some({value})"
+
+
+def check_fallbacks(entries: list) -> None:
+    found = {}
+    for entry in entries:
+        if entry.get("Fallback"):
+            pgn = entry["PGN"]
+            if pgn not in FALLBACKS:
+                raise GeneratorError(f"fallback definition {pgn} is not one the generator knows")
+            found[pgn] = entry["Type"]
+    for pgn, kind in FALLBACKS.items():
+        if pgn not in found:
+            raise GeneratorError(f"the fallback definition for the range at {pgn} is missing")
+        if found[pgn] != kind:
+            raise GeneratorError(f"the fallback definition at {pgn} is {found[pgn]}, not {kind}: check pgn.rs")
+
+
+def row(entry: dict) -> str:
+    pgn, ident, description = entry["PGN"], entry.get("Id") or "", entry.get("Description") or ""
+    if not isinstance(pgn, int) or not 0 <= pgn <= MAX_PGN:
+        raise GeneratorError(f"PGN {pgn!r} does not fit in 18 bits")
+    if not ident or not description:
+        raise GeneratorError(f"PGN {pgn}: a definition needs an id and a description")
+    kind = entry.get("Type")
+    if kind not in TRANSMISSION:
+        raise GeneratorError(f"PGN {pgn} {ident}: unknown type {kind!r}")
+    return (
+        f"    PgnInfo {{ pgn: {pgn}, id: {rust_string(ident)}, description: {rust_string(description)}, "
+        f"transmission: {TRANSMISSION[kind]}, priority: {option(entry.get('Priority'))}, "
+        f"length: {option(entry.get('Length'))}, min_length: {option(entry.get('MinLength'))}, "
+        f"complete: {'true' if entry.get('Complete') else 'false'} }},"
+    )
+
+
+def header(database: dict, sha256: str, what: str) -> list:
+    lines = [
+        "// GENERATED by tools/gen_pgn_tables.py. DO NOT EDIT: change the generator or the vendored",
+        f"// database and run the generator again ({what}).",
+        "//",
+        f"// Source: the canboat database, version {database['Version']}, SHA-256 {sha256}.",
+        f"// Licence of the source repository: {database['License']}. Its notice, kept as it asks:",
+        "//",
+    ]
+    for line in database["Copyright"].strip("\n").split("\n"):
+        lines.append(("// " + line).rstrip())
+    return lines
+
+
+def render(database: dict, sha256: str) -> str:
+    entries = database["PGNs"]
+    check_fallbacks(entries)
+    rows = [e for e in entries if not e.get("Fallback")]
+    rows = sorted(rows, key=lambda e: e["PGN"])  # stable: the database's order within a number
+    lines = header(database, sha256, "SPEC-0026")
+    lines += [
+        "",
+        "use super::PgnInfo;",
+        "use super::Transmission::{Fast, Iso, Single};",
+        "",
+        "#[rustfmt::skip]",
+        f"pub(super) static ENTRIES: [PgnInfo; {len(rows)}] = [",
+    ]
+    lines += [row(e) for e in rows]
+    lines.append("];")
+    return "\n".join(lines) + "\n"
+
+
+def special(entry: dict, field: dict, key: str) -> str:
+    value = field.get(key)
+    if value is None:
+        return "None"
+    if isinstance(value, bool) or not isinstance(value, int) or not -(2**63) < value < 2**63:
+        raise GeneratorError(f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}: {key} {value!r} does not fit in 63 bits")
+    return f"Some({value})"
+
+
+def float_literal(value) -> str:
+    return repr(float(value))
+
+
+def left_out_reason(entry: dict):
+    """Why a definition cannot be read generically, or None when it can. Fails on a type never seen."""
+    fields = entry.get("Fields") or []
+    if not fields:
+        return "no fields"
+    reasons = []
+    for field in fields:
+        kind = field.get("FieldType")
+        if kind not in FIELD_KINDS and kind not in UNREADABLE_FIELD_TYPES:
+            raise GeneratorError(f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')} has the unknown type {kind!r}")
+        if kind in UNREADABLE_FIELD_TYPES:
+            reasons.append(kind)
+        if "BitLength" not in field:
+            reasons.append("no bit length")
+        if field.get("BitLengthVariable"):
+            reasons.append("variable length")
+        if field.get("Condition"):
+            reasons.append("condition")
+    first = entry.get("RepeatingFieldSet1StartField")
+    size = entry.get("RepeatingFieldSet1Size")
+    if entry.get("RepeatingFieldSet2Size"):
+        reasons.append("second repeating set")
+    elif size:
+        count = entry.get("RepeatingFieldSet1CountField")
+        if first is None or first - 1 + size != len(fields) or (count is not None and count >= first):
+            reasons.append("repeating set that is not last")
+    if not reasons:
+        return None
+    return ", ".join(sorted(set(reasons)))
+
+
+def field_row(entry: dict, field: dict, expected_offset: int) -> tuple:
+    where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
+    kind = field["FieldType"]
+    bits = field["BitLength"]
+    if not isinstance(bits, int) or bits <= 0:
+        raise GeneratorError(f"{where}: bit length {bits!r}")
+    if field.get("BitOffset") != expected_offset:
+        raise GeneratorError(f"{where}: starts at bit {field.get('BitOffset')!r}, expected {expected_offset}")
+    resolution = field.get("Resolution", 1.0)
+    if not isinstance(resolution, (int, float)) or isinstance(resolution, bool) or not (math.isfinite(resolution) and resolution > 0):
+        raise GeneratorError(f"{where}: resolution {resolution!r} is not a finite positive number")
+    match = field.get("Match")
+    if match is not None and (isinstance(match, bool) or not isinstance(match, int)):
+        raise GeneratorError(f"{where}: match {match!r} is not an integer")
+    offset = field.get("Offset", 0.0)
+    if not isinstance(offset, (int, float)) or isinstance(offset, bool) or not math.isfinite(offset):
+        raise GeneratorError(f"{where}: offset {offset!r} is not a finite number")
+    text = (
+        f"    FieldInfo {{ id: {rust_string(field.get('Id') or '')}, name: {rust_string(field.get('Name') or '')}, "
+        f"kind: {FIELD_KINDS[kind]}, bit_offset: {expected_offset}, bit_length: {bits}, "
+        f"signed: {'true' if field.get('Signed') else 'false'}, resolution: {float_literal(resolution)}, "
+        f"offset: {float_literal(offset)}, unit: {rust_string(field.get('Unit') or '')}, "
+        f"match_value: {option(match)}, "
+        + ", ".join(f"{name}: {special(entry, field, key)}" for key, name in SPECIAL_VALUES)
+        + " },"
+    )
+    return text, FIELD_KINDS[kind], bits
+
+
+def render_fields(database: dict, sha256: str) -> str:
+    entries = database["PGNs"]
+    check_fallbacks(entries)
+    rows = sorted((e for e in entries if not e.get("Fallback")), key=lambda e: e["PGN"])
+    left_out, included = [], []
+    for entry in rows:
+        reason = left_out_reason(entry)
+        if reason is None:
+            included.append(entry)
+        else:
+            left_out.append(f"//   {entry['PGN']} {entry.get('Id')}: {reason}")
+    kinds, tables, definitions = set(), [], []
+    for index, entry in enumerate(included):
+        lines, position = [], 0
+        for field in entry["Fields"]:
+            text, kind, bits = field_row(entry, field, position)
+            kinds.add(kind)
+            lines.append(text)
+            position += bits
+        length = entry.get("Length")
+        if length is not None and position > length * 8:
+            raise GeneratorError(
+                f"PGN {entry['PGN']} {entry.get('Id')}: the fields end at bit {position}, past its length of {length} bytes"
+            )
+        tables.append(f"#[rustfmt::skip]\nstatic F{index}: [FieldInfo; {len(lines)}] = [\n" + "\n".join(lines) + "\n];\n")
+        size = entry.get("RepeatingFieldSet1Size")
+        if size:
+            count = entry.get("RepeatingFieldSet1CountField")
+            repeat = (
+                f"Some(Repeat {{ start_field: {entry['RepeatingFieldSet1StartField']}, size: {size}, "
+                f"count_field: {option(count)} }})"
+            )
+        else:
+            repeat = "None"
+        definitions.append(
+            f"    Definition {{ pgn: {entry['PGN']}, id: {rust_string(entry['Id'])}, fields: &F{index}, repeat: {repeat} }},"
+        )
+    lines = header(database, sha256, "SPEC-0027")
+    lines += ["//", f"// Left out because their layout is not fixed or not readable yet (SPEC-0027, #160): {len(left_out)} definitions."]
+    lines += left_out
+    lines.append("")
+    lines.append("#[rustfmt::skip]")
+    if kinds:
+        lines.append("use super::FieldKind::{" + ", ".join(sorted(kinds)) + "};")
+    lines += ["use super::{Definition, FieldInfo, Repeat};", ""]
+    text = "\n".join(lines) + "\n" + "\n".join(tables)
+    text += f"\n#[rustfmt::skip]\npub(super) static DEFINITIONS: [Definition; {len(included)}] = [\n"
+    text += "\n".join(definitions) + ("\n" if definitions else "") + "];\n"
+    return text
+
+
+def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPUT) -> int:
+    unknown = [a for a in argv if a != "--check"]
+    if unknown:
+        print(f"unknown option {unknown[0]!r}; usage: gen_pgn_tables.py [--check]", file=sys.stderr)
+        return 2
+    check = "--check" in argv
+    if not source.is_file():
+        print(f"{source} is missing: run tools/fetch_third_party_data.py fetch canboat-pgn-database", file=sys.stderr)
+        return 1
+    data = source.read_bytes()
+    sha256 = hashlib.sha256(data).hexdigest()
+    try:
+        database = json.loads(data.decode("utf-8"))
+        outputs = [(output, render(database, sha256)), (output.with_name("fields.rs"), render_fields(database, sha256))]
+    except GeneratorError as error:
+        print(f"{source.name}: {error}", file=sys.stderr)
+        return 1
+    if check:
+        status = 0
+        for path, text in outputs:
+            current = path.read_bytes().decode("utf-8") if path.is_file() else None
+            if current != text:
+                print(f"{path} is not what the generator writes: run python3 tools/gen_pgn_tables.py", file=sys.stderr)
+                status = 1
+            else:
+                print(f"{path.name} is current.")
+        return status
+    for path, text in outputs:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        print(f"wrote {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

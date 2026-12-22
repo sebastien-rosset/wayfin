@@ -818,3 +818,64 @@ fn the_framer_counters_of_every_connection_are_summed() {
     assert_eq!(framer.garbage_bytes, 5);
     handle.stop();
 }
+
+// --- SPEC-0025 criterion 6: the framing setting -------------------------------------------------
+
+#[test]
+fn every_config_frames_nmea0183_unless_told_otherwise() {
+    use ingest::stream::frame::Framing;
+    for config in [
+        Config::tcp(),
+        Config::udp(),
+        Config::serial(BaudMode::Fixed(4800)),
+        Config::serial(BaudMode::Auto { hint: None }),
+        Config::log(),
+    ] {
+        assert_eq!(config.framing, Framing::Nmea0183);
+    }
+}
+
+#[test]
+fn with_framing_changes_the_framing_and_nothing_else() {
+    use ingest::stream::frame::Framing;
+    let plain = Config::udp();
+    let text = Config::udp().with_framing(Framing::Text);
+    assert_eq!(text.framing, Framing::Text);
+    assert_eq!(text.policy.silence_timeout, plain.policy.silence_timeout);
+    assert_eq!(text.poll, plain.poll);
+    assert_eq!(text.baud, plain.baud);
+    assert_eq!(
+        text.with_framing(Framing::Nmea0183).framing,
+        Framing::Nmea0183
+    );
+}
+
+// --- SPEC-0029 criterion 9: sentences longer than the standard -----------------------------------
+
+/// A sentence of `len` bytes with a correct checksum, and its line end.
+fn long_sentence(len: usize) -> Vec<u8> {
+    let body = "X".repeat(len - 4);
+    format!("${body}*{:02X}\r\n", ingest::nmea0183::checksum(&body)).into_bytes()
+}
+
+#[test]
+fn the_sentences_over_the_standard_length_are_counted_over_every_connection() {
+    let endpoint = Scripted::stream(vec![
+        vec![
+            Step::Bytes(long_sentence(90)),
+            Step::Bytes(long_sentence(80)),
+            Step::Eof,
+        ],
+        vec![Step::Bytes(long_sentence(81)), Step::Bytes(good(2))],
+    ]);
+    let (handle, rx) = start(endpoint, quick_config());
+    collect_until(&rx, |e| count_lines(e) >= 4);
+    let deadline = Instant::now() + PATIENCE;
+    while handle.stats().framer.lines < 4 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let framer = handle.stats().framer;
+    assert_eq!(framer.lines, 4);
+    assert_eq!(framer.over_standard, 2);
+    handle.stop();
+}
