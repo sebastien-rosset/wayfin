@@ -38,6 +38,13 @@ pub struct SatellitesInView {
     pub satellites: Vec<SatelliteInView>,
 }
 
+impl SatellitesInView {
+    /// The signal the id names on this talker's system (SPEC-0032).
+    pub fn signal(&self) -> Option<super::signal::Signal> {
+        None
+    }
+}
+
 /// All the waypoints of one RTE route.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Route {

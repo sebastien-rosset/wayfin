@@ -881,8 +881,17 @@ pub struct Gsv {
     pub satellites_in_view: Option<u8>,
     /// The satellites of this sentence (padding blocks left out).
     pub satellites: Vec<SatelliteInView>,
-    /// The signal id of NMEA 4.10 and later, as sent and not interpreted (SPEC-0016, Decision 4).
+    /// The signal id of NMEA 4.10 and later, as sent; [`Gsv::signal`] says what it means (SPEC-0016,
+    /// Decision 4; SPEC-0032).
     pub signal_id: Option<String>,
+}
+
+impl Gsv {
+    /// The signal the id names on this talker's system (SPEC-0032), or `None` when there is no id,
+    /// the talker names no system or the id is not one hexadecimal digit.
+    pub fn signal(&self) -> Option<super::signal::Signal> {
+        None
+    }
 }
 
 /// Whether an RTE lists the whole route or the part being sailed.

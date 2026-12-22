@@ -79,6 +79,7 @@ pub mod assemble;
 pub mod encode;
 pub mod message;
 pub mod parse;
+pub mod signal;
 pub mod tag;
 
 #[cfg(test)]

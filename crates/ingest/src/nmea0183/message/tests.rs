@@ -88,6 +88,25 @@ fn gsv_group_completes() {
     assert_eq!(one.satellites.len(), 1);
 }
 
+// SPEC-0032 criterion 8: an assembled group has its signal.
+#[test]
+fn an_assembled_group_has_its_signal() {
+    use crate::nmea0183::signal::Constellation;
+    let mut a = gsv_assembler();
+    let first = gsv("GBGSV,2,1,06,01,10,100,40,02,20,200,41,03,30,300,42,04,40,040,43,B");
+    let second = gsv("GBGSV,2,2,06,05,50,050,44,06,60,060,45,B");
+    assert_eq!(a.push(ms(0), first), Assembled::Pending);
+    let all = complete(a.push(ms(10), second));
+    let signal = all.signal().expect("the group has a signal");
+    assert_eq!(signal.constellation, Constellation::Beidou);
+    assert_eq!(signal.id, 11);
+    assert_eq!(signal.name, Some("B2I"));
+    assert_eq!(all.signal_id.as_deref(), Some("B"));
+
+    let none = complete(gsv_assembler().push(ms(0), gsv("GPGSV,1,1,01,07,10,20,30")));
+    assert_eq!(none.signal(), None);
+}
+
 // --- Criterion 7 ------------------------------------------------------------------------------
 
 #[test]
