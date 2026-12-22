@@ -49,9 +49,9 @@ impl CanId {
             }
             pgn & 0xFF
         };
-        let group = pgn & 0x3FF00 | low;
+        let group = (pgn & 0x3FF00) + low;
         Some(Self(
-            u32::from(priority) << 26 | group << 8 | u32::from(source),
+            (u32::from(priority) << 26) + (group << 8) + u32::from(source),
         ))
     }
 
