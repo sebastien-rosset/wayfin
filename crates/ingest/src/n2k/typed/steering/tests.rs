@@ -170,9 +170,9 @@ fn each_pgn_gives_its_own_variant() {
         typed(DIRECTION, &[0; 14]),
         Some(Typed::DirectionData(_))
     ));
-    // The neighbours are not in the table.
+    // The neighbours are not in the table. (129285 is typed since SPEC-0044.)
     for pgn in [
-        127244, 127246, 127494, 128274, 128276, 129282, 129285, 130576, 130578,
+        127244, 127246, 127494, 128274, 128276, 129282, 130576, 130578,
     ] {
         assert_eq!(typed(pgn, &[0; 34]), None, "{pgn}");
     }

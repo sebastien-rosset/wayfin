@@ -265,7 +265,7 @@ pub struct DirectionData {
 }
 
 /// A yes-no lookup: `Some(true)` for yes, `Some(false)` for no, else absent.
-fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
+pub(super) fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
     match code(d, id) {
         Some(0) => Some(false),
         Some(1) => Some(true),
