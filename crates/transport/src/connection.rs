@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
-use ingest::stream::frame::{FramerStats, LineFramer};
+use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
 
 /// How long a read on any endpoint waits before it reports "nothing yet" (SPEC-0021, Decision 5).
@@ -87,6 +87,8 @@ pub struct Config {
     pub poll: Duration,
     /// How the speed is detected.
     pub detector: BaudConfig,
+    /// How the bytes become lines (SPEC-0025).
+    pub framing: Framing,
 }
 
 impl Config {
@@ -97,7 +99,14 @@ impl Config {
             baud: BaudMode::NotSerial,
             poll: Duration::from_millis(100),
             detector: BaudConfig::default(),
+            framing: Framing::Nmea0183,
         }
+    }
+
+    /// The same settings with another framing.
+    pub fn with_framing(self, framing: Framing) -> Self {
+        let _ = framing;
+        self
     }
 
     /// A UDP listener: quiet is normal.

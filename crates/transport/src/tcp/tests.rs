@@ -4,6 +4,8 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
+use ingest::stream::frame::Framing;
+
 use super::*;
 use crate::connection::{Event, Reason, State, spawn};
 use crate::testkit::*;
@@ -179,4 +181,85 @@ fn data_keeps_a_connection_from_being_silent() {
 #[test]
 fn the_connect_timeout_is_three_seconds() {
     assert_eq!(CONNECT_TIMEOUT, Duration::from_secs(3));
+}
+
+// --- SPEC-0025 criteria 7 and 8: text framing --------------------------------------------------
+
+const RAW_A: &str = "17:33:21.108 R 19F51323 01 02";
+const RAW_B: &str = "17:33:21.118 R 15F80103 01 02 03 04 05 06 07 FF";
+const ACTISENSE: &str = "A173321.107 23FF7 1F513 012F3070002F30709F";
+
+fn text_config() -> crate::connection::Config {
+    quick_config().with_framing(Framing::Text)
+}
+
+#[test]
+fn text_lines_arrive_whole_and_in_order_whatever_the_pieces() {
+    let (listener, address) = server();
+    let (tx, rx) = channel(64);
+    let handle = spawn(4, Tcp::new(address), text_config(), Instant::now(), tx).unwrap();
+    let mut peer = accept(&listener);
+    peer.write_all(format!("{RAW_A}\r\n{}", &RAW_B[..9]).as_bytes())
+        .unwrap();
+    peer.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    peer.write_all(format!("{}\r\n{ACTISENSE}\n", &RAW_B[9..]).as_bytes())
+        .unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 3);
+    assert_eq!(
+        lines(&events),
+        vec![
+            RAW_A.as_bytes().to_vec(),
+            RAW_B.as_bytes().to_vec(),
+            ACTISENSE.as_bytes().to_vec()
+        ]
+    );
+    assert_eq!(states(&events), vec![State::Connecting, State::Connected]);
+    handle.stop();
+}
+
+#[test]
+fn the_default_framing_gives_no_line_for_the_same_bytes() {
+    let (listener, address) = server();
+    let (tx, rx) = channel(64);
+    let handle = spawn(4, Tcp::new(address), quick_config(), Instant::now(), tx).unwrap();
+    let mut peer = accept(&listener);
+    peer.write_all(format!("{RAW_A}\r\n{ACTISENSE}\r\n").as_bytes())
+        .unwrap();
+    peer.write_all(&good(9)).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(lines(&events), vec![sentence(9).into_bytes()]);
+    handle.stop();
+}
+
+#[test]
+fn the_framing_holds_after_a_reconnection() {
+    let (listener, address) = server();
+    let (tx, rx) = channel(64);
+    let handle = spawn(4, Tcp::new(address), text_config(), Instant::now(), tx).unwrap();
+    let mut peer = accept(&listener);
+    peer.write_all(format!("{RAW_A}\n").as_bytes()).unwrap();
+    let _ = collect_until(&rx, |e| count_lines(e) >= 1);
+    drop(peer);
+    let mut peer = accept(&listener);
+    peer.write_all(format!("{RAW_B}\n").as_bytes()).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(lines(&events), vec![RAW_B.as_bytes().to_vec()]);
+    handle.stop();
+}
+
+#[test]
+fn the_stats_count_text_lines_and_overflows() {
+    let (listener, address) = server();
+    let (tx, rx) = channel(64);
+    let handle = spawn(4, Tcp::new(address), text_config(), Instant::now(), tx).unwrap();
+    let mut peer = accept(&listener);
+    peer.write_all(format!("{}\n{RAW_A}\n", "x".repeat(2000)).as_bytes())
+        .unwrap();
+    let _ = collect_until(&rx, |e| count_lines(e) >= 1);
+    let stats = handle.stats();
+    assert_eq!(stats.lines, 1);
+    assert_eq!(stats.framer.overflowed, 1);
+    assert_eq!(stats.framer.garbage_bytes, 0);
+    handle.stop();
 }
