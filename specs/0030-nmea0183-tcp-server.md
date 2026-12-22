@@ -72,7 +72,8 @@ address on a line (#149), and any output. A server connection is **input only**.
 - `TcpServer::stats()`: `accepted`, `refused_not_allowed`, `refused_full`.
 - `transport::connection`: an `open` that answers `WouldBlock` is "nothing yet" (criterion 13), so a free
   place waits for its peer without a `Disconnected` event and without the back-off (up to 30 s) that a failed
-  open of a client costs. This is the one change to SPEC-0021's loop.
+  open of a client costs. This is the one change to SPEC-0021's loop; its pure part is one transition of
+  `ingest::stream::Link` (`not_ready`: from "opening" back to "due now", no failure counted).
 
 Safety: the data is untrusted input like any other. The allowlist keeps accidental and remote senders out;
 it does not make a sender on an allowed address trustworthy (Decision 1).
@@ -129,7 +130,7 @@ If the maintainer does not answer, merging accepts these entries as written.
 | 10 | `transport::tcp::server::tests::stop_ends_every_thread` | unit |
 | 11 | `transport::tcp::server::tests::allowlist_text_errors_name_the_entry`, fuzz target `allowlist_parse` | unit, fuzz |
 | 12 | `transport::tcp::server::tests::refused_connections_do_not_delay_an_allowed_one` | unit |
-| 13 | `transport::connection::tests::an_open_that_would_block_is_waited_for_without_a_failure` | unit |
+| 13 | `transport::connection::tests::an_open_that_would_block_is_waited_for_without_a_failure`, `transport::connection::tests::a_stop_ends_a_connection_that_is_waiting_for_a_peer`, `ingest::stream::link::tests::nothing_to_open_yet_is_not_a_failure`, `ingest::stream::link::tests::not_ready_only_applies_while_opening` | unit |
 
 ## Out of scope
 
