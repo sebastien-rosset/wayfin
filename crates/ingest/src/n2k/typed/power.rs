@@ -3,7 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::Decoded;
+use super::environment::bounded;
+use super::{Decoded, code, number};
 
 /// A warning of the first engine status word (the database's `ENGINE_STATUS_1`); the number is the bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,13 +117,16 @@ impl EngineStatus1 {
     }
 
     /// Whether the warning's bit is set.
-    pub fn contains(self, _warning: EngineWarning) -> bool {
-        false
+    pub fn contains(self, warning: EngineWarning) -> bool {
+        (self.0 >> (warning as u8)) & 1 == 1
     }
 
     /// The warnings whose bits are set, in bit order.
     pub fn flags(self) -> Vec<EngineWarning> {
-        Vec::new()
+        EngineWarning::ALL
+            .into_iter()
+            .filter(|w| self.contains(*w))
+            .collect()
     }
 }
 
@@ -133,13 +137,16 @@ impl EngineStatus2 {
     }
 
     /// Whether the condition's bit is set.
-    pub fn contains(self, _condition: EngineCondition) -> bool {
-        false
+    pub fn contains(self, condition: EngineCondition) -> bool {
+        (self.0 >> (condition as u8)) & 1 == 1
     }
 
     /// The conditions whose bits are set, in bit order.
     pub fn flags(self) -> Vec<EngineCondition> {
-        Vec::new()
+        EngineCondition::ALL
+            .into_iter()
+            .filter(|c| self.contains(*c))
+            .collect()
     }
 }
 
@@ -177,15 +184,30 @@ pub enum DcType {
 
 impl FluidType {
     /// The type of a code of the database; `None` for a code that is not in the table.
-    pub fn from_code(_code: u64) -> Option<Self> {
-        None
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Fuel,
+            1 => Self::FreshWater,
+            2 => Self::GrayWater,
+            3 => Self::LiveWell,
+            4 => Self::Oil,
+            5 => Self::BlackWater,
+            _ => return None,
+        })
     }
 }
 
 impl DcType {
     /// The type of a code of the database; `None` for a code that is not in the table.
-    pub fn from_code(_code: u64) -> Option<Self> {
-        None
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Battery,
+            1 => Self::Alternator,
+            2 => Self::Convertor,
+            3 => Self::SolarCell,
+            4 => Self::WindGenerator,
+            _ => return None,
+        })
     }
 }
 
@@ -278,60 +300,73 @@ pub struct Battery {
     pub temperature: Option<f64>,
 }
 
-pub(super) fn engine_rapid(_d: &Decoded<'_>) -> EngineRapid {
+/// A field's quantity or code as a byte: an instance is a quantity in some PGNs and a lookup in others.
+fn instance(d: &Decoded<'_>) -> Option<u8> {
+    number(d, "instance")
+        .map(|n| n as u64)
+        .or_else(|| code(d, "instance"))
+        .and_then(|n| u8::try_from(n).ok())
+}
+
+/// A status word: its 16 bits as sent, absent when the bits are not all in the message.
+fn status(d: &Decoded<'_>, id: &str) -> Option<u16> {
+    code(d, id).and_then(|bits| u16::try_from(bits).ok())
+}
+
+pub(super) fn engine_rapid(d: &Decoded<'_>) -> EngineRapid {
     EngineRapid {
-        instance: None,
-        speed: None,
-        boost_pressure: None,
-        tilt_trim: None,
+        instance: instance(d),
+        speed: number(d, "speed"),
+        boost_pressure: number(d, "boostPressure"),
+        tilt_trim: bounded(number(d, "tiltTrim"), -1.0, 1.0),
     }
 }
 
-pub(super) fn engine_dynamic(_d: &Decoded<'_>) -> EngineDynamic {
+pub(super) fn engine_dynamic(d: &Decoded<'_>) -> EngineDynamic {
     EngineDynamic {
-        instance: None,
-        oil_pressure: None,
-        oil_temperature: None,
-        temperature: None,
-        alternator_potential: None,
-        fuel_rate: None,
-        total_hours: None,
-        coolant_pressure: None,
-        fuel_pressure: None,
-        status1: None,
-        status2: None,
-        load: None,
-        torque: None,
+        instance: instance(d),
+        oil_pressure: number(d, "oilPressure"),
+        oil_temperature: number(d, "oilTemperature"),
+        temperature: number(d, "temperature"),
+        alternator_potential: number(d, "alternatorPotential"),
+        fuel_rate: number(d, "fuelRate"),
+        total_hours: number(d, "totalEngineHours"),
+        coolant_pressure: number(d, "coolantPressure"),
+        fuel_pressure: number(d, "fuelPressure"),
+        status1: status(d, "discreteStatus1").map(EngineStatus1),
+        status2: status(d, "discreteStatus2").map(EngineStatus2),
+        load: bounded(number(d, "engineLoad"), 0.0, 1.0),
+        torque: bounded(number(d, "engineTorque"), -1.0, 1.0),
     }
 }
 
-pub(super) fn fluid_level(_d: &Decoded<'_>) -> FluidLevel {
+pub(super) fn fluid_level(d: &Decoded<'_>) -> FluidLevel {
     FluidLevel {
-        instance: None,
-        fluid: None,
-        level: None,
-        capacity: None,
+        instance: instance(d),
+        fluid: code(d, "type").and_then(FluidType::from_code),
+        level: bounded(number(d, "level"), 0.0, 1.0),
+        capacity: number(d, "capacity"),
     }
 }
 
-pub(super) fn dc_status(_d: &Decoded<'_>) -> DcStatus {
+pub(super) fn dc_status(d: &Decoded<'_>) -> DcStatus {
     DcStatus {
-        instance: None,
-        dc_type: None,
-        state_of_charge: None,
-        state_of_health: None,
-        time_remaining: None,
-        ripple_voltage: None,
-        remaining_capacity: None,
+        instance: instance(d),
+        dc_type: code(d, "dcType").and_then(DcType::from_code),
+        state_of_charge: bounded(number(d, "stateOfCharge"), 0.0, 1.0),
+        state_of_health: bounded(number(d, "stateOfHealth"), 0.0, 1.0),
+        time_remaining: number(d, "timeRemaining"),
+        ripple_voltage: number(d, "rippleVoltage"),
+        remaining_capacity: number(d, "remainingCapacity"),
     }
 }
 
-pub(super) fn battery(_d: &Decoded<'_>) -> Battery {
+pub(super) fn battery(d: &Decoded<'_>) -> Battery {
     Battery {
-        instance: None,
-        voltage: None,
-        current: None,
-        temperature: None,
+        instance: instance(d),
+        voltage: number(d, "voltage"),
+        current: number(d, "current"),
+        temperature: number(d, "temperature"),
     }
 }
 

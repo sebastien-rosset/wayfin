@@ -57,14 +57,21 @@ fn length(pgn: u32) -> usize {
     }
 }
 
-fn out_of_range(payload: &mut [u8], pgn: u32, id: &str) {
-    let raw = info(pgn, id).out_of_range.expect("an out-of-range value");
-    code(payload, pgn, id, raw as u64);
-}
-
-fn reserved(payload: &mut [u8], pgn: u32, id: &str) {
-    let raw = info(pgn, id).reserved.expect("a reserved value");
-    code(payload, pgn, id, raw as u64);
+/// Sets a field to the raw value the database gives for `what`; `false` when it gives none for the field.
+fn special(payload: &mut [u8], pgn: u32, id: &str, what: &str) -> bool {
+    let f = info(pgn, id);
+    let raw = match what {
+        "unknown" => f.unknown,
+        "out of range" => f.out_of_range,
+        _ => f.reserved,
+    };
+    match raw {
+        Some(raw) => {
+            code(payload, pgn, id, raw as u64);
+            true
+        }
+        None => false,
+    }
 }
 
 // ---- criterion 1
@@ -587,13 +594,13 @@ fn unknown_out_of_range_and_reserved_quantities_are_absent() {
             base.iter().all(|(_, v)| v.is_some()),
             "{pgn}: the filled payload has every quantity: {base:?}"
         );
-        for (what, apply) in [
-            ("unknown", unknown as fn(&mut [u8], u32, &str)),
-            ("out of range", out_of_range),
-            ("reserved", reserved),
-        ] {
+        let mut tried = 0;
+        for what in ["unknown", "out of range", "reserved"] {
             let mut p = filled(pgn);
-            apply(&mut p, pgn, id);
+            if !special(&mut p, pgn, id, what) {
+                continue;
+            }
+            tried += 1;
             for ((name, value), (_, was)) in read(pgn, &p).iter().zip(&base) {
                 if *name == id {
                     assert_eq!(*value, None, "{pgn} {id} {what}");
@@ -605,6 +612,7 @@ fn unknown_out_of_range_and_reserved_quantities_are_absent() {
                 }
             }
         }
+        assert!(tried >= 1, "{pgn} {id} has no special value to test");
     }
 }
 
