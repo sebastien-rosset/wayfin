@@ -92,6 +92,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    crew can read. Recommendation: accept. Cost if wrong: one comparison.
 6. **The 70 definitions in one pull request.** One decoder change, one generated table; splitting would split
    the same code. Cost if wrong: none a reviewer cannot see.
+7. **`Pa/hr` is converted to `Pa/s`.** The 70 definitions bring one unit the table did not know (130324
+   `pressureTendencyRate`). Alternative: leave it unconverted and relax the rule that every unit of the table is
+   known to `to_si`. Trade-off: that rule keeps SI inside the engine; relaxing it lets the next odd unit through
+   unnoticed. Recommendation: convert (one table line). Cost if wrong: that line.
 
 ## Design
 

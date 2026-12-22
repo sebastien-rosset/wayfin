@@ -208,8 +208,8 @@ fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Deco
             .and_then(|order| definition.fields.get(usize::from(order).checked_sub(1)?))
             .and_then(|counter| fields.iter().find(|f| core::ptr::eq(f.info, counter)))
             .and_then(|f| match f.value {
-                Value::Number(n) if n >= 0.0 => Some(n as usize),
-                Value::Code(n) => usize::try_from(n).ok(),
+                // Every count field of the table is a plain number (SPEC-0042 criterion 2).
+                Value::Number(n) => Some(n as usize),
                 _ => None,
             });
         for repetition in 0..counted.unwrap_or(MAX_REPEATS).min(MAX_REPEATS) {
