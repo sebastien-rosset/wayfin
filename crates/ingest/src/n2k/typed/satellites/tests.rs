@@ -483,3 +483,15 @@ fn nothing_panics_on_any_length_of_any_number() {
         }
     }
 }
+
+#[test]
+fn a_rounding_error_at_a_quarter_turn_is_pulled_back_to_the_limit() {
+    // The slack is far below one step of any field that uses it.
+    let up = quarter_turn(Some(PI / 2.0 + 1e-13)).unwrap().radians();
+    let down = quarter_turn(Some(-PI / 2.0 - 1e-13)).unwrap().radians();
+    assert_eq!(up, PI / 2.0);
+    assert_eq!(down, -PI / 2.0);
+    assert_eq!(quarter_turn(Some(PI / 2.0 + 1e-9)), None);
+    assert_eq!(quarter_turn(Some(-PI / 2.0 - 1e-9)), None);
+    assert_eq!(quarter_turn(None), None);
+}
