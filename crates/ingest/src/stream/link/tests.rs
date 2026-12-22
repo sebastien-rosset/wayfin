@@ -350,7 +350,7 @@ fn without_a_timeout_silence_is_never_a_reason() {
 fn events_in_the_wrong_state_are_harmless() {
     let mut link = Link::new(plain());
     // Data, a loss, an open and a failed open before the caller was told to open: nothing changes.
-    let before = link.state.clone();
+    let before = link.state;
     link.data(secs(1));
     link.lost(secs(2), 0);
     link.opened(secs(3));
