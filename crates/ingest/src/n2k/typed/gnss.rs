@@ -302,7 +302,7 @@ pub(super) fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -
 }
 
 /// The value of a field of one repetition of a repeating set.
-fn at<'a>(d: &'a Decoded<'_>, id: &str, repetition: usize) -> Option<&'a Value<'a>> {
+pub(super) fn at<'a>(d: &'a Decoded<'_>, id: &str, repetition: usize) -> Option<&'a Value<'a>> {
     d.fields
         .iter()
         .find(|f| f.info.id == id && f.repetition == repetition)

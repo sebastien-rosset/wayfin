@@ -12,6 +12,7 @@ use super::pgn::{Decoded, Value, decode};
 mod environment;
 mod gnss;
 mod power;
+mod satellites;
 mod steering;
 
 pub use environment::{
@@ -25,6 +26,9 @@ pub use gnss::{
 pub use power::{
     Battery, DcStatus, DcType, EngineCondition, EngineDynamic, EngineRapid, EngineStatus1,
     EngineStatus2, EngineWarning, FluidLevel, FluidType,
+};
+pub use satellites::{
+    Datum, GnssSystem, RangeResidualMode, Satellite, SatelliteStatus, SatellitesInView,
 };
 pub use steering::{
     BearingMode, CrossTrackError, DataMode, DirectionData, DistanceLog, Gear, NavigationData,
@@ -224,15 +228,19 @@ pub enum Typed {
     NavigationData(NavigationData),
     /// PGN 130577.
     DirectionData(DirectionData),
+    /// PGN 129540.
+    SatellitesInView(SatellitesInView),
+    /// PGN 129044.
+    Datum(Datum),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037 and SPEC-0038 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038 and SPEC-0039 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
-        | 129284 | 130577 => decode(pgn, payload)?,
+        | 129284 | 130577 | 129540 | 129044 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -274,6 +282,8 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129283 => Typed::CrossTrackError(steering::cross_track_error(&d)),
         129284 => Typed::NavigationData(steering::navigation_data(&d)),
         130577 => Typed::DirectionData(steering::direction_data(&d)),
+        129540 => Typed::SatellitesInView(satellites::satellites_in_view(&d)),
+        129044 => Typed::Datum(satellites::datum(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
