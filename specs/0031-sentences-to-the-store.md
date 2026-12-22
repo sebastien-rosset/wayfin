@@ -38,7 +38,9 @@ a path), a `SourceId` and a `Report`. Time is not here: the caller applies the e
 
 ## The table
 
-Units are SI already (the decoders convert, SPEC-0005 to SPEC-0012), so no row converts anything. Paths are the
+Units are SI already (the decoders convert, SPEC-0005 to SPEC-0012), so no row converts a unit; the two MWV
+angle rows change the range of the angle and the HDG heading row adds the deviation (see "Wind angle" and
+"Compass" in the rules). Paths are the
 names of the Signal K specification (see Sources). `Rank` orders the sources of one path when several
 sentences carry it: 1 is preferred.
 
@@ -82,7 +84,7 @@ sentences carry it: 1 is preferred.
 | HDT | heading | `navigation.headingTrue` | 2 s | 2 |
 | VHW | true heading | `navigation.headingTrue` | 2 s | 3 |
 | HDM | heading | `navigation.headingMagnetic` | 2 s | 1 |
-| HDG | heading | `navigation.headingMagnetic` | 2 s | 2 |
+| HDG | heading, corrected for deviation | `navigation.headingMagnetic` | 2 s | 2 |
 | VHW | magnetic heading | `navigation.headingMagnetic` | 2 s | 3 |
 | HDG | deviation | `navigation.magneticDeviation` | 2 s | 1 |
 | ROT | rate of turn | `navigation.rateOfTurn` | 2 s | 1 |
@@ -150,15 +152,32 @@ sentences carry it: 1 is preferred.
   `NoValidData` if any mode is `E`, `M`, `S` or not a defined letter, or if none is `A`, `D`, `F`, `P` or
   `R`; a mode of `N` for one system (not used) does not matter if another is live. A THS follows the same
   rule with its heading mode. This is the answer to #108 (Decision 2).
+- **GGA quality.** A GGA has a fix quality instead of a mode. Its position and altitude are `NoValidData` unless the quality
+  is 1, 2, 4 or 5 (GPS, differential, RTK fixed, RTK float): 0 is no fix, 6, 7 and 8 are estimated, manual and
+  simulated (Decision 2), and an empty or any other number is not known to be live. The other GGA rows
+  are not changed by it (Decision 8).
 - **Absent field.** A field that is absent (`None`) in a valid sentence gives no entry: the earlier value ages
   and goes stale. It never gives zero.
+- **Altitude.** The antenna altitude of a GGA or a GNS is part of the same fix as the position and is
+  `NoValidData` whenever the position is (Decision 13).
+- **GSA fix mode.** The dilution of a GSA is `NoValidData` unless its fix mode is 2 or 3.
+- **Compass.** The first field of an HDG is the reading of the compass; `headingMagnetic` is that reading plus the
+  deviation (east positive), in [0, 2 pi). Without a deviation it is the reading as sent (Decision 12).
+- **Not live comes before absent.** A position that is empty in a sentence whose mode or quality is not live
+  gives `NoValidData`, not "no entry": a receiver that loses its fix sends empty fields, and it must fail over at
+  once, not after the timeout.
+- **Wind angle.** `angleApparent` and `angleTrueWater` are in (-pi, pi], negative to port, as Signal K defines
+  them. VWR and VWT decode to that; an MWV decodes to [0, 2 pi), so its angle rows bring it to the same range
+  (Decision 10).
 - **Wind reference.** An MWV with reference `R` fills the apparent paths and one with `T` the true paths;
   without a reference, nothing (the angle means nothing without it).
 - **Staleness.** The timeout of a path is the one of its rows (the table); `store_config` sets it. The default
   of the store (5 s) applies to a path without a row.
 - **Priority.** `store_config` gives each path a priority list from the ranks of the rows, for the origins it
-  is given: all the sources of rank 1 (one for each origin), then rank 2, and so on. A source not in the list
-  is kept as the lowest (SPEC-0006).
+  is given: all the sources of rank 1 (one for each origin, in the order given), then rank 2, and so on. The
+  talker is not known before a sentence arrives, so each place of the list is a pattern that
+  stands for any talker (SPEC-0006, criterion 19; Decision 9). A source on a connection that was not given is
+  kept as a reading and never selected (SPEC-0006, criterion 12).
 
 ## Acceptance criteria
 
@@ -173,10 +192,12 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
 3. **Given** a void RMC, VTG, GLL, GNS, THS, MWV or ROT, **then** every row of
    that sentence gives `NoValidData` and no row gives a value.
 4. **Given** a mode letter of `N`, `E`, `M`, `S` or an unknown letter on a GLL, RMC, VTG or THS, **then** its
-   position, speed and course rows give `NoValidData`; for `A`, `D`, `F`, `P` and `R` they give the values.
-5. **Given** a GNS with the modes `AN`, `DA`, `AS`, `EN`, `NN`, **then** its position gives a value, a value,
+   position, speed and course rows give `NoValidData`; for `A`, `D`, `F`, `P` and `R` they give the values. For a
+   THS only `A` gives the value: the other letters are not heading modes and the decoder voids them (SPEC-0007).
+5. **Given** a GNS with the modes `AN`, `DA`, `AS`, `EN`, `NN`, **then** its position and altitude give a value, a value,
    `NoValidData`, `NoValidData` and `NoValidData` respectively; the other GNS rows (satellites, HDOP,
-   altitude...) are not changed by the mode.
+   geoid separation...) are not changed by the mode, except that a GNS with no live system (`NN`) is void, so criterion 3
+   applies to all its rows.
 6. **Given** a field that is absent in a valid sentence, **then** there is no entry for its path, and an
    entry exists for each other row.
 7. **Given** an MWV with reference `R`, then with `T`, then without one, **then** the entries are on the
@@ -195,10 +216,23 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
 12. **Given** the rows of one sentence type, **then** the mapping is data: adding a row is a line in `ROWS`
     and a test case, with no new branch in `entries` (checked by the tests of criterion 2 running over
     `ROWS` itself).
+13. **Given** a GGA with a position and a quality of 1, 2, 4 or 5, **then** its position and altitude give a value; with 0, 6,
+    7, 8, another number or none, `NoValidData`. Its other rows are the same for every quality.
+14. **Given** a store built from `store_config`, **then** a sentence from any talker on a given connection
+    (`GPRMC`, `GNRMC`, `IIRMC`) can be selected with the rank of its type; two talkers of one type on one
+    connection are taken in order of first arrival; the first connection given is preferred to the
+    second at the same rank; and a sentence on a connection that was not given is never selected.
+15. **Given** an MWV with an angle of 315 degrees, **then** its angle entry is -45 degrees in radians, equal to the one of
+    a VWR of 45 degrees to port; 180 degrees stays pi, and 0 stays 0. The same holds for the reference `T` and a VWT.
+16. **Given** a GGA, GLL or GNS whose position is empty and whose quality or mode is not live, **then** the
+    position gives `NoValidData`.
+17. **Given** an HDG of 98.3 degrees with a deviation of 10 degrees east, **then** `headingMagnetic` is 108.3 degrees; 88.3
+    with 10 degrees west; 98.3 with no deviation; and the result stays in [0, 360) across north.
+18. **Given** a GSA with a fix mode of 1 or none, **then** its dilution gives `NoValidData`, whatever the field says.
 
 ## Design
 
-`Row { sentence: Type, path: &'static str, timeout: Duration, rank: u8, read: fn(&Sentence) -> Read }`, with
+`Row { sentence: &'static str, field: &'static str, path: &'static str, timeout: Duration, rank: u8, read: fn(&Sentence) -> Read }`, with
 `Read::Absent`, `Read::Value(Value)` and `Read::NotLive` (void or mode). The `read` function of a row is a
 short function that names the field (`|s| rmc_speed(s)`); the modes and voids are decided once in a
 helper, not in each row. `entries` runs the rows of the sentence's type. `store_config` builds a
@@ -266,6 +300,47 @@ Ordered by cost of changing later.
    have to know sentences. Alternative: a new crate for the mapping. Trade-off: a crate for one module costs
    a manifest and a place in the dependency rules for no gain. Recommendation: `ingest::mapping`. Cost if
    wrong: moving a module.
+8. **A GGA position is live only for the qualities 1, 2, 4 and 5** (added while implementing). The first
+   version of this spec had no rule for GGA, the preferred source of the position, so a simulator that sends
+   quality 8 would have been shown as a live fix. Alternative: void only 0, 6, 7 and 8 and accept unknown
+   numbers. Trade-off: some receivers send 3 (PPS) or 9 for a live fix; with the strict rule their GGA
+   position is not used and the store takes the one of RMC, GNS or GLL. Recommendation: strict, the same as
+   an undefined mode letter. Cost if wrong: one number added to one function. **What this does not do:** each
+   sentence is judged alone, so a simulator that marks its GGA as simulated and also sends an RMC or a GLL with
+   no mode field (before NMEA 2.3) still gets its position selected from those. Tracked in #174.
+9. **Priorities are patterns, not names** (added while implementing). The store never selects a source that is
+   not in a path's list (SPEC-0006, criterion 12; the first version of this spec said it is kept as the
+   lowest), and `store_config` cannot list `GPRMC`, `GNRMC`, `IIRMC` and so on, because the talker is known only when
+   a sentence arrives. Alternatives: leave the talker out of the source's name (then two receivers behind one
+   multiplexer become one source and the position jumps between them); or give the store the list again
+   for each new talker (the store would need to change its settings while running). Recommendation: a pattern with
+   any talker, a small addition to the store. Cost if wrong: one enum in `navcore`; no stored name
+   changes.
+10. **One range for the wind angle, in the mapping** (added while implementing). The decoders give the MWV angle in
+    [0, 2 pi) and the VWR and VWT angles in (-pi, pi], and the first version of this spec put both on one path: a
+    wind from 45 degrees to port would read 5.50 from one sentence and -0.79 from the other and jump on a failover.
+    Alternatives: change the MWV decoder (SPEC-0009, and its encoder and tests), or let every reader accept
+    both. Recommendation: here, in two rows. Cost if wrong: one function.
+11. **`store_config` with no origins sets the timeouts only.** The store takes an empty priority list as "no list",
+    so any source can be selected, in order of arrival. Alternative: select nothing. Trade-off: nothing is
+    connected without an origin, so this matters only to a caller that forgets to pass them; data in
+    order of arrival is what the store does without any settings. Recommendation: as is, documented on the function.
+12. **The HDG heading is corrected for deviation** (a correction of the first version of this table, found in
+    review). HDG sends the compass reading; Signal K defines `headingMagnetic` as `headingCompass` adjusted for
+    `magneticDeviation`. The first version put the raw reading there, wrong by the deviation. Alternative: map it to
+    `headingCompass` and let a later step add the deviation (#128); then a boat whose only heading is an HDG has
+    no `headingMagnetic` until that exists. A missing deviation counts as zero, because compensated electronic
+    compasses leave it empty. Recommendation: correct it here. Cost if wrong: one function.
+13. **The altitude follows the position.** The first version let every other field of a GGA or GNS through whatever
+    the mode, so a simulated altitude was stored as live. Alternative: void every row, satellites and HDOP too.
+    Trade-off: a count of satellites and an HDOP are useful while there is no fix (they say why), and the geoid
+    separation is a model's constant; the altitude is measured by the fix. Recommendation: the altitude only. Cost
+    if wrong: `if_live` on three more rows.
+14. **The navigation status (safe, caution, unsafe) of RMC and GNS does not void anything.** SPEC-0008 left it to the
+    store. Many receivers send `V` always, meaning they do not provide it (my understanding, not sourced), so
+    voiding on it would lose good positions; `C` and `U` ask for a caution, not for hiding the position. Alternative:
+    void on `U`. Recommendation: keep the position; storing the status is #172, a caution from it is #127. Cost if
+    wrong: an unsafe position shown without a warning until then.
 
 If the maintainer does not answer, merging accepts these entries as written.
 
@@ -285,6 +360,12 @@ If the maintainer does not answer, merging accepts these entries as written.
 | 10 | `ingest::mapping::tests::the_store_config_has_the_timeouts_of_the_table` | unit |
 | 11 | `ingest::mapping::tests::no_sentence_makes_entries_panic` | property |
 | 12 | `ingest::mapping::tests::every_row_is_covered_by_a_test_case` | unit |
+| 13 | `ingest::mapping::tests::a_gga_quality_that_is_not_live_gives_no_valid_position` | table-driven |
+| 14 | `ingest::mapping::tests::any_talker_is_selected_by_the_rank_of_its_type` | integration, with the store |
+| 15 | `ingest::mapping::tests::a_wind_angle_has_one_range_whatever_the_sentence` | table-driven |
+| 16 | `ingest::mapping::tests::an_empty_position_that_is_not_live_gives_no_valid_data` | table-driven |
+| 17 | `ingest::mapping::tests::an_hdg_heading_is_corrected_for_deviation` | table-driven |
+| 18 | `ingest::mapping::tests::a_gsa_without_a_fix_gives_no_valid_dilution` | table-driven |
 
 ## Out of scope
 
@@ -295,6 +376,10 @@ If the maintainer does not answer, merging accepts these entries as written.
 - Estimated, manual and simulated data as such, not as "no data", and keeping `E`, `M`, `S` in RMC and VTG: #174.
 - The NMEA 2000 typed decoders (SPEC-0028 and the groups to come) fill the same paths: one mapping spec each,
   with #81. AIS fills other vessels: its own mapping.
+- A void MWV voids the apparent and the true paths, because the decoder does not keep its reference; an instrument
+  that alternates a valid `R` and a void `T` would blink. An RSA whose status turns to `V` looks
+  like an empty field, so the old rudder angle stays until its timeout (2 s). Both need the decoders to keep
+  more, and are to be done before #149: #202.
 - Building the connections and the engine that applies the entries: #149. Plausibility checks: #120.
 
 ## Sources

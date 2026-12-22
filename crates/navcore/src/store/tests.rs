@@ -855,3 +855,110 @@ fn clocks() {
     let system = SystemClock::new();
     assert!(system.now() <= system.now());
 }
+
+// --- Criterion 19: priority by pattern ------------------------------------------------------------
+
+fn between(prefix: &str, suffix: &str) -> SourcePattern {
+    SourcePattern::Between {
+        prefix: Arc::from(prefix),
+        suffix: Arc::from(suffix),
+    }
+}
+
+fn exact(name: &str) -> SourcePattern {
+    SourcePattern::Exact(source(name))
+}
+
+/// A store whose key has these patterns in that priority order, after these sources (in order of
+/// arrival) each reported a value at 0 s.
+fn store_with_patterns(patterns: Vec<SourcePattern>, arrivals: &[&str]) -> Store {
+    let path = PathConfig::new(Duration::from_secs(5))
+        .expect("a timeout")
+        .with_pattern_priority(patterns);
+    let mut store = Store::new(Config::new().with_path(sog(), path));
+    for name in arrivals {
+        store.apply(secs(0), &sog(), &source(name), number(1.0));
+    }
+    store.tick(secs(0));
+    store
+}
+
+#[test]
+fn a_pattern_matches_its_sources_only() {
+    for (pattern, name, expected) in [
+        (between("n:gps1:", "RMC"), "n:gps1:GPRMC", true),
+        (between("n:gps1:", "RMC"), "n:gps1:GNRMC", true),
+        (between("n:gps1:", "RMC"), "n:gps1:\u{e9}RMC", true),
+        // Another end, another start, or something around it.
+        (between("n:gps1:", "RMC"), "n:gps1:GPGLL", false),
+        (between("n:gps1:", "RMC"), "n:gps2:GPRMC", false),
+        (between("n:gps1:", "RMC"), "n:gps11:GPRMC", false),
+        (between("n:gps1:", "RMC"), "xn:gps1:GPRMC", false),
+        (between("n:gps1:", "RMC"), "n:gps1:GPRMCx", false),
+        (between("n:gps1:", "RMC"), "n:gps1:GPrmc", false),
+        (between("n:gps1:", "RMC"), "", false),
+        // A `:` in the middle: the connection is `a:b`, not `a`.
+        (between("n:a:", "RMC"), "n:a:b:GPRMC", false),
+        (between("n:a:", "RMC"), "n:a::RMC", false),
+        // The middle is some text: not empty, and not shared by the two ends.
+        (between("n:gps1:", "RMC"), "n:gps1:RMC", false),
+        (between("ab", "bc"), "abc", false),
+        (between("ab", "bc"), "abbc", false),
+        (between("ab", "bc"), "abxbc", true),
+        (between("aa", "aa"), "aa", false),
+        (between("", ""), "", false),
+        (between("", ""), "x", true),
+        (exact("n:gps1:GPRMC"), "n:gps1:GPRMC", true),
+        (exact("n:gps1:GPRMC"), "n:gps1:GNRMC", false),
+        (exact("n:gps1:GPRMC"), "n:gps1:GPRMCx", false),
+    ] {
+        assert_eq!(
+            pattern.matches(&source(name)),
+            expected,
+            "{pattern:?} and {name:?}"
+        );
+    }
+}
+
+#[test]
+fn priority_by_pattern() {
+    let any_rmc = || between("x:", "RMC");
+    let selected = |patterns, arrivals: &[&str]| {
+        let store = store_with_patterns(patterns, arrivals);
+        let snapshot = snapshot(&store);
+        assert_eq!(snapshot.sources(&sog(), secs(0)).len(), arrivals.len());
+        snapshot.selected(&sog()).cloned()
+    };
+
+    // The place in the list decides, not the arrival.
+    let list = || vec![any_rmc(), exact("x:GPGLL"), between("x:", "VTG")];
+    let arrivals = ["x:GPVTG", "x:GPGLL", "x:GNRMC"];
+    assert_eq!(selected(list(), &arrivals[..1]), Some(source("x:GPVTG")));
+    assert_eq!(selected(list(), &arrivals[..2]), Some(source("x:GPGLL")));
+    assert_eq!(selected(list(), &arrivals), Some(source("x:GNRMC")));
+
+    // The first pattern that matches gives the place: GNRMC is before the others only when its own
+    // entry comes before the pattern that also matches it.
+    let arrivals = ["x:GPRMC", "x:GNRMC"];
+    let own_entry_first = vec![exact("x:GNRMC"), any_rmc()];
+    assert_eq!(
+        selected(own_entry_first, &arrivals),
+        Some(source("x:GNRMC"))
+    );
+    let own_entry_last = vec![any_rmc(), exact("x:GNRMC")];
+    assert_eq!(selected(own_entry_last, &arrivals), Some(source("x:GPRMC")));
+
+    // One place, several sources: in order of first arrival, and the next one when that one fails.
+    let mut store = store_with_patterns(vec![any_rmc()], &["x:IIRMC", "x:GPRMC", "x:GNRMC"]);
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("x:IIRMC")));
+    store.apply(secs(1), &sog(), &source("x:IIRMC"), Report::NoValidData);
+    store.tick(secs(1));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("x:GPRMC")));
+
+    // A source that no pattern matches is kept and never selected, even when it is the only one.
+    assert_eq!(selected(list(), &["y:GPRMC", "x:a:GPRMC"]), None);
+    assert_eq!(
+        selected(list(), &["y:GPRMC", "x:GPVTG"]),
+        Some(source("x:GPVTG"))
+    );
+}
