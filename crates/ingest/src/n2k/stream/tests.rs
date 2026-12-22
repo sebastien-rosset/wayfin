@@ -1,0 +1,239 @@
+//! Tests for SPEC-0025 criteria 9 to 14 (the reader of a gateway connection).
+//!
+//! Written before the implementation: they fail against the stubs by design.
+
+use std::time::Duration;
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::n2k::fast::Limits;
+
+/// PGN 129029 (GNSS position data) is a fast packet; nothing else is, in these tests.
+fn only_129029(pgn: u32) -> bool {
+    pgn == 129_029
+}
+
+fn reader(format: GatewayFormat) -> GatewayReader {
+    GatewayReader::new(format, Limits::default(), only_129029)
+}
+
+fn at(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+fn ms(h: u64, m: u64, s: u64, milli: u64) -> Duration {
+    Duration::from_millis(((h * 60 + m) * 60 + s) * 1000 + milli)
+}
+
+// Identifier 0DF80523: priority 3, PGN 0x1F805 (129029), source 0x23, checked by hand.
+const FIRST: &str = "10:00:00.000 R 0DF80523 40 0A 01 02 03 04 05 06";
+const SECOND: &str = "10:00:00.010 R 0DF80523 41 07 08 09 0A FF FF FF";
+// PGN 128275 is not a fast packet in these tests: identifier 19F51323, priority 6, source 0x23.
+const SINGLE: &str = "17:33:21.108 R 19F51323 01 02";
+
+// --- criteria 9 and 10: Yacht Devices RAW -------------------------------------------------------
+
+#[test]
+fn a_single_frame_pgn_is_a_message_at_once() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    let m = r.line(at(5), SINGLE.as_bytes()).expect("a message");
+    assert_eq!((m.pgn, m.priority, m.source), (128_275, 6, 0x23));
+    assert_eq!(m.destination, None);
+    assert_eq!(m.data, vec![1, 2]);
+    assert_eq!(m.time, Some(ms(17, 33, 21, 108)));
+    assert_eq!(r.counters().messages, 1);
+    assert_eq!(r.counters().lines, 1);
+}
+
+#[test]
+fn the_frames_of_a_fast_packet_give_one_message_with_the_last_frames_time() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    assert_eq!(r.line(at(0), FIRST.as_bytes()), None);
+    assert_eq!(r.open(), 1);
+    let m = r.line(at(10), SECOND.as_bytes()).expect("a message");
+    assert_eq!((m.pgn, m.priority, m.source), (129_029, 3, 0x23));
+    assert_eq!(m.data, (1..=10).collect::<Vec<u8>>());
+    assert_eq!(m.time, Some(ms(10, 0, 0, 10)));
+    assert_eq!(r.open(), 0);
+    let c = r.counters();
+    assert_eq!((c.lines, c.messages), (2, 1));
+}
+
+#[test]
+fn the_assemblers_clock_is_the_arrival_time_not_the_gateways() {
+    // The gateway's times are 10 ms apart; the lines arrived 5 s apart: the first frame expired.
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    assert_eq!(r.line(at(0), FIRST.as_bytes()), None);
+    assert_eq!(r.line(at(5_000), SECOND.as_bytes()), None);
+    assert_eq!(r.assembler_counters().expired, 1);
+    // And the other way: the gateway's times are hours apart, the arrivals 10 ms.
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    let late = SECOND.replace("10:00:00.010", "23:00:00.000");
+    assert_eq!(r.line(at(0), FIRST.as_bytes()), None);
+    assert!(r.line(at(10), late.as_bytes()).is_some());
+}
+
+#[test]
+fn a_transmitted_frame_is_counted_and_gives_nothing() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    let sent = SINGLE.replace(" R ", " T ");
+    assert_eq!(r.line(at(0), sent.as_bytes()), None);
+    let c = r.counters();
+    assert_eq!((c.transmitted, c.messages, c.lines), (1, 0, 1));
+    // A transmitted frame of a fast packet does not start or join a message either.
+    let first = FIRST.replace(" R ", " T ");
+    assert_eq!(r.line(at(1), first.as_bytes()), None);
+    assert_eq!(r.open(), 0);
+    assert_eq!(r.counters().transmitted, 2);
+}
+
+#[test]
+fn a_line_end_is_ignored() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    let line = format!("{SINGLE}\r\n");
+    assert!(r.line(at(0), line.as_bytes()).is_some());
+}
+
+// --- criterion 12: Actisense and iKonvert -------------------------------------------------------
+
+#[test]
+fn an_actisense_line_is_a_message() {
+    let mut r = reader(GatewayFormat::ActisenseAscii);
+    let m = r
+        .line(at(0), b"A173321.107 23FF7 1F513 012F3070002F30709F")
+        .expect("a message");
+    assert_eq!((m.pgn, m.source, m.priority), (128_275, 0x23, 7));
+    assert_eq!(m.time, Some(ms(17, 33, 21, 107)));
+    assert_eq!(r.counters().messages, 1);
+}
+
+#[test]
+fn actisense_messages_do_not_go_through_the_assembler() {
+    // A whole message of a fast PGN: the gateway has done the reassembly.
+    let mut r = reader(GatewayFormat::ActisenseAscii);
+    let m = r
+        .line(at(0), b"A100000.000 23FF3 1F805 0102030405060708090A")
+        .expect("a message");
+    assert_eq!(m.pgn, 129_029);
+    assert_eq!(m.data.len(), 10);
+    assert_eq!(r.open(), 0);
+}
+
+#[test]
+fn an_ikonvert_message_and_a_status_line() {
+    let mut r = reader(GatewayFormat::Ikonvert);
+    let m = r
+        .line(at(0), b"!PDGY,127250,1,23,255,1234.567,AQIDBAUG")
+        .expect("a message");
+    assert_eq!((m.pgn, m.source), (127_250, 23));
+    assert_eq!(r.line(at(1), b"$PDGY,000000,29,12,7,12345678,12,31"), None);
+    assert_eq!(r.line(at(2), b"!PDGY,ACK,whatever"), None);
+    let c = r.counters();
+    assert_eq!((c.lines, c.messages, c.status), (3, 1, 2));
+    assert_eq!((c.invalid, c.not_this_format), (0, 0));
+}
+
+// --- criterion 13: what is not used is counted --------------------------------------------------
+
+#[test]
+fn bytes_that_are_not_utf8_are_counted() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    assert_eq!(r.line(at(0), b"\xFF\xFE 12:00:00.000 R 1 00"), None);
+    assert_eq!(r.line(at(0), &[0x80]), None);
+    let c = r.counters();
+    assert_eq!((c.lines, c.not_text), (2, 2));
+}
+
+#[test]
+fn a_line_of_another_format_is_counted_as_such() {
+    let mut r = reader(GatewayFormat::Ikonvert);
+    assert_eq!(r.line(at(0), SINGLE.as_bytes()), None);
+    let mut r2 = reader(GatewayFormat::ActisenseAscii);
+    assert_eq!(r2.line(at(0), b"$GPGGA,1,2,3*00"), None);
+    assert_eq!(r.counters().not_this_format, 1);
+    assert_eq!(r2.counters().not_this_format, 1);
+}
+
+#[test]
+fn a_line_with_a_bad_field_or_too_long_is_counted() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    assert_eq!(r.line(at(0), b"25:00:00.000 R 1 00"), None);
+    assert_eq!(r.line(at(0), &[b'x'; 600]), None);
+    let c = r.counters();
+    assert_eq!((c.invalid, c.too_long, c.lines), (1, 1, 2));
+    let mut r = reader(GatewayFormat::Ikonvert);
+    assert_eq!(r.line(at(0), b"!PDGY,262144,1,23,255,1.0,AQ"), None);
+    assert_eq!(r.counters().invalid, 1);
+    let mut r = reader(GatewayFormat::ActisenseAscii);
+    assert_eq!(r.line(at(0), b"A173321.107 23FF7 1F513 012"), None);
+    assert_eq!(r.counters().invalid, 1);
+}
+
+#[test]
+fn every_line_is_accounted_for() {
+    let mut r = reader(GatewayFormat::YachtDevicesRaw);
+    let lines: [&[u8]; 8] = [
+        SINGLE.as_bytes(),
+        b"17:33:21.108 T 19F51323 01 02",
+        FIRST.as_bytes(),
+        b"10:00:00.020 R 0DF80523 45 01 02 03 04 05 06 07", // out of sequence: rejected
+        b"\xFF",
+        b"nonsense",
+        b"A173321.107 23FF7 1F513 01",
+        SECOND.as_bytes(), // the first was dropped by the stray frame: an orphan
+    ];
+    for (i, line) in lines.iter().enumerate() {
+        r.line(at(i as u64), line);
+    }
+    let c = r.counters();
+    let a = r.assembler_counters();
+    assert_eq!(c.lines, 8);
+    let held_or_rejected = 1 /* FIRST pending */ + a.out_of_order + a.orphans + a.invalid;
+    let used = c.messages + c.status + c.transmitted + held_or_rejected;
+    let refused = c.not_text + c.not_this_format + c.too_long + c.invalid;
+    assert_eq!(used + refused, c.lines, "{c:?} {a:?}");
+}
+
+#[test]
+fn counters_start_at_zero() {
+    let r = reader(GatewayFormat::Ikonvert);
+    assert_eq!(r.counters(), StreamCounters::default());
+    assert_eq!(r.open(), 0);
+}
+
+// --- criterion 14: no panics --------------------------------------------------------------------
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    #[test]
+    fn no_line_panics_and_the_bounds_hold(
+        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..600), 0..40),
+        format in prop::sample::select(vec![
+            GatewayFormat::YachtDevicesRaw,
+            GatewayFormat::ActisenseAscii,
+            GatewayFormat::Ikonvert,
+        ]),
+    ) {
+        let mut r = reader(format);
+        for (i, line) in lines.iter().enumerate() {
+            if let Some(m) = r.line(at(i as u64 * 3), line) {
+                prop_assert!(m.data.len() <= crate::n2k::MAX_PAYLOAD_LEN);
+            }
+            prop_assert!(r.open() <= Limits::default().max_messages);
+        }
+        prop_assert_eq!(r.counters().lines, lines.len() as u64);
+    }
+
+    #[test]
+    fn lines_that_look_like_raw_frames_never_panic(
+        lines in prop::collection::vec("[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3} [RT] [0-9A-F]{1,8}( [0-9A-F]{2}){0,9}", 0..40),
+    ) {
+        let mut r = reader(GatewayFormat::YachtDevicesRaw);
+        for (i, line) in lines.iter().enumerate() {
+            let _ = r.line(at(i as u64), line.as_bytes());
+        }
+        prop_assert!(r.open() <= Limits::default().max_messages);
+    }
+}

@@ -1,0 +1,34 @@
+//! SPEC-0027 criterion 13: reading bits, converting units and decoding a payload with the generated
+//! definitions never panic and keep their bounds. Run with `cargo +nightly fuzz run n2k_decode` from
+//! `crates/ingest` (see ADR-0023).
+//!
+//! The first three bytes choose a PGN (18 bits) and three arguments for `read_bits`; the rest is the
+//! payload.
+
+#![no_main]
+
+use ingest::n2k::pgn::{decode, read_bits, to_si, Value, MAX_REPEATS};
+use libfuzzer_sys::fuzz_target;
+
+fuzz_target!(|data: &[u8]| {
+    let [a, b, c, d, e, payload @ ..] = data else {
+        return;
+    };
+    let pgn = u32::from_le_bytes([*a, *b, *c, 0]) & 0x3FFFF;
+    let offset = usize::from(*d) * 3;
+    let length = usize::from(*e & 0x7F);
+    let _ = read_bits(payload, offset, length, *e & 0x80 != 0);
+
+    if let Some(decoded) = decode(pgn, payload) {
+        assert!(decoded.fields.len() <= decoded.definition.fields.len() * (MAX_REPEATS + 1));
+        for field in &decoded.fields {
+            let _ = to_si(field.unit);
+            if let Value::Number(n) = field.value {
+                assert!(n.is_finite());
+            }
+        }
+    }
+    if let Ok(text) = std::str::from_utf8(payload) {
+        let _ = to_si(text);
+    }
+});
