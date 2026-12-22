@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,12 +12,12 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 50] = [
+const PGNS: [u32; 55] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
     129540, 129044, 59904, 59392, 60928, 126993, 126996, 127237,
-    129038, 129039, 129040, 129041, 129793, 129794, 129809, 129810, 128000, 127252, 129291, 130578,
+    129038, 129039, 129040, 129041, 129793, 129794, 129809, 129810, 128000, 127252, 129291, 130578, 127233, 129301, 129302, 129027, 129028,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -340,6 +340,30 @@ fuzz_target!(|data: &[u8]| {
             ] {
                 finite(n);
             }
+        }
+        Typed::ManOverboard(v) => {
+            if let Some(p) = v.position {
+                assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
+            }
+            check(v.course.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.speed, 0.0, f64::MAX);
+            check(v.activation_time, 0.0, 86_401.0);
+            utc(v.position_time);
+        }
+        Typed::TimeToMark(v) => finite(v.time_to_mark),
+        Typed::BearingAndDistance(v) => {
+            check(v.bearing.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.distance, 0.0, f64::MAX);
+        }
+        Typed::PositionDelta(v) => {
+            check(v.time_delta, 0.0, f64::MAX);
+            finite(v.latitude_delta.map(|a| a.radians()));
+            finite(v.longitude_delta.map(|a| a.radians()));
+        }
+        Typed::AltitudeDelta(v) => {
+            check(v.time_delta, 0.0, f64::MAX);
+            check(v.course.map(|a| a.radians()), 0.0, 2.0 * PI);
+            finite(v.altitude_delta);
         }
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {
