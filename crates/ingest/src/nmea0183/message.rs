@@ -41,7 +41,7 @@ pub struct SatellitesInView {
 impl SatellitesInView {
     /// The signal the id names on this talker's system (SPEC-0032).
     pub fn signal(&self) -> Option<super::signal::Signal> {
-        None
+        super::signal::signal(self.talker, self.signal_id.as_deref()?)
     }
 }
 

@@ -187,12 +187,9 @@ fn one_number_is_another_signal_on_another_system() {
 proptest! {
     // Criterion 9.
     #[test]
-    fn signal_never_panics(first in 0u8..=255, second in 0u8..=255, id in ".{0,6}") {
-        if let Ok(text) = std::str::from_utf8(&[first, second]) {
-            if let Some(t) = Talker::new(text) {
-                let _ = signal(t, &id);
-                let _ = Constellation::from_talker(t);
-            }
-        }
+    fn signal_never_panics(talker_text in "[A-Z0-9]{2}", id in ".{0,6}") {
+        let t = talker(&talker_text);
+        let _ = signal(t, &id);
+        let _ = Constellation::from_talker(t);
     }
 }

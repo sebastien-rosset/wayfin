@@ -890,7 +890,7 @@ impl Gsv {
     /// The signal the id names on this talker's system (SPEC-0032), or `None` when there is no id,
     /// the talker names no system or the id is not one hexadecimal digit.
     pub fn signal(&self) -> Option<super::signal::Signal> {
-        None
+        super::signal::signal(self.talker, self.signal_id.as_deref()?)
     }
 }
 
