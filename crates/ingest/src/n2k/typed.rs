@@ -25,6 +25,7 @@ mod power;
 mod route;
 mod satellites;
 mod steering;
+mod switches;
 mod texts;
 
 pub use ais::{AisClassAPosition, AisClassBPosition};
@@ -77,6 +78,7 @@ pub use steering::{
     BearingMode, CrossTrackError, DataMode, DirectionData, DistanceLog, Gear, NavigationData,
     Rudder, RudderDirection, Transmission, TransmissionFlag, TransmissionStatus,
 };
+pub use switches::{BANK_SIZE, LoadController, SwitchAction, SwitchBankControl, SwitchBankStatus};
 pub use texts::{AlertCategory, AlertText, AlertType, ConfigurationInformation, EngineStatic};
 
 /// What a course or heading is measured against.
@@ -366,9 +368,15 @@ pub enum Typed {
     BatteryConfiguration(BatteryConfiguration),
     /// PGN 127514.
     AgsStatus(AgsStatus),
+    /// PGN 127500.
+    LoadController(LoadController),
+    /// PGN 127501.
+    SwitchBankStatus(SwitchBankStatus),
+    /// PGN 127502.
+    SwitchBankControl(SwitchBankControl),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052 and SPEC-0053 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0053 and SPEC-0054 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -379,7 +387,8 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129794 | 129809 | 129810 | 128000 | 127252 | 129291 | 130578 | 127233 | 129301
         | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 | 127503
         | 127504 | 127744 | 127745 | 127746 | 127747 | 127748 | 127749 | 127750 | 127751
-        | 127507 | 127509 | 127510 | 127511 | 127512 | 127513 | 127514 => decode(pgn, payload)?,
+        | 127507 | 127509 | 127510 | 127511 | 127512 | 127513 | 127514 | 127500 | 127501
+        | 127502 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -472,6 +481,9 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127512 => Typed::AgsConfiguration(chargers::ags_configuration(&d)),
         127513 => Typed::BatteryConfiguration(chargers::battery_configuration(&d)),
         127514 => Typed::AgsStatus(chargers::ags_status(&d)),
+        127500 => Typed::LoadController(switches::load_controller(&d)),
+        127501 => Typed::SwitchBankStatus(switches::switch_bank_status(&d)),
+        127502 => Typed::SwitchBankControl(switches::switch_bank_control(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
