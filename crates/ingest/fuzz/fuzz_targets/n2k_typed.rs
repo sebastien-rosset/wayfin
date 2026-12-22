@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,12 +12,12 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 40] = [
+const PGNS: [u32; 42] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
     129540, 129044, 59904, 59392, 60928, 126993, 126996, 127237,
-    129038, 129039,
+    129038, 129039, 129040, 129041,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -252,6 +252,33 @@ fuzz_target!(|data: &[u8]| {
             check(v.course.map(|a| a.radians()), 0.0, 2.0 * PI);
             check(v.heading.map(|a| a.radians()), 0.0, 2.0 * PI);
             check(v.speed, 0.0, f64::MAX);
+        }
+        Typed::AisClassBExtended(v) => {
+            if let Some(p) = v.position {
+                assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
+            }
+            check(v.course.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.heading.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.speed, 0.0, f64::MAX);
+            for n in [
+                v.dimensions.length,
+                v.dimensions.beam,
+                v.dimensions.from_starboard,
+                v.dimensions.from_bow,
+            ] {
+                check(n, 0.0, f64::MAX);
+            }
+            assert!(v.name.as_ref().is_none_or(|t| !t.is_empty()));
+        }
+        Typed::AisAtonReport(v) => {
+            if let Some(p) = v.position {
+                assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
+            }
+            for n in [v.length, v.beam, v.from_starboard_edge, v.from_north_edge] {
+                check(n, 0.0, f64::MAX);
+            }
+            assert!(v.aton_type.is_none_or(|t| t <= 31));
+            assert!(v.name.as_ref().is_none_or(|t| !t.is_empty()));
         }
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {

@@ -150,7 +150,7 @@ fn the_two_numbers_give_their_own_variants() {
 
 #[test]
 fn the_other_ais_numbers_are_not_typed_here() {
-    for pgn in [129040, 129041, 129793, 129794, 129809, 129810] {
+    for pgn in [129793, 129794, 129809, 129810] {
         assert!(typed(pgn, &[0; 28]).is_none(), "{pgn}");
     }
 }
