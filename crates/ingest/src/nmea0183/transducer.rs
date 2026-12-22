@@ -1,4 +1,4 @@
-//! XDR groups as SI measurements, for the letters that two public sources agree on.
+//! XDR groups as SI measurements, as established software reads them.
 //!
 //! Spec: `specs/0033-nmea0183-xdr-measurements.md`. Pure: no I/O, never panics. The table is
 //! data (`ROWS`); a group that is not in it stays raw (SPEC-0017).
@@ -16,15 +16,41 @@ pub enum Quantity {
     Pressure,
     /// A ratio from 0 to 1.
     RelativeHumidity,
+    /// Hertz.
+    Frequency,
+    /// Newton.
+    Force,
+    /// Cubic metres per second.
+    FlowRate,
+    /// Revolutions per second.
+    Rotation,
+    /// Cubic metres.
+    Volume,
+    /// Metres: a depth or a linear displacement.
+    Length,
+    /// Volts.
+    Voltage,
+    /// Amperes.
+    Current,
+    /// Kilograms per cubic metre.
+    AbsoluteHumidity,
+    /// A mass ratio (parts per thousand divided by 1000).
+    Salinity,
 }
 
-/// What an angle is, when the sender's name says.
+/// What a group is, when the sender's name says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     /// Roll.
     Roll,
     /// Pitch.
     Pitch,
+    /// Air temperature.
+    AirTemperature,
+    /// Water temperature.
+    WaterTemperature,
+    /// Barometric pressure.
+    BarometricPressure,
 }
 
 /// A group in SI units.
@@ -34,7 +60,7 @@ pub struct Measurement {
     pub quantity: Quantity,
     /// The value in the SI unit of the quantity.
     pub value: f64,
-    /// Roll or pitch, for an angle whose name says so.
+    /// What the name says the group is.
     pub role: Option<Role>,
 }
 
@@ -64,7 +90,7 @@ const fn row(kind: char, unit: char, quantity: Quantity, scale: f64, offset: f64
     }
 }
 
-/// The table (SPEC-0033). Each type letter and each unit letter has two public sources.
+/// The table (SPEC-0033).
 pub const ROWS: &[Row] = &[
     row('C', 'C', Quantity::Temperature, 1.0, 273.15),
     row(

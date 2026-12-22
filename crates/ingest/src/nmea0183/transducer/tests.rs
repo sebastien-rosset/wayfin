@@ -31,7 +31,7 @@ fn close(found: Option<f64>, expected: f64) {
 // Criterion 1.
 #[test]
 fn the_table_is_well_formed() {
-    assert_eq!(ROWS.len(), 7);
+    assert_eq!(ROWS.len(), 17);
     for (i, row) in ROWS.iter().enumerate() {
         assert!(row.scale > 0.0, "{row:?}");
         assert!(
@@ -66,6 +66,21 @@ fn every_row_converts_to_si() {
     assert_eq!(quantity("P", "B"), Some(Quantity::Pressure));
     assert_eq!(quantity("P", "P"), Some(Quantity::Pressure));
     assert_eq!(quantity("H", "P"), Some(Quantity::RelativeHumidity));
+    for (kind, unit, value, expected, what) in [
+        ("F", "H", 50.0, 50.0, Quantity::Frequency),
+        ("N", "N", 5.0, 5.0, Quantity::Force),
+        ("R", "I", 2.0, 0.002, Quantity::FlowRate),
+        ("T", "R", 1800.0, 30.0, Quantity::Rotation),
+        ("V", "M", 3.0, 3.0, Quantity::Volume),
+        ("D", "M", 4.0, 4.0, Quantity::Length),
+        ("U", "V", 12.5, 12.5, Quantity::Voltage),
+        ("I", "A", 2.0, 2.0, Quantity::Current),
+        ("B", "K", 0.01, 0.01, Quantity::AbsoluteHumidity),
+        ("L", "S", 35.0, 0.035, Quantity::Salinity),
+    ] {
+        close(si(kind, value, unit), expected);
+        assert_eq!(quantity(kind, unit), Some(what), "{kind} {unit}");
+    }
     // The same unit letter means different things with different types.
     close(si("P", 100.0, "P"), 100.0);
     close(si("H", 100.0, "P"), 1.0);
@@ -87,10 +102,10 @@ fn the_public_examples() {
     let baro = measure(&group("P", Some(1.01408), "B", "Barometer")).expect("barometer");
     close(Some(baro.value), 101_408.0);
     assert_eq!(baro.quantity, Quantity::Pressure);
-    assert_eq!(baro.role, None);
+    assert_eq!(baro.role, Some(Role::BarometricPressure));
     let air = measure(&group("C", Some(19.8), "C", "AirTemp")).expect("air");
     close(Some(air.value), 292.95);
-    assert_eq!(air.role, None);
+    assert_eq!(air.role, Some(Role::AirTemperature));
     assert_eq!(measure(&group("G", Some(367.0), "", "MAGX")), None);
     assert_eq!(measure(&group("G", Some(-8984.0), "", "MAGZ")), None);
 }
@@ -100,12 +115,11 @@ fn the_public_examples() {
 fn a_group_that_is_not_in_the_table_is_not_a_measurement() {
     for (kind, unit) in [
         ("G", "D"),
-        ("D", "M"),
-        ("F", "H"),
-        ("N", "N"),
-        ("R", "I"),
-        ("T", "R"),
-        ("V", "M"),
+        ("S", ""),
+        ("Z", "s"),
+        ("D", "B"),
+        ("F", "R"),
+        ("V", "P"),
         ("C", "S"),
         ("C", "D"),
         ("A", "C"),
@@ -155,20 +169,35 @@ fn a_value_no_sensor_can_have_is_dropped() {
 
 // Criterion 6.
 #[test]
-fn roll_and_pitch_by_name() {
+fn a_name_gives_its_role_on_its_type_only() {
     let role = |kind: &str, name: &str| {
-        measure(&group(
-            kind,
-            Some(1.0),
-            if kind == "A" { "D" } else { "C" },
-            name,
-        ))
-        .and_then(|m| m.role)
+        let unit = match kind {
+            "A" => "D",
+            "P" => "B",
+            _ => "C",
+        };
+        measure(&group(kind, Some(1.0), unit, name)).and_then(|m| m.role)
     };
-    assert_eq!(role("A", "ROLL"), Some(Role::Roll));
-    assert_eq!(role("A", "PTCH"), Some(Role::Pitch));
-    assert_eq!(role("A", "PITCH"), Some(Role::Pitch));
-    assert_eq!(role("C", "ROLL"), None);
+    let table = [
+        ("A", "ROLL", Role::Roll),
+        ("A", "PTCH", Role::Pitch),
+        ("A", "PITCH", Role::Pitch),
+        ("C", "AirTemp", Role::AirTemperature),
+        ("C", "TempAir", Role::AirTemperature),
+        ("C", "ENV_OUTAIR_T", Role::AirTemperature),
+        ("C", "ENV_OUTSIDE_T", Role::AirTemperature),
+        ("C", "WTHI", Role::WaterTemperature),
+        ("C", "ENV_WATER_T", Role::WaterTemperature),
+        ("P", "Barometer", Role::BarometricPressure),
+        ("P", "BARO", Role::BarometricPressure),
+        ("P", "ENV_ATMOS_P", Role::BarometricPressure),
+    ];
+    for (kind, name, expected) in table {
+        assert_eq!(role(kind, name), Some(expected), "{kind} {name}");
+        for other in ["A", "C", "P"].into_iter().filter(|&o| o != kind) {
+            assert_eq!(role(other, name), None, "{other} {name}");
+        }
+    }
     for name in ["roll", "Roll", "ROLL ", " ROLL", "ROLLS", "YAW", "HEEL", ""] {
         assert_eq!(role("A", name), None, "{name:?}");
     }
