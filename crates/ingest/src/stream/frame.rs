@@ -117,6 +117,10 @@ impl LineFramer {
     }
 
     fn byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
+        if self.framing == Framing::Text {
+            self.text_byte(byte, line);
+            return;
+        }
         let end = matches!(byte, b'\r' | b'\n');
         let start = matches!(byte, b'$' | b'!');
         if self.mode == Mode::Discarding {
@@ -154,6 +158,25 @@ impl LineFramer {
             self.sentence |= start;
             self.buf.push(byte);
         }
+        if self.buf.len() >= MAX_LINE_LEN {
+            self.overflow();
+        }
+    }
+
+    /// One byte of a text stream: a line is what lies between line ends; one of
+    /// [`MAX_LINE_LEN`] bytes or more is dropped whole.
+    fn text_byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
+        if matches!(byte, b'\r' | b'\n') {
+            if self.mode == Mode::Collecting {
+                self.emit(line);
+            }
+            self.reset();
+            return;
+        }
+        if self.mode == Mode::Discarding {
+            return;
+        }
+        self.buf.push(byte);
         if self.buf.len() >= MAX_LINE_LEN {
             self.overflow();
         }

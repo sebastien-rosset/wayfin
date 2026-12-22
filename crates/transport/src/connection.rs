@@ -104,8 +104,8 @@ impl Config {
     }
 
     /// The same settings with another framing.
-    pub fn with_framing(self, framing: Framing) -> Self {
-        let _ = framing;
+    pub fn with_framing(mut self, framing: Framing) -> Self {
+        self.framing = framing;
         self
     }
 
@@ -519,7 +519,7 @@ impl<E: Endpoint> Worker<E> {
             return End::Done;
         }
         let kind = self.endpoint.kind();
-        let mut framer = LineFramer::new();
+        let mut framer = LineFramer::with_framing(self.config.framing);
         let mut locked = detection.is_none();
         let mut buffer = [0u8; READ_BUFFER];
         let end = loop {
@@ -558,7 +558,7 @@ impl<E: Endpoint> Worker<E> {
                     match self.detect(detection, &mut reader, &mut rate, chunk) {
                         Ok(Detected::Locked) => {
                             locked = true;
-                            framer = LineFramer::new();
+                            framer = LineFramer::with_framing(self.config.framing);
                         }
                         Ok(Detected::Probing) => {}
                         Err(end) => break end,
