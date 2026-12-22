@@ -116,34 +116,34 @@ fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
 }
 
 pub(super) fn heading_track_control(d: &Decoded<'_>) -> HeadingTrackControl {
-    let _ = (
-        lookup(d, "", SteeringMode::from_code),
-        number(d, ""),
-        signed_angle(None),
-        unsigned_angle(None),
-        direction_reference(None),
-        yes_no(d, ""),
-        TurnMode::from_code(0),
-        RudderDirection::from_code(0),
-    );
+    // The reference qualifies the three directions of the message (Decision 2).
+    let reference = direction_reference(code(d, "headingReference"));
+    let direction = |id: &str| match reference {
+        Err(()) => None,
+        Ok(_) => unsigned_angle(number(d, id)),
+    };
     HeadingTrackControl {
-        rudder_limit_exceeded: None,
-        off_heading_limit_exceeded: None,
-        off_track_limit_exceeded: None,
-        override_active: None,
-        steering_mode: None,
-        turn_mode: None,
-        heading_reference: None,
-        commanded_rudder_direction: None,
-        commanded_rudder_angle: None,
-        heading_to_steer: None,
-        track: None,
-        rudder_limit: None,
-        off_heading_limit: None,
-        radius_of_turn_order: None,
-        rate_of_turn_order: None,
-        off_track_limit: None,
-        vessel_heading: None,
+        rudder_limit_exceeded: yes_no(d, "rudderLimitExceeded"),
+        off_heading_limit_exceeded: yes_no(d, "offHeadingLimitExceeded"),
+        off_track_limit_exceeded: yes_no(d, "offTrackLimitExceeded"),
+        override_active: yes_no(d, "override"),
+        steering_mode: lookup(d, "steeringMode", SteeringMode::from_code),
+        turn_mode: lookup(d, "turnMode", TurnMode::from_code),
+        heading_reference: reference.unwrap_or(None),
+        commanded_rudder_direction: lookup(
+            d,
+            "commandedRudderDirection",
+            RudderDirection::from_code,
+        ),
+        commanded_rudder_angle: signed_angle(number(d, "commandedRudderAngle")),
+        heading_to_steer: direction("headingToSteerCourse"),
+        track: direction("track"),
+        rudder_limit: signed_angle(number(d, "rudderLimit")),
+        off_heading_limit: signed_angle(number(d, "offHeadingLimit")),
+        radius_of_turn_order: number(d, "radiusOfTurnOrder"),
+        rate_of_turn_order: number(d, "rateOfTurnOrder"),
+        off_track_limit: number(d, "offTrackLimit"),
+        vessel_heading: direction("vesselHeading"),
     }
 }
 
