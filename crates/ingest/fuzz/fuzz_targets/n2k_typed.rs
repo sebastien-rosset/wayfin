@@ -223,6 +223,18 @@ fuzz_target!(|data: &[u8]| {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
             }
         }
+        Typed::RouteInformation(v) => {
+            assert!(v.name.as_ref().is_none_or(|t| !t.is_empty()));
+            assert!(v.waypoints.len() <= 255);
+            for w in &v.waypoints {
+                assert!(w.name.as_ref().is_none_or(|t| !t.is_empty()));
+                if let Some(p) = w.position {
+                    assert!(
+                        p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0
+                    );
+                }
+            }
+        }
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
