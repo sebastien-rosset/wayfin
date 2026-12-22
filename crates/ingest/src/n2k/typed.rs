@@ -10,10 +10,15 @@ use geodesy::{Angle, Position};
 use super::pgn::{Decoded, Value, decode};
 
 mod environment;
+mod power;
 
 pub use environment::{
     Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
     Temperature, TemperatureExtended, TemperatureSource,
+};
+pub use power::{
+    Battery, DcStatus, DcType, EngineCondition, EngineDynamic, EngineRapid, EngineStatus1,
+    EngineStatus2, EngineWarning, FluidLevel, FluidType,
 };
 
 /// What a course or heading is measured against.
@@ -179,13 +184,24 @@ pub enum Typed {
     Pressure(Pressure),
     /// PGN 130316.
     TemperatureExtended(TemperatureExtended),
+    /// PGN 127488.
+    EngineRapid(EngineRapid),
+    /// PGN 127489.
+    EngineDynamic(EngineDynamic),
+    /// PGN 127505.
+    FluidLevel(FluidLevel),
+    /// PGN 127506.
+    DcStatus(DcStatus),
+    /// PGN 127508.
+    Battery(Battery),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028 and SPEC-0035 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035 and SPEC-0036 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
-        | 130311 | 130312 | 130313 | 130314 | 130316 => decode(pgn, payload)?,
+        | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
+        | 127508 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -212,6 +228,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         130313 => Typed::Humidity(environment::humidity(&d)),
         130314 => Typed::Pressure(environment::pressure(&d)),
         130316 => Typed::TemperatureExtended(environment::temperature_extended(&d)),
+        127488 => Typed::EngineRapid(power::engine_rapid(&d)),
+        127489 => Typed::EngineDynamic(power::engine_dynamic(&d)),
+        127505 => Typed::FluidLevel(power::fluid_level(&d)),
+        127506 => Typed::DcStatus(power::dc_status(&d)),
+        127508 => Typed::Battery(power::battery(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
