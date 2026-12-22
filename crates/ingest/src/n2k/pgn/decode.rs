@@ -442,8 +442,10 @@ fn text(bytes: &[u8]) -> String {
 /// dropped.
 fn text_utf16(bytes: &[u8]) -> String {
     let units = bytes
-        .chunks_exact(2)
-        .filter_map(|pair| <[u8; 2]>::try_from(pair).ok().map(u16::from_le_bytes));
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair));
     let decoded: String = char::decode_utf16(units)
         .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect();
