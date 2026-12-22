@@ -1,6 +1,6 @@
 # Working in this repository
 
-A marine navigation engine and chartplotter (redesign of OpenCPN). Read before any task:
+A marine navigation engine and chartplotter for cruisers and racers. Read before any task:
 
 1. `CHARTER.md`: the fixed goal, the five jobs, principles, quality bar, non-goals.
 2. `adr/README.md`: decisions. ADRs on `main` are the current direction: follow them. They are high
@@ -68,7 +68,7 @@ A marine navigation engine and chartplotter (redesign of OpenCPN). Read before a
   `// SAFETY:` comment.
 - **UI:** build only designed screens and states; unfinished UI stays behind a feature flag. Never
   approve visual regression baselines; that is the designer's call.
-- **Clean room:** never copy code from OpenCPN or other GPL projects.
+- **Clean room:** never copy code from GPL projects.
 - **Decisions for the maintainer:** a choice the maintainer must make goes in the pull request under
   "Decisions", with enough context to decide without opening the code. That means anything the spec
   leaves open, anything you added beyond the spec, and anything costly to change later. A list of

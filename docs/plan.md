@@ -1,16 +1,16 @@
-# OpenCPN Next: 12-month technical redesign plan
+# 12-month technical plan
 
 Dec 19, 2026 · @Sebastien Rosset
 
 ## Summary
 
-Rebuild OpenCPN as a **Rust navigation engine with a wgpu chart renderer**, driven by thin UI “heads”, and ship a beta that covers the core workflows of OpenCPN 5.14 in 12 months. Eight choices carry the design:
+Build an intuitive sailing tool for cruisers and racers on a **Rust navigation engine with a wgpu chart renderer**, driven by thin UI “heads”, and ship a beta that covers the core planning, navigation, anchoring and review workflows in 12 months. Eight choices carry the design:
 
 1. **Engine/head split.** One headless engine owns charts, sensors, navigation state and alarms. The desktop app, a Raspberry Pi helm display and a phone repeater are all clients of the same engine API.
 2. **Rust for the core.** Chart files, NMEA, AIS and plugins are all untrusted input. Memory safety removes a whole class of bugs, and cross-compiling to aarch64, Android and iOS is easy.
 3. **GPU-native chart engine on wgpu.** Charts are compiled once into a tiled, indexed store. Portrayal settings (safety depth, palette, display category) are shader inputs, so restyling is instant and the map runs at 60 fps on a Pi 5.
 4. **One portrayal model for S-52 and S-101.** Both feed a shared drawing-instruction layer. S-101 is a planned workstream, not a later rewrite.
-5. **WebAssembly component plugins.** Plugins are sandboxed and versioned through WIT interfaces, and one binary runs on every platform. This replaces today’s C++/wxWidgets ABI.
+5. **WebAssembly component plugins.** Plugins are sandboxed and versioned through WIT interfaces, and one binary runs on every platform.
 6. **Touch-first, map-first UX.** The chart fills the screen. Work is organised into Plan, Navigate, Anchor and Review modes, with day, dusk, night and rough-weather modes built into the design system.
 7. **Time as a first-class dimension.** A shared timeline engine and gridded environment store drive live data, forecasts, climatology, tides and voyage replay. Every layer scrubs together.
 8. **Native where it shapes the product.** Customisable dashboards, weather layers and weather routing are built into the engine and the modes. Plugins extend them at defined points (data sources, widget types, routing cost terms) and never bolt on beside them.
@@ -19,30 +19,23 @@ The UI toolkit is the riskiest choice. The plan leans toward **Slint** and settl
 
 Scope assumption: a core team of about 8–10 engineers plus one UX designer. Smaller teams stretch the roadmap; the order of work stays the same.
 
-## Starting point: OpenCPN today
+## What we want to build
 
-OpenCPN is a mature, GPL-2.0 C++ application built on wxWidgets and OpenGL. The current line is 5.14: [5.14.0 shipped in April 2026](https://pkgs-win.pages.dev/packages/o/OpenCPNOpenCPN) as a maintenance release, and [5.14.2 reached Debian testing in November 2026](https://tracker.debian.org/pkg/opencpn). It runs on Windows, macOS, Linux, Raspberry Pi and Android, and has a large ecosystem of plugins (radar, weather routing, dashboard, watchdog, o-charts).
+An intuitive sailing tool that works well for both cruisers and racers, on their own boats and their own hardware.
 
-**What it gets right, and the rewrite must keep:**
+- **Intuitive.** The common tasks are obvious at the helm and on a tablet, with no manual.
+- **Good defaults.** It is useful and safe out of the box; settings refine it, they are not needed to start.
+- **High performance.** Smooth and quick to start on a Raspberry Pi, not only on a new laptop.
+- **For cruisers and racers.** Planning, anchoring and passage-making are simple; racing depth (polars, laylines, targets, sail crossover) is there when wanted and out of the way when not.
+- **New capabilities.** One timeline across weather, tides and routes, native weather and coastal routing, polars learned from the boat’s own data, and one engine serving every screen on board.
 
-- It works fully offline on modest hardware.
-- It reads a wide range of charts: S-57 ENC, S-63, BSB/KAP raster, MBTiles and the o-charts formats.
-- S-52 portrayal is close to ECDIS behaviour, including mariner settings and quilting across chart scales.
-- It connects to almost anything: NMEA 0183, NMEA 2000 gateways and Signal K.
-- Its plugin ecosystem encodes years of domain knowledge.
+**What sailors rely on, and the product must do well:**
 
-**What limits it structurally:**
-
-| Area | Today | Effect |
-| --- | --- | --- |
-| UI | Dense wxWidgets dialogs, mouse-first | Steep learning curve; poor on tablets and at the helm |
-| Rendering | OpenGL fixed-function plus a CPU fallback | Hard to keep fast on modern GPUs and mobile; no path to Vulkan or Metal |
-| State | Global singletons, UI thread does the work | Hard to test; jank under heavy AIS or chart loads |
-| Plugin ABI | C++ classes tied to wxWidgets and compiler versions | One build per OS and architecture; any crash takes the app down |
-| Chart pipeline | Parses cells at load and caches as SENC | Slow first load; restyling is costly |
-| Standards | S-57 and S-52 | No S-101 path, though S-100 ECDIS became legal in 2026 |
-
-**How the old code is still used:** OpenCPN 5.x becomes the behavioural reference. CI runs the same charts and settings through both renderers and compares the screenshots, and recorded NMEA logs through both alarm engines. Source code is used as a reference for behaviour, not copied (see the licence decision).
+- Work fully offline on modest hardware.
+- Read a wide range of charts: S-57 ENC, S-63, BSB/KAP raster, MBTiles and the o-charts formats.
+- Portray charts close to ECDIS behaviour, including mariner settings and quilting across chart scales.
+- Connect to almost anything: NMEA 0183, NMEA 2000 gateways and Signal K.
+- Be extensible without putting the chart display at risk.
 
 ## Lessons from other sailing software
 
@@ -55,7 +48,7 @@ The best current tools treat weather and routing as part of navigation and let t
 | [LuckGrib](https://apps.apple.com/mw/app/id1318450117?l=en-gb) | Uncertainty shown as standard deviation and probability; [constraint points left to port or starboard and heave-to routes](https://apps.apple.com/app/id1318450117); users value seeing what the router assumes | Uncertainty on the timeline and route; side-of-mark constraints; heave-to as a routing state; an explanation for every leg | Weather routing; AI features |
 | [qtVlm](https://nauticalninja.pages.dev/sailing_guides/weather_routing/your-first-weather-route) | Free, runs from desktop to phone; a create, convert, simplify, optimise workflow | Route simplification into clean legs; an accuracy-versus-battery setting | Weather routing; compute profiles |
 | [Expedition and Adrena](https://firstbeat.substack.com/p/offshore-racing-routing-software) | One environment for instruments, targets, routing, sail crossover, logging and replay. Expedition needs Windows and 16 GB of RAM, and [had land-avoidance problems in PredictWind’s tests](https://predictwind.com/weather-routing-technical-report) | Sail crossover charts in the polars; racing depth behind progressive disclosure; land avoidance from the charts, not hand-drawn areas | Weather and coastal routing; dashboards |
-| [PredictWind router comparison](https://predictwind.com/weather-routing-technical-report) | Compared routers, OpenCPN’s included, across 15 courses on the same GRIB files | A public routing benchmark (archived GRIBs, standard polars, fixed courses) run in CI | Quality |
+| [PredictWind router comparison](https://predictwind.com/weather-routing-technical-report) | Compared several routers across 15 courses on the same GRIB files | A public routing benchmark (archived GRIBs, standard polars, fixed courses) run in CI | Quality |
 | Chartplotters (Garmin, Navionics, B&G) and Savvy Navvy | Automatic routing through channels using chart depth; very simple tide-aware routing for beginners | Coastal routing on the compiled depth index; a simple planning entry point | Coastal routing; UX |
 
 ## Goals, constraints, non-goals
@@ -80,13 +73,13 @@ Every architecture choice below is tested against these budgets. CI enforces eac
 - Hardware floor: Raspberry Pi 4 (Vulkan via v3dv, or GLES 3.0). 32-bit armhf and GLES 2-only devices such as the Pi 3 are dropped.
 - The display must stay usable in direct sunlight and in red-only night mode, with wet fingers or gloves.
 - No account and no telemetry by default. Cloud services are optional add-ons.
-- Existing user data imports in one step: routes, waypoints, tracks, settings and connections.
+- Existing user data imports in one step from standard files: routes, waypoints and tracks.
 
 **Non-goals for the 12 months**
 
 - IMO type approval as an ECDIS. The product stays a navigation aid, while being engineered to ECDIS-grade portrayal.
-- Running existing C++ plugins unchanged. Key plugins are ported instead (see Extensibility).
-- CM93 charts, legacy projections nobody uses, and the full long tail of OpenCPN settings.
+- Loading plugins written for other navigation software.
+- CM93 charts, legacy projections nobody uses, and a long tail of rarely used settings.
 
 ## Target architecture
 
@@ -111,15 +104,15 @@ Two of these are hard to reverse, so they are settled first: the core language a
 | Map renderer | Custom tile-based renderer on wgpu | MapLibre Native with custom layers; OpenLayers or Leaflet in a webview | S-52 needs runtime safety-contour logic, conditional symbology, display priorities and SCAMIN. MapLibre’s style model cannot express these exactly; borrow its ideas (tiles, glyph atlases, symbol placement), not its engine. |
 | UI toolkit (native heads) | Slint, pending the month-2 bake-off | Flutter; Qt 6/QML; Tauri plus a web UI; egui | Single-language stack; native wgpu texture embedding since [Slint 1.12](https://slint.dev/blog/slint-1.12-released); runs on the Pi without a desktop session; declarative UI with live preview. Flutter is the fallback if Slint’s iOS or accessibility support falls short. |
 | Remote heads | Web client: TypeScript UI plus the renderer compiled to WASM | Native-only repeaters | Any phone or tablet on the boat’s Wi-Fi becomes a repeater with no install. |
-| Internal data model | Signal K paths and SI units, with source, timestamp and quality on every value | OpenCPN’s internal structs; a custom schema | Known to the community, easy to bridge to Signal K servers and apps, avoids unit bugs. |
+| Internal data model | Signal K paths and SI units, with source, timestamp and quality on every value | A custom schema | Known to the community, easy to bridge to Signal K servers and apps, avoids unit bugs. |
 | Chart store | SQLite with R\*-tree, holding compiled vector tiles and raster pyramids; PMTiles for raster export | GeoPackage; flat SENC-style files | One file per chart set, transactional updates, indexed queries for picking and route checks. |
 | Chart import tooling | Separate chart compiler; GDAL allowed there only | GDAL in the runtime | Keeps the runtime small. Compiling can run on a desktop, on the Pi, or ahead of time for prebuilt packs. |
 | S-101 portrayal | Embedded Lua (5.4, pinned to the catalogues) running the official portrayal catalogue for S-101, and for S-57 if S-52 Annex A:100 is machine-readable | Hand-written rules; XSLT | [S-100 Part 9a defines Lua portrayal](<https://docs.iho.int/mtg_docs/com_wg/S-100WG/TSG5/Part%209a%20Portrayal%20(Lua)_3.0.0_bis.pdf>); running the catalogue keeps us in step with IHO updates. |
 | Plugin interface | WebAssembly components on WASI 0.3 (WIT, Wasmtime in a separate host process) plus out-of-process native providers | A stable C ABI; scripting with Lua or Python | Sandboxed, language-neutral, one binary for every platform, versioned interfaces. |
-| User data | SQLite with an operation log and hybrid logical clocks | XML files (today); a full CRDT library | Undo and redo, LAN sync between helm and nav station, and safe crash recovery. |
-| Licence | MPL-2.0 for the engine and heads; Apache-2.0 for the plugin SDK and WIT files | Stay GPL-2.0-or-later; GPL-3.0 | Keeps iOS App Store distribution and commercial chart providers viable. Requires writing the code from scratch rather than porting GPL code. Needs sign-off from counsel and OpenCPN maintainers. |
+| User data | SQLite with an operation log and hybrid logical clocks | XML files; a full CRDT library | Undo and redo, LAN sync between helm and nav station, and safe crash recovery. |
+| Licence | MPL-2.0 for the engine and heads; Apache-2.0 for the plugin SDK and WIT files | GPL-2.0-or-later; GPL-3.0 | Keeps iOS App Store distribution and commercial chart providers viable. Requires writing the code from scratch, never copying GPL code (ADR-0001). |
 | Time and gridded data | Engine-wide time model plus a chunked environment store (area × time × parameter, 16-bit floats, in SQLite) | Keep GRIB files and decode on demand; Zarr on disk; time handled per plugin | Decoding once makes scrubbing a GPU uniform change. One sampling interface serves rendering, dashboards and routing. |
-| Routing optimiser | Native isochrone search on a time-dependent grid with chart masks, then local refinement and a vector route check | Port the weather\_routing plugin; external routing services | Proven method, works offline, parallelises well, and uses the same chart and weather data as the display. |
+| Routing optimiser | Native isochrone search on a time-dependent grid with chart masks, then local refinement and a vector route check | A routing plugin; external routing services | Proven method, works offline, parallelises well, and uses the same chart and weather data as the display. |
 | Derived values and alarm rules | CEL expressions over Signal K paths | Lua; JavaScript; a custom mini-language | Typed, sandboxed, not Turing-complete and fast to evaluate, so users can’t write a rule that hangs the alarm engine. |
 | Dashboard model | Declarative layout documents rendered by each head from one widget library | Per-head code; web dashboards (KIP-style) only | The same layout runs on the Pi, desktop and phone, syncs between them, and plugin widgets look native. |
 
@@ -274,7 +267,7 @@ It meets four of the five tests for native features:
 - A route through shallow water is a safety problem.
 - Offshore sailors expect it.
 
-As a plugin it would need its own copies of charts and weather, which is exactly the “bolted on” feel today.
+As a plugin it would need its own copies of charts and weather, which is exactly the “bolted on” feel to avoid.
 
 ### Inputs
 
@@ -427,13 +420,13 @@ All sensor data flows into one typed, timestamped store. Every consumer (rendere
 | AIS | Any of the above | Full message-type decoding; class A/B, AtoN, SART, MOB and EPIRB handling |
 | Internal GNSS | Platform location APIs on Android and iOS | Lower priority than boat sensors unless they go stale |
 
-**Source management.** Each Signal K path can have several sources with a priority order and a staleness timeout. When the primary GPS goes quiet for longer than its timeout, the next source takes over, and the switch raises a caution. This is a common failure on boats that OpenCPN handles poorly today.
+**Source management.** Each Signal K path can have several sources with a priority order and a staleness timeout. When the primary GPS goes quiet for longer than its timeout, the next source takes over, and the switch raises a caution. This is a common failure on boats.
 
 ### Navigation services
 
 - **Geodesy** on GeographicLib’s algorithms (geographiclib-rs): great-circle and rhumb-line legs, cross-track error, ETA with current set and drift.
 - **Routes, waypoints and tracks** with GPX 1.1 and IEC 61174 RTZ import and export; S-421 route exchange once stable.
-- **Route check against the chart.** Each leg is buffered by a set clearance and tested against depth areas shallower than the safety depth and against hazards (rocks, wrecks, obstructions with VALSOU). This is ECDIS-style route checking, which OpenCPN lacks.
+- **Route check against the chart.** Each leg is buffered by a set clearance and tested against depth areas shallower than the safety depth and against hazards (rocks, wrecks, obstructions with VALSOU). This is ECDIS-style route checking.
 - **Look-ahead while underway.** A forward sector based on COG, SOG and time is checked every few seconds against the same index.
 - **AIS collision assessment:** CPA and TCPA, target tracking with lost-target handling, and guard zones.
 - **Anchor watch:** the drop point and swing radius from the GPS, accounting for antenna offset, with a configurable drag alarm.
@@ -446,7 +439,7 @@ One alert manager modelled on bridge alert management. Every alert has a priorit
 
 ### User data
 
-Routes, waypoints, tracks, settings and boat profiles live in SQLite as an operation log with hybrid logical clocks. That gives undo and redo, crash safety, and conflict-free sync between a helm display and a nav-station laptop over the local network. A one-step importer reads OpenCPN’s navobj.xml, opencpn.conf, GPX layers and connection settings.
+Routes, waypoints, tracks, settings and boat profiles live in SQLite as an operation log with hybrid logical clocks. That gives undo and redo, crash safety, and conflict-free sync between a helm display and a nav-station laptop over the local network. A one-step importer reads routes, waypoints and tracks from GPX files, which other navigation software can export.
 
 ## Integration with chartplotters
 
@@ -489,7 +482,7 @@ The engine works alongside Garmin, B&G and Raymarine helm displays rather than r
 - NMEA OneNet (NMEA 2000 over Ethernet and IP): [first products are certified](https://oceannews.com/news/milestones/airmar-achieves-worlds-first-onenet-product-certification); support is added when plotters adopt it.
 - [Raymarine LightHouse 5](https://docs.raymarine.com/81406/en-US/latest/LightHouse4NewFeatures-29FEF819.html), expected in 2026, may change its app and partner interfaces.
 
-## UX redesign
+## UX design
 
 The chart is the app. Controls show up only when the task needs them, and the same layout works with a mouse at the nav station and with a wet thumb at the helm.
 
@@ -559,7 +552,7 @@ One token-based design system (colour, type, spacing, touch sizes) drives the na
 
 ## Extensibility: plugin model
 
-Plugins move from in-process C++ to two sandboxed tiers. Plugins describe what to draw and show, and the engine does the drawing. That is what lets one plugin binary run everywhere without crashing the host.
+Plugins run in two isolated tiers, never inside the engine process. Plugins describe what to draw and show, and the engine does the drawing. That is what lets one plugin binary run everywhere without crashing the host.
 
 ### Native or plugin: the decision rule
 
@@ -606,25 +599,19 @@ The rule is reapplied at each gate. A plugin that most users install, or one tha
 
 ### Tier 2: native providers (out of process)
 
-For work that needs hardware or closed code: SDR receivers, radar scanners not yet covered by the Signal K Radar API, and encrypted commercial charts. A provider is a separate process that talks to the engine over a local socket using the same WIT-derived schema. It can crash without taking the chart down. OpenCPN already uses a version of this pattern: o-charts decryption runs in a separate helper process.
+For work that needs hardware or closed code: SDR receivers, radar scanners not yet covered by the Signal K Radar API, and encrypted commercial charts. A provider is a separate process that talks to the engine over a local socket using the same WIT-derived schema. It can crash without taking the chart down.
 
 ### Distribution
 
 A signed plugin catalogue (Sigstore signatures). WASM plugins ship one artifact for all platforms; native providers ship per platform.
 
-### Migration of the existing ecosystem
+### First-party providers and author support
 
-Running legacy C++ plugins is out of scope; their API is tied to wxWidgets and OpenGL. Instead:
-
-| Plugin | Plan |
+| Capability | Plan |
 | --- | --- |
-| Dashboard | Replaced by native dashboards; its instrument types become built-in widgets |
-| GRIB | Replaced by the native timeline, weather and climatology layers |
-| Weather routing | Replaced by native weather routing; its polar and configuration files import directly |
 | Radar | Engine radar primitive reads the Signal K Radar API (mayara-server reference); native providers only for scanners it doesn’t cover |
 | o-charts | Native provider; needs agreement with o-charts on their decryption component |
-| Watchdog | Replaced by built-in configurable alarms |
-| Others | Porting guide, templates and an SDK; ports welcomed from authors |
+| Plugins from other authors | Developer guide, templates and an SDK |
 
 ## Quality, safety and performance engineering
 
@@ -633,7 +620,6 @@ A chart plotter that draws a rock in the wrong place is worse than none, so corr
 | Practice | What it covers | How |
 | --- | --- | --- |
 | Portrayal conformance | S-52 behaviour, safety contour, display priority, SCAMIN | IHO S-164 and S-64:100 test datasets rendered headless (wgpu on lavapipe and WARP); perceptual image diff against expected results |
-| Differential rendering | Regressions against today’s behaviour | The same cells and settings rendered by OpenCPN 5.14 and the new engine; differences triaged, not auto-failed |
 | Fuzzing | ISO 8211, BSB, NMEA 0183, NMEA 2000, AIS, GRIB, GPX, RTZ parsers | cargo-fuzz in CI plus OSS-Fuzz; any crash blocks release |
 | Replay tests | Alarms, source failover, CPA and TCPA, anchor drag | Recorded and synthetic NMEA and NMEA 2000 logs replayed deterministically; expected alerts asserted |
 | Geodesy properties | Distance, bearing, XTE, projection round trips | Property tests against GeographicLib reference values |
@@ -753,7 +739,7 @@ The first month builds the guardrails and one polished slice, not features. By d
 - [ ] Write and sign off `CHARTER.md`: users, five jobs, principles, quality bar, non-goals
 - [ ] Turn the goals table into a machine-readable budgets file that CI reads
 - [ ] Open decision records for the eight-week decisions (licence, UI toolkit, WIT v0, chart store, environment store, expression language, compute profiles, Wasmtime line)
-- [ ] Start the licence discussion with OpenCPN maintainers and counsel
+- [ ] Confirm the licence choice (ADR-0001) with counsel
 - [ ] Assign the UX designer and agree the design tool
 
 **Week 2: make the repository enforce it**
@@ -786,9 +772,9 @@ The chart engine starts on day 1 and runs the whole year, because every later wo
 | Gate | Month | Exit criteria |
 | --- | --- | --- |
 | Decisions made | 2 | Licence, UI toolkit, plugin WIT v0, chart store format and environment store layout recorded as decision records. Charter signed off; design system v0 in place; the steel-thread screen matches its design frames. A NOAA harbour ENC renders at 60 fps on a Pi 5 with S-52 day palette, depth shading and safety contour. |
-| Dock alpha | 6 | Full S-52 for the S-64 scope at 90% or more pass rate; quilting across scales; NMEA 0183, NMEA 2000 and Signal K live; AIS with CPA alarms; routes, waypoints and tracks; one-step OpenCPN import. Timeline engine with tides and a first GRIB layer; customisable dashboards with templates and per-device layouts. Usable for planning and as a second display underway on desktop and Pi. |
+| Dock alpha | 6 | Full S-52 for the S-64 scope at 90% or more pass rate; quilting across scales; NMEA 0183, NMEA 2000 and Signal K live; AIS with CPA alarms; routes, waypoints and tracks; one-step GPX import. Timeline engine with tides and a first GRIB layer; customisable dashboards with templates and per-device layouts. Usable for planning and as a second display underway on desktop and Pi. |
 | Beta 1 | 9 | Plan, Navigate, Anchor and Review modes; night and rough-weather modes; route check and look-ahead; S-63 and raster charts; autopilot output; full weather and climatology layers with smooth scrubbing; first native weather routing on polars and tide-aware coastal routing through channels, both checked against the chart; WASM plugin host with SDK; Android build; NMEA 2000 output of data, alerts and the active leg; the helm-display web app on at least one brand. On-water usability tests pass. |
-| 1.0 candidate | 12 | Weather routing with departure planner, model comparison and ensembles; bandwidth-aware weather download; compute profiles with on-board offload; learned polars, sensor calibration and the MCP tool interface; S-101 portrayal behind a flag, tested on IHO sample data; radar and o-charts as providers; iOS and web repeater heads; LAN sync; the helm-display web app on Garmin, B&G and Raymarine; a first partner route connector; all performance budgets met on Pi 4 and Pi 5; parity scorecard against the top OpenCPN workflows. |
+| 1.0 candidate | 12 | Weather routing with departure planner, model comparison and ensembles; bandwidth-aware weather download; compute profiles with on-board offload; learned polars, sensor calibration and the MCP tool interface; S-101 portrayal behind a flag, tested on IHO sample data; radar and o-charts as providers; iOS and web repeater heads; LAN sync; the helm-display web app on Garmin, B&G and Raymarine; a first partner route connector; all performance budgets met on Pi 4 and Pi 5; scorecard against the five jobs, for cruisers and for racers. |
 
 **What slips first if time runs short:** ensembles and the departure planner, then iOS, then S-101, then LAN sync. These are designed in from the start, so deferring them never forces rework of the core.
 
@@ -798,13 +784,12 @@ The biggest risk is S-52 fidelity, not the code stack: a modern UI on an inaccur
 
 | Risk | Effect | Mitigation | Fallback |
 | --- | --- | --- | --- |
-| S-52 edge cases take longer than planned | Beta slips, or ships with known chart differences | Conformance harness and differential rendering from month 3; work driven by test failures | Ship with a clearly listed set of unsupported behaviours, each with a visible on-chart notice |
+| S-52 edge cases take longer than planned | Beta slips, or ships with known chart differences | Conformance harness from month 3; work driven by test failures | Ship with a clearly listed set of unsupported behaviours, each with a visible on-chart notice |
 | Slint not ready on iOS or for accessibility | Weaker mobile heads | Measured bake-off by month 2; UI code kept thin behind a view-model layer | Switch to Flutter with flutter\_rust\_bridge and platform texture sharing |
 | GPU driver quirks on Pi and low-end Android | Glitches or crashes on key hardware | Device lab in CI; GLES 3 fallback; conservative shader features | Reduced-effects path |
-| Plugin authors don’t port | Missing features at beta | First-party ports of the six most-used plugins; SDK and templates by month 8 | Keep OpenCPN 5.x supported alongside the beta |
+| Few third-party plugins at beta | Missing features at beta | First-party plugins for the most requested features; SDK and templates by month 8 | Ship the gaps in later releases, listed openly |
 | o-charts and S-63 access | Commercial chart users can’t switch | Native provider interface defined early; engage o-charts by month 4 | Free ENC and raster only at beta |
 | NMEA 2000 output safety | Wrong autopilot commands | Off by default; watchdog; replay tests | Ship output to NMEA 0183 only at first |
-| Licence change contested | Rewrite stays GPL; no iOS App Store | Decide in month 1 with maintainers and counsel; write from scratch with no copied code | GPL-3.0 with an App Store exception, or Android, desktop and Pi only |
 | Weather data too large for satellite links offshore | Routing and timeline unusable mid-ocean | Corridor-only requests, chosen parameters, email request builder; tested over a throttled link in CI | Coarser grids and fewer models, with lower confidence shown |
 | Optimised routes trusted too much | A route through shoal water or a forecast failure | Every result goes through the vector route check; ensemble spread and forecast age shown; replay tests against archived forecasts | Results labelled as advisory until the route check passes |
 | Native scope grows past 12 months | Dashboards, timeline and routing crowd out chart fidelity | Native-or-plugin rule applied at each gate; routing and ensembles start only after the timeline gate | Ship departure planning and ensembles after 1.0 |
@@ -813,7 +798,7 @@ The biggest risk is S-52 fidelity, not the code stack: a modern UI on an inaccur
 
 ### Decisions to close in the first 8 weeks
 
-- [ ] Licence: MPL-2.0 versus staying GPL
+- [x] Licence: MPL-2.0 (ADR-0001)
 - [ ] UI toolkit: Slint versus Flutter, from bake-off data
 - [ ] Plugin WIT interface v0: sensor, waypoint, layer and panel worlds
 - [ ] Compiled chart store format and versioning
