@@ -145,7 +145,9 @@ sentences carry it: 1 is preferred.
   source, so RMC and GLL from one receiver are two sources of `navigation.position`, ordered by `Rank`
   (Decision 1). Two receivers are two connections, so two sources.
 - **Void.** A sentence that is void (`Validity::Void`, SPEC-0007, SPEC-0008) gives `Report::NoValidData` for
-  every path of its rows, and nothing else: the source is alive and has no valid data.
+  every path of its rows, and nothing else: the source is alive and has no valid data. A void MWV that names a
+  reference speaks only of that reference's paths (criterion 19), and an RSA says which rudder is invalid
+  (criterion 20).
 - **Mode.** A position mode of `N` (not valid), `E` (estimated), `M` (manual) or `S` (simulator), or one that
   is not a defined letter, gives `NoValidData` for the position, speed and course of that sentence; `A`, `D`,
   `F`, `P` and `R` give the values. A GNS has one mode for each satellite system: its position is
@@ -229,6 +231,11 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
 17. **Given** an HDG of 98.3 degrees with a deviation of 10 degrees east, **then** `headingMagnetic` is 108.3 degrees; 88.3
     with 10 degrees west; 98.3 with no deviation; and the result stays in [0, 360) across north.
 18. **Given** a GSA with a fix mode of 1 or none, **then** its dilution gives `NoValidData`, whatever the field says.
+19. **Given** a void MWV with reference `R`, **then** only the apparent paths give `NoValidData`; with `T`, only the
+    true paths; with none or an unknown one, all four. So an instrument that alternates a valid apparent wind
+    and a void true wind keeps its apparent wind.
+20. **Given** an RSA whose starboard rudder is invalid, **then** `steering.rudderAngle` gives `NoValidData`; with no
+    rudder sensor at all, no entry.
 
 ## Design
 
@@ -366,6 +373,8 @@ If the maintainer does not answer, merging accepts these entries as written.
 | 16 | `ingest::mapping::tests::an_empty_position_that_is_not_live_gives_no_valid_data` | table-driven |
 | 17 | `ingest::mapping::tests::an_hdg_heading_is_corrected_for_deviation` | table-driven |
 | 18 | `ingest::mapping::tests::a_gsa_without_a_fix_gives_no_valid_dilution` | table-driven |
+| 19 | `ingest::mapping::tests::a_void_wind_voids_only_its_reference`, `a_void_true_wind_does_not_blink_the_apparent_wind` | unit, integration |
+| 20 | `ingest::mapping::tests::an_invalid_rudder_gives_no_valid_data` | table-driven |
 
 ## Out of scope
 
@@ -376,10 +385,6 @@ If the maintainer does not answer, merging accepts these entries as written.
 - Estimated, manual and simulated data as such, not as "no data", and keeping `E`, `M`, `S` in RMC and VTG: #174.
 - The NMEA 2000 typed decoders (SPEC-0028 and the groups to come) fill the same paths: one mapping spec each,
   with #81. AIS fills other vessels: its own mapping.
-- A void MWV voids the apparent and the true paths, because the decoder does not keep its reference; an instrument
-  that alternates a valid `R` and a void `T` would blink. An RSA whose status turns to `V` looks
-  like an empty field, so the old rudder angle stays until its timeout (2 s). Both need the decoders to keep
-  more, and are to be done before #149: #202.
 - Building the connections and the engine that applies the entries: #149. Plausibility checks: #120.
 
 ## Sources

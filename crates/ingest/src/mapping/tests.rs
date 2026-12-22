@@ -395,10 +395,9 @@ fn a_void_sentence_gives_no_valid_data_on_every_row() {
         with_fields(GNS, &[5], "X"),
         with_fields(THS, &[1], "V"),
         with_fields(ROT, &[1], "V"),
-        // The four rows of an MWV, whatever its reference.
-        with_fields(MWV_R, &[4], "V"),
-        with_fields(MWV_T, &[4], "V"),
+        // A void MWV that names no reference voids all four of its rows (criterion 19 for the others).
         with_fields(MWV_T, &[1, 4], ""),
+        with_fields(with_fields(MWV_T, &[1], "X").as_str(), &[4], "V"),
     ] {
         assert_entries(&body, all_no_data(&body[2..5]));
     }
@@ -596,6 +595,73 @@ fn a_gsa_without_a_fix_gives_no_valid_dilution() {
     for fix in ["1", ""] {
         assert_entries(&with_fields(GSA, &[1], fix), all_no_data("GSA"));
     }
+}
+
+// Criterion 19. A void MWV speaks only of its own reference.
+#[test]
+fn a_void_wind_voids_only_its_reference() {
+    for (body, paths) in [
+        (
+            MWV_R,
+            [
+                "environment.wind.angleApparent",
+                "environment.wind.speedApparent",
+            ],
+        ),
+        (
+            MWV_T,
+            [
+                "environment.wind.angleTrueWater",
+                "environment.wind.speedTrue",
+            ],
+        ),
+    ] {
+        let void = with_fields(body, &[4], "V");
+        assert_entries(&void, paths.map(|path| (path, NoData)).to_vec());
+    }
+}
+
+// Criterion 19, in the store: an instrument without boat speed sends a void true wind every time.
+#[test]
+fn a_void_true_wind_does_not_blink_the_apparent_wind() {
+    let path = own("environment.wind.angleApparent");
+    let void_true = with_fields(MWV_T, &[0, 2, 4], "");
+    let void_true = with_fields(&void_true, &[4], "V");
+    let mut rig = Rig::new(&["gps1"]);
+    for millis in (0..5000).step_by(500) {
+        rig.clock.set(Monotonic::from_millis(millis));
+        rig.receive(
+            "gps1",
+            if millis % 1000 == 0 {
+                MWV_R
+            } else {
+                &void_true
+            },
+        );
+        let snapshot = rig.tick_at(millis);
+        let now = Monotonic::from_millis(millis);
+        assert!(snapshot.get(&path, now).is_some(), "at {millis} ms");
+    }
+    // A void apparent wind still fails it at once.
+    rig.receive("gps1", &with_fields(MWV_R, &[4], "V"));
+    let snapshot = rig.tick_at(5000);
+    assert!(snapshot.get(&path, Monotonic::from_millis(5000)).is_none());
+}
+
+// Criterion 20.
+#[test]
+fn an_invalid_rudder_gives_no_valid_data() {
+    for body in [
+        with_fields(RSA, &[1], "V"),
+        with_fields(RSA, &[1], ""),
+        with_fields(with_fields(RSA, &[0], "").as_str(), &[1], "V"),
+    ] {
+        assert_entries(&body, all_no_data("RSA"));
+    }
+    // The other rudder's status is not this one's.
+    assert_entries(&with_fields(RSA, &[3], "V"), wants(RSA));
+    // No sensor at all is an absent field.
+    assert_entries(&with_fields(RSA, &[0, 1], ""), vec![]);
 }
 
 // Criterion 11.
