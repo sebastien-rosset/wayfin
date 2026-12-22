@@ -118,6 +118,43 @@ fn a_missing_file_is_an_open_failure() {
     handle.stop();
 }
 
+/// Opens `path` as a log and gives what the open said.
+fn open_error(path: impl Into<PathBuf>) -> Option<std::io::ErrorKind> {
+    let mut endpoint = LogFile::new(path, Speed::Unpaced, DEFAULT_GAP);
+    endpoint.open(None).err().map(|e| e.kind())
+}
+
+#[test]
+fn a_log_over_the_size_limit_or_not_a_file_is_not_opened() {
+    // Sparse files: no disk is used.
+    let at_limit = TempLog::new("at-limit", b"");
+    std::fs::File::options()
+        .write(true)
+        .open(&at_limit.0)
+        .unwrap()
+        .set_len(MAX_LOG_LEN)
+        .unwrap();
+    assert_eq!(open_error(&at_limit.0), None);
+    let over = TempLog::new("over-limit", b"");
+    std::fs::File::options()
+        .write(true)
+        .open(&over.0)
+        .unwrap()
+        .set_len(MAX_LOG_LEN + 1)
+        .unwrap();
+    assert_eq!(open_error(&over.0), Some(std::io::ErrorKind::InvalidInput));
+    // A directory and a device are not logs.
+    assert_eq!(
+        open_error(std::env::temp_dir()),
+        Some(std::io::ErrorKind::InvalidInput)
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        open_error("/dev/zero"),
+        Some(std::io::ErrorKind::InvalidInput)
+    );
+}
+
 #[test]
 fn an_empty_log_ends_at_once() {
     let file = TempLog::new("empty.log", b"");

@@ -71,13 +71,16 @@ All with a loopback socket, a pseudo-terminal or a fake endpoint, never real har
     (at most 3 s) or a name being resolved, which the standard library cannot interrupt (Decision 5).
 11. **Given** a consumer that does not read and a channel that is full, **then** the reader keeps reading, lines
     are dropped and counted in `Stats::dropped`, `State` events are not dropped (they wait for room), and
-    `stop` still works.
+    `stop` still works. While a state event waits for room the thread reads nothing (a change of state is
+    rare, and the bytes wait in the kernel's buffer); lines already queued stay in order.
 12. **Given** a receiver that is gone, **then** the thread ends at its next event, a line or a state, and at
     the latest when `stop` is called or the handle is dropped (Decision 9).
 13. **Given** `Stats`, **then** it counts the bytes read, the lines delivered and dropped, and carries the
     framer's counters (SPEC-0020).
 14. **Given** `Config::tcp()`, `udp()`, `serial(mode)` and `log()`, **then** they carry the numbers of Decision 5.
 15. **Mutation score** of the new code is at least 0.85 (ADR-0025).
+16. **Given** a log file over `MAX_LOG_LEN` (64 MiB) or one that is not a regular file (a directory, a pipe, a
+    device), **then** opening it fails with `InvalidInput`; a file of exactly `MAX_LOG_LEN` opens (Decision 10).
 
 ## Decisions
 
@@ -126,6 +129,15 @@ Ordered by cost of changing later. Merging accepts them as written.
    that `Silent` reports), or a channel crate with an `is_disconnected` check (a dependency, ADR-0028, for a
    case in which the owner of the receiver also owns the `Handle` and drops both). Cost if wrong: an
    idle thread and its socket or port stay open until the handle is dropped.
+10. **A log is read whole, up to 64 MiB.** `LogFile` reads the file into memory and `read_log` copies its lines
+    into a list, so a log takes two to three times its size; a larger file, a pipe, a device and a directory
+    are refused (`InvalidInput`), so that a path such as `/dev/zero` cannot use all the memory. 64 MiB is
+    about 900 000 lines, about four hours of a port at 60 lines a second and more than a day of a typical
+    boat's ten, and costs at most about 200 MB of memory; it grows with nothing in this code and is a constant
+    to raise. Alternative: read line by line (#151), which needs `Replay` to take an iterator and makes the
+    memory flat; the recordings of ADR-0016 will be larger than 64 MiB. Recommendation: the limit now, the
+    streaming reader in #151 before recordings are replayed. Cost if wrong: a long recording is refused,
+    visibly, with an open failure.
 
 ## Design
 
@@ -149,13 +161,13 @@ pseudo-terminal pair and runs on Unix only; the speed-detection tests use a fake
 | 5 | `udp::tests` |
 | 6 | `serial::tests` |
 | 7, 8 | `connection::tests` (a fake endpoint) |
-| 9 | `file::tests` |
+| 9, 16 | `file::tests` |
 | 10 to 13 | `connection::tests` |
 | 14 | `connection::tests` |
 
 ## Out of scope
 
-Tracked together in #149:
+Tracked together in #149 (and, for the streaming log reader and the serial flush, #151):
 
 - Feeding `Line` events to the engine (tag split, validate, parse, the store), and the configuration of
   connections in the headless engine.

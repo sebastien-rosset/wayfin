@@ -349,14 +349,22 @@ fn without_a_timeout_silence_is_never_a_reason() {
 #[test]
 fn events_in_the_wrong_state_are_harmless() {
     let mut link = Link::new(plain());
-    // Data and a loss before any open.
+    // Data, a loss, an open and a failed open before the caller was told to open: nothing changes.
+    let before = link.state.clone();
     link.data(secs(1));
     link.lost(secs(2), 0);
     link.opened(secs(3));
-    link.opened(secs(4));
-    link.open_failed(secs(5), 0);
-    let _ = link.poll(secs(6));
-    link.data(secs(0));
-    link.lost(secs(0), 5);
-    let _ = link.poll(secs(0));
+    link.open_failed(secs(4), 0);
+    assert_eq!(link.state, before);
+    assert_eq!(link.poll(secs(5)), Action::Open);
+    // A second `opened` does not restart the connection's clock, and data before the first is
+    // ignored.
+    link.opened(secs(6));
+    link.opened(secs(100));
+    link.open_failed(secs(101), 0);
+    assert!(matches!(link.state, State::Up { since, .. } if since == secs(6)));
+    // Data older than the last is not a step back.
+    link.data(secs(50));
+    link.data(secs(10));
+    assert!(matches!(link.state, State::Up { last_data, .. } if last_data == secs(50)));
 }
