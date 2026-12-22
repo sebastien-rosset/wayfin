@@ -275,56 +275,76 @@ pub struct ProductInformation {
     pub load_equivalency: Option<u8>,
 }
 
-pub(super) fn iso_request(_d: &Decoded<'_>) -> IsoRequest {
-    IsoRequest { pgn: None }
+/// The largest PGN number: 18 bits (Decision 4).
+const PGN_LIMIT: u64 = 262_143;
+
+fn pgn_number(d: &Decoded<'_>, id: &str) -> Option<u32> {
+    code(d, id)
+        .filter(|n| *n <= PGN_LIMIT)
+        .and_then(|n| u32::try_from(n).ok())
 }
 
-pub(super) fn iso_acknowledgement(d: &Decoded<'_>) -> IsoAcknowledgement {
-    let _ = (lookup(d, "", IsoControl::from_code), byte(d, ""));
-    IsoAcknowledgement {
-        control: None,
-        group_function: None,
-        pgn: None,
+fn whole<T: TryFrom<u64>>(d: &Decoded<'_>, id: &str) -> Option<T> {
+    number(d, id).and_then(|n| T::try_from(n as u64).ok())
+}
+
+pub(super) fn iso_request(d: &Decoded<'_>) -> IsoRequest {
+    IsoRequest {
+        pgn: pgn_number(d, "pgn"),
     }
 }
 
-pub(super) fn address_claim(_d: &Decoded<'_>, _payload: &[u8]) -> AddressClaim {
+pub(super) fn iso_acknowledgement(d: &Decoded<'_>) -> IsoAcknowledgement {
+    IsoAcknowledgement {
+        control: lookup(d, "control", IsoControl::from_code),
+        group_function: byte(d, "groupFunction"),
+        pgn: pgn_number(d, "pgn"),
+    }
+}
+
+pub(super) fn address_claim(d: &Decoded<'_>, payload: &[u8]) -> AddressClaim {
+    let name = payload
+        .get(..8)
+        .and_then(|b| <[u8; 8]>::try_from(b).ok())
+        .map(u64::from_le_bytes);
     AddressClaim {
-        name: None,
-        unique_number: None,
-        manufacturer_code: None,
-        ecu_instance: None,
-        function_instance: None,
-        device_function: None,
-        device_class: None,
-        system_instance: None,
-        industry_group: None,
-        arbitrary_address_capable: None,
+        name,
+        unique_number: whole(d, "uniqueNumber"),
+        manufacturer_code: code(d, "manufacturerCode").and_then(|c| u16::try_from(c).ok()),
+        ecu_instance: whole(d, "deviceInstanceLower"),
+        function_instance: whole(d, "deviceInstanceUpper"),
+        device_function: code(d, "deviceFunction").and_then(|c| u8::try_from(c).ok()),
+        device_class: lookup(d, "deviceClass", DeviceClass::from_code),
+        system_instance: whole(d, "systemInstance"),
+        industry_group: lookup(d, "industryGroup", IndustryGroup::from_code),
+        arbitrary_address_capable: match code(d, "arbitraryAddressCapable") {
+            Some(0) => Some(false),
+            Some(1) => Some(true),
+            _ => None,
+        },
     }
 }
 
 pub(super) fn heartbeat(d: &Decoded<'_>) -> Heartbeat {
-    let _ = (code(d, ""), number(d, ""));
     Heartbeat {
-        data_transmit_offset: None,
-        sequence_counter: None,
-        controller1_state: None,
-        controller2_state: None,
-        equipment_status: None,
+        data_transmit_offset: number(d, "dataTransmitOffset"),
+        sequence_counter: byte(d, "sequenceCounter"),
+        controller1_state: lookup(d, "controller1State", ControllerState::from_code),
+        controller2_state: lookup(d, "controller2State", ControllerState::from_code),
+        equipment_status: lookup(d, "equipmentStatus", EquipmentStatus::from_code),
     }
 }
 
 pub(super) fn product_information(d: &Decoded<'_>) -> ProductInformation {
-    let _ = text(d, "");
     ProductInformation {
-        nmea2000_version: None,
-        product_code: None,
-        model_id: None,
-        software_version: None,
-        model_version: None,
-        model_serial: None,
-        certification_level: None,
-        load_equivalency: None,
+        nmea2000_version: number(d, "nmea2000Version"),
+        product_code: whole(d, "productCode"),
+        model_id: text(d, "modelId"),
+        software_version: text(d, "softwareVersionCode"),
+        model_version: text(d, "modelVersion"),
+        model_serial: text(d, "modelSerialCode"),
+        certification_level: lookup(d, "certificationLevel", CertificationLevel::from_code),
+        load_equivalency: byte(d, "loadEquivalency"),
     }
 }
 
