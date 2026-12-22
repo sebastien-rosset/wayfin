@@ -1,5 +1,6 @@
 //! Tests for SPEC-0021 criterion 9 (log file).
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -125,34 +126,106 @@ fn open_error(path: impl Into<PathBuf>) -> Option<std::io::ErrorKind> {
 }
 
 #[test]
-fn a_log_over_the_size_limit_or_not_a_file_is_not_opened() {
-    // Sparse files: no disk is used.
-    let at_limit = TempLog::new("at-limit", b"");
+fn a_log_of_two_gibibytes_gives_its_first_lines_at_once() {
+    // A sparse file: two good lines and then a hole that reads as zeros. Reading it whole would take
+    // 2 GiB of memory and a long time; a stream gives the lines and is stopped.
+    let head = format!("{}\r\n{}\r\n", sentence(1), sentence(2));
+    let file = TempLog::new("huge.log", head.as_bytes());
     std::fs::File::options()
         .write(true)
-        .open(&at_limit.0)
+        .open(&file.0)
         .unwrap()
-        .set_len(MAX_LOG_LEN)
+        .set_len(2 * 1024 * 1024 * 1024)
         .unwrap();
-    assert_eq!(open_error(&at_limit.0), None);
-    let over = TempLog::new("over-limit", b"");
-    std::fs::File::options()
-        .write(true)
-        .open(&over.0)
-        .unwrap()
-        .set_len(MAX_LOG_LEN + 1)
-        .unwrap();
-    assert_eq!(open_error(&over.0), Some(std::io::ErrorKind::InvalidInput));
-    // A directory and a device are not logs.
+    let (tx, rx) = channel(64);
+    let endpoint = LogFile::new(&file.0, Speed::Unpaced, DEFAULT_GAP);
+    let handle = spawn(9, endpoint, config(), Instant::now(), tx).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 2);
+    assert_eq!(
+        lines(&events),
+        vec![sentence(1).into_bytes(), sentence(2).into_bytes()]
+    );
+    handle.stop();
+}
+
+#[test]
+fn a_directory_is_not_a_log() {
     assert_eq!(
         open_error(std::env::temp_dir()),
         Some(std::io::ErrorKind::InvalidInput)
     );
-    #[cfg(unix)]
-    assert_eq!(
-        open_error("/dev/zero"),
-        Some(std::io::ErrorKind::InvalidInput)
-    );
+}
+
+/// Everything a reader gives, an unpaced log read to its end.
+fn all_of(log: &[u8], name: &str) -> Vec<u8> {
+    let file = TempLog::new(name, log);
+    let mut endpoint = LogFile::new(&file.0, Speed::Unpaced, DEFAULT_GAP);
+    let mut reader = endpoint.open(None).unwrap();
+    let mut out = Vec::new();
+    reader.read_to_end(&mut out).unwrap();
+    out
+}
+
+/// What the reader must give: each non-empty line, ended by `CR LF`.
+fn expected(log: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in log.split(|b| matches!(b, b'\r' | b'\n')) {
+        if !line.is_empty() {
+            out.extend_from_slice(line);
+            out.extend_from_slice(b"\r\n");
+        }
+    }
+    out
+}
+
+#[test]
+fn lines_of_any_length_are_given_byte_for_byte() {
+    // Around the start held to place a line (1 024) and the read buffer (8 192), with every kind of end
+    // and none at the end of the file.
+    for len in [
+        1usize, 2, 1023, 1024, 1025, 2047, 2048, 8191, 8192, 8193, 20_000,
+    ] {
+        for end in ["\r\n", "\n", "\r", ""] {
+            let log = format!("{}\n\n{}{end}", "a".repeat(len), "b".repeat(len));
+            assert_eq!(
+                all_of(log.as_bytes(), "lengths.log"),
+                expected(log.as_bytes()),
+                "{len} {end:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_log_with_nothing_but_line_ends_is_empty() {
+    assert_eq!(all_of(b"\r\n\n\r\r\n", "ends.log"), b"");
+    assert_eq!(all_of(b"", "nothing.log"), b"");
+}
+
+#[test]
+fn any_bytes_are_given_as_their_lines() {
+    // A fixed pseudo-random sequence (xorshift): runs of ordinary bytes, line ends and start characters,
+    // with lengths that cross the start held to place a line and the read buffer.
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for round in 0..60 {
+        let len = (next() % 20_000) as usize;
+        let log: Vec<u8> = (0..len)
+            .map(|_| match next() % 40 {
+                0 => b'\r',
+                1 => b'\n',
+                2 => b'$',
+                3 => (next() % 256) as u8,
+                _ => b'a',
+            })
+            .collect();
+        assert_eq!(all_of(&log, "any.log"), expected(&log), "round {round}");
+    }
 }
 
 #[test]

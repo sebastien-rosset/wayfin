@@ -110,14 +110,19 @@ Replay (`stream::replay`):
     error.
 28. **Given** `poll`, **then** each record is delivered once, in order, `next_due` says how long to wait, and
     `finished` is true after the last. `take_due` does the same one record per call, for a reader that hands
-    records on one at a time (added with SPEC-0021, so that an unpaced replay does not copy the records a
-    second time). The log file itself is still read whole, with a limit (SPEC-0021, Decision 10; #151).
+    records on one at a time (added with SPEC-0021). A log file is not read through `read_log` by the
+    transport: it is read line by line with `Timeline` (criterion 32; SPEC-0021, criterion 16).
 29. **Given** a log of good lines, a bad checksum, binary noise and an overlong line, **then** replaying it
     through `LineFramer` and `validate` gives exactly the errors a live port with the same bytes gives
     (golden test).
 30. **Given** any bytes, **then** `read_log` and the schedule never panic, and times near the end of the range
     saturate and do not overflow.
 
+32. **Given** lines placed one at a time with `Timeline::place`, **then** the offsets and the `LogStats` are
+    those of `read_log` over the same bytes (`read_log` is built on it), so a reader that never holds the
+    whole log places lines exactly as one that does (SPEC-0021, criterion 16). `due(speed, at)` is the wall
+    time at which a record at offset `at` is due, as `Replay` computes it, and `Speed::check` is the test
+    of the ratio that `Replay::new` applies.
 31. **Mutation score** of the new code is at least 0.85 (ADR-0025). The fuzz targets `stream_frame` and
     `replay_log` run in CI (ADR-0023).
 
@@ -188,7 +193,7 @@ See `stream/frame/tests.rs`, `stream/baud/tests.rs`, `stream/link/tests.rs` and 
 | 1 to 10 | `stream::frame::tests::*` | unit, property, golden |
 | 11 to 18 | `stream::baud::tests::*` | unit, property, simulation |
 | 19 to 23 | `stream::link::tests::*` | unit, property |
-| 24 to 30 | `stream::replay::tests::*` | unit, property, golden |
+| 24 to 30, 32 | `stream::replay::tests::*` | unit, property, golden |
 | 9, 30 | `fuzz_targets/stream_frame.rs`, `replay_log.rs` | fuzz |
 
 ## Out of scope

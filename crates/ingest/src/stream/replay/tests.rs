@@ -502,3 +502,82 @@ proptest! {
         prop_assert!(replay.finished());
     }
 }
+
+// --- criterion 32: placing lines one at a time ---------------------------------------------------
+
+/// A line of a log: a timed sentence, an untimed one, or noise.
+fn log_line() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        (0u64..5_000_000).prop_map(|ms| {
+            format!("{}{}", tag(&format!("c:{ms}")), sentence("GPXXX,1")).into_bytes()
+        }),
+        (0u64..5_000).prop_map(|s| {
+            format!("{}{}", tag(&format!("c:{s}")), sentence("GPXXX,2")).into_bytes()
+        }),
+        Just(sentence("GPXXX,3").into_bytes()),
+        prop::collection::vec(1u8..=255, 1..40).prop_map(|mut v| {
+            v.retain(|b| !matches!(b, b'\r' | b'\n'));
+            v.push(b'x');
+            v
+        }),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn a_timeline_places_lines_as_read_log_does(
+        lines in prop::collection::vec(log_line(), 0..40),
+        gap_ms in 0u64..1_000,
+    ) {
+        let mut log = Vec::new();
+        for line in &lines {
+            log.extend_from_slice(line);
+            log.extend_from_slice(b"\r\n");
+        }
+        let (records, stats) = read_log(&log, ms(gap_ms));
+        let mut timeline = Timeline::new(ms(gap_ms));
+        let placed: Vec<Duration> = lines.iter().map(|l| timeline.place(l)).collect();
+        prop_assert_eq!(placed, records.iter().map(|r| r.at).collect::<Vec<_>>());
+        prop_assert_eq!(timeline.stats(), stats);
+    }
+}
+
+#[test]
+fn a_timeline_gives_the_documented_offsets() {
+    let a = format!("{}{}", tag("c:1000"), sentence("GPXXX,1"));
+    let b = format!("{}{}", tag("c:3000"), sentence("GPXXX,2"));
+    let back = format!("{}{}", tag("c:2000"), sentence("GPXXX,3"));
+    let plain = sentence("GPXXX,4");
+    let mut t = Timeline::new(ms(100));
+    assert_eq!(t.place(plain.as_bytes()), Duration::ZERO);
+    assert_eq!(t.place(a.as_bytes()), ms(100));
+    assert_eq!(t.place(b.as_bytes()), ms(2100));
+    assert_eq!(t.place(back.as_bytes()), ms(2100));
+    assert_eq!(t.place(plain.as_bytes()), ms(2200));
+    assert_eq!(
+        t.stats(),
+        LogStats {
+            timed: 3,
+            time_regressions: 1
+        }
+    );
+}
+
+#[test]
+fn due_is_the_wall_time_of_an_offset() {
+    assert_eq!(due(Speed::Unpaced, secs(7)), Duration::ZERO);
+    assert_eq!(due(Speed::Ratio(1.0), secs(7)), secs(7));
+    assert_eq!(due(Speed::Ratio(2.0), secs(7)), ms(3500));
+    assert_eq!(due(Speed::Ratio(0.5), secs(7)), secs(14));
+    assert_eq!(due(Speed::Ratio(1e-300), secs(7)), Duration::MAX);
+}
+
+#[test]
+fn a_speed_is_checked_as_a_replay_checks_it() {
+    for good in [Speed::Unpaced, Speed::Ratio(1.0), Speed::Ratio(1_000_000.0)] {
+        assert_eq!(good.check(), Ok(good));
+    }
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1_000_000.5] {
+        assert_eq!(Speed::Ratio(bad).check(), Err(ReplayError::InvalidSpeed));
+    }
+}
