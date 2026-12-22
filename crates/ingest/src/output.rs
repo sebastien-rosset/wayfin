@@ -131,6 +131,8 @@ pub enum Held {
     Stale,
     /// Too soon after the last send.
     TooSoon,
+    /// The encoder gave a sentence that is not the one asked for.
+    Rejected,
     /// The encoder refused.
     Encode(EncodeError),
 }
