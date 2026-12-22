@@ -13,7 +13,8 @@ use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
 use crate::nmea0183::parse::{
-    FixQuality, GsaFix, Hdg, HeadingMode, PositionMode, Sentence, Validity, WindReference,
+    FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, Sentence, Validity,
+    WindReference,
 };
 
 /// The connection a sentence came from, by the name the settings give it (`gps1`).
@@ -147,6 +148,13 @@ pub const ROWS: &[Row] = &[
     row("GNS", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 2, read!(valid Gns, |d| number(d.geoid_separation))),
     row("GNS", "differential age", "navigation.gnss.differentialAge", 10, 1, read!(valid Gns, |d| number(d.differential_age))),
     row("GNS", "differential station", "navigation.gnss.differentialReference", 10, 1, read!(valid Gns, |d| number(d.differential_station))),
+    // How the fix was made and whether the receiver trusts it (SPEC-0053).
+    row("GGA", "fix quality", "navigation.gnss.methodQuality", 5, 1, read!(plain Gga, |d| gga_method(d.quality))),
+    row("GNS", "modes", "navigation.gnss.methodQuality", 5, 2, read!(valid Gns, |d| gns_method(&d.modes))),
+    row("RMC", "mode", "navigation.gnss.methodQuality", 5, 3, read!(valid Rmc, |d| mode_method(d.mode))),
+    row("GLL", "mode", "navigation.gnss.methodQuality", 5, 4, read!(valid Gll, |d| mode_method(d.mode))),
+    row("GNS", "navigational status", "navigation.gnss.integrity", 5, 1, read!(valid Gns, |d| integrity(d.navigation_status))),
+    row("RMC", "navigational status", "navigation.gnss.integrity", 5, 2, read!(valid Rmc, |d| integrity(d.navigation_status))),
     // Heading, turn and rudder.
     row("THS", "true heading", "navigation.headingTrue", 2, 1, read!(valid Ths, |d| if_live(d.mode == HeadingMode::Autonomous, angle(d.heading)))),
     row("HDT", "heading", "navigation.headingTrue", 2, 2, read!(plain Hdt, |d| angle(d.heading))),
@@ -195,6 +203,85 @@ pub const ROWS: &[Row] = &[
 
 fn number(value: Option<impl Into<f64>>) -> Read {
     value.map_or(Read::Absent, |v| Read::Value(Value::Number(v.into())))
+}
+
+fn code(word: &'static str) -> Read {
+    Read::Value(Value::Code(word))
+}
+
+/// The word for a GGA's fix quality. It says what the receiver says, so it is a value also when the
+/// position is not live.
+fn gga_method(quality: Option<FixQuality>) -> Read {
+    let Some(quality) = quality else {
+        return Read::Absent;
+    };
+    match quality {
+        FixQuality::NoFix => code("no GPS"),
+        FixQuality::Gps => code("GNSS Fix"),
+        FixQuality::Differential => code("DGNSS fix"),
+        // 3 is a PPS fix, which the decoder keeps as a number.
+        FixQuality::Other(3) => code("Precise GNSS"),
+        FixQuality::RtkFixed => code("RTK fixed integer"),
+        FixQuality::RtkFloat => code("RTK float"),
+        FixQuality::Estimated => code("Estimated (DR) mode"),
+        FixQuality::Manual => code("Manual input"),
+        FixQuality::Simulation => code("Simulator mode"),
+        FixQuality::Other(_) => Read::NotLive,
+    }
+}
+
+fn method_word(mode: PositionMode) -> Option<&'static str> {
+    Some(match mode {
+        PositionMode::NotValid => "no GPS",
+        PositionMode::Autonomous => "GNSS Fix",
+        PositionMode::Differential => "DGNSS fix",
+        PositionMode::Precise => "Precise GNSS",
+        PositionMode::RtkInteger => "RTK fixed integer",
+        PositionMode::RtkFloat => "RTK float",
+        PositionMode::Estimated => "Estimated (DR) mode",
+        PositionMode::Manual => "Manual input",
+        PositionMode::Simulator => "Simulator mode",
+        PositionMode::Other(_) => return None,
+    })
+}
+
+fn mode_method(mode: Option<PositionMode>) -> Read {
+    mode.map_or(Read::Absent, |mode| {
+        method_word(mode).map_or(Read::NotLive, code)
+    })
+}
+
+/// One word for the modes of all the systems of a GNS: what is not measured comes first, then the
+/// best live mode.
+fn gns_method(modes: &[PositionMode]) -> Read {
+    const ORDER: [PositionMode; 8] = [
+        PositionMode::Simulator,
+        PositionMode::Manual,
+        PositionMode::Estimated,
+        PositionMode::RtkInteger,
+        PositionMode::RtkFloat,
+        PositionMode::Precise,
+        PositionMode::Differential,
+        PositionMode::Autonomous,
+    ];
+    if modes.is_empty() {
+        return Read::Absent;
+    }
+    match ORDER.iter().find(|mode| modes.contains(mode)) {
+        Some(&mode) => mode_method(Some(mode)),
+        None if modes.iter().all(|&mode| mode == PositionMode::NotValid) => code("no GPS"),
+        None => Read::NotLive,
+    }
+}
+
+fn integrity(status: Option<NavigationStatus>) -> Read {
+    match status {
+        None => Read::Absent,
+        Some(NavigationStatus::Safe) => code("Safe"),
+        Some(NavigationStatus::Caution) => code("Caution"),
+        Some(NavigationStatus::Unsafe) => code("Unsafe"),
+        Some(NavigationStatus::NotValid) => code("no Integrity checking"),
+    }
 }
 
 fn angle(value: Option<Angle>) -> Read {

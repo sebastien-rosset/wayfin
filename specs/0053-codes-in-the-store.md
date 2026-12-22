@@ -63,10 +63,14 @@ No dependency is added. The words are those of the Signal K schema (see Sources)
   while its position gives "no valid data" (SPEC-0031, unchanged).
 - **A GNS has one mode for each satellite system.** Its word is `Simulator mode` if any mode is `S`, otherwise
   `Manual input` if any is `M`, otherwise `Estimated (DR) mode` if any is `E`, otherwise the best live mode in
-  the order `R`, `F`, `P`, `D`, `A`, otherwise `no GPS`.
+  the order `R`, `F`, `P`, `D`, `A`, otherwise `no GPS` when every mode is `N` and "no valid data"
+  when one is unknown. A live mode beside an unknown one gives its word, while the position stays "no valid
+  data" (SPEC-0031).
 - **Unknown.** Another GGA quality or mode letter gives "no valid data". An absent quality, mode or status
   gives no entry.
-- **Void.** A void sentence gives "no valid data" on these rows, like on every row (SPEC-0031).
+- **Void.** A void sentence gives "no valid data" on these rows, like on every row (SPEC-0031). A decoder
+  voids an RMC with mode `E`, `M`, `S` or `N`, a GLL with `N` and a GNS with no live system, so those do not
+  name their mode; a GGA does (#174).
 
 ## Acceptance criteria
 

@@ -457,7 +457,9 @@ fn a_mode_that_is_not_live_gives_no_valid_data() {
         let has_method = [GLL, RMC].contains(&body);
         for letter in ('A'..='Z').map(String::from) {
             let edited = with_fields(body, &[mode], &letter);
-            let method = has_method.then(|| Code(mode_word(&letter)));
+            // An unknown letter has no word; it takes the last branch, which does not use this.
+            let method =
+                (has_method && "ADFPREMSN".contains(&letter)).then(|| Code(mode_word(&letter)));
             if live.contains(&letter) {
                 let wants = wants(body);
                 if has_method {

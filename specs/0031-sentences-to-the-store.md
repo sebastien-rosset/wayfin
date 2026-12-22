@@ -219,7 +219,8 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
     and a test case, with no new branch in `entries` (checked by the tests of criterion 2 running over
     `ROWS` itself).
 13. **Given** a GGA with a position and a quality of 1, 2, 4 or 5, **then** its position and altitude give a value; with 0, 6,
-    7, 8, another number or none, `NoValidData`. Its other rows are the same for every quality.
+    7, 8, another number or none, `NoValidData`. Its other rows are the same for every quality, except
+    `methodQuality` (SPEC-0053).
 14. **Given** a store built from `store_config`, **then** a sentence from any talker on a given connection
     (`GPRMC`, `GNRMC`, `IIRMC`) can be selected with the rank of its type; two talkers of one type on one
     connection are taken in order of first arrival; the first connection given is preferred to the
