@@ -194,6 +194,295 @@ class FileTests(unittest.TestCase):
             self.assertIn(hashlib.sha256(source.read_bytes()).hexdigest(), output.read_text(encoding="utf-8"))
 
 
+def lat_lon_row(**more) -> dict:
+    fields = [
+        {"Order": 1, "Id": "latitude", "Name": "Latitude", "FieldType": "NUMBER", "BitLength": 32,
+         "BitOffset": 0, "Signed": True, "Resolution": 1e-07, "Unit": "deg", "UnknownValue": 2147483647,
+         "OutOfRangeValue": 2147483646, "ReservedValue": 2147483645},
+        {"Order": 2, "Id": "longitude", "Name": "Longitude", "FieldType": "NUMBER", "BitLength": 32,
+         "BitOffset": 32, "Signed": True, "Resolution": 1e-07, "Unit": "deg", "UnknownValue": 2147483647,
+         "OutOfRangeValue": 2147483646, "ReservedValue": 2147483645},
+    ]
+    r = row(129025, "positionRapidUpdate", "Position, Rapid Update", Priority=2, Length=8)
+    r["Fields"] = fields
+    r.update(more)
+    return r
+
+
+def simple_field(order: int, ident: str, kind: str, offset: int, bits: int, **more) -> dict:
+    return {"Order": order, "Id": ident, "Name": ident.title(), "FieldType": kind, "BitLength": bits,
+            "BitOffset": offset, "Resolution": 1, **more}
+
+
+def fields_of(*fields: dict, **more) -> dict:
+    r = row(65000, "someMessage", "Some message", MinLength=1)
+    r["Fields"] = list(fields)
+    r.update(more)
+    return r
+
+
+class FieldsRenderTests(unittest.TestCase):
+    def setUp(self):
+        self.out = gen.render_fields(database(lat_lon_row()), SHA)
+
+    def test_the_header_names_the_source_and_keeps_the_notice(self):
+        self.assertIn("GENERATED", self.out)
+        self.assertIn("9.9.9", self.out)
+        self.assertIn(SHA, self.out)
+        self.assertIn("Apache License", self.out)
+        self.assertIn("tools/gen_pgn_tables.py", self.out)
+
+    def test_a_field_has_everything_the_reader_needs(self):
+        self.assertIn(
+            'FieldInfo { id: "latitude", name: "Latitude", kind: Number, bit_offset: 0, bit_length: 32, '
+            'signed: true, resolution: 1e-07, offset: 0.0, unit: "deg", match_value: None, '
+            "unknown: Some(2147483647), out_of_range: Some(2147483646), reserved: Some(2147483645) },",
+            self.out,
+        )
+        self.assertIn("bit_offset: 32, bit_length: 32", self.out)
+
+    def test_the_definition_points_at_its_fields(self):
+        self.assertIn("static F0: [FieldInfo; 2] = [", self.out)
+        self.assertIn(
+            'Definition { pgn: 129025, id: "positionRapidUpdate", fields: &F0, repeat: None },', self.out
+        )
+        self.assertIn("pub(super) static DEFINITIONS: [Definition; 1] = [", self.out)
+
+    def test_the_tables_are_not_formatted_by_rustfmt_and_the_file_ends_with_one_newline(self):
+        self.assertGreaterEqual(self.out.count("#[rustfmt::skip]"), 2)
+        self.assertTrue(self.out.endswith("];\n"))
+        self.assertFalse(self.out.endswith("\n\n"))
+
+    def test_the_output_is_the_same_each_time(self):
+        self.assertEqual(self.out, gen.render_fields(database(lat_lon_row()), SHA))
+
+    def test_definitions_are_sorted_by_number_and_keep_the_databases_order_within_one(self):
+        a = fields_of(simple_field(1, "a", "NUMBER", 0, 8), Id="first")
+        b = fields_of(simple_field(1, "b", "NUMBER", 0, 8), Id="second")
+        c = dict(lat_lon_row())
+        out = gen.render_fields(database(a, c, b), SHA)
+        order = [out.index(x) for x in ('pgn: 65000, id: "first"', 'pgn: 65000, id: "second"', "pgn: 129025")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("static F2: [FieldInfo; 2]", out)
+
+    def test_a_match_value_and_a_missing_special_value_are_kept(self):
+        r = fields_of(
+            simple_field(1, "code", "LOOKUP", 0, 8, Match=2),
+            simple_field(2, "other", "LOOKUP", 8, 8),
+        )
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("match_value: Some(2)", out)
+        self.assertIn("unknown: None, out_of_range: None, reserved: None", out)
+
+    def test_every_field_type_maps_to_its_variant(self):
+        kinds = {
+            "NUMBER": "Number", "LOOKUP": "Lookup", "INDIRECT_LOOKUP": "IndirectLookup", "BITLOOKUP": "BitLookup",
+            "RESERVED": "Reserved", "SPARE": "Spare", "BINARY": "Binary", "STRING_FIX": "StringFix",
+            "TIME": "Time", "DATE": "Date", "MMSI": "Mmsi", "DURATION": "Duration", "FLOAT": "Float",
+            "PGN": "Pgn", "ADDRESS": "Address", "ISO_NAME": "IsoName", "DECIMAL": "Decimal",
+        }
+        for kind, variant in kinds.items():
+            out = gen.render_fields(database(fields_of(simple_field(1, "x", kind, 0, 8))), SHA)
+            self.assertIn(f"kind: {variant},", out, kind)
+
+    def test_a_field_without_a_resolution_or_unit_gets_neutral_values(self):
+        f = simple_field(1, "name", "STRING_FIX", 0, 64)
+        del f["Resolution"]
+        out = gen.render_fields(database(fields_of(f)), SHA)
+        self.assertIn('resolution: 1.0, offset: 0.0, unit: ""', out)
+
+    def test_an_offset_is_kept(self):
+        out = gen.render_fields(database(fields_of(simple_field(1, "t", "NUMBER", 0, 16, Offset=-273.15))), SHA)
+        self.assertIn("offset: -273.15,", out)
+
+    def test_a_repeating_set_is_written_with_its_count_field(self):
+        r = fields_of(
+            simple_field(1, "count", "NUMBER", 0, 8),
+            simple_field(2, "item", "NUMBER", 8, 8),
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
+        )
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 1, count_field: Some(1) })", out)
+
+    def test_a_repeating_set_without_a_count_field(self):
+        r = fields_of(
+            simple_field(1, "code", "NUMBER", 0, 8),
+            simple_field(2, "item", "NUMBER", 8, 24),
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2,
+        )
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 1, count_field: None })", out)
+
+    def test_names_are_escaped(self):
+        f = simple_field(1, "x", "NUMBER", 0, 8)
+        f["Name"] = 'He said "caf\u00e9"'
+        out = gen.render_fields(database(fields_of(f)), SHA)
+        self.assertIn('name: "He said \\"caf\\u{e9}\\""', out)
+
+
+class LeftOutTests(unittest.TestCase):
+    def left_out(self, r: dict) -> str:
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 0]", out)
+        return out
+
+    def test_a_definition_without_fields_is_listed_with_its_reason(self):
+        out = self.left_out(row(65001, "noFields", "No fields"))
+        self.assertIn("65001 noFields: no fields", out)
+
+    def test_a_variable_length_string_is_listed_with_its_type(self):
+        out = self.left_out(fields_of(simple_field(1, "s", "STRING_LAU", 0, 8), Id="withString"))
+        self.assertIn("65000 withString: STRING_LAU", out)
+
+    def test_every_type_that_waits_for_160_is_left_out(self):
+        for kind in ("STRING_LAU", "STRING_LZ", "DYNAMIC_FIELD_KEY", "DYNAMIC_FIELD_LENGTH",
+                     "DYNAMIC_FIELD_VALUE", "FIELD_INDEX", "VARIABLE"):
+            out = self.left_out(fields_of(simple_field(1, "x", kind, 0, 8)))
+            self.assertIn(kind, out)
+
+    def test_a_field_without_a_length_is_left_out(self):
+        f = simple_field(1, "x", "NUMBER", 0, 8)
+        del f["BitLength"]
+        out = self.left_out(fields_of(f))
+        self.assertIn("no bit length", out)
+
+    def test_a_variable_length_field_is_left_out(self):
+        out = self.left_out(fields_of(simple_field(1, "x", "NUMBER", 0, 8, BitLengthVariable=True)))
+        self.assertIn("variable length", out)
+
+    def test_a_condition_is_left_out(self):
+        out = self.left_out(fields_of(simple_field(1, "x", "NUMBER", 0, 8, Condition="other")))
+        self.assertIn("condition", out)
+
+    def test_a_repeating_set_that_is_not_last_is_left_out(self):
+        r = fields_of(
+            simple_field(1, "a", "NUMBER", 0, 8),
+            simple_field(2, "b", "NUMBER", 8, 8),
+            simple_field(3, "c", "NUMBER", 16, 8),
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2,
+        )
+        self.assertIn("repeating set", self.left_out(r))
+
+    def test_a_second_repeating_set_is_left_out(self):
+        r = fields_of(
+            simple_field(1, "a", "NUMBER", 0, 8),
+            simple_field(2, "b", "NUMBER", 8, 8),
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2,
+            RepeatingFieldSet2Size=1, RepeatingFieldSet2StartField=3,
+        )
+        self.assertIn("repeating set", self.left_out(r))
+
+    def test_the_listing_is_in_the_order_of_the_numbers(self):
+        a = row(65002, "second", "Second")
+        b = row(65001, "first", "First")
+        out = gen.render_fields(database(a, b), SHA)
+        self.assertLess(out.index("65001 first"), out.index("65002 second"))
+
+
+class FieldsRefusalTests(unittest.TestCase):
+    def refuse(self, *fields: dict, text: str, **more):
+        with self.assertRaises(gen.GeneratorError) as caught:
+            gen.render_fields(database(fields_of(*fields, **more)), SHA)
+        self.assertIn(text, str(caught.exception))
+        self.assertIn("65000", str(caught.exception))
+
+    def test_an_unknown_field_type_is_refused(self):
+        self.refuse(simple_field(1, "odd", "WIBBLE", 0, 8), text="WIBBLE")
+
+    def test_the_field_is_named(self):
+        self.refuse(simple_field(1, "odd", "WIBBLE", 0, 8), text="odd")
+
+    def test_a_bit_length_of_zero_is_refused(self):
+        self.refuse(simple_field(1, "x", "NUMBER", 0, 0), text="bit length")
+
+    def test_a_gap_is_refused(self):
+        self.refuse(simple_field(1, "a", "NUMBER", 0, 8), simple_field(2, "b", "NUMBER", 16, 8), text="b")
+
+    def test_an_overlap_is_refused(self):
+        self.refuse(simple_field(1, "a", "NUMBER", 0, 8), simple_field(2, "b", "NUMBER", 4, 8), text="b")
+
+    def test_a_field_that_does_not_start_at_zero_is_refused(self):
+        self.refuse(simple_field(1, "a", "NUMBER", 8, 8), text="a")
+
+    def test_a_field_past_the_fixed_length_is_refused(self):
+        r = fields_of(simple_field(1, "a", "NUMBER", 0, 16))
+        del r["MinLength"]
+        r["Length"] = 1
+        with self.assertRaises(gen.GeneratorError):
+            gen.render_fields(database(r), SHA)
+
+    def test_a_field_ending_exactly_at_the_fixed_length_is_accepted(self):
+        r = fields_of(simple_field(1, "a", "NUMBER", 0, 16))
+        del r["MinLength"]
+        r["Length"] = 2
+        self.assertIn("[Definition; 1]", gen.render_fields(database(r), SHA))
+
+    def test_a_resolution_that_is_not_positive_is_refused(self):
+        for bad in (0, -1.0, float("inf"), float("nan")):
+            with self.subTest(bad=bad):
+                self.refuse(simple_field(1, "a", "NUMBER", 0, 8, Resolution=bad), text="resolution")
+
+    def test_a_special_value_that_does_not_fit_63_bits_is_refused(self):
+        self.refuse(simple_field(1, "a", "NUMBER", 0, 64, UnknownValue=2 ** 63), text="UnknownValue")
+
+
+class FieldsFileTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.source = pathlib.Path(self.tmp.name, "canboat.json")
+        self.source.write_text(json.dumps(database(lat_lon_row())), encoding="utf-8")
+        self.output = pathlib.Path(self.tmp.name, "catalogue.rs")
+        self.fields = pathlib.Path(self.tmp.name, "fields.rs")
+
+    def test_the_fields_file_is_written_next_to_the_catalogue(self):
+        self.assertEqual(gen.main([], source=self.source, output=self.output), 0)
+        text = self.fields.read_text(encoding="utf-8")
+        self.assertIn("positionRapidUpdate", text)
+        self.assertIn(hashlib_sha(self.source), text)
+
+    def test_check_passes_on_files_it_wrote(self):
+        gen.main([], source=self.source, output=self.output)
+        self.assertEqual(gen.main(["--check"], source=self.source, output=self.output), 0)
+
+    def test_check_fails_on_a_changed_fields_file_and_does_not_touch_it(self):
+        gen.main([], source=self.source, output=self.output)
+        self.fields.write_text("// edited\n", encoding="utf-8")
+        self.assertEqual(gen.main(["--check"], source=self.source, output=self.output), 1)
+        self.assertEqual(self.fields.read_text(encoding="utf-8"), "// edited\n")
+
+    def test_check_fails_on_a_missing_fields_file_and_does_not_create_it(self):
+        gen.main([], source=self.source, output=self.output)
+        self.fields.unlink()
+        self.assertEqual(gen.main(["--check"], source=self.source, output=self.output), 1)
+        self.assertFalse(self.fields.exists())
+
+    def test_a_refused_database_writes_neither_file(self):
+        bad = database(fields_of(simple_field(1, "odd", "WIBBLE", 0, 8)))
+        self.source.write_text(json.dumps(bad), encoding="utf-8")
+        self.assertEqual(gen.main([], source=self.source, output=self.output), 1)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.fields.exists())
+
+
+def hashlib_sha(path: pathlib.Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class CheckedInFieldsTests(unittest.TestCase):
+    def test_the_checked_in_fields_are_current(self):
+        self.assertTrue(gen.FIELDS_OUTPUT.is_file())
+        self.assertEqual(gen.main(["--check"]), 0)
+
+    def test_the_vendored_database_has_the_counts_the_spec_gives(self):
+        db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
+        out = gen.render_fields(db, SHA)
+        self.assertIn("[Definition; 536]", out)
+        self.assertEqual(out.count("    FieldInfo {"), 4212)
+
+
 class CheckedInTests(unittest.TestCase):
     """Criterion 5: the file in the repository is what the generator makes from the vendored data."""
 
