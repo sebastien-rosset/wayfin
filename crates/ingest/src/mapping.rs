@@ -13,7 +13,7 @@ use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
 use crate::nmea0183::parse::{
-    FixQuality, GsaFix, Hdg, HeadingMode, MwvData, PositionMode, Sentence, Validity, WindReference,
+    FixQuality, GsaFix, Hdg, HeadingMode, PositionMode, Sentence, Validity, WindReference,
 };
 
 /// The connection a sentence came from, by the name the settings give it (`gps1`).
@@ -91,6 +91,18 @@ const fn row(
 /// How a row reads its sentence: `plain` for a type without a status, `valid` for one that can be
 /// void, which is decided here once and not in each row.
 macro_rules! read {
+    (mwv $reference:expr, |$d:ident| $value:expr) => {
+        |sentence| match sentence {
+            Sentence::Mwv(s) => match &s.status {
+                Validity::Valid($d) if $d.reference == Some($reference) => $value,
+                Validity::Valid(_) => Read::Absent,
+                // A void sentence speaks only of the wind it names, and of both if it names none.
+                Validity::Void if s.void_reference.is_some_and(|r| r != $reference) => Read::Absent,
+                Validity::Void => Read::NotLive,
+            },
+            _ => Read::Absent,
+        }
+    };
     (plain $kind:ident, |$d:ident| $value:expr) => {
         |sentence| match sentence {
             Sentence::$kind($d) => $value,
@@ -144,7 +156,7 @@ pub const ROWS: &[Row] = &[
     row("VHW", "magnetic heading", "navigation.headingMagnetic", 2, 3, read!(plain Vhw, |d| angle(d.heading_magnetic))),
     row("HDG", "deviation", "navigation.magneticDeviation", 2, 1, read!(plain Hdg, |d| angle(d.deviation))),
     row("ROT", "rate of turn", "navigation.rateOfTurn", 2, 1, read!(valid Rot, |d| number(d.rate_of_turn))),
-    row("RSA", "starboard rudder", "steering.rudderAngle", 2, 1, read!(plain Rsa, |d| angle(d.starboard))),
+    row("RSA", "starboard rudder", "steering.rudderAngle", 2, 1, read!(plain Rsa, |d| if_live(!d.starboard_void, angle(d.starboard)))),
     // Speed through the water and the log.
     row("VHW", "speed through water", "navigation.speedThroughWater", 2, 1, read!(plain Vhw, |d| number(d.speed_through_water))),
     row("VLW", "total (water)", "navigation.log", 30, 1, read!(plain Vlw, |d| number(d.water_total))),
@@ -155,13 +167,13 @@ pub const ROWS: &[Row] = &[
     row("DBK", "depth", "environment.depth.belowKeel", 5, 1, read!(plain Dbk, |d| number(d.depth))),
     row("DBS", "depth", "environment.depth.belowSurface", 5, 1, read!(plain Dbs, |d| number(d.depth))),
     // Wind.
-    row("MWV", "angle", "environment.wind.angleApparent", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Relative, wind_angle(d.angle)))),
+    row("MWV", "angle", "environment.wind.angleApparent", 2, 1, read!(mwv WindReference::Relative, |d| wind_angle(d.angle))),
     row("VWR", "angle", "environment.wind.angleApparent", 2, 2, read!(plain Vwr, |d| angle(d.angle))),
-    row("MWV", "speed", "environment.wind.speedApparent", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Relative, number(d.speed)))),
+    row("MWV", "speed", "environment.wind.speedApparent", 2, 1, read!(mwv WindReference::Relative, |d| number(d.speed))),
     row("VWR", "speed", "environment.wind.speedApparent", 2, 2, read!(plain Vwr, |d| number(d.speed))),
-    row("MWV", "angle", "environment.wind.angleTrueWater", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Theoretical, wind_angle(d.angle)))),
+    row("MWV", "angle", "environment.wind.angleTrueWater", 2, 1, read!(mwv WindReference::Theoretical, |d| wind_angle(d.angle))),
     row("VWT", "angle", "environment.wind.angleTrueWater", 2, 2, read!(plain Vwt, |d| angle(d.angle))),
-    row("MWV", "speed", "environment.wind.speedTrue", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Theoretical, number(d.speed)))),
+    row("MWV", "speed", "environment.wind.speedTrue", 2, 1, read!(mwv WindReference::Theoretical, |d| number(d.speed))),
     row("VWT", "speed", "environment.wind.speedTrue", 2, 2, read!(plain Vwt, |d| number(d.speed))),
     row("MWD", "direction (true)", "environment.wind.directionTrue", 2, 1, read!(plain Mwd, |d| angle(d.direction_true))),
     row("MDA", "direction (true)", "environment.wind.directionTrue", 2, 2, read!(plain Mda, |d| angle(d.wind_direction_true))),
@@ -215,14 +227,6 @@ fn compass(hdg: &Hdg) -> Read {
 /// Not live wins over absent: a receiver that lost its fix sends empty fields.
 fn if_live(live: bool, read: Read) -> Read {
     if live { read } else { Read::NotLive }
-}
-
-fn if_reference(wind: &MwvData, reference: WindReference, read: Read) -> Read {
-    if wind.reference == Some(reference) {
-        read
-    } else {
-        Read::Absent
-    }
 }
 
 /// A mode that says the value is measured now, not estimated, typed in or simulated.

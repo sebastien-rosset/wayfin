@@ -412,6 +412,9 @@ pub struct Mwv {
     pub talker: Talker,
     /// Void (status not `A`), or the values.
     pub status: Validity<MwvData>,
+    /// The reference of a void sentence, if it names one (SPEC-0009, criterion 15). `None` for a
+    /// valid sentence, whose reference is in [`MwvData`].
+    pub void_reference: Option<WindReference>,
 }
 
 /// Wind direction and speed, from north.
@@ -533,6 +536,10 @@ pub struct Rsa {
     pub starboard: Option<Angle>,
     /// The port rudder, positive to starboard; `None` if absent or its status is not `A`.
     pub port: Option<Angle>,
+    /// The starboard (or only) rudder's status says its angle is not valid (SPEC-0010, criterion 4).
+    pub starboard_void: bool,
+    /// The same for the port rudder.
+    pub port_void: bool,
 }
 
 /// What an [`Rpm`] measures.
@@ -3107,14 +3114,14 @@ fn decode_mwv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         return Ok(Sentence::Mwv(Mwv {
             talker,
             status: Validity::Void,
+            // Nothing else of a void sentence is read, and a garbage reference is not an error.
+            void_reference: wind_reference(at(f, 1)),
         }));
     }
     let angle = angle(at(f, 0), Field::WindAngle)?;
     let reference = match at(f, 1) {
         "" => None,
-        "R" => Some(WindReference::Relative),
-        "T" => Some(WindReference::Theoretical),
-        _ => return Err(ParseError::InvalidIndicator(Field::Reference)),
+        text => Some(wind_reference(text).ok_or(ParseError::InvalidIndicator(Field::Reference))?),
     };
     let speed = wind_speed(at(f, 2), at(f, 3))?;
     Ok(Sentence::Mwv(Mwv {
@@ -3124,7 +3131,17 @@ fn decode_mwv(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             reference,
             speed,
         }),
+        void_reference: None,
     }))
+}
+
+/// The MWV reference letter, `None` for an empty or unknown one.
+fn wind_reference(text: &str) -> Option<WindReference> {
+    match text {
+        "R" => Some(WindReference::Relative),
+        "T" => Some(WindReference::Theoretical),
+        _ => None,
+    }
 }
 
 /// A wind speed with its unit letter `K`, `M`, `N` or `S`, in metres per second. A speed needs its
@@ -3279,12 +3296,19 @@ fn rudder(angle: &str, status: &str) -> Result<Option<Angle>, ParseError> {
     }
 }
 
+/// A rudder that has a sensor (a status or an angle) and does not say its angle is valid.
+fn invalid_rudder(angle: &str, status: &str) -> bool {
+    status != "A" && !(status.is_empty() && angle.is_empty())
+}
+
 /// RSA: starboard (or only) rudder angle, status, port rudder angle, status.
 fn decode_rsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     Ok(Sentence::Rsa(Rsa {
         talker,
         starboard: rudder(at(f, 0), at(f, 1))?,
         port: rudder(at(f, 2), at(f, 3))?,
+        starboard_void: invalid_rudder(at(f, 0), at(f, 1)),
+        port_void: invalid_rudder(at(f, 2), at(f, 3)),
     }))
 }
 
