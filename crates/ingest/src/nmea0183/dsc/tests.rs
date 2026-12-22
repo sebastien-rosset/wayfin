@@ -132,7 +132,8 @@ fn position_and_time_only_for_a_call_that_carries_them() {
         "0426008312", // latitude minutes 60
         "0423108360", // longitude minutes 60
         "0423108312x",
-        "042310831", // nine digits
+        "04231083120", // eleven digits
+        "042310831",   // nine digits
         "abcdefghij",
         "",
     ] {
