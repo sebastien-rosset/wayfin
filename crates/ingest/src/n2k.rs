@@ -25,8 +25,7 @@ impl CanId {
 
     /// An identifier from its 29 bits; `None` when `raw` has more.
     pub fn new(raw: u32) -> Option<Self> {
-        let _ = raw;
-        None
+        (raw <= Self::MAX).then_some(Self(raw))
     }
 
     /// The 29 bits.
@@ -36,29 +35,55 @@ impl CanId {
 
     /// An identifier from its parts (SPEC-0024 criterion 3).
     pub fn from_parts(priority: u8, pgn: u32, source: u8, destination: Option<u8>) -> Option<Self> {
-        let _ = (priority, pgn, source, destination);
-        None
+        if priority > 7 || pgn > 0x3FFFF {
+            return None;
+        }
+        let low = if is_addressed(pgn >> 8 & 0xFF) {
+            if pgn & 0xFF != 0 {
+                return None;
+            }
+            u32::from(destination.unwrap_or(255))
+        } else {
+            if destination.is_some() {
+                return None;
+            }
+            pgn & 0xFF
+        };
+        let group = pgn & 0x3FF00 | low;
+        Some(Self(
+            u32::from(priority) << 26 | group << 8 | u32::from(source),
+        ))
     }
 
     /// Priority, 0 (highest) to 7.
     pub fn priority(self) -> u8 {
-        0
+        (self.0 >> 26 & 7) as u8
     }
 
     /// The parameter group number; for an addressed (PDU1) group the destination is not in it.
     pub fn pgn(self) -> u32 {
-        0
+        let group = self.0 >> 8 & 0x3FFFF;
+        if is_addressed(group >> 8 & 0xFF) {
+            group & 0x3FF00
+        } else {
+            group
+        }
     }
 
     /// The sending device's address.
     pub fn source(self) -> u8 {
-        0
+        (self.0 & 0xFF) as u8
     }
 
     /// The destination of an addressed group, 255 being every device; `None` for a broadcast group.
     pub fn destination(self) -> Option<u8> {
-        None
+        is_addressed(self.0 >> 16 & 0xFF).then_some((self.0 >> 8 & 0xFF) as u8)
     }
+}
+
+/// A PDU format below 240 is addressed (PDU1): the byte after it is the destination.
+fn is_addressed(pdu_format: u32) -> bool {
+    pdu_format < 240
 }
 
 /// One CAN frame: an identifier and up to 8 data bytes.
@@ -72,8 +97,16 @@ pub struct Frame {
 impl Frame {
     /// A frame; `None` when `data` is longer than 8 bytes.
     pub fn new(id: CanId, data: &[u8]) -> Option<Self> {
-        let _ = (id, data);
-        None
+        if data.len() > MAX_FRAME_LEN {
+            return None;
+        }
+        let mut bytes = [0u8; MAX_FRAME_LEN];
+        bytes[..data.len()].copy_from_slice(data);
+        Some(Self {
+            id,
+            data: bytes,
+            len: data.len() as u8,
+        })
     }
 
     /// The identifier.
@@ -83,7 +116,7 @@ impl Frame {
 
     /// The data bytes.
     pub fn data(&self) -> &[u8] {
-        &[]
+        &self.data[..usize::from(self.len)]
     }
 }
 
