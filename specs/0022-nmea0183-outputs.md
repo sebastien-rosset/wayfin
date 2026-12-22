@@ -84,6 +84,16 @@ Guard (`output`):
     (`SensorTalker`): the engine does not pretend to be one (ADR-0013 rule 3).
 21. **Given** `OutputPolicy::default()`, **then** it carries the numbers of Decision 5.
 22. **Mutation score** of the new code is at least 0.85 (ADR-0025).
+23. **Given** an enabled output and a sentence from the encoder that is not the one asked for (another
+    talker than the policy's, another sentence than the kind's, a wrong checksum, no `$`, a line end or
+    space on it, or more than 80 characters), **then** the guard holds it (`Held::Rejected`), raises
+    `Stopped(Invalid)`, and the next good sentence resumes the output at once. The guard no longer trusts
+    its caller for rule 3 (Decision 10).
+24. **Given** a cross-track error that is not zero at the precision of the sentence and has no side to
+    steer to, **then** the encoder refuses (`EncodeError::NoDirection`); a zero one may have none
+    (Decision 11).
+25. **Given** a distance, speed or closing velocity too large for the sentence, **then** the encoder
+    refuses (`OutOfRange`) instead of writing a wrong number.
 
 ## Decisions
 
@@ -142,6 +152,21 @@ Ordered by cost of changing later. Merging accepts them as written.
    talker IDs). Alternatives: `II` (integrated instrumentation) or `IN` (integrated navigation), which some
    autopilots accept and some filter. Trade-off: `EC` is what a plotter is; an autopilot that listens only to
    `GP` and `II` would ignore it, and the user sets another talker in the policy. Cost if wrong: a default.
+10. **The guard checks the sentence it is given.** A review found that the guard sent whatever the
+    caller's encoder returned, so rule 3 (own talker) held only if the caller behaved. Now the guard sends
+    only a sentence that starts with `$`, the policy's talker and the kind's formatter, passes `validate`
+    with no line end, and has at most 80 characters; anything else is `Held::Rejected` and stops the output
+    (`Invalid`). Alternative: make the sentence a type that only the encoders can build (#150); that is the
+    full answer and costs an API change in the encoders and the guard. Trade-off: this check is a few
+    comparisons per send and catches the plain mistakes (wrong talker or sentence, a hand-built string),
+    not a caller that lies about the origin or the age (Decision 7). Recommendation: as written, and
+    the type in #150. Cost if wrong: a check that a later type makes redundant.
+11. **No side, no cross-track error on output.** A sender may leave the side out and the decoder keeps
+    that as it is; the engine does not: `0.250,,N` leaves an autopilot to choose a side, and the wrong one
+    steers the boat away from the track. Alternative: write it as the decoder read it, so that every decoded
+    sentence encodes back. Trade-off: the round trip fails for such a sentence (the test of criterion 10
+    skips it) against an autopilot that could steer the wrong way. Recommendation: refuse. Cost if wrong: an
+    output that is missing when the side is genuinely unknown, which is the safe failure.
 
 ## Design
 
@@ -162,9 +187,9 @@ See `crates/ingest/src/nmea0183/encode/tests.rs` and `crates/ingest/src/output/t
 
 | Criterion | Test module |
 | --- | --- |
-| 1 to 9 | `encode::tests` |
+| 1 to 9, 24, 25 | `encode::tests` |
 | 10 | fuzz target `encode_roundtrip` and a property test in `encode::tests` |
-| 11 to 21 | `output::tests` |
+| 11 to 21, 23 | `output::tests` |
 
 ## Out of scope
 

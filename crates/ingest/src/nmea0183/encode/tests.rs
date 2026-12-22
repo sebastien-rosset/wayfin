@@ -111,12 +111,47 @@ fn an_absent_mode_is_left_out_and_reads_back_as_absent() {
 }
 
 #[test]
-fn a_cross_track_error_without_a_direction_has_an_empty_direction() {
-    let body = "ECXTE,A,A,0.250,,N,A";
-    let Sentence::Xte(x) = decode(body) else {
+fn a_cross_track_error_without_a_direction_is_not_written_unless_it_is_zero() {
+    // A sender may leave the side out (it decodes); the engine never does: an autopilot may read a
+    // missing side as a default one (SPEC-0022, criterion 24).
+    let Sentence::Xte(x) = decode("ECXTE,A,A,0.250,,N,A") else {
         panic!()
     };
-    assert_eq!(xte(ec(), &x).unwrap(), sentence(body));
+    assert_eq!(xte(ec(), &x), Err(EncodeError::NoDirection));
+    let Sentence::Xte(zero) = decode("ECXTE,A,A,0.000,,N,A") else {
+        panic!()
+    };
+    assert_eq!(xte(ec(), &zero).unwrap(), sentence("ECXTE,A,A,0.000,,N,A"));
+    // Rounds to zero at the precision of the sentence: no side is needed either.
+    let Sentence::Xte(tiny) = decode("ECXTE,A,A,0.0004,,N,A") else {
+        panic!()
+    };
+    assert_eq!(xte(ec(), &tiny).unwrap(), sentence("ECXTE,A,A,0.000,,N,A"));
+}
+
+// --- criterion 25: numbers beyond what a sentence can hold -------------------------------------------------
+
+#[test]
+fn a_distance_or_speed_beyond_the_range_is_out_of_range_not_a_wrong_number() {
+    let Sentence::Xte(mut x) = decode("ECXTE,A,A,0.250,L,N,A") else {
+        panic!()
+    };
+    if let Validity::Valid(data) = &mut x.status {
+        data.cross_track = Some(CrossTrack {
+            distance: 1.0e30,
+            steer: Some(Steer::Left),
+        });
+    }
+    assert!(matches!(xte(ec(), &x), Err(EncodeError::OutOfRange(_))));
+    let Sentence::Rmb(mut r) =
+        decode("ECRMB,A,0.66,L,003,004,4917.24,N,12309.57,W,001.3,052.5,000.5,V,A")
+    else {
+        panic!()
+    };
+    if let Validity::Valid(data) = &mut r.status {
+        data.closing_velocity = Some(1.0e30);
+    }
+    assert!(matches!(rmb(ec(), &r), Err(EncodeError::OutOfRange(_))));
 }
 
 // --- criteria 3 and 4: void and modes that are not live -----------------------------------------------------

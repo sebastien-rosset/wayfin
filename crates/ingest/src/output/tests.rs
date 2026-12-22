@@ -22,8 +22,14 @@ fn enabled() -> OutputGuard {
     g
 }
 
+/// A sentence of `talker` with the formatter of `kind` and a right checksum.
+fn made(talker: &str, formatter: &str) -> String {
+    let body = format!("{talker}{formatter},test");
+    format!("${body}*{:02X}", crate::nmea0183::checksum(&body))
+}
+
 fn text(kind: OutputKind) -> String {
-    format!("$EC{kind:?},test*00")
+    made("EC", &format!("{kind:?}").to_uppercase())
 }
 
 /// Submits a value of the engine that is `age` old, counting the calls of the encoder.
@@ -96,10 +102,10 @@ fn a_fresh_value_of_the_engine_is_sent_with_the_talker_of_the_policy() {
         Duration::ZERO,
         |talker| {
             seen = Some(talker);
-            Ok("$IIAPB,x*00".to_string())
+            Ok(made("II", "APB"))
         },
     );
-    assert_eq!(outcome.decision, Decision::Send("$IIAPB,x*00".to_string()));
+    assert_eq!(outcome.decision, Decision::Send(made("II", "APB")));
     assert_eq!(outcome.notice, None);
     assert_eq!(seen.unwrap().as_str(), "II");
 }
@@ -524,4 +530,114 @@ fn only_a_waypoint_is_not_an_autopilot_output() {
     for kind in OutputKind::ALL {
         assert_eq!(kind.autopilot(), kind != OutputKind::Wpl, "{kind:?}");
     }
+}
+
+// --- criterion 23: the guard checks the sentence it is given ------------------------------------------------
+
+/// Submits an APB made by `encode` to a guard with every output on, at time 10 s.
+fn submit_text(encode: impl FnOnce(Talker) -> Result<String, EncodeError>) -> Outcome {
+    enabled().submit(
+        secs(10.0),
+        OutputKind::Apb,
+        Origin::Engine,
+        Duration::ZERO,
+        encode,
+    )
+}
+
+#[test]
+fn a_sentence_of_another_talker_is_not_sent() {
+    for wrong in ["GP", "II", "AP", "EX"] {
+        let outcome = submit_text(|_| Ok(made(wrong, "APB")));
+        assert_eq!(outcome.decision, Decision::Hold(Held::Rejected), "{wrong}");
+        assert_eq!(
+            outcome.notice,
+            stopped(OutputKind::Apb, StopReason::Invalid),
+            "{wrong}"
+        );
+    }
+}
+
+#[test]
+fn a_sentence_of_another_kind_is_not_sent() {
+    for wrong in ["RMB", "XTE", "APX", "AP"] {
+        let outcome = submit_text(|_| Ok(made("EC", wrong)));
+        assert_eq!(outcome.decision, Decision::Hold(Held::Rejected), "{wrong}");
+    }
+}
+
+#[test]
+fn a_sentence_with_a_wrong_checksum_or_framing_is_not_sent() {
+    let good = made("EC", "APB");
+    let wrong_sum = format!("{}00", &good[..good.len() - 2]);
+    let cases = [
+        wrong_sum,
+        good.replacen('$', "!", 1),
+        good[1..].to_string(),
+        format!("{good}\r\n"),
+        format!("{good} "),
+        String::new(),
+    ];
+    for case in cases {
+        let outcome = submit_text(|_| Ok(case.clone()));
+        assert_eq!(outcome.decision, Decision::Hold(Held::Rejected), "{case:?}");
+    }
+}
+
+#[test]
+fn a_sentence_over_80_characters_is_not_sent() {
+    let body_of = |n: usize| format!("ECAPB,{}", "1".repeat(n));
+    let sentence_of = |n: usize| {
+        let body = body_of(n);
+        format!("${body}*{:02X}", crate::nmea0183::checksum(&body))
+    };
+    let at_limit = sentence_of(80 - "$ECAPB,*00".len());
+    assert_eq!(at_limit.len(), 80);
+    assert_eq!(
+        submit_text(|_| Ok(at_limit.clone())).decision,
+        Decision::Send(at_limit)
+    );
+    let over = sentence_of(80 - "$ECAPB,*00".len() + 1);
+    assert_eq!(over.len(), 81);
+    assert_eq!(
+        submit_text(|_| Ok(over)).decision,
+        Decision::Hold(Held::Rejected)
+    );
+}
+
+#[test]
+fn a_rejected_sentence_does_not_take_the_place_of_the_last_send() {
+    let mut g = enabled();
+    let sent = g.submit(
+        secs(10.0),
+        OutputKind::Apb,
+        Origin::Engine,
+        Duration::ZERO,
+        |_| Ok(made("EC", "APB")),
+    );
+    assert!(matches!(sent.decision, Decision::Send(_)));
+    let rejected = g.submit(
+        secs(11.5),
+        OutputKind::Apb,
+        Origin::Engine,
+        Duration::ZERO,
+        |_| Ok(made("GP", "APB")),
+    );
+    assert_eq!(rejected.decision, Decision::Hold(Held::Rejected));
+    // The next good sentence is sent at once (the rejected one did not start the interval) and says
+    // that the output is back.
+    let again = g.submit(
+        secs(11.6),
+        OutputKind::Apb,
+        Origin::Engine,
+        Duration::ZERO,
+        |_| Ok(made("EC", "APB")),
+    );
+    assert!(matches!(again.decision, Decision::Send(_)));
+    assert_eq!(
+        again.notice,
+        Some(Notice::Resumed {
+            kind: OutputKind::Apb
+        })
+    );
 }

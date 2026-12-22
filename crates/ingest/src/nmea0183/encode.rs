@@ -31,6 +31,8 @@ pub enum EncodeError {
     InvalidName,
     /// The sentence would be longer than [`MAX_OUTPUT_LEN`].
     TooLong,
+    /// A cross-track error that is not zero has no side to steer to.
+    NoDirection,
 }
 
 // --- Formats --------------------------------------------------------------------------------------------------
