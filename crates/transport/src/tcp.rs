@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
+pub mod server;
+
 /// How long a connect may take before it counts as failed (SPEC-0021, Decision 5).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 

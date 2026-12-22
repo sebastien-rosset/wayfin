@@ -879,3 +879,65 @@ fn the_sentences_over_the_standard_length_are_counted_over_every_connection() {
     assert_eq!(framer.over_standard, 2);
     handle.stop();
 }
+
+// --- SPEC-0030 criterion 13: an open that has nothing to open yet --------------------------------
+
+/// Answers `WouldBlock` (after a short wait) the given number of times, then opens a reader with one
+/// sentence, as a free place of the TCP server does while it waits for a peer.
+struct WaitsForAPeer {
+    waits: u32,
+    opens: Arc<AtomicU32>,
+}
+
+impl Endpoint for WaitsForAPeer {
+    type Reader = ScriptedReader;
+
+    fn open(&mut self, _: Option<u32>) -> io::Result<ScriptedReader> {
+        let n = self.opens.fetch_add(1, Ordering::Relaxed);
+        if n < self.waits {
+            std::thread::sleep(Duration::from_millis(5));
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        Ok(ScriptedReader {
+            steps: vec![Step::Bytes(good(1))].into(),
+        })
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Stream
+    }
+}
+
+#[test]
+fn an_open_that_would_block_is_waited_for_without_a_failure() {
+    let opens = Arc::new(AtomicU32::new(0));
+    // A policy whose first back-off is a minute: a penalised open would not be tried again in time.
+    let mut config = quick_config();
+    config.policy.initial_backoff = Duration::from_secs(60);
+    config.policy.max_backoff = Duration::from_secs(60);
+    let endpoint = WaitsForAPeer {
+        waits: 30,
+        opens: Arc::clone(&opens),
+    };
+    let (handle, rx) = start(endpoint, config);
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(count_lines(&events), 1);
+    assert_eq!(states(&events), vec![State::Connecting, State::Connected]);
+    assert!(opens.load(Ordering::Relaxed) > 30);
+    stops_within_a_second(handle);
+}
+
+#[test]
+fn a_stop_ends_a_connection_that_is_waiting_for_a_peer() {
+    let endpoint = WaitsForAPeer {
+        waits: u32::MAX,
+        opens: Arc::default(),
+    };
+    let (handle, rx) = start(endpoint, quick_config());
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        states(&rx.try_iter().collect::<Vec<_>>()),
+        vec![State::Connecting]
+    );
+    stops_within_a_second(handle);
+}
