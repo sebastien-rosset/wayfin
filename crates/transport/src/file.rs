@@ -61,8 +61,8 @@ struct Held {
 
 /// The lines of a log, released when they are due. Only the buffer and the start of one line are held.
 #[derive(Debug)]
-pub struct LogReader {
-    input: BufReader<File>,
+pub struct LogReader<R: Read = File> {
+    input: BufReader<R>,
     timeline: Timeline,
     speed: Speed,
     started: Instant,
@@ -76,7 +76,21 @@ pub struct LogReader {
     done: bool,
 }
 
-impl LogReader {
+impl<R: Read> LogReader<R> {
+    /// A reader of the log in `input`, whose lines are placed by `timeline` and due as `speed` says.
+    fn new(input: R, timeline: Timeline, speed: Speed) -> Self {
+        Self {
+            input: BufReader::with_capacity(BUFFER_LEN, input),
+            timeline,
+            speed,
+            started: Instant::now(),
+            held: None,
+            pending: VecDeque::new(),
+            inside_line: false,
+            done: false,
+        }
+    }
+
     /// Adds to `out` what is in the buffer up to a line end, to the end of the buffer, or until `out` holds
     /// `max` bytes, and consumes it.
     fn piece(&mut self, out: &mut Vec<u8>, max: usize) -> io::Result<Piece> {
@@ -160,7 +174,7 @@ impl LogReader {
     }
 }
 
-impl Read for LogReader {
+impl<R: Read> Read for LogReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.pending.is_empty() {
             if self.done {
@@ -181,9 +195,9 @@ impl Read for LogReader {
 }
 
 impl Endpoint for LogFile {
-    type Reader = LogReader;
+    type Reader = LogReader<File>;
 
-    fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader> {
+    fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader<File>> {
         let _ = baud;
         let file = File::open(&self.path)?;
         // A directory opens on some systems and fails at the first read.
@@ -194,16 +208,7 @@ impl Endpoint for LogFile {
             .speed
             .check()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
-        Ok(LogReader {
-            input: BufReader::with_capacity(BUFFER_LEN, file),
-            timeline: Timeline::new(self.default_gap),
-            speed,
-            started: Instant::now(),
-            held: None,
-            pending: VecDeque::new(),
-            inside_line: false,
-            done: false,
-        })
+        Ok(LogReader::new(file, Timeline::new(self.default_gap), speed))
     }
 
     fn kind(&self) -> Kind {

@@ -156,14 +156,50 @@ fn a_directory_is_not_a_log() {
     );
 }
 
+/// A reader that gives a few bytes at a time and is interrupted between them, as a slow disk or a
+/// signal would.
+struct Chunky {
+    data: Vec<u8>,
+    at: usize,
+    chunk: usize,
+    interrupt: bool,
+}
+
+impl Read for Chunky {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.interrupt = !self.interrupt;
+        if self.interrupt {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let n = buf.len().min(self.chunk).min(self.data.len() - self.at);
+        buf[..n].copy_from_slice(&self.data[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+fn unpaced<R: Read>(input: R) -> LogReader<R> {
+    LogReader::new(input, Timeline::new(DEFAULT_GAP), Speed::Unpaced)
+}
+
+/// Reads `reader` to its end, and fails the test instead of hanging when it does not end.
+fn read_to_end_in_time<R: Read + Send + 'static>(mut reader: LogReader<R>) -> Vec<u8> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let result = reader.read_to_end(&mut out).map(|_| out);
+        let _ = tx.send(result);
+    });
+    rx.recv_timeout(Duration::from_secs(2))
+        .expect("the reader did not end")
+        .unwrap()
+}
+
 /// Everything a reader gives, an unpaced log read to its end.
 fn all_of(log: &[u8], name: &str) -> Vec<u8> {
     let file = TempLog::new(name, log);
     let mut endpoint = LogFile::new(&file.0, Speed::Unpaced, DEFAULT_GAP);
-    let mut reader = endpoint.open(None).unwrap();
-    let mut out = Vec::new();
-    reader.read_to_end(&mut out).unwrap();
-    out
+    read_to_end_in_time(endpoint.open(None).unwrap())
 }
 
 /// What the reader must give: each non-empty line, ended by `CR LF`.
@@ -274,4 +310,56 @@ fn a_log_is_replayed_with_its_tag_block_times() {
     assert!(at[1] - at[0] >= Duration::from_millis(90), "{at:?}");
     assert!(at[1] - at[0] < Duration::from_millis(800), "{at:?}");
     handle.stop();
+}
+
+#[test]
+fn small_and_interrupted_reads_give_the_same_bytes() {
+    let log = format!(
+        "{}\r\n\n{}\r{}",
+        "a".repeat(3000),
+        sentence(1),
+        "b".repeat(1500)
+    );
+    for chunk in [1usize, 7, 100, 1024, 8192] {
+        let reader = unpaced(Chunky {
+            data: log.clone().into_bytes(),
+            at: 0,
+            chunk,
+            interrupt: false,
+        });
+        assert_eq!(
+            read_to_end_in_time(reader),
+            expected(log.as_bytes()),
+            "{chunk}"
+        );
+    }
+}
+
+#[test]
+fn a_line_is_placed_from_its_first_1024_bytes_however_it_is_read() {
+    // A tag block with a time and a sentence (about 45 bytes), 1 000 good bytes and a byte that is not
+    // text. Placing sees 1 024 bytes of it, which are text, so the line has a time; if it saw more it
+    // would not.
+    let entries = "c:1700000000000";
+    let line = format!(
+        "\\{entries}*{:02X}\\{}{}",
+        ingest::nmea0183::checksum(entries),
+        sentence(1),
+        "a".repeat(1000)
+    );
+    let mut data = line.into_bytes();
+    data.push(0xFF);
+    data.extend_from_slice(b"\r\n");
+    for chunk in [100usize, 1, 5000] {
+        let mut reader = unpaced(Chunky {
+            data: data.clone(),
+            at: 0,
+            chunk,
+            interrupt: false,
+        });
+        let mut out = Vec::new();
+        reader.read_to_end(&mut out).unwrap();
+        assert_eq!(out.len(), data.len(), "{chunk}");
+        assert_eq!(reader.timeline.stats().timed, 1, "{chunk}");
+    }
 }
