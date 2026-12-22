@@ -245,7 +245,10 @@ fn the_sequence_id_is_the_byte_as_sent() {
     for (raw, expected) in [
         (0u64, Some(0u8)),
         (7, Some(7)),
-        (254, Some(254)),
+        (252, Some(252)),
+        // 253, 254 and 255 are the database's reserved, out-of-range and unknown values of a byte.
+        (253, None),
+        (254, None),
         (255, None),
     ] {
         let mut p = blank(8);
@@ -487,7 +490,7 @@ fn the_reference_stations_come_in_order() {
     let mut p = unknown_gnss(3, 3);
     station(&mut p, 0, 0, 100, 1.5);
     station(&mut p, 1, 8, 2_000, 0.25);
-    station(&mut p, 2, 3, 4_094, 655.0);
+    station(&mut p, 2, 3, 4_092, 655.0);
     let stations = gnss(&p).reference_stations;
     assert_eq!(stations.len(), 3);
     assert_eq!(stations[0].station_type, Some(GnssType::Gps));
@@ -497,7 +500,7 @@ fn the_reference_stations_come_in_order() {
     assert_eq!(stations[1].id, Some(2_000));
     assert!(near(stations[1].age_of_correction.unwrap(), 0.25));
     assert_eq!(stations[2].station_type, Some(GnssType::GpsSbas));
-    assert_eq!(stations[2].id, Some(4_094));
+    assert_eq!(stations[2].id, Some(4_092));
     assert!(near(stations[2].age_of_correction.unwrap(), 655.0));
 }
 

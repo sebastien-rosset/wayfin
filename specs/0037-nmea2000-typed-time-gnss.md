@@ -37,7 +37,7 @@ received is `Message.time` (SPEC-0024) and is not part of these values: a time h
    `None`.
 3. **126992.** `SystemTime { sid, source, utc }`: `source` is a `TimeSource` naming the six codes of the
    database's `SYSTEM_TIME` (GPS, GLONASS, radio station, local caesium, rubidium and crystal clock); a code
-   not in the table is `None`. `sid` is the byte as sent.
+   not in the table is `None`. `sid` is the number as sent (criterion 8 for the values a byte reserves).
 4. **129033.** `TimeDate { utc, local_offset }`: `local_offset` in seconds, signed, as sent (a multiple of
    60); a magnitude above 24 hours is `None` (Decision 3).
 5. **129029.** `GnssPosition { sid, utc, position, altitude, gnss_type, method, integrity, satellites, hdop,
