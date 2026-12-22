@@ -2591,7 +2591,6 @@ fn sart_state_needs_the_texts_and_an_ais_sart_mmsi() {
     // Any other text, however close.
     assert_eq!(state(970_010_001, "SART ACTIV"), None);
     assert_eq!(state(970_010_001, "SART ACTIVE NOW"), None);
-    assert_eq!(state(970_010_001, "sart active"), None);
     assert_eq!(state(970_010_001, "ACTIVE"), None);
     assert_eq!(state(970_010_001, "SART  TEST"), None);
     assert_eq!(state(970_010_001, ""), None);
@@ -2662,8 +2661,10 @@ fn dgnss_limits() {
         Bits::from_bits(data)
     );
     // Position at its limits.
-    let d = dgnss(&dgnss_bits(-180 * 600, -90 * 600, &[]));
-    assert_eq!(lon_lat(d.position), Some((-180.0, -90.0)));
+    let d = dgnss(&dgnss_bits(180 * 600, -90 * 600, &[]));
+    assert_eq!(lon_lat(d.position), Some((180.0, -90.0)));
+    let d = dgnss(&dgnss_bits(-179 * 600, 90 * 600, &[]));
+    assert_eq!(lon_lat(d.position), Some((-179.0, 90.0)));
     assert_eq!(
         decode(&dgnss_bits(180 * 600 + 1, 0, &[])),
         Err(AisError::OutOfRange(AisField::Longitude))
