@@ -263,3 +263,18 @@ fn the_stats_count_text_lines_and_overflows() {
     assert_eq!(stats.framer.garbage_bytes, 0);
     handle.stop();
 }
+
+#[test]
+fn a_tcp_connection_counts_the_sentences_over_the_standard_length() {
+    let (listener, address) = server();
+    let (tx, rx) = channel(64);
+    let handle = spawn(5, Tcp::new(address), quick_config(), Instant::now(), tx).unwrap();
+    let mut peer = accept(&listener);
+    let body = "X".repeat(96);
+    let line = format!("${body}*{:02X}\r\n", ingest::nmea0183::checksum(&body));
+    peer.write_all(format!("{line}{line}").as_bytes()).unwrap();
+    let _ = collect_until(&rx, |e| count_lines(e) >= 2);
+    let stats = handle.stats();
+    assert_eq!((stats.framer.lines, stats.framer.over_standard), (2, 2));
+    handle.stop();
+}

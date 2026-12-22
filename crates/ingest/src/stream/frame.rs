@@ -1,5 +1,6 @@
 //! A bounded line framer with resynchronisation (SPEC-0020 criteria 1 to 10).
 
+use crate::nmea0183::STANDARD_SENTENCE_LEN;
 use crate::nmea0183::tag::MAX_TAG_BLOCK_LEN;
 
 /// Longest line the framer collects: a tag block, its two backslashes and a sentence (SPEC-0020,
@@ -17,6 +18,8 @@ pub struct FramerStats {
     pub cut: u64,
     /// Lines dropped because they passed [`MAX_LINE_LEN`].
     pub overflowed: u64,
+    /// Lines handed over whose sentence was longer than the standard allows (SPEC-0029).
+    pub over_standard: u64,
 }
 
 /// Whether the framer is collecting a line or dropping the rest of one it gave up on.
@@ -52,6 +55,8 @@ pub struct LineFramer {
     in_tag: bool,
     /// A `$` or `!` has been collected outside a tag block.
     sentence: bool,
+    /// Where in the buffer that `$` or `!` is (SPEC-0029).
+    sentence_start: usize,
     stats: FramerStats,
 }
 
@@ -105,6 +110,11 @@ impl LineFramer {
     fn emit(&mut self, line: &mut impl FnMut(&[u8])) {
         if !self.buf.is_empty() {
             self.stats.lines += 1;
+            if self.sentence
+                && self.buf.len().saturating_sub(self.sentence_start) > STANDARD_SENTENCE_LEN
+            {
+                self.stats.over_standard += 1;
+            }
             line(&self.buf);
         }
         self.reset();
@@ -155,7 +165,10 @@ impl LineFramer {
             self.begin(byte);
             return;
         } else {
-            self.sentence |= start;
+            if start {
+                self.sentence = true;
+                self.sentence_start = self.buf.len();
+            }
             self.buf.push(byte);
         }
         if self.buf.len() >= MAX_LINE_LEN {
@@ -187,6 +200,7 @@ impl LineFramer {
         self.buf.push(byte);
         self.in_tag = byte == b'\\';
         self.sentence = !self.in_tag;
+        self.sentence_start = 0;
     }
 }
 
