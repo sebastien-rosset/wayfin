@@ -16,7 +16,7 @@ fn sentence(body: &str) -> Vec<u8> {
 
 /// A sentence that fills the position and nothing else.
 fn gll() -> Vec<u8> {
-    sentence("GPGLL,4807.038,N,01131.000,E,123519,A,A")
+    sentence("GPGLL,4807.038,N,01131.000,E,123519,A")
 }
 
 fn ms(millis: u64) -> Monotonic {

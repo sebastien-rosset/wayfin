@@ -122,7 +122,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 1. **Public types.** `Key { context: Context, path: Path }` with `Context::SelfVessel` or
    `Context::Other(String)`; `Path` a validated string newtype; `Value` a closed enum with `Number(f64)`
-   and `Position(geodesy::Position)`; `Quality` with `Good` and `Suspect`; `Report` with a value or
+   `Position(geodesy::Position)` and, since SPEC-0053, `Code(&'static str)`; `Quality` with `Good` and `Suspect`; `Report` with a value or
    `NoValidData`; `Reading` with the value, the source, the time received, the age, `Fresh` or
    `Stale`, and the quality. Alternatives: a closed enum of all known paths; `Value` open to text and
    objects now. Trade-off: Signal K paths are open-ended (plugins, other vessels, vendor paths), so a
