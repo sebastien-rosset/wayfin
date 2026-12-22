@@ -208,6 +208,26 @@ fuzz_target!(|data: &[u8]| {
         Typed::AddressClaim(_) => {}
         Typed::Heartbeat(v) => finite(v.data_transmit_offset),
         Typed::ProductInformation(v) => finite(v.nmea2000_version),
+        Typed::ConfigurationInformation(v) => {
+            for text in [
+                &v.installation_description1,
+                &v.installation_description2,
+                &v.manufacturer_information,
+            ] {
+                assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
+            }
+        }
+        Typed::EngineStatic(v) => {
+            check(v.rated_speed, 0.0, f64::MAX);
+            for text in [&v.vin, &v.software_id] {
+                assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
+            }
+        }
+        Typed::AlertText(v) => {
+            for text in [&v.description, &v.location] {
+                assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
+            }
+        }
         Typed::GnssDops(v) => {
             check(v.hdop, 0.0, f64::MAX);
             check(v.vdop, 0.0, f64::MAX);
