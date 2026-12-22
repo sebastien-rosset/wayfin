@@ -1,0 +1,334 @@
+//! Typed values for the first nine navigation PGNs (SPEC-0028).
+//!
+//! `pgn::decode` reads the fields; this file names them, checks their ranges and turns the lookups
+//! the code needs into enums. Anything absent, unknown or out of range is `None`, never zero.
+
+use core::f64::consts::PI;
+
+use geodesy::{Angle, Position};
+
+use super::pgn::{Decoded, Value, decode};
+
+/// What a course or heading is measured against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectionReference {
+    /// True north.
+    True,
+    /// Magnetic north.
+    Magnetic,
+}
+
+/// What a wind angle is measured against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindReference {
+    /// True wind, direction from north.
+    TrueNorth,
+    /// True wind, direction from magnetic north.
+    MagneticNorth,
+    /// Apparent wind, from the bow.
+    Apparent,
+    /// True wind, from the bow, boat referenced.
+    TrueBoat,
+    /// True wind, from the bow, water referenced.
+    TrueWater,
+}
+
+/// How the speed through water is measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaterSpeedType {
+    /// Paddle wheel.
+    PaddleWheel,
+    /// Pitot tube.
+    PitotTube,
+    /// Doppler.
+    Doppler,
+    /// Correlation (ultrasound).
+    Correlation,
+    /// Electromagnetic.
+    ElectroMagnetic,
+}
+
+/// PGN 129025.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionRapid {
+    /// The position, when both coordinates are known and in range.
+    pub position: Option<Position>,
+}
+
+/// PGN 129026.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CogSog {
+    /// What the course is measured against.
+    pub reference: Option<DirectionReference>,
+    /// Course over ground in [0, 2π).
+    pub course: Option<Angle>,
+    /// Speed over ground, m/s.
+    pub speed: Option<f64>,
+}
+
+/// PGN 127250.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heading {
+    /// The heading in [0, 2π).
+    pub heading: Option<Angle>,
+    /// Compass deviation within [-π, π].
+    pub deviation: Option<Angle>,
+    /// Magnetic variation within [-π, π].
+    pub variation: Option<Angle>,
+    /// What the heading is measured against.
+    pub reference: Option<DirectionReference>,
+}
+
+/// PGN 127251.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RateOfTurn {
+    /// Rad/s, positive to starboard.
+    pub rate: Option<f64>,
+}
+
+/// PGN 127257.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attitude {
+    /// Yaw within [-π, π].
+    pub yaw: Option<Angle>,
+    /// Pitch within [-π, π].
+    pub pitch: Option<Angle>,
+    /// Roll within [-π, π].
+    pub roll: Option<Angle>,
+}
+
+/// PGN 127258.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MagneticVariation {
+    /// The database's code of where the variation comes from.
+    pub source: Option<u8>,
+    /// The variation within [-π, π].
+    pub variation: Option<Angle>,
+}
+
+/// PGN 128259.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Speed {
+    /// Speed through water, m/s.
+    pub through_water: Option<f64>,
+    /// Speed over ground, m/s.
+    pub over_ground: Option<f64>,
+    /// How the speed through water is measured.
+    pub water_speed_type: Option<WaterSpeedType>,
+}
+
+/// PGN 128267.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaterDepth {
+    /// Depth below the transducer, metres.
+    pub depth: Option<f64>,
+    /// Transducer offset, metres: positive to the waterline, negative to the keel.
+    pub offset: Option<f64>,
+    /// The greatest depth the transducer measures, metres.
+    pub range: Option<f64>,
+}
+
+/// PGN 130306.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wind {
+    /// Wind speed, m/s.
+    pub speed: Option<f64>,
+    /// The angle in [0, 2π); absent when its reference is.
+    pub angle: Option<Angle>,
+    /// What the angle is measured against.
+    pub reference: Option<WindReference>,
+}
+
+/// A typed message.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Typed {
+    /// PGN 129025.
+    PositionRapid(PositionRapid),
+    /// PGN 129026.
+    CogSog(CogSog),
+    /// PGN 127250.
+    Heading(Heading),
+    /// PGN 127251.
+    RateOfTurn(RateOfTurn),
+    /// PGN 127257.
+    Attitude(Attitude),
+    /// PGN 127258.
+    MagneticVariation(MagneticVariation),
+    /// PGN 128259.
+    Speed(Speed),
+    /// PGN 128267.
+    WaterDepth(WaterDepth),
+    /// PGN 130306.
+    Wind(Wind),
+}
+
+/// Decodes a payload of one of the nine PGNs into typed values.
+pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
+    let d = match pgn {
+        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 => {
+            decode(pgn, payload)?
+        }
+        _ => return None,
+    };
+    Some(match pgn {
+        129025 => Typed::PositionRapid(position_rapid(&d)),
+        129026 => Typed::CogSog(cog_sog(&d)),
+        127250 => Typed::Heading(heading(&d)),
+        127251 => Typed::RateOfTurn(RateOfTurn {
+            rate: number(&d, "rate"),
+        }),
+        127257 => Typed::Attitude(attitude(&d)),
+        127258 => Typed::MagneticVariation(MagneticVariation {
+            source: code(&d, "source").and_then(|c| u8::try_from(c).ok()),
+            variation: signed_angle(number(&d, "variation")),
+        }),
+        128259 => Typed::Speed(speed(&d)),
+        128267 => Typed::WaterDepth(WaterDepth {
+            depth: number(&d, "depth"),
+            offset: number(&d, "offset"),
+            range: number(&d, "range"),
+        }),
+        _ => Typed::Wind(wind(&d)),
+    })
+}
+
+/// What the rounding of a conversion from degrees may add to an angle at its limit, radians.
+const RANGE_SLACK: f64 = 1.0 / 1_099_511_627_776.0; // 2^-40, about 9e-13: exact in a sum with π or π/2
+
+/// A field's quantity, when the message has one (not unknown, out of range or reserved).
+fn number(d: &Decoded<'_>, id: &str) -> Option<f64> {
+    match d.fields.iter().find(|f| f.info.id == id)?.value {
+        Value::Number(n) => Some(n),
+        _ => None,
+    }
+}
+
+/// A field's code, when the message has one.
+fn code(d: &Decoded<'_>, id: &str) -> Option<u64> {
+    match d.fields.iter().find(|f| f.info.id == id)?.value {
+        Value::Code(c) => Some(c),
+        _ => None,
+    }
+}
+
+/// An angle of a full turn at most, from 0 up to but not including 2π (Decision 2).
+fn unsigned_angle(radians: Option<f64>) -> Option<Angle> {
+    radians
+        .filter(|r| (0.0..2.0 * PI).contains(r))
+        .map(Angle::from_radians)
+}
+
+/// An angle within half a turn either way (Decision 2).
+fn signed_angle(radians: Option<f64>) -> Option<Angle> {
+    radians
+        .filter(|r| (-PI..=PI).contains(r))
+        .map(Angle::from_radians)
+}
+
+/// The direction reference of a course or heading; `Err` when the sender says the value is in error.
+fn direction_reference(raw: Option<u64>) -> Result<Option<DirectionReference>, ()> {
+    match raw {
+        Some(0) => Ok(Some(DirectionReference::True)),
+        Some(1) => Ok(Some(DirectionReference::Magnetic)),
+        Some(2) => Err(()),
+        _ => Ok(None),
+    }
+}
+
+fn position_rapid(d: &Decoded<'_>) -> PositionRapid {
+    let position = match (number(d, "latitude"), number(d, "longitude")) {
+        (Some(lat), Some(lon)) => position_in_range(lat, lon),
+        _ => None,
+    };
+    PositionRapid { position }
+}
+
+/// A position from radians. `Position` wraps a longitude beyond a half turn; a sender that sends one
+/// is wrong, so it is refused here. The slack is far below one step of the raw value (1e-7 degrees).
+fn position_in_range(latitude: f64, longitude: f64) -> Option<Position> {
+    if latitude.abs() > PI / 2.0 + RANGE_SLACK || longitude.abs() > PI + RANGE_SLACK {
+        return None;
+    }
+    Position::from_radians(
+        latitude.clamp(-PI / 2.0, PI / 2.0),
+        longitude.clamp(-PI, PI),
+    )
+    .ok()
+}
+
+fn cog_sog(d: &Decoded<'_>) -> CogSog {
+    let speed = number(d, "sog");
+    match direction_reference(code(d, "cogReference")) {
+        Ok(reference) => CogSog {
+            reference,
+            course: unsigned_angle(number(d, "cog")),
+            speed,
+        },
+        Err(()) => CogSog {
+            reference: None,
+            course: None,
+            speed,
+        },
+    }
+}
+
+fn heading(d: &Decoded<'_>) -> Heading {
+    match direction_reference(code(d, "reference")) {
+        Ok(reference) => Heading {
+            heading: unsigned_angle(number(d, "heading")),
+            deviation: signed_angle(number(d, "deviation")),
+            variation: signed_angle(number(d, "variation")),
+            reference,
+        },
+        Err(()) => Heading {
+            heading: None,
+            deviation: None,
+            variation: None,
+            reference: None,
+        },
+    }
+}
+
+fn attitude(d: &Decoded<'_>) -> Attitude {
+    Attitude {
+        yaw: signed_angle(number(d, "yaw")),
+        pitch: signed_angle(number(d, "pitch")),
+        roll: signed_angle(number(d, "roll")),
+    }
+}
+
+fn speed(d: &Decoded<'_>) -> Speed {
+    let water_speed_type = match code(d, "speedWaterReferencedType") {
+        Some(0) => Some(WaterSpeedType::PaddleWheel),
+        Some(1) => Some(WaterSpeedType::PitotTube),
+        Some(2) => Some(WaterSpeedType::Doppler),
+        Some(3) => Some(WaterSpeedType::Correlation),
+        Some(4) => Some(WaterSpeedType::ElectroMagnetic),
+        _ => None,
+    };
+    Speed {
+        through_water: number(d, "speedWaterReferenced"),
+        over_ground: number(d, "speedGroundReferenced"),
+        water_speed_type,
+    }
+}
+
+fn wind(d: &Decoded<'_>) -> Wind {
+    let reference = match code(d, "reference") {
+        Some(0) => Some(WindReference::TrueNorth),
+        Some(1) => Some(WindReference::MagneticNorth),
+        Some(2) => Some(WindReference::Apparent),
+        Some(3) => Some(WindReference::TrueBoat),
+        Some(4) => Some(WindReference::TrueWater),
+        _ => None,
+    };
+    let angle = reference.and_then(|_| unsigned_angle(number(d, "windAngle")));
+    Wind {
+        speed: number(d, "windSpeed"),
+        angle,
+        reference,
+    }
+}
+
+#[cfg(test)]
+mod tests;
