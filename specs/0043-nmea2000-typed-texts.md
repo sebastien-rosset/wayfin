@@ -96,6 +96,10 @@ every code of the lookups and the codes beyond them; every field's unknown, out-
 the texts empty, with padding, in both framings, cut short and with an unknown control byte; short payloads; a
 loop over the three numbers for panics.
 
+Existing test that changes, and why: `only_the_number_itself_is_typed` (`typed/control/tests.rs`, SPEC-0041) uses
+126998 as a neighbour that is not typed; it is typed now, so the test uses 126983 (an alert PGN that stays
+untyped here). Nothing is weakened: the same check on another untyped number.
+
 ## Out of scope
 
 - The other alert PGNs (126983, 126984, 126986, 126987, 126988), the route and waypoint list (129285), the AIS
