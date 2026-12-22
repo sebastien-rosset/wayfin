@@ -105,6 +105,16 @@ pub const ROWS: &[Row] = &[
     row('P', 'B', Quantity::Pressure, 100_000.0, 0.0),
     row('P', 'P', Quantity::Pressure, 1.0, 0.0),
     row('H', 'P', Quantity::RelativeHumidity, 0.01, 0.0),
+    row('F', 'H', Quantity::Frequency, 1.0, 0.0),
+    row('N', 'N', Quantity::Force, 1.0, 0.0),
+    row('R', 'I', Quantity::FlowRate, 0.001, 0.0),
+    row('T', 'R', Quantity::Rotation, 1.0 / 60.0, 0.0),
+    row('V', 'M', Quantity::Volume, 1.0, 0.0),
+    row('D', 'M', Quantity::Length, 1.0, 0.0),
+    row('U', 'V', Quantity::Voltage, 1.0, 0.0),
+    row('I', 'A', Quantity::Current, 1.0, 0.0),
+    row('B', 'K', Quantity::AbsoluteHumidity, 1.0, 0.0),
+    row('L', 'S', Quantity::Salinity, 0.001, 0.0),
 ];
 
 /// The measurement of a group, or `None` (SPEC-0033).
@@ -138,19 +148,22 @@ fn limit(quantity: Quantity, value: f64) -> Option<f64> {
     let (low, high) = match quantity {
         Quantity::Temperature => (0.0, f64::INFINITY),
         Quantity::RelativeHumidity => (0.0, 1.0),
-        Quantity::Angle | Quantity::Pressure => return Some(value),
+        // No limit is known for the others.
+        _ => return Some(value),
     };
     (value >= low - SLACK && value <= high + SLACK).then(|| value.clamp(low, high))
 }
 
-/// Roll or pitch, from the exact name of an angle.
+/// The role the exact name of a group gives it (SPEC-0033, the role table).
 fn role(kind: char, name: Option<&str>) -> Option<Role> {
-    if kind != 'A' {
-        return None;
-    }
-    match name? {
-        "ROLL" => Some(Role::Roll),
-        "PTCH" | "PITCH" => Some(Role::Pitch),
+    match (kind, name?) {
+        ('A', "ROLL") => Some(Role::Roll),
+        ('A', "PTCH" | "PITCH") => Some(Role::Pitch),
+        ('C', "AirTemp" | "TempAir" | "ENV_OUTAIR_T" | "ENV_OUTSIDE_T") => {
+            Some(Role::AirTemperature)
+        }
+        ('C', "WTHI" | "ENV_WATER_T") => Some(Role::WaterTemperature),
+        ('P', "Barometer" | "BARO" | "ENV_ATMOS_P") => Some(Role::BarometricPressure),
         _ => None,
     }
 }
