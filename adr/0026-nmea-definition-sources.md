@@ -9,7 +9,7 @@
 Broad NMEA support is a goal (#80 lists about 50 NMEA 0183 sentences, #81 about 40 NMEA 2000 PGNs
 and groups of them). It needs field-level definitions: which field holds what, in which unit, with
 what range and resolution. The project is MPL-2.0 and has a clean-room rule (CONTRIBUTING.md): no
-code copied from OpenCPN or other GPL projects. #68 asks which sources the project may use.
+code copied from GPL projects. #68 asks which sources the project may use.
 
 What I found (I am not a lawyer, and some pages could not be read: see the end of this section):
 
@@ -27,7 +27,7 @@ What I found (I am not a lawyer, and some pages could not be read: see the end o
   project's licence is BSD-2-Clause.
 - **Signal K's `nmea0183-signalk`** (Apache-2.0) is a parser for about 40 sentences, with no
   field-to-path table. The Signal K path names are already our data model (ADR-0013).
-- **OpenCPN** is GPL. It may be used as a black-box behavioural reference in tests, not read for code.
+- **GPL navigation software** may be used as a black-box behavioural reference in tests, not read for code.
 
 NMEA 0183 is small enough to write by hand: SPEC-0005 did six sentences from public knowledge of
 their layout. NMEA 2000 is not: hundreds of PGNs with bit-level fields, scaled values, lookup tables
@@ -64,7 +64,7 @@ For NMEA 2000:
    references and observed device output: gpsd's NMEA reference, Signal K's parser and path names,
    manufacturers' public manuals, and captured logs the maintainer owns. They are read, not copied:
    the layout is restated in the spec and the code in our own words and structure. Never copy or
-   paste text or tables from the NMEA or IEC standards, and never read OpenCPN's code. Each spec has
+   paste text or tables from the NMEA or IEC standards, and never read the code of GPL projects. Each spec has
    a **Sources** section naming what its layouts were checked against.
 2. **NMEA 2000 definitions come from canboat** (option 4). The source is vendored under
    `third-party-data/canboat/` at a pinned release (`third-party-data/sources.json`, so

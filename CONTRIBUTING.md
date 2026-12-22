@@ -53,5 +53,5 @@ GitHub bots (Dependabot) are exempt. To fix: `git rebase --signoff origin/main`,
 
 ## Clean-room rule
 
-Do not copy code from OpenCPN or other GPL projects. Use standards (IHO, NMEA, IEC) and public
-specifications as references. OpenCPN may be used as a black-box behavioural reference in tests.
+Do not copy code from GPL projects. Use standards (IHO, NMEA, IEC) and public specifications as
+references. Other navigation software may be used as a black-box behavioural reference in tests.

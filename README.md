@@ -4,9 +4,9 @@
 > the `repository` URL in `Cargo.toml`. Code, crates, binaries and docs use neutral names, so a
 > rename touches those three places. Please keep it that way (see `CLAUDE.md`).
 
-A modern, offline-first marine navigation engine and chartplotter: a ground-up redesign of
-[OpenCPN](https://opencpn.org) on a Rust engine with a GPU chart renderer, built-in weather and
-coastal routing, customisable dashboards and a touch-first UI.
+An intuitive, offline-first sailing tool for cruisers and racers: high performance and good defaults,
+on a Rust navigation engine with a GPU chart renderer, built-in weather and coastal routing,
+customisable dashboards and a touch-first UI.
 
 **Status:** pre-alpha. The repository currently holds the guardrails (charter, decision records,
 specs, CI and Claude Code configuration) and one worked example of the test-first workflow
