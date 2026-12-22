@@ -82,6 +82,7 @@ pub mod message;
 pub mod parse;
 pub mod signal;
 pub mod tag;
+pub mod transducer;
 
 #[cfg(test)]
 mod tests;
