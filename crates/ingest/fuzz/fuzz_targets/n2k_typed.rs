@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,10 +12,10 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 24] = [
+const PGNS: [u32; 30] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
-    126992, 129033, 129029, 129539,
+    126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -155,6 +155,38 @@ fuzz_target!(|data: &[u8]| {
                 finite(station.age_of_correction);
             }
             assert!(v.reference_stations.len() <= 255);
+        }
+        Typed::Rudder(v) => {
+            check(v.angle_order.map(|a| a.radians()), -PI, PI);
+            check(v.position.map(|a| a.radians()), -PI, PI);
+        }
+        Typed::Transmission(v) => {
+            finite(v.oil_pressure);
+            finite(v.oil_temperature);
+        }
+        Typed::DistanceLog(v) => {
+            utc(v.utc);
+            finite(v.total);
+            finite(v.trip);
+        }
+        Typed::CrossTrackError(v) => finite(v.xte),
+        Typed::NavigationData(v) => {
+            utc(v.eta);
+            finite(v.distance_to_waypoint);
+            finite(v.closing_velocity);
+            check(v.bearing_origin_to_destination.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.bearing_position_to_destination.map(|a| a.radians()), 0.0, 2.0 * PI);
+            if let Some(p) = v.destination {
+                assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
+            }
+        }
+        Typed::DirectionData(v) => {
+            finite(v.sog);
+            finite(v.speed_through_water);
+            finite(v.drift);
+            check(v.cog.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.heading.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.set.map(|a| a.radians()), 0.0, 2.0 * PI);
         }
         Typed::GnssDops(v) => {
             check(v.hdop, 0.0, f64::MAX);

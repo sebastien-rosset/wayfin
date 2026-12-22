@@ -276,14 +276,19 @@ impl UtcStamp {
 }
 
 /// A whole number of one byte, as sent.
-fn byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
+pub(super) fn byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
     number(d, id).and_then(|n| u8::try_from(n as u64).ok())
 }
 
 fn utc(d: &Decoded<'_>) -> UtcStamp {
+    utc_of(d, "date", "time")
+}
+
+/// A date and a time from two fields of a message.
+pub(super) fn utc_of(d: &Decoded<'_>, date: &str, time: &str) -> UtcStamp {
     UtcStamp {
-        days: number(d, "date").and_then(|n| u32::try_from(n as u64).ok()),
-        seconds: number(d, "time").filter(|s| (0.0..TIME_LIMIT).contains(s)),
+        days: number(d, date).and_then(|n| u32::try_from(n as u64).ok()),
+        seconds: number(d, time).filter(|s| (0.0..TIME_LIMIT).contains(s)),
     }
 }
 
@@ -292,7 +297,7 @@ fn dilution(d: &Decoded<'_>, id: &str) -> Option<f64> {
     number(d, id).filter(|v| *v >= 0.0)
 }
 
-fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
+pub(super) fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
     code(d, id).and_then(from)
 }
 
