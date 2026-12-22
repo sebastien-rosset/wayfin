@@ -264,14 +264,11 @@ fn gns_method(modes: &[PositionMode]) -> Read {
         PositionMode::Differential,
         PositionMode::Autonomous,
     ];
-    if modes.is_empty() {
-        return Read::Absent;
-    }
-    match ORDER.iter().find(|mode| modes.contains(mode)) {
-        Some(&mode) => mode_method(Some(mode)),
-        None if modes.iter().all(|&mode| mode == PositionMode::NotValid) => code("no GPS"),
-        None => Read::NotLive,
-    }
+    // A GNS that is not void has a live system, so something is always found.
+    ORDER
+        .iter()
+        .find(|mode| modes.contains(mode))
+        .map_or(Read::NotLive, |&mode| mode_method(Some(mode)))
 }
 
 fn integrity(status: Option<NavigationStatus>) -> Read {
