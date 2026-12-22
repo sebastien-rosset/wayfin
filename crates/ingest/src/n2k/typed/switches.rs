@@ -4,6 +4,9 @@
 //! never off and never zero. 127502 is a command another device sent: it is read, never applied.
 
 use super::Decoded;
+use super::code;
+use super::gnss::byte;
+use super::power::instance;
 
 /// How many switches or indicators one bank has.
 pub const BANK_SIZE: usize = 28;
@@ -70,30 +73,41 @@ pub struct LoadController {
     pub time_off: Option<u8>,
 }
 
-pub(super) fn switch_bank_status(_d: &Decoded<'_>) -> SwitchBankStatus {
+/// The code of switch or indicator `n` (from 1) of a bank.
+fn position(d: &Decoded<'_>, prefix: &str, n: usize) -> Option<u64> {
+    code(d, &format!("{prefix}{n}"))
+}
+
+pub(super) fn switch_bank_status(d: &Decoded<'_>) -> SwitchBankStatus {
     SwitchBankStatus {
-        instance: None,
-        indicators: [None; BANK_SIZE],
+        instance: instance(d),
+        indicators: core::array::from_fn(|i| match position(d, "indicator", i + 1) {
+            Some(0) => Some(false),
+            Some(1) => Some(true),
+            _ => None,
+        }),
     }
 }
 
-pub(super) fn switch_bank_control(_d: &Decoded<'_>) -> SwitchBankControl {
+pub(super) fn switch_bank_control(d: &Decoded<'_>) -> SwitchBankControl {
     SwitchBankControl {
-        instance: None,
-        switches: [None; BANK_SIZE],
+        instance: instance(d),
+        switches: core::array::from_fn(|i| {
+            position(d, "switch", i + 1).and_then(SwitchAction::from_code)
+        }),
     }
 }
 
-pub(super) fn load_controller(_d: &Decoded<'_>) -> LoadController {
+pub(super) fn load_controller(d: &Decoded<'_>) -> LoadController {
     LoadController {
-        sequence_id: None,
-        connection_id: None,
-        state: None,
-        status: None,
-        operational_status_control: None,
-        pwm_duty_cycle: None,
-        time_on: None,
-        time_off: None,
+        sequence_id: byte(d, "sequenceId"),
+        connection_id: byte(d, "connectionId"),
+        state: byte(d, "state"),
+        status: byte(d, "status"),
+        operational_status_control: byte(d, "operationalStatusControl"),
+        pwm_duty_cycle: byte(d, "pwmDutyCycle"),
+        time_on: byte(d, "timeon"),
+        time_off: byte(d, "timeoff"),
     }
 }
 
