@@ -3,7 +3,7 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::Decoded;
+use super::{Decoded, code, number};
 
 /// Where a temperature was measured (the database's `TEMPERATURE_SOURCE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,24 +77,54 @@ pub enum PressureSource {
 impl TemperatureSource {
     /// The source of a code of the database; `None` for a code that is not in the table.
     pub fn from_code(code: u64) -> Option<Self> {
-        let _ = code;
-        None
+        Some(match code {
+            0 => Self::Sea,
+            1 => Self::Outside,
+            2 => Self::Inside,
+            3 => Self::EngineRoom,
+            4 => Self::MainCabin,
+            5 => Self::LiveWell,
+            6 => Self::BaitWell,
+            7 => Self::Refrigeration,
+            8 => Self::HeatingSystem,
+            9 => Self::DewPoint,
+            10 => Self::ApparentWindChill,
+            11 => Self::TheoreticalWindChill,
+            12 => Self::HeatIndex,
+            13 => Self::Freezer,
+            14 => Self::ExhaustGas,
+            15 => Self::ShaftSeal,
+            _ => return None,
+        })
     }
 }
 
 impl HumiditySource {
     /// The source of a code of the database; `None` for a code that is not in the table.
     pub fn from_code(code: u64) -> Option<Self> {
-        let _ = code;
-        None
+        match code {
+            0 => Some(Self::Inside),
+            1 => Some(Self::Outside),
+            _ => None,
+        }
     }
 }
 
 impl PressureSource {
     /// The source of a code of the database; `None` for a code that is not in the table.
     pub fn from_code(code: u64) -> Option<Self> {
-        let _ = code;
-        None
+        Some(match code {
+            0 => Self::Atmospheric,
+            1 => Self::Water,
+            2 => Self::Steam,
+            3 => Self::CompressedAir,
+            4 => Self::Hydraulic,
+            5 => Self::Filter,
+            6 => Self::AltimeterSetting,
+            7 => Self::Oil,
+            8 => Self::Fuel,
+            _ => return None,
+        })
     }
 }
 
@@ -174,56 +204,77 @@ pub struct TemperatureExtended {
     pub set: Option<f64>,
 }
 
-pub(super) fn environment(_d: &Decoded<'_>) -> Environment {
+/// What the rounding of the product of a step and a count may add to a ratio at its limit.
+const RATIO_SLACK: f64 = 1e-9;
+
+/// A relative humidity as a ratio: from 0 to 1, else absent (Decision 2).
+fn ratio(value: Option<f64>) -> Option<f64> {
+    let v = value?;
+    if (-RATIO_SLACK..=1.0 + RATIO_SLACK).contains(&v) {
+        Some(v.clamp(0.0, 1.0))
+    } else {
+        None
+    }
+}
+
+fn instance(d: &Decoded<'_>) -> Option<u8> {
+    number(d, "instance").and_then(|n| u8::try_from(n as u64).ok())
+}
+
+fn source<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
+    code(d, id).and_then(from)
+}
+
+pub(super) fn environment(d: &Decoded<'_>) -> Environment {
     Environment {
-        temperature_source: None,
-        temperature: None,
-        humidity_source: None,
-        humidity: None,
-        pressure: None,
+        temperature_source: source(d, "temperatureSource", TemperatureSource::from_code),
+        temperature: number(d, "temperature"),
+        humidity_source: source(d, "humiditySource", HumiditySource::from_code),
+        humidity: ratio(number(d, "humidity")),
+        pressure: number(d, "atmosphericPressure"),
     }
 }
 
-pub(super) fn environment_obsolete(_d: &Decoded<'_>) -> EnvironmentObsolete {
+pub(super) fn environment_obsolete(d: &Decoded<'_>) -> EnvironmentObsolete {
     EnvironmentObsolete {
-        water_temperature: None,
-        air_temperature: None,
-        pressure: None,
+        water_temperature: number(d, "waterTemperature"),
+        air_temperature: number(d, "outsideAmbientAirTemperature"),
+        pressure: number(d, "atmosphericPressure"),
     }
 }
 
-pub(super) fn temperature(_d: &Decoded<'_>) -> Temperature {
+pub(super) fn temperature(d: &Decoded<'_>) -> Temperature {
     Temperature {
-        instance: None,
-        source: None,
-        actual: None,
-        set: None,
+        instance: instance(d),
+        source: source(d, "source", TemperatureSource::from_code),
+        actual: number(d, "actualTemperature"),
+        set: number(d, "setTemperature"),
     }
 }
 
-pub(super) fn humidity(_d: &Decoded<'_>) -> Humidity {
+pub(super) fn humidity(d: &Decoded<'_>) -> Humidity {
     Humidity {
-        instance: None,
-        source: None,
-        actual: None,
-        set: None,
+        instance: instance(d),
+        source: source(d, "source", HumiditySource::from_code),
+        actual: ratio(number(d, "actualHumidity")),
+        set: ratio(number(d, "setHumidity")),
     }
 }
 
-pub(super) fn pressure(_d: &Decoded<'_>) -> Pressure {
+pub(super) fn pressure(d: &Decoded<'_>) -> Pressure {
     Pressure {
-        instance: None,
-        source: None,
-        pressure: None,
+        instance: instance(d),
+        source: source(d, "source", PressureSource::from_code),
+        pressure: number(d, "pressure"),
     }
 }
 
-pub(super) fn temperature_extended(_d: &Decoded<'_>) -> TemperatureExtended {
+pub(super) fn temperature_extended(d: &Decoded<'_>) -> TemperatureExtended {
     TemperatureExtended {
-        instance: None,
-        source: None,
-        temperature: None,
-        set: None,
+        instance: instance(d),
+        source: source(d, "source", TemperatureSource::from_code),
+        temperature: number(d, "temperature"),
+        set: number(d, "setTemperature"),
     }
 }
 
