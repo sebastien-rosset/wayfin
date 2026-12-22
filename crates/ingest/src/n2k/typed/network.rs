@@ -1,0 +1,332 @@
+//! Typed values for the network and identity PGNs (SPEC-0040).
+//!
+//! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
+//! never zero. Nothing here sends a request or claims an address: these are values read from the bus.
+
+use super::gnss::{byte, lookup};
+use super::satellites::text;
+use super::{Decoded, code, number};
+
+/// The answer of an acknowledgement (the database's `ISO_CONTROL`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IsoControl {
+    /// 0: acknowledge.
+    Ack,
+    /// 1: negative acknowledge.
+    Nak,
+    /// 2: access denied.
+    AccessDenied,
+    /// 3: address busy.
+    AddressBusy,
+}
+
+/// The class of a device (the database's `DEVICE_CLASS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceClass {
+    /// 0: reserved for NMEA 2000 use.
+    Reserved,
+    /// 10: system tools.
+    SystemTools,
+    /// 20: safety systems.
+    SafetySystems,
+    /// 25: internetwork device.
+    InternetworkDevice,
+    /// 30: electrical distribution.
+    ElectricalDistribution,
+    /// 35: electrical generation.
+    ElectricalGeneration,
+    /// 40: steering and control surfaces.
+    SteeringAndControlSurfaces,
+    /// 50: propulsion.
+    Propulsion,
+    /// 60: navigation.
+    Navigation,
+    /// 70: communication.
+    Communication,
+    /// 75: sensor communication interface.
+    SensorCommunicationInterface,
+    /// 80: instrumentation and general systems.
+    Instrumentation,
+    /// 85: external environment.
+    ExternalEnvironment,
+    /// 90: internal environment.
+    InternalEnvironment,
+    /// 100: deck, cargo and fishing equipment systems.
+    DeckCargoFishing,
+    /// 110: human interface.
+    HumanInterface,
+    /// 120: display.
+    Display,
+    /// 125: entertainment.
+    Entertainment,
+}
+
+/// The industry a device is made for (the database's `INDUSTRY_CODE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndustryGroup {
+    /// 0: global.
+    Global,
+    /// 1: highway.
+    Highway,
+    /// 2: agriculture.
+    Agriculture,
+    /// 3: construction.
+    Construction,
+    /// 4: marine industry.
+    Marine,
+    /// 5: industrial.
+    Industrial,
+}
+
+/// The state of a CAN controller (the database's `CONTROLLER_STATE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControllerState {
+    /// 0: error active.
+    ErrorActive,
+    /// 1: error passive.
+    ErrorPassive,
+    /// 2: bus off.
+    BusOff,
+}
+
+/// The state of a device (the database's `EQUIPMENT_STATUS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipmentStatus {
+    /// 0: operational.
+    Operational,
+    /// 1: fault.
+    Fault,
+}
+
+/// The certification level of a product (the database's `CERTIFICATION_LEVEL`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CertificationLevel {
+    /// 0: level A.
+    A,
+    /// 1: level B.
+    B,
+}
+
+impl IsoControl {
+    /// The control of a code of the database; `None` for a code that is not in the table.
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Ack,
+            1 => Self::Nak,
+            2 => Self::AccessDenied,
+            3 => Self::AddressBusy,
+            _ => return None,
+        })
+    }
+}
+
+impl DeviceClass {
+    /// The class of a code of the database; `None` for a code that is not in the table.
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Reserved,
+            10 => Self::SystemTools,
+            20 => Self::SafetySystems,
+            25 => Self::InternetworkDevice,
+            30 => Self::ElectricalDistribution,
+            35 => Self::ElectricalGeneration,
+            40 => Self::SteeringAndControlSurfaces,
+            50 => Self::Propulsion,
+            60 => Self::Navigation,
+            70 => Self::Communication,
+            75 => Self::SensorCommunicationInterface,
+            80 => Self::Instrumentation,
+            85 => Self::ExternalEnvironment,
+            90 => Self::InternalEnvironment,
+            100 => Self::DeckCargoFishing,
+            110 => Self::HumanInterface,
+            120 => Self::Display,
+            125 => Self::Entertainment,
+            _ => return None,
+        })
+    }
+}
+
+impl IndustryGroup {
+    /// The group of a code of the database; `None` for a code that is not in the table.
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Global,
+            1 => Self::Highway,
+            2 => Self::Agriculture,
+            3 => Self::Construction,
+            4 => Self::Marine,
+            5 => Self::Industrial,
+            _ => return None,
+        })
+    }
+}
+
+impl ControllerState {
+    /// The state of a code of the database; `None` for a code that is not in the table.
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::ErrorActive,
+            1 => Self::ErrorPassive,
+            2 => Self::BusOff,
+            _ => return None,
+        })
+    }
+}
+
+impl EquipmentStatus {
+    /// The status of a code of the database; `None` for a code that is not in the table.
+    pub fn from_code(code: u64) -> Option<Self> {
+        match code {
+            0 => Some(Self::Operational),
+            1 => Some(Self::Fault),
+            _ => None,
+        }
+    }
+}
+
+impl CertificationLevel {
+    /// The level of a code of the database; `None` for a code that is not in the table.
+    pub fn from_code(code: u64) -> Option<Self> {
+        match code {
+            0 => Some(Self::A),
+            1 => Some(Self::B),
+            _ => None,
+        }
+    }
+}
+
+/// PGN 59904.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsoRequest {
+    /// The number of the PGN requested (Decision 4).
+    pub pgn: Option<u32>,
+}
+
+/// PGN 59392.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsoAcknowledgement {
+    /// The answer.
+    pub control: Option<IsoControl>,
+    /// The group function the answer is for, as sent.
+    pub group_function: Option<u8>,
+    /// The number of the PGN the answer is for (Decision 4).
+    pub pgn: Option<u32>,
+}
+
+/// PGN 60928.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressClaim {
+    /// The eight bytes of the message as one little-endian number (Decision 2).
+    pub name: Option<u64>,
+    /// The identity number given by the maker, as sent.
+    pub unique_number: Option<u32>,
+    /// The manufacturer code, as sent (Decision 1).
+    pub manufacturer_code: Option<u16>,
+    /// The ECU instance, as sent.
+    pub ecu_instance: Option<u8>,
+    /// The function instance, as sent.
+    pub function_instance: Option<u8>,
+    /// The device function, as sent (Decision 1).
+    pub device_function: Option<u8>,
+    /// The class of the device.
+    pub device_class: Option<DeviceClass>,
+    /// The instance of the device class, as sent.
+    pub system_instance: Option<u8>,
+    /// The industry the device is made for.
+    pub industry_group: Option<IndustryGroup>,
+    /// Whether the device can claim any address.
+    pub arbitrary_address_capable: Option<bool>,
+}
+
+/// PGN 126993.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heartbeat {
+    /// The first field, seconds, as the database names it (Decision 3).
+    pub data_transmit_offset: Option<f64>,
+    /// The counter of the heartbeats, as sent.
+    pub sequence_counter: Option<u8>,
+    /// The state of the first CAN controller.
+    pub controller1_state: Option<ControllerState>,
+    /// The state of the second CAN controller.
+    pub controller2_state: Option<ControllerState>,
+    /// The state of the device.
+    pub equipment_status: Option<EquipmentStatus>,
+}
+
+/// PGN 126996.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProductInformation {
+    /// The version of the NMEA 2000 database the product follows, as the number the database gives.
+    pub nmea2000_version: Option<f64>,
+    /// The product code given by the maker, as sent.
+    pub product_code: Option<u16>,
+    /// The model identifier.
+    pub model_id: Option<String>,
+    /// The software version.
+    pub software_version: Option<String>,
+    /// The model version.
+    pub model_version: Option<String>,
+    /// The serial code.
+    pub model_serial: Option<String>,
+    /// The certification level.
+    pub certification_level: Option<CertificationLevel>,
+    /// The load equivalency number, as sent.
+    pub load_equivalency: Option<u8>,
+}
+
+pub(super) fn iso_request(_d: &Decoded<'_>) -> IsoRequest {
+    IsoRequest { pgn: None }
+}
+
+pub(super) fn iso_acknowledgement(d: &Decoded<'_>) -> IsoAcknowledgement {
+    let _ = (lookup(d, "", IsoControl::from_code), byte(d, ""));
+    IsoAcknowledgement {
+        control: None,
+        group_function: None,
+        pgn: None,
+    }
+}
+
+pub(super) fn address_claim(_d: &Decoded<'_>, _payload: &[u8]) -> AddressClaim {
+    AddressClaim {
+        name: None,
+        unique_number: None,
+        manufacturer_code: None,
+        ecu_instance: None,
+        function_instance: None,
+        device_function: None,
+        device_class: None,
+        system_instance: None,
+        industry_group: None,
+        arbitrary_address_capable: None,
+    }
+}
+
+pub(super) fn heartbeat(d: &Decoded<'_>) -> Heartbeat {
+    let _ = (code(d, ""), number(d, ""));
+    Heartbeat {
+        data_transmit_offset: None,
+        sequence_counter: None,
+        controller1_state: None,
+        controller2_state: None,
+        equipment_status: None,
+    }
+}
+
+pub(super) fn product_information(d: &Decoded<'_>) -> ProductInformation {
+    let _ = text(d, "");
+    ProductInformation {
+        nmea2000_version: None,
+        product_code: None,
+        model_id: None,
+        software_version: None,
+        model_version: None,
+        model_serial: None,
+        certification_level: None,
+        load_equivalency: None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

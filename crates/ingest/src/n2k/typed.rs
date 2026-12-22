@@ -11,6 +11,7 @@ use super::pgn::{Decoded, Value, decode};
 
 mod environment;
 mod gnss;
+mod network;
 mod power;
 mod satellites;
 mod steering;
@@ -22,6 +23,10 @@ pub use environment::{
 pub use gnss::{
     GnssDops, GnssIntegrity, GnssMethod, GnssMode, GnssPosition, GnssType, ReferenceStation,
     SystemTime, TimeDate, TimeSource, UtcStamp,
+};
+pub use network::{
+    AddressClaim, CertificationLevel, ControllerState, DeviceClass, EquipmentStatus, Heartbeat,
+    IndustryGroup, IsoAcknowledgement, IsoControl, IsoRequest, ProductInformation,
 };
 pub use power::{
     Battery, DcStatus, DcType, EngineCondition, EngineDynamic, EngineRapid, EngineStatus1,
@@ -232,15 +237,27 @@ pub enum Typed {
     SatellitesInView(SatellitesInView),
     /// PGN 129044.
     Datum(Datum),
+    /// PGN 59904.
+    IsoRequest(IsoRequest),
+    /// PGN 59392.
+    IsoAcknowledgement(IsoAcknowledgement),
+    /// PGN 60928.
+    AddressClaim(AddressClaim),
+    /// PGN 126993.
+    Heartbeat(Heartbeat),
+    /// PGN 126996.
+    ProductInformation(ProductInformation),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038 and SPEC-0039 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039 and SPEC-0040 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
-        | 129284 | 130577 | 129540 | 129044 => decode(pgn, payload)?,
+        | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 => {
+            decode(pgn, payload)?
+        }
         _ => return None,
     };
     Some(match pgn {
@@ -284,6 +301,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         130577 => Typed::DirectionData(steering::direction_data(&d)),
         129540 => Typed::SatellitesInView(satellites::satellites_in_view(&d)),
         129044 => Typed::Datum(satellites::datum(&d)),
+        59904 => Typed::IsoRequest(network::iso_request(&d)),
+        59392 => Typed::IsoAcknowledgement(network::iso_acknowledgement(&d)),
+        60928 => Typed::AddressClaim(network::address_claim(&d, payload)),
+        126993 => Typed::Heartbeat(network::heartbeat(&d)),
+        126996 => Typed::ProductInformation(network::product_information(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
