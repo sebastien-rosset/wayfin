@@ -6,9 +6,11 @@
 use crate::nmea0183::ais::{Epfd, Mmsi};
 use geodesy::Position;
 
-use super::Decoded;
-use super::ais_extra::AisDimensions;
-use super::gnss::UtcStamp;
+use super::ais_extra::{AisDimensions, byte_code, distance, epfd};
+use super::gnss::{UtcStamp, byte, lookup, utc_of};
+use super::satellites::text;
+use super::steering::yes_no;
+use super::{Decoded, code, number, position_in_range};
 
 /// The first three fields of every AIS message (Decision 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,78 +105,83 @@ pub struct AisClassBStaticB {
     pub sequence_id: Option<u8>,
 }
 
-fn no_header() -> AisHeader {
+fn header(d: &Decoded<'_>) -> AisHeader {
     AisHeader {
-        message_type: None,
-        repeat: None,
-        mmsi: None,
+        message_type: byte_code(d, "messageId"),
+        repeat: byte_code(d, "repeatIndicator"),
+        mmsi: mmsi(d, "userId"),
     }
 }
 
-fn no_dimensions() -> AisDimensions {
+/// An MMSI as sent; `None` when the field is unknown.
+fn mmsi(d: &Decoded<'_>, id: &str) -> Option<Mmsi> {
+    code(d, id).and_then(|c| u32::try_from(c).ok()).map(Mmsi)
+}
+
+fn dimensions(d: &Decoded<'_>) -> AisDimensions {
     AisDimensions {
-        length: None,
-        beam: None,
-        from_starboard: None,
-        from_bow: None,
+        length: distance(d, "length"),
+        beam: distance(d, "beam"),
+        from_starboard: distance(d, "positionReferenceFromStarboard"),
+        from_bow: distance(d, "positionReferenceFromBow"),
     }
 }
 
-fn no_time() -> UtcStamp {
-    UtcStamp {
-        days: None,
-        seconds: None,
-    }
-}
-
-pub(super) fn utc_report(_d: &Decoded<'_>) -> AisUtcReport {
+pub(super) fn utc_report(d: &Decoded<'_>) -> AisUtcReport {
+    let position = match (number(d, "latitude"), number(d, "longitude")) {
+        (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
+        _ => None,
+    };
     AisUtcReport {
-        header: no_header(),
-        position: None,
-        high_accuracy: None,
-        raim: None,
-        time: no_time(),
-        epfd: None,
-        sequence_id: None,
+        header: header(d),
+        position,
+        high_accuracy: yes_no(d, "positionAccuracy"),
+        raim: yes_no(d, "raim"),
+        time: utc_of(d, "positionDate", "positionTime"),
+        epfd: lookup(d, "gnssType", epfd),
+        sequence_id: byte(d, "sequenceId"),
     }
 }
 
-pub(super) fn class_a_static(_d: &Decoded<'_>) -> AisClassAStatic {
+pub(super) fn class_a_static(d: &Decoded<'_>) -> AisClassAStatic {
     AisClassAStatic {
-        header: no_header(),
-        imo_number: None,
-        call_sign: None,
-        name: None,
-        ship_type: None,
-        dimensions: no_dimensions(),
-        epfd: None,
-        eta: no_time(),
-        draft: None,
-        destination: None,
-        ais_version: None,
-        dte_available: None,
-        sequence_id: None,
+        header: header(d),
+        imo_number: number(d, "imoNumber").and_then(|n| u32::try_from(n as u64).ok()),
+        call_sign: text(d, "callsign"),
+        name: text(d, "name"),
+        ship_type: byte_code(d, "typeOfShip"),
+        dimensions: dimensions(d),
+        epfd: lookup(d, "gnssType", epfd),
+        eta: utc_of(d, "etaDate", "etaTime"),
+        draft: distance(d, "draft"),
+        destination: text(d, "destination"),
+        ais_version: lookup(d, "aisVersionIndicator", |c| {
+            u8::try_from(c).ok().filter(|v| *v <= 3)
+        }),
+        // The database's table is "Available" (0) and "Not available" (1).
+        dte_available: yes_no(d, "dte").map(|not_available| !not_available),
+        sequence_id: byte(d, "sequenceId"),
     }
 }
 
-pub(super) fn class_b_static_a(_d: &Decoded<'_>) -> AisClassBStaticA {
+pub(super) fn class_b_static_a(d: &Decoded<'_>) -> AisClassBStaticA {
     AisClassBStaticA {
-        header: no_header(),
-        name: None,
-        sequence_id: None,
+        header: header(d),
+        name: text(d, "name"),
+        sequence_id: byte(d, "sequenceId"),
     }
 }
 
-pub(super) fn class_b_static_b(_d: &Decoded<'_>) -> AisClassBStaticB {
+pub(super) fn class_b_static_b(d: &Decoded<'_>) -> AisClassBStaticB {
     AisClassBStaticB {
-        header: no_header(),
-        ship_type: None,
-        vendor_id: None,
-        call_sign: None,
-        dimensions: no_dimensions(),
-        mothership: None,
-        epfd: None,
-        sequence_id: None,
+        header: header(d),
+        ship_type: byte_code(d, "typeOfShip"),
+        vendor_id: text(d, "vendorId"),
+        call_sign: text(d, "callsign"),
+        dimensions: dimensions(d),
+        mothership: mmsi(d, "mothershipUserId"),
+        epfd: lookup(d, "gnssType", epfd),
+        sequence_id: byte(d, "sequenceId"),
     }
 }
 
