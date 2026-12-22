@@ -145,7 +145,7 @@ pub(super) fn alert_text(d: &Decoded<'_>) -> AlertText {
 }
 
 /// An ISO NAME as one little-endian number; all ones is "not available", as for any field of 64 bits.
-fn name(d: &Decoded<'_>, id: &str) -> Option<u64> {
+pub(super) fn name(d: &Decoded<'_>, id: &str) -> Option<u64> {
     match &d.fields.iter().find(|f| f.info.id == id)?.value {
         Value::Bytes(bytes) => <[u8; 8]>::try_from(*bytes)
             .ok()
