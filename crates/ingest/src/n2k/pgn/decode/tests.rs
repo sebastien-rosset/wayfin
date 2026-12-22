@@ -751,7 +751,7 @@ fn bytes_past_the_end_are_unknown() {
         bit_length: 32,
         ..BASE
     };
-    assert_eq!(one(&G, &[b'a', b'b']).0, Value::Unknown);
+    assert_eq!(one(&G, b"ab").0, Value::Unknown);
 }
 
 #[test]
