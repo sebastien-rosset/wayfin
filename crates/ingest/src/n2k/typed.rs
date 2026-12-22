@@ -13,6 +13,7 @@ mod ais;
 mod ais_extra;
 mod ais_static;
 mod alerts;
+mod chargers;
 mod control;
 mod electrical;
 mod environment;
@@ -35,6 +36,12 @@ pub use alerts::{
     Alert, AlertConfiguration, AlertId, AlertResponse, AlertResponseCommand, AlertState,
     AlertThreshold, AlertThresholdStatus, AlertTrigger, AlertValue, ThresholdParameter,
     ValueParameter,
+};
+pub use chargers::{
+    AgsConfiguration, AgsMode, AgsOperatingState, AgsStatus, BatteryChemistry,
+    BatteryConfiguration, BatteryType, ChargerConfiguration, ChargerMode, ChargerState,
+    ChargerStatus, ChargingAlgorithm, DeviceTemperature, GeneratorOffReason, GeneratorOnReason,
+    GeneratorState, InverterConfiguration, InverterMode, InverterState, InverterStatus,
 };
 pub use control::{HeadingTrackControl, SteeringMode, TurnMode};
 pub use electrical::{
@@ -345,9 +352,23 @@ pub enum Typed {
     ConverterStatus(ConverterStatus),
     /// PGN 127751.
     DcVoltageCurrent(DcVoltageCurrent),
+    /// PGN 127507.
+    ChargerStatus(ChargerStatus),
+    /// PGN 127509.
+    InverterStatus(InverterStatus),
+    /// PGN 127510.
+    ChargerConfiguration(ChargerConfiguration),
+    /// PGN 127511.
+    InverterConfiguration(InverterConfiguration),
+    /// PGN 127512.
+    AgsConfiguration(AgsConfiguration),
+    /// PGN 127513.
+    BatteryConfiguration(BatteryConfiguration),
+    /// PGN 127514.
+    AgsStatus(AgsStatus),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050 and SPEC-0052 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052 and SPEC-0053 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -357,9 +378,8 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
         | 129794 | 129809 | 129810 | 128000 | 127252 | 129291 | 130578 | 127233 | 129301
         | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 | 127503
-        | 127504 | 127744 | 127745 | 127746 | 127747 | 127748 | 127749 | 127750 | 127751 => {
-            decode(pgn, payload)?
-        }
+        | 127504 | 127744 | 127745 | 127746 | 127747 | 127748 | 127749 | 127750 | 127751
+        | 127507 | 127509 | 127510 | 127511 | 127512 | 127513 | 127514 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -445,6 +465,13 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127749 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::C)),
         127750 => Typed::ConverterStatus(electrical::converter_status(&d)),
         127751 => Typed::DcVoltageCurrent(electrical::dc_voltage_current(&d)),
+        127507 => Typed::ChargerStatus(chargers::charger_status(&d)),
+        127509 => Typed::InverterStatus(chargers::inverter_status(&d)),
+        127510 => Typed::ChargerConfiguration(chargers::charger_configuration(&d)),
+        127511 => Typed::InverterConfiguration(chargers::inverter_configuration(&d)),
+        127512 => Typed::AgsConfiguration(chargers::ags_configuration(&d)),
+        127513 => Typed::BatteryConfiguration(chargers::battery_configuration(&d)),
+        127514 => Typed::AgsStatus(chargers::ags_status(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
