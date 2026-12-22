@@ -121,3 +121,46 @@ fn a_bad_argument_is_named_and_the_binary_fails_without_output() {
     assert!(!output.contains("navigation."), "{output}");
     let _ = std::fs::remove_file(log);
 }
+
+#[test]
+fn a_value_its_source_calls_void_is_not_printed_as_live() {
+    let text = timed(1_700_000_000, RMC) + &timed(1_700_000_001, "GPRMC,123520,V,,,,,,,230394,,");
+    let log = temp_log("void", &text);
+    let argument = format!("trip=log:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let position = last(&output, "navigation.position");
+    assert!(position.contains("no valid data"), "{position}");
+    let _ = std::fs::remove_file(log);
+}
+
+#[test]
+fn a_closed_output_ends_the_binary_without_a_panic() {
+    let log = temp_log("closed", &timed(1_700_000_000, RMC));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg(format!("trip=log:{}", log.display()))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    drop(child.stdout.take());
+    let output = child.wait_with_output().expect("wait");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    assert!(!errors.contains("panicked"), "{errors}");
+    let _ = std::fs::remove_file(log);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_text_is_refused_without_a_panic() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg(OsStr::from_bytes(b"a=log:\xff"))
+        .output()
+        .expect("the binary runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("a=log:"), "{errors}");
+}

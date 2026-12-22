@@ -235,6 +235,12 @@ impl Handle {
     /// whole of it: the handle's drop does the work.
     pub fn stop(self) {}
 
+    /// Tells the thread to stop without waiting for it, so that several can be told before any is
+    /// waited for.
+    pub fn signal_stop(&self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+    }
+
     /// The counters.
     pub fn stats(&self) -> Stats {
         *self

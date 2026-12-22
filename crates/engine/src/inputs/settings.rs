@@ -114,7 +114,7 @@ fn number<T: FromStr>(text: &str) -> Option<T> {
 
 fn host_and_port(address: &str) -> Result<String, &'static str> {
     match address.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && number::<u16>(port).is_some() => {
+        Some((host, port)) if !host.is_empty() && number::<u16>(port).is_some_and(|p| p > 0) => {
             Ok(address.to_owned())
         }
         _ => Err("expected host:port"),
@@ -141,6 +141,10 @@ fn listen(address: &str) -> Result<Kind, &'static str> {
     const WHY: &str = "expected port/allowlist";
     let (port, allowlist) = address.split_once('/').ok_or(WHY)?;
     let port = number::<u16>(port).filter(|&port| port > 0).ok_or(WHY)?;
+    // The server listens on IPv4, so an IPv6 entry would never match anything.
+    if allowlist.contains(':') {
+        return Err("a server listens on IPv4, so its allowlist takes IPv4 only");
+    }
     let allowlist = parse_allowlist(allowlist).map_err(|_| "the allowlist is not valid")?;
     if allowlist.is_empty() {
         return Err("a server needs an allowlist");
