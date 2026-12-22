@@ -76,6 +76,7 @@ use Want::{NoData, Num, Pos};
 const FIX: Want = Pos(48.0 + 7.038 / 60.0, 11.0 + 31.0 / 60.0);
 
 const POSITION: &str = "navigation.position";
+const ALTITUDE: &str = "navigation.gnss.antennaAltitude";
 
 /// One row of the spec's table and what it reads in an example.
 struct Case {
@@ -127,7 +128,8 @@ fn cases() -> Vec<Case> {
         case(HDT, "navigation.headingTrue", 2, 2, &[0], Num(274.07 * DEG)),
         case(VHW, "navigation.headingTrue", 2, 3, &[0], Num(54.7 * DEG)),
         case(HDM, "navigation.headingMagnetic", 2, 1, &[0], Num(98.3 * DEG)),
-        case(HDG, "navigation.headingMagnetic", 2, 2, &[0], Num(98.3 * DEG)),
+        // The compass reads 98.3 and deviates 1.2 east.
+        case(HDG, "navigation.headingMagnetic", 2, 2, &[0], Num(99.5 * DEG)),
         case(VHW, "navigation.headingMagnetic", 2, 3, &[2], Num(34.4 * DEG)),
         case(HDG, "navigation.magneticDeviation", 2, 1, &[1], Num(1.2 * DEG)),
         // Degrees per minute.
@@ -213,10 +215,10 @@ fn all_no_data(sentence: &str) -> Vec<(&'static str, Want)> {
         .collect()
 }
 
-/// `wants` with "no valid data" for the position.
-fn without_position(mut wants: Vec<(&'static str, Want)>) -> Vec<(&'static str, Want)> {
+/// `wants` with "no valid data" for the position and the altitude, which are one fix.
+fn without_fix(mut wants: Vec<(&'static str, Want)>) -> Vec<(&'static str, Want)> {
     for (path, want) in &mut wants {
-        if *path == POSITION {
+        if [POSITION, ALTITUDE].contains(path) {
             *want = NoData;
         }
     }
@@ -436,9 +438,9 @@ fn a_gns_with_several_modes() {
     for modes in ["AN", "DA", "NA", "NNR", "FP"] {
         assert_entries(&gns(modes), wants(GNS));
     }
-    // One system that is simulated, estimated, manual or undefined voids the position only.
+    // One system that is simulated, estimated, manual or undefined voids the position and the altitude.
     for modes in ["AS", "EN", "SA", "AE", "MA", "AX", "NM", "ANNS"] {
-        assert_entries(&gns(modes), without_position(wants(GNS)));
+        assert_entries(&gns(modes), without_fix(wants(GNS)));
     }
     // No system says its data is good: the sentence is void, so every row is.
     for modes in ["NN", "NX"] {
@@ -452,6 +454,14 @@ fn an_absent_field_gives_no_entry() {
     for case in cases() {
         let mut others = wants(case.body);
         others.retain(|(path, _)| *path != case.path);
+        if case.path == "navigation.magneticDeviation" {
+            // The heading of a compass that sends no deviation is taken as it is (criterion 17).
+            for (path, want) in &mut others {
+                if *path == "navigation.headingMagnetic" {
+                    *want = Num(98.3 * DEG);
+                }
+            }
+        }
         assert_entries(&with_fields(case.body, case.fields, ""), others);
     }
 }
@@ -507,10 +517,7 @@ fn a_gga_quality_that_is_not_live_gives_no_valid_position() {
         assert_entries(&with_fields(GGA, &[5], quality), wants(GGA));
     }
     for quality in ["0", "6", "7", "8", "3", "9", "255", ""] {
-        assert_entries(
-            &with_fields(GGA, &[5], quality),
-            without_position(wants(GGA)),
-        );
+        assert_entries(&with_fields(GGA, &[5], quality), without_fix(wants(GGA)));
     }
 }
 
@@ -556,7 +563,38 @@ fn an_empty_position_that_is_not_live_gives_no_valid_data() {
         (GNS, [1, 2, 3, 4], 5, "EN"),
     ] {
         let edited = with_fields(&with_fields(body, &position, ""), &[mode], letter);
-        assert_entries(&edited, without_position(wants(body)));
+        assert_entries(&edited, without_fix(wants(body)));
+    }
+}
+
+// Criterion 17. The first field of an HDG is the compass reading, not yet the magnetic heading.
+#[test]
+fn an_hdg_heading_is_corrected_for_deviation() {
+    for (fields, expected) in [
+        ("98.3,10.0,E,12.6,W", 108.3),
+        ("98.3,10.0,W,12.6,W", 88.3),
+        ("98.3,,,12.6,W", 98.3),
+        // Across north, both ways, and exactly north.
+        ("355.0,10.0,E,,", 5.0),
+        ("5.0,10.0,W,,", 355.0),
+        ("350.0,10.0,E,,", 0.0),
+    ] {
+        let found = entries_of(&format!("HCHDG,{fields}"));
+        let key = own("navigation.headingMagnetic");
+        let entry = found.iter().find(|entry| entry.key == key);
+        let report = entry.expect("a heading").report;
+        assert!(agrees(&report, Num(expected * DEG)), "{fields}: {report:?}");
+    }
+}
+
+// Criterion 18.
+#[test]
+fn a_gsa_without_a_fix_gives_no_valid_dilution() {
+    for fix in ["2", "3"] {
+        assert_entries(&with_fields(GSA, &[1], fix), wants(GSA));
+    }
+    for fix in ["1", ""] {
+        assert_entries(&with_fields(GSA, &[1], fix), all_no_data("GSA"));
     }
 }
 

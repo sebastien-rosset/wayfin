@@ -13,7 +13,7 @@ use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
 use crate::nmea0183::parse::{
-    FixQuality, HeadingMode, MwvData, PositionMode, Sentence, Validity, WindReference,
+    FixQuality, GsaFix, Hdg, HeadingMode, MwvData, PositionMode, Sentence, Validity, WindReference,
 };
 
 /// The connection a sentence came from, by the name the settings give it (`gps1`).
@@ -128,9 +128,9 @@ pub const ROWS: &[Row] = &[
     row("GNS", "satellites", "navigation.gnss.satellites", 10, 2, read!(valid Gns, |d| number(d.satellites))),
     row("GGA", "HDOP", "navigation.gnss.horizontalDilution", 10, 1, read!(plain Gga, |d| number(d.hdop))),
     row("GNS", "HDOP", "navigation.gnss.horizontalDilution", 10, 2, read!(valid Gns, |d| number(d.hdop))),
-    row("GSA", "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(plain Gsa, |d| number(d.pdop))),
-    row("GGA", "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(plain Gga, |d| number(d.altitude))),
-    row("GNS", "altitude", "navigation.gnss.antennaAltitude", 10, 2, read!(valid Gns, |d| number(d.altitude))),
+    row("GSA", "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(plain Gsa, |d| if_live(matches!(d.fix, Some(GsaFix::Fix2d | GsaFix::Fix3d)), number(d.pdop)))),
+    row("GGA", "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(plain Gga, |d| if_live(gga_live(d.quality), number(d.altitude)))),
+    row("GNS", "altitude", "navigation.gnss.antennaAltitude", 10, 2, read!(valid Gns, |d| if_live(gns_live(&d.modes), number(d.altitude)))),
     row("GGA", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 1, read!(plain Gga, |d| number(d.geoid_separation))),
     row("GNS", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 2, read!(valid Gns, |d| number(d.geoid_separation))),
     row("GNS", "differential age", "navigation.gnss.differentialAge", 10, 1, read!(valid Gns, |d| number(d.differential_age))),
@@ -140,7 +140,7 @@ pub const ROWS: &[Row] = &[
     row("HDT", "heading", "navigation.headingTrue", 2, 2, read!(plain Hdt, |d| angle(d.heading))),
     row("VHW", "true heading", "navigation.headingTrue", 2, 3, read!(plain Vhw, |d| angle(d.heading_true))),
     row("HDM", "heading", "navigation.headingMagnetic", 2, 1, read!(plain Hdm, |d| angle(d.heading))),
-    row("HDG", "heading", "navigation.headingMagnetic", 2, 2, read!(plain Hdg, |d| angle(d.heading))),
+    row("HDG", "heading", "navigation.headingMagnetic", 2, 2, read!(plain Hdg, |d| compass(d))),
     row("VHW", "magnetic heading", "navigation.headingMagnetic", 2, 3, read!(plain Vhw, |d| angle(d.heading_magnetic))),
     row("HDG", "deviation", "navigation.magneticDeviation", 2, 1, read!(plain Hdg, |d| angle(d.deviation))),
     row("ROT", "rate of turn", "navigation.rateOfTurn", 2, 1, read!(valid Rot, |d| number(d.rate_of_turn))),
@@ -199,6 +199,16 @@ fn wind_angle(value: Option<Angle>) -> Read {
     number(value.map(|angle| {
         let radians = angle.radians();
         if radians > PI { radians - TAU } else { radians }
+    }))
+}
+
+/// The magnetic heading of an HDG: the compass reading plus its deviation (east positive), in
+/// [0, 2 pi). A compass that sends no deviation is taken as it is.
+fn compass(hdg: &Hdg) -> Read {
+    let deviation = hdg.deviation.map_or(0.0, Angle::radians);
+    number(hdg.heading.map(|heading| {
+        let radians = heading.radians() + deviation;
+        radians.rem_euclid(std::f64::consts::TAU)
     }))
 }
 
