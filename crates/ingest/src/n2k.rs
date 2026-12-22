@@ -7,6 +7,7 @@ use std::time::Duration;
 
 pub mod fast;
 pub mod gateway;
+pub mod stream;
 
 /// The most data bytes a CAN frame carries.
 pub const MAX_FRAME_LEN: usize = 8;

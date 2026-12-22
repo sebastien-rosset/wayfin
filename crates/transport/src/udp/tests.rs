@@ -3,6 +3,8 @@
 use std::net::UdpSocket;
 use std::time::Instant;
 
+use ingest::stream::frame::Framing;
+
 use super::*;
 use crate::connection::{State, spawn};
 use crate::testkit::*;
@@ -89,6 +91,43 @@ fn a_port_in_use_is_an_open_failure_and_is_retried() {
         states(&events)
             .iter()
             .any(|s| matches!(s, State::Disconnected(_)))
+    );
+    handle.stop();
+}
+
+#[test]
+fn text_datagrams_give_their_lines_and_the_last_one_needs_no_end() {
+    let address = free_port();
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        3,
+        Udp::new(address.clone()),
+        quick_config().with_framing(Framing::Text),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    let ready = collect_until(&rx, |e| states(e).contains(&State::Connected));
+    assert_eq!(states(&ready), vec![State::Connecting, State::Connected]);
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    sender
+        .send_to(
+            b"17:33:21.108 R 19F51323 01 02\r\n17:33:21.118 R 1 00\r\n",
+            &address,
+        )
+        .unwrap();
+    // No line end: the datagram is the end.
+    sender
+        .send_to(b"A173321.107 23FF7 1F513 01", &address)
+        .unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 3);
+    assert_eq!(
+        lines(&events),
+        vec![
+            b"17:33:21.108 R 19F51323 01 02".to_vec(),
+            b"17:33:21.118 R 1 00".to_vec(),
+            b"A173321.107 23FF7 1F513 01".to_vec()
+        ]
     );
     handle.stop();
 }
