@@ -207,14 +207,20 @@ pub struct TemperatureExtended {
 /// What the rounding of the product of a step and a count may add to a ratio at its limit.
 const RATIO_SLACK: f64 = 1e-9;
 
-/// A relative humidity as a ratio: from 0 to 1, else absent (Decision 2).
-fn ratio(value: Option<f64>) -> Option<f64> {
+/// A ratio from `low` to `high`, else absent; the rounding of the product of a step and a count at a
+/// limit is pulled back to the limit (Decision 2 of SPEC-0035 and SPEC-0036).
+pub(super) fn bounded(value: Option<f64>, low: f64, high: f64) -> Option<f64> {
     let v = value?;
-    if (-RATIO_SLACK..=1.0 + RATIO_SLACK).contains(&v) {
-        Some(v.clamp(0.0, 1.0))
+    if (low - RATIO_SLACK..=high + RATIO_SLACK).contains(&v) {
+        Some(v.clamp(low, high))
     } else {
         None
     }
+}
+
+/// A relative humidity as a ratio: from 0 to 1, else absent (Decision 2).
+fn ratio(value: Option<f64>) -> Option<f64> {
+    bounded(value, 0.0, 1.0)
 }
 
 fn instance(d: &Decoded<'_>) -> Option<u8> {

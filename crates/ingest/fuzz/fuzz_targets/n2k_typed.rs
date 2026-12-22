@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,9 +12,9 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 15] = [
+const PGNS: [u32; 20] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
-    130313, 130314, 130316,
+    130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -91,6 +91,43 @@ fuzz_target!(|data: &[u8]| {
         Typed::TemperatureExtended(v) => {
             finite(v.temperature);
             finite(v.set);
+        }
+        Typed::EngineRapid(v) => {
+            finite(v.speed);
+            finite(v.boost_pressure);
+            check(v.tilt_trim, -1.0, 1.0);
+        }
+        Typed::EngineDynamic(v) => {
+            for n in [
+                v.oil_pressure,
+                v.oil_temperature,
+                v.temperature,
+                v.alternator_potential,
+                v.fuel_rate,
+                v.total_hours,
+                v.coolant_pressure,
+                v.fuel_pressure,
+            ] {
+                finite(n);
+            }
+            check(v.load, 0.0, 1.0);
+            check(v.torque, -1.0, 1.0);
+        }
+        Typed::FluidLevel(v) => {
+            check(v.level, 0.0, 1.0);
+            finite(v.capacity);
+        }
+        Typed::DcStatus(v) => {
+            check(v.state_of_charge, 0.0, 1.0);
+            check(v.state_of_health, 0.0, 1.0);
+            finite(v.time_remaining);
+            finite(v.ripple_voltage);
+            finite(v.remaining_capacity);
+        }
+        Typed::Battery(v) => {
+            finite(v.voltage);
+            finite(v.current);
+            finite(v.temperature);
         }
     }
 });
