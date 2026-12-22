@@ -294,7 +294,10 @@ struct Acceptor {
 
 impl Acceptor {
     fn run(self) {
-        while !self.shared.stop.load(Ordering::Relaxed) {
+        loop {
+            if self.shared.stop.load(Ordering::Relaxed) {
+                return;
+            }
             match self.listener.accept() {
                 Ok((stream, peer)) => self.admit(stream, peer),
                 // Nothing waiting, or a peer that left before it was accepted, or no file
@@ -315,10 +318,7 @@ impl Acceptor {
             return;
         }
         // The stream may inherit the listener's non-blocking mode; the reads wait, with a timeout.
-        let ready = stream.set_nonblocking(false).is_ok()
-            && stream.set_read_timeout(Some(READ_TIMEOUT)).is_ok()
-            && stream.set_nodelay(true).is_ok();
-        if !ready {
+        if prepare(&stream).is_err() {
             return;
         }
         self.shared.live.fetch_add(1, Ordering::Relaxed);
@@ -331,6 +331,13 @@ impl Acceptor {
             self.shared.count(|s| s.accepted += 1);
         }
     }
+}
+
+/// Makes an accepted stream ready for the connection loop: blocking reads that time out, no delay.
+fn prepare(stream: &TcpStream) -> io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(READ_TIMEOUT))?;
+    stream.set_nodelay(true)
 }
 
 /// One place of a server: an [`Endpoint`] that waits for an allowed peer.
