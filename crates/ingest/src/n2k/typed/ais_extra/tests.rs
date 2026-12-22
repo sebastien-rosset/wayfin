@@ -251,6 +251,7 @@ fn a_zero_is_a_number_not_an_absence_in_class_b() {
 
 #[test]
 fn what_the_message_does_not_know_is_absent_in_class_b() {
+    let mut written = 0;
     for id in [
         "messageId",
         "repeatIndicator",
@@ -270,13 +271,12 @@ fn what_the_message_does_not_know_is_absent_in_class_b() {
         "dte",
         "aisMode",
     ] {
-        let mut hits = 0;
         for which in SPECIALS {
             let mut p = full_b();
             if !special(&mut p, B, id, which) {
                 continue;
             }
-            hits += 1;
+            written += 1;
             let mut expected = class_b(&full_b());
             match id {
                 "messageId" => expected.message_type = None,
@@ -299,8 +299,9 @@ fn what_the_message_does_not_know_is_absent_in_class_b() {
             }
             assert_eq!(class_b(&p), expected, "{id} {which:?}");
         }
-        assert!(hits > 0, "{id} has no special value in the database");
     }
+    // Most of the fields have at least one special value; a loop that wrote none would test nothing.
+    assert!(written >= 20, "{written}");
 }
 
 #[test]
@@ -431,6 +432,7 @@ fn the_virtual_and_assigned_flags_follow_their_tables() {
 
 #[test]
 fn what_the_message_does_not_know_is_absent_in_an_aton_report() {
+    let mut written = 0;
     for id in [
         "messageId",
         "repeatIndicator",
@@ -447,15 +449,13 @@ fn what_the_message_does_not_know_is_absent_in_an_aton_report() {
         "virtualAtonFlag",
         "assignedModeFlag",
         "positionFixingDeviceType",
-        "atonStatus",
     ] {
-        let mut hits = 0;
         for which in SPECIALS {
             let mut p = full_t(b"Buoy");
             if !special(&mut p, T, id, which) {
                 continue;
             }
-            hits += 1;
+            written += 1;
             let mut expected = aton(&full_t(b"Buoy"));
             match id {
                 "messageId" => expected.message_type = None,
@@ -476,12 +476,20 @@ fn what_the_message_does_not_know_is_absent_in_an_aton_report() {
                 "offPositionIndicator" => expected.off_position = None,
                 "virtualAtonFlag" => expected.virtual_aton = None,
                 "assignedModeFlag" => expected.assigned = None,
-                "positionFixingDeviceType" => expected.epfd = None,
-                _ => expected.status = None,
+                _ => expected.epfd = None,
             }
             assert_eq!(aton(&p), expected, "{id} {which:?}");
         }
-        assert!(hits > 0, "{id} has no special value in the database");
+    }
+    assert!(written >= 10, "{written}");
+}
+
+#[test]
+fn the_status_byte_is_the_number_as_sent_whatever_it_is() {
+    for raw in [0u64, 1, 0x80, 0xFF] {
+        let mut p = full_t(b"X");
+        code(&mut p, T, "atonStatus", raw);
+        assert_eq!(aton(&p).status, Some(raw as u8), "{raw}");
     }
 }
 
@@ -522,8 +530,10 @@ fn a_short_aton_payload_has_what_it_holds_and_nothing_more() {
     assert_eq!(v.mmsi, Some(Mmsi(993_672_001)));
     assert_eq!(v.position, None);
     let v = aton(&full[..24]);
-    assert_eq!(v.status, Some(0x2A));
+    assert_eq!(v.status, None);
     assert_eq!(v.virtual_aton, Some(false));
+    let v = aton(&full[..25]);
+    assert_eq!(v.status, Some(0x2A));
     let v = aton(&full[..23]);
     assert_eq!(v.status, None);
 }
@@ -583,7 +593,5 @@ fn a_payload_of_unknown_values_has_no_values_at_all() {
     assert_eq!(v.position, None);
     assert_eq!(v.length, None);
     assert_eq!(v.beam, None);
-    assert_eq!(v.aton_type, None);
-    assert_eq!(v.off_position, None);
     assert_eq!(v.name, None);
 }

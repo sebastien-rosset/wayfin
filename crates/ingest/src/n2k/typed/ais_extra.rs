@@ -7,7 +7,11 @@ use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Epfd, Mmsi, TimeStamp};
 
-use super::Decoded;
+use super::ais::common;
+use super::gnss::lookup;
+use super::satellites::text;
+use super::steering::yes_no;
+use super::{Decoded, Value, number, unsigned_angle};
 
 /// The size of a class B vessel as the bus sends it, in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,53 +104,94 @@ pub struct AisAtonReport {
     pub name: Option<String>,
 }
 
-pub(super) fn class_b_extended(_d: &Decoded<'_>) -> AisClassBExtended {
+/// A distance in metres: not negative.
+fn distance(d: &Decoded<'_>, id: &str) -> Option<f64> {
+    number(d, id).filter(|m| *m >= 0.0)
+}
+
+/// The position fixing device of a code of the database (`POSITION_FIX_DEVICE`); the codes it does not name
+/// have none (Decision 2).
+fn epfd(code: u64) -> Option<Epfd> {
+    Some(match code {
+        0 => Epfd::Undefined,
+        1 => Epfd::Gps,
+        2 => Epfd::Glonass,
+        3 => Epfd::CombinedGpsGlonass,
+        4 => Epfd::LoranC,
+        5 => Epfd::Chayka,
+        6 => Epfd::IntegratedNavigation,
+        7 => Epfd::Surveyed,
+        8 => Epfd::Galileo,
+        _ => return None,
+    })
+}
+
+pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
+    let c = common(d);
     AisClassBExtended {
-        message_type: None,
-        repeat: None,
-        mmsi: None,
-        position: None,
-        high_accuracy: None,
-        raim: None,
-        time_stamp: None,
-        course: None,
-        speed: None,
-        heading: None,
-        ship_type: None,
+        message_type: c.message_type,
+        repeat: c.repeat,
+        mmsi: c.mmsi,
+        position: c.position,
+        high_accuracy: c.high_accuracy,
+        raim: c.raim,
+        time_stamp: c.time_stamp,
+        course: c.course,
+        speed: c.speed,
+        heading: unsigned_angle(number(d, "trueHeading")),
+        ship_type: byte_code(d, "typeOfShip"),
         dimensions: AisDimensions {
-            length: None,
-            beam: None,
-            from_starboard: None,
-            from_bow: None,
+            length: distance(d, "length"),
+            beam: distance(d, "beam"),
+            from_starboard: distance(d, "positionReferenceFromStarboard"),
+            from_bow: distance(d, "positionReferenceFromBow"),
         },
-        epfd: None,
-        name: None,
-        dte_available: None,
-        assigned: None,
+        epfd: lookup(d, "gnssType", epfd),
+        name: text(d, "name"),
+        // The database's table is "Available" (0) and "Not available" (1).
+        dte_available: yes_no(d, "dte").map(|not_available| !not_available),
+        assigned: yes_no(d, "aisMode"),
     }
 }
 
-pub(super) fn aton_report(_d: &Decoded<'_>) -> AisAtonReport {
+pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
+    let c = common(d);
+    // The flag is not valid unless the time stamp is a second (Decision 3).
+    let off_position = match c.time_stamp {
+        Some(TimeStamp::Second(_)) => yes_no(d, "offPositionIndicator"),
+        _ => None,
+    };
     AisAtonReport {
-        message_type: None,
-        repeat: None,
-        mmsi: None,
-        position: None,
-        high_accuracy: None,
-        raim: None,
-        time_stamp: None,
-        length: None,
-        beam: None,
-        from_starboard_edge: None,
-        from_north_edge: None,
-        aton_type: None,
-        off_position: None,
-        virtual_aton: None,
-        assigned: None,
-        epfd: None,
-        status: None,
-        name: None,
+        message_type: c.message_type,
+        repeat: c.repeat,
+        mmsi: c.mmsi,
+        position: c.position,
+        high_accuracy: c.high_accuracy,
+        raim: c.raim,
+        time_stamp: c.time_stamp,
+        length: distance(d, "lengthDiameter"),
+        beam: distance(d, "beamDiameter"),
+        from_starboard_edge: distance(d, "positionReferenceFromStarboardEdge"),
+        from_north_edge: distance(d, "positionReferenceFromTrueNorthFacingEdge"),
+        aton_type: byte_code(d, "atonType"),
+        off_position,
+        virtual_aton: yes_no(d, "virtualAtonFlag"),
+        assigned: yes_no(d, "assignedModeFlag"),
+        epfd: lookup(d, "positionFixingDeviceType", epfd),
+        status: match d.fields.iter().find(|f| f.info.id == "atonStatus") {
+            Some(f) => match f.value {
+                Value::Bytes([b]) => Some(*b),
+                _ => None,
+            },
+            None => None,
+        },
+        name: text(d, "atonName"),
     }
+}
+
+/// A lookup code that fits a byte, as sent.
+fn byte_code(d: &Decoded<'_>, id: &str) -> Option<u8> {
+    lookup(d, id, |c| u8::try_from(c).ok())
 }
 
 #[cfg(test)]
