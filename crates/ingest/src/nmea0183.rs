@@ -2,6 +2,10 @@
 //!
 //! Spec: `specs/0002-nmea0183-checksum.md`. Tests in `nmea0183/tests.rs` were written first.
 
+/// The standard's longest sentence: 80 characters, 82 with the line end (SPEC-0002). A longer one is
+/// accepted up to [`MAX_SENTENCE_LEN`] and counted (SPEC-0029).
+pub const STANDARD_SENTENCE_LEN: usize = 80;
+
 /// Longest sentence accepted, excluding the trailing `<CR><LF>`.
 ///
 /// The standard allows 80 characters (82 with the line end), and real senders exceed it, so the

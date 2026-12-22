@@ -17,6 +17,8 @@ pub struct FramerStats {
     pub cut: u64,
     /// Lines dropped because they passed [`MAX_LINE_LEN`].
     pub overflowed: u64,
+    /// Lines handed over whose sentence was longer than the standard allows (SPEC-0029).
+    pub over_standard: u64,
 }
 
 /// Whether the framer is collecting a line or dropping the rest of one it gave up on.

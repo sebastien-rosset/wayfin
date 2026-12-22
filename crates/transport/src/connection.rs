@@ -349,6 +349,7 @@ fn add(a: FramerStats, b: FramerStats) -> FramerStats {
         garbage_bytes: a.garbage_bytes.saturating_add(b.garbage_bytes),
         cut: a.cut.saturating_add(b.cut),
         overflowed: a.overflowed.saturating_add(b.overflowed),
+        over_standard: a.over_standard.saturating_add(b.over_standard),
     }
 }
 
