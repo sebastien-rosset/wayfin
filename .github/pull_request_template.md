@@ -1,5 +1,6 @@
 Charter job: <!-- Plan | Navigate | Anchor | Review | Monitor | None -->
 Spec: <!-- specs/NNNN-title.md, or "none, <reason>" for tooling and docs -->
+Issues: <!-- `Closes #N` on its own line for each issue this finishes (works only when this merges into main); `Part of #N` for one it only advances; "none". Split an issue if this finishes only part of it. -->
 
 ## What and why
 
@@ -23,6 +24,7 @@ For each: the question; what the change does now; an alternative; the trade-off,
 ## Checklist
 
 - [ ] Only what the spec item asks; no unrelated refactoring
+- [ ] Every issue this finishes is under `Closes`; a partly finished issue was split first, so nothing is left open "because a bit remains"
 - [ ] Existing tests changed only to improve correctness or coverage (refactor, spec change, bug in the test, missing case, stronger assertion), and the description says which; none weakened to pass
 - [ ] ADRs followed, or a new one included
 - [ ] No new dependency without `tools/allowed-deps.txt` and an ADR
