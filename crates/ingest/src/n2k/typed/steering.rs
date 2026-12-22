@@ -264,90 +264,113 @@ pub struct DirectionData {
     pub drift: Option<f64>,
 }
 
-fn no_utc() -> UtcStamp {
-    UtcStamp {
-        days: None,
-        seconds: None,
+/// A yes-no lookup: `Some(true)` for yes, `Some(false)` for no, else absent.
+fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
+    match code(d, id) {
+        Some(0) => Some(false),
+        Some(1) => Some(true),
+        _ => None,
     }
 }
 
+/// A whole number of 32 bits, as sent.
+fn number32(d: &Decoded<'_>, id: &str) -> Option<u32> {
+    number(d, id).and_then(|n| u32::try_from(n as u64).ok())
+}
+
 pub(super) fn rudder(d: &Decoded<'_>) -> Rudder {
-    let _ = (
-        byte(d, ""),
-        lookup(d, "", RudderDirection::from_code),
-        signed_angle(None),
-    );
     Rudder {
-        instance: None,
-        direction_order: None,
-        angle_order: None,
-        position: None,
+        instance: byte(d, "instance"),
+        direction_order: lookup(d, "directionOrder", RudderDirection::from_code),
+        angle_order: signed_angle(number(d, "angleOrder")),
+        position: signed_angle(number(d, "position")),
     }
 }
 
 pub(super) fn transmission(d: &Decoded<'_>) -> Transmission {
-    let _ = (code(d, ""), number(d, ""));
     Transmission {
-        instance: None,
-        gear: None,
-        oil_pressure: None,
-        oil_temperature: None,
-        status: None,
+        instance: code(d, "instance").and_then(|c| u8::try_from(c).ok()),
+        gear: lookup(d, "transmissionGear", Gear::from_code),
+        oil_pressure: number(d, "oilPressure"),
+        oil_temperature: number(d, "oilTemperature"),
+        status: code(d, "discreteStatus1")
+            .and_then(|bits| u8::try_from(bits).ok())
+            .map(TransmissionStatus),
     }
 }
 
 pub(super) fn distance_log(d: &Decoded<'_>) -> DistanceLog {
-    let _ = utc_of(d, "", "");
     DistanceLog {
-        utc: no_utc(),
-        total: None,
-        trip: None,
+        utc: utc_of(d, "date", "time"),
+        total: number(d, "log"),
+        trip: number(d, "tripLog"),
     }
 }
 
-pub(super) fn cross_track_error(_d: &Decoded<'_>) -> CrossTrackError {
+pub(super) fn cross_track_error(d: &Decoded<'_>) -> CrossTrackError {
     CrossTrackError {
-        sid: None,
-        mode: None,
-        navigation_terminated: None,
-        xte: None,
+        sid: byte(d, "sid"),
+        mode: lookup(d, "xteMode", DataMode::from_code),
+        navigation_terminated: yes_no(d, "navigationTerminated"),
+        xte: number(d, "xte"),
     }
 }
 
-pub(super) fn navigation_data(_d: &Decoded<'_>) -> NavigationData {
-    let _ = (
-        direction_reference(None),
-        unsigned_angle(None),
-        position_in_range,
-    );
+pub(super) fn navigation_data(d: &Decoded<'_>) -> NavigationData {
+    let (reference, in_error) = match direction_reference(code(d, "courseBearingReference")) {
+        Ok(reference) => (reference, false),
+        Err(()) => (None, true),
+    };
+    let bearing = |id: &str| {
+        if in_error {
+            None
+        } else {
+            unsigned_angle(number(d, id))
+        }
+    };
+    let destination = match (
+        number(d, "destinationLatitude"),
+        number(d, "destinationLongitude"),
+    ) {
+        (Some(lat), Some(lon)) => position_in_range(lat, lon),
+        _ => None,
+    };
     NavigationData {
-        sid: None,
-        distance_to_waypoint: None,
-        bearing_reference: None,
-        perpendicular_crossed: None,
-        arrival_circle_entered: None,
-        calculation: None,
-        eta: no_utc(),
-        bearing_origin_to_destination: None,
-        bearing_position_to_destination: None,
-        origin_waypoint: None,
-        destination_waypoint: None,
-        destination: None,
-        closing_velocity: None,
+        sid: byte(d, "sid"),
+        distance_to_waypoint: number(d, "distanceToWaypoint"),
+        bearing_reference: reference,
+        perpendicular_crossed: yes_no(d, "perpendicularCrossed"),
+        arrival_circle_entered: yes_no(d, "arrivalCircleEntered"),
+        calculation: lookup(d, "calculationType", BearingMode::from_code),
+        eta: utc_of(d, "etaDate", "etaTime"),
+        bearing_origin_to_destination: bearing("bearingOriginToDestinationWaypoint"),
+        bearing_position_to_destination: bearing("bearingPositionToDestinationWaypoint"),
+        origin_waypoint: number32(d, "originWaypointNumber"),
+        destination_waypoint: number32(d, "destinationWaypointNumber"),
+        destination,
+        closing_velocity: number(d, "waypointClosingVelocity"),
     }
 }
 
-pub(super) fn direction_data(_d: &Decoded<'_>) -> DirectionData {
+pub(super) fn direction_data(d: &Decoded<'_>) -> DirectionData {
+    let (reference, in_error) = match direction_reference(code(d, "cogReference")) {
+        Ok(reference) => (reference, false),
+        Err(()) => (None, true),
+    };
     DirectionData {
-        mode: None,
-        cog_reference: None,
-        sid: None,
-        cog: None,
-        sog: None,
-        heading: None,
-        speed_through_water: None,
-        set: None,
-        drift: None,
+        mode: lookup(d, "dataMode", DataMode::from_code),
+        cog_reference: reference,
+        sid: byte(d, "sid"),
+        cog: if in_error {
+            None
+        } else {
+            unsigned_angle(number(d, "cog"))
+        },
+        sog: number(d, "sog"),
+        heading: unsigned_angle(number(d, "heading")),
+        speed_through_water: number(d, "speedThroughWater"),
+        set: unsigned_angle(number(d, "set")),
+        drift: number(d, "drift"),
     }
 }
 
