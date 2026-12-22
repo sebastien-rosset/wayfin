@@ -127,7 +127,7 @@ fn position_and_time_only_for_a_call_that_carries_them() {
         "4423108312", // no such quadrant
         "0913108312", // latitude 91
         "0903100000", // latitude 90 degrees 31 minutes
-        "0000001801", // longitude 180 degrees 1 minute
+        "0000018001", // longitude 180 degrees 1 minute
         "0423118312", // longitude 183
         "0426008312", // latitude minutes 60
         "0423108360", // longitude minutes 60
@@ -139,7 +139,7 @@ fn position_and_time_only_for_a_call_that_carries_them() {
         assert_eq!(with(bad, "2019").position(), None, "{bad:?}");
     }
     // The limits themselves are positions.
-    let (lat, lon) = known(with("0900001800", "2019").position());
+    let (lat, lon) = known(with("0900018000", "2019").position());
     close(lat, 90.0);
     close(lon, 180.0);
     let (lat, lon) = known(with("3000000000", "2019").position());
