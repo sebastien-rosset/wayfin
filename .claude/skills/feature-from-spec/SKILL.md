@@ -23,7 +23,7 @@ description: Implement one spec item from a merged spec test-first, from tests t
    `python3 tools/check-deps.py`, `sh tools/check-unsafe.sh`. For render or routing paths, run the
    benchmarks and report against budgets.
 8. **Review:** run the `reviewer` subagent (and `ui-polish-reviewer` for UI). Fix what it finds.
-9. **Pull request:** fill in the template: charter job, spec link, decisions for the maintainer
+9. **Pull request:** fill in the template: charter job, spec link, issues (`Closes #N` for each issue it finishes, `Part of #N` for one it advances; split an issue first if the change finishes only part of it), decisions for the maintainer
    (each with context, alternative, trade-off, recommendation and cost if wrong), tests, budgets,
    screenshots. Mark it ready only when CI is green and every criterion passes. A pull request that
    fails CI is never marked ready or merged. Do not edit a status into the spec.
