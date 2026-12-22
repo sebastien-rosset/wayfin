@@ -7398,6 +7398,35 @@ fn gsv_field_counts() {
     );
 }
 
+// SPEC-0032 criterion 7: the signal id is named on the talker's system.
+#[test]
+fn gsv_signal_is_named() {
+    use crate::nmea0183::signal::{Constellation, Signal};
+    let g = gsv("GAGSV,1,1,01,03,03,111,00,7");
+    assert_eq!(
+        g.signal(),
+        Some(Signal {
+            constellation: Constellation::Galileo,
+            id: 7,
+            name: Some("L1-BC")
+        })
+    );
+    assert_eq!(g.signal_id.as_deref(), Some("7"));
+    assert_eq!(
+        gsv("GPGSV,1,1,01,03,03,111,00,1")
+            .signal()
+            .and_then(|s| s.name),
+        Some("L1 C/A")
+    );
+    assert_eq!(gsv("GPGSV,1,1,01,03,03,111,00").signal(), None);
+    assert_eq!(gsv("GPGSV,1,1,01,03,03,111,00,A1").signal(), None);
+    assert_eq!(gsv("GNGSV,1,1,01,03,03,111,00,1").signal(), None);
+    assert_eq!(
+        gsv("GNGSV,1,1,01,03,03,111,00,1").signal_id.as_deref(),
+        Some("1")
+    );
+}
+
 // Criterion 5: the signal id.
 #[test]
 fn gsv_signal_id() {
