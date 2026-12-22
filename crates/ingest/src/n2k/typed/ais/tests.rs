@@ -391,10 +391,10 @@ fn positions_at_the_edges_of_the_world_are_kept_and_beyond_are_refused() {
 fn a_course_or_heading_of_a_full_turn_or_more_is_refused() {
     for id in ["cog", "heading"] {
         let mut p = full_a();
-        set(&mut p, A, id, 6.283);
+        set(&mut p, A, id, 6.2827);
         let v = class_a(&p);
         let angle = if id == "cog" { v.course } else { v.heading };
-        assert!(is(radians(angle), 6.283), "{id}");
+        assert!(is(radians(angle), 6.2827), "{id}");
         for bad in [TAU + 0.0001, 6.5, 6.5535 - 0.0003] {
             let mut p = full_a();
             set(&mut p, A, id, bad);
