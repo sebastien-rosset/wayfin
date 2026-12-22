@@ -48,7 +48,7 @@ The budgets in `goals/budgets.toml` are part of this charter. In short:
 ## Non-goals (first 12 months)
 
 - IMO type approval as an ECDIS.
-- Running existing OpenCPN C++ plugins unchanged.
+- Loading plugins written for other navigation software.
 - CM93 charts and the long tail of legacy settings.
 - Any feature that requires an account, a subscription or a network connection to navigate.
 
