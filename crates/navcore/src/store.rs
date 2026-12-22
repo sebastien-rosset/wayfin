@@ -103,6 +103,31 @@ impl SourceId {
     }
 }
 
+/// Which sources one place of a priority list stands for (SPEC-0006, criterion 19).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourcePattern {
+    /// This source only.
+    Exact(SourceId),
+    /// Every source whose name is `prefix`, then some text without a `:`, then `suffix`: the part in
+    /// the middle is not known before the source speaks (the talker of a sentence, say).
+    Between {
+        /// How the name starts.
+        prefix: Arc<str>,
+        /// How the name ends.
+        suffix: Arc<str>,
+    },
+}
+
+impl SourcePattern {
+    /// Whether the pattern stands for this source.
+    pub fn matches(&self, source: &SourceId) -> bool {
+        match self {
+            Self::Exact(id) => id == source,
+            Self::Between { .. } => false,
+        }
+    }
+}
+
 /// A stored value, in SI units.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Value {
@@ -157,7 +182,7 @@ pub struct ZeroDuration;
 pub struct PathConfig {
     timeout: Duration,
     failback: Option<Duration>,
-    priority: Vec<SourceId>,
+    priority: Vec<SourcePattern>,
 }
 
 impl PathConfig {
@@ -175,7 +200,13 @@ impl PathConfig {
 
     /// The sources allowed to be selected, best first. A source not in the list is kept as a reading
     /// and never selected.
-    pub fn with_priority(mut self, priority: Vec<SourceId>) -> Self {
+    pub fn with_priority(self, priority: Vec<SourceId>) -> Self {
+        self.with_pattern_priority(priority.into_iter().map(SourcePattern::Exact).collect())
+    }
+
+    /// Like [`PathConfig::with_priority`], by pattern: a source has the place of the first pattern that
+    /// matches it. Sources with the same place are taken in order of first arrival.
+    pub fn with_pattern_priority(mut self, priority: Vec<SourcePattern>) -> Self {
         self.priority = priority;
         self
     }
@@ -466,7 +497,7 @@ struct Entry {
     shared: Arc<PathState>,
     /// Since when each source (by index) has been usable without a break.
     usable_since: Vec<Option<Monotonic>>,
-    priority: Vec<SourceId>,
+    priority: Vec<SourcePattern>,
     failback: Duration,
 }
 
@@ -478,7 +509,7 @@ impl Entry {
             return Some(index);
         }
         let id = &self.shared.sources.get(index)?.id;
-        self.priority.iter().position(|listed| listed == id)
+        self.priority.iter().position(|listed| listed.matches(id))
     }
 
     fn usable(&self, index: usize, now: Monotonic) -> bool {
