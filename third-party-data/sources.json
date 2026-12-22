@@ -123,6 +123,24 @@
       ],
       "tree_sha256": "3d6c9e8c446fb05809daac1db18f06b0c5a46e3c95cb33516ba63559905be357",
       "snapshot_utc": "2026-12-21T04:32:09Z"
+    },
+    {
+      "id": "canboat-pgn-database",
+      "dest": "third-party-data/canboat/canboat-9.2.0",
+      "kind": "http",
+      "files": [
+        {
+          "url": "https://raw.githubusercontent.com/canboat/canboat/v9.2.0/docs/canboat.json",
+          "filename": "canboat.json",
+          "sha256": "35002ef57b0793654fc39a254df808b84deb8ab51df1b4e43b98bf3f0452bce8"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/canboat/canboat/v9.2.0/LICENSE",
+          "filename": "LICENSE",
+          "sha256": "ec0704d2efcacadb11d846ed2c353c57625756647a2dd735094682a3f7bf7721"
+        }
+      ],
+      "tree_sha256": "8643adde49ee0febbf9c74a9cdbe8658245c0734098127c07938e148076b629e"
     }
   ]
 }
