@@ -93,8 +93,7 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         "tcp" => Kind::Tcp(host_and_port(address)?),
         "udp" => Kind::Udp(host_and_port(address)?),
         "serial" => serial(address)?,
-        "log" if !address.is_empty() => Kind::Log(PathBuf::from(address)),
-        "log" => return Err("a log needs a path"),
+        "log" => log(address)?,
         "listen" => listen(address)?,
         _ => return Err("the kind is tcp, udp, serial, log or listen"),
     };
@@ -102,6 +101,13 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         name: name.to_owned(),
         kind,
     })
+}
+
+fn log(path: &str) -> Result<Kind, &'static str> {
+    if path.is_empty() {
+        return Err("a log needs a path");
+    }
+    Ok(Kind::Log(PathBuf::from(path)))
 }
 
 /// A number of digits only: no sign, no spaces.
