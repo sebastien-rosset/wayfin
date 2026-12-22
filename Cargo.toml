@@ -29,6 +29,8 @@ geographiclib-rs = { version = "0.2", default-features = false }
 # ADR-0023: benchmarks, dev-dependency only. Default features off (no plots, rayon or clap).
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+# ADR-0028: serial ports (transport crate). Default features off (no libudev, no port enumeration).
+serialport = { version = "4", default-features = false }
 
 [workspace.lints.rust]
 # Denied everywhere; only crates listed in tools/unsafe-allowlist.txt may opt out.

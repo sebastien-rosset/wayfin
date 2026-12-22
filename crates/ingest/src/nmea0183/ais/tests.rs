@@ -1,0 +1,1939 @@
+//! Tests for SPEC-0019 criteria 5, 6, 12 to 21 and 22 (bits, messages, MMSI classes).
+//!
+//! Written before the implementation: they fail against the stubs in `ais.rs` by design. Every
+//! message but the public fixtures is built by `W`, a small encoder that writes the fields into bits
+//! as the layouts of the spec's Sources section say, so the decoder is checked against the layouts
+//! and not against itself.
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::nmea0183::parse::KNOT;
+
+// --- an encoder for the tests -------------------------------------------------------------------
+
+/// Writes fields into bits, most significant bit first.
+#[derive(Default)]
+struct W(Vec<bool>);
+
+impl W {
+    fn u(&mut self, value: u64, len: usize) -> &mut Self {
+        for shift in (0..len).rev() {
+            self.0.push(value >> shift & 1 == 1);
+        }
+        self
+    }
+
+    fn i(&mut self, value: i64, len: usize) -> &mut Self {
+        let mask = if len == 64 {
+            u64::MAX
+        } else {
+            (1u64 << len) - 1
+        };
+        self.u(value as u64 & mask, len)
+    }
+
+    /// Six-bit text of exactly `chars` characters, padded with `@`.
+    fn t(&mut self, text: &str, chars: usize) -> &mut Self {
+        let mut written = 0;
+        for c in text.chars().take(chars) {
+            let value = match c {
+                '@'..='_' => c as u64 - 64,
+                ' '..='?' => c as u64,
+                other => panic!("not six-bit text: {other:?}"),
+            };
+            self.u(value, 6);
+            written += 1;
+        }
+        for _ in written..chars {
+            self.u(0, 6);
+        }
+        self
+    }
+
+    fn bits(&self) -> Bits {
+        Bits::from_bits(self.0.iter().copied())
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+/// Bits of the header every message starts with.
+fn header(w: &mut W, message_type: u64, repeat: u64, mmsi: u64) {
+    w.u(message_type, 6).u(repeat, 2).u(mmsi, 30);
+}
+
+/// Armors bits the way a sender does: the characters, and the number of padding bits.
+fn armor(bits: &Bits) -> (String, u8) {
+    let mut text = String::new();
+    let mut at = 0;
+    while at < bits.len() {
+        let mut value = 0u8;
+        for i in 0..6 {
+            value <<= 1;
+            if bits.unsigned(at + i, 1) == Some(1) {
+                value |= 1;
+            }
+        }
+        // Past the end the missing bits are zero padding.
+        let c = if value < 40 { value + 48 } else { value + 56 };
+        text.push(c as char);
+        at += 6;
+    }
+    let fill = (text.len() * 6 - bits.len()) as u8;
+    (text, fill)
+}
+
+const KN: f64 = KNOT;
+
+fn near(a: f64, b: f64, tolerance: f64) -> bool {
+    (a - b).abs() <= tolerance
+}
+
+fn lon_lat(position: Option<Position>) -> Option<(f64, f64)> {
+    position.map(|p| (p.longitude_degrees(), p.latitude_degrees()))
+}
+
+fn degrees(angle: Option<Angle>) -> Option<f64> {
+    angle.map(Angle::degrees)
+}
+
+/// Degrees to the wire's units: tenths of a minute times `per_degree` / 600.
+fn raw(degrees: f64, per_degree: f64) -> i64 {
+    (degrees * per_degree).round() as i64
+}
+
+const PER_DEGREE: f64 = 600_000.0;
+
+fn mmsi(n: u32) -> Mmsi {
+    Mmsi(n)
+}
+
+fn decoded(bits: &Bits) -> AisMessage {
+    decode(bits).expect("the message decodes")
+}
+
+// --- criterion 6: reading bits ------------------------------------------------------------------
+
+#[test]
+fn bits_read_unsigned_and_signed() {
+    let bits = Bits::from_bits([
+        true, false, true, true, false, false, true, false, true, true,
+    ]);
+    assert_eq!(bits.len(), 10);
+    assert!(!bits.is_empty());
+    assert!(Bits::default().is_empty());
+    assert_eq!(bits.unsigned(0, 4), Some(0b1011));
+    assert_eq!(bits.unsigned(2, 6), Some(0b110010));
+    assert_eq!(bits.unsigned(8, 2), Some(0b11));
+    assert_eq!(bits.unsigned(0, 10), Some(0b1011001011));
+    assert_eq!(bits.unsigned(9, 1), Some(1));
+    assert_eq!(bits.unsigned(0, 0), Some(0));
+    // Signed: two's complement of the given width.
+    assert_eq!(bits.signed(0, 4), Some(-5));
+    assert_eq!(bits.signed(1, 3), Some(3));
+    assert_eq!(bits.signed(2, 2), Some(-1));
+    assert_eq!(bits.signed(8, 2), Some(-1));
+    assert_eq!(bits.signed(0, 10), Some(0b1011001011 - 1024));
+    assert_eq!(bits.signed(1, 1), Some(0));
+    assert_eq!(bits.signed(0, 1), Some(-1));
+    // Out of the message or too wide.
+    assert_eq!(bits.unsigned(0, 11), None);
+    assert_eq!(bits.unsigned(10, 1), None);
+    assert_eq!(bits.unsigned(11, 0), None);
+    assert_eq!(bits.signed(5, 6), None);
+    assert_eq!(bits.unsigned(usize::MAX, 2), None);
+    assert_eq!(bits.unsigned(0, 65), None);
+    assert_eq!(bits.signed(0, 0), Some(0));
+}
+
+#[test]
+fn bits_read_wide_fields() {
+    let mut w = W::default();
+    w.u(u64::MAX, 64).u(0b101, 3);
+    let bits = w.bits();
+    assert_eq!(bits.unsigned(0, 64), Some(u64::MAX));
+    assert_eq!(bits.signed(0, 64), Some(-1));
+    assert_eq!(bits.unsigned(64, 3), Some(5));
+    assert_eq!(bits.unsigned(3, 64), Some(u64::MAX >> 3 << 3 | 0b101));
+    assert_eq!(bits.unsigned(4, 64), None);
+}
+
+#[test]
+fn six_bit_text() {
+    let mut w = W::default();
+    w.t("HELLO 123", 9).t("AB  ", 4).t("", 3).t("X@Y", 3);
+    let bits = w.bits();
+    assert_eq!(bits.text(0, 54).as_deref(), Some("HELLO 123"));
+    // Trailing spaces go; an embedded space stays.
+    assert_eq!(bits.text(54, 24).as_deref(), Some("AB"));
+    // Nothing but padding.
+    assert_eq!(bits.text(78, 18), None);
+    // The first `@` ends the text.
+    assert_eq!(bits.text(96, 18).as_deref(), Some("X"));
+    // Only whole characters that exist are read: 5 bits of the second character are not.
+    assert_eq!(bits.text(0, 11).as_deref(), Some("H"));
+    assert_eq!(bits.text(0, 12).as_deref(), Some("HE"));
+    assert_eq!(bits.text(48, 100).as_deref(), Some("3AB"));
+    assert_eq!(bits.text(1000, 60), None);
+    assert_eq!(bits.text(0, 5), None);
+    // A text of only spaces is nothing.
+    let mut spaces = W::default();
+    spaces.t("   ", 3);
+    assert_eq!(spaces.bits().text(0, 18), None);
+    // Every character of the table: values 0..=31 are `@` to `_`, 32..=63 are space to `?`.
+    let mut table = W::default();
+    for value in 1..=63u64 {
+        table.u(value, 6);
+    }
+    let text = table.bits().text(0, 63 * 6).expect("a text");
+    assert_eq!(
+        text,
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !\"#$%&'()*+,-./0123456789:;<=>?"
+    );
+}
+
+// --- criterion 5: armoring ----------------------------------------------------------------------
+
+#[test]
+fn unarmor_reads_six_bits_per_character() {
+    // '0' is 0, 'W' is 39, '`' is 40, 'w' is 63.
+    let bits = unarmor("0W`w", 0).expect("valid");
+    assert_eq!(bits.len(), 24);
+    assert_eq!(bits.unsigned(0, 6), Some(0));
+    assert_eq!(bits.unsigned(6, 6), Some(39));
+    assert_eq!(bits.unsigned(12, 6), Some(40));
+    assert_eq!(bits.unsigned(18, 6), Some(63));
+    // '1' is 1, '@' is 16, 'P' is 32 ('P' is 80, 80-48 = 32), 'a' is 41 (97-48-8).
+    let more = unarmor("1@Pa", 0).expect("valid");
+    assert_eq!(more.unsigned(0, 6), Some(1));
+    assert_eq!(more.unsigned(6, 6), Some(16));
+    assert_eq!(more.unsigned(12, 6), Some(32));
+    assert_eq!(more.unsigned(18, 6), Some(41));
+}
+
+#[test]
+fn unarmor_drops_the_fill_bits() {
+    let bits = unarmor("ww", 2).expect("valid");
+    assert_eq!(bits.len(), 10);
+    assert_eq!(bits.unsigned(0, 10), Some(0x3FF));
+    for fill in 0..=5u8 {
+        assert_eq!(
+            unarmor("wwww", fill).expect("valid").len(),
+            24 - fill as usize
+        );
+    }
+    assert_eq!(unarmor("", 0).expect("valid").len(), 0);
+}
+
+#[test]
+fn unarmor_rejects_what_is_not_a_payload() {
+    assert_eq!(unarmor("w", 6), Err(AisError::FillTooLarge));
+    assert_eq!(unarmor("ww", 13), Err(AisError::FillTooLarge));
+    assert_eq!(unarmor("", 1), Err(AisError::FillTooLarge));
+    // The characters between `W` and `` ` ``, and anything outside `0` to `w`.
+    for bad in ["X", "Y", "_", "/", "x", "~", " ", "é", "0X0", "w\u{7f}"] {
+        assert_eq!(unarmor(bad, 0), Err(AisError::InvalidCharacter), "{bad:?}");
+    }
+    for ok in ["0", "W", "`", "w", "9", ":", "@"] {
+        assert!(unarmor(ok, 0).is_ok(), "{ok:?}");
+    }
+}
+
+#[test]
+fn armor_and_unarmor_round_trip() {
+    let mut w = W::default();
+    w.u(0x5A5A5A, 24).u(0b101, 3);
+    let bits = w.bits();
+    let (text, fill) = armor(&bits);
+    assert_eq!(fill, 3);
+    assert_eq!(unarmor(&text, fill), Ok(bits));
+}
+
+// --- criterion 21: MMSI classes -----------------------------------------------------------------
+
+#[test]
+fn mmsi_classes() {
+    use MmsiClass::*;
+    for (value, class) in [
+        (366_913_120, Ship),
+        (200_000_000, Ship),
+        (777_777_777, Ship),
+        (970_123_456, AisSart),
+        (970_000_000, AisSart),
+        (972_123_456, ManOverboard),
+        (974_123_456, EpirbAis),
+        (111_232_511, SarAircraft),
+        (991_234_567, AidToNavigation),
+        (990_000_000, AidToNavigation),
+        (982_345_678, AssociatedCraft),
+        (3_669_999, CoastStation),
+        (3_660_000, CoastStation),
+        (1_000_000, CoastStation),
+        (12_345_678, Group),
+        (99_999_999, Group),
+        (812_345_678, Handheld),
+        (1, CoastStation),
+        (0, Other),
+        (100_000_000, Other),
+        (110_999_999, Other),
+        (112_000_000, Other),
+        (971_000_000, Other),
+        (973_000_000, Other),
+        (975_000_000, Other),
+        (900_000_000, Other),
+        (980_000_000 - 1, Other),
+        (999_999_999, AidToNavigation),
+        (1_000_000_000, Other),
+        (u32::MAX, Other),
+    ] {
+        assert_eq!(mmsi(value).class(), class, "{value}");
+    }
+}
+
+// --- criteria 12 and 13: types 1, 2, 3 ----------------------------------------------------------
+
+/// The values of a class A position report; the defaults are the sentinels.
+struct A {
+    repeat: u64,
+    mmsi: u64,
+    status: u64,
+    turn: i64,
+    speed: u64,
+    accuracy: bool,
+    lon: i64,
+    lat: i64,
+    course: u64,
+    heading: u64,
+    second: u64,
+    maneuver: u64,
+    raim: bool,
+}
+
+impl Default for A {
+    fn default() -> Self {
+        Self {
+            repeat: 0,
+            mmsi: 1,
+            status: 15,
+            turn: -128,
+            speed: 1023,
+            accuracy: false,
+            lon: 181 * 600_000,
+            lat: 91 * 600_000,
+            course: 3600,
+            heading: 511,
+            second: 60,
+            maneuver: 0,
+            raim: false,
+        }
+    }
+}
+
+impl A {
+    fn bits(&self, message_type: u64) -> Bits {
+        let mut w = W::default();
+        header(&mut w, message_type, self.repeat, self.mmsi);
+        w.u(self.status, 4)
+            .i(self.turn, 8)
+            .u(self.speed, 10)
+            .u(self.accuracy as u64, 1)
+            .i(self.lon, 28)
+            .i(self.lat, 27)
+            .u(self.course, 12)
+            .u(self.heading, 9)
+            .u(self.second, 6)
+            .u(self.maneuver, 2)
+            .u(0, 3)
+            .u(self.raim as u64, 1)
+            .u(0x5_5555, 19);
+        assert_eq!(w.len(), 168);
+        w.bits()
+    }
+}
+
+fn position_report(bits: &Bits) -> PositionReport {
+    match decoded(bits) {
+        AisMessage::PositionReport(r) => r,
+        other => panic!("expected a position report, got {other:?}"),
+    }
+}
+
+#[test]
+fn class_a_every_field() {
+    let report = A {
+        repeat: 2,
+        mmsi: 123_456_789,
+        status: 7,
+        turn: 20,
+        speed: 123,
+        accuracy: true,
+        lon: raw(-122.5, PER_DEGREE),
+        lat: raw(47.25, PER_DEGREE),
+        course: 1234,
+        heading: 321,
+        second: 33,
+        maneuver: 2,
+        raim: true,
+    };
+    for message_type in [1, 2, 3] {
+        let r = position_report(&report.bits(message_type));
+        assert_eq!(r.header.message_type, message_type as u8);
+        assert_eq!(r.header.repeat, 2);
+        assert_eq!(r.header.mmsi, mmsi(123_456_789));
+        assert_eq!(r.status, NavStatus::Fishing);
+        match r.rate_of_turn {
+            Some(RateOfTurn::Rate(rate)) => {
+                let expected = (20.0f64 / 4.733).powi(2).to_radians() / 60.0;
+                assert!(near(rate, expected, 1e-12), "{rate} vs {expected}");
+            }
+            other => panic!("expected a rate, got {other:?}"),
+        }
+        assert!(near(r.speed.expect("speed"), 12.3 * KN, 1e-9));
+        assert!(r.high_accuracy);
+        let (lon, lat) = lon_lat(r.position).expect("position");
+        assert!(
+            near(lon, -122.5, 1e-9) && near(lat, 47.25, 1e-9),
+            "{lon} {lat}"
+        );
+        assert!(near(degrees(r.course).expect("course"), 123.4, 1e-9));
+        assert!(near(degrees(r.heading).expect("heading"), 321.0, 1e-9));
+        assert_eq!(r.time_stamp, TimeStamp::Second(33));
+        assert_eq!(r.maneuver, Maneuver::Special);
+        assert!(r.raim);
+    }
+    // The same values with the flags the other way round.
+    let r = position_report(
+        &A {
+            accuracy: false,
+            raim: false,
+            maneuver: 1,
+            ..report
+        }
+        .bits(1),
+    );
+    assert!(!r.high_accuracy && !r.raim);
+    assert_eq!(r.maneuver, Maneuver::NoSpecial);
+}
+
+#[test]
+fn class_a_sentinels() {
+    let r = position_report(&A::default().bits(1));
+    assert_eq!(r.status, NavStatus::Undefined);
+    assert_eq!(r.rate_of_turn, None);
+    assert_eq!(r.speed, None);
+    assert_eq!(r.position, None);
+    assert_eq!(r.course, None);
+    assert_eq!(r.heading, None);
+    assert_eq!(r.time_stamp, TimeStamp::NotAvailable);
+    assert_eq!(r.maneuver, Maneuver::NotAvailable);
+    // One coordinate not available makes the position not available.
+    let lat_only = A {
+        lon: 181 * 600_000,
+        lat: raw(10.0, PER_DEGREE),
+        ..A::default()
+    };
+    assert_eq!(position_report(&lat_only.bits(1)).position, None);
+    let lon_only = A {
+        lon: raw(10.0, PER_DEGREE),
+        lat: 91 * 600_000,
+        ..A::default()
+    };
+    assert_eq!(position_report(&lon_only.bits(1)).position, None);
+    // Extremes that are valid.
+    let corner = A {
+        lon: -180 * 600_000,
+        lat: -90 * 600_000,
+        ..A::default()
+    };
+    assert_eq!(
+        lon_lat(position_report(&corner.bits(1)).position),
+        // -180 is the same meridian as 180, and the position type writes it as 180.
+        Some((180.0, -90.0))
+    );
+    let corner = A {
+        lon: 180 * 600_000,
+        lat: 90 * 600_000,
+        ..A::default()
+    };
+    assert_eq!(
+        lon_lat(position_report(&corner.bits(1)).position),
+        Some((180.0, 90.0))
+    );
+}
+
+#[test]
+fn class_a_numbers_at_their_limits() {
+    let with = |a: A| position_report(&a.bits(1));
+    // Speed: 0, 1022 (102.2 knots, "or higher") and 1023 (not available).
+    assert_eq!(
+        with(A {
+            speed: 0,
+            ..A::default()
+        })
+        .speed,
+        Some(0.0)
+    );
+    assert!(near(
+        with(A {
+            speed: 1022,
+            ..A::default()
+        })
+        .speed
+        .expect("speed"),
+        102.2 * KN,
+        1e-9
+    ));
+    assert_eq!(
+        with(A {
+            speed: 1023,
+            ..A::default()
+        })
+        .speed,
+        None
+    );
+    // Course: 0, 3599, 3600 (not available).
+    assert_eq!(
+        degrees(
+            with(A {
+                course: 0,
+                ..A::default()
+            })
+            .course
+        ),
+        Some(0.0)
+    );
+    assert!(near(
+        degrees(
+            with(A {
+                course: 3599,
+                ..A::default()
+            })
+            .course
+        )
+        .expect("course"),
+        359.9,
+        1e-9
+    ));
+    assert_eq!(
+        with(A {
+            course: 3600,
+            ..A::default()
+        })
+        .course,
+        None
+    );
+    // Heading: 0, 359, 511 (not available).
+    assert_eq!(
+        degrees(
+            with(A {
+                heading: 0,
+                ..A::default()
+            })
+            .heading
+        ),
+        Some(0.0)
+    );
+    assert_eq!(
+        degrees(
+            with(A {
+                heading: 359,
+                ..A::default()
+            })
+            .heading
+        ),
+        Some(359.0)
+    );
+    assert_eq!(
+        with(A {
+            heading: 511,
+            ..A::default()
+        })
+        .heading,
+        None
+    );
+    // Time stamps.
+    for (raw, expected) in [
+        (0, TimeStamp::Second(0)),
+        (59, TimeStamp::Second(59)),
+        (60, TimeStamp::NotAvailable),
+        (61, TimeStamp::Manual),
+        (62, TimeStamp::DeadReckoning),
+        (63, TimeStamp::Inoperative),
+    ] {
+        assert_eq!(
+            with(A {
+                second: raw,
+                ..A::default()
+            })
+            .time_stamp,
+            expected
+        );
+    }
+    // Maneuver.
+    for (raw, expected) in [
+        (0, Maneuver::NotAvailable),
+        (1, Maneuver::NoSpecial),
+        (2, Maneuver::Special),
+        (3, Maneuver::Reserved),
+    ] {
+        assert_eq!(
+            with(A {
+                maneuver: raw,
+                ..A::default()
+            })
+            .maneuver,
+            expected
+        );
+    }
+}
+
+#[test]
+fn navigation_statuses() {
+    use NavStatus::*;
+    for (raw, expected) in [
+        (0, UnderWayEngine),
+        (1, AtAnchor),
+        (2, NotUnderCommand),
+        (3, RestrictedManoeuvrability),
+        (4, ConstrainedByDraught),
+        (5, Moored),
+        (6, Aground),
+        (7, Fishing),
+        (8, UnderWaySailing),
+        (9, ReservedHsc),
+        (10, ReservedWig),
+        (11, TowingAstern),
+        (12, PushingAhead),
+        (13, Reserved),
+        (14, AisSartActive),
+        (15, Undefined),
+    ] {
+        assert_eq!(
+            position_report(
+                &A {
+                    status: raw,
+                    ..A::default()
+                }
+                .bits(1)
+            )
+            .status,
+            expected
+        );
+    }
+}
+
+#[test]
+fn rate_of_turn() {
+    let turn = |raw: i64| {
+        position_report(
+            &A {
+                turn: raw,
+                ..A::default()
+            }
+            .bits(1),
+        )
+        .rate_of_turn
+    };
+    assert_eq!(turn(-128), None);
+    assert_eq!(turn(127), Some(RateOfTurn::RightBeyondRange));
+    assert_eq!(turn(-127), Some(RateOfTurn::LeftBeyondRange));
+    assert_eq!(turn(0), Some(RateOfTurn::Rate(0.0)));
+    let per_minute = |raw: i64| match turn(raw) {
+        Some(RateOfTurn::Rate(rate)) => rate * 60.0 * 180.0 / std::f64::consts::PI,
+        other => panic!("expected a rate for {raw}, got {other:?}"),
+    };
+    // (raw / 4.733)^2 degrees per minute, negative to port.
+    assert!(near(per_minute(10), (10.0f64 / 4.733).powi(2), 1e-9));
+    assert!(near(per_minute(-10), -(10.0f64 / 4.733).powi(2), 1e-9));
+    assert!(near(per_minute(126), (126.0f64 / 4.733).powi(2), 1e-9));
+    assert!(near(per_minute(-126), -(126.0f64 / 4.733).powi(2), 1e-9));
+    assert!(near(per_minute(1), (1.0f64 / 4.733).powi(2), 1e-9));
+}
+
+#[test]
+fn class_a_out_of_range_is_an_error_not_a_clamp() {
+    let bits = |a: A| decode(&a.bits(1));
+    assert_eq!(
+        bits(A {
+            lat: raw(90.5, PER_DEGREE),
+            lon: 0,
+            ..A::default()
+        }),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+    assert_eq!(
+        bits(A {
+            lat: raw(-90.5, PER_DEGREE),
+            lon: 0,
+            ..A::default()
+        }),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+    assert_eq!(
+        bits(A {
+            lon: raw(180.5, PER_DEGREE),
+            lat: 0,
+            ..A::default()
+        }),
+        Err(AisError::OutOfRange(AisField::Longitude))
+    );
+    assert_eq!(
+        bits(A {
+            lon: raw(-180.5, PER_DEGREE),
+            lat: 0,
+            ..A::default()
+        }),
+        Err(AisError::OutOfRange(AisField::Longitude))
+    );
+    // A bad latitude is an error even when the longitude is "not available".
+    assert_eq!(
+        bits(A {
+            lat: raw(95.0, PER_DEGREE),
+            ..A::default()
+        }),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+    for course in [3601, 4000, 4095] {
+        assert_eq!(
+            bits(A {
+                course,
+                ..A::default()
+            }),
+            Err(AisError::OutOfRange(AisField::Course)),
+            "{course}"
+        );
+    }
+    for heading in [360, 400, 510] {
+        assert_eq!(
+            bits(A {
+                heading,
+                ..A::default()
+            }),
+            Err(AisError::OutOfRange(AisField::Heading)),
+            "{heading}"
+        );
+    }
+}
+
+#[test]
+fn class_a_length() {
+    let full = A::default().bits(1);
+    // 149 bits hold every field the decoder reads (the radio status is not read).
+    let cut = |len: usize| Bits::from_bits((0..len).map(|i| full.unsigned(i, 1) == Some(1)));
+    assert!(decode(&cut(168)).is_ok());
+    assert!(decode(&cut(149)).is_ok());
+    assert_eq!(
+        decode(&cut(148)),
+        Err(AisError::TooShort {
+            message_type: 1,
+            bits: 148
+        })
+    );
+    // Bits beyond the layout are ignored.
+    let mut longer = W::default();
+    longer
+        .0
+        .extend((0..168).map(|i| full.unsigned(i, 1) == Some(1)));
+    longer.u(0xFFFF, 16);
+    assert!(decode(&longer.bits()).is_ok());
+    // Types 2 and 3 have the same minimum.
+    let mut t2 = W::default();
+    t2.0.extend((0..149).map(|i| A::default().bits(2).unsigned(i, 1) == Some(1)));
+    assert!(decode(&t2.bits()).is_ok());
+}
+
+// gpsd's sample, the example of SPEC-0002: a type 1 for a moored ship.
+#[test]
+fn class_a_public_fixture() {
+    let bits = unarmor("177KQJ5000G?tO`K>RA1wUbN0TKH", 0).expect("valid");
+    assert_eq!(bits.len(), 168);
+    let r = position_report(&bits);
+    assert_eq!(r.header.message_type, 1);
+    assert_eq!(r.header.mmsi, mmsi(477_553_000));
+    assert_eq!(r.status, NavStatus::Moored);
+    assert_eq!(r.rate_of_turn, Some(RateOfTurn::Rate(0.0)));
+    assert_eq!(r.speed, Some(0.0));
+    assert!(!r.high_accuracy);
+    let (lon, lat) = lon_lat(r.position).expect("position");
+    assert!(
+        near(lon, -122.345_833, 1e-5) && near(lat, 47.582_833, 1e-5),
+        "{lon} {lat}"
+    );
+    assert!(near(degrees(r.course).expect("course"), 51.0, 1e-9));
+    assert!(near(degrees(r.heading).expect("heading"), 181.0, 1e-9));
+    assert_eq!(r.time_stamp, TimeStamp::Second(15));
+    assert!(!r.raim);
+}
+
+// --- criterion 14: type 4 -----------------------------------------------------------------------
+
+fn base_station_bits(
+    utc: [u64; 6],
+    accuracy: bool,
+    lon: i64,
+    lat: i64,
+    epfd: u64,
+    raim: bool,
+) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 4, 1, 3_669_702);
+    w.u(utc[0], 14)
+        .u(utc[1], 4)
+        .u(utc[2], 5)
+        .u(utc[3], 5)
+        .u(utc[4], 6)
+        .u(utc[5], 6)
+        .u(accuracy as u64, 1)
+        .i(lon, 28)
+        .i(lat, 27)
+        .u(epfd, 4)
+        .u(0, 10)
+        .u(raim as u64, 1)
+        .u(0, 19);
+    assert_eq!(w.len(), 168);
+    w.bits()
+}
+
+fn base_station(bits: &Bits) -> BaseStation {
+    match decoded(bits) {
+        AisMessage::BaseStation(b) => b,
+        other => panic!("expected a base station report, got {other:?}"),
+    }
+}
+
+#[test]
+fn base_station_every_field() {
+    let b = base_station(&base_station_bits(
+        [2026, 12, 21, 20, 21, 22],
+        true,
+        raw(5.5, PER_DEGREE),
+        raw(-33.75, PER_DEGREE),
+        3,
+        true,
+    ));
+    assert_eq!(
+        b.header,
+        Header {
+            message_type: 4,
+            repeat: 1,
+            mmsi: mmsi(3_669_702)
+        }
+    );
+    assert_eq!(
+        b.utc,
+        UtcDateTime {
+            year: Some(2026),
+            month: Some(12),
+            day: Some(21),
+            hour: Some(20),
+            minute: Some(21),
+            second: Some(22)
+        }
+    );
+    assert!(b.high_accuracy);
+    let (lon, lat) = lon_lat(b.position).expect("position");
+    assert!(near(lon, 5.5, 1e-9) && near(lat, -33.75, 1e-9));
+    assert_eq!(b.epfd, Epfd::CombinedGpsGlonass);
+    assert!(b.raim);
+    let off = base_station(&base_station_bits(
+        [1, 1, 1, 0, 0, 0],
+        false,
+        181 * 600_000,
+        91 * 600_000,
+        0,
+        false,
+    ));
+    assert!(!off.high_accuracy && !off.raim);
+    assert_eq!(off.position, None);
+    assert_eq!(off.epfd, Epfd::Undefined);
+    assert_eq!(off.utc.hour, Some(0));
+}
+
+#[test]
+fn base_station_sentinels_and_ranges() {
+    let utc = |parts: [u64; 6]| {
+        decode(&base_station_bits(parts, false, 0, 0, 1, false)).map(|m| match m {
+            AisMessage::BaseStation(b) => b.utc,
+            other => panic!("{other:?}"),
+        })
+    };
+    assert_eq!(
+        utc([0, 0, 0, 24, 60, 60]),
+        Ok(UtcDateTime {
+            year: None,
+            month: None,
+            day: None,
+            hour: None,
+            minute: None,
+            second: None
+        })
+    );
+    assert_eq!(
+        utc([9999, 12, 31, 23, 59, 59]).map(|u| u.year),
+        Ok(Some(9999))
+    );
+    assert_eq!(
+        utc([10_000, 1, 1, 0, 0, 0]),
+        Err(AisError::OutOfRange(AisField::Year))
+    );
+    assert_eq!(
+        utc([2026, 13, 1, 0, 0, 0]),
+        Err(AisError::OutOfRange(AisField::Month))
+    );
+    assert_eq!(
+        utc([2026, 1, 1, 25, 0, 0]),
+        Err(AisError::OutOfRange(AisField::Hour))
+    );
+    assert_eq!(
+        utc([2026, 1, 1, 0, 61, 0]),
+        Err(AisError::OutOfRange(AisField::Minute))
+    );
+    assert_eq!(
+        utc([2026, 1, 1, 0, 0, 61]),
+        Err(AisError::OutOfRange(AisField::Second))
+    );
+    assert_eq!(
+        utc([2026, 1, 1, 0, 0, 63]),
+        Err(AisError::OutOfRange(AisField::Second))
+    );
+    // Day 0 and month 0 are "not available"; 31 days in any month is accepted (the sender's choice).
+    assert_eq!(utc([2026, 2, 31, 0, 0, 0]).map(|u| u.day), Ok(Some(31)));
+}
+
+#[test]
+fn epfd_values() {
+    use Epfd::*;
+    for (raw, expected) in [
+        (0, Undefined),
+        (1, Gps),
+        (2, Glonass),
+        (3, CombinedGpsGlonass),
+        (4, LoranC),
+        (5, Chayka),
+        (6, IntegratedNavigation),
+        (7, Surveyed),
+        (8, Galileo),
+        (9, Reserved(9)),
+        (14, Reserved(14)),
+        (15, InternalGnss),
+    ] {
+        let b = base_station(&base_station_bits(
+            [0, 0, 0, 24, 60, 60],
+            false,
+            0,
+            0,
+            raw,
+            false,
+        ));
+        assert_eq!(b.epfd, expected, "{raw}");
+    }
+}
+
+#[test]
+fn base_station_length() {
+    let full = base_station_bits([0, 0, 0, 24, 60, 60], false, 0, 0, 1, true);
+    let cut = |len: usize| Bits::from_bits((0..len).map(|i| full.unsigned(i, 1) == Some(1)));
+    assert!(base_station(&cut(149)).raim);
+    assert_eq!(
+        decode(&cut(148)),
+        Err(AisError::TooShort {
+            message_type: 4,
+            bits: 148
+        })
+    );
+}
+
+// --- criterion 15: type 5 -----------------------------------------------------------------------
+
+struct Five {
+    eta: [u64; 4],
+    draught: u64,
+    destination: &'static str,
+    dte: u64,
+}
+
+fn static_bits(f: &Five, total_len: usize) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 5, 3, 987_654_321);
+    w.u(2, 2)
+        .u(9_134_270, 30)
+        .t("ABCDEFG", 7)
+        .t("SEA BREEZE", 20)
+        .u(37, 8)
+        .u(201, 9)
+        .u(102, 9)
+        .u(13, 6)
+        .u(14, 6)
+        .u(7, 4)
+        .u(f.eta[0], 4)
+        .u(f.eta[1], 5)
+        .u(f.eta[2], 5)
+        .u(f.eta[3], 6)
+        .u(f.draught, 8)
+        .t(f.destination, 20)
+        .u(f.dte, 1)
+        .u(0, 1);
+    assert_eq!(w.len(), 424);
+    w.0.truncate(total_len);
+    w.bits()
+}
+
+fn static_voyage(bits: &Bits) -> StaticAndVoyage {
+    match decoded(bits) {
+        AisMessage::StaticAndVoyage(s) => s,
+        other => panic!("expected static and voyage data, got {other:?}"),
+    }
+}
+
+fn five() -> Five {
+    Five {
+        eta: [12, 31, 23, 59],
+        draught: 25,
+        destination: "SAN FRANCISCO",
+        dte: 1,
+    }
+}
+
+#[test]
+fn static_and_voyage_every_field() {
+    let s = static_voyage(&static_bits(&five(), 424));
+    assert_eq!(
+        s.header,
+        Header {
+            message_type: 5,
+            repeat: 3,
+            mmsi: mmsi(987_654_321)
+        }
+    );
+    assert_eq!(s.ais_version, 2);
+    assert_eq!(s.imo, 9_134_270);
+    assert_eq!(s.call_sign.as_deref(), Some("ABCDEFG"));
+    assert_eq!(s.name.as_deref(), Some("SEA BREEZE"));
+    assert_eq!(s.ship_type, 37);
+    assert_eq!(
+        s.dimensions,
+        Dimensions {
+            to_bow: 201,
+            to_stern: 102,
+            to_port: 13,
+            to_starboard: 14
+        }
+    );
+    assert_eq!(s.epfd, Epfd::Surveyed);
+    assert_eq!(
+        s.eta,
+        Eta {
+            month: Some(12),
+            day: Some(31),
+            hour: Some(23),
+            minute: Some(59)
+        }
+    );
+    assert!(near(s.draught, 2.5, 1e-12));
+    assert_eq!(s.destination.as_deref(), Some("SAN FRANCISCO"));
+    assert_eq!(s.dte_available, Some(false));
+    let ready = static_voyage(&static_bits(&Five { dte: 0, ..five() }, 424));
+    assert_eq!(ready.dte_available, Some(true));
+}
+
+#[test]
+fn static_and_voyage_sentinels_and_ship_types() {
+    let s = static_voyage(&static_bits(
+        &Five {
+            eta: [0, 0, 24, 60],
+            draught: 0,
+            destination: "",
+            dte: 0,
+        },
+        424,
+    ));
+    assert_eq!(
+        s.eta,
+        Eta {
+            month: None,
+            day: None,
+            hour: None,
+            minute: None
+        }
+    );
+    assert_eq!(s.destination, None);
+    assert_eq!(s.draught, 0.0);
+    assert_eq!(
+        decode(&static_bits(
+            &Five {
+                eta: [13, 1, 1, 1],
+                ..five()
+            },
+            424
+        )),
+        Err(AisError::OutOfRange(AisField::Month))
+    );
+    assert_eq!(
+        decode(&static_bits(
+            &Five {
+                eta: [1, 1, 25, 1],
+                ..five()
+            },
+            424
+        )),
+        Err(AisError::OutOfRange(AisField::Hour))
+    );
+    assert_eq!(
+        decode(&static_bits(
+            &Five {
+                eta: [1, 1, 1, 61],
+                ..five()
+            },
+            424
+        )),
+        Err(AisError::OutOfRange(AisField::Minute))
+    );
+    // A ship type above 99 reads as 0, as the standard says.
+    let mut w = W::default();
+    header(&mut w, 5, 0, 1);
+    w.u(0, 2)
+        .u(0, 30)
+        .t("", 7)
+        .t("", 20)
+        .u(150, 8)
+        .u(0, 9 + 9 + 6 + 6 + 4 + 4 + 5 + 5 + 6 + 8);
+    w.t("", 20).u(0, 2);
+    assert_eq!(static_voyage(&w.bits()).ship_type, 0);
+    let mut w = W::default();
+    header(&mut w, 5, 0, 1);
+    w.u(0, 2)
+        .u(0, 30)
+        .t("", 7)
+        .t("", 20)
+        .u(99, 8)
+        .u(0, 9 + 9 + 6 + 6 + 4 + 4 + 5 + 5 + 6 + 8);
+    w.t("", 20).u(0, 2);
+    assert_eq!(static_voyage(&w.bits()).ship_type, 99);
+}
+
+#[test]
+fn static_and_voyage_lengths() {
+    // 424 with the DTE bit and the spare; 423 has the DTE bit; 422 and 420 are common and have none.
+    assert_eq!(
+        static_voyage(&static_bits(&five(), 423)).dte_available,
+        Some(false)
+    );
+    assert_eq!(
+        static_voyage(&static_bits(&five(), 422)).dte_available,
+        None
+    );
+    let s = static_voyage(&static_bits(&five(), 420));
+    assert_eq!(s.dte_available, None);
+    assert_eq!(s.destination.as_deref(), Some("SAN FRANCISCO"));
+    assert_eq!(s.eta.month, Some(12));
+    assert!(near(s.draught, 2.5, 1e-12));
+    // A text cut short is read as far as it goes: 420 bits leave 118 bits, 19 whole characters.
+    let long = Five {
+        destination: "ABCDEFGHIJKLMNOPQRST",
+        ..five()
+    };
+    assert_eq!(
+        static_voyage(&static_bits(&long, 420))
+            .destination
+            .as_deref(),
+        Some("ABCDEFGHIJKLMNOPQRS")
+    );
+    assert_eq!(
+        decode(&static_bits(&five(), 419)),
+        Err(AisError::TooShort {
+            message_type: 5,
+            bits: 419
+        })
+    );
+}
+
+// The public fixture: the gpsd sample for EVER DIADEM, two sentences, 2 padding bits.
+#[test]
+fn static_and_voyage_public_fixture() {
+    let payload = "55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp888888888880";
+    let bits = unarmor(payload, 2).expect("valid");
+    assert_eq!(bits.len(), 424);
+    let s = static_voyage(&bits);
+    assert_eq!(s.header.mmsi, mmsi(351_759_000));
+    assert_eq!(s.imo, 9_134_270);
+    assert_eq!(s.call_sign.as_deref(), Some("3FOF8"));
+    assert_eq!(s.name.as_deref(), Some("EVER DIADEM"));
+    assert_eq!(s.ship_type, 70);
+    assert_eq!(
+        s.dimensions,
+        Dimensions {
+            to_bow: 225,
+            to_stern: 70,
+            to_port: 1,
+            to_starboard: 31
+        }
+    );
+    assert_eq!(s.epfd, Epfd::Gps);
+    assert_eq!(
+        s.eta,
+        Eta {
+            month: Some(5),
+            day: Some(15),
+            hour: Some(14),
+            minute: Some(0)
+        }
+    );
+    assert!(near(s.draught, 12.2, 1e-9));
+    assert_eq!(s.destination.as_deref(), Some("NEW YORK"));
+    assert_eq!(s.dte_available, Some(true));
+}
+
+// --- criterion 16: types 18 and 19 --------------------------------------------------------------
+
+struct B {
+    speed: u64,
+    lon: i64,
+    lat: i64,
+    course: u64,
+    heading: u64,
+    second: u64,
+    flags: [bool; 7],
+}
+
+impl Default for B {
+    fn default() -> Self {
+        Self {
+            speed: 1023,
+            lon: 181 * 600_000,
+            lat: 91 * 600_000,
+            course: 3600,
+            heading: 511,
+            second: 60,
+            flags: [false; 7],
+        }
+    }
+}
+
+impl B {
+    fn common(&self, w: &mut W, message_type: u64) {
+        header(w, message_type, 1, 338_123_456);
+        w.u(0xA5, 8)
+            .u(self.speed, 10)
+            .u(1, 1)
+            .i(self.lon, 28)
+            .i(self.lat, 27)
+            .u(self.course, 12)
+            .u(self.heading, 9)
+            .u(self.second, 6);
+    }
+
+    fn bits_18(&self) -> Bits {
+        let mut w = W::default();
+        self.common(&mut w, 18);
+        w.u(0, 2);
+        for flag in self.flags {
+            w.u(flag as u64, 1);
+        }
+        w.u(0x9_9999, 20);
+        assert_eq!(w.len(), 168);
+        w.bits()
+    }
+}
+
+fn class_b(bits: &Bits) -> ClassBPosition {
+    match decoded(bits) {
+        AisMessage::ClassBPosition(b) => b,
+        other => panic!("expected a class B position report, got {other:?}"),
+    }
+}
+
+#[test]
+fn class_b_every_field() {
+    let b = B {
+        speed: 61,
+        lon: raw(-70.25, PER_DEGREE),
+        lat: raw(41.5, PER_DEGREE),
+        course: 2701,
+        heading: 270,
+        second: 12,
+        // cs, display, dsc, band, message 22, assigned, raim
+        flags: [true, false, true, false, true, false, true],
+    };
+    let r = class_b(&b.bits_18());
+    assert_eq!(
+        r.header,
+        Header {
+            message_type: 18,
+            repeat: 1,
+            mmsi: mmsi(338_123_456)
+        }
+    );
+    assert!(near(r.speed.expect("speed"), 6.1 * KN, 1e-9));
+    assert!(r.high_accuracy);
+    let (lon, lat) = lon_lat(r.position).expect("position");
+    assert!(near(lon, -70.25, 1e-9) && near(lat, 41.5, 1e-9));
+    assert!(near(degrees(r.course).expect("course"), 270.1, 1e-9));
+    assert!(near(degrees(r.heading).expect("heading"), 270.0, 1e-9));
+    assert_eq!(r.time_stamp, TimeStamp::Second(12));
+    assert!(r.carrier_sense && !r.has_display && r.has_dsc && !r.whole_band);
+    assert!(r.accepts_message_22 && !r.assigned && r.raim);
+    let flipped = class_b(
+        &B {
+            flags: [false, true, false, true, false, true, false],
+            ..b
+        }
+        .bits_18(),
+    );
+    assert!(
+        !flipped.carrier_sense && flipped.has_display && !flipped.has_dsc && flipped.whole_band
+    );
+    assert!(!flipped.accepts_message_22 && flipped.assigned && !flipped.raim);
+}
+
+#[test]
+fn class_b_sentinels_ranges_and_length() {
+    let r = class_b(&B::default().bits_18());
+    assert_eq!(
+        (r.speed, r.position, r.course, r.heading),
+        (None, None, None, None)
+    );
+    assert_eq!(r.time_stamp, TimeStamp::NotAvailable);
+    assert_eq!(
+        decode(
+            &B {
+                heading: 400,
+                ..B::default()
+            }
+            .bits_18()
+        ),
+        Err(AisError::OutOfRange(AisField::Heading))
+    );
+    assert_eq!(
+        decode(
+            &B {
+                course: 3700,
+                ..B::default()
+            }
+            .bits_18()
+        ),
+        Err(AisError::OutOfRange(AisField::Course))
+    );
+    assert_eq!(
+        decode(
+            &B {
+                lat: raw(91.5, PER_DEGREE),
+                lon: 0,
+                ..B::default()
+            }
+            .bits_18()
+        ),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+    let full = B::default().bits_18();
+    let cut = |len: usize| Bits::from_bits((0..len).map(|i| full.unsigned(i, 1) == Some(1)));
+    assert!(decode(&cut(148)).is_ok());
+    assert_eq!(
+        decode(&cut(147)),
+        Err(AisError::TooShort {
+            message_type: 18,
+            bits: 147
+        })
+    );
+}
+
+fn extended_bits(b: &B, name: &str, flags: [bool; 3]) -> Bits {
+    let mut w = W::default();
+    b.common(&mut w, 19);
+    w.u(0, 4)
+        .t(name, 20)
+        .u(52, 8)
+        .u(11, 9)
+        .u(22, 9)
+        .u(3, 6)
+        .u(4, 6)
+        .u(6, 4)
+        .u(flags[0] as u64, 1)
+        .u(flags[1] as u64, 1)
+        .u(flags[2] as u64, 1)
+        .u(0, 4);
+    assert_eq!(w.len(), 312);
+    w.bits()
+}
+
+#[test]
+fn class_b_extended_every_field() {
+    let b = B {
+        speed: 87,
+        lon: raw(-88.5, PER_DEGREE),
+        lat: raw(29.5, PER_DEGREE),
+        course: 3359,
+        heading: 511,
+        second: 46,
+        ..B::default()
+    };
+    let r = match decoded(&extended_bits(&b, "SKIPPER 1", [true, false, true])) {
+        AisMessage::ClassBExtended(r) => r,
+        other => panic!("expected an extended class B report, got {other:?}"),
+    };
+    assert_eq!(
+        r.header,
+        Header {
+            message_type: 19,
+            repeat: 1,
+            mmsi: mmsi(338_123_456)
+        }
+    );
+    assert!(near(r.speed.expect("speed"), 8.7 * KN, 1e-9));
+    assert!(r.high_accuracy);
+    let (lon, lat) = lon_lat(r.position).expect("position");
+    assert!(near(lon, -88.5, 1e-9) && near(lat, 29.5, 1e-9));
+    assert!(near(degrees(r.course).expect("course"), 335.9, 1e-9));
+    assert_eq!(r.heading, None);
+    assert_eq!(r.time_stamp, TimeStamp::Second(46));
+    assert_eq!(r.name.as_deref(), Some("SKIPPER 1"));
+    assert_eq!(r.ship_type, 52);
+    assert_eq!(
+        r.dimensions,
+        Dimensions {
+            to_bow: 11,
+            to_stern: 22,
+            to_port: 3,
+            to_starboard: 4
+        }
+    );
+    assert_eq!(r.epfd, Epfd::IntegratedNavigation);
+    assert!(r.raim && r.dte_available && r.assigned);
+    let other = match decoded(&extended_bits(&b, "", [false, true, false])) {
+        AisMessage::ClassBExtended(r) => r,
+        other => panic!("{other:?}"),
+    };
+    assert!(!other.raim && !other.dte_available && !other.assigned);
+    assert_eq!(other.name, None);
+}
+
+#[test]
+fn class_b_extended_length_and_fixture() {
+    let full = extended_bits(&B::default(), "A", [false; 3]);
+    let cut = |len: usize| Bits::from_bits((0..len).map(|i| full.unsigned(i, 1) == Some(1)));
+    assert!(decode(&cut(308)).is_ok());
+    assert_eq!(
+        decode(&cut(307)),
+        Err(AisError::TooShort {
+            message_type: 19,
+            bits: 307
+        })
+    );
+    // gpsd's type 19 fixture.
+    let bits = unarmor("C5N3SRgPEnJGEBT>NhWAwwo862PaLELTBJ:V00000000S0D:R220", 0).expect("valid");
+    let r = match decoded(&bits) {
+        AisMessage::ClassBExtended(r) => r,
+        other => panic!("expected an extended class B report, got {other:?}"),
+    };
+    assert_eq!(r.header.mmsi, mmsi(367_059_850));
+    assert_eq!(r.name.as_deref(), Some("CAPT.J.RIMES"));
+    assert_eq!(r.ship_type, 70);
+    assert!(near(r.speed.expect("speed"), 8.7 * KN, 1e-9));
+    let (lon, lat) = lon_lat(r.position).expect("position");
+    assert!(
+        near(lon, -88.810_39, 1e-4) && near(lat, 29.543_695, 1e-4),
+        "{lon} {lat}"
+    );
+    assert!(near(degrees(r.course).expect("course"), 335.9, 1e-9));
+    assert_eq!(r.heading, None);
+}
+
+// --- criterion 17: type 21 ----------------------------------------------------------------------
+
+fn aid_bits(name: &str, extension: Option<&str>, second: u64, off: bool, flags: [bool; 3]) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 21, 2, 993_672_077);
+    w.u(6, 5)
+        .t(name, 20)
+        .u(1, 1)
+        .i(raw(-122.375, PER_DEGREE), 28)
+        .i(raw(37.75, PER_DEGREE), 27)
+        .u(1, 9)
+        .u(2, 9)
+        .u(3, 6)
+        .u(4, 6)
+        .u(1, 4)
+        .u(second, 6)
+        .u(off as u64, 1)
+        .u(0x5A, 8)
+        .u(flags[0] as u64, 1)
+        .u(flags[1] as u64, 1)
+        .u(flags[2] as u64, 1)
+        .u(0, 1);
+    assert_eq!(w.len(), 272);
+    if let Some(extension) = extension {
+        w.t(extension, extension.len());
+    }
+    w.bits()
+}
+
+fn aid(bits: &Bits) -> AidToNavigation {
+    match decoded(bits) {
+        AisMessage::AidToNavigation(a) => a,
+        other => panic!("expected an aid to navigation, got {other:?}"),
+    }
+}
+
+#[test]
+fn aid_to_navigation_every_field() {
+    let a = aid(&aid_bits(
+        "GOLDEN GATE LIGHT",
+        None,
+        20,
+        true,
+        [true, false, true],
+    ));
+    assert_eq!(
+        a.header,
+        Header {
+            message_type: 21,
+            repeat: 2,
+            mmsi: mmsi(993_672_077)
+        }
+    );
+    assert_eq!(a.aid_type, 6);
+    assert_eq!(a.name.as_deref(), Some("GOLDEN GATE LIGHT"));
+    assert!(a.high_accuracy);
+    let (lon, lat) = lon_lat(a.position).expect("position");
+    assert!(near(lon, -122.375, 1e-9) && near(lat, 37.75, 1e-9));
+    assert_eq!(
+        a.dimensions,
+        Dimensions {
+            to_bow: 1,
+            to_stern: 2,
+            to_port: 3,
+            to_starboard: 4
+        }
+    );
+    assert_eq!(a.epfd, Epfd::Gps);
+    assert_eq!(a.time_stamp, TimeStamp::Second(20));
+    assert_eq!(a.off_position, Some(true));
+    assert!(a.raim && !a.virtual_aid && a.assigned);
+    let b = aid(&aid_bits("X", None, 59, false, [false, true, false]));
+    assert_eq!(b.off_position, Some(false));
+    assert!(!b.raim && b.virtual_aid && !b.assigned);
+}
+
+#[test]
+fn aid_to_navigation_off_position_only_when_the_time_stamp_is_valid() {
+    assert_eq!(
+        aid(&aid_bits("X", None, 59, true, [false; 3])).off_position,
+        Some(true)
+    );
+    for second in [60, 61, 62, 63] {
+        assert_eq!(
+            aid(&aid_bits("X", None, second, true, [false; 3])).off_position,
+            None,
+            "{second}"
+        );
+    }
+    assert_eq!(
+        aid(&aid_bits("X", None, 0, false, [false; 3])).off_position,
+        Some(false)
+    );
+}
+
+#[test]
+fn aid_to_navigation_name_extension() {
+    // A name of 20 characters, then 14 more in the extension, with padding bits that are not text.
+    let a = aid(&aid_bits(
+        "ABCDEFGHIJKLMNOPQRST",
+        Some("UVWXYZ"),
+        60,
+        false,
+        [false; 3],
+    ));
+    assert_eq!(a.name.as_deref(), Some("ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
+    // The extension is not padded with `@` and a name shorter than 20 characters ends at the `@`.
+    let short = aid(&aid_bits("SHORT", Some("MORE"), 60, false, [false; 3]));
+    assert_eq!(short.name.as_deref(), Some("SHORTMORE"));
+    // Trailing spaces of the whole name go; spaces inside stay.
+    let spaced = aid(&aid_bits("A B", Some("  "), 60, false, [false; 3]));
+    assert_eq!(spaced.name.as_deref(), Some("A B"));
+    // A name of exactly 20 characters and an extension of padding bits only.
+    let mut w = aid_bits("ABCDEFGHIJKLMNOPQRST", None, 60, false, [false; 3]);
+    let pad: Vec<bool> = (0..4).map(|_| false).collect();
+    w = Bits::from_bits((0..w.len()).map(|i| w.unsigned(i, 1) == Some(1)).chain(pad));
+    assert_eq!(aid(&w).name.as_deref(), Some("ABCDEFGHIJKLMNOPQRST"));
+    // No name at all.
+    assert_eq!(aid(&aid_bits("", None, 60, false, [false; 3])).name, None);
+}
+
+#[test]
+fn aid_to_navigation_length_and_types() {
+    let full = aid_bits("N", None, 60, false, [true, true, true]);
+    let cut = |len: usize| Bits::from_bits((0..len).map(|i| full.unsigned(i, 1) == Some(1)));
+    assert!(aid(&cut(271)).assigned);
+    assert_eq!(
+        decode(&cut(270)),
+        Err(AisError::TooShort {
+            message_type: 21,
+            bits: 270
+        })
+    );
+    assert_eq!(aid_type_name(0), Some("Unspecified"));
+    assert_eq!(aid_type_name(1), Some("Reference point"));
+    assert_eq!(aid_type_name(2), Some("RACON"));
+    assert_eq!(aid_type_name(6), Some("Light with sectors"));
+    assert_eq!(aid_type_name(13), Some("Beacon, port hand"));
+    assert_eq!(aid_type_name(20), Some("Cardinal mark N"));
+    assert_eq!(aid_type_name(24), Some("Port hand mark"));
+    assert_eq!(aid_type_name(30), Some("Special mark"));
+    assert_eq!(aid_type_name(31), Some("Light vessel / LANBY / rigs"));
+    assert_eq!(aid_type_name(32), None);
+    assert_eq!(aid_type_name(255), None);
+    for value in 0..32 {
+        assert!(aid_type_name(value).is_some(), "{value}");
+    }
+}
+
+// --- criterion 18: type 24 ----------------------------------------------------------------------
+
+fn part_a_bits(mmsi: u64, name: &str, len: usize) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 24, 0, mmsi);
+    w.u(0, 2).t(name, 20).u(0, 8);
+    w.0.truncate(len);
+    w.bits()
+}
+
+fn part_b_bits(mmsi: u64, mother: Option<u64>, len: usize) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 24, 0, mmsi);
+    w.u(1, 2)
+        .u(36, 8)
+        .t("VND", 3)
+        .u(9, 4)
+        .u(123_456, 20)
+        .t("CALL123", 7);
+    match mother {
+        Some(mother) => w.u(mother, 30),
+        None => w.u(21, 9).u(22, 9).u(5, 6).u(6, 6),
+    };
+    w.u(0, 6);
+    w.0.truncate(len);
+    w.bits()
+}
+
+fn class_b_static(bits: &Bits) -> ClassBStatic {
+    match decoded(bits) {
+        AisMessage::ClassBStatic(s) => s,
+        other => panic!("expected class B static data, got {other:?}"),
+    }
+}
+
+#[test]
+fn class_b_static_part_a() {
+    let s = class_b_static(&part_a_bits(338_000_001, "MY BOAT", 168));
+    assert_eq!(
+        s.header,
+        Header {
+            message_type: 24,
+            repeat: 0,
+            mmsi: mmsi(338_000_001)
+        }
+    );
+    assert_eq!(
+        s.part,
+        ClassBStaticPart::A {
+            name: Some("MY BOAT".to_string())
+        }
+    );
+    // 160 bits is the minimum; the spare byte is often missing.
+    assert_eq!(
+        class_b_static(&part_a_bits(338_000_001, "MY BOAT", 160)).part,
+        ClassBStaticPart::A {
+            name: Some("MY BOAT".to_string())
+        }
+    );
+    assert_eq!(
+        decode(&part_a_bits(338_000_001, "MY BOAT", 159)),
+        Err(AisError::TooShort {
+            message_type: 24,
+            bits: 159
+        })
+    );
+    assert_eq!(
+        class_b_static(&part_a_bits(338_000_001, "", 168)).part,
+        ClassBStaticPart::A { name: None }
+    );
+}
+
+#[test]
+fn class_b_static_part_b() {
+    let s = class_b_static(&part_b_bits(338_000_001, None, 168));
+    assert_eq!(
+        s.part,
+        ClassBStaticPart::B {
+            ship_type: 36,
+            vendor_id: Some("VND".to_string()),
+            model: 9,
+            serial: 123_456,
+            call_sign: Some("CALL123".to_string()),
+            size: VesselSize::Dimensions(Dimensions {
+                to_bow: 21,
+                to_stern: 22,
+                to_port: 5,
+                to_starboard: 6
+            }),
+        }
+    );
+    // The minimum is 162 bits.
+    assert!(decode(&part_b_bits(338_000_001, None, 162)).is_ok());
+    assert_eq!(
+        decode(&part_b_bits(338_000_001, None, 161)),
+        Err(AisError::TooShort {
+            message_type: 24,
+            bits: 161
+        })
+    );
+}
+
+#[test]
+fn class_b_static_auxiliary_craft_names_its_mother_ship() {
+    // 98xxxxxxx: the bits that hold the dimensions hold the mother ship's MMSI.
+    let s = class_b_static(&part_b_bits(982_000_001, Some(366_999_999), 168));
+    match s.part {
+        ClassBStaticPart::B { size, .. } => {
+            assert_eq!(size, VesselSize::MotherShip(mmsi(366_999_999)))
+        }
+        other => panic!("expected part B, got {other:?}"),
+    }
+    // An ordinary ship's MMSI keeps the dimensions reading, whatever the bits say.
+    let s = class_b_static(&part_b_bits(366_000_001, Some(366_999_999), 168));
+    assert!(matches!(
+        s.part,
+        ClassBStaticPart::B {
+            size: VesselSize::Dimensions(_),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn class_b_static_part_numbers() {
+    for part in [2u64, 3] {
+        let mut w = W::default();
+        header(&mut w, 24, 0, 1);
+        w.u(part, 2).u(0, 64).u(0, 64);
+        assert_eq!(
+            decode(&w.bits()),
+            Err(AisError::OutOfRange(AisField::PartNumber))
+        );
+    }
+    // A message that ends before the part number.
+    let mut w = W::default();
+    header(&mut w, 24, 0, 1);
+    w.u(0, 1);
+    assert_eq!(
+        decode(&w.bits()),
+        Err(AisError::TooShort {
+            message_type: 24,
+            bits: 39
+        })
+    );
+}
+
+// --- criterion 19: type 27 ----------------------------------------------------------------------
+
+fn long_range_bits(lon: i64, lat: i64, speed: u64, course: u64, gnss: u64) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 27, 2, 235_000_001);
+    w.u(1, 1)
+        .u(0, 1)
+        .u(3, 4)
+        .i(lon, 18)
+        .i(lat, 17)
+        .u(speed, 6)
+        .u(course, 9)
+        .u(gnss, 1)
+        .u(0, 1);
+    assert_eq!(w.len(), 96);
+    w.bits()
+}
+
+fn long_range(bits: &Bits) -> LongRange {
+    match decoded(bits) {
+        AisMessage::LongRange(l) => l,
+        other => panic!("expected a long-range broadcast, got {other:?}"),
+    }
+}
+
+#[test]
+fn long_range_every_field() {
+    let l = long_range(&long_range_bits(
+        raw(-122.5, 600.0),
+        raw(47.25, 600.0),
+        12,
+        321,
+        0,
+    ));
+    assert_eq!(
+        l.header,
+        Header {
+            message_type: 27,
+            repeat: 2,
+            mmsi: mmsi(235_000_001)
+        }
+    );
+    assert!(l.high_accuracy && !l.raim);
+    assert_eq!(l.status, NavStatus::RestrictedManoeuvrability);
+    let (lon, lat) = lon_lat(l.position).expect("position");
+    assert!(
+        near(lon, -122.5, 1e-9) && near(lat, 47.25, 1e-9),
+        "{lon} {lat}"
+    );
+    assert!(near(l.speed.expect("speed"), 12.0 * KN, 1e-9));
+    assert!(near(degrees(l.course).expect("course"), 321.0, 1e-9));
+    assert!(l.current_gnss_position);
+    let other = long_range(&long_range_bits(0, 0, 0, 0, 1));
+    assert!(!other.current_gnss_position);
+    assert_eq!(other.speed, Some(0.0));
+    assert_eq!(degrees(other.course), Some(0.0));
+}
+
+#[test]
+fn long_range_sentinels_ranges_and_length() {
+    let l = long_range(&long_range_bits(181 * 600, 91 * 600, 63, 511, 1));
+    assert_eq!((l.position, l.speed, l.course), (None, None, None));
+    assert_eq!(
+        decode(&long_range_bits(raw(-181.0, 600.0), 0, 0, 0, 0)),
+        Err(AisError::OutOfRange(AisField::Longitude))
+    );
+    assert_eq!(
+        decode(&long_range_bits(0, raw(91.5, 600.0), 0, 0, 0)),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+    assert_eq!(
+        decode(&long_range_bits(0, 0, 0, 360, 0)),
+        Err(AisError::OutOfRange(AisField::Course))
+    );
+    assert!(
+        long_range(&long_range_bits(0, 0, 62, 359, 0))
+            .speed
+            .is_some()
+    );
+    let full = long_range_bits(0, 0, 0, 0, 0);
+    let cut = |len: usize| Bits::from_bits((0..len).map(|i| full.unsigned(i, 1) == Some(1)));
+    assert!(decode(&cut(95)).is_ok());
+    assert_eq!(
+        decode(&cut(94)),
+        Err(AisError::TooShort {
+            message_type: 27,
+            bits: 94
+        })
+    );
+}
+
+// --- criterion 20: other types ------------------------------------------------------------------
+
+#[test]
+fn other_types_are_only_headers() {
+    for message_type in [
+        0u64, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 22, 23, 25, 26, 28, 63,
+    ] {
+        let mut w = W::default();
+        header(&mut w, message_type, 3, 123_456_789);
+        let expected = AisMessage::Other(Other {
+            header: Header {
+                message_type: message_type as u8,
+                repeat: 3,
+                mmsi: mmsi(123_456_789),
+            },
+        });
+        assert_eq!(decode(&w.bits()), Ok(expected.clone()), "{message_type}");
+        w.u(0xDEAD_BEEF, 32);
+        assert_eq!(decode(&w.bits()), Ok(expected), "{message_type} longer");
+    }
+}
+
+#[test]
+fn headers_that_are_cut() {
+    for len in [0usize, 1, 6, 37] {
+        let bits = Bits::from_bits((0..len).map(|_| true));
+        assert_eq!(
+            decode(&bits),
+            Err(AisError::TooShort {
+                message_type: 0,
+                bits: len
+            }),
+            "{len}"
+        );
+    }
+    let mut w = W::default();
+    header(&mut w, 8, 0, 1);
+    assert_eq!(w.len(), 38);
+    assert!(decode(&w.bits()).is_ok());
+}
+
+// --- criterion 22: no panics, bounded -----------------------------------------------------------
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    #[test]
+    fn decode_never_panics(
+        message_type in 0u64..64,
+        body in prop::collection::vec(any::<bool>(), 0..1500),
+    ) {
+        let mut w = W::default();
+        w.u(message_type, 6);
+        w.0.extend(body);
+        let bits = w.bits();
+        let _ = decode(&bits);
+        for start in [0usize, 5, 37, 100, 1000] {
+            for len in [0usize, 1, 6, 30, 64, 65, 120] {
+                let _ = bits.unsigned(start, len);
+                let _ = bits.signed(start, len);
+                let _ = bits.text(start, len);
+            }
+        }
+    }
+
+    #[test]
+    fn unarmor_never_panics(
+        payload in "[ -~]{0,100}",
+        fill in 0u8..10,
+    ) {
+        let _ = unarmor(&payload, fill);
+    }
+
+    #[test]
+    fn armor_round_trips(body in prop::collection::vec(any::<bool>(), 0..600)) {
+        let bits = Bits::from_bits(body);
+        let (text, fill) = armor(&bits);
+        prop_assert_eq!(unarmor(&text, fill), Ok(bits));
+    }
+}
+
+#[test]
+fn truncate_clears_the_bits_after_the_length() {
+    for len in 0..=16 {
+        let mut bits = Bits::from_bits([true; 16]);
+        bits.truncate(len);
+        assert_eq!(bits, Bits::from_bits(vec![true; len]), "{len}");
+    }
+    // A length at or past the end changes nothing.
+    let mut bits = Bits::from_bits([true; 5]);
+    bits.truncate(5);
+    assert_eq!(bits, Bits::from_bits([true; 5]));
+    bits.truncate(9);
+    assert_eq!(bits, Bits::from_bits([true; 5]));
+}
+
+#[test]
+fn signed_at_the_widest_lengths() {
+    let ones = Bits::from_bits([true; 64]);
+    assert_eq!(ones.signed(0, 63), Some(-1));
+    let mut top = vec![true];
+    top.extend([false; 62]);
+    assert_eq!(Bits::from_bits(top).signed(0, 63), Some(-(1i64 << 62)));
+    let mut positive = vec![false];
+    positive.extend([true; 62]);
+    assert_eq!(
+        Bits::from_bits(positive).signed(0, 63),
+        Some((1i64 << 62) - 1)
+    );
+}

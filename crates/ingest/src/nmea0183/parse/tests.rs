@@ -139,6 +139,89 @@ const GST_FIELDS: [&str; 8] = [
     "3.9",
 ];
 const OSD_FIELDS: [&str; 9] = ["274.1", "A", "270.5", "W", "5.5", "W", "090.0", "0.8", "N"];
+
+// SPEC-0013 (group 6: navigation sentences).
+const APB: &str = "ECAPB,A,A,0.25,L,N,V,V,087.5,T,MARK1,090.0,T,092.0,T";
+const BOD: &str = "ECBOD,085.0,T,092.5,M,MARK2,MARK1";
+const BWC: &str = "GPBWC,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,MARK3,A";
+const BWR: &str = "GPBWR,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,MARK3,A";
+const RMB: &str = "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A";
+const WPL: &str = "ECWPL,4807.04,N,12217.34,W,MARK1";
+const XTE: &str = "GPXTE,A,A,0.15,L,N,A";
+const WCV: &str = "GPWCV,4.2,N,MARK2,A";
+const ZTG: &str = "GPZTG,123519,014530,MARK2";
+const AAM: &str = "GPAAM,V,V,0.05,N,MARK1";
+const APB_FIELDS: [&str; 14] = [
+    "A", "A", "0.25", "L", "N", "V", "V", "087.5", "T", "MARK1", "090.0", "T", "092.0", "T",
+];
+const BOD_FIELDS: [&str; 6] = ["085.0", "T", "092.5", "M", "MARK2", "MARK1"];
+const BWC_FIELDS: [&str; 13] = [
+    "123519", "4807.04", "N", "12217.34", "W", "045.0", "T", "052.0", "M", "12.5", "N", "MARK3",
+    "A",
+];
+const RMB_FIELDS: [&str; 14] = [
+    "A", "0.30", "R", "MARK1", "MARK2", "4807.04", "N", "12217.34", "W", "2.5", "075.0", "3.2",
+    "V", "A",
+];
+const WPL_FIELDS: [&str; 5] = ["4807.04", "N", "12217.34", "W", "MARK1"];
+const XTE_FIELDS: [&str; 6] = ["A", "A", "0.15", "L", "N", "A"];
+const WCV_FIELDS: [&str; 4] = ["4.2", "N", "MARK2", "A"];
+const ZTG_FIELDS: [&str; 3] = ["123519", "014530", "MARK2"];
+const AAM_FIELDS: [&str; 5] = ["V", "V", "0.05", "N", "MARK1"];
+// SPEC-0015 (group 7: BWW, WNC, VDR).
+const BWW: &str = "IIBWW,085.0,T,092.5,M,MARK2,MARK1";
+const WNC: &str = "GPWNC,6.8,N,12.6,K,MARK2,MARK1";
+const VDR: &str = "IIVDR,270.0,T,265.0,M,1.2,N";
+const BWW_FIELDS: [&str; 6] = ["085.0", "T", "092.5", "M", "MARK2", "MARK1"];
+const WNC_FIELDS: [&str; 6] = ["6.8", "N", "12.6", "K", "MARK2", "MARK1"];
+const VDR_FIELDS: [&str; 6] = ["270.0", "T", "265.0", "M", "1.2", "N"];
+// SPEC-0016 (group 8: GSV, RTE, R00).
+const GSV: &str = "GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00";
+const GSV_LAST: &str = "GLGSV,3,3,09,88,07,028";
+const RTE: &str = "GPRTE,2,1,c,ROUTE1,A,B,C";
+const R00: &str = "GPR00,A,B,C";
+const GSV_FIELDS: [&str; 19] = [
+    "3", "1", "11", "03", "03", "111", "00", "04", "15", "270", "00", "06", "01", "010", "00",
+    "13", "06", "292", "00",
+];
+const RTE_FIELDS: [&str; 7] = ["2", "1", "c", "ROUTE1", "A", "B", "C"];
+const R00_FIELDS: [&str; 3] = ["A", "B", "C"];
+// SPEC-0019 (AIS sentence layer: VDM, VDO).
+const VDM: &str = "AIVDM,2,1,3,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0";
+const VDO: &str = "AIVDO,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0";
+const VDM_FIELDS: [&str; 6] = ["2", "1", "3", "A", "15MwkT1P37G?fl0EJbR0OwT0@MS", "0"];
+
+// SPEC-0018 (group 10: TXT, ALR, ACK, PGRME, PGRMZ, PASHR).
+const TXT: &str = "GNTXT,01,01,02,u-blox AG - www.u-blox.com";
+const ALR: &str = "GPALR,123045.00,015,A,V,Depth alarm";
+const ACK: &str = "GPACK,015";
+const PGRME: &str = "PGRME,15.0,M,45.0,M,25.0,M";
+const PGRMZ: &str = "PGRMZ,2282,f,3";
+const PASHR: &str = "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0";
+const TXT_FIELDS: [&str; 4] = ["01", "01", "02", "hello"];
+const ALR_FIELDS: [&str; 5] = ["123045.00", "015", "A", "V", "Depth alarm"];
+const ACK_FIELDS: [&str; 1] = ["015"];
+const PGRME_FIELDS: [&str; 6] = ["15.0", "M", "45.0", "M", "25.0", "M"];
+const PGRMZ_FIELDS: [&str; 3] = ["2282", "f", "3"];
+const PASHR_FIELDS: [&str; 11] = [
+    "085335.000",
+    "224.19",
+    "T",
+    "-01.26",
+    "+00.83",
+    "+00.00",
+    "0.101",
+    "0.113",
+    "0.267",
+    "1",
+    "0",
+];
+// SPEC-0017 (group 9: XDR).
+const XDR: &str = "HCXDR,A,171,D,PITCH,A,-37,D,ROLL,G,367,,MAGX,G,2420,,MAGY,G,-8984,,MAGZ";
+const XDR_FIELDS: [&str; 20] = [
+    "A", "171", "D", "PITCH", "A", "-37", "D", "ROLL", "G", "367", "", "MAGX", "G", "2420", "",
+    "MAGY", "G", "-8984", "", "MAGZ",
+];
 const MDA_FIELDS: [&str; 20] = [
     "29.92", "I", "1.013", "B", "21.5", "C", "18.2", "C", "65", "", "14.3", "C", "270", "T", "265",
     "M", "12.0", "N", "6.2", "M",
@@ -1096,30 +1179,35 @@ fn unsupported_and_proprietary_sentences() {
     };
 
     // A standard sentence that is not in the table, whatever its fields hold.
+    // (GSV was the example until SPEC-0016 made it supported; GRS stands in, Decision 9.)
     assert_eq!(
-        parse_body("GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00"),
-        unsupported("GP", "GSV")
+        parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,"),
+        unsupported("GP", "GRS")
     );
-    assert_eq!(parse_body("IIXDR,garbage,,,"), unsupported("II", "XDR"));
-    // A sentence whose type only starts like a supported one.
+    // (XDR was the example until SPEC-0017 made it supported; VPW stands in, Decision 7.)
+    assert_eq!(parse_body("IIVPW,garbage,,,"), unsupported("II", "VPW"));
+    // A sentence whose type only starts like a supported one (RMB became supported in SPEC-0013,
+    // so the example moves to RMX).
     assert_eq!(
-        parse_body("GPRMB,A,0.66,L,003,004,"),
-        unsupported("GP", "RMB")
-    );
-
-    // An encapsulated sentence.
-    assert_eq!(
-        parse("!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C"),
-        unsupported("AI", "VDM")
+        parse_body("GPRMX,A,0.66,L,003,004,"),
+        unsupported("GP", "RMX")
     );
 
-    // A proprietary sentence: the talker is `P`, the type is the rest of the address.
-    assert_eq!(parse_body("PGRMZ,93,f,3"), unsupported("P", "GRMZ"));
+    // An encapsulated sentence. (VDM was the example until SPEC-0019 made it supported; ABM, the
+    // addressed binary message, stands in, Decision 7 of SPEC-0019.)
+    assert_eq!(
+        parse("!AIABM,1,1,0,123456789,0,0,A,Hi,0*3B"),
+        unsupported("AI", "ABM")
+    );
+
+    // A proprietary sentence: the talker is `P`, the type is the rest of the address. (PGRMZ was
+    // the example until SPEC-0018 made it supported; PGRMM stands in, Decision 7.)
+    assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
 
     // The accessors report the same for an unsupported sentence.
-    let s = parse_body("GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00")
-        .expect("unsupported, not an error");
-    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GSV"));
+    let s =
+        parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,").expect("unsupported, not an error");
+    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GRS"));
 }
 
 #[test]
@@ -1137,7 +1225,7 @@ fn framing_errors_pass_through_unchanged() {
         Err(ParseError::Sentence(SentenceError::MissingStart))
     );
     // Also for a type the decoder does not support: the checksum is checked first.
-    let unsupported_bad = "$GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00*00";
+    let unsupported_bad = "$GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,*00";
     assert!(matches!(
         parse(unsupported_bad),
         Err(ParseError::Sentence(SentenceError::ChecksumMismatch { .. }))
@@ -1182,9 +1270,33 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Gsa(x) => x.talker = talker,
         Sentence::Gst(x) => x.talker = talker,
         Sentence::Osd(x) => x.talker = talker,
+        Sentence::Apb(x) => x.talker = talker,
+        Sentence::Bod(x) => x.talker = talker,
+        Sentence::Bwc(x) => x.talker = talker,
+        Sentence::Bwr(x) => x.talker = talker,
+        Sentence::Rmb(x) => x.talker = talker,
+        Sentence::Wpl(x) => x.talker = talker,
+        Sentence::Xte(x) => x.talker = talker,
+        Sentence::Wcv(x) => x.talker = talker,
+        Sentence::Ztg(x) => x.talker = talker,
+        Sentence::Aam(x) => x.talker = talker,
         Sentence::Mda(x) => x.talker = talker,
         Sentence::Mta(x) => x.talker = talker,
         Sentence::Vwt(x) => x.talker = talker,
+        Sentence::Bww(x) => x.talker = talker,
+        Sentence::Wnc(x) => x.talker = talker,
+        Sentence::Vdr(x) => x.talker = talker,
+        Sentence::Gsv(x) => x.talker = talker,
+        Sentence::Rte(x) => x.talker = talker,
+        Sentence::R00(x) => x.talker = talker,
+        Sentence::Xdr(x) => x.talker = talker,
+        Sentence::Txt(x) => x.talker = talker,
+        Sentence::Alr(x) => x.talker = talker,
+        Sentence::Ack(x) => x.talker = talker,
+        Sentence::Vdm(x) => x.talker = talker,
+        Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => {
+            panic!("proprietary sentences have no Talker")
+        }
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
     }
     s
@@ -1194,7 +1306,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
-        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, MDA, MTA, VWT,
+        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
+        TXT, ALR, ACK, VDM, VDO,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1254,9 +1368,35 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GPGSA", GSA_FIELDS.to_vec(), 17, 18),
         ("GPGST", GST_FIELDS.to_vec(), 8, 8),
         ("IIOSD", OSD_FIELDS.to_vec(), 9, 9),
+        ("ECAPB", APB_FIELDS.to_vec(), 14, 14),
+        ("ECBOD", BOD_FIELDS.to_vec(), 5, 6),
+        ("GPBWC", BWC_FIELDS.to_vec(), 12, 13),
+        ("GPBWR", BWC_FIELDS.to_vec(), 12, 13),
+        ("GPRMB", RMB_FIELDS.to_vec(), 13, 14),
+        ("ECWPL", WPL_FIELDS.to_vec(), 5, 5),
+        ("GPXTE", XTE_FIELDS.to_vec(), 5, 6),
+        ("GPWCV", WCV_FIELDS.to_vec(), 3, 4),
+        ("GPZTG", ZTG_FIELDS.to_vec(), 3, 3),
+        ("GPAAM", AAM_FIELDS.to_vec(), 5, 5),
         ("WIMDA", MDA_FIELDS.to_vec(), 20, 20),
         ("WIMTA", MTA_FIELDS.to_vec(), 2, 2),
         ("IIVWT", VWT_FIELDS.to_vec(), 8, 8),
+        ("IIBWW", BWW_FIELDS.to_vec(), 6, 6),
+        ("GPWNC", WNC_FIELDS.to_vec(), 6, 6),
+        ("IIVDR", VDR_FIELDS.to_vec(), 6, 6),
+        // GSV: blocks of four after three, so some counts in between are rejected by
+        // `gsv_field_counts`; RTE and R00 are lists that the framing bounds.
+        ("GPGSV", GSV_FIELDS.to_vec(), 3, 52),
+        ("GPRTE", RTE_FIELDS.to_vec(), 4, 123),
+        ("GPR00", R00_FIELDS.to_vec(), 1, 123),
+        // XDR: groups of four, so only multiples of four are accepted (`xdr_field_counts`). The
+        // base is empty fields: 245 fields with text would not fit in 256 characters.
+        ("HCXDR", vec![""; 4], 4, 244),
+        ("GNTXT", TXT_FIELDS.to_vec(), 4, 4),
+        ("GPALR", ALR_FIELDS.to_vec(), 5, 5),
+        ("GPACK", ACK_FIELDS.to_vec(), 1, 1),
+        ("AIVDM", VDM_FIELDS.to_vec(), 6, 6),
+        ("AIVDO", VDM_FIELDS.to_vec(), 6, 6),
     ]
 }
 
@@ -1382,7 +1522,9 @@ fn field_probes_cover_every_supported_sentence() {
 fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
-        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, MDA, MTA, VWT,
+        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
+        ACK, PGRME, PGRMZ, PASHR, VDM, VDO,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1437,7 +1579,7 @@ fn never_panics_on_any_short_field() {
 fn never_panics_on_any_field_layout() {
     assert_all_examples_decode();
     let mut addresses: Vec<&str> = field_count_cases().iter().map(|case| case.0).collect();
-    addresses.extend(["GPGSV", "PGRMZ"]);
+    addresses.extend(["GPGRS", "PGRMM", "PGRME", "PGRMZ", "PASHR"]);
     for address in addresses {
         for_each_string(b",0A", 6, &mut |suffix| {
             let _ = parse_body(&format!("{address},{suffix}"));
@@ -1466,8 +1608,9 @@ proptest! {
         address in prop::sample::select(vec![
             "GPRMC", "GPGGA", "GPVTG", "HEHDT", "SDDPT", "SDDBT", "GPGLL", "GNGNS", "GPZDA", "HCHDG",
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
-            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "WIMDA", "WIMTA", "IIVWT", "GPGSV",
-            "PGRMZ", "AIVDM",
+            "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
+            "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM", "AIVDO",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1590,6 +1733,141 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("BWW", Valid, BWW),
+    ex(
+        "BWW",
+        Absent("bearing_true"),
+        "IIBWW,,T,092.5,M,MARK2,MARK1",
+    ),
+    ex(
+        "BWW",
+        Absent("bearing_magnetic"),
+        "IIBWW,085.0,T,,M,MARK2,MARK1",
+    ),
+    ex("BWW", Absent("destination"), "IIBWW,085.0,T,092.5,M,,MARK1"),
+    ex("BWW", Absent("origin"), "IIBWW,085.0,T,092.5,M,MARK2,"),
+    ex(
+        "BWW",
+        Rejected(ParseError::InvalidUnit(Field::Bearing)),
+        "IIBWW,085.0,M,092.5,M,MARK2,MARK1",
+    ),
+    ex("WNC", Valid, WNC),
+    ex("WNC", Absent("distance"), "GPWNC,,N,,K,MARK2,MARK1"),
+    ex("WNC", Absent("destination"), "GPWNC,6.8,N,12.6,K,,MARK1"),
+    ex("WNC", Absent("origin"), "GPWNC,6.8,N,12.6,K,MARK2,"),
+    ex(
+        "WNC",
+        Rejected(ParseError::InconsistentDistance),
+        "GPWNC,6.8,N,20.0,K,MARK2,MARK1",
+    ),
+    ex("VDR", Valid, VDR),
+    ex("VDR", Absent("set_true"), "IIVDR,,T,265.0,M,1.2,N"),
+    ex("VDR", Absent("set_magnetic"), "IIVDR,270.0,T,,M,1.2,N"),
+    ex("VDR", Absent("drift"), "IIVDR,270.0,T,265.0,M,,N"),
+    ex(
+        "VDR",
+        Rejected(ParseError::InvalidUnit(Field::Drift)),
+        "IIVDR,270.0,T,265.0,M,1.2,K",
+    ),
+    ex("GSV", Valid, GSV),
+    ex("GSV", Valid, GSV_LAST),
+    ex(
+        "GSV",
+        Absent("satellites_in_view"),
+        "GPGSV,3,1,,03,03,111,00",
+    ),
+    ex("GSV", Absent("satellite_id"), "GPGSV,3,1,11,,03,111,00"),
+    ex("GSV", Absent("elevation"), "GPGSV,3,1,11,03,,111,00"),
+    ex("GSV", Absent("azimuth"), "GPGSV,3,1,11,03,03,,00"),
+    ex("GSV", Absent("snr"), "GPGSV,3,1,11,03,03,111,"),
+    ex("GSV", Absent("signal_id"), "GPGSV,3,1,11,03,03,111,00,"),
+    ex(
+        "GSV",
+        Rejected(ParseError::OutOfRange(Field::Total)),
+        "GPGSV,0,1,11,03,03,111,00",
+    ),
+    ex("RTE", Valid, RTE),
+    ex("RTE", Absent("mode"), "GPRTE,2,1,,ROUTE1,A,B,C"),
+    ex("RTE", Absent("route_id"), "GPRTE,2,1,c,,A,B,C"),
+    ex(
+        "RTE",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "GPRTE,2,1,x,ROUTE1,A,B,C",
+    ),
+    ex("R00", Valid, R00),
+    ex("R00", Rejected(ParseError::EmptyRouteEntry), "GPR00,A,,C"),
+    ex("XDR", Valid, XDR),
+    ex("XDR", Absent("type"), "HCXDR,,171,D,PITCH"),
+    ex("XDR", Absent("value"), "HCXDR,A,,D,PITCH"),
+    ex("XDR", Absent("unit"), "HCXDR,A,171,,PITCH"),
+    ex("XDR", Absent("name"), "HCXDR,A,171,D,"),
+    ex(
+        "XDR",
+        Rejected(ParseError::InvalidNumber(Field::Value)),
+        "HCXDR,A,x,D,PITCH",
+    ),
+    ex("TXT", Valid, TXT),
+    ex("TXT", Absent("text_id"), "GNTXT,01,01,,hello"),
+    ex("TXT", Absent("text"), "GNTXT,01,01,02,"),
+    ex(
+        "TXT",
+        Rejected(ParseError::OutOfRange(Field::Total)),
+        "GNTXT,00,01,02,hello",
+    ),
+    ex("ALR", Valid, ALR),
+    ex("ALR", Absent("time"), "GPALR,,015,A,V,Depth alarm"),
+    ex("ALR", Absent("alarm"), "GPALR,123045.00,,A,V,Depth alarm"),
+    ex(
+        "ALR",
+        Absent("condition"),
+        "GPALR,123045.00,015,,V,Depth alarm",
+    ),
+    ex(
+        "ALR",
+        Absent("acknowledge"),
+        "GPALR,123045.00,015,A,,Depth alarm",
+    ),
+    ex("ALR", Absent("text"), "GPALR,123045.00,015,A,V,"),
+    ex(
+        "ALR",
+        Rejected(ParseError::InvalidIndicator(Field::Condition)),
+        "GPALR,123045.00,015,X,V,Depth alarm",
+    ),
+    ex("ACK", Valid, ACK),
+    ex("ACK", Absent("alarm"), "GPACK,"),
+    ex("VDM", Valid, VDM),
+    ex(
+        "VDM",
+        Absent("sequence"),
+        "AIVDM,1,1,,A,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex(
+        "VDM",
+        Absent("channel"),
+        "AIVDM,1,1,,,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex(
+        "VDM",
+        Rejected(ParseError::InvalidIndicator(Field::Channel)),
+        "AIVDM,1,1,,C,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex("VDO", Valid, VDO),
+    ex("VDO", Absent("sequence"), VDO),
+    ex(
+        "VDO",
+        Absent("channel"),
+        "AIVDO,1,1,,,15MwkT1P37G?fl0EJbR0OwT0@MS,0",
+    ),
+    ex(
+        "VDO",
+        Rejected(ParseError::OutOfRange(Field::FillBits)),
+        "AIVDO,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,6",
+    ),
+    ex(
+        "ACK",
+        Rejected(ParseError::OutOfRange(Field::Alarm)),
+        "GPACK,1000",
+    ),
     ex("RMC", Valid, RMC),
     ex(
         "RMC",
@@ -2098,6 +2376,242 @@ static CORPUS: &[Example] = &[
         Rejected(ParseError::OutOfRange(Field::Depth)),
         "SDDBS,,f,-1.0,M,,F",
     ),
+    ex("APB", Valid, APB),
+    ex(
+        "APB",
+        Absent("cross_track"),
+        "ECAPB,A,A,,,N,V,V,087.5,T,MARK1,090.0,T,092.0,T",
+    ),
+    ex(
+        "APB",
+        Absent("arrival_circle"),
+        "ECAPB,A,A,0.25,L,N,,V,087.5,T,MARK1,090.0,T,092.0,T",
+    ),
+    ex(
+        "APB",
+        Absent("perpendicular"),
+        "ECAPB,A,A,0.25,L,N,V,,087.5,T,MARK1,090.0,T,092.0,T",
+    ),
+    ex(
+        "APB",
+        Absent("bearing_origin"),
+        "ECAPB,A,A,0.25,L,N,V,V,,T,MARK1,090.0,T,092.0,T",
+    ),
+    ex(
+        "APB",
+        Absent("destination"),
+        "ECAPB,A,A,0.25,L,N,V,V,087.5,T,,090.0,T,092.0,T",
+    ),
+    ex(
+        "APB",
+        Absent("bearing_destination"),
+        "ECAPB,A,A,0.25,L,N,V,V,087.5,T,MARK1,,T,092.0,T",
+    ),
+    ex(
+        "APB",
+        Absent("heading_to_steer"),
+        "ECAPB,A,A,0.25,L,N,V,V,087.5,T,MARK1,090.0,T,,T",
+    ),
+    ex(
+        "APB",
+        Rejected(ParseError::InvalidUnit(Field::CrossTrack)),
+        "ECAPB,A,A,0.25,L,K,V,V,087.5,T,MARK1,090.0,T,092.0,T",
+    ),
+    ex("BOD", Valid, BOD),
+    ex(
+        "BOD",
+        Absent("bearing_true"),
+        "ECBOD,,T,092.5,M,MARK2,MARK1",
+    ),
+    ex(
+        "BOD",
+        Absent("bearing_magnetic"),
+        "ECBOD,085.0,T,,M,MARK2,MARK1",
+    ),
+    ex("BOD", Absent("destination"), "ECBOD,085.0,T,092.5,M,,MARK1"),
+    ex("BOD", Absent("origin"), "ECBOD,085.0,T,092.5,M,MARK2,"),
+    ex(
+        "BOD",
+        Rejected(ParseError::OutOfRange(Field::Bearing)),
+        "ECBOD,400.0,T,092.5,M,MARK2,MARK1",
+    ),
+    ex("BWC", Valid, BWC),
+    ex(
+        "BWC",
+        Absent("time"),
+        "GPBWC,,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWC",
+        Absent("position"),
+        "GPBWC,123519,,,,,045.0,T,052.0,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWC",
+        Absent("bearing_true"),
+        "GPBWC,123519,4807.04,N,12217.34,W,,T,052.0,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWC",
+        Absent("bearing_magnetic"),
+        "GPBWC,123519,4807.04,N,12217.34,W,045.0,T,,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWC",
+        Absent("distance"),
+        "GPBWC,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,,N,MARK3,A",
+    ),
+    ex(
+        "BWC",
+        Absent("waypoint"),
+        "GPBWC,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,,A",
+    ),
+    ex(
+        "BWC",
+        Absent("mode"),
+        "GPBWC,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,MARK3,",
+    ),
+    ex(
+        "BWC",
+        Rejected(ParseError::OutOfRange(Field::Distance)),
+        "GPBWC,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,-1.0,N,MARK3,A",
+    ),
+    ex("BWR", Valid, BWR),
+    ex(
+        "BWR",
+        Absent("time"),
+        "GPBWR,,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWR",
+        Absent("position"),
+        "GPBWR,123519,,,,,045.0,T,052.0,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWR",
+        Absent("bearing_true"),
+        "GPBWR,123519,4807.04,N,12217.34,W,,T,052.0,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWR",
+        Absent("bearing_magnetic"),
+        "GPBWR,123519,4807.04,N,12217.34,W,045.0,T,,M,12.5,N,MARK3,A",
+    ),
+    ex(
+        "BWR",
+        Absent("distance"),
+        "GPBWR,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,,N,MARK3,A",
+    ),
+    ex(
+        "BWR",
+        Absent("waypoint"),
+        "GPBWR,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,,A",
+    ),
+    ex(
+        "BWR",
+        Absent("mode"),
+        "GPBWR,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,12.5,N,MARK3,",
+    ),
+    ex(
+        "BWR",
+        Rejected(ParseError::OutOfRange(Field::Distance)),
+        "GPBWR,123519,4807.04,N,12217.34,W,045.0,T,052.0,M,-1.0,N,MARK3,A",
+    ),
+    ex("RMB", Valid, RMB),
+    ex(
+        "RMB",
+        Absent("cross_track"),
+        "GPRMB,A,,,MARK1,MARK2,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("origin"),
+        "GPRMB,A,0.30,R,,MARK2,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("destination"),
+        "GPRMB,A,0.30,R,MARK1,,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("position"),
+        "GPRMB,A,0.30,R,MARK1,MARK2,,,,,2.5,075.0,3.2,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("range"),
+        "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,,075.0,3.2,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("bearing"),
+        "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,2.5,,3.2,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("closing_velocity"),
+        "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,2.5,075.0,,V,A",
+    ),
+    ex(
+        "RMB",
+        Absent("arrival"),
+        "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,2.5,075.0,3.2,,A",
+    ),
+    ex(
+        "RMB",
+        Absent("mode"),
+        "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,2.5,075.0,3.2,V,",
+    ),
+    ex(
+        "RMB",
+        Rejected(ParseError::InvalidNumber(Field::ClosingVelocity)),
+        "GPRMB,A,0.30,R,MARK1,MARK2,4807.04,N,12217.34,W,2.5,075.0,x,V,A",
+    ),
+    ex("WPL", Valid, WPL),
+    ex("WPL", Absent("position"), "ECWPL,,,,,MARK1"),
+    ex("WPL", Absent("name"), "ECWPL,4807.04,N,12217.34,W,"),
+    ex(
+        "WPL",
+        Rejected(ParseError::InvalidHemisphere(Field::Latitude)),
+        "ECWPL,4807.04,X,12217.34,W,MARK1",
+    ),
+    ex("XTE", Valid, XTE),
+    ex("XTE", Absent("cross_track"), "GPXTE,A,A,,,N,A"),
+    ex("XTE", Absent("mode"), "GPXTE,A,A,0.15,L,N,"),
+    ex(
+        "XTE",
+        Rejected(ParseError::InvalidIndicator(Field::Steer)),
+        "GPXTE,A,A,0.15,X,N,A",
+    ),
+    ex("WCV", Valid, WCV),
+    ex("WCV", Absent("closing_velocity"), "GPWCV,,N,MARK2,A"),
+    ex("WCV", Absent("waypoint"), "GPWCV,4.2,N,,A"),
+    ex("WCV", Absent("mode"), "GPWCV,4.2,N,MARK2,"),
+    ex(
+        "WCV",
+        Rejected(ParseError::InvalidUnit(Field::ClosingVelocity)),
+        "GPWCV,4.2,K,MARK2,A",
+    ),
+    ex("ZTG", Valid, ZTG),
+    ex("ZTG", Absent("time"), "GPZTG,,014530,MARK2"),
+    ex("ZTG", Absent("time_remaining"), "GPZTG,123519,,MARK2"),
+    ex("ZTG", Absent("destination"), "GPZTG,123519,014530,"),
+    ex(
+        "ZTG",
+        Rejected(ParseError::InvalidDuration),
+        "GPZTG,123519,016030,MARK2",
+    ),
+    ex("AAM", Valid, AAM),
+    ex("AAM", Absent("arrival_circle"), "GPAAM,,V,0.05,N,MARK1"),
+    ex("AAM", Absent("perpendicular"), "GPAAM,V,,0.05,N,MARK1"),
+    ex("AAM", Absent("radius"), "GPAAM,V,V,,N,MARK1"),
+    ex("AAM", Absent("waypoint"), "GPAAM,V,V,0.05,N,"),
+    ex(
+        "AAM",
+        Rejected(ParseError::InvalidUnit(Field::Radius)),
+        "GPAAM,V,V,0.05,K,MARK1",
+    ),
     ex("THS", Valid, THS),
     ex("THS", Absent("heading"), "GPTHS,,A"),
     ex(
@@ -2200,6 +2714,46 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Osd(o), "speed_reference") => o.speed_reference.is_none(),
         (Sentence::Osd(o), "set") => o.set.is_none(),
         (Sentence::Osd(o), "drift") => o.drift.is_none(),
+        (Sentence::Apb(a), "cross_track") => valid(&a.status).cross_track.is_none(),
+        (Sentence::Apb(a), "arrival_circle") => valid(&a.status).arrival_circle_entered.is_none(),
+        (Sentence::Apb(a), "perpendicular") => valid(&a.status).perpendicular_passed.is_none(),
+        (Sentence::Apb(a), "bearing_origin") => {
+            valid(&a.status).bearing_origin_to_destination.is_none()
+        }
+        (Sentence::Apb(a), "destination") => valid(&a.status).destination.is_none(),
+        (Sentence::Apb(a), "bearing_destination") => {
+            valid(&a.status).bearing_to_destination.is_none()
+        }
+        (Sentence::Apb(a), "heading_to_steer") => valid(&a.status).heading_to_steer.is_none(),
+        (Sentence::Bod(b), "bearing_true") => b.bearing_true.is_none(),
+        (Sentence::Bod(b), "bearing_magnetic") => b.bearing_magnetic.is_none(),
+        (Sentence::Bod(b), "destination") => b.destination.is_none(),
+        (Sentence::Bod(b), "origin") => b.origin.is_none(),
+        (Sentence::Bwc(b), case) => waypoint_bearing_absent(valid(&b.status), case),
+        (Sentence::Bwr(b), case) => waypoint_bearing_absent(valid(&b.status), case),
+        (Sentence::Rmb(r), "cross_track") => valid(&r.status).cross_track.is_none(),
+        (Sentence::Rmb(r), "origin") => valid(&r.status).origin.is_none(),
+        (Sentence::Rmb(r), "destination") => valid(&r.status).destination.is_none(),
+        (Sentence::Rmb(r), "position") => valid(&r.status).destination_position.is_none(),
+        (Sentence::Rmb(r), "range") => valid(&r.status).range.is_none(),
+        (Sentence::Rmb(r), "bearing") => valid(&r.status).bearing.is_none(),
+        (Sentence::Rmb(r), "closing_velocity") => valid(&r.status).closing_velocity.is_none(),
+        (Sentence::Rmb(r), "arrival") => valid(&r.status).arrival.is_none(),
+        (Sentence::Rmb(r), "mode") => valid(&r.status).mode.is_none(),
+        (Sentence::Wpl(w), "position") => w.position.is_none(),
+        (Sentence::Wpl(w), "name") => w.name.is_none(),
+        (Sentence::Xte(x), "cross_track") => valid(&x.status).cross_track.is_none(),
+        (Sentence::Xte(x), "mode") => valid(&x.status).mode.is_none(),
+        (Sentence::Wcv(w), "closing_velocity") => valid(&w.status).closing_velocity.is_none(),
+        (Sentence::Wcv(w), "waypoint") => valid(&w.status).waypoint.is_none(),
+        (Sentence::Wcv(w), "mode") => valid(&w.status).mode.is_none(),
+        (Sentence::Ztg(z), "time") => z.time.is_none(),
+        (Sentence::Ztg(z), "time_remaining") => z.time_remaining.is_none(),
+        (Sentence::Ztg(z), "destination") => z.destination.is_none(),
+        (Sentence::Aam(a), "arrival_circle") => a.arrival_circle_entered.is_none(),
+        (Sentence::Aam(a), "perpendicular") => a.perpendicular_passed.is_none(),
+        (Sentence::Aam(a), "radius") => a.radius.is_none(),
+        (Sentence::Aam(a), "waypoint") => a.waypoint.is_none(),
         (Sentence::Mda(m), "pressure") => m.pressure.is_none(),
         (Sentence::Mda(m), "air_temperature") => m.air_temperature.is_none(),
         (Sentence::Mda(m), "water_temperature") => m.water_temperature.is_none(),
@@ -2211,6 +2765,55 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Mta(m), "temperature") => m.temperature.is_none(),
         (Sentence::Vwt(v), "angle") => v.angle.is_none(),
         (Sentence::Vwt(v), "speed") => v.speed.is_none(),
+        (Sentence::Bww(b), "bearing_true") => b.bearing_true.is_none(),
+        (Sentence::Bww(b), "bearing_magnetic") => b.bearing_magnetic.is_none(),
+        (Sentence::Bww(b), "destination") => b.destination.is_none(),
+        (Sentence::Bww(b), "origin") => b.origin.is_none(),
+        (Sentence::Wnc(w), "distance") => w.distance.is_none(),
+        (Sentence::Wnc(w), "destination") => w.destination.is_none(),
+        (Sentence::Wnc(w), "origin") => w.origin.is_none(),
+        (Sentence::Vdr(v), "set_true") => v.set_true.is_none(),
+        (Sentence::Vdr(v), "set_magnetic") => v.set_magnetic.is_none(),
+        (Sentence::Vdr(v), "drift") => v.drift.is_none(),
+        (Sentence::Gsv(g), "satellites_in_view") => g.satellites_in_view.is_none(),
+        (Sentence::Gsv(g), "satellite_id") => g.satellites.first().is_some_and(|s| s.id.is_none()),
+        (Sentence::Gsv(g), "elevation") => {
+            g.satellites.first().is_some_and(|s| s.elevation.is_none())
+        }
+        (Sentence::Gsv(g), "azimuth") => g.satellites.first().is_some_and(|s| s.azimuth.is_none()),
+        (Sentence::Gsv(g), "snr") => g.satellites.first().is_some_and(|s| s.snr_db.is_none()),
+        (Sentence::Gsv(g), "signal_id") => g.signal_id.is_none(),
+        (Sentence::Rte(r), "mode") => r.mode.is_none(),
+        (Sentence::Rte(r), "route_id") => r.route_id.is_none(),
+        (Sentence::Txt(t), "text_id") => t.text_id.is_none(),
+        (Sentence::Txt(t), "text") => t.text.is_none(),
+        (Sentence::Vdm(v), "sequence") => v.sequence.is_none(),
+        (Sentence::Vdm(v), "channel") => v.channel.is_none(),
+        (Sentence::Alr(a), "time") => a.time.is_none(),
+        (Sentence::Alr(a), "alarm") => a.alarm.is_none(),
+        (Sentence::Alr(a), "condition") => a.threshold_exceeded.is_none(),
+        (Sentence::Alr(a), "acknowledge") => a.acknowledged.is_none(),
+        (Sentence::Alr(a), "text") => a.text.is_none(),
+        (Sentence::Ack(a), "alarm") => a.alarm.is_none(),
+        (Sentence::Pgrme(p), "horizontal") => p.horizontal.is_none(),
+        (Sentence::Pgrme(p), "vertical") => p.vertical.is_none(),
+        (Sentence::Pgrme(p), "spherical") => p.spherical.is_none(),
+        (Sentence::Pgrmz(p), "altitude") => p.altitude.is_none(),
+        (Sentence::Pgrmz(p), "fix") => p.fix.is_none(),
+        (Sentence::Pashr(p), "time") => p.time.is_none(),
+        (Sentence::Pashr(p), "heading") => p.heading.is_none(),
+        (Sentence::Pashr(p), "roll") => p.roll.is_none(),
+        (Sentence::Pashr(p), "pitch") => p.pitch.is_none(),
+        (Sentence::Pashr(p), "heave") => p.heave.is_none(),
+        (Sentence::Pashr(p), "roll_accuracy") => p.roll_accuracy.is_none(),
+        (Sentence::Pashr(p), "pitch_accuracy") => p.pitch_accuracy.is_none(),
+        (Sentence::Pashr(p), "heading_accuracy") => p.heading_accuracy.is_none(),
+        (Sentence::Pashr(p), "aiding") => p.aiding.is_none(),
+        (Sentence::Pashr(p), "imu") => p.imu.is_none(),
+        (Sentence::Xdr(x), "type") => x.groups.first().is_some_and(|g| g.kind.is_none()),
+        (Sentence::Xdr(x), "value") => x.groups.first().is_some_and(|g| g.value.is_none()),
+        (Sentence::Xdr(x), "unit") => x.groups.first().is_some_and(|g| g.unit.is_none()),
+        (Sentence::Xdr(x), "name") => x.groups.first().is_some_and(|g| g.name.is_none()),
         _ => panic!(
             "no absent-field check for {} / {case}",
             sentence.sentence_type()
@@ -2221,7 +2824,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 29,
+        SUPPORTED.len() >= 51,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -5119,6 +5722,896 @@ fn osd_ranges() {
     }
 }
 
+// --- SPEC-0013 (group 6: APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM) -----------------------
+
+/// The values of a sentence that must not be void.
+fn valid<T>(status: &Validity<T>) -> &T {
+    match status {
+        Validity::Valid(data) => data,
+        Validity::Void => panic!("expected a valid sentence, got void"),
+    }
+}
+
+fn waypoint_bearing_absent(data: &WaypointBearingData, case: &str) -> bool {
+    match case {
+        "time" => data.time.is_none(),
+        "position" => data.position.is_none(),
+        "bearing_true" => data.bearing_true.is_none(),
+        "bearing_magnetic" => data.bearing_magnetic.is_none(),
+        "distance" => data.distance.is_none(),
+        "waypoint" => data.waypoint.is_none(),
+        "mode" => data.mode.is_none(),
+        other => panic!("no absent-field check for BWC / {other}"),
+    }
+}
+
+fn apb(body: &str) -> Apb {
+    match parse_body(body) {
+        Ok(Sentence::Apb(a)) => a,
+        other => panic!("expected an APB from {body}, got {other:?}"),
+    }
+}
+
+fn bod(body: &str) -> Bod {
+    match parse_body(body) {
+        Ok(Sentence::Bod(b)) => b,
+        other => panic!("expected a BOD from {body}, got {other:?}"),
+    }
+}
+
+fn bwc(body: &str) -> Bwc {
+    match parse_body(body) {
+        Ok(Sentence::Bwc(b)) => b,
+        other => panic!("expected a BWC from {body}, got {other:?}"),
+    }
+}
+
+fn bwr(body: &str) -> Bwr {
+    match parse_body(body) {
+        Ok(Sentence::Bwr(b)) => b,
+        other => panic!("expected a BWR from {body}, got {other:?}"),
+    }
+}
+
+fn rmb(body: &str) -> Rmb {
+    match parse_body(body) {
+        Ok(Sentence::Rmb(r)) => r,
+        other => panic!("expected an RMB from {body}, got {other:?}"),
+    }
+}
+
+fn wpl(body: &str) -> Wpl {
+    match parse_body(body) {
+        Ok(Sentence::Wpl(w)) => w,
+        other => panic!("expected a WPL from {body}, got {other:?}"),
+    }
+}
+
+fn xte(body: &str) -> Xte {
+    match parse_body(body) {
+        Ok(Sentence::Xte(x)) => x,
+        other => panic!("expected an XTE from {body}, got {other:?}"),
+    }
+}
+
+fn wcv(body: &str) -> Wcv {
+    match parse_body(body) {
+        Ok(Sentence::Wcv(w)) => w,
+        other => panic!("expected a WCV from {body}, got {other:?}"),
+    }
+}
+
+fn ztg(body: &str) -> Ztg {
+    match parse_body(body) {
+        Ok(Sentence::Ztg(z)) => z,
+        other => panic!("expected a ZTG from {body}, got {other:?}"),
+    }
+}
+
+fn aam(body: &str) -> Aam {
+    match parse_body(body) {
+        Ok(Sentence::Aam(a)) => a,
+        other => panic!("expected an AAM from {body}, got {other:?}"),
+    }
+}
+
+fn id(text: &str) -> Option<WaypointId> {
+    Some(WaypointId(text.to_string()))
+}
+
+fn assert_bearing(actual: Option<Bearing>, degrees: f64, reference: BearingReference, what: &str) {
+    let bearing = actual.unwrap_or_else(|| panic!("{what} is absent"));
+    assert_eq!(bearing.reference, reference, "{what} reference");
+    assert_angle_deg(Some(bearing.angle), degrees, what);
+}
+
+const NM: f64 = 1852.0;
+
+// Criterion 1: waypoint IDs.
+#[test]
+fn waypoint_ids() {
+    assert_eq!(wpl(WPL).name, id("MARK1"));
+    assert_eq!(
+        wpl(WPL).name.as_ref().map(WaypointId::as_str),
+        Some("MARK1")
+    );
+    assert_eq!(wpl(&body("ECWPL", &WPL_FIELDS, &[(4, "")])).name, None);
+    // Kept as the sender wrote it: spaces, lower case and punctuation are not touched.
+    for name in [
+        "a b",
+        "mark-1",
+        "X",
+        "0123456789012345678901234567890123456789",
+    ] {
+        assert_eq!(
+            wpl(&body("ECWPL", &WPL_FIELDS, &[(4, name)])).name,
+            id(name),
+            "{name:?}"
+        );
+    }
+    // A control character is rejected, with the field of the ID, in every sentence that has one.
+    let bad = Err(ParseError::InvalidWaypointId(Field::WaypointId));
+    assert_eq!(
+        parse_body(&body("ECWPL", &WPL_FIELDS, &[(4, "A\u{1}B")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("ECAPB", &APB_FIELDS, &[(9, "\u{7f}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPRMB", &RMB_FIELDS, &[(4, "\u{1f}")])),
+        bad
+    );
+    assert_eq!(parse_body(&body("GPZTG", &ZTG_FIELDS, &[(2, "\t")])), bad);
+    // The other sentences that carry an ID reject the same way, in each field that holds one.
+    assert_eq!(
+        parse_body(&body("ECBOD", &BOD_FIELDS, &[(4, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("ECBOD", &BOD_FIELDS, &[(5, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPBWC", &BWC_FIELDS, &[(11, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPBWR", &BWC_FIELDS, &[(11, "\u{1}")])),
+        bad
+    );
+    assert_eq!(
+        parse_body(&body("GPRMB", &RMB_FIELDS, &[(3, "\u{1}")])),
+        bad
+    );
+}
+
+// Criterion 2: bearings and their references.
+#[test]
+fn bearing_references() {
+    let a = apb(APB);
+    let d = valid(&a.status);
+    assert_bearing(
+        d.bearing_origin_to_destination,
+        87.5,
+        BearingReference::True,
+        "origin to destination",
+    );
+    // A magnetic bearing stays magnetic: nothing is converted.
+    let a = apb(&body(
+        "ECAPB",
+        &APB_FIELDS,
+        &[(8, "M"), (11, "M"), (13, "M")],
+    ));
+    let d = valid(&a.status);
+    assert_bearing(
+        d.bearing_origin_to_destination,
+        87.5,
+        BearingReference::Magnetic,
+        "origin to destination",
+    );
+    assert_bearing(
+        d.bearing_to_destination,
+        90.0,
+        BearingReference::Magnetic,
+        "to destination",
+    );
+    assert_bearing(
+        d.heading_to_steer,
+        92.0,
+        BearingReference::Magnetic,
+        "heading to steer",
+    );
+    // A letter that is not T or M, or none next to a value, is an invalid indicator; none next to
+    // no value is fine.
+    for index in [8, 11, 13] {
+        for bad in ["X", "", "TT"] {
+            assert_eq!(
+                parse_body(&body("ECAPB", &APB_FIELDS, &[(index, bad)])),
+                Err(ParseError::InvalidIndicator(Field::BearingReference)),
+                "field {index} {bad:?}"
+            );
+        }
+    }
+    assert!(parse_body(&body("ECAPB", &APB_FIELDS, &[(7, ""), (8, "")])).is_ok());
+    // The angle rule: 360 is north, above it is out of range.
+    let a = apb(&body("ECAPB", &APB_FIELDS, &[(7, "360.0")]));
+    assert_bearing(
+        valid(&a.status).bearing_origin_to_destination,
+        0.0,
+        BearingReference::True,
+        "360",
+    );
+    assert_eq!(
+        parse_body(&body("ECAPB", &APB_FIELDS, &[(7, "360.1")])),
+        Err(ParseError::OutOfRange(Field::Bearing))
+    );
+    assert_eq!(
+        parse_body(&body("ECAPB", &APB_FIELDS, &[(7, "-1.0")])),
+        Err(ParseError::OutOfRange(Field::Bearing))
+    );
+    assert_eq!(
+        parse_body(&body("ECAPB", &APB_FIELDS, &[(7, "x")])),
+        Err(ParseError::InvalidNumber(Field::Bearing))
+    );
+    // BOD and BWC fix their letters: T then M.
+    for (address, fields, true_letter, magnetic_letter) in [
+        ("ECBOD", BOD_FIELDS.to_vec(), 1, 3),
+        ("GPBWC", BWC_FIELDS.to_vec(), 6, 8),
+        ("GPBWR", BWC_FIELDS.to_vec(), 6, 8),
+    ] {
+        for (index, bad) in [
+            (true_letter, "M"),
+            (true_letter, ""),
+            (magnetic_letter, "T"),
+            (magnetic_letter, ""),
+        ] {
+            assert_eq!(
+                parse_body(&body(address, &fields, &[(index, bad)])),
+                Err(ParseError::InvalidUnit(Field::Bearing)),
+                "{address} field {index} {bad:?}"
+            );
+        }
+    }
+}
+
+// Criterion 3: distances in nautical miles.
+#[test]
+fn nautical_mile_distances() {
+    let b = bwc(BWC);
+    assert_close(
+        valid(&b.status).distance.expect("distance"),
+        12.5 * NM,
+        1e-9,
+        "BWC distance",
+    );
+    assert_eq!(
+        parse_body(&body("GPBWC", &BWC_FIELDS, &[(9, "-1.0")])),
+        Err(ParseError::OutOfRange(Field::Distance))
+    );
+    for bad in ["K", "M", ""] {
+        assert_eq!(
+            parse_body(&body("GPBWC", &BWC_FIELDS, &[(10, bad)])),
+            Err(ParseError::InvalidUnit(Field::Distance)),
+            "{bad:?}"
+        );
+    }
+    // An empty letter next to an empty distance is fine.
+    assert!(parse_body(&body("GPBWC", &BWC_FIELDS, &[(9, ""), (10, "")])).is_ok());
+    // The range of an RMB, the radius of an AAM and the cross-track error follow the same rule.
+    let r = rmb(RMB);
+    assert_close(
+        valid(&r.status).range.expect("range"),
+        2.5 * NM,
+        1e-9,
+        "RMB range",
+    );
+    assert_eq!(
+        parse_body(&body("GPRMB", &RMB_FIELDS, &[(9, "-0.1")])),
+        Err(ParseError::OutOfRange(Field::Range))
+    );
+    assert_close(
+        aam(AAM).radius.expect("radius"),
+        0.05 * NM,
+        1e-9,
+        "AAM radius",
+    );
+    assert_eq!(
+        parse_body(&body("GPAAM", &AAM_FIELDS, &[(2, "-0.05")])),
+        Err(ParseError::OutOfRange(Field::Radius))
+    );
+    assert_eq!(
+        parse_body(&body("GPAAM", &AAM_FIELDS, &[(3, "")])),
+        Err(ParseError::InvalidUnit(Field::Radius))
+    );
+}
+
+// Criterion 4: cross-track error and the way to steer.
+#[test]
+fn cross_track_and_steer() {
+    let x = xte(XTE);
+    let cross = valid(&x.status).cross_track.expect("cross-track");
+    assert_close(cross.distance, 0.15 * NM, 1e-9, "distance");
+    assert_eq!(cross.steer, Some(Steer::Left));
+    let x = xte(&body("GPXTE", &XTE_FIELDS, &[(3, "R")]));
+    assert_eq!(
+        valid(&x.status).cross_track.expect("cross-track").steer,
+        Some(Steer::Right)
+    );
+    // A magnitude without a side is a magnitude and no side.
+    let x = xte(&body("GPXTE", &XTE_FIELDS, &[(3, "")]));
+    let cross = valid(&x.status).cross_track.expect("cross-track");
+    assert_close(cross.distance, 0.15 * NM, 1e-9, "distance");
+    assert_eq!(cross.steer, None);
+    // A side without a magnitude is no cross-track error.
+    let x = xte(&body("GPXTE", &XTE_FIELDS, &[(2, "")]));
+    assert_eq!(valid(&x.status).cross_track, None);
+    // A letter that is not L or R is an error, whether or not there is a magnitude.
+    for edits in [vec![(3, "X")], vec![(2, ""), (3, "X")], vec![(3, "l")]] {
+        assert_eq!(
+            parse_body(&body("GPXTE", &XTE_FIELDS, &edits)),
+            Err(ParseError::InvalidIndicator(Field::Steer)),
+            "{edits:?}"
+        );
+    }
+    // A negative magnitude is out of range; the unit is nautical miles.
+    assert_eq!(
+        parse_body(&body("GPXTE", &XTE_FIELDS, &[(2, "-0.15")])),
+        Err(ParseError::OutOfRange(Field::CrossTrack))
+    );
+    assert_eq!(
+        parse_body(&body("GPXTE", &XTE_FIELDS, &[(4, "K")])),
+        Err(ParseError::InvalidUnit(Field::CrossTrack))
+    );
+    assert_eq!(
+        parse_body(&body("GPXTE", &XTE_FIELDS, &[(4, "")])),
+        Err(ParseError::InvalidUnit(Field::CrossTrack))
+    );
+    // The same in an RMB (fields 1 and 2) and an APB (fields 2, 3 and 4).
+    let r = rmb(RMB);
+    let cross = valid(&r.status).cross_track.expect("RMB cross-track");
+    assert_close(cross.distance, 0.30 * NM, 1e-9, "RMB distance");
+    assert_eq!(cross.steer, Some(Steer::Right));
+    let a = apb(APB);
+    let cross = valid(&a.status).cross_track.expect("APB cross-track");
+    assert_close(cross.distance, 0.25 * NM, 1e-9, "APB distance");
+    assert_eq!(cross.steer, Some(Steer::Left));
+}
+
+// Criterion 5: arrival flags.
+#[test]
+fn arrival_flags() {
+    let a = aam(AAM);
+    assert_eq!(a.arrival_circle_entered, Some(false));
+    assert_eq!(a.perpendicular_passed, Some(false));
+    let a = aam(&body("GPAAM", &AAM_FIELDS, &[(0, "A"), (1, "")]));
+    assert_eq!(a.arrival_circle_entered, Some(true));
+    assert_eq!(a.perpendicular_passed, None);
+    for (address, fields, index) in [
+        ("GPAAM", AAM_FIELDS.to_vec(), 0),
+        ("GPAAM", AAM_FIELDS.to_vec(), 1),
+        ("ECAPB", APB_FIELDS.to_vec(), 5),
+        ("ECAPB", APB_FIELDS.to_vec(), 6),
+        ("GPRMB", RMB_FIELDS.to_vec(), 12),
+    ] {
+        for bad in ["X", "a", "AV"] {
+            assert_eq!(
+                parse_body(&body(address, &fields, &[(index, bad)])),
+                Err(ParseError::InvalidIndicator(Field::Arrival)),
+                "{address} field {index} {bad:?}"
+            );
+        }
+    }
+}
+
+// Criterion 6: the mode indicator voids a sentence that does not say the position is live.
+#[test]
+fn navigation_modes_void_or_keep() {
+    type Mode = fn(&Sentence) -> Option<Option<PositionMode>>;
+    // `None` is void, `Some(mode)` is a valid sentence with that mode.
+    fn of<T>(
+        status: &Validity<T>,
+        mode: fn(&T) -> Option<PositionMode>,
+    ) -> Option<Option<PositionMode>> {
+        match status {
+            Validity::Valid(data) => Some(mode(data)),
+            Validity::Void => None,
+        }
+    }
+    let cases: Vec<(&str, Vec<&str>, usize, Mode)> = vec![
+        ("GPBWC", BWC_FIELDS.to_vec(), 12, |s| match s {
+            Sentence::Bwc(b) => of(&b.status, |d| d.mode),
+            other => panic!("{other:?}"),
+        }),
+        ("GPBWR", BWC_FIELDS.to_vec(), 12, |s| match s {
+            Sentence::Bwr(b) => of(&b.status, |d| d.mode),
+            other => panic!("{other:?}"),
+        }),
+        ("GPRMB", RMB_FIELDS.to_vec(), 13, |s| match s {
+            Sentence::Rmb(r) => of(&r.status, |d| d.mode),
+            other => panic!("{other:?}"),
+        }),
+        ("GPXTE", XTE_FIELDS.to_vec(), 5, |s| match s {
+            Sentence::Xte(x) => of(&x.status, |d| d.mode),
+            other => panic!("{other:?}"),
+        }),
+        ("GPWCV", WCV_FIELDS.to_vec(), 3, |s| match s {
+            Sentence::Wcv(w) => of(&w.status, |d| d.mode),
+            other => panic!("{other:?}"),
+        }),
+    ];
+    for (address, fields, index, mode) in cases {
+        let decode = |edits: &[(usize, &str)]| {
+            mode(
+                &parse_body(&body(address, &fields, edits))
+                    .unwrap_or_else(|e| panic!("{address} {edits:?}: {e:?}")),
+            )
+        };
+        for (letter, expected) in [
+            ("A", PositionMode::Autonomous),
+            ("D", PositionMode::Differential),
+            ("F", PositionMode::RtkFloat),
+            ("P", PositionMode::Precise),
+            ("R", PositionMode::RtkInteger),
+        ] {
+            assert_eq!(
+                decode(&[(index, letter)]),
+                Some(Some(expected)),
+                "{address} {letter}"
+            );
+        }
+        // Empty: valid, no mode.
+        assert_eq!(decode(&[(index, "")]), Some(None), "{address} empty");
+        // Not a live mode: void.
+        for letter in ["N", "E", "M", "S", "X", "AA"] {
+            assert_eq!(decode(&[(index, letter)]), None, "{address} {letter}");
+        }
+        // Missing (a sentence from before NMEA 2.3): valid, no mode.
+        let short = format!("{address},{}", fields[..index].join(","));
+        let sentence = parse_body(&short).unwrap_or_else(|e| panic!("{short}: {e:?}"));
+        assert_eq!(mode(&sentence), Some(None), "{address} without the field");
+    }
+}
+
+// Criterion 7: closing velocity.
+#[test]
+fn closing_velocity_may_be_negative() {
+    let knot = 1852.0 / 3600.0;
+    let r = rmb(RMB);
+    assert_close(
+        valid(&r.status).closing_velocity.expect("velocity"),
+        3.2 * knot,
+        1e-9,
+        "RMB velocity",
+    );
+    let r = rmb(&body("GPRMB", &RMB_FIELDS, &[(11, "-3.2")]));
+    assert_close(
+        valid(&r.status).closing_velocity.expect("velocity"),
+        -3.2 * knot,
+        1e-9,
+        "RMB moving away",
+    );
+    let w = wcv(&body("GPWCV", &WCV_FIELDS, &[(0, "-4.2")]));
+    assert_close(
+        valid(&w.status).closing_velocity.expect("velocity"),
+        -4.2 * knot,
+        1e-9,
+        "WCV moving away",
+    );
+    // No limit of its own (Decision 7), and no sign trickery on zero.
+    let w = wcv(&body("GPWCV", &WCV_FIELDS, &[(0, "99999.9")]));
+    assert!(valid(&w.status).closing_velocity.expect("velocity") > 40_000.0);
+    let w = wcv(&body("GPWCV", &WCV_FIELDS, &[(0, "-0.0")]));
+    let v = valid(&w.status).closing_velocity.expect("velocity");
+    assert!(v == 0.0 && v.is_sign_positive(), "negative zero is zero");
+    for bad in ["x", "1e3", "nan", "inf"] {
+        assert_eq!(
+            parse_body(&body("GPWCV", &WCV_FIELDS, &[(0, bad)])),
+            Err(ParseError::InvalidNumber(Field::ClosingVelocity)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        parse_body(&body("GPWCV", &WCV_FIELDS, &[(1, "K")])),
+        Err(ParseError::InvalidUnit(Field::ClosingVelocity))
+    );
+}
+
+// Criterion 8: APB.
+#[test]
+fn apb_example_and_voids() {
+    let a = apb(APB);
+    assert_eq!(a.talker.as_str(), "EC");
+    let d = valid(&a.status);
+    let cross = d.cross_track.expect("cross-track");
+    assert_close(cross.distance, 463.0, 1e-9, "distance");
+    assert_eq!(cross.steer, Some(Steer::Left));
+    assert_eq!(d.arrival_circle_entered, Some(false));
+    assert_eq!(d.perpendicular_passed, Some(false));
+    assert_bearing(
+        d.bearing_origin_to_destination,
+        87.5,
+        BearingReference::True,
+        "origin to destination",
+    );
+    assert_eq!(d.destination, id("MARK1"));
+    assert_bearing(
+        d.bearing_to_destination,
+        90.0,
+        BearingReference::True,
+        "to destination",
+    );
+    assert_bearing(
+        d.heading_to_steer,
+        92.0,
+        BearingReference::True,
+        "heading to steer",
+    );
+    // Field 1 must be `A`; field 2 `V` voids; field 2 empty or `A` does not.
+    for status in ["V", "", "X", "a"] {
+        assert_eq!(
+            apb(&body("ECAPB", &APB_FIELDS, &[(0, status)])).status,
+            Validity::Void,
+            "status {status:?}"
+        );
+    }
+    // Field 2 is live only when it is `A` or empty: `V` and anything else the standard does not
+    // define voids, as for field 1 (SPEC-0013 Decision 3).
+    for status in ["V", "X", "v", "a", "AA", "1"] {
+        assert_eq!(
+            apb(&body("ECAPB", &APB_FIELDS, &[(1, status)])).status,
+            Validity::Void,
+            "second status {status:?}"
+        );
+    }
+    for status in ["", "A"] {
+        assert!(
+            matches!(
+                apb(&body("ECAPB", &APB_FIELDS, &[(1, status)])).status,
+                Validity::Valid(_)
+            ),
+            "second status {status:?}"
+        );
+    }
+    // A void APB carries nothing, whatever its fields say, and its other fields are not read.
+    assert_eq!(
+        apb(&body("ECAPB", &APB_FIELDS, &[(0, "V"), (7, "999.9")])).status,
+        Validity::Void
+    );
+    // An APB has exactly 14 fields.
+    for count in [13, 15] {
+        let mut fields = APB_FIELDS.to_vec();
+        fields.resize(count, "");
+        assert_eq!(
+            parse_body(&format!("ECAPB,{}", fields.join(","))),
+            Err(ParseError::FieldCount { found: count })
+        );
+    }
+}
+
+// Criterion 9: BOD.
+#[test]
+fn bod_example_and_origin() {
+    let b = bod(BOD);
+    assert_eq!(b.talker.as_str(), "EC");
+    assert_angle_deg(b.bearing_true, 85.0, "true");
+    assert_angle_deg(b.bearing_magnetic, 92.5, "magnetic");
+    assert_eq!(b.destination, id("MARK2"));
+    assert_eq!(b.origin, id("MARK1"));
+    // A plain GOTO has no origin: five fields, or six with the last empty.
+    let five = bod("ECBOD,085.0,T,092.5,M,MARK2");
+    assert_eq!(five.destination, id("MARK2"));
+    assert_eq!(five.origin, None);
+    assert_eq!(bod(&body("ECBOD", &BOD_FIELDS, &[(5, "")])).origin, None);
+}
+
+// Criterion 10: BWC and BWR.
+#[test]
+fn bwc_and_bwr_examples() {
+    let b = bwc(BWC);
+    let d = valid(&b.status);
+    assert_eq!(
+        d.time,
+        Some(UtcTime {
+            hour: 12,
+            minute: 35,
+            second: 19.0
+        })
+    );
+    assert_position(d.position, 48.0 + 7.04 / 60.0, -(122.0 + 17.34 / 60.0));
+    assert_angle_deg(d.bearing_true, 45.0, "true");
+    assert_angle_deg(d.bearing_magnetic, 52.0, "magnetic");
+    assert_close(d.distance.expect("distance"), 23_150.0, 1e-9, "distance");
+    assert_eq!(d.waypoint, id("MARK3"));
+    assert_eq!(d.mode, Some(PositionMode::Autonomous));
+    // The same fields under BWR give a BWR, which is a different sentence.
+    let r = bwr(BWR);
+    assert_eq!(valid(&r.status), d);
+    assert_eq!(
+        parse_body(BWC).map(|s| s.sentence_type().to_string()),
+        Ok("BWC".into())
+    );
+    assert_eq!(
+        parse_body(BWR).map(|s| s.sentence_type().to_string()),
+        Ok("BWR".into())
+    );
+    // Twelve fields (no mode) are fine; a mode of `S` voids.
+    let twelve = bwc(&format!("GPBWC,{}", BWC_FIELDS[..12].join(",")));
+    assert_eq!(valid(&twelve.status).mode, None);
+    assert_eq!(
+        bwc(&body("GPBWC", &BWC_FIELDS, &[(12, "S")])).status,
+        Validity::Void
+    );
+    assert_eq!(
+        bwr(&body("GPBWR", &BWC_FIELDS, &[(12, "S")])).status,
+        Validity::Void
+    );
+    // Bad time, hemisphere and coordinates are rejected as in every sentence with a position.
+    assert_eq!(
+        parse_body(&body("GPBWC", &BWC_FIELDS, &[(0, "126019")])),
+        Err(ParseError::InvalidTime)
+    );
+    assert_eq!(
+        parse_body(&body("GPBWC", &BWC_FIELDS, &[(2, "X")])),
+        Err(ParseError::InvalidHemisphere(Field::Latitude))
+    );
+    assert_eq!(
+        parse_body(&body("GPBWR", &BWC_FIELDS, &[(4, "")])),
+        Err(ParseError::InvalidHemisphere(Field::Longitude))
+    );
+}
+
+// Criterion 11: RMB.
+#[test]
+fn rmb_example_and_voids() {
+    let r = rmb(RMB);
+    assert_eq!(r.talker.as_str(), "GP");
+    let d = valid(&r.status);
+    let cross = d.cross_track.expect("cross-track");
+    assert_close(cross.distance, 555.6, 1e-9, "distance");
+    assert_eq!(cross.steer, Some(Steer::Right));
+    assert_eq!(d.origin, id("MARK1"));
+    assert_eq!(d.destination, id("MARK2"));
+    assert_position(
+        d.destination_position,
+        48.0 + 7.04 / 60.0,
+        -(122.0 + 17.34 / 60.0),
+    );
+    assert_close(d.range.expect("range"), 4630.0, 1e-9, "range");
+    assert_angle_deg(d.bearing, 75.0, "bearing");
+    assert_close(
+        d.closing_velocity.expect("velocity"),
+        3.2 * 1852.0 / 3600.0,
+        1e-9,
+        "velocity",
+    );
+    assert_eq!(d.arrival, Some(false));
+    assert_eq!(d.mode, Some(PositionMode::Autonomous));
+    for status in ["V", "", "X"] {
+        assert_eq!(
+            rmb(&body("GPRMB", &RMB_FIELDS, &[(0, status)])).status,
+            Validity::Void,
+            "status {status:?}"
+        );
+    }
+    // No upper limit on the range (Decision 7).
+    let r = rmb(&body("GPRMB", &RMB_FIELDS, &[(9, "99999.9")]));
+    assert!(valid(&r.status).range.expect("range") > 1.8e8);
+    // Thirteen fields (no mode) decode.
+    let thirteen = rmb(&format!("GPRMB,{}", RMB_FIELDS[..13].join(",")));
+    assert_eq!(valid(&thirteen.status).mode, None);
+}
+
+// Criterion 12: WPL.
+#[test]
+fn wpl_example() {
+    let w = wpl(WPL);
+    assert_eq!(w.talker.as_str(), "EC");
+    assert_position(w.position, 48.0 + 7.04 / 60.0, -(122.0 + 17.34 / 60.0));
+    assert_eq!(w.name, id("MARK1"));
+    // No status: all fields empty still decodes, to nothing.
+    let empty = wpl("ECWPL,,,,,");
+    assert_eq!((empty.position, empty.name), (None, None));
+    assert_eq!(
+        parse_body(&body("ECWPL", &WPL_FIELDS, &[(1, "X")])),
+        Err(ParseError::InvalidHemisphere(Field::Latitude))
+    );
+    assert_eq!(
+        parse_body(&body("ECWPL", &WPL_FIELDS, &[(3, "")])),
+        Err(ParseError::InvalidHemisphere(Field::Longitude))
+    );
+}
+
+// Criterion 13: XTE.
+#[test]
+fn xte_example_and_void() {
+    let x = xte(XTE);
+    let d = valid(&x.status);
+    assert_close(
+        d.cross_track.expect("cross-track").distance,
+        277.8,
+        1e-9,
+        "distance",
+    );
+    assert_eq!(d.mode, Some(PositionMode::Autonomous));
+    assert_eq!(xte("GPXTE,V,V,,,N,S").status, Validity::Void);
+    assert_eq!(xte("GPXTE,V,A,0.15,L,N,A").status, Validity::Void);
+    assert_eq!(xte("GPXTE,A,V,0.15,L,N,A").status, Validity::Void);
+    for status in ["X", "v", "a", "AA", "1"] {
+        assert_eq!(
+            xte(&format!("GPXTE,A,{status},0.15,L,N,A")).status,
+            Validity::Void,
+            "second status {status:?}"
+        );
+    }
+    assert!(matches!(
+        xte("GPXTE,A,A,0.15,L,N,A").status,
+        Validity::Valid(_)
+    ));
+    assert!(matches!(
+        xte("GPXTE,A,,0.15,L,N,A").status,
+        Validity::Valid(_)
+    ));
+    // A mode that is not live voids, and five fields (no mode) decode.
+    assert_eq!(
+        xte(&body("GPXTE", &XTE_FIELDS, &[(5, "S")])).status,
+        Validity::Void
+    );
+    assert!(matches!(
+        xte("GPXTE,A,A,0.15,L,N").status,
+        Validity::Valid(_)
+    ));
+}
+
+// Criterion 17: a sentence with every field empty decodes, to nothing: absent, or void for the
+// sentences that carry a status.
+#[test]
+fn a_sentence_with_every_field_empty_decodes() {
+    for (address, fields) in [
+        ("ECAPB", 14),
+        ("ECBOD", 6),
+        ("ECBOD", 5),
+        ("GPBWC", 13),
+        ("GPBWC", 12),
+        ("GPBWR", 13),
+        ("GPBWR", 12),
+        ("GPRMB", 14),
+        ("GPRMB", 13),
+        ("ECWPL", 5),
+        ("GPXTE", 6),
+        ("GPXTE", 5),
+        ("GPWCV", 4),
+        ("GPWCV", 3),
+        ("GPZTG", 3),
+        ("GPAAM", 5),
+        ("IIBWW", 6),
+        ("GPWNC", 6),
+        ("IIVDR", 6),
+        ("GPR00", 1),
+        ("HCXDR", 4),
+        ("HCXDR", 8),
+        ("GPALR", 5),
+        ("GPACK", 1),
+    ] {
+        let empty = format!("{address},{}", vec![""; fields].join(","));
+        assert!(
+            parse_body(&empty).is_ok(),
+            "{address} with {fields} empty fields: {:?}",
+            parse_body(&empty)
+        );
+    }
+}
+
+// Criterion 14: WCV.
+#[test]
+fn wcv_example() {
+    let w = wcv(WCV);
+    let d = valid(&w.status);
+    assert_close(
+        d.closing_velocity.expect("velocity"),
+        4.2 * 1852.0 / 3600.0,
+        1e-9,
+        "velocity",
+    );
+    assert_eq!(d.waypoint, id("MARK2"));
+    assert_eq!(d.mode, Some(PositionMode::Autonomous));
+    // Three fields, or an empty mode: accepted (Decision 3).
+    let three = wcv("GPWCV,4.2,N,MARK2");
+    assert_eq!(valid(&three.status).mode, None);
+    let empty = wcv("GPWCV,4.2,N,MARK2,");
+    assert_eq!(valid(&empty.status).mode, None);
+    assert_eq!(
+        wcv(&body("GPWCV", &WCV_FIELDS, &[(3, "N")])).status,
+        Validity::Void
+    );
+}
+
+// Criterion 15: ZTG.
+#[test]
+fn ztg_example_and_limits() {
+    let z = ztg(ZTG);
+    assert_eq!(
+        z.time,
+        Some(UtcTime {
+            hour: 12,
+            minute: 35,
+            second: 19.0
+        })
+    );
+    assert_close(
+        z.time_remaining.expect("remaining"),
+        6330.0,
+        1e-9,
+        "remaining",
+    );
+    assert_eq!(z.destination, id("MARK2"));
+    let remaining = |text: &str| ztg(&body("GPZTG", &ZTG_FIELDS, &[(1, text)])).time_remaining;
+    assert_close(
+        remaining("014530.50").expect("fraction"),
+        6330.5,
+        1e-9,
+        "fraction",
+    );
+    assert_close(remaining("000000").expect("zero"), 0.0, 1e-12, "zero");
+    // `hh` may be as large as 99: a three-day passage is a real time remaining (Decision 6).
+    assert_close(
+        remaining("995959").expect("largest"),
+        99.0 * 3600.0 + 59.0 * 60.0 + 59.0,
+        1e-9,
+        "largest",
+    );
+    assert_close(
+        remaining("720000").expect("three days"),
+        259_200.0,
+        1e-9,
+        "three days",
+    );
+    for bad in [
+        // Five digits and 4-digit forms are not `hhmmss`; seconds out of range in a seven-digit one.
+        "14530",
+        "01453",
+        "01453.5",
+        "0145301.5",
+        "996059",
+        "995960",
+        "1530",
+        "0145300",
+        "01453a",
+        "014530.",
+        "-14530",
+        "01 530",
+        "014530.5x",
+        "99:59:59",
+    ] {
+        assert_eq!(
+            parse_body(&body("GPZTG", &ZTG_FIELDS, &[(1, bad)])),
+            Err(ParseError::InvalidDuration),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        parse_body(&body("GPZTG", &ZTG_FIELDS, &[(0, "246019")])),
+        Err(ParseError::InvalidTime)
+    );
+}
+
+// Criterion 16: AAM.
+#[test]
+fn aam_example() {
+    let a = aam(AAM);
+    assert_eq!(a.arrival_circle_entered, Some(false));
+    assert_eq!(a.perpendicular_passed, Some(false));
+    assert_close(a.radius.expect("radius"), 92.6, 1e-9, "radius");
+    assert_eq!(a.waypoint, id("MARK1"));
+    // No status: the flags say what they say, and the sentence is never void.
+    let a = aam(&body("GPAAM", &AAM_FIELDS, &[(0, "A"), (1, "A")]));
+    assert_eq!(
+        (a.arrival_circle_entered, a.perpendicular_passed),
+        (Some(true), Some(true))
+    );
+}
+
 // --- SPEC-0012 (group 5: MDA, MTA, VWT) -------------------------------------------------------
 
 /// One inch of mercury in pascal (SPEC-0012 Scope).
@@ -5499,4 +6992,1458 @@ fn vwt_speed_units() {
         vwt_with(&[(2, ""), (4, "1.2"), (6, "5.5")]),
         Err(ParseError::InconsistentSpeed)
     );
+}
+
+// --- SPEC-0015 (group 7: BWW, WNC, VDR) -------------------------------------------------------
+
+fn bww(body: &str) -> Bww {
+    match parse_body(body) {
+        Ok(Sentence::Bww(b)) => b,
+        other => panic!("expected a BWW from {body}, got {other:?}"),
+    }
+}
+
+fn wnc(body: &str) -> Wnc {
+    match parse_body(body) {
+        Ok(Sentence::Wnc(w)) => w,
+        other => panic!("expected a WNC from {body}, got {other:?}"),
+    }
+}
+
+fn vdr(body: &str) -> Vdr {
+    match parse_body(body) {
+        Ok(Sentence::Vdr(v)) => v,
+        other => panic!("expected a VDR from {body}, got {other:?}"),
+    }
+}
+
+// Criterion 1: BWW.
+#[test]
+fn bww_example_and_units() {
+    let b = bww(BWW);
+    assert_eq!(b.talker.as_str(), "II");
+    assert_angle_deg(b.bearing_true, 85.0, "true");
+    assert_angle_deg(b.bearing_magnetic, 92.5, "magnetic");
+    assert_eq!(b.destination, id("MARK2"));
+    assert_eq!(b.origin, id("MARK1"));
+
+    // Each field may be empty, and only that one is absent.
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(0, "")])).bearing_true,
+        None
+    );
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(2, "")])).bearing_magnetic,
+        None
+    );
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(4, "")])).destination,
+        None
+    );
+    assert_eq!(bww(&body("IIBWW", &BWW_FIELDS, &[(5, "")])).origin, None);
+    assert_eq!(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(5, "")])).destination,
+        id("MARK2")
+    );
+
+    // 360 is north.
+    assert_angle_deg(
+        bww(&body("IIBWW", &BWW_FIELDS, &[(0, "360.0")])).bearing_true,
+        0.0,
+        "360",
+    );
+    // The letters are fixed, and a value needs its letter.
+    for (index, letter) in [(1, "M"), (3, "T"), (1, ""), (3, ""), (1, "X")] {
+        assert_eq!(
+            parse_body(&body("IIBWW", &BWW_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(Field::Bearing)),
+            "letter {letter:?} at {index}"
+        );
+    }
+    for bad in ["361.0", "-1.0"] {
+        assert_eq!(
+            parse_body(&body("IIBWW", &BWW_FIELDS, &[(0, bad)])),
+            Err(ParseError::OutOfRange(Field::Bearing)),
+            "{bad}"
+        );
+    }
+}
+
+// Criterion 2: WNC.
+#[test]
+fn wnc_example_units_and_agreement() {
+    let w = wnc(WNC);
+    assert_eq!(w.talker.as_str(), "GP");
+    assert_close(
+        w.distance.expect("distance"),
+        6.8 * 1852.0,
+        1e-6,
+        "distance",
+    );
+    assert_eq!(w.destination, id("MARK2"));
+    assert_eq!(w.origin, id("MARK1"));
+
+    // Either unit alone is enough.
+    let nm_only = wnc(&body("GPWNC", &WNC_FIELDS, &[(2, "")]));
+    assert_close(nm_only.distance.expect("nm"), 12_593.6, 1e-6, "nm only");
+    let km_only = wnc(&body("GPWNC", &WNC_FIELDS, &[(0, "")]));
+    assert_close(km_only.distance.expect("km"), 12_600.0, 1e-6, "km only");
+    let neither = wnc(&body("GPWNC", &WNC_FIELDS, &[(0, ""), (2, "")]));
+    assert_eq!(neither.distance, None);
+
+    // Within the printed precision of both (half of 0.1 nm and half of 0.1 km): 106.4 m apart.
+    let close = wnc(&body("GPWNC", &WNC_FIELDS, &[(2, "12.7")]));
+    assert_close(
+        close.distance.expect("first present"),
+        12_593.6,
+        1e-6,
+        "nm first",
+    );
+    // Beyond it: 206.4 m apart.
+    assert_eq!(
+        parse_body(&body("GPWNC", &WNC_FIELDS, &[(2, "12.8")])),
+        Err(ParseError::InconsistentDistance)
+    );
+
+    for (index, letter) in [(1, "K"), (3, "N"), (1, ""), (3, ""), (1, "X")] {
+        assert_eq!(
+            parse_body(&body("GPWNC", &WNC_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(Field::Distance)),
+            "letter {letter:?} at {index}"
+        );
+    }
+    for index in [0, 2] {
+        assert_eq!(
+            parse_body(&body("GPWNC", &WNC_FIELDS, &[(index, "-1.0")])),
+            Err(ParseError::OutOfRange(Field::Distance)),
+            "negative at {index}"
+        );
+    }
+    assert_eq!(
+        wnc(&body("GPWNC", &WNC_FIELDS, &[(4, "")])).destination,
+        None
+    );
+    assert_eq!(wnc(&body("GPWNC", &WNC_FIELDS, &[(5, "")])).origin, None);
+}
+
+// Criterion 3: VDR.
+#[test]
+fn vdr_example_and_units() {
+    let v = vdr(VDR);
+    assert_eq!(v.talker.as_str(), "II");
+    assert_angle_deg(v.set_true, 270.0, "set true");
+    assert_angle_deg(v.set_magnetic, 265.0, "set magnetic");
+    assert_close(
+        v.drift.expect("drift"),
+        1.2 * 1852.0 / 3600.0,
+        1e-9,
+        "drift",
+    );
+
+    assert_eq!(vdr(&body("IIVDR", &VDR_FIELDS, &[(0, "")])).set_true, None);
+    assert_eq!(
+        vdr(&body("IIVDR", &VDR_FIELDS, &[(2, "")])).set_magnetic,
+        None
+    );
+    assert_eq!(vdr(&body("IIVDR", &VDR_FIELDS, &[(4, "")])).drift, None);
+    assert_eq!(
+        vdr(&body("IIVDR", &VDR_FIELDS, &[(4, "0")])).drift,
+        Some(0.0)
+    );
+
+    for (index, letter, field) in [
+        (1, "M", Field::Set),
+        (3, "T", Field::Set),
+        (1, "", Field::Set),
+        (5, "K", Field::Drift),
+        (5, "", Field::Drift),
+        (5, "M", Field::Drift),
+    ] {
+        assert_eq!(
+            parse_body(&body("IIVDR", &VDR_FIELDS, &[(index, letter)])),
+            Err(ParseError::InvalidUnit(field)),
+            "letter {letter:?} at {index}"
+        );
+    }
+    assert_eq!(
+        parse_body(&body("IIVDR", &VDR_FIELDS, &[(0, "361.0")])),
+        Err(ParseError::OutOfRange(Field::Set))
+    );
+    assert_eq!(
+        parse_body(&body("IIVDR", &VDR_FIELDS, &[(4, "-0.1")])),
+        Err(ParseError::OutOfRange(Field::Drift))
+    );
+}
+
+// Criterion 4: the obsolete sentences without a sourced layout stay unsupported.
+#[test]
+fn obsolete_distance_and_route_mode_sentences_stay_unsupported() {
+    // A decoder that rejects everything must not pass: the sentences next to them decode.
+    assert!(parse_body(BWW).is_ok());
+    for kind in ["WDC", "WDR", "WFM"] {
+        let parsed = parse_body(&format!("GP{kind},6.8,N,12.6,K,MARK2,MARK1"));
+        match parsed {
+            Ok(Sentence::Unsupported(u)) => assert_eq!(u.sentence_type, kind),
+            other => panic!("{kind}: expected Unsupported, got {other:?}"),
+        }
+    }
+}
+
+// --- SPEC-0016 (group 8: GSV, RTE, R00) -------------------------------------------------------
+
+fn gsv(body: &str) -> Gsv {
+    match parse_body(body) {
+        Ok(Sentence::Gsv(g)) => g,
+        other => panic!("expected a GSV from {body}, got {other:?}"),
+    }
+}
+
+fn rte(body: &str) -> Rte {
+    match parse_body(body) {
+        Ok(Sentence::Rte(r)) => r,
+        other => panic!("expected an RTE from {body}, got {other:?}"),
+    }
+}
+
+fn r00(body: &str) -> R00 {
+    match parse_body(body) {
+        Ok(Sentence::R00(r)) => r,
+        other => panic!("expected an R00 from {body}, got {other:?}"),
+    }
+}
+
+fn ids(texts: &[&str]) -> Vec<WaypointId> {
+    texts.iter().map(|t| WaypointId((*t).to_string())).collect()
+}
+
+// Criterion 1: the two public examples.
+#[test]
+fn gsv_examples() {
+    let g = gsv(GSV);
+    assert_eq!(g.talker.as_str(), "GP");
+    assert_eq!((g.total_sentences, g.number), (3, 1));
+    assert_eq!(g.satellites_in_view, Some(11));
+    assert_eq!(g.signal_id, None);
+    let expected = [
+        (3, 3.0, 111.0),
+        (4, 15.0, 270.0),
+        (6, 1.0, 10.0),
+        (13, 6.0, 292.0),
+    ];
+    assert_eq!(g.satellites.len(), expected.len());
+    for (satellite, (id, elevation, azimuth)) in g.satellites.iter().zip(expected) {
+        assert_eq!(satellite.id, Some(id));
+        assert_angle_deg(satellite.elevation, elevation, "elevation");
+        assert_angle_deg(satellite.azimuth, azimuth, "azimuth");
+        assert_eq!(satellite.snr_db, Some(0.0));
+    }
+
+    // The last satellite has no SNR field at all.
+    let g = gsv(GSV_LAST);
+    assert_eq!(g.talker.as_str(), "GL");
+    assert_eq!((g.total_sentences, g.number), (3, 3));
+    assert_eq!(g.satellites_in_view, Some(9));
+    assert_eq!(g.satellites.len(), 1);
+    assert_eq!(g.satellites[0].id, Some(88));
+    assert_angle_deg(g.satellites[0].elevation, 7.0, "elevation");
+    assert_angle_deg(g.satellites[0].azimuth, 28.0, "azimuth");
+    assert_eq!(g.satellites[0].snr_db, None);
+}
+
+// Criterion 2: every field of a block may be empty; an empty block is padding.
+#[test]
+fn gsv_empty_fields_and_padding() {
+    // Only the empty field is absent.
+    let first = |edit: usize| gsv(&body("GPGSV", &GSV_FIELDS, &[(edit, "")])).satellites[0].clone();
+    assert_eq!(first(3).id, None);
+    assert_eq!(first(3).snr_db, Some(0.0));
+    assert_eq!(first(4).elevation, None);
+    assert_eq!(first(4).id, Some(3));
+    assert_eq!(first(5).azimuth, None);
+    assert_eq!(first(6).snr_db, None);
+    assert_eq!(first(6).id, Some(3));
+
+    // An id with nothing else is a satellite; a block with nothing in it is padding.
+    let g = gsv("GPGSV,1,1,03,07,,,,,,,,05,10,20,30");
+    assert_eq!(g.satellites.len(), 2);
+    assert_eq!(g.satellites[0].id, Some(7));
+    assert_eq!(g.satellites[0].elevation, None);
+    assert_eq!(g.satellites[1].id, Some(5));
+    assert_eq!(g.satellites[1].snr_db, Some(30.0));
+
+    // A sentence of padding only, as a receiver sends when nothing is in view.
+    let g = gsv("GPGSV,1,1,00,,,,");
+    assert_eq!(g.satellites_in_view, Some(0));
+    assert!(g.satellites.is_empty());
+    assert!(gsv("GPGSV,1,1,00").satellites.is_empty());
+}
+
+// Criterion 3: the ranges.
+#[test]
+fn gsv_ranges() {
+    let with = |index: usize, text: &str| parse_body(&body("GPGSV", &GSV_FIELDS, &[(index, text)]));
+    let range = |field| Err(ParseError::OutOfRange(field));
+    let number = |field| Err(ParseError::InvalidNumber(field));
+
+    // Total: 1 to 9, and a sentence cannot be placed without one.
+    for bad in ["0", "10", "256", ""] {
+        assert_eq!(with(0, bad), range(Field::Total), "total {bad:?}");
+    }
+    assert_eq!(with(0, "x"), number(Field::Total));
+    assert!(with(0, "9").is_ok());
+    // Number: 1 to the total.
+    for bad in ["0", "4", "256", ""] {
+        assert_eq!(with(1, bad), range(Field::Number), "number {bad:?}");
+    }
+    assert_eq!(with(1, "x"), number(Field::Number));
+    assert!(with(1, "3").is_ok());
+
+    // Satellites in view: a byte.
+    assert_eq!(with(2, "256"), range(Field::Satellites));
+    assert_eq!(with(2, "x"), number(Field::Satellites));
+    assert_eq!(with(2, "-1"), number(Field::Satellites));
+    assert!(with(2, "255").is_ok());
+    // Id: 0 to 999, the bound of GSA (SPEC-0011, Decision 5), so a satellite is the same in both.
+    assert_eq!(with(3, "1000"), range(Field::Satellite));
+    assert_eq!(with(3, "65536"), range(Field::Satellite));
+    assert_eq!(with(3, "x"), number(Field::Satellite));
+    assert!(with(3, "999").is_ok());
+    // Elevation: -90 to 90.
+    for bad in ["-91", "90.1", "91"] {
+        assert_eq!(with(4, bad), range(Field::Elevation), "elevation {bad:?}");
+    }
+    assert_eq!(with(4, "x"), number(Field::Elevation));
+    assert_angle_deg(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(4, "-90")])).satellites[0].elevation,
+        -90.0,
+        "south",
+    );
+    assert_angle_deg(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(4, "90")])).satellites[0].elevation,
+        90.0,
+        "zenith",
+    );
+    // Azimuth: 0 to 360, and 360 is 0.
+    for bad in ["-1", "360.1", "361"] {
+        assert_eq!(with(5, bad), range(Field::Azimuth), "azimuth {bad:?}");
+    }
+    assert_eq!(with(5, "x"), number(Field::Azimuth));
+    assert_angle_deg(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(5, "360")])).satellites[0].azimuth,
+        0.0,
+        "north",
+    );
+    // SNR: 0 to 99 dB.
+    for bad in ["-1", "99.1", "100"] {
+        assert_eq!(with(6, bad), range(Field::Snr), "snr {bad:?}");
+    }
+    assert_eq!(with(6, "x"), number(Field::Snr));
+    assert_eq!(
+        gsv(&body("GPGSV", &GSV_FIELDS, &[(6, "99")])).satellites[0].snr_db,
+        Some(99.0)
+    );
+}
+
+// Criterion 4: three fields, blocks of four, then one more field or the first three of a block.
+#[test]
+fn gsv_field_counts() {
+    let sentence = |count: usize| {
+        let stream = ["1", "10", "100", "20"];
+        let mut fields = vec!["1".to_string(), "1".to_string(), "5".to_string()];
+        for i in 0..count.saturating_sub(3) {
+            fields.push(stream[i % 4].to_string());
+        }
+        fields.truncate(count);
+        format!("GPGSV,{}", fields.join(","))
+    };
+    for count in 3..=52 {
+        let result = parse_body(&sentence(count));
+        match (count - 3) % 4 {
+            2 => assert_eq!(
+                result,
+                Err(ParseError::FieldCount { found: count }),
+                "{count} fields"
+            ),
+            _ => {
+                let g = match result {
+                    Ok(Sentence::Gsv(g)) => g,
+                    other => panic!("{count} fields: {other:?}"),
+                };
+                let blocks = (count - 3).div_ceil(4) - usize::from((count - 3) % 4 == 1);
+                assert_eq!(g.satellites.len(), blocks, "{count} fields");
+                assert_eq!(
+                    g.signal_id.is_some(),
+                    (count - 3) % 4 == 1,
+                    "{count} fields"
+                );
+            }
+        }
+    }
+    // Two fields are too few; a thirteenth block, or a signal id after twelve, is too many.
+    assert_eq!(
+        parse_body(&sentence(2)),
+        Err(ParseError::FieldCount { found: 2 })
+    );
+    assert_eq!(
+        parse_body(&sentence(54)),
+        Err(ParseError::FieldCount { found: 54 })
+    );
+    assert_eq!(
+        parse_body(&sentence(55)),
+        Err(ParseError::FieldCount { found: 55 })
+    );
+    assert_eq!(
+        parse_body(&sentence(56)),
+        Err(ParseError::FieldCount { found: 56 })
+    );
+}
+
+// Criterion 5: the signal id.
+#[test]
+fn gsv_signal_id() {
+    let g = gsv("GPGSV,1,1,01,03,03,111,00,1");
+    assert_eq!(g.signal_id.as_deref(), Some("1"));
+    assert_eq!(g.satellites.len(), 1);
+    assert_eq!(
+        gsv("GPGSV,1,1,01,03,03,111,00,A1").signal_id.as_deref(),
+        Some("A1")
+    );
+    assert_eq!(gsv("GPGSV,1,1,01,03,03,111,00,").signal_id, None);
+    // With no satellite at all.
+    assert_eq!(gsv("GPGSV,1,1,00,7").signal_id.as_deref(), Some("7"));
+    for bad in ["ABC", "a-", "1 ", "\u{1}", "-1"] {
+        assert_eq!(
+            parse_body(&format!("GPGSV,1,1,01,03,03,111,00,{bad}")),
+            Err(ParseError::InvalidIndicator(Field::SignalId)),
+            "{bad:?}"
+        );
+    }
+}
+
+// Criterion 11: the examples.
+#[test]
+fn rte_examples() {
+    let r = rte("GPRTE,1,1,c,0");
+    assert_eq!(r.talker.as_str(), "GP");
+    assert_eq!((r.total_sentences, r.number), (1, 1));
+    assert_eq!(r.mode, Some(RouteMode::Complete));
+    assert_eq!(r.route_id, id("0"));
+    assert!(r.waypoints.is_empty());
+
+    let r = rte(RTE);
+    assert_eq!((r.total_sentences, r.number), (2, 1));
+    assert_eq!(r.mode, Some(RouteMode::Complete));
+    assert_eq!(r.route_id, id("ROUTE1"));
+    assert_eq!(r.waypoints, ids(&["A", "B", "C"]));
+}
+
+// Criterion 12: the mode.
+#[test]
+fn rte_modes() {
+    let with = |mode: &str| parse_body(&body("GPRTE", &RTE_FIELDS, &[(2, mode)]));
+    for (text, expected) in [
+        ("c", Some(RouteMode::Complete)),
+        ("C", Some(RouteMode::Complete)),
+        ("w", Some(RouteMode::Working)),
+        ("W", Some(RouteMode::Working)),
+        ("", None),
+    ] {
+        assert_eq!(
+            rte(&body("GPRTE", &RTE_FIELDS, &[(2, text)])).mode,
+            expected
+        );
+    }
+    for bad in ["x", "cc", "1", " ", "cw"] {
+        assert_eq!(
+            with(bad),
+            Err(ParseError::InvalidIndicator(Field::Mode)),
+            "{bad:?}"
+        );
+    }
+}
+
+// Criterion 13: the total and the number, as for GSV.
+#[test]
+fn rte_total_and_number() {
+    let with = |index: usize, text: &str| parse_body(&body("GPRTE", &RTE_FIELDS, &[(index, text)]));
+    for bad in ["0", "10", ""] {
+        assert_eq!(
+            with(0, bad),
+            Err(ParseError::OutOfRange(Field::Total)),
+            "{bad:?}"
+        );
+    }
+    for bad in ["0", "3", ""] {
+        assert_eq!(
+            with(1, bad),
+            Err(ParseError::OutOfRange(Field::Number)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(with(0, "x"), Err(ParseError::InvalidNumber(Field::Total)));
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Number)));
+    assert!(with(0, "9").is_ok());
+    assert!(with(1, "2").is_ok());
+}
+
+// Criterion 14: the entries.
+#[test]
+fn rte_waypoint_entries() {
+    // Absent route id, and an id kept as sent.
+    assert_eq!(rte(&body("GPRTE", &RTE_FIELDS, &[(3, "")])).route_id, None);
+    assert_eq!(
+        rte(&body("GPRTE", &RTE_FIELDS, &[(3, "Route 1")])).route_id,
+        id("Route 1")
+    );
+    // Empty entries at the end are dropped; the list before them is intact.
+    assert_eq!(rte("GPRTE,1,1,c,R1,A,B,,,").waypoints, ids(&["A", "B"]));
+    assert!(rte("GPRTE,1,1,c,R1,,,").waypoints.is_empty());
+    // An empty entry before another is an error, even the first.
+    for bad in [
+        "GPRTE,1,1,c,R1,A,,B",
+        "GPRTE,1,1,c,R1,,A",
+        "GPRTE,1,1,c,R1,A,,,B,",
+    ] {
+        assert_eq!(parse_body(bad), Err(ParseError::EmptyRouteEntry), "{bad:?}");
+    }
+    // A control character, in the id and in a waypoint.
+    let bad = Err(ParseError::InvalidWaypointId(Field::WaypointId));
+    assert_eq!(
+        parse_body(&body("GPRTE", &RTE_FIELDS, &[(3, "\u{1}")])),
+        bad
+    );
+    assert_eq!(parse_body(&body("GPRTE", &RTE_FIELDS, &[(5, "B\t")])), bad);
+    // The most the framing allows: 119 one-character waypoints.
+    let many = format!("GPRTE,1,1,c,R{}", ",W".repeat(119));
+    assert_eq!(rte(&many).waypoints.len(), 119);
+}
+
+// Criterion 15: R00.
+#[test]
+fn r00_examples() {
+    let r = r00(R00);
+    assert_eq!(r.talker.as_str(), "GP");
+    assert_eq!(r.waypoints, ids(&["A", "B", "C"]));
+    // One empty field is an empty list; trailing empties are dropped, a middle one is an error.
+    assert!(r00("GPR00,").waypoints.is_empty());
+    assert_eq!(r00("GPR00,A,B,,").waypoints, ids(&["A", "B"]));
+    assert_eq!(parse_body("GPR00,A,,C"), Err(ParseError::EmptyRouteEntry));
+    assert_eq!(parse_body("GPR00,,A"), Err(ParseError::EmptyRouteEntry));
+    assert_eq!(
+        parse_body(&body("GPR00", &R00_FIELDS, &[(1, "\u{1}")])),
+        Err(ParseError::InvalidWaypointId(Field::WaypointId))
+    );
+    assert_eq!(
+        parse_body("GPR00"),
+        Err(ParseError::FieldCount { found: 0 })
+    );
+}
+
+// --- SPEC-0017 (group 9: XDR) -----------------------------------------------------------------
+
+fn xdr(body: &str) -> Xdr {
+    match parse_body(body) {
+        Ok(Sentence::Xdr(x)) => x,
+        other => panic!("expected an XDR from {body}, got {other:?}"),
+    }
+}
+
+fn group(kind: &str, value: f64, unit: &str, name: &str) -> Transducer {
+    let text = |t: &str| (!t.is_empty()).then(|| t.to_string());
+    Transducer {
+        kind: text(kind),
+        value: Some(value),
+        unit: text(unit),
+        name: text(name),
+    }
+}
+
+// Criterion 1: the public example.
+#[test]
+fn xdr_example() {
+    let x = xdr(XDR);
+    assert_eq!(x.talker.as_str(), "HC");
+    assert_eq!(
+        x.groups,
+        vec![
+            group("A", 171.0, "D", "PITCH"),
+            group("A", -37.0, "D", "ROLL"),
+            group("G", 367.0, "", "MAGX"),
+            group("G", 2420.0, "", "MAGY"),
+            group("G", -8984.0, "", "MAGZ"),
+        ]
+    );
+}
+
+// Criterion 2: each field of a group may be empty, and only that one is absent.
+#[test]
+fn xdr_empty_fields() {
+    for (index, check) in [(0, 0usize), (1, 1), (2, 2), (3, 3)] {
+        let x = xdr(&body("HCXDR", &XDR_FIELDS, &[(index, "")]));
+        let first = &x.groups[0];
+        let absent = [
+            first.kind.is_none(),
+            first.value.is_none(),
+            first.unit.is_none(),
+            first.name.is_none(),
+        ];
+        for (i, is_absent) in absent.iter().enumerate() {
+            assert_eq!(*is_absent, i == check, "field {index}, part {i}");
+        }
+        assert_eq!(x.groups.len(), 5, "the other groups are untouched");
+        assert_eq!(x.groups[1], group("A", -37.0, "D", "ROLL"));
+    }
+    // Groups that are all empty are groups (Decision 3), in any place.
+    let x = xdr("HCXDR,,,,,A,1,D,N,,,,");
+    assert_eq!(x.groups.len(), 3);
+    assert_eq!(
+        x.groups[0],
+        Transducer {
+            kind: None,
+            value: None,
+            unit: None,
+            name: None
+        }
+    );
+    assert_eq!(x.groups[1], group("A", 1.0, "D", "N"));
+    assert_eq!(x.groups[2], x.groups[0]);
+    assert_eq!(xdr("HCXDR,,,,").groups.len(), 1);
+}
+
+// Criterion 3: the value.
+#[test]
+fn xdr_values() {
+    let with = |text: &str| parse_body(&body("HCXDR", &XDR_FIELDS, &[(1, text)]));
+    for (text, expected) in [
+        ("0", 0.0),
+        ("-0", 0.0),
+        ("12.5", 12.5),
+        ("+3", 3.0),
+        ("-8984", -8984.0),
+        ("00042", 42.0),
+    ] {
+        assert_eq!(
+            xdr(&body("HCXDR", &XDR_FIELDS, &[(1, text)])).groups[0].value,
+            Some(expected),
+            "{text:?}"
+        );
+    }
+    for bad in ["x", "1e3", "1 2", "NaN", "inf", "--1"] {
+        assert_eq!(
+            with(bad),
+            Err(ParseError::InvalidNumber(Field::Value)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(with("x"), Err(ParseError::InvalidNumber(Field::Value)));
+    // A bad value in a later group rejects the sentence too.
+    assert_eq!(
+        parse_body(&body("HCXDR", &XDR_FIELDS, &[(17, "?")])),
+        Err(ParseError::InvalidNumber(Field::Value))
+    );
+}
+
+// Criterion 4: the text fields are kept as sent.
+#[test]
+fn xdr_text_fields() {
+    let x = xdr("HCXDR,ab,1,m/s,Tank 1 (port)");
+    assert_eq!(x.groups[0].kind.as_deref(), Some("ab"));
+    assert_eq!(x.groups[0].unit.as_deref(), Some("m/s"));
+    assert_eq!(x.groups[0].name.as_deref(), Some("Tank 1 (port)"));
+    // A name as long as the framing allows.
+    let long = "N".repeat(200);
+    let x = xdr(&format!("HCXDR,A,1,D,{long}"));
+    assert_eq!(x.groups[0].name.as_deref(), Some(long.as_str()));
+    // A control character, in each text field.
+    for (index, field) in [
+        (0, Field::TransducerType),
+        (2, Field::Unit),
+        (3, Field::Name),
+    ] {
+        assert_eq!(
+            parse_body(&body("HCXDR", &XDR_FIELDS, &[(index, "\u{1}")])),
+            Err(ParseError::InvalidIndicator(field)),
+            "field {index}"
+        );
+        assert_eq!(
+            parse_body(&body("HCXDR", &XDR_FIELDS, &[(index + 4, "\t")])),
+            Err(ParseError::InvalidIndicator(field)),
+            "field {}",
+            index + 4
+        );
+    }
+    // The same in the last group.
+    assert_eq!(
+        parse_body(&body("HCXDR", &XDR_FIELDS, &[(19, "\u{7f}")])),
+        Err(ParseError::InvalidIndicator(Field::Name))
+    );
+}
+
+// Criterion 5: groups of four.
+#[test]
+fn xdr_field_counts() {
+    let sentence = |count: usize| {
+        let group = ["A", "1", "D", "N"];
+        let fields: Vec<&str> = (0..count).map(|i| group[i % 4]).collect();
+        format!("HCXDR,{}", fields.join(","))
+    };
+    for count in 1..=48 {
+        let result = parse_body(&sentence(count));
+        if count % 4 == 0 {
+            assert_eq!(xdr(&sentence(count)).groups.len(), count / 4, "{count}");
+        } else {
+            assert_eq!(
+                result,
+                Err(ParseError::FieldCount { found: count }),
+                "{count} fields"
+            );
+        }
+    }
+    assert_eq!(
+        parse_body("HCXDR"),
+        Err(ParseError::FieldCount { found: 0 })
+    );
+    // The most the framing allows: 61 groups of empty fields, and no more.
+    assert_eq!(xdr(&format!("HCXDR{}", ",".repeat(244))).groups.len(), 61);
+    // 245 fields still fit the framing and are not a whole number of groups.
+    assert_eq!(
+        parse_body(&format!("HCXDR{}", ",".repeat(245))),
+        Err(ParseError::FieldCount { found: 245 })
+    );
+}
+
+// Criterion 6: nothing is merged, reordered or dropped.
+#[test]
+fn xdr_groups_are_not_merged() {
+    let x = xdr("HCXDR,C,21.5,C,TEMP,C,21.5,C,TEMP,C,18.0,C,AIR,C,21.5,C,TEMP");
+    let names: Vec<_> = x.groups.iter().map(|g| g.name.as_deref()).collect();
+    assert_eq!(
+        names,
+        [Some("TEMP"), Some("TEMP"), Some("AIR"), Some("TEMP")]
+    );
+    assert_eq!(x.groups[0], x.groups[1]);
+}
+
+// --- SPEC-0018 (group 10: TXT, ALR, ACK, PGRME, PGRMZ, PASHR) ---------------------------------
+
+fn txt(body: &str) -> Txt {
+    match parse_body(body) {
+        Ok(Sentence::Txt(t)) => t,
+        other => panic!("expected a TXT from {body}, got {other:?}"),
+    }
+}
+
+fn alr(body: &str) -> Alr {
+    match parse_body(body) {
+        Ok(Sentence::Alr(a)) => a,
+        other => panic!("expected an ALR from {body}, got {other:?}"),
+    }
+}
+
+fn ack(body: &str) -> Ack {
+    match parse_body(body) {
+        Ok(Sentence::Ack(a)) => a,
+        other => panic!("expected an ACK from {body}, got {other:?}"),
+    }
+}
+
+fn pgrme(body: &str) -> Pgrme {
+    match parse_body(body) {
+        Ok(Sentence::Pgrme(p)) => p,
+        other => panic!("expected a PGRME from {body}, got {other:?}"),
+    }
+}
+
+fn pgrmz(body: &str) -> Pgrmz {
+    match parse_body(body) {
+        Ok(Sentence::Pgrmz(p)) => p,
+        other => panic!("expected a PGRMZ from {body}, got {other:?}"),
+    }
+}
+
+fn pashr(body: &str) -> Pashr {
+    match parse_body(body) {
+        Ok(Sentence::Pashr(p)) => p,
+        other => panic!("expected a PASHR from {body}, got {other:?}"),
+    }
+}
+
+/// The proprietary sentences: their examples and the cases that are absent or rejected.
+const PROPRIETARY_CORPUS: &[Example] = &[
+    ex("GRME", Valid, PGRME),
+    ex("GRME", Absent("horizontal"), "PGRME,,M,45.0,M,25.0,M"),
+    ex("GRME", Absent("vertical"), "PGRME,15.0,M,,M,25.0,M"),
+    ex("GRME", Absent("spherical"), "PGRME,15.0,M,45.0,M,,M"),
+    ex(
+        "GRME",
+        Rejected(ParseError::InvalidUnit(Field::Error)),
+        "PGRME,15.0,F,45.0,M,25.0,M",
+    ),
+    ex("GRMZ", Valid, PGRMZ),
+    ex("GRMZ", Absent("altitude"), "PGRMZ,,f,3"),
+    ex("GRMZ", Absent("fix"), "PGRMZ,2282,f,"),
+    ex(
+        "GRMZ",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "PGRMZ,2282,f,4",
+    ),
+    ex("ASHR", Valid, PASHR),
+    ex(
+        "ASHR",
+        Absent("time"),
+        "PASHR,,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("heading"),
+        "PASHR,085335.000,,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("roll"),
+        "PASHR,085335.000,224.19,T,,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("pitch"),
+        "PASHR,085335.000,224.19,T,-01.26,,+00.00,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("heave"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,,0.101,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("roll_accuracy"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,,0.113,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("pitch_accuracy"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,,0.267,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("heading_accuracy"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,,1,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("aiding"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,,0",
+    ),
+    ex(
+        "ASHR",
+        Absent("imu"),
+        "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,",
+    ),
+    ex(
+        "ASHR",
+        Rejected(ParseError::InvalidUnit(Field::Heading)),
+        "PASHR,085335.000,224.19,M,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0",
+    ),
+];
+
+#[test]
+fn proprietary_sentences_have_examples() {
+    assert_eq!(PROPRIETARY.len(), 3, "the table of proprietary sentences");
+    for entry in PROPRIETARY {
+        let own: Vec<&Example> = PROPRIETARY_CORPUS
+            .iter()
+            .filter(|e| e.sentence_type == entry.sentence_type)
+            .collect();
+        assert!(
+            own.iter().any(|e| matches!(e.kind, Valid)),
+            "{}",
+            entry.sentence_type
+        );
+        assert!(
+            own.iter().any(|e| matches!(e.kind, Rejected(_))),
+            "{}",
+            entry.sentence_type
+        );
+        for case in entry.absent_cases {
+            assert!(
+                own.iter()
+                    .any(|e| matches!(e.kind, Absent(name) if name == *case)),
+                "{}: no example with {case} absent",
+                entry.sentence_type
+            );
+        }
+        for e in own {
+            let result = parse_body(e.body);
+            match e.kind {
+                Valid => {
+                    let s = result.unwrap_or_else(|err| panic!("{}: {err:?}", e.body));
+                    assert_eq!(s.sentence_type(), entry.sentence_type, "{}", e.body);
+                    assert_eq!(s.talker(), "P");
+                }
+                Absent(case) => {
+                    let s = result.unwrap_or_else(|err| panic!("{}: {err:?}", e.body));
+                    assert!(is_absent(&s, case), "{}: {case} should be absent", e.body);
+                }
+                Rejected(expected) => assert_eq!(result, Err(expected), "{}", e.body),
+            }
+        }
+    }
+    for example in PROPRIETARY_CORPUS {
+        assert!(
+            PROPRIETARY
+                .iter()
+                .any(|e| e.sentence_type == example.sentence_type),
+            "{}",
+            example.body
+        );
+    }
+}
+
+/// Too few and too many fields, for each proprietary sentence.
+#[test]
+fn proprietary_field_counts() {
+    for (address, base, min, max) in [
+        ("PGRME", PGRME_FIELDS.to_vec(), 6, 6),
+        ("PGRMZ", PGRMZ_FIELDS.to_vec(), 3, 3),
+        ("PASHR", PASHR_FIELDS.to_vec(), 11, 11),
+    ] {
+        let few = format!("{address},{}", base[..min - 1].join(","));
+        assert_eq!(
+            parse_body(&few),
+            Err(ParseError::FieldCount { found: min - 1 }),
+            "{address}"
+        );
+        let mut many = base.clone();
+        many.resize(max + 1, "");
+        assert_eq!(
+            parse_body(&format!("{address},{}", many.join(","))),
+            Err(ParseError::FieldCount { found: max + 1 }),
+            "{address}"
+        );
+        assert_eq!(
+            parse_body(address),
+            Err(ParseError::FieldCount { found: 0 })
+        );
+    }
+}
+
+// Criterion 13: only the three.
+#[test]
+fn only_three_proprietary_sentences_are_decoded() {
+    // A decoder that rejects everything must not pass.
+    assert!(parse_body(PGRMZ).is_ok());
+    let unsupported = |talker: &str, sentence_type: &str| {
+        Ok(Sentence::Unsupported(Unsupported {
+            talker: talker.to_string(),
+            sentence_type: sentence_type.to_string(),
+        }))
+    };
+    assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
+    assert_eq!(parse_body("PGRMO,,3"), unsupported("P", "GRMO"));
+    assert_eq!(parse_body("PASHS,RST"), unsupported("P", "ASHS"));
+    // A standard sentence whose type happens to be a vendor's is not the vendor's.
+    assert_eq!(parse_body("GPGRMZ,2282,f,3"), unsupported("GP", "GRMZ"));
+}
+
+// Criterion 1: TXT.
+#[test]
+fn txt_example() {
+    let t = txt(TXT);
+    assert_eq!(t.talker.as_str(), "GN");
+    assert_eq!((t.total_sentences, t.number), (1, 1));
+    assert_eq!(t.text_id, Some(2));
+    assert_eq!(t.text.as_deref(), Some("u-blox AG - www.u-blox.com"));
+}
+
+// Criterion 2: TXT numbers.
+#[test]
+fn txt_numbers() {
+    let with = |index: usize, text: &str| parse_body(&body("GNTXT", &TXT_FIELDS, &[(index, text)]));
+    for bad in ["0", "00", "100", "256", ""] {
+        assert_eq!(
+            with(0, bad),
+            Err(ParseError::OutOfRange(Field::Total)),
+            "total {bad:?}"
+        );
+    }
+    assert_eq!(with(0, "x"), Err(ParseError::InvalidNumber(Field::Total)));
+    assert_eq!(
+        txt(&body("GNTXT", &TXT_FIELDS, &[(0, "99"), (1, "99")])).total_sentences,
+        99
+    );
+    for bad in ["0", "02", "256", ""] {
+        assert_eq!(
+            with(1, bad),
+            Err(ParseError::OutOfRange(Field::Number)),
+            "number {bad:?}"
+        );
+    }
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Number)));
+    assert_eq!(with(2, "100"), Err(ParseError::OutOfRange(Field::TextId)));
+    assert_eq!(with(2, "x"), Err(ParseError::InvalidNumber(Field::TextId)));
+    assert_eq!(
+        with(2, "1.5"),
+        Err(ParseError::InvalidNumber(Field::TextId))
+    );
+    assert_eq!(txt(&body("GNTXT", &TXT_FIELDS, &[(2, "")])).text_id, None);
+    assert_eq!(
+        txt(&body("GNTXT", &TXT_FIELDS, &[(2, "0")])).text_id,
+        Some(0)
+    );
+    assert_eq!(
+        txt(&body("GNTXT", &TXT_FIELDS, &[(2, "99")])).text_id,
+        Some(99)
+    );
+}
+
+// Criterion 3: TXT text.
+#[test]
+fn txt_text() {
+    for text in ["hello world", "  padded  ", "ANTSTATUS=OPEN", "a"] {
+        assert_eq!(
+            txt(&body("GNTXT", &TXT_FIELDS, &[(3, text)]))
+                .text
+                .as_deref(),
+            Some(text)
+        );
+    }
+    assert_eq!(txt(&body("GNTXT", &TXT_FIELDS, &[(3, "")])).text, None);
+    assert_eq!(
+        parse_body(&body("GNTXT", &TXT_FIELDS, &[(3, "a\u{1}b")])),
+        Err(ParseError::InvalidIndicator(Field::Text))
+    );
+    // A comma is a field delimiter, so it makes a fifth field (Decision 2).
+    assert_eq!(
+        parse_body("GNTXT,01,01,02,a,b"),
+        Err(ParseError::FieldCount { found: 5 })
+    );
+}
+
+// Criterion 6: ALR.
+#[test]
+fn alr_example() {
+    let a = alr(ALR);
+    assert_eq!(a.talker.as_str(), "GP");
+    let time = a.time.expect("time");
+    assert_eq!((time.hour, time.minute), (12, 30));
+    assert_close(time.second, 45.0, 1e-9, "second");
+    assert_eq!(a.alarm, Some(15));
+    assert_eq!(a.threshold_exceeded, Some(true));
+    assert_eq!(a.acknowledged, Some(false));
+    assert_eq!(a.text.as_deref(), Some("Depth alarm"));
+    let b = alr("GPALR,000000.00,999,V,A,Engine");
+    assert_eq!(b.alarm, Some(999));
+    assert_eq!(b.threshold_exceeded, Some(false));
+    assert_eq!(b.acknowledged, Some(true));
+}
+
+// Criterion 7: ALR fields.
+#[test]
+fn alr_fields() {
+    let with = |index: usize, text: &str| parse_body(&body("GPALR", &ALR_FIELDS, &[(index, text)]));
+    // Only the empty field is absent.
+    let empty = |index: usize| alr(&body("GPALR", &ALR_FIELDS, &[(index, "")]));
+    assert_eq!(empty(0).time, None);
+    assert_eq!(empty(0).alarm, Some(15));
+    assert_eq!(empty(1).alarm, None);
+    assert_eq!(empty(1).threshold_exceeded, Some(true));
+    assert_eq!(empty(2).threshold_exceeded, None);
+    assert_eq!(empty(2).acknowledged, Some(false));
+    assert_eq!(empty(3).acknowledged, None);
+    assert_eq!(empty(3).threshold_exceeded, Some(true));
+    assert_eq!(empty(4).text, None);
+    assert_eq!(empty(4).alarm, Some(15));
+    // The alarm number.
+    assert_eq!(with(1, "1000"), Err(ParseError::OutOfRange(Field::Alarm)));
+    assert_eq!(with(1, "65536"), Err(ParseError::OutOfRange(Field::Alarm)));
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Alarm)));
+    assert_eq!(with(1, "-1"), Err(ParseError::InvalidNumber(Field::Alarm)));
+    assert_eq!(alr(&body("GPALR", &ALR_FIELDS, &[(1, "0")])).alarm, Some(0));
+    // The letters, upper case only.
+    for bad in ["a", "X", "AA", "1"] {
+        assert_eq!(
+            with(2, bad),
+            Err(ParseError::InvalidIndicator(Field::Condition)),
+            "{bad:?}"
+        );
+        assert_eq!(
+            with(3, bad),
+            Err(ParseError::InvalidIndicator(Field::Acknowledge)),
+            "{bad:?}"
+        );
+    }
+    // The text.
+    assert_eq!(
+        with(4, "a\tb"),
+        Err(ParseError::InvalidIndicator(Field::Text))
+    );
+    assert_eq!(
+        alr(&body("GPALR", &ALR_FIELDS, &[(4, "Low  battery 12.1V")]))
+            .text
+            .as_deref(),
+        Some("Low  battery 12.1V")
+    );
+}
+
+// Criterion 8: counts, and ACK.
+#[test]
+fn alr_and_ack_field_counts() {
+    assert_eq!(ack(ACK).alarm, Some(15));
+    assert_eq!(ack("GPACK,0").alarm, Some(0));
+    assert_eq!(ack("GPACK,999").alarm, Some(999));
+    assert_eq!(ack("GPACK,").alarm, None);
+    assert_eq!(
+        parse_body("GPACK,1000"),
+        Err(ParseError::OutOfRange(Field::Alarm))
+    );
+    assert_eq!(
+        parse_body("GPACK,x"),
+        Err(ParseError::InvalidNumber(Field::Alarm))
+    );
+    assert_eq!(
+        parse_body("GPACK"),
+        Err(ParseError::FieldCount { found: 0 })
+    );
+    assert_eq!(
+        parse_body("GPACK,1,2"),
+        Err(ParseError::FieldCount { found: 2 })
+    );
+    assert_eq!(
+        parse_body("GPALR,123045.00,015,A,V"),
+        Err(ParseError::FieldCount { found: 4 })
+    );
+    assert_eq!(
+        parse_body("GPALR,123045.00,015,A,V,text,more"),
+        Err(ParseError::FieldCount { found: 6 })
+    );
+}
+
+// Criterion 9: PGRME.
+#[test]
+fn pgrme_example_and_unit() {
+    let p = pgrme(PGRME);
+    assert_eq!(p.horizontal, Some(15.0));
+    assert_eq!(p.vertical, Some(45.0));
+    assert_eq!(p.spherical, Some(25.0));
+    assert_eq!(parse_body(PGRME).expect("decodes").talker(), "P");
+    // A unit that is not `M`, or missing next to a value, is rejected, in each of the three places.
+    for index in [1, 3, 5] {
+        for bad in ["F", "m", "", "MM"] {
+            assert_eq!(
+                parse_body(&body("PGRME", &PGRME_FIELDS, &[(index, bad)])),
+                Err(ParseError::InvalidUnit(Field::Error)),
+                "unit {index} {bad:?}"
+            );
+        }
+    }
+    assert_eq!(
+        parse_body(&body("PGRME", &PGRME_FIELDS, &[(0, "-1")])),
+        Err(ParseError::OutOfRange(Field::Error))
+    );
+    assert_eq!(
+        parse_body(&body("PGRME", &PGRME_FIELDS, &[(2, "x")])),
+        Err(ParseError::InvalidNumber(Field::Error))
+    );
+    assert_eq!(
+        pgrme(&body("PGRME", &PGRME_FIELDS, &[(4, "0")])).spherical,
+        Some(0.0)
+    );
+}
+
+// Criterion 10: PGRMZ.
+#[test]
+fn pgrmz_example_and_mode() {
+    let p = pgrmz(PGRMZ);
+    assert_close(
+        p.altitude.expect("altitude"),
+        2282.0 * 0.3048,
+        1e-9,
+        "altitude",
+    );
+    assert_eq!(p.fix, Some(FixDimension::ThreeD));
+    assert_close(
+        pgrmz("PGRMZ,-12,f,2").altitude.expect("altitude"),
+        -12.0 * 0.3048,
+        1e-9,
+        "below sea level",
+    );
+    assert_eq!(pgrmz("PGRMZ,0,f,1").fix, Some(FixDimension::NoFix));
+    assert_eq!(pgrmz("PGRMZ,0,f,2").fix, Some(FixDimension::TwoD));
+    for bad in ["0", "4", "x", "33", " 3"] {
+        assert_eq!(
+            parse_body(&format!("PGRMZ,2282,f,{bad}")),
+            Err(ParseError::InvalidIndicator(Field::Mode)),
+            "{bad:?}"
+        );
+    }
+    for bad in ["F", "M", "m", ""] {
+        assert_eq!(
+            parse_body(&format!("PGRMZ,2282,{bad},3")),
+            Err(ParseError::InvalidUnit(Field::Altitude)),
+            "{bad:?}"
+        );
+    }
+    // A missing unit is an error only when the value is present.
+    assert_eq!(pgrmz("PGRMZ,,,3").altitude, None);
+    assert_eq!(
+        parse_body("PGRMZ,x,f,3"),
+        Err(ParseError::InvalidNumber(Field::Altitude))
+    );
+}
+
+// Criterion 11: PASHR.
+#[test]
+fn pashr_example() {
+    let p = pashr(PASHR);
+    let time = p.time.expect("time");
+    assert_eq!((time.hour, time.minute), (8, 53));
+    assert_close(time.second, 35.0, 1e-9, "second");
+    assert_angle_deg(p.heading, 224.19, "heading");
+    assert_angle_deg(p.roll, -1.26, "roll");
+    assert_angle_deg(p.pitch, 0.83, "pitch");
+    assert_eq!(p.heave, Some(0.0));
+    assert_angle_deg(p.roll_accuracy, 0.101, "roll accuracy");
+    assert_angle_deg(p.pitch_accuracy, 0.113, "pitch accuracy");
+    assert_angle_deg(p.heading_accuracy, 0.267, "heading accuracy");
+    assert_eq!(p.aiding.as_deref(), Some("1"));
+    assert_eq!(p.imu.as_deref(), Some("0"));
+}
+
+// Criterion 12: PASHR fields.
+#[test]
+fn pashr_fields() {
+    let with =
+        |index: usize, text: &str| parse_body(&body("PASHR", &PASHR_FIELDS, &[(index, text)]));
+    assert_angle_deg(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(1, "360")])).heading,
+        0.0,
+        "north",
+    );
+    assert_eq!(
+        with(1, "360.1"),
+        Err(ParseError::OutOfRange(Field::Heading))
+    );
+    assert_eq!(with(1, "-1"), Err(ParseError::OutOfRange(Field::Heading)));
+    assert_eq!(with(1, "x"), Err(ParseError::InvalidNumber(Field::Heading)));
+    for bad in ["t", "M", "TT"] {
+        assert_eq!(
+            with(2, bad),
+            Err(ParseError::InvalidUnit(Field::Heading)),
+            "{bad:?}"
+        );
+    }
+    // A missing unit is an error only when the heading is present.
+    assert_eq!(with(2, ""), Err(ParseError::InvalidUnit(Field::Heading)));
+    assert_eq!(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(1, ""), (2, "")])).heading,
+        None
+    );
+    // Roll and pitch: -180 to 180.
+    for (index, field) in [(3, Field::Roll), (4, Field::Pitch)] {
+        assert_eq!(with(index, "180.1"), Err(ParseError::OutOfRange(field)));
+        assert_eq!(with(index, "-180.1"), Err(ParseError::OutOfRange(field)));
+        assert_eq!(with(index, "x"), Err(ParseError::InvalidNumber(field)));
+    }
+    assert_angle_deg(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(3, "-180")])).roll,
+        -180.0,
+        "roll",
+    );
+    assert_angle_deg(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(4, "180")])).pitch,
+        180.0,
+        "pitch",
+    );
+    assert_eq!(
+        pashr(&body("PASHR", &PASHR_FIELDS, &[(5, "-3.5")])).heave,
+        Some(-3.5)
+    );
+    assert_eq!(with(5, "x"), Err(ParseError::InvalidNumber(Field::Heave)));
+    for (index, field) in [
+        (6, Field::Accuracy),
+        (7, Field::Accuracy),
+        (8, Field::Accuracy),
+    ] {
+        assert_eq!(with(index, "-0.1"), Err(ParseError::OutOfRange(field)));
+        assert_eq!(with(index, "x"), Err(ParseError::InvalidNumber(field)));
+    }
+    // The flags: one letter or digit, kept as sent.
+    for index in [9, 10] {
+        for good in ["0", "9", "A", "z"] {
+            let p = pashr(&body("PASHR", &PASHR_FIELDS, &[(index, good)]));
+            let flag = if index == 9 { p.aiding } else { p.imu };
+            assert_eq!(flag.as_deref(), Some(good));
+        }
+        for bad in ["ab", "-", " ", "\u{1}"] {
+            assert_eq!(
+                with(index, bad),
+                Err(ParseError::InvalidIndicator(Field::Status)),
+                "{index} {bad:?}"
+            );
+        }
+    }
+    // Each empty field is absent alone.
+    let p = pashr(&body("PASHR", &PASHR_FIELDS, &[(0, "")]));
+    assert_eq!(p.time, None);
+    assert!(p.heading.is_some() && p.roll.is_some());
+}
+
+// --- SPEC-0019 (the AIS sentence layer: VDM and VDO) -------------------------------------------
+
+fn vdm(body: &str) -> Vdm {
+    match parse_body(body) {
+        Ok(Sentence::Vdm(v)) => v,
+        other => panic!("expected a VDM or VDO from {body}, got {other:?}"),
+    }
+}
+
+// Criteria 1 and 2: the public example, and VDO.
+#[test]
+fn vdm_example() {
+    // gpsd's sample, the example of SPEC-0002, with its own checksum.
+    let v = match parse("!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C") {
+        Ok(Sentence::Vdm(v)) => v,
+        other => panic!("expected a VDM, got {other:?}"),
+    };
+    assert_eq!(v.talker.as_str(), "AI");
+    assert!(!v.own);
+    assert_eq!((v.total_sentences, v.number), (1, 1));
+    assert_eq!(v.sequence, None);
+    assert_eq!(v.channel, Some(AisChannel::B));
+    assert_eq!(v.payload, "177KQJ5000G?tO`K>RA1wUbN0TKH");
+    assert_eq!(v.fill_bits, 0);
+    // Every field present.
+    let full = vdm(VDM);
+    assert_eq!((full.total_sentences, full.number), (2, 1));
+    assert_eq!(full.sequence, Some(3));
+    assert_eq!(full.channel, Some(AisChannel::A));
+    assert_eq!(full.payload.len(), 60);
+    assert_eq!(full.fill_bits, 0);
+    let last = vdm("AIVDM,2,2,3,A,88888888880,2");
+    assert_eq!(
+        (last.total_sentences, last.number, last.fill_bits),
+        (2, 2, 2)
+    );
+}
+
+#[test]
+fn vdo_is_the_own_ship_and_talkers_vary() {
+    let own = vdm(VDO);
+    assert!(own.own);
+    assert_eq!(own.talker.as_str(), "AI");
+    assert_eq!(parse_body(VDO).expect("decodes").sentence_type(), "VDO");
+    assert_eq!(parse_body(VDM).expect("decodes").sentence_type(), "VDM");
+    for talker in ["BS", "SA", "AB", "AD", "AN", "AR", "AX"] {
+        let text = format!("{talker}VDM,1,1,,A,15MwkT1P37G?fl0EJbR0OwT0@MS,0");
+        let v = vdm(&text);
+        assert_eq!(v.talker.as_str(), talker);
+        assert!(!v.own);
+        assert_eq!(parse_body(&text).expect("decodes").talker(), talker);
+    }
+}
+
+// Criterion 3: the field rules.
+#[test]
+fn vdm_fields() {
+    let with = |index: usize, text: &str| parse_body(&body("AIVDM", &VDM_FIELDS, &[(index, text)]));
+    // Total 1 to 9; number 1 to the total.
+    for total in ["0", "10", "", "x"] {
+        assert!(with(0, total).is_err(), "total {total:?}");
+    }
+    assert_eq!(with(0, "0"), Err(ParseError::OutOfRange(Field::Total)));
+    assert_eq!(with(0, "10"), Err(ParseError::OutOfRange(Field::Total)));
+    assert_eq!(with(0, "9").map(|_| ()), Ok(()));
+    assert_eq!(with(1, "0"), Err(ParseError::OutOfRange(Field::Number)));
+    assert_eq!(with(1, "3"), Err(ParseError::OutOfRange(Field::Number)));
+    assert_eq!(
+        with(1, "").map(|_| ()),
+        Err(ParseError::OutOfRange(Field::Number))
+    );
+    assert_eq!(with(1, "2").map(|_| ()), Ok(()));
+    // Sequence id: empty or one digit.
+    assert_eq!(vdm(&body("AIVDM", &VDM_FIELDS, &[(2, "")])).sequence, None);
+    for digit in 0..=9u8 {
+        assert_eq!(
+            vdm(&body("AIVDM", &VDM_FIELDS, &[(2, &digit.to_string())])).sequence,
+            Some(digit)
+        );
+    }
+    assert_eq!(with(2, "10"), Err(ParseError::OutOfRange(Field::Sequence)));
+    assert_eq!(
+        with(2, "x"),
+        Err(ParseError::InvalidNumber(Field::Sequence))
+    );
+    assert_eq!(
+        with(2, "-1"),
+        Err(ParseError::InvalidNumber(Field::Sequence))
+    );
+    // Channel.
+    for (text, channel) in [
+        ("A", Some(AisChannel::A)),
+        ("B", Some(AisChannel::B)),
+        ("1", Some(AisChannel::One)),
+        ("2", Some(AisChannel::Two)),
+        ("", None),
+    ] {
+        assert_eq!(
+            vdm(&body("AIVDM", &VDM_FIELDS, &[(3, text)])).channel,
+            channel,
+            "{text:?}"
+        );
+    }
+    for bad in ["C", "a", "3", "AB", "0"] {
+        assert_eq!(
+            with(3, bad),
+            Err(ParseError::InvalidIndicator(Field::Channel)),
+            "{bad:?}"
+        );
+    }
+    // Fill bits 0 to 5.
+    for fill in 0..=5u8 {
+        assert_eq!(
+            vdm(&body("AIVDM", &VDM_FIELDS, &[(5, &fill.to_string())])).fill_bits,
+            fill
+        );
+    }
+    assert_eq!(with(5, "6"), Err(ParseError::OutOfRange(Field::FillBits)));
+    assert_eq!(with(5, ""), Err(ParseError::OutOfRange(Field::FillBits)));
+    assert_eq!(
+        with(5, "x"),
+        Err(ParseError::InvalidNumber(Field::FillBits))
+    );
+}
+
+#[test]
+fn vdm_payload_alphabet_and_field_count() {
+    let with = |text: &str| parse_body(&body("AIVDM", &VDM_FIELDS, &[(4, text)]));
+    assert_eq!(
+        vdm(&body("AIVDM", &VDM_FIELDS, &[(4, "0W`w")])).payload,
+        "0W`w"
+    );
+    assert_eq!(with(""), Err(ParseError::OutOfRange(Field::Payload)));
+    for bad in ["X", "Y", "_", "x", "a b", "1\u{1}", "~"] {
+        assert_eq!(
+            with(bad),
+            Err(ParseError::InvalidIndicator(Field::Payload)),
+            "{bad:?}"
+        );
+    }
+    for ok in ["0", "9", ":", "@", "W", "`", "a", "w"] {
+        assert!(with(ok).is_ok(), "{ok:?}");
+    }
+    // The count is six.
+    assert_eq!(
+        parse_body("AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS"),
+        Err(ParseError::FieldCount { found: 5 })
+    );
+    assert_eq!(
+        parse_body("AIVDM,1,1,,B,15MwkT1P37G?fl0EJbR0OwT0@MS,0,0"),
+        Err(ParseError::FieldCount { found: 7 })
+    );
+}
+
+// Criterion 4: a multi-sentence message without a sequence id still decodes here.
+#[test]
+fn vdm_without_a_sequence_id_decodes() {
+    let v = vdm("AIVDM,2,1,,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0");
+    assert_eq!((v.total_sentences, v.number, v.sequence), (2, 1, None));
 }

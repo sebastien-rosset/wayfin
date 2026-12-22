@@ -1,0 +1,16 @@
+[package]
+name = "transport"
+description = "I/O for NMEA 0183 inputs: TCP, UDP, serial ports and log files, driven by the pure logic of ingest::stream."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ingest.workspace = true
+serialport.workspace = true
