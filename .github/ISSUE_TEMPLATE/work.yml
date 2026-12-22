@@ -1,0 +1,19 @@
+name: Work item
+description: Deferred or found work with a checkable end. Ideas use the Idea form instead.
+title: ""
+labels: [deferred]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What and why
+      description: What is missing or wrong, where it came from (spec, pull request), and why it was not done there.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: One or two sentences someone can check. A pull request with `Closes #N` finishes this issue, so if the work is bigger than one pull request, split the issue first.
+    validations:
+      required: true
