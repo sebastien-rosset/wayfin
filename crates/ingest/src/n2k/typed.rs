@@ -1,4 +1,4 @@
-//! Typed values for the first nine navigation PGNs (SPEC-0028).
+//! Typed values for the navigation PGNs (SPEC-0028) and the groups that follow them.
 //!
 //! `pgn::decode` reads the fields; this file names them, checks their ranges and turns the lookups
 //! the code needs into enums. Anything absent, unknown or out of range is `None`, never zero.
@@ -8,6 +8,28 @@ use core::f64::consts::PI;
 use geodesy::{Angle, Position};
 
 use super::pgn::{Decoded, Value, decode};
+
+mod environment;
+mod gnss;
+mod power;
+mod steering;
+
+pub use environment::{
+    Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
+    Temperature, TemperatureExtended, TemperatureSource,
+};
+pub use gnss::{
+    GnssDops, GnssIntegrity, GnssMethod, GnssMode, GnssPosition, GnssType, ReferenceStation,
+    SystemTime, TimeDate, TimeSource, UtcStamp,
+};
+pub use power::{
+    Battery, DcStatus, DcType, EngineCondition, EngineDynamic, EngineRapid, EngineStatus1,
+    EngineStatus2, EngineWarning, FluidLevel, FluidType,
+};
+pub use steering::{
+    BearingMode, CrossTrackError, DataMode, DirectionData, DistanceLog, Gear, NavigationData,
+    Rudder, RudderDirection, Transmission, TransmissionFlag, TransmissionStatus,
+};
 
 /// What a course or heading is measured against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,14 +182,57 @@ pub enum Typed {
     WaterDepth(WaterDepth),
     /// PGN 130306.
     Wind(Wind),
+    /// PGN 130310.
+    EnvironmentObsolete(EnvironmentObsolete),
+    /// PGN 130311.
+    Environment(Environment),
+    /// PGN 130312.
+    Temperature(Temperature),
+    /// PGN 130313.
+    Humidity(Humidity),
+    /// PGN 130314.
+    Pressure(Pressure),
+    /// PGN 130316.
+    TemperatureExtended(TemperatureExtended),
+    /// PGN 127488.
+    EngineRapid(EngineRapid),
+    /// PGN 127489.
+    EngineDynamic(EngineDynamic),
+    /// PGN 127505.
+    FluidLevel(FluidLevel),
+    /// PGN 127506.
+    DcStatus(DcStatus),
+    /// PGN 127508.
+    Battery(Battery),
+    /// PGN 126992.
+    SystemTime(SystemTime),
+    /// PGN 129033.
+    TimeDate(TimeDate),
+    /// PGN 129029.
+    GnssPosition(GnssPosition),
+    /// PGN 129539.
+    GnssDops(GnssDops),
+    /// PGN 127245.
+    Rudder(Rudder),
+    /// PGN 127493.
+    Transmission(Transmission),
+    /// PGN 128275.
+    DistanceLog(DistanceLog),
+    /// PGN 129283.
+    CrossTrackError(CrossTrackError),
+    /// PGN 129284.
+    NavigationData(NavigationData),
+    /// PGN 130577.
+    DirectionData(DirectionData),
 }
 
-/// Decodes a payload of one of the nine PGNs into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037 and SPEC-0038 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
-        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 => {
-            decode(pgn, payload)?
-        }
+        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
+        | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
+        | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
+        | 129284 | 130577 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -188,6 +253,27 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
             offset: number(&d, "offset"),
             range: number(&d, "range"),
         }),
+        130310 => Typed::EnvironmentObsolete(environment::environment_obsolete(&d)),
+        130311 => Typed::Environment(environment::environment(&d)),
+        130312 => Typed::Temperature(environment::temperature(&d)),
+        130313 => Typed::Humidity(environment::humidity(&d)),
+        130314 => Typed::Pressure(environment::pressure(&d)),
+        130316 => Typed::TemperatureExtended(environment::temperature_extended(&d)),
+        127488 => Typed::EngineRapid(power::engine_rapid(&d)),
+        127489 => Typed::EngineDynamic(power::engine_dynamic(&d)),
+        127505 => Typed::FluidLevel(power::fluid_level(&d)),
+        127506 => Typed::DcStatus(power::dc_status(&d)),
+        127508 => Typed::Battery(power::battery(&d)),
+        126992 => Typed::SystemTime(gnss::system_time(&d)),
+        129033 => Typed::TimeDate(gnss::time_date(&d)),
+        129029 => Typed::GnssPosition(gnss::gnss_position(&d)),
+        129539 => Typed::GnssDops(gnss::gnss_dops(&d)),
+        127245 => Typed::Rudder(steering::rudder(&d)),
+        127493 => Typed::Transmission(steering::transmission(&d)),
+        128275 => Typed::DistanceLog(steering::distance_log(&d)),
+        129283 => Typed::CrossTrackError(steering::cross_track_error(&d)),
+        129284 => Typed::NavigationData(steering::navigation_data(&d)),
+        130577 => Typed::DirectionData(steering::direction_data(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
