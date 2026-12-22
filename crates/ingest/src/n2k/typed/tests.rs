@@ -86,7 +86,7 @@ fn radians(a: Option<Angle>) -> Option<f64> {
 #[test]
 fn a_number_outside_the_table_is_not_typed() {
     assert_eq!(typed(1, &[0; 8]), None);
-    assert_eq!(typed(127489, &[0; 26]), None);
+    assert_eq!(typed(127493, &[0; 26]), None);
     assert_eq!(typed(129029, &[0; 43]), None);
     assert_eq!(typed(u32::MAX, &[]), None);
 }
