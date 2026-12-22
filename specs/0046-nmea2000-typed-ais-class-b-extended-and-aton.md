@@ -100,6 +100,20 @@ are typed now and leave its list, which keeps the four numbers that are still no
 the same test, with the same assertion, runs over the numbers that remain. (The test of a neighbour list that
 became wrong, as in SPEC-0043 and SPEC-0044.)
 
+One test of the red commit is also changed in the green commit: `what_the_message_does_not_know_is_absent_in_an_aton_report`
+listed `atonStatus`, a field of eight bits with no unknown, out-of-range or reserved value in the database, so its
+loop had nothing to write and the test's own check that every field has a special value failed. The field is
+taken out of that list; a new test, `the_status_byte_is_the_number_as_sent_whatever_it_is`, covers it. A bug in the
+test: it asked a field for a value the database does not define.
+
+Three more bugs of mine in red tests are fixed in the green commit, each in what the test asked of the database or
+of the layout, never in what it accepts of the decoder: the loops over special values asserted that every field
+has one (a one- or two-bit lookup such as the repeat indicator has none; they now count the values written and
+require a minimum); `a_payload_of_unknown_values_has_no_values_at_all` expected the aid type and the off-position flag to be absent, but
+neither the aid type nor the time stamp has an unknown value in the database (a type of 0 is a value, and a stamp of 0 is
+second 0, so the flag is valid); and `a_short_aton_payload_has_what_it_holds_and_nothing_more`
+cut the payload one byte too early for the status byte (it starts at bit 192, byte 24, so 25 bytes hold it).
+
 ## Out of scope
 
 - The transceiver information: #193.
