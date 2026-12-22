@@ -6,7 +6,11 @@
 //! incomplete, so only what it lists is read and nothing is guessed (Decision 1).
 
 use super::Decoded;
-use super::texts::{AlertCategory, AlertType};
+use super::gnss::{at, byte, lookup};
+use super::network::whole;
+use super::steering::yes_no;
+use super::texts::{AlertCategory, AlertType, name};
+use crate::n2k::pgn::Value;
 
 /// The state of an alert (the database's `ALERT_STATE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,69 +254,103 @@ pub struct AlertValue {
     pub values: Vec<ValueParameter>,
 }
 
-fn empty_id() -> AlertId {
+fn id(d: &Decoded<'_>) -> AlertId {
     AlertId {
-        alert_type: None,
-        category: None,
-        system: None,
-        sub_system: None,
-        alert_id: None,
-        data_source: None,
-        data_source_instance: None,
-        data_source_index: None,
-        occurrence: None,
+        alert_type: lookup(d, "alertType", AlertType::from_code),
+        category: lookup(d, "alertCategory", AlertCategory::from_code),
+        system: byte(d, "alertSystem"),
+        sub_system: byte(d, "alertSubSystem"),
+        alert_id: whole(d, "alertId"),
+        data_source: name(d, "dataSourceNetworkIdName"),
+        data_source_instance: byte(d, "dataSourceInstance"),
+        data_source_index: byte(d, "dataSourceIndexSource"),
+        occurrence: byte(d, "alertOccurrenceNumber"),
     }
 }
 
-pub(super) fn alert(_d: &Decoded<'_>) -> Alert {
+pub(super) fn alert(d: &Decoded<'_>) -> Alert {
     Alert {
-        id: empty_id(),
-        temporary_silenced: None,
-        acknowledged: None,
-        escalated: None,
-        silence_supported: None,
-        acknowledge_supported: None,
-        escalation_supported: None,
-        acknowledge_source: None,
-        trigger: None,
-        threshold_status: None,
-        priority: None,
-        state: None,
+        id: id(d),
+        temporary_silenced: yes_no(d, "temporarySilenceStatus"),
+        acknowledged: yes_no(d, "acknowledgeStatus"),
+        escalated: yes_no(d, "escalationStatus"),
+        silence_supported: yes_no(d, "temporarySilenceSupport"),
+        acknowledge_supported: yes_no(d, "acknowledgeSupport"),
+        escalation_supported: yes_no(d, "escalationSupport"),
+        acknowledge_source: name(d, "acknowledgeSourceNetworkIdName"),
+        trigger: lookup(d, "triggerCondition", AlertTrigger::from_code),
+        threshold_status: lookup(d, "thresholdStatus", AlertThresholdStatus::from_code),
+        priority: byte(d, "alertPriority"),
+        state: lookup(d, "alertState", AlertState::from_code),
     }
 }
 
-pub(super) fn alert_response(_d: &Decoded<'_>) -> AlertResponse {
+pub(super) fn alert_response(d: &Decoded<'_>) -> AlertResponse {
     AlertResponse {
-        id: empty_id(),
-        acknowledge_source: None,
-        command: None,
+        id: id(d),
+        acknowledge_source: name(d, "acknowledgeSourceNetworkIdName"),
+        command: lookup(d, "responseCommand", AlertResponseCommand::from_code),
     }
 }
 
-pub(super) fn alert_configuration(_d: &Decoded<'_>) -> AlertConfiguration {
+pub(super) fn alert_configuration(d: &Decoded<'_>) -> AlertConfiguration {
     AlertConfiguration {
-        id: empty_id(),
-        control: None,
-        user_defined_assignment: None,
-        reactivation_period: None,
-        temporary_silence_period: None,
-        escalation_period: None,
+        id: id(d),
+        control: byte(d, "alertControl"),
+        user_defined_assignment: byte(d, "userDefinedAlertAssignment"),
+        reactivation_period: byte(d, "reactivationPeriod"),
+        temporary_silence_period: byte(d, "temporarySilencePeriod"),
+        escalation_period: byte(d, "escalationPeriod"),
     }
 }
 
-pub(super) fn alert_threshold(_d: &Decoded<'_>) -> AlertThreshold {
+/// How many repetitions of a repeating set `pgn::decode` returned: the fields of the first one.
+fn repetitions(d: &Decoded<'_>, first: &str) -> usize {
+    d.fields.iter().filter(|f| f.info.id == first).count()
+}
+
+/// A field of one repetition as a whole number of a byte.
+fn byte_at(d: &Decoded<'_>, id: &str, repetition: usize) -> Option<u8> {
+    match at(d, id, repetition) {
+        Some(Value::Number(n)) => u8::try_from(*n as u64).ok(),
+        _ => None,
+    }
+}
+
+/// The 64 bits of a field of one repetition, as sent.
+fn bits_at(d: &Decoded<'_>, id: &str, repetition: usize) -> Option<u64> {
+    match at(d, id, repetition) {
+        Some(Value::Code(c)) => Some(*c),
+        _ => None,
+    }
+}
+
+pub(super) fn alert_threshold(d: &Decoded<'_>) -> AlertThreshold {
     AlertThreshold {
-        id: empty_id(),
-        parameter_count: None,
-        parameters: Vec::new(),
+        id: id(d),
+        parameter_count: byte(d, "numberOfParameters"),
+        parameters: (0..repetitions(d, "parameterNumber"))
+            .map(|n| ThresholdParameter {
+                number: byte_at(d, "parameterNumber", n),
+                trigger_method: byte_at(d, "triggerMethod", n),
+                data_format: byte_at(d, "thresholdDataFormat", n),
+                level: bits_at(d, "thresholdLevel", n),
+            })
+            .collect(),
     }
 }
 
-pub(super) fn alert_value(_d: &Decoded<'_>) -> AlertValue {
+pub(super) fn alert_value(d: &Decoded<'_>) -> AlertValue {
     AlertValue {
-        id: empty_id(),
-        parameter_count: None,
-        values: Vec::new(),
+        id: id(d),
+        parameter_count: byte(d, "numberOfParameters"),
+        values: (0..repetitions(d, "valueParameterNumber"))
+            .map(|n| ValueParameter {
+                number: byte_at(d, "valueParameterNumber", n),
+                data_format: byte_at(d, "valueDataFormat", n),
+                data: bits_at(d, "valueData", n),
+            })
+            .collect(),
     }
 }
 
