@@ -5,7 +5,7 @@ use super::*;
 use crate::n2k::pgn::{FieldInfo, definitions};
 use core::f64::consts::{PI, TAU};
 
-fn info(pgn: u32, id: &str) -> &'static FieldInfo {
+pub(super) fn info(pgn: u32, id: &str) -> &'static FieldInfo {
     definitions(pgn)[0]
         .fields
         .iter()
@@ -13,7 +13,7 @@ fn info(pgn: u32, id: &str) -> &'static FieldInfo {
         .unwrap_or_else(|| panic!("{pgn} has no field {id}"))
 }
 
-fn write(payload: &mut [u8], offset: usize, bits: usize, value: u64) {
+pub(super) fn write(payload: &mut [u8], offset: usize, bits: usize, value: u64) {
     for i in 0..bits {
         let at = offset + i;
         if (value >> i) & 1 == 1 {
@@ -25,7 +25,7 @@ fn write(payload: &mut [u8], offset: usize, bits: usize, value: u64) {
 }
 
 /// Sets a field to a physical value in the database's unit (degrees for 129025).
-fn set(payload: &mut [u8], pgn: u32, id: &str, value: f64) {
+pub(super) fn set(payload: &mut [u8], pgn: u32, id: &str, value: f64) {
     let f = info(pgn, id);
     let raw = ((value - f.offset) / f.resolution).round() as i64;
     let mask = if f.bit_length == 64 {
@@ -42,7 +42,7 @@ fn set(payload: &mut [u8], pgn: u32, id: &str, value: f64) {
 }
 
 /// Sets a field to a raw code.
-fn code(payload: &mut [u8], pgn: u32, id: &str, raw: u64) {
+pub(super) fn code(payload: &mut [u8], pgn: u32, id: &str, raw: u64) {
     let f = info(pgn, id);
     write(
         payload,
@@ -53,7 +53,7 @@ fn code(payload: &mut [u8], pgn: u32, id: &str, raw: u64) {
 }
 
 /// Sets a field to the database's unknown value.
-fn unknown(payload: &mut [u8], pgn: u32, id: &str) {
+pub(super) fn unknown(payload: &mut [u8], pgn: u32, id: &str) {
     let f = info(pgn, id);
     let raw = f.unknown.expect("the field has an unknown value");
     let mask = if f.bit_length == 64 {
@@ -69,11 +69,11 @@ fn unknown(payload: &mut [u8], pgn: u32, id: &str) {
     );
 }
 
-fn blank(len: usize) -> Vec<u8> {
+pub(super) fn blank(len: usize) -> Vec<u8> {
     vec![0; len]
 }
 
-fn near(a: f64, b: f64) -> bool {
+pub(super) fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
 
@@ -86,8 +86,8 @@ fn radians(a: Option<Angle>) -> Option<f64> {
 #[test]
 fn a_number_outside_the_table_is_not_typed() {
     assert_eq!(typed(1, &[0; 8]), None);
-    assert_eq!(typed(127489, &[0; 26]), None);
-    assert_eq!(typed(129029, &[0; 43]), None);
+    assert_eq!(typed(127494, &[0; 26]), None);
+    assert_eq!(typed(129540, &[0; 43]), None);
     assert_eq!(typed(u32::MAX, &[]), None);
 }
 
