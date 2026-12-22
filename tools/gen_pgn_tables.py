@@ -62,12 +62,15 @@ FIELD_KINDS = {
     "ADDRESS": "Address",
     "ISO_NAME": "IsoName",
     "DECIMAL": "Decimal",
+    "STRING_LAU": "StringLau",
+    "STRING_LZ": "StringLz",
 }
+
+# Strings that start with their own length (SPEC-0042): a definition with one is read with a cursor.
+STRING_TYPES = {"STRING_LAU", "STRING_LZ"}
 
 # Types the generator knows it cannot read yet (#160): a definition with one is left out.
 UNREADABLE_FIELD_TYPES = {
-    "STRING_LAU",
-    "STRING_LZ",
     "DYNAMIC_FIELD_KEY",
     "DYNAMIC_FIELD_LENGTH",
     "DYNAMIC_FIELD_VALUE",
@@ -198,10 +201,12 @@ def left_out_reason(entry: dict):
             raise GeneratorError(f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')} has the unknown type {kind!r}")
         if kind in UNREADABLE_FIELD_TYPES:
             reasons.append(kind)
-        if "BitLength" not in field:
-            reasons.append("no bit length")
-        if field.get("BitLengthVariable"):
-            reasons.append("variable length")
+        # A string has no bit length of its own: it starts with its length (SPEC-0042).
+        if kind not in STRING_TYPES:
+            if "BitLength" not in field:
+                reasons.append("no bit length")
+            if field.get("BitLengthVariable"):
+                reasons.append("variable length")
         if field.get("Condition"):
             reasons.append("condition")
     first = entry.get("RepeatingFieldSet1StartField")
@@ -217,14 +222,21 @@ def left_out_reason(entry: dict):
     return ", ".join(sorted(set(reasons)))
 
 
-def field_row(entry: dict, field: dict, expected_offset: int) -> tuple:
+def field_row(entry: dict, field: dict, expected_offset: int, after_string: bool = False) -> tuple:
+    """The row of a field. `expected_offset` is where it starts when the layout is still fixed; after the
+    first string it is not known, the row says 0, and the database's offset is not checked (SPEC-0042)."""
     where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
     kind = field["FieldType"]
-    bits = field["BitLength"]
-    if not isinstance(bits, int) or bits <= 0:
-        raise GeneratorError(f"{where}: bit length {bits!r}")
-    if field.get("BitOffset") != expected_offset:
+    if kind in STRING_TYPES:
+        bits = 0
+    else:
+        bits = field["BitLength"]
+        if not isinstance(bits, int) or bits <= 0:
+            raise GeneratorError(f"{where}: bit length {bits!r}")
+    if not after_string and field.get("BitOffset") != expected_offset:
         raise GeneratorError(f"{where}: starts at bit {field.get('BitOffset')!r}, expected {expected_offset}")
+    if after_string:
+        expected_offset = 0
     resolution = field.get("Resolution", 1.0)
     if not isinstance(resolution, (int, float)) or isinstance(resolution, bool) or not (math.isfinite(resolution) and resolution > 0):
         raise GeneratorError(f"{where}: resolution {resolution!r} is not a finite positive number")
@@ -259,12 +271,14 @@ def render_fields(database: dict, sha256: str) -> str:
             left_out.append(f"//   {entry['PGN']} {entry.get('Id')}: {reason}")
     kinds, tables, definitions = set(), [], []
     for index, entry in enumerate(included):
-        lines, position = [], 0
+        lines, position, after_string = [], 0, False
         for field in entry["Fields"]:
-            text, kind, bits = field_row(entry, field, position)
+            text, kind, bits = field_row(entry, field, position, after_string)
             kinds.add(kind)
             lines.append(text)
             position += bits
+            if field["FieldType"] in STRING_TYPES:
+                after_string = True
         length = entry.get("Length")
         if length is not None and position > length * 8:
             raise GeneratorError(

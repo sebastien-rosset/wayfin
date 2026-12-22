@@ -62,6 +62,10 @@ pub enum FieldKind {
     Binary,
     /// Text of a fixed length.
     StringFix,
+    /// Text that starts with its length and its encoding (SPEC-0042).
+    StringLau,
+    /// Text that starts with its length and ends with a zero byte (SPEC-0042).
+    StringLz,
     /// A time of day.
     Time,
     /// A day count.
@@ -124,7 +128,7 @@ pub struct Repeat {
     pub count_field: Option<u8>,
 }
 
-/// A definition with a fixed layout and its fields.
+/// A definition and its fields: fixed, or fixed with strings of variable length (SPEC-0042).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Definition {
     /// The parameter group number.
@@ -137,7 +141,17 @@ pub struct Definition {
     pub repeat: Option<Repeat>,
 }
 
-/// The fixed-layout definitions with this number, in the database's order.
+impl Definition {
+    /// Whether a field is a string whose length is in the payload (SPEC-0042). The offsets of the fields
+    /// from the first such string on mean nothing: the reader walks the payload with a cursor.
+    pub fn is_variable(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|f| matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz))
+    }
+}
+
+/// The definitions with this number, in the database's order.
 pub fn definitions(pgn: u32) -> &'static [Definition] {
     let all = all_definitions();
     let start = all.partition_point(|d| d.pgn < pgn);
