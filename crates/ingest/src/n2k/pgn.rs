@@ -46,22 +46,39 @@ pub struct PgnInfo {
 /// The type of a field, as the database names it (SPEC-0027).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
+    /// A quantity.
     Number,
+    /// A code with names in the database.
     Lookup,
+    /// A code whose names depend on another field.
     IndirectLookup,
+    /// A set of flags.
     BitLookup,
+    /// Bits that carry nothing.
     Reserved,
+    /// Bits that carry nothing.
     Spare,
+    /// Bytes (or bits) kept as they are.
     Binary,
+    /// Text of a fixed length.
     StringFix,
+    /// A time of day.
     Time,
+    /// A day count.
     Date,
+    /// A maritime mobile service identity.
     Mmsi,
+    /// A length of time.
     Duration,
+    /// An IEEE float.
     Float,
+    /// A parameter group number.
     Pgn,
+    /// A source address.
     Address,
+    /// The 64-bit name of an ISO address claim.
     IsoName,
+    /// Binary-coded decimal digits.
     Decimal,
 }
 
