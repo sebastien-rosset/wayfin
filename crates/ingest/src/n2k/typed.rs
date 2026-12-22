@@ -11,6 +11,7 @@ use super::pgn::{Decoded, Value, decode};
 
 mod ais;
 mod ais_extra;
+mod ais_static;
 mod control;
 mod environment;
 mod gnss;
@@ -23,6 +24,9 @@ mod texts;
 
 pub use ais::{AisClassAPosition, AisClassBPosition};
 pub use ais_extra::{AisAtonReport, AisClassBExtended, AisDimensions};
+pub use ais_static::{
+    AisClassAStatic, AisClassBStaticA, AisClassBStaticB, AisHeader, AisUtcReport,
+};
 pub use control::{HeadingTrackControl, SteeringMode, TurnMode};
 pub use environment::{
     Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
@@ -275,18 +279,25 @@ pub enum Typed {
     AisClassBExtended(AisClassBExtended),
     /// PGN 129041.
     AisAtonReport(AisAtonReport),
+    /// PGN 129793.
+    AisUtcReport(AisUtcReport),
+    /// PGN 129794.
+    AisClassAStatic(AisClassAStatic),
+    /// PGN 129809.
+    AisClassBStaticA(AisClassBStaticA),
+    /// PGN 129810.
+    AisClassBStaticB(AisClassBStaticB),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045 and SPEC-0046 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046 and SPEC-0047 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
-        | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 => {
-            decode(pgn, payload)?
-        }
+        | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
+        | 129794 | 129809 | 129810 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -344,6 +355,10 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129039 => Typed::AisClassBPosition(ais::class_b(&d)),
         129040 => Typed::AisClassBExtended(ais_extra::class_b_extended(&d)),
         129041 => Typed::AisAtonReport(ais_extra::aton_report(&d)),
+        129793 => Typed::AisUtcReport(ais_static::utc_report(&d)),
+        129794 => Typed::AisClassAStatic(ais_static::class_a_static(&d)),
+        129809 => Typed::AisClassBStaticA(ais_static::class_b_static_a(&d)),
+        129810 => Typed::AisClassBStaticB(ais_static::class_b_static_b(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }

@@ -105,13 +105,13 @@ pub struct AisAtonReport {
 }
 
 /// A distance in metres: not negative.
-fn distance(d: &Decoded<'_>, id: &str) -> Option<f64> {
+pub(super) fn distance(d: &Decoded<'_>, id: &str) -> Option<f64> {
     number(d, id).filter(|m| *m >= 0.0)
 }
 
 /// The position fixing device of a code of the database (`POSITION_FIX_DEVICE`); the codes it does not name
 /// have none (Decision 2).
-fn epfd(code: u64) -> Option<Epfd> {
+pub(super) fn epfd(code: u64) -> Option<Epfd> {
     Some(match code {
         0 => Epfd::Undefined,
         1 => Epfd::Gps,
@@ -190,7 +190,7 @@ pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
 }
 
 /// A lookup code that fits a byte, as sent.
-fn byte_code(d: &Decoded<'_>, id: &str) -> Option<u8> {
+pub(super) fn byte_code(d: &Decoded<'_>, id: &str) -> Option<u8> {
     lookup(d, id, |c| u8::try_from(c).ok())
 }
 
