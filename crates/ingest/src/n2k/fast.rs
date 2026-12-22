@@ -75,9 +75,6 @@ struct Open {
 /// Which messages are apart: the sender, the group and who it is for.
 type Key = (u8, u32, Option<u8>);
 
-/// The most payload bytes of the first frame.
-const FIRST_FRAME_PAYLOAD: usize = 6;
-
 /// Joins the frames of fast-packet messages into whole messages; one per input.
 #[derive(Debug)]
 pub struct FastPacketAssembler {
