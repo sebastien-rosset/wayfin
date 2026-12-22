@@ -3,16 +3,31 @@
 
 pub mod settings;
 
-use std::sync::mpsc::Receiver;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
+use ingest::mapping::{Origin, store_config};
+use ingest::receive::{Rejection, receive};
+use ingest::stream::replay::Speed;
 use navcore::store::{Monotonic, SnapshotCell, Store};
-use transport::{Event, Handle, State};
+use transport::file::LogFile;
+use transport::serial::Serial;
+use transport::tcp::Tcp;
+use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, TcpServer};
+use transport::udp::Udp;
+use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, State, spawn};
 
-use settings::Connection;
+use settings::{Baud, Connection, Kind};
 
 /// The longest the loop waits before it ticks the store.
 pub const TICK: Duration = Duration::from_millis(50);
+
+/// Events that may wait for the engine; more lines than this are dropped and counted.
+const QUEUE: usize = 1024;
+
+/// The gap between the lines of a log that carry no time.
+const LOG_GAP: Duration = Duration::from_millis(100);
 
 /// What has happened on one connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,22 +53,69 @@ pub struct Status {
 #[derive(Debug)]
 pub struct Pipeline {
     store: Store,
+    origins: Vec<Origin>,
+    statuses: Vec<Status>,
+    source_changes: u64,
 }
 
 impl Pipeline {
     /// A pipeline for connections with these names.
-    pub fn new(_names: &[String]) -> Self {
+    pub fn new(names: &[String]) -> Self {
+        let origins: Vec<Origin> = names.iter().map(|name| Origin::new(name)).collect();
         Self {
-            store: Store::new(navcore::store::Config::new()),
+            store: Store::new(store_config(&origins)),
+            statuses: vec![Status::default(); origins.len()],
+            origins,
+            source_changes: 0,
         }
     }
 
     /// Takes one event of a connection. Times in events become the store's times.
-    pub fn handle(&mut self, _event: &Event) {}
+    pub fn handle(&mut self, event: &Event) {
+        match event {
+            Event::Line {
+                connection,
+                at,
+                bytes,
+            } => self.line(usize::from(*connection), monotonic(*at), bytes),
+            Event::State {
+                connection, state, ..
+            } => {
+                if let Some(status) = self.statuses.get_mut(usize::from(*connection)) {
+                    status.state = Some(*state);
+                }
+            }
+        }
+    }
+
+    fn line(&mut self, index: usize, at: Monotonic, bytes: &[u8]) {
+        let (Some(origin), Some(status)) = (self.origins.get(index), self.statuses.get_mut(index))
+        else {
+            return;
+        };
+        status.lines += 1;
+        match receive(bytes, origin) {
+            Ok(entries) => {
+                status.used += 1;
+                for entry in entries {
+                    self.store
+                        .apply(at, &entry.key, &entry.source, entry.report);
+                }
+            }
+            Err(Rejection::NotText) => status.not_text += 1,
+            Err(Rejection::Invalid) => status.invalid += 1,
+            Err(Rejection::Unsupported) => status.unsupported += 1,
+            Err(Rejection::NoValues) => status.no_values += 1,
+        }
+    }
 
     /// Ticks the store and takes its events.
     pub fn tick(&mut self, now: Monotonic) {
         self.store.tick(now);
+        let changes = self.store.drain_events().len();
+        self.source_changes = self
+            .source_changes
+            .saturating_add(u64::try_from(changes).unwrap_or(u64::MAX));
     }
 
     /// Where readers load snapshots.
@@ -63,13 +125,18 @@ impl Pipeline {
 
     /// The status of each connection, in the order of the names.
     pub fn statuses(&self) -> &[Status] {
-        &[]
+        &self.statuses
     }
 
     /// Source changes the store has reported so far.
     pub fn source_changes(&self) -> u64 {
-        0
+        self.source_changes
     }
+}
+
+/// A time since the origin as a time of the store.
+fn monotonic(since_origin: Duration) -> Monotonic {
+    Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
 }
 
 /// Why the inputs could not start.
@@ -81,23 +148,99 @@ pub struct StartError(pub String);
 pub struct Inputs {
     pipeline: Pipeline,
     names: Vec<String>,
+    // Dropped in this order: the connections stop, then the servers close, then the channel.
     handles: Vec<Handle>,
+    _servers: Vec<TcpServer>,
     events: Receiver<Event>,
     origin: Instant,
+    finished: bool,
 }
 
 impl Inputs {
     /// Starts every connection, or none.
-    pub fn start(_connections: &[Connection]) -> Result<Self, StartError> {
-        Err(StartError("not implemented".to_owned()))
+    pub fn start(connections: &[Connection]) -> Result<Self, StartError> {
+        let names: Vec<String> = connections.iter().flat_map(Connection::names).collect();
+        let (sender, events) = mpsc::sync_channel(QUEUE);
+        let origin = Instant::now();
+        let mut starter = Starter {
+            sender,
+            origin,
+            handles: Vec::new(),
+        };
+        let mut servers = Vec::new();
+        for connection in connections {
+            let failed = |why: String| StartError(format!("{}: {why}", connection.name));
+            match &connection.kind {
+                Kind::Tcp(address) => starter.spawn(Tcp::new(address.as_str()), Config::tcp()),
+                Kind::Udp(address) => starter.spawn(Udp::new(address.as_str()), Config::udp()),
+                Kind::Serial(path, baud) => {
+                    let mode = match *baud {
+                        Baud::Fixed(speed) => BaudMode::Fixed(speed),
+                        Baud::Auto => BaudMode::Auto { hint: None },
+                    };
+                    starter.spawn(Serial::new(path.as_str()), Config::serial(mode))
+                }
+                Kind::Log(path) => starter.spawn(
+                    LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
+                    Config::log(),
+                ),
+                Kind::Listen(port, allowlist) => {
+                    let server = TcpServer::bind(ServerConfig {
+                        address: Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+                        port: *port,
+                        allowlist: allowlist.clone(),
+                        limit: DEFAULT_LIMIT,
+                    })
+                    .map_err(|error| failed(format!("{error:?}")))?;
+                    let started = server
+                        .places()
+                        .into_iter()
+                        .try_for_each(|place| starter.spawn(place, Config::tcp()));
+                    servers.push(server);
+                    started
+                }
+            }
+            .map_err(failed)?;
+        }
+        Ok(Self {
+            pipeline: Pipeline::new(&names),
+            names,
+            handles: starter.handles,
+            _servers: servers,
+            events,
+            origin,
+            finished: false,
+        })
     }
 
     /// Takes the events that arrive within [`TICK`] and ticks the store.
-    pub fn run_once(&mut self) {}
+    pub fn run_once(&mut self) {
+        // Looked at before the channel: what an ended thread sent is there by now.
+        let ended = self.handles.iter().all(Handle::is_finished);
+        let mut idle = false;
+        match self.events.recv_timeout(TICK) {
+            Ok(event) => {
+                self.pipeline.handle(&event);
+                // Bounded, so that a fast sender cannot keep the store from being ticked.
+                for event in self.events.try_iter().take(QUEUE) {
+                    self.pipeline.handle(&event);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => idle = true,
+            // Every thread has ended, so there is nothing to wait on.
+            Err(RecvTimeoutError::Disconnected) => {
+                std::thread::sleep(TICK);
+                idle = true;
+            }
+        }
+        let now = self.now();
+        self.pipeline.tick(now);
+        self.finished = ended && idle;
+    }
 
     /// The time on the clock of the store and the events.
     pub fn now(&self) -> Monotonic {
-        Monotonic::ZERO
+        monotonic(self.origin.elapsed())
     }
 
     /// The pipeline.
@@ -111,13 +254,33 @@ impl Inputs {
     }
 
     /// Lines dropped on a connection because the engine was slow.
-    pub fn dropped(&self, _index: usize) -> u64 {
-        0
+    pub fn dropped(&self, index: usize) -> u64 {
+        self.handles
+            .get(index)
+            .map_or(0, |handle| handle.stats().dropped)
     }
 
     /// Every connection has ended (only logs end) and its events have been taken.
     pub fn is_finished(&self) -> bool {
-        false
+        self.finished
+    }
+}
+
+/// Starts the connection threads, each with the next id.
+struct Starter {
+    sender: SyncSender<Event>,
+    origin: Instant,
+    handles: Vec<Handle>,
+}
+
+impl Starter {
+    fn spawn<E: Endpoint>(&mut self, endpoint: E, config: Config) -> Result<(), String> {
+        let id = ConnectionId::try_from(self.handles.len())
+            .map_err(|_| "too many connections".to_owned())?;
+        let handle = spawn(id, endpoint, config, self.origin, self.sender.clone())
+            .map_err(|error| error.to_string())?;
+        self.handles.push(handle);
+        Ok(())
     }
 }
 

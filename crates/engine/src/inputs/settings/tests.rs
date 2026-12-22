@@ -144,6 +144,7 @@ fn a_bad_argument_is_refused_and_named() {
         "a=listen:10110",
         "a=listen:10110/",
         "a=listen:/10.0.0.1",
+        "a=listen:0/10.0.0.1",
         "a=listen:port/10.0.0.1",
         "a=listen:65536/10.0.0.1",
         "a=listen:10110/nonsense",
