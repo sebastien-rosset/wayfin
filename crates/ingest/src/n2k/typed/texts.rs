@@ -4,7 +4,12 @@
 //! never zero. Reading an alert's text starts nothing: raising, silencing and acknowledging an alert belong
 //! to the alert manager, and nothing here sends a message.
 
-use super::Decoded;
+use super::gnss::{byte, lookup};
+use super::network::whole;
+use super::power::instance;
+use super::satellites::text;
+use super::{Decoded, code, number};
+use crate::n2k::pgn::Value;
 
 /// The type of an alert (the database's `ALERT_TYPE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,8 +26,14 @@ pub enum AlertType {
 
 impl AlertType {
     /// The type of a code of the database; `None` for a code that is not in the table.
-    pub fn from_code(_code: u64) -> Option<Self> {
-        None
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            1 => Self::EmergencyAlarm,
+            2 => Self::Alarm,
+            5 => Self::Warning,
+            8 => Self::Caution,
+            _ => return None,
+        })
     }
 }
 
@@ -37,8 +48,12 @@ pub enum AlertCategory {
 
 impl AlertCategory {
     /// The category of a code of the database; `None` for a code that is not in the table.
-    pub fn from_code(_code: u64) -> Option<Self> {
-        None
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Navigational,
+            1 => Self::Technical,
+            _ => return None,
+        })
     }
 }
 
@@ -95,37 +110,48 @@ pub struct AlertText {
     pub location: Option<String>,
 }
 
-pub(super) fn configuration_information(_d: &Decoded<'_>) -> ConfigurationInformation {
+pub(super) fn configuration_information(d: &Decoded<'_>) -> ConfigurationInformation {
     ConfigurationInformation {
-        installation_description1: None,
-        installation_description2: None,
-        manufacturer_information: None,
+        installation_description1: text(d, "installationDescription1"),
+        installation_description2: text(d, "installationDescription2"),
+        manufacturer_information: text(d, "manufacturerInformation"),
     }
 }
 
-pub(super) fn engine_static(_d: &Decoded<'_>) -> EngineStatic {
+pub(super) fn engine_static(d: &Decoded<'_>) -> EngineStatic {
     EngineStatic {
-        instance: None,
-        rated_speed: None,
-        vin: None,
-        software_id: None,
+        instance: instance(d),
+        rated_speed: number(d, "ratedEngineSpeed"),
+        vin: text(d, "vin"),
+        software_id: text(d, "softwareId"),
     }
 }
 
-pub(super) fn alert_text(_d: &Decoded<'_>) -> AlertText {
+pub(super) fn alert_text(d: &Decoded<'_>) -> AlertText {
     AlertText {
-        alert_type: None,
-        alert_category: None,
-        system: None,
-        sub_system: None,
-        alert_id: None,
-        data_source: None,
-        data_source_instance: None,
-        data_source_index: None,
-        occurrence: None,
-        language: None,
-        description: None,
-        location: None,
+        alert_type: lookup(d, "alertType", AlertType::from_code),
+        alert_category: lookup(d, "alertCategory", AlertCategory::from_code),
+        system: byte(d, "alertSystem"),
+        sub_system: byte(d, "alertSubSystem"),
+        alert_id: whole(d, "alertId"),
+        data_source: name(d, "dataSourceNetworkIdName"),
+        data_source_instance: byte(d, "dataSourceInstance"),
+        data_source_index: byte(d, "dataSourceIndexSource"),
+        occurrence: byte(d, "alertOccurrenceNumber"),
+        language: code(d, "languageId").and_then(|c| u8::try_from(c).ok()),
+        description: text(d, "alertTextDescription"),
+        location: text(d, "alertLocationTextDescription"),
+    }
+}
+
+/// An ISO NAME as one little-endian number; all ones is "not available", as for any field of 64 bits.
+fn name(d: &Decoded<'_>, id: &str) -> Option<u64> {
+    match &d.fields.iter().find(|f| f.info.id == id)?.value {
+        Value::Bytes(bytes) => <[u8; 8]>::try_from(*bytes)
+            .ok()
+            .map(u64::from_le_bytes)
+            .filter(|name| *name != u64::MAX),
+        _ => None,
     }
 }
 

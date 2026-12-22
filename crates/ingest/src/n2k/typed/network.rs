@@ -284,7 +284,7 @@ fn pgn_number(d: &Decoded<'_>, id: &str) -> Option<u32> {
         .and_then(|n| u32::try_from(n).ok())
 }
 
-fn whole<T: TryFrom<u64>>(d: &Decoded<'_>, id: &str) -> Option<T> {
+pub(super) fn whole<T: TryFrom<u64>>(d: &Decoded<'_>, id: &str) -> Option<T> {
     number(d, id).and_then(|n| T::try_from(n as u64).ok())
 }
 
