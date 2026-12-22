@@ -47,8 +47,33 @@ impl Timeline {
 
     /// The offset of the next line, which is `line` (non-empty, without its end).
     pub fn place(&mut self, line: &[u8]) -> Duration {
-        let _ = (line, self.default_gap, self.previous, self.anchor);
-        Duration::ZERO
+        let base = self
+            .previous
+            .map_or(Duration::ZERO, |p| p.saturating_add(self.default_gap));
+        let at = match tag_time(line) {
+            None => base,
+            Some(time) => {
+                self.stats.timed += 1;
+                match self.anchor {
+                    None => {
+                        self.anchor = Some((time, base));
+                        base
+                    }
+                    Some((first, offset)) => {
+                        let computed = offset.saturating_add(time.saturating_sub(first));
+                        match self.previous {
+                            Some(p) if computed < p => {
+                                self.stats.time_regressions += 1;
+                                p
+                            }
+                            _ => computed,
+                        }
+                    }
+                }
+            }
+        };
+        self.previous = Some(at);
+        at
     }
 
     /// What has been found so far.
@@ -59,13 +84,23 @@ impl Timeline {
 
 /// The wall time at which a record at offset `at` is due.
 pub fn due(speed: Speed, at: Duration) -> Duration {
-    let _ = (speed, at);
-    Duration::ZERO
+    match speed {
+        Speed::Unpaced => Duration::ZERO,
+        Speed::Ratio(1.0) => at,
+        Speed::Ratio(ratio) => {
+            Duration::try_from_secs_f64(at.as_secs_f64() / ratio).unwrap_or(Duration::MAX)
+        }
+    }
 }
 
 impl Speed {
     /// The speed, if it is one a replay accepts.
     pub fn check(self) -> Result<Self, ReplayError> {
+        if let Speed::Ratio(ratio) = self
+            && !(ratio.is_finite() && ratio > 0.0 && ratio <= MAX_RATIO)
+        {
+            return Err(ReplayError::InvalidSpeed);
+        }
         Ok(self)
     }
 }
@@ -78,43 +113,17 @@ impl Speed {
 /// than the line before is held there and counted.
 pub fn read_log(data: &[u8], default_gap: Duration) -> (Vec<Record>, LogStats) {
     let mut records: Vec<Record> = Vec::new();
-    let mut stats = LogStats::default();
-    // The first tag time and the offset it was given.
-    let mut anchor: Option<(Duration, Duration)> = None;
+    let mut timeline = Timeline::new(default_gap);
     for line in data.split(|b| matches!(b, b'\r' | b'\n')) {
         if line.is_empty() {
             continue;
         }
-        let previous = records.last().map(|r| r.at);
-        let base = previous.map_or(Duration::ZERO, |p| p.saturating_add(default_gap));
-        let at = match tag_time(line) {
-            None => base,
-            Some(time) => {
-                stats.timed += 1;
-                match anchor {
-                    None => {
-                        anchor = Some((time, base));
-                        base
-                    }
-                    Some((first, offset)) => {
-                        let computed = offset.saturating_add(time.saturating_sub(first));
-                        match previous {
-                            Some(p) if computed < p => {
-                                stats.time_regressions += 1;
-                                p
-                            }
-                            _ => computed,
-                        }
-                    }
-                }
-            }
-        };
         records.push(Record {
-            at,
+            at: timeline.place(line),
             bytes: line.to_vec(),
         });
     }
-    (records, stats)
+    (records, timeline.stats())
 }
 
 /// The `c` time of the tag block at the start of a line, if there is a good one.
@@ -160,14 +169,9 @@ const MAX_RATIO: f64 = 1_000_000.0;
 impl Replay {
     /// A replay of `records`, which must be in order of `at`.
     pub fn new(records: Vec<Record>, speed: Speed) -> Result<Self, ReplayError> {
-        if let Speed::Ratio(ratio) = speed
-            && !(ratio.is_finite() && ratio > 0.0 && ratio <= MAX_RATIO)
-        {
-            return Err(ReplayError::InvalidSpeed);
-        }
         Ok(Self {
             records,
-            speed,
+            speed: speed.check()?,
             next: 0,
         })
     }
@@ -180,8 +184,7 @@ impl Replay {
     }
 
     /// The next record if it is due at wall time `now`, once: a caller that must hand records on one at a
-    /// time (a reader with a buffer) uses this instead of [`Replay::poll`], so that an unpaced replay of a
-    /// large log is not copied into memory whole.
+    /// time (a reader with a buffer) uses this instead of [`Replay::poll`].
     pub fn take_due(&mut self, now: Duration) -> Option<&Record> {
         let record = self.records.get(self.next)?;
         if self.due(record) > now {
@@ -203,12 +206,7 @@ impl Replay {
 
     /// When a record is due, in wall time.
     fn due(&self, record: &Record) -> Duration {
-        match self.speed {
-            Speed::Unpaced => Duration::ZERO,
-            Speed::Ratio(1.0) => record.at,
-            Speed::Ratio(ratio) => Duration::try_from_secs_f64(record.at.as_secs_f64() / ratio)
-                .unwrap_or(Duration::MAX),
-        }
+        due(self.speed, record.at)
     }
 }
 
