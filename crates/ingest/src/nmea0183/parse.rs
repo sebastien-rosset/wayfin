@@ -13,6 +13,8 @@
 
 use geodesy::{Angle, Position};
 
+use super::dsc::{DataSet, Dsc, Dse, EndOfSequence};
+
 use super::{MAX_SENTENCE_LEN, SentenceError};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
@@ -1296,6 +1298,10 @@ pub enum Sentence {
     Alr(Alr),
     /// ACK (alarm acknowledged).
     Ack(Ack),
+    /// DSC (digital selective calling information; SPEC-0034).
+    Dsc(Dsc),
+    /// DSE (expanded digital selective calling; SPEC-0034).
+    Dse(Dse),
     /// PGRME (Garmin, estimated position error).
     Pgrme(Pgrme),
     /// PGRMZ (Garmin, altitude).
@@ -1361,6 +1367,8 @@ impl Sentence {
             Sentence::Txt(_) => "TXT",
             Sentence::Alr(_) => "ALR",
             Sentence::Ack(_) => "ACK",
+            Sentence::Dsc(_) => "DSC",
+            Sentence::Dse(_) => "DSE",
             Sentence::Pgrme(_) => "GRME",
             Sentence::Pgrmz(_) => "GRMZ",
             Sentence::Vdm(x) => {
@@ -1427,6 +1435,8 @@ impl Sentence {
             Sentence::Txt(x) => x.talker.as_str(),
             Sentence::Alr(x) => x.talker.as_str(),
             Sentence::Ack(x) => x.talker.as_str(),
+            Sentence::Dsc(x) => x.talker.as_str(),
+            Sentence::Dse(x) => x.talker.as_str(),
             Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => "P",
             Sentence::Vdm(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
@@ -1573,6 +1583,22 @@ pub enum Field {
     Condition,
     /// Acknowledge state of an ALR.
     Acknowledge,
+    /// Format specifier of a DSC.
+    DscFormat,
+    /// Address or distress MMSI of a DSC or a DSE.
+    DscAddress,
+    /// Two-digit code of a DSC or a DSE (category, nature, telecommand, data set).
+    DscCode,
+    /// Position field of a DSC.
+    DscPosition,
+    /// Time field of a DSC.
+    DscTime,
+    /// End of sequence of a DSC.
+    DscEnd,
+    /// Expansion indicator of a DSC.
+    DscExpansion,
+    /// Flag of a DSE.
+    DseFlag,
     /// Roll angle.
     Roll,
     /// Heave.
@@ -2155,6 +2181,31 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 1,
         max_fields: 1,
         decode: decode_ack,
+    },
+    SupportedSentence {
+        sentence_type: "DSC",
+        absent_cases: &[
+            "format",
+            "address",
+            "category",
+            "first",
+            "second",
+            "position",
+            "time",
+            "distress_mmsi",
+            "nature",
+            "end",
+        ],
+        min_fields: 1,
+        max_fields: 11,
+        decode: decode_dsc,
+    },
+    SupportedSentence {
+        sentence_type: "DSE",
+        absent_cases: &["flag", "address"],
+        min_fields: 4,
+        max_fields: 20,
+        decode: decode_dse,
     },
 ];
 
@@ -3832,6 +3883,89 @@ fn decode_alr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         threshold_exceeded: a_or_v(at(f, 2), Field::Condition)?,
         acknowledged: a_or_v(at(f, 3), Field::Acknowledge)?,
         text: plain_text(at(f, 4), Field::Text)?,
+    }))
+}
+
+/// A two-digit code of a DSC or DSE; any two digits are a code, named or not (SPEC-0034).
+fn dsc_code(text: &str, field: Field) -> Result<Option<u8>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    match text.as_bytes() {
+        [tens, units] if tens.is_ascii_digit() && units.is_ascii_digit() => {
+            Ok(Some((tens - b'0') * 10 + (units - b'0')))
+        }
+        _ => Err(ParseError::InvalidNumber(field)),
+    }
+}
+
+/// An address or MMSI of a DSC or DSE: 9 or 10 digits, kept as sent.
+fn dsc_address(text: &str) -> Result<Option<String>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if matches!(text.len(), 9 | 10) && text.bytes().all(|b| b.is_ascii_digit()) {
+        Ok(Some(text.to_string()))
+    } else {
+        Err(ParseError::InvalidNumber(Field::DscAddress))
+    }
+}
+
+/// DSC: a digital selective calling call as received (SPEC-0034). Fewer than eleven fields decode,
+/// the rest absent (Decision 3).
+fn decode_dsc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let end_of_sequence = match at(f, 9) {
+        "" => None,
+        "R" => Some(EndOfSequence::AcknowledgementRequested),
+        "B" => Some(EndOfSequence::Acknowledgement),
+        "S" => Some(EndOfSequence::Other),
+        _ => return Err(ParseError::InvalidIndicator(Field::DscEnd)),
+    };
+    let expansion = match at(f, 10) {
+        "" => false,
+        "E" => true,
+        _ => return Err(ParseError::InvalidIndicator(Field::DscExpansion)),
+    };
+    Ok(Sentence::Dsc(Dsc {
+        talker,
+        format_code: dsc_code(at(f, 0), Field::DscFormat)?,
+        address: dsc_address(at(f, 1))?,
+        category_code: dsc_code(at(f, 2), Field::DscCode)?,
+        first_code: dsc_code(at(f, 3), Field::DscCode)?,
+        second_code: dsc_code(at(f, 4), Field::DscCode)?,
+        position_field: plain_text(at(f, 5), Field::DscPosition)?,
+        time_field: plain_text(at(f, 6), Field::DscTime)?,
+        distress_mmsi: dsc_address(at(f, 7))?,
+        nature_code: dsc_code(at(f, 8), Field::DscCode)?,
+        end_of_sequence,
+        expansion,
+    }))
+}
+
+/// DSE: the expansion of a DSC: counts, a flag, the address and pairs of a code and its data
+/// (SPEC-0034).
+fn decode_dse(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let (total, number) = group_header(at(f, 0), at(f, 1), 9)?;
+    let flag = match at(f, 2).as_bytes() {
+        [] => None,
+        [letter] if letter.is_ascii_uppercase() => Some(char::from(*letter)),
+        _ => return Err(ParseError::InvalidIndicator(Field::DseFlag)),
+    };
+    let address = dsc_address(at(f, 3))?;
+    let mut sets = Vec::new();
+    for pair in f.get(4..).unwrap_or_default().chunks(2) {
+        sets.push(DataSet {
+            code: dsc_code(at(pair, 0), Field::DscCode)?,
+            data: plain_text(at(pair, 1), Field::Text)?,
+        });
+    }
+    Ok(Sentence::Dse(Dse {
+        talker,
+        total,
+        number,
+        flag,
+        address,
+        sets,
     }))
 }
 
