@@ -222,7 +222,8 @@ See the test modules: `parse/tests.rs` (sentence layer), `ais/tests.rs` (bits, m
 
 Each item links to a deferred issue; none is dropped.
 
-- Message types 6 to 17, 20, 22, 23, 25 and 26, with the AIS-SART text of type 14: #147.
+- Message types 6 to 17, 20, 22, 23, 25 and 26, with the AIS-SART text of type 14: #147. SPEC-0023 later
+  decodes 6, 8, 9, 10, 11, 12, 14 and 17, so criterion 20 applies to the types it leaves.
 - NMEA 2000 AIS PGNs: #81.
 - Collision assessment (CPA, TCPA): its own spec (#73).
 - Joining the two parts of a type 24, remembering static data by MMSI, ageing targets: the store (#69).

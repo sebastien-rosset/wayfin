@@ -63,6 +63,16 @@ impl Bits {
         Some(value)
     }
 
+    /// `len` bits from `start` as a message of their own; `None` when the range is not inside the
+    /// message.
+    pub fn slice(&self, start: usize, len: usize) -> Option<Bits> {
+        let end = start.checked_add(len)?;
+        if end > self.len {
+            return None;
+        }
+        Some(Bits::from_bits((start..end).map(|index| self.bit(index))))
+    }
+
     fn bit(&self, index: usize) -> bool {
         self.bytes
             .get(index / 8)
@@ -645,12 +655,129 @@ pub struct Other {
     pub header: Header,
 }
 
+/// The sender's side of an addressed message (types 6 and 12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Addressed {
+    /// Sequence number, 0 to 3.
+    pub sequence: u8,
+    /// The station the message is for.
+    pub destination: Mmsi,
+    /// True when the message is a retransmission.
+    pub retransmit: bool,
+}
+
+/// Types 6 and 8: a binary message. The data is not interpreted (SPEC-0023 Decision 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binary {
+    /// Header (type 6 or 8).
+    pub header: Header,
+    /// Who it is for; `None` for a broadcast (type 8).
+    pub addressed: Option<Addressed>,
+    /// Designated area code, 10 bits.
+    pub area_code: u16,
+    /// Function identifier, 6 bits.
+    pub function: u8,
+    /// The application data after the identifier, as sent.
+    pub data: Bits,
+}
+
+/// Type 9: standard SAR aircraft position report.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SarAircraft {
+    /// Header.
+    pub header: Header,
+    /// Altitude in metres, `None` when not available; 4094 means "4094 or higher".
+    pub altitude: Option<f64>,
+    /// Speed over ground in metres per second (the wire has whole knots).
+    pub speed: Option<f64>,
+    /// True when the position is accurate to 10 m or better.
+    pub high_accuracy: bool,
+    /// Position, `None` when either coordinate is not available.
+    pub position: Option<Position>,
+    /// Course over ground, true.
+    pub course: Option<Angle>,
+    /// Time stamp.
+    pub time_stamp: TimeStamp,
+    /// True when the altitude is barometric, false when it is from GNSS.
+    pub barometric_altitude: bool,
+    /// Data terminal ready.
+    pub dte_available: bool,
+    /// Station in assigned mode.
+    pub assigned: bool,
+    /// RAIM in use.
+    pub raim: bool,
+}
+
+/// Type 10: a request for the UTC and date of another station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UtcInquiry {
+    /// Header.
+    pub header: Header,
+    /// The station asked.
+    pub destination: Mmsi,
+}
+
+/// Type 12: a safety-related message to one station.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressedSafety {
+    /// Header.
+    pub header: Header,
+    /// Sequence number, destination and retransmit flag.
+    pub addressed: Addressed,
+    /// The text, `None` when empty.
+    pub text: Option<String>,
+}
+
+/// What an AIS-SART says in its type 14 message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SartState {
+    /// `SART ACTIVE`: a distress.
+    Active,
+    /// `SART TEST`: a test.
+    Test,
+}
+
+/// Type 14: a safety-related broadcast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SafetyBroadcast {
+    /// Header.
+    pub header: Header,
+    /// The text, `None` when empty.
+    pub text: Option<String>,
+}
+
+impl SafetyBroadcast {
+    /// What an AIS-SART says: only when the MMSI is an AIS-SART's and the text is exactly one of
+    /// the two texts of the standard (SPEC-0023 criterion 10).
+    pub fn sart_state(&self) -> Option<SartState> {
+        if self.header.mmsi.class() != MmsiClass::AisSart {
+            return None;
+        }
+        match self.text.as_deref() {
+            Some("SART ACTIVE") => Some(SartState::Active),
+            Some("SART TEST") => Some(SartState::Test),
+            _ => None,
+        }
+    }
+}
+
+/// Type 17: DGNSS corrections broadcast by a base station.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DgnssBroadcast {
+    /// Header.
+    pub header: Header,
+    /// The station's surveyed position, `None` when the service is unavailable.
+    pub position: Option<Position>,
+    /// The correction data, as sent (RTCM 2, not interpreted).
+    pub data: Bits,
+}
+
 /// One decoded AIS message.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AisMessage {
     /// Types 1, 2 and 3.
     PositionReport(PositionReport),
-    /// Type 4.
+    /// Types 4 and 11.
     BaseStation(BaseStation),
     /// Type 5.
     StaticAndVoyage(StaticAndVoyage),
@@ -664,6 +791,18 @@ pub enum AisMessage {
     ClassBStatic(ClassBStatic),
     /// Type 27.
     LongRange(LongRange),
+    /// Types 6 and 8.
+    Binary(Binary),
+    /// Type 9.
+    SarAircraft(SarAircraft),
+    /// Type 10.
+    UtcInquiry(UtcInquiry),
+    /// Type 12.
+    AddressedSafety(AddressedSafety),
+    /// Type 14.
+    SafetyBroadcast(SafetyBroadcast),
+    /// Type 17.
+    DgnssBroadcast(DgnssBroadcast),
     /// Any other type.
     Other(Other),
 }
@@ -759,6 +898,28 @@ impl Reader<'_> {
     /// A field of at most sixteen bits.
     fn word(&self, start: usize, len: usize) -> Result<u16, AisError> {
         u16::try_from(self.u(start, len)?).map_err(|_| self.short())
+    }
+
+    fn mmsi(&self, start: usize) -> Result<Mmsi, AisError> {
+        Ok(Mmsi(
+            u32::try_from(self.u(start, 30)?).map_err(|_| self.short())?,
+        ))
+    }
+
+    /// The sequence number, destination and retransmit flag of an addressed message that starts
+    /// its fields at bit 38.
+    fn addressed(&self) -> Result<Addressed, AisError> {
+        Ok(Addressed {
+            sequence: self.byte(38, 2)?,
+            destination: self.mmsi(40)?,
+            retransmit: self.flag(70)?,
+        })
+    }
+
+    /// Everything from `start` to the end, at most `most` bits.
+    fn rest(&self, start: usize, most: usize) -> Result<Bits, AisError> {
+        let len = self.bits.len().saturating_sub(start).min(most);
+        self.bits.slice(start, len).ok_or_else(|| self.short())
     }
 
     fn flag(&self, at: usize) -> Result<bool, AisError> {
@@ -965,7 +1126,7 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 raim: r.flag(148)?,
             }))
         }
-        4 => {
+        4 | 11 => {
             need(149)?;
             Ok(AisMessage::BaseStation(BaseStation {
                 header,
@@ -1126,6 +1287,79 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                     degrees => Some(Angle::from_degrees(f64::from(degrees))),
                 },
                 current_gnss_position: !r.flag(94)?,
+            }))
+        }
+        6 => {
+            need(88)?;
+            Ok(AisMessage::Binary(Binary {
+                header,
+                addressed: Some(r.addressed()?),
+                area_code: r.word(72, 10)?,
+                function: r.byte(82, 6)?,
+                data: r.rest(88, usize::MAX)?,
+            }))
+        }
+        8 => {
+            need(56)?;
+            Ok(AisMessage::Binary(Binary {
+                header,
+                addressed: None,
+                area_code: r.word(40, 10)?,
+                function: r.byte(50, 6)?,
+                data: r.rest(56, usize::MAX)?,
+            }))
+        }
+        9 => {
+            need(168)?;
+            Ok(AisMessage::SarAircraft(SarAircraft {
+                header,
+                altitude: match r.word(38, 12)? {
+                    4095 => None,
+                    metres => Some(f64::from(metres)),
+                },
+                // Whole knots, unlike the tenths of the other types.
+                speed: match r.word(50, 10)? {
+                    1023 => None,
+                    knots => Some(f64::from(knots) * KNOT),
+                },
+                high_accuracy: r.flag(60)?,
+                position: r.position(61, 28, 89, 27, 600_000)?,
+                course: r.course_tenths(116)?,
+                time_stamp: r.time_stamp(128)?,
+                barometric_altitude: r.flag(134)?,
+                dte_available: !r.flag(142)?,
+                assigned: r.flag(146)?,
+                raim: r.flag(147)?,
+            }))
+        }
+        10 => {
+            need(72)?;
+            Ok(AisMessage::UtcInquiry(UtcInquiry {
+                header,
+                destination: r.mmsi(40)?,
+            }))
+        }
+        12 => {
+            need(72)?;
+            Ok(AisMessage::AddressedSafety(AddressedSafety {
+                header,
+                addressed: r.addressed()?,
+                text: bits.text(72, 936),
+            }))
+        }
+        14 => {
+            need(40)?;
+            Ok(AisMessage::SafetyBroadcast(SafetyBroadcast {
+                header,
+                text: bits.text(40, 968),
+            }))
+        }
+        17 => {
+            need(80)?;
+            Ok(AisMessage::DgnssBroadcast(DgnssBroadcast {
+                header,
+                position: r.position(40, 18, 58, 17, 600)?,
+                data: r.rest(80, 736)?,
             }))
         }
         _ => Ok(AisMessage::Other(Other { header })),
