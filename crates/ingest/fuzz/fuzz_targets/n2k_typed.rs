@@ -12,12 +12,13 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 60] = [
+const PGNS: [u32; 70] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
     129540, 129044, 59904, 59392, 60928, 126993, 126996, 127237,
-    129038, 129039, 129040, 129041, 129793, 129794, 129809, 129810, 128000, 127252, 129291, 130578, 127233, 129301, 129302, 129027, 129028, 126983, 126984, 126986, 126987, 126988,
+    129038, 129039, 129040, 129041, 129793, 129794, 129809, 129810, 128000, 127252, 129291, 130578, 127233, 129301, 129302, 129027, 129028, 126983, 126984, 126986, 126987, 126988, 127503, 127504, 127744, 127745, 127746, 127747, 127748, 127749,
+    127750, 127751,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -368,6 +369,38 @@ fuzz_target!(|data: &[u8]| {
         Typed::Alert(_) | Typed::AlertResponse(_) | Typed::AlertConfiguration(_) => {}
         Typed::AlertThreshold(v) => assert!(v.parameters.len() <= payload.len()),
         Typed::AlertValue(v) => assert!(v.values.len() <= payload.len()),
+        Typed::AcInputStatus(v) => {
+            assert!(v.lines.len() <= payload.len());
+            for l in &v.lines {
+                finite(l.voltage);
+                finite(l.current);
+                finite(l.real_power);
+                assert!(l.power_factor.is_none_or(|p| p.abs() <= 1.0));
+            }
+        }
+        Typed::AcOutputStatus(v) => {
+            assert!(v.lines.len() <= payload.len());
+            for l in &v.lines {
+                finite(l.voltage);
+                finite(l.current);
+                finite(l.real_power);
+                assert!(l.power_factor.is_none_or(|p| p.abs() <= 1.0));
+            }
+        }
+        Typed::AcPower(v) => {
+            finite(v.rms_current);
+            finite(v.power);
+        }
+        Typed::AcVoltage(v) => {
+            finite(v.line_to_neutral);
+            finite(v.line_to_line);
+            finite(v.frequency);
+        }
+        Typed::ConverterStatus(_) => {}
+        Typed::DcVoltageCurrent(v) => {
+            finite(v.voltage);
+            finite(v.current);
+        }
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
