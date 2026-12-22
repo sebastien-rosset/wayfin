@@ -368,3 +368,41 @@ fn events_in_the_wrong_state_are_harmless() {
     link.data(secs(10));
     assert!(matches!(link.state, State::Up { last_data, .. } if last_data == secs(50)));
 }
+
+// --- SPEC-0030 criterion 13: nothing to open yet --------------------------------------------------
+
+#[test]
+fn nothing_to_open_yet_is_not_a_failure() {
+    let mut link = Link::new(plain());
+    assert_eq!(link.poll(ms(0)), Action::Open);
+    // Many times over: each says `Open` again at once, with no back-off and no failure counted.
+    for step in 1..50 {
+        link.not_ready();
+        assert_eq!(link.poll(ms(step)), Action::Open, "step {step}");
+    }
+    // A real failure afterwards starts the back-off from the first delay, not from a long one.
+    link.open_failed(ms(60), 0);
+    assert_eq!(
+        link.poll(ms(60)),
+        Action::WaitUntil(ms(60) + plain().initial_backoff)
+    );
+}
+
+#[test]
+fn not_ready_only_applies_while_opening() {
+    let mut link = Link::new(plain());
+    // Before any open: still due at once, unchanged.
+    link.not_ready();
+    assert_eq!(link.poll(ms(0)), Action::Open);
+    link.opened(ms(1));
+    // Up: ignored.
+    link.not_ready();
+    assert_eq!(link.poll(ms(2)), Action::Idle);
+    link.lost(ms(3), 0);
+    // Down with a back-off: ignored, the delay stands.
+    link.not_ready();
+    assert_eq!(
+        link.poll(ms(4)),
+        Action::WaitUntil(ms(3) + plain().initial_backoff)
+    );
+}

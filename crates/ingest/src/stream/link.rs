@@ -116,6 +116,16 @@ impl Link {
         }
     }
 
+    /// There was nothing to open yet (a server with no peer): not a failure, so no back-off and no
+    /// count; the next `poll` says `Open` again at once (SPEC-0030, criterion 13).
+    pub fn not_ready(&mut self) {
+        if self.state == State::Opening {
+            self.state = State::Down {
+                retry_at: Duration::ZERO,
+            };
+        }
+    }
+
     /// The open failed.
     pub fn open_failed(&mut self, now: Duration, jitter: u32) {
         if self.state == State::Opening {
