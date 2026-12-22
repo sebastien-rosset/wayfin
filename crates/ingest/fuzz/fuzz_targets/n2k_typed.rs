@@ -12,11 +12,11 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 37] = [
+const PGNS: [u32; 38] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
-    129540, 129044, 59904, 59392, 60928, 126993, 126996,
+    129540, 129044, 59904, 59392, 60928, 126993, 126996, 127237,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -239,6 +239,17 @@ fuzz_target!(|data: &[u8]| {
             for text in [&v.description, &v.location] {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
             }
+        }
+        Typed::HeadingTrackControl(v) => {
+            check(v.commanded_rudder_angle.map(|a| a.radians()), -PI, PI);
+            check(v.heading_to_steer.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.track.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.vessel_heading.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.rudder_limit.map(|a| a.radians()), -PI, PI);
+            check(v.off_heading_limit.map(|a| a.radians()), -PI, PI);
+            finite(v.radius_of_turn_order);
+            finite(v.rate_of_turn_order);
+            finite(v.off_track_limit);
         }
         Typed::GnssDops(v) => {
             check(v.hdop, 0.0, f64::MAX);

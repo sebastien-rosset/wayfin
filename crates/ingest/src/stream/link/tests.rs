@@ -210,14 +210,36 @@ proptest! {
         };
         link.poll(now);
         link.open_failed(now, jitter);
-        let Action::WaitUntil(until) = link.poll(now) else { panic!() };
-        let delay = until - now;
+        // A jitter that takes the whole delay away (100 percent, lowest offset) is "open now".
+        let delay = match link.poll(now) {
+            Action::WaitUntil(until) => until - now,
+            Action::Open => Duration::ZERO,
+            other => panic!("unexpected {other:?}"),
+        };
         let low = nominal.mul_f64(f64::from(100 - u32::from(percent)) / 100.0);
         let high = nominal.mul_f64(f64::from(100 + u32::from(percent)) / 100.0).min(secs(30));
         prop_assert!(delay + ms(1) >= low, "{delay:?} < {low:?}");
         prop_assert!(delay <= high + ms(1), "{delay:?} > {high:?}");
         prop_assert!(delay <= secs(30));
     }
+}
+
+#[test]
+fn a_jitter_of_a_hundred_percent_can_take_the_whole_delay_away() {
+    // 1050570921 % 201 == 0: the lowest offset of a band of -100 to +100 percent.
+    let policy = LinkPolicy {
+        jitter_percent: 100,
+        ..plain()
+    };
+    let mut link = Link::new(policy);
+    link.poll(secs(0));
+    link.open_failed(secs(0), 1_050_570_921);
+    assert_eq!(link.poll(secs(0)), Action::Open);
+    // The same jitter at 20 percent leaves a delay.
+    let mut link = Link::new(plain());
+    link.poll(secs(0));
+    link.open_failed(secs(0), 1_050_570_921);
+    assert!(matches!(link.poll(secs(0)), Action::WaitUntil(_)));
 }
 
 // --- criterion 22 -------------------------------------------------------------------------------
