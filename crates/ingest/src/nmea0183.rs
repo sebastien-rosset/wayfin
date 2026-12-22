@@ -76,6 +76,7 @@ pub fn validate(sentence: &str) -> Result<&str, SentenceError> {
 
 pub mod ais;
 pub mod assemble;
+pub mod dsc;
 pub mod encode;
 pub mod message;
 pub mod parse;

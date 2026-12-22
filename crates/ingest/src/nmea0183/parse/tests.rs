@@ -195,6 +195,24 @@ const VDM_FIELDS: [&str; 6] = ["2", "1", "3", "A", "15MwkT1P37G?fl0EJbR0OwT0@MS"
 const TXT: &str = "GNTXT,01,01,02,u-blox AG - www.u-blox.com";
 const ALR: &str = "GPALR,123045.00,015,A,V,Depth alarm";
 const ACK: &str = "GPACK,015";
+// SPEC-0034 (DSC and DSE). The first and the Uniden sample are captures; see the spec's Sources.
+const DSC: &str = "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E";
+const DSC_ACK: &str = "CDDSC,20,3381581370,00,21,26,1423108312,1902,,,B,E";
+const DSE: &str = "CDDSE,1,1,A,3380400790,00,45894494";
+const DSC_FIELDS: [&str; 11] = [
+    "12",
+    "3380400790",
+    "12",
+    "06",
+    "00",
+    "1423108312",
+    "2019",
+    "",
+    "",
+    "S",
+    "E",
+];
+const DSE_FIELDS: [&str; 6] = ["1", "1", "A", "3380400790", "00", "45894494"];
 const PGRME: &str = "PGRME,15.0,M,45.0,M,25.0,M";
 const PGRMZ: &str = "PGRMZ,2282,f,3";
 const PASHR: &str = "PASHR,085335.000,224.19,T,-01.26,+00.83,+00.00,0.101,0.113,0.267,1,0";
@@ -1293,6 +1311,8 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Txt(x) => x.talker = talker,
         Sentence::Alr(x) => x.talker = talker,
         Sentence::Ack(x) => x.talker = talker,
+        Sentence::Dsc(x) => x.talker = talker,
+        Sentence::Dse(x) => x.talker = talker,
         Sentence::Vdm(x) => x.talker = talker,
         Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => {
             panic!("proprietary sentences have no Talker")
@@ -1308,7 +1328,7 @@ fn talker_independent() {
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
         RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
-        TXT, ALR, ACK, VDM, VDO,
+        TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM, VDO,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1395,6 +1415,8 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GNTXT", TXT_FIELDS.to_vec(), 4, 4),
         ("GPALR", ALR_FIELDS.to_vec(), 5, 5),
         ("GPACK", ACK_FIELDS.to_vec(), 1, 1),
+        ("CDDSC", DSC_FIELDS.to_vec(), 1, 11),
+        ("CDDSE", DSE_FIELDS.to_vec(), 4, 20),
         ("AIVDM", VDM_FIELDS.to_vec(), 6, 6),
         ("AIVDO", VDM_FIELDS.to_vec(), 6, 6),
     ]
@@ -1524,7 +1546,7 @@ fn assert_all_examples_decode() {
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
         XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
-        ACK, PGRME, PGRMZ, PASHR, VDM, VDO,
+        ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1610,7 +1632,7 @@ proptest! {
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
             "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM", "AIVDO",
-            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR", "CDDSC", "CDDSE",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1832,6 +1854,63 @@ static CORPUS: &[Example] = &[
         "ALR",
         Rejected(ParseError::InvalidIndicator(Field::Condition)),
         "GPALR,123045.00,015,X,V,Depth alarm",
+    ),
+    ex("DSC", Valid, DSC),
+    ex("DSC", Valid, DSC_ACK),
+    ex(
+        "DSC",
+        Absent("format"),
+        "CDDSC,,3380400790,12,06,00,1423108312,2019,,,S,E",
+    ),
+    ex(
+        "DSC",
+        Absent("address"),
+        "CDDSC,12,,12,06,00,1423108312,2019,,,S,E",
+    ),
+    ex(
+        "DSC",
+        Absent("category"),
+        "CDDSC,12,3081234000,,07,00,0354013946,0657,,,S,E",
+    ),
+    ex(
+        "DSC",
+        Absent("first"),
+        "CDDSC,12,3380400790,12,,00,1423108312,2019,,,S,E",
+    ),
+    ex(
+        "DSC",
+        Absent("second"),
+        "CDDSC,12,3380400790,12,06,,1423108312,2019,,,S,E",
+    ),
+    ex(
+        "DSC",
+        Absent("position"),
+        "CDDSC,12,3380400790,12,06,00,,2019,,,S,E",
+    ),
+    ex(
+        "DSC",
+        Absent("time"),
+        "CDDSC,12,3380400790,12,06,00,1423108312,,,,S,E",
+    ),
+    ex("DSC", Absent("distress_mmsi"), DSC),
+    ex("DSC", Absent("nature"), DSC_ACK),
+    ex(
+        "DSC",
+        Absent("end"),
+        "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,,E",
+    ),
+    ex(
+        "DSC",
+        Rejected(ParseError::InvalidNumber(Field::DscCode)),
+        "CDDSC,12,3380400790,12,6,00,1423108312,2019,,,S,E",
+    ),
+    ex("DSE", Valid, DSE),
+    ex("DSE", Absent("flag"), "CDDSE,1,1,,3380400790,00,45894494"),
+    ex("DSE", Absent("address"), "CDDSE,1,1,A,,00,45894494"),
+    ex(
+        "DSE",
+        Rejected(ParseError::OutOfRange(Field::Number)),
+        "CDDSE,1,2,A,3380400790,00,45894494",
     ),
     ex("ACK", Valid, ACK),
     ex("ACK", Absent("alarm"), "GPACK,"),
@@ -2795,6 +2874,18 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Alr(a), "acknowledge") => a.acknowledged.is_none(),
         (Sentence::Alr(a), "text") => a.text.is_none(),
         (Sentence::Ack(a), "alarm") => a.alarm.is_none(),
+        (Sentence::Dsc(d), "format") => d.format_code.is_none(),
+        (Sentence::Dsc(d), "address") => d.address.is_none(),
+        (Sentence::Dsc(d), "category") => d.category_code.is_none(),
+        (Sentence::Dsc(d), "first") => d.first_code.is_none(),
+        (Sentence::Dsc(d), "second") => d.second_code.is_none(),
+        (Sentence::Dsc(d), "position") => d.position_field.is_none(),
+        (Sentence::Dsc(d), "time") => d.time_field.is_none(),
+        (Sentence::Dsc(d), "distress_mmsi") => d.distress_mmsi.is_none(),
+        (Sentence::Dsc(d), "nature") => d.nature_code.is_none(),
+        (Sentence::Dsc(d), "end") => d.end_of_sequence.is_none(),
+        (Sentence::Dse(d), "flag") => d.flag.is_none(),
+        (Sentence::Dse(d), "address") => d.address.is_none(),
         (Sentence::Pgrme(p), "horizontal") => p.horizontal.is_none(),
         (Sentence::Pgrme(p), "vertical") => p.vertical.is_none(),
         (Sentence::Pgrme(p), "spherical") => p.spherical.is_none(),
@@ -6493,6 +6584,7 @@ fn a_sentence_with_every_field_empty_decodes() {
         ("HCXDR", 8),
         ("GPALR", 5),
         ("GPACK", 1),
+        ("CDDSC", 11),
     ] {
         let empty = format!("{address},{}", vec![""; fields].join(","));
         assert!(
@@ -8446,4 +8538,150 @@ fn vdm_payload_alphabet_and_field_count() {
 fn vdm_without_a_sequence_id_decodes() {
     let v = vdm("AIVDM,2,1,,A,55?MbV02;H;s<HtKR20EHE:0@T4@Dn2222222216L961O5Gf0NSQEp6ClRp8,0");
     assert_eq!((v.total_sentences, v.number, v.sequence), (2, 1, None));
+}
+
+// --- SPEC-0034 (DSC and DSE) --------------------------------------------------------------------
+
+fn dsc(body: &str) -> crate::nmea0183::dsc::Dsc {
+    match parse_body(body) {
+        Ok(Sentence::Dsc(d)) => d,
+        other => panic!("expected a DSC from {body}, got {other:?}"),
+    }
+}
+
+fn dse(body: &str) -> crate::nmea0183::dsc::Dse {
+    match parse_body(body) {
+        Ok(Sentence::Dse(d)) => d,
+        other => panic!("expected a DSE from {body}, got {other:?}"),
+    }
+}
+
+// Criteria 8 and 9: the field count and the address.
+#[test]
+fn dsc_fields() {
+    let d = dsc(DSC);
+    assert_eq!(d.talker.as_str(), "CD");
+    assert_eq!(d.format_code, Some(12));
+    assert_eq!(d.address.as_deref(), Some("3380400790"));
+    assert_eq!(d.category_code, Some(12));
+    assert_eq!(d.first_code, Some(6));
+    assert_eq!(d.second_code, Some(0));
+    assert_eq!(d.position_field.as_deref(), Some("1423108312"));
+    assert_eq!(d.time_field.as_deref(), Some("2019"));
+    assert!(d.expansion);
+
+    // Fewer fields decode, with the rest absent; one more than eleven does not.
+    let short = dsc("CDDSC,12,3380400790,12,06");
+    assert_eq!(short.first_code, Some(6));
+    assert!(short.position_field.is_none() && short.end_of_sequence.is_none() && !short.expansion);
+    assert_eq!(
+        parse_body("CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E,X"),
+        Err(ParseError::FieldCount { found: 12 })
+    );
+
+    // The address: 9 or 10 digits, else an error.
+    assert!(dsc("CDDSC,12,338040079,12").address.is_some());
+    for bad in ["33804007", "33804007900", "33804007x0", " 338040079"] {
+        assert_eq!(
+            parse_body(&format!("CDDSC,12,{bad},12")),
+            Err(ParseError::InvalidNumber(Field::DscAddress)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        parse_body("CDDSC,12,3380400790,12,06,00,1423108312,2019,12345,,S,E"),
+        Err(ParseError::InvalidNumber(Field::DscAddress))
+    );
+}
+
+// Criterion 7 as the parser applies it: codes are two digits, letters are the ones that may be sent.
+#[test]
+fn dsc_codes_and_indicators_are_checked() {
+    for (index, field) in [
+        (0, Field::DscFormat),
+        (2, Field::DscCode),
+        (3, Field::DscCode),
+        (4, Field::DscCode),
+        (8, Field::DscCode),
+    ] {
+        for bad in ["1", "123", "x1", "-1", "1 "] {
+            let body = body("CDDSC", &DSC_FIELDS, &[(index, bad)]);
+            assert_eq!(
+                parse_body(&body),
+                Err(ParseError::InvalidNumber(field)),
+                "field {index} = {bad:?}"
+            );
+        }
+    }
+    for bad in ["X", "r", "RR", "1"] {
+        assert_eq!(
+            parse_body(&body("CDDSC", &DSC_FIELDS, &[(9, bad)])),
+            Err(ParseError::InvalidIndicator(Field::DscEnd)),
+            "{bad:?}"
+        );
+    }
+    for bad in ["e", "EE", "S"] {
+        assert_eq!(
+            parse_body(&body("CDDSC", &DSC_FIELDS, &[(10, bad)])),
+            Err(ParseError::InvalidIndicator(Field::DscExpansion)),
+            "{bad:?}"
+        );
+    }
+    // Any two digits are a code, named or not.
+    assert_eq!(
+        dsc(&body("CDDSC", &DSC_FIELDS, &[(0, "99")])).format_code,
+        Some(99)
+    );
+}
+
+// Criteria 11 and 13: the DSE.
+#[test]
+fn dse_fields() {
+    let d = dse(DSE);
+    assert_eq!(d.talker.as_str(), "CD");
+    assert_eq!((d.total, d.number, d.flag), (1, 1, Some('A')));
+    assert_eq!(d.address.as_deref(), Some("3380400790"));
+    assert_eq!(d.sets.len(), 1);
+    assert_eq!(d.sets[0].code, Some(0));
+    assert_eq!(d.sets[0].data.as_deref(), Some("45894494"));
+
+    // Counts 1 to 9, the number not above the count.
+    assert_eq!(
+        parse_body("CDDSE,0,1,A,3380400790"),
+        Err(ParseError::OutOfRange(Field::Total))
+    );
+    assert_eq!(
+        parse_body("CDDSE,10,1,A,3380400790"),
+        Err(ParseError::OutOfRange(Field::Total))
+    );
+    assert_eq!(
+        parse_body("CDDSE,2,3,A,3380400790"),
+        Err(ParseError::OutOfRange(Field::Number))
+    );
+    // The flag is one upper-case letter; the address is 9 or 10 digits.
+    for bad in ["a", "AA", "1"] {
+        assert_eq!(
+            parse_body(&format!("CDDSE,1,1,{bad},3380400790")),
+            Err(ParseError::InvalidIndicator(Field::DseFlag)),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        parse_body("CDDSE,1,1,A,12345"),
+        Err(ParseError::InvalidNumber(Field::DscAddress))
+    );
+    // Data sets: up to eight pairs; a code that is not two digits is an error; a lone code has no data.
+    let eight = format!("CDDSE,1,1,A,3380400790{}", ",01,x".repeat(8));
+    assert_eq!(dse(&eight).sets.len(), 8);
+    assert_eq!(
+        parse_body(&format!("CDDSE,1,1,A,3380400790{}", ",01,x".repeat(9))),
+        Err(ParseError::FieldCount { found: 22 })
+    );
+    assert_eq!(
+        parse_body("CDDSE,1,1,A,3380400790,7,45894494"),
+        Err(ParseError::InvalidNumber(Field::DscCode))
+    );
+    let lone = dse("CDDSE,1,1,A,3380400790,00");
+    assert_eq!(lone.sets[0].code, Some(0));
+    assert!(lone.sets[0].data.is_none());
 }

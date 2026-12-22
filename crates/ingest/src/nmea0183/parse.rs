@@ -13,6 +13,8 @@
 
 use geodesy::{Angle, Position};
 
+use super::dsc::{Dsc, Dse};
+
 use super::{MAX_SENTENCE_LEN, SentenceError};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
@@ -1287,6 +1289,10 @@ pub enum Sentence {
     Alr(Alr),
     /// ACK (alarm acknowledged).
     Ack(Ack),
+    /// DSC (digital selective calling information; SPEC-0034).
+    Dsc(Dsc),
+    /// DSE (expanded digital selective calling; SPEC-0034).
+    Dse(Dse),
     /// PGRME (Garmin, estimated position error).
     Pgrme(Pgrme),
     /// PGRMZ (Garmin, altitude).
@@ -1352,6 +1358,8 @@ impl Sentence {
             Sentence::Txt(_) => "TXT",
             Sentence::Alr(_) => "ALR",
             Sentence::Ack(_) => "ACK",
+            Sentence::Dsc(_) => "DSC",
+            Sentence::Dse(_) => "DSE",
             Sentence::Pgrme(_) => "GRME",
             Sentence::Pgrmz(_) => "GRMZ",
             Sentence::Vdm(x) => {
@@ -1418,6 +1426,8 @@ impl Sentence {
             Sentence::Txt(x) => x.talker.as_str(),
             Sentence::Alr(x) => x.talker.as_str(),
             Sentence::Ack(x) => x.talker.as_str(),
+            Sentence::Dsc(x) => x.talker.as_str(),
+            Sentence::Dse(x) => x.talker.as_str(),
             Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => "P",
             Sentence::Vdm(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
@@ -1564,6 +1574,22 @@ pub enum Field {
     Condition,
     /// Acknowledge state of an ALR.
     Acknowledge,
+    /// Format specifier of a DSC.
+    DscFormat,
+    /// Address or distress MMSI of a DSC or a DSE.
+    DscAddress,
+    /// Two-digit code of a DSC or a DSE (category, nature, telecommand, data set).
+    DscCode,
+    /// Position field of a DSC.
+    DscPosition,
+    /// Time field of a DSC.
+    DscTime,
+    /// End of sequence of a DSC.
+    DscEnd,
+    /// Expansion indicator of a DSC.
+    DscExpansion,
+    /// Flag of a DSE.
+    DseFlag,
     /// Roll angle.
     Roll,
     /// Heave.
@@ -2146,6 +2172,31 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 1,
         max_fields: 1,
         decode: decode_ack,
+    },
+    SupportedSentence {
+        sentence_type: "DSC",
+        absent_cases: &[
+            "format",
+            "address",
+            "category",
+            "first",
+            "second",
+            "position",
+            "time",
+            "distress_mmsi",
+            "nature",
+            "end",
+        ],
+        min_fields: 1,
+        max_fields: 11,
+        decode: decode_dsc,
+    },
+    SupportedSentence {
+        sentence_type: "DSE",
+        absent_cases: &["flag", "address"],
+        min_fields: 4,
+        max_fields: 20,
+        decode: decode_dse,
     },
 ];
 
@@ -3824,6 +3875,16 @@ fn decode_alr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         acknowledged: a_or_v(at(f, 3), Field::Acknowledge)?,
         text: plain_text(at(f, 4), Field::Text)?,
     }))
+}
+
+/// DSC: a digital selective calling call as received (SPEC-0034).
+fn decode_dsc(_talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::FieldCount { found: f.len() })
+}
+
+/// DSE: the expansion of a DSC (SPEC-0034).
+fn decode_dse(_talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Err(ParseError::FieldCount { found: f.len() })
 }
 
 /// ACK: the alarm number (SPEC-0018).
