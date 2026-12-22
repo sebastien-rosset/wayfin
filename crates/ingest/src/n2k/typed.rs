@@ -9,6 +9,13 @@ use geodesy::{Angle, Position};
 
 use super::pgn::{Decoded, Value, decode};
 
+mod environment;
+
+pub use environment::{
+    Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
+    Temperature, TemperatureExtended, TemperatureSource,
+};
+
 /// What a course or heading is measured against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectionReference {
@@ -160,14 +167,25 @@ pub enum Typed {
     WaterDepth(WaterDepth),
     /// PGN 130306.
     Wind(Wind),
+    /// PGN 130310.
+    EnvironmentObsolete(EnvironmentObsolete),
+    /// PGN 130311.
+    Environment(Environment),
+    /// PGN 130312.
+    Temperature(Temperature),
+    /// PGN 130313.
+    Humidity(Humidity),
+    /// PGN 130314.
+    Pressure(Pressure),
+    /// PGN 130316.
+    TemperatureExtended(TemperatureExtended),
 }
 
-/// Decodes a payload of one of the nine PGNs into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028 and SPEC-0035 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
-        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 => {
-            decode(pgn, payload)?
-        }
+        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
+        | 130311 | 130312 | 130313 | 130314 | 130316 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -188,6 +206,12 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
             offset: number(&d, "offset"),
             range: number(&d, "range"),
         }),
+        130310 => Typed::EnvironmentObsolete(environment::environment_obsolete(&d)),
+        130311 => Typed::Environment(environment::environment(&d)),
+        130312 => Typed::Temperature(environment::temperature(&d)),
+        130313 => Typed::Humidity(environment::humidity(&d)),
+        130314 => Typed::Pressure(environment::pressure(&d)),
+        130316 => Typed::TemperatureExtended(environment::temperature_extended(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }

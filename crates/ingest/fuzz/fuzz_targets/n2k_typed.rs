@@ -1,8 +1,8 @@
-//! SPEC-0028 criterion 15: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
-//! The first byte picks one of the nine PGNs, or an arbitrary number from the next two bytes; the rest is
+//! The first byte picks one of the PGNs of the table, or an arbitrary number from the next two bytes; the rest is
 //! the payload.
 
 #![no_main]
@@ -12,7 +12,10 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 9] = [129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306];
+const PGNS: [u32; 15] = [
+    129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
+    130313, 130314, 130316,
+];
 
 fuzz_target!(|data: &[u8]| {
     let [pick, a, b, payload @ ..] = data else {
@@ -65,6 +68,29 @@ fuzz_target!(|data: &[u8]| {
         Typed::Wind(v) => {
             finite(v.speed);
             check(v.angle.map(|a| a.radians()), 0.0, 2.0 * PI);
+        }
+        Typed::EnvironmentObsolete(v) => {
+            finite(v.water_temperature);
+            finite(v.air_temperature);
+            finite(v.pressure);
+        }
+        Typed::Environment(v) => {
+            finite(v.temperature);
+            finite(v.pressure);
+            check(v.humidity, 0.0, 1.0);
+        }
+        Typed::Temperature(v) => {
+            finite(v.actual);
+            finite(v.set);
+        }
+        Typed::Humidity(v) => {
+            check(v.actual, 0.0, 1.0);
+            check(v.set, 0.0, 1.0);
+        }
+        Typed::Pressure(v) => finite(v.pressure),
+        Typed::TemperatureExtended(v) => {
+            finite(v.temperature);
+            finite(v.set);
         }
     }
 });
