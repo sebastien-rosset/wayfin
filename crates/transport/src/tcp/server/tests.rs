@@ -1,7 +1,7 @@
 //! Tests for SPEC-0030 criteria 1 to 12 (the TCP server), on the loopback interface.
 
 use std::io::{Read, Write};
-use std::net::{IpAddr, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -358,23 +358,15 @@ fn stop_ends_every_thread() {
 fn refused_connections_do_not_delay_an_allowed_one() {
     // The server listens on every address of both families. The peer that is allowed comes over IPv4
     // (and arrives as an IPv4-mapped address); the flood comes over IPv6 (`::1`), which is not on the list.
-    let mut config = ServerConfig::new(0, list("127.0.0.1"));
-    config.address = Some(ip("::"));
-    let server = match TcpServer::bind(config) {
-        Ok(server) => server,
-        // Only a machine without IPv6 skips the test; any other error is a failure.
-        Err(ServerError::Bind(error)) if error.kind() == std::io::ErrorKind::AddrNotAvailable => {
-            eprintln!("skipped: no IPv6 on this machine ({error})");
-            return;
-        }
-        Err(error) => panic!("{error:?}"),
-    };
-    let port = server.local_addr().port();
-    if std::net::TcpStream::connect_timeout(&(ip("::1"), port).into(), PATIENCE).is_err() {
+    // A machine without IPv6 (some sandboxes) skips the test; one with it must pass.
+    if TcpListener::bind("[::1]:0").is_err() {
         eprintln!("skipped: no IPv6 loopback on this machine");
-        server.stop();
         return;
     }
+    let mut config = ServerConfig::new(0, list("127.0.0.1"));
+    config.address = Some(ip("::"));
+    let server = TcpServer::bind(config).unwrap();
+    let port = server.local_addr().port();
     let (handles, rx) = run(&server);
     for _ in 0..200 {
         if let Ok(mut flood) = TcpStream::connect_timeout(&(ip("::1"), port).into(), PATIENCE) {

@@ -290,6 +290,7 @@ pub fn spawn<E: Endpoint>(
         shared: Arc::clone(&shared),
         random: seed(connection, origin.elapsed().subsec_nanos()),
         framer_total: FramerStats::default(),
+        waiting: false,
     };
     let thread = std::thread::Builder::new()
         .name(format!("transport-{connection}"))
@@ -326,6 +327,8 @@ enum End {
     Lost(Reason),
     /// The thread is done: stopped, the receiver is gone, or a log ended.
     Done,
+    /// The endpoint had nothing to open yet (`WouldBlock`); try again at once (SPEC-0030).
+    Waiting,
 }
 
 /// Where the detection of a serial speed stands after a step.
@@ -366,6 +369,8 @@ struct Worker<E: Endpoint> {
     random: u32,
     /// The framer counters of the connections that have ended.
     framer_total: FramerStats,
+    /// The last open said that there was nothing to open yet, so `Connecting` was already reported.
+    waiting: bool,
 }
 
 impl<E: Endpoint> Worker<E> {
@@ -385,6 +390,7 @@ impl<E: Endpoint> Worker<E> {
             match link.poll(self.now()) {
                 Action::Open => match self.session(&mut link, &mut detection) {
                     End::Done => return,
+                    End::Waiting => link.not_ready(),
                     End::Lost(reason) => {
                         // A link that is still opening takes this as a failed open.
                         let jitter = jitter(&mut self.random);
@@ -499,7 +505,8 @@ impl<E: Endpoint> Worker<E> {
 
     /// One connection, from the attempt to its end.
     fn session(&mut self, link: &mut Link, detection: &mut Detection) -> End {
-        if !self.send_state(State::Connecting) {
+        // An endpoint that has nothing to open yet is asked again without a new event each time.
+        if !self.waiting && !self.send_state(State::Connecting) {
             return End::Done;
         }
         // The speed to open at: the one given, or the one that worked last (the hint at first).
@@ -513,8 +520,16 @@ impl<E: Endpoint> Worker<E> {
         };
         let mut reader = match self.endpoint.open(rate) {
             Ok(reader) => reader,
-            Err(error) => return End::Lost(Reason::OpenFailed(error.kind())),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                self.waiting = true;
+                return End::Waiting;
+            }
+            Err(error) => {
+                self.waiting = false;
+                return End::Lost(Reason::OpenFailed(error.kind()));
+            }
         };
+        self.waiting = false;
         link.opened(self.now());
         if !self.send_state(State::Connected) {
             return End::Done;
