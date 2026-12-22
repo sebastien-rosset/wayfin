@@ -9,6 +9,7 @@ use geodesy::{Angle, Position};
 
 use super::pgn::{Decoded, Value, decode};
 
+mod ais;
 mod control;
 mod environment;
 mod gnss;
@@ -19,6 +20,7 @@ mod satellites;
 mod steering;
 mod texts;
 
+pub use ais::{AisClassAPosition, AisClassBPosition};
 pub use control::{HeadingTrackControl, SteeringMode, TurnMode};
 pub use environment::{
     Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
@@ -263,16 +265,20 @@ pub enum Typed {
     AlertText(AlertText),
     /// PGN 129285.
     RouteInformation(RouteInformation),
+    /// PGN 129038.
+    AisClassAPosition(AisClassAPosition),
+    /// PGN 129039.
+    AisClassBPosition(AisClassBPosition),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043 and SPEC-0044 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044 and SPEC-0045 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
-        | 126998 | 127498 | 126985 | 129285 => decode(pgn, payload)?,
+        | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -326,6 +332,8 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127498 => Typed::EngineStatic(texts::engine_static(&d)),
         126985 => Typed::AlertText(texts::alert_text(&d)),
         129285 => Typed::RouteInformation(route::route_information(&d)),
+        129038 => Typed::AisClassAPosition(ais::class_a(&d)),
+        129039 => Typed::AisClassBPosition(ais::class_b(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
