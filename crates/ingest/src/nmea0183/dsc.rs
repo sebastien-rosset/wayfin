@@ -175,85 +175,238 @@ pub struct EnhancedPosition {
 
 impl Format {
     /// The format of a code.
-    pub fn from_code(_code: u8) -> Self {
-        Self::Other(255)
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            2 => Self::Area,
+            12 => Self::Distress,
+            14 => Self::Group,
+            16 => Self::AllShips,
+            20 => Self::Individual,
+            23 => Self::IndividualAutomatic,
+            other => Self::Other(other),
+        }
     }
 }
 
 impl Category {
     /// The category of a code.
-    pub fn from_code(_code: u8) -> Self {
-        Self::Other(255)
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::Routine,
+            8 => Self::Safety,
+            10 => Self::Urgency,
+            12 => Self::Distress,
+            other => Self::Other(other),
+        }
     }
 }
 
 impl Nature {
     /// The nature of a code.
-    pub fn from_code(_code: u8) -> Self {
-        Self::Other(255)
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::FireOrExplosion,
+            1 => Self::Flooding,
+            2 => Self::Collision,
+            3 => Self::Grounding,
+            4 => Self::Listing,
+            5 => Self::Sinking,
+            6 => Self::DisabledAdrift,
+            7 => Self::Undesignated,
+            8 => Self::AbandoningShip,
+            9 => Self::Piracy,
+            10 => Self::ManOverboard,
+            other => Self::Other(other),
+        }
     }
 }
 
-/// The MMSI inside an address: its first nine digits, when the address has ten and the tenth is `0`.
-pub fn address_mmsi(_address: &str) -> Option<&str> {
-    None
+/// The code of a distress alert's format specifier.
+const DISTRESS: u8 = 12;
+/// The first telecommand that asks for, or gives, the ship's position.
+const SHIP_POSITION: u8 = 21;
+/// The first telecommand that acknowledges a distress alert.
+const DISTRESS_ACKNOWLEDGEMENT: u8 = 10;
+
+fn all_digits(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The MMSI inside an address: nine digits, or ten with the tenth `0`.
+pub fn address_mmsi(address: &str) -> Option<&str> {
+    if !all_digits(address) {
+        return None;
+    }
+    match address.len() {
+        9 => Some(address),
+        10 if address.ends_with('0') => address.get(..9),
+        _ => None,
+    }
+}
+
+/// The digits of `text[range]` as a number; `text` is all digits.
+fn digits(text: &str, range: std::ops::Range<usize>) -> Option<u16> {
+    text.get(range)?.parse().ok()
+}
+
+/// A position field taken apart: hemispheres and whole minutes.
+struct Coded {
+    south: bool,
+    west: bool,
+    latitude_degrees: u16,
+    latitude_minutes: u16,
+    longitude_degrees: u16,
+    longitude_minutes: u16,
+}
+
+impl Coded {
+    /// The ten digits of a position field, or `None` when they do not make a position.
+    fn parse(text: &str) -> Option<Self> {
+        if text.len() != 10 || !all_digits(text) {
+            return None;
+        }
+        let quadrant = digits(text, 0..1)?;
+        let coded = Self {
+            south: matches!(quadrant, 2 | 3),
+            west: matches!(quadrant, 1 | 3),
+            latitude_degrees: digits(text, 1..3)?,
+            latitude_minutes: digits(text, 3..5)?,
+            longitude_degrees: digits(text, 5..8)?,
+            longitude_minutes: digits(text, 8..10)?,
+        };
+        let inside = quadrant <= 3
+            && coded.latitude_minutes < 60
+            && coded.longitude_minutes < 60
+            && (coded.latitude_degrees < 90
+                || (coded.latitude_degrees == 90 && coded.latitude_minutes == 0))
+            && (coded.longitude_degrees < 180
+                || (coded.longitude_degrees == 180 && coded.longitude_minutes == 0));
+        inside.then_some(coded)
+    }
+
+    /// The position, with the minutes refined by `extra` (latitude, longitude) minutes.
+    fn position(&self, extra: (f64, f64)) -> Option<Position> {
+        let latitude =
+            f64::from(self.latitude_degrees) + (f64::from(self.latitude_minutes) + extra.0) / 60.0;
+        let longitude = f64::from(self.longitude_degrees)
+            + (f64::from(self.longitude_minutes) + extra.1) / 60.0;
+        Position::from_degrees(
+            if self.south { -latitude } else { latitude },
+            if self.west { -longitude } else { longitude },
+        )
+        .ok()
+    }
 }
 
 impl Dsc {
     /// The kind of call.
     pub fn format(&self) -> Option<Format> {
-        None
+        self.format_code.map(Format::from_code)
     }
 
     /// The category.
     pub fn category(&self) -> Option<Category> {
-        None
+        self.category_code.map(Category::from_code)
     }
 
     /// The MMSI of the caller.
     pub fn address_mmsi(&self) -> Option<&str> {
-        None
+        self.address.as_deref().and_then(address_mmsi)
+    }
+
+    fn is_distress(&self) -> bool {
+        self.format_code == Some(DISTRESS)
     }
 
     /// The nature of the distress: field 3 of a distress alert, field 8 of any other call.
     pub fn nature_of_distress(&self) -> Option<Nature> {
-        None
+        self.format_code?;
+        let code = if self.is_distress() {
+            self.first_code
+        } else {
+            self.nature_code
+        };
+        code.map(Nature::from_code)
     }
 
     /// The first telecommand: field 3 of a call that is not a distress alert.
     pub fn first_telecommand(&self) -> Option<u8> {
-        None
+        if self.format_code.is_some() && !self.is_distress() {
+            self.first_code
+        } else {
+            None
+        }
     }
 
     /// Whether the first telecommand is a distress acknowledgement (10).
     pub fn is_distress_acknowledgement(&self) -> bool {
-        false
+        self.first_telecommand() == Some(DISTRESS_ACKNOWLEDGEMENT)
     }
 
     /// Whether this is a distress alert that cancels the sender's own alert: the format is distress
-    /// and the distress MMSI is the caller's own.
+    /// and the distress MMSI is the caller's own (compared on their first nine digits).
     pub fn is_self_cancel(&self) -> bool {
-        false
+        match (&self.address, &self.distress_mmsi) {
+            (Some(address), Some(distress)) if self.is_distress() => {
+                address.get(..9).is_some() && address.get(..9) == distress.get(..9)
+            }
+            _ => false,
+        }
     }
 
     /// Whether fields 5 and 6 are a position and a time: a distress alert, or a first telecommand 21.
     pub fn carries_position(&self) -> bool {
-        false
+        self.is_distress() || self.first_telecommand() == Some(SHIP_POSITION)
     }
 
     /// The position, to the minute, for a call that carries one.
     pub fn position(&self) -> Option<PositionFix> {
-        None
+        if !self.carries_position() {
+            return None;
+        }
+        let text = self.position_field.as_deref()?;
+        if text == "9999999999" {
+            return Some(PositionFix::NotAvailable);
+        }
+        let position = Coded::parse(text)?.position((0.0, 0.0))?;
+        Some(PositionFix::Known(position))
     }
 
     /// The time, for a call that carries a position.
     pub fn time(&self) -> Option<TimeFix> {
-        None
+        if !self.carries_position() {
+            return None;
+        }
+        let text = self.time_field.as_deref()?;
+        if text.len() != 4 || !all_digits(text) {
+            return None;
+        }
+        if text == "8888" {
+            return Some(TimeFix::NotAvailable);
+        }
+        let hour = u8::try_from(digits(text, 0..2)?).ok()?;
+        let minute = u8::try_from(digits(text, 2..4)?).ok()?;
+        (hour < 24 && minute < 60).then_some(TimeFix::Known(HourMinute { hour, minute }))
     }
 
     /// The position refined by a DSE of the same address that has an enhanced position.
-    pub fn position_with(&self, _dse: &Dse) -> Option<PositionFix> {
-        None
+    pub fn position_with(&self, dse: &Dse) -> Option<PositionFix> {
+        let plain = self.position();
+        let same_call = self.address.is_some() && self.address == dse.address;
+        let (true, Some(extra), Some(PositionFix::Known(_))) =
+            (same_call, dse.enhanced_position(), plain)
+        else {
+            return plain;
+        };
+        let refined = self
+            .position_field
+            .as_deref()
+            .and_then(Coded::parse)
+            .and_then(|coded| coded.position((extra.latitude_minutes, extra.longitude_minutes)));
+        Some(refined.map_or_else(
+            || plain.unwrap_or(PositionFix::NotAvailable),
+            PositionFix::Known,
+        ))
     }
 
     /// The end of sequence as it was sent.
@@ -263,9 +416,22 @@ impl Dsc {
 }
 
 impl Dse {
-    /// The enhanced position of the data set with code 0, when its data is eight digits.
+    /// The enhanced position of the first data set with code 0, when its data is eight digits:
+    /// four for the latitude minute decimals and four for the longitude's.
     pub fn enhanced_position(&self) -> Option<EnhancedPosition> {
-        None
+        let data = self
+            .sets
+            .iter()
+            .find(|set| set.code == Some(0))?
+            .data
+            .as_deref()?;
+        if data.len() != 8 || !all_digits(data) {
+            return None;
+        }
+        Some(EnhancedPosition {
+            latitude_minutes: f64::from(digits(data, 0..4)?) / 10_000.0,
+            longitude_minutes: f64::from(digits(data, 4..8)?) / 10_000.0,
+        })
     }
 }
 
