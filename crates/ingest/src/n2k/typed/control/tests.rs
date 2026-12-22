@@ -87,7 +87,7 @@ fn only_the_number_itself_is_typed() {
         typed(CONTROL, &[0; 21]),
         Some(Typed::HeadingTrackControl(_))
     ));
-    for pgn in [127236, 127238, 126998] {
+    for pgn in [127236, 127238, 126983] {
         assert_eq!(typed(pgn, &[0; 40]), None, "{pgn}");
     }
 }
