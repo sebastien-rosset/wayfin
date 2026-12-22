@@ -89,6 +89,10 @@ edges and beyond; the count smaller than, equal to and larger than what the payl
 cap; payloads cut in the route name, in a waypoint's name and in a position; a loop over every length for
 panics.
 
+Existing test that changes, and why: `each_pgn_gives_its_own_variant` of `typed/steering/tests.rs` lists 129285 among
+the neighbours that are not in the table; it is in the table now, so it leaves the list. Nothing is weakened: the
+other numbers of the list are checked as before, and the new tests check that 129285 is typed.
+
 ## Out of scope
 
 - The route and waypoint service PGNs (130064 to 130074), which list databases, routes and waypoints on request:
