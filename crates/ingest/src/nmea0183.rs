@@ -70,7 +70,12 @@ pub fn validate(sentence: &str) -> Result<&str, SentenceError> {
     Ok(body)
 }
 
+pub mod ais;
+pub mod assemble;
+pub mod encode;
+pub mod message;
 pub mod parse;
+pub mod tag;
 
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,571 @@
+//! The loop that drives an endpoint with the pure logic of `ingest::stream` (SPEC-0021).
+
+use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
+use ingest::stream::frame::{FramerStats, LineFramer};
+use ingest::stream::link::{Action, Link, LinkPolicy};
+
+/// How long a read on any endpoint waits before it reports "nothing yet" (SPEC-0021, Decision 5).
+pub const READ_TIMEOUT: Duration = Duration::from_millis(100);
+
+/// A port whose speed is detected is closed after this long without data (SPEC-0021, Decision 5).
+const AUTO_BAUD_SILENCE: Duration = Duration::from_secs(30);
+
+/// The size of a read: larger than any datagram a network of Ethernet frames carries (Decision 4).
+const READ_BUFFER: usize = 4096;
+
+/// How long a stop waits for the thread before it leaves it to end by itself.
+const STOP_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How often a stop looks at whether the thread has ended.
+const STOP_STEP: Duration = Duration::from_millis(1);
+
+/// How long a state waits between looks at a full channel.
+const RETRY_STEP: Duration = Duration::from_millis(5);
+
+/// Names a connection in events.
+pub type ConnectionId = u16;
+
+/// How an endpoint's bytes are framed and when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// A byte stream: a lost connection is retried.
+    Stream,
+    /// Datagrams: each read is whole, and the framer is flushed after it.
+    Datagram,
+    /// A stream whose end is the end of the input (a log): the connection ends, it is not retried.
+    Finite,
+}
+
+/// Where a connection gets its bytes from.
+pub trait Endpoint: Send + 'static {
+    /// What a read comes from.
+    type Reader: Read + Send + 'static;
+
+    /// Opens the connection. `baud` is the speed to open a serial port at; `None` for anything else.
+    /// The reader must time out (`WouldBlock` or `TimedOut`) rather than block for good.
+    fn open(&mut self, baud: Option<u32>) -> io::Result<Self::Reader>;
+
+    /// Changes the speed of an open serial port; other endpoints say it is not supported.
+    fn set_baud(&mut self, reader: &mut Self::Reader, baud: u32) -> io::Result<()> {
+        let _ = (reader, baud);
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// The kind of stream.
+    fn kind(&self) -> Kind;
+}
+
+/// How the speed of a serial port is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaudMode {
+    /// Not a serial port.
+    NotSerial,
+    /// A given speed.
+    Fixed(u32),
+    /// Detected (SPEC-0020), starting with the hint.
+    Auto {
+        /// The speed that worked last time.
+        hint: Option<u32>,
+    },
+}
+
+/// The settings of a connection (SPEC-0021, Decision 5).
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Reconnection and silence.
+    pub policy: LinkPolicy,
+    /// How the speed of a serial port is chosen.
+    pub baud: BaudMode,
+    /// The step of the loop's own waits (a back-off, a full channel); reads wait [`READ_TIMEOUT`].
+    pub poll: Duration,
+    /// How the speed is detected.
+    pub detector: BaudConfig,
+}
+
+impl Config {
+    /// A TCP client: a silent connection is closed after 10 s.
+    pub fn tcp() -> Self {
+        Self {
+            policy: LinkPolicy::default(),
+            baud: BaudMode::NotSerial,
+            poll: Duration::from_millis(100),
+            detector: BaudConfig::default(),
+        }
+    }
+
+    /// A UDP listener: quiet is normal.
+    pub fn udp() -> Self {
+        Self::quiet_is_normal(Self::tcp())
+    }
+
+    /// A serial port. A port with a fixed speed may be quiet; one whose speed is detected is closed and
+    /// detected again after 30 s without data, so a device whose speed was changed is found again.
+    pub fn serial(mode: BaudMode) -> Self {
+        let mut config = Self::tcp();
+        config.baud = mode;
+        match mode {
+            BaudMode::Auto { .. } => config.policy.silence_timeout = Some(AUTO_BAUD_SILENCE),
+            BaudMode::NotSerial | BaudMode::Fixed(_) => config.policy.silence_timeout = None,
+        }
+        config
+    }
+
+    /// A log file: it is not live, so it is never silent.
+    pub fn log() -> Self {
+        Self::quiet_is_normal(Self::tcp())
+    }
+
+    fn quiet_is_normal(mut config: Self) -> Self {
+        config.policy.silence_timeout = None;
+        config
+    }
+}
+
+/// Why a connection went down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// The open failed.
+    OpenFailed(io::ErrorKind),
+    /// The other end closed it.
+    Closed,
+    /// A read failed.
+    ReadFailed(io::ErrorKind),
+    /// No data for the policy's silence timeout.
+    Silent,
+}
+
+/// What happened to a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// An open is being tried.
+    Connecting,
+    /// Open; lines follow (on a port with detected speed, after `Locked`).
+    Connected,
+    /// The speed of a serial port was found.
+    Locked(u32),
+    /// Every speed was tried without a sentence.
+    NoSignal,
+    /// Down; it will be opened again unless it was a log.
+    Disconnected(Reason),
+    /// A log was read to its end.
+    Ended,
+}
+
+/// What a connection reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// One line, without its end.
+    Line {
+        /// The connection.
+        connection: ConnectionId,
+        /// When it was read, since the origin passed to [`spawn`].
+        at: Duration,
+        /// The bytes.
+        bytes: Vec<u8>,
+    },
+    /// A change of state.
+    State {
+        /// The connection.
+        connection: ConnectionId,
+        /// When, since the origin passed to [`spawn`].
+        at: Duration,
+        /// What.
+        state: State,
+    },
+}
+
+/// What a connection has done so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Bytes read.
+    pub bytes: u64,
+    /// Lines delivered.
+    pub lines: u64,
+    /// Lines dropped because the channel was full.
+    pub dropped: u64,
+    /// The framer's counters, summed over every connection the thread has had.
+    pub framer: FramerStats,
+}
+
+/// What the thread and its handle share.
+#[derive(Debug, Default)]
+struct Shared {
+    stop: AtomicBool,
+    stats: Mutex<Stats>,
+}
+
+impl Shared {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Stats)) {
+        // A poisoned lock only means a panic elsewhere; the counters are still numbers.
+        change(&mut self.stats.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
+
+/// A running connection.
+///
+/// Dropping it stops the thread and waits for it, like [`Handle::stop`].
+#[derive(Debug)]
+pub struct Handle {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Handle {
+    /// Stops the connection and waits for its thread (see the `Drop` of the handle). Taking `self` is the
+    /// whole of it: the handle's drop does the work.
+    pub fn stop(self) {}
+
+    /// The counters.
+    pub fn stats(&self) -> Stats {
+        *self
+            .shared
+            .stats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The thread has ended (it was stopped, the receiver is gone, or a log was read to its end).
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+}
+
+impl Drop for Handle {
+    /// Tells the thread to stop and waits for it, but not for ever: a thread that has not ended after
+    /// [`STOP_PATIENCE`] (stuck in a connect, a name lookup or a driver that ignores its read timeout) is
+    /// left to end by itself. It has been told to stop, and it checks at every step.
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+        let deadline = Instant::now() + STOP_PATIENCE;
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(STOP_STEP);
+        }
+        if thread.is_finished() {
+            // A panic in the thread has nothing to add to a shutdown.
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Starts a connection on its own thread.
+///
+/// Times in events are counted from `origin`, so that the lines of several connections order.
+pub fn spawn<E: Endpoint>(
+    connection: ConnectionId,
+    endpoint: E,
+    config: Config,
+    origin: Instant,
+    events: SyncSender<Event>,
+) -> io::Result<Handle> {
+    let shared = Arc::new(Shared::default());
+    let worker = Worker {
+        connection,
+        endpoint,
+        config,
+        origin,
+        events,
+        shared: Arc::clone(&shared),
+        random: seed(connection, origin.elapsed().subsec_nanos()),
+        framer_total: FramerStats::default(),
+    };
+    let thread = std::thread::Builder::new()
+        .name(format!("transport-{connection}"))
+        .spawn(move || worker.run())?;
+    Ok(Handle {
+        shared,
+        thread: Some(thread),
+    })
+}
+
+/// A starting value for the jitter: it only has to differ between connections and runs, and never be
+/// zero (which xorshift would keep for ever).
+fn seed(connection: ConnectionId, nanos: u32) -> u32 {
+    (u32::from(connection).wrapping_mul(2_654_435_761) ^ nanos) | 1
+}
+
+/// Steps a xorshift state and gives the new value as the jitter.
+fn jitter(state: &mut u32) -> u32 {
+    *state = next_random(*state);
+    *state
+}
+
+/// The next value of a xorshift sequence (no dependency for a few bits of spread).
+fn next_random(mut x: u32) -> u32 {
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    x
+}
+
+/// Why a session ended.
+enum End {
+    /// The connection was lost; the link says when to try again.
+    Lost(Reason),
+    /// The thread is done: stopped, the receiver is gone, or a log ended.
+    Done,
+}
+
+/// Where the detection of a serial speed stands after a step.
+enum Detected {
+    Probing,
+    Locked,
+}
+
+/// A read that gave nothing, and is not an error.
+fn is_nothing_yet(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
+}
+
+/// The counters of two framers added.
+fn add(a: FramerStats, b: FramerStats) -> FramerStats {
+    FramerStats {
+        lines: a.lines.saturating_add(b.lines),
+        garbage_bytes: a.garbage_bytes.saturating_add(b.garbage_bytes),
+        cut: a.cut.saturating_add(b.cut),
+        overflowed: a.overflowed.saturating_add(b.overflowed),
+    }
+}
+
+/// The detector of a serial port, and the speed that worked last (the hint at first).
+type Detection = Option<(BaudDetector, Option<u32>)>;
+
+struct Worker<E: Endpoint> {
+    connection: ConnectionId,
+    endpoint: E,
+    config: Config,
+    origin: Instant,
+    events: SyncSender<Event>,
+    shared: Arc<Shared>,
+    random: u32,
+    /// The framer counters of the connections that have ended.
+    framer_total: FramerStats,
+}
+
+impl<E: Endpoint> Worker<E> {
+    fn now(&self) -> Duration {
+        self.origin.elapsed()
+    }
+
+    fn run(mut self) {
+        let mut link = Link::new(self.config.policy);
+        let mut detection: Detection = match self.config.baud {
+            BaudMode::Auto { hint } => {
+                Some((BaudDetector::new(self.config.detector.clone(), hint), hint))
+            }
+            BaudMode::NotSerial | BaudMode::Fixed(_) => None,
+        };
+        while !self.shared.stopped() {
+            match link.poll(self.now()) {
+                Action::Open => match self.session(&mut link, &mut detection) {
+                    End::Done => return,
+                    End::Lost(reason) => {
+                        // A link that is still opening takes this as a failed open.
+                        let jitter = jitter(&mut self.random);
+                        link.lost(self.now(), jitter);
+                        if !self.send_state(State::Disconnected(reason)) {
+                            return;
+                        }
+                    }
+                },
+                // One step, then the stop flag is looked at again.
+                Action::WaitUntil(time) => {
+                    std::thread::sleep(time.saturating_sub(self.now()).min(self.config.poll));
+                }
+                // Nothing is open here, so there is nothing to close and nothing to wait for.
+                Action::Idle | Action::Close => std::thread::sleep(self.config.poll),
+            }
+        }
+    }
+
+    /// Sends a state, waiting for room; false when the thread must end.
+    fn send_state(&self, state: State) -> bool {
+        let mut event = Event::State {
+            connection: self.connection,
+            at: self.now(),
+            state,
+        };
+        loop {
+            match self.events.try_send(event) {
+                Ok(()) => return true,
+                Err(TrySendError::Disconnected(_)) => return false,
+                Err(TrySendError::Full(back)) => {
+                    if self.shared.stopped() {
+                        return false;
+                    }
+                    event = back;
+                    std::thread::sleep(RETRY_STEP);
+                }
+            }
+        }
+    }
+
+    /// Sends a line, or counts it as dropped when the channel is full; false when the receiver is gone.
+    fn deliver(&self, line: &[u8], at: Duration) -> bool {
+        let event = Event::Line {
+            connection: self.connection,
+            at,
+            bytes: line.to_vec(),
+        };
+        match self.events.try_send(event) {
+            Ok(()) => self.shared.update(|stats| stats.lines += 1),
+            Err(TrySendError::Full(_)) => self.shared.update(|stats| stats.dropped += 1),
+            Err(TrySendError::Disconnected(_)) => return false,
+        }
+        true
+    }
+
+    /// Frames `chunk` and delivers its lines; a datagram is flushed at its end. False when the receiver
+    /// is gone.
+    fn frame(&self, framer: &mut LineFramer, chunk: &[u8], at: Duration, flush: bool) -> bool {
+        let mut open = true;
+        framer.push(chunk, |line| open &= self.deliver(line, at));
+        if flush {
+            framer.finish(|line| open &= self.deliver(line, at));
+        }
+        self.publish(framer);
+        open
+    }
+
+    /// Makes the framer's counters part of the stats.
+    fn publish(&self, framer: &LineFramer) {
+        let total = add(self.framer_total, framer.stats());
+        self.shared.update(|stats| stats.framer = total);
+    }
+
+    /// One step of speed detection with what was read (nothing, when a read timed out).
+    fn detect(
+        &mut self,
+        detection: &mut (BaudDetector, Option<u32>),
+        reader: &mut E::Reader,
+        rate: &mut Option<u32>,
+        chunk: &[u8],
+    ) -> Result<Detected, End> {
+        let (detector, known) = detection;
+        let verdict = detector.observe(self.now(), chunk);
+        let result = match verdict {
+            Verdict::Locked(locked) => {
+                *known = Some(locked);
+                Detected::Locked
+            }
+            Verdict::Probing(_) | Verdict::NoSignal => Detected::Probing,
+        };
+        // A change of speed is a change of the port, made before the next read.
+        let wanted = detector.current();
+        if *rate != Some(wanted) {
+            self.endpoint
+                .set_baud(reader, wanted)
+                .map_err(|error| End::Lost(Reason::ReadFailed(error.kind())))?;
+            *rate = Some(wanted);
+        }
+        let state = match verdict {
+            Verdict::Locked(locked) => Some(State::Locked(locked)),
+            Verdict::NoSignal => Some(State::NoSignal),
+            Verdict::Probing(_) => None,
+        };
+        if let Some(state) = state
+            && !self.send_state(state)
+        {
+            return Err(End::Done);
+        }
+        Ok(result)
+    }
+
+    /// One connection, from the attempt to its end.
+    fn session(&mut self, link: &mut Link, detection: &mut Detection) -> End {
+        if !self.send_state(State::Connecting) {
+            return End::Done;
+        }
+        // The speed to open at: the one given, or the one that worked last (the hint at first).
+        let mut rate = match (self.config.baud, detection.as_mut()) {
+            (BaudMode::Fixed(rate), _) => Some(rate),
+            (_, Some((detector, known))) => {
+                detector.restart(*known);
+                Some(detector.current())
+            }
+            _ => None,
+        };
+        let mut reader = match self.endpoint.open(rate) {
+            Ok(reader) => reader,
+            Err(error) => return End::Lost(Reason::OpenFailed(error.kind())),
+        };
+        link.opened(self.now());
+        if !self.send_state(State::Connected) {
+            return End::Done;
+        }
+        let kind = self.endpoint.kind();
+        let mut framer = LineFramer::new();
+        let mut locked = detection.is_none();
+        let mut buffer = [0u8; READ_BUFFER];
+        let end = loop {
+            if self.shared.stopped() {
+                return End::Done;
+            }
+            if link.poll(self.now()) == Action::Close {
+                break End::Lost(Reason::Silent);
+            }
+            let (chunk, at) = match reader.read(&mut buffer) {
+                Ok(0) => match kind {
+                    Kind::Stream => break End::Lost(Reason::Closed),
+                    // An empty datagram is a datagram, not the end of anything.
+                    Kind::Datagram => (&buffer[..0], self.now()),
+                    Kind::Finite => {
+                        let at = self.now();
+                        let open = self.frame(&mut framer, &[], at, true);
+                        self.framer_total = add(self.framer_total, framer.stats());
+                        if open {
+                            self.send_state(State::Ended);
+                        }
+                        return End::Done;
+                    }
+                },
+                Ok(n) => {
+                    let at = self.now();
+                    link.data(at);
+                    self.shared.update(|stats| stats.bytes += n as u64);
+                    (&buffer[..n], at)
+                }
+                Err(error) if is_nothing_yet(&error) => (&buffer[..0], self.now()),
+                Err(error) => break End::Lost(Reason::ReadFailed(error.kind())),
+            };
+            match detection.as_mut() {
+                Some(detection) if !locked => {
+                    match self.detect(detection, &mut reader, &mut rate, chunk) {
+                        Ok(Detected::Locked) => {
+                            locked = true;
+                            framer = LineFramer::new();
+                        }
+                        Ok(Detected::Probing) => {}
+                        Err(end) => break end,
+                    }
+                }
+                _ => {
+                    if !self.frame(&mut framer, chunk, at, kind == Kind::Datagram) {
+                        return End::Done;
+                    }
+                }
+            }
+        };
+        self.framer_total = add(self.framer_total, framer.stats());
+        end
+    }
+}
+
+#[cfg(test)]
+mod tests;

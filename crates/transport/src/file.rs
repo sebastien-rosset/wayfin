@@ -1,0 +1,220 @@
+//! A log file endpoint: replay at a speed ratio, read as it is replayed (SPEC-0021 criteria 9 and 16).
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use ingest::stream::replay::{Speed, Timeline, due};
+
+use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
+
+/// What follows each line, so that the framer sees it as a port would have given it.
+const LINE_END: &[u8] = b"\r\n";
+
+/// The read buffer (SPEC-0021, Decision 10).
+const BUFFER_LEN: usize = 8 * 1024;
+
+/// The bytes of a line held to place it, and so the most of it that is looked at for a time; the rest of
+/// a longer line is passed on as it is read (SPEC-0021, Decision 10).
+const HEAD_LEN: usize = 1024;
+
+/// Replays the log at `path`.
+#[derive(Debug, Clone)]
+pub struct LogFile {
+    path: PathBuf,
+    speed: Speed,
+    default_gap: Duration,
+}
+
+impl LogFile {
+    /// A replay of `path` at `speed`; lines with no time are `default_gap` apart.
+    pub fn new(path: impl Into<PathBuf>, speed: Speed, default_gap: Duration) -> Self {
+        Self {
+            path: path.into(),
+            speed,
+            default_gap,
+        }
+    }
+}
+
+/// How far a piece of a line went.
+enum Piece {
+    /// The line goes on: the room or the buffer ran out first.
+    More,
+    /// The line ended at a `CR` or `LF`, which is consumed.
+    Ended,
+    /// There is nothing more to read.
+    Eof,
+}
+
+/// The start of a line, held until it is due.
+#[derive(Debug)]
+struct Held {
+    bytes: Vec<u8>,
+    /// The line ended within these bytes (or at the end of the file).
+    ended: bool,
+    /// When it is due, counted from the start of the replay.
+    due: Duration,
+}
+
+/// The lines of a log, released when they are due. Only the buffer and the start of one line are held.
+#[derive(Debug)]
+pub struct LogReader<R: Read = File> {
+    input: BufReader<R>,
+    timeline: Timeline,
+    speed: Speed,
+    started: Instant,
+    /// The line that was read and is not yet due.
+    held: Option<Held>,
+    /// Bytes ready to hand out, with the line end that follows them.
+    pending: VecDeque<u8>,
+    /// A line was started and its end has not been reached: the next bytes are its continuation.
+    inside_line: bool,
+    /// The end of the file was reached.
+    done: bool,
+}
+
+impl<R: Read> LogReader<R> {
+    /// A reader of the log in `input`, whose lines are placed by `timeline` and due as `speed` says.
+    fn new(input: R, timeline: Timeline, speed: Speed) -> Self {
+        Self {
+            input: BufReader::with_capacity(BUFFER_LEN, input),
+            timeline,
+            speed,
+            started: Instant::now(),
+            held: None,
+            pending: VecDeque::new(),
+            inside_line: false,
+            done: false,
+        }
+    }
+
+    /// Adds to `out` what is in the buffer up to a line end, to the end of the buffer, or until `out` holds
+    /// `max` bytes, and consumes it.
+    fn piece(&mut self, out: &mut Vec<u8>, max: usize) -> io::Result<Piece> {
+        let buf = loop {
+            match self.input.fill_buf() {
+                Ok(buf) => break buf,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        };
+        if buf.is_empty() {
+            return Ok(Piece::Eof);
+        }
+        let window = &buf[..buf.len().min(max - out.len())];
+        match window.iter().position(|b| matches!(b, b'\r' | b'\n')) {
+            Some(end) => {
+                out.extend_from_slice(&window[..end]);
+                self.input.consume(end + 1);
+                Ok(Piece::Ended)
+            }
+            None => {
+                out.extend_from_slice(window);
+                let taken = window.len();
+                self.input.consume(taken);
+                Ok(Piece::More)
+            }
+        }
+    }
+
+    /// The start of the next non-empty line, and whether the line ended in it; `None` at the end.
+    fn next_head(&mut self) -> io::Result<Option<(Vec<u8>, bool)>> {
+        let mut line = Vec::new();
+        loop {
+            match self.piece(&mut line, HEAD_LEN)? {
+                Piece::Eof => return Ok((!line.is_empty()).then_some((line, true))),
+                Piece::Ended if !line.is_empty() => return Ok(Some((line, true))),
+                Piece::More if line.len() >= HEAD_LEN => return Ok(Some((line, false))),
+                Piece::Ended | Piece::More => {}
+            }
+        }
+    }
+
+    /// Moves what is due into `pending`; says when the next line is due if it is not yet.
+    fn fill(&mut self) -> io::Result<Option<Duration>> {
+        if self.inside_line {
+            // The rest of a long line: it is part of a line that was due, so it is passed on.
+            let mut rest = Vec::new();
+            match self.piece(&mut rest, BUFFER_LEN)? {
+                Piece::More => {}
+                Piece::Ended | Piece::Eof => {
+                    rest.extend_from_slice(LINE_END);
+                    self.inside_line = false;
+                }
+            }
+            self.pending.extend(rest);
+            return Ok(None);
+        }
+        if self.held.is_none() {
+            let Some((bytes, ended)) = self.next_head()? else {
+                self.done = true;
+                return Ok(None);
+            };
+            let at = self.timeline.place(&bytes);
+            self.held = Some(Held {
+                bytes,
+                ended,
+                due: due(self.speed, at),
+            });
+        }
+        let elapsed = self.started.elapsed();
+        if let Some(held) = self.held.take_if(|held| held.due <= elapsed) {
+            self.pending.extend(held.bytes);
+            if held.ended {
+                self.pending.extend(LINE_END);
+            } else {
+                self.inside_line = true;
+            }
+            return Ok(None);
+        }
+        Ok(self.held.as_ref().map(|held| held.due))
+    }
+}
+
+impl<R: Read> Read for LogReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.pending.is_empty() {
+            if self.done {
+                return Ok(0);
+            }
+            if let Some(due) = self.fill()? {
+                let elapsed = self.started.elapsed();
+                std::thread::sleep(due.saturating_sub(elapsed).min(READ_TIMEOUT));
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+        }
+        let n = buf.len().min(self.pending.len());
+        for (slot, byte) in buf.iter_mut().zip(self.pending.drain(..n)) {
+            *slot = byte;
+        }
+        Ok(n)
+    }
+}
+
+impl Endpoint for LogFile {
+    type Reader = LogReader<File>;
+
+    fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader<File>> {
+        let _ = baud;
+        let file = File::open(&self.path)?;
+        // A directory opens on some systems and fails at the first read.
+        if file.metadata()?.is_dir() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let speed = self
+            .speed
+            .check()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
+        Ok(LogReader::new(file, Timeline::new(self.default_gap), speed))
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Finite
+    }
+}
+
+#[cfg(test)]
+mod tests;
