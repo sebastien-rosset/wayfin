@@ -543,7 +543,18 @@ fn angles(t: &Typed) -> Vec<f64> {
 fn a_coordinate_a_hair_past_its_limit_is_clamped_and_one_further_is_refused() {
     let p = position_in_range(PI / 2.0 + 1e-13, PI + 1e-13).expect("within the slack");
     assert!(p.latitude_radians() <= PI / 2.0);
+    assert!((p.latitude_radians() - PI / 2.0).abs() < 1e-9);
     assert!((p.longitude_radians().abs() - PI).abs() < 1e-9);
+    let low = position_in_range(-PI / 2.0 - 1e-13, 0.0).unwrap();
+    assert!((low.latitude_radians() + PI / 2.0).abs() < 1e-9);
+    // Exactly the slack is accepted; the least step more is not.
+    assert!(position_in_range(PI / 2.0 + RANGE_SLACK, PI + RANGE_SLACK).is_some());
+    assert!(position_in_range(-PI / 2.0 - RANGE_SLACK, -PI - RANGE_SLACK).is_some());
+    assert_eq!(
+        position_in_range((PI / 2.0 + RANGE_SLACK).next_up(), 0.0),
+        None
+    );
+    assert_eq!(position_in_range(0.0, (PI + RANGE_SLACK).next_up()), None);
     assert!(position_in_range(-PI / 2.0 - 1e-13, -PI - 1e-13).is_some());
     assert_eq!(position_in_range(PI / 2.0 + 1e-11, 0.0), None);
     assert_eq!(position_in_range(0.0, PI + 1e-11), None);

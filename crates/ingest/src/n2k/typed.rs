@@ -193,7 +193,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
 }
 
 /// What the rounding of a conversion from degrees may add to an angle at its limit, radians.
-const RANGE_SLACK: f64 = 1e-12;
+const RANGE_SLACK: f64 = 1.0 / 1_099_511_627_776.0; // 2^-40, about 9e-13: exact in a sum with π or π/2
 
 /// A field's quantity, when the message has one (not unknown, out of range or reserved).
 fn number(d: &Decoded<'_>, id: &str) -> Option<f64> {
