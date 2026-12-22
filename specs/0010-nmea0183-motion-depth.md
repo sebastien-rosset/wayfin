@@ -62,6 +62,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    four fields; a boat with one rudder sends the port fields empty.
 
 **RPM**
+   The decoder also says that the rudder is invalid, not merely absent: a status other than `A` with a status
+   or an angle present (`,V` and `-5.0,` are invalid; two empty fields are no sensor) (#202).
 
 5. **Given** `$ERRPM,S,1,740.0,50.0,A`, **then** the source is `Shaft`, the number 1, the speed
    12.333 Hz (740 revolutions per minute) and the pitch 0.5 of the maximum (a negative pitch is astern).
@@ -209,6 +211,7 @@ addresses added. The names are the plan.
 | 2 | `rot_void_and_ranges`, `field_count_and_extensions` (existing, extended) | unit |
 | 3 | `rsa_example` | unit |
 | 4 | `rsa_each_rudder_has_its_own_status`, `rsa_ranges` | unit |
+| 4 | `rsa_says_which_rudder_is_invalid` | unit |
 | 5 | `rpm_example` | unit |
 | 6 | `rpm_void_and_rules` | unit |
 | 7 | `vlw_example` | unit |

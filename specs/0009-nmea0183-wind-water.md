@@ -47,7 +47,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 1. **Given** `$WIMWV,045.0,R,12.5,N,A`, **then** it is valid with angle 45° clockwise from the
    bow, reference `Relative` and speed 12.5 kn (6.4306 m/s).
 2. **Given** an MWV whose status is anything but `A` (`V`, empty, lower-case or unknown), **then**
-   it is void and nothing else is read, whatever the fields hold (SPEC-0005 criterion 16).
+   it is void and nothing else is read, whatever the fields hold (SPEC-0005 criterion 16), except
+   the reference (criterion 15).
 3. **Given** the reference `R` or `T`, **then** it is kept as `Relative` or `Theoretical` (the wind
    calculated as if the boat were stationary: a true wind angle, still relative to the bow); empty is
    absent; any other letter is `InvalidIndicator(Reference)`.
@@ -108,6 +109,9 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
     one change: `unsupported_and_proprietary_sentences` used an MWV as its example of an unsupported
     sentence; MWV is supported now, so the example is an MDA (a later group of #80), and the test
     checks what it checked before. A later group that supports MDA changes it again.
+
+15. **Given** a void MWV, **then** it keeps the reference it names, `R` or `T`, so that a receiver can tell which wind
+    is not there; an empty or unknown reference gives none, and the sentence is still void (#202).
 
 ## Decisions
 
@@ -214,6 +218,7 @@ addresses added. The names are the plan.
 | 11 | `vhw_example`, `vhw_rules`, `field_count_and_extensions` | unit |
 | 12 | `redundant_speeds_agree_within_their_precision` | unit |
 | 13 | `every_supported_sentence_has_examples`, `talker_independent`, `never_panics_on_*` (extended), `crates/ingest/fuzz/fuzz_targets/nmea0183_parse.rs` | unit / property / fuzz |
+| 15 | `a_void_mwv_keeps_its_reference` | unit |
 | 14 | every existing test, unchanged except `unsupported_and_proprietary_sentences` (example sentence) | unit |
 
 ## Out of scope

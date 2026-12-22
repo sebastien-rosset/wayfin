@@ -8714,3 +8714,40 @@ fn dse_fields() {
     assert_eq!(lone.sets[0].code, Some(0));
     assert!(lone.sets[0].data.is_none());
 }
+
+// SPEC-0009 criterion 15.
+#[test]
+fn a_void_mwv_keeps_its_reference() {
+    for (body, reference) in [
+        ("WIMWV,,R,,N,V", Some(WindReference::Relative)),
+        ("WIMWV,045.0,T,12.5,N,V", Some(WindReference::Theoretical)),
+        ("WIMWV,,,,,V", None),
+        ("WIMWV,,X,,,V", None),
+    ] {
+        let m = mwv(body);
+        assert_eq!(m.status, Validity::Void, "{body}");
+        assert_eq!(m.void_reference, reference, "{body}");
+    }
+    assert_eq!(mwv(MWV).void_reference, None, "a valid sentence");
+}
+
+// SPEC-0010 criterion 4: an invalid rudder is not the same as no rudder.
+#[test]
+fn rsa_says_which_rudder_is_invalid() {
+    for (body, starboard_void, port_void) in [
+        ("ERRSA,-5.0,V,3.5,A", true, false),
+        ("ERRSA,,V,,", true, false),
+        ("ERRSA,-5.0,,,", true, false),
+        ("ERRSA,-5.0,A,3.5,V", false, true),
+        ("ERRSA,-5.0,A,,", false, false),
+        ("ERRSA,,A,3.5,A", false, false),
+        ("ERRSA,,,,", false, false),
+    ] {
+        let r = rsa(body);
+        assert_eq!(
+            (r.starboard_void, r.port_void),
+            (starboard_void, port_void),
+            "{body}"
+        );
+    }
+}
