@@ -12,6 +12,7 @@ use super::pgn::{Decoded, Value, decode};
 mod ais;
 mod ais_extra;
 mod ais_static;
+mod alerts;
 mod control;
 mod environment;
 mod gnss;
@@ -28,6 +29,11 @@ pub use ais::{AisClassAPosition, AisClassBPosition};
 pub use ais_extra::{AisAtonReport, AisClassBExtended, AisDimensions};
 pub use ais_static::{
     AisClassAStatic, AisClassBStaticA, AisClassBStaticB, AisHeader, AisUtcReport,
+};
+pub use alerts::{
+    Alert, AlertConfiguration, AlertId, AlertResponse, AlertResponseCommand, AlertState,
+    AlertThreshold, AlertThresholdStatus, AlertTrigger, AlertValue, ThresholdParameter,
+    ValueParameter,
 };
 pub use control::{HeadingTrackControl, SteeringMode, TurnMode};
 pub use environment::{
@@ -312,9 +318,19 @@ pub enum Typed {
     PositionDelta(PositionDelta),
     /// PGN 129028.
     AltitudeDelta(AltitudeDelta),
+    /// PGN 126983.
+    Alert(Alert),
+    /// PGN 126984.
+    AlertResponse(AlertResponse),
+    /// PGN 126986.
+    AlertConfiguration(AlertConfiguration),
+    /// PGN 126987.
+    AlertThreshold(AlertThreshold),
+    /// PGN 126988.
+    AlertValue(AlertValue),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048 and SPEC-0049 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049 and SPEC-0050 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -323,7 +339,9 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
         | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
         | 129794 | 129809 | 129810 | 128000 | 127252 | 129291 | 130578 | 127233 | 129301
-        | 129302 | 129027 | 129028 => decode(pgn, payload)?,
+        | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 => {
+            decode(pgn, payload)?
+        }
         _ => return None,
     };
     Some(match pgn {
@@ -394,6 +412,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129302 => Typed::BearingAndDistance(navigation::bearing_and_distance(&d)),
         129027 => Typed::PositionDelta(navigation::position_delta(&d)),
         129028 => Typed::AltitudeDelta(navigation::altitude_delta(&d)),
+        126983 => Typed::Alert(alerts::alert(&d)),
+        126984 => Typed::AlertResponse(alerts::alert_response(&d)),
+        126986 => Typed::AlertConfiguration(alerts::alert_configuration(&d)),
+        126987 => Typed::AlertThreshold(alerts::alert_threshold(&d)),
+        126988 => Typed::AlertValue(alerts::alert_value(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }

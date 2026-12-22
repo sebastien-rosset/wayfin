@@ -386,8 +386,8 @@ fn each_number_gives_its_own_variant_and_the_others_are_not_changed() {
     ));
     assert!(matches!(typed(ENGINE, &[]), Some(Typed::EngineStatic(_))));
     assert!(matches!(typed(ALERT, &[]), Some(Typed::AlertText(_))));
-    // The alert PGNs without a text are not typed yet.
-    for pgn in [126983, 126984, 126986, 126987, 126988] {
+    // Other numbers near these are not typed here (the alert PGNs are typed by SPEC-0050).
+    for pgn in [130060, 130061] {
         assert_eq!(typed(pgn, &[0; 40]), None, "{pgn}");
     }
 }
