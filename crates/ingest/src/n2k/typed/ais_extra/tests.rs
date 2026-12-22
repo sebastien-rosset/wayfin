@@ -158,7 +158,7 @@ fn the_two_numbers_give_their_own_variants() {
 
 #[test]
 fn the_remaining_ais_numbers_are_not_typed_here() {
-    for pgn in [129793, 129794, 129809, 129810] {
+    for pgn in [129795, 129797, 129798, 129802] {
         assert!(typed(pgn, &[0; 40]).is_none(), "{pgn}");
     }
 }
