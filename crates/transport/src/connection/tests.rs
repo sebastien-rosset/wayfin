@@ -849,3 +849,33 @@ fn with_framing_changes_the_framing_and_nothing_else() {
         Framing::Nmea0183
     );
 }
+
+// --- SPEC-0029 criterion 9: sentences longer than the standard -----------------------------------
+
+/// A sentence of `len` bytes with a correct checksum, and its line end.
+fn long_sentence(len: usize) -> Vec<u8> {
+    let body = "X".repeat(len - 4);
+    format!("${body}*{:02X}\r\n", ingest::nmea0183::checksum(&body)).into_bytes()
+}
+
+#[test]
+fn the_sentences_over_the_standard_length_are_counted_over_every_connection() {
+    let endpoint = Scripted::stream(vec![
+        vec![
+            Step::Bytes(long_sentence(90)),
+            Step::Bytes(long_sentence(80)),
+            Step::Eof,
+        ],
+        vec![Step::Bytes(long_sentence(81)), Step::Bytes(good(2))],
+    ]);
+    let (handle, rx) = start(endpoint, quick_config());
+    collect_until(&rx, |e| count_lines(e) >= 4);
+    let deadline = Instant::now() + PATIENCE;
+    while handle.stats().framer.lines < 4 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let framer = handle.stats().framer;
+    assert_eq!(framer.lines, 4);
+    assert_eq!(framer.over_standard, 2);
+    handle.stop();
+}

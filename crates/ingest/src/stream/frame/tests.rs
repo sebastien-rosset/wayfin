@@ -565,3 +565,127 @@ proptest! {
         prop_assert_eq!(framer.buffered(), 0);
     }
 }
+
+// --- SPEC-0029: sentences longer than the standard ----------------------------------------------
+
+use crate::nmea0183::STANDARD_SENTENCE_LEN;
+
+/// A sentence of exactly `len` bytes with a correct checksum, without its end.
+fn sentence_of(len: usize) -> String {
+    sentence(&"X".repeat(len - 4))
+}
+
+fn over(chunks: &[&[u8]]) -> u64 {
+    lines_of(chunks).1.over_standard
+}
+
+#[test]
+fn the_standard_length_is_80() {
+    assert_eq!(STANDARD_SENTENCE_LEN, 80);
+}
+
+#[test]
+fn a_sentence_of_80_is_not_counted_and_one_of_81_is() {
+    assert_eq!(over(&[format!("{}\r\n", sentence_of(80)).as_bytes()]), 0);
+    assert_eq!(over(&[format!("{}\r\n", sentence_of(81)).as_bytes()]), 1);
+    assert_eq!(over(&[format!("{}\r\n", sentence_of(256)).as_bytes()]), 1);
+}
+
+#[test]
+fn every_long_sentence_is_counted_once() {
+    let long = sentence_of(100);
+    let short = sentence_of(60);
+    let input = format!("{long}\r\n{short}\r\n{long}\r\n{long}\r\n");
+    assert_eq!(over(&[input.as_bytes()]), 3);
+}
+
+#[test]
+fn an_encapsulated_sentence_has_the_same_limit() {
+    let long = sentence_of(90).replacen('$', "!", 1);
+    let short = sentence_of(80).replacen('$', "!", 1);
+    assert_eq!(over(&[format!("{long}\r\n{short}\r\n").as_bytes()]), 1);
+}
+
+#[test]
+fn a_tag_block_does_not_count_towards_the_length() {
+    let tag = format!("\\{}\\", "s:abcdefghijklmnopqrstuvwxyz0123456*00");
+    assert!(tag.len() >= 38);
+    assert_eq!(
+        over(&[format!("{tag}{}\r\n", sentence_of(80)).as_bytes()]),
+        0
+    );
+    assert_eq!(
+        over(&[format!("{tag}{}\r\n", sentence_of(81)).as_bytes()]),
+        1
+    );
+}
+
+#[test]
+fn a_line_with_only_a_tag_block_is_not_counted() {
+    let tag = format!(
+        "\\{}\\",
+        "c:1234567890123456789012345678901234567890123456789012345678901234567890*00"
+    );
+    assert_eq!(over(&[format!("{tag}\r\n").as_bytes()]), 0);
+}
+
+#[test]
+fn a_sentence_cut_by_the_next_one_is_counted_by_its_own_length() {
+    let long = &sentence_of(100)[..95];
+    let next = sentence_of(50);
+    let input = format!("{long}{next}\r\n");
+    let (lines, stats) = lines_of(&[input.as_bytes()]);
+    assert_eq!(lines.len(), 2);
+    assert_eq!((stats.cut, stats.over_standard), (1, 1));
+}
+
+#[test]
+fn a_long_sentence_handed_over_by_finish_is_counted() {
+    let mut framer = LineFramer::new();
+    framer.push(sentence_of(90).as_bytes(), |_| {});
+    assert_eq!(framer.stats().over_standard, 0);
+    framer.finish(|_| {});
+    assert_eq!(framer.stats().over_standard, 1);
+}
+
+#[test]
+fn a_line_dropped_as_too_long_is_counted_as_overflow_only() {
+    let input = format!("${}\r\n", "A".repeat(MAX_LINE_LEN + 10));
+    let (lines, stats) = lines_of(&[input.as_bytes()]);
+    assert!(lines.is_empty());
+    assert_eq!((stats.overflowed, stats.over_standard), (1, 0));
+}
+
+#[test]
+fn the_count_does_not_depend_on_the_chunking() {
+    let input = format!(
+        "{}\r\n{}\r\n{}\r\n",
+        sentence_of(90),
+        sentence_of(80),
+        sentence_of(200)
+    );
+    let bytes = input.as_bytes();
+    let singles: Vec<&[u8]> = bytes.chunks(1).collect();
+    assert_eq!(over(&singles), 2);
+    assert_eq!(over(&[bytes]), 2);
+    let sevens: Vec<&[u8]> = bytes.chunks(7).collect();
+    assert_eq!(over(&sevens), 2);
+}
+
+#[test]
+fn counting_does_not_change_the_lines() {
+    let input = format!("{}\r\n{}\r\n", sentence_of(90), sentence_of(60));
+    let lines = one(input.as_bytes());
+    assert_eq!(
+        lines,
+        vec![sentence_of(90).into_bytes(), sentence_of(60).into_bytes()]
+    );
+}
+
+#[test]
+fn text_framing_never_counts() {
+    let mut framer = LineFramer::with_framing(Framing::Text);
+    let line = format!("{}\r\n", "A".repeat(300));
+    framer.push(line.as_bytes(), |_| {});
+    assert_eq!(framer.stats().over_standard, 0);
+}
