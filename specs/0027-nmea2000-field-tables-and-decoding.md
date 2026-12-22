@@ -17,10 +17,10 @@ re-implement bit extraction.
 Part of #81. SPEC-0026 generated the catalogue (one row per definition). This spec generates the
 **fields** of the definitions that have a fixed layout and decodes them generically:
 
-- 531 of the 632 definitions (297 of 346 PGN numbers, 4,172 fields) have fields of fixed bit length and
+- 536 of the 632 definitions (299 of 346 PGN numbers, 4,212 fields) have fields of fixed bit length and
   a plain type: `NUMBER`, `LOOKUP`, `RESERVED`, `SPARE`, `BINARY`, `STRING_FIX`, `TIME`, `DATE`,
-  `MMSI`, `DURATION`, `FLOAT`, `PGN`, `ADDRESS`, `BITLOOKUP`, `ISO_NAME`, `DECIMAL`.
-- The other 101 definitions (variable-length strings, the key/value family, indirect lookups,
+  `MMSI`, `DURATION`, `FLOAT`, `PGN`, `ADDRESS`, `BITLOOKUP`, `ISO_NAME`, `DECIMAL`, `INDIRECT_LOOKUP` (kept as its number; its name depends on another field and is #161).
+- The other 96 definitions (variable-length strings, the key/value family,
   conditions, lengths held in another field) are not decoded here: #160. They stay in the catalogue, and
   `decode` says so (criterion 12) and does not guess.
 - Names for lookup values are #161; here a lookup is its number.
@@ -37,43 +37,63 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
 2. For each definition with a fixed layout it writes one `FieldInfo` per field, in the database's order:
    `id`, `name`, `kind` (the field type), `bit_offset` and `bit_length` (counted from the first bit of the
    payload, little-endian bit order as in the database's `BitOffset`), `signed`, `resolution`,
-   `offset` (the database's `Offset`, often 0), `unit` (`&'static str`, empty when none) and `match_value`
-   (the value a field must have for this definition to be the right one, from the database's `Match`).
-3. The generator fails, naming the PGN and field, on a field type it does not know, a bit length of 0 or
-   one that would end past the definition's length, a field that overlaps the previous one, and a
-   resolution that is not a finite positive number. It lists the definitions it left out, by number and
-   reason, in a comment at the top of the file, so the gap is visible in review.
-4. Repeating field sets (20 of the 531 definitions) are written with the first field and size of the set
-   and the field that holds the count, as the database gives them.
+   `offset` (the database's `Offset`, often 0), `unit` (`&'static str`, empty when none), `match_value`
+   (the value a field must have for this definition to be the right one, from the database's `Match`),
+   and `unknown`, `out_of_range`, `reserved` (the database's `UnknownValue`, `OutOfRangeValue` and
+   `ReservedValue` when it gives them: in practice for `NUMBER`, `DURATION`, `TIME`, `DATE` and `MMSI`
+   fields of two bits or more; lookups have none).
+3. A definition is **left out** when it has no fields, when one of its fields has a type the generator knows
+   it cannot read yet (#160: the strings of variable length, the key/value family), a variable length, a
+   condition, or when its repeating set is not last or it has a second one. The generator lists every
+   definition it left out, by number, id and reason, in a comment at the top of the file, so the gap is
+   visible in review. It **fails**, naming the PGN and field, on a field type it has never heard of (a new
+   release is looked at, not guessed at), a bit length of 0, a field that does not follow the previous one
+   (a gap or an overlap), one that would end past the definition's fixed length, a resolution that is
+   not a finite positive number, and a special value that does not fit in 63 bits.
+4. Repeating field sets (20 of the 536 definitions) are written as `Repeat { start_field, size, count_field }`
+   (1-based field orders, as the database gives them, `count_field` absent when it gives none). In every
+   fixed-layout definition the set is the last `size` fields; a definition where it is not, or that has a
+   second set, is left out of the table with the reason (criterion 3).
 
 ### Reading (`ingest::n2k::pgn`)
 
-5. `definitions(pgn)` returns the fixed-layout definitions with that number (several for the
-   manufacturer-specific numbers and for 126208's group functions); `Definition { info: &PgnInfo, fields:
-   &[FieldInfo], repeat: Option<Repeat> }`.
-6. `read(field, payload) -> Raw` extracts the field's bits as an unsigned or two's-complement signed
-   integer according to `signed`, for lengths 1 to 64, at any bit offset. A field that runs past the end of
-   the payload is `Raw::Absent` (never a panic, never a read past the slice).
-7. `Value` is what a reader of the data uses: `Number(f64)` (raw x resolution + offset, in the database's unit),
-   `Lookup(u64)`, `Bytes(&[u8])` (BINARY, STRING_FIX, ISO_NAME kept as bytes), `Text(String)` (STRING_FIX with trailing 0xFF, `@` and NUL
-   padding removed, invalid UTF-8 replaced), `Unknown`, `OutOfRange`, `Reserved`. A field is `Unknown`
-   when its bits are the database's `UnknownValue` for fields of two bits or more, as the encoding rules
-   of the database say; likewise `OutOfRange` and `Reserved` (the values just below). A one-bit field is
-   never unknown.
+5. `definitions(pgn)` returns the fixed-layout definitions with that number, sorted by number and in the
+   database's order within one (several for the manufacturer-specific numbers and for 126208's group
+   functions); `Definition { pgn, id, fields: &[FieldInfo], repeat: Option<Repeat> }`. A definition's
+   `id` is the same as its row in the catalogue.
+6. `read_bits(payload, bit_offset, bit_length, signed) -> Option<i128>` extracts the bits (bit 0 is the
+   least significant bit of byte 0; the value is little-endian) as an unsigned or two's-complement signed
+   integer, for lengths 1 to 64 at any offset. It is `None` when the field runs past the end of the payload,
+   or the length is 0 or over 64 (never a panic, never a read past the slice).
+7. `Value<'a>` is what a reader of the data uses: `Number(f64)` (raw x resolution + offset, in the
+   database's unit; for `NUMBER`, `DURATION`, `TIME`, `DATE` and `FLOAT` fields, the last read as an IEEE
+   float of 32 or 64 bits, a non-finite float being `OutOfRange`), `Code(u64)` (a number that names
+   something and is not a quantity: `LOOKUP`, `BITLOOKUP`, `MMSI`, `PGN`, `ADDRESS`, `DECIMAL`, `INDIRECT_LOOKUP`, and any
+   other field of 1 to 64 bits that is not byte-aligned), `Bytes(&[u8])` (`BINARY` and `ISO_NAME` that are
+   byte-aligned), `Text(String)` (`STRING_FIX`, with trailing `0xFF`, `@` and NUL padding removed and invalid
+   UTF-8 replaced), `Unknown`, `OutOfRange`, `Reserved`. A field is `Unknown`, `OutOfRange` or `Reserved`
+   when its raw value equals the field's `unknown`, `out_of_range` or `reserved` value; a field that is
+   missing from a short payload is `Unknown`. Whole-field integers wider than 52 bits are `Code`, not
+   `Number` (Decision 2).
 8. `RESERVED` and `SPARE` fields are not values: `decode` skips them.
-9. Units are converted to SI where the database's unit is not SI (degrees to radians, knots to metres per
-   second, and so on) in one table in `pgn.rs`, with a test for each unit the fixed-layout fields use (the generator
-   lists them). Values in a unit the table does not know stay in the database's unit and carry that unit's
-   name, so nothing is silently wrong (`unit` on the result).
-10. `decode(pgn, payload) -> Option<Decoded>` picks the definition whose `match_value` fields all equal the
-    payload's (for example 126208's group function code), reads each field and returns `Decoded { info,
-    fields: Vec<(&FieldInfo, Value)> }`. A payload shorter than the definition's `min_length` (or
+9. `to_si(unit) -> Option<(f64, &'static str)>` is the one table that converts the database's unit to SI:
+   `deg` and `semi-circle` to `rad`, `semi-circle/s` to `rad/s`, `%` to `ratio`, `L` to `m3`, `L/h` to `m3/s`,
+   `km/h` to `m/s`, `kWh` to `J`, `Ah` to `C`, `rpm` to `rad/s`; units that are already SI (`m`, `s`, `rad`, `rad/s`, `V`, `A`, `K`, `Pa`, `m/s`,
+   `W`, `Hz`, `T`, and the dimensionless `dB`, `VA`, `VAR`, `Cos Phi`, `ppm`, `ppt`, `m/m`, `s/s`, `sqrt(m)`, `d`) map to
+   themselves with factor 1. A test lists every unit used by the table and fails for one the function does not know
+   (so a new database release is looked at). `Decoded` carries the unit it reports after conversion.
+10. `decode(pgn, payload) -> Option<Decoded>` picks the first definition of the number whose `match_value` fields
+    all equal the payload's (for example 126208's group function code), reads each field and returns
+    `Decoded { definition, fields: Vec<DecodedField> }`; a `DecodedField` has `info`, `repetition` (0 outside a repeating set,
+    the index of the repetition inside it), `value` and `unit`. A payload shorter than the definition's `min_length` (or
     `length`) is decoded as far as it goes, with the missing fields `Unknown`, because senders cut trailing
     fields; a longer one is decoded and the extra bytes ignored.
-11. Repeating sets are expanded: each repetition's fields appear in order, up to the count field's value and
-    the payload's length, and never more than `MAX_REPEATS` (Decision 4).
-12. `decode` returns `None` for a number with no definition and for a definition the generator left out
-    (the reader can tell the two apart with `definitions` and `lookup`).
+11. Repeating sets are expanded: repetition k reads the set's fields at their offsets plus k times the set's
+    width in bits. The number of repetitions is the count field's value, or, when there is no count field, as
+    many as fit in the payload; it is never more than the payload holds and never more than `MAX_REPEATS`
+    (Decision 4). A count of `Unknown` means as many as fit.
+12. `decode` returns `None` for a number with no fixed-layout definition, and when no definition of the number matches
+    (the reader can tell the cases apart with `definitions` and `lookup`).
 
 ### Safety
 
@@ -81,10 +101,11 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
     payloads, and runs `decode` on the lot).
 14. No stale value shown as live: `decode` takes no time and keeps no state. The message's own time stays on
     `Message.time` (SPEC-0024).
-15. Known values, read by hand from the vendored data: 129025 with latitude 37.6 deg and longitude
-    -122.5 deg encodes and decodes within the resolution (1e-7 deg); a 127250 heading of 1.0 rad with the
-    unknown deviation stays `Unknown`; 128267 depth in 0.01 m; 130306 wind speed in 0.01 m/s;
-    60928 address claim has a 64-bit name that is kept as bytes.
+15. Known values, built by hand from the vendored data: 129025 with latitude 37.6 deg and longitude
+    -122.5 deg decodes to those values within the resolution (1e-7 deg) and reports `rad` after conversion;
+    a 127250 heading of 1.0 rad with an unknown deviation (`0x7FFF`) keeps the deviation `Unknown`; 128267
+    depth in 0.01 m; 130306 wind speed in 0.01 m/s; 60928 address claim gives the 21-bit unique number, the
+    11-bit manufacturer code as `Code` and the instance bits that straddle bytes.
 
 ## Decisions
 
@@ -96,11 +117,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    smaller but cannot be reviewed in a diff; `build.rs` makes the build depend on the vendored data. The
    checked-in file is reviewable whole, and `--check` keeps it honest. Recommendation: checked-in
    source. Cost if wrong: change the generator's output, nothing else.
-2. **Values are `f64`, scaled by the database's resolution.** Alternative: keep integers and a scale
+2. **Quantities are `f64`, scaled by the database's resolution.** Alternative: keep integers and a scale
    factor, apply it in the typed decoders. Trade-off: one place to get scaling wrong (and tested once) against exact integers for
    fields where `f64` loses bits (64-bit numbers above 2^53: only counters and the ISO name, which are kept
-   as integers and bytes, not as `Number`). Recommendation: `f64` for fields up to 52 bits, `Lookup`/`Bytes`
-   beyond. Cost if wrong: a typed decoder asks for the raw integer, which `read` still gives.
+   as `Code` or bytes, not as `Number`). Recommendation: `f64` for fields up to 52 bits, `Code`/`Bytes`
+   beyond. Cost if wrong: a typed decoder asks for the raw integer, which `read_bits` still gives.
 3. **Short payloads decode as far as they go.** Senders cut trailing fields; a decoder that refused them
    would drop real data. Alternative: reject any payload shorter than the definition. Trade-off: no wrong
    reads either way (a missing field is `Unknown`), but rejecting loses valid short messages. Recommendation:
@@ -120,7 +141,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 ## Design
 
-No UI. API in `ingest::n2k::pgn` (`definitions`, `read`, `decode`, `Value`, `Decoded`, `FieldInfo`);
+No UI. API in `ingest::n2k::pgn` (`definitions`, `read_bits`, `to_si`, `decode`, `Value`, `Decoded`, `FieldInfo`);
 `fields.rs` is generated and private apart from `FieldInfo` and the table.
 
 ## Budgets
