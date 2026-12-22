@@ -1,4 +1,11 @@
 # A mutant that breaks a thread-and-socket test makes it wait out its patience (3 s) before it
 # fails, and the tests of the transport crate share two threads on a CI runner: the default floor of
 # 20 s counts those mutants as timeouts, which the score counts as missed (tools/mutation-score.py).
-minimum_test_timeout = 60
+minimum_test_timeout = 150
+
+# A mutant that no test can tell apart, with the reason:
+# - `Handle::drop` compares the time with the deadline to the nanosecond: `<` and `<=` differ only
+#   when the clock reads exactly the deadline, which a test cannot arrange (SPEC-0021, criterion 12).
+exclude_re = [
+    "replace < with <= in <impl Drop for Handle>::drop",
+]
