@@ -8,7 +8,7 @@ use core::f64::consts::PI;
 use geodesy::Angle;
 
 use super::gnss::{at, byte, lookup};
-use super::{Decoded, RANGE_SLACK, Value, code, number, signed_angle, unsigned_angle};
+use super::{Decoded, RANGE_SLACK, Value, number, signed_angle, unsigned_angle};
 
 /// When the range residuals were calculated (the database's `RANGE_RESIDUAL_MODE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,35 +138,58 @@ pub struct Datum {
     pub reference_datum: Option<String>,
 }
 
-pub(super) fn satellites_in_view(d: &Decoded<'_>) -> SatellitesInView {
-    let _ = (
-        at(d, "", 0),
-        byte(d, ""),
-        lookup(d, "", RangeResidualMode::from_code),
-    );
-    let _ = (
-        code(d, ""),
-        number(d, ""),
-        unsigned_angle(None),
-        signed_angle(None),
-    );
-    let _ = (RANGE_SLACK, PI);
-    SatellitesInView {
-        sid: None,
-        range_residual_mode: None,
-        announced: None,
-        satellites: Vec::new(),
+/// An angle within a quarter turn either way (Decision 1).
+fn quarter_turn(radians: Option<f64>) -> Option<Angle> {
+    radians
+        .filter(|r| r.abs() <= PI / 2.0 + RANGE_SLACK)
+        .map(|r| Angle::from_radians(r.clamp(-PI / 2.0, PI / 2.0)))
+}
+
+/// The text of a field, when it is not empty.
+fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
+    match &d.fields.iter().find(|f| f.info.id == id)?.value {
+        Value::Text(t) if !t.is_empty() => Some(t.clone()),
+        _ => None,
     }
 }
 
-pub(super) fn datum(_d: &Decoded<'_>) -> Datum {
-    let _ = Value::Unknown;
+fn satellite(d: &Decoded<'_>, n: usize) -> Satellite {
+    let number_at = |id: &str| match at(d, id, n) {
+        Some(Value::Number(v)) => Some(*v),
+        _ => None,
+    };
+    let code_at = |id: &str| match at(d, id, n) {
+        Some(Value::Code(c)) => Some(*c),
+        _ => None,
+    };
+    Satellite {
+        prn: number_at("prn").and_then(|v| u8::try_from(v as u64).ok()),
+        elevation: quarter_turn(number_at("elevation")),
+        azimuth: unsigned_angle(number_at("azimuth")),
+        snr: number_at("snr"),
+        range_residual: number_at("rangeResiduals"),
+        status: code_at("status").and_then(SatelliteStatus::from_code),
+        system: code_at("gnssSystem").and_then(GnssSystem::from_code),
+    }
+}
+
+pub(super) fn satellites_in_view(d: &Decoded<'_>) -> SatellitesInView {
+    let count = d.fields.iter().filter(|f| f.info.id == "prn").count();
+    SatellitesInView {
+        sid: byte(d, "sid"),
+        range_residual_mode: lookup(d, "rangeResidualMode", RangeResidualMode::from_code),
+        announced: byte(d, "satsInView"),
+        satellites: (0..count).map(|n| satellite(d, n)).collect(),
+    }
+}
+
+pub(super) fn datum(d: &Decoded<'_>) -> Datum {
     Datum {
-        local_datum: None,
-        delta_latitude: None,
-        delta_longitude: None,
-        delta_altitude: None,
-        reference_datum: None,
+        local_datum: text(d, "localDatum"),
+        delta_latitude: quarter_turn(number(d, "deltaLatitude")),
+        delta_longitude: signed_angle(number(d, "deltaLongitude")),
+        delta_altitude: number(d, "deltaAltitude"),
+        reference_datum: text(d, "referenceDatum"),
     }
 }
 

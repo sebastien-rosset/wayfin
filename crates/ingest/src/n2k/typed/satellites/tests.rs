@@ -119,7 +119,7 @@ fn filled_datum() -> Vec<u8> {
     set(&mut p, DATUM, "deltaLatitude", 0.5);
     set(&mut p, DATUM, "deltaLongitude", -1.25);
     set(&mut p, DATUM, "deltaAltitude", -12.34);
-    p[16..20].copy_from_slice(b"W84 ");
+    p[16..20].copy_from_slice(b"W84\0");
     p
 }
 
