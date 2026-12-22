@@ -12,13 +12,13 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 70] = [
+const PGNS: [u32; 77] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
     129540, 129044, 59904, 59392, 60928, 126993, 126996, 127237,
     129038, 129039, 129040, 129041, 129793, 129794, 129809, 129810, 128000, 127252, 129291, 130578, 127233, 129301, 129302, 129027, 129028, 126983, 126984, 126986, 126987, 126988, 127503, 127504, 127744, 127745, 127746, 127747, 127748, 127749,
-    127750, 127751,
+    127750, 127751, 127507, 127509, 127510, 127511, 127512, 127513, 127514,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -401,6 +401,21 @@ fuzz_target!(|data: &[u8]| {
             finite(v.voltage);
             finite(v.current);
         }
+        Typed::ChargerStatus(v) => finite(v.equalization_time_remaining),
+        Typed::ChargerConfiguration(v) => {
+            assert!(v.charge_current_limit.is_none_or(|r| (0.0..=1.0).contains(&r)));
+            finite(v.equalize_time);
+        }
+        Typed::InverterConfiguration(v) => {
+            finite(v.load_sense_threshold);
+            finite(v.load_sense_interval);
+        }
+        Typed::BatteryConfiguration(v) => {
+            finite(v.capacity);
+            finite(v.peukert_exponent);
+            assert!(v.charge_efficiency.is_none_or(|r| (0.0..=1.0).contains(&r)));
+        }
+        Typed::InverterStatus(_) | Typed::AgsConfiguration(_) | Typed::AgsStatus(_) => {}
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
