@@ -544,9 +544,9 @@ proptest! {
 
 #[test]
 fn a_timeline_gives_the_documented_offsets() {
-    let a = format!("{}{}", tag("c:1000"), sentence("GPXXX,1"));
-    let b = format!("{}{}", tag("c:3000"), sentence("GPXXX,2"));
-    let back = format!("{}{}", tag("c:2000"), sentence("GPXXX,3"));
+    let a = format!("{}{}", tag("c:1700000001000"), sentence("GPXXX,1"));
+    let b = format!("{}{}", tag("c:1700000003000"), sentence("GPXXX,2"));
+    let back = format!("{}{}", tag("c:1700000002000"), sentence("GPXXX,3"));
     let plain = sentence("GPXXX,4");
     let mut t = Timeline::new(ms(100));
     assert_eq!(t.place(plain.as_bytes()), Duration::ZERO);
