@@ -176,7 +176,9 @@ fn positions_are_in_range_at_the_edges_and_absent_beyond_them() {
     ];
     let r = route(&payload(4, b"R", &edges));
     assert!(close(degrees(r.waypoints[0].position), (90.0, 180.0)));
-    assert!(close(degrees(r.waypoints[1].position), (-90.0, -180.0)));
+    // The longitude -180 is the same meridian as 180 and the position type may say either.
+    let low = degrees(r.waypoints[1].position).expect("the edge is a position");
+    assert!((low.0 + 90.0).abs() < 1e-9 && (low.1.abs() - 180.0).abs() < 1e-9);
     assert_eq!(r.waypoints[2].position, None);
     assert_eq!(r.waypoints[3].position, None);
     // Zero is a position.

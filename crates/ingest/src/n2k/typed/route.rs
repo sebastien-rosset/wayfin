@@ -5,7 +5,11 @@
 
 use geodesy::Position;
 
-use super::Decoded;
+use super::gnss::{at, lookup};
+use super::network::whole;
+use super::satellites::text;
+use super::steering::yes_no;
+use super::{Decoded, Value, position_in_range};
 
 /// The direction a route is followed in (the database's `DIRECTION`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +22,12 @@ pub enum RouteDirection {
 
 impl RouteDirection {
     /// The direction of a code of the database; `None` for a code that is not in the table.
-    pub fn from_code(_code: u64) -> Option<Self> {
-        None
+    pub fn from_code(code: u64) -> Option<Self> {
+        Some(match code {
+            0 => Self::Forward,
+            1 => Self::Reverse,
+            _ => return None,
+        })
     }
 }
 
@@ -55,16 +63,37 @@ pub struct RouteInformation {
     pub waypoints: Vec<RouteWaypoint>,
 }
 
-pub(super) fn route_information(_d: &Decoded<'_>) -> RouteInformation {
+pub(super) fn route_information(d: &Decoded<'_>) -> RouteInformation {
+    let waypoints = d.fields.iter().filter(|f| f.info.id == "wpId").count();
     RouteInformation {
-        start_rps: None,
-        item_count: None,
-        database_id: None,
-        route_id: None,
-        direction: None,
-        supplementary_data: None,
-        name: None,
-        waypoints: Vec::new(),
+        start_rps: whole(d, "startRps"),
+        item_count: whole(d, "nitems"),
+        database_id: whole(d, "databaseId"),
+        route_id: whole(d, "routeId"),
+        direction: lookup(d, "navigationDirectionInRoute", RouteDirection::from_code),
+        supplementary_data: yes_no(d, "supplementaryRouteWpDataAvailable"),
+        name: text(d, "routeName"),
+        waypoints: (0..waypoints).map(|n| waypoint(d, n)).collect(),
+    }
+}
+
+/// The waypoint of one repetition of the set.
+fn waypoint(d: &Decoded<'_>, n: usize) -> RouteWaypoint {
+    let number = |id: &str| match at(d, id, n) {
+        Some(Value::Number(v)) => Some(*v),
+        _ => None,
+    };
+    let position = match (number("wpLatitude"), number("wpLongitude")) {
+        (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
+        _ => None,
+    };
+    RouteWaypoint {
+        id: number("wpId").and_then(|id| u16::try_from(id as u64).ok()),
+        name: match at(d, "wpName", n) {
+            Some(Value::Text(name)) if !name.is_empty() => Some(name.clone()),
+            _ => None,
+        },
+        position,
     }
 }
 
