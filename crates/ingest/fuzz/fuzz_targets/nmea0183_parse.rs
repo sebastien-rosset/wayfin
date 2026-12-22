@@ -4,10 +4,12 @@
 //! A random byte string almost never has a correct checksum, so it would stop at the framing check
 //! and never reach the field decoders. The first byte therefore picks one of two ways to use the
 //! rest: as the whole text, or as the body of a sentence that gets a correct checksum, optionally
-//! behind one of the supported addresses so the decoders for each sentence type are reached.
+//! behind one of the supported addresses so the decoders for each sentence type are reached. What
+//! `parse` returns goes through the mapping to the store (SPEC-0031, criterion 11).
 
 #![no_main]
 
+use ingest::mapping::{Origin, entries};
 use ingest::nmea0183::checksum;
 use ingest::nmea0183::parse::parse;
 use libfuzzer_sys::fuzz_target;
@@ -22,6 +24,12 @@ const ADDRESSES: [&str; 56] = [
     "CDDSC,", "CDDSE,",
 ];
 
+fn map(line: &str) {
+    if let Ok(sentence) = parse(line) {
+        let _ = entries(&sentence, &Origin::new("fuzz"));
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((&mode, rest)) = data.split_first() else {
         return;
@@ -32,17 +40,17 @@ fuzz_target!(|data: &[u8]| {
     match mode % 3 {
         // The text as it is: framing errors, bad checksums, non-ASCII, anything.
         0 => {
-            let _ = parse(text);
+            map(text);
         }
         // The text as a body with a correct checksum.
         1 => {
-            let _ = parse(&format!("${text}*{:02X}", checksum(text)));
+            map(&format!("${text}*{:02X}", checksum(text)));
         }
         // The text as the fields of a supported or unsupported sentence.
         _ => {
             let address = ADDRESSES[usize::from(mode / 3) % ADDRESSES.len()];
             let body = format!("{address}{text}");
-            let _ = parse(&format!("${body}*{:02X}", checksum(&body)));
+            map(&format!("${body}*{:02X}", checksum(&body)));
         }
     }
 });

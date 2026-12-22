@@ -5,12 +5,16 @@
 //! and priorities of the store. Values are SI already (the decoders convert) and nothing here reads a
 //! clock: the caller applies the entries at the time it received the line.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use navcore::store::{Config, Key, Report, SourceId, Value};
+use geodesy::{Angle, Position};
+use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
-use crate::nmea0183::parse::Sentence;
+use crate::nmea0183::parse::{
+    FixQuality, HeadingMode, MwvData, PositionMode, Sentence, Validity, WindReference,
+};
 
 /// The connection a sentence came from, by the name the settings give it (`gps1`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -66,19 +70,252 @@ pub struct Row {
     read: fn(&Sentence) -> Read,
 }
 
-/// The table of SPEC-0031.
-pub const ROWS: &[Row] = &[];
+const fn row(
+    sentence: &'static str,
+    field: &'static str,
+    path: &'static str,
+    timeout_seconds: u64,
+    rank: u8,
+    read: fn(&Sentence) -> Read,
+) -> Row {
+    Row {
+        sentence,
+        field,
+        path,
+        timeout: Duration::from_secs(timeout_seconds),
+        rank,
+        read,
+    }
+}
+
+/// How a row reads its sentence: `plain` for a type without a status, `valid` for one that can be
+/// void, which is decided here once and not in each row.
+macro_rules! read {
+    (plain $kind:ident, |$d:ident| $value:expr) => {
+        |sentence| match sentence {
+            Sentence::$kind($d) => $value,
+            _ => Read::Absent,
+        }
+    };
+    (valid $kind:ident, |$d:ident| $value:expr) => {
+        |sentence| match sentence {
+            Sentence::$kind(s) => match &s.status {
+                Validity::Valid($d) => $value,
+                Validity::Void => Read::NotLive,
+            },
+            _ => Read::Absent,
+        }
+    };
+}
+
+/// The table of SPEC-0031: a line per field, in the order of the spec.
+#[rustfmt::skip]
+pub const ROWS: &[Row] = &[
+    // Position and motion over the ground.
+    row("GGA", "position", "navigation.position", 5, 1, read!(plain Gga, |d| if_live(gga_live(d.quality), position(d.position)))),
+    row("GNS", "position", "navigation.position", 5, 2, read!(valid Gns, |d| if_live(gns_live(&d.modes), position(d.position)))),
+    row("RMC", "position", "navigation.position", 5, 3, read!(valid Rmc, |d| position(d.position))),
+    row("GLL", "position", "navigation.position", 5, 4, read!(valid Gll, |d| if_live(d.mode.is_none_or(live), position(d.position)))),
+    row("RMC", "speed over ground", "navigation.speedOverGround", 5, 1, read!(valid Rmc, |d| number(d.speed_over_ground))),
+    row("VTG", "speed over ground", "navigation.speedOverGround", 5, 2, read!(valid Vtg, |d| number(d.speed_over_ground))),
+    row("RMC", "course over ground", "navigation.courseOverGroundTrue", 5, 1, read!(valid Rmc, |d| angle(d.course_over_ground))),
+    row("VTG", "true course", "navigation.courseOverGroundTrue", 5, 2, read!(valid Vtg, |d| angle(d.course_true))),
+    row("VTG", "magnetic course", "navigation.courseOverGroundMagnetic", 5, 1, read!(valid Vtg, |d| angle(d.course_magnetic))),
+    row("RMC", "magnetic variation", "navigation.magneticVariation", 5, 1, read!(valid Rmc, |d| angle(d.magnetic_variation))),
+    row("HDG", "variation", "navigation.magneticVariation", 5, 2, read!(plain Hdg, |d| angle(d.variation))),
+    // GNSS quality.
+    row("GGA", "satellites", "navigation.gnss.satellites", 10, 1, read!(plain Gga, |d| number(d.satellites))),
+    row("GNS", "satellites", "navigation.gnss.satellites", 10, 2, read!(valid Gns, |d| number(d.satellites))),
+    row("GGA", "HDOP", "navigation.gnss.horizontalDilution", 10, 1, read!(plain Gga, |d| number(d.hdop))),
+    row("GNS", "HDOP", "navigation.gnss.horizontalDilution", 10, 2, read!(valid Gns, |d| number(d.hdop))),
+    row("GSA", "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(plain Gsa, |d| number(d.pdop))),
+    row("GGA", "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(plain Gga, |d| number(d.altitude))),
+    row("GNS", "altitude", "navigation.gnss.antennaAltitude", 10, 2, read!(valid Gns, |d| number(d.altitude))),
+    row("GGA", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 1, read!(plain Gga, |d| number(d.geoid_separation))),
+    row("GNS", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 2, read!(valid Gns, |d| number(d.geoid_separation))),
+    row("GNS", "differential age", "navigation.gnss.differentialAge", 10, 1, read!(valid Gns, |d| number(d.differential_age))),
+    row("GNS", "differential station", "navigation.gnss.differentialReference", 10, 1, read!(valid Gns, |d| number(d.differential_station))),
+    // Heading, turn and rudder.
+    row("THS", "true heading", "navigation.headingTrue", 2, 1, read!(valid Ths, |d| if_live(d.mode == HeadingMode::Autonomous, angle(d.heading)))),
+    row("HDT", "heading", "navigation.headingTrue", 2, 2, read!(plain Hdt, |d| angle(d.heading))),
+    row("VHW", "true heading", "navigation.headingTrue", 2, 3, read!(plain Vhw, |d| angle(d.heading_true))),
+    row("HDM", "heading", "navigation.headingMagnetic", 2, 1, read!(plain Hdm, |d| angle(d.heading))),
+    row("HDG", "heading", "navigation.headingMagnetic", 2, 2, read!(plain Hdg, |d| angle(d.heading))),
+    row("VHW", "magnetic heading", "navigation.headingMagnetic", 2, 3, read!(plain Vhw, |d| angle(d.heading_magnetic))),
+    row("HDG", "deviation", "navigation.magneticDeviation", 2, 1, read!(plain Hdg, |d| angle(d.deviation))),
+    row("ROT", "rate of turn", "navigation.rateOfTurn", 2, 1, read!(valid Rot, |d| number(d.rate_of_turn))),
+    row("RSA", "starboard rudder", "steering.rudderAngle", 2, 1, read!(plain Rsa, |d| angle(d.starboard))),
+    // Speed through the water and the log.
+    row("VHW", "speed through water", "navigation.speedThroughWater", 2, 1, read!(plain Vhw, |d| number(d.speed_through_water))),
+    row("VLW", "total (water)", "navigation.log", 30, 1, read!(plain Vlw, |d| number(d.water_total))),
+    row("VLW", "since reset (water)", "navigation.trip.log", 30, 1, read!(plain Vlw, |d| number(d.water_since_reset))),
+    // Depth.
+    row("DPT", "depth", "environment.depth.belowTransducer", 5, 1, read!(plain Dpt, |d| number(d.depth))),
+    row("DBT", "depth", "environment.depth.belowTransducer", 5, 2, read!(plain Dbt, |d| number(d.depth))),
+    row("DBK", "depth", "environment.depth.belowKeel", 5, 1, read!(plain Dbk, |d| number(d.depth))),
+    row("DBS", "depth", "environment.depth.belowSurface", 5, 1, read!(plain Dbs, |d| number(d.depth))),
+    // Wind.
+    row("MWV", "angle", "environment.wind.angleApparent", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Relative, wind_angle(d.angle)))),
+    row("VWR", "angle", "environment.wind.angleApparent", 2, 2, read!(plain Vwr, |d| angle(d.angle))),
+    row("MWV", "speed", "environment.wind.speedApparent", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Relative, number(d.speed)))),
+    row("VWR", "speed", "environment.wind.speedApparent", 2, 2, read!(plain Vwr, |d| number(d.speed))),
+    row("MWV", "angle", "environment.wind.angleTrueWater", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Theoretical, wind_angle(d.angle)))),
+    row("VWT", "angle", "environment.wind.angleTrueWater", 2, 2, read!(plain Vwt, |d| angle(d.angle))),
+    row("MWV", "speed", "environment.wind.speedTrue", 2, 1, read!(valid Mwv, |d| if_reference(d, WindReference::Theoretical, number(d.speed)))),
+    row("VWT", "speed", "environment.wind.speedTrue", 2, 2, read!(plain Vwt, |d| number(d.speed))),
+    row("MWD", "direction (true)", "environment.wind.directionTrue", 2, 1, read!(plain Mwd, |d| angle(d.direction_true))),
+    row("MDA", "direction (true)", "environment.wind.directionTrue", 2, 2, read!(plain Mda, |d| angle(d.wind_direction_true))),
+    row("MWD", "direction (magnetic)", "environment.wind.directionMagnetic", 2, 1, read!(plain Mwd, |d| angle(d.direction_magnetic))),
+    row("MDA", "direction (magnetic)", "environment.wind.directionMagnetic", 2, 2, read!(plain Mda, |d| angle(d.wind_direction_magnetic))),
+    row("MWD", "speed", "environment.wind.speedTrue", 2, 3, read!(plain Mwd, |d| number(d.speed))),
+    row("MDA", "speed", "environment.wind.speedTrue", 2, 4, read!(plain Mda, |d| number(d.wind_speed))),
+    // Water, air and pressure.
+    row("MTW", "temperature", "environment.water.temperature", 60, 1, read!(plain Mtw, |d| number(d.temperature))),
+    row("MDA", "water temperature", "environment.water.temperature", 60, 2, read!(plain Mda, |d| number(d.water_temperature))),
+    row("MTA", "temperature", "environment.outside.temperature", 60, 1, read!(plain Mta, |d| number(d.temperature))),
+    row("MDA", "air temperature", "environment.outside.temperature", 60, 2, read!(plain Mda, |d| number(d.air_temperature))),
+    row("MDA", "pressure", "environment.outside.pressure", 60, 1, read!(plain Mda, |d| number(d.pressure))),
+    row("MDA", "relative humidity", "environment.outside.relativeHumidity", 60, 1, read!(plain Mda, |d| number(d.relative_humidity))),
+    row("MDA", "dew point", "environment.outside.dewPointTemperature", 60, 1, read!(plain Mda, |d| number(d.dew_point))),
+];
+
+// --- What the rows are made of --------------------------------------------------------------------
+
+fn number(value: Option<impl Into<f64>>) -> Read {
+    value.map_or(Read::Absent, |v| Read::Value(Value::Number(v.into())))
+}
+
+fn angle(value: Option<Angle>) -> Read {
+    number(value.map(Angle::radians))
+}
+
+fn position(value: Option<Position>) -> Read {
+    value.map_or(Read::Absent, |p| Read::Value(Value::Position(p)))
+}
+
+/// An angle from the bow in (-pi, pi], negative to port, whatever range the decoder uses.
+fn wind_angle(value: Option<Angle>) -> Read {
+    use std::f64::consts::{PI, TAU};
+    number(value.map(|angle| {
+        let radians = angle.radians();
+        if radians > PI { radians - TAU } else { radians }
+    }))
+}
+
+/// Not live wins over absent: a receiver that lost its fix sends empty fields.
+fn if_live(live: bool, read: Read) -> Read {
+    if live { read } else { Read::NotLive }
+}
+
+fn if_reference(wind: &MwvData, reference: WindReference, read: Read) -> Read {
+    if wind.reference == Some(reference) {
+        read
+    } else {
+        Read::Absent
+    }
+}
+
+/// A mode that says the value is measured now, not estimated, typed in or simulated.
+fn live(mode: PositionMode) -> bool {
+    matches!(
+        mode,
+        PositionMode::Autonomous
+            | PositionMode::Differential
+            | PositionMode::RtkFloat
+            | PositionMode::Precise
+            | PositionMode::RtkInteger
+    )
+}
+
+/// At least one system is live, and every other one is live or not used.
+fn gns_live(modes: &[PositionMode]) -> bool {
+    modes.iter().any(|&mode| live(mode))
+        && modes
+            .iter()
+            .all(|&mode| live(mode) || mode == PositionMode::NotValid)
+}
+
+fn gga_live(quality: Option<FixQuality>) -> bool {
+    matches!(
+        quality,
+        Some(
+            FixQuality::Gps
+                | FixQuality::Differential
+                | FixQuality::RtkFixed
+                | FixQuality::RtkFloat
+        )
+    )
+}
+
+// --- The two functions ----------------------------------------------------------------------------
+
+/// The start of the name of every source on a connection.
+fn source_prefix(origin: &Origin) -> String {
+    format!("nmea0183:{}:", origin.as_str())
+}
 
 /// What the store is told for one sentence that arrived on `origin`: one entry per row of its type
 /// whose field is present or not live. Empty for a sentence without rows.
-pub fn entries(_sentence: &Sentence, _origin: &Origin) -> Vec<Entry> {
-    Vec::new()
+pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
+    let sentence_type = sentence.sentence_type();
+    let mut rows = ROWS
+        .iter()
+        .filter(|row| row.sentence == sentence_type)
+        .peekable();
+    if rows.peek().is_none() {
+        return Vec::new();
+    }
+    let source = SourceId::new(&format!(
+        "{}{}{sentence_type}",
+        source_prefix(origin),
+        sentence.talker()
+    ));
+    rows.filter_map(|row| {
+        let report = match (row.read)(sentence) {
+            Read::Absent => return None,
+            Read::NotLive => Report::NoValidData,
+            Read::Value(value) => Report::good(value),
+        };
+        Some(Entry {
+            // Every path of the table is valid (tested), so nothing is dropped here.
+            key: Key::own(row.path).ok()?,
+            source: source.clone(),
+            report,
+        })
+    })
+    .collect()
 }
 
 /// The store settings for these connections: the timeout of each path of the table and the order of
-/// its sources by rank, then by connection in the order given. Sources of any talker are covered.
-pub fn store_config(_origins: &[Origin]) -> Config {
-    Config::new()
+/// its sources by rank, then by connection in the order given, whoever the talker is.
+///
+/// A source on a connection that is not in `origins` is never selected. With no origins at all there
+/// is no order: only the timeouts are set, and sources are taken in order of arrival.
+pub fn store_config(origins: &[Origin]) -> Config {
+    let mut by_path: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
+    for row in ROWS {
+        by_path.entry(row.path).or_default().push(row);
+    }
+    let mut config = Config::new();
+    for (path, mut rows) in by_path {
+        rows.sort_by_key(|row| row.rank);
+        let timeout = rows.iter().map(|row| row.timeout).min().unwrap_or_default();
+        // The paths and timeouts of the table are valid (tested), so nothing is dropped here.
+        let (Ok(key), Ok(settings)) = (Key::own(path), PathConfig::new(timeout)) else {
+            continue;
+        };
+        let priority = rows
+            .iter()
+            .flat_map(|row| {
+                origins.iter().map(|origin| SourcePattern::Between {
+                    prefix: source_prefix(origin).into(),
+                    suffix: row.sentence.into(),
+                })
+            })
+            .collect();
+        config = config.with_path(key, settings.with_pattern_priority(priority));
+    }
+    config
 }
 
 #[cfg(test)]
