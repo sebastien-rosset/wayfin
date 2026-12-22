@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,9 +12,10 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 20] = [
+const PGNS: [u32; 24] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
+    126992, 129033, 129029, 129539,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -34,6 +35,13 @@ fuzz_target!(|data: &[u8]| {
         }
     };
     let finite = |n: Option<f64>| assert!(n.is_none_or(f64::is_finite));
+    let utc = |u: ingest::n2k::typed::UtcStamp| {
+        check(u.seconds, 0.0, 86_401.0);
+        if let Some(s) = u.seconds {
+            assert!(s < 86_401.0);
+        }
+        finite(u.unix_seconds());
+    };
     match value {
         Typed::PositionRapid(v) => {
             if let Some(p) = v.position {
@@ -128,6 +136,30 @@ fuzz_target!(|data: &[u8]| {
             finite(v.voltage);
             finite(v.current);
             finite(v.temperature);
+        }
+        Typed::SystemTime(v) => utc(v.utc),
+        Typed::TimeDate(v) => {
+            utc(v.utc);
+            check(v.local_offset, -86_400.0, 86_400.0);
+        }
+        Typed::GnssPosition(v) => {
+            utc(v.utc);
+            if let Some(p) = v.position {
+                assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
+            }
+            check(v.altitude, -100_000.0, 100_000.0);
+            finite(v.geoidal_separation);
+            check(v.hdop, 0.0, f64::MAX);
+            check(v.pdop, 0.0, f64::MAX);
+            for station in &v.reference_stations {
+                finite(station.age_of_correction);
+            }
+            assert!(v.reference_stations.len() <= 255);
+        }
+        Typed::GnssDops(v) => {
+            check(v.hdop, 0.0, f64::MAX);
+            check(v.vdop, 0.0, f64::MAX);
+            check(v.tdop, 0.0, f64::MAX);
         }
     }
 });
