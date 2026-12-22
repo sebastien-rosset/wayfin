@@ -2,6 +2,7 @@
 //!
 //! All input is untrusted. Parsers return errors and never panic; every parser is fuzzed.
 
+pub mod n2k;
 pub mod nmea0183;
 pub mod output;
 pub mod stream;
