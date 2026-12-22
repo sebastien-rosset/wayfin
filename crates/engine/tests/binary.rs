@@ -1,4 +1,5 @@
-//! Tests for SPEC-0051, criterion 12 (and criterion 3, nothing started): the headless binary.
+//! Tests for SPEC-0051, criterion 12 (and criterion 3, nothing started), and SPEC-0053, criterion 8:
+//! the headless binary.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -11,6 +12,7 @@ use ingest::nmea0183::checksum;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
 const DPT: &str = "SDDPT,10.5,0.5";
+const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
 
 fn timed(seconds: u64, body: &str) -> String {
     let tag = format!("c:{seconds}");
@@ -215,4 +217,20 @@ fn a_connection_that_is_down_is_said_on_the_error_output() {
         first.starts_with("gps: disconnected: OpenFailed"),
         "{first}"
     );
+}
+
+#[test]
+fn the_method_of_a_fix_is_printed_as_its_word_with_source_and_age_and_no_unit() {
+    let log = temp_log("method", &timed(1_700_000_000, GGA));
+    let argument = format!("trip=log:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "navigation.gnss.methodQuality");
+    // The whole line but the age: nothing stands between the word and the source.
+    let start = "navigation.gnss.methodQuality GNSS Fix from nmea0183:trip:GPGGA age ";
+    let age = line.strip_prefix(start);
+    let age = age.unwrap_or_else(|| panic!("{line}"));
+    let seconds = age.strip_suffix(" s").and_then(|s| s.parse::<f64>().ok());
+    assert!(seconds.is_some(), "{line}");
+    let _ = std::fs::remove_file(log);
 }
