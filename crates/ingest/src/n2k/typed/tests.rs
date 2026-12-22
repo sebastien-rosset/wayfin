@@ -538,3 +538,15 @@ fn angles(t: &Typed) -> Vec<f64> {
     };
     list.into_iter().flatten().map(|a| a.radians()).collect()
 }
+
+#[test]
+fn a_coordinate_a_hair_past_its_limit_is_clamped_and_one_further_is_refused() {
+    let p = position_in_range(PI / 2.0 + 1e-13, PI + 1e-13).expect("within the slack");
+    assert!(p.latitude_radians() <= PI / 2.0);
+    assert!((p.longitude_radians().abs() - PI).abs() < 1e-9);
+    assert!(position_in_range(-PI / 2.0 - 1e-13, -PI - 1e-13).is_some());
+    assert_eq!(position_in_range(PI / 2.0 + 1e-11, 0.0), None);
+    assert_eq!(position_in_range(0.0, PI + 1e-11), None);
+    assert_eq!(position_in_range(-PI / 2.0 - 1e-11, 0.0), None);
+    assert_eq!(position_in_range(0.0, -PI - 1e-11), None);
+}
