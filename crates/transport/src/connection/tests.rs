@@ -818,3 +818,34 @@ fn the_framer_counters_of_every_connection_are_summed() {
     assert_eq!(framer.garbage_bytes, 5);
     handle.stop();
 }
+
+// --- SPEC-0025 criterion 6: the framing setting -------------------------------------------------
+
+#[test]
+fn every_config_frames_nmea0183_unless_told_otherwise() {
+    use ingest::stream::frame::Framing;
+    for config in [
+        Config::tcp(),
+        Config::udp(),
+        Config::serial(BaudMode::Fixed(4800)),
+        Config::serial(BaudMode::Auto { hint: None }),
+        Config::log(),
+    ] {
+        assert_eq!(config.framing, Framing::Nmea0183);
+    }
+}
+
+#[test]
+fn with_framing_changes_the_framing_and_nothing_else() {
+    use ingest::stream::frame::Framing;
+    let plain = Config::udp();
+    let text = Config::udp().with_framing(Framing::Text);
+    assert_eq!(text.framing, Framing::Text);
+    assert_eq!(text.policy.silence_timeout, plain.policy.silence_timeout);
+    assert_eq!(text.poll, plain.poll);
+    assert_eq!(text.baud, plain.baud);
+    assert_eq!(
+        text.with_framing(Framing::Nmea0183).framing,
+        Framing::Nmea0183
+    );
+}
