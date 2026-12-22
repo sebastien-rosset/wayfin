@@ -288,6 +288,25 @@ fn a_stop_ends_every_connection_thread_within_two_seconds() {
 }
 
 #[test]
+fn the_stop_does_not_wait_for_one_connection_after_another() {
+    // Each waits up to 100 ms in a read, so sixty stopped one by one would take seconds.
+    let connections: Vec<Connection> = (0..60)
+        .map(|i| connection(&format!("u{i}"), Kind::Udp("127.0.0.1:0".to_owned())))
+        .collect();
+    let mut inputs = Inputs::start(&connections).expect("starts");
+    run_until(&mut inputs, Duration::from_secs(5), "all open", |i| {
+        (0..60).all(|index| state(i, index) == Some(State::Connected))
+    });
+    let start = Instant::now();
+    drop(inputs);
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn a_log_is_replayed_once_and_then_the_inputs_are_finished() {
     let log = temp_log("once", &line(RMC));
     let mut inputs = Inputs::start(&[connection("trip", Kind::Log(log.clone()))]).expect("starts");

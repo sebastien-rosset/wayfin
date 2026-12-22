@@ -4,3 +4,4 @@
 //! through `engine-api`.
 
 pub mod inputs;
+pub mod report;

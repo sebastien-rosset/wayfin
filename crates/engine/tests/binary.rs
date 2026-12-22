@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used, clippy::panic)]
 
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
@@ -163,4 +163,56 @@ fn an_argument_that_is_not_text_is_refused_without_a_panic() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{errors}");
     assert!(errors.contains("a=log:"), "{errors}");
+}
+
+#[test]
+fn no_argument_says_how_to_use_it_and_fails() {
+    let (status, output, errors) = run(&[], Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1));
+    assert!(errors.contains("usage"), "{errors}");
+    assert!(output.is_empty(), "{output}");
+}
+
+#[test]
+fn values_are_printed_once_a_second_and_at_the_end() {
+    let text = timed(1_700_000_000, RMC) + &timed(1_700_000_002, DPT);
+    let log = temp_log("rate", &text);
+    let argument = format!("trip=log:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(20));
+    assert!(status.success(), "{errors}");
+    let printed = output
+        .lines()
+        .filter(|l| l.starts_with("navigation.position "))
+        .count();
+    // Two seconds of replay: one or two prints on the way, and the last one.
+    assert!((2..=4).contains(&printed), "{printed} times:\n{output}");
+    let _ = std::fs::remove_file(log);
+}
+
+#[test]
+fn a_connection_that_is_down_is_said_on_the_error_output() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = closed.local_addr().expect("address");
+    drop(closed);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg(format!("gps=tcp:{address}"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let errors = BufReader::new(child.stderr.take().expect("stderr"));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        if let Some(Ok(line)) = errors.lines().next() {
+            let _ = sender.send(line);
+        }
+    });
+    let first = receiver.recv_timeout(Duration::from_secs(10));
+    let _ = child.kill();
+    let _ = child.wait();
+    let first = first.expect("a line on the error output");
+    assert!(
+        first.starts_with("gps: disconnected: OpenFailed"),
+        "{first}"
+    );
 }
