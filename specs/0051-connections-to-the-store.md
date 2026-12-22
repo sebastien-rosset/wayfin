@@ -32,7 +32,10 @@ One argument each: `name=kind:address`.
 | UDP listener | `wifi=udp:0.0.0.0:10110` |
 | Serial, fixed speed or detected | `gps1=serial:/dev/ttyUSB0@4800`, `gps1=serial:/dev/ttyUSB0@auto` |
 | Log file, replayed once at its recorded speed | `trip=log:/data/trip.log` |
-| TCP server | `phone=listen:10110/192.168.1.0/24` (port, then the allowlist of SPEC-0030) |
+| TCP server | `phone=listen:10110/192.168.1.0/24` (port, then the allowlist of SPEC-0030, comma separated) |
+
+A TCP server listens on every interface, since the allowlist says who may connect. Its places are 4
+(SPEC-0030's default).
 
 A name is 1 to 32 ASCII letters, digits, `-` or `_`, and is used once. The order of the arguments is the order
 of preference between connections (SPEC-0031, Rules). Each place of a TCP server is a connection of its own,

@@ -22,6 +22,7 @@ chart-render = { path = "crates/chart-render" }
 envstore = { path = "crates/envstore" }
 route = { path = "crates/route" }
 engine = { path = "crates/engine" }
+transport = { path = "crates/transport" }
 # External crates (tools/allowed-deps.txt).
 # ADR-0022: geodesic direct and inverse (geodesy crate). Default features off (area calculations).
 geographiclib-rs = { version = "0.2", default-features = false }

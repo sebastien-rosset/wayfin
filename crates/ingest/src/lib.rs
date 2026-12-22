@@ -6,4 +6,5 @@ pub mod mapping;
 pub mod n2k;
 pub mod nmea0183;
 pub mod output;
+pub mod receive;
 pub mod stream;
