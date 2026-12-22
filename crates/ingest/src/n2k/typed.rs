@@ -14,6 +14,7 @@ mod ais_extra;
 mod ais_static;
 mod alerts;
 mod control;
+mod electrical;
 mod environment;
 mod gnss;
 mod motion;
@@ -36,6 +37,10 @@ pub use alerts::{
     ValueParameter,
 };
 pub use control::{HeadingTrackControl, SteeringMode, TurnMode};
+pub use electrical::{
+    AcInputLine, AcInputStatus, AcLine, AcOutputLine, AcOutputStatus, AcPhase, AcPower, AcVoltage,
+    Acceptability, ConverterCondition, ConverterState, ConverterStatus, DcVoltageCurrent, Waveform,
+};
 pub use environment::{
     Environment, EnvironmentObsolete, Humidity, HumiditySource, Pressure, PressureSource,
     Temperature, TemperatureExtended, TemperatureSource,
@@ -328,9 +333,21 @@ pub enum Typed {
     AlertThreshold(AlertThreshold),
     /// PGN 126988.
     AlertValue(AlertValue),
+    /// PGN 127503.
+    AcInputStatus(AcInputStatus),
+    /// PGN 127504.
+    AcOutputStatus(AcOutputStatus),
+    /// PGN 127744, 127745 and 127746.
+    AcPower(AcPower),
+    /// PGN 127747, 127748 and 127749.
+    AcVoltage(AcVoltage),
+    /// PGN 127750.
+    ConverterStatus(ConverterStatus),
+    /// PGN 127751.
+    DcVoltageCurrent(DcVoltageCurrent),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049 and SPEC-0050 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050 and SPEC-0052 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -339,7 +356,8 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
         | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
         | 129794 | 129809 | 129810 | 128000 | 127252 | 129291 | 130578 | 127233 | 129301
-        | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 => {
+        | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 | 127503
+        | 127504 | 127744 | 127745 | 127746 | 127747 | 127748 | 127749 | 127750 | 127751 => {
             decode(pgn, payload)?
         }
         _ => return None,
@@ -417,6 +435,16 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         126986 => Typed::AlertConfiguration(alerts::alert_configuration(&d)),
         126987 => Typed::AlertThreshold(alerts::alert_threshold(&d)),
         126988 => Typed::AlertValue(alerts::alert_value(&d)),
+        127503 => Typed::AcInputStatus(electrical::ac_input(&d)),
+        127504 => Typed::AcOutputStatus(electrical::ac_output(&d)),
+        127744 => Typed::AcPower(electrical::ac_power(&d, AcPhase::A)),
+        127745 => Typed::AcPower(electrical::ac_power(&d, AcPhase::B)),
+        127746 => Typed::AcPower(electrical::ac_power(&d, AcPhase::C)),
+        127747 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::A)),
+        127748 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::B)),
+        127749 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::C)),
+        127750 => Typed::ConverterStatus(electrical::converter_status(&d)),
+        127751 => Typed::DcVoltageCurrent(electrical::dc_voltage_current(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
