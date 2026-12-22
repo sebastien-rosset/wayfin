@@ -280,6 +280,7 @@ class FieldsRenderTests(unittest.TestCase):
             "RESERVED": "Reserved", "SPARE": "Spare", "BINARY": "Binary", "STRING_FIX": "StringFix",
             "TIME": "Time", "DATE": "Date", "MMSI": "Mmsi", "DURATION": "Duration", "FLOAT": "Float",
             "PGN": "Pgn", "ADDRESS": "Address", "ISO_NAME": "IsoName", "DECIMAL": "Decimal",
+            "STRING_LAU": "StringLau", "STRING_LZ": "StringLz",
         }
         for kind, variant in kinds.items():
             out = gen.render_fields(database(fields_of(simple_field(1, "x", kind, 0, 8))), SHA)
@@ -320,6 +321,79 @@ class FieldsRenderTests(unittest.TestCase):
         self.assertIn('name: "He said \\"caf\\u{e9}\\""', out)
 
 
+def string_field(order: int, ident: str, kind: str = "STRING_LAU", **more) -> dict:
+    """A string field as the database has it: no bit length, and an offset only while the layout is fixed."""
+    return {"Order": order, "Id": ident, "Name": ident.title(), "FieldType": kind, "BitLengthVariable": True,
+            "Resolution": 1, **more}
+
+
+class StringFieldTests(unittest.TestCase):
+    """SPEC-0042 criterion 1."""
+
+    def render(self, *fields: dict, **more) -> str:
+        return gen.render_fields(database(fields_of(*fields, **more)), SHA)
+
+    def test_a_definition_with_a_string_is_included_with_its_kind(self):
+        for kind, variant in (("STRING_LAU", "StringLau"), ("STRING_LZ", "StringLz")):
+            out = self.render(string_field(1, "s", kind, BitOffset=0))
+            self.assertIn("[Definition; 1]", out, kind)
+            self.assertIn(f"kind: {variant}, bit_offset: 0, bit_length: 0,", out, kind)
+
+    def test_the_fields_before_the_first_string_keep_their_offsets_and_those_after_have_none(self):
+        out = self.render(
+            simple_field(1, "a", "NUMBER", 0, 8),
+            simple_field(2, "b", "NUMBER", 8, 16),
+            string_field(3, "s", BitOffset=24),
+            simple_field(4, "c", "NUMBER", 0, 8, BitOffset=None),
+        )
+        lines = [l for l in out.splitlines() if l.startswith("    FieldInfo")]
+        self.assertEqual(len(lines), 4)
+        self.assertIn("bit_offset: 0, bit_length: 8,", lines[0])
+        self.assertIn("bit_offset: 8, bit_length: 16,", lines[1])
+        self.assertIn("kind: StringLau, bit_offset: 24, bit_length: 0,", lines[2])
+        self.assertIn("kind: Number, bit_offset: 0, bit_length: 8,", lines[3])
+
+    def test_a_fixed_field_before_a_string_still_has_its_offset_checked(self):
+        with self.assertRaises(gen.GeneratorError):
+            self.render(simple_field(1, "a", "NUMBER", 4, 8), string_field(2, "s", BitOffset=12))
+
+    def test_a_repeating_set_with_a_string_is_included(self):
+        out = self.render(
+            simple_field(1, "count", "NUMBER", 0, 8),
+            simple_field(2, "id", "NUMBER", 8, 16),
+            string_field(3, "name", BitOffset=24),
+            RepeatingFieldSet1Size=2, RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
+        )
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 2, count_field: Some(1) })", out)
+
+    def test_a_string_with_a_condition_or_a_repeating_set_that_is_not_last_is_still_left_out(self):
+        out = gen.render_fields(database(fields_of(string_field(1, "s", BitOffset=0, Condition="x"))), SHA)
+        self.assertIn("[Definition; 0]", out)
+        self.assertIn("condition", out)
+        r = fields_of(
+            simple_field(1, "a", "NUMBER", 0, 8),
+            string_field(2, "s"),
+            simple_field(3, "b", "NUMBER", 0, 8),
+            RepeatingFieldSet1Size=2, RepeatingFieldSet1StartField=1,
+        )
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 0]", out)
+        self.assertIn("repeating set that is not last", out)
+
+    def test_a_string_beside_another_unreadable_type_is_left_out_with_that_reason(self):
+        out = gen.render_fields(database(fields_of(string_field(1, "s", BitOffset=0),
+                                                     simple_field(2, "k", "DYNAMIC_FIELD_KEY", 0, 8))), SHA)
+        self.assertIn("[Definition; 0]", out)
+        self.assertIn("DYNAMIC_FIELD_KEY", out)
+        self.assertNotIn("STRING_LAU,", out.split("static")[0].split("65000 someMessage")[-1])
+
+    def test_the_output_is_the_same_each_time(self):
+        a = self.render(simple_field(1, "a", "NUMBER", 0, 8), string_field(2, "s", BitOffset=8))
+        b = self.render(simple_field(1, "a", "NUMBER", 0, 8), string_field(2, "s", BitOffset=8))
+        self.assertEqual(a, b)
+
+
 class LeftOutTests(unittest.TestCase):
     def left_out(self, r: dict) -> str:
         out = gen.render_fields(database(r), SHA)
@@ -330,13 +404,8 @@ class LeftOutTests(unittest.TestCase):
         out = self.left_out(row(65001, "noFields", "No fields"))
         self.assertIn("65001 noFields: no fields", out)
 
-    def test_a_variable_length_string_is_listed_with_its_type(self):
-        out = self.left_out(fields_of(simple_field(1, "s", "STRING_LAU", 0, 8), Id="withString"))
-        self.assertIn("65000 withString: STRING_LAU", out)
-
     def test_every_type_that_waits_for_160_is_left_out(self):
-        for kind in ("STRING_LAU", "STRING_LZ", "DYNAMIC_FIELD_KEY", "DYNAMIC_FIELD_LENGTH",
-                     "DYNAMIC_FIELD_VALUE", "FIELD_INDEX", "VARIABLE"):
+        for kind in ("DYNAMIC_FIELD_KEY", "DYNAMIC_FIELD_LENGTH", "DYNAMIC_FIELD_VALUE", "FIELD_INDEX", "VARIABLE"):
             out = self.left_out(fields_of(simple_field(1, "x", kind, 0, 8)))
             self.assertIn(kind, out)
 
@@ -479,8 +548,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 536]", out)
-        self.assertEqual(out.count("    FieldInfo {"), 4212)
+        self.assertIn("[Definition; 606]", out)
+        self.assertEqual(out.count("    FieldInfo {"), 4891)
 
 
 class CheckedInTests(unittest.TestCase):

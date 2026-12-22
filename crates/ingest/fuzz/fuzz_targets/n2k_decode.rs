@@ -3,11 +3,13 @@
 //! `crates/ingest` (see ADR-0023).
 //!
 //! The first three bytes choose a PGN (18 bits) and three arguments for `read_bits`; the rest is the
-//! payload.
+//! payload. Every definition's number is also decoded with the payload, so that the definitions with
+//! strings (SPEC-0042) are reached without the fuzzer having to find their numbers: every text is a
+//! `String`, and the fields stay within the bound.
 
 #![no_main]
 
-use ingest::n2k::pgn::{decode, read_bits, to_si, Value, MAX_REPEATS};
+use ingest::n2k::pgn::{all_definitions, decode, read_bits, to_si, Value, MAX_REPEATS};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -19,12 +21,18 @@ fuzz_target!(|data: &[u8]| {
     let length = usize::from(*e & 0x7F);
     let _ = read_bits(payload, offset, length, *e & 0x80 != 0);
 
-    if let Some(decoded) = decode(pgn, payload) {
+    let numbers = core::iter::once(pgn).chain(all_definitions().iter().map(|d| d.pgn));
+    for number in numbers {
+        let Some(decoded) = decode(number, payload) else {
+            continue;
+        };
         assert!(decoded.fields.len() <= decoded.definition.fields.len() * (MAX_REPEATS + 1));
         for field in &decoded.fields {
             let _ = to_si(field.unit);
-            if let Value::Number(n) = field.value {
-                assert!(n.is_finite());
+            match &field.value {
+                Value::Number(n) => assert!(n.is_finite()),
+                Value::Text(text) => assert!(text.len() <= payload.len() * 3),
+                _ => {}
             }
         }
     }
