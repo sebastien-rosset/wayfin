@@ -212,10 +212,12 @@ fn every_rudder_direction_has_a_name_and_the_others_have_none() {
 
 #[test]
 fn rudder_angles_are_within_half_a_turn() {
+    // π itself is not a multiple of the step and rounds above, so the limits are a step either side.
     for (angle, kept) in [
-        (PI, true),
-        (-PI, true),
+        (PI - 0.0001, true),
+        (-PI + 0.0001, true),
         (0.0, true),
+        (PI + 0.0001, false),
         (3.2, false),
         (-3.2, false),
     ] {
