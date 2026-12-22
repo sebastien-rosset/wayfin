@@ -3712,7 +3712,7 @@ fn decode_xdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         return Err(ParseError::FieldCount { found: f.len() });
     }
     let mut groups = Vec::with_capacity(f.len() / 4);
-    for group in f.chunks_exact(4) {
+    for group in f.as_chunks::<4>().0 {
         groups.push(Transducer {
             kind: plain_text(at(group, 0), Field::TransducerType)?,
             value: number(at(group, 1), Field::Value)?,
