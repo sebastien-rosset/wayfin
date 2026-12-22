@@ -379,7 +379,8 @@ If the maintainer does not answer, merging accepts these entries as written.
 
 ## Out of scope
 
-- Fields that are not numbers or positions (fix quality, navigation status, modes as text): #172.
+- Fields that are not numbers or positions: fix quality, navigation status and mode are in SPEC-0053; the GSA
+  fix mode is in #173.
 - Fields with no Signal K path, or no place in the store yet (GST, GSA satellites and vertical dilution,
   VLW distances over the ground, time, XDR, the navigation and route sentences, alarms, the vendor
   sentences, RPM, OSD, the DPT offset and the second rudder of RSA): #173.
