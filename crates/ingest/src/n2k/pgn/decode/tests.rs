@@ -1405,3 +1405,91 @@ fn a_repetition_that_does_not_move_the_cursor_ends_the_set() {
     assert_eq!(d.fields.iter().filter(|f| f.info.id == "x").count(), 1);
     assert_eq!(d.fields[0].value, text_value("a"));
 }
+
+#[test]
+fn the_field_after_a_string_lz_is_read_after_its_zero_byte() {
+    // A string, then one byte: nothing in the database follows an `STRING_LZ`, so a field made for the
+    // test shows where the cursor lands.
+    static FIELDS: [FieldInfo; 2] = [
+        FieldInfo {
+            id: "s",
+            kind: FieldKind::StringLz,
+            bit_length: 0,
+            ..BASE
+        },
+        FieldInfo {
+            id: "n",
+            kind: FieldKind::Number,
+            bit_offset: 0,
+            bit_length: 8,
+            ..BASE
+        },
+    ];
+    static DEFINITION: Definition = Definition {
+        pgn: 1,
+        id: "lz then number",
+        fields: &FIELDS,
+        repeat: None,
+    };
+    fn after(payload: &[u8]) -> Option<f64> {
+        match &read(&DEFINITION, payload).fields[1].value {
+            Value::Number(n) => Some(*n),
+            Value::Unknown => None,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(after(&[2, b'a', b'b', 0, 9]), Some(9.0));
+    // Whatever the byte after the characters holds, it is skipped.
+    assert_eq!(after(&[2, b'a', b'b', 0x55, 9]), Some(9.0));
+    // No zero byte and nothing after: the string is read and the number is not there.
+    assert_eq!(after(&[2, b'a', b'b']), None);
+    // The empty string and its zero byte.
+    assert_eq!(after(&[0, 0, 7]), Some(7.0));
+}
+
+#[test]
+fn a_count_that_is_negative_gives_no_repetition() {
+    // A signed count of -1 is not "as many as fit".
+    static FIELDS: [FieldInfo; 3] = [
+        FieldInfo {
+            id: "count",
+            kind: FieldKind::Number,
+            bit_offset: 0,
+            bit_length: 8,
+            signed: true,
+            ..BASE
+        },
+        FieldInfo {
+            id: "s",
+            kind: FieldKind::StringLau,
+            bit_offset: 8,
+            bit_length: 0,
+            ..BASE
+        },
+        FieldInfo {
+            id: "x",
+            kind: FieldKind::Number,
+            bit_offset: 0,
+            bit_length: 8,
+            ..BASE
+        },
+    ];
+    static DEFINITION: Definition = Definition {
+        pgn: 1,
+        id: "negative",
+        fields: &FIELDS,
+        repeat: Some(Repeat {
+            start_field: 3,
+            size: 1,
+            count_field: Some(1),
+        }),
+    };
+    let mut payload = vec![0xFFu8];
+    payload.extend(lau(b"a"));
+    payload.extend([1, 2, 3]);
+    let d = read(&DEFINITION, &payload);
+    assert_eq!(d.fields.iter().filter(|f| f.info.id == "x").count(), 0);
+    payload[0] = 2;
+    let d = read(&DEFINITION, &payload);
+    assert_eq!(d.fields.iter().filter(|f| f.info.id == "x").count(), 2);
+}
