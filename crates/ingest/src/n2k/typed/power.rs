@@ -301,7 +301,7 @@ pub struct Battery {
 }
 
 /// A field's quantity or code as a byte: an instance is a quantity in some PGNs and a lookup in others.
-fn instance(d: &Decoded<'_>) -> Option<u8> {
+pub(super) fn instance(d: &Decoded<'_>) -> Option<u8> {
     number(d, "instance")
         .map(|n| n as u64)
         .or_else(|| code(d, "instance"))
