@@ -171,6 +171,63 @@ fn allowlist_text_errors_name_the_entry() {
 }
 
 #[test]
+fn a_prefix_that_is_not_digits_is_not_a_number() {
+    // `+3` would parse as a number; `-1`, an empty prefix and letters never do. None is a prefix length.
+    for text in [
+        "10.0.0.0/+3",
+        "10.0.0.0/-1",
+        "10.0.0.0/",
+        "10.0.0.0/x",
+        "10.0.0.0/3x",
+        "fd00::/ 8",
+    ] {
+        let error = parse_allowlist(text).expect_err(text);
+        assert_eq!(error.reason, "the prefix is not a number", "{text}");
+    }
+    for text in ["10.0.0.0/33", "fd00::/129", "10.0.0.0/99999999999"] {
+        let error = parse_allowlist(text).expect_err(text);
+        assert_eq!(
+            error.reason, "the prefix is longer than the address",
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_free_place_waits_for_a_peer_and_then_says_there_is_none_yet() {
+    let server = server("127.0.0.1", 1);
+    let mut place = server.places().remove(0);
+    let started = Instant::now();
+    let error = place.open(None).expect_err("no peer");
+    let waited = started.elapsed();
+    assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+    // It waited for a peer (a tenth of a second), and did not spin or hang.
+    assert!(waited >= Duration::from_millis(90), "{waited:?}");
+    assert!(waited < Duration::from_secs(2), "{waited:?}");
+    server.stop();
+}
+
+#[test]
+fn a_free_place_takes_a_peer_that_arrives_while_it_waits() {
+    let server = server("127.0.0.1", 1);
+    let address = server.local_addr();
+    let mut place = server.places().remove(0);
+    let peer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        TcpStream::connect(address).unwrap()
+    });
+    let started = Instant::now();
+    let mut accepted = place.open(None).expect("a peer");
+    assert!(started.elapsed() < Duration::from_secs(2));
+    let mut peer = peer.join().unwrap();
+    peer.write_all(b"ok").unwrap();
+    let mut buffer = [0u8; 2];
+    accepted.read_exact(&mut buffer).unwrap();
+    assert_eq!(&buffer, b"ok");
+    server.stop();
+}
+
+#[test]
 fn allowlist_text_accepts_spaces_around_entries() {
     let allow = list(" 192.168.1.0/24 ,\t10.0.0.7 ");
     assert!(allow.allows(ip("192.168.1.9")) && allow.allows(ip("10.0.0.7")));
