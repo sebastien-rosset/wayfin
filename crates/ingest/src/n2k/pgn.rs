@@ -39,27 +39,44 @@ pub struct PgnInfo {
     pub complete: bool,
 }
 
+/// The numbers sent as single frames when no definition says otherwise: ISO 11783 and proprietary
+/// (`0xE800` to `0xFFFF`).
+const SINGLE_RANGE: core::ops::RangeInclusive<u32> = 59_392..=65_535;
+
+/// The numbers sent as fast packets when no definition says otherwise: `0x1ED00` to `0x1EFFF` and
+/// `0x1FF00` to `0x1FFFF`. The numbers between (`0x1F000` to `0x1FEFF`) are one by one.
+const FAST_RANGES: [core::ops::RangeInclusive<u32>; 2] = [126_208..=126_975, 130_816..=131_071];
+
 /// Every definition, sorted by PGN.
 pub fn entries() -> &'static [PgnInfo] {
-    &[]
+    &catalogue::ENTRIES
 }
 
 /// The definitions with this number.
 pub fn lookup(pgn: u32) -> &'static [PgnInfo] {
-    let _ = pgn;
-    &[]
+    let all = entries();
+    let start = all.partition_point(|e| e.pgn < pgn);
+    let end = all.partition_point(|e| e.pgn <= pgn);
+    &all[start..end]
 }
 
 /// How the number is sent, from its definitions or its range; `None` when unknown.
 pub fn transmission(pgn: u32) -> Option<Transmission> {
-    let _ = pgn;
-    None
+    if let Some(row) = lookup(pgn).first() {
+        return Some(row.transmission);
+    }
+    if SINGLE_RANGE.contains(&pgn) {
+        Some(Transmission::Single)
+    } else if FAST_RANGES.iter().any(|range| range.contains(&pgn)) {
+        Some(Transmission::Fast)
+    } else {
+        None
+    }
 }
 
 /// Whether the number is a fast packet; an unknown number is not.
 pub fn is_fast(pgn: u32) -> bool {
-    let _ = pgn;
-    false
+    transmission(pgn) == Some(Transmission::Fast)
 }
 
 #[cfg(test)]

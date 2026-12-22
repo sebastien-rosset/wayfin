@@ -232,9 +232,33 @@ fn no_row_is_empty_or_a_range() {
 }
 
 #[test]
-fn a_length_is_not_zero() {
+fn a_fixed_length_is_not_zero_and_only_one_definition_may_be_empty() {
+    // 126998, configuration information, is three strings that may all be empty: its least length is 0.
     for e in entries() {
         assert_ne!(e.length, Some(0), "{}", e.id);
-        assert_ne!(e.min_length, Some(0), "{}", e.id);
+        if e.min_length == Some(0) {
+            assert_eq!(e.id, "configurationInformation");
+        }
     }
+}
+
+#[test]
+fn the_rows_of_one_number_agree_on_how_it_is_sent() {
+    for pair in entries().windows(2) {
+        if pair[0].pgn == pair[1].pgn {
+            assert_eq!(
+                pair[0].transmission, pair[1].transmission,
+                "{}",
+                pair[0].pgn
+            );
+        }
+    }
+}
+
+#[test]
+fn lookup_finds_the_first_and_the_last_row() {
+    let all = entries();
+    assert_eq!(lookup(all[0].pgn)[0], all[0]);
+    let last = all[all.len() - 1];
+    assert_eq!(lookup(last.pgn).last(), Some(&last));
 }
