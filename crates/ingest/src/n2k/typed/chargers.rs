@@ -4,6 +4,11 @@
 //! never zero. These are values read from the bus: nothing is configured, switched, started or stopped.
 
 use super::Decoded;
+use super::environment::bounded;
+use super::gnss::{byte, lookup};
+use super::number;
+use super::power::instance;
+use super::steering::yes_no;
 
 /// What a charger is doing (the database's `CHARGER_STATE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -600,86 +605,93 @@ pub struct AgsStatus {
     pub off_reason: Option<GeneratorOffReason>,
 }
 
-pub(super) fn charger_status(_d: &Decoded<'_>) -> ChargerStatus {
+/// The volts of a code of `BATTERY_VOLTAGE`.
+fn nominal_volts(code: u64) -> Option<f64> {
+    [6.0, 12.0, 24.0, 32.0, 36.0, 42.0, 48.0]
+        .get(usize::try_from(code).ok()?)
+        .copied()
+}
+
+pub(super) fn charger_status(d: &Decoded<'_>) -> ChargerStatus {
     ChargerStatus {
-        instance: None,
-        battery_instance: None,
-        state: None,
-        mode: None,
-        enabled: None,
-        equalization_pending: None,
-        equalization_time_remaining: None,
+        instance: instance(d),
+        battery_instance: byte(d, "batteryInstance"),
+        state: lookup(d, "operatingState", ChargerState::from_code),
+        mode: lookup(d, "chargeMode", ChargerMode::from_code),
+        enabled: yes_no(d, "enabled"),
+        equalization_pending: yes_no(d, "equalizationPending"),
+        equalization_time_remaining: number(d, "equalizationTimeRemaining"),
     }
 }
 
-pub(super) fn inverter_status(_d: &Decoded<'_>) -> InverterStatus {
+pub(super) fn inverter_status(d: &Decoded<'_>) -> InverterStatus {
     InverterStatus {
-        instance: None,
-        ac_instance: None,
-        dc_instance: None,
-        state: None,
-        enabled: None,
+        instance: instance(d),
+        ac_instance: byte(d, "acInstance"),
+        dc_instance: byte(d, "dcInstance"),
+        state: lookup(d, "operatingState", InverterState::from_code),
+        enabled: yes_no(d, "inverterEnable"),
     }
 }
 
-pub(super) fn charger_configuration(_d: &Decoded<'_>) -> ChargerConfiguration {
+pub(super) fn charger_configuration(d: &Decoded<'_>) -> ChargerConfiguration {
     ChargerConfiguration {
-        instance: None,
-        battery_instance: None,
-        enabled: None,
-        charge_current_limit: None,
-        algorithm: None,
-        mode: None,
-        temperature: None,
-        equalize_once: None,
-        overcharge: None,
-        equalize_time: None,
+        instance: instance(d),
+        battery_instance: byte(d, "batteryInstance"),
+        enabled: yes_no(d, "chargerEnableDisable"),
+        charge_current_limit: bounded(number(d, "chargeCurrentLimit"), 0.0, 1.0),
+        algorithm: lookup(d, "chargingAlgorithm", ChargingAlgorithm::from_code),
+        mode: lookup(d, "chargerMode", ChargerMode::from_code),
+        temperature: lookup(d, "estimatedTemperature", DeviceTemperature::from_code),
+        equalize_once: yes_no(d, "equalizeOneTimeEnableDisable"),
+        overcharge: yes_no(d, "overChargeEnableDisable"),
+        equalize_time: number(d, "equalizeTime"),
     }
 }
 
-pub(super) fn inverter_configuration(_d: &Decoded<'_>) -> InverterConfiguration {
+pub(super) fn inverter_configuration(d: &Decoded<'_>) -> InverterConfiguration {
     InverterConfiguration {
-        instance: None,
-        ac_instance: None,
-        dc_instance: None,
-        enabled: None,
-        mode: None,
-        load_sense: None,
-        load_sense_threshold: None,
-        load_sense_interval: None,
+        instance: instance(d),
+        ac_instance: byte(d, "acInstance"),
+        dc_instance: byte(d, "dcInstance"),
+        enabled: yes_no(d, "inverterEnableDisable"),
+        mode: lookup(d, "inverterMode", InverterMode::from_code),
+        load_sense: yes_no(d, "loadSenseEnableDisable"),
+        load_sense_threshold: number(d, "loadSensePowerThreshold"),
+        load_sense_interval: number(d, "loadSenseInterval"),
     }
 }
 
-pub(super) fn ags_configuration(_d: &Decoded<'_>) -> AgsConfiguration {
+pub(super) fn ags_configuration(d: &Decoded<'_>) -> AgsConfiguration {
     AgsConfiguration {
-        instance: None,
-        generator_instance: None,
-        mode: None,
+        instance: instance(d),
+        generator_instance: byte(d, "generatorInstance"),
+        mode: lookup(d, "agsMode", AgsMode::from_code),
     }
 }
 
-pub(super) fn battery_configuration(_d: &Decoded<'_>) -> BatteryConfiguration {
+pub(super) fn battery_configuration(d: &Decoded<'_>) -> BatteryConfiguration {
     BatteryConfiguration {
-        instance: None,
-        battery_type: None,
-        supports_equalization: None,
-        nominal_voltage: None,
-        chemistry: None,
-        capacity: None,
-        temperature_coefficient: None,
-        peukert_exponent: None,
-        charge_efficiency: None,
+        instance: instance(d),
+        battery_type: lookup(d, "batteryType", BatteryType::from_code),
+        supports_equalization: yes_no(d, "supportsEqualization"),
+        nominal_voltage: lookup(d, "nominalVoltage", nominal_volts),
+        chemistry: lookup(d, "chemistry", BatteryChemistry::from_code),
+        capacity: number(d, "capacity"),
+        temperature_coefficient: number(d, "temperatureCoefficient"),
+        peukert_exponent: number(d, "peukertExponent"),
+        charge_efficiency: bounded(number(d, "chargeEfficiencyFactor"), 0.0, 1.0),
     }
 }
 
-pub(super) fn ags_status(_d: &Decoded<'_>) -> AgsStatus {
+pub(super) fn ags_status(d: &Decoded<'_>) -> AgsStatus {
     AgsStatus {
-        instance: None,
-        generator_instance: None,
-        state: None,
-        generator: None,
-        on_reason: None,
-        off_reason: None,
+        instance: instance(d),
+        generator_instance: byte(d, "generatorInstance"),
+        state: lookup(d, "agsOperatingState", AgsOperatingState::from_code),
+        generator: lookup(d, "generatorState", GeneratorState::from_code),
+        on_reason: lookup(d, "generatorOnReason", GeneratorOnReason::from_code),
+        off_reason: lookup(d, "generatorOffReason", GeneratorOffReason::from_code),
     }
 }
 
