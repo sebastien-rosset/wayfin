@@ -72,8 +72,8 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
    byte-aligned), `Text(String)` (`STRING_FIX`, with trailing `0xFF`, `@` and NUL padding removed and invalid
    UTF-8 replaced), `Unknown`, `OutOfRange`, `Reserved`. A field is `Unknown`, `OutOfRange` or `Reserved`
    when its raw value equals the field's `unknown`, `out_of_range` or `reserved` value; a field that is
-   missing from a short payload is `Unknown`. Whole-field integers wider than 52 bits are `Code`, not
-   `Number` (Decision 2).
+   missing from a short payload is `Unknown`. A quantity field wider than 52 bits is a `Number` when its
+   resolution is not 1 (129029's 64-bit latitude counts in 1e-16 degrees) and a `Code` when it counts in ones (Decision 2).
 8. `RESERVED` and `SPARE` fields are not values: `decode` skips them.
 9. `to_si(unit) -> Option<(f64, &'static str)>` is the one table that converts the database's unit to SI:
    `deg` and `semi-circle` to `rad`, `semi-circle/s` to `rad/s`, `%` to `ratio`, `L` to `m3`, `L/h` to `m3/s`,
@@ -119,9 +119,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    source. Cost if wrong: change the generator's output, nothing else.
 2. **Quantities are `f64`, scaled by the database's resolution.** Alternative: keep integers and a scale
    factor, apply it in the typed decoders. Trade-off: one place to get scaling wrong (and tested once) against exact integers for
-   fields where `f64` loses bits (64-bit numbers above 2^53: only counters and the ISO name, which are kept
-   as `Code` or bytes, not as `Number`). Recommendation: `f64` for fields up to 52 bits, `Code`/`Bytes`
-   beyond. Cost if wrong: a typed decoder asks for the raw integer, which `read_bits` still gives.
+   fields where `f64` loses bits (64-bit counters and the ISO name, which are kept as `Code` or bytes). The
+   only wide scaled fields are 129029's latitude, longitude and altitude, where `f64` keeps 1e-15 degrees.
+   Recommendation: `f64` for scaled fields of any width and for fields counted in ones up to 52 bits,
+   `Code`/`Bytes` beyond. Cost if wrong: a typed decoder asks for the raw integer, which `read_bits` still gives.
 3. **Short payloads decode as far as they go.** Senders cut trailing fields; a decoder that refused them
    would drop real data. Alternative: reject any payload shorter than the definition. Trade-off: no wrong
    reads either way (a missing field is `Unknown`), but rejecting loses valid short messages. Recommendation:

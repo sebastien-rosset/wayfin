@@ -9,7 +9,8 @@ use super::{Definition, FieldInfo, FieldKind, definitions};
 /// The most repetitions of a repeating set that [`decode`] returns (SPEC-0027 Decision 4).
 pub const MAX_REPEATS: usize = 255;
 
-/// The widest field read as a quantity: an `f64` holds integers up to 2^53 exactly (Decision 2).
+/// The widest field counted in ones that is read as a quantity: an `f64` holds integers up to 2^53
+/// exactly (Decision 2).
 const MAX_QUANTITY_BITS: u16 = 52;
 
 /// What one field holds.
@@ -271,7 +272,9 @@ fn number_or_code<'a>(info: &FieldInfo, raw: i128) -> Value<'a> {
         info.kind,
         FieldKind::Number | FieldKind::Duration | FieldKind::Time | FieldKind::Date
     );
-    if quantity && info.bit_length <= MAX_QUANTITY_BITS {
+    // A wide field with a resolution is a measurement (129029 counts latitude in 1e-16 degrees on 64
+    // bits, and `f64` keeps 1e-15); a wide field counted in ones is a counter whose every bit matters.
+    if quantity && (info.bit_length <= MAX_QUANTITY_BITS || info.resolution != 1.0) {
         Value::Number(raw as f64 * info.resolution + info.offset)
     } else {
         // Wrapping is the point: a 64-bit signed field keeps its two's complement bits.
