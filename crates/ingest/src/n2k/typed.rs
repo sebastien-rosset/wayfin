@@ -15,6 +15,7 @@ mod ais_static;
 mod control;
 mod environment;
 mod gnss;
+mod motion;
 mod network;
 mod power;
 mod route;
@@ -36,6 +37,7 @@ pub use gnss::{
     GnssDops, GnssIntegrity, GnssMethod, GnssMode, GnssPosition, GnssType, ReferenceStation,
     SystemTime, TimeDate, TimeSource, UtcStamp,
 };
+pub use motion::{DelaySource, Heave, Leeway, SetAndDrift, VesselSpeedComponents};
 pub use network::{
     AddressClaim, CertificationLevel, ControllerState, DeviceClass, EquipmentStatus, Heartbeat,
     IndustryGroup, IsoAcknowledgement, IsoControl, IsoRequest, ProductInformation,
@@ -287,9 +289,17 @@ pub enum Typed {
     AisClassBStaticA(AisClassBStaticA),
     /// PGN 129810.
     AisClassBStaticB(AisClassBStaticB),
+    /// PGN 128000.
+    Leeway(Leeway),
+    /// PGN 127252.
+    Heave(Heave),
+    /// PGN 129291.
+    SetAndDrift(SetAndDrift),
+    /// PGN 130578.
+    VesselSpeedComponents(VesselSpeedComponents),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046 and SPEC-0047 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047 and SPEC-0048 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -297,7 +307,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
         | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
-        | 129794 | 129809 | 129810 => decode(pgn, payload)?,
+        | 129794 | 129809 | 129810 | 128000 | 127252 | 129291 | 130578 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -359,6 +369,10 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129794 => Typed::AisClassAStatic(ais_static::class_a_static(&d)),
         129809 => Typed::AisClassBStaticA(ais_static::class_b_static_a(&d)),
         129810 => Typed::AisClassBStaticB(ais_static::class_b_static_b(&d)),
+        128000 => Typed::Leeway(motion::leeway(&d)),
+        127252 => Typed::Heave(motion::heave(&d)),
+        129291 => Typed::SetAndDrift(motion::set_and_drift(&d)),
+        130578 => Typed::VesselSpeedComponents(motion::vessel_speed_components(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
