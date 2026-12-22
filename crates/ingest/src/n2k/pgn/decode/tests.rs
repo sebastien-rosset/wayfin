@@ -567,3 +567,333 @@ fn decode_does_not_panic_on_any_number_with_odd_payloads() {
         }
     }
 }
+
+// ---- one field at a time, with fields made for the test
+
+const BASE: FieldInfo = FieldInfo {
+    id: "x",
+    name: "X",
+    kind: FieldKind::Number,
+    bit_offset: 0,
+    bit_length: 16,
+    signed: false,
+    resolution: 1.0,
+    offset: 0.0,
+    unit: "",
+    match_value: None,
+    unknown: None,
+    out_of_range: None,
+    reserved: None,
+};
+
+fn one<'a>(info: &'static FieldInfo, payload: &'a [u8]) -> (Value<'a>, &'static str) {
+    value_of(info, payload, 0)
+}
+
+#[test]
+fn a_number_is_scaled_and_offset() {
+    static F: FieldInfo = FieldInfo {
+        resolution: 0.5,
+        offset: 10.0,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[4, 0]).0, Value::Number(12.0));
+}
+
+#[test]
+fn a_signed_number_may_be_negative() {
+    static F: FieldInfo = FieldInfo {
+        signed: true,
+        resolution: 0.25,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[0xFC, 0xFF]).0, Value::Number(-1.0));
+}
+
+#[test]
+fn a_quantity_of_52_bits_is_a_number_and_of_53_bits_a_code() {
+    static NARROW: FieldInfo = FieldInfo {
+        bit_length: 52,
+        ..BASE
+    };
+    static WIDE: FieldInfo = FieldInfo {
+        bit_length: 53,
+        ..BASE
+    };
+    assert_eq!(
+        one(&NARROW, &[0xFF; 8]).0,
+        Value::Number(((1u64 << 52) - 1) as f64)
+    );
+    assert_eq!(one(&WIDE, &[0xFF; 8]).0, Value::Code((1u64 << 53) - 1));
+}
+
+#[test]
+fn a_64_bit_number_keeps_its_bits_as_a_code() {
+    static F: FieldInfo = FieldInfo {
+        bit_length: 64,
+        signed: true,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[0xFF; 8]).0, Value::Code(u64::MAX));
+}
+
+#[test]
+fn a_32_bit_float_is_read_as_an_ieee_float() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::Float,
+        bit_length: 32,
+        resolution: 2.0,
+        offset: 1.0,
+        unit: "rad",
+        ..BASE
+    };
+    let bits = 1.5f32.to_bits().to_le_bytes();
+    assert_eq!(one(&F, &bits), (Value::Number(4.0), "rad"));
+}
+
+#[test]
+fn a_64_bit_float_is_read_as_an_ieee_float() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::Float,
+        bit_length: 64,
+        ..BASE
+    };
+    assert_eq!(
+        one(&F, &(-2.25f64).to_bits().to_le_bytes()).0,
+        Value::Number(-2.25)
+    );
+}
+
+#[test]
+fn a_float_of_another_width_is_unknown() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::Float,
+        bit_length: 24,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[0, 0, 0]).0, Value::Unknown);
+}
+
+#[test]
+fn a_float_that_is_not_finite_is_out_of_range() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::Float,
+        bit_length: 32,
+        ..BASE
+    };
+    assert_eq!(
+        one(&F, &f32::INFINITY.to_bits().to_le_bytes()).0,
+        Value::OutOfRange
+    );
+    assert_eq!(
+        one(&F, &f32::NAN.to_bits().to_le_bytes()).0,
+        Value::OutOfRange
+    );
+    static G: FieldInfo = FieldInfo {
+        kind: FieldKind::Float,
+        bit_length: 32,
+        resolution: 1e300,
+        ..BASE
+    };
+    assert_eq!(
+        one(&G, &1e30f32.to_bits().to_le_bytes()).0,
+        Value::OutOfRange
+    );
+}
+
+#[test]
+fn a_float_past_the_end_of_the_payload_is_unknown() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::Float,
+        bit_length: 32,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[0, 0, 0]).0, Value::Unknown);
+}
+
+#[test]
+fn aligned_bytes_are_kept_and_unaligned_bits_become_a_code() {
+    static ALIGNED: FieldInfo = FieldInfo {
+        kind: FieldKind::Binary,
+        bit_offset: 8,
+        bit_length: 16,
+        ..BASE
+    };
+    assert_eq!(one(&ALIGNED, &[1, 2, 3, 4]).0, Value::Bytes(&[2, 3]));
+    static SHIFTED: FieldInfo = FieldInfo {
+        kind: FieldKind::Binary,
+        bit_offset: 4,
+        bit_length: 16,
+        ..BASE
+    };
+    assert_eq!(one(&SHIFTED, &[0x21, 0x43, 0x65]).0, Value::Code(0x5432));
+    static SHORT: FieldInfo = FieldInfo {
+        kind: FieldKind::Binary,
+        bit_offset: 0,
+        bit_length: 12,
+        ..BASE
+    };
+    assert_eq!(one(&SHORT, &[0xFF, 0x0F]).0, Value::Code(0xFFF));
+}
+
+#[test]
+fn bytes_past_the_end_are_unknown() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::Binary,
+        bit_offset: 8,
+        bit_length: 32,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[1, 2, 3, 4]).0, Value::Unknown);
+    static G: FieldInfo = FieldInfo {
+        kind: FieldKind::StringFix,
+        bit_offset: 0,
+        bit_length: 32,
+        ..BASE
+    };
+    assert_eq!(one(&G, &[b'a', b'b']).0, Value::Unknown);
+}
+
+#[test]
+fn an_iso_name_is_eight_bytes() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::IsoName,
+        bit_length: 64,
+        ..BASE
+    };
+    assert_eq!(
+        one(&F, &[1, 2, 3, 4, 5, 6, 7, 8]).0,
+        Value::Bytes(&[1, 2, 3, 4, 5, 6, 7, 8])
+    );
+}
+
+#[test]
+fn a_string_that_is_not_byte_aligned_is_a_code_not_text() {
+    static F: FieldInfo = FieldInfo {
+        kind: FieldKind::StringFix,
+        bit_offset: 4,
+        bit_length: 8,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[0xA0, 0x0B]).0, Value::Code(0xBA));
+}
+
+#[test]
+fn text_loses_only_the_padding_at_its_end() {
+    assert_eq!(text(b"AB"), "AB");
+    assert_eq!(text(b"A B@@"), "A B");
+    assert_eq!(text(b"A\xFF\xFF"), "A");
+    assert_eq!(text(b"A\0\0"), "A");
+    assert_eq!(text(b"@@\0\xFF"), "");
+    assert_eq!(text(b"@A"), "@A");
+    assert_eq!(text(b""), "");
+    assert_eq!(text(&[b'A', 0xC3]), "A\u{fffd}");
+}
+
+#[test]
+fn special_values_are_checked_in_the_order_unknown_range_reserved() {
+    static F: FieldInfo = FieldInfo {
+        unknown: Some(255),
+        out_of_range: Some(254),
+        reserved: Some(253),
+        bit_length: 8,
+        ..BASE
+    };
+    assert_eq!(one(&F, &[255]).0, Value::Unknown);
+    assert_eq!(one(&F, &[254]).0, Value::OutOfRange);
+    assert_eq!(one(&F, &[253]).0, Value::Reserved);
+    assert_eq!(one(&F, &[252]).0, Value::Number(252.0));
+    static ONLY_RANGE: FieldInfo = FieldInfo {
+        out_of_range: Some(254),
+        bit_length: 8,
+        ..BASE
+    };
+    assert_eq!(one(&ONLY_RANGE, &[255]).0, Value::Number(255.0));
+    static ONLY_RESERVED: FieldInfo = FieldInfo {
+        reserved: Some(253),
+        bit_length: 8,
+        ..BASE
+    };
+    assert_eq!(one(&ONLY_RESERVED, &[254]).0, Value::Number(254.0));
+}
+
+#[test]
+fn a_special_value_of_a_signed_field_is_compared_signed() {
+    static F: FieldInfo = FieldInfo {
+        signed: true,
+        unknown: Some(0x7FFF),
+        out_of_range: Some(-2),
+        ..BASE
+    };
+    assert_eq!(one(&F, &[0xFF, 0x7F]).0, Value::Unknown);
+    assert_eq!(one(&F, &[0xFE, 0xFF]).0, Value::OutOfRange);
+}
+
+#[test]
+fn the_codes_are_not_quantities() {
+    for kind in [
+        FieldKind::Lookup,
+        FieldKind::IndirectLookup,
+        FieldKind::BitLookup,
+        FieldKind::Mmsi,
+        FieldKind::Pgn,
+        FieldKind::Address,
+        FieldKind::Decimal,
+    ] {
+        let info: &'static FieldInfo = Box::leak(Box::new(FieldInfo {
+            kind,
+            resolution: 10.0,
+            ..BASE
+        }));
+        assert_eq!(one(info, &[3, 0]).0, Value::Code(3), "{kind:?}");
+    }
+}
+
+#[test]
+fn the_quantities_are_numbers() {
+    for kind in [
+        FieldKind::Number,
+        FieldKind::Duration,
+        FieldKind::Time,
+        FieldKind::Date,
+    ] {
+        let info: &'static FieldInfo = Box::leak(Box::new(FieldInfo {
+            kind,
+            resolution: 10.0,
+            ..BASE
+        }));
+        assert_eq!(one(info, &[3, 0]).0, Value::Number(30.0), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_known_unit_converts_and_an_unknown_one_stays() {
+    static KNOWN: FieldInfo = FieldInfo {
+        unit: "km/h",
+        ..BASE
+    };
+    let (value, unit) = one(&KNOWN, &[36, 0]);
+    assert_eq!(unit, "m/s");
+    assert!(matches!(value, Value::Number(n) if (n - 10.0).abs() < 1e-12));
+    static UNKNOWN: FieldInfo = FieldInfo {
+        unit: "furlong",
+        ..BASE
+    };
+    assert_eq!(one(&UNKNOWN, &[36, 0]), (Value::Number(36.0), "furlong"));
+    static CODE: FieldInfo = FieldInfo {
+        kind: FieldKind::Lookup,
+        unit: "km/h",
+        ..BASE
+    };
+    assert_eq!(one(&CODE, &[36, 0]), (Value::Code(36), "km/h"));
+}
+
+#[test]
+fn a_field_in_a_later_repetition_is_read_further_on() {
+    static F: FieldInfo = FieldInfo {
+        bit_length: 8,
+        ..BASE
+    };
+    assert_eq!(value_of(&F, &[1, 2, 3], 16).0, Value::Number(3.0));
+    assert_eq!(value_of(&F, &[1, 2, 3], 24).0, Value::Unknown);
+}
