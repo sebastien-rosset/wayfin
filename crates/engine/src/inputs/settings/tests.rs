@@ -1,0 +1,201 @@
+//! Tests for SPEC-0051, criterion 3: the connection arguments.
+
+use std::path::PathBuf;
+
+use proptest::prelude::*;
+use transport::tcp::server::parse_allowlist;
+
+use super::*;
+
+fn strings(arguments: &[&str]) -> Vec<String> {
+    arguments.iter().map(|&a| a.to_owned()).collect()
+}
+
+fn connection(name: &str, kind: Kind) -> Connection {
+    Connection {
+        name: name.to_owned(),
+        kind,
+    }
+}
+
+#[test]
+fn each_form_of_the_table_parses_to_its_settings() {
+    let allow = |text| parse_allowlist(text).expect("allowlist");
+    let cases = [
+        (
+            "plotter=tcp:192.168.1.10:10110",
+            connection("plotter", Kind::Tcp("192.168.1.10:10110".into())),
+        ),
+        (
+            "v6=tcp:[::1]:10110",
+            connection("v6", Kind::Tcp("[::1]:10110".into())),
+        ),
+        (
+            "wifi=udp:0.0.0.0:10110",
+            connection("wifi", Kind::Udp("0.0.0.0:10110".into())),
+        ),
+        (
+            "gps1=serial:/dev/ttyUSB0@4800",
+            connection(
+                "gps1",
+                Kind::Serial("/dev/ttyUSB0".into(), Baud::Fixed(4800)),
+            ),
+        ),
+        (
+            "gps1=serial:/dev/serial/by-path/pci-0000:00:14.0@auto",
+            connection(
+                "gps1",
+                Kind::Serial("/dev/serial/by-path/pci-0000:00:14.0".into(), Baud::Auto),
+            ),
+        ),
+        (
+            "trip=log:/data/trip.log",
+            connection("trip", Kind::Log(PathBuf::from("/data/trip.log"))),
+        ),
+        (
+            "t_1-B=log:C:/x=y.log",
+            connection("t_1-B", Kind::Log(PathBuf::from("C:/x=y.log"))),
+        ),
+        (
+            "phone=listen:10110/192.168.1.0/24",
+            connection("phone", Kind::Listen(10110, allow("192.168.1.0/24"))),
+        ),
+        (
+            "phone=listen:10110/192.168.1.0/24,10.0.0.7",
+            connection(
+                "phone",
+                Kind::Listen(10110, allow("192.168.1.0/24,10.0.0.7")),
+            ),
+        ),
+    ];
+    for (argument, want) in cases {
+        assert_eq!(parse(&strings(&[argument])), Ok(vec![want]), "{argument}");
+    }
+}
+
+#[test]
+fn several_arguments_keep_their_order() {
+    let got = parse(&strings(&["b=log:/b", "a=log:/a"])).expect("valid");
+    let names: Vec<_> = got.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["b", "a"]);
+}
+
+#[test]
+fn a_name_is_1_to_32_letters_digits_hyphens_or_underscores() {
+    for name in ["a", "7", "-", "_", &"n".repeat(32)] {
+        let argument = format!("{name}=log:/x");
+        let got = parse(&[argument]).expect("a good name");
+        assert_eq!(got[0].name, name);
+    }
+    for name in [
+        "",
+        &"n".repeat(33),
+        "a b",
+        " a",
+        "a.b",
+        "a:b",
+        "é",
+        "a\n",
+        "a/b",
+    ] {
+        assert_refused(&format!("{name}=log:/x"));
+    }
+}
+
+/// Refused alone and after a good argument, with a message that names the argument.
+fn assert_refused(argument: &str) {
+    for arguments in [vec![argument], vec!["good=log:/g", argument]] {
+        let error = parse(&strings(&arguments)).expect_err(argument);
+        assert!(
+            error.0.contains(argument),
+            "the message {:?} does not name {argument:?}",
+            error.0
+        );
+    }
+}
+
+#[test]
+fn a_bad_argument_is_refused_and_named() {
+    let cases = [
+        "plain",
+        "=",
+        "a=",
+        "a=tcp",
+        "a=ftp:host:21",
+        "a=TCP:host:21",
+        "a=:host:21",
+        "a=tcp:",
+        "a=tcp:hostonly",
+        "a=tcp:host:",
+        "a=tcp::10110",
+        "a=tcp:host:65536",
+        "a=tcp:host:0",
+        "a=udp:0.0.0.0:0",
+        "a=listen:10110/fd00::/8",
+        "a=listen:10110/10.0.0.1,::1",
+        "a=udp:",
+        "a=udp:0.0.0.0",
+        "a=log:",
+        "a=serial:",
+        "a=serial:/dev/ttyUSB0",
+        "a=serial:/dev/ttyUSB0@",
+        "a=serial:@4800",
+        "a=serial:/dev/ttyUSB0@fast",
+        "a=serial:/dev/ttyUSB0@0",
+        "a=serial:/dev/ttyUSB0@-1",
+        "a=serial:/dev/ttyUSB0@99999999999",
+        "a=listen:",
+        "a=listen:10110",
+        "a=listen:10110/",
+        "a=listen:/10.0.0.1",
+        "a=listen:0/10.0.0.1",
+        "a=listen:port/10.0.0.1",
+        "a=listen:65536/10.0.0.1",
+        "a=listen:10110/nonsense",
+        "a=listen:10110/192.168.1.0/33",
+        "a=listen:10110/10.0.0.1,,10.0.0.2",
+    ];
+    for argument in cases {
+        assert_refused(argument);
+    }
+}
+
+#[test]
+fn a_repeated_name_is_refused_and_named() {
+    let error =
+        parse(&strings(&["gps=log:/a", "x=log:/x", "gps=udp:0.0.0.0:1"])).expect_err("repeated");
+    assert!(error.0.contains("gps"), "{}", error.0);
+}
+
+#[test]
+fn a_name_that_is_a_place_of_a_server_is_refused() {
+    let server = "phone=listen:10110/10.0.0.1";
+    for place in ["phone-1", "phone-4"] {
+        let other = format!("{place}=log:/x");
+        for arguments in [[server, other.as_str()], [other.as_str(), server]] {
+            let error = parse(&strings(&arguments)).expect_err("collision");
+            assert!(error.0.contains(place), "{}", error.0);
+        }
+    }
+    // There are four places, so this is another name.
+    parse(&strings(&[server, "phone-5=log:/x"])).expect("no place of that name");
+}
+
+proptest! {
+    #[test]
+    fn any_arguments_never_panic_and_only_good_names_come_out(
+        arguments in prop::collection::vec(
+            prop_oneof![".{0,60}", "[a-z=:/@,.\\[\\] 0-9é-]{0,60}"],
+            0..4,
+        )
+    ) {
+        if let Ok(connections) = parse(&arguments) {
+            for c in connections {
+                prop_assert!((1..=32).contains(&c.name.len()));
+                prop_assert!(
+                    c.name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                );
+            }
+        }
+    }
+}

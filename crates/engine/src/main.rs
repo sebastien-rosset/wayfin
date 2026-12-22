@@ -1,0 +1,83 @@
+//! The headless engine: the connections named on the command line, and their live values printed
+//! (SPEC-0051).
+
+use std::io::{self, Write};
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use engine::inputs::{Inputs, settings};
+use engine::report::write_values;
+use transport::State;
+
+/// How often the values are printed.
+const PRINT_EVERY: Duration = Duration::from_secs(1);
+
+fn main() -> ExitCode {
+    let arguments: Result<Vec<String>, _> = std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.into_string())
+        .collect();
+    let arguments = match arguments {
+        Ok(arguments) if !arguments.is_empty() => arguments,
+        Ok(_) => return fail("usage: engine name=kind:address ..."),
+        Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
+    };
+    let connections = match settings::parse(&arguments) {
+        Ok(connections) => connections,
+        Err(error) => return fail(&error.0),
+    };
+    let mut inputs = match Inputs::start(&connections) {
+        Ok(inputs) => inputs,
+        Err(error) => return fail(&error.0),
+    };
+    let mut states: Vec<Option<State>> = vec![None; inputs.names().len()];
+    let mut printed = Instant::now();
+    while !inputs.is_finished() {
+        inputs.run_once();
+        report_states(&inputs, &mut states);
+        if printed.elapsed() >= PRINT_EVERY {
+            // Nobody reads the output any more: there is nothing left to do.
+            if write_values(
+                &mut io::stdout().lock(),
+                &inputs.pipeline().cell().load(),
+                inputs.now(),
+            )
+            .is_err()
+            {
+                return ExitCode::SUCCESS;
+            }
+            printed = Instant::now();
+        }
+    }
+    // A closed output at the very end is no failure either.
+    let _ = write_values(
+        &mut io::stdout().lock(),
+        &inputs.pipeline().cell().load(),
+        inputs.now(),
+    );
+    ExitCode::SUCCESS
+}
+
+/// Says why on the error output.
+fn fail(why: &str) -> ExitCode {
+    say(why);
+    ExitCode::FAILURE
+}
+
+/// One line on the error output; there is nowhere to report that it is closed.
+fn say(text: &str) {
+    let _ = writeln!(io::stderr(), "{text}");
+}
+
+/// Says on the error output when a connection goes down and why.
+fn report_states(inputs: &Inputs, states: &mut [Option<State>]) {
+    let statuses = inputs.pipeline().statuses();
+    for ((name, status), last) in inputs.names().iter().zip(statuses).zip(states) {
+        if status.state != *last {
+            if let Some(State::Disconnected(reason)) = status.state {
+                say(&format!("{name}: disconnected: {reason:?}"));
+            }
+            *last = status.state;
+        }
+    }
+}

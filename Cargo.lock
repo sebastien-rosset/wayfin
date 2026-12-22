@@ -243,9 +243,12 @@ dependencies = [
  "chart-render",
  "engine-api",
  "envstore",
+ "geodesy",
  "ingest",
  "navcore",
+ "proptest",
  "route",
+ "transport",
 ]
 
 [[package]]

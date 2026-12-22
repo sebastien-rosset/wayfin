@@ -1,0 +1,162 @@
+//! The connection arguments of the engine: `name=kind:address` (SPEC-0051).
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::str::FromStr;
+
+use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
+
+/// The longest name of a connection.
+const MAX_NAME: usize = 32;
+
+/// How the speed of a serial port is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Baud {
+    /// This speed.
+    Fixed(u32),
+    /// Detected.
+    Auto,
+}
+
+/// Where a connection's bytes come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// `tcp:host:port`.
+    Tcp(String),
+    /// `udp:address:port`.
+    Udp(String),
+    /// `serial:path@speed`.
+    Serial(String, Baud),
+    /// `log:path`.
+    Log(PathBuf),
+    /// `listen:port/allowlist`.
+    Listen(u16, Allowlist),
+}
+
+/// One connection of the settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connection {
+    /// Its name, unique.
+    pub name: String,
+    /// Its kind and address.
+    pub kind: Kind,
+}
+
+/// Why the arguments were refused: a message that names the argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsError(pub String);
+
+impl Connection {
+    /// The names this connection takes: one, or one for each place of a server.
+    pub fn names(&self) -> Vec<String> {
+        match self.kind {
+            Kind::Listen(..) => (1..=DEFAULT_LIMIT)
+                .map(|place| format!("{}-{place}", self.name))
+                .collect(),
+            _ => vec![self.name.clone()],
+        }
+    }
+}
+
+/// Reads every argument, or refuses them all.
+pub fn parse(arguments: &[String]) -> Result<Vec<Connection>, SettingsError> {
+    let mut connections: Vec<Connection> = Vec::new();
+    let mut taken = HashSet::new();
+    for argument in arguments {
+        let refuse = |why: &str| SettingsError(format!("{why}: {argument}"));
+        let connection = parse_one(argument).map_err(refuse)?;
+        // The name itself too, so that a server's name is used once like any other.
+        let mut names = connection.names();
+        if !names.contains(&connection.name) {
+            names.push(connection.name.clone());
+        }
+        for name in names {
+            if !taken.insert(name.clone()) {
+                return Err(refuse(&format!("the name {name} is used twice")));
+            }
+        }
+        connections.push(connection);
+    }
+    Ok(connections)
+}
+
+fn parse_one(argument: &str) -> Result<Connection, &'static str> {
+    let (name, rest) = argument
+        .split_once('=')
+        .ok_or("expected name=kind:address")?;
+    let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    if !(1..=MAX_NAME).contains(&name.len()) || !name.bytes().all(good) {
+        return Err("a name is 1 to 32 ASCII letters, digits, - or _");
+    }
+    let (kind, address) = rest.split_once(':').ok_or("expected name=kind:address")?;
+    let kind = match kind {
+        "tcp" => Kind::Tcp(host_and_port(address)?),
+        "udp" => Kind::Udp(host_and_port(address)?),
+        "serial" => serial(address)?,
+        "log" => log(address)?,
+        "listen" => listen(address)?,
+        _ => return Err("the kind is tcp, udp, serial, log or listen"),
+    };
+    Ok(Connection {
+        name: name.to_owned(),
+        kind,
+    })
+}
+
+fn log(path: &str) -> Result<Kind, &'static str> {
+    if path.is_empty() {
+        return Err("a log needs a path");
+    }
+    Ok(Kind::Log(PathBuf::from(path)))
+}
+
+/// A number of digits only: no sign, no spaces.
+fn number<T: FromStr>(text: &str) -> Option<T> {
+    text.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+fn host_and_port(address: &str) -> Result<String, &'static str> {
+    match address.rsplit_once(':') {
+        Some((host, port)) if !host.is_empty() && number::<u16>(port).is_some_and(|p| p > 0) => {
+            Ok(address.to_owned())
+        }
+        _ => Err("expected host:port"),
+    }
+}
+
+fn serial(address: &str) -> Result<Kind, &'static str> {
+    const WHY: &str = "expected path@speed or path@auto";
+    let (path, speed) = address.rsplit_once('@').ok_or(WHY)?;
+    if path.is_empty() {
+        return Err(WHY);
+    }
+    let baud = match speed {
+        "auto" => Baud::Auto,
+        _ => match number::<u32>(speed) {
+            Some(speed) if speed > 0 => Baud::Fixed(speed),
+            _ => return Err(WHY),
+        },
+    };
+    Ok(Kind::Serial(path.to_owned(), baud))
+}
+
+fn listen(address: &str) -> Result<Kind, &'static str> {
+    const WHY: &str = "expected port/allowlist";
+    let (port, allowlist) = address.split_once('/').ok_or(WHY)?;
+    let port = number::<u16>(port).filter(|&port| port > 0).ok_or(WHY)?;
+    // The server listens on IPv4, so an IPv6 entry would never match anything.
+    if allowlist.contains(':') {
+        return Err("a server listens on IPv4, so its allowlist takes IPv4 only");
+    }
+    let allowlist = parse_allowlist(allowlist).map_err(|_| "the allowlist is not valid")?;
+    if allowlist.is_empty() {
+        return Err("a server needs an allowlist");
+    }
+    Ok(Kind::Listen(port, allowlist))
+}
+
+#[cfg(test)]
+mod tests;
