@@ -464,6 +464,48 @@ fn ikonvert_lines_have_a_length_limit() {
     );
 }
 
+#[test]
+fn a_line_of_exactly_the_limit_is_not_too_long() {
+    let line = "x".repeat(MAX_LINE_LEN);
+    assert_eq!(parse_yacht_devices_raw(&line), Err(LineError::Invalid));
+    assert_eq!(parse_actisense_ascii(&line), Err(LineError::NotThisFormat));
+    assert_eq!(parse_ikonvert(&line), Err(LineError::NotThisFormat));
+    let line = "x".repeat(MAX_LINE_LEN + 1);
+    assert_eq!(parse_yacht_devices_raw(&line), Err(LineError::TooLong));
+    assert_eq!(parse_actisense_ascii(&line), Err(LineError::TooLong));
+    assert_eq!(parse_ikonvert(&line), Err(LineError::TooLong));
+}
+
+#[test]
+fn each_separator_of_a_raw_time_is_checked_on_its_own() {
+    for time in [
+        "12-00:00.000",
+        "12:00-00.000",
+        "12:00:00-000",
+        "12:00:00:000",
+        "12 00:00.000",
+    ] {
+        let line = format!("{time} R 19F51323 01");
+        assert_eq!(
+            parse_yacht_devices_raw(&line),
+            Err(LineError::Invalid),
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn the_digits_of_every_byte_have_their_own_place() {
+    // A nibble swapped or merged with an exclusive or would still give a value; these do not.
+    assert_eq!(raw("00:00:00.000 R 1 F0").frame.data(), &[0xF0]);
+    assert_eq!(raw("00:00:00.000 R 1 0F").frame.data(), &[0x0F]);
+    assert_eq!(raw("00:00:00.000 R 1 A5").frame.data(), &[0xA5]);
+    assert_eq!(ascii("A000000.000 23FF7 1F513 5A").data, vec![0x5A]);
+    assert_eq!(ascii("A000000.000 23FF7 1F513 F0").data, vec![0xF0]);
+    assert_eq!(ik("!PDGY,1,0,0,255,0,+/8=").data, vec![0xFB, 0xFF]);
+    assert_eq!(ik("!PDGY,1,0,0,255,0,/+8=").data, vec![0xFF, 0xEF]);
+}
+
 // --- criterion 17: no panics --------------------------------------------------------------------
 
 proptest! {

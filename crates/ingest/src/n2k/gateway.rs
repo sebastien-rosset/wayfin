@@ -69,7 +69,7 @@ fn hex_number(token: &str, max_digits: usize) -> Option<u32> {
     }
     token
         .bytes()
-        .try_fold(0u32, |acc, b| Some(acc << 4 | u32::from(nibble(b)?)))
+        .try_fold(0u32, |acc, b| Some(acc * 16 + u32::from(nibble(b)?)))
 }
 
 /// A token of exactly `digits` decimal digits.
@@ -127,7 +127,7 @@ pub fn parse_yacht_devices_raw(line: &str) -> Result<RawLine, LineError> {
         let (Some(high), Some(low)) = (nibble(*high), nibble(*low)) else {
             return Err(LineError::Invalid);
         };
-        data.push(high << 4 | low);
+        data.push(high * 16 + low);
     }
     if data.is_empty() {
         return Err(LineError::Invalid);
@@ -211,7 +211,7 @@ fn actisense_payload(text: &str) -> Result<Vec<u8>, LineError> {
                     if data.len() == MAX_MESSAGE_LEN {
                         return Err(LineError::Invalid);
                     }
-                    data.push(high << 4 | value);
+                    data.push(high * 16 + value);
                 }
             }
         } else if byte.is_ascii_whitespace() && high.is_none() {
@@ -327,7 +327,7 @@ fn base64(text: &str) -> Result<Vec<u8>, LineError> {
             b'/' => 63,
             _ => return Err(LineError::Invalid),
         };
-        bits = bits << 6 | u32::from(value);
+        bits = bits * 64 + u32::from(value);
         count += 6;
         if count >= 8 {
             count -= 8;
