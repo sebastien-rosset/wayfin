@@ -121,9 +121,14 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 | `navcore::store::tests` | unit, manual clock |
-| 2, 3, 4, 5, 6, 7 | `ingest::mapping::tests` | table-driven, property |
-| 8 | `crates/engine/tests/binary.rs` | integration |
+| 1 | `navcore::store::tests`: `a_code_has_its_source_time_and_quality_in_the_snapshot`, `a_code_goes_stale_like_a_number`, `a_code_fails_over_and_back_like_a_number` | unit |
+| 2 | `ingest::mapping::tests`: `a_gga_quality_gives_its_method_word`, `a_gga_quality_that_is_not_live_gives_no_valid_position`, `a_simulated_fix_is_named_in_the_store_and_its_position_is_not_given` | table-driven, unit |
+| 3 | `ingest::mapping::tests`: `a_mode_letter_that_its_decoder_keeps_gives_its_method_word`, `a_gns_with_mixed_modes_gives_one_method_word`, `a_gns_with_several_modes` | table-driven |
+| 4 | `ingest::mapping::tests`: `a_navigational_status_gives_its_integrity_word`, `a_sentence_without_the_mode_or_status_field_gives_no_entry_for_it` | table-driven |
+| 5 | `ingest::mapping::tests`: `an_unknown_quality_or_mode_and_a_void_sentence_give_no_valid_codes`, `an_absent_field_gives_no_entry`, `a_void_sentence_gives_no_valid_data_on_every_row` | table-driven |
+| 6 | `ingest::mapping::tests::an_unsafe_or_caution_status_does_not_remove_the_position` | table-driven |
+| 7 | `ingest::mapping::tests`: `every_code_is_in_the_signal_k_list_of_its_path`, `the_code_rows_give_all_the_words_of_their_lists_and_no_other` | property, table-driven |
+| 8 | `crates/engine/tests/binary.rs::the_method_of_a_fix_is_printed_as_its_word_with_source_and_age_and_no_unit`, `engine::report::tests::a_code_is_printed_as_it_is_with_no_unit` | integration, unit |
 
 ## Out of scope
 
