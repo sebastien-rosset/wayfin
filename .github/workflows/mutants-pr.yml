@@ -23,13 +23,13 @@ permissions:
 
 jobs:
   mutants-shard:
-    name: mutants-shard (${{ matrix.shard }} of 6)
+    name: mutants-shard (${{ matrix.shard }} of 12)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,7 +43,7 @@ jobs:
         env:
           MISE_ENV: nightly
           BASE: origin/${{ github.base_ref }}
-          SHARD: ${{ matrix.shard }}/6
+          SHARD: ${{ matrix.shard }}/12
         run: mise run mutants:diff:run
       - uses: actions/upload-artifact@v7
         if: always()
