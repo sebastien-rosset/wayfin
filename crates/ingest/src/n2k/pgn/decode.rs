@@ -133,6 +133,11 @@ pub fn to_si(unit: &str) -> Option<(f64, &'static str)> {
 /// payload's. `None` when the number has no fixed-layout definition or none of them matches.
 pub fn decode(pgn: u32, payload: &[u8]) -> Option<Decoded<'_>> {
     let definition = definitions(pgn).iter().find(|d| matches(d, payload))?;
+    Some(read(definition, payload))
+}
+
+/// Reads a payload with one definition.
+pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded<'a> {
     let mut fields = Vec::new();
     let (plain, set) = match definition.repeat {
         Some(repeat) => definition.fields.split_at(
@@ -168,7 +173,7 @@ pub fn decode(pgn: u32, payload: &[u8]) -> Option<Decoded<'_>> {
             }
         }
     }
-    Some(Decoded { definition, fields })
+    Decoded { definition, fields }
 }
 
 fn matches(definition: &Definition, payload: &[u8]) -> bool {
