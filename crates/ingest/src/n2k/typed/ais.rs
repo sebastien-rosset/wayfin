@@ -84,21 +84,21 @@ pub struct AisClassBPosition {
 }
 
 /// The fields of the two reports that are the same.
-struct Common {
-    message_type: Option<u8>,
-    repeat: Option<u8>,
-    mmsi: Option<Mmsi>,
-    position: Option<Position>,
-    high_accuracy: Option<bool>,
-    raim: Option<bool>,
-    time_stamp: Option<TimeStamp>,
-    course: Option<Angle>,
-    speed: Option<f64>,
-    heading: Option<Angle>,
-    sequence_id: Option<u8>,
+pub(super) struct Common {
+    pub(super) message_type: Option<u8>,
+    pub(super) repeat: Option<u8>,
+    pub(super) mmsi: Option<Mmsi>,
+    pub(super) position: Option<Position>,
+    pub(super) high_accuracy: Option<bool>,
+    pub(super) raim: Option<bool>,
+    pub(super) time_stamp: Option<TimeStamp>,
+    pub(super) course: Option<Angle>,
+    pub(super) speed: Option<f64>,
+    pub(super) heading: Option<Angle>,
+    pub(super) sequence_id: Option<u8>,
 }
 
-fn common(d: &Decoded<'_>) -> Common {
+pub(super) fn common(d: &Decoded<'_>) -> Common {
     let position = match (number(d, "latitude"), number(d, "longitude")) {
         (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
         _ => None,
