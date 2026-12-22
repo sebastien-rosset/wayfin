@@ -144,6 +144,10 @@ fn a_value_no_sensor_can_have_is_dropped() {
     close(si("H", 0.0, "P"), 0.0);
     close(si("H", 100.0, "P"), 1.0);
     close(si("C", -273.15, "C"), 0.0);
+    // A rounding error just outside a limit is pulled back to it.
+    assert_eq!(si("C", -273.150_000_000_001, "C"), Some(0.0));
+    assert_eq!(si("H", 100.000_000_000_1, "P"), Some(1.0));
+    assert_eq!(si("C", -273.15 - 1e-6, "C"), None);
     // No check on angles or pressure.
     close(si("A", -720.0, "D"), -4.0 * PI);
     close(si("P", -1.0, "B"), -100_000.0);
