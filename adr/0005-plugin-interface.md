@@ -14,5 +14,5 @@
 
 ## Consequences
 
-Files under `wit/` are protected; changes need a record. Existing OpenCPN C++ plugins are not
-loaded; key ones are ported or replaced natively.
+Files under `wit/` are protected; changes need a record. Plugins written for other
+navigation software are not loaded.
