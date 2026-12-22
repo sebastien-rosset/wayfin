@@ -101,6 +101,13 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
     reads, including time going backwards in a report (it is ignored for selection and counted) and a
     time far ahead of the store's clock (ignored and counted, or never fresh; Decision 11).
 
+**Priority by pattern** (added by SPEC-0031, whose sources are not all known in advance)
+
+19. **Given** a priority list of patterns (an exact source, or a prefix and a suffix with some text without a
+    `:` between them), **then** a source has the place of the first pattern that matches it, sources with
+    the same place are taken in order of first arrival, and a source that no pattern matches is never
+    selected (criterion 12). A list of exact sources behaves as before.
+
 **Budgets** (Decisions: the numbers, and why they are proposed)
 
 18. **Given** the benchmark (`crates/navcore/benches/store.rs`), **then** it reports, with 1000 keys,
@@ -293,6 +300,7 @@ In `crates/navcore/src/store/tests.rs`, `crates/navcore/tests/` for threads, and
 | 16 | `store::cell::tests::poisoned_threads_do_not_stop_the_cell`; the clippy rule | unit / lint |
 | 17 | `store::tests::never_panics_on_any_sequence` (times over the whole range of `u64`, and nothing stale shown as live after every publish), `store::tests::a_time_from_the_future_is_ignored_or_never_fresh`, `store::tests::time_going_backwards_is_ignored_and_counted`, `store::tests::a_report_at_the_same_instant_is_applied`, the fuzz target `crates/navcore/fuzz` (ADR-0023) | property / unit / fuzz |
 | 18 | `crates/navcore/benches/store.rs` (`cargo bench -p navcore --bench store -- 20`; `stress` for tight-loop readers) | benchmark |
+| 19 | `store::tests::a_pattern_matches_its_sources_only`, `store::tests::priority_by_pattern` | unit |
 
 Also tested, from the Decisions: `store::tests::paths_are_checked`, `names_are_kept`, `snapshot_size`, `clocks`,
 `zero_timeout_is_rejected`, `default_failback_is_configurable`, `flapping_source_never_switches`,

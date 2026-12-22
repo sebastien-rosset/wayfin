@@ -6,7 +6,8 @@
 //! (a tick that publishes) against the proposed budgets in `goals/budgets.toml`, and enforces
 //! nothing. Run with `cargo bench -p navcore --bench store -- [seconds] [stress]`; the default is 5 seconds. With
 //! `stress` the readers load in a tight loop, to see contention on the lock; the budgets are for the
-//! reference load without it.
+//! reference load without it. With `patterns` every key has a priority list of 8 patterns (4 sentence types
+//! on 2 connections) and its source matches the last one, the worst case of SPEC-0006 criterion 19.
 //!
 //! This is the one place in the crate that reads the real clock to measure, which is the point of it.
 #![allow(
@@ -19,7 +20,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use navcore::store::{Clock, Config, Key, Report, SourceId, Store, SystemClock, Value};
+use navcore::store::{
+    Clock, Config, Key, PathConfig, Report, SourceId, SourcePattern, Store, SystemClock, Value,
+};
 
 const KEYS: usize = 1000;
 const READERS: usize = 16;
@@ -58,9 +61,26 @@ fn main() {
     let keys: Vec<Key> = (0..KEYS)
         .map(|n| Key::own(&format!("bench.key{n}")).expect("a valid path"))
         .collect();
-    let source = SourceId::new("bench");
+    let patterns = arguments.iter().any(|argument| argument == "patterns");
+    let source = SourceId::new("nmea0183:gps2:GPGLL");
     let clock = SystemClock::new();
-    let mut store = Store::new(Config::new());
+    let mut config = Config::new();
+    if patterns {
+        let priority: Vec<SourcePattern> = ["GGA", "GNS", "RMC", "GLL"]
+            .iter()
+            .flat_map(|kind| {
+                ["nmea0183:gps1:", "nmea0183:gps2:"].map(|prefix| SourcePattern::Between {
+                    prefix: prefix.into(),
+                    suffix: (*kind).into(),
+                })
+            })
+            .collect();
+        for key in &keys {
+            let path = PathConfig::new(Duration::from_secs(5)).expect("a timeout");
+            config = config.with_path(key.clone(), path.with_pattern_priority(priority.clone()));
+        }
+    }
+    let mut store = Store::new(config);
     let cell = store.cell();
     // Fill and publish once, so readers have 1000 keys from the start.
     for key in &keys {
