@@ -522,6 +522,18 @@ fn dropping_the_handle_stops_the_thread() {
     assert!(started.elapsed() < Duration::from_secs(1));
 }
 
+#[test]
+fn signal_stop_ends_the_thread_while_the_handle_is_kept() {
+    let (handle, rx) = start(Scripted::stream(vec![vec![]]), quick_config());
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.signal_stop();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !handle.is_finished() {
+        assert!(Instant::now() < deadline, "still running");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 // --- criteria 11 to 13: a slow consumer, a gone consumer, counters --------------------------------
 
 #[test]
