@@ -1827,13 +1827,11 @@ fn long_range_sentinels_ranges_and_length() {
     );
 }
 
-// --- criterion 20: other types ------------------------------------------------------------------
+// --- criterion 20 (SPEC-0019) and 12 (SPEC-0023): other types ------------------------------------------------------------------
 
 #[test]
 fn other_types_are_only_headers() {
-    for message_type in [
-        0u64, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 22, 23, 25, 26, 28, 63,
-    ] {
+    for message_type in [0u64, 7, 13, 15, 16, 20, 22, 23, 25, 26, 28, 63] {
         let mut w = W::default();
         header(&mut w, message_type, 3, 123_456_789);
         let expected = AisMessage::Other(Other {
@@ -1863,7 +1861,7 @@ fn headers_that_are_cut() {
         );
     }
     let mut w = W::default();
-    header(&mut w, 8, 0, 1);
+    header(&mut w, 7, 0, 1);
     assert_eq!(w.len(), 38);
     assert!(decode(&w.bits()).is_ok());
 }
@@ -1936,4 +1934,794 @@ fn signed_at_the_widest_lengths() {
         Bits::from_bits(positive).signed(0, 63),
         Some((1i64 << 62) - 1)
     );
+}
+
+// --- SPEC-0023 ----------------------------------------------------------------------------------
+//
+// Every message is built by `W` from the layouts of the spec's Sources section.
+
+fn bits_of(pattern: &[bool]) -> Bits {
+    Bits::from_bits(pattern.iter().copied())
+}
+
+#[test]
+fn slice_gives_a_part_of_the_message() {
+    let bits = bits_of(&[
+        true, false, true, true, false, false, true, false, true, true,
+    ]);
+    assert_eq!(
+        bits.slice(2, 5),
+        Some(bits_of(&[true, true, false, false, true]))
+    );
+    assert_eq!(bits.slice(0, 10), Some(bits.clone()));
+    assert_eq!(bits.slice(9, 1), Some(bits_of(&[true])));
+    assert_eq!(bits.slice(10, 0), Some(Bits::default()));
+    assert_eq!(bits.slice(3, 0), Some(Bits::default()));
+}
+
+#[test]
+fn slice_outside_the_message_is_none() {
+    let bits = bits_of(&[true; 10]);
+    assert_eq!(bits.slice(0, 11), None);
+    assert_eq!(bits.slice(5, 6), None);
+    assert_eq!(bits.slice(11, 0), None);
+    assert_eq!(bits.slice(usize::MAX, 2), None);
+    assert_eq!(bits.slice(2, usize::MAX), None);
+}
+
+#[test]
+fn slice_is_equal_to_the_same_bits_built_alone() {
+    // Bits that are not at a byte boundary, so that the padding of the last byte matters.
+    let long: Vec<bool> = (0..40).map(|i| i % 3 == 0).collect();
+    let bits = Bits::from_bits(long.iter().copied());
+    for start in 0..=40 {
+        for len in 0..=(40 - start) {
+            assert_eq!(
+                bits.slice(start, len),
+                Some(Bits::from_bits(long[start..start + len].iter().copied())),
+                "{start} {len}"
+            );
+        }
+    }
+}
+
+// --- criteria 1 to 3: binary messages -----------------------------------------------------------
+
+fn binary_bits(message_type: u64, data: &[bool]) -> Bits {
+    let mut w = W::default();
+    header(&mut w, message_type, 2, 366_123_456);
+    if message_type == 6 {
+        w.u(3, 2).u(235_000_001, 30).u(1, 1).u(0, 1);
+    } else {
+        w.u(0, 2);
+    }
+    w.u(200, 10).u(21, 6);
+    w.0.extend_from_slice(data);
+    w.bits()
+}
+
+fn binary(bits: &Bits) -> Binary {
+    match decoded(bits) {
+        AisMessage::Binary(b) => b,
+        other => panic!("expected a binary message, got {other:?}"),
+    }
+}
+
+#[test]
+fn addressed_binary_message_every_field() {
+    let data = [true, false, true, true, false, true, false];
+    let b = binary(&binary_bits(6, &data));
+    assert_eq!(
+        b.header,
+        Header {
+            message_type: 6,
+            repeat: 2,
+            mmsi: mmsi(366_123_456)
+        }
+    );
+    assert_eq!(
+        b.addressed,
+        Some(Addressed {
+            sequence: 3,
+            destination: mmsi(235_000_001),
+            retransmit: true
+        })
+    );
+    assert_eq!(b.area_code, 200);
+    assert_eq!(b.function, 21);
+    assert_eq!(b.data, bits_of(&data));
+}
+
+#[test]
+fn broadcast_binary_message_every_field() {
+    let data = [false, true, true, false, true, true, true, false, true];
+    let b = binary(&binary_bits(8, &data));
+    assert_eq!(
+        b.header,
+        Header {
+            message_type: 8,
+            repeat: 2,
+            mmsi: mmsi(366_123_456)
+        }
+    );
+    assert_eq!(b.addressed, None);
+    assert_eq!(b.area_code, 200);
+    assert_eq!(b.function, 21);
+    assert_eq!(b.data, bits_of(&data));
+}
+
+#[test]
+fn binary_message_fields_at_their_limits() {
+    let mut w = W::default();
+    header(&mut w, 6, 0, 1);
+    w.u(0, 2).u(0, 30).u(0, 1).u(0, 1).u(0x3FF, 10).u(0x3F, 6);
+    let b = binary(&w.bits());
+    assert_eq!((b.area_code, b.function), (1023, 63));
+    assert_eq!(b.addressed.map(|a| a.sequence), Some(0));
+    assert_eq!(b.addressed.map(|a| a.retransmit), Some(false));
+    assert_eq!(b.data, Bits::default());
+}
+
+#[test]
+fn binary_message_data_is_kept_whole() {
+    // 920 bits is the most the layout has; what is sent beyond is the sender's, and is kept.
+    for extra in [0usize, 1, 7, 8, 920, 1000] {
+        let data: Vec<bool> = (0..extra).map(|i| i % 5 == 0).collect();
+        assert_eq!(
+            binary(&binary_bits(6, &data)).data,
+            bits_of(&data),
+            "{extra}"
+        );
+        assert_eq!(
+            binary(&binary_bits(8, &data)).data,
+            bits_of(&data),
+            "{extra}"
+        );
+    }
+}
+
+#[test]
+fn binary_message_lengths() {
+    // Type 6 needs 88 bits, type 8 needs 56.
+    for (message_type, minimum) in [(6u64, 88usize), (8, 56)] {
+        let full = binary_bits(message_type, &[]);
+        assert_eq!(full.len(), minimum);
+        for len in 38..minimum {
+            let cut = full.slice(0, len).expect("a cut of the message");
+            assert_eq!(
+                decode(&cut),
+                Err(AisError::TooShort {
+                    message_type: message_type as u8,
+                    bits: len
+                }),
+                "{message_type} {len}"
+            );
+        }
+        assert!(decode(&full).is_ok());
+    }
+}
+
+// --- criteria 4 and 5: SAR aircraft -------------------------------------------------------------
+
+struct Nine {
+    altitude: u64,
+    speed: u64,
+    accuracy: bool,
+    lon: i64,
+    lat: i64,
+    course: u64,
+    second: u64,
+    barometric: bool,
+    dte: bool,
+    assigned: bool,
+    raim: bool,
+}
+
+fn nine() -> Nine {
+    Nine {
+        altitude: 1500,
+        speed: 120,
+        accuracy: true,
+        lon: raw(-122.5, PER_DEGREE),
+        lat: raw(47.25, PER_DEGREE),
+        course: 2701,
+        second: 33,
+        barometric: true,
+        dte: false,
+        assigned: true,
+        raim: true,
+    }
+}
+
+fn nine_bits(n: &Nine) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 9, 1, 111_232_511);
+    w.u(n.altitude, 12)
+        .u(n.speed, 10)
+        .u(n.accuracy as u64, 1)
+        .i(n.lon, 28)
+        .i(n.lat, 27)
+        .u(n.course, 12)
+        .u(n.second, 6)
+        .u(n.barometric as u64, 1)
+        .u(0, 7)
+        .u(n.dte as u64, 1)
+        .u(0, 3)
+        .u(n.assigned as u64, 1)
+        .u(n.raim as u64, 1)
+        .u(0, 20);
+    assert_eq!(w.len(), 168);
+    w.bits()
+}
+
+fn sar(bits: &Bits) -> SarAircraft {
+    match decoded(bits) {
+        AisMessage::SarAircraft(s) => s,
+        other => panic!("expected a SAR aircraft report, got {other:?}"),
+    }
+}
+
+#[test]
+fn sar_aircraft_every_field() {
+    let s = sar(&nine_bits(&nine()));
+    assert_eq!(
+        s.header,
+        Header {
+            message_type: 9,
+            repeat: 1,
+            mmsi: mmsi(111_232_511)
+        }
+    );
+    assert_eq!(s.header.mmsi.class(), MmsiClass::SarAircraft);
+    assert_eq!(s.altitude, Some(1500.0));
+    // Whole knots, not tenths.
+    assert!(near(s.speed.expect("speed"), 120.0 * KN, 1e-9));
+    assert!(s.high_accuracy);
+    let (lon, lat) = lon_lat(s.position).expect("position");
+    assert!(near(lon, -122.5, 1e-6) && near(lat, 47.25, 1e-6));
+    assert!(near(degrees(s.course).expect("course"), 270.1, 1e-9));
+    assert_eq!(s.time_stamp, TimeStamp::Second(33));
+    assert!(s.barometric_altitude);
+    assert!(s.dte_available);
+    assert!(s.assigned);
+    assert!(s.raim);
+}
+
+#[test]
+fn sar_aircraft_flags_are_each_their_own_bit() {
+    let base = nine();
+    let off = sar(&nine_bits(&Nine {
+        accuracy: false,
+        barometric: false,
+        dte: true,
+        assigned: false,
+        raim: false,
+        ..base
+    }));
+    assert!(!off.high_accuracy);
+    assert!(!off.barometric_altitude);
+    assert!(!off.dte_available);
+    assert!(!off.assigned);
+    assert!(!off.raim);
+    // One flag at a time, so that no two are swapped.
+    let only = |f: fn(&mut Nine)| {
+        let mut n = Nine {
+            accuracy: false,
+            barometric: false,
+            dte: true,
+            assigned: false,
+            raim: false,
+            ..nine()
+        };
+        f(&mut n);
+        sar(&nine_bits(&n))
+    };
+    let s = only(|n| n.accuracy = true);
+    assert!(
+        s.high_accuracy && !s.barometric_altitude && !s.dte_available && !s.assigned && !s.raim
+    );
+    let s = only(|n| n.barometric = true);
+    assert!(
+        !s.high_accuracy && s.barometric_altitude && !s.dte_available && !s.assigned && !s.raim
+    );
+    let s = only(|n| n.dte = false);
+    assert!(
+        !s.high_accuracy && !s.barometric_altitude && s.dte_available && !s.assigned && !s.raim
+    );
+    let s = only(|n| n.assigned = true);
+    assert!(
+        !s.high_accuracy && !s.barometric_altitude && !s.dte_available && s.assigned && !s.raim
+    );
+    let s = only(|n| n.raim = true);
+    assert!(
+        !s.high_accuracy && !s.barometric_altitude && !s.dte_available && !s.assigned && s.raim
+    );
+}
+
+#[test]
+fn sar_aircraft_sentinels_and_limits() {
+    let s = sar(&nine_bits(&Nine {
+        altitude: 4095,
+        speed: 1023,
+        lon: 181 * 600_000,
+        lat: 91 * 600_000,
+        course: 3600,
+        second: 60,
+        ..nine()
+    }));
+    assert_eq!(s.altitude, None);
+    assert_eq!(s.speed, None);
+    assert_eq!(s.position, None);
+    assert_eq!(s.course, None);
+    assert_eq!(s.time_stamp, TimeStamp::NotAvailable);
+    // "or higher" values are kept as sent.
+    let s = sar(&nine_bits(&Nine {
+        altitude: 4094,
+        speed: 1022,
+        ..nine()
+    }));
+    assert_eq!(s.altitude, Some(4094.0));
+    assert!(near(s.speed.expect("speed"), 1022.0 * KN, 1e-6));
+    let s = sar(&nine_bits(&Nine {
+        altitude: 0,
+        speed: 0,
+        ..nine()
+    }));
+    assert_eq!(s.altitude, Some(0.0));
+    assert_eq!(s.speed, Some(0.0));
+    for (second, expected) in [
+        (59, TimeStamp::Second(59)),
+        (61, TimeStamp::Manual),
+        (62, TimeStamp::DeadReckoning),
+        (63, TimeStamp::Inoperative),
+    ] {
+        let s = sar(&nine_bits(&Nine { second, ..nine() }));
+        assert_eq!(s.time_stamp, expected, "{second}");
+    }
+}
+
+#[test]
+fn sar_aircraft_one_missing_coordinate_is_no_position() {
+    let s = sar(&nine_bits(&Nine {
+        lon: 181 * 600_000,
+        ..nine()
+    }));
+    assert_eq!(s.position, None);
+    let s = sar(&nine_bits(&Nine {
+        lat: 91 * 600_000,
+        ..nine()
+    }));
+    assert_eq!(s.position, None);
+}
+
+#[test]
+fn sar_aircraft_out_of_range_is_an_error() {
+    assert_eq!(
+        decode(&nine_bits(&Nine {
+            lat: 91 * 600_000 + 1,
+            ..nine()
+        })),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+    assert_eq!(
+        decode(&nine_bits(&Nine {
+            lon: 181 * 600_000 + 1,
+            ..nine()
+        })),
+        Err(AisError::OutOfRange(AisField::Longitude))
+    );
+    assert_eq!(
+        decode(&nine_bits(&Nine {
+            course: 3601,
+            ..nine()
+        })),
+        Err(AisError::OutOfRange(AisField::Course))
+    );
+}
+
+#[test]
+fn sar_aircraft_length() {
+    let full = nine_bits(&nine());
+    for len in 38..168 {
+        let cut = full.slice(0, len).expect("a cut of the message");
+        assert_eq!(
+            decode(&cut),
+            Err(AisError::TooShort {
+                message_type: 9,
+                bits: len
+            }),
+            "{len}"
+        );
+    }
+    let mut longer = W::default();
+    longer
+        .0
+        .extend((0..168).map(|i| full.unsigned(i, 1) == Some(1)));
+    longer.u(0xFFFF, 16);
+    assert_eq!(decoded(&longer.bits()), decoded(&full));
+}
+
+// --- criteria 6 and 7: UTC and date -------------------------------------------------------------
+
+#[test]
+fn utc_inquiry_every_field() {
+    let mut w = W::default();
+    header(&mut w, 10, 3, 366_123_456);
+    w.u(0, 2).u(235_000_001, 30).u(0, 2);
+    assert_eq!(w.len(), 72);
+    match decoded(&w.bits()) {
+        AisMessage::UtcInquiry(u) => {
+            assert_eq!(
+                u.header,
+                Header {
+                    message_type: 10,
+                    repeat: 3,
+                    mmsi: mmsi(366_123_456)
+                }
+            );
+            assert_eq!(u.destination, mmsi(235_000_001));
+        }
+        other => panic!("expected a UTC inquiry, got {other:?}"),
+    }
+}
+
+#[test]
+fn utc_inquiry_length() {
+    let mut w = W::default();
+    header(&mut w, 10, 0, 1);
+    w.u(0, 2).u(5, 30).u(0, 2);
+    let full = w.bits();
+    for len in 38..72 {
+        let cut = full.slice(0, len).expect("a cut of the message");
+        assert_eq!(
+            decode(&cut),
+            Err(AisError::TooShort {
+                message_type: 10,
+                bits: len
+            }),
+            "{len}"
+        );
+    }
+}
+
+#[test]
+fn utc_response_is_read_as_a_base_station_report() {
+    let mut w = W::default();
+    header(&mut w, 11, 1, 3_669_702);
+    w.u(2026, 14)
+        .u(12, 4)
+        .u(21, 5)
+        .u(20, 5)
+        .u(21, 6)
+        .u(22, 6)
+        .u(1, 1)
+        .i(raw(5.5, PER_DEGREE), 28)
+        .i(raw(-33.75, PER_DEGREE), 27)
+        .u(3, 4)
+        .u(0, 10)
+        .u(1, 1)
+        .u(0, 19);
+    assert_eq!(w.len(), 168);
+    let b = base_station(&w.bits());
+    assert_eq!(b.header.message_type, 11);
+    assert_eq!(b.utc.year, Some(2026));
+    assert_eq!(b.utc.second, Some(22));
+    assert_eq!(b.epfd, Epfd::CombinedGpsGlonass);
+    assert!(b.raim);
+    // Cut short, it is the same error as for type 4 with its own type number.
+    assert_eq!(
+        decode(&w.bits().slice(0, 148).expect("148 bits")),
+        Err(AisError::TooShort {
+            message_type: 11,
+            bits: 148
+        })
+    );
+}
+
+// --- criteria 8 to 10: safety text --------------------------------------------------------------
+
+fn addressed_safety_bits(text: &str, chars: usize) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 12, 1, 366_123_456);
+    w.u(2, 2).u(235_000_001, 30).u(1, 1).u(0, 1).t(text, chars);
+    w.bits()
+}
+
+fn safety_bits(mmsi: u64, text: &str, chars: usize) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 14, 0, mmsi);
+    w.u(0, 2).t(text, chars);
+    w.bits()
+}
+
+fn addressed_safety(bits: &Bits) -> AddressedSafety {
+    match decoded(bits) {
+        AisMessage::AddressedSafety(a) => a,
+        other => panic!("expected an addressed safety message, got {other:?}"),
+    }
+}
+
+fn safety(bits: &Bits) -> SafetyBroadcast {
+    match decoded(bits) {
+        AisMessage::SafetyBroadcast(s) => s,
+        other => panic!("expected a safety broadcast, got {other:?}"),
+    }
+}
+
+#[test]
+fn addressed_safety_message_every_field() {
+    let a = addressed_safety(&addressed_safety_bits("RCVD YR TEST MSG", 16));
+    assert_eq!(
+        a.header,
+        Header {
+            message_type: 12,
+            repeat: 1,
+            mmsi: mmsi(366_123_456)
+        }
+    );
+    assert_eq!(
+        a.addressed,
+        Addressed {
+            sequence: 2,
+            destination: mmsi(235_000_001),
+            retransmit: true
+        }
+    );
+    assert_eq!(a.text.as_deref(), Some("RCVD YR TEST MSG"));
+}
+
+#[test]
+fn addressed_safety_text_limits() {
+    // No text at all, and text of only padding or spaces, is `None`.
+    assert_eq!(addressed_safety(&addressed_safety_bits("", 0)).text, None);
+    assert_eq!(addressed_safety(&addressed_safety_bits("", 5)).text, None);
+    assert_eq!(
+        addressed_safety(&addressed_safety_bits("   ", 3)).text,
+        None
+    );
+    // Trailing spaces go, spaces inside stay, `@` ends the text.
+    assert_eq!(
+        addressed_safety(&addressed_safety_bits("A  B  ", 6))
+            .text
+            .as_deref(),
+        Some("A  B")
+    );
+    assert_eq!(
+        addressed_safety(&addressed_safety_bits("AB@CD", 5))
+            .text
+            .as_deref(),
+        Some("AB")
+    );
+    // 156 characters is the most the layout has; what is sent beyond is not read.
+    let full: String = "ABCDEFGH".repeat(20)[..156].to_string();
+    assert_eq!(
+        addressed_safety(&addressed_safety_bits(&full, 156))
+            .text
+            .as_deref(),
+        Some(full.as_str())
+    );
+    let longer = format!("{full}XYZ");
+    assert_eq!(
+        addressed_safety(&addressed_safety_bits(&longer, 159))
+            .text
+            .as_deref(),
+        Some(full.as_str())
+    );
+}
+
+#[test]
+fn addressed_safety_length() {
+    let full = addressed_safety_bits("", 0);
+    assert_eq!(full.len(), 72);
+    for len in 38..72 {
+        let cut = full.slice(0, len).expect("a cut of the message");
+        assert_eq!(
+            decode(&cut),
+            Err(AisError::TooShort {
+                message_type: 12,
+                bits: len
+            }),
+            "{len}"
+        );
+    }
+}
+
+#[test]
+fn safety_broadcast_text() {
+    let s = safety(&safety_bits(366_123_456, "GALE WARNING", 12));
+    assert_eq!(
+        s.header,
+        Header {
+            message_type: 14,
+            repeat: 0,
+            mmsi: mmsi(366_123_456)
+        }
+    );
+    assert_eq!(s.text.as_deref(), Some("GALE WARNING"));
+    assert_eq!(safety(&safety_bits(1, "", 0)).text, None);
+    assert_eq!(safety(&safety_bits(1, "   ", 3)).text, None);
+    assert_eq!(
+        safety(&safety_bits(1, "A B   ", 6)).text.as_deref(),
+        Some("A B")
+    );
+    assert_eq!(
+        safety(&safety_bits(1, "AB@CD", 5)).text.as_deref(),
+        Some("AB")
+    );
+    // 161 characters is the most the layout has.
+    let full: String = "ABCDEFGH".repeat(21)[..161].to_string();
+    assert_eq!(
+        safety(&safety_bits(1, &full, 161)).text.as_deref(),
+        Some(full.as_str())
+    );
+    let longer = format!("{full}XYZ");
+    assert_eq!(
+        safety(&safety_bits(1, &longer, 164)).text.as_deref(),
+        Some(full.as_str())
+    );
+}
+
+#[test]
+fn safety_broadcast_length() {
+    let full = safety_bits(1, "", 0);
+    assert_eq!(full.len(), 40);
+    for len in 38..40 {
+        let cut = full.slice(0, len).expect("a cut of the message");
+        assert_eq!(
+            decode(&cut),
+            Err(AisError::TooShort {
+                message_type: 14,
+                bits: len
+            }),
+            "{len}"
+        );
+    }
+}
+
+#[test]
+fn sart_state_needs_the_texts_and_an_ais_sart_mmsi() {
+    let state = |mmsi: u64, text: &str| safety(&safety_bits(mmsi, text, text.len())).sart_state();
+    assert_eq!(state(970_010_001, "SART ACTIVE"), Some(SartState::Active));
+    assert_eq!(state(970_999_999, "SART TEST"), Some(SartState::Test));
+    // The text of a ship that is not an AIS-SART is not an AIS-SART.
+    assert_eq!(state(366_123_456, "SART ACTIVE"), None);
+    assert_eq!(state(972_123_456, "SART ACTIVE"), None);
+    assert_eq!(state(974_123_456, "SART TEST"), None);
+    assert_eq!(state(0, "SART ACTIVE"), None);
+    // Any other text, however close.
+    assert_eq!(state(970_010_001, "SART ACTIV"), None);
+    assert_eq!(state(970_010_001, "SART ACTIVE NOW"), None);
+    assert_eq!(state(970_010_001, "sart active"), None);
+    assert_eq!(state(970_010_001, "ACTIVE"), None);
+    assert_eq!(state(970_010_001, "SART  TEST"), None);
+    assert_eq!(state(970_010_001, ""), None);
+    // Trailing spaces and padding are not part of the text.
+    assert_eq!(state(970_010_001, "SART TEST  "), Some(SartState::Test));
+}
+
+// --- criterion 11: DGNSS ------------------------------------------------------------------------
+
+fn dgnss_bits(lon: i64, lat: i64, data: &[bool]) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 17, 0, 3_669_702);
+    w.u(0, 2).i(lon, 18).i(lat, 17).u(0, 5);
+    assert_eq!(w.len(), 80);
+    w.0.extend_from_slice(data);
+    w.bits()
+}
+
+fn dgnss(bits: &Bits) -> DgnssBroadcast {
+    match decoded(bits) {
+        AisMessage::DgnssBroadcast(d) => d,
+        other => panic!("expected a DGNSS broadcast, got {other:?}"),
+    }
+}
+
+#[test]
+fn dgnss_broadcast_every_field() {
+    let data: Vec<bool> = (0..136).map(|i| i % 7 < 3).collect();
+    let d = dgnss(&dgnss_bits(raw(-122.5, 600.0), raw(47.25, 600.0), &data));
+    assert_eq!(
+        d.header,
+        Header {
+            message_type: 17,
+            repeat: 0,
+            mmsi: mmsi(3_669_702)
+        }
+    );
+    let (lon, lat) = lon_lat(d.position).expect("position");
+    assert!(near(lon, -122.5, 1e-3) && near(lat, 47.25, 1e-3));
+    assert_eq!(d.data, Bits::from_bits(data));
+}
+
+#[test]
+fn dgnss_service_unavailable_has_no_position_and_no_data() {
+    let d = dgnss(&dgnss_bits(181 * 600, 91 * 600, &[]));
+    assert_eq!(d.position, None);
+    assert_eq!(d.data, Bits::default());
+    // The sentinels are 108 600 and 54 600 in the field's unit.
+    assert_eq!(181 * 600, 108_600);
+    assert_eq!(91 * 600, 54_600);
+    // One missing coordinate is no position.
+    assert_eq!(dgnss(&dgnss_bits(181 * 600, 0, &[])).position, None);
+    assert_eq!(dgnss(&dgnss_bits(0, 91 * 600, &[])).position, None);
+}
+
+#[test]
+fn dgnss_limits() {
+    // 736 bits of data is the most; beyond it is ignored.
+    let data: Vec<bool> = (0..736).map(|i| i % 3 == 0).collect();
+    assert_eq!(
+        dgnss(&dgnss_bits(0, 0, &data)).data,
+        Bits::from_bits(data.iter().copied())
+    );
+    let mut longer = data.clone();
+    longer.extend([true; 24]);
+    assert_eq!(
+        dgnss(&dgnss_bits(0, 0, &longer)).data,
+        Bits::from_bits(data)
+    );
+    // Position at its limits.
+    let d = dgnss(&dgnss_bits(-180 * 600, -90 * 600, &[]));
+    assert_eq!(lon_lat(d.position), Some((-180.0, -90.0)));
+    assert_eq!(
+        decode(&dgnss_bits(180 * 600 + 1, 0, &[])),
+        Err(AisError::OutOfRange(AisField::Longitude))
+    );
+    assert_eq!(
+        decode(&dgnss_bits(0, 90 * 600 + 1, &[])),
+        Err(AisError::OutOfRange(AisField::Latitude))
+    );
+}
+
+#[test]
+fn dgnss_length() {
+    let full = dgnss_bits(0, 0, &[]);
+    for len in 38..80 {
+        let cut = full.slice(0, len).expect("a cut of the message");
+        assert_eq!(
+            decode(&cut),
+            Err(AisError::TooShort {
+                message_type: 17,
+                bits: len
+            }),
+            "{len}"
+        );
+    }
+}
+
+// --- criterion 13: no panics --------------------------------------------------------------------
+
+#[test]
+fn every_new_type_at_every_length_decodes_or_errs() {
+    for message_type in [6u64, 8, 9, 10, 11, 12, 14, 17] {
+        for len in 0..=1100usize {
+            let mut w = W::default();
+            w.u(message_type, 6);
+            while w.len() < len {
+                let at = w.len() as u64;
+                w.u(at.wrapping_mul(2_654_435_761) >> 7 & 1, 1);
+            }
+            let bits = w.bits().slice(0, len).expect("a prefix");
+            let _ = decode(&bits);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    #[test]
+    fn slice_never_panics(
+        body in prop::collection::vec(any::<bool>(), 0..300),
+        start in 0usize..400,
+        len in 0usize..400,
+    ) {
+        let bits = Bits::from_bits(body.clone());
+        let slice = bits.slice(start, len);
+        prop_assert_eq!(slice.is_some(), start + len <= body.len());
+        if let Some(slice) = slice {
+            prop_assert_eq!(slice, Bits::from_bits(body[start..start + len].iter().copied()));
+        }
+    }
 }
