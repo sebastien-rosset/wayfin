@@ -182,17 +182,22 @@ fn unpaced<R: Read>(input: R) -> LogReader<R> {
     LogReader::new(input, Timeline::new(DEFAULT_GAP), Speed::Unpaced)
 }
 
-/// Reads `reader` to its end, and fails the test instead of hanging when it does not end.
-fn read_to_end_in_time<R: Read + Send + 'static>(mut reader: LogReader<R>) -> Vec<u8> {
+/// Reads `reader` to its end, and fails the test instead of hanging when it does not end. Gives what it
+/// read and the reader.
+fn read_all_in_time<R: Read + Send + 'static>(mut reader: LogReader<R>) -> (Vec<u8>, LogReader<R>) {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut out = Vec::new();
-        let result = reader.read_to_end(&mut out).map(|_| out);
+        let result = reader.read_to_end(&mut out).map(|_| (out, reader));
         let _ = tx.send(result);
     });
     rx.recv_timeout(Duration::from_secs(2))
         .expect("the reader did not end")
         .unwrap()
+}
+
+fn read_to_end_in_time<R: Read + Send + 'static>(reader: LogReader<R>) -> Vec<u8> {
+    read_all_in_time(reader).0
 }
 
 /// Everything a reader gives, an unpaced log read to its end.
@@ -351,15 +356,35 @@ fn a_line_is_placed_from_its_first_1024_bytes_however_it_is_read() {
     data.push(0xFF);
     data.extend_from_slice(b"\r\n");
     for chunk in [100usize, 1, 5000] {
-        let mut reader = unpaced(Chunky {
+        let reader = unpaced(Chunky {
             data: data.clone(),
             at: 0,
             chunk,
             interrupt: false,
         });
-        let mut out = Vec::new();
-        reader.read_to_end(&mut out).unwrap();
+        let (out, reader) = read_all_in_time(reader);
         assert_eq!(out.len(), data.len(), "{chunk}");
         assert_eq!(reader.timeline.stats().timed, 1, "{chunk}");
     }
+}
+
+#[test]
+fn a_read_error_that_is_not_an_interruption_is_given_not_retried() {
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(unpaced(Broken).read(&mut [0u8; 16]));
+    });
+    let result = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("the reader retried an error that is not an interruption");
+    assert_eq!(
+        result.unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
 }
