@@ -1,0 +1,70 @@
+//! SPEC-0028 criterion 15: the typed decoders never panic, and every angle and number they return is
+//! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
+//! (see ADR-0023).
+//!
+//! The first byte picks one of the nine PGNs, or an arbitrary number from the next two bytes; the rest is
+//! the payload.
+
+#![no_main]
+
+use core::f64::consts::PI;
+
+use ingest::n2k::typed::{typed, Typed};
+use libfuzzer_sys::fuzz_target;
+
+const PGNS: [u32; 9] = [129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306];
+
+fuzz_target!(|data: &[u8]| {
+    let [pick, a, b, payload @ ..] = data else {
+        return;
+    };
+    let pgn = match PGNS.get(usize::from(*pick)) {
+        Some(pgn) => *pgn,
+        None => u32::from(*a) | (u32::from(*b) << 8),
+    };
+    let Some(value) = typed(pgn, payload) else {
+        return;
+    };
+    let check = |radians: Option<f64>, low: f64, high: f64| {
+        if let Some(r) = radians {
+            assert!(r.is_finite() && r >= low && r <= high);
+        }
+    };
+    let finite = |n: Option<f64>| assert!(n.is_none_or(f64::is_finite));
+    match value {
+        Typed::PositionRapid(v) => {
+            if let Some(p) = v.position {
+                assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
+            }
+        }
+        Typed::CogSog(v) => {
+            check(v.course.map(|a| a.radians()), 0.0, 2.0 * PI);
+            finite(v.speed);
+        }
+        Typed::Heading(v) => {
+            check(v.heading.map(|a| a.radians()), 0.0, 2.0 * PI);
+            check(v.deviation.map(|a| a.radians()), -PI, PI);
+            check(v.variation.map(|a| a.radians()), -PI, PI);
+        }
+        Typed::RateOfTurn(v) => finite(v.rate),
+        Typed::Attitude(v) => {
+            check(v.yaw.map(|a| a.radians()), -PI, PI);
+            check(v.pitch.map(|a| a.radians()), -PI, PI);
+            check(v.roll.map(|a| a.radians()), -PI, PI);
+        }
+        Typed::MagneticVariation(v) => check(v.variation.map(|a| a.radians()), -PI, PI),
+        Typed::Speed(v) => {
+            finite(v.through_water);
+            finite(v.over_ground);
+        }
+        Typed::WaterDepth(v) => {
+            finite(v.depth);
+            finite(v.offset);
+            finite(v.range);
+        }
+        Typed::Wind(v) => {
+            finite(v.speed);
+            check(v.angle.map(|a| a.radians()), 0.0, 2.0 * PI);
+        }
+    }
+});
