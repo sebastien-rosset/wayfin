@@ -1,9 +1,10 @@
-//! The store's values as lines of text (SPEC-0051, criterion 12).
+//! The store's values as lines of text (SPEC-0051, criterion 12) and its AIS targets.
 
 use std::io::{self, Write};
 
 use ingest::mapping::ROWS;
 use navcore::store::{Freshness, Key, Monotonic, Snapshot, SourceHealth, Value};
+use navcore::targets::{BeaconState, DistressBeacon, Kind};
 
 /// One line for each path of the mapping that has a value: the selected one, or else the newest,
 /// marked as not live.
@@ -57,6 +58,102 @@ pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -
         )?;
     }
     out.flush()
+}
+
+/// One line for each AIS target (SPEC-0066): what it is, where it is and how it moves. Not everything
+/// known is live: `last known` says that the position is not the present one, and `stale` that the
+/// motion has aged.
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -> io::Result<()> {
+    for target in snapshot.targets() {
+        write!(
+            out,
+            "target {:09} {}",
+            target.mmsi(),
+            kind_name(target.kind())
+        )?;
+        if target.is_own() {
+            write!(out, " (own vessel)")?;
+        }
+        if let Some(name) = target.name().and_then(|name| name.value.as_deref()) {
+            write!(out, " {name}")?;
+        }
+        if let Some(state) = target.beacon() {
+            write!(out, " {}", beacon_name(state.value))?;
+        }
+        let motion = target.motion(now);
+        let current = motion.as_ref().and_then(|motion| {
+            let position = motion.group.value.position?;
+            Some((position, &motion.group.source, motion.group.received))
+        });
+        let last = target
+            .last_position()
+            .map(|last| (last.value.position, &last.source, last.received));
+        match current.or(last) {
+            Some((position, source, received)) => {
+                write!(
+                    out,
+                    " position {:.6} {:.6} deg",
+                    position.latitude_degrees(),
+                    position.longitude_degrees()
+                )?;
+                if let Some(motion) = &motion {
+                    if let Some(speed) = motion.group.value.speed {
+                        write!(out, " speed {speed:.4} m/s")?;
+                    }
+                    if let Some(course) = motion.group.value.course {
+                        write!(out, " course {:.4} rad", course.radians())?;
+                    }
+                }
+                write!(
+                    out,
+                    " from {} age {:.1} s",
+                    source.as_str(),
+                    now.since(received).as_secs_f64()
+                )?;
+                if current.is_none() {
+                    write!(out, " last known")?;
+                }
+                if motion.is_some_and(|motion| motion.freshness == Freshness::Stale) {
+                    write!(out, " stale")?;
+                }
+            }
+            None => write!(
+                out,
+                " no position, heard {:.1} s ago",
+                now.since(target.last_heard()).as_secs_f64()
+            )?,
+        }
+        writeln!(out)?;
+    }
+    out.flush()
+}
+
+fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::ClassA => "class A",
+        Kind::ClassB => "class B",
+        Kind::BaseStation => "base station",
+        Kind::Aircraft => "aircraft",
+        Kind::AidToNavigation => "aid to navigation",
+        Kind::Distress(DistressBeacon::Sart) => "SART",
+        Kind::Distress(DistressBeacon::ManOverboard) => "man overboard",
+        Kind::Distress(DistressBeacon::Epirb) => "EPIRB",
+        Kind::Unknown => "unknown",
+    }
+}
+
+fn beacon_name(state: BeaconState) -> &'static str {
+    match state {
+        BeaconState::Active => "ACTIVE",
+        BeaconState::Test => "test",
+        BeaconState::Off => "off",
+        BeaconState::Cancelled => "cancelled",
+        BeaconState::Unknown => "state unknown",
+    }
 }
 
 /// The SI unit of a path of the mapping; empty for a count or a ratio without one.

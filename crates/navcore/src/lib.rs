@@ -4,3 +4,4 @@
 //! Readers get immutable snapshots; nothing here may block the render thread.
 
 pub mod store;
+pub mod targets;

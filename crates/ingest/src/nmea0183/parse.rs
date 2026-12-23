@@ -2538,7 +2538,7 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
 // read or what is out of range. None clamps.
 
 /// Metres per second in one knot.
-pub(super) const KNOT: f64 = 1852.0 / 3600.0;
+pub(crate) const KNOT: f64 = 1852.0 / 3600.0;
 /// Knots in one kilometre per hour, for the VTG consistency check.
 const KNOTS_PER_KMH: f64 = 1.0 / 1.852;
 /// Metres in one foot.
