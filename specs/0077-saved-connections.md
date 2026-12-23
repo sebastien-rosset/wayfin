@@ -84,7 +84,7 @@ files are not read. A directory that cannot be listed leaves every connection as
   over, and with none the value is shown as not live. Its received course and what it said the own MMSI is are
   forgotten. AIS targets it heard stay and age as usual. Nothing read before the change is applied after it.
 
-**At start.** The engine is started with `--data-dir PATH`; without it, it says how to use it and stops.
+**At start.** The data directory is `--data-dir PATH`, else the platform's (SPEC-0076).
 Disabled connections are not opened. With no connection it runs and waits for one. A connection that cannot be opened, a server's port in use included, is retried and the others work. The
 engine exits after a log ends only when every enabled connection is a log that has ended.
 
@@ -176,7 +176,6 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 ## Out of scope
 
 - Changing and saving connections through `engine-api`, and writing the files: #275.
-- The default data directory of each platform: #277.
 - Earlier versions of a document: #281.
 - Finding serial ports, UDP multicast, the sender's address, Android USB and Bluetooth: #210.
 - Outputs and relaying on a connection: #150, #206.

@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use ingest::nmea0183::checksum;
@@ -56,10 +56,32 @@ fn replaying(name: &str, log: &std::path::Path) -> Vec<String> {
     with(name, &[("trip", log_document(log))])
 }
 
+/// The status of a child that ends within `limit`; one that does not is killed, and the test fails.
+fn wait_within(child: &mut Child, limit: Duration) -> ExitStatus {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait().expect("wait") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the binary did not exit within {limit:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Runs the binary to its end, or kills it after `limit`; gives the status, stdout and stderr.
 fn run(arguments: &[String], limit: Duration) -> (ExitStatus, String, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
-        .args(arguments)
+    let mut command = Command::new(env!("CARGO_BIN_EXE_engine"));
+    command.args(arguments);
+    finish(&mut command, limit)
+}
+
+/// Runs a prepared engine as `run` does, so that one that never ends fails the test.
+fn finish(command: &mut Command, limit: Duration) -> (ExitStatus, String, String) {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -74,18 +96,7 @@ fn run(arguments: &[String], limit: Duration) -> (ExitStatus, String, String) {
     };
     let out = drain(Box::new(child.stdout.take().expect("stdout")));
     let err = drain(Box::new(child.stderr.take().expect("stderr")));
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("wait") {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("the binary did not exit within {limit:?}");
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let status = wait_within(&mut child, limit);
     (
         status,
         out.join().expect("stdout"),
@@ -263,9 +274,15 @@ fn a_closed_output_ends_the_binary_without_a_panic() {
         .spawn()
         .expect("the binary starts");
     drop(child.stdout.take());
-    let output = child.wait_with_output().expect("wait");
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{errors}");
+    let status = wait_within(&mut child, Duration::from_secs(10));
+    let mut errors = String::new();
+    child
+        .stderr
+        .take()
+        .expect("stderr")
+        .read_to_string(&mut errors)
+        .expect("read stderr");
+    assert!(status.success(), "{errors}");
     assert!(!errors.contains("panicked"), "{errors}");
     let _ = std::fs::remove_file(log);
 }
@@ -275,20 +292,75 @@ fn a_closed_output_ends_the_binary_without_a_panic() {
 fn an_argument_that_is_not_text_is_refused_without_a_panic() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
-    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
-        .arg(OsStr::from_bytes(b"a=log:\xff"))
-        .output()
-        .expect("the binary runs");
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{errors}");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_engine"));
+    command.arg(OsStr::from_bytes(b"a=log:\xff"));
+    let (status, _, errors) = finish(&mut command, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1), "{errors}");
     assert!(errors.contains("a=log:"), "{errors}");
 }
 
+/// The name of the default data directory: the repository's.
+fn directory_name() -> &'static str {
+    let url = env!("CARGO_PKG_REPOSITORY");
+    url.rsplit('/').next().expect("a name")
+}
+
+// SPEC-0076, criterion 10.
+#[cfg(target_os = "linux")]
 #[test]
-fn no_argument_says_how_to_use_it_and_fails() {
-    let (status, output, errors) = run(&[], Duration::from_secs(10));
-    assert_eq!(status.code(), Some(1));
-    assert!(errors.contains("usage"), "{errors}");
+fn without_data_dir_the_directory_of_the_user_is_read() {
+    let base = data("default-read", &[]).join("share");
+    let connections = base.join(directory_name()).join("connections");
+    std::fs::create_dir_all(&connections).expect("directory");
+    let log = temp_log("default-read", &timed(1_700_000_000, RMC));
+    let document = format!("schema = 1\n{}\n", log_document(&log));
+    std::fs::write(connections.join("trip.toml"), document).expect("document");
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_engine"));
+    command.env("XDG_DATA_HOME", &base);
+    let (status, output, errors) = finish(&mut command, Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    assert!(
+        errors.contains(&base.join(directory_name()).display().to_string()),
+        "{errors}"
+    );
+    assert!(output.contains("navigation.position"), "{output}");
+}
+
+// SPEC-0076, criterion 10.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_default_directory_that_is_not_there_is_made() {
+    let home = data("default-made", &[]);
+    let expected = home.join(".local/share").join(directory_name());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .env_remove("XDG_DATA_HOME")
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary starts");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !expected.is_dir() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let running = child.try_wait().expect("wait").is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(expected.is_dir(), "{}", expected.display());
+    assert!(running, "with no connection it waits for one");
+}
+
+// SPEC-0076, criterion 10.
+#[cfg(target_os = "linux")]
+#[test]
+fn with_no_directory_to_use_data_dir_is_asked_for() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_engine"));
+    command.env_clear();
+    let (status, output, errors) = finish(&mut command, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1), "{errors}");
+    assert!(errors.contains("--data-dir"), "{errors}");
     assert!(output.is_empty(), "{output}");
 }
 
