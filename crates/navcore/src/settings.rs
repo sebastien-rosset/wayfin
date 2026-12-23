@@ -27,3 +27,6 @@ pub fn mmsi(text: &str) -> Option<u32> {
     let number = text.parse().ok()?;
     (number != 0 && DistressBeacon::of(number).is_none()).then_some(number)
 }
+
+#[cfg(test)]
+mod tests;

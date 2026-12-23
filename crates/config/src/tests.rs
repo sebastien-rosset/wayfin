@@ -236,3 +236,27 @@ fn file_text() {
     assert_eq!(found.problems, ["a.list: not a single value"]);
     assert!(parse_section("a", "count = ").is_err());
 }
+
+/// Each half of a key is checked, a whole number is held to a number's limits, and control
+/// characters are escaped in the schema.
+#[test]
+fn edges() {
+    for key in ["a.B", "A.b"] {
+        assert!(
+            Registry::new([definition(key, Kind::Bool, None)]).is_err(),
+            "{key}"
+        );
+    }
+    let settings = registry()
+        .resolve(saved(&[("b.depth", Value::Integer(101))]), [])
+        .unwrap();
+    assert_eq!(
+        settings.get("b.depth"),
+        Some((&Value::Number(2.0), Layer::Default))
+    );
+    assert_eq!(settings.problems.len(), 1);
+    let mut broken = definition("a.flag", Kind::Bool, None);
+    broken.description = "two\nlines";
+    let schema = Registry::new([broken]).unwrap().schema();
+    assert!(schema.contains("two\\u000alines"), "{schema}");
+}
