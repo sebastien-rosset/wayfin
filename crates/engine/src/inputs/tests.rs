@@ -778,3 +778,113 @@ fn a_change_of_the_link_opens_anew_and_a_change_of_order_or_name_does_not() {
             .collect();
     }));
 }
+
+// --- SPEC-0085: the course and the AIS of an NMEA 2000 gateway --------------------------------------
+
+const ACTISENSE: Option<ingest::n2k::stream::GatewayFormat> =
+    Some(ingest::n2k::stream::GatewayFormat::ActisenseAscii);
+
+/// An Actisense ASCII line for `pgn` from address 0x23, with each field set to a raw number.
+fn n2k(pgn: u32, len: usize, codes: &[(&str, u64)]) -> Vec<u8> {
+    let definition = &ingest::n2k::pgn::definitions(pgn)[0];
+    let mut data = vec![0u8; len];
+    for (id, code) in codes {
+        let f = definition
+            .fields
+            .iter()
+            .find(|f| f.id == *id)
+            .unwrap_or_else(|| panic!("no field {id}"));
+        for bit in 0..usize::from(f.bit_length) {
+            if (code >> bit) & 1 == 1 {
+                let at = usize::from(f.bit_offset) + bit;
+                data[at / 8] |= 1 << (at % 8);
+            }
+        }
+    }
+    let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
+    format!("A173321.107 23FF3 {pgn:05X} {hex}").into_bytes()
+}
+
+fn off_track() -> Vec<u8> {
+    n2k(129_283, 8, &[("xte", 10_000)])
+}
+
+fn shown_course(p: &Pipeline, millis: u64) -> Option<String> {
+    let snapshot = p.cell().load();
+    let course = snapshot.received_course(ms(millis))?;
+    Some(course.sender.as_str().to_owned())
+}
+
+// Criterion 5.
+#[test]
+fn the_order_of_the_connections_picks_the_course_of_either_network() {
+    for (names, formats, first, second) in [
+        (
+            ["bus", "gps"],
+            [ACTISENSE, None],
+            "nmea2000:bus:35",
+            "nmea0183:gps:GP",
+        ),
+        (
+            ["gps", "bus"],
+            [None, ACTISENSE],
+            "nmea0183:gps:GP",
+            "nmea2000:bus:35",
+        ),
+    ] {
+        let mut p = gateways(&names, &formats);
+        let bus = u16::from(formats[1].is_some());
+        // The least preferred one is heard first.
+        for connection in [1, 0] {
+            let bytes = if connection == bus {
+                off_track()
+            } else {
+                rmb("MARK")
+            };
+            line(&mut p, connection, 0, bytes);
+        }
+        p.tick(ms(100));
+        assert_eq!(shown_course(&p, 100).as_deref(), Some(first));
+        p.prefer(&[1, 0]);
+        p.tick(ms(200));
+        assert_eq!(shown_course(&p, 200).as_deref(), Some(second));
+    }
+}
+
+#[test]
+fn a_gateway_that_the_engine_sends_a_course_to_gives_none() {
+    let mut p = gateways(&["bus"], &[ACTISENSE]);
+    line(&mut p, 0, 0, off_track());
+    p.tick(ms(5));
+    assert_eq!(shown_course(&p, 5).as_deref(), Some("nmea2000:bus:35"));
+    p.set_sends_course(0, true);
+    line(&mut p, 0, 10, off_track());
+    p.tick(ms(100));
+    assert_eq!(shown_course(&p, 100), None);
+}
+
+#[test]
+fn an_address_claim_takes_the_course_of_the_old_name_out() {
+    let claim = b"A173321.107 23FF6 0EE00 01006022008C50C0".to_vec();
+    let mut p = gateways(&["bus"], &[ACTISENSE]);
+    line(&mut p, 0, 1000, off_track());
+    p.tick(ms(1000));
+    assert_eq!(shown_course(&p, 1000).as_deref(), Some("nmea2000:bus:35"));
+    line(&mut p, 0, 1500, claim);
+    p.tick(ms(1500));
+    assert_eq!(shown_course(&p, 1500), None);
+}
+
+// The place of a gateway among the connections also holds for its AIS targets (SPEC-0072).
+#[test]
+fn a_gateway_listed_first_keeps_a_ship_from_a_later_connection() {
+    let report = n2k(129_038, 28, &[("userId", SHIP as u64)]);
+    let mut p = gateways(&["bus", "feed"], &[ACTISENSE, None]);
+    line(&mut p, 0, 0, report);
+    ship_at(&mut p, 1, 1000, 54.0);
+    p.tick(ms(1000));
+    let snapshot = p.cell().load();
+    let target = snapshot.target(211_000_001).expect("the ship");
+    let motion = target.motion(ms(1000)).expect("a motion");
+    assert_eq!(motion.group.source.as_str(), "nmea2000:bus:35:129038");
+}

@@ -476,11 +476,15 @@ impl CourseWriter {
         }
     }
 
-    /// Drops the senders whose names start like these (SPEC-0077).
+    /// Drops the senders whose names, or the names of whose messages, start like these (SPEC-0077,
+    /// SPEC-0081). The name of a device's sender has nothing after the device, so its messages say
+    /// which one it is: `…:3:` is not the start of anything of device 35.
     pub(crate) fn withdraw(&mut self, prefixes: &[String]) {
         let before = self.entries.len();
-        self.entries
-            .retain(|entry| !named(&entry.shared.id, prefixes));
+        self.entries.retain(|entry| {
+            let sender = &entry.shared;
+            !named(&sender.id, prefixes) && !sender.held.iter().any(|h| named(&h.source, prefixes))
+        });
         if self.entries.len() != before {
             self.published = None;
         }
