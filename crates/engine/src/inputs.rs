@@ -1,7 +1,7 @@
 //! Connections to the data store (SPEC-0051): the threads of `transport`, the lines they read, and the
-//! store they fill.
+//! store they fill. Connections come, change and go while it runs (SPEC-0077).
 
-pub mod settings;
+pub mod documents;
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
-use ingest::mapping::{Origin, store_config_with};
+use ingest::mapping::{Origin, source_prefixes, store_config_with};
 use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
@@ -19,11 +19,11 @@ use navcore::store::{Monotonic, SnapshotCell, Store};
 use transport::file::LogFile;
 use transport::serial::Serial;
 use transport::tcp::Tcp;
-use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, TcpServer};
+use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpServer};
 use transport::udp::Udp;
 use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, spawn};
 
-use settings::{Baud, Connection, Kind};
+use documents::{Baud, Connection, Kind, preference};
 
 /// The longest the loop waits before it ticks the store.
 pub const TICK: Duration = Duration::from_millis(50);
@@ -73,18 +73,49 @@ impl Reader {
     }
 }
 
-/// The part of the loop with no I/O: events in, a ticked store out. Connection ids are the positions
-/// in the list of names, and the order of the names is their order of preference.
+/// One connection of a [`Pipeline`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Source {
+    /// What its sources are called by.
+    pub name: String,
+    /// The gateway whose lines it carries; `None` for NMEA 0183.
+    pub format: Option<GatewayFormat>,
+    /// How late its data is known to be (SPEC-0074).
+    pub late: Duration,
+    /// What its transducers measure (SPEC-0075).
+    pub transducers: Vec<Assignment>,
+}
+
+/// A connection with what reads its lines.
+#[derive(Debug)]
+struct Slot {
+    source: Source,
+    reader: Reader,
+}
+
+impl Slot {
+    fn new(source: Source) -> Self {
+        let origin = Origin::new(&source.name);
+        let reader = match source.format {
+            Some(format) => Reader::Gateway(Gateway::new(origin, format)),
+            None => Reader::Sentences(Sentences::with_assigned(origin, source.transducers.clone())),
+        };
+        Self { source, reader }
+    }
+}
+
+/// The part of the loop with no I/O: events in, a ticked store out. A connection id is a place in the
+/// pipeline; [`Pipeline::prefer`] says the order of preference, which is at first that of the ids.
 #[derive(Debug)]
 pub struct Pipeline {
     store: Store,
-    readers: Vec<Reader>,
+    slots: Vec<Option<Slot>>,
     statuses: Vec<Status>,
+    /// The ids, the preferred one first.
+    order: Vec<usize>,
     source_changes: u64,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
-    /// How late each connection is (SPEC-0074).
-    late: Vec<Duration>,
 }
 
 impl Pipeline {
@@ -96,43 +127,100 @@ impl Pipeline {
     /// A pipeline whose connections carry these gateway formats, in the order of the names; a
     /// connection with none, or past the end of the list, is NMEA 0183.
     pub fn with_formats(names: &[String], formats: &[Option<GatewayFormat>]) -> Self {
-        Self::build(names, formats, &[])
+        Self::build(names.iter().enumerate().map(|(index, name)| Source {
+            name: name.clone(),
+            format: formats.get(index).copied().flatten(),
+            ..Source::default()
+        }))
     }
 
-    /// The pipeline of connections with these names, formats and assigned transducers, each list in
-    /// the order of the names; a connection past the end of a list has none.
-    fn build(
-        names: &[String],
-        formats: &[Option<GatewayFormat>],
-        transducers: &[Vec<Assignment>],
-    ) -> Self {
-        let origins: Vec<Origin> = names.iter().map(|name| Origin::new(name)).collect();
+    /// A pipeline whose NMEA 0183 connections have these assigned transducers (SPEC-0075), in the
+    /// order of the names.
+    pub fn with_transducers(names: &[String], transducers: &[Vec<Assignment>]) -> Self {
+        Self::build(names.iter().enumerate().map(|(index, name)| Source {
+            name: name.clone(),
+            transducers: transducers.get(index).cloned().unwrap_or_default(),
+            ..Source::default()
+        }))
+    }
+
+    fn build(sources: impl Iterator<Item = Source>) -> Self {
+        let slots: Vec<Option<Slot>> = sources.map(|source| Some(Slot::new(source))).collect();
+        let order: Vec<usize> = (0..slots.len()).collect();
         Self {
-            store: Store::new(store_config_with(&origins, &transducers.concat())),
-            statuses: vec![Status::default(); origins.len()],
-            late: vec![Duration::ZERO; origins.len()],
-            readers: origins
-                .into_iter()
-                .enumerate()
-                .map(
-                    |(index, origin)| match formats.get(index).copied().flatten() {
-                        Some(format) => Reader::Gateway(Gateway::new(origin, format)),
-                        None => Reader::Sentences(Sentences::with_assigned(
-                            origin,
-                            transducers.get(index).cloned().unwrap_or_default(),
-                        )),
-                    },
-                )
-                .collect(),
+            store: Store::new(config_of(&slots, &order)),
+            statuses: vec![Status::default(); slots.len()],
+            slots,
+            order,
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
     }
 
-    /// A pipeline whose NMEA 0183 connections have these assigned transducers (SPEC-0075), in the order of
-    /// the names.
-    pub fn with_transducers(names: &[String], transducers: &[Vec<Assignment>]) -> Self {
-        Self::build(names, &[], transducers)
+    /// Adds a connection as the least preferred one. `None` when there is no id left.
+    pub fn add(&mut self, source: &Source) -> Option<ConnectionId> {
+        self.add_avoiding(source, &BTreeSet::new())
+    }
+
+    /// [`Pipeline::add`], with ids that may not be given yet: events of their last connection may
+    /// still be on the way.
+    fn add_avoiding(&mut self, source: &Source, avoid: &BTreeSet<usize>) -> Option<ConnectionId> {
+        let index = (0..).find(|index| {
+            !avoid.contains(index) && self.slots.get(*index).is_none_or(Option::is_none)
+        })?;
+        let id = ConnectionId::try_from(index).ok()?;
+        if index >= self.slots.len() {
+            self.slots.resize_with(index + 1, || None);
+            self.statuses.resize(index + 1, Status::default());
+        }
+        if let Some(slot) = self.slots.get_mut(index) {
+            *slot = Some(Slot::new(source.clone()));
+        }
+        self.order.push(index);
+        self.arrange();
+        Some(id)
+    }
+
+    /// Takes a connection away: its values are no longer live, what it said of the own vessel is
+    /// forgotten, and nothing more is taken from it.
+    pub fn remove(&mut self, connection: ConnectionId) {
+        let index = usize::from(connection);
+        let Some(slot) = self.slots.get_mut(index).and_then(Option::take) else {
+            return;
+        };
+        let origin = Origin::new(&slot.source.name);
+        self.store.withdraw(&source_prefixes(&origin));
+        if let Some(status) = self.statuses.get_mut(index) {
+            *status = Status::default();
+        }
+        self.order.retain(|&other| other != index);
+        self.sends_course.remove(&index);
+        self.arrange();
+    }
+
+    /// Says the order of preference; connections that are not named come after, as they were.
+    pub fn prefer(&mut self, connections: &[ConnectionId]) {
+        let mut order: Vec<usize> = connections
+            .iter()
+            .map(|&id| usize::from(id))
+            .filter(|index| self.order.contains(index))
+            .collect();
+        let rest: Vec<usize> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|index| !order.contains(index))
+            .collect();
+        order.extend(rest);
+        if order != self.order {
+            self.order = order;
+            self.arrange();
+        }
+    }
+
+    /// Gives the store the settings of the connections there are now.
+    fn arrange(&mut self) {
+        self.store.reconfigure(config_of(&self.slots, &self.order));
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).
@@ -147,7 +235,10 @@ impl Pipeline {
         let index = usize::from(connection);
         if sends {
             self.sends_course.insert(index);
-            self.store.forget_courses(index);
+            // The store knows a connection by its place in the order of preference.
+            if let Some(place) = self.order.iter().position(|&other| other == index) {
+                self.store.forget_courses(place);
+            }
         } else {
             self.sends_course.remove(&index);
         }
@@ -155,8 +246,8 @@ impl Pipeline {
 
     /// Says how late the data of a connection is known to be (SPEC-0074).
     pub fn set_late(&mut self, connection: ConnectionId, by: Duration) {
-        if let Some(late) = self.late.get_mut(usize::from(connection)) {
-            *late = by;
+        if let Some(Some(slot)) = self.slots.get_mut(usize::from(connection)) {
+            slot.source.late = by;
         }
     }
 
@@ -171,7 +262,11 @@ impl Pipeline {
             Event::State {
                 connection, state, ..
             } => {
-                if let Some(status) = self.statuses.get_mut(usize::from(*connection)) {
+                let index = usize::from(*connection);
+                if self.slots.get(index).is_none_or(Option::is_none) {
+                    return;
+                }
+                if let Some(status) = self.statuses.get_mut(index) {
                     status.state = Some(*state);
                     match *state {
                         State::Disconnected(reason) => status.down = Some(reason),
@@ -184,8 +279,8 @@ impl Pipeline {
     }
 
     fn line(&mut self, index: usize, at: Monotonic, bytes: &[u8]) {
-        let (Some(reader), Some(status)) =
-            (self.readers.get_mut(index), self.statuses.get_mut(index))
+        let (Some(Some(slot)), Some(status)) =
+            (self.slots.get_mut(index), self.statuses.get_mut(index))
         else {
             return;
         };
@@ -193,7 +288,8 @@ impl Pipeline {
         let read = Duration::from_nanos(at.as_nanos());
         // What the line says is as old as the connection is late. `None`: from before the engine
         // started, which the store has no time for.
-        let late = self.late.get(index).copied().unwrap_or_default();
+        let late = slot.source.late;
+        let reader = &mut slot.reader;
         let stamp = read.checked_sub(late).map(monotonic);
         match reader.receive(read, bytes) {
             Ok(Received::Values(entries)) => {
@@ -234,8 +330,12 @@ impl Pipeline {
 
     /// Ticks the store and takes its events.
     pub fn tick(&mut self, now: Monotonic) {
-        for (reader, status) in self.readers.iter_mut().zip(&mut self.statuses) {
-            if let Reader::Sentences(sentences) = reader {
+        for (slot, status) in self.slots.iter_mut().zip(&mut self.statuses) {
+            if let Some(Slot {
+                reader: Reader::Sentences(sentences),
+                ..
+            }) = slot
+            {
                 sentences.expire(Duration::from_nanos(now.as_nanos()));
                 status.incomplete = sentences.incomplete();
             }
@@ -278,117 +378,236 @@ fn monotonic(since_origin: Duration) -> Monotonic {
     Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
 }
 
-/// Why the inputs could not start.
+/// The settings of the store for these connections, in this order of preference.
+fn config_of(slots: &[Option<Slot>], order: &[usize]) -> navcore::store::Config {
+    let sources: Vec<&Source> = order
+        .iter()
+        .filter_map(|&index| Some(&slots.get(index)?.as_ref()?.source))
+        .collect();
+    let origins: Vec<Origin> = sources.iter().map(|s| Origin::new(&s.name)).collect();
+    let assigned: Vec<Assignment> = sources
+        .iter()
+        .flat_map(|s| s.transducers.iter().cloned())
+        .collect();
+    store_config_with(&origins, &assigned)
+}
+
+/// A connection that is open.
 #[derive(Debug)]
-pub struct StartError(pub String);
+struct Running {
+    connection: Connection,
+    /// One id, or one for each place of a server.
+    ids: Vec<ConnectionId>,
+    // Dropped in this order: the threads stop, then the server closes.
+    handles: Vec<Handle>,
+    server: Option<TcpServer>,
+}
+
+/// Whether a change from one to the other needs the connection to be opened anew.
+fn same_link(a: &Connection, b: &Connection) -> bool {
+    (&a.kind, a.format, a.late, &a.transducers) == (&b.kind, b.format, b.late, &b.transducers)
+}
 
 /// Running connections and the pipeline they feed.
 #[derive(Debug)]
 pub struct Inputs {
     pipeline: Pipeline,
-    names: Vec<String>,
+    running: Vec<Running>,
+    /// Connections that were told to stop and may still send.
+    retiring: Vec<(Vec<ConnectionId>, Vec<Handle>)>,
+    /// Whether a connection that should be open could not be opened.
+    unopened: bool,
     /// The paths that the user gave to transducers.
     paths: Vec<String>,
-    // Dropped in this order: the connections stop, then the servers close, then the channel.
-    handles: Vec<Handle>,
-    _servers: Vec<TcpServer>,
+    sender: SyncSender<Event>,
     events: Receiver<Event>,
     origin: Instant,
     finished: bool,
 }
 
 impl Inputs {
-    /// Starts every connection, or none.
-    pub fn start(connections: &[Connection]) -> Result<Self, StartError> {
-        let names: Vec<String> = connections.iter().flat_map(Connection::names).collect();
+    /// Inputs with these connections. What cannot be opened is left for the next [`Inputs::apply`],
+    /// which says why.
+    pub fn start(connections: &[Connection]) -> Self {
         let (sender, events) = mpsc::sync_channel(QUEUE);
-        let origin = Instant::now();
-        let mut starter = Starter {
+        let mut inputs = Self {
+            pipeline: Pipeline::new(&[]),
+            running: Vec::new(),
+            retiring: Vec::new(),
+            unopened: false,
+            paths: Vec::new(),
             sender,
-            origin,
-            handles: Vec::new(),
+            events,
+            origin: Instant::now(),
+            finished: false,
         };
-        let mut servers = Vec::new();
-        let formats: Vec<Option<GatewayFormat>> = connections
-            .iter()
-            .flat_map(|c| c.names().into_iter().map(|_| c.format))
+        inputs.apply(connections);
+        inputs
+    }
+
+    /// Makes these the connections: opens the new ones, closes the ones that are gone, opens anew the
+    /// ones whose link changed, and takes the new order of preference. Others are not touched. Says
+    /// which could not be opened, each as `id: why`; they are tried again at the next call.
+    pub fn apply(&mut self, connections: &[Connection]) -> Vec<String> {
+        let wanted: Vec<&Connection> = connections.iter().filter(|c| c.enabled).collect();
+        for mut running in std::mem::take(&mut self.running) {
+            let kept = wanted
+                .iter()
+                .find(|c| c.id == running.connection.id && same_link(c, &running.connection));
+            match kept {
+                Some(connection) => {
+                    running.connection = (*connection).clone();
+                    self.running.push(running);
+                }
+                None => self.close(running),
+            }
+        }
+        let mut problems = Vec::new();
+        for connection in &wanted {
+            if self
+                .running
+                .iter()
+                .any(|r| r.connection.id == connection.id)
+            {
+                continue;
+            }
+            match self.open(connection) {
+                Ok(running) => self.running.push(running),
+                Err(why) => problems.push(format!("{}: {why}", connection.id)),
+            }
+        }
+        self.unopened = !problems.is_empty();
+        let open: Vec<Connection> = self.running.iter().map(|r| r.connection.clone()).collect();
+        let order: Vec<ConnectionId> = preference(&open)
+            .into_iter()
+            .filter_map(|c| self.running.iter().find(|r| r.connection.id == c.id))
+            .flat_map(|r| r.ids.iter().copied())
             .collect();
-        for connection in connections {
-            let framed = |config: Config| match connection.format {
-                Some(_) => config.with_framing(Framing::Text),
-                None => config,
+        self.pipeline.prefer(&order);
+        self.finished &= self.ended();
+        problems
+    }
+
+    fn close(&mut self, running: Running) {
+        for handle in &running.handles {
+            handle.signal_stop();
+        }
+        for &id in &running.ids {
+            self.pipeline.remove(id);
+        }
+        // Closed at once, so that the port is free for a server that takes its place.
+        drop(running.server);
+        self.retiring.push((running.ids, running.handles));
+    }
+
+    fn open(&mut self, connection: &Connection) -> Result<Running, String> {
+        let server = match &connection.kind {
+            Kind::Listen(port, allowlist) => {
+                // IPv6 only when an entry needs it: a system without it can still have a server.
+                let address = if allowlist.has_ipv6() {
+                    IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+                } else {
+                    IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+                };
+                let server = TcpServer::bind(ServerConfig {
+                    address: Some(address),
+                    port: *port,
+                    allowlist: allowlist.clone(),
+                    limit: DEFAULT_LIMIT,
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                Some(server)
+            }
+            _ => None,
+        };
+        let busy: BTreeSet<usize> = self
+            .retiring
+            .iter()
+            .flat_map(|(ids, _)| ids.iter().map(|&id| usize::from(id)))
+            .collect();
+        let mut running = Running {
+            connection: connection.clone(),
+            ids: Vec::new(),
+            handles: Vec::new(),
+            server,
+        };
+        let mut places = running.server.as_ref().map(TcpServer::places);
+        let mut places = places.take().into_iter().flatten();
+        for name in connection.names() {
+            let source = Source {
+                name,
+                format: connection.format,
+                late: connection.late,
+                transducers: connection.transducers.clone(),
             };
-            let failed = |why: String| StartError(format!("{}: {why}", connection.name));
-            match &connection.kind {
-                Kind::Tcp(address) => {
-                    starter.spawn(Tcp::new(address.as_str()), framed(Config::tcp()))
-                }
-                Kind::Udp(address) => {
-                    starter.spawn(Udp::new(address.as_str()), framed(Config::udp()))
-                }
-                Kind::Serial(path, baud) => {
-                    let mode = match *baud {
-                        Baud::Fixed(speed) => BaudMode::Fixed(speed),
-                        Baud::Auto => BaudMode::Auto { hint: None },
-                    };
-                    starter.spawn(Serial::new(path.as_str()), framed(Config::serial(mode)))
-                }
-                Kind::Log(path) => starter.spawn(
-                    LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
-                    framed(Config::log()),
-                ),
-                Kind::Listen(port, allowlist) => {
-                    // IPv6 only when an entry needs it: a system without it can still have a server.
-                    let address = if allowlist.has_ipv6() {
-                        IpAddr::V6(Ipv6Addr::UNSPECIFIED)
-                    } else {
-                        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-                    };
-                    let server = TcpServer::bind(ServerConfig {
-                        address: Some(address),
-                        port: *port,
-                        allowlist: allowlist.clone(),
-                        limit: DEFAULT_LIMIT,
-                    })
-                    .map_err(|error| failed(format!("{error:?}")))?;
-                    let started = server
-                        .places()
-                        .into_iter()
-                        .try_for_each(|place| starter.spawn(place, framed(Config::tcp())));
-                    servers.push(server);
-                    started
+            let started = self
+                .pipeline
+                .add_avoiding(&source, &busy)
+                .ok_or_else(|| "too many connections".to_owned())
+                .and_then(|id| {
+                    running.ids.push(id);
+                    self.spawn(id, connection, places.next())
+                });
+            match started {
+                Ok(handle) => running.handles.push(handle),
+                Err(why) => {
+                    self.close(running);
+                    return Err(why);
                 }
             }
-            .map_err(failed)?;
         }
-        let transducers: Vec<Vec<Assignment>> = connections
-            .iter()
-            .flat_map(|c| c.names().into_iter().map(|_| c.transducers.clone()))
-            .collect();
-        let mut paths: Vec<String> = transducers
-            .iter()
-            .flatten()
-            .map(|a| a.path().to_owned())
-            .collect();
-        paths.sort_unstable();
-        paths.dedup();
-        let mut pipeline = Pipeline::build(&names, &formats, &transducers);
-        let delays = connections
-            .iter()
-            .flat_map(|c| c.names().into_iter().map(|_| c.late));
-        for (id, late) in (0..).zip(delays) {
-            pipeline.set_late(id, late);
+        let paths = connection.transducers.iter().map(|a| a.path().to_owned());
+        self.paths.extend(paths);
+        self.paths.sort_unstable();
+        self.paths.dedup();
+        Ok(running)
+    }
+
+    /// Starts the thread of one connection, or of one place of a server.
+    fn spawn(
+        &self,
+        id: ConnectionId,
+        connection: &Connection,
+        place: Option<ServerEndpoint>,
+    ) -> Result<Handle, String> {
+        let framed = |config: Config| match connection.format {
+            Some(_) => config.with_framing(Framing::Text),
+            None => config,
+        };
+        match &connection.kind {
+            Kind::Tcp(address) => {
+                self.thread(id, Tcp::new(address.as_str()), framed(Config::tcp()))
+            }
+            Kind::Udp(address) => {
+                self.thread(id, Udp::new(address.as_str()), framed(Config::udp()))
+            }
+            Kind::Serial(path, baud) => {
+                let mode = match *baud {
+                    Baud::Fixed(speed) => BaudMode::Fixed(speed),
+                    Baud::Auto => BaudMode::Auto { hint: None },
+                };
+                self.thread(id, Serial::new(path.as_str()), framed(Config::serial(mode)))
+            }
+            Kind::Log(path) => self.thread(
+                id,
+                LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
+                framed(Config::log()),
+            ),
+            Kind::Listen(..) => {
+                let place = place.ok_or("the server has no place left")?;
+                self.thread(id, place, framed(Config::tcp()))
+            }
         }
-        Ok(Self {
-            pipeline,
-            names,
-            paths,
-            handles: starter.handles,
-            _servers: servers,
-            events,
-            origin,
-            finished: false,
-        })
+    }
+
+    fn thread<E: Endpoint>(
+        &self,
+        id: ConnectionId,
+        endpoint: E,
+        config: Config,
+    ) -> Result<Handle, String> {
+        spawn(id, endpoint, config, self.origin, self.sender.clone())
+            .map_err(|error| error.to_string())
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).
@@ -396,10 +615,25 @@ impl Inputs {
         self.pipeline.set_own_mmsi(mmsi);
     }
 
+    /// Whether there is nothing left to wait for: every connection is a log, and each has ended.
+    fn ended(&self) -> bool {
+        !self.unopened
+            && !self.running.is_empty()
+            && self.running.iter().all(|running| {
+                matches!(running.connection.kind, Kind::Log(_))
+                    && running.handles.iter().all(Handle::is_finished)
+            })
+    }
+
     /// Takes the events that arrive within [`TICK`] and ticks the store.
     pub fn run_once(&mut self) {
         // Looked at before the channel: what an ended thread sent is there by now.
-        let ended = self.handles.iter().all(Handle::is_finished);
+        let ended = self.ended();
+        let stopped: Vec<bool> = self
+            .retiring
+            .iter()
+            .map(|(_, handles)| handles.iter().all(Handle::is_finished))
+            .collect();
         let mut idle = false;
         match self.events.recv_timeout(TICK) {
             Ok(event) => {
@@ -410,12 +644,15 @@ impl Inputs {
                 }
             }
             Err(RecvTimeoutError::Timeout) => idle = true,
-            // Every thread has ended, so there is nothing to wait on.
+            // Not while this holds a sender.
             Err(RecvTimeoutError::Disconnected) => {
                 std::thread::sleep(TICK);
                 idle = true;
             }
         }
+        // Their events are gone from the queue, so their ids are free.
+        let mut stopped = stopped.into_iter();
+        self.retiring.retain(|_| !stopped.next().unwrap_or(false));
         let now = self.now();
         self.pipeline.tick(now);
         self.finished = ended && idle;
@@ -431,31 +668,54 @@ impl Inputs {
         &self.pipeline
     }
 
-    /// The names, with one for each place of a server.
-    pub fn names(&self) -> &[String] {
-        &self.names
+    /// The open connections, each place of a server by itself, in order of id.
+    pub fn connections(&self) -> Vec<(ConnectionId, String)> {
+        let mut open: Vec<(ConnectionId, String)> = self
+            .running
+            .iter()
+            .flat_map(|r| r.ids.iter().copied().zip(r.connection.names()))
+            .collect();
+        open.sort_unstable();
+        open
     }
 
-    /// The paths that the user gave to transducers (SPEC-0075), each once.
+    /// The names of the open connections, in the order of [`Inputs::connections`].
+    pub fn names(&self) -> Vec<String> {
+        self.connections()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect()
+    }
+
+    /// The paths that the user gave to transducers (SPEC-0075), each once; those of a connection
+    /// that is gone stay, as their last values do.
     pub fn assigned_paths(&self) -> &[String] {
         &self.paths
     }
 
+    fn handle(&self, connection: usize) -> Option<&Handle> {
+        self.running.iter().find_map(|running| {
+            let place = running
+                .ids
+                .iter()
+                .position(|&id| usize::from(id) == connection)?;
+            running.handles.get(place)
+        })
+    }
+
     /// Lines dropped on a connection because the engine was slow.
-    pub fn dropped(&self, index: usize) -> u64 {
-        self.handles
-            .get(index)
+    pub fn dropped(&self, connection: usize) -> u64 {
+        self.handle(connection)
             .map_or(0, |handle| handle.stats().dropped)
     }
 
     /// Lines of a connection whose sentence was longer than the standard allows (SPEC-0029).
-    pub fn over_standard(&self, index: usize) -> u64 {
-        self.handles
-            .get(index)
+    pub fn over_standard(&self, connection: usize) -> u64 {
+        self.handle(connection)
             .map_or(0, |handle| handle.stats().framer.over_standard)
     }
 
-    /// Every connection has ended (only logs end) and its events have been taken.
+    /// Every connection is a log that has ended, and its events have been taken.
     pub fn is_finished(&self) -> bool {
         self.finished
     }
@@ -464,27 +724,11 @@ impl Inputs {
 impl Drop for Inputs {
     /// Tells every connection to stop before any is waited for, so that the waits do not add up.
     fn drop(&mut self) {
-        for handle in &self.handles {
+        let running = self.running.iter().flat_map(|r| &r.handles);
+        let retiring = self.retiring.iter().flat_map(|(_, handles)| handles);
+        for handle in running.chain(retiring) {
             handle.signal_stop();
         }
-    }
-}
-
-/// Starts the connection threads, each with the next id.
-struct Starter {
-    sender: SyncSender<Event>,
-    origin: Instant,
-    handles: Vec<Handle>,
-}
-
-impl Starter {
-    fn spawn<E: Endpoint>(&mut self, endpoint: E, config: Config) -> Result<(), String> {
-        let id = ConnectionId::try_from(self.handles.len())
-            .map_err(|_| "too many connections".to_owned())?;
-        let handle = spawn(id, endpoint, config, self.origin, self.sender.clone())
-            .map_err(|error| error.to_string())?;
-        self.handles.push(handle);
-        Ok(())
     }
 }
 

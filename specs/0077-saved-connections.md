@@ -70,7 +70,8 @@ No input makes the engine panic (fuzz target).
 
 **Reading while running.** The engine reads the directory once a second and applies a file when two readings a
 second apart are the same, so a file half written by an editor is not taken. A new file adds a connection, a
-changed one changes it, a removed one removes it. Nothing is written.
+changed one changes it, a removed one removes it. The first reading, at start, is applied at once. Hidden
+files are not read. A directory that cannot be listed leaves every connection as it is. Nothing is written.
 
 **What a change does.**
 
@@ -118,8 +119,8 @@ applied.
 ## Design
 
 No UI. A core crate change in `config`: documents, a choice type and lists of tables, and the schema of a
-document. `ingest` declares the fields of a connection; `engine::inputs` reads the directory, compares it
-with what runs, and starts and stops connections. `navcore::store` takes a new order of preference and
+document. `engine::inputs`, which opens the connections, declares their fields, reads the directory, compares
+it with what runs, and starts and stops connections. `navcore::store` takes a new order of preference and
 withdraws the sources of a connection while keeping their last readings. Applying a new set of connections is
 one function, which #275 will call when a head asks for a change.
 
@@ -165,7 +166,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1, 2 | `engine::inputs::documents::tests`, `crates/config/fuzz/fuzz_targets/connection_file.rs` | unit, property, fuzz |
+| 1, 2 | `config::document::tests`, `engine::inputs::documents::tests`, `crates/engine/fuzz/fuzz_targets/connection_file.rs` | unit, property, fuzz |
 | 3 | `engine::config::tests` | unit |
 | 4, 7, 8 | `engine::inputs::tests`, `navcore::store::tests` | unit, manual clock |
 | 6, 10 | `engine::inputs::documents::tests` | unit, manual clock |

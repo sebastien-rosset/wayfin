@@ -754,6 +754,13 @@ impl Target {
     }
 }
 
+/// Whether the name of a source starts like one of these.
+pub(crate) fn named(source: &SourceId, prefixes: &[String]) -> bool {
+    prefixes
+        .iter()
+        .any(|prefix| source.as_str().starts_with(prefix.as_str()))
+}
+
 // --- The writer's side --------------------------------------------------------------------------
 
 /// What a connection's transponder last said the own MMSI is.
@@ -903,6 +910,36 @@ impl Targets {
     pub(crate) fn set_own(&mut self, mmsi: Option<u32>) {
         self.set_own = mmsi;
         self.mark_own();
+    }
+
+    /// Forgets what the sources whose names start like these said the own MMSI is, and lets any
+    /// receiver move what they moved (SPEC-0077). What they heard stays.
+    pub(crate) fn withdraw(&mut self, prefixes: &[String]) {
+        self.own.retain(|own| !named(&own.source, prefixes));
+        self.mark_own();
+        for target in self.held.values_mut() {
+            let theirs = target
+                .motion
+                .as_ref()
+                .is_some_and(|motion| named(&motion.source, prefixes));
+            if theirs {
+                Arc::make_mut(target).motion_rank = usize::MAX;
+            }
+        }
+    }
+
+    /// Takes the places of the connections anew (SPEC-0077).
+    pub(crate) fn rerank(&mut self, rank: impl Fn(&SourceId) -> usize) {
+        for own in &mut self.own {
+            own.rank = rank(&own.source);
+        }
+        for target in self.held.values_mut() {
+            if let Some(new) = target.motion.as_ref().map(|motion| rank(&motion.source))
+                && new != target.motion_rank
+            {
+                Arc::make_mut(target).motion_rank = new;
+            }
+        }
     }
 
     /// Marks the targets that have an own MMSI, and no other.

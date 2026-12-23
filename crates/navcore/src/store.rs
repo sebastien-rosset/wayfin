@@ -21,7 +21,7 @@ use std::time::Duration;
 use geodesy::Position;
 
 use crate::received_course::{CourseWriter, Courses, ReceivedCourse, Statement};
-use crate::targets::{Target, TargetReport, Targets, find};
+use crate::targets::{Target, TargetReport, Targets, find, named};
 
 pub use cell::SnapshotCell;
 pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
@@ -586,6 +586,8 @@ pub enum ChangeReason {
     /// The key follows another ([`Config::with_following`]), and this tick moved that one to another
     /// device, to none or from none. It is the reason whatever else happened to the key in that tick.
     Followed,
+    /// The order of preference was changed (SPEC-0077).
+    Reconfigured,
 }
 
 /// The selected source of a key changed (ADR-0013: failover raises a caution; the alert manager
@@ -654,6 +656,8 @@ struct Entry {
     priority: Vec<SourcePattern>,
     failback: Duration,
     role: Role,
+    /// The order of preference of its sources changed since it was last looked at.
+    reordered: bool,
 }
 
 impl Entry {
@@ -665,6 +669,13 @@ impl Entry {
         }
         let id = &self.shared.sources.get(index)?.id;
         self.priority.iter().position(|listed| listed.matches(id))
+    }
+
+    /// Its sources, the preferred one first; those that are never selected last.
+    fn order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.shared.sources.len()).collect();
+        order.sort_by_key(|&index| self.rank(index).unwrap_or(usize::MAX));
+        order
     }
 
     /// Whether a source can be selected at `now`; `device` is the only one allowed, if any.
@@ -816,6 +827,69 @@ impl Store {
         self.courses.forget(connection);
     }
 
+    /// Takes new settings while running (SPEC-0077). Every value stays; a new order of preference is
+    /// followed at the next tick, without waiting for the failback time.
+    pub fn reconfigure(&mut self, config: Config) {
+        let leaders: BTreeSet<&Key> = config.following.values().collect();
+        self.leaders = leaders
+            .into_iter()
+            .map(|key| Leader {
+                key: key.clone(),
+                device: None,
+                moved: false,
+            })
+            .collect();
+        self.config = config;
+        for (key, entry) in &mut self.entries {
+            let before = entry.order();
+            let path_config = self.config.paths.get(key);
+            let timeout = path_config.map_or(self.config.default_timeout, |c| c.timeout);
+            if entry.shared.timeout != timeout {
+                Arc::make_mut(&mut entry.shared).timeout = timeout;
+            }
+            entry.priority = path_config.map_or_else(Vec::new, |c| c.priority.clone());
+            entry.failback = path_config
+                .and_then(|c| c.failback)
+                .unwrap_or(self.config.default_failback);
+            entry.role = role(&self.config, &self.leaders, key);
+            for (track, source) in entry.tracks.iter_mut().zip(&entry.shared.sources) {
+                track.device = self.config.device(&source.id);
+            }
+            entry.reordered |= entry.order() != before;
+        }
+        // Where the leaders are now, so that the next tick does not take them for moved.
+        for leader in &mut self.leaders {
+            let entry = self.entries.get(&leader.key);
+            leader.device = entry.and_then(Entry::selected_device).cloned();
+        }
+        let config = &self.config;
+        self.targets.rerank(|source| config.device_rank(source));
+        self.courses.rerank(|source| config.device_rank(source));
+        self.dirty = true;
+    }
+
+    /// Withdraws the sources whose names start like these, as a connection that is gone does
+    /// (SPEC-0077): at the next tick they have no valid data, their last readings stay, and they start
+    /// over when they speak again. What they said the own MMSI and their course are is forgotten.
+    pub fn withdraw(&mut self, prefixes: &[String]) {
+        for entry in self.entries.values_mut() {
+            if !entry.shared.sources.iter().any(|s| named(&s.id, prefixes)) {
+                continue;
+            }
+            let path = Arc::make_mut(&mut entry.shared);
+            for (source, track) in path.sources.iter_mut().zip(&mut entry.tracks) {
+                if named(&source.id, prefixes) {
+                    source.health = SourceHealth::NoValidData;
+                    source.last_arrival = Monotonic::ZERO;
+                    track.usable_since = None;
+                }
+            }
+        }
+        self.targets.withdraw(prefixes);
+        self.courses.withdraw(prefixes);
+        self.dirty = true;
+    }
+
     /// Applies one report that arrived at `at`. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].
@@ -826,12 +900,6 @@ impl Store {
         }
         let entry = self.entries.entry(key.clone()).or_insert_with(|| {
             let path_config = self.config.paths.get(key);
-            let place = |key: &Key| self.leaders.iter().position(|leader| leader.key == *key);
-            let role = match self.config.following.get(key).and_then(place) {
-                Some(leader) => Role::Follower(leader),
-                None if place(key).is_some() => Role::Leader,
-                None => Role::Alone,
-            };
             Entry {
                 shared: Arc::new(PathState {
                     timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
@@ -844,7 +912,8 @@ impl Store {
                 failback: path_config
                     .and_then(|c| c.failback)
                     .unwrap_or(self.config.default_failback),
-                role,
+                role: role(&self.config, &self.leaders, key),
+                reordered: false,
             }
         });
         let position = entry
@@ -974,6 +1043,16 @@ impl Store {
     }
 }
 
+/// Whether a key follows or is followed.
+fn role(config: &Config, leaders: &[Leader], key: &Key) -> Role {
+    let place = |key: &Key| leaders.iter().position(|leader| leader.key == *key);
+    match config.following.get(key).and_then(place) {
+        Some(leader) => Role::Follower(leader),
+        None if place(key).is_some() => Role::Leader,
+        None => Role::Alone,
+    }
+}
+
 /// Whether a source's last report is a value that is fresh at `now`.
 fn source_usable(path: &PathState, index: usize, now: Monotonic) -> bool {
     path.sources.get(index).is_some_and(|source| {
@@ -1040,6 +1119,7 @@ fn select(entry: &mut Entry, now: Monotonic, device: Option<&Device>) -> Option<
         .min()
         .map(|(_, index)| index);
     let current = entry.shared.selected;
+    let reordered = std::mem::take(&mut entry.reordered);
     match (current, best) {
         (None, Some(best)) => Some(Change {
             to: Some(best),
@@ -1052,6 +1132,10 @@ fn select(entry: &mut Entry, now: Monotonic, device: Option<&Device>) -> Option<
             };
             Some(Change { to: best, reason })
         }
+        (Some(current), Some(best)) if best != current && reordered => Some(Change {
+            to: Some(best),
+            reason: ChangeReason::Reconfigured,
+        }),
         (Some(current), Some(best)) if best != current => {
             let steady = entry
                 .tracks
