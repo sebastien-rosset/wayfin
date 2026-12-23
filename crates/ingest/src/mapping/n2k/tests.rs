@@ -788,6 +788,44 @@ fn what_a_device_said_about_its_fix_moves_with_it() {
     assert!(voided(&mut m, 1, later));
 }
 
+// Criterion 5: whatever takes a name off an address, what was said there stays said.
+#[test]
+fn a_claim_that_takes_the_name_away_leaves_the_fix_not_live() {
+    let later = Monotonic::ZERO.plus(std::time::Duration::from_secs(1));
+    let mut short = claim(1, GPS_B);
+    short.data.truncate(4);
+    for taken in [
+        short,
+        claim(1, u64::MAX),
+        claim(254, GPS_A),
+        claim(1, GPS_B),
+    ] {
+        let mut m = mapper();
+        m.claim(&claim(1, GPS_A));
+        m.entries(&estimated_from(1), Monotonic::ZERO);
+        m.claim(&taken);
+        assert!(voided(&mut m, 1, later), "{taken:?}");
+    }
+}
+
+#[test]
+fn course_and_speed_are_voided_at_the_new_address_too() {
+    let mut p = Payload::new(129026);
+    p.raw("cogReference", 0).set("cog", 1.0).set("sog", 3.0);
+    let mut message = p.message();
+    message.source = 2;
+    let mut m = mapper();
+    m.claim(&claim(1, GPS_A));
+    m.entries(&estimated_from(1), Monotonic::ZERO);
+    m.claim(&claim(2, GPS_A));
+    let found = m.entries(&message, Monotonic::ZERO);
+    assert_eq!(found.len(), 2);
+    for entry in found {
+        assert_eq!(entry.report, Report::NoValidData);
+        assert!(entry.source.as_str().contains(&format!(":n{GPS_A:016x}:")));
+    }
+}
+
 // Criterion 6.
 #[test]
 fn ais_messages_are_attributed_to_the_device() {
