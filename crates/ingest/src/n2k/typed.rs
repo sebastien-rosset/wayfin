@@ -11,6 +11,7 @@ use super::pgn::{Decoded, Value, decode};
 
 mod ais;
 mod ais_extra;
+mod ais_other;
 mod ais_static;
 mod alerts;
 mod chargers;

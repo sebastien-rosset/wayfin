@@ -204,7 +204,7 @@ fn the_four_numbers_give_their_own_variants() {
 
 #[test]
 fn the_other_ais_numbers_are_not_typed_here() {
-    for pgn in [129795, 129797, 129798, 129802, 129813] {
+    for pgn in [129795, 129796, 129797, 129800, 129803] {
         assert!(typed(pgn, &[0; 40]).is_none(), "{pgn}");
     }
 }
@@ -299,7 +299,8 @@ fn a_utc_report_position_and_device_follow_the_rules_of_the_other_reports() {
     for raw in 0..=15u64 {
         let mut p = full_utc();
         code(&mut p, UTC, "gnssType", raw);
-        assert_eq!(utc_report(&p).epfd.is_some(), raw <= 8, "{raw}");
+        // SPEC-0080 criterion 4: 14 and 15 are the values the bus keeps for "no value".
+        assert_eq!(utc_report(&p).epfd.is_some(), raw <= 13, "{raw}");
     }
 }
 
