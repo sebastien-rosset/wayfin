@@ -674,6 +674,60 @@ pub struct Gst {
     pub altitude_deviation: Option<f64>,
 }
 
+/// Satellite fault detection (SPEC-0060): the errors to expect, and the satellite most likely at fault.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gbs {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time of the fix the errors belong to.
+    pub time: Option<UtcTime>,
+    /// Expected error in latitude, metres. Some receivers send it with a sign.
+    pub latitude_error: Option<f64>,
+    /// Expected error in longitude, metres.
+    pub longitude_error: Option<f64>,
+    /// Expected error in altitude, metres.
+    pub altitude_error: Option<f64>,
+    /// The satellite most likely to have failed; `None` when none is suspected.
+    pub satellite: Option<u16>,
+    /// Probability of missed detection for that satellite, as sent.
+    pub missed_detection: Option<f64>,
+    /// Estimated bias of that satellite, metres.
+    pub bias: Option<f64>,
+    /// Standard deviation of the bias, metres.
+    pub bias_deviation: Option<f64>,
+    /// The GNSS system ID of NMEA 4.10, as the number sent.
+    pub system_id: Option<u8>,
+    /// The signal ID of NMEA 4.10, as sent.
+    pub signal_id: Option<String>,
+}
+
+/// How the residuals of a GRS were computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrsMode {
+    /// They were used to compute the position of the matching GGA (`0`).
+    UsedInFix,
+    /// They were computed again after that position (`1`).
+    Recomputed,
+}
+
+/// Range residuals of the satellites of a fix (SPEC-0060).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Grs {
+    /// Who sent it.
+    pub talker: Talker,
+    /// UTC time of the fix the residuals belong to.
+    pub time: Option<UtcTime>,
+    /// How they were computed.
+    pub mode: Option<GrsMode>,
+    /// The residual of each satellite slot of the matching GSA, metres. An empty slot is `None`, so
+    /// that the others keep their place.
+    pub residuals: [Option<f64>; 12],
+    /// The GNSS system ID of NMEA 4.10, as the number sent.
+    pub system_id: Option<u8>,
+    /// The signal ID of NMEA 4.10, as sent.
+    pub signal_id: Option<String>,
+}
+
 /// What an OSD course or speed is referenced to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OsdReference {
@@ -1298,6 +1352,10 @@ pub enum Sentence {
     Dbs(Dbs),
     /// GSA.
     Gsa(Gsa),
+    /// GBS.
+    Gbs(Gbs),
+    /// GRS.
+    Grs(Grs),
     /// GST.
     Gst(Gst),
     /// OSD.
@@ -1398,6 +1456,8 @@ impl Sentence {
             Sentence::Dbk(_) => "DBK",
             Sentence::Dbs(_) => "DBS",
             Sentence::Gsa(_) => "GSA",
+            Sentence::Gbs(_) => "GBS",
+            Sentence::Grs(_) => "GRS",
             Sentence::Gst(_) => "GST",
             Sentence::Osd(_) => "OSD",
             Sentence::Apb(_) => "APB",
@@ -1469,6 +1529,8 @@ impl Sentence {
             Sentence::Dbk(x) => x.talker.as_str(),
             Sentence::Dbs(x) => x.talker.as_str(),
             Sentence::Gsa(x) => x.talker.as_str(),
+            Sentence::Gbs(x) => x.talker.as_str(),
+            Sentence::Grs(x) => x.talker.as_str(),
             Sentence::Gst(x) => x.talker.as_str(),
             Sentence::Osd(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
@@ -1681,6 +1743,12 @@ pub enum Field {
     Payload,
     /// Number of padding bits at the end of an AIS payload.
     FillBits,
+    /// Probability of missed detection (GBS).
+    Probability,
+    /// Bias of a satellite (GBS).
+    Bias,
+    /// Range residual (GRS).
+    Residual,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -2006,6 +2074,34 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 8,
         max_fields: 8,
         decode: decode_gst,
+    },
+    // SPEC-0060.
+    SupportedSentence {
+        sentence_type: "GBS",
+        absent_cases: &[
+            "time",
+            "latitude_error",
+            "longitude_error",
+            "altitude_error",
+            "satellite",
+            "missed_detection",
+            "bias",
+            "bias_deviation",
+            "system_id",
+            "signal_id",
+        ],
+        // Eight fields; the system and signal IDs came with NMEA 4.10.
+        min_fields: 8,
+        max_fields: 10,
+        decode: decode_gbs,
+    },
+    SupportedSentence {
+        sentence_type: "GRS",
+        absent_cases: &["time", "mode", "residual", "system_id", "signal_id"],
+        // Fourteen fields; the system and signal IDs came with NMEA 4.10.
+        min_fields: 14,
+        max_fields: 16,
+        decode: decode_grs,
     },
     SupportedSentence {
         sentence_type: "OSD",
@@ -3588,6 +3684,52 @@ fn decode_gst(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         latitude_deviation: non_negative(at(f, 5), Field::Deviation)?,
         longitude_deviation: non_negative(at(f, 6), Field::Deviation)?,
         altitude_deviation: non_negative(at(f, 7), Field::Deviation)?,
+    }))
+}
+
+/// GBS: time, the three expected errors, the suspected satellite, its probability of missed detection,
+/// bias and deviation, then (NMEA 4.10) the system and signal IDs, both or neither.
+fn decode_gbs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !matches!(f.len(), 8 | 10) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    Ok(Sentence::Gbs(Gbs {
+        talker,
+        time: time(at(f, 0))?,
+        latitude_error: number(at(f, 1), Field::Error)?,
+        longitude_error: number(at(f, 2), Field::Error)?,
+        altitude_error: number(at(f, 3), Field::Error)?,
+        satellite: satellite_id(at(f, 4))?,
+        missed_detection: non_negative(at(f, 5), Field::Probability)?,
+        bias: number(at(f, 6), Field::Bias)?,
+        bias_deviation: non_negative(at(f, 7), Field::Deviation)?,
+        system_id: small_integer(at(f, 8), Field::System)?,
+        signal_id: signal_id(at(f, 9))?,
+    }))
+}
+
+/// GRS: time, mode, twelve residuals, then (NMEA 4.10) the system and signal IDs, both or neither.
+fn decode_grs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !matches!(f.len(), 14 | 16) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    let mode = match at(f, 1) {
+        "" => None,
+        "0" => Some(GrsMode::UsedInFix),
+        "1" => Some(GrsMode::Recomputed),
+        _ => return Err(ParseError::InvalidIndicator(Field::Mode)),
+    };
+    let mut residuals = [None; 12];
+    for (slot, residual) in residuals.iter_mut().enumerate() {
+        *residual = number(at(f, 2 + slot), Field::Residual)?;
+    }
+    Ok(Sentence::Grs(Grs {
+        talker,
+        time: time(at(f, 0))?,
+        mode,
+        residuals,
+        system_id: small_integer(at(f, 14), Field::System)?,
+        signal_id: signal_id(at(f, 15))?,
     }))
 }
 

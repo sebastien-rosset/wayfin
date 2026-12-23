@@ -5,7 +5,7 @@
 //! connection loop of SPEC-0021 reads from it like from any other. Nothing is ever written to a peer.
 
 use std::io::{self, Read};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -65,6 +65,11 @@ impl Allowlist {
     /// Whether no entry is listed.
     pub fn is_empty(&self) -> bool {
         self.nets.is_empty()
+    }
+
+    /// Whether an entry is IPv6, so that the server has to listen on it.
+    pub fn has_ipv6(&self) -> bool {
+        self.nets.iter().any(|net| matches!(net, Net::V6 { .. }))
     }
 
     /// Whether `ip` is in an entry.
@@ -140,7 +145,8 @@ pub fn parse_allowlist(text: &str) -> Result<Allowlist, AllowlistError> {
 /// What a server is built from.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
-    /// The address to listen on; `None` is loopback (Decision 2).
+    /// The address to listen on; `None` is loopback (Decision 2). `::` is every interface, on IPv6
+    /// and on IPv4 (SPEC-0030, criterion 14).
     pub address: Option<IpAddr>,
     /// The port; 0 asks for a free one.
     pub port: u16,
@@ -220,23 +226,33 @@ impl TcpServer {
             return Err(ServerError::BadLimit(config.limit));
         }
         let address = config.address.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
-        let listener =
-            TcpListener::bind(SocketAddr::new(address, config.port)).map_err(ServerError::Bind)?;
-        listener.set_nonblocking(true).map_err(ServerError::Bind)?;
-        let local = listener.local_addr().map_err(ServerError::Bind)?;
+        let (listener, second) = listen(address, config.port).map_err(ServerError::Bind)?;
+        Self::serve(listener, second, config).map_err(ServerError::Bind)
+    }
+
+    /// Starts accepting on the socket, and on the second one if there is one.
+    fn serve(
+        listener: TcpListener,
+        second: Option<TcpListener>,
+        config: ServerConfig,
+    ) -> io::Result<Self> {
+        let local = listener.local_addr()?;
+        let listeners: Vec<TcpListener> = std::iter::once(listener).chain(second).collect();
+        for listener in &listeners {
+            listener.set_nonblocking(true)?;
+        }
         let shared = Arc::new(Shared::default());
         let (senders, receivers): (Vec<_>, Vec<_>) =
             (0..config.limit).map(|_| mpsc::channel()).unzip();
         let acceptor = Acceptor {
-            listener,
+            listeners,
             allowlist: config.allowlist,
             shared: Arc::clone(&shared),
             senders,
         };
         let thread = std::thread::Builder::new()
             .name("tcp-server".to_owned())
-            .spawn(move || acceptor.run())
-            .map_err(ServerError::Bind)?;
+            .spawn(move || acceptor.run())?;
         Ok(Self {
             local,
             shared,
@@ -277,6 +293,26 @@ impl TcpServer {
     pub fn stop(self) {}
 }
 
+/// The sockets that listen on `address`: one, or two where `::` does not take IPv4 peers.
+fn listen(address: IpAddr, port: u16) -> io::Result<(TcpListener, Option<TcpListener>)> {
+    if address != IpAddr::V6(Ipv6Addr::UNSPECIFIED) {
+        return Ok((TcpListener::bind((address, port))?, None));
+    }
+    // Whether `::` takes IPv4 peers too depends on the system (Linux and macOS do by default, Windows
+    // does not), and the standard library cannot ask. With IPv4 bound first, a second socket on `::`
+    // succeeds where it is IPv6 only and is refused where it would take the same peers.
+    let v4 = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))?;
+    let port = v4.local_addr()?.port();
+    match TcpListener::bind((address, port)) {
+        Ok(v6) => Ok((v6, Some(v4))),
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+            drop(v4);
+            Ok((TcpListener::bind((address, port))?, None))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 impl Drop for TcpServer {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
@@ -288,7 +324,7 @@ impl Drop for TcpServer {
 }
 
 struct Acceptor {
-    listener: TcpListener,
+    listeners: Vec<TcpListener>,
     allowlist: Allowlist,
     shared: Arc<Shared>,
     /// One for each place.
@@ -301,11 +337,17 @@ impl Acceptor {
             if self.shared.stop.load(Ordering::Relaxed) {
                 return;
             }
-            match self.listener.accept() {
-                Ok((stream, peer)) => self.admit(stream, peer),
-                // Nothing waiting, or a peer that left before it was accepted, or no file
-                // descriptor for now: look again shortly.
-                Err(_) => std::thread::sleep(ACCEPT_STEP),
+            let mut idle = true;
+            for listener in &self.listeners {
+                if let Ok((stream, peer)) = listener.accept() {
+                    self.admit(stream, peer);
+                    idle = false;
+                }
+            }
+            // Nothing waiting, or a peer that left before it was accepted, or no file descriptor for
+            // now: look again shortly.
+            if idle {
+                std::thread::sleep(ACCEPT_STEP);
             }
         }
     }
