@@ -511,7 +511,8 @@ pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
 /// its sources. All NMEA 0183 sources come before all NMEA 2000 ones; within each, by rank, then by
 /// connection in the order given (whoever the talker or the device is).
 ///
-/// Each connection is a device, and the paths about the fix follow the position (SPEC-0063).
+/// Each NMEA 0183 connection is a device, as is each address on an NMEA 2000 one (SPEC-0064), and the
+/// paths about the fix follow the position (SPEC-0063).
 ///
 /// A source on a connection that is not in `origins` is never selected. With no origins at all there
 /// is no order and there are no devices: only the timeouts are set, sources are taken in order of
@@ -558,6 +559,11 @@ pub fn store_config(origins: &[Origin]) -> Config {
     }
     let devices = origins.iter().map(|origin| source_prefix(origin).into());
     config = config.with_devices(devices.collect());
+    // A gateway connection carries many devices, told apart by their address.
+    let gateways = origins
+        .iter()
+        .map(|origin| n2k::source_prefix(origin).into());
+    config = config.with_addressed_devices(gateways.collect());
     for path in FOLLOW_THE_POSITION {
         // The list is valid (tested), so nothing is dropped here.
         if let (Ok(key), Ok(position)) = (Key::own(path), Key::own("navigation.position"))

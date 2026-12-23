@@ -1333,6 +1333,34 @@ fn the_device_of_a_source() {
     assert_eq!(follower(&[], "a", "a").as_deref(), Some("a"));
 }
 
+// SPEC-0064, criterion 7: on a connection with many devices, the address names the device.
+#[test]
+fn the_sources_of_one_address_are_one_device() {
+    let same = |leading: &str, other: &str| {
+        let config = Config::new()
+            .with_addressed_devices(vec!["n:".into(), "n:x:".into()])
+            .with_following(method(), position())
+            .expect("a leader that follows nothing");
+        let reports = [
+            (position(), leading, number(1.0)),
+            (method(), other, number(1.0)),
+        ];
+        follow(&mut Store::new(config), secs(0), &reports)
+            .1
+            .is_some()
+    };
+    assert!(same("n:35:129025", "n:35:129029"));
+    assert!(same("n:35.2:130312", "n:35:129029"));
+    assert!(!same("n:35:129025", "n:36:129029"));
+    assert!(!same("n:3:129025", "n:35:129029"));
+    // The longest start wins: the address comes after it.
+    assert!(same("n:x:35:1", "n:x:35:2"));
+    assert!(!same("n:x:35:1", "n:x:36:2"));
+    // A name with nothing after the address, and one that no start names.
+    assert!(same("n:35", "n:35:129029"));
+    assert!(!same("m:35:129025", "m:35:129029"));
+}
+
 // Criterion 9.
 #[test]
 fn invalid_following_is_an_error() {
