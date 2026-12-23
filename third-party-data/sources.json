@@ -141,6 +141,19 @@
         }
       ],
       "tree_sha256": "8643adde49ee0febbf9c74a9cdbe8658245c0734098127c07938e148076b629e"
+    },
+    {
+      "id": "gpsd-test-logs",
+      "dest": "third-party-data/gpsd/gpsd-logs",
+      "kind": "git",
+      "url": "https://gitlab.com/gpsd/gpsd.git",
+      "ref": "master",
+      "commit": "007bd8539af1e48d7b90c89e0e75a963bc0e7392",
+      "include": [
+        "COPYING",
+        "test/daemon/*.log"
+      ],
+      "tree_sha256": "e97ddbb90b0dcef8fa5e3ec707abba1b56c7c364c05bb0903d73ca4b75090943"
     }
   ]
 }
