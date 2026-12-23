@@ -517,7 +517,7 @@ pub enum ChangeReason {
     NoValidData,
     /// A better source had been usable without a break for the failback time.
     Failback,
-    /// A first selection, or a selection after there was none.
+    /// A first selection, or a selection after there was none, unless `Followed` applies.
     Selected,
     /// The key follows another ([`Config::with_following`]), and this tick moved that one to another
     /// device, to none or from none. It is the reason whatever else happened to the key in that tick.
@@ -561,20 +561,34 @@ struct Leader {
     moved: bool,
 }
 
+/// Whether a key follows or is followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// Neither.
+    Alone,
+    /// Other keys follow it.
+    Leader,
+    /// It follows the leader with this index in [`Store::leaders`].
+    Follower(usize),
+}
+
+/// What only the writer knows of a source.
+#[derive(Debug)]
+struct Track {
+    /// Since when it has been usable without a break.
+    usable_since: Option<Monotonic>,
+    device: Device,
+}
+
 /// The writer's own bookkeeping for a key: the shared state, and what only the writer needs.
 #[derive(Debug)]
 struct Entry {
     shared: Arc<PathState>,
-    /// Since when each source (by index) has been usable without a break.
-    usable_since: Vec<Option<Monotonic>>,
+    /// One for each source, by index.
+    tracks: Vec<Track>,
     priority: Vec<SourcePattern>,
     failback: Duration,
-    /// The device of each source, by index.
-    devices: Vec<Device>,
-    /// Whether other keys follow this one.
-    leads: bool,
-    /// The leader this key follows, by its index in [`Store::leaders`].
-    follows: Option<usize>,
+    role: Role,
 }
 
 impl Entry {
@@ -591,12 +605,16 @@ impl Entry {
     /// Whether a source can be selected at `now`; `device` is the only one allowed, if any.
     fn usable(&self, index: usize, now: Monotonic, device: Option<&Device>) -> bool {
         source_usable(&self.shared, index, now)
-            && device.is_none_or(|device| self.devices.get(index) == Some(device))
+            && device.is_none_or(|device| self.device(index) == Some(device))
+    }
+
+    fn device(&self, index: usize) -> Option<&Device> {
+        Some(&self.tracks.get(index)?.device)
     }
 
     /// The device of the selected source.
     fn selected_device(&self) -> Option<&Device> {
-        self.devices.get(self.shared.selected?)
+        self.device(self.shared.selected?)
     }
 }
 
@@ -671,7 +689,12 @@ impl Store {
         }
         let entry = self.entries.entry(key.clone()).or_insert_with(|| {
             let path_config = self.config.paths.get(key);
-            let leader = self.config.following.get(key);
+            let place = |key: &Key| self.leaders.iter().position(|leader| leader.key == *key);
+            let role = match self.config.following.get(key).and_then(place) {
+                Some(leader) => Role::Follower(leader),
+                None if place(key).is_some() => Role::Leader,
+                None => Role::Alone,
+            };
             Entry {
                 shared: Arc::new(PathState {
                     timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
@@ -679,15 +702,12 @@ impl Store {
                     sources: Vec::new(),
                     selected: None,
                 }),
-                usable_since: Vec::new(),
+                tracks: Vec::new(),
                 priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
                 failback: path_config
                     .and_then(|c| c.failback)
                     .unwrap_or(self.config.default_failback),
-                devices: Vec::new(),
-                leads: self.leaders.iter().any(|known| known.key == *key),
-                follows: leader
-                    .and_then(|key| self.leaders.iter().position(|known| known.key == *key)),
+                role,
             }
         });
         let position = entry
@@ -714,8 +734,10 @@ impl Store {
                 health: SourceHealth::Good,
                 last_arrival: at,
             });
-            entry.usable_since.push(None);
-            entry.devices.push(self.config.device(source));
+            entry.tracks.push(Track {
+                usable_since: None,
+                device: self.config.device(source),
+            });
             path.sources.len().saturating_sub(1)
         });
         let Some(state) = path.sources.get_mut(index) else {
@@ -724,8 +746,8 @@ impl Store {
         // A source that went quiet for longer than the timeout, or said it has no data, is no
         // longer "continuously usable", even if no tick saw the gap.
         let broken = at.since(state.last_arrival) > timeout || report == Report::NoValidData;
-        if broken && let Some(since) = entry.usable_since.get_mut(index) {
-            *since = None;
+        if broken && let Some(track) = entry.tracks.get_mut(index) {
+            track.usable_since = None;
         }
         state.last_arrival = at;
         match report {
@@ -760,18 +782,19 @@ impl Store {
             let Some(entry) = self.entries.get_mut(&leader.key) else {
                 continue;
             };
-            self.events.extend(update(&leader.key, entry, now, None));
+            update(&leader.key, entry, now, None, &mut self.events);
             if entry.selected_device() != leader.device.as_ref() {
                 leader.device = entry.selected_device().cloned();
                 leader.moved = true;
             }
         }
         for (key, entry) in &mut self.entries {
-            if entry.leads {
-                continue;
-            }
-            let leader = entry.follows.and_then(|index| self.leaders.get(index));
-            self.events.extend(update(key, entry, now, leader));
+            let leader = match entry.role {
+                Role::Leader => continue,
+                Role::Alone => None,
+                Role::Follower(index) => self.leaders.get(index),
+            };
+            update(key, entry, now, leader, &mut self.events);
         }
         self.dirty |= self.events.len() > before;
         self.publish_if_due(now)
@@ -811,19 +834,24 @@ fn source_usable(path: &PathState, index: usize, now: Monotonic) -> bool {
     })
 }
 
-/// Moves the selection of a key if it must move at `now`, and gives the event that says so.
+/// Moves the selection of a key if it must move at `now`, and adds the event that says so. The events
+/// are pushed and not returned: this runs for every key on every tick, and most have none.
 fn update(
     key: &Key,
     entry: &mut Entry,
     now: Monotonic,
     leader: Option<&Leader>,
-) -> Option<SourceChanged> {
-    let change = select(entry, now, leader.and_then(|leader| leader.device.as_ref()))?;
+    events: &mut Vec<SourceChanged>,
+) {
+    let device = leader.and_then(|leader| leader.device.as_ref());
+    let Some(change) = select(entry, now, device) else {
+        return;
+    };
     let path = Arc::make_mut(&mut entry.shared);
     let id = |index: Option<usize>| Some(path.sources.get(index?)?.id.clone());
     let (from, to) = (id(path.selected), id(change.to));
     path.selected = change.to;
-    Some(SourceChanged {
+    events.push(SourceChanged {
         key: key.clone(),
         from,
         to,
@@ -833,7 +861,7 @@ fn update(
             change.reason
         },
         at: now,
-    })
+    });
 }
 
 struct Change {
@@ -847,9 +875,13 @@ struct Change {
 fn select(entry: &mut Entry, now: Monotonic, device: Option<&Device>) -> Option<Change> {
     let count = entry.shared.sources.len();
     // No allocation here: this runs for every key on every tick.
-    for (index, since) in entry.usable_since.iter_mut().enumerate() {
+    for (index, track) in entry.tracks.iter_mut().enumerate() {
         let usable = source_usable(&entry.shared, index, now);
-        *since = if usable { since.or(Some(now)) } else { None };
+        track.usable_since = if usable {
+            track.usable_since.or(Some(now))
+        } else {
+            None
+        };
     }
     // The usable source with the best rank.
     let best = (0..count)
@@ -872,10 +904,9 @@ fn select(entry: &mut Entry, now: Monotonic, device: Option<&Device>) -> Option<
         }
         (Some(current), Some(best)) if best != current => {
             let steady = entry
-                .usable_since
+                .tracks
                 .get(best)
-                .copied()
-                .flatten()
+                .and_then(|track| track.usable_since)
                 .is_some_and(|since| now.since(since) >= entry.failback);
             steady.then_some(Change {
                 to: Some(best),

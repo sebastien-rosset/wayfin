@@ -1179,6 +1179,77 @@ fn followed_reason_when_the_follower_loses_and_finds_its_value() {
     assert_change(&events, None, Some("gps1:a"), ChangeReason::Followed);
 }
 
+// Criterion 8: the leader comes from none, with the follower already on another device, or on none.
+#[test]
+fn followed_reason_when_the_leader_gets_its_first_device() {
+    let mut store = Store::new(following_config());
+    let reports = [
+        (method(), "gps1:a", number(1.0)),
+        (method(), "gps2:a", number(2.0)),
+    ];
+    let (leader, _, events) = follow(&mut store, secs(0), &reports);
+    assert_eq!(leader, None);
+    assert_change(&events, None, Some("gps1:a"), ChangeReason::Selected);
+    let (_, _, events) = follow(&mut store, secs(1), &[(position(), "gps2:a", number(2.0))]);
+    assert_change(
+        &events,
+        Some("gps1:a"),
+        Some("gps2:a"),
+        ChangeReason::Followed,
+    );
+
+    let mut store = Store::new(following_config());
+    let reports = [
+        (position(), "gps1:a", number(1.0)),
+        (method(), "gps1:a", number(1.0)),
+    ];
+    let (_, _, events) = follow(&mut store, secs(0), &reports);
+    assert_change(&events, None, Some("gps1:a"), ChangeReason::Followed);
+}
+
+// SPEC-0063, "Design": the leaders first, then the rest, each in the order of the keys. A leader has a
+// reason of its own: an alert needs the one event that says why the position moved.
+#[test]
+fn leaders_come_first_with_their_own_reasons() {
+    // In the order of the keys: a follower, a leader, a key of neither kind, a leader, a follower.
+    let [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map(key);
+    let config = Config::new()
+        .with_devices(vec!["gps1:".into(), "gps2:".into()])
+        .with_following(a.clone(), d.clone())
+        .and_then(|config| config.with_following(e.clone(), b.clone()))
+        .expect("leaders that follow nothing");
+    let mut store = Store::new(config);
+    let all = [&a, &b, &c, &d, &e];
+    for name in ["gps1:x", "gps2:x"] {
+        for key in all {
+            store.apply(secs(0), key, &source(name), number(1.0));
+        }
+    }
+    store.tick(secs(0));
+    store.drain_events();
+    for key in all {
+        store.apply(secs(4), key, &source("gps2:x"), number(1.0));
+    }
+    // `d` says it has no data; the others of gps1 are silent and time out at 5 s.
+    store.apply(secs(4), &d, &source("gps1:x"), LOST);
+    store.tick(ms(5001));
+    let events: Vec<(Key, ChangeReason)> = store
+        .drain_events()
+        .into_iter()
+        .map(|event| (event.key, event.reason))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (b, ChangeReason::Timeout),
+            (d, ChangeReason::NoValidData),
+            (a, ChangeReason::Followed),
+            (c, ChangeReason::Timeout),
+            (e, ChangeReason::Followed),
+        ]
+    );
+}
+
 // Criterion 8: while the leader stays on its device, the reasons are the usual ones, also when the
 // leader changes to another source of that device.
 #[test]

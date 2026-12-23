@@ -146,6 +146,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 | 1 to 6 | `ingest::mapping::tests::following_*`, one per criterion | unit, manual clock |
 | 7 | `navcore::store::tests::followers_never_mix_devices`, `store_apply` | property, fuzz |
 | 8 | `navcore::store::tests::followed_reason_*`, one per case | unit |
+| Design, order of the events | `navcore::store::tests::leaders_come_first_with_their_own_reasons` | unit |
 | 9 | `navcore::store::tests::invalid_following_is_an_error` | unit |
 | 10 | `navcore::store::tests` as they are | unit |
 | 11 | `crates/navcore/benches/store.rs` | benchmark |
