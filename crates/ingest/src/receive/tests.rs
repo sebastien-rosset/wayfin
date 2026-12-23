@@ -186,3 +186,69 @@ proptest! {
         prop_assert_eq!(receive(&line, &origin()), reference(&line));
     }
 }
+
+// --- SPEC-0065, criteria 2 and 3: the lines of a gateway -------------------------------------------
+
+/// A 129025 from address 35: 45 degrees north, 90 degrees west.
+const RAPID: &str = "17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA";
+
+fn gateway() -> Gateway {
+    Gateway::new(origin(), GatewayFormat::YachtDevicesRaw)
+}
+
+fn feed(gateway: &mut Gateway, line: &[u8]) -> Result<Vec<Entry>, Rejection> {
+    gateway.receive(std::time::Duration::from_secs(1), line)
+}
+
+#[test]
+fn a_gateway_line_gives_the_entries_of_its_message() {
+    let entries = feed(&mut gateway(), RAPID.as_bytes()).expect("entries");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].key.path.as_str(), "navigation.position");
+    let source = entries[0].source.as_str();
+    assert!(
+        source.starts_with("nmea2000:") && source.ends_with(":35:129025"),
+        "{source}"
+    );
+
+    let mut actisense = Gateway::new(origin(), GatewayFormat::ActisenseAscii);
+    let line = b"A173321.107 23FF2 1F801 8074D21A00175BCA";
+    assert_eq!(feed(&mut actisense, line).expect("entries").len(), 1);
+}
+
+#[test]
+fn a_gateway_line_that_gives_nothing_says_why() {
+    let mut g = gateway();
+    assert_eq!(feed(&mut g, &[0xff, 0xfe]), Err(Rejection::NotText));
+    assert_eq!(feed(&mut g, b"$GPGLL,nonsense"), Err(Rejection::Invalid));
+    assert_eq!(feed(&mut g, &[b'0'; 600]), Err(Rejection::Invalid));
+    // PGN 127488 (engine, rapid) has no row.
+    let engine = b"17:33:21.108 R 09F20023 00 10 27 FF FF FF FF FF";
+    assert_eq!(feed(&mut g, engine), Err(Rejection::Unsupported));
+    // A 129025 whose fields are all unknown.
+    let unknown = b"17:33:21.108 R 09F80123 FF FF FF 7F FF FF FF 7F";
+    assert_eq!(feed(&mut g, unknown), Err(Rejection::NoValues));
+    // A transmitted frame and the first part of a fast packet are not faults.
+    let sent = b"17:33:21.108 T 09F80123 80 74 D2 1A 00 17 5B CA";
+    assert_eq!(feed(&mut g, sent), Ok(Vec::new()));
+    let first = b"17:33:21.108 R 0DF80523 00 2B 01 02 03 04 05 06";
+    assert_eq!(feed(&mut g, first), Ok(Vec::new()));
+}
+
+proptest! {
+    #[test]
+    fn a_gateway_never_panics(
+        lines in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..80), 0..20),
+        format in 0..3_usize,
+    ) {
+        let format = [
+            GatewayFormat::YachtDevicesRaw,
+            GatewayFormat::ActisenseAscii,
+            GatewayFormat::Ikonvert,
+        ][format];
+        let mut gateway = Gateway::new(origin(), format);
+        for line in lines {
+            let _ = feed(&mut gateway, &line);
+        }
+    }
+}

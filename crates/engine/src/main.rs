@@ -19,7 +19,7 @@ fn main() -> ExitCode {
         .collect();
     let arguments = match arguments {
         Ok(arguments) if !arguments.is_empty() => arguments,
-        Ok(_) => return fail("usage: engine name=kind:address ..."),
+        Ok(_) => return fail("usage: engine name=kind[+format]:address ..."),
         Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
     };
     let connections = match settings::parse(&arguments) {

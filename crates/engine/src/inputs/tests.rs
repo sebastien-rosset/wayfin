@@ -206,3 +206,79 @@ fn an_event_of_an_unknown_connection_changes_nothing() {
     assert!(p.cell().load().is_empty());
     assert_eq!(p.statuses(), [Status::default()]);
 }
+
+// --- SPEC-0065, criteria 5 and 6: an NMEA 2000 gateway ---------------------------------------------
+
+fn gateways(names: &[&str], formats: &[Option<ingest::n2k::stream::GatewayFormat>]) -> Pipeline {
+    let names: Vec<String> = names.iter().map(|&n| n.to_owned()).collect();
+    Pipeline::with_formats(&names, formats)
+}
+
+const RAW: Option<ingest::n2k::stream::GatewayFormat> =
+    Some(ingest::n2k::stream::GatewayFormat::YachtDevicesRaw);
+
+/// The Yacht Devices lines of a 129029 from address 35: a GNSS fix at 45 degrees north, 90 west.
+fn gnss_frames() -> Vec<Vec<u8>> {
+    let mut data = vec![0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    data.extend(450_000_000_000_000_000_i64.to_le_bytes());
+    data.extend((-900_000_000_000_000_000_i64).to_le_bytes());
+    data.extend(i64::MAX.to_le_bytes());
+    // Type GPS, method GNSS fix; then integrity and the rest unknown.
+    data.push(0x10);
+    data.resize(43, 0xff);
+    let mut frames = Vec::new();
+    let mut rest = data.as_slice();
+    for counter in 0_u8.. {
+        let mut frame = vec![counter];
+        if counter == 0 {
+            frame.push(43);
+        }
+        let (now, later) = rest.split_at(rest.len().min(8 - frame.len()));
+        frame.extend_from_slice(now);
+        frame.resize(8, 0xff);
+        let bytes: Vec<String> = frame.iter().map(|b| format!("{b:02X}")).collect();
+        frames.push(format!("17:33:21.108 R 0DF80523 {}", bytes.join(" ")).into_bytes());
+        rest = later;
+        if rest.is_empty() {
+            break;
+        }
+    }
+    frames
+}
+
+#[test]
+fn a_fast_packet_reaches_the_store_with_its_last_frame() {
+    let mut p = gateways(&["n2k"], &[RAW]);
+    let frames = gnss_frames();
+    let (last, first) = frames.split_last().expect("frames");
+    for frame in first {
+        line(&mut p, 0, 1000, frame.clone());
+    }
+    p.tick(ms(1000));
+    assert_eq!(selected(&p), None);
+    line(&mut p, 0, 1010, last.clone());
+    p.tick(ms(1050));
+    assert_eq!(selected(&p).as_deref(), Some("nmea2000:n2k:35:129029"));
+    let status = &p.statuses()[0];
+    assert_eq!(status.lines, frames.len() as u64);
+    assert_eq!(status.used, 1);
+    assert_eq!(
+        (status.invalid, status.no_values, status.unsupported),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn a_gateway_takes_over_from_a_silent_nmea0183_connection() {
+    let rapid = b"17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA".to_vec();
+    let mut p = gateways(&["gps", "n2k"], &[None, RAW]);
+    line(&mut p, 0, 0, gll());
+    line(&mut p, 1, 0, rapid.clone());
+    p.tick(ms(0));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:gps:GPGLL"));
+    for millis in (1000..=6000).step_by(1000) {
+        line(&mut p, 1, millis, rapid.clone());
+        p.tick(ms(millis));
+    }
+    assert_eq!(selected(&p).as_deref(), Some("nmea2000:n2k:35:129025"));
+}
