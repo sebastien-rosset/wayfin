@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use ingest::nmea0183::ais::{Bits, decode, unarmor};
+use ingest::nmea0183::ais::{AisMessage, Bits, decode, unarmor};
 use ingest::nmea0183::assemble::Limits;
 use ingest::nmea0183::checksum;
 use ingest::nmea0183::message::{AisAssembler, Assembled};
@@ -19,13 +19,21 @@ use libfuzzer_sys::fuzz_target;
 /// Most bits an assembled message can have: nine sentences of at most 256 characters (SPEC-0019).
 const MOST_BITS: usize = 9 * 256 * 6;
 
+/// Decodes a message, and reads what a beacon says in it.
+fn read(bits: &Bits) {
+    if let Ok(AisMessage::SafetyBroadcast(message)) = decode(bits) {
+        let _ = message.beacon_state();
+        let _ = message.epirb_hex_id();
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     // As bits.
     let bits = Bits::from_bits(
         data.iter()
             .flat_map(|byte| (0..8).map(move |shift| byte >> shift & 1 == 1)),
     );
-    let _ = decode(&bits);
+    read(&bits);
     for (start, len) in [(0, 6), (3, 30), (37, 64), (100, 65), (1000, 12)] {
         let _ = bits.unsigned(start, len);
         let _ = bits.signed(start, len);
@@ -40,7 +48,7 @@ fuzz_target!(|data: &[u8]| {
         if let Ok(payload) = std::str::from_utf8(rest) {
             if let Ok(bits) = unarmor(payload, first % 8) {
                 assert!(bits.len() <= payload.len() * 6);
-                let _ = decode(&bits);
+                read(&bits);
             }
         }
     }
@@ -62,7 +70,7 @@ fuzz_target!(|data: &[u8]| {
             if let Assembled::Complete(frame) = assembler.push(Duration::from_millis(now), sentence)
             {
                 assert!(frame.bits.len() <= MOST_BITS);
-                let _ = decode(&frame.bits);
+                read(&frame.bits);
             }
         }
         assert!(assembler.pending() <= 4);
