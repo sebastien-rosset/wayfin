@@ -25,6 +25,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
     Connection {
         name: name.to_owned(),
         kind,
+        format: None,
     }
 }
 
@@ -362,4 +363,29 @@ fn temp_log(name: &str, bytes: &[u8]) -> PathBuf {
     let path = std::env::temp_dir().join(format!("inputs-{}-{name}.log", std::process::id()));
     std::fs::write(&path, bytes).expect("write the log");
     path
+}
+
+// SPEC-0065, criterion 4.
+#[test]
+fn a_gateway_position_over_tcp_is_in_the_snapshot_within_a_second() {
+    let (listener, address) = listener();
+    let gateway = Connection {
+        format: Some(ingest::n2k::stream::GatewayFormat::YachtDevicesRaw),
+        ..connection("n2k", Kind::Tcp(address))
+    };
+    let mut inputs = Inputs::start(&[gateway]).expect("starts");
+    let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
+    run_until(&mut inputs, Duration::from_secs(1), "connected", |i| {
+        state(i, 0) == Some(State::Connected)
+    });
+    peer.write_all(b"17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA\r\n")
+        .expect("write");
+    let key = Key::own("navigation.position").expect("path");
+    let mut found = None;
+    run_until(&mut inputs, Duration::from_secs(1), "a position", |i| {
+        found = i.pipeline().cell().load().get(&key, i.now());
+        found.is_some()
+    });
+    let reading = found.expect("a position");
+    assert_eq!(reading.source.as_str(), "nmea2000:n2k:35:129025");
 }
