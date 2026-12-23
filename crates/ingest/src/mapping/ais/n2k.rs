@@ -212,10 +212,9 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
             mmsi
         }
         Typed::AisAddressedSafety(m) => {
-            // Without its destination a text for one station would read as one for everybody.
-            if let Some(to) = m.destination {
-                report.safety = safety(&m.text, Some(to.0));
-            }
+            // A text is not lost for want of its destination, and it must not read as one for
+            // everybody: MMSI 0 is no station (Decision 5).
+            report.safety = safety(&m.text, Some(m.destination.map_or(0, |to| to.0)));
             m.header.mmsi?
         }
         Typed::AisSafetyBroadcast(m) => {

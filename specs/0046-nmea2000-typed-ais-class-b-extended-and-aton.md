@@ -117,7 +117,7 @@ cut the payload one byte too early for the status byte (it starts at bit 192, by
 
 ## Out of scope
 
-- The transceiver information: #193.
+- The transceiver information: SPEC-0080.
 - The other AIS PGNs and the rest of #81: later specs, listed there.
 - Names of the ship types and of the aid types: #161. Mapping into the target store: #121.
 

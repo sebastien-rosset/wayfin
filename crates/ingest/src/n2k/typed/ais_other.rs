@@ -93,6 +93,15 @@ pub struct AisLongRange {
     pub sequence_id: Option<u8>,
 }
 
+/// A safety text as NMEA 0183 reads it: it ends at the first `@`, and the spaces that pad it are not
+/// part of it.
+fn safety_text(d: &Decoded<'_>) -> Option<String> {
+    let sent = text(d, "safetyRelatedText")?;
+    let end = sent.find('@').unwrap_or(sent.len());
+    let trimmed = sent[..end].trim_end_matches(' ');
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
 pub(super) fn sar(d: &Decoded<'_>) -> AisSarPosition {
     let c = common(d);
     AisSarPosition {
@@ -119,14 +128,14 @@ pub(super) fn addressed_safety(d: &Decoded<'_>) -> AisAddressedSafety {
         sequence_id: byte(d, "sequenceNumber"),
         destination: mmsi(d, "destinationId"),
         retransmit: yes_no(d, "retransmitFlag"),
-        text: text(d, "safetyRelatedText"),
+        text: safety_text(d),
     }
 }
 
 pub(super) fn safety_broadcast(d: &Decoded<'_>) -> AisSafetyBroadcast {
     AisSafetyBroadcast {
         header: header(d, "sourceId"),
-        text: text(d, "safetyRelatedText"),
+        text: safety_text(d),
     }
 }
 
@@ -141,11 +150,8 @@ pub(super) fn long_range(d: &Decoded<'_>) -> AisLongRange {
         high_accuracy: yes_no(d, "positionAccuracy"),
         raim: yes_no(d, "raim"),
         nav_status: lookup(d, "navStatus", nav_status),
-        // One bit, which the database gives no names: 0 is a fresh position, as in type 27. The
-        // field is a number of one bit, so it is read either way it is decoded.
-        current_position: number(d, "positionLatency")
-            .map(|late| late == 0.0)
-            .or_else(|| code(d, "positionLatency").map(|late| late == 0)),
+        // One bit, which the database gives no names: 0 is a fresh position, as in type 27.
+        current_position: number(d, "positionLatency").map(|late| late == 0.0),
         course: unsigned_angle(number(d, "cog")),
         speed: number(d, "sog").filter(|s| *s >= 0.0),
         sequence_id: byte(d, "sequenceId"),
