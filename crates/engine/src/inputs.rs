@@ -82,6 +82,8 @@ pub struct Pipeline {
     source_changes: u64,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
+    /// How late each connection is (SPEC-0074).
+    late: Vec<Duration>,
 }
 
 impl Pipeline {
@@ -97,6 +99,7 @@ impl Pipeline {
         Self {
             store: Store::new(store_config(&origins)),
             statuses: vec![Status::default(); origins.len()],
+            late: vec![Duration::ZERO; origins.len()],
             readers: origins
                 .into_iter()
                 .enumerate()
@@ -126,7 +129,11 @@ impl Pipeline {
     }
 
     /// Says how late the data of a connection is known to be (SPEC-0074).
-    pub fn set_late(&mut self, _connection: ConnectionId, _by: Duration) {}
+    pub fn set_late(&mut self, connection: ConnectionId, by: Duration) {
+        if let Some(late) = self.late.get_mut(usize::from(connection)) {
+            *late = by;
+        }
+    }
 
     /// Takes one event of a connection. Times in events become the store's times.
     pub fn handle(&mut self, event: &Event) {
@@ -158,16 +165,24 @@ impl Pipeline {
             return;
         };
         status.lines += 1;
-        match reader.receive(Duration::from_nanos(at.as_nanos()), bytes) {
+        let read = Duration::from_nanos(at.as_nanos());
+        // What the line says is as old as the connection is late. `None`: from before the engine
+        // started, which the store has no time for.
+        let late = self.late.get(index).copied().unwrap_or_default();
+        let stamp = read.checked_sub(late).map(monotonic);
+        match reader.receive(read, bytes) {
             Ok(Received::Values(entries)) => {
                 status.used += u64::from(!entries.is_empty());
-                for entry in entries {
-                    self.store
-                        .apply(at, &entry.key, &entry.source, entry.report);
+                if let Some(at) = stamp {
+                    for entry in entries {
+                        self.store
+                            .apply(at, &entry.key, &entry.source, entry.report);
+                    }
                 }
             }
             Ok(Received::Ais(source, said)) => {
                 status.used += 1;
+                let Some(at) = stamp else { return };
                 match said {
                     Said::Target { mmsi, report } => {
                         self.store.apply_target(at, mmsi, &source, *report);
@@ -179,7 +194,7 @@ impl Pipeline {
             Ok(Received::Course(sender, statement)) => {
                 status.used += 1;
                 // It may be the engine's own course that comes back (SPEC-0069, Decision 4).
-                if !self.sends_course.contains(&index) {
+                if let Some(at) = stamp.filter(|_| !self.sends_course.contains(&index)) {
                     self.store.apply_course(at, &sender, *statement);
                 }
             }
@@ -318,8 +333,15 @@ impl Inputs {
             }
             .map_err(failed)?;
         }
+        let mut pipeline = Pipeline::with_formats(&names, &formats);
+        let delays = connections
+            .iter()
+            .flat_map(|c| c.names().into_iter().map(|_| c.late));
+        for (id, late) in (0..).zip(delays) {
+            pipeline.set_late(id, late);
+        }
         Ok(Self {
-            pipeline: Pipeline::with_formats(&names, &formats),
+            pipeline,
             names,
             handles: starter.handles,
             _servers: servers,
