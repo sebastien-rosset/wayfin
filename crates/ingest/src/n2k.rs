@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+pub mod candump;
 pub mod fast;
 pub mod gateway;
 pub mod pgn;

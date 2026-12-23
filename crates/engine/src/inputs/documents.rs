@@ -163,8 +163,8 @@ pub const DOCUMENT: DocumentType = DocumentType {
             Literal::Text("nmea0183"),
             field(
                 "format",
-                Holds::Choice(&["nmea0183", "ydraw", "actisense", "ikonvert"]),
-                "What its lines are: sentences, or the NMEA 2000 lines of a gateway.",
+                Holds::Choice(&["nmea0183", "ydraw", "actisense", "ikonvert", "candump"]),
+                "What its lines are: sentences, the NMEA 2000 lines of a gateway, or a candump log.",
             ),
         ),
         or(
@@ -247,6 +247,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
         Some("ydraw") => Some(GatewayFormat::YachtDevicesRaw),
         Some("actisense") => Some(GatewayFormat::ActisenseAscii),
         Some("ikonvert") => Some(GatewayFormat::Ikonvert),
+        Some("candump") => Some(GatewayFormat::Candump),
         _ => None,
     };
     let kind = kind(&document, format.is_some(), &mut problems);

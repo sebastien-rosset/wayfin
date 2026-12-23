@@ -19,5 +19,5 @@ http://www.openskipper.com. Do not copy lines from them into source files or oth
 Nothing here is edited. Left out: canboat's `samples/merrimac-actisense-serial-2011.raw`, which is over
 the 50 MB limit for a file (`exclude` in `sources.json`).
 
-Some files are in forms that nothing reads yet (#308, #82, #306); the test lists them. Positions in the recordings are
+Some files are in forms that nothing reads yet (#308, #82); the test lists them. Positions in the recordings are
 real and are public in the source repositories.

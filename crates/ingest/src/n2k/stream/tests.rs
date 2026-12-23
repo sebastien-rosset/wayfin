@@ -237,3 +237,61 @@ proptest! {
         prop_assert!(r.open() <= Limits::default().max_messages);
     }
 }
+
+// --- SPEC-0087, criteria 6 and 9: candump --------------------------------------------------------
+
+#[test]
+fn candump_frames_are_reassembled_like_gateway_frames() {
+    let mut r = reader(GatewayFormat::Candump);
+    assert_eq!(
+        r.line(at(0), b"(100.000000) can0 0DF80523#400A010203040506"),
+        None
+    );
+    let m = r
+        .line(at(10), b"(100.010000) can0 0DF80523#410708090AFFFFFF")
+        .expect("a message");
+    assert_eq!((m.pgn, m.priority, m.source), (129_029, 3, 0x23));
+    assert_eq!(m.data, (1..=10).collect::<Vec<u8>>());
+    assert_eq!(m.time, Some(Duration::from_millis(100_010)));
+    let m = r
+        .line(at(20), b"  can0  19F51323   [2]  01 02")
+        .expect("a message");
+    assert_eq!((m.pgn, m.time), (128_275, None));
+}
+
+#[test]
+fn candump_lines_that_give_no_message_are_counted() {
+    let mut r = reader(GatewayFormat::Candump);
+    for line in [
+        "# candump -L can0",
+        "(1.000000) can0 6C0#00",
+        "(1.000000) can0 19F51323#01 T",
+        "(1.000000) can0 19F51323#0",
+        "hello",
+    ] {
+        assert_eq!(r.line(at(0), line.as_bytes()), None, "{line}");
+    }
+    let c = r.counters();
+    assert_eq!(
+        (
+            c.lines,
+            c.status,
+            c.transmitted,
+            c.invalid,
+            c.not_this_format
+        ),
+        (5, 2, 1, 1, 1)
+    );
+}
+
+#[test]
+fn candump_messages_keep_the_order_of_the_file() {
+    let mut r = reader(GatewayFormat::Candump);
+    let data: Vec<Vec<u8>> = ["AA", "BB", "BB"]
+        .iter()
+        .map(|byte| format!("(1.000000) can0 19F51323#{byte}"))
+        .filter_map(|line| r.line(at(0), line.as_bytes()))
+        .map(|message| message.data)
+        .collect();
+    assert_eq!(data, [vec![0xAA], vec![0xBB], vec![0xBB]]);
+}
