@@ -124,7 +124,10 @@ fn read(text: &str, whole_messages: bool) -> (Vec<Message>, Vec<String>) {
     for line in text.lines() {
         if let Some(format) = gateway_format(line) {
             if !readers.iter().any(|(known, _)| *known == format) {
-                readers.push((format, GatewayReader::new(format, Limits::default(), is_fast)));
+                readers.push((
+                    format,
+                    GatewayReader::new(format, Limits::default(), is_fast),
+                ));
             }
             for (_, reader) in readers.iter_mut().filter(|(known, _)| *known == format) {
                 let count = |reader: &GatewayReader| {
@@ -162,8 +165,8 @@ fn read(text: &str, whole_messages: bool) -> (Vec<Message>, Vec<String>) {
 }
 
 fn files(folder: &Path, found: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(folder)
-        .unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+    let entries =
+        std::fs::read_dir(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
     for entry in entries {
         let path = entry.expect("a readable folder").path();
         if path.is_dir() {
@@ -306,20 +309,20 @@ fn check(found: &Found, expected: &Expected, refused: u64) {
 }
 
 const QUICK: [(&str, [u64; 5]); 5] = [
-        ("canboat", [214, 80_217, 73_184, 54_801, 69_947]),
-        ("go-nmea-client", [18, 3_430, 3_418, 2_998, 4_109]),
-        ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
-        ("openskipper", [1, 1_411, 1_411, 1_411, 1_543]),
-        ("signalk-server", [1, 2_000, 1_439, 1_439, 1_330]),
-    ];
+    ("canboat", [214, 80_217, 73_184, 54_801, 69_947]),
+    ("go-nmea-client", [18, 3_430, 3_418, 2_998, 4_109]),
+    ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
+    ("openskipper", [1, 1_411, 1_411, 1_411, 1_543]),
+    ("signalk-server", [1, 2_000, 1_439, 1_439, 1_330]),
+];
 
 const EVERY: [(&str, [u64; 5]); 5] = [
-        ("canboat", [214, 2_106_106, 1_936_407, 1_553_537, 1_796_961]),
-        ("go-nmea-client", [18, 5_250, 5_224, 4_543, 6_253]),
-        ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
-        ("openskipper", [1, 268_015, 268_005, 267_958, 292_360]),
-        ("signalk-server", [1, 21_595, 15_668, 15_668, 13_796]),
-    ];
+    ("canboat", [214, 2_106_106, 1_936_407, 1_553_537, 1_796_961]),
+    ("go-nmea-client", [18, 5_250, 5_224, 4_543, 6_253]),
+    ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
+    ("openskipper", [1, 268_015, 268_005, 267_958, 292_360]),
+    ("signalk-server", [1, 21_595, 15_668, 15_668, 13_796]),
+];
 
 #[test]
 fn the_start_of_every_recording_is_read() {
