@@ -27,6 +27,7 @@ Not typed, and why:
 | --- | --- |
 | 129795, 129797, 129814, 129815 | Binary messages, which carry application data. Deferred: see "Out of scope". |
 | 129796, 129816, 129800, 129803 to 129807 | How transponders manage the radio link and ask each other for reports. A chartplotter does nothing with them and the targets they would fill are filled by the reports themselves. Never. |
+| 129792 | DGNSS corrections for positioning receivers. A chartplotter does not apply them. Never. |
 | 129811, 129812 | Deprecated by the database in favour of 129814 and 129815. Never. |
 
 ## Acceptance criteria
@@ -38,7 +39,8 @@ Not typed, and why:
    - 129801: `sequence_id` (the database's `sequenceNumber`), `destination`, `retransmit` and `text`;
    - 129802: `text`;
    - 129813: `nav_status` and `current_position`, true when the position is less than 5 s old.
-   A text is `None` when empty, cut off or in an unknown encoding.
+   A safety text ends at its first `@` and loses the spaces that pad it, as from NMEA 0183. It is `None`
+   when empty, cut off or in an unknown encoding.
 2. **Transceiver information** (#193). Every AIS value, old and new, says `transceiver`: a reception on channel A or
    B, a transmission on channel A or B, or own information not broadcast. Any other code is `None`.
 3. **Communication state** (#193). 129038, 129039, 129793 and 129798 give `communication_state`, the 19 bits as
@@ -67,6 +69,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    not read until it is done.
 4. **A long range report with no latency flag is outdated**, not current: nothing shows as live on a guess.
 
+5. **An addressed text whose destination is unknown is kept, addressed to MMSI 0**, which is no station.
+   Alternatives: drop it (a safety text is lost), or keep it as a broadcast (it reads as meant for everybody).
+   Cost if wrong: a consumer shows "to 000000000".
+
 ## Design
 
 No UI. `ingest::n2k::typed::ais_other` holds the four values; `ingest::mapping::ais::said_n2k` maps them.
@@ -91,6 +97,7 @@ None of `goals/budgets.toml` changes.
   typed now, and hold other numbers of the second table above.
 - The tests of the position fixing codes expected `None` above 8 (SPEC-0046 Decision 2). Criterion 4 changes that
   for 9 to 13.
+- The test helper of the header of SPEC-0047 gives the transceiver information, a new field.
 
 ## Out of scope
 

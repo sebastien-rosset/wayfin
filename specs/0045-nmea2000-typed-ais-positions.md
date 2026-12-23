@@ -92,7 +92,7 @@ beyond; the flags of class B; short payloads; a loop over the two numbers for pa
 
 ## Out of scope
 
-- The communication state and the transceiver information: #193.
+- The communication state and the transceiver information: SPEC-0080.
 - The other AIS PGNs and the rest of #81: later specs, listed there.
 - Names of the 27 message types and mapping into the target store: #121.
 
