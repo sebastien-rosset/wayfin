@@ -142,7 +142,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 ## Out of scope
 
-- Routes and waypoints: #257. The same data from NMEA 2000: #259.
+- Routes and waypoints: #257. The same data from NMEA 2000: SPEC-0085.
 - Alarms from the arrival: #127. Sending the engine's own course: #74.
 
 ## Sources
