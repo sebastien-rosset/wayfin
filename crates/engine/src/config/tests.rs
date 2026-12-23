@@ -139,3 +139,16 @@ fn a_data_directory_that_is_not_there_is_an_error() {
         assert!(load(&registry, &arguments).is_err(), "{path:?}");
     }
 }
+
+// SPEC-0077, criterion 3.
+#[test]
+fn the_committed_connection_schema_is_what_the_fields_generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/connection.schema.json");
+    let committed = std::fs::read_to_string(path).expect("docs/connection.schema.json");
+    assert_eq!(
+        committed,
+        connection_schema(),
+        "write the generated schema to the file"
+    );
+    assert!(committed.contains("\"transducer\""));
+}

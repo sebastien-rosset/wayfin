@@ -29,6 +29,33 @@ fn temp_log(name: &str, text: &str) -> PathBuf {
     path
 }
 
+/// A data directory with one connection document for each entry.
+fn data(name: &str, documents: &[(&str, String)]) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("binary-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("connections")).expect("directory");
+    for (id, body) in documents {
+        let file = directory.join("connections").join(format!("{id}.toml"));
+        std::fs::write(file, format!("schema = 1\n{body}\n")).expect("document");
+    }
+    directory
+}
+
+fn log_document(log: &std::path::Path) -> String {
+    format!("kind = \"log\"\nfile = {:?}", log.display().to_string())
+}
+
+/// The arguments of an engine with these documents.
+fn with(name: &str, documents: &[(&str, String)]) -> Vec<String> {
+    let directory = data(name, documents);
+    vec!["--data-dir".to_owned(), directory.display().to_string()]
+}
+
+/// The arguments of an engine that replays this log as the connection `trip`.
+fn replaying(name: &str, log: &std::path::Path) -> Vec<String> {
+    with(name, &[("trip", log_document(log))])
+}
+
 /// Runs the binary to its end, or kills it after `limit`; gives the status, stdout and stderr.
 fn run(arguments: &[String], limit: Duration) -> (ExitStatus, String, String) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
@@ -77,8 +104,7 @@ fn last<'a>(output: &'a str, path: &str) -> &'a str {
 #[test]
 fn a_log_is_printed_with_path_value_unit_source_and_age_and_the_binary_exits() {
     let log = temp_log("live", &timed(1_700_000_000, RMC));
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let (status, output, errors) = run(&replaying("live", &log), Duration::from_secs(10));
     assert!(status.success(), "{errors}");
 
     let position = last(&output, "navigation.position");
@@ -102,8 +128,7 @@ fn a_value_that_went_stale_is_marked_stale() {
     // The position times out after 5 s; the replay runs at the recorded speed.
     let text = timed(1_700_000_000, RMC) + &timed(1_700_000_006, DPT);
     let log = temp_log("stale", &text);
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(20));
+    let (status, output, errors) = run(&replaying("stale", &log), Duration::from_secs(20));
     assert!(status.success(), "{errors}");
     let position = last(&output, "navigation.position");
     assert!(position.contains("stale"), "{position}");
@@ -114,24 +139,84 @@ fn a_value_that_went_stale_is_marked_stale() {
     let _ = std::fs::remove_file(log);
 }
 
+// SPEC-0077, criterion 12: the connection arguments are gone.
 #[test]
-fn a_bad_argument_is_named_and_the_binary_fails_without_output() {
+fn an_old_connection_argument_is_named_and_the_binary_fails_without_output() {
     let log = temp_log("bad", &timed(1_700_000_000, RMC));
-    let good = format!("trip=log:{}", log.display());
-    let bad = "nope=ftp:somewhere".to_owned();
-    let (status, output, errors) = run(&[good, bad.clone()], Duration::from_secs(10));
+    let mut arguments = replaying("bad", &log);
+    let old = format!("trip=log:{}", log.display());
+    arguments.push(old.clone());
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
     assert!(!status.success());
-    assert!(errors.contains(&bad), "{errors}");
+    assert!(errors.contains(&old), "{errors}");
     assert!(!output.contains("navigation."), "{output}");
     let _ = std::fs::remove_file(log);
+}
+
+#[test]
+fn a_wrong_document_is_said_and_the_others_are_opened() {
+    let log = temp_log("wrong", &timed(1_700_000_000, RMC));
+    let arguments = with(
+        "wrong",
+        &[
+            ("trip", log_document(&log)),
+            ("nope", "kind = \"ftp\"".to_owned()),
+        ],
+    );
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    assert_eq!(
+        errors.matches("connections/nope.toml: kind: ").count(),
+        1,
+        "{errors}"
+    );
+    assert!(last(&output, "navigation.position").contains("nmea0183:trip:GPRMC"));
+    let _ = std::fs::remove_file(log);
+}
+
+#[test]
+fn a_connection_added_while_running_is_opened() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = closed.local_addr().expect("address").port();
+    drop(closed);
+    let directory = data("added", &[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(&directory)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let errors = BufReader::new(child.stderr.take().expect("stderr"));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        if let Some(Ok(line)) = errors.lines().next() {
+            let _ = sender.send(line);
+        }
+    });
+    // With no connection it runs and waits.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(child.try_wait().expect("wait").is_none());
+    std::fs::write(
+        directory.join("connections/gps.toml"),
+        format!("schema = 1\nkind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {port}\n"),
+    )
+    .expect("document");
+    let first = receiver.recv_timeout(Duration::from_secs(10));
+    let _ = child.kill();
+    let _ = child.wait();
+    let first = first.expect("a line on the error output");
+    assert!(
+        first.starts_with("gps: disconnected: OpenFailed"),
+        "{first}"
+    );
 }
 
 #[test]
 fn a_value_its_source_calls_void_is_not_printed_as_live() {
     let text = timed(1_700_000_000, RMC) + &timed(1_700_000_001, "GPRMC,123520,V,,,,,,,230394,,");
     let log = temp_log("void", &text);
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let (status, output, errors) = run(&replaying("void", &log), Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let position = last(&output, "navigation.position");
     assert!(position.contains("no valid data"), "{position}");
@@ -142,7 +227,7 @@ fn a_value_its_source_calls_void_is_not_printed_as_live() {
 fn a_closed_output_ends_the_binary_without_a_panic() {
     let log = temp_log("closed", &timed(1_700_000_000, RMC));
     let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
-        .arg(format!("trip=log:{}", log.display()))
+        .args(replaying("closed", &log))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -181,8 +266,7 @@ fn no_argument_says_how_to_use_it_and_fails() {
 fn values_are_printed_once_a_second_and_at_the_end() {
     let text = timed(1_700_000_000, RMC) + &timed(1_700_000_002, DPT);
     let log = temp_log("rate", &text);
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(20));
+    let (status, output, errors) = run(&replaying("rate", &log), Duration::from_secs(20));
     assert!(status.success(), "{errors}");
     let printed = output
         .lines()
@@ -199,7 +283,16 @@ fn a_connection_that_is_down_is_said_on_the_error_output() {
     let address = closed.local_addr().expect("address");
     drop(closed);
     let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
-        .arg(format!("gps=tcp:{address}"))
+        .args(with(
+            "down",
+            &[(
+                "gps",
+                format!(
+                    "kind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {}",
+                    address.port()
+                ),
+            )],
+        ))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -224,8 +317,7 @@ fn a_connection_that_is_down_is_said_on_the_error_output() {
 #[test]
 fn the_method_of_a_fix_is_printed_as_its_word_with_source_and_age_and_no_unit() {
     let log = temp_log("method", &timed(1_700_000_000, GGA));
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let (status, output, errors) = run(&replaying("bad", &log), Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let line = last(&output, "navigation.gnss.methodQuality");
     // The whole line but the age: nothing stands between the word and the source.
@@ -243,8 +335,7 @@ fn a_sender_of_over_long_sentences_is_said_once_on_the_error_output() {
     let long = format!("GPTXT,01,01,01,{}", "x".repeat(80));
     let text = format!("{}{}", timed(1, &long), timed(2, &long));
     let log = temp_log("long", &text);
-    let argument = format!("trip=log:{}", log.display());
-    let (status, _, errors) = run(&[argument], Duration::from_secs(20));
+    let (status, _, errors) = run(&replaying("long", &log), Duration::from_secs(20));
     assert!(status.success(), "{errors}");
     let said = "trip: sends sentences longer than the standard";
     assert_eq!(errors.matches(said).count(), 1, "{errors}");
@@ -254,8 +345,13 @@ fn a_sender_of_over_long_sentences_is_said_once_on_the_error_output() {
 #[test]
 fn a_gateway_log_is_printed_with_its_nmea2000_source() {
     let log = temp_log("n2k", "17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA\r\n");
-    let argument = format!("bus=log+ydraw:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let bus = format!(
+        "{}
+format = \"ydraw\"",
+        log_document(&log)
+    );
+    let arguments = with("bus", &[("bus", bus)]);
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let position = last(&output, "navigation.position");
     assert!(position.contains("45.0"), "{position}");
@@ -317,8 +413,7 @@ fn an_ais_log_is_printed_with_a_line_for_each_target() {
     let text = timed_ais(1_700_000_000, &position_report(211_000_001, 53.5, 9.9))
         + &timed_ais(1_700_000_000, &position_report(211_000_002, 91.0, 181.0));
     let log = temp_log("ais", &text);
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let (status, output, errors) = run(&replaying("ais", &log), Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let line = last(&output, "target 211000001");
     // 10 knots, 90 degrees.
@@ -353,8 +448,13 @@ fn a_gateway_log_with_ais_is_printed_with_its_target() {
     position.extend([0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0xff]);
     let text = fast_packet(0x11F8_0F2B_u32, &position) + &fast_packet(0x11FB_112B, &name);
     let log = temp_log("n2kais", &text);
-    let argument = format!("bus=log+ydraw:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let bus = format!(
+        "{}
+format = \"ydraw\"",
+        log_document(&log)
+    );
+    let arguments = with("busais", &[("bus", bus)]);
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let line = last(&output, "target 211000001");
     assert!(
@@ -392,27 +492,24 @@ fn fast_packet(id: u32, data: &[u8]) -> String {
 fn the_target_with_the_set_mmsi_is_printed_as_the_own_vessel() {
     let text = timed_ais(1_700_000_000, &position_report(211_000_001, 53.5, 9.9));
     let log = temp_log("ownmmsi", &text);
-    let trip = format!("trip=log:{}", log.display());
-    let data = log.with_extension("data");
-    std::fs::create_dir_all(&data).expect("directory");
-    std::fs::write(
-        data.join("vessel.toml"),
-        "schema = 1\nmmsi = \"211000001\"\n",
-    )
-    .expect("file");
-    for setting in [
-        vec!["--set".to_owned(), "vessel.mmsi=211000001".to_owned()],
-        vec!["--data-dir".to_owned(), data.display().to_string()],
-    ] {
-        let mut arguments = setting;
-        arguments.push(trip.clone());
+    for set in [true, false] {
+        let name = if set { "ownset" } else { "ownfile" };
+        let mut arguments = replaying(name, &log);
+        if set {
+            arguments.extend(["--set".to_owned(), "vessel.mmsi=211000001".to_owned()]);
+        } else {
+            std::fs::write(
+                PathBuf::from(&arguments[1]).join("vessel.toml"),
+                "schema = 1\nmmsi = \"211000001\"\n",
+            )
+            .expect("file");
+        }
         let (status, output, errors) = run(&arguments, Duration::from_secs(10));
         assert!(status.success(), "{errors}");
         let line = last(&output, "target 211000001");
         assert!(line.contains("(own vessel)"), "{line}");
     }
     let _ = std::fs::remove_file(log);
-    let _ = std::fs::remove_dir_all(data);
 }
 
 // SPEC-0069, criterion 14.
@@ -420,8 +517,7 @@ fn the_target_with_the_set_mmsi_is_printed_as_the_own_vessel() {
 fn a_received_course_is_printed_with_its_sender() {
     let rmb = "GPRMB,A,0.30,R,WPT0,WPT1,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A";
     let log = temp_log("course", &timed(1_700_000_000, rmb));
-    let argument = format!("trip=log:{}", log.display());
-    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    let (status, output, errors) = run(&replaying("course", &log), Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let line = last(&output, "received course");
     let start = "received course from nmea0183:trip:GP to WPT1 at 48.117333 -122.289000 deg";
@@ -434,11 +530,12 @@ fn a_received_course_is_printed_with_its_sender() {
 fn an_assigned_transducer_is_printed() {
     let text = timed(1, "IIXDR,C,4,C,T,U,12.5,V,BATT");
     let log = temp_log("xdr", &text);
-    let arguments = [
-        format!("eng=log:{}", log.display()),
-        "xdr:eng:C:T=environment.inside.refrigerator.temperature".to_owned(),
-        "xdr:eng:U:BATT=electrical.batteries.house.voltage".to_owned(),
-    ];
+    let eng = format!(
+        "{}\n[[transducer]]\ntype = \"C\"\nname = \"T\"\npath = \"environment.inside.refrigerator.temperature\"\n\
+         [[transducer]]\ntype = \"U\"\nname = \"BATT\"\npath = \"electrical.batteries.house.voltage\"",
+        log_document(&log)
+    );
+    let arguments = with("xdr", &[("eng", eng)]);
     let (status, output, errors) = run(&arguments, Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let fridge = last(&output, "environment.inside.refrigerator.temperature");
