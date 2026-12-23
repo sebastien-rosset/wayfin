@@ -394,6 +394,70 @@ class StringFieldTests(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+class LookupNameTests(unittest.TestCase):
+    """SPEC-0083 criterion 5: the name tables."""
+
+    def db(self, *fields):
+        entry = row(127250, "vesselHeading", "Vessel Heading")
+        entry["Fields"] = [dict(f) for f in fields]
+        d = database(entry)
+        d["LookupEnumerations"] = [
+            {"Name": "REF", "EnumValues": [{"Name": "Magnetic", "Value": 1}, {"Name": "True", "Value": 0}]}
+        ]
+        d["LookupBitEnumerations"] = [{"Name": "ALARMS", "EnumBitValues": [{"Name": 'Too "hot"', "Bit": 2}]}]
+        d["LookupIndirectEnumerations"] = [
+            {"Name": "FUNCTION", "EnumValues": [{"Name": "Diagnostic", "Value1": 10, "Value2": 130}]}
+        ]
+        return d
+
+    def field(self, ident, kind, offset, **more):
+        return {"Id": ident, "Name": ident, "FieldType": kind, "BitOffset": offset, "BitLength": 8, **more}
+
+    def test_a_table_is_written_once_sorted_and_shared(self):
+        out = gen.render_fields(
+            self.db(
+                self.field("a", "LOOKUP", 0, LookupEnumeration="REF"),
+                self.field("b", "LOOKUP", 8, LookupEnumeration="REF"),
+                self.field("c", "NUMBER", 16),
+            ),
+            SHA,
+        )
+        self.assertEqual(out.count('[(0, "True"), (1, "Magnetic")]'), 1)
+        self.assertEqual(out.count("names: Names::Values(&"), 2)
+        self.assertEqual(out.count("names: Names::Unnamed"), 1)
+
+    def test_bits_and_indirect_lookups(self):
+        out = gen.render_fields(
+            self.db(
+                self.field("class", "LOOKUP", 0, LookupEnumeration="REF"),
+                self.field("alarms", "BITLOOKUP", 8, LookupBitEnumeration="ALARMS"),
+                self.field(
+                    "function",
+                    "INDIRECT_LOOKUP",
+                    16,
+                    LookupIndirectEnumeration="FUNCTION",
+                    LookupIndirectEnumerationFieldOrder=1,
+                ),
+            ),
+            SHA,
+        )
+        self.assertIn('[(2, "Too \\"hot\\"")]', out)
+        self.assertIn('[((10, 130), "Diagnostic")]', out)
+        self.assertIn("names: Names::Indirect { by: 1, names: &", out)
+
+    def test_a_table_the_database_does_not_have_is_refused(self):
+        with self.assertRaisesRegex(gen.GeneratorError, "NOPE"):
+            gen.render_fields(self.db(self.field("a", "LOOKUP", 0, LookupEnumeration="NOPE")), SHA)
+
+    def test_an_indirect_lookup_that_points_to_no_field_is_refused(self):
+        for order in (None, 0, 2):
+            more = {"LookupIndirectEnumeration": "FUNCTION"}
+            if order is not None:
+                more["LookupIndirectEnumerationFieldOrder"] = order
+            with self.assertRaisesRegex(gen.GeneratorError, "function", msg=order):
+                gen.render_fields(self.db(self.field("function", "INDIRECT_LOOKUP", 0, **more)), SHA)
+
+
 class LeftOutTests(unittest.TestCase):
     def left_out(self, r: dict) -> str:
         out = gen.render_fields(database(r), SHA)
