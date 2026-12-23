@@ -239,6 +239,8 @@ pub struct Config {
     paths: HashMap<Key, PathConfig>,
     /// How the names of the sources of each device start.
     devices: Vec<Arc<str>>,
+    /// How the names of the sources of a connection with many devices start.
+    addressed: Vec<Arc<str>>,
     /// The key that each following key follows. No leader follows.
     following: BTreeMap<Key, Key>,
 }
@@ -253,6 +255,7 @@ impl Config {
             max_future: Duration::from_secs(10),
             paths: HashMap::new(),
             devices: Vec::new(),
+            addressed: Vec::new(),
             following: BTreeMap::new(),
         }
     }
@@ -299,6 +302,14 @@ impl Config {
     /// to the longest prefix that its name starts with; with none, it is a device of its own.
     pub fn with_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
         self.devices = prefixes;
+        self
+    }
+
+    /// Connections that carry many devices: after one of these starts (`nmea2000:n2k:`), a source's
+    /// name goes on with the device's address, up to the next `.` or `:`, and the sources of one
+    /// address are one device (SPEC-0064).
+    pub fn with_addressed_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
+        self.addressed = prefixes;
         self
     }
 

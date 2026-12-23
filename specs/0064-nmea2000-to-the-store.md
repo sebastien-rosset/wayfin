@@ -91,6 +91,13 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 5. An NMEA 2000 position takes over from a silent NMEA 0183 one, and gives it back (store test).
 6. No payload panics; no value is infinite or NaN.
 
+Following (SPEC-0063): the sources of one address on one connection are one device
+(`Config::with_addressed_devices`), so the figures of a fix follow the position whichever of the device's
+PGNs gave it.
+
+7. **Given** a position from one address's 129025, **then** the fix quality shown is that of the 129029 of the
+   same address, not of another's.
+
 ## Out of scope
 
 - Reading NMEA 2000 connections in the engine: #242. Until then these values do not reach the app.
@@ -98,7 +105,6 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 - `belowKeel` and `belowSurface` from the 128267 offset, `speedOverGround` from 128259, true wind relative to
   the ground: #243.
 - Identifying a device by its NAME instead of its address, which can change: #244.
-- Following paths (SPEC-0063: the quality of a fix follows the receiver of the position) for NMEA 2000 devices: #246.
 - Cross-track error (#184), route data (129284, 129285), engines, tanks and batteries.
 
 ## Sources
