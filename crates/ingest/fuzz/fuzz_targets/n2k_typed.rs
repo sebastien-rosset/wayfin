@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9 and SPEC-0056 criterion 6: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9 and SPEC-0056 criterion 6 and SPEC-0059 criterion 5: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,7 +12,7 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 86] = [
+const PGNS: [u32; 89] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
@@ -21,6 +21,7 @@ const PGNS: [u32; 86] = [
     127750, 127751, 127507, 127509, 127510, 127511, 127512, 127513, 127514,
     127500, 127501, 127502,
     127490, 127491, 127494, 127495, 127496, 127497,
+    128776, 128777, 128778,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -427,6 +428,17 @@ fuzz_target!(|data: &[u8]| {
         | Typed::EnergyStorageInformation(_)
         | Typed::VesselTripParameters(_)
         | Typed::EngineTripParameters(_) => {}
+        Typed::WindlassControl(_) => {}
+        Typed::WindlassOperatingStatus(v) => {
+            if let Some(events) = v.events {
+                assert!(events.flags().len() <= 5);
+            }
+        }
+        Typed::WindlassMonitoringStatus(v) => {
+            if let Some(events) = v.events {
+                assert!(events.flags().len() <= 4);
+            }
+        }
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
