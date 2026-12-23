@@ -11,7 +11,7 @@ use crate::nmea0183::ais::{Mmsi, NavStatus, TimeStamp};
 use super::ais::{AisTransceiver, common, communication_state, nav_status, transceiver};
 use super::ais_static::{AisHeader, header, mmsi};
 use super::gnss::{byte, lookup};
-use super::satellites::text;
+use super::satellites::ais_text;
 use super::steering::yes_no;
 use super::{Decoded, number, position_in_range, unsigned_angle};
 
@@ -93,15 +93,6 @@ pub struct AisLongRange {
     pub sequence_id: Option<u8>,
 }
 
-/// A safety text as NMEA 0183 reads it: it ends at the first `@`, and the spaces that pad it are not
-/// part of it.
-fn safety_text(d: &Decoded<'_>) -> Option<String> {
-    let sent = text(d, "safetyRelatedText")?;
-    let end = sent.find('@').unwrap_or(sent.len());
-    let trimmed = sent[..end].trim_end_matches(' ');
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-}
-
 pub(super) fn sar(d: &Decoded<'_>) -> AisSarPosition {
     let c = common(d);
     AisSarPosition {
@@ -128,14 +119,14 @@ pub(super) fn addressed_safety(d: &Decoded<'_>) -> AisAddressedSafety {
         sequence_id: byte(d, "sequenceNumber"),
         destination: mmsi(d, "destinationId"),
         retransmit: yes_no(d, "retransmitFlag"),
-        text: safety_text(d),
+        text: ais_text(d, "safetyRelatedText"),
     }
 }
 
 pub(super) fn safety_broadcast(d: &Decoded<'_>) -> AisSafetyBroadcast {
     AisSafetyBroadcast {
         header: header(d, "sourceId"),
-        text: safety_text(d),
+        text: ais_text(d, "safetyRelatedText"),
     }
 }
 

@@ -10,7 +10,7 @@ use crate::nmea0183::ais::{Epfd, Mmsi, TimeStamp};
 use super::ais::common;
 use super::ais::{AisTransceiver, transceiver};
 use super::gnss::lookup;
-use super::satellites::text;
+use super::satellites::ais_text;
 use super::steering::yes_no;
 use super::{Decoded, Value, number, unsigned_angle};
 
@@ -141,7 +141,7 @@ pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
             from_bow: distance(d, "positionReferenceFromBow"),
         },
         epfd: lookup(d, "gnssType", epfd),
-        name: text(d, "name"),
+        name: ais_text(d, "name"),
         // The database's table is "Available" (0) and "Not available" (1).
         dte_available: yes_no(d, "dte").map(|not_available| !not_available),
         assigned: yes_no(d, "aisMode"),
@@ -180,7 +180,7 @@ pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
             },
             None => None,
         },
-        name: text(d, "atonName"),
+        name: ais_text(d, "atonName"),
         transceiver: transceiver(d),
     }
 }

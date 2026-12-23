@@ -153,6 +153,15 @@ pub(super) fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
     }
 }
 
+/// An AIS text as NMEA 0183 reads it: it ends at the first `@`, and the spaces that pad it at its end
+/// are not part of it.
+pub(super) fn ais_text(d: &Decoded<'_>, id: &str) -> Option<String> {
+    let sent = text(d, id)?;
+    let end = sent.find('@').unwrap_or(sent.len());
+    let trimmed = sent[..end].trim_end_matches(' ');
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
 fn satellite(d: &Decoded<'_>, n: usize) -> Satellite {
     let number_at = |id: &str| match at(d, id, n) {
         Some(Value::Number(v)) => Some(*v),
