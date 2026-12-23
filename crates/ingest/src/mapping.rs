@@ -12,6 +12,8 @@ use std::time::Duration;
 use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
+pub mod n2k;
+
 use crate::nmea0183::parse::{
     FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, Sentence, Validity,
     WindReference,
