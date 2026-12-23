@@ -357,12 +357,18 @@ fn motion_depth_log_and_rudder() {
         .set("speedGroundReferenced", 2.7);
     let r = reports(&p);
     assert!(close(number(&r, "navigation.speedThroughWater"), 2.5));
-    assert_eq!(r.len(), 1);
+    assert!(close(number(&r, "navigation.speedOverGround"), 2.7));
+    assert_eq!(r.len(), 2);
     let mut p = Payload::new(128267);
     p.set("depth", 7.5).set("offset", 0.5);
     let r = reports(&p);
     assert!(close(number(&r, "environment.depth.belowTransducer"), 7.5));
-    assert_eq!(r.len(), 1);
+    assert!(close(number(&r, "environment.depth.belowSurface"), 8.0));
+    assert!(close(
+        number(&r, "environment.depth.surfaceToTransducer"),
+        0.5
+    ));
+    assert_eq!(r.len(), 3);
     let mut p = Payload::new(128275);
     p.set("log", 5000.0).set("tripLog", 120.0);
     let r = reports(&p);
@@ -382,7 +388,7 @@ fn the_wind_reference_picks_the_paths() {
         (0, &["directionTrue", "speedTrue"]),
         (1, &["directionMagnetic", "speedTrue"]),
         (2, &["angleApparent", "speedApparent"]),
-        (3, &[]),
+        (3, &["angleTrueGround", "speedOverGround"]),
         (4, &["angleTrueWater", "speedTrue"]),
         (5, &[]),
         (7, &[]),
@@ -621,4 +627,39 @@ fn the_quality_follows_the_position_to_the_same_address() {
     let key = Key::own("navigation.gnss.methodQuality").unwrap();
     let reading = rig.store.cell().load().get(&key, now).expect("a quality");
     assert_eq!(reading.source, SourceId::new("nmea2000:can0:35:129029"));
+}
+
+// Criterion 8: the offset of the depth, as for a DPT.
+#[test]
+fn the_offset_says_what_the_depth_is_measured_from() {
+    const D: &str = "environment.depth.";
+    let report = |depth: Option<f64>, offset: Option<f64>| {
+        let mut p = Payload::new(128267);
+        if let Some(depth) = depth {
+            p.set("depth", depth);
+        }
+        if let Some(offset) = offset {
+            p.set("offset", offset);
+        }
+        reports(&p)
+    };
+    let below_keel = report(Some(5.0), Some(-1.5));
+    assert!(close(number(&below_keel, &format!("{D}belowKeel")), 3.5));
+    assert!(close(
+        number(&below_keel, &format!("{D}transducerToKeel")),
+        1.5
+    ));
+    assert_eq!(below_keel.len(), 3);
+    // In the mud: given as it is.
+    let mud = report(Some(5.0), Some(-6.0));
+    assert!(close(number(&mud, &format!("{D}belowKeel")), -1.0));
+    for offset in [Some(0.0), None] {
+        assert_eq!(report(Some(5.0), offset).len(), 1, "{offset:?}");
+    }
+    let alone = report(None, Some(0.5));
+    assert_eq!(alone.len(), 1);
+    assert!(close(
+        number(&alone, &format!("{D}surfaceToTransducer")),
+        0.5
+    ));
 }
