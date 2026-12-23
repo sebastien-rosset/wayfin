@@ -24,13 +24,16 @@ log that calls for it.
    without them.
 3. **Additions.** An added definition appears in the catalogue (with transmission, priority and length) and,
    when its layout is one the generator reads, in the field tables. It follows the same checks as a canboat
-   definition. The generator fails when canboat has a definition with the same PGN and the same match values,
-   or when canboat has one with that PGN and neither has a match value to tell them apart.
+   definition. The generator fails when the database or the supplement already has a definition with that PGN
+   that it cannot be told apart from: two definitions are told apart only when some bit position has a match
+   value in both and the values differ. It also fails on a repeated id within a PGN.
 4. **Corrections.** A correction names the PGN, the definition id, the field id, the key (`Unit`,
    `Resolution`, `Offset`, `Signed` or `Name`), the value it replaces (`was`) and the new one (`now`). The
    generator fails when the target does not exist, when canboat's value is not `was`, or when two corrections
-   name the same key of the same field.
-5. The generated files name the supplement and its SHA-256, and each supplemented row is marked with a comment
+   name the same key of the same field. It also fails on a `Unit` that canboat uses nowhere (the decoder would
+   pass it through unconverted), and on a correction to a definition that is left out of the field tables (it
+   would have no effect).
+5. When the supplement has entries, the generated files name it and its SHA-256, and each supplemented row is marked with a comment
    that gives its source.
 6. `--check` fails when the generated files do not match canboat plus the supplement.
 7. A file that is missing, is not valid JSON or has an unknown key fails the generator with the reason.
