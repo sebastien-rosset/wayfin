@@ -1576,6 +1576,38 @@ fn an_indirect_lookup_is_named_with_its_other_field() {
 }
 
 #[test]
+fn an_indirect_lookup_in_a_repeating_set_uses_its_own_repetition() {
+    // Fusion settings: each repetition is a setting and its value; only setting 7 names its values.
+    for (first, second, names) in [
+        (1, 7, [None, Some("Japan")]),
+        (7, 1, [Some("Europe"), None]),
+    ] {
+        let mut p = vec![0; 24];
+        for (offset, bits, code) in [
+            (0, 11, 419),
+            (13, 3, 4),
+            (16, 16, 32789),
+            (32, 32, 2),
+            (64, 32, first),
+            (96, 32, 1),
+        ] {
+            put(&mut p, offset, bits, code);
+        }
+        put(&mut p, 128, 32, second);
+        put(&mut p, 160, 32, 2);
+        let d = decode(130820, &p).expect("fusion settings");
+        assert_eq!(d.definition.id, "fusionSettings");
+        let got: Vec<_> = d
+            .fields
+            .iter()
+            .filter(|f| f.info.id == "value")
+            .map(|f| d.name(f))
+            .collect();
+        assert_eq!(got, names, "{first} {second}");
+    }
+}
+
+#[test]
 fn every_lookup_field_of_the_database_has_a_sorted_table() {
     use crate::n2k::pgn::Names;
     let mut seen = 0;
