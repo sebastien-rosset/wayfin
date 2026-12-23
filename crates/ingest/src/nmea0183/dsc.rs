@@ -6,7 +6,9 @@
 
 use geodesy::Position;
 
+mod expansion;
 mod pairing;
+pub use expansion::{Datum, ExpansionValue, Hdop, PositionSource};
 pub use pairing::{CallEvent, DscAssembler};
 
 use super::parse::Talker;
