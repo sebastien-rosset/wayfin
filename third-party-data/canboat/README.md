@@ -4,6 +4,9 @@ The definitions of NMEA 2000 messages (PGNs): which fields a message has, where 
 resolutions and lookup tables. The generator `tools/gen_pgn_tables.py` reads it and writes the Rust
 tables in `crates/ingest/src/n2k/` (ADR-0026, option 4). Nothing else reads this folder.
 
+Never edit these files. What canboat lacks or has wrong goes in the project's supplement,
+`data/nmea2000/supplement.json` (SPEC-0057).
+
 | Folder | Entry in `sources.json` | What | Source |
 | --- | --- | --- | --- |
 | `canboat-9.2.0/` | `canboat-pgn-database` | `canboat.json` (the database as JSON, schema 2.8.0, 640 entries for 348 PGN numbers) and `LICENSE` (the project's notice) | https://github.com/canboat/canboat, tag `v9.2.0`, commit `5add9cefe5711d3d3ab600ea4b37caa95a17f2f6`, files `docs/canboat.json` and `LICENSE`, fetched 2026-12-21 |
