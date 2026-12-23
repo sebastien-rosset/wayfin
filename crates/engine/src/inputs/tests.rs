@@ -561,3 +561,16 @@ fn assigned_path_is_fresh_for_its_time() {
     assert_eq!(at(61_001), Freshness::Stale);
     assert_eq!(p.statuses()[0].used, 1);
 }
+
+// SPEC-0075, criterion 6.
+#[test]
+fn assigned_path_is_of_one_connection() {
+    const FRIDGE: &str = "environment.inside.refrigerator.temperature";
+    let fridge = ingest::mapping::assigned::Assignment::new('C', "T", FRIDGE).expect("paired");
+    let names = ["eng".to_owned(), "other".to_owned()];
+    let mut p = Pipeline::with_transducers(&names, &[vec![fridge]]);
+    line(&mut p, 1, 1_000, sentence("IIXDR,C,4,C,T"));
+    p.tick(ms(1_000));
+    let key = Key::own(FRIDGE).expect("path");
+    assert!(p.cell().load().sources(&key, ms(1_000)).is_empty());
+}
