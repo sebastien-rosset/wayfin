@@ -81,6 +81,21 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tpd.fetch_entry(self.entry, root=self.root)
 
+    def test_exclude_leaves_a_matching_file_out(self):
+        del self.entry["subdir"]
+        self.entry["include"] = ["data/*.txt", "other.txt"]
+        self.entry["exclude"] = ["other.txt"]
+        tpd.fetch_entry(self.entry, root=self.root)
+        dest = self.root / self.entry["dest"]
+        self.assertTrue((dest / "data" / "a.txt").exists())
+        self.assertFalse((dest / "other.txt").exists())
+
+    def test_excluding_a_file_that_does_not_exist_is_an_error(self):
+        self.entry["include"] = ["a.txt"]
+        self.entry["exclude"] = ["gone.txt"]
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(self.entry, root=self.root)
+
     def test_check_passes_after_fetch_and_fails_after_a_change(self):
         tpd.fetch_entry(self.entry, root=self.root)
         self.entry["tree_sha256"] = tpd.tree_hash(self.root / self.entry["dest"])
