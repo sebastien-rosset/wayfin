@@ -21,7 +21,7 @@ use std::time::Duration;
 use geodesy::Position;
 
 use crate::received_course::{CourseWriter, Courses, ReceivedCourse, Statement};
-use crate::targets::{Target, TargetReport, Targets, find, named};
+use crate::targets::{SafetyMessage, Target, TargetReport, Targets, find, named};
 
 pub use cell::SnapshotCell;
 pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
@@ -516,6 +516,11 @@ impl Snapshot {
     /// Whether it holds no keys.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+
+    /// The AIS safety messages, the one heard longest ago first (SPEC-0079).
+    pub fn safety_messages(&self) -> impl ExactSizeIterator<Item = &SafetyMessage> {
+        std::iter::empty()
     }
 
     /// Every AIS target, in order of MMSI (SPEC-0066). The one with the own MMSI is marked, not left out.

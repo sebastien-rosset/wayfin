@@ -1014,3 +1014,187 @@ fn a_receiver_that_becomes_preferred_keeps_the_ships_it_had_moved() {
     store.apply_target(secs(2), SHIP, &first(), moves(motion(2.0)));
     assert_eq!(position(&at(&mut store, 2), 2), Some(place(1.0)));
 }
+
+// SPEC-0079 criteria 4 to 7.
+
+fn says(to: Option<u32>, text: &str) -> TargetReport {
+    TargetReport {
+        safety: Some(SafetyText {
+            to,
+            text: text.into(),
+        }),
+        ..TargetReport::default()
+    }
+}
+
+fn texts(snapshot: &Snapshot) -> Vec<String> {
+    snapshot
+        .safety_messages()
+        .map(|message| message.text.to_string())
+        .collect()
+}
+
+#[test]
+fn safety_messages_are_kept_once_and_make_no_target() {
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), says(None, "NAV WARNING"));
+    store.apply_target(secs(5), SHIP, &second(), says(None, "NAV WARNING"));
+    store.apply_target(secs(3), SHIP, &first(), says(None, "NAV WARNING"));
+    store.apply_target(secs(6), SHIP, &first(), says(Some(MOB), "NAV WARNING"));
+    let snapshot = at(&mut store, 7);
+    assert_eq!(snapshot.targets().count(), 0);
+    let held: Vec<_> = snapshot.safety_messages().cloned().collect();
+    assert_eq!(held.len(), 2);
+    assert_eq!(
+        held[0],
+        SafetyMessage {
+            from: SHIP,
+            to: None,
+            text: "NAV WARNING".into(),
+            source: second(),
+            first_heard: secs(1),
+            last_heard: secs(5),
+        }
+    );
+    assert_eq!(held[1].to, Some(MOB));
+}
+
+#[test]
+fn safety_messages_are_dropped_a_day_after_they_were_last_heard() {
+    let mut store = store();
+    store.apply_target(secs(10), SHIP, &first(), says(None, "OLD"));
+    assert_eq!(texts(&at(&mut store, 10 + DAY)), ["OLD"]);
+    assert_eq!(texts(&at(&mut store, 11 + DAY)), Vec::<String>::new());
+}
+
+#[test]
+fn safety_messages_over_the_limit_drop_the_one_heard_longest_ago() {
+    let mut store = store();
+    for n in 0..100 {
+        store.apply_target(secs(n + 1), SHIP, &first(), says(None, &format!("M{n}")));
+    }
+    // Heard again, so it is no longer the oldest.
+    store.apply_target(secs(200), SHIP, &first(), says(None, "M0"));
+    store.apply_target(secs(201), SHIP, &first(), says(None, "NEW"));
+    let held = texts(&at(&mut store, 202));
+    assert_eq!(held.len(), 100);
+    assert!(!held.contains(&"M1".into()));
+    assert_eq!(&held[98..], ["M0", "NEW"]);
+}
+
+#[test]
+fn safety_messages_stay_when_the_sender_is_gone() {
+    let mut store = store();
+    let mut report = moves(motion(1.0));
+    report.safety = says(None, "STAYS").safety;
+    store.apply_target(secs(1), SHIP, &first(), report);
+    let snapshot = at(&mut store, 2 + 20 * MINUTE);
+    assert!(snapshot.target(SHIP).is_none());
+    assert_eq!(texts(&snapshot), ["STAYS"]);
+}
+
+// SPEC-0079 criteria 8 to 13.
+
+fn part(extent: Extent, more: bool) -> TargetReport {
+    TargetReport {
+        extent: Some(ExtentReport {
+            extent,
+            position: Some(place(1.0)),
+            more,
+        }),
+        ..TargetReport::default()
+    }
+}
+
+fn corner(number: u16, lines: u16) -> Extent {
+    Extent::PolygonCorner { number, lines }
+}
+
+fn circle(radius: f64) -> Extent {
+    Extent::Circle {
+        radius: Some(radius),
+    }
+}
+
+fn line(kind: AidLine) -> Extent {
+    Extent::Line {
+        kind,
+        bearing: Angle::from_degrees(90.0),
+        length: None,
+    }
+}
+
+fn parts(snapshot: &Snapshot, now: u64) -> Vec<Extent> {
+    snapshot
+        .target(SHIP)
+        .expect("the aid")
+        .extents(secs(now))
+        .map(|group| group.value.extent)
+        .collect()
+}
+
+#[test]
+fn extents_replace_their_own_kind_while_more_follow() {
+    let mut store = store();
+    for (time, extent) in [
+        (1, circle(10.0)),
+        (2, corner(1, 4)),
+        (3, corner(2, 4)),
+        (4, line(AidLine::FromPosition)),
+        (5, line(AidLine::SectorSide)),
+        (6, circle(20.0)),
+        (7, corner(1, 4)),
+        (8, line(AidLine::SectorSide)),
+    ] {
+        store.apply_target(secs(time), SHIP, &first(), part(extent, true));
+    }
+    assert_eq!(
+        parts(&at(&mut store, 9), 9),
+        [
+            corner(2, 4),
+            line(AidLine::FromPosition),
+            circle(20.0),
+            corner(1, 4),
+            line(AidLine::SectorSide),
+        ]
+    );
+    store.apply_target(secs(10), SHIP, &first(), part(circle(5.0), false));
+    assert_eq!(parts(&at(&mut store, 11), 11), [circle(5.0)]);
+}
+
+#[test]
+fn extents_of_a_polygon_with_another_line_count_start_again() {
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), part(corner(1, 4), true));
+    store.apply_target(secs(2), SHIP, &first(), part(circle(1.0), true));
+    store.apply_target(secs(3), SHIP, &first(), part(corner(2, 3), true));
+    assert_eq!(parts(&at(&mut store, 4), 4), [circle(1.0), corner(2, 3)]);
+}
+
+#[test]
+fn extents_are_gone_after_nine_minutes() {
+    let mut store = store();
+    store.apply_target(secs(10), SHIP, &first(), part(circle(1.0), true));
+    store.apply_target(secs(100), SHIP, &first(), part(corner(1, 3), true));
+    let snapshot = at(&mut store, 101);
+    assert_eq!(parts(&snapshot, 10 + 9 * MINUTE).len(), 2);
+    assert_eq!(parts(&snapshot, 11 + 9 * MINUTE), [corner(1, 3)]);
+}
+
+#[test]
+fn extents_are_bounded_and_an_older_message_changes_nothing() {
+    let mut store = store();
+    for n in 1..=21 {
+        store.apply_target(secs(u64::from(n)), SHIP, &first(), part(corner(n, 9), true));
+    }
+    let held = parts(&at(&mut store, 22), 22);
+    assert_eq!(held.len(), 20);
+    assert_eq!(held[0], corner(2, 9));
+    store.apply_target(secs(30), SHIP, &first(), part(circle(2.0), true));
+    store.apply_target(secs(25), SHIP, &first(), part(circle(1.0), true));
+    store.apply_target(secs(25), SHIP, &first(), part(circle(3.0), false));
+    let held = parts(&at(&mut store, 31), 31);
+    assert!(held.contains(&circle(2.0)));
+    assert!(!held.contains(&circle(1.0)));
+    assert!(!held.contains(&circle(3.0)));
+}
