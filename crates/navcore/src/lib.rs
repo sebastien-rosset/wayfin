@@ -4,5 +4,6 @@
 //! Readers get immutable snapshots; nothing here may block the render thread.
 
 pub mod received_course;
+pub mod settings;
 pub mod store;
 pub mod targets;

@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use engine::config::{self, Arguments};
 use engine::inputs::{Inputs, settings};
 use engine::report::{write_received_course, write_targets, write_values};
 use transport::State;
@@ -19,9 +20,27 @@ fn main() -> ExitCode {
         .collect();
     let arguments = match arguments {
         Ok(arguments) if !arguments.is_empty() => arguments,
-        Ok(_) => return fail("usage: engine name=kind[+format][+late=seconds]:address ..."),
+        Ok(_) => {
+            return fail(
+                "usage: engine [--data-dir PATH] [--set key=value] name=kind[+format][+late=seconds]:address ...",
+            );
+        }
         Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
     };
+    let Ok(registry) = config::registry() else {
+        return fail("the settings of the app are badly defined");
+    };
+    let (arguments, saved): (Vec<String>, _) = match config::split(&arguments).and_then(|split| {
+        let settings = config::load(&registry, &split)?;
+        let Arguments { rest, .. } = split;
+        Ok((rest, settings))
+    }) {
+        Ok(found) => found,
+        Err(error) => return fail(&error),
+    };
+    for problem in &saved.problems {
+        say(problem);
+    }
     let connections = match settings::parse(&arguments) {
         Ok(connections) => connections,
         Err(error) => return fail(&error.0),
@@ -30,6 +49,11 @@ fn main() -> ExitCode {
         Ok(inputs) => inputs,
         Err(error) => return fail(&error.0),
     };
+    inputs.set_own_mmsi(
+        saved
+            .text(navcore::settings::OWN_MMSI)
+            .and_then(navcore::settings::mmsi),
+    );
     let mut states: Vec<Option<State>> = vec![None; inputs.names().len()];
     let mut long_said = vec![false; inputs.names().len()];
     let mut printed = Instant::now();
