@@ -1,6 +1,6 @@
 # ADR-0017: Safety settings that change with conditions
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20; AI clients under the user's policy 2026-12-23 (ADR-0003)
 - **Decider:** product owner
 - **Amended by:** ADR-0020 (clearance classes, floors), ADR-0021 (routing profiles)
 
@@ -40,11 +40,13 @@ Option 3.
 
 - **Routing and route-check settings** come from the routing profile in use (ADR-0021): the
   profile of the route being planned, or underway the profile of the active route, else the
-  default profile. Profiles are created, chosen and activated only by the user and may be less
+  default profile. Profiles are created, chosen and activated by the user, or a client the user's policy grants it
+  (ADR-0003), and may be less
   safe than the shipped *Standard* template, never beyond a floor.
-- **Alarm settings** (CPA, TCPA, guard zones, anchor watch, alarm delays) are one user-edited set,
+- **Alarm settings** (CPA, TCPA, guard zones, anchor watch, alarm delays) are one set edited by the user or a granted client,
   never changed by routing profiles.
-- Conditions, AI models, plugins and CEL rules never select or change the profile in use.
+- Conditions, plugins and CEL rules never select or change the profile in use. An AI client does so
+  only when the user's policy grants it (ADR-0003).
 
 ### Condition sets
 

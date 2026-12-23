@@ -1,6 +1,6 @@
 # ADR-0014: Core crates are pure: no UI, windowing, GPU or browser code
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20; who may use the renderer changed 2026-12-23 (ADR-0003)
 - **Decider:** product owner
 - **Amends:** ADR-0003, ADR-0006, ADR-0009
 
@@ -64,9 +64,11 @@ Option 3.
 
 ### Who may use the renderer (amends ADR-0003)
 
-- The renderer is a display component, not navigation logic. `engine` (to render offscreen and
-  for remote heads) and `head` (to draw into its own surface with no copies, ADR-0004) may depend
-  on `chart-render`. The web head's binding crate will be added to that list when it is created.
+- The renderer is a display component, not navigation logic. `head` (to draw into its own surface
+  with no copies, ADR-0004) may depend on `chart-render`, and `engine` only as a dev-dependency, for
+  the conformance tests below. Offscreen rendering for remote heads, when it is needed, is a client
+  crate of its own, so that the engine builds with no GPU crate (ADR-0003). The web head's binding
+  crate will be added to that list when it is created.
 - Heads still get all navigation data only through `engine-api`.
 
 ### Conformance
@@ -81,7 +83,7 @@ Option 3.
 ### GPU compute (amends ADR-0009)
 
 - The optional wgpu compute path of ADR-0009 lives in its own accelerator crate (for example
-  `route-gpu`), outside the core. Only `engine` may depend on it. The CPU implementation in the
+  `route-gpu`), outside the core. Only `engine` may depend on it, behind a feature that is off by default (ADR-0003). The CPU implementation in the
   core crate is the reference, and CI checks that the two agree.
 
 ## Consequences
