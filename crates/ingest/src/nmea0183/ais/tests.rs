@@ -1833,7 +1833,7 @@ fn long_range_sentinels_ranges_and_length() {
 
 #[test]
 fn other_types_are_only_headers() {
-    for message_type in [0u64, 7, 13, 15, 16, 20, 22, 23, 25, 26, 28, 63] {
+    for message_type in [0u64, 28, 29, 63] {
         let mut w = W::default();
         header(&mut w, message_type, 3, 123_456_789);
         let expected = AisMessage::Other(Other {
@@ -1863,7 +1863,7 @@ fn headers_that_are_cut() {
         );
     }
     let mut w = W::default();
-    header(&mut w, 7, 0, 1);
+    header(&mut w, 28, 0, 1);
     assert_eq!(w.len(), 38);
     assert!(decode(&w.bits()).is_ok());
 }
@@ -2581,10 +2581,10 @@ fn safety_broadcast_length() {
 }
 
 #[test]
-fn sart_state_needs_the_texts_and_an_ais_sart_mmsi() {
-    let state = |mmsi: u64, text: &str| safety(&safety_bits(mmsi, text, text.len())).sart_state();
-    assert_eq!(state(970_010_001, "SART ACTIVE"), Some(SartState::Active));
-    assert_eq!(state(970_999_999, "SART TEST"), Some(SartState::Test));
+fn beacon_state_needs_the_text_of_the_mmsi_s_kind_of_device() {
+    let state = |mmsi: u64, text: &str| safety(&safety_bits(mmsi, text, text.len())).beacon_state();
+    assert_eq!(state(970_010_001, "SART ACTIVE"), Some(BeaconState::Active));
+    assert_eq!(state(970_999_999, "SART TEST"), Some(BeaconState::Test));
     // The text of a ship that is not an AIS-SART is not an AIS-SART.
     assert_eq!(state(366_123_456, "SART ACTIVE"), None);
     assert_eq!(state(972_123_456, "SART ACTIVE"), None);
@@ -2596,8 +2596,19 @@ fn sart_state_needs_the_texts_and_an_ais_sart_mmsi() {
     assert_eq!(state(970_010_001, "ACTIVE"), None);
     assert_eq!(state(970_010_001, "SART  TEST"), None);
     assert_eq!(state(970_010_001, ""), None);
+    // Man-overboard devices and EPIRBs have texts of their own (SPEC-0058).
+    assert_eq!(state(972_123_456, "MOB ACTIVE"), Some(BeaconState::Active));
+    assert_eq!(state(972_123_456, "MOB TEST"), Some(BeaconState::Test));
+    assert_eq!(
+        state(974_123_456, "EPIRB ACTIVE"),
+        Some(BeaconState::Active)
+    );
+    assert_eq!(state(974_123_456, "EPIRB TEST"), Some(BeaconState::Test));
+    assert_eq!(state(970_010_001, "MOB ACTIVE"), None);
+    assert_eq!(state(974_123_456, "MOB ACTIVE"), None);
+    assert_eq!(state(366_123_456, "EPIRB ACTIVE"), None);
     // Trailing spaces and padding are not part of the text.
-    assert_eq!(state(970_010_001, "SART TEST  "), Some(SartState::Test));
+    assert_eq!(state(970_010_001, "SART TEST  "), Some(BeaconState::Test));
 }
 
 // --- criterion 11: DGNSS ------------------------------------------------------------------------
@@ -2756,7 +2767,8 @@ fn acknowledgements_types_7_and_13() {
         panic!("type 7");
     };
     let stations: Vec<u32> = a.acknowledged.iter().map(|x| x.station.0).collect();
-    assert_eq!(stations, [158_483_613, 321_823_389, 836_359_488]);
+    // 128 bits: the third station is cut short. It is not reported (gpsd pads it with zeros).
+    assert_eq!(stations, [158_483_613, 321_823_389]);
     let AisMessage::Acknowledge(a) = real("=39UOj0jFs9R", 0) else {
         panic!("type 13");
     };
@@ -2823,7 +2835,7 @@ fn link_management_type_20() {
     );
 }
 
-fn degrees(position: Position) -> (f64, f64) {
+fn lat_lon(position: Position) -> (f64, f64) {
     (position.latitude_degrees(), position.longitude_degrees())
 }
 
@@ -2845,8 +2857,8 @@ fn channel_management_type_22() {
     let ChannelTarget::Area(Some(area)) = c.target else {
         panic!("an area: {:?}", c.target);
     };
-    close(degrees(area.north_east), (45.55, -73.5));
-    close(degrees(area.south_west), (42.333_333, -80.166_667));
+    close(lat_lon(area.north_east), (45.55, -73.5));
+    close(lat_lon(area.south_west), (42.333_333, -80.166_667));
     let AisMessage::ChannelManagement(c) = real("F@@W>gOP00PH=JrN9l000?wB2HH;", 0) else {
         panic!("type 22");
     };
@@ -2863,8 +2875,8 @@ fn group_assignment_type_23() {
         panic!("type 23");
     };
     let area = g.area.expect("area");
-    close(degrees(area.north_east), (51.07, 2.63));
-    close(degrees(area.south_west), (50.68, 1.826_667));
+    close(lat_lon(area.north_east), (51.07, 2.63));
+    close(lat_lon(area.south_west), (50.68, 1.826_667));
     assert_eq!(
         (
             g.station_type,
@@ -2899,7 +2911,7 @@ fn slot_binary_types_25_and_26() {
     let m = slot("JB3R0GO7p>vQL8tjw0b5hqpd0706kh9d3lR2vbl0400", 2);
     assert_eq!(m.header.message_type, 26);
     assert_eq!(m.destination, Some(station(838_351_848)));
-    assert_eq!(m.application, Some((28_815 >> 6, 28_815 & 63)));
+    assert_eq!(m.application, Some((450, 15)));
     assert_eq!(m.radio_status, Some(4096));
     assert_eq!(m.data.len(), 256 - 72 - 16 - 20);
     let m = slot("J4qrtbSov`t", 2);
@@ -2920,7 +2932,9 @@ fn remaining_types_too_short() {
     ] {
         let mut w = W::default();
         w.u(first, 6);
-        w.u(0, bits - 6);
+        for _ in 6..bits {
+            w.u(0, 1);
+        }
         let got = decode(&Bits::from_bits(w.0.clone()));
         assert!(
             matches!(got, Err(AisError::TooShort { .. })),

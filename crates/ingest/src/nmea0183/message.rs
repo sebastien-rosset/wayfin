@@ -11,6 +11,7 @@ use super::assemble::{Assembler, Counters, GroupKey, Limits, Outcome, Reject};
 use super::parse::{
     AisChannel, Gsv, RouteMode, Rte, SatelliteInView, Talker, Txt, Vdm, WaypointId,
 };
+use super::tag::Split;
 
 /// What a push to a typed assembler did.
 #[derive(Debug, Clone, PartialEq)]
@@ -163,6 +164,64 @@ impl TextAssembler {
     }
 
     /// The number of messages waiting for their next sentence.
+    pub fn pending(&self) -> usize {
+        self.inner.pending()
+    }
+
+    /// The cumulative counters of the underlying assembler.
+    pub fn counters(&self) -> Counters {
+        self.inner.counters()
+    }
+}
+
+/// Most lines one tag block group may have.
+pub const MAX_GROUP_LINES: u8 = 99;
+
+/// Collects the sentences of a tag block `g` group, whatever their types are (SPEC-0014). A group is
+/// named by its identifier and its source, so that two stations may use one identifier at once.
+#[derive(Debug)]
+pub struct TagGroupAssembler {
+    inner: Assembler<String>,
+}
+
+impl TagGroupAssembler {
+    /// An assembler with the given bounds.
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            inner: Assembler::new(limits).with_max_fragments(MAX_GROUP_LINES),
+        }
+    }
+
+    /// Offers one line. A line with no group is rejected as an invalid fragment.
+    pub fn push(&mut self, now: Duration, line: &Split<'_>) -> Assembled<Vec<String>> {
+        let Some(Ok(tag)) = &line.tag else {
+            return Assembled::Rejected(Reject::InvalidFragment);
+        };
+        let Some(group) = tag.group else {
+            return Assembled::Rejected(Reject::InvalidFragment);
+        };
+        let key = GroupKey {
+            talker: tag.source.clone().unwrap_or_default(),
+            sentence_type: group.id.to_string(),
+            sequence: None,
+        };
+        // A number too large for a byte is above the limit too.
+        let total = u8::try_from(group.total).unwrap_or(u8::MAX);
+        let number = u8::try_from(group.number).unwrap_or(u8::MAX);
+        let sentence = line.sentence.to_owned();
+        match self.inner.push(now, key, total, number, sentence) {
+            Outcome::Pending => Assembled::Pending,
+            Outcome::Rejected(reason) => Assembled::Rejected(reason),
+            Outcome::Complete(sentences) => Assembled::Complete(sentences),
+        }
+    }
+
+    /// Discards the groups that have waited too long at `now`; returns how many.
+    pub fn expire(&mut self, now: Duration) -> usize {
+        self.inner.expire(now)
+    }
+
+    /// The number of groups waiting for their next line.
     pub fn pending(&self) -> usize {
         self.inner.pending()
     }

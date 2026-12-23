@@ -45,7 +45,7 @@ pub struct TagBlock {
     pub relative_time: Option<u64>,
     /// `g`: the sentence group.
     pub group: Option<TagGroup>,
-    /// Single-letter keys that are not one of the seven above, in the order they occur.
+    /// Single-letter keys that neither 4.00 nor 4.10 defines, in the order they occur.
     pub unknown_keys: Vec<char>,
 }
 
@@ -73,7 +73,7 @@ pub enum TagError {
     EmptyField,
     /// An entry with no colon.
     MissingColon,
-    /// A key that is not exactly one ASCII letter.
+    /// A key that is neither one ASCII letter nor a 4.00 `<number>G<total>`.
     InvalidKey,
     /// A key that occurs twice.
     DuplicateKey(char),
@@ -151,7 +151,18 @@ fn decode(block: &str) -> Result<TagBlock, TagError> {
             return Err(TagError::EmptyField);
         }
         let (key, value) = entry.split_once(':').ok_or(TagError::MissingColon)?;
-        let key = letter(key).ok_or(TagError::InvalidKey)?;
+        // NMEA 4.00 (IEC 62320-1) spells three of the entries differently.
+        let mut iec_group = None;
+        let key = if let Some((number, total)) = group_key(key) {
+            iec_group = Some((number, total));
+            'g'
+        } else {
+            match letter(key).ok_or(TagError::InvalidKey)? {
+                'x' => 'n',
+                'i' => 't',
+                other => other,
+            }
+        };
         if seen.contains(&key) {
             return Err(TagError::DuplicateKey(key));
         }
@@ -164,7 +175,12 @@ fn decode(block: &str) -> Result<TagBlock, TagError> {
             't' => tag.text = text(value, MAX_SHORT_TEXT).map_err(|()| invalid)?,
             'n' => tag.line_count = positive(value).map_err(|()| invalid)?,
             'r' => tag.relative_time = positive(value).map_err(|()| invalid)?,
-            'g' => tag.group = group(value).map_err(|()| invalid)?,
+            'g' => {
+                tag.group = match iec_group {
+                    Some((number, total)) => Some(iec(number, total, value).map_err(|()| invalid)?),
+                    None => group(value).map_err(|()| invalid)?,
+                }
+            }
             other => tag.unknown_keys.push(other),
         }
     }
@@ -178,6 +194,22 @@ fn letter(key: &str) -> Option<char> {
         (Some(c), None) if c.is_ascii_alphabetic() => Some(c),
         _ => None,
     }
+}
+
+/// The two numbers of an IEC grouping key, `<number>G<total>`.
+fn group_key(key: &str) -> Option<(&str, &str)> {
+    let (number, total) = key.split_once('G')?;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    (digits(number) && digits(total)).then_some((number, total))
+}
+
+/// The group of an IEC grouping entry, whose value is the group's identifier.
+fn iec(number: &str, total: &str, id: &str) -> Result<TagGroup, ()> {
+    let (number, total, id): (u32, u32, u32) = (unsigned(number)?, unsigned(total)?, unsigned(id)?);
+    if number == 0 || number > total {
+        return Err(());
+    }
+    Ok(TagGroup { number, total, id })
 }
 
 /// An unsigned decimal number: digits only, no sign, no space, no fraction.

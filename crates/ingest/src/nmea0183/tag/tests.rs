@@ -332,7 +332,7 @@ fn key_rules_and_unknown_keys() {
     }
     assert_eq!(block("c:1,c:2"), Some(Err(TagError::DuplicateKey('c'))));
     assert_eq!(block("s:a,x:1,s:b"), Some(Err(TagError::DuplicateKey('s'))));
-    assert_eq!(block("x:1,x:2"), Some(Err(TagError::DuplicateKey('x'))));
+    assert_eq!(block("z:1,z:2"), Some(Err(TagError::DuplicateKey('z'))));
 
     // Other single letters are kept by name, in order, and are not an error. Case matters.
     let tag = only("y:5,s:src,a:abc,z:");
