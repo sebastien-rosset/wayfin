@@ -1,10 +1,13 @@
 //! SPEC-0051 criterion 2: a received line never panics, and accepted lines give entries of their
-//! connection. Run with `cargo +nightly fuzz run receive` from `crates/ingest` (see ADR-0023).
+//! connection, also through the receiver of a connection, which keeps state (SPEC-0073). Run with
+//! `cargo +nightly fuzz run receive` from `crates/ingest` (see ADR-0023).
 
 #![no_main]
 
+use std::time::Duration;
+
 use ingest::mapping::Origin;
-use ingest::receive::receive;
+use ingest::receive::{Received, Sentences, receive};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -12,6 +15,17 @@ fuzz_target!(|data: &[u8]| {
         assert!(!entries.is_empty());
         for entry in entries {
             assert!(entry.source.as_str().starts_with("nmea0183:fuzz:"));
+        }
+    }
+    // The same input as many lines, each at a time taken from its length.
+    let mut lines = Sentences::new(Origin::new("fuzz"));
+    let mut at = Duration::ZERO;
+    for line in data.split(|&byte| byte == b'\n') {
+        at += Duration::from_secs(line.len() as u64 % 41);
+        if let Ok(Received::Values(entries)) = lines.receive(at, line) {
+            for entry in entries {
+                assert!(entry.source.as_str().starts_with("nmea0183:fuzz:"));
+            }
         }
     }
 });

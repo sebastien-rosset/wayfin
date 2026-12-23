@@ -25,7 +25,8 @@ receiver whose GGA says `no GPS` beside a valid RMC (#174).
   `navigation.courseOverGroundTrue`, `navigation.courseOverGroundMagnetic` and
   `navigation.gnss.antennaAltitude`. A GGA judges itself (SPEC-0031).
 - When a talker begins not to be measuring, the sources of the connection that have given a measured path get
-  "no valid data" at once, so that a value received just before the GGA is not left on the screen.
+  "no valid data" at once, so that a value received just before the GGA is not left on the screen. This
+  includes the GGA of another talker, which its next good GGA restores.
 - A talker that has sent no GGA for **30 s** is no longer held to what its last one said.
 - At most 32 talkers and 64 sources are remembered on a connection; the one heard longest ago makes room.
 - Nothing else changes: other paths of the sentence, other connections (so the position moves to a second
@@ -78,7 +79,10 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 3. **30 s.** GGA is usually sent once a second, and some loggers every 5 or 10 s. Alternative: the 5 s of the
    position, which would let a slow simulator's RMC through between its GGAs. The cost is that a receiver which
    stops sending GGA after a "no fix" gets its position back only after 30 s. Cost if wrong: one number.
-4. **In `ingest`, not the store.** The rule reads a sentence, and the store knows none. Cost if wrong: moving
+4. **32 talkers and 64 sources.** A receiver takes about nine of the sources (two a sentence for RMC, GLL, VTG,
+   GGA and GNS), so 64 is room for seven talkers on a connection. Past that the one heard longest ago is not
+   taken back and lives until its timeout (5 or 10 s). Cost if wrong: two numbers.
+5. **In `ingest`, not the store.** The rule reads a sentence, and the store knows none. Cost if wrong: moving
    one type.
 
 ## Tests
@@ -91,4 +95,6 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 ## Out of scope
 
 - A quality in the store for estimated, manual and simulated data, and showing it: #266.
+- The received course (SPEC-0069): RMB, APB, XTE and the like from the same receiver still give the other
+  device's cross-track error, range and bearing, which come from its position: #266.
 - A mode letter of `E`, `M` or `S` on an RMC, GLL or VTG withholding the other sentences: the same issue.

@@ -4,11 +4,12 @@ use navcore::store::{Key, Monotonic, Report, Store};
 use proptest::prelude::*;
 
 use super::*;
-use crate::mapping::{entries, store_config};
+use crate::mapping::{Origin, entries, store_config};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::parse;
 
-const MEASURED: [&str; 5] = [
+/// The measured paths as the spec lists them, not as the code does.
+const MEASURED_PATHS: [&str; 5] = [
     "navigation.position",
     "navigation.speedOverGround",
     "navigation.courseOverGroundTrue",
@@ -39,7 +40,7 @@ impl Connection {
     fn new(name: &str) -> Self {
         let origin = Origin::new(name);
         Self {
-            state: Measuring::new(origin.clone()),
+            state: Measuring::new(),
             origin,
         }
     }
@@ -58,7 +59,7 @@ impl Connection {
 }
 
 fn measured(entry: &Entry) -> bool {
-    MEASURED
+    MEASURED_PATHS
         .iter()
         .any(|path| Key::own(path).is_ok_and(|k| k == entry.key))
 }
@@ -147,6 +148,21 @@ fn one_talker_that_is_not_measuring_is_enough_and_a_gga_judges_itself() {
 }
 
 #[test]
+fn the_gga_of_another_talker_is_taken_back_too() {
+    let mut gps = Connection::new("gps1");
+    gps.say(0, &gga("GN", "1"));
+    let got = gps.say(1, &gga("GP", "8"));
+    for entry in gps.alone(&gga("GN", "1")).into_iter().filter(measured) {
+        assert!(
+            got.iter().any(|e| e.key == entry.key
+                && e.source == entry.source
+                && e.report == Report::NoValidData),
+            "{entry:?}"
+        );
+    }
+}
+
+#[test]
 fn another_connection_is_not_touched_and_takes_over() {
     let mut first = Connection::new("gps1");
     let mut second = Connection::new("gps2");
@@ -190,14 +206,13 @@ fn what_is_not_measured_is_kept() {
 fn what_is_remembered_is_bounded() {
     let mut gps = Connection::new("gps1");
     let letters = || (b'A'..=b'Z').map(char::from);
-    for (n, talker) in letters()
+    for talker in letters()
         .flat_map(|a| letters().map(move |b| format!("{a}{b}")))
         .filter(|talker| !talker.starts_with('P'))
         .take(100)
-        .enumerate()
     {
-        gps.say(n as u64, &gga(&talker, "8"));
-        gps.say(n as u64, &format!("{talker}{}", &RMC[2..]));
+        gps.say(0, &gga(&talker, "8"));
+        gps.say(0, &format!("{talker}{}", &RMC[2..]));
     }
     assert_eq!(gps.state.remembered(), (MAX_TALKERS, MAX_SOURCES));
 }
