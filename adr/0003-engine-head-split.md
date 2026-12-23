@@ -59,15 +59,30 @@ Option 2.
 The engine and its headless clients build and run with no GPU, windowing or UI toolkit crate, and
 nothing in the engine waits for a screen. Drawing is a client's work (ADR-0014).
 
-### What a client may do
+### What a client may do is the user's policy
 
-- A client is given only the operations it is allowed, so that the others cannot be called: **read**,
-  **propose** (a route or a draft that does nothing until a person accepts it), **change**, and
-  **safety** (acknowledge or silence an alarm, change a safety setting, activate a route, enable an
-  output).
-- A client through which an AI model acts, the MCP server first, gets read and propose only.
-- A remote client gets what was granted to it when it was paired. The network API is off by default,
-  with pairing and TLS. Its protocol is a later record.
+The API is the same whether an AI model, a script or a person with a screen is calling it. What a
+caller may do is not built into the kind of client: it is a **policy** that the user sets.
+
+- Operations are grouped by their effect: **read**, **propose** (a route or a draft that does nothing
+  until a person accepts it), **change**, and **safety** (acknowledge or silence an alarm, change a
+  safety setting, activate a route, enable an output). A spec that adds an operation says its group,
+  and may make the groups finer.
+- The policy says which of them each client has. It is configuration (ADR-0029), and changes to it
+  are recorded (ADR-0016). A client is given only what it is granted, so that the rest cannot be called.
+- Only the user changes the policy. No client can widen its own grants.
+- **Defaults are cautious.** A client through which an AI model acts starts with read and propose, and
+  a remote client with what was granted when it was paired. The user can grant more.
+- The engine cannot tell whether a caller is a model. A client says so when it is added (the MCP
+  server always does), and the grant is what is enforced.
+- The network API is off by default, with pairing and TLS. Its protocol is a later record.
+
+**What a policy cannot grant today.** Some rules are fixed by the charter and other records, and a
+policy does not override them: a model never touches alarms or the autopilot (charter principle 4),
+which includes changing the active route while an autopilot output is on; values from AI or plugins
+are never output (ADR-0013); and AI and plugins never change a safety setting or a routing profile
+(ADR-0017, ADR-0021, ADR-0029). They apply to a client that is marked as a model's. To open one to the
+user's policy is to change that rule, in a pull request of its own.
 
 ## Consequences
 
