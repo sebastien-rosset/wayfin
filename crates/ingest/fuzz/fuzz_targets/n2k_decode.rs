@@ -29,6 +29,8 @@ fuzz_target!(|data: &[u8]| {
         assert!(decoded.fields.len() <= decoded.definition.fields.len() * (MAX_REPEATS + 1));
         for field in &decoded.fields {
             let _ = to_si(field.unit);
+            let _ = decoded.name(field);
+            assert!(field.set_bits().count() <= 64);
             match &field.value {
                 Value::Number(n) => assert!(n.is_finite()),
                 Value::Text(text) => assert!(text.len() <= payload.len() * 3),

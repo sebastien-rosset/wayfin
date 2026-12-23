@@ -620,6 +620,7 @@ const BASE: FieldInfo = FieldInfo {
     unknown: None,
     out_of_range: None,
     reserved: None,
+    names: crate::n2k::pgn::Names::Unnamed,
 };
 
 fn one<'a>(info: &'static FieldInfo, payload: &'a [u8]) -> (Value<'a>, &'static str) {
@@ -1492,4 +1493,157 @@ fn a_count_that_is_negative_gives_no_repetition() {
     payload[0] = 2;
     let d = read(&DEFINITION, &payload);
     assert_eq!(d.fields.iter().filter(|f| f.info.id == "x").count(), 2);
+}
+
+// ---- names of lookups (SPEC-0083)
+
+/// A payload of `len` bytes, all zero, with the given fields of `pgn` set to raw numbers.
+fn with_codes(pgn: u32, len: usize, codes: &[(&str, u64)]) -> Vec<u8> {
+    let definition = &definitions(pgn)[0];
+    let mut p = vec![0; len];
+    for (id, code) in codes {
+        let f = definition
+            .fields
+            .iter()
+            .find(|f| f.id == *id)
+            .unwrap_or_else(|| panic!("no field {id}"));
+        put(&mut p, f.bit_offset.into(), f.bit_length.into(), *code);
+    }
+    p
+}
+
+fn named(pgn: u32, len: usize, codes: &[(&str, u64)], id: &str) -> Option<&'static str> {
+    let p = with_codes(pgn, len, codes);
+    let d = decode(pgn, &p).expect("a definition");
+    d.name(field(&d, id))
+}
+
+#[test]
+fn a_lookup_is_shown_by_name() {
+    assert_eq!(
+        named(127250, 8, &[("reference", 0)], "reference"),
+        Some("True")
+    );
+    assert_eq!(
+        named(127250, 8, &[("reference", 1)], "reference"),
+        Some("Magnetic")
+    );
+    // Not available, and a number with no name.
+    assert_eq!(named(127250, 8, &[("reference", 3)], "reference"), None);
+    assert_eq!(named(60928, 8, &[("deviceClass", 1)], "deviceClass"), None);
+    let p = with_codes(60928, 8, &[("deviceClass", 1)]);
+    let d = decode(60928, &p).expect("address claim");
+    assert_eq!(field(&d, "deviceClass").value, Value::Code(1));
+    // A measurement has no name.
+    assert_eq!(named(127250, 8, &[("heading", 0)], "heading"), None);
+}
+
+#[test]
+fn the_set_bits_of_a_bit_lookup_are_named() {
+    let p = with_codes(127489, 26, &[("discreteStatus1", 0b10)]);
+    let d = decode(127489, &p).expect("engine parameters");
+    let bits: Vec<_> = field(&d, "discreteStatus1").set_bits().collect();
+    assert_eq!(bits, vec![(1, Some("Over Temperature"))]);
+    let p = with_codes(127489, 26, &[("discreteStatus1", 0b101)]);
+    let d = decode(127489, &p).expect("engine parameters");
+    let bits: Vec<_> = field(&d, "discreteStatus1").set_bits().collect();
+    assert_eq!(
+        bits,
+        vec![(0, Some("Check Engine")), (2, Some("Low Oil Pressure"))]
+    );
+    // A bit lookup has no single name; a lookup and a short payload have no bits.
+    assert_eq!(d.name(field(&d, "discreteStatus1")), None);
+    assert_eq!(field(&d, "instance").set_bits().count(), 0);
+    let d = decode(127489, &p[..4]).expect("engine parameters");
+    assert_eq!(field(&d, "discreteStatus1").set_bits().count(), 0);
+}
+
+#[test]
+fn an_indirect_lookup_is_named_with_its_other_field() {
+    let claim = |class, function| {
+        named(
+            60928,
+            8,
+            &[("deviceClass", class), ("deviceFunction", function)],
+            "deviceFunction",
+        )
+    };
+    assert_eq!(claim(10, 130), Some("Diagnostic"));
+    assert_eq!(claim(10, 140), Some("Bus Traffic Logger"));
+    assert_eq!(claim(10, 1), None);
+    // The class is not available.
+    assert_eq!(claim(127, 130), None);
+}
+
+#[test]
+fn an_indirect_lookup_in_a_repeating_set_uses_its_own_repetition() {
+    // Fusion settings: each repetition is a setting and its value; only setting 7 names its values.
+    for (first, second, names) in [
+        (1, 7, [None, Some("Japan")]),
+        (7, 1, [Some("Europe"), None]),
+    ] {
+        let mut p = vec![0; 24];
+        for (offset, bits, code) in [
+            (0, 11, 419),
+            (13, 3, 4),
+            (16, 16, 32789),
+            (32, 32, 2),
+            (64, 32, first),
+            (96, 32, 1),
+        ] {
+            put(&mut p, offset, bits, code);
+        }
+        put(&mut p, 128, 32, second);
+        put(&mut p, 160, 32, 2);
+        let d = decode(130820, &p).expect("fusion settings");
+        assert_eq!(d.definition.id, "fusionSettings");
+        let got: Vec<_> = d
+            .fields
+            .iter()
+            .filter(|f| f.info.id == "value")
+            .map(|f| d.name(f))
+            .collect();
+        assert_eq!(got, names, "{first} {second}");
+    }
+}
+
+#[test]
+fn every_lookup_field_of_the_database_has_a_sorted_table() {
+    use crate::n2k::pgn::Names;
+    let mut seen = 0;
+    for definition in all_definitions() {
+        for f in definition.fields {
+            let sorted = match f.names {
+                Names::Unnamed => {
+                    assert!(
+                        !matches!(
+                            f.kind,
+                            FieldKind::Lookup | FieldKind::BitLookup | FieldKind::IndirectLookup
+                        ),
+                        "{} {} {}",
+                        definition.pgn,
+                        definition.id,
+                        f.id
+                    );
+                    continue;
+                }
+                Names::Values(table) => {
+                    assert_eq!(f.kind, FieldKind::Lookup);
+                    table.windows(2).all(|w| w[0].0 < w[1].0)
+                }
+                Names::Bits(table) => {
+                    assert_eq!(f.kind, FieldKind::BitLookup);
+                    table.windows(2).all(|w| w[0].0 < w[1].0)
+                }
+                Names::Indirect { by, names } => {
+                    assert_eq!(f.kind, FieldKind::IndirectLookup);
+                    assert!(definition.fields.get(usize::from(by) - 1).is_some());
+                    names.windows(2).all(|w| w[0].0 < w[1].0)
+                }
+            };
+            assert!(sorted, "{} {} {}", definition.pgn, definition.id, f.id);
+            seen += 1;
+        }
+    }
+    assert!(seen > 1000, "{seen}");
 }
