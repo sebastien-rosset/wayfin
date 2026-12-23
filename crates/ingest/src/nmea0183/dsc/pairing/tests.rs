@@ -208,7 +208,9 @@ fn at_most_sixteen_calls_wait() {
         pairs.push_call(s(1), calls[16].clone()),
         [missing(&calls[0]), received(&calls[16], true)]
     );
+    assert_eq!(pairs.pending(), 16);
     assert_eq!(pairs.expire(s(60)).len(), 16);
+    assert_eq!(pairs.pending(), 0);
 }
 
 #[test]
