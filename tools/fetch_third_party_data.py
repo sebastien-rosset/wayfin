@@ -4,6 +4,8 @@
 The manifest `third-party-data/sources.json` describes every source. There are three kinds:
 
 * git: a repository at an exact commit (`fetch` recreates it; `update` moves it to a newer tag).
+  `subdir` keeps one folder of it; `include`, a list of glob patterns relative to that folder, keeps
+  only the files that match, at the same relative paths.
 * http with `sha256` on each file: a download pinned by hash (`fetch` recreates it).
 * http `"mode": "snapshot"`: a source that changes under us (NOAA publishes weekly). `snapshot`
   downloads the current files, keeps what the entry selects and records the folder's hash. The
@@ -85,6 +87,18 @@ def replace_folder(source: pathlib.Path, dest: pathlib.Path) -> None:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(source, dest, ignore=shutil.ignore_patterns(".git"))
+
+
+def keep_only(source: pathlib.Path, patterns: list, into: pathlib.Path) -> None:
+    """Copy the files of `source` that match a pattern into `into`, at the same relative paths."""
+    for pattern in patterns:
+        matches = [p for p in source.glob(pattern) if p.is_file() and not p.is_symlink()]
+        if not matches:
+            raise SystemExit(f"include pattern {pattern!r} matches no file")
+        for path in matches:
+            target = into / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
 
 
 def download(url: str, tries: int = 3) -> tuple:
@@ -245,6 +259,9 @@ def fetch_entry(entry: dict, root: pathlib.Path | None = None, commit: str | Non
         if entry["kind"] == "git":
             checkout_git(entry["url"], commit or entry["commit"], work / "src")
             out = work / "src" / entry.get("subdir", ".")
+            if "include" in entry:
+                keep_only(out, entry["include"], work / "kept")
+                out = work / "kept"
         elif entry["kind"] == "http":
             body = fetch_select(entry, out) if "select" in entry else {"files": fetch_files(entry, work, out)}
             if is_snapshot(entry):
