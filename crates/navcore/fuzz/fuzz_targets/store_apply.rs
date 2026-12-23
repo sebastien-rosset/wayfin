@@ -1,6 +1,7 @@
 //! Any sequence of reports, ticks and reads, in any order and with any times, must not panic,
 //! must keep sequence numbers going up, and must never show a stale value as live
-//! (SPEC-0006, criteria 3 and 17).
+//! (SPEC-0006, criteria 3 and 17). The third key follows the second: their values must never come from
+//! two devices (SPEC-0063, criterion 7).
 #![no_main]
 
 use std::time::Duration;
@@ -19,9 +20,8 @@ fuzz_target!(|data: &[u8]| {
                 .map(|path| Key::new(Context::Other("target".into()), path)),
         )
         .collect();
-    let sources: Vec<SourceId> = (0..4)
-        .map(|n| SourceId::new(&format!("source{n}")))
-        .collect();
+    // Two devices with two sources each.
+    let sources = ["gps1:a", "gps1:b", "gps2:a", "gps2:b"].map(SourceId::new);
     // The first key has a priority list and a short timeout; the others use the defaults.
     let mut config = Config::new();
     if let (Some(first), Ok(path_config)) = (keys.first(), PathConfig::new(Duration::from_secs(2)))
@@ -30,6 +30,13 @@ fuzz_target!(|data: &[u8]| {
             first.clone(),
             path_config.with_priority(sources.iter().take(2).cloned().collect()),
         );
+    }
+    config = config.with_devices(vec!["gps1:".into(), "gps2:".into()]);
+    let pair = keys.get(1).zip(keys.get(2));
+    if let Some((leader, follower)) = pair {
+        config = config
+            .with_following(follower.clone(), leader.clone())
+            .expect("a leader that follows nothing");
     }
     let mut store = Store::new(config);
     let cell = store.cell();
@@ -64,6 +71,16 @@ fuzz_target!(|data: &[u8]| {
                         if let Some(reading) = held.get(key, at) {
                             assert_eq!(reading.freshness, Freshness::Fresh, "stale shown as live");
                         }
+                    }
+                    if let Some((leader, follower)) = pair
+                        && let (Some(leading), Some(following)) =
+                            (held.selected(leader), held.selected(follower))
+                    {
+                        assert_eq!(
+                            leading.as_str().split(':').next(),
+                            following.as_str().split(':').next(),
+                            "two devices in one snapshot"
+                        );
                     }
                 }
                 let _ = store.drain_events();

@@ -135,7 +135,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 ## Out of scope
 
-- A code from another receiver than the selected position: #220.
+- A code from another receiver than the selected position: SPEC-0063.
 - The GSA fix mode and the other fields with no Signal K path: #173.
 - Estimated, manual and simulated positions as values of their own: #174.
 - Warnings from these words: #127.

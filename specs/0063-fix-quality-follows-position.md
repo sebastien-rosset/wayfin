@@ -75,6 +75,8 @@ criterion says otherwise, each sends GGA, GNS, GSA and RMC once a second with a 
     `not used`, not `stale`: `gps1`'s `no GPS` beside the position of `gps2` is never printed as if it described it.
 13. **Given** the table of the mapping, **then** every path under `navigation.gnss` follows the position (a test over the
     table, so that a path added later, by NMEA 2000 for example, cannot be forgotten).
+14. **Given** `store_config` with no connections, **then** nothing follows: without connections there are no devices, and
+    sources are taken in order of arrival as in SPEC-0031. (Added while implementing.)
 
 ## Design
 
@@ -144,11 +146,13 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 | 1 to 6 | `ingest::mapping::tests::following_*`, one per criterion | unit, manual clock |
 | 7 | `navcore::store::tests::followers_never_mix_devices`, `store_apply` | property, fuzz |
 | 8 | `navcore::store::tests::followed_reason_*`, one per case | unit |
+| Design, order of the events | `navcore::store::tests::leaders_come_first_with_their_own_reasons` | unit |
 | 9 | `navcore::store::tests::invalid_following_is_an_error` | unit |
 | 10 | `navcore::store::tests` as they are | unit |
 | 11 | `crates/navcore/benches/store.rs` | benchmark |
 | 12 | `engine::report::tests::fresh_but_unselected_is_not_used` | unit |
 | 13 | `ingest::mapping::tests::every_gnss_path_follows` | unit |
+| 14 | `ingest::mapping::tests::without_origins_nothing_follows` | unit |
 
 ## Out of scope
 
