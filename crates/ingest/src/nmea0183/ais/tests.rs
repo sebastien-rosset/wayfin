@@ -2740,7 +2740,7 @@ proptest! {
     }
 }
 
-// --- SPEC-0054: the remaining types, on real sentences -------------------------------------------
+// --- SPEC-0058: the remaining types, on real sentences -------------------------------------------
 //
 // The sentences are from gpsd's `test/sample.aivdm` and the expected values are what gpsd decodes
 // from them (BSD-2-Clause, see `third-party-data/gpsd/`).

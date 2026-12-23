@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use super::MAX_SENTENCE_LEN;
 use super::ais::{Bits, unarmor};
 use super::assemble::{Assembler, Counters, GroupKey, Limits, Outcome, Reject};
 use super::parse::{
@@ -178,7 +179,9 @@ impl TextAssembler {
 pub const MAX_GROUP_LINES: u8 = 99;
 
 /// Collects the sentences of a tag block `g` group, whatever their types are (SPEC-0014). A group is
-/// named by its identifier and its source, so that two stations may use one identifier at once.
+/// named by its identifier and the source of its first line, so that two stations may use one
+/// identifier at once. Senders usually name the source on the first line only: a later line without
+/// one joins the waiting group of its identifier, if there is exactly one.
 #[derive(Debug)]
 pub struct TagGroupAssembler {
     inner: Assembler<String>,
@@ -192,28 +195,41 @@ impl TagGroupAssembler {
         }
     }
 
-    /// Offers one line. A line with no group is rejected as an invalid fragment.
+    /// Offers one line. A line with no group, or with a sentence longer than
+    /// [`MAX_SENTENCE_LEN`], is rejected as an invalid fragment.
     pub fn push(&mut self, now: Duration, line: &Split<'_>) -> Assembled<Vec<String>> {
-        let Some(Ok(tag)) = &line.tag else {
-            return Assembled::Rejected(Reject::InvalidFragment);
+        let tag = line.tag.as_ref().and_then(|tag| tag.as_ref().ok());
+        let found = tag
+            .filter(|_| line.sentence.len() <= MAX_SENTENCE_LEN)
+            .and_then(|tag| Some((tag, tag.group?)));
+        let Some((tag, group)) = found else {
+            return outcome(self.inner.refuse(now, Reject::InvalidFragment));
         };
-        let Some(group) = tag.group else {
-            return Assembled::Rejected(Reject::InvalidFragment);
+        // A group too old to be joined must not count.
+        self.inner.expire(now);
+        let id = group.id.to_string();
+        let source = match &tag.source {
+            Some(source) => source.clone(),
+            None if group.number > 1 => {
+                let mut waiting = self.inner.talkers(&id);
+                match (waiting.next(), waiting.next()) {
+                    (Some(only), None) => only.to_owned(),
+                    // None, or two stations' groups and no way to tell which is meant.
+                    _ => String::new(),
+                }
+            }
+            None => String::new(),
         };
         let key = GroupKey {
-            talker: tag.source.clone().unwrap_or_default(),
-            sentence_type: group.id.to_string(),
+            talker: source,
+            sentence_type: id,
             sequence: None,
         };
         // A number too large for a byte is above the limit too.
         let total = u8::try_from(group.total).unwrap_or(u8::MAX);
         let number = u8::try_from(group.number).unwrap_or(u8::MAX);
         let sentence = line.sentence.to_owned();
-        match self.inner.push(now, key, total, number, sentence) {
-            Outcome::Pending => Assembled::Pending,
-            Outcome::Rejected(reason) => Assembled::Rejected(reason),
-            Outcome::Complete(sentences) => Assembled::Complete(sentences),
-        }
+        outcome(self.inner.push(now, key, total, number, sentence))
     }
 
     /// Discards the groups that have waited too long at `now`; returns how many.
@@ -229,6 +245,14 @@ impl TagGroupAssembler {
     /// The cumulative counters of the underlying assembler.
     pub fn counters(&self) -> Counters {
         self.inner.counters()
+    }
+}
+
+fn outcome(outcome: Outcome<String>) -> Assembled<Vec<String>> {
+    match outcome {
+        Outcome::Pending => Assembled::Pending,
+        Outcome::Rejected(reason) => Assembled::Rejected(reason),
+        Outcome::Complete(sentences) => Assembled::Complete(sentences),
     }
 }
 
