@@ -24,7 +24,7 @@ No dependency outside the workspace is added; `engine` depends on `transport`.
 
 ## Connections
 
-One argument each: `name=kind:address`.
+One argument each: `name=kind:address`. After the kind may follow a gateway's format (SPEC-0065) and how late the connection is (SPEC-0074).
 
 | Kind | Example |
 | --- | --- |

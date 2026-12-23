@@ -3,9 +3,13 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::time::Duration;
 
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
+
+/// The longest delay a connection can be said to have, in seconds (SPEC-0074).
+const MAX_LATE: u64 = 600;
 
 /// The longest name of a connection.
 const MAX_NAME: usize = 32;
@@ -43,6 +47,8 @@ pub struct Connection {
     pub kind: Kind,
     /// The gateway whose NMEA 2000 lines it carries; `None` for NMEA 0183.
     pub format: Option<GatewayFormat>,
+    /// How late its data is known to be (SPEC-0074); zero for most.
+    pub late: Duration,
 }
 
 /// Why the arguments were refused: a message that names the argument.
@@ -78,6 +84,14 @@ pub fn parse(arguments: &[String]) -> Result<Vec<Connection>, SettingsError> {
                 return Err(refuse(&format!("the name {name} is used twice")));
             }
         }
+        let after_a_late_one = connections.last().is_some_and(|c| !c.late.is_zero());
+        if connection.late.is_zero() && after_a_late_one {
+            return Err(refuse("late connections are named last"));
+        }
+        let after_a_late_one = connections.last().is_some_and(|c| !c.late.is_zero());
+        if connection.late.is_zero() && after_a_late_one {
+            return Err(refuse("late connections are named last"));
+        }
         connections.push(connection);
     }
     Ok(connections)
@@ -92,10 +106,7 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         return Err("a name is 1 to 32 ASCII letters, digits, - or _");
     }
     let (kind, address) = rest.split_once(':').ok_or("expected name=kind:address")?;
-    let (kind, format) = match kind.split_once('+') {
-        Some((kind, format)) => (kind, Some(gateway(format)?)),
-        None => (kind, None),
-    };
+    let (kind, format, late) = options(kind)?;
     let kind = match kind {
         "tcp" => Kind::Tcp(host_and_port(address)?),
         "udp" => Kind::Udp(host_and_port(address)?),
@@ -111,7 +122,29 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         name: name.to_owned(),
         kind,
         format,
+        late,
     })
+}
+
+/// The kind and what is said after it, each at most once: the format of a gateway and how late the
+/// connection is.
+fn options(text: &str) -> Result<(&str, Option<GatewayFormat>, Duration), &'static str> {
+    let mut parts = text.split('+');
+    let kind = parts.next().unwrap_or_default();
+    let (mut format, mut late) = (None, None);
+    for part in parts {
+        if let Some(seconds) = part.strip_prefix("late=") {
+            let seconds = number::<u64>(seconds)
+                .filter(|seconds| (1..=MAX_LATE).contains(seconds))
+                .ok_or("late is 1 to 600 seconds")?;
+            if late.replace(Duration::from_secs(seconds)).is_some() {
+                return Err("late is said once");
+            }
+        } else if format.replace(gateway(part)?).is_some() {
+            return Err("a connection has one format");
+        }
+    }
+    Ok((kind, format, late.unwrap_or_default()))
 }
 
 fn gateway(format: &str) -> Result<GatewayFormat, &'static str> {
