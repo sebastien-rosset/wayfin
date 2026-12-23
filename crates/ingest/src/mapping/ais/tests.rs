@@ -4,11 +4,13 @@
 use geodesy::{Angle, Position};
 
 use super::*;
+use crate::nmea0183::ais::{Addressed, AddressedSafety};
 use crate::nmea0183::ais::{
     AidLineKind, BaseStation, Bits, ClassBExtended, ClassBPosition, ClassBStatic, Epfd, Eta,
     Header, LongRange, Maneuver, Mmsi, PositionReport, SafetyBroadcast, SarAircraft,
     SlotAidToNavigation, StaticAndVoyage, UtcDateTime,
 };
+use navcore::targets::{AidCourse as Course, AidLine, Extent, ExtentReport, SafetyText};
 
 const SHIP: u32 = 211_000_001;
 const MOB: u32 = 972_000_001;
@@ -776,4 +778,120 @@ fn only_a_position_report_of_a_transponder_says_the_own_mmsi() {
     for message in &others {
         assert_eq!(own(message), Said::Nothing);
     }
+}
+
+// SPEC-0079 criteria 1 to 3, 8 and 14.
+#[test]
+fn safety_texts_and_extents_are_told() {
+    let broadcast = |mmsi, text: Option<&str>| {
+        of(&AisMessage::SafetyBroadcast(SafetyBroadcast {
+            header: header(14, mmsi),
+            text: text.map(Into::into),
+        }))
+    };
+    let said = |to, text: &str| {
+        Some(SafetyText {
+            to,
+            text: text.into(),
+        })
+    };
+    assert_eq!(
+        broadcast(SHIP, Some("MOB ACTIVE")).safety,
+        said(None, "MOB ACTIVE")
+    );
+    assert_eq!(broadcast(SHIP, None).safety, None);
+    assert_eq!(broadcast(MOB, Some("MOB ACTIVE")).safety, None);
+    assert_eq!(broadcast(MOB, Some("MOB CANCEL")).safety, None);
+    assert_eq!(broadcast(MOB, Some("HELP")).safety, said(None, "HELP"));
+    let addressed = of(&AisMessage::AddressedSafety(AddressedSafety {
+        header: header(12, SHIP),
+        addressed: Addressed {
+            sequence: 0,
+            destination: Mmsi(MOB),
+            retransmit: false,
+        },
+        text: Some("CALL ME".into()),
+    }));
+    assert_eq!(addressed.safety, said(Some(MOB), "CALL ME"));
+
+    let part = |extent| of(&AisMessage::SlotAidToNavigation(slot_aid(extent))).extent;
+    let told = |extent| {
+        Some(ExtentReport {
+            extent,
+            position: place(),
+            more: false,
+        })
+    };
+    let bearing = Angle::from_degrees(45.0);
+    for (sent, kept) in [
+        (
+            AidExtent::Structure {
+                radius: Some(3.0),
+                height: Some(2.5),
+            },
+            Extent::Structure {
+                radius: Some(3.0),
+                height: Some(2.5),
+            },
+        ),
+        (STILL, Extent::SwingCircle { radius: None }),
+        (
+            AidExtent::Movement {
+                course: ais::AidCourse::Tethered,
+                speed: Some(1.0),
+            },
+            Extent::Movement {
+                course: Course::Tethered,
+                speed: Some(1.0),
+            },
+        ),
+        (
+            AidExtent::PolygonCorner {
+                number: 2,
+                lines: 4,
+            },
+            Extent::PolygonCorner {
+                number: 2,
+                lines: 4,
+            },
+        ),
+        (
+            AidExtent::Circle {
+                radius: Some(100.0),
+            },
+            Extent::Circle {
+                radius: Some(100.0),
+            },
+        ),
+        (
+            AidExtent::Line {
+                kind: AidLineKind::SectorSide,
+                bearing,
+                length: Some(10.0),
+            },
+            Extent::Line {
+                kind: AidLine::SectorSide,
+                bearing,
+                length: Some(10.0),
+            },
+        ),
+    ] {
+        assert_eq!(part(sent), told(kept), "{sent:?}");
+    }
+    assert_eq!(
+        part(AidExtent::Raw {
+            kind: 0,
+            a: 1,
+            b: 2
+        }),
+        None
+    );
+
+    let mut lost = slot_aid(STILL);
+    lost.status = ais::AidStatus::OffStationUnknown;
+    lost.more_extents = true;
+    let kept = of(&AisMessage::SlotAidToNavigation(lost))
+        .extent
+        .expect("a part");
+    assert_eq!((kept.position, kept.more), (None, true));
 }

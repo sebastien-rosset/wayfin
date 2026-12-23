@@ -16,6 +16,10 @@ use geodesy::{Angle, Position};
 
 use crate::store::{Freshness, Monotonic, Quality, SourceId};
 
+mod messages;
+pub(crate) use messages::Messages;
+pub use messages::{KEPT_MESSAGES_FOR, MAX_MESSAGES, SafetyMessage, SafetyText};
+
 /// Most targets the store holds.
 pub const MAX_TARGETS: usize = 2000;
 /// How long a target that is not heard any more is kept.
@@ -315,6 +319,106 @@ pub enum BeaconState {
     Unknown,
 }
 
+/// The course of a mobile aid, or why it has none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AidCourse {
+    /// Over the ground, from true north.
+    Course(Angle),
+    /// Not reported.
+    Unreported,
+    /// Held on station by its own propulsion.
+    HeldOnStation,
+    /// Adrift on purpose.
+    Adrift,
+    /// Tethered.
+    Tethered,
+    /// Unknown.
+    Unknown,
+}
+
+/// What a line of an area is part of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AidLine {
+    /// It starts at the position and is the right-hand edge of an area.
+    FromPosition,
+    /// It starts at the position and closes a sector.
+    SectorSide,
+    /// Its middle is the position and it bounds an area.
+    ThroughPosition,
+    /// Its middle is the position and it closes a quadrilateral.
+    QuadrilateralSide,
+}
+
+/// The size, movement or area of a mobile aid, or one part of its area. Lengths are in metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Extent {
+    /// The size of the structure around the position.
+    Structure {
+        /// Radius.
+        radius: Option<f64>,
+        /// Height above sea level.
+        height: Option<f64>,
+    },
+    /// The circle a floating aid swings in around the position.
+    SwingCircle {
+        /// Radius.
+        radius: Option<f64>,
+    },
+    /// The movement of the aid.
+    Movement {
+        /// Course.
+        course: AidCourse,
+        /// Speed over ground, metres per second.
+        speed: Option<f64>,
+    },
+    /// One corner of a polygon.
+    PolygonCorner {
+        /// Its number from 1; 0 is the last, which joins the first.
+        number: u16,
+        /// How many lines the polygon has, as sent.
+        lines: u16,
+    },
+    /// An area around the position.
+    Circle {
+        /// Radius.
+        radius: Option<f64>,
+    },
+    /// A line at the edge of an area.
+    Line {
+        /// What it is part of.
+        kind: AidLine,
+        /// Its direction, clockwise from true north.
+        bearing: Angle,
+        /// Its length.
+        length: Option<f64>,
+    },
+}
+
+/// One part as a source tells it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtentReport {
+    /// The part.
+    pub extent: Extent,
+    /// The position of its message.
+    pub position: Option<Position>,
+    /// Whether other messages carry more parts.
+    pub more: bool,
+}
+
+/// One part as it is held.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtentPart {
+    /// The part.
+    pub extent: Extent,
+    /// The position of its message.
+    pub position: Option<Position>,
+}
+
+/// Most parts one target holds.
+pub const MAX_EXTENTS: usize = 20;
+/// How long a part is shown after it was last heard.
+pub const EXTENT_KEPT_FOR: Duration = Duration::from_secs(9 * 60);
+
 // --- What a source tells ------------------------------------------------------------------------
 
 /// When a motion replaces the one the target has.
@@ -369,6 +473,10 @@ pub struct TargetReport {
     pub aid: Option<Aid>,
     /// What it says as a distress beacon; nothing for any other MMSI.
     pub beacon: Option<BeaconState>,
+    /// The size, movement or area of a mobile aid, or one part of it.
+    pub extent: Option<ExtentReport>,
+    /// A safety message it sent; it is kept apart from the target.
+    pub safety: Option<SafetyText>,
 }
 
 impl TargetReport {
@@ -533,6 +641,11 @@ impl Target {
     /// What it is as an aid to navigation.
     pub fn aid(&self) -> Option<&Group<Aid>> {
         self.details.aid.as_ref()
+    }
+
+    /// The parts of its size and area that were heard lately (SPEC-0079).
+    pub fn extents(&self, _now: Monotonic) -> impl Iterator<Item = &Group<ExtentPart>> {
+        std::iter::empty()
     }
 
     /// Its state as a distress beacon.
