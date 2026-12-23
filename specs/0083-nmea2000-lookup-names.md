@@ -39,6 +39,7 @@ Reading a name is a binary search; decoding does not change.
 | 1, 4 | `ingest::n2k::pgn::decode::tests::a_lookup_is_shown_by_name` | unit |
 | 2, 4 | `ingest::n2k::pgn::decode::tests::the_set_bits_of_a_bit_lookup_are_named` | unit |
 | 3 | `ingest::n2k::pgn::decode::tests::an_indirect_lookup_is_named_with_its_other_field` | unit |
+| 3 | `ingest::n2k::pgn::decode::tests::an_indirect_lookup_in_a_repeating_set_uses_its_own_repetition` | unit |
 | 1, 2 | `ingest::n2k::pgn::decode::tests::every_lookup_field_of_the_database_has_a_sorted_table` | unit |
 | 5 | `tools/tests/test_gen_pgn_tables.py::LookupNameTests` | unit |
 
@@ -46,4 +47,3 @@ Reading a name is a binary search; decoding does not change.
 
 - The lookups whose entries describe the type of another field (`LookupFieldTypeEnumerations`): they
   belong to the definitions not yet readable (#160).
-- Translated names, and showing names in a head (no screen shows decoded fields yet).
