@@ -436,3 +436,29 @@ fn an_ais_line_is_used_unless_it_cannot_be_read() {
     line(&mut p, 0, 5, late);
     assert_eq!(p.ignored_reports(), 1);
 }
+
+// --- SPEC-0069: the received course ----------------------------------------------------------------
+
+fn rmb(name: &str) -> Vec<u8> {
+    sentence(&format!("GPRMB,A,0.30,R,,{name},,,,,2.5,075.0,3.2,V,A"))
+}
+
+// Criterion 12.
+#[test]
+fn a_connection_that_the_engine_sends_a_course_to_gives_none() {
+    let mut p = pipeline(&["a", "b"]);
+    p.set_sends_course(0, true);
+    line(&mut p, 0, 10, rmb("ECHO"));
+    p.tick(ms(100));
+    assert!(p.cell().load().received_courses(ms(100)).is_empty());
+    assert_eq!(p.statuses()[0].used, 1);
+    line(&mut p, 1, 200, rmb("PLOTTER"));
+    p.tick(ms(200));
+    let found = p.cell().load().received_course(ms(200)).expect("a course");
+    assert_eq!(found.sender.as_str(), "nmea0183:b:GP");
+    assert_eq!(p.source_changes(), 1);
+    p.set_sends_course(0, false);
+    line(&mut p, 0, 300, rmb("REAL"));
+    p.tick(ms(300));
+    assert_eq!(p.cell().load().received_courses(ms(300)).len(), 2);
+}

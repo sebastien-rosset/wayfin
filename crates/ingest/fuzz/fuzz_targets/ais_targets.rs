@@ -1,4 +1,4 @@
-//! SPEC-0066 criterion 12: any lines on two connections, at any times, into the targets of a store: no
+//! SPEC-0066 criterion 12, and the received course of SPEC-0069: any lines on two connections, at any times, into the targets of a store: no
 //! panic, never more than 2000 targets, and no motion fresh after its limit. The first byte of a line
 //! picks the connection, whether the store ticks and the bits of an AIS payload to use instead of the
 //! line, and the next two the time.
@@ -50,6 +50,7 @@ fuzz_target!(|data: &[u8]| {
             Ok(Received::Ais(source, Said::OwnMmsi(mmsi))) => {
                 store.apply_own_mmsi(at, &source, mmsi);
             }
+            Ok(Received::Course(sender, statement)) => store.apply_course(at, &sender, *statement),
             _ => {}
         }
         if how & 8 != 0 {
@@ -59,6 +60,8 @@ fuzz_target!(|data: &[u8]| {
     }
     store.tick(Monotonic::from_secs(latest));
     let snapshot = store.cell().load();
+    let courses = snapshot.received_courses(Monotonic::from_secs(latest));
+    assert!(courses.len() <= 16);
     assert!(snapshot.targets().len() <= 2000);
     for target in snapshot.targets() {
         for now in [0, latest, latest + 60, latest + 600] {
