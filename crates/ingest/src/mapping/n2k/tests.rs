@@ -663,3 +663,175 @@ fn the_offset_says_what_the_depth_is_measured_from() {
         0.5
     ));
 }
+
+// ---- SPEC-0081: sources are devices
+
+const GPS_A: u64 = 0xC050_8C00_2260_0001;
+const GPS_B: u64 = 0xC050_8C00_2260_0002;
+
+fn claim(address: u8, name: u64) -> Message {
+    Message {
+        pgn: 60_928,
+        priority: 6,
+        source: address,
+        destination: None,
+        time: None,
+        data: name.to_le_bytes().to_vec(),
+    }
+}
+
+fn rapid_from(address: u8) -> Message {
+    let mut p = Payload::new(129025);
+    p.set("latitude", 45.0).set("longitude", -122.0);
+    let mut message = p.message();
+    message.source = address;
+    message
+}
+
+fn source_of(mapper: &mut Mapper, message: &Message) -> String {
+    mapper.entries(message, Monotonic::ZERO)[0]
+        .source
+        .as_str()
+        .to_owned()
+}
+
+fn named(name: u64) -> String {
+    format!("nmea2000:can0:n{name:016x}:129025")
+}
+
+fn by_address(address: u8) -> String {
+    format!("nmea2000:can0:{address}:129025")
+}
+
+fn mapper() -> Mapper {
+    Mapper::new(Origin::new("can0"))
+}
+
+// Criteria 1 and 2.
+#[test]
+fn a_device_keeps_its_source_when_addresses_are_swapped() {
+    let mut m = mapper();
+    assert_eq!(source_of(&mut m, &rapid_from(1)), by_address(1));
+    m.claim(&claim(1, GPS_A));
+    m.claim(&claim(2, GPS_B));
+    assert_eq!(source_of(&mut m, &rapid_from(1)), named(GPS_A));
+    assert_eq!(source_of(&mut m, &rapid_from(2)), named(GPS_B));
+    m.claim(&claim(2, GPS_A));
+    // Device B has not claimed yet: nobody is known at address 1.
+    assert_eq!(source_of(&mut m, &rapid_from(1)), by_address(1));
+    m.claim(&claim(1, GPS_B));
+    assert_eq!(source_of(&mut m, &rapid_from(2)), named(GPS_A));
+    assert_eq!(source_of(&mut m, &rapid_from(1)), named(GPS_B));
+}
+
+#[test]
+fn the_instance_stays_part_of_the_source() {
+    let mut p = Payload::new(130312);
+    p.raw("instance", 2)
+        .raw("source", 0)
+        .set("actualTemperature", 290.0);
+    let mut m = mapper();
+    m.claim(&claim(35, GPS_A));
+    assert_eq!(
+        source_of(&mut m, &p.message()),
+        format!("nmea2000:can0:n{GPS_A:016x}.2:130312")
+    );
+}
+
+// Criteria 3 and 4.
+#[test]
+fn a_claim_replaces_who_was_at_the_address() {
+    let mut m = mapper();
+    m.claim(&claim(1, GPS_A));
+    m.claim(&claim(1, GPS_B));
+    assert_eq!(source_of(&mut m, &rapid_from(1)), named(GPS_B));
+    for gone in [claim(254, GPS_B), claim(1, u64::MAX)] {
+        m.claim(&claim(1, GPS_B));
+        m.claim(&gone);
+        assert_eq!(source_of(&mut m, &rapid_from(1)), by_address(1), "{gone:?}");
+    }
+    let mut short = claim(1, GPS_A);
+    short.data.truncate(4);
+    m.claim(&short);
+    assert_eq!(source_of(&mut m, &rapid_from(1)), by_address(1));
+}
+
+fn estimated_from(address: u8) -> Message {
+    let mut p = gnss();
+    p.raw("method", 6);
+    let mut message = p.message();
+    message.source = address;
+    message
+}
+
+fn voided(m: &mut Mapper, address: u8, at: Monotonic) -> bool {
+    m.entries(&rapid_from(address), at)[0].report == Report::NoValidData
+}
+
+// Criterion 5.
+#[test]
+fn what_a_device_said_about_its_fix_moves_with_it() {
+    let later = Monotonic::ZERO.plus(std::time::Duration::from_secs(1));
+    let mut m = mapper();
+    m.claim(&claim(1, GPS_A));
+    m.claim(&claim(2, GPS_B));
+    m.entries(&estimated_from(1), Monotonic::ZERO);
+    assert!(voided(&mut m, 1, later) && !voided(&mut m, 2, later));
+    m.claim(&claim(2, GPS_A));
+    m.claim(&claim(1, GPS_B));
+    assert!(voided(&mut m, 2, later), "the estimating device moved to 2");
+    assert!(!voided(&mut m, 1, later), "the other one never said so");
+    // Said before the claim was heard.
+    let mut m = mapper();
+    m.entries(&estimated_from(1), Monotonic::ZERO);
+    m.claim(&claim(1, GPS_A));
+    assert!(voided(&mut m, 1, later));
+}
+
+// Criterion 6.
+#[test]
+fn ais_messages_are_attributed_to_the_device() {
+    let mut m = mapper();
+    m.claim(&claim(43, GPS_A));
+    let message = Message {
+        pgn: 129_038,
+        priority: 4,
+        source: 43,
+        destination: None,
+        time: None,
+        data: vec![0; 28],
+    };
+    assert_eq!(
+        m.source(&message).as_str(),
+        format!("nmea2000:can0:n{GPS_A:016x}:129038")
+    );
+}
+
+// Criterion 8.
+#[test]
+fn the_names_of_a_connection_are_bounded() {
+    let mut m = mapper();
+    for n in 0..512u64 {
+        m.claim(&claim(1, n + 1));
+    }
+    assert_eq!(source_of(&mut m, &rapid_from(1)), named(512));
+    m.claim(&claim(1, 1_000));
+    assert_eq!(source_of(&mut m, &rapid_from(1)), by_address(1));
+    // A name already known is still used.
+    m.claim(&claim(1, 7));
+    assert_eq!(source_of(&mut m, &rapid_from(1)), named(7));
+}
+
+proptest! {
+    #[test]
+    fn no_sequence_of_claims_panics(steps in prop::collection::vec((any::<u8>(), any::<u64>(), prop::collection::vec(any::<u8>(), 0..12)), 0..64)) {
+        let mut m = mapper();
+        for (address, name, data) in steps {
+            m.claim(&claim(address, name));
+            let mut raw = claim(address, name);
+            raw.data = data;
+            m.claim(&raw);
+            let _ = m.entries(&rapid_from(address), Monotonic::ZERO);
+        }
+    }
+}

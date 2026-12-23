@@ -1,0 +1,72 @@
+# SPEC-0081: NMEA 2000 sources are devices, not addresses
+
+- **Charter job:** Navigate
+- **Owner:** product owner
+- **Decision records:** ADR-0013, ADR-0014
+- **Builds on:** SPEC-0064
+
+## User story
+
+As a skipper with several devices on the NMEA 2000 bus, I want a value to be attributed to the device that sent
+it even after the devices have taken new addresses, so that a choice of source, or a warning that a receiver is
+not measuring, stays with that device.
+
+## Rules
+
+- A device's NAME is the 64 bits of its ISO address claim (PGN 60928).
+- From the claim on, the sources of what it sends at that address are named
+  `nmea2000:<connection>:n<NAME in 16 hex digits>:<pgn>` (with `.<instance>` as in SPEC-0064). Until a claim of
+  an address is heard, they are named by the address, as before.
+- A claim moves the NAME to that address: the address it held before is unnamed until it is claimed again, and
+  the device that held the claimed address before is no longer there.
+- A claim from address 254 (the device could not claim one) or with an unknown NAME names no address, and takes
+  away the NAME's old one.
+- What a device said about its fix (SPEC-0064, "not live") follows it to its new address. What was said at an
+  address before its claim was heard belongs to the device that claims it.
+- A connection keeps at most 512 names. A further one is not used, and its device is named by its address.
+
+## Acceptance criteria
+
+1. **Given** claims from two devices, **when** they swap addresses, **then** every value of each keeps its source.
+2. **Given** no claim, **then** sources are named by the address.
+3. **Given** a claim from a new device at an address that was claimed, **then** its values have its own name.
+4. **Given** a claim from 254 or with an unknown NAME, **then** the old address of that NAME is unnamed.
+5. **Given** a fix said to be not live, **then** the device's 129025 and 129026 are voided at its new address too,
+   and also when the claim came after the 129029.
+6. AIS messages are attributed in the same way.
+7. **Given** a gateway line with a claim, **then** it gives the store nothing and is not counted as unsupported.
+8. No sequence of claims and messages panics; the names kept are bounded.
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **The engine only listens.** It does not ask for claims (ISO request), so a device that claimed before the
+   connection opened keeps its address as its name until it claims again. Alternative: send the request, which
+   transmits on the bus (ADR-0013 output rules, #150). Cost if wrong: after a restart of the app, names are
+   addresses until the next claim.
+2. **The first claim changes a source's name** from the address to the NAME. The store sees a new source, and the
+   old one goes stale after its timeout. Alternative: hold values back until the claim, which may never come.
+3. **At most 512 names per connection**: a bus holds 252 addresses, so this is two whole buses. It stops a faulty
+   sender from filling the store with sources (#139).
+
+## Design
+
+No UI. `ingest::mapping::n2k::Mapper` keeps the names; `ingest::receive::Gateway` hands it the claims.
+
+## Budgets
+
+None of `goals/budgets.toml` changes.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 to 6, 8 | `ingest::mapping::n2k::tests` | unit, property |
+| 7 | `ingest::receive::tests` | unit |
+| 8 | the `n2k_map` fuzz target | fuzz |
+
+## Out of scope
+
+- Keeping names across restarts, and asking devices for their claims: #150 is where the engine first transmits.
+- Showing a device's product name instead of its NAME: no screen lists sources yet.
