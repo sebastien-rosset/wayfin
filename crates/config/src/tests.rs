@@ -260,3 +260,13 @@ fn edges() {
     let schema = Registry::new([broken]).unwrap().schema();
     assert!(schema.contains("two\\u000alines"), "{schema}");
 }
+
+#[test]
+fn keys_take_digits_and_underscores() {
+    for key in ["a.b_c", "a.b2", "n2k.on"] {
+        assert!(
+            Registry::new([definition(key, Kind::Bool, None)]).is_ok(),
+            "{key}"
+        );
+    }
+}
