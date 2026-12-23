@@ -40,9 +40,9 @@ them and generates a machine-readable schema. Where Signal K names the thing (`v
 of (connections, routing profiles, sail configurations): each has a stable identifier, a name and
 versions, and its fields are declared in the same way.
 
-**Layers.** Shipped default, then the saved value, then an override for this run
-(`--set key=value`). An override is shown as one and never saved. ADR-0017's condition sets still
-apply on top and only toward safety.
+**Layers.** Shipped default, then the saved value. Nothing is configured on the command line: what an
+engine does is what its data directory says. ADR-0017's condition sets still apply on top and only
+toward safety.
 
 **The engine owns the configuration.** Heads, and plugins for their own namespace, read the schema and
 values and ask for changes through `engine-api`. A change set is validated as a whole and applied
@@ -61,8 +61,8 @@ engine. `serde` and `toml` may be added for it.
 ## Consequences
 
 - A new parameter needs a definition and nothing else to be saved, checked, documented and editable.
-- Features stop adding command-line options of their own. The engine's arguments are the data
-  directory and `--set`; connections become documents (#211).
+- Features add no command-line options. The engine's one argument is the data directory, which says
+  where the files are; connections become documents (#211).
 - CI checks that keys are unique and that every definition has a description and a valid default. From
   pre-release (ADR-0030), also that a removed or renamed key has a migration.
 - The first work item is a spec with the registry, the files, `vessel.mmsi` and the connections, before

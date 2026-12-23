@@ -39,12 +39,6 @@ fn registry() -> Registry {
     .expect("good definitions")
 }
 
-fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
-    list.iter()
-        .map(|&(k, v)| (k.to_owned(), v.to_owned()))
-        .collect()
-}
-
 fn saved(list: &[(&str, Value)]) -> Vec<(String, Value)> {
     list.iter()
         .map(|(k, v)| ((*k).to_owned(), v.clone()))
@@ -87,46 +81,41 @@ fn bad_definitions_are_refused() {
 #[test]
 fn each_type_takes_its_limits_and_refuses_beyond_them() {
     let registry = registry();
-    let taken: [(&str, &str, Value); 7] = [
-        ("a.flag", "true", Value::Bool(true)),
-        ("a.flag", "false", Value::Bool(false)),
-        ("a.count", "1", Value::Integer(1)),
-        ("a.count", "9", Value::Integer(9)),
-        ("b.depth", "0.5", Value::Number(0.5)),
-        ("b.depth", "100", Value::Number(100.0)),
-        ("b.word", "tern", Value::Text("tern".to_owned())),
-    ];
-    for (key, text, value) in taken {
-        let from_text = registry.resolve([], pairs(&[(key, text)])).expect(text);
-        assert_eq!(from_text.get(key), Some((&value, Layer::Override)));
-        let from_file = registry
-            .resolve(saved(&[(key, value.clone())]), [])
-            .expect(text);
-        assert_eq!(from_file.get(key), Some((&value, Layer::Saved)));
-    }
-    for (key, text) in [
-        ("a.flag", "yes"),
-        ("a.count", "0"),
-        ("a.count", "10"),
-        ("a.count", "2.5"),
-        ("b.depth", "0.4"),
-        ("b.depth", "100.1"),
-        ("b.depth", "NaN"),
-        ("b.depth", "inf"),
-        ("b.word", "Tern"),
+    let text = |t: &str| Value::Text(t.to_owned());
+    for (key, value) in [
+        ("a.flag", Value::Bool(true)),
+        ("a.flag", Value::Bool(false)),
+        ("a.count", Value::Integer(1)),
+        ("a.count", Value::Integer(9)),
+        ("b.depth", Value::Number(0.5)),
+        ("b.depth", Value::Number(100.0)),
+        ("b.word", text("tern")),
     ] {
-        assert!(
-            registry.resolve([], pairs(&[(key, text)])).is_err(),
-            "{key} {text}"
-        );
+        let settings = registry.resolve(saved(&[(key, value.clone())]));
+        assert_eq!(settings.get(key), Some((&value, Layer::Saved)));
+        assert!(settings.problems.is_empty(), "{key} {value:?}");
+    }
+    for (key, value) in [
+        ("a.flag", text("yes")),
+        ("a.flag", Value::Integer(1)),
+        ("a.count", Value::Integer(0)),
+        ("a.count", Value::Integer(10)),
+        ("a.count", Value::Number(2.5)),
+        ("b.depth", Value::Number(0.4)),
+        ("b.depth", Value::Number(100.1)),
+        ("b.depth", Value::Number(f64::NAN)),
+        ("b.depth", Value::Number(f64::INFINITY)),
+        ("b.word", text("Tern")),
+    ] {
+        let settings = registry.resolve(saved(&[(key, value.clone())]));
+        assert_eq!(settings.problems.len(), 1, "{key} {value:?}");
+        assert_ne!(settings.get(key).map(|(_, l)| l), Some(Layer::Saved));
     }
 }
 
 #[test]
 fn a_whole_number_in_a_file_is_a_number_too() {
-    let settings = registry()
-        .resolve(saved(&[("b.depth", Value::Integer(3))]), [])
-        .expect("settings");
+    let settings = registry().resolve(saved(&[("b.depth", Value::Integer(3))]));
     assert_eq!(
         settings.get("b.depth"),
         Some((&Value::Number(3.0), Layer::Saved))
@@ -136,19 +125,14 @@ fn a_whole_number_in_a_file_is_a_number_too() {
 
 // Criterion 3.
 #[test]
-fn the_last_layer_wins() {
-    let settings = registry()
-        .resolve(
-            saved(&[
-                ("a.count", Value::Integer(4)),
-                ("a.flag", Value::Bool(true)),
-            ]),
-            pairs(&[("a.count", "5")]),
-        )
-        .expect("settings");
+fn a_saved_value_wins_over_the_default() {
+    let settings = registry().resolve(saved(&[
+        ("a.count", Value::Integer(4)),
+        ("a.flag", Value::Bool(true)),
+    ]));
     assert_eq!(
         settings.get("a.count"),
-        Some((&Value::Integer(5), Layer::Override))
+        Some((&Value::Integer(4), Layer::Saved))
     );
     assert_eq!(
         settings.get("a.flag"),
@@ -164,16 +148,11 @@ fn the_last_layer_wins() {
 
 #[test]
 fn a_bad_saved_value_is_a_problem_and_leaves_the_default() {
-    let settings = registry()
-        .resolve(
-            saved(&[
-                ("a.count", Value::Text("4".to_owned())),
-                ("a.gone", Value::Bool(true)),
-                ("b.word", Value::Text("tern".to_owned())),
-            ]),
-            [],
-        )
-        .expect("settings");
+    let settings = registry().resolve(saved(&[
+        ("a.count", Value::Text("4".to_owned())),
+        ("a.gone", Value::Bool(true)),
+        ("b.word", Value::Text("tern".to_owned())),
+    ]));
     assert_eq!(
         settings.get("a.count"),
         Some((&Value::Integer(3), Layer::Default))
@@ -182,17 +161,6 @@ fn a_bad_saved_value_is_a_problem_and_leaves_the_default() {
     assert_eq!(settings.problems.len(), 2, "{:?}", settings.problems);
     assert!(settings.problems[0].contains("a.count"));
     assert!(settings.problems[1].contains("a.gone"));
-}
-
-#[test]
-fn an_unknown_or_repeated_override_is_an_error() {
-    let registry = registry();
-    assert!(registry.resolve([], pairs(&[("a.gone", "1")])).is_err());
-    assert!(
-        registry
-            .resolve([], pairs(&[("a.count", "1"), ("a.count", "2")]))
-            .is_err()
-    );
 }
 
 #[test]
@@ -214,7 +182,7 @@ fn the_schema_says_the_type_limits_default_and_description() {
 proptest! {
     #[test]
     fn no_text_panics(key in "[ab]\\.(flag|count|depth|word)", text in ".{0,40}") {
-        let _ = registry().resolve([], [(key, text)]);
+        let _ = registry().resolve([(key, Value::Text(text))]);
     }
 }
 
@@ -248,9 +216,7 @@ fn edges() {
             "{key}"
         );
     }
-    let settings = registry()
-        .resolve(saved(&[("b.depth", Value::Integer(101))]), [])
-        .unwrap();
+    let settings = registry().resolve(saved(&[("b.depth", Value::Integer(101))]));
     assert_eq!(
         settings.get("b.depth"),
         Some((&Value::Number(2.0), Layer::Default))

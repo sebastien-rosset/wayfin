@@ -115,8 +115,6 @@ pub enum Layer {
     Default,
     /// A file.
     Saved,
-    /// Given for this run.
-    Override,
 }
 
 /// The values in force.
@@ -159,20 +157,6 @@ impl Kind {
             }
             (Self::List { .. }, _) => Err("expected a list of texts that the setting accepts"),
         }
-    }
-
-    /// The value of a text of the command line.
-    fn parse(&self, text: &str) -> Result<Value, &'static str> {
-        let value = match self {
-            Self::Bool => text.parse().map(Value::Bool).ok(),
-            Self::Integer { .. } => text.parse().map(Value::Integer).ok(),
-            Self::Number { .. } => text.parse().map(Value::Number).ok(),
-            Self::Text { .. } | Self::Choice(_) => Some(Value::Text(text.to_owned())),
-            // A list is not written on the command line.
-            Self::List { .. } => None,
-        };
-        // What does not parse is refused with the same words as what is out of the limits.
-        self.take(value.unwrap_or_else(|| Value::Text(String::new())))
     }
 }
 
@@ -330,13 +314,8 @@ impl Registry {
         )
     }
 
-    /// Puts the layers together. A saved value that is wrong is a problem and is not used; an override
-    /// that is wrong is an error.
-    pub fn resolve(
-        &self,
-        saved: impl IntoIterator<Item = (String, Value)>,
-        overrides: impl IntoIterator<Item = (String, String)>,
-    ) -> Result<Settings, String> {
+    /// Puts the layers together. A saved value that is wrong is a problem and is not used.
+    pub fn resolve(&self, saved: impl IntoIterator<Item = (String, Value)>) -> Settings {
         let mut settings = Settings::default();
         for (key, definition) in &self.definitions {
             if let Some(default) = definition.default {
@@ -356,20 +335,7 @@ impl Registry {
                 Err(why) => settings.problems.push(format!("{key}: {why}")),
             }
         }
-        for (key, text) in overrides {
-            let value = self
-                .get(&key)
-                .ok_or("no such setting")
-                .and_then(|definition| definition.kind.parse(&text))
-                .map_err(|why| format!("{key}={text}: {why}"))?;
-            let before = settings
-                .values
-                .insert(key.clone(), (value, Layer::Override));
-            if before.is_some_and(|(_, layer)| layer == Layer::Override) {
-                return Err(format!("{key}: set twice"));
-            }
-        }
-        Ok(settings)
+        settings
     }
 }
 
