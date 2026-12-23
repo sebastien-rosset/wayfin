@@ -1,6 +1,7 @@
 # ADR-0013: Internal data model
 
-- **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values
+- **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values;
+  records added 2026-12-23
 
 ## Decision
 
@@ -14,6 +15,12 @@ endpoints. Conversion to display units happens only in heads.
 - **Vessel contexts.** Every value belongs to a vessel context, as in Signal K; `self` is one of
   them. Nothing in navcore assumes a single boat, so other boats' telemetry and targets fit the
   same model (#17, #19).
+- **Records.** What only makes sense as a whole is one record in the store, not a path for each field:
+  an AIS target (SPEC-0066), or the leg that another device says it is steering. Its parts
+  must not be mixed from different messages, and thousands of targets with a path for each field would break the budget
+  of a publish. A record keeps SI units, and the source, the time and the staleness of what it holds, with a quality
+  where a source can be doubted; its fields name their Signal K paths, so it can be served as Signal K. It is not a
+  value of a path, so rule 6 below does not let it be relayed.
 - **Sensor geometry.** Each sensor has a mounting position on the boat. Navcore can give the
   position of any reference point (bow, stern, centre of gravity) from antenna offsets and
   heading, at the sensor's full rate (#12).

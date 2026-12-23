@@ -106,7 +106,7 @@ Ordered by cost of changing later.
    group is still there. Recommendation: practice. Cost if wrong: a row is changed or removed. Where letters
    collide, the common marine reading wins: `D` is a length in metres, which is right for a depth and for a
    linear displacement alike. A Vaisala weather station uses `V` with `M` for rain in millimetres, which this
-   table reads as cubic metres; nothing fills the store from it yet (#173).
+   table reads as cubic metres; nothing fills the store from it (SPEC-0068, #256).
 2. **The unit letter is read together with the type letter.** `P` means pascal for pressure and percent for
    humidity; `K` means kelvin for temperature (the other meaning, kg/m3, belongs to another type). A unit that
    the type does not list gives `None`, not a guess.
@@ -147,7 +147,7 @@ If the maintainer does not answer, merging accepts these entries as written.
   uses it for wind speed; `Z` is one vendor's duration with a lower-case unit `s`; the other pressure and speed
   units of one vendor (`H`, `I`, `M`, `N`, `S`, `K`).
 - The path in the store for a measurement: SPEC-0031 and #121, which leave XDR out until names are sourced
-  (#173).
+  (SPEC-0068, #256).
 
 ## Sources
 

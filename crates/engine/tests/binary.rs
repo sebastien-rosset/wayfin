@@ -261,3 +261,92 @@ fn a_gateway_log_is_printed_with_its_nmea2000_source() {
     assert!(position.contains("45.0"), "{position}");
     assert!(position.contains("nmea2000:bus:35:129025"), "{position}");
 }
+
+// --- SPEC-0066, criterion 14: AIS targets ----------------------------------------------------------
+
+/// The payload of an AIS message made of fields: each a value and its length in bits.
+fn armored(fields: &[(i64, u32)]) -> String {
+    let mut bits: Vec<bool> = fields
+        .iter()
+        .flat_map(|&(value, length)| (0..length).rev().map(move |i| value >> i & 1 == 1))
+        .collect();
+    while !bits.len().is_multiple_of(6) {
+        bits.push(false);
+    }
+    bits.chunks(6)
+        .map(|six| {
+            six.iter()
+                .fold(0u8, |value, bit| value << 1 | u8::from(*bit))
+        })
+        .map(|value| char::from(value + if value < 40 { 48 } else { 56 }))
+        .collect()
+}
+
+/// A type 1 at this place, making 10 knots to the east, with every other field not available.
+fn position_report(mmsi: i64, latitude: f64, longitude: f64) -> String {
+    let raw = |degrees: f64| (degrees * 600_000.0).round() as i64;
+    armored(&[
+        (1, 6),
+        (0, 2),
+        (mmsi, 30),
+        (0, 4),
+        (-128, 8),
+        (100, 10),
+        (0, 1),
+        (raw(longitude), 28),
+        (raw(latitude), 27),
+        (900, 12),
+        (511, 9),
+        (7, 6),
+        (0, 25),
+    ])
+}
+
+fn ais(body: &str) -> String {
+    format!("!{body}*{:02X}", checksum(body))
+}
+
+fn timed_ais(seconds: u64, payload: &str) -> String {
+    let tag = format!("c:{seconds}");
+    let body = format!("AIVDM,1,1,,A,{payload},0");
+    format!("\\{tag}*{:02X}\\{}\r\n", checksum(&tag), ais(&body))
+}
+
+#[test]
+fn an_ais_log_is_printed_with_a_line_for_each_target() {
+    let text = timed_ais(1_700_000_000, &position_report(211_000_001, 53.5, 9.9))
+        + &timed_ais(1_700_000_000, &position_report(211_000_002, 91.0, 181.0));
+    let log = temp_log("ais", &text);
+    let argument = format!("trip=log:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "target 211000001");
+    // 10 knots, 90 degrees.
+    let start = "target 211000001 class A position 53.500000 9.900000 deg speed 5.1444 m/s \
+                 course 1.5708 rad from nmea0183:trip:AIVDM age ";
+    let age = line
+        .strip_prefix(start)
+        .and_then(|rest| rest.strip_suffix(" s"));
+    let age = age.unwrap_or_else(|| panic!("{line}"));
+    assert!(age.parse::<f64>().is_ok(), "{line}");
+    let line = last(&output, "target 211000002");
+    assert!(
+        line.starts_with("target 211000002 class A no position"),
+        "{line}"
+    );
+    let _ = std::fs::remove_file(log);
+}
+
+// SPEC-0069, criterion 14.
+#[test]
+fn a_received_course_is_printed_with_its_sender() {
+    let rmb = "GPRMB,A,0.30,R,WPT0,WPT1,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A";
+    let log = temp_log("course", &timed(1_700_000_000, rmb));
+    let argument = format!("trip=log:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "received course");
+    let start = "received course from nmea0183:trip:GP to WPT1 at 48.117333 -122.289000 deg";
+    assert!(line.starts_with(start), "{line}");
+    let _ = std::fs::remove_file(log);
+}

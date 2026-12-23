@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use engine::inputs::{Inputs, settings};
-use engine::report::write_values;
+use engine::report::{write_received_course, write_targets, write_values};
 use transport::State;
 
 /// How often the values are printed.
@@ -39,25 +39,24 @@ fn main() -> ExitCode {
         report_long_sentences(&inputs, &mut long_said);
         if printed.elapsed() >= PRINT_EVERY {
             // Nobody reads the output any more: there is nothing left to do.
-            if write_values(
-                &mut io::stdout().lock(),
-                &inputs.pipeline().cell().load(),
-                inputs.now(),
-            )
-            .is_err()
-            {
+            if print(&inputs).is_err() {
                 return ExitCode::SUCCESS;
             }
             printed = Instant::now();
         }
     }
     // A closed output at the very end is no failure either.
-    let _ = write_values(
-        &mut io::stdout().lock(),
-        &inputs.pipeline().cell().load(),
-        inputs.now(),
-    );
+    let _ = print(&inputs);
     ExitCode::SUCCESS
+}
+
+/// The values, the received course and the AIS targets as they are now.
+fn print(inputs: &Inputs) -> io::Result<()> {
+    let snapshot = inputs.pipeline().cell().load();
+    let mut out = io::stdout().lock();
+    write_values(&mut out, &snapshot, inputs.now())?;
+    write_received_course(&mut out, &snapshot, inputs.now())?;
+    write_targets(&mut out, &snapshot, inputs.now())
 }
 
 /// Says why on the error output.

@@ -9,7 +9,9 @@
 //! reference load without it. With `patterns` every key has a priority list of 8 patterns (4 sentence types
 //! on 2 connections) and its source matches the last one, the worst case of SPEC-0006 criterion 19. With
 //! `following` ten keys have a source on each of two devices, and nine of them follow the tenth (SPEC-0063,
-//! criterion 11).
+//! criterion 11). With `targets=N` there are N AIS targets besides, each sending a motion every 5 s, and
+//! the time of `apply_target` is reported too (SPEC-0066, criterion 15). With `course` a plotter sends ten types
+//! of sentence about its course every second besides (SPEC-0069).
 //!
 //! This is the one place in the crate that reads the real clock to measure, which is the point of it.
 #![allow(
@@ -22,9 +24,61 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use geodesy::Position;
+use navcore::received_course::{Says, Statement};
 use navcore::store::{
     Clock, Config, Key, PathConfig, Report, SourceId, SourcePattern, Store, SystemClock, Value,
 };
+use navcore::targets::{
+    Kind, KindReport, Motion, MotionReport, Replaces, Static, StaticReport, TargetReport,
+};
+
+/// A position report of an AIS target.
+fn motion(sent: u64) -> TargetReport {
+    TargetReport {
+        kind: Some(KindReport::Is(Kind::ClassA)),
+        motion: Some(MotionReport {
+            motion: Motion {
+                position: Position::from_degrees((sent % 90) as f64, 5.0).ok(),
+                speed: Some(5.0),
+                ..Motion::new(Duration::from_secs(60))
+            },
+            outdated: false,
+            replaces: Replaces::Always,
+        }),
+        ..TargetReport::default()
+    }
+}
+
+/// One of ten types of sentence about the course of a plotter.
+fn statement(sent: u64) -> Statement {
+    let kind = sent % 10;
+    Statement {
+        source: SourceId::new(&format!("nmea0183:gps2:GP{kind}")),
+        says: Some(Says {
+            names_destination: true,
+            destination: Some("WAYPOINT1".into()),
+            leg: (kind < 4).then_some(kind as u8),
+            closing_speed: Some((kind as u8, 3.0)),
+            ..Says::default()
+        }),
+    }
+}
+
+/// Every other group of a target.
+fn details() -> TargetReport {
+    TargetReport {
+        name: Some(Some("A NAME OF 20 LETTERS".into())),
+        data: Some(StaticReport {
+            data: Static {
+                call_sign: Some("DABC".into()),
+                ..Static::default()
+            },
+            has_call_sign: true,
+        }),
+        ..TargetReport::default()
+    }
+}
 
 const KEYS: usize = 1000;
 const READERS: usize = 16;
@@ -67,6 +121,12 @@ fn main() {
         .collect();
     let patterns = arguments.iter().any(|argument| argument == "patterns");
     let source = SourceId::new("nmea0183:gps2:GPGLL");
+    let course = arguments.iter().any(|argument| argument == "course");
+    let plotter = SourceId::new("nmea0183:gps2:GP");
+    let targets: u32 = arguments
+        .iter()
+        .find_map(|argument| argument.strip_prefix("targets=")?.parse().ok())
+        .unwrap_or(0);
     let clock = SystemClock::new();
     let mut config = Config::new();
     if patterns {
@@ -105,12 +165,17 @@ fn main() {
             store.apply(clock.now(), key, &second, Report::good(Value::Number(0.0)));
         }
     }
+    for mmsi in 0..targets {
+        store.apply_target(clock.now(), mmsi, &source, motion(0));
+        store.apply_target(clock.now(), mmsi, &source, details());
+    }
     store.tick(clock.now());
 
     let done = AtomicBool::new(false);
     let mut load_us: Vec<f64> = Vec::new();
     let mut apply_us: Vec<f64> = Vec::new();
     let mut publish_us: Vec<f64> = Vec::new();
+    let mut target_us: Vec<f64> = Vec::new();
 
     std::thread::scope(|scope| {
         let readers: Vec<_> = (0..READERS)
@@ -138,6 +203,8 @@ fn main() {
         let begin = Instant::now();
         let mut next_tick = begin;
         let mut sent = 0u64;
+        let mut heard = 0u64;
+        let mut said = 0u64;
         while begin.elapsed() < Duration::from_secs(seconds) {
             // Reports are due at a steady rate: catch up to where the clock says we should be.
             let due = (begin.elapsed().as_secs_f64() * REPORTS_PER_SECOND as f64) as u64;
@@ -155,6 +222,19 @@ fn main() {
                 store.apply(at, key, source, Report::good(Value::Number(sent as f64)));
                 apply_us.push(start.elapsed().as_nanos() as f64 / 1000.0);
                 sent += 1;
+            }
+            while course && said < begin.elapsed().as_secs() * 10 {
+                store.apply_course(clock.now(), &plotter, statement(said));
+                said += 1;
+            }
+            let due = (begin.elapsed().as_secs_f64() * f64::from(targets) / 5.0) as u64;
+            while heard < due {
+                let mmsi = (heard % u64::from(targets)) as u32;
+                let (at, report) = (clock.now(), motion(heard));
+                let start = Instant::now();
+                store.apply_target(at, mmsi, &source, report);
+                target_us.push(start.elapsed().as_nanos() as f64 / 1000.0);
+                heard += 1;
             }
             if Instant::now() >= next_tick {
                 let start = Instant::now();
@@ -201,6 +281,17 @@ fn main() {
         percentile(&apply_us, 1.0),
         verdict(apply_mean, APPLY_US)
     );
+    if targets > 0 {
+        target_us.sort_by(f64::total_cmp);
+        let mean = target_us.iter().sum::<f64>() / target_us.len().max(1) as f64;
+        println!(
+            "  target  mean {mean:7.3} us  (p99 {:.3}, max {:.3}, n {}, {targets} targets)  budget {APPLY_US} us (mean): {}",
+            percentile(&target_us, 0.99),
+            percentile(&target_us, 1.0),
+            target_us.len(),
+            verdict(mean, APPLY_US)
+        );
+    }
     println!(
         "  publish p99 {publish_p99:8.3} us  (p50 {:.3}, max {:.3}, n {})  budget {PUBLISH_US} us: {}",
         percentile(&publish_us, 0.5),

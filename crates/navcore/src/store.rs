@@ -20,6 +20,9 @@ use std::time::Duration;
 
 use geodesy::Position;
 
+use crate::received_course::{CourseWriter, Courses, ReceivedCourse, Statement};
+use crate::targets::{Target, TargetReport, Targets, find};
+
 pub use cell::SnapshotCell;
 pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
 
@@ -141,6 +144,9 @@ pub enum Value {
     Position(Position),
     /// A word from a fixed list (SPEC-0053), such as the method of a fix.
     Code(&'static str),
+    /// A date and time that a source sent, in milliseconds since 1970-01-01 UTC, as it was when the
+    /// report arrived (SPEC-0068). A reading like any other: the store never uses it as a clock.
+    Time(i64),
 }
 
 /// How far a value can be trusted, as its source says.
@@ -314,6 +320,16 @@ impl Config {
         Ok(self)
     }
 
+    /// The place of a source's device in the list, the first being preferred; `usize::MAX` with none.
+    fn device_rank(&self, source: &SourceId) -> usize {
+        self.devices
+            .iter()
+            .enumerate()
+            .filter(|(_, prefix)| source.as_str().starts_with(&***prefix))
+            .max_by_key(|(_, prefix)| prefix.len())
+            .map_or(usize::MAX, |(rank, _)| rank)
+    }
+
     /// The device of a source.
     fn device(&self, source: &SourceId) -> Device {
         self.devices
@@ -443,6 +459,9 @@ pub struct Snapshot {
     sequence: u64,
     published: Monotonic,
     keys: HashMap<Key, Arc<PathState>>,
+    /// In order of MMSI.
+    targets: Arc<[Arc<Target>]>,
+    pub(crate) courses: Arc<Courses>,
 }
 
 impl Snapshot {
@@ -452,6 +471,8 @@ impl Snapshot {
             sequence: 0,
             published: Monotonic::ZERO,
             keys: HashMap::new(),
+            targets: Arc::from([]),
+            courses: Arc::default(),
         }
     }
 
@@ -473,6 +494,27 @@ impl Snapshot {
     /// Whether it holds no keys.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+
+    /// Every AIS target, in order of MMSI (SPEC-0066). The one with the own MMSI is marked, not left out.
+    pub fn targets(&self) -> impl ExactSizeIterator<Item = &Target> {
+        self.targets.iter().map(|target| &**target)
+    }
+
+    /// The AIS target with this MMSI.
+    pub fn target(&self, mmsi: u32) -> Option<&Target> {
+        find(&self.targets, mmsi)
+    }
+
+    /// The course that another device says it is steering, from the preferred sender that has one
+    /// (SPEC-0069). It is for showing only, and never the engine's own course.
+    pub fn received_course(&self, now: Monotonic) -> Option<ReceivedCourse> {
+        self.courses.selected(now)
+    }
+
+    /// The course of every sender that says one, the preferred sender first.
+    pub fn received_courses(&self, now: Monotonic) -> Vec<ReceivedCourse> {
+        self.courses.all(now)
     }
 
     /// The value of a key as the reader at `now` sees it: the selected source's last value, fresh
@@ -528,7 +570,8 @@ pub enum ChangeReason {
 /// that does so is #127).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceChanged {
-    /// The key.
+    /// The key; `navigation.courseRhumbline` when it is the sender of the received course that changed
+    /// (SPEC-0069), which has no value of its own in the store.
     pub key: Key,
     /// The source before, if any.
     pub from: Option<SourceId>,
@@ -635,6 +678,14 @@ pub struct Store {
     dirty: bool,
     events: Vec<SourceChanged>,
     ignored: u64,
+    targets: Targets,
+    courses: CourseWriter,
+}
+
+/// The path that the change of the sender of the received course is reported for: `None` never happens,
+/// because the path is valid (tested).
+fn received_course_key() -> Option<Key> {
+    Key::own("navigation.courseRhumbline").ok()
 }
 
 impl Store {
@@ -650,6 +701,8 @@ impl Store {
             })
             .collect();
         Self {
+            targets: Targets::new(config.max_future),
+            courses: CourseWriter::new(config.max_future),
             config,
             entries: BTreeMap::new(),
             leaders,
@@ -679,11 +732,68 @@ impl Store {
         std::mem::take(&mut self.events)
     }
 
+    /// AIS targets that were dropped to make room for a new one (SPEC-0066).
+    pub fn replaced_targets(&self) -> u64 {
+        self.targets.replaced()
+    }
+
+    /// Whether a time is too far ahead of the latest tick to be true.
+    fn is_too_far_ahead(&self, at: Monotonic) -> bool {
+        self.ticked && at > self.last_tick.plus(self.config.max_future)
+    }
+
+    fn count_ignored(&mut self, taken: bool) {
+        self.ignored = self.ignored.saturating_add(u64::from(!taken));
+    }
+
+    /// Applies what one message says about the station that sent it (SPEC-0066). A report with a time
+    /// too far ahead is ignored, and so is any part of one that is older than what it would replace;
+    /// both are counted.
+    pub fn apply_target(
+        &mut self,
+        at: Monotonic,
+        mmsi: u32,
+        source: &SourceId,
+        report: TargetReport,
+    ) {
+        let taken = !self.is_too_far_ahead(at) && {
+            let rank = self.config.device_rank(source);
+            self.targets.apply(at, mmsi, source, rank, report)
+        };
+        self.count_ignored(taken);
+    }
+
+    /// Takes the MMSI that the own transponder sends: the target with it is marked as the own vessel
+    /// (SPEC-0066). An MMSI of 0 or of a distress beacon is never taken.
+    pub fn apply_own_mmsi(&mut self, at: Monotonic, source: &SourceId, mmsi: u32) {
+        let taken = !self.is_too_far_ahead(at) && {
+            let rank = self.config.device_rank(source);
+            self.targets.apply_own(at, mmsi, source, rank)
+        };
+        self.count_ignored(taken);
+    }
+
+    /// Applies one message about the course that `sender`, a connection and a device, says it is steering
+    /// (SPEC-0069). One that is older than the last of its type, or too far ahead, is ignored and counted.
+    pub fn apply_course(&mut self, at: Monotonic, sender: &SourceId, statement: Statement) {
+        let taken = !self.is_too_far_ahead(at) && {
+            let rank = self.config.device_rank(sender);
+            self.courses.apply(at, sender, rank, statement)
+        };
+        self.count_ignored(taken);
+    }
+
+    /// Drops what the devices of one connection said about their course: the connection at this place of
+    /// [`Config::with_devices`]. Snapshots lose it at the next [`Store::tick`].
+    pub fn forget_courses(&mut self, connection: usize) {
+        self.courses.forget(connection);
+    }
+
     /// Applies one report that arrived at `at`. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].
     pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
-        if self.ticked && at > self.last_tick.plus(self.config.max_future) {
+        if self.is_too_far_ahead(at) {
             self.ignored = self.ignored.saturating_add(1);
             return;
         }
@@ -796,7 +906,18 @@ impl Store {
             };
             update(key, entry, now, leader, &mut self.events);
         }
-        self.dirty |= self.events.len() > before;
+        let (courses_changed, change) = self.courses.tick(now);
+        if let Some((change, key)) = change.zip(received_course_key()) {
+            self.events.push(SourceChanged {
+                key,
+                from: change.from,
+                to: change.to,
+                reason: change.reason,
+                at: now,
+            });
+        }
+        self.dirty |= courses_changed || self.events.len() > before;
+        self.dirty |= self.targets.tick(now);
         self.publish_if_due(now)
     }
 
@@ -817,6 +938,8 @@ impl Store {
             sequence: self.sequence,
             published: now,
             keys,
+            targets: self.targets.list(),
+            courses: self.courses.list(),
         }));
         self.last_publish = Some(now);
         self.dirty = false;

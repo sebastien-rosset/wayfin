@@ -157,6 +157,11 @@ pub struct Gga {
     pub altitude: Option<f64>,
     /// Geoid separation, metres.
     pub geoid_separation: Option<f64>,
+    /// Age of the differential corrections in seconds; absent if it cannot be read.
+    pub differential_age: Option<f64>,
+    /// Differential reference station, 0 to 4095, as sent; absent if it cannot be read. Receivers
+    /// without corrections send 0 with no age.
+    pub differential_station: Option<u16>,
 }
 
 /// The values of a valid VTG. Absent fields are `None`, never zero.
@@ -559,6 +564,8 @@ pub struct Rpm {
     pub talker: Talker,
     /// Void (status not `A`), or the values.
     pub status: Validity<RpmData>,
+    /// Which engine or shaft a void sentence is about, if it names one. `None` for a valid one.
+    pub void_source: Option<(RpmSource, u8)>,
 }
 
 /// The values of a valid [`Rpm`].
@@ -2538,7 +2545,7 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
 // read or what is out of range. None clamps.
 
 /// Metres per second in one knot.
-pub(super) const KNOT: f64 = 1852.0 / 3600.0;
+pub(crate) const KNOT: f64 = 1852.0 / 3600.0;
 /// Knots in one kilometre per hour, for the VTG consistency check.
 const KNOTS_PER_KMH: f64 = 1.0 / 1.852;
 /// Metres in one foot.
@@ -2900,6 +2907,11 @@ fn decode_gga(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         hdop,
         altitude,
         geoid_separation,
+        // A GGA is the first choice for the position: it is not lost for these two.
+        differential_age: non_negative(at(f, 12), Field::DifferentialAge)
+            .ok()
+            .flatten(),
+        differential_station: station_id(at(f, 13)).ok().flatten(),
     }))
 }
 
@@ -3531,21 +3543,24 @@ fn decode_rsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 
 /// RPM: source `S` or `E`, number, revolutions per minute, pitch in percent, status.
 ///
-/// Valid only with status `A`; otherwise void and nothing else is read.
+/// Valid only with status `A`; otherwise void, and only what it is about is kept, if it can be read.
 fn decode_rpm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let source = match at(f, 0) {
+        "" => Ok(None),
+        "S" => Ok(Some(RpmSource::Shaft)),
+        "E" => Ok(Some(RpmSource::Engine)),
+        _ => Err(ParseError::InvalidIndicator(Field::Source)),
+    };
+    let number_of_source = small_integer(at(f, 1), Field::Number);
     if at(f, 4) != "A" {
+        let source = source.ok().flatten();
         return Ok(Sentence::Rpm(Rpm {
             talker,
             status: Validity::Void,
+            void_source: source.zip(number_of_source.ok().flatten()),
         }));
     }
-    let source = match at(f, 0) {
-        "" => None,
-        "S" => Some(RpmSource::Shaft),
-        "E" => Some(RpmSource::Engine),
-        _ => return Err(ParseError::InvalidIndicator(Field::Source)),
-    };
-    let number_of_source = small_integer(at(f, 1), Field::Number)?;
+    let (source, number_of_source) = (source?, number_of_source?);
     let speed = non_negative(at(f, 2), Field::Revolutions)?.map(|rpm| rpm / 60.0);
     let pitch = match number(at(f, 3), Field::Pitch)? {
         Some(percent) if percent.abs() > MAX_PITCH => {
@@ -3561,6 +3576,7 @@ fn decode_rpm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             speed,
             pitch,
         }),
+        void_source: None,
     }))
 }
 

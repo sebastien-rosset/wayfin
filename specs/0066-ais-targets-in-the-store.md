@@ -68,14 +68,17 @@ several kinds of station send them. A target that only these named is unknown.
   with its own time and with a mark if it is coarse. A reader can never take one for the other.
 - **Not current:** a report with no position; one whose positioning system does not work; a type 27 that says its position
   is older than 5 s; a type 28 that says the aid is off station at an unknown position. A position in such a message
-  becomes the last known one, unless that is newer and not coarse. A person in the water whose beacon has lost its fix is shown
-  where it last was, also when that is its first message.
+  becomes the last known one. If it is the same as the last known one, or within the tenth of a minute to which one of
+  the two is rounded, that keeps its time and the finer of the two places: an old position that is sent
+  again and again does not get younger. A person in the water whose beacon has lost its fix is shown
+  where it last was, also when that is its first message. The speed and course of such a report come from the same system,
+  so the motion is `Suspect`.
 - **Entered by hand or by dead reckoning:** current, with quality `Suspect` and the fix that says why.
 - **A type 27 is coarse**: a tenth of a minute, about 185 m. It replaces a motion only when that one is not fresh, has no
   current position, or is itself from a type 27.
 - **A type 11** is an answer to a question. It replaces a motion only when that one is not fresh.
-- **A type 28 for a corner or a line of an area** sets the position only when the aid has no current one, so that the
-  target does not jump from corner to corner.
+- **A type 28 for a corner or a line of an area** replaces a motion only when that one is not fresh, has no current
+  position or is at the same place, so that the target does not jump from corner to corner and yet stays fresh.
 
 **Freshness** is worked out when the target is read, from the reader's `now`, as for values. The limit belongs to the
 message that filled the motion. It is three reporting intervals of ITU-R M.1371-6 (tables 1 and 2), and at least 60 s:
@@ -145,12 +148,12 @@ message that filled the motion. It is three reporting intervals of ITU-R M.1371-
     number of targets equals the number of different MMSIs that sent, in a VDM, a type that makes a target, counted from the
     decoded messages.
 14. **Given** the engine binary and a log with AIS, **then** it prints one line for each target: MMSI, kind, name, position,
-    speed, course, source and age. A motion that is not fresh has `stale`, a last known position `last known`, and a target with
+    speed, course, source and age. A motion that is not fresh has `stale`, one of quality `Suspect` has `suspect`, a last known position `last known`, and a target with
     neither `no position`. The counts (messages that lack a sentence, ignored reports, replaced targets) are readable from
     the engine.
 15. **Given** the benchmark with 200 targets, and with 2000, each reporting every 5 s, beside its 1000 values, **then** `load`,
-    `apply` (values and targets) and `publish` stay within `[store]` of `goals/budgets.toml`. The implementation pull request
-    reports the figures and the machine.
+    `apply` (values and targets) and `publish` stay within `[store]` of `goals/budgets.toml`. The pull request reports the
+    figures and the machine.
 16. **Given** a motion from the first connection, **when** the second one reports within 60 s, **then** the motion is unchanged, and
     after that it is replaced. The other way round it is replaced at once.
 17. **Given** a beacon that said `ACTIVE`, **when** a text that is not recognised follows, **then** it is still active. **Given** only a
@@ -168,7 +171,8 @@ No UI beyond the text output.
 - `ingest::mapping::ais` turns a decoded message into a `TargetReport`. `ingest::receive` has no state, so the joining of
   sentences is a type of its own there, and the engine's pipeline holds one for each connection.
 - SPEC-0051 counts a line as used when it gives entries. An AIS sentence counts as used when it completes a message that decodes or
-  waits for the rest of one; a payload that does not decode counts as invalid. The implementation amends SPEC-0051.
+  waits for the rest of one; a payload that does not decode, and a sentence that no message was waiting for, count as
+  invalid. SPEC-0051 says so too.
 
 ## Budgets
 
@@ -185,13 +189,13 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    of 1 ms, and 2000 targets 10 to 20 ms. Copying the pointers of 2000 shared records took 13 µs (median) on the same kind of
    machine. Keys also need text values, and could mix the heading of one report with the position of another. The record keeps
    the context, SI units, and the source, time, quality, staleness and order of sources of the ADR. It does not raise a
-   caution when another receiver takes over a target, which would be noise. Recommendation: the record. **ADR-0013 needs
-   a line that says so.** If you merge this, I propose that line in a pull request of its own before the implementation.
+   caution when another receiver takes over a target, which would be noise. Recommendation: the record. ADR-0013 (Records) says so.
    Cost if wrong: every reader of targets changes.
 2. **2000 targets, and the one heard longest ago makes room.** 2000 is ten times the reference load. Alternatives: refuse new
    targets, which could hide a ship that has just come near; or drop the farthest, which needs the own position and is
    better if a satellite feed ever fills the list. A sender of false MMSIs can push out real ones, which come back with
-   their next report. Recommendation: as written. Cost if wrong: one function and one number.
+   their next report. Beacons are kept for 24 hours, so 2000 false ones would leave one place for all the ships;
+   beacons could get a limit of their own if that is ever seen. Recommendation: as written. Cost if wrong: one function and one number.
 3. **Fresh for three intervals, at least 60 s.** A shorter limit marks ships stale whenever a few messages are lost, as happens
    at long range; a longer one shows a fast ship as live where it no longer is: at 20 knots, 60 s is 0.3 nautical miles. The age
    is always there for the collision alarm to use a stricter rule. The factor and the minimum are my choice, not a
@@ -231,8 +235,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 - AIS from NMEA 2000: #250.
 - The text of safety messages, and the size and areas of a mobile aid (type 28): #251.
 - Closest point of approach, lost targets and guard zones: #252.
-- The application data of types 6, 8, 25 and 26: #230.
-- The texts of beacons that the 2026 revision adds (`OFF`, `CANCEL`, the identity of an EPIRB): the decoder learns them in #237.
+- The application data of types 6, 8, 25 and 26: decoded by SPEC-0070, not in the store (#260).
+- The texts of beacons that the 2026 revision adds (`OFF`, `CANCEL`, the identity of an EPIRB): SPEC-0071.
 - A setting for a connection that is known to be late: #253.
 - Limits for the keys, sources and events of the store: #139.
 - Impossible jumps, false targets and two ships with one MMSI: #120.

@@ -1,16 +1,20 @@
-//! One received line to what the store is told (SPEC-0051). Pure: no I/O, no clock, never panics.
+//! One received line to what the store is told (SPEC-0051, SPEC-0066, SPEC-0069). Pure: no I/O, no clock, never panics.
 
 use std::time::Duration;
 
-use navcore::store::Monotonic;
+use navcore::received_course::Statement;
+use navcore::store::{Monotonic, SourceId};
 
+use crate::mapping::ais::{Said, said};
 use crate::mapping::n2k::{Mapper, ROWS};
-use crate::mapping::{Entry, Origin, entries};
+use crate::mapping::{Entry, Origin, course, entries, source};
 use crate::n2k::fast::Limits;
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
+use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
+use crate::nmea0183::{ais, assemble};
 
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,19 +29,103 @@ pub enum Rejection {
     NoValues,
 }
 
-/// The entries of one line that arrived on `origin`, never empty when `Ok`.
+/// The entries of one line that arrived on `origin`, never empty when `Ok`. It keeps nothing, so a
+/// message of several sentences is not read: see [`Sentences`].
 pub fn receive(line: &[u8], origin: &Origin) -> Result<Vec<Entry>, Rejection> {
+    values(&sentence(line)?, origin)
+}
+
+/// The sentence of one line, if it is of a type that is decoded.
+fn sentence(line: &[u8]) -> Result<Sentence, Rejection> {
     let text = std::str::from_utf8(line).map_err(|_| Rejection::NotText)?;
     let split = tag::split(text).map_err(|_| Rejection::Invalid)?;
-    let sentence = parse(split.sentence).map_err(|_| Rejection::Invalid)?;
-    if matches!(sentence, Sentence::Unsupported(_)) {
-        return Err(Rejection::Unsupported);
+    match parse(split.sentence) {
+        Ok(Sentence::Unsupported(_)) => Err(Rejection::Unsupported),
+        Ok(sentence) => Ok(sentence),
+        Err(_) => Err(Rejection::Invalid),
     }
-    let entries = entries(&sentence, origin);
+}
+
+fn values(sentence: &Sentence, origin: &Origin) -> Result<Vec<Entry>, Rejection> {
+    let entries = entries(sentence, origin);
     if entries.is_empty() {
         return Err(Rejection::NoValues);
     }
     Ok(entries)
+}
+
+/// What one line gave.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Received {
+    /// Values for the store, never none.
+    Values(Vec<Entry>),
+    /// A whole AIS message, from this source.
+    Ais(SourceId, Said),
+    /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
+    Course(SourceId, Box<Statement>),
+    /// A sentence of an AIS message that needs more of them.
+    Waiting,
+}
+
+/// The lines of one NMEA 0183 connection: it joins the sentences of an AIS message (SPEC-0066), and
+/// must not see those of another connection.
+#[derive(Debug)]
+pub struct Sentences {
+    origin: Origin,
+    ais: AisAssembler,
+}
+
+impl Sentences {
+    /// The receiver of one connection.
+    pub fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            ais: AisAssembler::new(assemble::Limits::default()),
+        }
+    }
+
+    /// What one line read at `at` gives. A sentence that no message was waiting for is invalid, and so
+    /// is a message that does not decode.
+    pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
+        let part = match sentence(line)? {
+            Sentence::Vdm(part) => part,
+            other => {
+                return match course::statement(&other, &self.origin) {
+                    Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
+                    None => values(&other, &self.origin).map(Received::Values),
+                };
+            }
+        };
+        let frame = match self.ais.push(at, part) {
+            Assembled::Complete(frame) => frame,
+            Assembled::Pending => return Ok(Received::Waiting),
+            Assembled::Rejected(_) | Assembled::Inconsistent => return Err(Rejection::Invalid),
+        };
+        let message = ais::decode(&frame.bits).map_err(|_| Rejection::Invalid)?;
+        let sentence_type = if frame.own { "VDO" } else { "VDM" };
+        Ok(Received::Ais(
+            source(&self.origin, frame.talker.as_str(), sentence_type),
+            said(&message, frame.own, frame.talker),
+        ))
+    }
+
+    /// Gives up the messages that have waited too long for their next sentence.
+    pub fn expire(&mut self, at: Duration) {
+        self.ais.expire(at);
+    }
+
+    /// Messages given up because a sentence was missing.
+    pub fn incomplete(&self) -> u64 {
+        let counters = self.ais.counters();
+        [
+            counters.expired,
+            counters.replaced,
+            counters.evicted,
+            counters.broken,
+        ]
+        .into_iter()
+        .fold(0, u64::saturating_add)
+    }
 }
 
 /// The lines of one NMEA 2000 gateway connection (SPEC-0065).

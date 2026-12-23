@@ -33,7 +33,7 @@ fn sog() -> Key {
 fn value_of(reading: &Reading) -> f64 {
     match reading.value {
         Value::Number(value) => value,
-        Value::Position(_) | Value::Code(_) => panic!("expected a number"),
+        Value::Position(_) | Value::Code(_) | Value::Time(_) => panic!("expected a number"),
     }
 }
 
@@ -1374,5 +1374,27 @@ proptest! {
                 prop_assert_eq!(&leader.as_str()[..5], &follower.as_str()[..5]);
             }
         }
+    }
+}
+
+// SPEC-0068: a time is a reading like any other, and the store uses it for nothing.
+#[test]
+fn a_time_is_kept_as_it_was_sent() {
+    let mut store = Store::new(Config::new());
+    let path = key("navigation.datetime");
+    // Before 1970, and before the last one.
+    for (at, time) in [(1, 1_709_251_199_250), (2, -1)] {
+        store.apply(
+            secs(at),
+            &path,
+            &source("A"),
+            Report::good(Value::Time(time)),
+        );
+        store.tick(secs(at));
+        let reading = snapshot(&store).get(&path, secs(at)).expect("a reading");
+        assert_eq!(
+            (reading.value, reading.received),
+            (Value::Time(time), secs(at))
+        );
     }
 }
