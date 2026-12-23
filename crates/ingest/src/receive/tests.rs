@@ -490,3 +490,59 @@ proptest! {
         }
     }
 }
+
+// ---- the course of a device (SPEC-0085)
+
+/// An Actisense ASCII line for `pgn` from address 0x23, with each field set to a raw number.
+fn actisense(pgn: u32, len: usize, codes: &[(&str, u64)]) -> String {
+    let definition = &crate::n2k::pgn::definitions(pgn)[0];
+    let mut data = vec![0u8; len];
+    for (id, code) in codes {
+        let f = definition
+            .fields
+            .iter()
+            .find(|f| f.id == *id)
+            .unwrap_or_else(|| panic!("no field {id}"));
+        for bit in 0..usize::from(f.bit_length) {
+            if (code >> bit) & 1 == 1 {
+                let at = usize::from(f.bit_offset) + bit;
+                data[at / 8] |= 1 << (at % 8);
+            }
+        }
+    }
+    let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
+    format!("A173321.107 23FF3 {pgn:05X} {hex}")
+}
+
+#[test]
+fn a_gateway_gives_the_course_of_its_device() {
+    let mut gateway = Gateway::new(origin(), GatewayFormat::ActisenseAscii);
+    let mut read = |line: String| gateway.receive(Duration::from_secs(1), line.as_bytes());
+    // 100 m right of the track, in units of 0.01 m.
+    let line = actisense(129_283, 8, &[("xte", 10_000)]);
+    let Ok(Received::Course(sender, statement)) = read(line) else {
+        panic!("a course");
+    };
+    assert_eq!(sender.as_str(), format!("nmea2000:{}:35", origin().as_str()));
+    assert_eq!(
+        statement.source.as_str(),
+        format!("{}:129283", sender.as_str())
+    );
+    let says = statement.says.expect("valid");
+    assert_eq!(
+        says.cross_track_error.map(|(_, e)| e.distance),
+        Some(100.0)
+    );
+    let line = actisense(129_284, 34, &[("distanceToWaypoint", 185_200)]);
+    let Ok(Received::Course(sender_again, statement)) = read(line) else {
+        panic!("a course");
+    };
+    assert_eq!(sender_again, sender);
+    let says = statement.says.expect("valid");
+    assert_eq!(says.range.and_then(|(_, r)| r.distance), Some(1852.0));
+    // The route and waypoint list is a plan, not what the boat does now.
+    assert_eq!(
+        read(actisense(129_285, 16, &[])),
+        Err(Rejection::Unsupported)
+    );
+}
