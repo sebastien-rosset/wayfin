@@ -5,8 +5,12 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
+use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
+
+/// How an argument about a transducer begins.
+const TRANSDUCER: &str = "xdr:";
 
 /// The longest delay a connection can be said to have, in seconds (SPEC-0074).
 const MAX_LATE: u64 = 600;
@@ -49,6 +53,8 @@ pub struct Connection {
     pub format: Option<GatewayFormat>,
     /// How late its data is known to be (SPEC-0074); zero for most.
     pub late: Duration,
+    /// What the user says its transducers measure (SPEC-0075).
+    pub transducers: Vec<Assignment>,
 }
 
 /// Why the arguments were refused: a message that names the argument.
@@ -71,7 +77,9 @@ impl Connection {
 pub fn parse(arguments: &[String]) -> Result<Vec<Connection>, SettingsError> {
     let mut connections: Vec<Connection> = Vec::new();
     let mut taken = HashSet::new();
-    for argument in arguments {
+    let (transducers, plain): (Vec<&String>, Vec<&String>) =
+        arguments.iter().partition(|a| a.starts_with(TRANSDUCER));
+    for argument in plain {
         let refuse = |why: &str| SettingsError(format!("{why}: {argument}"));
         let connection = parse_one(argument).map_err(refuse)?;
         // The name itself too, so that a server's name is used once like any other.
@@ -94,7 +102,55 @@ pub fn parse(arguments: &[String]) -> Result<Vec<Connection>, SettingsError> {
         }
         connections.push(connection);
     }
+    // After the connections, so that one may be named before the connection it is about.
+    for argument in transducers {
+        assign(&mut connections, argument)
+            .map_err(|why| SettingsError(format!("{why}: {argument}")))?;
+    }
     Ok(connections)
+}
+
+/// Gives `xdr:connection:type:name=path` to its connection (SPEC-0075).
+fn assign(connections: &mut [Connection], argument: &str) -> Result<(), &'static str> {
+    const WHY: &str = "expected xdr:connection:type:name=path";
+    // The path has no `=`, and only the name may have `:`.
+    let (transducer, path) = argument
+        .strip_prefix(TRANSDUCER)
+        .and_then(|rest| rest.rsplit_once('='))
+        .ok_or(WHY)?;
+    let mut parts = transducer.splitn(3, ':');
+    let (Some(name), Some(kind), Some(transducer)) = (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(WHY);
+    };
+    let mut letters = kind.chars();
+    let (Some(kind), None) = (letters.next(), letters.next()) else {
+        return Err(WHY);
+    };
+    let connection = connections
+        .iter_mut()
+        .find(|c| c.name == name)
+        .ok_or("no connection has this name")?;
+    if connection.format.is_some() {
+        return Err("a gateway has no transducers to name");
+    }
+    let assignment = Assignment::new(kind, transducer, path)
+        .ok_or("the path is not one for this type of transducer")?;
+    let taken = &connection.transducers;
+    if taken.len() >= MAX_ASSIGNED {
+        return Err("a connection has at most 64 transducers");
+    }
+    if taken.iter().any(|a| a.path() == assignment.path()) {
+        return Err("the path is given twice");
+    }
+    if taken
+        .iter()
+        .any(|a| (a.kind(), a.name()) == (assignment.kind(), assignment.name()))
+    {
+        return Err("the transducer is given twice");
+    }
+    connection.transducers.push(assignment);
+    Ok(())
 }
 
 fn parse_one(argument: &str) -> Result<Connection, &'static str> {
@@ -123,6 +179,7 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         kind,
         format,
         late,
+        transducers: Vec::new(),
     })
 }
 

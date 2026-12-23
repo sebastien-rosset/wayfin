@@ -544,3 +544,33 @@ fn late_lines_from_before_the_start_are_counted_and_not_taken() {
     assert_eq!(p.statuses()[0].lines, 2);
     assert_eq!(p.statuses()[0].used, 2);
 }
+
+// --- SPEC-0075: assigned transducers ----------------------------------------------------------------
+
+#[test]
+fn assigned_path_is_fresh_for_its_time() {
+    const FRIDGE: &str = "environment.inside.refrigerator.temperature";
+    let fridge = ingest::mapping::assigned::Assignment::new('C', "T", FRIDGE).expect("paired");
+    let mut p = Pipeline::with_transducers(&["eng".to_owned()], &[vec![fridge]]);
+    line(&mut p, 0, 1_000, sentence("IIXDR,C,4,C,T"));
+    p.tick(ms(1_000));
+    let key = Key::own(FRIDGE).expect("path");
+    let snapshot = p.cell().load();
+    let at = |millis| snapshot.get(&key, ms(millis)).expect("a value").freshness;
+    assert_eq!(at(61_000), Freshness::Fresh);
+    assert_eq!(at(61_001), Freshness::Stale);
+    assert_eq!(p.statuses()[0].used, 1);
+}
+
+// SPEC-0075, criterion 6.
+#[test]
+fn assigned_path_is_of_one_connection() {
+    const FRIDGE: &str = "environment.inside.refrigerator.temperature";
+    let fridge = ingest::mapping::assigned::Assignment::new('C', "T", FRIDGE).expect("paired");
+    let names = ["eng".to_owned(), "other".to_owned()];
+    let mut p = Pipeline::with_transducers(&names, &[vec![fridge]]);
+    line(&mut p, 1, 1_000, sentence("IIXDR,C,4,C,T"));
+    p.tick(ms(1_000));
+    let key = Key::own(FRIDGE).expect("path");
+    assert!(p.cell().load().sources(&key, ms(1_000)).is_empty());
+}

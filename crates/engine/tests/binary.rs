@@ -428,3 +428,27 @@ fn a_received_course_is_printed_with_its_sender() {
     assert!(line.starts_with(start), "{line}");
     let _ = std::fs::remove_file(log);
 }
+
+// SPEC-0075, criterion 8.
+#[test]
+fn an_assigned_transducer_is_printed() {
+    let text = timed(1, "IIXDR,C,4,C,T,U,12.5,V,BATT");
+    let log = temp_log("xdr", &text);
+    let arguments = [
+        format!("eng=log:{}", log.display()),
+        "xdr:eng:C:T=environment.inside.refrigerator.temperature".to_owned(),
+        "xdr:eng:U:BATT=electrical.batteries.house.voltage".to_owned(),
+    ];
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let fridge = last(&output, "environment.inside.refrigerator.temperature");
+    assert!(
+        fridge.contains(" 277.1500 K from nmea0183:eng:IIXDR "),
+        "{fridge}"
+    );
+    let battery = last(&output, "electrical.batteries.house.voltage");
+    assert!(
+        battery.contains(" 12.5000 V from nmea0183:eng:IIXDR "),
+        "{battery}"
+    );
+}

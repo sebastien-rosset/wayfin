@@ -378,3 +378,27 @@ fn a_received_course_is_printed_with_what_it_has() {
         assert_eq!(print(5001), "");
     }
 }
+
+// SPEC-0075, criterion 8: the unit of every kind of path that can be assigned.
+#[test]
+fn the_units_of_assigned_paths() {
+    for (path, expected) in [
+        ("environment.inside.refrigerator.temperature", "K"),
+        ("environment.inside.pressure", "Pa"),
+        ("propulsion.port.oilPressure", "Pa"),
+        ("tanks.gas.1.pressure", "Pa"),
+        ("environment.inside.relativeHumidity", ""),
+        ("navigation.attitude.yaw", "rad"),
+        ("propulsion.port.revolutions", "Hz"),
+        ("electrical.batteries.house.voltage", "V"),
+        ("propulsion.port.alternatorVoltage", "V"),
+        ("electrical.batteries.house.current", "A"),
+        ("tanks.fuel.1.currentVolume", "m3"),
+        ("environment.water.salinity", ""),
+        // Not a current of electricity.
+        ("environment.current.drift", "m/s"),
+        ("some.other.current", ""),
+    ] {
+        assert_eq!(unit(path), expected, "{path}");
+    }
+}

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use engine::config::{self, Arguments};
 use engine::inputs::{Inputs, settings};
-use engine::report::{write_received_course, write_targets, write_values};
+use engine::report::{write_received_course, write_targets, write_values_with};
 use transport::State;
 
 /// How often the values are printed.
@@ -22,7 +22,7 @@ fn main() -> ExitCode {
         Ok(arguments) if !arguments.is_empty() => arguments,
         Ok(_) => {
             return fail(
-                "usage: engine [--data-dir PATH] [--set key=value] name=kind[+format][+late=seconds]:address ...",
+                "usage: engine [--data-dir PATH] [--set key=value] name=kind[+format][+late=seconds]:address ... [xdr:name:type:transducer=path ...]",
             );
         }
         Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
@@ -78,7 +78,7 @@ fn main() -> ExitCode {
 fn print(inputs: &Inputs) -> io::Result<()> {
     let snapshot = inputs.pipeline().cell().load();
     let mut out = io::stdout().lock();
-    write_values(&mut out, &snapshot, inputs.now())?;
+    write_values_with(&mut out, &snapshot, inputs.now(), inputs.assigned_paths())?;
     write_received_course(&mut out, &snapshot, inputs.now())?;
     write_targets(&mut out, &snapshot, inputs.now())
 }
