@@ -10,10 +10,15 @@ The eight "fallback" definitions describe a range of numbers, not a PGN: they ar
 script checks that each is there and has the type the hand-written ranges of `pgn.rs` assume, so a new
 release that changes them is looked at and not guessed at.
 
+The project's supplement, `data/nmea2000/supplement.json`, is merged in first (ADR-0026 decision 5, SPEC-0057):
+definitions canboat lacks and corrections to its fields, each with its source.
+
 `fields.rs` (SPEC-0027) holds the fields of the definitions whose layout is fixed. The others are
 left out, and listed with the reason in a comment at the top of that file.
 """
 
+import copy
+import datetime
 import hashlib
 import json
 import math
@@ -24,6 +29,25 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-9.2.0" / "canboat.json"
 OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "pgn" / "catalogue.rs"
 FIELDS_OUTPUT = OUTPUT.with_name("fields.rs")
+SUPPLEMENT = ROOT / "data" / "nmea2000" / "supplement.json"
+SUPPLEMENT_NAME = SUPPLEMENT.relative_to(ROOT).as_posix()
+
+# The keys of a supplement's entries (SPEC-0057). Anything else is refused: a misspelt key would be ignored.
+SOURCE_KEYS = {"kind", "reference", "date"}
+SOURCE_KINDS = {"manual", "public-reference", "capture"}
+REQUIRED_DEFINITION_KEYS = {"PGN", "Id", "Description", "Type", "Fields", "source"}
+DEFINITION_KEYS = REQUIRED_DEFINITION_KEYS | {
+    "Priority", "Length", "MinLength", "Complete",
+    "RepeatingFieldSet1StartField", "RepeatingFieldSet1Size", "RepeatingFieldSet1CountField",
+}
+FIELD_KEYS = {
+    "Id", "Name", "Description", "FieldType", "BitOffset", "BitLength", "Signed", "Resolution", "Offset", "Unit",
+    "Match", "UnknownValue", "OutOfRangeValue", "ReservedValue",
+}
+CORRECTION_KEYS = {"pgn", "definition", "field", "key", "was", "now", "source"}
+CORRECTABLE = {"Unit", "Resolution", "Offset", "Signed", "Name"}
+# Where `merge` notes the source of a definition or a field, for the comment in the generated files.
+MARK = "_supplement"
 
 # The database's type of a definition, and the variant of `Transmission` it becomes.
 TRANSMISSION = {"Single": "Single", "Fast": "Fast", "ISO": "Iso"}
@@ -111,6 +135,119 @@ def option(value) -> str:
     return "None" if value is None else f"Some({value})"
 
 
+def check_keys(what: str, value, required: set, allowed: set) -> None:
+    if not isinstance(value, dict):
+        raise GeneratorError(f"{what} is not an object")
+    unknown, missing = sorted(set(value) - allowed), sorted(required - set(value))
+    if unknown:
+        raise GeneratorError(f"{what}: unknown key {unknown[0]!r}")
+    if missing:
+        raise GeneratorError(f"{what}: the key {missing[0]!r} is missing")
+
+
+def source_note(what: str, source) -> str:
+    """The comment that gives an entry's source."""
+    ok = (
+        isinstance(source, dict)
+        and set(source) == SOURCE_KEYS
+        and all(isinstance(v, str) and v.strip() and v.isprintable() for v in source.values())
+        and source["kind"] in SOURCE_KINDS
+    )
+    if ok:
+        try:
+            datetime.date.fromisoformat(source["date"])
+        except ValueError:
+            ok = False
+    if not ok:
+        raise GeneratorError(f"{what}: the source needs a kind ({', '.join(sorted(SOURCE_KINDS))}), a reference and a date")
+    return f"// supplement: {source['kind']}, {source['reference']} ({source['date']})"
+
+
+def check_unit(what: str, unit, units: set) -> None:
+    if unit is not None and unit not in units:
+        raise GeneratorError(f"{what}: the database uses the unit {unit!r} nowhere, so it would not be converted")
+
+
+def matches(entry: dict) -> dict:
+    """The match values of a definition, by bit position."""
+    return {(f.get("BitOffset"), f.get("BitLength")): f["Match"] for f in entry.get("Fields") or [] if "Match" in f}
+
+
+def check_addition(entry: dict, existing: list) -> None:
+    where = f"PGN {entry['PGN']} {entry['Id']}"
+    ours = matches(entry)
+    for other in existing:
+        if other["PGN"] != entry["PGN"]:
+            continue
+        if other.get("Id") == entry["Id"]:
+            raise GeneratorError(f"{where}: the id is already used by a definition of this PGN")
+        theirs = matches(other)
+        if not any(theirs[at] != ours[at] for at in ours.keys() & theirs.keys()):
+            raise GeneratorError(f"{where}: it cannot be told apart from {other.get('Id')}: give it a different match value or make a correction")
+
+
+def correct(database: dict, entry: dict, note: str, units: set, seen: set) -> None:
+    pgn, ident, name, key = entry["pgn"], entry["definition"], entry["field"], entry["key"]
+    where = f"correction of PGN {pgn} {ident} {name}"
+    if key not in CORRECTABLE:
+        raise GeneratorError(f"{where}: {key!r} cannot be corrected ({', '.join(sorted(CORRECTABLE))} can)")
+    found = [e for e in database["PGNs"] if not e.get("Fallback") and e["PGN"] == pgn and e.get("Id") == ident]
+    if len(found) != 1:
+        raise GeneratorError(f"{where}: there is no definition with this PGN and id")
+    fields = [f for f in found[0].get("Fields") or [] if f.get("Id") == name]
+    if len(fields) != 1:
+        raise GeneratorError(f"{where}: there is no field with this id")
+    if (pgn, ident, name, key) in seen:
+        raise GeneratorError(f"{where}: {key} is corrected twice")
+    seen.add((pgn, ident, name, key))
+    if left_out_reason(found[0]) is not None:
+        raise GeneratorError(f"{where}: the definition is left out of the field tables, so this would change nothing")
+    field, was, now = fields[0], entry["was"], entry["now"]
+    current = field.get(key)
+    if type(current) is bool or type(was) is bool:
+        same = current is was
+    else:
+        same = current == was
+    if not same:
+        raise GeneratorError(f"{where}: {key} was expected to be {was!r} and is {current!r}: look at it again")
+    if key == "Unit":
+        check_unit(where, now, units)
+    elif key == "Signed" and not isinstance(now, bool):
+        raise GeneratorError(f"{where}: Signed is true or false")
+    elif key == "Name" and not (isinstance(now, str) and now):
+        raise GeneratorError(f"{where}: a name is a non-empty string")
+    if now is None:
+        field.pop(key, None)
+    else:
+        field[key] = now
+    field.setdefault(MARK, []).append(note)
+
+
+def merge(database: dict, supplement: dict) -> dict:
+    """The database with the supplement's corrections and definitions (SPEC-0057). The argument is not changed."""
+    check_keys("the supplement", supplement, {"definitions", "corrections"}, {"definitions", "corrections"})
+    merged = copy.deepcopy(database)
+    units = {f["Unit"] for e in database["PGNs"] for f in e.get("Fields") or [] if "Unit" in f}
+    seen = set()
+    for index, entry in enumerate(supplement["corrections"]):
+        what = f"correction {index + 1}"
+        check_keys(what, entry, CORRECTION_KEYS - {"source"}, CORRECTION_KEYS)
+        correct(merged, entry, source_note(what, entry.get("source")), units, seen)
+    for index, added in enumerate(supplement["definitions"]):
+        what = f"definition {index + 1}"
+        check_keys(what, added, REQUIRED_DEFINITION_KEYS - {"source"}, DEFINITION_KEYS)
+        note = source_note(what, added.get("source"))
+        entry = copy.deepcopy(added)
+        del entry["source"]
+        for field in entry["Fields"]:
+            check_keys(f"{what}, a field", field, {"Id", "FieldType"}, FIELD_KEYS)
+            check_unit(what, field.get("Unit"), units)
+        check_addition(entry, [e for e in merged["PGNs"] if not e.get("Fallback")])
+        entry[MARK] = note
+        merged["PGNs"].append(entry)
+    return merged
+
+
 def check_fallbacks(entries: list) -> None:
     found = {}
     for entry in entries:
@@ -143,7 +280,7 @@ def row(entry: dict) -> str:
     )
 
 
-def header(database: dict, sha256: str, what: str) -> list:
+def header(database: dict, sha256: str, what: str, supplement_sha: str = None) -> list:
     lines = [
         "// GENERATED by tools/gen_pgn_tables.py. DO NOT EDIT: change the generator or the vendored",
         f"// database and run the generator again ({what}).",
@@ -154,15 +291,21 @@ def header(database: dict, sha256: str, what: str) -> list:
     ]
     for line in database["Copyright"].strip("\n").split("\n"):
         lines.append(("// " + line).rstrip())
+    if supplement_sha:
+        lines += [
+            "//",
+            f"// Merged with the project's supplement, {SUPPLEMENT_NAME}, SHA-256 {supplement_sha}.",
+            "// Its entries are under the project's licence, and each is marked with its source.",
+        ]
     return lines
 
 
-def render(database: dict, sha256: str) -> str:
+def render(database: dict, sha256: str, supplement_sha: str = None) -> str:
     entries = database["PGNs"]
     check_fallbacks(entries)
     rows = [e for e in entries if not e.get("Fallback")]
     rows = sorted(rows, key=lambda e: e["PGN"])  # stable: the database's order within a number
-    lines = header(database, sha256, "SPEC-0026")
+    lines = header(database, sha256, "SPEC-0026", supplement_sha)
     lines += [
         "",
         "use super::PgnInfo;",
@@ -171,7 +314,10 @@ def render(database: dict, sha256: str) -> str:
         "#[rustfmt::skip]",
         f"pub(super) static ENTRIES: [PgnInfo; {len(rows)}] = [",
     ]
-    lines += [row(e) for e in rows]
+    for e in rows:
+        if MARK in e:
+            lines.append("    " + e[MARK])
+        lines.append(row(e))
     lines.append("];")
     return "\n".join(lines) + "\n"
 
@@ -258,7 +404,7 @@ def field_row(entry: dict, field: dict, expected_offset: int, after_string: bool
     return text, FIELD_KINDS[kind], bits
 
 
-def render_fields(database: dict, sha256: str) -> str:
+def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> str:
     entries = database["PGNs"]
     check_fallbacks(entries)
     rows = sorted((e for e in entries if not e.get("Fallback")), key=lambda e: e["PGN"])
@@ -275,6 +421,7 @@ def render_fields(database: dict, sha256: str) -> str:
         for field in entry["Fields"]:
             text, kind, bits = field_row(entry, field, position, after_string)
             kinds.add(kind)
+            lines += ["    " + note for note in field.get(MARK, [])]
             lines.append(text)
             position += bits
             if field["FieldType"] in STRING_TYPES:
@@ -284,7 +431,10 @@ def render_fields(database: dict, sha256: str) -> str:
             raise GeneratorError(
                 f"PGN {entry['PGN']} {entry.get('Id')}: the fields end at bit {position}, past its length of {length} bytes"
             )
-        tables.append(f"#[rustfmt::skip]\nstatic F{index}: [FieldInfo; {len(lines)}] = [\n" + "\n".join(lines) + "\n];\n")
+        note = f"{entry[MARK]}\n" if MARK in entry else ""
+        tables.append(
+            f"{note}#[rustfmt::skip]\nstatic F{index}: [FieldInfo; {len(entry['Fields'])}] = [\n" + "\n".join(lines) + "\n];\n"
+        )
         size = entry.get("RepeatingFieldSet1Size")
         if size:
             count = entry.get("RepeatingFieldSet1CountField")
@@ -297,7 +447,7 @@ def render_fields(database: dict, sha256: str) -> str:
         definitions.append(
             f"    Definition {{ pgn: {entry['PGN']}, id: {rust_string(entry['Id'])}, fields: &F{index}, repeat: {repeat} }},"
         )
-    lines = header(database, sha256, "SPEC-0027")
+    lines = header(database, sha256, "SPEC-0027", supplement_sha)
     lines += ["//", f"// Left out because their layout is not fixed or not readable yet (SPEC-0027, #160): {len(left_out)} definitions."]
     lines += left_out
     lines.append("")
@@ -311,7 +461,10 @@ def render_fields(database: dict, sha256: str) -> str:
     return text
 
 
-def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPUT) -> int:
+def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPUT, supplement: pathlib.Path = None) -> int:
+    """`supplement` defaults to the repository's when the source is the vendored database, and to none otherwise."""
+    if supplement is None and source == SOURCE:
+        supplement = SUPPLEMENT
     unknown = [a for a in argv if a != "--check"]
     if unknown:
         print(f"unknown option {unknown[0]!r}; usage: gen_pgn_tables.py [--check]", file=sys.stderr)
@@ -324,7 +477,21 @@ def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPU
     sha256 = hashlib.sha256(data).hexdigest()
     try:
         database = json.loads(data.decode("utf-8"))
-        outputs = [(output, render(database, sha256)), (output.with_name("fields.rs"), render_fields(database, sha256))]
+        supplement_sha = None
+        if supplement is not None:
+            try:
+                extra_data = supplement.read_bytes()
+                extra = json.loads(extra_data.decode("utf-8"))
+            except (OSError, ValueError) as error:
+                print(f"{supplement.name}: cannot be read: {error}", file=sys.stderr)
+                return 1
+            database = merge(database, extra)
+            if extra["definitions"] or extra["corrections"]:
+                supplement_sha = hashlib.sha256(extra_data).hexdigest()
+        outputs = [
+            (output, render(database, sha256, supplement_sha)),
+            (output.with_name("fields.rs"), render_fields(database, sha256, supplement_sha)),
+        ]
     except GeneratorError as error:
         print(f"{source.name}: {error}", file=sys.stderr)
         return 1
