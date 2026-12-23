@@ -31,10 +31,12 @@ fn main() -> ExitCode {
         Err(error) => return fail(&error.0),
     };
     let mut states: Vec<Option<State>> = vec![None; inputs.names().len()];
+    let mut long_said = vec![false; inputs.names().len()];
     let mut printed = Instant::now();
     while !inputs.is_finished() {
         inputs.run_once();
         report_states(&inputs, &mut states);
+        report_long_sentences(&inputs, &mut long_said);
         if printed.elapsed() >= PRINT_EVERY {
             // Nobody reads the output any more: there is nothing left to do.
             if write_values(
@@ -78,6 +80,16 @@ fn report_states(inputs: &Inputs, states: &mut [Option<State>]) {
                 say(&format!("{name}: disconnected: {reason:?}"));
             }
             *last = status.state;
+        }
+    }
+}
+
+/// Says once for each connection that its sender breaks the standard's length (SPEC-0029).
+fn report_long_sentences(inputs: &Inputs, said: &mut [bool]) {
+    for (index, (name, said)) in inputs.names().iter().zip(said).enumerate() {
+        if !*said && inputs.over_standard(index) > 0 {
+            say(&format!("{name}: sends sentences longer than the standard"));
+            *said = true;
         }
     }
 }

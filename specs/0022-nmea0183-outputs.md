@@ -38,6 +38,7 @@ Encoders (`nmea0183::encode`):
    a sentence that `validate` accepts, that starts with `$` and the talker given, and that the decoder reads
    back to the same values within the precision of Decision 3 (golden sentences for each, and a property test
    over generated values).
+   An APB with a mode indicator is written with it as a fifteenth field; one without keeps its 14.
 2. **Given** a field that is absent (`None`), **then** its field in the sentence is empty and the decoder reads
    it back as absent; no absent value becomes zero.
 3. **Given** a `Void` APB, RMB, XTE, BWC or BWR, **then** the encoder is an error (`Void`): the engine does not

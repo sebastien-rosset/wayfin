@@ -59,8 +59,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
    never zero.
 5. **Given** the relative humidity, **then** it is a percentage from 0 to 100, returned as a ratio
    from 0 to 1 (`OutOfRange(Humidity)` outside, `InvalidNumber(Humidity)` for a non-number); empty is
-   absent. **Given** the absolute humidity (field 10), **then** it must be a number or empty
-   (`InvalidNumber(Humidity)`) and is not returned (Decisions, #116).
+   absent. **Given** the absolute humidity (field 10), **then** it follows the same rule as the
+   relative one, 0 to 100, and is returned as a ratio from 0 to 1 (Decisions).
 6. **Given** the wind direction and speed, **then** they follow MWD (SPEC-0009 criteria 6, 7 and 12):
    the directions are 0 to 360 (360 is 0), the speed in knots and in metres per second must agree,
    the first one present is used.
@@ -121,10 +121,11 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    sender with another layout is rejected, not misread. Recommendation: support them, strict. If
    wrong: remove two table entries; and a sentence that decoded in the meantime was a wrong value
    shown, which strictness makes unlikely.
-4. **MDA's absolute humidity is checked and not returned.** The sources give it as a percentage or as
-   a mass per volume. Alternative: return it as sent. Trade-off: a number with an unknown unit would
-   break the SI rule, and a consumer cannot know what it means; dropping it loses a value nobody
-   shows today. Recommendation: validate it, drop it, and track it in #116. If wrong: add a field.
+4. **MDA's absolute humidity is the percentage the sender gives, as a ratio.** Airmar's weather
+   station manuals, gpsd, go-nmea and pynmea2 all name it "absolute humidity, percent" (#116). A
+   percentage is not the usual unit of an absolute humidity (mass per volume, as in XDR), and no
+   source says what it is a percentage of, so the value is carried as sent and fills no store path.
+   Alternative: read it as g/m3; no source does. Cost if wrong: the factor of one field changes.
 5. **Numbers I chose, and why.**
    - **Relative humidity is 0 to 100 percent.** It is a percentage; over 100 is corrupt, though a
      sensor can read 100.5 when saturated. Alternative: allow up to 105 and clamp. Rejecting keeps the
@@ -168,7 +169,6 @@ documents; the standards were not consulted. Nothing was copied from any project
     file (go-nmea's `vwt.go`, seen in search results), which cite NMEA's list of sentences not
     recommended for new designs. The layout is the same as VWR's, which has two sources (SPEC-0009).
     Its sample sentence uses a `x` in the side field, so a real sender may differ;
-  - the MDA absolute humidity unit (Decision 4): the sources disagree;
   - the 0 to 100 humidity range: a choice (Decision 5), not a source.
   Only documentation and field-name comments were read, not code for its logic. If a receiver
   disagrees, the criterion changes before the code.
@@ -207,7 +207,7 @@ addresses added. The names are the plan.
 
 Each is a deferred item of #80, one spec per group; none is dropped.
 
-- XDR (#115), MDA's absolute humidity (#116), the 80-character limit (#119).
+- XDR (#115), the 80-character limit (#119).
 - GSV (#72), the navigation sentences (APB, BOD, BWC, BWR, RMB, RTE, WPL, XTE, WCV, ZTG, AAM), TXT,
   ALR, ACK, DSC, DSE, AIS (#73) and the vendor sentences: later groups of #80.
 - What the store does with these values: #69 and later specs.

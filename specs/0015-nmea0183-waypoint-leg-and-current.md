@@ -1,4 +1,4 @@
-# SPEC-0015: NMEA 0183 sentences, group 7: BWW, WNC and VDR
+# SPEC-0015: NMEA 0183 sentences, group 7: BWW, WNC, VDR, WDC, WDR and WFM
 
 - **Charter job:** Navigate
 - **Owner:** product owner
@@ -13,12 +13,12 @@ on the boat disagrees with them.
 
 ## Coverage goal
 
-Seventh increment of the tracking issue #80 (broad NMEA 0183 support, one spec per group), and the
-part of #133 that has a sourced layout. BWW replaced BOD in NMEA 4.00 (gpsd's reference says so), so a
+Seventh increment of the tracking issue #80 (broad NMEA 0183 support, one spec per group), and
+#133. BWW replaced BOD in NMEA 4.00 (gpsd's reference says so), so a
 boat on a 4.00 network sends BWW where an older one sends BOD (SPEC-0013).
 
-Not part of it, with the reason recorded in #133 (which stays open for them): WDC, WDR and WFM. gpsd
-lists WDC (distance to waypoint, great circle) and WDR (rhumb line) as obsolete and WFM (route
+WDC (distance to a waypoint, great circle), WDR (the same, rhumb line) and WFM (route following)
+were added for #133. gpsd lists them without a layout; the layouts are those of nmea_plus.
 following mode) as obsolete, and gives no field layout for any of them; I found no second public
 source. They stay `Unsupported` until a layout is sourced.
 
@@ -46,7 +46,10 @@ table test (15), the unit-letter rule (18). A criterion below is only about what
    265.0 degrees magnetic and the drift is 1.2 knots, 0.617 m/s. The letters are `T`, `M` and `N`
    (`InvalidUnit` with `Set` for the two directions and `Drift` for the speed otherwise); a negative
    drift is `OutOfRange(Drift)`. VDR has exactly six fields.
-4. **Given** WDC, WDR or WFM sentences, **then** they are `Unsupported` with their type, as for any
+4. **Given** `GPWDC,1.2,N,MARK2` or the same as WDR, **then** the distance is 2222.4 m and the waypoint
+   `MARK2`. There are three fields; a unit other than `N` is `InvalidUnit(Distance)`, and a negative
+   distance is out of range. **Given** `GPWFM,A`, **then** route following is on; `V` is off, empty is
+   absent, anything else is `InvalidIndicator(RouteFollowing)`. WFM has one field. As for any
    sentence the table does not know.
 5. **Given** any of the three sentences with every field empty, **then** it decodes with every value
    absent.
@@ -71,9 +74,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 3. **VDR drift in m/s, set as two angles.** The sentence gives the set both true and magnetic. Both are
    kept as sent; the engine does not convert one to the other (that needs a variation, which is the
    store's business). Recommendation: as written.
-4. **WDC, WDR and WFM are not guessed.** A layout I cannot source would be a guess at field order in
-   the one place an error moves a distance or a mode. They remain `Unsupported`; #133 stays open for
-   them. Cost if wrong: none now; later a spec once a layout is sourced.
+4. **WDC, WDR and WFM follow nmea_plus.** It is the one source with their fields (WDC and WDR:
+   distance, unit, waypoint; WFM: one `A`/`V` flag), under the rule of SPEC-0033 that one established
+   implementation is enough. WFM is another device's statement and reaches nothing. Cost if wrong: a
+   real sender's sentence is rejected or misread, and the layout changes.
 5. **No existing test changes.** The shared test lists (examples, field counts, probes, panics) gain
    entries; no assertion is edited.
 
@@ -98,7 +102,7 @@ In `crates/ingest/src/nmea0183/parse/tests.rs`. The names are the plan.
 | 1 | `parse::tests::bww_example_and_units` | unit |
 | 2 | `parse::tests::wnc_example_units_and_agreement` | unit |
 | 3 | `parse::tests::vdr_example_and_units` | unit |
-| 4 | `parse::tests::obsolete_distance_and_route_mode_sentences_stay_unsupported` | unit |
+| 4 | `parse::tests::wdc_and_wdr_distance_to_waypoint`, `wfm_route_following` | unit |
 | 5 | `parse::tests::a_sentence_with_every_field_empty_decodes` (extended) | unit |
 | 6 | `parse::tests::parse_never_panics` (extended), `crates/ingest/fuzz` | property / fuzz |
 
@@ -106,7 +110,6 @@ In `crates/ingest/src/nmea0183/parse/tests.rs`. The names are the plan.
 
 Each item links to a deferred issue; none is dropped.
 
-- WDC, WDR and WFM, until a layout is sourced: #133 (stays open for these three).
 - Encoding any of these sentences: #130.
 
 ## Sources
@@ -121,3 +124,4 @@ Public references only (ADR-0026); the standards were not consulted.
 - **Resting on one source, not confirmed in a second:** all three layouts, and the examples, which I
   wrote from the layouts (the page gives none for these three). The unit of the drift is knots as the
   layout says; a sender that uses another is `InvalidUnit`.
+- nmea_plus (github.com/ianfixes/nmea_plus, read for field positions only): WDC, WDR and WFM.

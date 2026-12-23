@@ -1333,8 +1333,8 @@ fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR,
-        TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM, VDO,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST,
+        RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM, VDO,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1554,8 +1554,8 @@ fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
-        ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00,
+        XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1776,6 +1776,21 @@ static CORPUS: &[Example] = &[
     ex("WDR", Valid, WDR),
     ex("WDR", Absent("distance"), "GPWDR,,N,MARK2"),
     ex("WDR", Absent("waypoint"), "GPWDR,1.2,N,"),
+    ex(
+        "WDC",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "GPWDC,1.2,K,MARK2",
+    ),
+    ex(
+        "WDR",
+        Rejected(ParseError::OutOfRange(Field::Distance)),
+        "GPWDR,-1,N,MARK2",
+    ),
+    ex(
+        "WFM",
+        Rejected(ParseError::InvalidIndicator(Field::RouteFollowing)),
+        "GPWFM,X",
+    ),
     ex("WFM", Valid, WFM),
     ex("WFM", Absent("following_route"), "GPWFM,"),
     ex("BWW", Valid, BWW),
@@ -6406,8 +6421,8 @@ fn apb_example_and_voids() {
         apb(&body("ECAPB", &APB_FIELDS, &[(0, "V"), (7, "999.9")])).status,
         Validity::Void
     );
-    // An APB has exactly 14 fields.
-    for count in [13, 15] {
+    // An APB has 14 fields, or 15 with a mode.
+    for count in [13, 16] {
         let mut fields = APB_FIELDS.to_vec();
         fields.resize(count, "");
         assert_eq!(
@@ -7311,7 +7326,7 @@ fn wdc_and_wdr_distance_to_waypoint() {
         let (distance, waypoint) = wdx(&format!("{address},,N,"));
         assert!(distance.is_none() && waypoint.is_none(), "{kind}");
         for (bad, error) in [
-            ("1.2,K,MARK2", ParseError::InvalidIndicator(Field::Distance)),
+            ("1.2,K,MARK2", ParseError::InvalidUnit(Field::Distance)),
             ("-1,N,MARK2", ParseError::OutOfRange(Field::Distance)),
             ("x,N,MARK2", ParseError::InvalidNumber(Field::Distance)),
         ] {
