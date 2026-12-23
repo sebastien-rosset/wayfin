@@ -115,6 +115,27 @@ pub struct FieldInfo {
     pub out_of_range: Option<i64>,
     /// The raw value that is reserved.
     pub reserved: Option<i64>,
+    /// The names of the field's numbers, when it is a lookup.
+    pub names: Names,
+}
+
+/// The names the database gives the numbers of a lookup field (SPEC-0083). Each table is sorted by
+/// number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    /// The field is not a lookup.
+    Unnamed,
+    /// A number names one thing.
+    Values(&'static [(u64, &'static str)]),
+    /// Each set bit names one thing, by bit number.
+    Bits(&'static [(u8, &'static str)]),
+    /// A number names a thing together with the number of another field.
+    Indirect {
+        /// The place of the other field in the definition, counted from 1.
+        by: u8,
+        /// Named by the other field's number and then this one's.
+        names: &'static [((u64, u64), &'static str)],
+    },
 }
 
 /// The last fields of a definition that repeat.

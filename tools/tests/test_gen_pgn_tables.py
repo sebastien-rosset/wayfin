@@ -236,7 +236,7 @@ class FieldsRenderTests(unittest.TestCase):
         self.assertIn(
             'FieldInfo { id: "latitude", name: "Latitude", kind: Number, bit_offset: 0, bit_length: 32, '
             'signed: true, resolution: 1e-07, offset: 0.0, unit: "deg", match_value: None, '
-            "unknown: Some(2147483647), out_of_range: Some(2147483646), reserved: Some(2147483645) },",
+            "unknown: Some(2147483647), out_of_range: Some(2147483646), reserved: Some(2147483645), names: Names::Unnamed },",
             self.out,
         )
         self.assertIn("bit_offset: 32, bit_length: 32", self.out)
