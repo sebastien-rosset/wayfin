@@ -58,7 +58,8 @@ Encoders (`nmea0183::encode`):
    that rounds up to 360, **then** the output carries over correctly (59.99995 minutes is the next degree,
    59.999 s is the next minute, 359.96 is 0.0) and the decoder reads it back.
 10. **Given** any value the decoder produces from any input, **then** the encoder never panics and what it
-    writes decodes again (fuzz target `encode_roundtrip`, ADR-0023).
+    writes decodes again to the same values within the precision of Decision 3 (fuzz target
+    `encode_roundtrip`, ADR-0023).
 
 Guard (`output`):
 
@@ -80,9 +81,9 @@ Guard (`output`):
     WPL has no watchdog. A disabled output never raises one.
 19. **Given** disabling an output, **then** it holds with `Disabled` at once, the notices of that output end
     (no `Stopped` after a deliberate disable) and enabling it again starts the watchdog afresh.
-20. **Given** a policy whose talker is one of a sensor (`GP`, `GL`, `GA`, `GB`, `GI`, `GN`, `GQ`, `BD`, `QZ`, `HC`,
-    `HE`, `GY`, `SD`, `SN`, `WI`) or an autopilot (`AP`), **then** `OutputGuard::new` is an error
-    (`SensorTalker`): the engine does not pretend to be one (ADR-0013 rule 3).
+20. **Given** a policy whose talker is not `EC`, `II` or `IN`, **then** `OutputGuard::new` is an error
+    (`NotOwnTalker`): the engine does not pretend to be a sensor, an autopilot or any other device
+    (ADR-0013 rule 3, Decision 12).
 21. **Given** `OutputPolicy::default()`, **then** it carries the numbers of Decision 5.
 22. **Mutation score** of the new code is at least 0.85 (ADR-0025).
 23. **Given** an enabled output and a sentence from the encoder that is not the one asked for (another
@@ -168,6 +169,17 @@ Ordered by cost of changing later. Merging accepts them as written.
     sentence encodes back. Trade-off: the round trip fails for such a sentence (the test of criterion 10
     skips it) against an autopilot that could steer the wrong way. Recommendation: refuse. Cost if wrong: an
     output that is missing when the side is genuinely unknown, which is the safe failure.
+12. **The talkers allowed are listed, not the ones refused.** `EC` (electronic chart system), `II`
+    (integrated instrumentation) and `IN` (integrated navigation) are the ones Decision 9 weighs; all
+    describe a plotter. The first version refused 16 sensor and autopilot talkers, so `SI`, `YX` or `RA`
+    passed. Alternative: extend that list, which misses the next one. Cost if wrong: an autopilot that
+    listens only to `GP` cannot be served, which rule 3 of ADR-0013 rules out anyway.
+13. **Each autopilot output has its own watchdog timer; the time and the rule are shared.** ADR-0013 rule 2
+    says that they "share the autopilot output watchdog". One timer fed by every output would let an XTE
+    that still goes out hide an APB that has stopped, and the helm may be steering by the APB. Alternative:
+    one timer, one caution for all. Trade-off: up to six cautions when everything stops at once, which
+    whoever shows them can group, against a stop that nobody is told about. Recommendation: one timer for
+    each output. Cost if wrong: one field in the guard.
 
 ## Design
 
@@ -189,7 +201,7 @@ See `crates/ingest/src/nmea0183/encode/tests.rs` and `crates/ingest/src/output/t
 | Criterion | Test module |
 | --- | --- |
 | 1 to 9, 24, 25 | `encode::tests` |
-| 10 | fuzz target `encode_roundtrip` and a property test in `encode::tests` |
+| 10 | fuzz target `encode_roundtrip`, and the same check in `crates/ingest/tests/encode_roundtrip.rs` |
 | 11 to 21, 23 | `output::tests` |
 
 ## Out of scope

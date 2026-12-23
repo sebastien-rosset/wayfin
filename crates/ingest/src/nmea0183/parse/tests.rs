@@ -32,6 +32,10 @@ const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
 const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 const GSA_SYSTEM: &str = "GNGSA,A,3,65,66,67,81,,,,,,,,,1.5,0.9,1.2,2";
 const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
+const GBS: &str = "GPGBS,131529.00,0.7,0.5,1.0,26,,37.2,20.5";
+const GBS_SYSTEM: &str = "GPGBS,235458.00,1.4,1.3,3.1,03,0.2,-21.4,3.8,1,0";
+const GRS: &str = "GPGRS,150119.000,1,-0.33,-2.59,3.03,-0.09,-2.98,7.12,-15.6,17.0,,,,";
+const GRS_SYSTEM: &str = "GNGRS,104148.00,1,,0.0,2.5,0.0,,2.8,,,,,,,1,5";
 const OSD: &str = "IIOSD,274.1,A,270.5,W,5.5,W,090.0,0.8,N";
 const MDA: &str = "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M";
 const MTA: &str = "WIMTA,21.5,C";
@@ -137,6 +141,21 @@ const GST_FIELDS: [&str; 8] = [
     "2.1",
     "1.7",
     "3.9",
+];
+const GBS_FIELDS: [&str; 10] = [
+    "131529.00",
+    "0.7",
+    "0.5",
+    "1.0",
+    "26",
+    "0.2",
+    "37.2",
+    "20.5",
+    "1",
+    "5",
+];
+const GRS_FIELDS: [&str; 16] = [
+    "150119", "0", "1.0", "", "", "", "", "", "", "", "", "", "", "-9.5", "2", "A",
 ];
 const OSD_FIELDS: [&str; 9] = ["274.1", "A", "270.5", "W", "5.5", "W", "090.0", "0.8", "N"];
 
@@ -1200,10 +1219,10 @@ fn unsupported_and_proprietary_sentences() {
     };
 
     // A standard sentence that is not in the table, whatever its fields hold.
-    // (GSV was the example until SPEC-0016 made it supported; GRS stands in, Decision 9.)
+    // (GSV was the example until SPEC-0016 made it supported, then GRS until SPEC-0060; DTM stands in.)
     assert_eq!(
-        parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,"),
-        unsupported("GP", "GRS")
+        parse_body("GPDTM,W84,,0.0,N,0.0,E,0.0,W84"),
+        unsupported("GP", "DTM")
     );
     // (XDR was the example until SPEC-0017 made it supported; VPW stands in, Decision 7.)
     assert_eq!(parse_body("IIVPW,garbage,,,"), unsupported("II", "VPW"));
@@ -1226,9 +1245,8 @@ fn unsupported_and_proprietary_sentences() {
     assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
 
     // The accessors report the same for an unsupported sentence.
-    let s =
-        parse_body("GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,").expect("unsupported, not an error");
-    assert_eq!((s.talker(), s.sentence_type()), ("GP", "GRS"));
+    let s = parse_body("GPDTM,W84,,0.0,N,0.0,E,0.0,W84").expect("unsupported, not an error");
+    assert_eq!((s.talker(), s.sentence_type()), ("GP", "DTM"));
 }
 
 #[test]
@@ -1246,7 +1264,7 @@ fn framing_errors_pass_through_unchanged() {
         Err(ParseError::Sentence(SentenceError::MissingStart))
     );
     // Also for a type the decoder does not support: the checksum is checked first.
-    let unsupported_bad = "$GPGRS,024603.00,1,-1.8,-2.7,0.3,,,,,,,,,*00";
+    let unsupported_bad = "$GPDTM,W84,,0.0,N,0.0,E,0.0,W84*00";
     assert!(matches!(
         parse(unsupported_bad),
         Err(ParseError::Sentence(SentenceError::ChecksumMismatch { .. }))
@@ -1290,6 +1308,8 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Dbs(x) => x.talker = talker,
         Sentence::Gsa(x) => x.talker = talker,
         Sentence::Gst(x) => x.talker = talker,
+        Sentence::Gbs(x) => x.talker = talker,
+        Sentence::Grs(x) => x.talker = talker,
         Sentence::Osd(x) => x.talker = talker,
         Sentence::Apb(x) => x.talker = talker,
         Sentence::Bod(x) => x.talker = talker,
@@ -1332,9 +1352,10 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
 fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
-        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST,
-        RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM, VDO,
+        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS,
+        GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC,
+        VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM,
+        VDO,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1393,6 +1414,8 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("SDDBS", DBT_FIELDS.to_vec(), 6, 6),
         ("GPGSA", GSA_FIELDS.to_vec(), 17, 18),
         ("GPGST", GST_FIELDS.to_vec(), 8, 8),
+        ("GPGBS", GBS_FIELDS.to_vec(), 8, 10),
+        ("GNGRS", GRS_FIELDS.to_vec(), 14, 16),
         ("IIOSD", OSD_FIELDS.to_vec(), 9, 9),
         ("ECAPB", APB_FIELDS.to_vec(), 14, 15),
         ("ECBOD", BOD_FIELDS.to_vec(), 5, 6),
@@ -1553,9 +1576,10 @@ fn field_probes_cover_every_supported_sentence() {
 fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
-        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00,
-        XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
+        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM,
+        OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC,
+        WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ,
+        PASHR, VDM, VDO,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1610,7 +1634,7 @@ fn never_panics_on_any_short_field() {
 fn never_panics_on_any_field_layout() {
     assert_all_examples_decode();
     let mut addresses: Vec<&str> = field_count_cases().iter().map(|case| case.0).collect();
-    addresses.extend(["GPGRS", "PGRMM", "PGRME", "PGRMZ", "PASHR"]);
+    addresses.extend(["GPDTM", "PGRMM", "PGRME", "PGRMZ", "PASHR"]);
     for address in addresses {
         for_each_string(b",0A", 6, &mut |suffix| {
             let _ = parse_body(&format!("{address},{suffix}"));
@@ -2350,6 +2374,95 @@ static CORPUS: &[Example] = &[
         Rejected(ParseError::InvalidIndicator(Field::Mode)),
         "GPGSA,X,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7",
     ),
+    ex("GBS", Valid, GBS),
+    ex("GBS", Valid, GBS_SYSTEM),
+    ex(
+        "GBS",
+        Absent("time"),
+        "GPGBS,,0.7,0.5,1.0,26,0.2,37.2,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("latitude_error"),
+        "GPGBS,131529.00,,0.5,1.0,26,0.2,37.2,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("longitude_error"),
+        "GPGBS,131529.00,0.7,,1.0,26,0.2,37.2,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("altitude_error"),
+        "GPGBS,131529.00,0.7,0.5,,26,0.2,37.2,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("satellite"),
+        "GPGBS,131529.00,0.7,0.5,1.0,,0.2,37.2,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("missed_detection"),
+        "GPGBS,131529.00,0.7,0.5,1.0,26,,37.2,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("bias"),
+        "GPGBS,131529.00,0.7,0.5,1.0,26,0.2,,20.5,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("bias_deviation"),
+        "GPGBS,131529.00,0.7,0.5,1.0,26,0.2,37.2,,1,5",
+    ),
+    ex(
+        "GBS",
+        Absent("system_id"),
+        "GPGBS,131529.00,0.7,0.5,1.0,26,0.2,37.2,20.5,,5",
+    ),
+    ex(
+        "GBS",
+        Absent("signal_id"),
+        "GPGBS,131529.00,0.7,0.5,1.0,26,0.2,37.2,20.5,1,",
+    ),
+    ex(
+        "GBS",
+        Rejected(ParseError::OutOfRange(Field::Deviation)),
+        "GPGBS,131529.00,0.7,0.5,1.0,26,,37.2,-1",
+    ),
+    ex("GRS", Valid, GRS),
+    ex("GRS", Valid, GRS_SYSTEM),
+    ex(
+        "GRS",
+        Absent("time"),
+        "GNGRS,,1,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1,5",
+    ),
+    ex(
+        "GRS",
+        Absent("mode"),
+        "GNGRS,150119,,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1,5",
+    ),
+    ex(
+        "GRS",
+        Absent("residual"),
+        "GNGRS,150119,1,,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1,5",
+    ),
+    ex(
+        "GRS",
+        Absent("system_id"),
+        "GNGRS,150119,1,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,,5",
+    ),
+    ex(
+        "GRS",
+        Absent("signal_id"),
+        "GNGRS,150119,1,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1,",
+    ),
+    ex(
+        "GRS",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "GNGRS,150119,2,1.0,,,,,,,,,,,",
+    ),
     ex("GST", Valid, GST),
     ex("GST", Absent("time"), "GPGST,,1.6,2.4,1.5,87.0,2.1,1.7,3.9"),
     ex(
@@ -2816,6 +2929,21 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Gsa(g), "hdop") => g.hdop.is_none(),
         (Sentence::Gsa(g), "vdop") => g.vdop.is_none(),
         (Sentence::Gsa(g), "system_id") => g.system_id.is_none(),
+        (Sentence::Gbs(g), "time") => g.time.is_none(),
+        (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
+        (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
+        (Sentence::Gbs(g), "altitude_error") => g.altitude_error.is_none(),
+        (Sentence::Gbs(g), "satellite") => g.satellite.is_none(),
+        (Sentence::Gbs(g), "missed_detection") => g.missed_detection.is_none(),
+        (Sentence::Gbs(g), "bias") => g.bias.is_none(),
+        (Sentence::Gbs(g), "bias_deviation") => g.bias_deviation.is_none(),
+        (Sentence::Gbs(g), "system_id") => g.system_id.is_none(),
+        (Sentence::Gbs(g), "signal_id") => g.signal_id.is_none(),
+        (Sentence::Grs(g), "time") => g.time.is_none(),
+        (Sentence::Grs(g), "mode") => g.mode.is_none(),
+        (Sentence::Grs(g), "system_id") => g.system_id.is_none(),
+        (Sentence::Grs(g), "signal_id") => g.signal_id.is_none(),
+        (Sentence::Grs(g), "residual") => g.residuals[0].is_none(),
         (Sentence::Gst(g), "time") => g.time.is_none(),
         (Sentence::Gst(g), "rms") => g.rms.is_none(),
         (Sentence::Gst(g), "semi_major") => g.semi_major.is_none(),
@@ -2960,7 +3088,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 51,
+        SUPPORTED.len() >= 53,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -5709,6 +5837,141 @@ fn gst_ranges() {
             "time {bad:?}"
         );
     }
+}
+
+// --- SPEC-0060 (GBS and GRS) --------------------------------------------------------------------
+
+fn gbs(body: &str) -> Gbs {
+    match parse_body(body) {
+        Ok(Sentence::Gbs(g)) => g,
+        other => panic!("expected a GBS from {body}, got {other:?}"),
+    }
+}
+
+fn grs(body: &str) -> Grs {
+    match parse_body(body) {
+        Ok(Sentence::Grs(g)) => g,
+        other => panic!("expected a GRS from {body}, got {other:?}"),
+    }
+}
+
+fn clock(hour: u8, minute: u8, second: f64) -> Option<UtcTime> {
+    Some(UtcTime {
+        hour,
+        minute,
+        second,
+    })
+}
+
+#[test]
+fn gbs_with_and_without_the_ids_of_nmea_4_10() {
+    let g = gbs(GBS_SYSTEM);
+    assert_eq!(g.talker.as_str(), "GP");
+    assert_eq!(g.time, clock(23, 54, 58.0));
+    assert_eq!(
+        (g.latitude_error, g.longitude_error, g.altitude_error),
+        (Some(1.4), Some(1.3), Some(3.1))
+    );
+    assert_eq!((g.satellite, g.missed_detection), (Some(3), Some(0.2)));
+    assert_eq!((g.bias, g.bias_deviation), (Some(-21.4), Some(3.8)));
+    assert_eq!((g.system_id, g.signal_id.as_deref()), (Some(1), Some("0")));
+
+    let old = gbs(GBS);
+    assert_eq!((old.satellite, old.bias), (Some(26), Some(37.2)));
+    assert_eq!((old.system_id, old.signal_id), (None, None));
+}
+
+#[test]
+fn gbs_errors_may_have_a_sign_and_no_suspect_is_absent() {
+    let g = gbs("GPGBS,015509.00,-0.031,-0.186,0.219,19,0.000,-0.354,6.972");
+    assert_eq!(
+        (g.latitude_error, g.longitude_error, g.altitude_error),
+        (Some(-0.031), Some(-0.186), Some(0.219))
+    );
+    let none = gbs("GNGBS,235503.00,1.6,1.4,3.2,,,,,,");
+    assert_eq!(none.satellite, None);
+    assert_eq!((none.bias, none.bias_deviation), (None, None));
+    assert_eq!(none.altitude_error, Some(3.2));
+}
+
+#[test]
+fn gbs_rejects_what_it_cannot_read() {
+    let with = |index, text| parse_body(&body("GPGBS", &GBS_FIELDS, &[(index, text)]));
+    for (index, text, error) in [
+        (0, "250000", ParseError::InvalidTime),
+        (1, "a", ParseError::InvalidNumber(Field::Error)),
+        (2, "a", ParseError::InvalidNumber(Field::Error)),
+        (3, "a", ParseError::InvalidNumber(Field::Error)),
+        (4, "1000", ParseError::OutOfRange(Field::Satellite)),
+        (5, "-0.1", ParseError::OutOfRange(Field::Probability)),
+        (6, "a", ParseError::InvalidNumber(Field::Bias)),
+        (7, "-0.1", ParseError::OutOfRange(Field::Deviation)),
+        (8, "256", ParseError::OutOfRange(Field::System)),
+        (9, "123", ParseError::InvalidIndicator(Field::SignalId)),
+    ] {
+        assert_eq!(with(index, text), Err(error), "field {index} {text:?}");
+    }
+    // One ID without the other is no layout of any version.
+    assert_eq!(
+        parse_body("GPGBS,131529.00,0.7,0.5,1.0,26,,37.2,20.5,1"),
+        Err(ParseError::FieldCount { found: 9 })
+    );
+}
+
+#[test]
+fn grs_keeps_the_place_of_each_residual() {
+    let g = grs(GRS_SYSTEM);
+    assert_eq!(g.talker.as_str(), "GN");
+    assert_eq!(g.time, clock(10, 41, 48.0));
+    assert_eq!(g.mode, Some(GrsMode::Recomputed));
+    let mut expected = [None; 12];
+    expected[1] = Some(0.0);
+    expected[2] = Some(2.5);
+    expected[3] = Some(0.0);
+    expected[5] = Some(2.8);
+    assert_eq!(g.residuals, expected);
+    assert_eq!((g.system_id, g.signal_id.as_deref()), (Some(1), Some("5")));
+
+    let old = grs(GRS);
+    assert_eq!(old.residuals[0], Some(-0.33));
+    assert_eq!(old.residuals[7], Some(17.0));
+    assert_eq!(old.residuals[8..], [None; 4]);
+    assert_eq!((old.system_id, old.signal_id), (None, None));
+}
+
+#[test]
+fn grs_modes_and_rejections() {
+    let g = grs(&body("GLGRS", &GRS_FIELDS, &[]));
+    assert_eq!(g.mode, Some(GrsMode::UsedInFix));
+    assert_eq!(g.residuals[11], Some(-9.5));
+    assert_eq!((g.system_id, g.signal_id.as_deref()), (Some(2), Some("A")));
+    for (index, text, error) in [
+        (0, "126000", ParseError::InvalidTime),
+        (1, "2", ParseError::InvalidIndicator(Field::Mode)),
+        (2, "a", ParseError::InvalidNumber(Field::Residual)),
+        (13, "a", ParseError::InvalidNumber(Field::Residual)),
+        (14, "a", ParseError::InvalidNumber(Field::System)),
+        (15, "-", ParseError::InvalidIndicator(Field::SignalId)),
+    ] {
+        assert_eq!(
+            parse_body(&body("GLGRS", &GRS_FIELDS, &[(index, text)])),
+            Err(error),
+            "field {index} {text:?}"
+        );
+    }
+    assert_eq!(
+        parse_body(&format!("GLGRS,{}", GRS_FIELDS[..15].join(","))),
+        Err(ParseError::FieldCount { found: 15 })
+    );
+}
+
+#[test]
+fn a_gst_has_no_system_or_signal_id() {
+    // No source gives it one; a longer GST is not guessed at (SPEC-0060).
+    assert_eq!(
+        parse_body(&format!("{GST},1,0")),
+        Err(ParseError::FieldCount { found: 10 })
+    );
 }
 
 // OSD: criteria 7 to 11

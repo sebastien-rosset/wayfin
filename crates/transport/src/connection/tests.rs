@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -647,17 +648,24 @@ fn the_configurations_carry_the_numbers_of_the_spec() {
 // --- found by mutation testing ------------------------------------------------------------------
 
 /// A reader that says when it is dropped, which is when its thread has ended.
+/// A read that ignores its timeout: it says that it has begun, and ends when the test lets it.
+struct Block {
+    begun: Sender<()>,
+    release: Receiver<()>,
+}
+
 struct Flagged {
     inner: ScriptedReader,
-    block: Option<Duration>,
+    block: Option<Block>,
     gone: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Read for Flagged {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if let Some(block) = self.block {
-            // A driver that ignores its read timeout.
-            std::thread::sleep(block);
+        if let Some(block) = &self.block {
+            // The test may have dropped its ends, which releases every later read.
+            let _ = block.begun.send(());
+            let _ = block.release.recv();
         }
         self.inner.read(buf)
     }
@@ -670,7 +678,7 @@ impl Drop for Flagged {
 }
 
 struct FlaggedEndpoint {
-    block: Option<Duration>,
+    block: Option<Block>,
     gone: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -682,7 +690,7 @@ impl Endpoint for FlaggedEndpoint {
             inner: ScriptedReader {
                 steps: VecDeque::new(),
             },
-            block: self.block,
+            block: self.block.take(),
             gone: Arc::clone(&self.gone),
         })
     }
@@ -710,19 +718,30 @@ fn stop_returns_when_the_thread_has_ended_not_before() {
 #[test]
 fn a_thread_that_ignores_the_read_timeout_is_left_behind_after_two_seconds() {
     let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // The order is set by the test, not by time (#204): the stop comes when the thread is in the read
+    // (one that comes before it ends the thread at once), and the read ends when `release` is dropped.
+    let (begun, reading) = mpsc::channel();
+    let (release, held) = mpsc::channel();
     let endpoint = FlaggedEndpoint {
-        block: Some(Duration::from_millis(3200)),
+        block: Some(Block {
+            begun,
+            release: held,
+        }),
         gone: Arc::clone(&gone),
     };
     let (handle, rx) = start(endpoint, quick_config());
     collect_until(&rx, |e| states(e).contains(&State::Connected));
+    reading.recv_timeout(PATIENCE).unwrap();
     let started = Instant::now();
     handle.stop();
     let waited = started.elapsed();
     assert!(waited >= Duration::from_millis(1900), "{waited:?}");
-    assert!(waited < Duration::from_millis(3000), "{waited:?}");
+    // The patience is 2 s; the rest is room for a loaded machine.
+    assert!(waited < Duration::from_secs(10), "{waited:?}");
+    assert!(!gone.load(Ordering::SeqCst), "the read was still held");
     // It has been told to stop, and it ends by itself.
-    let deadline = Instant::now() + Duration::from_secs(3);
+    drop(release);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !gone.load(Ordering::SeqCst) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }

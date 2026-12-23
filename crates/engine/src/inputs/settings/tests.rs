@@ -67,6 +67,13 @@ fn each_form_of_the_table_parses_to_its_settings() {
                 Kind::Listen(10110, allow("192.168.1.0/24,10.0.0.7")),
             ),
         ),
+        (
+            "phone=listen:10110/fd00::/8,192.168.1.0/24",
+            connection(
+                "phone",
+                Kind::Listen(10110, allow("fd00::/8,192.168.1.0/24")),
+            ),
+        ),
     ];
     for (argument, want) in cases {
         assert_eq!(parse(&strings(&[argument])), Ok(vec![want]), "{argument}");
@@ -131,8 +138,8 @@ fn a_bad_argument_is_refused_and_named() {
         "a=tcp:host:65536",
         "a=tcp:host:0",
         "a=udp:0.0.0.0:0",
-        "a=listen:10110/fd00::/8",
-        "a=listen:10110/10.0.0.1,::1",
+        "a=listen:10110/fd00::/129",
+        "a=listen:10110/10.0.0.1,::g",
         "a=udp:",
         "a=udp:0.0.0.0",
         "a=log:",

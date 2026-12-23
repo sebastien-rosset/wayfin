@@ -3,8 +3,8 @@
 
 #![cfg(unix)]
 
-use std::io::Write;
-use std::time::Instant;
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
 
 use serialport::{SerialPort, TTYPort};
 
@@ -75,4 +75,25 @@ fn the_speed_of_an_open_port_is_changed() {
     assert_eq!(port.baud_rate().unwrap(), 4800);
     serial.set_baud(&mut port, 38400).unwrap();
     assert_eq!(port.baud_rate().unwrap(), 38400);
+}
+
+#[test]
+fn what_arrived_at_the_old_speed_is_dropped_when_the_speed_changes() {
+    let (mut master, slave) = TTYPort::pair().unwrap();
+    let path = slave.name().unwrap();
+    let mut serial = Serial::new(path);
+    let mut port = serial.open(Some(4800)).unwrap();
+    master.write_all(b"read at the wrong speed\n").unwrap();
+    // The bytes are in the port before the speed changes, or the test proves nothing.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while port.bytes_to_read().unwrap() < 24 {
+        assert!(Instant::now() < deadline, "the bytes never arrived");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    serial.set_baud(&mut port, 38400).unwrap();
+    assert_eq!(port.bytes_to_read().unwrap(), 0);
+    master.write_all(b"new\n").unwrap();
+    let mut buffer = [0u8; 64];
+    let read = port.read(&mut buffer).unwrap();
+    assert_eq!(&buffer[..read], b"new\n");
 }
