@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use ingest::mapping::{Origin, store_config};
 use ingest::n2k::stream::GatewayFormat;
-use ingest::receive::{Rejection, receive};
+use ingest::receive::{Gateway, Rejection, receive};
+use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::store::{Monotonic, SnapshotCell, Store};
 use transport::file::LogFile;
@@ -57,6 +58,8 @@ pub struct Status {
 pub struct Pipeline {
     store: Store,
     origins: Vec<Origin>,
+    /// The reader of each connection that is an NMEA 2000 gateway.
+    gateways: Vec<Option<Gateway>>,
     statuses: Vec<Status>,
     source_changes: u64,
 }
@@ -64,18 +67,27 @@ pub struct Pipeline {
 impl Pipeline {
     /// A pipeline for connections with these names.
     pub fn new(names: &[String]) -> Self {
+        Self::with_formats(names, &[])
+    }
+
+    /// A pipeline whose connections carry these gateway formats, in the order of the names; a
+    /// connection with none, or past the end of the list, is NMEA 0183.
+    pub fn with_formats(names: &[String], formats: &[Option<GatewayFormat>]) -> Self {
         let origins: Vec<Origin> = names.iter().map(|name| Origin::new(name)).collect();
         Self {
             store: Store::new(store_config(&origins)),
             statuses: vec![Status::default(); origins.len()],
+            gateways: origins
+                .iter()
+                .enumerate()
+                .map(|(index, origin)| {
+                    let format = formats.get(index).copied().flatten()?;
+                    Some(Gateway::new(origin.clone(), format))
+                })
+                .collect(),
             origins,
             source_changes: 0,
         }
-    }
-
-    /// A pipeline whose connections carry these gateway formats.
-    pub fn with_formats(names: &[String], _formats: &[Option<GatewayFormat>]) -> Self {
-        Self::new(names)
     }
 
     /// Takes one event of a connection. Times in events become the store's times.
@@ -107,9 +119,13 @@ impl Pipeline {
             return;
         };
         status.lines += 1;
-        match receive(bytes, origin) {
+        let received = match self.gateways.get_mut(index) {
+            Some(Some(gateway)) => gateway.receive(Duration::from_nanos(at.as_nanos()), bytes),
+            _ => receive(bytes, origin),
+        };
+        match received {
             Ok(entries) => {
-                status.used += 1;
+                status.used += u64::from(!entries.is_empty());
                 for entry in entries {
                     self.store
                         .apply(at, &entry.key, &entry.source, entry.report);
@@ -181,21 +197,33 @@ impl Inputs {
             handles: Vec::new(),
         };
         let mut servers = Vec::new();
+        let formats: Vec<Option<GatewayFormat>> = connections
+            .iter()
+            .flat_map(|c| c.names().into_iter().map(|_| c.format))
+            .collect();
         for connection in connections {
+            let framed = |config: Config| match connection.format {
+                Some(_) => config.with_framing(Framing::Text),
+                None => config,
+            };
             let failed = |why: String| StartError(format!("{}: {why}", connection.name));
             match &connection.kind {
-                Kind::Tcp(address) => starter.spawn(Tcp::new(address.as_str()), Config::tcp()),
-                Kind::Udp(address) => starter.spawn(Udp::new(address.as_str()), Config::udp()),
+                Kind::Tcp(address) => {
+                    starter.spawn(Tcp::new(address.as_str()), framed(Config::tcp()))
+                }
+                Kind::Udp(address) => {
+                    starter.spawn(Udp::new(address.as_str()), framed(Config::udp()))
+                }
                 Kind::Serial(path, baud) => {
                     let mode = match *baud {
                         Baud::Fixed(speed) => BaudMode::Fixed(speed),
                         Baud::Auto => BaudMode::Auto { hint: None },
                     };
-                    starter.spawn(Serial::new(path.as_str()), Config::serial(mode))
+                    starter.spawn(Serial::new(path.as_str()), framed(Config::serial(mode)))
                 }
                 Kind::Log(path) => starter.spawn(
                     LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
-                    Config::log(),
+                    framed(Config::log()),
                 ),
                 Kind::Listen(port, allowlist) => {
                     // IPv6 only when an entry needs it: a system without it can still have a server.
@@ -214,7 +242,7 @@ impl Inputs {
                     let started = server
                         .places()
                         .into_iter()
-                        .try_for_each(|place| starter.spawn(place, Config::tcp()));
+                        .try_for_each(|place| starter.spawn(place, framed(Config::tcp())));
                     servers.push(server);
                     started
                 }
@@ -222,7 +250,7 @@ impl Inputs {
             .map_err(failed)?;
         }
         Ok(Self {
-            pipeline: Pipeline::new(&names),
+            pipeline: Pipeline::with_formats(&names, &formats),
             names,
             handles: starter.handles,
             _servers: servers,

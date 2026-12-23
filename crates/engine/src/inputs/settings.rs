@@ -92,6 +92,10 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         return Err("a name is 1 to 32 ASCII letters, digits, - or _");
     }
     let (kind, address) = rest.split_once(':').ok_or("expected name=kind:address")?;
+    let (kind, format) = match kind.split_once('+') {
+        Some((kind, format)) => (kind, Some(gateway(format)?)),
+        None => (kind, None),
+    };
     let kind = match kind {
         "tcp" => Kind::Tcp(host_and_port(address)?),
         "udp" => Kind::Udp(host_and_port(address)?),
@@ -100,11 +104,23 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         "listen" => listen(address)?,
         _ => return Err("the kind is tcp, udp, serial, log or listen"),
     };
+    if format.is_some() && matches!(kind, Kind::Serial(_, Baud::Auto)) {
+        return Err("a gateway on a serial port needs a fixed speed");
+    }
     Ok(Connection {
         name: name.to_owned(),
         kind,
-        format: None,
+        format,
     })
+}
+
+fn gateway(format: &str) -> Result<GatewayFormat, &'static str> {
+    match format {
+        "ydraw" => Ok(GatewayFormat::YachtDevicesRaw),
+        "actisense" => Ok(GatewayFormat::ActisenseAscii),
+        "ikonvert" => Ok(GatewayFormat::Ikonvert),
+        _ => Err("the format is ydraw, actisense or ikonvert"),
+    }
 }
 
 fn log(path: &str) -> Result<Kind, &'static str> {
