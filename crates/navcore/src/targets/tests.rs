@@ -935,3 +935,50 @@ proptest! {
         }
     }
 }
+
+// --- SPEC-0076: the own MMSI as a setting ----------------------------------------------------------
+
+/// Which targets are marked as the own vessel.
+fn marked(store: &mut Store, seconds: u64) -> Vec<u32> {
+    at(store, seconds)
+        .targets()
+        .filter(|target| target.is_own())
+        .map(|target| target.mmsi())
+        .collect()
+}
+
+// SPEC-0076, criterion 6.
+#[test]
+fn the_set_own_mmsi_marks_its_target_for_good() {
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), named("one"));
+    store.set_own_mmsi(Some(SHIP));
+    assert_eq!(marked(&mut store, 1), [SHIP]);
+    let mut other = store_with_setting(SHIP);
+    other.apply_target(secs(2), SHIP, &first(), named("one"));
+    assert_eq!(marked(&mut other, 2), [SHIP]);
+    // Long after a transponder's report would have been forgotten, and after the target was dropped.
+    assert!(marked(&mut other, 3000).is_empty());
+    other.apply_target(secs(3000), SHIP, &first(), named("one"));
+    assert_eq!(marked(&mut other, 3001), [SHIP]);
+}
+
+fn store_with_setting(mmsi: u32) -> Store {
+    let mut store = store();
+    store.set_own_mmsi(Some(mmsi));
+    store
+}
+
+// SPEC-0076, criterion 6.
+#[test]
+fn a_transponder_does_not_change_the_set_own_mmsi() {
+    let mut store = store_with_setting(SHIP);
+    store.apply_own_mmsi(secs(1), &first(), SHIP + 1);
+    store.apply_target(secs(1), SHIP, &first(), named("one"));
+    store.apply_target(secs(1), SHIP + 1, &first(), named("two"));
+    assert_eq!(marked(&mut store, 1), [SHIP]);
+    store.set_own_mmsi(None);
+    assert_eq!(marked(&mut store, 2), [SHIP + 1]);
+    store.set_own_mmsi(Some(SHIP));
+    assert_eq!(marked(&mut store, 3), [SHIP]);
+}
