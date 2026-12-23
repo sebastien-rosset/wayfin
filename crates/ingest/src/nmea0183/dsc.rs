@@ -2,7 +2,7 @@
 //!
 //! Spec: `specs/0034-nmea0183-dsc-dse.md`. Pure: no I/O, never panics. The sentences are decoded as
 //! received (fields validated, kept as sent); what a code means is worked out by the methods here,
-//! and only where two sources agree. Nothing here reaches an alarm or the autopilot.
+//! from public sources (SPEC-0034, SPEC-0078). Nothing here reaches an alarm or the autopilot.
 
 use geodesy::Position;
 
@@ -272,7 +272,70 @@ pub enum ExpansionData {
 impl DataSet {
     /// What the set holds.
     pub fn kind(&self) -> Option<ExpansionData> {
-        None
+        self.code.map(ExpansionData::from_code)
+    }
+}
+
+impl Telecommand {
+    /// The meaning of a code.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::FmTelephony,
+            1 => Self::FmDuplexTelephony,
+            3 => Self::Polling,
+            4 => Self::UnableToComply,
+            5 => Self::EndOfCall,
+            6 => Self::Data,
+            9 => Self::SsbTelephony,
+            10 => Self::DistressAcknowledgement,
+            12 => Self::DistressRelay,
+            13 => Self::FecTeleprinter,
+            15 => Self::ArqTeleprinter,
+            18 => Self::Test,
+            21 => Self::ShipPosition,
+            26 => Self::NoInformation,
+            other => Self::Other(other),
+        }
+    }
+}
+
+impl SecondTelecommand {
+    /// The meaning of a code.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::NoReason,
+            1 => Self::Congestion,
+            2 => Self::Busy,
+            3 => Self::Queued,
+            4 => Self::StationBarred,
+            5 => Self::NoOperator,
+            6 => Self::OperatorUnavailable,
+            7 => Self::EquipmentDisabled,
+            8 => Self::ChannelUnusable,
+            9 => Self::ModeUnusable,
+            10 => Self::NotPartyToConflict,
+            11 => Self::MedicalTransport,
+            12 => Self::PayPhone,
+            13 => Self::FaxOrData,
+            26 => Self::NoInformation,
+            other => Self::Other(other),
+        }
+    }
+}
+
+impl ExpansionData {
+    /// The meaning of a code.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::EnhancedPosition,
+            1 => Self::PositionSource,
+            2 => Self::Speed,
+            3 => Self::Course,
+            4 => Self::StationIdentification,
+            5 => Self::GeographicArea,
+            6 => Self::PersonsOnBoard,
+            other => Self::Other(other),
+        }
     }
 }
 
@@ -464,17 +527,34 @@ impl Dsc {
 
     /// The first telecommand by name.
     pub fn telecommand(&self) -> Option<Telecommand> {
-        None
+        self.first_telecommand().map(Telecommand::from_code)
     }
 
     /// Field 4 of a distress alert, acknowledgement or relay.
     pub fn subsequent_communication(&self) -> Option<Telecommand> {
-        None
+        if self.carries_subsequent_communication() {
+            self.second_code.map(Telecommand::from_code)
+        } else {
+            None
+        }
     }
 
     /// Field 4 of any other call.
     pub fn second_telecommand(&self) -> Option<SecondTelecommand> {
-        None
+        if self.format_code.is_none() || self.carries_subsequent_communication() {
+            None
+        } else {
+            self.second_code.map(SecondTelecommand::from_code)
+        }
+    }
+
+    /// A distress alert, acknowledgement or relay.
+    fn carries_subsequent_communication(&self) -> bool {
+        self.is_distress()
+            || matches!(
+                self.telecommand(),
+                Some(Telecommand::DistressAcknowledgement | Telecommand::DistressRelay)
+            )
     }
 
     /// The position, to the minute, for a call that carries one.
