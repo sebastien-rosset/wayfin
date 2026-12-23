@@ -336,3 +336,17 @@ fn an_ais_log_is_printed_with_a_line_for_each_target() {
     );
     let _ = std::fs::remove_file(log);
 }
+
+// SPEC-0069, criterion 14.
+#[test]
+fn a_received_course_is_printed_with_its_sender() {
+    let rmb = "GPRMB,A,0.30,R,WPT0,WPT1,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A";
+    let log = temp_log("course", &timed(1_700_000_000, rmb));
+    let argument = format!("trip=log:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "received course");
+    let start = "received course from nmea0183:trip:GP to WPT1 at 48.117333 -122.289000 deg";
+    assert!(line.starts_with(start), "{line}");
+    let _ = std::fs::remove_file(log);
+}

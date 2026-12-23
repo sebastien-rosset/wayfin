@@ -372,6 +372,23 @@ fn an_ais_message_of_one_sentence_gives_a_target_report() {
     );
 }
 
+// SPEC-0069.
+#[test]
+fn a_course_sentence_gives_a_statement_of_its_sender() {
+    let body = "GPRMB,A,0.30,R,WPT0,WPT1,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A";
+    for (body, valid) in [
+        (body.to_owned(), true),
+        (body.replace("RMB,A", "RMB,V"), false),
+    ] {
+        let received = sentences().receive(at(0), sentence(&body).as_bytes());
+        let Ok(Received::Course(sender, statement)) = received else {
+            panic!("no statement: {received:?}");
+        };
+        assert_eq!(sender, SourceId::new("nmea0183:gps1:GP"));
+        assert_eq!(statement.says.is_some(), valid);
+    }
+}
+
 // Criterion 10.
 #[test]
 fn a_message_of_two_sentences_is_whole_with_the_second() {

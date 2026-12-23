@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use geodesy::Position;
+use geodesy::{Angle, Position};
 use ingest::mapping::ROWS;
+use navcore::received_course::{CrossTrackError, Method, Range, Says, Statement, SteerTo};
 use navcore::store::{
     Config, Key, Monotonic, PathConfig, Quality, Report, SourceId, SourcePattern, Store, Value,
 };
@@ -299,5 +300,81 @@ fn a_time_is_printed_as_a_date_and_a_time() {
         store.tick(ms(100));
         let expected = format!("navigation.datetime {text_of_it} from a age 0.1 s\n");
         assert_eq!(text(&store, 100), expected);
+    }
+}
+
+// --- SPEC-0069, criterion 14 -----------------------------------------------------------------------
+
+#[test]
+fn a_received_course_is_printed_with_what_it_has() {
+    let direction = |degrees| Some(Angle::from_degrees(degrees));
+    let range = |distance, bearing_true, bearing_magnetic| {
+        let method = Method::NotStated;
+        Some((
+            1,
+            Range {
+                distance,
+                bearing_true,
+                bearing_magnetic,
+                method,
+            },
+        ))
+    };
+    let error = |steer| {
+        Some((
+            1,
+            CrossTrackError {
+                distance: 55.56,
+                steer,
+            },
+        ))
+    };
+    let whole = Says {
+        names_destination: true,
+        destination: Some("WPT1".into()),
+        position: Position::from_degrees(53.5, -9.25).ok(),
+        leg: Some(1),
+        range: range(Some(4630.0), direction(90.0), direction(45.0)),
+        cross_track_error: error(Some(SteerTo::Port)),
+        ..Says::default()
+    };
+    let other = Says {
+        position: None,
+        destination: None,
+        range: None,
+        cross_track_error: error(Some(SteerTo::Starboard)),
+        ..whole.clone()
+    };
+    let alone = Says {
+        cross_track_error: error(None),
+        ..Says::default()
+    };
+    let cases = [
+        (
+            whole,
+            "received course from a to WPT1 at 53.500000 -9.250000 deg distance 4630.0 m \
+             bearing 1.5708 rad true bearing 0.7854 rad magnetic off track 55.6 m steer to port\n",
+        ),
+        (
+            other,
+            "received course from a off track 55.6 m steer to starboard\n",
+        ),
+        (alone, "received course from a off track 55.6 m\n"),
+    ];
+    for (says, expected) in cases {
+        let mut store = Store::new(Config::new());
+        let statement = Statement {
+            source: SourceId::new("aRMB"),
+            says: Some(says),
+        };
+        store.apply_course(ms(0), &SourceId::new("a"), statement);
+        store.tick(ms(0));
+        let print = |now| {
+            let mut out = Vec::new();
+            write_received_course(&mut out, &store.cell().load(), ms(now)).expect("written");
+            String::from_utf8(out).expect("text")
+        };
+        assert_eq!(print(5000), expected);
+        assert_eq!(print(5001), "");
     }
 }

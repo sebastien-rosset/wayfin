@@ -253,3 +253,52 @@ fn a_recording_gives_a_target_for_each_station_that_says_something_about_itself(
     }
     assert!(all > 500, "{all} targets in the recordings");
 }
+
+// SPEC-0069, criterion 15: no recording has a device that steers, and the empty sentences must not look
+// like one.
+#[test]
+fn the_empty_course_sentences_of_the_recordings_give_no_course() {
+    let mut valid: BTreeMap<String, u64> = BTreeMap::new();
+    let mut void: BTreeMap<String, u64> = BTreeMap::new();
+    for log in logs() {
+        let bytes = std::fs::read(&log).expect("a readable log");
+        for line in bytes.split(|byte| *byte == b'\n') {
+            // Each sentence alone, in a store of its own.
+            let origin = Origin::new("log");
+            let mut connection = Sentences::new(origin.clone());
+            let Ok(Received::Course(sender, statement)) = connection.receive(Duration::ZERO, line)
+            else {
+                continue;
+            };
+            let kind = statement.source.as_str()[sender.as_str().len()..].to_owned();
+            let counts = if statement.says.is_some() {
+                &mut valid
+            } else {
+                &mut void
+            };
+            *counts.entry(kind).or_default() += 1;
+            let mut store = Store::new(store_config(&[origin]));
+            store.apply_course(Monotonic::ZERO, &sender, *statement);
+            store.tick(Monotonic::ZERO);
+            let found = store.cell().load().received_course(Monotonic::ZERO);
+            assert_eq!(found, None, "{}", String::from_utf8_lossy(line));
+        }
+    }
+    let counts = |counts: &BTreeMap<String, u64>| -> Vec<(String, u64)> {
+        counts.iter().map(|(kind, n)| (kind.clone(), *n)).collect()
+    };
+    let expected = |list: &[(&str, u64)]| -> Vec<(String, u64)> {
+        list.iter()
+            .map(|(kind, n)| ((*kind).to_owned(), *n))
+            .collect()
+    };
+    // The 45 RMB have a status that says valid, an arrival flag and nothing else.
+    assert_eq!(
+        counts(&valid),
+        expected(&[("AAM", 147), ("BOD", 205), ("RMB", 45)])
+    );
+    assert_eq!(
+        counts(&void),
+        expected(&[("APB", 147), ("BWC", 11), ("RMB", 197), ("XTE", 160)])
+    );
+}
