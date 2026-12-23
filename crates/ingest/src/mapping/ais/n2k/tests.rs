@@ -401,3 +401,52 @@ proptest! {
         let _ = said_n2k(&Message { pgn, priority: 4, source: 1, destination: None, time: None, data });
     }
 }
+
+// Criterion 1: every field of the motion, for each message that reports a ship under way.
+#[test]
+fn every_ship_report_carries_its_whole_motion() {
+    for (pgn, heading) in [(129_039, "heading"), (129_040, "trueHeading")] {
+        let mut p = moving(pgn);
+        p.set(heading, 1.6);
+        let m = p.report().motion.unwrap().motion;
+        assert!(close(m.position.unwrap().latitude_degrees(), 45.0), "{pgn}");
+        assert!(close(m.speed.unwrap(), 5.0), "{pgn}");
+        assert!(close(m.course.unwrap().radians(), 1.5), "{pgn}");
+        assert!(close(m.heading.unwrap().radians(), 1.6), "{pgn}");
+        assert_eq!((m.fix, m.high_accuracy), (Some(Fix::Live), true), "{pgn}");
+        p.raw("positionAccuracy", 0);
+        assert!(!p.report().motion.unwrap().motion.high_accuracy, "{pgn}");
+    }
+}
+
+#[test]
+fn beacons_and_stations_carry_their_position_and_accuracy() {
+    for pgn in [129_041, 129_793] {
+        let mut p = Payload::new(pgn);
+        p.set("latitude", 45.0)
+            .set("longitude", -122.0)
+            .raw("positionAccuracy", 1);
+        if pgn == 129_041 {
+            p.raw("timeStamp", 30)
+                .set("lengthDiameter", 6.0)
+                .set("beamDiameter", 4.0);
+        }
+        let report = p.report();
+        let m = report.motion.unwrap().motion;
+        assert!(close(m.position.unwrap().latitude_degrees(), 45.0), "{pgn}");
+        assert!(m.high_accuracy, "{pgn}");
+        assert_eq!(m.fix, (pgn == 129_041).then_some(Fix::Live), "{pgn}");
+        if pgn == 129_041 {
+            assert!(report.data.unwrap().data.size.is_some());
+        }
+        p.raw("positionAccuracy", 0);
+        assert!(!p.report().motion.unwrap().motion.high_accuracy, "{pgn}");
+    }
+}
+
+#[test]
+fn a_draught_of_zero_is_not_given() {
+    let mut p = Payload::new(129_794);
+    p.set("draft", 0.0);
+    assert_eq!(p.report().voyage.unwrap().draught, None);
+}
