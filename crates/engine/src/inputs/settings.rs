@@ -6,6 +6,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use ingest::n2k::stream::GatewayFormat;
+use navcore::targets::DistressBeacon;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
 /// The longest delay a connection can be said to have, in seconds (SPEC-0074).
@@ -69,7 +70,29 @@ impl Connection {
 
 /// Takes `--own-mmsi=` out of the arguments (SPEC-0076): the number, and the connection arguments.
 pub fn own_mmsi(arguments: &[String]) -> Result<(Option<u32>, Vec<String>), SettingsError> {
-    Ok((None, arguments.to_vec()))
+    let mut mmsi = None;
+    let mut rest = Vec::new();
+    for argument in arguments {
+        let Some(text) = argument.strip_prefix("--own-mmsi=") else {
+            rest.push(argument.clone());
+            continue;
+        };
+        let refuse = |why: &str| SettingsError(format!("{why}: {argument}"));
+        let number = parse_mmsi(text).ok_or_else(|| refuse("not the MMSI of a vessel"))?;
+        if mmsi.replace(number).is_some() {
+            return Err(refuse("the own MMSI is given twice"));
+        }
+    }
+    Ok((mmsi, rest))
+}
+
+/// Nine digits, not all zero, and not of a distress beacon.
+fn parse_mmsi(text: &str) -> Option<u32> {
+    if text.len() != 9 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let number = text.parse().ok()?;
+    (number != 0 && DistressBeacon::of(number).is_none()).then_some(number)
 }
 
 /// Reads every argument, or refuses them all.
