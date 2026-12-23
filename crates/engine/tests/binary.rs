@@ -585,3 +585,22 @@ fn an_assigned_transducer_is_printed() {
         "{battery}"
     );
 }
+
+// SPEC-0076, criterion 8.
+#[test]
+fn the_data_directory_is_given_once_and_with_its_path() {
+    let directory = data("once", &[]).display().to_string();
+    for (arguments, said) in [
+        (vec!["--data-dir"], "--data-dir needs a directory"),
+        (
+            vec!["--data-dir", &directory, "--data-dir", &directory],
+            "not an argument: --data-dir",
+        ),
+    ] {
+        let arguments: Vec<String> = arguments.into_iter().map(str::to_owned).collect();
+        let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+        assert_eq!(status.code(), Some(1), "{errors}");
+        assert!(errors.contains(said), "{errors}");
+        assert!(output.is_empty(), "{output}");
+    }
+}

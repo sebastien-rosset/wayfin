@@ -1,4 +1,4 @@
-//! A saved file and an override of any text never panic (SPEC-0076).
+//! A saved file and a saved value of any text never panic (SPEC-0076).
 #![no_main]
 
 use config::Registry;
@@ -9,8 +9,8 @@ fuzz_target!(|text: &str| {
         return;
     };
     if let Ok(found) = config::parse_section("vessel", text) {
-        let _ = registry.resolve(found.values, []);
+        let _ = registry.resolve(found.values);
     }
-    let set = ("vessel.mmsi".to_owned(), text.to_owned());
-    let _ = registry.resolve([], [set]);
+    let value = config::Value::Text(text.to_owned());
+    let _ = registry.resolve([("vessel.mmsi".to_owned(), value)]);
 });
