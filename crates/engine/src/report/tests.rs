@@ -7,6 +7,7 @@ use ingest::mapping::ROWS;
 use navcore::store::{
     Config, Key, Monotonic, PathConfig, Quality, Report, SourceId, SourcePattern, Store, Value,
 };
+use navcore::targets::{KindReport, Motion, MotionReport, Replaces, TargetReport};
 
 use super::*;
 
@@ -158,4 +159,104 @@ fn a_selected_value_read_after_its_timeout_is_stale() {
     number(&mut store, "navigation.log", "a", 0);
     store.tick(ms(0));
     assert!(text(&store, 6000).ends_with("age 6.0 s stale\n"));
+}
+
+// --- SPEC-0066, criterion 14 -----------------------------------------------------------------------
+
+fn targets(store: &mut Store, now: u64) -> String {
+    store.tick(ms(now));
+    let mut out = Vec::new();
+    write_targets(&mut out, &store.cell().load(), ms(now)).expect("a vector takes it");
+    String::from_utf8(out).expect("text")
+}
+
+fn moving() -> MotionReport {
+    MotionReport {
+        motion: Motion {
+            position: Some(Position::from_degrees(53.5, -9.25).expect("a position")),
+            speed: Some(5.0),
+            ..Motion::new(Duration::from_secs(60))
+        },
+        outdated: false,
+        replaces: Replaces::Always,
+    }
+}
+
+#[test]
+fn a_target_is_printed_with_what_is_known_and_how_far_it_is_live() {
+    let source = SourceId::new("a");
+    let whole = |outdated| TargetReport {
+        kind: Some(KindReport::Is(Kind::ClassB)),
+        name: Some(Some("ANNA".into())),
+        motion: Some(MotionReport {
+            outdated,
+            ..moving()
+        }),
+        ..TargetReport::default()
+    };
+    let start =
+        "target 002110001 class B ANNA position 53.500000 -9.250000 deg speed 5.0000 m/s from a";
+    for (outdated, now, end) in [
+        (false, 60_000, "age 60.0 s\n"),
+        (false, 60_001, "age 60.0 s stale\n"),
+        (true, 60_000, "age 60.0 s last known\n"),
+        (true, 61_000, "age 61.0 s last known stale\n"),
+    ] {
+        let mut store = Store::new(Config::new());
+        store.apply_target(ms(0), 2_110_001, &source, whole(outdated));
+        assert_eq!(targets(&mut store, now), format!("{start} {end}"));
+    }
+}
+
+#[test]
+fn a_target_with_no_position_says_so() {
+    let mut store = Store::new(Config::new());
+    let source = SourceId::new("a");
+    let report = TargetReport {
+        beacon: Some(BeaconState::Active),
+        ..TargetReport::default()
+    };
+    store.apply_target(ms(0), 972_000_001, &source, report);
+    store.apply_own_mmsi(ms(0), &source, 211_000_001);
+    let report = TargetReport {
+        name: Some(None),
+        ..TargetReport::default()
+    };
+    store.apply_target(ms(500), 211_000_001, &source, report);
+    assert_eq!(
+        targets(&mut store, 1000),
+        "target 211000001 unknown (own vessel) no position, heard 0.5 s ago\n\
+         target 972000001 man overboard ACTIVE no position, heard 1.0 s ago\n"
+    );
+}
+
+#[test]
+fn every_kind_and_state_has_its_word() {
+    let kinds = [
+        (Kind::ClassA, "class A"),
+        (Kind::ClassB, "class B"),
+        (Kind::BaseStation, "base station"),
+        (Kind::Aircraft, "aircraft"),
+        (Kind::AidToNavigation, "aid to navigation"),
+        (Kind::Distress(DistressBeacon::Sart), "SART"),
+        (
+            Kind::Distress(DistressBeacon::ManOverboard),
+            "man overboard",
+        ),
+        (Kind::Distress(DistressBeacon::Epirb), "EPIRB"),
+        (Kind::Unknown, "unknown"),
+    ];
+    for (kind, name) in kinds {
+        assert_eq!(kind_name(kind), name);
+    }
+    let states = [
+        (BeaconState::Active, "ACTIVE"),
+        (BeaconState::Test, "test"),
+        (BeaconState::Off, "off"),
+        (BeaconState::Cancelled, "cancelled"),
+        (BeaconState::Unknown, "state unknown"),
+    ];
+    for (state, name) in states {
+        assert_eq!(beacon_name(state), name);
+    }
 }
