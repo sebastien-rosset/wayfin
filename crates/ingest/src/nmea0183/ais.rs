@@ -5,6 +5,8 @@
 //! (`message::AisAssembler`); [`decode`] reads the bits as one of the messages below. Units are SI:
 //! metres per second, radians per second, metres. Nothing is clamped (SPEC-0019, Decision 4).
 
+pub mod application;
+
 use geodesy::{Angle, Position};
 
 use super::parse::KNOT;
@@ -866,7 +868,8 @@ pub struct Addressed {
     pub retransmit: bool,
 }
 
-/// Types 6 and 8: a binary message. The data is not interpreted (SPEC-0023 Decision 2).
+/// Types 6 and 8: a binary message. The data is given as sent; [`Binary::content`] reads what is known
+/// of it (SPEC-0070).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binary {
     /// Header (type 6 or 8).
