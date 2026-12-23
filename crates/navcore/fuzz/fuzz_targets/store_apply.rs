@@ -20,8 +20,12 @@ fuzz_target!(|data: &[u8]| {
                 .map(|path| Key::new(Context::Other("target".into()), path)),
         )
         .collect();
-    // Two devices with two sources each.
-    let sources = ["gps1:a", "gps1:b", "gps2:a", "gps2:b"].map(SourceId::new);
+    // Two devices with two sources each, and enough others to fill a key (SPEC-0082).
+    let sources: Vec<SourceId> = ["gps1:a", "gps1:b", "gps2:a", "gps2:b"]
+        .into_iter()
+        .map(SourceId::new)
+        .chain((0..36).map(|n| SourceId::new(&format!("x{n}"))))
+        .collect();
     // The first key has a priority list and a short timeout; the others use the defaults.
     let mut config = Config::new();
     if let (Some(first), Ok(path_config)) = (keys.first(), PathConfig::new(Duration::from_secs(2)))
@@ -53,7 +57,13 @@ fuzz_target!(|data: &[u8]| {
         let Some(key) = keys.get(usize::from(step[1] & 3)) else {
             continue;
         };
-        let Some(source) = sources.get(usize::from(step[1] >> 2 & 3)) else {
+        // Half of the steps come from the four named sources.
+        let which = if step[7] < 128 {
+            usize::from(step[1] >> 2 & 3)
+        } else {
+            usize::from(step[7]) % sources.len()
+        };
+        let Some(source) = sources.get(which) else {
             continue;
         };
         match step[0] % 4 {

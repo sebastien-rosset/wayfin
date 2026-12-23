@@ -14,8 +14,9 @@ amount of data, so that it does not slow down or run out of memory.
 
 - The store holds at most **1024 keys** (`MAX_KEYS`). A report for a further key is refused.
 - A key holds at most **32 sources** (`MAX_SOURCES_PER_KEY`). When it is full, a report from a new source takes
-  the place of the source that has been silent the longest, if that one is not selected and has been silent for
-  longer than the key's timeout. Otherwise the report is refused.
+  the place of one that is not selected, in this order: the one silent the longest for more than the key's
+  timeout, measured at the store's latest tick; else one that says it has no valid data; else, on a key with a
+  priority list, one that the list places after the new source, the worst first. Otherwise the report is refused.
 - At most **1024 source-change events** (`MAX_EVENTS`) wait for `drain_events`. Older ones are dropped.
 - Each of the three is counted: `refused()`, `evicted()` and `dropped_events()`.
 - AIS targets, safety messages and received courses have their own limits (SPEC-0066, 0069, 0079).
@@ -29,17 +30,21 @@ amount of data, so that it does not slow down or run out of memory.
 3. **Given** a full key with a source silent for longer than the timeout, **then** a new source takes its place,
    counted as evicted; the one silent the longest goes first; the selected source and the order of the others are
    unchanged.
-4. A source that is silent but selected is not evicted.
+4. A report stamped ahead of the latest tick does not make a live source silent.
 5. **Given** more events than 1024 without a drain, **then** the newest 1024 are kept and the others counted.
-6. No sequence of reports and ticks exceeds a limit or panics (property test).
+6. No sequence of reports and ticks exceeds a limit or panics (property test and fuzz target).
+7. **Given** a full key, **then** a source with no valid data makes room for a new one.
+8. **Given** a full key with a priority list, **then** a new source takes the place of one the list places after
+   it, and never of one it places before.
 
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
 
-1. **A full key evicts a silent source and refuses a live one.** Alternative: evict the oldest even when all are
-   live; 33 live sources of one value would then push each other out and the selection would jump. Cost if wrong:
-   the 33rd sender of one value is not listed.
+1. **A full key never gives up the selected source, nor a live one for one that is no better.** Alternative:
+   evict the oldest even when all are live; 33 live sources of one value would then push each other out and the
+   selection would jump. Cost if wrong: on a key without a priority list, a 33rd sender is refused while 32
+   others keep sending values, even if theirs are wrong.
 2. **Keys are never evicted.** The paths the engine fills are a fixed table of about a hundred, plus those the
    user assigns. Alternative: drop keys silent for a day. Cost if wrong: after 1024 different paths, a new one is
    refused until restart.
@@ -60,8 +65,8 @@ No UI. `navcore::store`.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5 | `navcore::store::tests` | unit |
-| 6 | `navcore::store::tests::no_sequence_exceeds_the_limits` | property |
+| 1 to 5, 7, 8 | `navcore::store::tests` | unit |
+| 6 | `navcore::store::tests::no_sequence_exceeds_the_limits`, the `store_apply` fuzz target | property, fuzz |
 
 ## Out of scope
 

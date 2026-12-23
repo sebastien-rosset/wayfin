@@ -59,7 +59,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    let the old source time out, which shows its last value as live for seconds, also when the device has since
    said it is estimating. Recommendation: take it out. Cost if wrong: a gap of one update after the claim.
 3. **At most 512 names per connection**: a bus holds 252 addresses, so this is two whole buses. It stops a
-   faulty sender from filling the store with sources (#139). Alternative: forget the names not heard for
+   faulty sender from filling the store with sources (SPEC-0082). Alternative: forget the names not heard for
    longest, which is more state for a case no boat has. Cost if wrong: after 512 different devices on one
    connection, a new one is named by its address until the connection is opened again.
 4. **A newcomer at an address inherits "not live" for up to 10 s**, or until its own live 129029. Alternative:
