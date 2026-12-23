@@ -284,6 +284,28 @@ fn a_gateway_takes_over_from_a_silent_nmea0183_connection() {
     assert_eq!(selected(&p).as_deref(), Some("nmea2000:n2k:35:129025"));
 }
 
+// SPEC-0081, criterion 9: the sources that a claim renames are not shown on.
+#[test]
+fn an_address_claim_takes_the_values_of_the_old_name_out() {
+    let rapid = b"17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA".to_vec();
+    let claim = b"17:33:21.108 R 18EEFF23 01 00 60 22 00 8C 50 C0".to_vec();
+    let mut p = gateways(&["n2k"], &[RAW]);
+    line(&mut p, 0, 1000, rapid.clone());
+    p.tick(ms(1000));
+    assert_eq!(selected(&p).as_deref(), Some("nmea2000:n2k:35:129025"));
+    line(&mut p, 0, 1500, claim.clone());
+    p.tick(ms(1500));
+    assert_eq!(selected(&p), None);
+    line(&mut p, 0, 2000, rapid.clone());
+    p.tick(ms(2000));
+    let named = "nmea2000:n2k:nc0508c0022600001:129025";
+    assert_eq!(selected(&p).as_deref(), Some(named));
+    // The same claim again changes nothing.
+    line(&mut p, 0, 2500, claim);
+    p.tick(ms(2500));
+    assert_eq!(selected(&p).as_deref(), Some(named));
+}
+
 // --- SPEC-0066: AIS targets ----------------------------------------------------------------------
 
 /// The payload of an AIS message made of fields: each a value and its length in bits.
