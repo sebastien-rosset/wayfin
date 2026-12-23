@@ -668,3 +668,18 @@ proptest! {
         prop_assert_eq!(std::mem::discriminant(&again), std::mem::discriminant(&decoded));
     }
 }
+
+// SPEC-0022: an APB with a mode is written with it; one without keeps its 14 fields.
+#[test]
+fn apb_writes_the_mode_it_has() {
+    for (body, mode) in [
+        ("ECAPB,A,A,,,N,,,,,,,,,", false),
+        ("ECAPB,A,A,,,N,,,,,,,,,,D", true),
+    ] {
+        let Sentence::Apb(a) = decode(body) else {
+            panic!("an APB from {body}");
+        };
+        let text = apb(ec(), &a).unwrap();
+        assert_eq!(text, sentence(body), "mode {mode}");
+    }
+}
