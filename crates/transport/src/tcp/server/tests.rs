@@ -143,6 +143,19 @@ fn a_prefix_of_zero_allows_everything_of_its_family_and_a_full_prefix_one_addres
 }
 
 #[test]
+fn an_ipv4_mapped_entry_is_the_ipv4_one() {
+    for (entry, yes, no) in [
+        ("::ffff:10.0.0.7", "10.0.0.7", "10.0.0.8"),
+        ("::ffff:192.168.1.0/120", "192.168.1.40", "192.168.2.1"),
+        ("::ffff:0.0.0.0/96", "1.2.3.4", "::1"),
+    ] {
+        let allow = list(entry);
+        assert!(allow.allows(ip(yes)) && !allow.allows(ip(no)), "{entry}");
+        assert!(!allow.has_ipv6(), "{entry}");
+    }
+}
+
+#[test]
 fn an_empty_allowlist_allows_nobody() {
     let none = parse_allowlist("").unwrap();
     assert!(!none.allows(ip("127.0.0.1")) && !none.allows(ip("::1")));

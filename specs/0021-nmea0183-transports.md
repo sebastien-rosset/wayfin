@@ -179,7 +179,7 @@ pseudo-terminal pair and runs on Unix only; the speed-detection tests use a fake
 
 ## Out of scope
 
-Tracked together in #149 (and, for the serial flush and the other review follow-ups, #151):
+Tracked together in #149:
 
 - Feeding `Line` events to the engine (tag split, validate, parse, the store), and the configuration of
   connections in the headless engine.

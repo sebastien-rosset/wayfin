@@ -647,13 +647,13 @@ fn the_configurations_carry_the_numbers_of_the_spec() {
 
 // --- found by mutation testing ------------------------------------------------------------------
 
-/// A reader that says when it is dropped, which is when its thread has ended.
 /// A read that ignores its timeout: it says that it has begun, and ends when the test lets it.
 struct Block {
     begun: Sender<()>,
     release: Receiver<()>,
 }
 
+/// A reader that says when it is dropped, which is when its thread has ended.
 struct Flagged {
     inner: ScriptedReader,
     block: Option<Block>,
