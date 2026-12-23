@@ -22,6 +22,12 @@ const REJECTED: &[(&str, &str, u64, &str)] = &[
         "a sentence cut off after the fix mode",
     ),
     (
+        "AIS type 4",
+        "OutOfRange(Year)",
+        1,
+        "gpsd's test case of a base station report with the year 10196",
+    ),
+    (
         "GGA",
         "InvalidTime",
         1,
@@ -82,6 +88,8 @@ fn logs() -> Vec<PathBuf> {
         .filter(|path| path.extension().is_some_and(|ext| ext == "log"))
         .collect();
     logs.sort();
+    // AIS sentences of every message type, collected by the same project.
+    logs.push(folder.join("../sample.aivdm"));
     logs
 }
 
@@ -155,7 +163,39 @@ fn recorded_sentences_decode_or_are_rejected_for_a_known_reason() {
             tally.ais_messages,
             tally.void_rmc
         ),
-        (36_178, 3_181, 1_914, 406),
+        (36_294, 3_181, 2_014, 406),
         "a change here says a sentence is now read differently: check it, then update the counts"
     );
+}
+
+#[test]
+fn every_message_type_of_the_recommendation_is_decoded() {
+    let mut seen = std::collections::BTreeSet::new();
+    for log in logs() {
+        let bytes = std::fs::read(&log).expect("a readable log");
+        let mut assembler = AisAssembler::new(Default::default());
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            let Ok(split) = tag::split(line.trim_end()) else {
+                continue;
+            };
+            let Ok(Sentence::Vdm(vdm)) = parse(split.sentence) else {
+                continue;
+            };
+            let Assembled::Complete(frame) = assembler.push(Duration::ZERO, vdm) else {
+                continue;
+            };
+            if let Ok(message) = ais::decode(&frame.bits) {
+                let number = frame.bits.unsigned(0, 6).unwrap_or_default();
+                assert_eq!(
+                    matches!(message, ais::AisMessage::Other(_)),
+                    !(1..=27).contains(&number),
+                    "type {number}"
+                );
+                seen.insert(number);
+            }
+        }
+    }
+    let missing: Vec<u64> = (1..=27).filter(|number| !seen.contains(number)).collect();
+    // No recording has a type 11; it has type 4's layout and its unit tests.
+    assert_eq!(missing, [11], "types no recording exercises");
 }

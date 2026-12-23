@@ -85,8 +85,8 @@ is a decision for the engine and its own spec.
    is kept as it decodes (the senders' text is often garbled; that is not a decoder fault).
 9. **Type 14 (safety-related broadcast message, 40 bits or more).** The header and the text (at most
    968 bits, 161 characters, as 8).
-10. **AIS-SART state.** `SafetyBroadcast::sart_state()` is `Some(SartState::Active)` when the MMSI class
-    is `AisSart` and the text is `SART ACTIVE`, `Some(SartState::Test)` when it is `SART TEST`, and
+10. **AIS-SART state.** (SPEC-0058 renames this and adds the texts of MOB and EPIRB devices.) `SafetyBroadcast::beacon_state()` is `Some(BeaconState::Active)` when the MMSI class
+    is `AisSart` and the text is `SART ACTIVE`, `Some(BeaconState::Test)` when it is `SART TEST`, and
     `None` for any other text, any other MMSI class (a text of a ship saying `SART ACTIVE` is not an
     AIS-SART) and an absent text. The comparison is exact, after the trimming of 8.
 
@@ -100,7 +100,7 @@ is a decision for the engine and its own spec.
 
 ### Other
 
-12. **Types still reported as `Other`:** 0, 7, 13, 15, 16, 20, 22, 23, 25, 26 and 28 to 63 decode as
+12. **Types still reported as `Other`:** 0 and 28 to 63 (SPEC-0058 decodes the rest) decode as
     `Other { header }` as in SPEC-0019 criterion 20.
 
 ### Quality
@@ -133,7 +133,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    struct. Trade-off: a consumer that handles base-station time gets the response for free; the
    message type stays in the header for anyone who must tell them apart. Recommendation: reuse. Cost if
    wrong: a new variant and a conversion.
-4. **`sart_state` needs both the MMSI class and the text.** An AIS-SART sends type 14 with
+4. **`beacon_state` needs both the MMSI class and the text.** An AIS-SART sends type 14 with
    `SART ACTIVE` or `SART TEST` from an MMSI of the form 970xxyyyy (the public listing of ITU-R M.1371-4).
    Alternative: look at the text alone. Trade-off: a person can type that text into any radio; the
    MMSI is not proof either (anyone can program 970...), so this is a classification for display, not a
@@ -165,8 +165,8 @@ capture backs the tests: a capture of each type is wanted (#147).
 
 Each item links to a deferred issue; none is dropped.
 
-- Types 7, 13, 15, 16, 20, 22, 23, 25, 26, the texts of man-overboard and EPIRB devices, and the
-  application payloads of types 6 and 8: #147.
+- Types 7, 13, 15, 16, 20, 22, 23, 25, 26 and the texts of man-overboard and EPIRB devices: SPEC-0058.
+  The application payloads of types 6 and 8: see SPEC-0058.
 - NMEA 2000 AIS PGNs: #81.
 - Collision assessment: its own spec (#73).
 
