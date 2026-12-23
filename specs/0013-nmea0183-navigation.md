@@ -17,7 +17,7 @@ boat is going.
 Sixth increment of the tracking issue #80 (broad NMEA 0183 support, one spec per group). This group
 is what a receiver or plotter sends while it navigates to a waypoint: the "active leg" sentences.
 Not part of it, each with an issue (Out of scope): RTE and R00 (routes, which span several sentences,
-so they need the assembly of #72), BWW, WNC, VDR, WDC, WDR and WFM (not sourced yet), XDR (#115) and
+so they need the assembly of #72), BWW, WNC, VDR, WDC, WDR and WFM (SPEC-0015), XDR (#115) and
 the encoding of any sentence.
 
 ## Scope
@@ -223,6 +223,8 @@ standards were not consulted.
     perpendicular passed" and one says "perpendicular passed", so the field is stored as "arrival"
     without that distinction;
   - the NMEA version that added the WCV mode: gpsd says both 2.3 and 3 (Decision 3);
+- go-nmea (`apb.go`), field positions only: APB's fifteenth field, the FAA mode of NMEA 2.3 (#131).
+
   If a receiver disagrees, the criterion changes before the code.
 
 ## Design

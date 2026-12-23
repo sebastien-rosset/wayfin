@@ -165,7 +165,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    digits, a source of 20 characters, six commas and the checksum) is 133 characters, so 160 holds
    it with room and stays a bound a line reader can buffer. `MAX_FRAGMENTS` = 9: the public GSV layout
    numbers sentences 1 to 9, and the longest AIS message the public tables list (type 6) takes five. A
-   TXT has a limit of 99 of its own (#146, SPEC-0018); its groups are dropped by the same timeout and `max_groups`, so the text held at once stays under 100 KB per input. `max_groups`
+   TXT has a limit of 99 of its own (#146, SPEC-0018); its groups are dropped by the same timeout and `max_groups`, so the text held at once stays under 400 KB per input (16 groups of 98 parts of at most 256 bytes). `max_groups`
    = 16: a boat has about four GSV groups (one per constellation talker), up to ten AIS sequence ids
    (0 to 9) in flight and a TXT or two. Timeout 3 s: at 4800 baud, 8N1, an 82-character sentence takes
    about 170 ms, a nine-fragment GSV burst about 1.5 s, and 3 s is twice that. Worst-case memory is
