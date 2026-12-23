@@ -107,7 +107,7 @@ The fuzz target `ais_decode` covers the new branches.
 ## Out of scope
 
 - Application data of the binary messages: #230.
-- The same new device codes in NMEA 2000: its database does not name them (SPEC-0046, Decision 2).
+- The same new device codes in NMEA 2000, whose database does not name them: #258.
 
 ## Sources
 
