@@ -353,6 +353,23 @@ fn the_name_loses_its_padding_and_is_absent_when_nothing_is_left() {
 }
 
 #[test]
+fn both_names_end_at_the_first_at_and_lose_their_spaces_as_from_nmea_0183() {
+    for (sent, expected) in [
+        (&b"AB   "[..], some("AB")),
+        (b"AB @CD", some("AB")),
+        (b" AB", some(" AB")),
+        (b"     ", None),
+        (b"@CD", None),
+    ] {
+        let mut p = full_b();
+        put_name(&mut p, &[0; 20]);
+        put_name(&mut p, sent);
+        assert_eq!(class_b(&p).name, expected, "{sent:?}");
+        assert_eq!(aton(&full_t(sent)).name, expected, "{sent:?}");
+    }
+}
+
+#[test]
 fn a_short_class_b_payload_has_what_it_holds_and_nothing_more() {
     let full = full_b();
     let v = class_b(&[]);
@@ -514,7 +531,7 @@ fn the_aid_name_follows_the_string_framing() {
     assert_eq!(aton(&full_t(b"")).name, None);
     assert_eq!(aton(&full_t(b"A")).name, some("A"));
     // Padding is removed as for any string.
-    assert_eq!(aton(&full_t(b"Buoy @@")).name, some("Buoy "));
+    assert_eq!(aton(&full_t(b"Buoy @@")).name, some("Buoy"));
     // UTF-16: a control byte of 0, two bytes a character.
     let mut p = full_t(b"");
     p.truncate(26);

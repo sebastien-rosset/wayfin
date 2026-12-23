@@ -37,7 +37,8 @@ specs of #81. Reading a report does not transmit anything.
    - `dimensions` an `AisDimensions { length, beam, from_starboard, from_bow }`, each an `Option<f64>` in metres, not
      negative;
    - `epfd` an `ais::Epfd` for the codes 0 to 8 of the database, `None` for any other (Decision 2);
-   - `name` the vessel's name, `None` when empty after the padding of SPEC-0042 is removed;
+   - `name` the vessel's name, `None` when empty after the padding of SPEC-0042 is removed. As the aid's name below, it is read as from NMEA 0183:
+     it ends at its first `@` and loses the spaces that pad it at its end;
    - `dte_available` true for the database's "Available" (0) and false for "Not available" (1);
    - `assigned` true for the assigned mode, false for the autonomous mode.
 3. **129041.** `AisAtonReport { message_type, repeat, mmsi, position, high_accuracy, raim, time_stamp, length, beam,

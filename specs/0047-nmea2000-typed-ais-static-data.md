@@ -49,6 +49,8 @@ does not transmit anything.
    vendor_id, call_sign, dimensions, mothership, epfd, sequence_id }`; `mothership` an `ais::Mmsi`, the mother ship of
    an auxiliary craft; the texts and the dimensions as for 129794. The two parts are two values: joining them by
    MMSI is the store's job (#121).
+   Every text of criteria 4 and 5 is also read as from NMEA 0183: it ends at its first `@` and loses the spaces
+   that pad it at its end, and is `None` when nothing is left.
 6. **Absent stays absent.** A field that is unknown, out of range or reserved in the message, or missing from a
    short payload, is `None`; never zero. A text that is cut by the end of the payload is `None`, not a shorter text.
 7. Values are checked against the vendored definitions: each test builds the payload from the database's bit layout
