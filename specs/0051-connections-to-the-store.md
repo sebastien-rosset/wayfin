@@ -24,24 +24,18 @@ No dependency outside the workspace is added; `engine` depends on `transport`.
 
 ## Connections
 
-One argument each: `name=kind:address`. After the kind may follow a gateway's format (SPEC-0065) and how late the connection is (SPEC-0074). Arguments that begin with `xdr:` say what transducers measure (SPEC-0075).
-
-| Kind | Example |
-| --- | --- |
-| TCP client | `plotter=tcp:192.168.1.10:10110` |
-| UDP listener | `wifi=udp:0.0.0.0:10110` |
-| Serial, fixed speed or detected | `gps1=serial:/dev/ttyUSB0@4800`, `gps1=serial:/dev/ttyUSB0@auto` |
-| Log file, replayed once at its recorded speed | `trip=log:/data/trip.log` |
-| TCP server | `phone=listen:10110/192.168.1.0/24` (port, then the allowlist of SPEC-0030, comma separated, IPv4 and IPv6) |
+Each connection is a document (SPEC-0077), which says its kind and address: a TCP client, a UDP listener,
+a serial port at a fixed or detected speed, a log file replayed once at its recorded speed, or a TCP server
+(a port and the allowlist of SPEC-0030).
 
 A TCP server listens on every interface, since the allowlist says who may connect: over IPv4, and over IPv6
 too when the allowlist has an IPv6 entry (so a system without IPv6 can still have a server). Its places are 4
 (SPEC-0030's default).
 A new peer takes the lowest free place.
 
-A name is 1 to 32 ASCII letters, digits, `-` or `_`, and is used once. The order of the arguments is the order
-of preference between connections (SPEC-0031, Rules). Each place of a TCP server is a connection of its own,
-`name-1`, `name-2` and so on, so two devices are never one source.
+The id of a connection's document is its name in sources, and SPEC-0077 says the order of preference
+between connections (SPEC-0031, Rules). Each place of a TCP server is a connection of its own, `name-1`,
+`name-2` and so on, so two devices are never one source.
 
 ## Acceptance criteria
 
@@ -52,12 +46,10 @@ of preference between connections (SPEC-0031, Rules). Each place of a TCP server
    (property test and fuzz target). An AIS sentence gives a target and no entries (SPEC-0066): it counts as used when it
    completes a message that decodes or waits for the rest of one, else as invalid. A sentence about a
    course (SPEC-0069) counts as used, also when it is void.
-3. **Given** each form of the table above, **then** it parses to its settings; a repeated name, a bad name, an
-   unknown kind, a missing address or speed, or a bad allowlist is refused with a message that names the
-   argument, and nothing is started.
+3. **Given** a connection document, **then** it reads to its settings or is refused (SPEC-0077, criterion 1).
 4. **Given** a TCP connection sending an RMC, **then** within 1 s the store's snapshot has the position, with
    source `nmea0183:<name>:GPRMC`, stamped with the time the line was read.
-5. **Given** two connections with the same quantity, **then** the first named is selected; when it goes silent the
+5. **Given** two connections with the same quantity, **then** the preferred one is selected; when it goes silent the
    second takes over, and the first returns after the failback time (tested with a manual clock).
 6. **Given** a connection that cannot be opened or is lost, **then** the others keep working, it is retried
    (SPEC-0021), and its state and reason are readable from the engine.
@@ -68,7 +60,7 @@ of preference between connections (SPEC-0031, Rules). Each place of a TCP server
    not grow.
 10. **Given** lines dropped because the engine was slow, **then** the count is readable for each connection.
 11. **Given** a stop, **then** every connection thread ends within 2 s.
-12. **Given** the binary with a `log:` connection, **then** it prints each path with its value, unit, source and age,
+12. **Given** the binary with a log connection, **then** it prints each path with its value, unit, source and age,
     marks a stale value as stale and a fresh one that the store does not use as `not used` (SPEC-0063), and exits after the log ends.
 
 ## Design
@@ -86,9 +78,7 @@ eight reports.
 
 Ordered by cost of changing later. If the maintainer does not answer, merging accepts them.
 
-1. **Settings come from the command line.** Alternative: a settings file, which needs a format and probably a
-   dependency. Recommendation: the command line now; saved settings are #211. Cost if wrong: the argument
-   form is replaced.
+1. **Settings are saved documents** (SPEC-0077).
 2. **Each TCP server place is its own connection.** Alternative: one name for all peers, which mixes two
    devices into one source. Cost: a source can move between `-1` and `-2` when a device reconnects.
 3. **A lost connection does not void its values at once.** They go stale by their timeouts (2 to 60 s), and
@@ -97,14 +87,14 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    Recommendation: timeouts. Cost if wrong: a temperature stays up to 60 s after a cable is pulled.
 4. **Only NMEA 0183, only the own vessel.** NMEA 2000 lines need their mapping (#205) and AIS its own store
    entries (#212). Cost if wrong: none; both add to this loop.
-5. **The ceiling on connections is what the arguments name.** No limit is set; each is one thread.
+5. **The ceiling on connections is SPEC-0077's;** each is one thread.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1, 2 | `ingest::receive::tests`, `crates/ingest/fuzz/fuzz_targets/receive.rs` | unit, property, fuzz |
-| 3 | `engine::inputs::settings::tests` | table-driven |
+| 3 | `engine::inputs::documents::tests` | table-driven |
 | 4, 6, 7, 10, 11 | `crates/engine/tests/inputs.rs` | integration, loopback sockets |
 | 5, 8, 9 | `engine::inputs::tests` | unit, manual clock |
 | 12 | `crates/engine/tests/binary.rs` | integration |

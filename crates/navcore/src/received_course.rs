@@ -14,6 +14,7 @@ use std::time::Duration;
 use geodesy::{Angle, Position};
 
 use crate::store::{ChangeReason, Monotonic, SourceId};
+use crate::targets::named;
 
 /// How long a statement counts.
 pub const FRESH_FOR: Duration = Duration::from_secs(5);
@@ -470,6 +471,25 @@ impl CourseWriter {
         if self.entries.len() != before {
             self.published = None;
         }
+    }
+
+    /// Drops the senders whose names start like these (SPEC-0077).
+    pub(crate) fn withdraw(&mut self, prefixes: &[String]) {
+        let before = self.entries.len();
+        self.entries
+            .retain(|entry| !named(&entry.shared.id, prefixes));
+        if self.entries.len() != before {
+            self.published = None;
+        }
+    }
+
+    /// Takes the places of the connections anew, and puts the senders in their order (SPEC-0077).
+    pub(crate) fn rerank(&mut self, rank: impl Fn(&SourceId) -> usize) {
+        for entry in &mut self.entries {
+            entry.rank = rank(&entry.shared.id);
+        }
+        self.entries.sort_by_key(|entry| entry.rank);
+        self.published = None;
     }
 
     /// Drops the sender heard longest ago if there is no place left.

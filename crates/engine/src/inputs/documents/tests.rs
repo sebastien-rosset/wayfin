@@ -273,7 +273,9 @@ fn documents_beyond_the_limit_are_not_applied() {
 fn a_directory_is_read_file_by_file() {
     let directory = std::env::temp_dir().join(format!("documents-{}", std::process::id()));
     let connections = directory.join(DIRECTORY);
-    // Not there: no connections.
+    // No data directory is an error, and a data directory with no folder has no connections.
+    assert!(read_directory(&directory).is_err());
+    std::fs::create_dir_all(&directory).expect("directory");
     assert!(read_directory(&directory).expect("reading").is_empty());
     std::fs::create_dir_all(connections.join("folder.toml")).expect("directory");
     std::fs::write(connections.join("a.toml"), document(UDP)).expect("file");

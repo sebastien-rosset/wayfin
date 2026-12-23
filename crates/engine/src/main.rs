@@ -1,17 +1,25 @@
-//! The headless engine: the connections named on the command line, and their live values printed
-//! (SPEC-0051).
+//! The headless engine: the connections saved in the data directory, and their live values printed
+//! (SPEC-0051, SPEC-0077).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use engine::config::{self, Arguments};
-use engine::inputs::{Inputs, settings};
+use engine::config;
+use engine::inputs::Inputs;
+use engine::inputs::documents::{Files, read_directory};
 use engine::report::{write_received_course, write_targets, write_values_with};
 use transport::State;
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
+
+/// How often the connection documents are read.
+const READ_EVERY: Duration = Duration::from_secs(1);
+
+const USAGE: &str = "usage: engine --data-dir PATH [--set key=value ...]";
 
 fn main() -> ExitCode {
     let arguments: Result<Vec<String>, _> = std::env::args_os()
@@ -20,47 +28,49 @@ fn main() -> ExitCode {
         .collect();
     let arguments = match arguments {
         Ok(arguments) if !arguments.is_empty() => arguments,
-        Ok(_) => {
-            return fail(
-                "usage: engine [--data-dir PATH] [--set key=value] name=kind[+format][+late=seconds]:address ... [xdr:name:type:transducer=path ...]",
-            );
-        }
+        Ok(_) => return fail(USAGE),
         Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
     };
     let Ok(registry) = config::registry() else {
         return fail("the settings of the app are badly defined");
     };
-    let (arguments, saved): (Vec<String>, _) = match config::split(&arguments).and_then(|split| {
-        let settings = config::load(&registry, &split)?;
-        let Arguments { rest, .. } = split;
-        Ok((rest, settings))
-    }) {
-        Ok(found) => found,
+    let split = match config::split(&arguments) {
+        Ok(split) => split,
         Err(error) => return fail(&error),
+    };
+    if let Some(other) = split.rest.first() {
+        return fail(&format!("not an argument: {other}\n{USAGE}"));
+    }
+    let saved = match config::load(&registry, &split) {
+        Ok(saved) => saved,
+        Err(error) => return fail(&error),
+    };
+    let Some(data) = split.data_dir else {
+        return fail(USAGE);
     };
     for problem in &saved.problems {
         say(problem);
     }
-    let connections = match settings::parse(&arguments) {
-        Ok(connections) => connections,
-        Err(error) => return fail(&error.0),
-    };
-    let mut inputs = match Inputs::start(&connections) {
-        Ok(inputs) => inputs,
-        Err(error) => return fail(&error.0),
-    };
+    let mut inputs = Inputs::start(&[]);
     inputs.set_own_mmsi(
         saved
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
-    let mut states: Vec<Option<State>> = vec![None; inputs.names().len()];
-    let mut long_said = vec![false; inputs.names().len()];
+    let mut documents = Documents::new(data);
+    documents.look(&mut inputs);
+    let mut states: BTreeMap<String, Option<State>> = BTreeMap::new();
+    let mut long_said = BTreeSet::new();
     let mut printed = Instant::now();
+    let mut looked = Instant::now();
     while !inputs.is_finished() {
         inputs.run_once();
         report_states(&inputs, &mut states);
         report_long_sentences(&inputs, &mut long_said);
+        if looked.elapsed() >= READ_EVERY {
+            documents.look(&mut inputs);
+            looked = Instant::now();
+        }
         if printed.elapsed() >= PRINT_EVERY {
             // Nobody reads the output any more: there is nothing left to do.
             if print(&inputs).is_err() {
@@ -72,6 +82,41 @@ fn main() -> ExitCode {
     // A closed output at the very end is no failure either.
     let _ = print(&inputs);
     ExitCode::SUCCESS
+}
+
+/// The connection documents of the data directory, and what was last said about them.
+struct Documents {
+    data: PathBuf,
+    files: Files,
+    /// What could not be read or opened the last time, so that it is said once.
+    failed: BTreeSet<String>,
+}
+
+impl Documents {
+    fn new(data: PathBuf) -> Self {
+        Self {
+            data,
+            files: Files::default(),
+            failed: BTreeSet::new(),
+        }
+    }
+
+    /// Reads the directory and makes the connections what it says. A directory that cannot be read
+    /// leaves them as they are.
+    fn look(&mut self, inputs: &mut Inputs) {
+        let failed = match read_directory(&self.data) {
+            Ok(reading) => {
+                let update = self.files.update(reading);
+                update.problems.iter().for_each(|problem| say(problem));
+                inputs.apply(&update.connections)
+            }
+            Err(error) => vec![format!("{}: {error}", self.data.display())],
+        };
+        for new in failed.iter().filter(|f| !self.failed.contains(*f)) {
+            say(new);
+        }
+        self.failed = failed.into_iter().collect();
+    }
 }
 
 /// The values, the received course and the AIS targets as they are now.
@@ -95,24 +140,27 @@ fn say(text: &str) {
 }
 
 /// Says on the error output when a connection goes down and why.
-fn report_states(inputs: &Inputs, states: &mut [Option<State>]) {
+fn report_states(inputs: &Inputs, states: &mut BTreeMap<String, Option<State>>) {
     let statuses = inputs.pipeline().statuses();
-    for ((name, status), last) in inputs.names().iter().zip(statuses).zip(states) {
-        if status.state != *last {
+    for (id, name) in inputs.connections() {
+        let Some(status) = statuses.get(usize::from(id)) else {
+            continue;
+        };
+        if states.get(&name).copied().flatten() != status.state {
             if let Some(State::Disconnected(reason)) = status.state {
                 say(&format!("{name}: disconnected: {reason:?}"));
             }
-            *last = status.state;
+            states.insert(name, status.state);
         }
     }
 }
 
 /// Says once for each connection that its sender breaks the standard's length (SPEC-0029).
-fn report_long_sentences(inputs: &Inputs, said: &mut [bool]) {
-    for (index, (name, said)) in inputs.names().iter().zip(said).enumerate() {
-        if !*said && inputs.over_standard(index) > 0 {
+fn report_long_sentences(inputs: &Inputs, said: &mut BTreeSet<String>) {
+    for (id, name) in inputs.connections() {
+        if inputs.over_standard(usize::from(id)) > 0 && !said.contains(&name) {
             say(&format!("{name}: sends sentences longer than the standard"));
-            *said = true;
+            said.insert(name);
         }
     }
 }
