@@ -156,7 +156,7 @@ addressed or broadcast, and whether it is a type 25 or 26. `Application` has one
 variant for each message. The messages of types 6, 8, 25 and 26 get a method `content()` that calls it; their fields do not change. Reading is only
 done when asked, because most users of a message want nothing of it.
 
-The work is four pull requests, one for each group, A to D. The first brings the shared rules. The last one closes #230.
+The groups are written in the order A to D. The first brings the shared rules.
 
 ## Budgets
 
@@ -169,7 +169,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 1. **All of the layouts, also the ones no yacht will meet.** #230 asks for each to be decoded or explained. Group A and B are what a crew sees; C and D are mostly for
    ships and rivers. Alternative: only A and B, and list the rest as not useful. Trade-off: C and D are about half of the work and of the code to keep. My
    recommendation is all four, in this order, because inland messages are the most common in the recordings; you can stop after B by saying so here. Cost if
-   wrong: about two pull requests of table-driven code that few use.
+   wrong: about half of the table-driven code that few use.
 2. **A message that breaks a rule stays as sent, as a whole.** Alternative: give the fields that are in range. Then a message that is something else shows a made-up
    wind. Recommendation: all or nothing. Cost if wrong: a message from a careless sender is not shown.
 3. **Water levels and warning values of the inland messages stay as sent, without a sign** (200/24, 200/23). Alternative: the reference's reading, which is probably right, because a

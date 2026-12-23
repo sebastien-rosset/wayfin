@@ -2,7 +2,7 @@
 
 - **Charter job:** Navigate, Monitor
 - **Owner:** product owner
-- **Decision records:** ADR-0013 (needs a change first, Decision 1), ADR-0014
+- **Decision records:** ADR-0013 (Records), ADR-0014
 
 ## User story
 
@@ -108,8 +108,7 @@ figures.
 Ordered by cost of changing later. If the maintainer does not answer, merging accepts them.
 
 1. **One record, not a path for each field.** The store chooses the best source for each path alone, so the name, distance and error could come from
-   different legs. It also has no text values. Alternative: rows as in SPEC-0068. **ADR-0013 needs a line that says so**, in its own pull request
-   before the implementation: the same line that SPEC-0066 asks for AIS targets. A course has no quality field, because what is not live does not count
+   different legs. It also has no text values. Alternative: rows as in SPEC-0068. ADR-0013 (Records) says so for this and for AIS targets. A course has no quality field, because what is not live does not count
    at all. Cost if wrong: readers change.
 2. **It is never the engine's course.** Alternative: follow the plotter when the app has no route. Then a device could change what the autopilot is told.
    Taking it over with a button can be added later. Cost if wrong: none.
