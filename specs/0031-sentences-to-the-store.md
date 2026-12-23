@@ -322,7 +322,7 @@ Ordered by cost of changing later.
    position is not used and the store takes the one of RMC, GNS or GLL. Recommendation: strict, the same as
    an undefined mode letter. Cost if wrong: one number added to one function. **What this does not do:** each
    sentence is judged alone, so a simulator that marks its GGA as simulated and also sends an RMC or a GLL with
-   no mode field (before NMEA 2.3) still gets its position selected from those. Tracked in #174.
+   no mode field (before NMEA 2.3) still gets its position selected from those. SPEC-0073 withholds them.
 9. **Priorities are patterns, not names** (added while implementing). The store never selects a source that is
    not in a path's list (SPEC-0006, criterion 12; the first version of this spec said it is kept as the
    lowest), and `store_config` cannot list `GPRMC`, `GNRMC`, `IIRMC` and so on, because the talker is known only when
