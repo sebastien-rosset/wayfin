@@ -11,7 +11,7 @@ use engine::config;
 use engine::inputs::Inputs;
 use engine::inputs::documents::{Files, read_directory};
 use engine::report::{write_received_course, write_targets, write_values_with};
-use transport::State;
+use transport::{ConnectionId, State};
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
@@ -59,7 +59,8 @@ fn main() -> ExitCode {
     );
     let mut documents = Documents::new(data);
     documents.look(&mut inputs);
-    let mut states: BTreeMap<String, Option<State>> = BTreeMap::new();
+    // By id and name: a connection that is opened anew has another id, and is spoken of afresh.
+    let mut states: BTreeMap<(ConnectionId, String), Option<State>> = BTreeMap::new();
     let mut long_said = BTreeSet::new();
     let mut printed = Instant::now();
     let mut looked = Instant::now();
@@ -140,27 +141,34 @@ fn say(text: &str) {
 }
 
 /// Says on the error output when a connection goes down and why.
-fn report_states(inputs: &Inputs, states: &mut BTreeMap<String, Option<State>>) {
+fn report_states(inputs: &Inputs, states: &mut BTreeMap<(ConnectionId, String), Option<State>>) {
     let statuses = inputs.pipeline().statuses();
-    for (id, name) in inputs.connections() {
-        let Some(status) = statuses.get(usize::from(id)) else {
+    let open = inputs.connections();
+    states.retain(|key, _| open.contains(key));
+    for key in open {
+        let Some(status) = statuses.get(usize::from(key.0)) else {
             continue;
         };
-        if states.get(&name).copied().flatten() != status.state {
+        if states.get(&key).copied().flatten() != status.state {
             if let Some(State::Disconnected(reason)) = status.state {
-                say(&format!("{name}: disconnected: {reason:?}"));
+                say(&format!("{}: disconnected: {reason:?}", key.1));
             }
-            states.insert(name, status.state);
+            states.insert(key, status.state);
         }
     }
 }
 
 /// Says once for each connection that its sender breaks the standard's length (SPEC-0029).
-fn report_long_sentences(inputs: &Inputs, said: &mut BTreeSet<String>) {
-    for (id, name) in inputs.connections() {
-        if inputs.over_standard(usize::from(id)) > 0 && !said.contains(&name) {
-            say(&format!("{name}: sends sentences longer than the standard"));
-            said.insert(name);
+fn report_long_sentences(inputs: &Inputs, said: &mut BTreeSet<(ConnectionId, String)>) {
+    let open = inputs.connections();
+    said.retain(|key| open.contains(key));
+    for key in open {
+        if inputs.over_standard(usize::from(key.0)) > 0 && !said.contains(&key) {
+            say(&format!(
+                "{}: sends sentences longer than the standard",
+                key.1
+            ));
+            said.insert(key);
         }
     }
 }
