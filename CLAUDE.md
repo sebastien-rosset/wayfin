@@ -61,7 +61,7 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
   through `engine-api`. Only `chart-compiler` may use GDAL. Core crates stay free of UI, windowing,
   GPU and browser code (ADR-0014).
 - **Safety:** parsers never panic on input; no `unwrap` outside tests; no stale value shown as live;
-  navigation aids are never decluttered; nothing reaches the autopilot or alarms from AI code.
+  navigation aids are never decluttered; nothing from AI code reaches the autopilot or alarms except through an operation that the user's policy grants (ADR-0003).
 - **Fuzzing is normal development, not a separate step.** Code that parses or decodes external input
   (sentences, charts, files, network data) gets a fuzz target in the same pull request, and so does
   any crate where fuzzing would find bugs the tests cannot. Put it in `crates/<crate>/fuzz` (ADR-0023).
@@ -94,7 +94,7 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
   rule in this file you may propose to change the same way; `CHARTER.md` is protected, so a charter
   change needs the maintainer. Open a `deferred` issue for the case so the pattern is visible. This
   is about being too strict, not about convenience: the safety rules (parsers never panic, no stale
-  value shown as live, nothing from AI code reaches the autopilot or alarms) are not bent to make a
+  value shown as live, nothing from AI code reaches the autopilot or alarms except through an operation that the user's policy grants (ADR-0003)) are not bent to make a
   test or a deadline pass; a case that seems to need it goes to the maintainer first.
 - **Small changes:** one spec item per pull request. Do not refactor unrelated code.
 - **Deferred work is an issue.** Anything a spec, design or implementation postpones, or finds and does not

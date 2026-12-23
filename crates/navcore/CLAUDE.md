@@ -7,5 +7,5 @@ Live data store, navigation state, alert manager.
   No reader can delay the writer or another reader by more than a pointer copy, and no lock guard is
   visible outside the wrapper.
 - Source failover raises a caution. Stale values are flagged, never shown as live.
-- Alerts follow the alarm / warning / caution model with acknowledge and escalation. AI code never
-  acknowledges, silences or changes alerts.
+- Alerts follow the alarm / warning / caution model with acknowledge and escalation. AI code
+  acknowledges, silences or changes alerts only under the user's policy (ADR-0003).

@@ -1,6 +1,6 @@
 # ADR-0021: Named routing profiles
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20; AI clients under the user's policy 2026-12-23 (ADR-0003)
 - **Decider:** product owner
 - **Amends:** ADR-0017, ADR-0018, ADR-0020. Replaces the "baseline sets" of
   ADR-0017 and ADR-0020.
@@ -74,8 +74,9 @@ A routing profile is a named, user-owned set of routing settings, each with a de
   such wherever it is shown or in use.
 - **Conditions only add safety.** Within a profile, the effective value of a setting is the safest
   among the profile's own value and the condition overrides that are active and list it.
-- **Only the user** creates, edits, selects or activates profiles. AI models and plugins may
-  propose a profile or a change, shown to the user to accept; they never apply one. Plugins may
+- **The user** creates, edits, selects or activates profiles, or a client the user's policy grants
+  it (ADR-0003), an AI one included. Without that grant a model proposes a profile or a change, shown
+  to the user to accept. Plugins propose and never apply one. Plugins may
   ship templates, which the user must save as a profile before use. Values from AI, plugin or CEL
   sources in a routing problem only tighten (ADR-0020).
 - Alarm settings (CPA, TCPA, guard zones, anchor watch, alarm delays) are not part of routing
