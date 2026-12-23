@@ -67,6 +67,13 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 | 130314 | pressure, source atmospheric | `environment.outside.pressure` | 60 s | 1 |
 | 130311 | atmospheric pressure | `environment.outside.pressure` | 60 s | 2 |
 | 130310 | atmospheric pressure | `environment.outside.pressure` | 60 s | 3 |
+| 128267 | depth plus a positive offset | `environment.depth.belowSurface` | 5 s | 1 |
+| 128267 | depth plus a negative offset | `environment.depth.belowKeel` | 5 s | 1 |
+| 128267 | positive offset | `environment.depth.surfaceToTransducer` | 5 s | 1 |
+| 128267 | negative offset, without its sign | `environment.depth.transducerToKeel` | 5 s | 1 |
+| 128259 | speed over ground | `navigation.speedOverGround` | 5 s | 2 |
+| 130306 | angle, true (boat referenced) | `environment.wind.angleTrueGround` | 2 s | 1 |
+| 130306 | speed, true (boat referenced) | `environment.wind.speedOverGround` | 2 s | 1 |
 
 ### Rules
 
@@ -79,6 +86,10 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 - 129025 and 129026 carry no quality. After a 129029 from the same address said its fix is not live, their
   values are `NoValidData` for 10 s, or until a 129029 from that address says it is live.
 - 127245 fills the rudder angle for rudder instance 0 only.
+- The offset of 128267 is treated as that of a DPT (SPEC-0068): zero or none gives only the depth below the
+  transducer; an offset without a depth still gives its own row; a depth below the keel may be negative.
+- "True (boat referenced)" wind is read as wind relative to the ground, with its angle from the bow, since
+  "True (water referenced)" is a separate code. It never shares a path with wind over the water.
 - Time is the receive time. Source ids follow SPEC-0006's priority patterns, so a connection name that
   starts another one is not mistaken for it.
 
@@ -90,6 +101,8 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 4. A not-live fix voids the same device's 129025 and 129026, for 10 s, and no other device's.
 5. An NMEA 2000 position takes over from a silent NMEA 0183 one, and gives it back (store test).
 6. No payload panics; no value is infinite or NaN.
+8. A 128267 offset gives the depth rows above, 128259 the ground speed after 129026's, and boat-referenced
+   true wind the ground paths.
 
 Following (SPEC-0063): the sources of one address on one connection are one device
 (`Config::with_addressed_devices`), so the figures of a fix follow the position whichever of the device's
@@ -102,8 +115,6 @@ PGNs gave it.
 
 - Reading NMEA 2000 connections in the engine: #242. Until then these values do not reach the app.
 - AIS targets (#212).
-- `belowKeel` and `belowSurface` from the 128267 offset, `speedOverGround` from 128259, true wind relative to
-  the ground: #243.
 - Identifying a device by its NAME instead of its address, which can change: #244.
 - Cross-track error (#184), route data (129284, 129285), engines, tanks and batteries.
 
