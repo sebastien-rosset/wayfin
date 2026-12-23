@@ -105,8 +105,8 @@ list that became wrong).
 
 ## Out of scope
 
-- The transceiver information and the communication state: #193.
-- The binary, safety, SAR and long-range AIS PGNs: #197.
+- The transceiver information, the communication state and the safety, SAR and long-range AIS PGNs:
+  SPEC-0080. The binary AIS PGNs: #291.
 - Joining the two parts of message 24, names of the ship types: #121, #161.
 
 ## Sources

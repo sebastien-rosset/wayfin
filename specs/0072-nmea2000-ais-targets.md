@@ -65,9 +65,8 @@ None of `goals/budgets.toml` changes: the store is told the same things as for N
 
 ## Out of scope
 
-- AIS PGNs with no typed decoder (search-and-rescue aircraft, safety broadcasts, long range): #197.
-- Communication state: #193.
-- Names of the position fixing devices 9 and above: #258.
+- Nothing: the other AIS messages, the communication state and the names of the position fixing devices are
+  SPEC-0080.
 
 ## Sources
 

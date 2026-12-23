@@ -8,6 +8,7 @@ use geodesy::{Angle, Position};
 use crate::nmea0183::ais::{Epfd, Mmsi, TimeStamp};
 
 use super::ais::common;
+use super::ais::{AisTransceiver, transceiver};
 use super::gnss::lookup;
 use super::satellites::text;
 use super::steering::yes_no;
@@ -61,6 +62,8 @@ pub struct AisClassBExtended {
     pub dte_available: Option<bool>,
     /// Mode: true when assigned, false when autonomous.
     pub assigned: Option<bool>,
+    /// How the message came.
+    pub transceiver: Option<AisTransceiver>,
 }
 
 /// PGN 129041: an aid-to-navigation report.
@@ -102,6 +105,8 @@ pub struct AisAtonReport {
     pub status: Option<u8>,
     /// The aid's name.
     pub name: Option<String>,
+    /// How the message came.
+    pub transceiver: Option<AisTransceiver>,
 }
 
 /// A distance in metres: not negative.
@@ -109,21 +114,10 @@ pub(super) fn distance(d: &Decoded<'_>, id: &str) -> Option<f64> {
     number(d, id).filter(|m| *m >= 0.0)
 }
 
-/// The position fixing device of a code of the database (`POSITION_FIX_DEVICE`); the codes it does not name
-/// have none (Decision 2).
+/// The position fixing device of a code: the same as in NMEA 0183 (SPEC-0080 criterion 4). The codes
+/// 14 and 15 do not get here: the database keeps them for "no value" (Decision 1).
 pub(super) fn epfd(code: u64) -> Option<Epfd> {
-    Some(match code {
-        0 => Epfd::Undefined,
-        1 => Epfd::Gps,
-        2 => Epfd::Glonass,
-        3 => Epfd::CombinedGpsGlonass,
-        4 => Epfd::LoranC,
-        5 => Epfd::Chayka,
-        6 => Epfd::IntegratedNavigation,
-        7 => Epfd::Surveyed,
-        8 => Epfd::Galileo,
-        _ => return None,
-    })
+    u8::try_from(code).ok().map(Epfd::from_code)
 }
 
 pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
@@ -151,6 +145,7 @@ pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
         // The database's table is "Available" (0) and "Not available" (1).
         dte_available: yes_no(d, "dte").map(|not_available| !not_available),
         assigned: yes_no(d, "aisMode"),
+        transceiver: transceiver(d),
     }
 }
 
@@ -186,6 +181,7 @@ pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
             None => None,
         },
         name: text(d, "atonName"),
+        transceiver: transceiver(d),
     }
 }
 

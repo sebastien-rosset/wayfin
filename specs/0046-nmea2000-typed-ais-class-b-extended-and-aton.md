@@ -70,6 +70,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 2. **A position-fixing code that the database does not name (9 to 15) is `None`**, as for the navigation status in
    SPEC-0045. The 0183 enum has `Reserved(n)` and `InternalGnss`. Alternative: map them. Trade-off: the database
    has no name for them; a value no table knows is not shown as a type. Cost if wrong: two variants.
+   SPEC-0080 changes this for the codes 9 to 13.
 3. **The off-position flag is `None` unless the time stamp is a second.** Alternative: always give the flag.
    Trade-off: the flag of a report that says "no time stamp" is meaningless and a floating buoy would be shown as
    adrift. Cost if wrong: a field's rule.
@@ -116,7 +117,7 @@ cut the payload one byte too early for the status byte (it starts at bit 192, by
 
 ## Out of scope
 
-- The transceiver information: #193.
+- The transceiver information: SPEC-0080.
 - The other AIS PGNs and the rest of #81: later specs, listed there.
 - Names of the ship types and of the aid types: #161. Mapping into the target store: #121.
 

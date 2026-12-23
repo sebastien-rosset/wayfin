@@ -6,13 +6,14 @@
 use crate::nmea0183::ais::{Epfd, Mmsi};
 use geodesy::Position;
 
+use super::ais::{AisTransceiver, communication_state, transceiver};
 use super::ais_extra::{AisDimensions, byte_code, distance, epfd};
 use super::gnss::{UtcStamp, byte, lookup, utc_of};
 use super::satellites::text;
 use super::steering::yes_no;
 use super::{Decoded, code, number, position_in_range};
 
-/// The first three fields of every AIS message (Decision 1).
+/// What every AIS message says about itself (Decision 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AisHeader {
     /// The AIS message type as sent.
@@ -21,6 +22,8 @@ pub struct AisHeader {
     pub repeat: Option<u8>,
     /// Who sent it.
     pub mmsi: Option<Mmsi>,
+    /// How the message came.
+    pub transceiver: Option<AisTransceiver>,
 }
 
 /// PGN 129793: a base station's UTC and date report.
@@ -40,6 +43,8 @@ pub struct AisUtcReport {
     pub epfd: Option<Epfd>,
     /// The sequence number as sent.
     pub sequence_id: Option<u8>,
+    /// The 19 bits of the communication state, as sent.
+    pub communication_state: Option<u32>,
 }
 
 /// PGN 129794: static and voyage related data of a class A ship.
@@ -105,16 +110,18 @@ pub struct AisClassBStaticB {
     pub sequence_id: Option<u8>,
 }
 
-fn header(d: &Decoded<'_>) -> AisHeader {
+/// The header, whose MMSI is in the field named.
+pub(super) fn header(d: &Decoded<'_>, sender: &str) -> AisHeader {
     AisHeader {
         message_type: byte_code(d, "messageId"),
         repeat: byte_code(d, "repeatIndicator"),
-        mmsi: mmsi(d, "userId"),
+        mmsi: mmsi(d, sender),
+        transceiver: transceiver(d),
     }
 }
 
 /// An MMSI as sent; `None` when the field is unknown.
-fn mmsi(d: &Decoded<'_>, id: &str) -> Option<Mmsi> {
+pub(super) fn mmsi(d: &Decoded<'_>, id: &str) -> Option<Mmsi> {
     code(d, id).and_then(|c| u32::try_from(c).ok()).map(Mmsi)
 }
 
@@ -133,19 +140,20 @@ pub(super) fn utc_report(d: &Decoded<'_>) -> AisUtcReport {
         _ => None,
     };
     AisUtcReport {
-        header: header(d),
+        header: header(d, "userId"),
         position,
         high_accuracy: yes_no(d, "positionAccuracy"),
         raim: yes_no(d, "raim"),
         time: utc_of(d, "positionDate", "positionTime"),
         epfd: lookup(d, "gnssType", epfd),
         sequence_id: byte(d, "sequenceId"),
+        communication_state: communication_state(d),
     }
 }
 
 pub(super) fn class_a_static(d: &Decoded<'_>) -> AisClassAStatic {
     AisClassAStatic {
-        header: header(d),
+        header: header(d, "userId"),
         imo_number: number(d, "imoNumber").and_then(|n| u32::try_from(n as u64).ok()),
         call_sign: text(d, "callsign"),
         name: text(d, "name"),
@@ -166,7 +174,7 @@ pub(super) fn class_a_static(d: &Decoded<'_>) -> AisClassAStatic {
 
 pub(super) fn class_b_static_a(d: &Decoded<'_>) -> AisClassBStaticA {
     AisClassBStaticA {
-        header: header(d),
+        header: header(d, "userId"),
         name: text(d, "name"),
         sequence_id: byte(d, "sequenceId"),
     }
@@ -174,7 +182,7 @@ pub(super) fn class_b_static_a(d: &Decoded<'_>) -> AisClassBStaticA {
 
 pub(super) fn class_b_static_b(d: &Decoded<'_>) -> AisClassBStaticB {
     AisClassBStaticB {
-        header: header(d),
+        header: header(d, "userId"),
         ship_type: byte_code(d, "typeOfShip"),
         vendor_id: text(d, "vendorId"),
         call_sign: text(d, "callsign"),
