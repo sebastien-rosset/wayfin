@@ -1,7 +1,7 @@
 # ADR-0013: Internal data model
 
 - **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values;
-  records added 2026-12-23
+  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003)
 
 ## Decision
 
@@ -42,10 +42,11 @@ autopilot, so they follow these rules:
 1. **Only two kinds of value** may be output: values computed by engine code from sensor data,
    routes and the performance model, and measured values relayed from an input (rule 6). Values
    produced by AI models, language models or plugins are never output, and neither is anything
-   derived from them.
+   derived from them. A route or a setting that a client made active under the user's policy
+   (ADR-0003) is not such a value: what engine code computes from it may be output.
 2. **Autopilot-relevant outputs** (heading, wind, cross-track error, bearing and distance to
    waypoint, the active leg: APB, RMB and their NMEA 2000 equivalents) are off by default, need
-   explicit user enablement per output, and share the autopilot output watchdog.
+   explicit enablement per output, by the user or a client the policy grants it (ADR-0003), and share the autopilot output watchdog.
 3. **Own identity.** Outputs use the engine's own source address and device identity, never one
    that impersonates a sensor.
 4. **Stale inputs stop outputs.** When an input to an output goes stale, the output stops; the

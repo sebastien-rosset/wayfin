@@ -89,7 +89,7 @@ A single Rust engine holds every piece of navigation logic; the screens on top h
 
 The chart engine is highlighted because portrayal fidelity is the main technical risk. Inputs enter only through sandboxed or separate-process paths, so a bad chart, sentence or plugin cannot crash the chart display.
 
-**Process model.** By default the engine and a native head share one process, with the API as an in-memory boundary. The same API is exposed over the network for web heads and multi-screen boats, so being remote is a deployment choice, not a separate code path.
+**Process model.** The engine is a library with one public API, and needs no screen (ADR-0003). By default it and a native head share one process, with the API as an in-memory boundary. The same API is exposed over the network for web heads, multi-screen boats and tools, so being remote is a deployment choice, not a separate code path. The command-line tool and the MCP server are clients of it like any screen.
 
 **Concurrency.** Async I/O tasks feed the live data store; the store publishes immutable snapshots at up to 20 Hz. The renderer and UI read the latest snapshot through a wrapper whose lock is held for one pointer copy (ADR-0027; `arc-swap` if its benchmark ever requires it), and a dedicated render thread draws only when the snapshot, the view or an animation changes.
 
@@ -362,7 +362,7 @@ WASM plugins are held to the same budgets through fuel and memory limits.
 
 ## ML and AI features
 
-AI proposes, and the deterministic engine decides. Models help plan, adjust and learn, but every route they suggest passes the same chart check, and no model sits in the alarm or autopilot path.
+AI proposes, and the deterministic engine decides. Models help plan, adjust and learn, but every route they suggest passes the same chart check, and no model sits in the alarm or autopilot path unless the user’s policy puts it there (ADR-0003).
 
 ### Plan
 
@@ -397,7 +397,7 @@ AI proposes, and the deterministic engine decides. Models help plan, adjust and 
 ### Guardrails
 
 - Every AI-proposed route goes through the vector route check and is labelled as a proposal until accepted.
-- Models never acknowledge, silence or change alarms, and never write to the autopilot.
+- By default a model cannot acknowledge, silence or change alarms, or reach the autopilot; only the user’s policy grants it (ADR-0003).
 - Every suggestion shows its inputs and confidence.
 - Learning stays on the boat. Any sharing is opt-in and anonymised.
 - Each model has an evaluation set in CI, built from archived voyages, forecasts and AIS data.
