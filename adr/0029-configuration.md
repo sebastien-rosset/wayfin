@@ -50,9 +50,9 @@ entirely or not at all; readers then get a new immutable snapshot with a revisio
 plugins never change a safety setting (ADR-0017).
 
 **Saved as TOML files** in one data directory, one per section and one per document, each with a
-schema version, written so that a crash leaves the old file or the new one. Newer versions migrate
-older files. Keys the running version does not know are kept. A file or value that cannot be read is
-reported to the crew; the last good value is used where there is one, and a safety setting never
+schema version, written so that a crash leaves the old file or the new one. From pre-release
+(ADR-0030), newer versions migrate older files and keys the running version does not know are kept. A
+file or value that cannot be read, or a key that is not known, is reported to the crew; the last good value is used where there is one, and a safety setting never
 silently becomes a less safe one. Secrets are kept apart from files meant to be shared.
 
 The registry, layering and validation are a core crate (ADR-0014); files are read and written by the
@@ -63,8 +63,8 @@ engine. `serde` and `toml` may be added for it.
 - A new parameter needs a definition and nothing else to be saved, checked, documented and editable.
 - Features stop adding command-line options of their own. The engine's arguments are the data
   directory and `--set`; connections become documents (#211).
-- CI checks that keys are unique, every definition has a description and a valid default, and that a
-  removed or renamed key has a migration.
+- CI checks that keys are unique and that every definition has a description and a valid default. From
+  pre-release (ADR-0030), also that a removed or renamed key has a migration.
 - The first work item is a spec with the registry, the files, `vessel.mmsi` and the connections, before
   more parameters exist.
 - Not decided here: syncing between devices, settings screens, import from OpenCPN, access control.
