@@ -166,6 +166,12 @@ impl Mapper {
         }
     }
 
+    /// The source of a message that stands for its device as a whole.
+    pub(crate) fn source(&self, message: &Message) -> SourceId {
+        let prefix = source_prefix(&self.origin);
+        SourceId::new(&format!("{prefix}{}:{}", message.source, message.pgn))
+    }
+
     /// What the store is told for one message received at `at`: one entry for each row of its PGN whose
     /// field is present.
     pub fn entries(&mut self, message: &Message, at: Monotonic) -> Vec<Entry> {

@@ -156,8 +156,8 @@ fn class_b_positions_fill_the_motion_with_their_interval() {
     let report = p.report();
     assert_eq!(report.kind, Some(KindReport::Is(Kind::ClassB)));
     assert_eq!(report.motion.unwrap().motion.fresh_for.as_secs(), 90);
-    // 8 m/s is above 14 knots: an unknown unit type counts as self-organising.
-    p.set("sog", 8.0);
+    // 8 m/s is above 14 knots. The unit type is one bit, 0 for self-organising.
+    p.set("sog", 8.0).raw("unitType", 0);
     assert_eq!(p.report().motion.unwrap().motion.fresh_for.as_secs(), 60);
     p.raw("unitType", 1);
     assert_eq!(p.report().motion.unwrap().motion.fresh_for.as_secs(), 90);
