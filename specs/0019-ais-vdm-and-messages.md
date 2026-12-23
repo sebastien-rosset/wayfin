@@ -170,7 +170,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    `None`, and so is heading 400: real transponders send it, and an error would lose the position
    with it (#225). Alternative: clamp or treat any too-large value as not available.
    Trade-off: a corrupt message that passes the checksum is rare; showing it as "not available" hides
-   the fault, an error counts it. Recommendation: error. Cost if wrong: counters of rejected messages
+   the fault, an error counts it. Recommendation: error, for every field but the heading. A heading
+   above 359 is what some transponders send all the time, so there it is not a sign of corruption. Cost if wrong: counters of rejected messages
    rise on poor receivers; relaxing is one match arm.
 5. **Dimensions and the draught are kept as sent.** Zero ("not available" in the standard I have not
    read) and the "or larger" values (511, 63) are not interpreted, because the public reference gives

@@ -8907,9 +8907,14 @@ fn rmc_zero_variation_with_the_direction_left_out() {
     assert_eq!(rmc_data(&live).magnetic_variation, None);
     assert_eq!(rmc_data(&live).mode, Some(PositionMode::Autonomous));
     // The letter is the mode, so a mode that is not live still voids the sentence.
-    for mode in ["N", "E", "S", "M"] {
+    for mode in ["N", "S", "M"] {
         assert_eq!(cut("A", mode).status, Validity::Void, "{mode}");
     }
+    // `E` is the direction: an ordinary RMC of eleven fields, live, with a variation of zero.
+    let east = cut("A", "E");
+    assert!(rmc_data(&east).position.is_some());
+    assert_eq!(rmc_data(&east).mode, None);
+    assert!(rmc_data(&east).magnetic_variation.is_some());
     // Only a zero: any other value with a wrong direction stays an error.
     assert_eq!(
         parse_body("GPRMC,212614,A,4839.9488,N,00214.8863,E,0.56,344.41,181207,3.0,A"),
