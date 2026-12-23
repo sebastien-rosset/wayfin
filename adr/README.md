@@ -37,6 +37,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0026](0026-nmea-definition-sources.md) | Where NMEA 0183 and NMEA 2000 definitions come from |
 | [0027](0027-snapshot-cell.md) | How readers get the store's snapshot: a bounded-hold lock, not "no locks" |
 | [0028](0028-serial-and-sockets.md) | Serial ports and sockets: the `serialport` crate, standard threads, a `transport` crate |
+| [0029](0029-configuration.md) | One configuration system: typed settings and named documents |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
