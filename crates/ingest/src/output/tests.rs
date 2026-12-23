@@ -491,10 +491,10 @@ fn enabling_again_starts_the_watchdog_and_the_stop_afresh() {
 // --- criteria 20 and 21: the policy -------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn the_engine_does_not_speak_as_a_sensor_or_an_autopilot() {
+fn the_engine_speaks_only_as_a_plotter() {
     for talker in [
         "GP", "GL", "GA", "GB", "GI", "GN", "GQ", "BD", "QZ", "HC", "HE", "GY", "SD", "SN", "WI",
-        "AP",
+        "AP", "SI", "YX", "VW", "RA", "AI", "XX",
     ] {
         let policy = OutputPolicy {
             talker: Talker::new(talker).unwrap(),
@@ -502,11 +502,11 @@ fn the_engine_does_not_speak_as_a_sensor_or_an_autopilot() {
         };
         assert_eq!(
             OutputGuard::new(policy).err(),
-            Some(PolicyError::SensorTalker(Talker::new(talker).unwrap())),
+            Some(PolicyError::NotOwnTalker(Talker::new(talker).unwrap())),
             "{talker}"
         );
     }
-    for talker in ["EC", "II", "IN", "XX"] {
+    for talker in ["EC", "II", "IN"] {
         let policy = OutputPolicy {
             talker: Talker::new(talker).unwrap(),
             ..OutputPolicy::default()

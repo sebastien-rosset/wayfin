@@ -143,6 +143,19 @@ fn a_prefix_of_zero_allows_everything_of_its_family_and_a_full_prefix_one_addres
 }
 
 #[test]
+fn an_ipv4_mapped_entry_is_the_ipv4_one() {
+    for (entry, yes, no) in [
+        ("::ffff:10.0.0.7", "10.0.0.7", "10.0.0.8"),
+        ("::ffff:192.168.1.0/120", "192.168.1.40", "192.168.2.1"),
+        ("::ffff:0.0.0.0/96", "1.2.3.4", "::1"),
+    ] {
+        let allow = list(entry);
+        assert!(allow.allows(ip(yes)) && !allow.allows(ip(no)), "{entry}");
+        assert!(!allow.has_ipv6(), "{entry}");
+    }
+}
+
+#[test]
 fn an_empty_allowlist_allows_nobody() {
     let none = parse_allowlist("").unwrap();
     assert!(!none.allows(ip("127.0.0.1")) && !none.allows(ip("::1")));
@@ -443,4 +456,90 @@ fn refused_connections_do_not_delay_an_allowed_one() {
     assert!(server.stats().refused_not_allowed >= 200);
     drop(handles);
     server.stop();
+}
+
+// --- Criterion 14: IPv6 ---------------------------------------------------------------------------
+
+/// Whether this machine has an IPv6 loopback. Some containers have none; CI must have one, so that
+/// the test cannot be skipped there without anyone noticing.
+fn has_ipv6() -> bool {
+    let has = TcpListener::bind("[::1]:0").is_ok();
+    assert!(has || std::env::var_os("CI").is_none(), "CI has no IPv6");
+    has
+}
+
+#[test]
+fn an_allowlist_says_whether_it_has_ipv6() {
+    assert!(list("10.0.0.7, fd00::/8").has_ipv6());
+    assert!(!list("10.0.0.7, 192.168.1.0/24").has_ipv6());
+    assert!(!list("").has_ipv6());
+}
+
+#[test]
+fn every_interface_takes_peers_of_both_families() {
+    if !has_ipv6() {
+        return;
+    }
+    let config = |port, allow| ServerConfig {
+        address: Some(ip("::")),
+        ..ServerConfig::new(port, list(allow))
+    };
+    let server = TcpServer::bind(config(0, "::1, 127.0.0.1")).unwrap();
+    let (_handles, rx) = run(&server);
+    let port = server.local_addr().port();
+    let mut v6 = TcpStream::connect(("::1", port)).unwrap();
+    let mut v4 = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    for (peer, number) in [(&mut v6, 1), (&mut v4, 2)] {
+        peer.write_all(format!("{}\r\n", sentence(number)).as_bytes())
+            .unwrap();
+    }
+    let events = collect_until(&rx, |e| count_lines(e) >= 2);
+    let mut got = lines(&events);
+    got.sort();
+    let mut expected = vec![sentence(1).into_bytes(), sentence(2).into_bytes()];
+    expected.sort();
+    assert_eq!(got, expected);
+    // The port is taken on both families.
+    assert!(matches!(
+        TcpServer::bind(config(port, "::1")),
+        Err(ServerError::Bind(_))
+    ));
+}
+
+#[test]
+fn a_peer_of_the_family_that_is_not_listed_is_refused() {
+    if !has_ipv6() {
+        return;
+    }
+    let server = TcpServer::bind(ServerConfig {
+        address: Some(ip("::")),
+        ..ServerConfig::new(0, list("::1"))
+    })
+    .unwrap();
+    let mut v4 = TcpStream::connect(("127.0.0.1", server.local_addr().port())).unwrap();
+    assert!(is_closed_by_server(&mut v4));
+    wait_for("the refusal", || server.stats().refused_not_allowed == 1);
+}
+
+#[test]
+fn a_port_in_use_on_ipv4_is_an_error_for_every_interface_too() {
+    let taken = TcpListener::bind("0.0.0.0:0").unwrap();
+    let result = TcpServer::bind(ServerConfig {
+        address: Some(ip("::")),
+        ..ServerConfig::new(taken.local_addr().unwrap().port(), list("::1"))
+    });
+    assert!(matches!(result, Err(ServerError::Bind(_))));
+}
+
+/// What a system does whose `::` is IPv6 only: two sockets, one server.
+#[test]
+fn a_server_with_two_sockets_takes_peers_from_both() {
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addresses = [first.local_addr().unwrap(), second.local_addr().unwrap()];
+    let server =
+        TcpServer::serve(first, Some(second), ServerConfig::new(0, list("127.0.0.1"))).unwrap();
+    assert_eq!(server.local_addr(), addresses[0]);
+    let _peers = addresses.map(|address| TcpStream::connect(address).unwrap());
+    wait_for("both peers", || server.stats().accepted == 2);
 }

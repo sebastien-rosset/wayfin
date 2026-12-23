@@ -2,7 +2,7 @@
 
 use std::io;
 
-use serialport::{DataBits, FlowControl, Parity, StopBits};
+use serialport::{ClearBuffer, DataBits, FlowControl, Parity, StopBits};
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
@@ -37,7 +37,11 @@ impl Endpoint for Serial {
     }
 
     fn set_baud(&mut self, reader: &mut Self::Reader, baud: u32) -> io::Result<()> {
-        reader.set_baud_rate(baud).map_err(io::Error::from)
+        reader.set_baud_rate(baud).map_err(io::Error::from)?;
+        // What is waiting was read at the old speed, and would count against the new one. A driver
+        // that cannot drop it still works: detection only takes one window longer.
+        let _ = reader.clear(ClearBuffer::Input);
+        Ok(())
     }
 
     fn kind(&self) -> Kind {

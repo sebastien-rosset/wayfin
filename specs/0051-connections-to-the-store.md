@@ -32,9 +32,10 @@ One argument each: `name=kind:address`.
 | UDP listener | `wifi=udp:0.0.0.0:10110` |
 | Serial, fixed speed or detected | `gps1=serial:/dev/ttyUSB0@4800`, `gps1=serial:/dev/ttyUSB0@auto` |
 | Log file, replayed once at its recorded speed | `trip=log:/data/trip.log` |
-| TCP server | `phone=listen:10110/192.168.1.0/24` (port, then the allowlist of SPEC-0030, comma separated, IPv4 only) |
+| TCP server | `phone=listen:10110/192.168.1.0/24` (port, then the allowlist of SPEC-0030, comma separated, IPv4 and IPv6) |
 
-A TCP server listens on every IPv4 interface (IPv6 is #216), since the allowlist says who may connect. Its places are 4
+A TCP server listens on every interface, since the allowlist says who may connect: over IPv4, and over IPv6
+too when the allowlist has an IPv6 entry (so a system without IPv6 can still have a server). Its places are 4
 (SPEC-0030's default).
 A new peer takes the lowest free place.
 
@@ -58,7 +59,7 @@ of preference between connections (SPEC-0031, Rules). Each place of a TCP server
    second takes over, and the first returns after the failback time (tested with a manual clock).
 6. **Given** a connection that cannot be opened or is lost, **then** the others keep working, it is retried
    (SPEC-0021), and its state and reason are readable from the engine.
-7. **Given** a TCP server with two devices, **then** their sources are `name-1` and `name-2`, in the order they
+7. **Given** a TCP server with two devices, over IPv4 or IPv6, **then** their sources are `name-1` and `name-2`, in the order they
    connected.
 8. **Given** no lines at all, **then** the store is still ticked at least every 50 ms, so values age and fail over.
 9. **Given** a source change, **then** the loop takes the store's events and counts them, so their queue does
@@ -109,6 +110,6 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 ## Out of scope
 
 - Serial port discovery, UDP multicast, the sender's address, Android USB and Bluetooth: #210.
-- Saved settings and changes while running: #211. IPv6 peers of a TCP server: #216.
+- Saved settings and changes while running: #211.
 - NMEA 2000: #205. AIS targets: #212. Multi-sentence messages (GSV, RTE, TXT) have no rows yet: #173.
 - Sending anything to a device: #150 and #206. Cautions from source changes: #127. Recording: #122.

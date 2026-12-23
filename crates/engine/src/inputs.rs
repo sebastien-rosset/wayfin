@@ -3,7 +3,7 @@
 
 pub mod settings;
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
@@ -192,8 +192,14 @@ impl Inputs {
                     Config::log(),
                 ),
                 Kind::Listen(port, allowlist) => {
+                    // IPv6 only when an entry needs it: a system without it can still have a server.
+                    let address = if allowlist.has_ipv6() {
+                        IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+                    } else {
+                        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+                    };
                     let server = TcpServer::bind(ServerConfig {
-                        address: Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+                        address: Some(address),
                         port: *port,
                         allowlist: allowlist.clone(),
                         limit: DEFAULT_LIMIT,
