@@ -114,15 +114,16 @@ autopilot or the alarms of the engine from this code (the safety rule of CLAUDE.
     of 19.
 17. **Type 21 (aid to navigation, 271 bits or more).** MMSI, aid type (the 32 named values), name with the
     extension bits appended, accuracy, position, dimensions, EPFD type, time stamp, off-position flag
-    (meaningful only when the time stamp is 59 or less and the aid is floating: kept as sent, `None`
-    when the time stamp is above 59), RAIM, virtual-aid flag and assigned flag.
+    (kept as sent, `None` when the time stamp is above 59), RAIM, virtual-aid flag and assigned flag.
+    SPEC-0067, criterion 5, adds the label and the status bits, and separates the designator of a short name.
 18. **Type 24 (class B static data).** Part A (160 bits or more): the name. Part B (162 bits or more): ship
     type, vendor id, model, serial number, call sign, and either the dimensions or, when the MMSI is of
-    an auxiliary craft (98MIDxxxx), the MMSI of the mother ship. A part number of 2 or 3 is `OutOfRange`.
+    an auxiliary craft (98MIDxxxx), the MMSI of the mother ship (SPEC-0067, criterion 8, narrows this and
+    criterion 7 adds two fields). A part number of 2 or 3 is `OutOfRange`.
     Joining parts A and B of one MMSI is the consumer's job (the store of #69).
 19. **Type 27 (long-range broadcast, 95 bits or more).** MMSI, accuracy, RAIM, navigation status, position
     (to a tenth of a minute), speed in whole knots (63 is `None`), course (511 is `None`) and the
-    GNSS-position flag.
+    flag of a current position (SPEC-0067, criterion 12).
 20. **Other types.** A message of any other type (0 to 63) with at least 38 bits decodes as
     `Other { message_type, repeat, mmsi }` and is never an error; a message shorter than 38 bits, or
     shorter than the minimum above for its type, is `TooShort { message_type, bits }`. Bits beyond the
