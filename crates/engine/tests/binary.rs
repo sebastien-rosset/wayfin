@@ -519,26 +519,32 @@ fn fast_packet(id: u32, data: &[u8]) -> String {
 
 // SPEC-0076, criterion 7.
 #[test]
-fn the_target_with_the_set_mmsi_is_printed_as_the_own_vessel() {
+fn the_target_with_the_saved_mmsi_is_printed_as_the_own_vessel() {
     let text = timed_ais(1_700_000_000, &position_report(211_000_001, 53.5, 9.9));
     let log = temp_log("ownmmsi", &text);
-    for set in [true, false] {
-        let name = if set { "ownset" } else { "ownfile" };
-        let mut arguments = replaying(name, &log);
-        if set {
-            arguments.extend(["--set".to_owned(), "vessel.mmsi=211000001".to_owned()]);
-        } else {
-            std::fs::write(
-                PathBuf::from(&arguments[1]).join("vessel.toml"),
-                "schema = 1\nmmsi = \"211000001\"\n",
-            )
-            .expect("file");
-        }
-        let (status, output, errors) = run(&arguments, Duration::from_secs(10));
-        assert!(status.success(), "{errors}");
-        let line = last(&output, "target 211000001");
-        assert!(line.contains("(own vessel)"), "{line}");
-    }
+    let arguments = replaying("ownfile", &log);
+    std::fs::write(
+        PathBuf::from(&arguments[1]).join("vessel.toml"),
+        "schema = 1\nmmsi = \"211000001\"\n",
+    )
+    .expect("file");
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "target 211000001");
+    assert!(line.contains("(own vessel)"), "{line}");
+    let _ = std::fs::remove_file(log);
+}
+
+// SPEC-0076, criterion 8: a setting is given in the files only.
+#[test]
+fn a_setting_on_the_command_line_is_refused() {
+    let log = temp_log("set", &timed(1_700_000_000, RMC));
+    let mut arguments = replaying("set", &log);
+    arguments.extend(["--set".to_owned(), "vessel.mmsi=211000001".to_owned()]);
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1), "{errors}");
+    assert!(errors.contains("not an argument: --set"), "{errors}");
+    assert!(output.is_empty(), "{output}");
     let _ = std::fs::remove_file(log);
 }
 
