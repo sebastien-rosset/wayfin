@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
 /// The longest name of a connection.
@@ -40,6 +41,8 @@ pub struct Connection {
     pub name: String,
     /// Its kind and address.
     pub kind: Kind,
+    /// The gateway whose NMEA 2000 lines it carries; `None` for NMEA 0183.
+    pub format: Option<GatewayFormat>,
 }
 
 /// Why the arguments were refused: a message that names the argument.
@@ -100,6 +103,7 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
     Ok(Connection {
         name: name.to_owned(),
         kind,
+        format: None,
     })
 }
 

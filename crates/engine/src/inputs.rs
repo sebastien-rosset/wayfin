@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
 use ingest::mapping::{Origin, store_config};
+use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Rejection, receive};
 use ingest::stream::replay::Speed;
 use navcore::store::{Monotonic, SnapshotCell, Store};
@@ -70,6 +71,11 @@ impl Pipeline {
             origins,
             source_changes: 0,
         }
+    }
+
+    /// A pipeline whose connections carry these gateway formats.
+    pub fn with_formats(names: &[String], _formats: &[Option<GatewayFormat>]) -> Self {
+        Self::new(names)
     }
 
     /// Takes one event of a connection. Times in events become the store's times.

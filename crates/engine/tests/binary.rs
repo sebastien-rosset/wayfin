@@ -249,3 +249,15 @@ fn a_sender_of_over_long_sentences_is_said_once_on_the_error_output() {
     let said = "trip: sends sentences longer than the standard";
     assert_eq!(errors.matches(said).count(), 1, "{errors}");
 }
+
+// SPEC-0065, criterion 7.
+#[test]
+fn a_gateway_log_is_printed_with_its_nmea2000_source() {
+    let log = temp_log("n2k", "17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA\r\n");
+    let argument = format!("bus=log+ydraw:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let position = last(&output, "navigation.position");
+    assert!(position.contains("45.0"), "{position}");
+    assert!(position.contains("nmea2000:bus:35:129025"), "{position}");
+}
