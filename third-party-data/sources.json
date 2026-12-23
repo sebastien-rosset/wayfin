@@ -155,6 +155,77 @@
         "test/sample.aivdm"
       ],
       "tree_sha256": "b71a514211c577aa93697018490cbd57787937d8c4d4bbf06b5952d42105ae15"
+    },
+    {
+      "id": "canboat-n2k-recordings",
+      "dest": "third-party-data/nmea2000/canboat",
+      "kind": "git",
+      "url": "https://github.com/canboat/canboat.git",
+      "ref": "master",
+      "commit": "c94a019a4e0304555738ca14da721c1c86488b99",
+      "include": [
+        "LICENSE",
+        "samples/**/*",
+        "analyzer/tests/*.in"
+      ],
+      "exclude": [
+        "samples/merrimac-actisense-serial-2011.raw"
+      ],
+      "tree_sha256": "52a6a313f4ccebe5b199cdeca653893baa44266675be27d1e6210d3e1f1db6e6"
+    },
+    {
+      "id": "go-nmea-client-n2k-recordings",
+      "dest": "third-party-data/nmea2000/go-nmea-client",
+      "kind": "git",
+      "url": "https://github.com/aldas/go-nmea-client.git",
+      "ref": "main",
+      "commit": "75bc78b9f6f828f93bc7c51ce4cd87e738f89c12",
+      "include": [
+        "LICENSE",
+        "actisense/testdata/*",
+        "socketcan/testdata/*"
+      ],
+      "tree_sha256": "a6894e8915fbe439d1f34602c32233e725508ae6770b1c051fd2049862667c37"
+    },
+    {
+      "id": "open-ships-n2k-recordings",
+      "dest": "third-party-data/nmea2000/open-ships-n2k",
+      "kind": "git",
+      "url": "https://github.com/open-ships/n2k.git",
+      "ref": "main",
+      "commit": "954c662cbda5c562b02d35a0462e9608fe5626d6",
+      "include": [
+        "LICENSE",
+        "testdata/*"
+      ],
+      "tree_sha256": "f19e999c76f71a73f822ded7b58a3fb0ebdccc17ffac1d20ca088db5c6fd5bdb"
+    },
+    {
+      "id": "signalk-n2k-recordings",
+      "dest": "third-party-data/nmea2000/signalk-server",
+      "kind": "git",
+      "url": "https://github.com/SignalK/signalk-server.git",
+      "ref": "master",
+      "commit": "57e9dc5058a57449a9b904630bc45685e93e866c",
+      "include": [
+        "LICENSE",
+        "samples/aava-n2k.data"
+      ],
+      "tree_sha256": "b37ae410b5a9bc13036bbf0afbc4a9f779e3c063d0daf2fa1de12632de7af544"
+    },
+    {
+      "id": "openskipper-n2k-recordings",
+      "dest": "third-party-data/nmea2000/openskipper",
+      "kind": "git",
+      "url": "https://github.com/OpenSkipper/SampleLogs.git",
+      "ref": "master",
+      "commit": "60a7eb103d105683291c03c8dedfecbb03c807d5",
+      "include": [
+        "LICENSE",
+        "*NMEA2000*.log",
+        "*.LOG"
+      ],
+      "tree_sha256": "850914efba8d6caab152fdddd794c82b5a25daa30ff13702ee3b85e8fb572f76"
     }
   ]
 }
