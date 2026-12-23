@@ -108,6 +108,12 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
     the same place are taken in order of first arrival, and a source that no pattern matches is never
     selected (criterion 12). A list of exact sources behaves as before.
 
+**Keys that follow another** (added by SPEC-0063)
+
+20. **Given** a key that follows another one, **then** it selects only among the sources of the device that the
+    leader's value comes from, and moves with it in the same tick, with the reason `Followed`. The criteria above hold
+    for it within that device. SPEC-0063 has the rules and their tests.
+
 **Budgets** (Decisions: the numbers, and why they are proposed)
 
 18. **Given** the benchmark (`crates/navcore/benches/store.rs`), **then** it reports, with 1000 keys,
@@ -213,7 +219,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
     digits (array indexes), which this accepts, but I have not checked it against the full
     specification. Widening it later is compatible, narrowing it is not. (b)
     `Context::Other` holds `Arc<str>`, not `String`, so keys clone without copying text. (c)
-    `ChangeReason` has four values: `Timeout`, `NoValidData`, `Failback` and `Selected` (a first
+    `ChangeReason` has four values (and `Followed`, since SPEC-0063): `Timeout`, `NoValidData`, `Failback` and `Selected` (a first
     selection, or a selection after there was none). (d) `SourceHealth`, `SourceReading` and
     `Store::ignored()` (the count of reports and ticks ignored). (e) `Config` and `PathConfig` builders
     for the publish interval, default timeout, default failback time, per-path timeout, priority and

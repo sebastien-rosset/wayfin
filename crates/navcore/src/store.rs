@@ -14,7 +14,7 @@
 mod cell;
 mod clock;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -183,6 +183,11 @@ impl Report {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZeroDuration;
 
+/// Why [`Config::with_following`] was rejected: a key follows itself, follows a key that follows
+/// another, or is itself followed (SPEC-0063, criterion 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidFollowing;
+
 /// Settings of one key: its staleness timeout, its failback time and its source priority.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PathConfig {
@@ -232,6 +237,10 @@ pub struct Config {
     default_failback: Duration,
     max_future: Duration,
     paths: HashMap<Key, PathConfig>,
+    /// How the names of the sources of each device start.
+    devices: Vec<Arc<str>>,
+    /// The key that each following key follows. No leader follows.
+    following: BTreeMap<Key, Key>,
 }
 
 impl Config {
@@ -243,6 +252,8 @@ impl Config {
             default_failback: Duration::from_secs(5),
             max_future: Duration::from_secs(10),
             paths: HashMap::new(),
+            devices: Vec::new(),
+            following: BTreeMap::new(),
         }
     }
 
@@ -282,6 +293,37 @@ impl Config {
     pub fn with_path(mut self, key: Key, config: PathConfig) -> Self {
         self.paths.insert(key, config);
         self
+    }
+
+    /// The devices, each as the start of the names of its sources (`nmea0183:gps1:`). A source belongs
+    /// to the longest prefix that its name starts with; with none, it is a device of its own.
+    pub fn with_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
+        self.devices = prefixes;
+        self
+    }
+
+    /// Makes `key` follow `leader`: while the leader has a selected source, `key` takes its value only
+    /// from the sources of the same device, and has none if that device gives none (SPEC-0063). A
+    /// second call for a key replaces its leader. A leader cannot follow.
+    pub fn with_following(mut self, key: Key, leader: Key) -> Result<Self, InvalidFollowing> {
+        let followed = self.following.values().any(|other| *other == key);
+        if key == leader || followed || self.following.contains_key(&leader) {
+            return Err(InvalidFollowing);
+        }
+        self.following.insert(key, leader);
+        Ok(self)
+    }
+
+    /// The device of a source.
+    fn device(&self, source: &SourceId) -> Device {
+        self.devices
+            .iter()
+            .filter(|prefix| source.as_str().starts_with(&***prefix))
+            .max_by_key(|prefix| prefix.len())
+            .map_or_else(
+                || Device::Alone(source.clone()),
+                |prefix| Device::Listed(Arc::clone(prefix)),
+            )
     }
 }
 
@@ -477,6 +519,9 @@ pub enum ChangeReason {
     Failback,
     /// A first selection, or a selection after there was none.
     Selected,
+    /// The key follows another ([`Config::with_following`]), and this tick moved that one to another
+    /// device, to none or from none. It is the reason whatever else happened to the key in that tick.
+    Followed,
 }
 
 /// The selected source of a key changed (ADR-0013: failover raises a caution; the alert manager
@@ -497,6 +542,25 @@ pub struct SourceChanged {
 
 // --- The writer ---------------------------------------------------------------------------------
 
+/// What a source belongs to (SPEC-0063).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Device {
+    /// A prefix of [`Config::with_devices`].
+    Listed(Arc<str>),
+    /// A source that no prefix names.
+    Alone(SourceId),
+}
+
+/// A key that others follow, as the last tick left it.
+#[derive(Debug)]
+struct Leader {
+    key: Key,
+    /// The device of its selected source.
+    device: Option<Device>,
+    /// Whether that tick changed the device.
+    moved: bool,
+}
+
 /// The writer's own bookkeeping for a key: the shared state, and what only the writer needs.
 #[derive(Debug)]
 struct Entry {
@@ -505,6 +569,12 @@ struct Entry {
     usable_since: Vec<Option<Monotonic>>,
     priority: Vec<SourcePattern>,
     failback: Duration,
+    /// The device of each source, by index.
+    devices: Vec<Device>,
+    /// Whether other keys follow this one.
+    leads: bool,
+    /// The leader this key follows, by its index in [`Store::leaders`].
+    follows: Option<usize>,
 }
 
 impl Entry {
@@ -518,8 +588,15 @@ impl Entry {
         self.priority.iter().position(|listed| listed.matches(id))
     }
 
-    fn usable(&self, index: usize, now: Monotonic) -> bool {
+    /// Whether a source can be selected at `now`; `device` is the only one allowed, if any.
+    fn usable(&self, index: usize, now: Monotonic, device: Option<&Device>) -> bool {
         source_usable(&self.shared, index, now)
+            && device.is_none_or(|device| self.devices.get(index) == Some(device))
+    }
+
+    /// The device of the selected source.
+    fn selected_device(&self) -> Option<&Device> {
+        self.devices.get(self.shared.selected?)
     }
 }
 
@@ -528,8 +605,10 @@ impl Entry {
 pub struct Store {
     config: Config,
     // Ordered, so ticks visit keys (and raise events) in the same order on every run: a replayed
-    // session gives the same events (SPEC-0006, criterion 5).
+    // session gives the same events (SPEC-0006, criterion 5). The leaders are visited first.
     entries: BTreeMap<Key, Entry>,
+    /// The keys that others follow, in order.
+    leaders: Vec<Leader>,
     cell: SnapshotCell,
     sequence: u64,
     last_publish: Option<Monotonic>,
@@ -543,9 +622,19 @@ pub struct Store {
 impl Store {
     /// An empty store.
     pub fn new(config: Config) -> Self {
+        let leaders: BTreeSet<&Key> = config.following.values().collect();
+        let leaders = leaders
+            .into_iter()
+            .map(|key| Leader {
+                key: key.clone(),
+                device: None,
+                moved: false,
+            })
+            .collect();
         Self {
             config,
             entries: BTreeMap::new(),
+            leaders,
             cell: SnapshotCell::new(Arc::new(Snapshot::empty())),
             sequence: 0,
             last_publish: None,
@@ -582,6 +671,7 @@ impl Store {
         }
         let entry = self.entries.entry(key.clone()).or_insert_with(|| {
             let path_config = self.config.paths.get(key);
+            let leader = self.config.following.get(key);
             Entry {
                 shared: Arc::new(PathState {
                     timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
@@ -594,6 +684,10 @@ impl Store {
                 failback: path_config
                     .and_then(|c| c.failback)
                     .unwrap_or(self.config.default_failback),
+                devices: Vec::new(),
+                leads: self.leaders.iter().any(|known| known.key == *key),
+                follows: leader
+                    .and_then(|key| self.leaders.iter().position(|known| known.key == *key)),
             }
         });
         let position = entry
@@ -621,6 +715,7 @@ impl Store {
                 last_arrival: at,
             });
             entry.usable_since.push(None);
+            entry.devices.push(self.config.device(source));
             path.sources.len().saturating_sub(1)
         });
         let Some(state) = path.sources.get_mut(index) else {
@@ -658,30 +753,27 @@ impl Store {
         }
         self.last_tick = now;
         self.ticked = true;
-        let mut events = Vec::new();
-        for (key, entry) in &mut self.entries {
-            if let Some(change) = select(entry, now) {
-                let path = Arc::make_mut(&mut entry.shared);
-                let from = path
-                    .selected
-                    .and_then(|i| path.sources.get(i))
-                    .map(|s| s.id.clone());
-                path.selected = change.to;
-                let to = change
-                    .to
-                    .and_then(|i| path.sources.get(i))
-                    .map(|s| s.id.clone());
-                events.push(SourceChanged {
-                    key: key.clone(),
-                    from,
-                    to,
-                    reason: change.reason,
-                    at: now,
-                });
-                self.dirty = true;
+        let before = self.events.len();
+        // The leaders first, so that their followers see where they are now and not a tick later.
+        for leader in &mut self.leaders {
+            leader.moved = false;
+            let Some(entry) = self.entries.get_mut(&leader.key) else {
+                continue;
+            };
+            self.events.extend(update(&leader.key, entry, now, None));
+            if entry.selected_device() != leader.device.as_ref() {
+                leader.device = entry.selected_device().cloned();
+                leader.moved = true;
             }
         }
-        self.events.extend(events);
+        for (key, entry) in &mut self.entries {
+            if entry.leads {
+                continue;
+            }
+            let leader = entry.follows.and_then(|index| self.leaders.get(index));
+            self.events.extend(update(key, entry, now, leader));
+        }
+        self.dirty |= self.events.len() > before;
         self.publish_if_due(now)
     }
 
@@ -719,14 +811,40 @@ fn source_usable(path: &PathState, index: usize, now: Monotonic) -> bool {
     })
 }
 
+/// Moves the selection of a key if it must move at `now`, and gives the event that says so.
+fn update(
+    key: &Key,
+    entry: &mut Entry,
+    now: Monotonic,
+    leader: Option<&Leader>,
+) -> Option<SourceChanged> {
+    let change = select(entry, now, leader.and_then(|leader| leader.device.as_ref()))?;
+    let path = Arc::make_mut(&mut entry.shared);
+    let id = |index: Option<usize>| Some(path.sources.get(index?)?.id.clone());
+    let (from, to) = (id(path.selected), id(change.to));
+    path.selected = change.to;
+    Some(SourceChanged {
+        key: key.clone(),
+        from,
+        to,
+        reason: if leader.is_some_and(|leader| leader.moved) {
+            ChangeReason::Followed
+        } else {
+            change.reason
+        },
+        at: now,
+    })
+}
+
 struct Change {
     to: Option<usize>,
     reason: ChangeReason,
 }
 
 /// Decides which source a key should use at `now`, and updates how long each has been usable.
-/// Returns a change if the selection must move.
-fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
+/// Only the sources of `device` can be selected, if one is given. Returns a change if the selection
+/// must move.
+fn select(entry: &mut Entry, now: Monotonic, device: Option<&Device>) -> Option<Change> {
     let count = entry.shared.sources.len();
     // No allocation here: this runs for every key on every tick.
     for (index, since) in entry.usable_since.iter_mut().enumerate() {
@@ -735,7 +853,7 @@ fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
     }
     // The usable source with the best rank.
     let best = (0..count)
-        .filter(|&index| entry.usable(index, now))
+        .filter(|&index| entry.usable(index, now, device))
         .filter_map(|index| entry.rank(index).map(|rank| (rank, index)))
         .min()
         .map(|(_, index)| index);
@@ -745,7 +863,7 @@ fn select(entry: &mut Entry, now: Monotonic) -> Option<Change> {
             to: Some(best),
             reason: ChangeReason::Selected,
         }),
-        (Some(current), best) if !entry.usable(current, now) => {
+        (Some(current), best) if !entry.usable(current, now, device) => {
             let reason = match entry.shared.sources.get(current).map(|s| s.health) {
                 Some(SourceHealth::NoValidData) => ChangeReason::NoValidData,
                 _ => ChangeReason::Timeout,

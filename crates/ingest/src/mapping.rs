@@ -199,6 +199,20 @@ pub const ROWS: &[Row] = &[
     row("MDA", "dew point", "environment.outside.dewPointTemperature", 60, 1, read!(plain Mda, |d| number(d.dew_point))),
 ];
 
+/// The paths that say something about one fix, and so follow `navigation.position`: their values come
+/// from the connection that the position comes from (SPEC-0063).
+const FOLLOW_THE_POSITION: [&str; 9] = [
+    "navigation.gnss.methodQuality",
+    "navigation.gnss.integrity",
+    "navigation.gnss.satellites",
+    "navigation.gnss.horizontalDilution",
+    "navigation.gnss.positionDilution",
+    "navigation.gnss.antennaAltitude",
+    "navigation.gnss.geoidalSeparation",
+    "navigation.gnss.differentialAge",
+    "navigation.gnss.differentialReference",
+];
+
 // --- What the rows are made of --------------------------------------------------------------------
 
 fn number(value: Option<impl Into<f64>>) -> Read {
@@ -387,8 +401,11 @@ pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
 /// The store settings for these connections: the timeout of each path of the table and the order of
 /// its sources by rank, then by connection in the order given, whoever the talker is.
 ///
+/// Each connection is a device, and the paths about the fix follow the position (SPEC-0063).
+///
 /// A source on a connection that is not in `origins` is never selected. With no origins at all there
-/// is no order: only the timeouts are set, and sources are taken in order of arrival.
+/// is no order and there are no devices: only the timeouts are set, sources are taken in order of
+/// arrival and nothing follows.
 pub fn store_config(origins: &[Origin]) -> Config {
     let mut by_path: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     for row in ROWS {
@@ -412,6 +429,19 @@ pub fn store_config(origins: &[Origin]) -> Config {
             })
             .collect();
         config = config.with_path(key, settings.with_pattern_priority(priority));
+    }
+    if origins.is_empty() {
+        return config;
+    }
+    let devices = origins.iter().map(|origin| source_prefix(origin).into());
+    config = config.with_devices(devices.collect());
+    for path in FOLLOW_THE_POSITION {
+        // The list is valid (tested), so nothing is dropped here.
+        if let (Ok(key), Ok(position)) = (Key::own(path), Key::own("navigation.position"))
+            && let Ok(following) = config.clone().with_following(key, position)
+        {
+            config = following;
+        }
     }
     config
 }
