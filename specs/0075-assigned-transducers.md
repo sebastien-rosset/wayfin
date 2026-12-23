@@ -39,8 +39,11 @@ The type says what kind of quantity it is, and the path must be one for that qua
 | `I` | current, A | `electrical.batteries.<id>.current`, `electrical.alternators.<id>.current` | 10 s |
 | `V` | volume, m3 | `tanks.<type>.<id>.currentVolume` | 60 s |
 | `L` | salinity, ratio | `environment.water.salinity` | 60 s |
+| `F` | frequency, Hz | `electrical.ac.<id>.phase.<phase>.frequency`, `electrical.inverters.<id>.ac.frequency` | 10 s |
+| `R` | flow, m3/s | `propulsion.<id>.fuel.rate` | 5 s |
+| `D` | length, m | `environment.depth.belowTransducer`, `belowKeel`, `belowSurface` | 5 s |
 
-`<zone>` and `<id>` are 1 to 32 ASCII letters and digits. `<type>` is a tank of Signal K: `freshWater`,
+`<phase>` is `single`, `A`, `B` or `C`. `<zone>` and `<id>` are 1 to 32 ASCII letters and digits. `<type>` is a tank of Signal K: `freshWater`,
 `wasteWater`, `blackWater`, `fuel`, `lubrication`, `liveWell`, `baitWell`, `gas`, `ballast`.
 
 ## Rules
@@ -67,6 +70,7 @@ The type says what kind of quantity it is, and the path must be one for that qua
 7. **Given** the store of a pipeline, **then** an assigned path is fresh for the time of the table and not after it.
 8. **Given** the running engine, **then** it prints an assigned path with its unit, like any value.
 9. **Given** any sentence and any assignments, **then** nothing panics (property test).
+10. **Given** an assigned frequency, flow or length, **then** it is stored in Hz, m3/s or m.
 
 ## Design
 
@@ -105,7 +109,7 @@ The Signal K schema 1.8.6 (`@signalk/signalk-schema`) for the paths, their units
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `engine::inputs::documents::tests` | unit |
-| 2 to 5, 9 | `ingest::mapping::assigned::tests` | unit, property |
+| 2 to 5, 9, 10 | `ingest::mapping::assigned::tests` | unit, property |
 | 6 | `engine::inputs::tests::assigned_path_is_of_one_connection` | unit |
 | places of a server | `crates/engine/tests/inputs.rs::a_server_gives_its_transducers_to_every_place` | loopback |
 | 7 | `engine::inputs::tests::assigned_*` | unit, manual clock |
@@ -114,7 +118,6 @@ The Signal K schema 1.8.6 (`@signalk/signalk-schema`) for the paths, their units
 ## Out of scope
 
 - Saving a setting that a head changes: #275.
-- Frequency (`F`), force (`N`), flow rate (`R`), length (`D`) and absolute humidity (`B`): Signal K has no path
-  that such a group gives as it is. A frequency is not the revolutions of an engine (`T` is), the fuel rate of
-  an engine is in m3/s but a group of `R` does not say that it is fuel (#271).
+- Force (`N`) and absolute humidity (`B`): the Signal K schema 1.8.6 has no path in newtons, and none for a
+  humidity in kg/m3 (`airDensity` is the density of the air, not of the water in it). They stay dropped.
 - Transducers of an NMEA 2000 gateway: its messages name their quantities.

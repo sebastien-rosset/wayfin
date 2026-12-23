@@ -73,6 +73,9 @@ fn quantity(kind: char) -> Option<Quantity> {
         'I' => Quantity::Current,
         'V' => Quantity::Volume,
         'L' => Quantity::Salinity,
+        'F' => Quantity::Frequency,
+        'R' => Quantity::FlowRate,
+        'D' => Quantity::Length,
         _ => return None,
     })
 }
@@ -156,6 +159,34 @@ fn fresh_for(quantity: Quantity, path: &str) -> Option<u64> {
             60,
         ),
         Quantity::Salinity => (path == "environment.water.salinity", 60),
+        Quantity::Frequency => (
+            match parts.as_slice() {
+                [
+                    "electrical",
+                    "ac",
+                    bus,
+                    "phase",
+                    "single" | "A" | "B" | "C",
+                    "frequency",
+                ] => id(bus),
+                ["electrical", "inverters", number, "ac", "frequency"] => id(number),
+                _ => false,
+            },
+            10,
+        ),
+        Quantity::FlowRate => (
+            matches!(parts.as_slice(), ["propulsion", engine, "fuel", "rate"] if id(engine)),
+            5,
+        ),
+        Quantity::Length => (
+            matches!(
+                path,
+                "environment.depth.belowTransducer"
+                    | "environment.depth.belowKeel"
+                    | "environment.depth.belowSurface"
+            ),
+            5,
+        ),
         _ => (false, 0),
     };
     fits.then_some(seconds)
