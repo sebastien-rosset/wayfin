@@ -320,6 +320,16 @@ fn an_old_position_does_not_get_younger_by_being_rounded() {
     store.tick(secs(600 - 1));
     store.apply_target(secs(600), SHIP, &first(), moves(elsewhere));
     assert_eq!(last(&mut store, 600), Some((place(2.0), false, secs(600))));
+    // Also when it is rounded, and in one direction only: 0.002 degrees is more than a tenth of a minute.
+    for (second, latitude, longitude) in [(630, 2.002, 5.0), (660, 2.002, 5.002)] {
+        let mut near = coarse;
+        near.replaces = Replaces::Always;
+        let place = Position::from_degrees(latitude, longitude).expect("a place");
+        near.motion.position = Some(place);
+        store.tick(secs(second - 1));
+        store.apply_target(secs(second), SHIP, &first(), moves(near));
+        assert_eq!(last(&mut store, second), Some((place, true, secs(second))));
+    }
 
     // The exact one makes the rounded one better, and no younger.
     let mut store = self::store();
@@ -602,6 +612,11 @@ fn each_connection_has_one_own_mmsi_and_the_last_counts() {
     store.apply_own_mmsi(secs(100), &first(), SHIP);
     assert_eq!(store.ignored(), 2, "too far ahead of the store");
     assert_eq!(marked(&mut store, 5), [SHIP + 1, SHIP + 2]);
+    // The last one of the same moment counts.
+    store.apply_own_mmsi(secs(6), &first(), SHIP);
+    store.apply_own_mmsi(secs(6), &first(), SHIP + 2);
+    assert_eq!(store.ignored(), 2);
+    assert_eq!(marked(&mut store, 6), [SHIP + 1, SHIP + 2]);
 }
 
 #[test]
@@ -775,6 +790,82 @@ fn a_report_out_of_order_or_from_the_future_is_ignored_and_counted() {
         .and_then(Target::beacon)
         .expect("a state");
     assert_eq!(state.value, BeaconState::Active);
+}
+
+// Rules, Times: for each group alone.
+#[test]
+fn each_group_has_its_own_time_and_the_last_of_one_moment_counts() {
+    let nothing = TargetReport::default;
+    let voyage = |draught| TargetReport {
+        voyage: Some(Voyage {
+            destination: None,
+            arrival: Arrival {
+                month: None,
+                day: None,
+                hour: None,
+                minute: None,
+            },
+            draught: Some(draught),
+        }),
+        ..nothing()
+    };
+    let aid = |aid_type| TargetReport {
+        aid: Some(Aid {
+            aid_type,
+            off_position: None,
+            virtual_aid: None,
+            station: None,
+            status: None,
+        }),
+        ..nothing()
+    };
+    let data = |imo| TargetReport {
+        data: Some(StaticReport {
+            data: Static {
+                imo: Some(imo),
+                ..Static::default()
+            },
+            has_call_sign: true,
+        }),
+        ..nothing()
+    };
+    // Which of the reports, 1 to 3, the group has now.
+    type Group = fn(&Target) -> Option<f64>;
+    let cases: [(&str, [TargetReport; 3], Group); 5] = [
+        (
+            "motion",
+            [1.0, 2.0, 3.0].map(|n| moves(motion(n))),
+            |target| {
+                let position = target.motion(secs(10))?.group.value.position?;
+                Some(position.latitude_degrees())
+            },
+        ),
+        ("name", ["1", "2", "3"].map(named), |target| {
+            target.name()?.value.as_deref()?.parse().ok()
+        }),
+        ("data", [1, 2, 3].map(data), |target| {
+            target.data()?.value.imo.map(f64::from)
+        }),
+        ("voyage", [1.0, 2.0, 3.0].map(voyage), |target| {
+            target.voyage()?.value.draught
+        }),
+        ("aid", [1, 2, 3].map(aid), |target| {
+            Some(f64::from(target.aid()?.value.aid_type))
+        }),
+    ];
+    for (group, [one, two, three], value) in cases {
+        let mut store = store();
+        store.apply_target(secs(10), SHIP, &first(), one);
+        // Each group alone makes a target.
+        let snapshot = at(&mut store, 10);
+        assert_eq!(snapshot.target(SHIP).and_then(value), Some(1.0), "{group}");
+        store.apply_target(secs(10), SHIP, &first(), two);
+        assert_eq!(store.ignored(), 0, "{group}");
+        store.apply_target(secs(9), SHIP, &first(), three);
+        assert_eq!(store.ignored(), 1, "{group}");
+        let snapshot = at(&mut store, 11);
+        assert_eq!(snapshot.target(SHIP).and_then(value), Some(2.0), "{group}");
+    }
 }
 
 fn any_report() -> impl Strategy<Value = TargetReport> {

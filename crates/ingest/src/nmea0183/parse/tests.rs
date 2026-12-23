@@ -1619,13 +1619,22 @@ const FIELD_ALPHABET: &[u8] = b"09.-+eEinfaNSWAVKMTRLC";
 #[test]
 fn never_panics_on_any_short_field() {
     assert_all_examples_decode();
-    for (address, base, _, _) in field_count_cases() {
-        for index in 0..base.len() {
-            for_each_string(FIELD_ALPHABET, 3, &mut |value| {
-                let _ = parse_body(&body(address, &base, &[(index, value)]));
+    let cases = field_count_cases();
+    // On four threads, because it is by far the longest test.
+    std::thread::scope(|scope| {
+        for part in 0..4 {
+            let cases = cases.iter().skip(part).step_by(4);
+            scope.spawn(move || {
+                for (address, base, _, _) in cases {
+                    for index in 0..base.len() {
+                        for_each_string(FIELD_ALPHABET, 3, &mut |value| {
+                            let _ = parse_body(&body(address, base, &[(index, value)]));
+                        });
+                    }
+                }
             });
         }
-    }
+    });
 }
 
 /// The field splitter: how many fields there are and which of them are empty, for every
