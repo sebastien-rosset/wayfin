@@ -14,7 +14,7 @@ Check, in order, and report each as pass or fail with evidence:
 3. Nothing contradicts an ADR on main; new dependencies or interfaces have an ADR.
 4. Crate boundaries, `unsafe` allowlist and dependency allowlist hold.
 5. Safety rules in `CLAUDE.md`: no panics on input, no unwrap outside tests, no stale data as live,
-   no AI path to alarms or autopilot.
+   no AI path to alarms or autopilot outside the user's policy (ADR-0003).
 6. Performance-sensitive paths report budget results.
 7. The working project name does not appear in code, crates, binaries, paths or docs.
 8. The description's "Decisions" section gives every maintainer choice the question, an alternative,
