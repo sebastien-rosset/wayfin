@@ -12,6 +12,7 @@ use std::time::Duration;
 use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
+pub mod ais;
 pub mod n2k;
 
 use crate::nmea0183::parse::{
@@ -368,6 +369,11 @@ fn source_prefix(origin: &Origin) -> String {
     format!("nmea0183:{}:", origin.as_str())
 }
 
+/// The source of a sentence that arrived on `origin`: `nmea0183:gps1:GPGGA`.
+pub(crate) fn source(origin: &Origin, talker: &str, sentence_type: &str) -> SourceId {
+    SourceId::new(&format!("{}{talker}{sentence_type}", source_prefix(origin)))
+}
+
 /// What the store is told for one sentence that arrived on `origin`: one entry per row of its type
 /// whose field is present or not live. Empty for a sentence without rows.
 pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
@@ -379,11 +385,7 @@ pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
     if rows.peek().is_none() {
         return Vec::new();
     }
-    let source = SourceId::new(&format!(
-        "{}{}{sentence_type}",
-        source_prefix(origin),
-        sentence.talker()
-    ));
+    let source = source(origin, sentence.talker(), sentence_type);
     rows.filter_map(|row| {
         let report = match (row.read)(sentence) {
             Read::Absent => return None,

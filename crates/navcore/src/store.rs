@@ -20,6 +20,8 @@ use std::time::Duration;
 
 use geodesy::Position;
 
+use crate::targets::{Target, TargetReport, Targets, find};
+
 pub use cell::SnapshotCell;
 pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
 
@@ -314,6 +316,16 @@ impl Config {
         Ok(self)
     }
 
+    /// The place of a source's device in the list, the first being preferred; `usize::MAX` with none.
+    fn device_rank(&self, source: &SourceId) -> usize {
+        self.devices
+            .iter()
+            .enumerate()
+            .filter(|(_, prefix)| source.as_str().starts_with(&***prefix))
+            .max_by_key(|(_, prefix)| prefix.len())
+            .map_or(usize::MAX, |(rank, _)| rank)
+    }
+
     /// The device of a source.
     fn device(&self, source: &SourceId) -> Device {
         self.devices
@@ -443,6 +455,8 @@ pub struct Snapshot {
     sequence: u64,
     published: Monotonic,
     keys: HashMap<Key, Arc<PathState>>,
+    /// In order of MMSI.
+    targets: Arc<[Arc<Target>]>,
 }
 
 impl Snapshot {
@@ -452,6 +466,7 @@ impl Snapshot {
             sequence: 0,
             published: Monotonic::ZERO,
             keys: HashMap::new(),
+            targets: Arc::from([]),
         }
     }
 
@@ -473,6 +488,16 @@ impl Snapshot {
     /// Whether it holds no keys.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+
+    /// Every AIS target, in order of MMSI (SPEC-0066). The one with the own MMSI is marked, not left out.
+    pub fn targets(&self) -> impl ExactSizeIterator<Item = &Target> {
+        self.targets.iter().map(|target| &**target)
+    }
+
+    /// The AIS target with this MMSI.
+    pub fn target(&self, mmsi: u32) -> Option<&Target> {
+        find(&self.targets, mmsi)
     }
 
     /// The value of a key as the reader at `now` sees it: the selected source's last value, fresh
@@ -635,6 +660,7 @@ pub struct Store {
     dirty: bool,
     events: Vec<SourceChanged>,
     ignored: u64,
+    targets: Targets,
 }
 
 impl Store {
@@ -650,6 +676,7 @@ impl Store {
             })
             .collect();
         Self {
+            targets: Targets::new(config.max_future),
             config,
             entries: BTreeMap::new(),
             leaders,
@@ -679,11 +706,52 @@ impl Store {
         std::mem::take(&mut self.events)
     }
 
+    /// AIS targets that were dropped to make room for a new one (SPEC-0066).
+    pub fn replaced_targets(&self) -> u64 {
+        self.targets.replaced()
+    }
+
+    /// Whether a time is too far ahead of the latest tick to be true.
+    fn is_too_far_ahead(&self, at: Monotonic) -> bool {
+        self.ticked && at > self.last_tick.plus(self.config.max_future)
+    }
+
+    fn count_ignored(&mut self, taken: bool) {
+        self.ignored = self.ignored.saturating_add(u64::from(!taken));
+    }
+
+    /// Applies what one message says about the station that sent it (SPEC-0066). A report with a time
+    /// too far ahead is ignored, and so is any part of one that is older than what it would replace;
+    /// both are counted.
+    pub fn apply_target(
+        &mut self,
+        at: Monotonic,
+        mmsi: u32,
+        source: &SourceId,
+        report: TargetReport,
+    ) {
+        let taken = !self.is_too_far_ahead(at) && {
+            let rank = self.config.device_rank(source);
+            self.targets.apply(at, mmsi, source, rank, report)
+        };
+        self.count_ignored(taken);
+    }
+
+    /// Takes the MMSI that the own transponder sends: the target with it is marked as the own vessel
+    /// (SPEC-0066). An MMSI of 0 or of a distress beacon is never taken.
+    pub fn apply_own_mmsi(&mut self, at: Monotonic, source: &SourceId, mmsi: u32) {
+        let taken = !self.is_too_far_ahead(at) && {
+            let rank = self.config.device_rank(source);
+            self.targets.apply_own(at, mmsi, source, rank)
+        };
+        self.count_ignored(taken);
+    }
+
     /// Applies one report that arrived at `at`. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].
     pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
-        if self.ticked && at > self.last_tick.plus(self.config.max_future) {
+        if self.is_too_far_ahead(at) {
             self.ignored = self.ignored.saturating_add(1);
             return;
         }
@@ -797,6 +865,7 @@ impl Store {
             update(key, entry, now, leader, &mut self.events);
         }
         self.dirty |= self.events.len() > before;
+        self.dirty |= self.targets.tick(now);
         self.publish_if_due(now)
     }
 
@@ -817,6 +886,7 @@ impl Store {
             sequence: self.sequence,
             published: now,
             keys,
+            targets: self.targets.list(),
         }));
         self.last_publish = Some(now);
         self.dirty = false;
