@@ -163,7 +163,7 @@ fn recorded_sentences_decode_or_are_rejected_for_a_known_reason() {
             tally.ais_messages,
             tally.void_rmc
         ),
-        (36_294, 3_181, 2_014, 406),
+        (36_497, 2_978, 2_014, 406),
         "a change here says a sentence is now read differently: check it, then update the counts"
     );
 }

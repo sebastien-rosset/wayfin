@@ -29,7 +29,7 @@ address on a line (#149), and any output. A server connection is **input only**.
 3. **Given** an allowlist of entries, each a single IP address or a CIDR range (`192.168.1.0/24`,
    `fd00::/8`, `10.0.0.7`), **then** a peer is allowed when its IP address is in an entry; its port does not
    matter. An IPv4 address that arrives as an IPv4-mapped IPv6 address (`::ffff:10.0.0.7`) is compared as
-   IPv4.
+   IPv4, and so is an entry written that way.
 4. **Given** a peer that is not allowed, **then** its connection is closed at once, no byte is read from it
    and none reaches a line, and the server counts it (`refused_not_allowed`).
 5. **Given** the limit of connections (default 4, at most 16; 0 or more than 16 is an error,
@@ -56,6 +56,9 @@ address on a line (#149), and any output. A server connection is **input only**.
     server with no peer), **then** the connection is not failed and not penalised: it reports `Connecting`
     once, no `Disconnected`, no back-off, and it opens as soon as a peer arrives, within one `poll`; a stop
     during the wait ends the thread within the usual 2 seconds. Every other endpoint is unchanged.
+14. **Given** the address `::`, **then** the server takes peers on every interface over IPv6 and IPv4,
+    whatever the system does with IPv4 peers on such a socket, and the allowlist decides as always. A port
+    that is in use on either family is an error (criterion 9).
 
 ## Design
 
@@ -111,6 +114,14 @@ Ordered by cost of changing later.
    on the shared listener. Trade-off: that leaves a connection waiting in the kernel's backlog when all
    places are full (no refusal to count, and the peer sees a hang, not a close). Recommendation: the
    acceptor. Cost if wrong: internal only; the public type is the same.
+5. **`::` is one socket where the system lets it take IPv4 peers, and two where it does not** (added with
+   criterion 14). Linux and macOS let it by default, Windows does not, and the standard library can neither
+   ask nor choose. The server binds IPv4 first: if `::` can then be bound too, both are kept; if it is
+   refused as in use, IPv4 is released and `::` serves both. Alternative: the `socket2` crate, which sets
+   the option directly. Trade-off: a dependency and its ADR against an instant at start in which another
+   program could take the port, which is then an error and not a silent loss. Recommendation: no
+   dependency. Cost if wrong: one function. The two-socket case is tested with two IPv4 sockets, not on
+   Windows, which CI does not have.
 
 If the maintainer does not answer, merging accepts these entries as written.
 
@@ -131,6 +142,7 @@ If the maintainer does not answer, merging accepts these entries as written.
 | 11 | `transport::tcp::server::tests::allowlist_text_errors_name_the_entry`, fuzz target `allowlist_parse` | unit, fuzz |
 | 12 | `transport::tcp::server::tests::refused_connections_do_not_delay_an_allowed_one` | unit |
 | 13 | `transport::connection::tests::an_open_that_would_block_is_waited_for_without_a_failure`, `transport::connection::tests::a_stop_ends_a_connection_that_is_waiting_for_a_peer`, `ingest::stream::link::tests::nothing_to_open_yet_is_not_a_failure`, `ingest::stream::link::tests::not_ready_only_applies_while_opening` | unit |
+| 14 | `transport::tcp::server::tests`: `every_interface_takes_peers_of_both_families`, `a_peer_of_the_family_that_is_not_listed_is_refused`, `a_port_in_use_on_ipv4_is_an_error_for_every_interface_too`, `a_server_with_two_sockets_takes_peers_from_both` | unit |
 
 ## Out of scope
 
