@@ -4,6 +4,9 @@
 //! never zero.
 
 use super::Decoded;
+use super::environment::bounded;
+use super::network::whole;
+use super::number;
 
 /// PGN 127490: the state of an electric drive now.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,66 +114,66 @@ pub struct EnergyStorageInformation {
     pub minimum_charge: Option<u8>,
 }
 
-pub(super) fn electric_drive_status(_d: &Decoded<'_>) -> ElectricDriveStatus {
+pub(super) fn electric_drive_status(d: &Decoded<'_>) -> ElectricDriveStatus {
     ElectricDriveStatus {
-        identifier: None,
-        operating_mode: None,
-        motor_temperature: None,
-        inverter_temperature: None,
-        coolant_temperature: None,
-        gear_temperature: None,
-        shaft_torque: None,
+        identifier: whole(d, "inverterMotorIdentifier"),
+        operating_mode: whole(d, "operatingMode"),
+        motor_temperature: number(d, "motorTemperature"),
+        inverter_temperature: number(d, "inverterTemperature"),
+        coolant_temperature: number(d, "coolantTemperature"),
+        gear_temperature: number(d, "gearTemperature"),
+        shaft_torque: whole(d, "shaftTorque"),
     }
 }
 
-pub(super) fn energy_storage_status(_d: &Decoded<'_>) -> EnergyStorageStatus {
+pub(super) fn energy_storage_status(d: &Decoded<'_>) -> EnergyStorageStatus {
     EnergyStorageStatus {
-        identifier: None,
-        state_of_charge: None,
-        time_remaining: None,
-        highest_cell_temperature: None,
-        lowest_cell_temperature: None,
-        average_cell_temperature: None,
-        max_discharge_current: None,
-        max_charge_current: None,
-        cooling_system_status: None,
-        heating_system_status: None,
+        identifier: whole(d, "energyStorageIdentifier"),
+        state_of_charge: bounded(number(d, "stateOfCharge"), 0.0, 1.0),
+        time_remaining: number(d, "timeRemaining"),
+        highest_cell_temperature: number(d, "highestCellTemperature"),
+        lowest_cell_temperature: number(d, "lowestCellTemperature"),
+        average_cell_temperature: number(d, "averageCellTemperature"),
+        max_discharge_current: number(d, "maxDischargeCurrent"),
+        max_charge_current: number(d, "maxChargeCurrent"),
+        cooling_system_status: whole(d, "coolingSystemStatus"),
+        heating_system_status: whole(d, "heatingSystemStatus"),
     }
 }
 
-pub(super) fn electric_drive_information(_d: &Decoded<'_>) -> ElectricDriveInformation {
+pub(super) fn electric_drive_information(d: &Decoded<'_>) -> ElectricDriveInformation {
     ElectricDriveInformation {
-        identifier: None,
-        motor_type: None,
-        voltage_rating: None,
-        maximum_continuous_power: None,
-        maximum_boost_power: None,
-        maximum_motor_temperature: None,
-        rated_speed: None,
-        maximum_controller_temperature: None,
-        shaft_torque_rating: None,
-        derating_voltage: None,
-        cut_off_voltage: None,
-        motor_hours: None,
+        identifier: whole(d, "inverterMotorIdentifier"),
+        motor_type: whole(d, "motorType"),
+        voltage_rating: number(d, "motorVoltageRating"),
+        maximum_continuous_power: number(d, "maximumContinuousMotorPower"),
+        maximum_boost_power: number(d, "maximumBoostMotorPower"),
+        maximum_motor_temperature: number(d, "maximumMotorTemperatureRating"),
+        rated_speed: number(d, "ratedMotorSpeed"),
+        maximum_controller_temperature: number(d, "maximumControllerTemperatureRating"),
+        shaft_torque_rating: whole(d, "motorShaftTorqueRating"),
+        derating_voltage: number(d, "motorDcVoltageDeratingThreshold"),
+        cut_off_voltage: number(d, "motorDcVoltageCutOffThreshold"),
+        motor_hours: number(d, "driveMotorHours"),
     }
 }
 
-pub(super) fn energy_storage_information(_d: &Decoded<'_>) -> EnergyStorageInformation {
+pub(super) fn energy_storage_information(d: &Decoded<'_>) -> EnergyStorageInformation {
     EnergyStorageInformation {
-        identifier: None,
-        motor_type: None,
-        storage_chemistry: None,
-        derating_temperature_high: None,
-        shut_off_temperature_high: None,
-        derating_temperature_low: None,
-        shut_off_temperature_low: None,
-        usable_energy: None,
-        state_of_health: None,
-        cycle_count: None,
-        full_status: None,
-        empty_status: None,
-        maximum_charge: None,
-        minimum_charge: None,
+        identifier: whole(d, "energyStorageIdentifier"),
+        motor_type: whole(d, "motorType"),
+        storage_chemistry: whole(d, "storageChemistryConversion"),
+        derating_temperature_high: number(d, "maximumTemperatureDerating"),
+        shut_off_temperature_high: number(d, "maximumTemperatureShutOff"),
+        derating_temperature_low: number(d, "minimumTemperatureDerating"),
+        shut_off_temperature_low: number(d, "minimumTemperatureShutOff"),
+        usable_energy: number(d, "usableBatteryEnergy"),
+        state_of_health: whole(d, "stateOfHealth"),
+        cycle_count: whole(d, "batteryCycleCounter"),
+        full_status: whole(d, "batteryFullStatus"),
+        empty_status: whole(d, "batteryEmptyStatus"),
+        maximum_charge: whole(d, "maximumChargeSoc"),
+        minimum_charge: whole(d, "minimumChargeSoc"),
     }
 }
 

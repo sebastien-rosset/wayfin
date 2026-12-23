@@ -4,6 +4,8 @@
 //! never zero.
 
 use super::Decoded;
+use super::number;
+use super::power::instance;
 
 /// PGN 127496: what is left in the tanks for this trip.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,22 +35,22 @@ pub struct EngineTripParameters {
     pub instantaneous_fuel_economy: Option<f64>,
 }
 
-pub(super) fn vessel_trip_parameters(_d: &Decoded<'_>) -> VesselTripParameters {
+pub(super) fn vessel_trip_parameters(d: &Decoded<'_>) -> VesselTripParameters {
     VesselTripParameters {
-        time_to_empty: None,
-        distance_to_empty: None,
-        fuel_remaining: None,
-        run_time: None,
+        time_to_empty: number(d, "timeToEmpty"),
+        distance_to_empty: number(d, "distanceToEmpty"),
+        fuel_remaining: number(d, "estimatedFuelRemaining"),
+        run_time: number(d, "tripRunTime"),
     }
 }
 
-pub(super) fn engine_trip_parameters(_d: &Decoded<'_>) -> EngineTripParameters {
+pub(super) fn engine_trip_parameters(d: &Decoded<'_>) -> EngineTripParameters {
     EngineTripParameters {
-        instance: None,
-        fuel_used: None,
-        average_fuel_rate: None,
-        economy_fuel_rate: None,
-        instantaneous_fuel_economy: None,
+        instance: instance(d),
+        fuel_used: number(d, "tripFuelUsed"),
+        average_fuel_rate: number(d, "fuelRateAverage"),
+        economy_fuel_rate: number(d, "fuelRateEconomy"),
+        instantaneous_fuel_economy: number(d, "instantaneousFuelEconomy"),
     }
 }
 
