@@ -1216,3 +1216,24 @@ fn extents_of_an_older_polygon_do_not_remove_newer_corners() {
     store.apply_target(secs(25), SHIP, &first(), part(corner(2, 3), true));
     assert_eq!(parts(&at(&mut store, 31), 31), [corner(1, 4)]);
 }
+
+#[test]
+fn extents_of_the_same_time_replace_and_other_kinds_do_not_block_them() {
+    let mut store = store();
+    store.apply_target(secs(30), SHIP, &first(), part(circle(1.0), true));
+    store.apply_target(secs(30), SHIP, &first(), part(circle(2.0), true));
+    // Older than the circle, but of another kind: it is taken.
+    store.apply_target(secs(25), SHIP, &first(), part(corner(1, 3), true));
+    assert_eq!(parts(&at(&mut store, 31), 31), [corner(1, 3), circle(2.0)]);
+    assert_eq!(store.ignored(), 0);
+    store.apply_target(secs(20), SHIP, &first(), part(circle(3.0), true));
+    assert_eq!(store.ignored(), 1);
+}
+
+#[test]
+fn safety_messages_publish_nothing_new_while_nothing_changes() {
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), says(None, "ONCE"));
+    let before = at(&mut store, 2).sequence();
+    assert_eq!(at(&mut store, 100).sequence(), before);
+}
