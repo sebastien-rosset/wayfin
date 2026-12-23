@@ -1,4 +1,4 @@
-//! Which field of which NMEA 0183 sentence fills which path of the store (SPEC-0031).
+//! Which field of which NMEA 0183 sentence fills which path of the store (SPEC-0031, SPEC-0068).
 //!
 //! The mapping is the table [`ROWS`]: one row per sentence field. [`entries`] runs the rows of a
 //! sentence and says what the store is told; [`store_config`] turns the same rows into the timeouts
@@ -16,9 +16,10 @@ pub mod ais;
 pub mod n2k;
 
 use crate::nmea0183::parse::{
-    FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, Sentence, Validity,
-    WindReference,
+    Date, Dpt, FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, RpmSource,
+    Sentence, UtcTime, Validity, WindReference, Xdr,
 };
+use crate::nmea0183::transducer::{Measurement, Quantity, Role, measure};
 
 /// The connection a sentence came from, by the name the settings give it (`gps1`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -124,7 +125,7 @@ macro_rules! read {
     };
 }
 
-/// The table of SPEC-0031: a line per field, in the order of the spec.
+/// The table of SPEC-0031 and SPEC-0068: a line per field, in the order of the spec.
 #[rustfmt::skip]
 pub const ROWS: &[Row] = &[
     // Position and motion over the ground.
@@ -144,13 +145,16 @@ pub const ROWS: &[Row] = &[
     row("GNS", "satellites", "navigation.gnss.satellites", 10, 2, read!(valid Gns, |d| number(d.satellites))),
     row("GGA", "HDOP", "navigation.gnss.horizontalDilution", 10, 1, read!(plain Gga, |d| number(d.hdop))),
     row("GNS", "HDOP", "navigation.gnss.horizontalDilution", 10, 2, read!(valid Gns, |d| number(d.hdop))),
+    row("GSA", "HDOP", "navigation.gnss.horizontalDilution", 10, 3, read!(plain Gsa, |d| if_live(matches!(d.fix, Some(GsaFix::Fix2d | GsaFix::Fix3d)), number(d.hdop)))),
     row("GSA", "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(plain Gsa, |d| if_live(matches!(d.fix, Some(GsaFix::Fix2d | GsaFix::Fix3d)), number(d.pdop)))),
     row("GGA", "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(plain Gga, |d| if_live(gga_live(d.quality), number(d.altitude)))),
     row("GNS", "altitude", "navigation.gnss.antennaAltitude", 10, 2, read!(valid Gns, |d| if_live(gns_live(&d.modes), number(d.altitude)))),
     row("GGA", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 1, read!(plain Gga, |d| number(d.geoid_separation))),
     row("GNS", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 2, read!(valid Gns, |d| number(d.geoid_separation))),
     row("GNS", "differential age", "navigation.gnss.differentialAge", 10, 1, read!(valid Gns, |d| number(d.differential_age))),
-    row("GNS", "differential station", "navigation.gnss.differentialReference", 10, 1, read!(valid Gns, |d| number(d.differential_station))),
+    row("GNS", "differential station", "navigation.gnss.differentialReference", 10, 1, read!(valid Gns, |d| station(d.differential_station, d.differential_age))),
+    row("GGA", "differential age", "navigation.gnss.differentialAge", 10, 2, read!(plain Gga, |d| number(d.differential_age))),
+    row("GGA", "differential station", "navigation.gnss.differentialReference", 10, 2, read!(plain Gga, |d| station(d.differential_station, d.differential_age))),
     // How the fix was made and whether the receiver trusts it (SPEC-0053).
     row("GGA", "fix quality", "navigation.gnss.methodQuality", 5, 1, read!(plain Gga, |d| gga_method(d.quality))),
     row("GNS", "modes", "navigation.gnss.methodQuality", 5, 2, read!(valid Gns, |d| gns_method(&d.modes))),
@@ -158,6 +162,9 @@ pub const ROWS: &[Row] = &[
     row("GLL", "mode", "navigation.gnss.methodQuality", 5, 4, read!(valid Gll, |d| mode_method(d.mode))),
     row("GNS", "navigational status", "navigation.gnss.integrity", 5, 1, read!(valid Gns, |d| integrity(d.navigation_status))),
     row("RMC", "navigational status", "navigation.gnss.integrity", 5, 2, read!(valid Rmc, |d| integrity(d.navigation_status))),
+    // Date and time (SPEC-0068, as the other rows below that name it).
+    row("RMC", "date and time", "navigation.datetime", 5, 1, rmc_time),
+    row("ZDA", "date and time", "navigation.datetime", 5, 2, read!(plain Zda, |d| time(d.date, d.time))),
     // Heading, turn and rudder.
     row("THS", "true heading", "navigation.headingTrue", 2, 1, read!(valid Ths, |d| if_live(d.mode == HeadingMode::Autonomous, angle(d.heading)))),
     row("HDT", "heading", "navigation.headingTrue", 2, 2, read!(plain Hdt, |d| angle(d.heading))),
@@ -177,6 +184,34 @@ pub const ROWS: &[Row] = &[
     row("DBT", "depth", "environment.depth.belowTransducer", 5, 2, read!(plain Dbt, |d| number(d.depth))),
     row("DBK", "depth", "environment.depth.belowKeel", 5, 1, read!(plain Dbk, |d| number(d.depth))),
     row("DBS", "depth", "environment.depth.belowSurface", 5, 1, read!(plain Dbs, |d| number(d.depth))),
+    // SPEC-0068.
+    row("DPT", "depth and offset to the surface", "environment.depth.belowSurface", 5, 2, read!(plain Dpt, |d| number(d.depth.zip(to_surface(d)).map(|(depth, offset)| depth + offset)))),
+    row("DPT", "depth and offset to the keel", "environment.depth.belowKeel", 5, 2, read!(plain Dpt, |d| number(d.depth.zip(to_keel(d)).map(|(depth, offset)| depth - offset)))),
+    row("DPT", "offset to the surface", "environment.depth.surfaceToTransducer", 5, 1, read!(plain Dpt, |d| number(to_surface(d)))),
+    row("DPT", "offset to the keel", "environment.depth.transducerToKeel", 5, 1, read!(plain Dpt, |d| number(to_keel(d)))),
+    // Current (SPEC-0068).
+    row("VDR", "set (true)", "environment.current.setTrue", 5, 1, read!(plain Vdr, |d| angle(d.set_true))),
+    row("VDR", "set (magnetic)", "environment.current.setMagnetic", 5, 1, read!(plain Vdr, |d| angle(d.set_magnetic))),
+    row("VDR", "drift", "environment.current.drift", 5, 1, read!(plain Vdr, |d| number(d.drift))),
+    // Transducers (SPEC-0068).
+    row("XDR", "roll", "navigation.attitude.roll", 2, 1, read!(plain Xdr, |d| transducer(d, |m| m.role == Some(Role::Roll)))),
+    row("XDR", "pitch", "navigation.attitude.pitch", 2, 1, read!(plain Xdr, |d| transducer(d, |m| m.role == Some(Role::Pitch)))),
+    row("XDR", "air temperature", "environment.outside.temperature", 60, 3, read!(plain Xdr, |d| transducer(d, |m| m.role == Some(Role::AirTemperature)))),
+    row("XDR", "water temperature", "environment.water.temperature", 60, 3, read!(plain Xdr, |d| transducer(d, |m| m.role == Some(Role::WaterTemperature)))),
+    row("XDR", "barometric pressure", "environment.outside.pressure", 60, 2, read!(plain Xdr, |d| transducer(d, |m| m.role == Some(Role::BarometricPressure)))),
+    // Nothing else on a boat is salt water, so it needs no name.
+    row("XDR", "salinity", "environment.water.salinity", 60, 1, read!(plain Xdr, |d| transducer(d, |m| m.quantity == Quantity::Salinity))),
+    // Engines and shafts, by the sender's number (SPEC-0068).
+    row("RPM", "engine 0", "propulsion.engine0.revolutions", 5, 1, engine::<0>),
+    row("RPM", "engine 1", "propulsion.engine1.revolutions", 5, 1, engine::<1>),
+    row("RPM", "engine 2", "propulsion.engine2.revolutions", 5, 1, engine::<2>),
+    row("RPM", "engine 3", "propulsion.engine3.revolutions", 5, 1, engine::<3>),
+    row("RPM", "engine 4", "propulsion.engine4.revolutions", 5, 1, engine::<4>),
+    row("RPM", "shaft 0", "propulsion.shaft0.revolutions", 5, 1, shaft::<0>),
+    row("RPM", "shaft 1", "propulsion.shaft1.revolutions", 5, 1, shaft::<1>),
+    row("RPM", "shaft 2", "propulsion.shaft2.revolutions", 5, 1, shaft::<2>),
+    row("RPM", "shaft 3", "propulsion.shaft3.revolutions", 5, 1, shaft::<3>),
+    row("RPM", "shaft 4", "propulsion.shaft4.revolutions", 5, 1, shaft::<4>),
     // Wind.
     row("MWV", "angle", "environment.wind.angleApparent", 2, 1, read!(mwv WindReference::Relative, |d| wind_angle(d.angle))),
     row("VWR", "angle", "environment.wind.angleApparent", 2, 2, read!(plain Vwr, |d| angle(d.angle))),
@@ -220,6 +255,75 @@ const FOLLOW_THE_POSITION: [&str; 9] = [
 
 fn number(value: Option<impl Into<f64>>) -> Read {
     value.map_or(Read::Absent, |v| Read::Value(Value::Number(v.into())))
+}
+
+/// A differential station, which is one only while corrections arrive: many receivers send `0000` with
+/// no age.
+fn station(station: Option<u16>, age: Option<f64>) -> Read {
+    number(age.and(station))
+}
+
+/// Milliseconds since 1970, without what is less than one.
+fn time(date: Option<Date>, time: Option<UtcTime>) -> Read {
+    let (Some(date), Some(time)) = (date, time) else {
+        return Read::Absent;
+    };
+    // The proleptic Gregorian calendar in years that start in March, so that a leap day is the last.
+    let shifted = (i64::from(date.month) + 9) % 12;
+    let year = i64::from(date.year) - i64::from(date.month <= 2);
+    let day_of_year = (153 * shifted + 2) / 5 + i64::from(date.day) - 1;
+    let days = 365 * year + year / 4 - year / 100 + year / 400 + day_of_year - 719_468;
+    let minutes = (days * 24 + i64::from(time.hour)) * 60 + i64::from(time.minute);
+    // 0.29 s is a little less than 290 ms in binary.
+    let milliseconds = (time.second * 1000.0 + 1e-6).floor();
+    #[allow(clippy::cast_possible_truncation)] // 0 to 59 999.
+    Read::Value(Value::Time(minutes * 60_000 + milliseconds as i64))
+}
+
+fn rmc_time(sentence: &Sentence) -> Read {
+    match sentence {
+        Sentence::Rmc(s) => match s.status {
+            Validity::Valid(_) => time(s.date, s.time),
+            Validity::Void => Read::NotLive,
+        },
+        _ => Read::Absent,
+    }
+}
+
+/// The offset of a DPT when it is to the surface: positive.
+fn to_surface(dpt: &Dpt) -> Option<f64> {
+    dpt.offset.filter(|offset| *offset > 0.0)
+}
+
+/// The offset of a DPT when it is to the keel, without its sign.
+fn to_keel(dpt: &Dpt) -> Option<f64> {
+    dpt.offset.filter(|offset| *offset < 0.0).map(f64::abs)
+}
+
+/// The first group of an XDR that measures what is wanted.
+fn transducer(xdr: &Xdr, wanted: fn(&Measurement) -> bool) -> Read {
+    let mut measured = xdr.groups.iter().filter_map(measure);
+    number(measured.find(wanted).map(|m| m.value))
+}
+
+fn engine<const NUMBER: u8>(sentence: &Sentence) -> Read {
+    revolutions(sentence, (RpmSource::Engine, NUMBER))
+}
+
+fn shaft<const NUMBER: u8>(sentence: &Sentence) -> Read {
+    revolutions(sentence, (RpmSource::Shaft, NUMBER))
+}
+
+/// The revolutions of an RPM that is about this engine or shaft; a void one speaks of it too.
+fn revolutions(sentence: &Sentence, wanted: (RpmSource, u8)) -> Read {
+    let Sentence::Rpm(rpm) = sentence else {
+        return Read::Absent;
+    };
+    match &rpm.status {
+        Validity::Valid(d) if d.source.zip(d.number) == Some(wanted) => number(d.speed),
+        Validity::Void if rpm.void_source == Some(wanted) => Read::NotLive,
+        _ => Read::Absent,
+    }
 }
 
 fn code(word: &'static str) -> Read {

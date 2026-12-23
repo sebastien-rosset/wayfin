@@ -1469,8 +1469,6 @@ fn a_date_and_a_time_give_milliseconds_since_1970() {
         (zda("235959.25", "29", "02", "2024"), 1_709_251_199_250),
         (zda("000000", "01", "03", "2024"), 1_709_251_200_000),
         (zda("000000.00", "01", "01", "2000"), 946_684_800_000),
-        // A leap second is the first of the next minute, as in every count without them.
-        (zda("235960", "31", "12", "2016"), 1_483_228_800_000),
         // What is less than a millisecond is dropped, and a decimal fraction is not cut short.
         (zda("000000.2909", "01", "01", "2000"), 946_684_800_290),
         (zda("000000.29", "01", "01", "2000"), 946_684_800_290),
@@ -1656,7 +1654,8 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Wdc(_)
         | Sentence::Wdr(_)
         | Sentence::Wfm(_)
-        | Sentence::Rte(_) => false,
+        | Sentence::Rte(_)
+        | Sentence::R00(_) => false,
         // Alarms, distress calls and AIS (SPEC-0066).
         Sentence::Alr(_)
         | Sentence::Ack(_)

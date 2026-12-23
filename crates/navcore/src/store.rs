@@ -143,6 +143,9 @@ pub enum Value {
     Position(Position),
     /// A word from a fixed list (SPEC-0053), such as the method of a fix.
     Code(&'static str),
+    /// A date and time that a source sent, in milliseconds since 1970-01-01 UTC, as it was when the
+    /// report arrived (SPEC-0068). A reading like any other: the store never uses it as a clock.
+    Time(i64),
 }
 
 /// How far a value can be trusted, as its source says.

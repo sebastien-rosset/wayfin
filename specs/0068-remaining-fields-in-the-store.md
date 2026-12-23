@@ -49,7 +49,7 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
   uses it as a clock (SPEC-0031, Decision 4). A fraction of a millisecond is dropped. A sentence without its date or its time gives no entry. A void RMC gives "no valid
   data".
 - **Depth.** An offset of zero or none gives only the depth below the transducer, as now. With an offset and no depth, the two offset
-  rows still have a value. A depth below the keel that comes out negative is given as it is: the keel the keel is in the mud, or the sounder sends 0 when it has
+  rows still have a value. A depth below the keel that comes out negative is given as it is: the keel is in the mud, or the sounder sends 0 when it has
   no echo, which cannot be told apart here.
 - **HDOP of a GSA** needs a fix mode of 2 or 3, as its PDOP does, and follows the position (SPEC-0063).
 - **XDR.** One sentence has several groups. A row takes the first group that measures its quantity and has its role (SPEC-0033). For
@@ -143,7 +143,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 ## Changes to merged specs
 
-The implementation pull request edits these with the code: SPEC-0005 (GGA fields), SPEC-0010 (RPM), SPEC-0006 (`Value::Time`), and SPEC-0031 (the rows, criterion
+Edited with the code: SPEC-0005 (GGA fields), SPEC-0010 (RPM), SPEC-0006 (`Value::Time`), and SPEC-0031 (the rows, criterion
 3 for the RPM, criterion 18 for the HDOP, the station of a GNS, and "Out of scope").
 
 ## Tests

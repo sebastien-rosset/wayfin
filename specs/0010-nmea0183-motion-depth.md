@@ -67,8 +67,8 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 
 5. **Given** `$ERRPM,S,1,740.0,50.0,A`, **then** the source is `Shaft`, the number 1, the speed
    12.333 Hz (740 revolutions per minute) and the pitch 0.5 of the maximum (a negative pitch is astern).
-6. **Given** an RPM whose status is anything but `A`, **then** it is void and nothing else is read.
-   The source is `S` (shaft) or `E` (engine), kept as typed, empty is absent, any other letter is
+6. **Given** an RPM whose status is anything but `A`, **then** it is void and nothing else is read, except
+   which engine or shaft it is about, if its source and number can be read (SPEC-0068). The source is `S` (shaft) or `E` (engine), kept as typed, empty is absent, any other letter is
    `InvalidIndicator(Source)`. The number is a whole number from 0 to 255 (`OutOfRange(Number)` above,
    `InvalidNumber(Number)` for a sign or a letter); the speed is not negative (`OutOfRange(Revolutions)`); the pitch is from -100
    to 100 percent (`OutOfRange(Pitch)` outside); empty values are absent. An RPM has exactly five
