@@ -1,12 +1,13 @@
-//! One received line to what the store is told (SPEC-0051, SPEC-0066). Pure: no I/O, no clock, never panics.
+//! One received line to what the store is told (SPEC-0051, SPEC-0066, SPEC-0069). Pure: no I/O, no clock, never panics.
 
 use std::time::Duration;
 
+use navcore::received_course::Statement;
 use navcore::store::{Monotonic, SourceId};
 
 use crate::mapping::ais::{Said, said};
 use crate::mapping::n2k::{Mapper, ROWS};
-use crate::mapping::{Entry, Origin, entries, source};
+use crate::mapping::{Entry, Origin, course, entries, source};
 use crate::n2k::fast::Limits;
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
@@ -60,6 +61,8 @@ pub enum Received {
     Values(Vec<Entry>),
     /// A whole AIS message, from this source.
     Ais(SourceId, Said),
+    /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
+    Course(SourceId, Box<Statement>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
 }
@@ -86,7 +89,12 @@ impl Sentences {
     pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
         let part = match sentence(line)? {
             Sentence::Vdm(part) => part,
-            other => return values(&other, &self.origin).map(Received::Values),
+            other => {
+                return match course::statement(&other, &self.origin) {
+                    Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
+                    None => values(&other, &self.origin).map(Received::Values),
+                };
+            }
         };
         let frame = match self.ais.push(at, part) {
             Assembled::Complete(frame) => frame,

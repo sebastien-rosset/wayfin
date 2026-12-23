@@ -3,6 +3,7 @@
 
 pub mod settings;
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
@@ -41,7 +42,7 @@ pub struct Status {
     pub down: Option<Reason>,
     /// Lines read.
     pub lines: u64,
-    /// Lines that gave entries for the store, or a part of an AIS message.
+    /// Lines that gave something for the store, or a part of an AIS message.
     pub used: u64,
     /// Lines that were not UTF-8.
     pub not_text: u64,
@@ -79,6 +80,8 @@ pub struct Pipeline {
     readers: Vec<Reader>,
     statuses: Vec<Status>,
     source_changes: u64,
+    /// The connections on which the engine sends a course.
+    sends_course: BTreeSet<usize>,
 }
 
 impl Pipeline {
@@ -105,6 +108,18 @@ impl Pipeline {
                 )
                 .collect(),
             source_changes: 0,
+            sends_course: BTreeSet::new(),
+        }
+    }
+
+    /// Says whether the engine sends a course on a connection. While it does, no course is taken from
+    /// there: behind a multiplexer the engine would hear itself (SPEC-0069).
+    pub fn set_sends_course(&mut self, connection: ConnectionId, sends: bool) {
+        let index = usize::from(connection);
+        if sends {
+            self.sends_course.insert(index);
+        } else {
+            self.sends_course.remove(&index);
         }
     }
 
@@ -154,6 +169,13 @@ impl Pipeline {
                     }
                     Said::OwnMmsi(mmsi) => self.store.apply_own_mmsi(at, &source, mmsi),
                     Said::Nothing => {}
+                }
+            }
+            Ok(Received::Course(sender, statement)) => {
+                status.used += 1;
+                // It may be the engine's own course that comes back (SPEC-0069, Decision 4).
+                if !self.sends_course.contains(&index) {
+                    self.store.apply_course(at, &sender, *statement);
                 }
             }
             Ok(Received::Waiting) => status.used += 1,

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use engine::inputs::{Inputs, settings};
-use engine::report::{write_targets, write_values};
+use engine::report::{write_received_course, write_targets, write_values};
 use transport::State;
 
 /// How often the values are printed.
@@ -50,11 +50,12 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The values and the AIS targets as they are now.
+/// The values, the received course and the AIS targets as they are now.
 fn print(inputs: &Inputs) -> io::Result<()> {
     let snapshot = inputs.pipeline().cell().load();
     let mut out = io::stdout().lock();
     write_values(&mut out, &snapshot, inputs.now())?;
+    write_received_course(&mut out, &snapshot, inputs.now())?;
     write_targets(&mut out, &snapshot, inputs.now())
 }
 

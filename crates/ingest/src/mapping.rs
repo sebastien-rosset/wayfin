@@ -13,6 +13,7 @@ use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
 pub mod ais;
+pub mod course;
 pub mod n2k;
 
 use crate::nmea0183::parse::{

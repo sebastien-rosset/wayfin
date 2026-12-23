@@ -3,6 +3,7 @@
 use std::io::{self, Write};
 
 use ingest::mapping::ROWS;
+use navcore::received_course::SteerTo;
 use navcore::store::{Freshness, Key, Monotonic, Snapshot, SourceHealth, Value};
 use navcore::targets::{BeaconState, DistressBeacon, Kind};
 
@@ -58,6 +59,56 @@ pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -
             reading.age.as_secs_f64()
         )?;
     }
+    out.flush()
+}
+
+/// One line for the course that another device says it is steering, if one does (SPEC-0069).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_received_course(
+    out: &mut impl Write,
+    snapshot: &Snapshot,
+    now: Monotonic,
+) -> io::Result<()> {
+    let Some(course) = snapshot.received_course(now) else {
+        return Ok(());
+    };
+    write!(out, "received course from {}", course.sender.as_str())?;
+    if let Some(destination) = course.destination {
+        if let Some(name) = destination.value.name {
+            write!(out, " to {name}")?;
+        }
+        if let Some(position) = destination.value.position {
+            write!(
+                out,
+                " at {:.6} {:.6} deg",
+                position.latitude_degrees(),
+                position.longitude_degrees()
+            )?;
+        }
+    }
+    if let Some(range) = course.range {
+        if let Some(distance) = range.value.distance {
+            write!(out, " distance {distance:.1} m")?;
+        }
+        if let Some(bearing) = range.value.bearing_true {
+            write!(out, " bearing {:.4} rad true", bearing.radians())?;
+        }
+        if let Some(bearing) = range.value.bearing_magnetic {
+            write!(out, " bearing {:.4} rad magnetic", bearing.radians())?;
+        }
+    }
+    if let Some(error) = course.cross_track_error {
+        write!(out, " off track {:.1} m", error.value.distance)?;
+        match error.value.steer {
+            Some(SteerTo::Port) => write!(out, " steer to port")?,
+            Some(SteerTo::Starboard) => write!(out, " steer to starboard")?,
+            None => {}
+        }
+    }
+    writeln!(out)?;
     out.flush()
 }
 
