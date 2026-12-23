@@ -158,8 +158,9 @@ In `parse/tests.rs` (the table, examples and never-panics hooks) and `dsc/tests.
 
 ## Out of scope
 
-- Pairing a DSC with its DSE, the telecommands, the subsequent-communications codes, the other expansion
-  data sets and the shape of a sparse alert: #179.
+- Pairing a DSC with its DSE, and the names of the telecommands, the subsequent-communications codes and
+  the expansion data sets: SPEC-0078.
+- The shape of a sparse alert: #283.
 - Delivering a received call to the alert layer, and what the plotter does with it: a spec of the alert
   layer (no decoder reaches alarms or the autopilot).
 - DSC over NMEA 2000 (PGN 129808): #81.
