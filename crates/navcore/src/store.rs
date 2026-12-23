@@ -14,6 +14,7 @@
 mod cell;
 mod clock;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -702,22 +703,36 @@ impl Entry {
         Some(&self.tracks.get(index)?.device)
     }
 
-    /// Removes the source that has been silent the longest, if one that is not selected has been
-    /// silent at `at` for longer than the timeout. The others keep their order.
-    fn evict_silent(&mut self, at: Monotonic) -> bool {
+    /// Removes one source that is not selected to make room for `newcomer`: the one silent the
+    /// longest for more than the timeout at `now` (the latest tick), else one with no valid data,
+    /// else the worst of those that the priority list places after the newcomer. The others keep
+    /// their order. `false`: every source stays.
+    fn make_room(&mut self, now: Monotonic, newcomer: &SourceId) -> bool {
         let timeout = self.shared.timeout;
         let selected = self.shared.selected;
-        let silent = self
-            .shared
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|&(index, source)| {
-                Some(index) != selected && at.since(source.last_arrival) > timeout
-            })
-            .min_by_key(|(_, source)| source.last_arrival)
-            .map(|(index, _)| index);
-        let Some(index) = silent else {
+        let others = || {
+            let sources = self.shared.sources.iter().enumerate();
+            sources.filter(move |&(index, _)| Some(index) != selected)
+        };
+        let longest_quiet = |found: &dyn Fn(&SourceState) -> bool| {
+            others()
+                .filter(|(_, source)| found(source))
+                .min_by_key(|(_, source)| source.last_arrival)
+                .map(|(index, _)| index)
+        };
+        let silent = longest_quiet(&|source| now.since(source.last_arrival) > timeout);
+        let void = || longest_quiet(&|source| source.health == SourceHealth::NoValidData);
+        let lesser = || {
+            let place = |id: &SourceId| self.priority.iter().position(|listed| listed.matches(id));
+            // No place in the list comes after every place.
+            let new = place(newcomer)?;
+            others()
+                .map(|(index, source)| (place(&source.id).unwrap_or(usize::MAX), source, index))
+                .filter(|&(rank, _, _)| rank > new)
+                .max_by_key(|&(rank, source, _)| (rank, Reverse(source.last_arrival)))
+                .map(|(_, _, index)| index)
+        };
+        let Some(index) = silent.or_else(void).or_else(lesser) else {
             return false;
         };
         if index >= self.tracks.len() {
@@ -824,7 +839,7 @@ impl Store {
         self.refused
     }
 
-    /// Silent sources that made room for new ones.
+    /// Sources that made room for new ones.
     pub fn evicted(&self) -> u64 {
         self.evicted
     }
@@ -1021,7 +1036,7 @@ impl Store {
             return;
         }
         if position.is_none() && entry.shared.sources.len() >= MAX_SOURCES_PER_KEY {
-            if !entry.evict_silent(at) {
+            if !entry.make_room(self.last_tick, source) {
                 self.refused = self.refused.saturating_add(1);
                 return;
             }
