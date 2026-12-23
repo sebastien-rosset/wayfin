@@ -706,15 +706,16 @@ fn class_a_out_of_range_is_an_error_not_a_clamp() {
             "{course}"
         );
     }
+    // A heading above 359 is no heading; the rest of the report stands.
     for heading in [360, 400, 510] {
-        assert_eq!(
-            bits(A {
+        let report = position_report(
+            &A {
                 heading,
                 ..A::default()
-            }),
-            Err(AisError::OutOfRange(AisField::Heading)),
-            "{heading}"
+            }
+            .bits(1),
         );
+        assert_eq!(report.heading, None, "{heading}");
     }
 }
 
@@ -1296,15 +1297,16 @@ fn class_b_sentinels_ranges_and_length() {
         (None, None, None, None)
     );
     assert_eq!(r.time_stamp, TimeStamp::NotAvailable);
-    assert_eq!(
-        decode(
-            &B {
-                heading: 400,
-                ..B::default()
-            }
-            .bits_18()
-        ),
-        Err(AisError::OutOfRange(AisField::Heading))
+    let decoded = decode(
+        &B {
+            heading: 400,
+            ..B::default()
+        }
+        .bits_18(),
+    );
+    assert!(
+        matches!(&decoded, Ok(AisMessage::ClassBPosition(p)) if p.heading.is_none()),
+        "{decoded:?}"
     );
     assert_eq!(
         decode(

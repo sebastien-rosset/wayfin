@@ -68,7 +68,7 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 6. **Given** a GST, **then** each value is read on its own and an empty one is absent, never zero; the
    three lengths (the RMS residual and the two axes) and the three deviations, six values in all, are
    not negative (`OutOfRange` with the field), the
-   orientation is 0 to 360 (360 is 0, as in SPEC-0005 criterion 7); a non-number is `InvalidNumber`.
+   orientation is -360 to 360, returned in [0, 360) (see "From recorded output"); a non-number is `InvalidNumber`.
    The time follows SPEC-0005 criterion 3.
 
 **OSD**
@@ -102,6 +102,15 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
     and `never_panics_on_arbitrary_fields`). GSA is supported now, so the example is a GSV, which stays
     unsupported until multi-sentence assembly (#72). Each checks what it checked before; no test is
     weakened.
+
+### From recorded output (#225)
+
+Seen in gpsd's test logs (`third-party-data/gpsd/`); these amend the criteria above.
+
+- **GSA with 24 satellite slots** (29 fields) is decoded like one with 12. Other counts stay rejected.
+- **A fourth dilution in the system field.** A value with a decimal point there is not a system ID:
+  the system is absent. It must still be a non-negative number.
+- **GST orientation** may be counted from -180: -360 to 360 is accepted and returned in [0, 360).
 
 ## Decisions
 

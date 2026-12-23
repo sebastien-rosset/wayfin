@@ -68,6 +68,19 @@ class FetchTests(unittest.TestCase):
         self.assertFalse((dest / "other.txt").exists())
         self.assertFalse((dest / ".git").exists())
 
+    def test_include_keeps_only_the_matching_files_at_their_paths(self):
+        del self.entry["subdir"]
+        self.entry["include"] = ["data/*.txt"]
+        tpd.fetch_entry(self.entry, root=self.root)
+        dest = self.root / self.entry["dest"]
+        self.assertEqual((dest / "data" / "a.txt").read_text(), "one\n")
+        self.assertFalse((dest / "other.txt").exists())
+
+    def test_an_include_pattern_that_matches_nothing_is_an_error(self):
+        self.entry["include"] = ["*.log"]
+        with self.assertRaises(SystemExit):
+            tpd.fetch_entry(self.entry, root=self.root)
+
     def test_check_passes_after_fetch_and_fails_after_a_change(self):
         tpd.fetch_entry(self.entry, root=self.root)
         self.entry["tree_sha256"] = tpd.tree_hash(self.root / self.entry["dest"])

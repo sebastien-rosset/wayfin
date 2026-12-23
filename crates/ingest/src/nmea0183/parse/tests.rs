@@ -1368,7 +1368,7 @@ fn talker_independent() {
 fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
     vec![
         ("GPRMC", RMC_FULL_FIELDS.to_vec(), 11, 13),
-        ("GPGGA", GGA_FIELDS.to_vec(), 14, 14),
+        ("GPGGA", GGA_FIELDS.to_vec(), 13, 15),
         ("GPVTG", VTG_FIELDS.to_vec(), 8, 9),
         ("HEHDT", HDT_FIELDS.to_vec(), 2, 2),
         ("SDDPT", DPT_FIELDS.to_vec(), 2, 3),
@@ -1421,7 +1421,7 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         // XDR: groups of four, so only multiples of four are accepted (`xdr_field_counts`). The
         // base is empty fields: 245 fields with text would not fit in 256 characters.
         ("HCXDR", vec![""; 4], 4, 244),
-        ("GNTXT", TXT_FIELDS.to_vec(), 4, 4),
+        ("GNTXT", TXT_FIELDS.to_vec(), 4, 123),
         ("GPALR", ALR_FIELDS.to_vec(), 5, 5),
         ("GPACK", ACK_FIELDS.to_vec(), 1, 1),
         ("CDDSC", DSC_FIELDS.to_vec(), 1, 11),
@@ -3924,7 +3924,8 @@ fn zda_local_zone_rejects() {
         ("", "30"),
         ("5", "00"), // one digit
         ("005", "00"),
-        ("+05", "00"),
+        ("++05", "00"),
+        ("+-05", "00"),
         ("05", "-30"), // the sign belongs to the hours
         ("05", "+30"),
         ("05", "3"),
@@ -5483,10 +5484,14 @@ fn gsa_system_id() {
         gsa_with(&[(17, "256")]),
         Err(ParseError::OutOfRange(Field::System))
     );
-    for bad in ["-1", "1.0", "a", "+1"] {
+    for bad in ["-1", "a", "+1", "-1.5"] {
         assert_eq!(
             gsa_with(&[(17, bad)]),
-            Err(ParseError::InvalidNumber(Field::System)),
+            Err(if bad == "-1.5" {
+                ParseError::OutOfRange(Field::System)
+            } else {
+                ParseError::InvalidNumber(Field::System)
+            }),
             "system {bad:?}"
         );
     }
@@ -5685,7 +5690,7 @@ fn gst_ranges() {
         0.0,
         "0",
     );
-    for bad in ["360.1", "-0.1"] {
+    for bad in ["360.1", "-360.1"] {
         assert_eq!(
             gst_with(&[(4, bad)]),
             Err(ParseError::OutOfRange(Field::Orientation)),
@@ -8220,10 +8225,10 @@ fn txt_text() {
         parse_body(&body("GNTXT", &TXT_FIELDS, &[(3, "a\u{1}b")])),
         Err(ParseError::InvalidIndicator(Field::Text))
     );
-    // A comma is a field delimiter, so it makes a fifth field (Decision 2).
+    // Receivers write commas in their texts: the rest of the sentence is the text (Decision 2).
     assert_eq!(
-        parse_body("GNTXT,01,01,02,a,b"),
-        Err(ParseError::FieldCount { found: 5 })
+        txt("GNTXT,01,01,02,GPS GLO, SEL:  GPS,,x").text.as_deref(),
+        Some("GPS GLO, SEL:  GPS,,x")
     );
 }
 
@@ -8880,4 +8885,101 @@ fn mda_absolute_humidity() {
         mda_with(&[(9, "100.1")]),
         Err(ParseError::OutOfRange(Field::Humidity))
     );
+}
+
+// What the gpsd recordings showed real receivers to send.
+
+#[test]
+fn rmc_unknown_variation_is_absent() {
+    let g = rmc(&body("GPRMC", &RMC_FIELDS, &[(9, "999.9000"), (10, "E")]));
+    assert_eq!(rmc_data(&g).magnetic_variation, None);
+    assert!(rmc_data(&g).position.is_some());
+}
+
+#[test]
+fn rmc_zero_variation_with_the_direction_left_out() {
+    let cut = |status: &str, mode: &str| {
+        rmc(&format!(
+            "GPRMC,212614.879,{status},4839.9488,N,00214.8863,E,0.56,344.41,181207,0,{mode}"
+        ))
+    };
+    let live = cut("A", "A");
+    assert_eq!(rmc_data(&live).magnetic_variation, None);
+    assert_eq!(rmc_data(&live).mode, Some(PositionMode::Autonomous));
+    // The letter is the mode, so a mode that is not live still voids the sentence.
+    for mode in ["N", "S", "M"] {
+        assert_eq!(cut("A", mode).status, Validity::Void, "{mode}");
+    }
+    // `E` is the direction: an ordinary RMC of eleven fields, live, with a variation of zero.
+    let east = cut("A", "E");
+    assert!(rmc_data(&east).position.is_some());
+    assert_eq!(rmc_data(&east).mode, None);
+    assert!(rmc_data(&east).magnetic_variation.is_some());
+    // Only a zero: any other value with a wrong direction stays an error.
+    assert_eq!(
+        parse_body("GPRMC,212614,A,4839.9488,N,00214.8863,E,0.56,344.41,181207,3.0,A"),
+        Err(ParseError::InvalidHemisphere(Field::MagneticVariation))
+    );
+    assert_eq!(
+        parse_body("GPRMC,212614,A,4839.9488,N,00214.8863,E,0.56,344.41,181207,0,X"),
+        Err(ParseError::InvalidHemisphere(Field::MagneticVariation))
+    );
+}
+
+#[test]
+fn gga_without_the_station_or_with_a_field_of_its_own() {
+    let whole = parse_body(GGA).expect("GGA");
+    assert_eq!(parse_body(&GGA[..GGA.len() - 1]), Ok(whole.clone()));
+    for extra in ["", "4.9"] {
+        assert_eq!(parse_body(&format!("{GGA},{extra}")), Ok(whole.clone()));
+    }
+}
+
+#[test]
+fn gsa_with_24_satellite_slots() {
+    let mut fields = vec!["A", "3"];
+    fields.extend(["23", "13", "07", "25"]);
+    fields.resize(2 + 23, "");
+    fields.extend(["31", "09.2", "07.2", "05.7"]);
+    let g = gsa(&format!("GPGSA,{}", fields.join(",")));
+    assert_eq!(g.satellites, vec![23, 13, 7, 25, 31]);
+    assert_eq!((g.pdop, g.hdop, g.vdop), (Some(9.2), Some(7.2), Some(5.7)));
+    assert_eq!(g.system_id, None);
+    fields.pop();
+    assert_eq!(
+        parse_body(&format!("GPGSA,{}", fields.join(","))),
+        Err(ParseError::FieldCount { found: 28 })
+    );
+}
+
+#[test]
+fn zda_local_zone_with_a_plus_sign() {
+    assert_eq!(zda_zone("+00", "00"), Ok(Some(0)));
+    assert_eq!(zda_zone("+05", "30"), Ok(Some(330)));
+}
+
+#[test]
+fn gst_negative_orientation_is_the_same_axis() {
+    let g = gst(&body("GPGST", &GST_FIELDS, &[(4, "-1.1")]));
+    assert_angle_deg(g.orientation, 358.9, "-1.1");
+}
+
+#[test]
+fn pashr_other_messages_are_not_decoded_rather_than_wrong() {
+    for text in ["PASHR,XMG,12,Solution valid", "PASHR,SAT,03,28,139,38,46,U"] {
+        match parse_body(text) {
+            Ok(Sentence::Unsupported(u)) => assert_eq!(u.sentence_type, "ASHR"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn vhw_speed_cut_off_instead_of_rounded() {
+    let speed =
+        |knots: &str, kmh: &str| parse_body(&format!("SDVHW,234.8,T,233.4,M,{knots},N,{kmh},K"));
+    for (knots, kmh) in [("6.4", "12.0"), ("6.5", "12.2")] {
+        assert!(speed(knots, kmh).is_ok(), "{knots} {kmh}");
+    }
+    assert_eq!(speed("6.4", "12.2"), Err(ParseError::InconsistentSpeed));
 }
