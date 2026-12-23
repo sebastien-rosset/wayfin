@@ -9,7 +9,7 @@ use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
 /// The longest delay a connection can be said to have, in seconds (SPEC-0074).
-const MAX_LATE: u64 = 3600;
+const MAX_LATE: u64 = 600;
 
 /// The longest name of a connection.
 const MAX_NAME: usize = 32;
@@ -84,6 +84,14 @@ pub fn parse(arguments: &[String]) -> Result<Vec<Connection>, SettingsError> {
                 return Err(refuse(&format!("the name {name} is used twice")));
             }
         }
+        let after_a_late_one = connections.last().is_some_and(|c| !c.late.is_zero());
+        if connection.late.is_zero() && after_a_late_one {
+            return Err(refuse("late connections are named last"));
+        }
+        let after_a_late_one = connections.last().is_some_and(|c| !c.late.is_zero());
+        if connection.late.is_zero() && after_a_late_one {
+            return Err(refuse("late connections are named last"));
+        }
         connections.push(connection);
     }
     Ok(connections)
@@ -128,7 +136,7 @@ fn options(text: &str) -> Result<(&str, Option<GatewayFormat>, Duration), &'stat
         if let Some(seconds) = part.strip_prefix("late=") {
             let seconds = number::<u64>(seconds)
                 .filter(|seconds| (1..=MAX_LATE).contains(seconds))
-                .ok_or("late is 1 to 3600 seconds")?;
+                .ok_or("late is 1 to 600 seconds")?;
             if late.replace(Duration::from_secs(seconds)).is_some() {
                 return Err("late is said once");
             }
