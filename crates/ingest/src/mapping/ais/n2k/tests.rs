@@ -672,3 +672,35 @@ proptest! {
         let _ = said_n2k(&Message { pgn, priority: 4, source: 43, destination: None, time: None, data });
     }
 }
+
+// ---- the binary messages (SPEC-0088 criterion 5)
+
+fn binary(pgn: u32, mmsi: u32, transceiver: u8) -> Message {
+    let mut data = vec![8];
+    data.extend_from_slice(&mmsi.to_le_bytes());
+    data.push(1 | (transceiver << 1));
+    data.extend_from_slice(&[0; 12]);
+    Message {
+        pgn,
+        priority: 5,
+        source: 43,
+        destination: None,
+        time: None,
+        data,
+    }
+}
+
+#[test]
+fn a_binary_message_says_only_that_its_sender_is_there() {
+    for pgn in [129_795, 129_797] {
+        assert_eq!(
+            said_n2k(&binary(pgn, 244_660_378, 0)),
+            Some(Said::Target {
+                mmsi: 244_660_378,
+                report: Box::new(TargetReport::default()),
+            })
+        );
+        assert_eq!(said_n2k(&binary(pgn, 244_660_378, 2)), Some(Said::Nothing));
+        assert_eq!(said_n2k(&binary(pgn, u32::MAX, 0)), None);
+    }
+}
