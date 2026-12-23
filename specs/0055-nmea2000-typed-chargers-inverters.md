@@ -1,4 +1,4 @@
-# SPEC-0053: NMEA 2000: typed decoders for chargers, inverters, batteries and generator start
+# SPEC-0055: NMEA 2000: typed decoders for chargers, inverters, batteries and generator start
 
 - **Charter job:** Monitor
 - **Owner:** product owner

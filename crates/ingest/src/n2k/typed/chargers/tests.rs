@@ -1,4 +1,4 @@
-//! Tests for SPEC-0053. Payloads are built from the vendored layouts (`pgn::definitions`).
+//! Tests for SPEC-0055. Payloads are built from the vendored layouts (`pgn::definitions`).
 
 use super::*;
 use crate::n2k::typed::tests::{blank, code, info, write};
