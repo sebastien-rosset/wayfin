@@ -3,7 +3,7 @@
 //! The same shape as the NMEA 0183 table of the parent module: [`ROWS`] is the data, [`entries`] runs the
 //! rows of a message. Nothing here reads a clock or does I/O, and nothing panics on any payload.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use geodesy::Angle;
@@ -150,11 +150,39 @@ fn instance(message: &Typed) -> Option<u8> {
 /// How long a GNSS device's "not live" method voids its other position messages.
 const NOT_LIVE_FOR: Duration = Duration::from_secs(10);
 
-/// Maps the messages of one connection. It remembers which devices last said their fix is not live.
+/// ISO address claim, which says which device is at an address.
+pub const ADDRESS_CLAIM: u32 = 60_928;
+
+/// The address that a device uses to say it could not claim one; 255 is everybody.
+const NO_ADDRESS: u8 = 254;
+
+/// How many names one connection keeps: two whole buses (SPEC-0081, Decision 3).
+const MAX_NAMES: usize = 512;
+
+/// Who sent a message: the device of that NAME, or one known only by its address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Device {
+    Address(u8),
+    Name(u64),
+}
+
+impl std::fmt::Display for Device {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Address(address) => write!(f, "{address}"),
+            Self::Name(name) => write!(f, "n{name:016x}"),
+        }
+    }
+}
+
+/// Maps the messages of one connection. It remembers the name of the device at each address
+/// (SPEC-0081) and which devices last said their fix is not live.
 #[derive(Debug)]
 pub struct Mapper {
     origin: Origin,
-    not_live: BTreeMap<u8, Monotonic>,
+    names: BTreeMap<u8, u64>,
+    seen: BTreeSet<u64>,
+    not_live: BTreeMap<Device, Monotonic>,
 }
 
 impl Mapper {
@@ -162,6 +190,8 @@ impl Mapper {
     pub fn new(origin: Origin) -> Self {
         Self {
             origin,
+            names: BTreeMap::new(),
+            seen: BTreeSet::new(),
             not_live: BTreeMap::new(),
         }
     }
@@ -169,7 +199,83 @@ impl Mapper {
     /// The source of a message that stands for its device as a whole.
     pub(crate) fn source(&self, message: &Message) -> SourceId {
         let prefix = source_prefix(&self.origin);
-        SourceId::new(&format!("{prefix}{}:{}", message.source, message.pgn))
+        let device = self.device(message.source);
+        SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
+    }
+
+    fn device(&self, address: u8) -> Device {
+        self.names
+            .get(&address)
+            .map_or(Device::Address(address), |&name| Device::Name(name))
+    }
+
+    /// Takes note of an address claim (SPEC-0081). Any other message changes nothing. Gives how the
+    /// names of the sources start that are no longer anybody's: their values are to be taken out.
+    #[must_use]
+    pub fn claim(&mut self, message: &Message) -> Vec<String> {
+        if message.pgn != ADDRESS_CLAIM {
+            return Vec::new();
+        }
+        let address = message.source;
+        let before = self.device(address);
+        let held = self.names.clone();
+        self.hear(address, &message.data);
+        let after = self.device(address);
+        let mut gone = Vec::new();
+        if before != after {
+            self.hand_over(before, after);
+            gone.push(before);
+        }
+        // A claim from no address also takes the name from where it was.
+        if address >= NO_ADDRESS {
+            for (&other, &name) in &held {
+                if self.names.get(&other) != Some(&name) {
+                    self.hand_over(Device::Name(name), Device::Address(other));
+                    gone.push(Device::Name(name));
+                }
+            }
+        }
+        // A name that only moved to another address keeps its sources.
+        gone.retain(|device| match device {
+            Device::Name(name) => !self.names.values().any(|held| held == name),
+            Device::Address(_) => true,
+        });
+        let prefix = source_prefix(&self.origin);
+        gone.iter()
+            .flat_map(|device| [format!("{prefix}{device}:"), format!("{prefix}{device}.")])
+            .collect()
+    }
+
+    /// What was said at an address stays said, of whoever is there now. An address's word goes to
+    /// the name that claims it; a name keeps its own and leaves a copy behind.
+    fn hand_over(&mut self, before: Device, after: Device) {
+        let said = match before {
+            Device::Address(_) => self.not_live.remove(&before),
+            Device::Name(_) => self.not_live.get(&before).copied(),
+        };
+        if let Some(said) = said {
+            let kept = self.not_live.entry(after).or_insert(said);
+            *kept = (*kept).max(said);
+        }
+    }
+
+    /// Who is at `address` after it sent this claim.
+    fn hear(&mut self, address: u8, payload: &[u8]) {
+        // Whoever was at the address is not there any more.
+        self.names.remove(&address);
+        let Some(Typed::AddressClaim(claim)) = typed(ADDRESS_CLAIM, payload) else {
+            return;
+        };
+        // All ones is the bus's "no value", which the decoder gives as sent.
+        let Some(name) = claim.name.filter(|name| *name != u64::MAX) else {
+            return;
+        };
+        self.names.retain(|_, held| *held != name);
+        if address >= NO_ADDRESS || (!self.seen.contains(&name) && self.seen.len() >= MAX_NAMES) {
+            return;
+        }
+        self.seen.insert(name);
+        self.names.insert(address, name);
     }
 
     /// What the store is told for one message received at `at`: one entry for each row of its PGN whose
@@ -178,24 +284,25 @@ impl Mapper {
         let Some(value) = typed(message.pgn, &message.data) else {
             return Vec::new();
         };
+        let sender = self.device(message.source);
         if let Typed::GnssPosition(v) = &value
             && v.method.is_some()
         {
             if fix_is_live(v.method) {
-                self.not_live.remove(&message.source);
+                self.not_live.remove(&sender);
             } else {
-                self.not_live.insert(message.source, at);
+                self.not_live.insert(sender, at);
             }
         }
         // 129025 and 129026 carry no quality of their own: the device's GNSS method speaks for them.
         let voided = matches!(message.pgn, 129_025 | 129_026)
             && self
                 .not_live
-                .get(&message.source)
+                .get(&sender)
                 .is_some_and(|&said| at.since(said) <= NOT_LIVE_FOR);
         let device = match instance(&value) {
-            Some(instance) => format!("{}.{instance}", message.source),
-            None => message.source.to_string(),
+            Some(instance) => format!("{sender}.{instance}"),
+            None => sender.to_string(),
         };
         let prefix = source_prefix(&self.origin);
         let source = SourceId::new(&format!("{prefix}{device}:{}", message.pgn));

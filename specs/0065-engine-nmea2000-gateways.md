@@ -35,7 +35,7 @@ fixed speed (SPEC-0025, Decision 4). Each place of a TCP server has its own read
    of a PGN with no rows is `Unsupported`; one with rows but no value is `NoValues`. Nothing panics
    (property test, fuzz target).
 4. **Given** a TCP connection sending Yacht Devices lines, **then** within 1 s the store has the position,
-   with source `nmea2000:<name>:<address>:129025`.
+   with source `nmea2000:<name>:<address>:129025` (the NAME for the address after its claim, SPEC-0081).
 5. A fast packet (129029) over several lines reaches the store when its last frame arrives.
 6. **Given** an NMEA 0183 connection and a gateway, **then** the 0183 position is selected and the gateway's
    takes over when it goes silent (SPEC-0064, criterion 5, through the pipeline).

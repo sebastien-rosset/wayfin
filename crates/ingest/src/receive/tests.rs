@@ -4,6 +4,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::mapping::source_prefixes;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
@@ -256,6 +257,24 @@ proptest! {
             let _ = gateway.receive(Duration::from_secs(1), &line);
         }
     }
+}
+
+// SPEC-0081 criterion 7.
+#[test]
+fn an_address_claim_gives_nothing_and_names_the_device() {
+    let mut g = gateway();
+    // 60928 from address 35, then a position from it.
+    let claim = b"17:33:21.108 R 18EEFF23 01 00 60 22 00 8C 50 C0";
+    let prefixes =
+        ["35:", "35."].map(|device| format!("{}{device}", source_prefixes(&origin())[1]));
+    assert_eq!(
+        g.receive(Duration::from_secs(1), claim),
+        Ok(Received::Withdraw(prefixes.to_vec()))
+    );
+    assert_eq!(feed(&mut g, claim), Ok(Vec::new()));
+    let entries = feed(&mut g, RAPID.as_bytes()).expect("entries");
+    let source = entries[0].source.as_str();
+    assert!(source.ends_with(":nc0508c0022600001:129025"), "{source}");
 }
 
 // --- SPEC-0066: AIS sentences --------------------------------------------------------------------
