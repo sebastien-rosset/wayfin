@@ -12,6 +12,8 @@ use std::time::Duration;
 use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
 
+pub mod n2k;
+
 use crate::nmea0183::parse::{
     FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, Sentence, Validity,
     WindReference,
@@ -384,30 +386,44 @@ pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
     .collect()
 }
 
-/// The store settings for these connections: the timeout of each path of the table and the order of
-/// its sources by rank, then by connection in the order given, whoever the talker is.
+/// The store settings for these connections: the timeout of each path of the tables and the order of
+/// its sources. All NMEA 0183 sources come before all NMEA 2000 ones; within each, by rank, then by
+/// connection in the order given (whoever the talker or the device is).
 ///
 /// A source on a connection that is not in `origins` is never selected. With no origins at all there
 /// is no order: only the timeouts are set, and sources are taken in order of arrival.
 pub fn store_config(origins: &[Origin]) -> Config {
-    let mut by_path: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
-    for row in ROWS {
-        by_path.entry(row.path).or_default().push(row);
+    // For each path: its timeout, and (NMEA 2000, rank, sentence or PGN) of each row.
+    type Sources = Vec<(bool, u8, String)>;
+    let mut by_path: BTreeMap<&str, (Duration, Sources)> = BTreeMap::new();
+    let nmea0183 = ROWS
+        .iter()
+        .map(|r| (r.path, r.timeout, (false, r.rank, r.sentence.to_owned())));
+    let nmea2000 = n2k::ROWS
+        .iter()
+        .map(|r| (r.path, r.timeout, (true, r.rank, format!(":{}", r.pgn))));
+    for (path, timeout, source) in nmea0183.chain(nmea2000) {
+        let entry = by_path.entry(path).or_insert((timeout, Vec::new()));
+        entry.0 = entry.0.min(timeout);
+        entry.1.push(source);
     }
     let mut config = Config::new();
-    for (path, mut rows) in by_path {
-        rows.sort_by_key(|row| row.rank);
-        let timeout = rows.iter().map(|row| row.timeout).min().unwrap_or_default();
-        // The paths and timeouts of the table are valid (tested), so nothing is dropped here.
+    for (path, (timeout, mut sources)) in by_path {
+        sources.sort_by_key(|&(second, rank, _)| (second, rank));
+        // The paths and timeouts of the tables are valid (tested), so nothing is dropped here.
         let (Ok(key), Ok(settings)) = (Key::own(path), PathConfig::new(timeout)) else {
             continue;
         };
-        let priority = rows
+        let priority = sources
             .iter()
-            .flat_map(|row| {
-                origins.iter().map(|origin| SourcePattern::Between {
-                    prefix: source_prefix(origin).into(),
-                    suffix: row.sentence.into(),
+            .flat_map(|(second, _, suffix)| {
+                origins.iter().map(move |origin| SourcePattern::Between {
+                    prefix: if *second {
+                        n2k::source_prefix(origin).into()
+                    } else {
+                        source_prefix(origin).into()
+                    },
+                    suffix: suffix.as_str().into(),
                 })
             })
             .collect();
