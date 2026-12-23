@@ -106,5 +106,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "receive_n2k"
+path = "fuzz_targets/receive_n2k.rs"
+test = false
+doc = false
+bench = false
+
 # Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
 [workspace]
