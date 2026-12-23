@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9 and SPEC-0056 criterion 6: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,7 +12,7 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 80] = [
+const PGNS: [u32; 86] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
@@ -20,6 +20,7 @@ const PGNS: [u32; 80] = [
     129038, 129039, 129040, 129041, 129793, 129794, 129809, 129810, 128000, 127252, 129291, 130578, 127233, 129301, 129302, 129027, 129028, 126983, 126984, 126986, 126987, 126988, 127503, 127504, 127744, 127745, 127746, 127747, 127748, 127749,
     127750, 127751, 127507, 127509, 127510, 127511, 127512, 127513, 127514,
     127500, 127501, 127502,
+    127490, 127491, 127494, 127495, 127496, 127497,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -418,6 +419,14 @@ fuzz_target!(|data: &[u8]| {
         }
         Typed::InverterStatus(_) | Typed::AgsConfiguration(_) | Typed::AgsStatus(_) => {}
         Typed::LoadController(_) | Typed::SwitchBankStatus(_) | Typed::SwitchBankControl(_) => {}
+        Typed::EnergyStorageStatus(v) => {
+            assert!(v.state_of_charge.is_none_or(|r| (0.0..=1.0).contains(&r)));
+        }
+        Typed::ElectricDriveStatus(_)
+        | Typed::ElectricDriveInformation(_)
+        | Typed::EnergyStorageInformation(_)
+        | Typed::VesselTripParameters(_)
+        | Typed::EngineTripParameters(_) => {}
         Typed::AlertText(v) => {
             for text in [&v.description, &v.location] {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));

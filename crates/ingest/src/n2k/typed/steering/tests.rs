@@ -172,7 +172,7 @@ fn each_pgn_gives_its_own_variant() {
     ));
     // The neighbours are not in the table. (129285 is typed since SPEC-0044, 130578 since SPEC-0048.)
     for pgn in [
-        127244, 127246, 127494, 128274, 128276, 129282, 130576, 130579,
+        127244, 127246, 128776, 128274, 128276, 129282, 130576, 130579,
     ] {
         assert_eq!(typed(pgn, &[0; 34]), None, "{pgn}");
     }
