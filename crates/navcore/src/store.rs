@@ -245,6 +245,8 @@ pub struct Config {
     paths: HashMap<Key, PathConfig>,
     /// How the names of the sources of each device start.
     devices: Vec<Arc<str>>,
+    /// How the names of the sources of a connection with many devices start.
+    addressed: Vec<Arc<str>>,
     /// The key that each following key follows. No leader follows.
     following: BTreeMap<Key, Key>,
 }
@@ -259,6 +261,7 @@ impl Config {
             max_future: Duration::from_secs(10),
             paths: HashMap::new(),
             devices: Vec::new(),
+            addressed: Vec::new(),
             following: BTreeMap::new(),
         }
     }
@@ -308,6 +311,14 @@ impl Config {
         self
     }
 
+    /// Connections that carry many devices: after one of these starts (`nmea2000:n2k:`), a source's
+    /// name goes on with the device's address, up to the next `.` or `:`, and the sources of one
+    /// address are one device (SPEC-0064).
+    pub fn with_addressed_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
+        self.addressed = prefixes;
+        self
+    }
+
     /// Makes `key` follow `leader`: while the leader has a selected source, `key` takes its value only
     /// from the sources of the same device, and has none if that device gives none (SPEC-0063). A
     /// second call for a key replaces its leader. A leader cannot follow.
@@ -332,13 +343,24 @@ impl Config {
 
     /// The device of a source.
     fn device(&self, source: &SourceId) -> Device {
-        self.devices
+        let name = source.as_str();
+        // Each start that names the source: its length, and the part of the name that is the device.
+        let listed = self
+            .devices
             .iter()
-            .filter(|prefix| source.as_str().starts_with(&***prefix))
-            .max_by_key(|prefix| prefix.len())
+            .filter(|prefix| name.starts_with(&***prefix))
+            .map(|prefix| (prefix.len(), &**prefix));
+        let addressed = self.addressed.iter().filter_map(|prefix| {
+            let rest = name.strip_prefix(&**prefix)?;
+            let address = rest.find(['.', ':']).unwrap_or(rest.len());
+            Some((prefix.len(), name.get(..prefix.len() + address)?))
+        });
+        listed
+            .chain(addressed)
+            .max_by_key(|&(start, _)| start)
             .map_or_else(
                 || Device::Alone(source.clone()),
-                |prefix| Device::Listed(Arc::clone(prefix)),
+                |(_, device)| Device::Listed(Arc::from(device)),
             )
     }
 }
@@ -588,7 +610,7 @@ pub struct SourceChanged {
 /// What a source belongs to (SPEC-0063).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Device {
-    /// A prefix of [`Config::with_devices`].
+    /// The device part of the names of its sources, as the configuration names them.
     Listed(Arc<str>),
     /// A source that no prefix names.
     Alone(SourceId),

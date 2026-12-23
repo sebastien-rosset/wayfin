@@ -589,3 +589,36 @@ proptest! {
         }
     }
 }
+
+// Criterion 7.
+#[test]
+fn the_quality_follows_the_position_to_the_same_address() {
+    // 129025 gives a position and no quality; a 129029 without one gives the quality.
+    let mut fast = Payload::new(129025);
+    fast.set("latitude", 45.0).set("longitude", -90.0);
+    let quality = |address: u8, method: u64| {
+        let mut p = Payload::new(129029);
+        p.raw("method", method);
+        let mut message = p.message();
+        message.source = address;
+        message
+    };
+
+    let mut rig = Rig::new();
+    let mut mapper = Mapper::new(Origin::new("can0"));
+    let now = Monotonic::from_millis(100);
+    rig.clock.set(now);
+    // Another receiver's fix arrives first, so it would be chosen if the word chose freely.
+    for message in [quality(36, 5), quality(35, 2), fast.message()] {
+        for e in mapper.entries(&message, now) {
+            // Only the second receiver sends a position.
+            if e.key.path.as_str() != "navigation.position" || message.pgn == 129025 {
+                rig.store.apply(now, &e.key, &e.source, e.report);
+            }
+        }
+    }
+    rig.store.tick(now);
+    let key = Key::own("navigation.gnss.methodQuality").unwrap();
+    let reading = rig.store.cell().load().get(&key, now).expect("a quality");
+    assert_eq!(reading.source, SourceId::new("nmea2000:can0:35:129029"));
+}
