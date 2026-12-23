@@ -367,3 +367,91 @@ fn the_dse_refines_the_position() {
     let nameless = dse("CDDSE,1,1,A,,00,45894494");
     assert_eq!(call.position_with(&nameless), plain);
 }
+
+// SPEC-0078 criteria 9 to 11.
+#[test]
+fn telecommands_and_expansion_codes_have_names() {
+    use Telecommand as T;
+    let call = |format: &str, first: &str, second: &str| {
+        dsc(&format!(
+            "CDDSC,{format},3381581370,00,{first},{second},,,,,S,"
+        ))
+    };
+    for (code, name) in [
+        ("00", T::FmTelephony),
+        ("01", T::FmDuplexTelephony),
+        ("03", T::Polling),
+        ("04", T::UnableToComply),
+        ("05", T::EndOfCall),
+        ("06", T::Data),
+        ("09", T::SsbTelephony),
+        ("10", T::DistressAcknowledgement),
+        ("12", T::DistressRelay),
+        ("13", T::FecTeleprinter),
+        ("15", T::ArqTeleprinter),
+        ("18", T::Test),
+        ("21", T::ShipPosition),
+        ("26", T::NoInformation),
+        ("02", T::Other(2)),
+    ] {
+        assert_eq!(call("20", code, "26").telecommand(), Some(name), "{code}");
+    }
+
+    use SecondTelecommand as S;
+    for (code, name) in [
+        ("00", S::NoReason),
+        ("01", S::Congestion),
+        ("02", S::Busy),
+        ("03", S::Queued),
+        ("04", S::StationBarred),
+        ("05", S::NoOperator),
+        ("06", S::OperatorUnavailable),
+        ("07", S::EquipmentDisabled),
+        ("08", S::ChannelUnusable),
+        ("09", S::ModeUnusable),
+        ("10", S::NotPartyToConflict),
+        ("11", S::MedicalTransport),
+        ("12", S::PayPhone),
+        ("13", S::FaxOrData),
+        ("26", S::NoInformation),
+        ("20", S::Other(20)),
+    ] {
+        let c = call("20", "00", code);
+        assert_eq!(c.second_telecommand(), Some(name), "{code}");
+        assert_eq!(c.subsequent_communication(), None, "{code}");
+    }
+
+    // An alert, an acknowledgement and a relay carry the subsequent communication instead.
+    for (format, first) in [("12", "06"), ("16", "10"), ("16", "12")] {
+        let c = call(format, first, "09");
+        assert_eq!(
+            c.subsequent_communication(),
+            Some(T::SsbTelephony),
+            "{format} {first}"
+        );
+        assert_eq!(c.second_telecommand(), None, "{format} {first}");
+    }
+    assert_eq!(dsc(ALERT).telecommand(), None);
+    assert_eq!(dsc(ALERT).subsequent_communication(), Some(T::FmTelephony));
+    let empty = dsc("CDDSC,,3381581370,00,21,26,,,,,S,");
+    assert_eq!(empty.telecommand(), None);
+    assert_eq!(empty.second_telecommand(), None);
+    assert_eq!(empty.subsequent_communication(), None);
+
+    use ExpansionData as E;
+    let set = dse("CDDSE,1,1,A,3380400790,00,1,01,1,02,1,03,1,04,1,05,1,06,1,07,1");
+    let kinds: Vec<_> = set.sets.iter().map(DataSet::kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            Some(E::EnhancedPosition),
+            Some(E::PositionSource),
+            Some(E::Speed),
+            Some(E::Course),
+            Some(E::StationIdentification),
+            Some(E::GeographicArea),
+            Some(E::PersonsOnBoard),
+            Some(E::Other(7)),
+        ]
+    );
+}

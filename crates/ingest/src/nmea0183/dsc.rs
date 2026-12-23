@@ -2,9 +2,12 @@
 //!
 //! Spec: `specs/0034-nmea0183-dsc-dse.md`. Pure: no I/O, never panics. The sentences are decoded as
 //! received (fields validated, kept as sent); what a code means is worked out by the methods here,
-//! and only where two sources agree. Nothing here reaches an alarm or the autopilot.
+//! from public sources (SPEC-0034, SPEC-0078). Nothing here reaches an alarm or the autopilot.
 
 use geodesy::Position;
+
+mod pairing;
+pub use pairing::{CallEvent, DscAssembler};
 
 use super::parse::Talker;
 
@@ -171,6 +174,169 @@ pub struct EnhancedPosition {
     pub latitude_minutes: f64,
     /// Longitude minutes beyond the DSC's whole minute, 0 to 0.9999.
     pub longitude_minutes: f64,
+}
+
+/// A telecommand: what a call asks for, or the subsequent communication of a distress call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Telecommand {
+    /// 00: VHF FM telephony.
+    FmTelephony,
+    /// 01: VHF FM duplex telephony.
+    FmDuplexTelephony,
+    /// 03.
+    Polling,
+    /// 04.
+    UnableToComply,
+    /// 05.
+    EndOfCall,
+    /// 06.
+    Data,
+    /// 09: single sideband telephony.
+    SsbTelephony,
+    /// 10.
+    DistressAcknowledgement,
+    /// 12.
+    DistressRelay,
+    /// 13: teleprinter with forward error correction.
+    FecTeleprinter,
+    /// 15: teleprinter with repeat on request.
+    ArqTeleprinter,
+    /// 18.
+    Test,
+    /// 21: ship position or location registration.
+    ShipPosition,
+    /// 26.
+    NoInformation,
+    /// Any other code.
+    Other(u8),
+}
+
+/// The second telecommand: mostly why a call cannot be met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecondTelecommand {
+    /// 00.
+    NoReason,
+    /// 01: congestion at the switching centre.
+    Congestion,
+    /// 02.
+    Busy,
+    /// 03.
+    Queued,
+    /// 04.
+    StationBarred,
+    /// 05.
+    NoOperator,
+    /// 06.
+    OperatorUnavailable,
+    /// 07.
+    EquipmentDisabled,
+    /// 08: cannot use the proposed channel.
+    ChannelUnusable,
+    /// 09: cannot use the proposed mode.
+    ModeUnusable,
+    /// 10: ships and aircraft of states not party to an armed conflict.
+    NotPartyToConflict,
+    /// 11: medical transport.
+    MedicalTransport,
+    /// 12: pay phone or public call office.
+    PayPhone,
+    /// 13.
+    FaxOrData,
+    /// 26.
+    NoInformation,
+    /// Any other code.
+    Other(u8),
+}
+
+/// What a DSE data set holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpansionData {
+    /// 00.
+    EnhancedPosition,
+    /// 01: source and datum of the position.
+    PositionSource,
+    /// 02: speed over ground.
+    Speed,
+    /// 03: course over ground.
+    Course,
+    /// 04: additional station identification.
+    StationIdentification,
+    /// 05: enhanced geographic area.
+    GeographicArea,
+    /// 06.
+    PersonsOnBoard,
+    /// Any other code.
+    Other(u8),
+}
+
+impl DataSet {
+    /// What the set holds.
+    pub fn kind(&self) -> Option<ExpansionData> {
+        self.code.map(ExpansionData::from_code)
+    }
+}
+
+impl Telecommand {
+    /// The meaning of a code.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::FmTelephony,
+            1 => Self::FmDuplexTelephony,
+            3 => Self::Polling,
+            4 => Self::UnableToComply,
+            5 => Self::EndOfCall,
+            6 => Self::Data,
+            9 => Self::SsbTelephony,
+            10 => Self::DistressAcknowledgement,
+            12 => Self::DistressRelay,
+            13 => Self::FecTeleprinter,
+            15 => Self::ArqTeleprinter,
+            18 => Self::Test,
+            21 => Self::ShipPosition,
+            26 => Self::NoInformation,
+            other => Self::Other(other),
+        }
+    }
+}
+
+impl SecondTelecommand {
+    /// The meaning of a code.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::NoReason,
+            1 => Self::Congestion,
+            2 => Self::Busy,
+            3 => Self::Queued,
+            4 => Self::StationBarred,
+            5 => Self::NoOperator,
+            6 => Self::OperatorUnavailable,
+            7 => Self::EquipmentDisabled,
+            8 => Self::ChannelUnusable,
+            9 => Self::ModeUnusable,
+            10 => Self::NotPartyToConflict,
+            11 => Self::MedicalTransport,
+            12 => Self::PayPhone,
+            13 => Self::FaxOrData,
+            26 => Self::NoInformation,
+            other => Self::Other(other),
+        }
+    }
+}
+
+impl ExpansionData {
+    /// The meaning of a code.
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            0 => Self::EnhancedPosition,
+            1 => Self::PositionSource,
+            2 => Self::Speed,
+            3 => Self::Course,
+            4 => Self::StationIdentification,
+            5 => Self::GeographicArea,
+            6 => Self::PersonsOnBoard,
+            other => Self::Other(other),
+        }
+    }
 }
 
 impl Format {
@@ -357,6 +523,38 @@ impl Dsc {
     /// Whether fields 5 and 6 are a position and a time: a distress alert, or a first telecommand 21.
     pub fn carries_position(&self) -> bool {
         self.is_distress() || self.first_telecommand() == Some(SHIP_POSITION)
+    }
+
+    /// The first telecommand by name.
+    pub fn telecommand(&self) -> Option<Telecommand> {
+        self.first_telecommand().map(Telecommand::from_code)
+    }
+
+    /// Field 4 of a distress alert, acknowledgement or relay.
+    pub fn subsequent_communication(&self) -> Option<Telecommand> {
+        if self.carries_subsequent_communication() {
+            self.second_code.map(Telecommand::from_code)
+        } else {
+            None
+        }
+    }
+
+    /// Field 4 of any other call.
+    pub fn second_telecommand(&self) -> Option<SecondTelecommand> {
+        if self.format_code.is_none() || self.carries_subsequent_communication() {
+            None
+        } else {
+            self.second_code.map(SecondTelecommand::from_code)
+        }
+    }
+
+    /// A distress alert, acknowledgement or relay.
+    fn carries_subsequent_communication(&self) -> bool {
+        self.is_distress()
+            || matches!(
+                self.telecommand(),
+                Some(Telecommand::DistressAcknowledgement | Telecommand::DistressRelay)
+            )
     }
 
     /// The position, to the minute, for a call that carries one.

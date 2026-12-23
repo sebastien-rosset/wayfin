@@ -82,7 +82,7 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 | Mode of APB, RMB, XTE, BWC, BWR and WCV | it decides whether the sentence is void (SPEC-0069) |
 | XDR groups without a known name (outside humidity too), and other quantities | nothing says what is measured, unless the user does (SPEC-0075), for the types that it lists; #271 |
 | ALR, ACK | alarms of other devices: #127 |
-| DSC, DSE | distress calls: #179 |
+| DSC, DSE | distress calls: #287 |
 | VDM, VDO | targets: SPEC-0066 |
 | Sentences that are not decoded | #80 |
 
