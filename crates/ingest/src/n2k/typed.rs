@@ -15,6 +15,7 @@ mod ais_static;
 mod alerts;
 mod chargers;
 mod control;
+mod drive;
 mod electrical;
 mod environment;
 mod gnss;
@@ -27,6 +28,7 @@ mod satellites;
 mod steering;
 mod switches;
 mod texts;
+mod trip;
 
 pub use ais::{AisClassAPosition, AisClassBPosition};
 pub use ais_extra::{AisAtonReport, AisClassBExtended, AisDimensions};
@@ -45,6 +47,9 @@ pub use chargers::{
     GeneratorState, InverterConfiguration, InverterMode, InverterState, InverterStatus,
 };
 pub use control::{HeadingTrackControl, SteeringMode, TurnMode};
+pub use drive::{
+    ElectricDriveInformation, ElectricDriveStatus, EnergyStorageInformation, EnergyStorageStatus,
+};
 pub use electrical::{
     AcInputLine, AcInputStatus, AcLine, AcOutputLine, AcOutputStatus, AcPhase, AcPower, AcVoltage,
     Acceptability, ConverterCondition, ConverterState, ConverterStatus, DcVoltageCurrent, Waveform,
@@ -80,6 +85,7 @@ pub use steering::{
 };
 pub use switches::{BANK_SIZE, LoadController, SwitchAction, SwitchBankControl, SwitchBankStatus};
 pub use texts::{AlertCategory, AlertText, AlertType, ConfigurationInformation, EngineStatic};
+pub use trip::{EngineTripParameters, VesselTripParameters};
 
 /// What a course or heading is measured against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -374,9 +380,21 @@ pub enum Typed {
     SwitchBankStatus(SwitchBankStatus),
     /// PGN 127502.
     SwitchBankControl(SwitchBankControl),
+    /// PGN 127490.
+    ElectricDriveStatus(ElectricDriveStatus),
+    /// PGN 127491.
+    EnergyStorageStatus(EnergyStorageStatus),
+    /// PGN 127494.
+    ElectricDriveInformation(ElectricDriveInformation),
+    /// PGN 127495.
+    EnergyStorageInformation(EnergyStorageInformation),
+    /// PGN 127496.
+    VesselTripParameters(VesselTripParameters),
+    /// PGN 127497.
+    EngineTripParameters(EngineTripParameters),
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054 and SPEC-0055 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055 and SPEC-0056 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -388,7 +406,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 | 127503
         | 127504 | 127744 | 127745 | 127746 | 127747 | 127748 | 127749 | 127750 | 127751
         | 127507 | 127509 | 127510 | 127511 | 127512 | 127513 | 127514 | 127500 | 127501
-        | 127502 => decode(pgn, payload)?,
+        | 127502 | 127490 | 127491 | 127494 | 127495 | 127496 | 127497 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -484,6 +502,12 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127500 => Typed::LoadController(switches::load_controller(&d)),
         127501 => Typed::SwitchBankStatus(switches::switch_bank_status(&d)),
         127502 => Typed::SwitchBankControl(switches::switch_bank_control(&d)),
+        127490 => Typed::ElectricDriveStatus(drive::electric_drive_status(&d)),
+        127491 => Typed::EnergyStorageStatus(drive::energy_storage_status(&d)),
+        127494 => Typed::ElectricDriveInformation(drive::electric_drive_information(&d)),
+        127495 => Typed::EnergyStorageInformation(drive::energy_storage_information(&d)),
+        127496 => Typed::VesselTripParameters(trip::vessel_trip_parameters(&d)),
+        127497 => Typed::EngineTripParameters(trip::engine_trip_parameters(&d)),
         _ => Typed::Wind(wind(&d)),
     })
 }
