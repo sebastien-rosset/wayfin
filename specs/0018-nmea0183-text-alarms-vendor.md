@@ -41,7 +41,7 @@ TXT:
    an empty text id is `None`; a non-number is `InvalidNumber` with the field.
 3. **Given** the text, **then** it is kept exactly as sent, spaces included; empty is `None`; an ASCII
    control character is `InvalidIndicator(Text)`.
-4. **Given** the field count, **then** it is four; any other count is `FieldCount` (Decision 2).
+4. **Given** the field count, **then** it is at least four; fewer is `FieldCount` (Decision 2).
 5. **Given** the sentences of one message in order (`TextAssembler`), **then** the last returns the
    whole message: the talker, the text id and the text of every sentence joined in order with
    nothing between them (Decision 3); sentences that disagree on the text id return `Inconsistent`;
@@ -87,6 +87,15 @@ Vendor sentences:
 14. **Given** the fuzz target and the never-panics tests, **then** they cover the addresses and the
     assembler.
 
+### From recorded output (#225)
+
+Seen in gpsd's test logs (`third-party-data/gpsd/`); these amend the criteria above.
+
+- **TXT text may hold commas.** Everything after the text identifier is the text, commas included.
+  This replaces criterion 4's count of exactly four and Decision 2.
+- **Other PASHR messages** (`PASHR,POS`, `,SAT`, `,XMG`): a first field of capital letters names another
+  message of the same address. It is not decoded (`Unsupported`), in place of a field count error.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
@@ -96,11 +105,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    match `GPGRMZ`, a sentence nobody sends and that would be decoded as Garmin's; a second table
    keeps the two address shapes apart and costs one lookup and its tests. Recommendation: separate.
    Cost if wrong: moving three entries.
-2. **TXT has exactly four fields.** A sender that writes a comma in the text breaks the layout
-   (the comma is the field delimiter), and the standard reserves it. Alternative: join every field
-   from the fourth on with commas, which saves the text of such a sender. Trade-off: that guesses
-   what a malformed sentence meant, and the text of a status message is not worth a wrong guess.
-   Recommendation: reject. Cost if wrong: one `join` and a test with a capture.
+2. **TXT text may hold commas** (#225: real receivers send them). The earlier choice was to reject such
+   a sentence, which lost the text. A sender that writes a comma in the text breaks the layout
+   (the comma is the field delimiter); the decoder joins the fields back.
 3. **The assembled text is the sentences joined with nothing between them.** A long text split over
    sentences is a single string that the sender cut at an arbitrary place, possibly in the middle
    of a word; a space or a newline between would add characters the sender never wrote.

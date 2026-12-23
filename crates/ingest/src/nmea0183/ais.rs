@@ -1000,11 +1000,11 @@ impl Reader<'_> {
         }
     }
 
-    /// True heading in degrees; 511 is not available.
+    /// True heading in degrees; 511 is not available. Transponders send other values above 359
+    /// too, which are no heading either; the rest of the report stands (SPEC-0019).
     fn heading(&self, start: usize) -> Result<Option<Angle>, AisError> {
         match self.word(start, 9)? {
-            511 => Ok(None),
-            raw if raw > 359 => Err(AisError::OutOfRange(AisField::Heading)),
+            raw if raw > 359 => Ok(None),
             raw => Ok(Some(Angle::from_degrees(f64::from(raw)))),
         }
     }
