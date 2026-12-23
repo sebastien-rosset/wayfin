@@ -13,6 +13,7 @@ publish = false
 # Internal crates. External dependencies must be listed in tools/allowed-deps.txt
 # and justified by a decision record (see adr/).
 [workspace.dependencies]
+config = { path = "crates/config" }
 engine-api = { path = "crates/engine-api" }
 geodesy = { path = "crates/geodesy" }
 navcore = { path = "crates/navcore" }
@@ -30,6 +31,8 @@ geographiclib-rs = { version = "0.2", default-features = false }
 # ADR-0023: benchmarks, dev-dependency only. Default features off (no plots, rayon or clap).
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+# ADR-0029: saved settings (engine).
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 # ADR-0028: serial ports (transport crate). Default features off (no libudev, no port enumeration).
 serialport = { version = "4", default-features = false }
 

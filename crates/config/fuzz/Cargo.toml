@@ -1,0 +1,24 @@
+[package]
+name = "config-fuzz"
+description = "Fuzz target for saved settings files and overrides (SPEC-0076). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+config = { path = ".." }
+navcore = { path = "../../navcore" }
+
+[[bin]]
+name = "settings_file"
+path = "fuzz_targets/settings_file.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

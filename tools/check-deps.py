@@ -21,9 +21,10 @@ from dataclasses import dataclass
 LEAVES = {"head", "plugin-host", "chart-compiler"}
 # Crates whose internal dependencies are restricted to an explicit set.
 ALLOWED_INTERNAL = {
+    "config": set(),
     "engine-api": set(),
     "geodesy": set(),
-    "navcore": {"engine-api", "geodesy"},
+    "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render"},
     "plugin-host": {"engine-api"},
 }
@@ -33,7 +34,7 @@ RESTRICTED_EXTERNAL = {"gdal": "chart-compiler", "gdal-sys": "chart-compiler"}
 RESTRICTED_INTERNAL = {"chart-render": {"engine", "head"}}
 
 # ADR-0014: core crates are pure logic, testable without a UI, a window or a GPU.
-CORE = {"engine-api", "geodesy", "navcore", "ingest", "chart", "envstore", "route"}
+CORE = {"config", "engine-api", "geodesy", "navcore", "ingest", "chart", "envstore", "route"}
 CORE_FORBIDDEN_INTERNAL = {"chart-render", "engine", "head", "plugin-host", "chart-compiler"}
 # Checked over each core crate's full tree on native targets, with all its features on.
 CORE_FORBIDDEN = (
