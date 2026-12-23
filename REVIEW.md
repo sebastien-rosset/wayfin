@@ -19,7 +19,7 @@ Apply to every pull request, by humans and by automated review. Block the change
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside
    `chart-compiler`. No new `unsafe` outside the allowlist.
 5. **Safety.** No panics on external input, no `unwrap` outside tests, no stale data shown as live,
-   no AI path to alarms or the autopilot.
+   no AI path to alarms or the autopilot outside the user's policy (ADR-0003).
 6. **Polish.** UI changes match design frames in every state, with designer-approved visual diffs.
    No placeholder UI outside a feature flag.
 7. **Performance.** Changes to measured paths report budget results from Pi hardware.
