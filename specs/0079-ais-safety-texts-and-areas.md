@@ -90,7 +90,7 @@ Decoding is covered by the `ais_decode` fuzz target, and the `receive` target fe
 ## Out of scope
 
 - Showing them in a head, and building a shape from the parts: #288.
-- The safety messages of NMEA 2000 (PGN 129801 and 129802), which have no typed decoder yet: #197.
+- The safety messages of NMEA 2000 (PGN 129801 and 129802), which SPEC-0080 adds.
 
 ## Sources
 

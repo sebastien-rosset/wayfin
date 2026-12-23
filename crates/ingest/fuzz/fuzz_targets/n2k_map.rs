@@ -17,9 +17,10 @@ fuzz_target!(|data: &[u8]| {
         let (payload, next) = tail.split_at(usize::from(*len).min(tail.len()));
         rest = next;
         at = at.plus(std::time::Duration::from_millis(u64::from(*step) * 100));
-        // Past the rows come the AIS messages (SPEC-0072).
-        const AIS: [u32; 8] = [
-            129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810,
+        // Past the rows come the AIS messages (SPEC-0072, SPEC-0080).
+        const AIS: [u32; 12] = [
+            129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810, 129_798,
+            129_801, 129_802, 129_813,
         ];
         let pick = usize::from(*row) % (ROWS.len() + AIS.len());
         let pgn = ROWS
