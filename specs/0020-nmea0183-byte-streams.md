@@ -103,7 +103,8 @@ Replay (`stream::replay`):
     (garbage, bad checksums and overlong lines included), whatever the line ends.
 25. **Given** lines with a tag block `c` time (SPEC-0014), **then** each record's offset is its time minus
     the first time; a line without one is `default_gap` (100 ms) after the one before (the first is at 0);
-    a time that goes back is held at the previous offset and counted in `time_regressions`.
+    a time that goes back is held at the previous offset and counted in `time_regressions`. NMEA 2000
+    gateway lines carry their own times (SPEC-0067).
 26. **Given** `Speed::Ratio(r)`, **then** a record is due when the wall time since the start reaches its offset
     divided by `r`; `Speed::Unpaced` makes everything due at the first poll.
 27. **Given** a ratio that is zero, negative, not finite or above 1 000 000, **then** `Replay::new` is an

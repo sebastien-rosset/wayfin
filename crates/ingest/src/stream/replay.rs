@@ -2,10 +2,43 @@
 
 use std::time::Duration;
 
+use crate::n2k::gateway::{
+    IkonvertLine, parse_actisense_ascii, parse_ikonvert, parse_yacht_devices_raw,
+};
 use crate::nmea0183::tag::{self, TagTime};
 
 /// The gap between lines that carry no time (SPEC-0020, Decision 8).
 pub const DEFAULT_GAP: Duration = Duration::from_millis(100);
+
+/// The longest step of a gateway's clock that is a pause; a longer one is a change of the clock
+/// (SPEC-0067).
+const MAX_STEP: Duration = Duration::from_secs(60);
+
+/// After how long a gateway's time of day, and an iKonvert's timer, start again at zero.
+const DAY: Duration = Duration::from_secs(86_400);
+const TIMER_PERIOD: Duration = Duration::from_secs(100_000);
+
+/// What the times of the lines are being measured from.
+#[derive(Debug, Clone, Copy)]
+enum Anchor {
+    /// Tag-block times, which are absolute: the first one and its offset.
+    Tag { first: Duration, offset: Duration },
+    /// A gateway's clock, which wraps after `period`: its last time, and how far it has run since
+    /// `offset`.
+    Cycle {
+        period: Duration,
+        last: Duration,
+        elapsed: Duration,
+        offset: Duration,
+    },
+}
+
+/// The time a line carries.
+#[derive(Debug, Clone, Copy)]
+enum LineTime {
+    Tag(Duration),
+    Cycle { time: Duration, period: Duration },
+}
 
 /// One recorded line: when, counted from the start of the recording, and exactly what.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +63,7 @@ pub struct LogStats {
 pub struct Timeline {
     default_gap: Duration,
     previous: Option<Duration>,
-    anchor: Option<(Duration, Duration)>,
+    anchor: Option<Anchor>,
     stats: LogStats,
 }
 
@@ -50,30 +83,73 @@ impl Timeline {
         let base = self
             .previous
             .map_or(Duration::ZERO, |p| p.saturating_add(self.default_gap));
-        let at = match tag_time(line) {
+        let at = match line_time(line) {
             None => base,
             Some(time) => {
                 self.stats.timed += 1;
-                match self.anchor {
-                    None => {
-                        self.anchor = Some((time, base));
-                        base
-                    }
-                    Some((first, offset)) => {
-                        let computed = offset.saturating_add(time.saturating_sub(first));
-                        match self.previous {
-                            Some(p) if computed < p => {
-                                self.stats.time_regressions += 1;
-                                p
-                            }
-                            _ => computed,
-                        }
-                    }
+                let (computed, backwards) = self.measure(time, base);
+                let held = self.previous.map_or(computed, |p| computed.max(p));
+                if backwards || held > computed && matches!(time, LineTime::Tag(_)) {
+                    self.stats.time_regressions += 1;
                 }
+                held
             }
         };
         self.previous = Some(at);
         at
+    }
+
+    /// Where a timed line falls, from the anchor or from a new one at `base`, and whether its clock
+    /// stepped back.
+    fn measure(&mut self, time: LineTime, base: Duration) -> (Duration, bool) {
+        match (time, &mut self.anchor) {
+            (LineTime::Tag(time), Some(Anchor::Tag { first, offset })) => {
+                (offset.saturating_add(time.saturating_sub(*first)), false)
+            }
+            (LineTime::Tag(time), anchor) => {
+                *anchor = Some(Anchor::Tag {
+                    first: time,
+                    offset: base,
+                });
+                (base, false)
+            }
+            (
+                LineTime::Cycle { time, period },
+                Some(Anchor::Cycle {
+                    period: anchored,
+                    last,
+                    elapsed,
+                    offset,
+                }),
+            ) if *anchored == period => {
+                // Both times are below the period.
+                let forward = if time >= *last {
+                    time - *last
+                } else {
+                    period - *last + time
+                };
+                if forward <= MAX_STEP {
+                    *elapsed = elapsed.saturating_add(forward);
+                    *last = time;
+                    (offset.saturating_add(*elapsed), false)
+                } else if period - forward <= MAX_STEP {
+                    // A late line: the clock stays where it was.
+                    (self.previous.unwrap_or(base), true)
+                } else {
+                    (*last, *elapsed, *offset) = (time, Duration::ZERO, base);
+                    (base, false)
+                }
+            }
+            (LineTime::Cycle { time, period }, anchor) => {
+                *anchor = Some(Anchor::Cycle {
+                    period,
+                    last: time,
+                    elapsed: Duration::ZERO,
+                    offset: base,
+                });
+                (base, false)
+            }
+        }
     }
 
     /// What has been found so far.
@@ -124,6 +200,28 @@ pub fn read_log(data: &[u8], default_gap: Duration) -> (Vec<Record>, LogStats) {
         });
     }
     (records, timeline.stats())
+}
+
+/// The time of a line: of its tag block, or of the gateway that wrote it.
+fn line_time(line: &[u8]) -> Option<LineTime> {
+    if let Some(time) = tag_time(line) {
+        return Some(LineTime::Tag(time));
+    }
+    let text = std::str::from_utf8(line).ok()?;
+    let of_day = |time| LineTime::Cycle { time, period: DAY };
+    if let Ok(raw) = parse_yacht_devices_raw(text) {
+        return Some(of_day(raw.time));
+    }
+    if let Ok(message) = parse_actisense_ascii(text) {
+        return message.time.map(of_day);
+    }
+    match parse_ikonvert(text) {
+        Ok(IkonvertLine::Message(message)) => message.time.map(|time| LineTime::Cycle {
+            time,
+            period: TIMER_PERIOD,
+        }),
+        _ => None,
+    }
 }
 
 /// The `c` time of the tag block at the start of a line, if there is a good one.
