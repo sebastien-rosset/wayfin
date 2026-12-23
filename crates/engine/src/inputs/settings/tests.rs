@@ -15,6 +15,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
     Connection {
         name: name.to_owned(),
         kind,
+        format: None,
     }
 }
 
@@ -204,5 +205,41 @@ proptest! {
                 );
             }
         }
+    }
+}
+
+// SPEC-0065, criterion 1.
+#[test]
+fn every_kind_takes_a_gateway_format() {
+    use ingest::n2k::stream::GatewayFormat as F;
+    let cases = [
+        ("a=tcp+ydraw:192.168.4.1:1457", F::YachtDevicesRaw),
+        ("a=udp+actisense:0.0.0.0:60002", F::ActisenseAscii),
+        ("a=serial+ikonvert:/dev/ttyUSB0@230400", F::Ikonvert),
+        ("a=log+ydraw:/data/n2k.log", F::YachtDevicesRaw),
+        ("a=listen+actisense:1457/192.168.1.0/24", F::ActisenseAscii),
+    ];
+    for (argument, format) in cases {
+        let parsed = parse(&strings(&[argument])).expect(argument);
+        assert_eq!(parsed[0].format, Some(format), "{argument}");
+        let plain = argument.replace(['+'], "").replace("ydraw", "");
+        let plain = plain.replace("actisense", "").replace("ikonvert", "");
+        let plain = parse(&strings(&[&plain])).expect("the NMEA 0183 form");
+        assert_eq!(plain[0].format, None);
+        assert_eq!(plain[0].kind, parsed[0].kind, "{argument}");
+    }
+}
+
+#[test]
+fn a_bad_format_or_a_gateway_at_auto_speed_is_refused() {
+    for argument in [
+        "a=tcp+nmea:host:1",
+        "a=tcp+:host:1",
+        "a=+ydraw:host:1",
+        "a=tcp+ydraw+ydraw:host:1",
+        "a=serial+ydraw:/dev/ttyUSB0@auto",
+    ] {
+        let error = parse(&strings(&[argument])).expect_err(argument);
+        assert!(error.0.contains(argument), "{}", error.0);
     }
 }
