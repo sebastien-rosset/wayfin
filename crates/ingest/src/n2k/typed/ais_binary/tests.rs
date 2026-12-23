@@ -87,7 +87,10 @@ fn what_is_unknown_or_cut_off_is_absent() {
     assert_eq!(v.header.message_type, Some(6));
     assert_eq!((v.header.mmsi, v.header.transceiver), (None, None));
     let a = v.addressed.expect("addressed");
-    assert_eq!((a.sequence_id, a.destination, a.retransmit), (None, None, None));
+    assert_eq!(
+        (a.sequence_id, a.destination, a.retransmit),
+        (None, None, None)
+    );
     assert_eq!(v.application, None);
 
     let v = value(BROADCAST, &[]);

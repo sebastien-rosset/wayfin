@@ -1,4 +1,4 @@
-//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9 and SPEC-0056 criterion 6 and SPEC-0059 criterion 5 and SPEC-0062 criterion 6 and SPEC-0080 criterion 7: the typed decoders never panic, and every angle and number they return is
+//! SPEC-0028 criterion 15 and SPEC-0035 criterion 13 and SPEC-0036 criterion 12 and SPEC-0037 criterion 11 and SPEC-0038 criterion 10 and SPEC-0039 criterion 7 and SPEC-0040 criterion 9 and SPEC-0045 criterion 6 and SPEC-0046 criterion 6 and SPEC-0047 criterion 8 and SPEC-0048 criterion 8 and SPEC-0049 criterion 9 and SPEC-0056 criterion 6 and SPEC-0059 criterion 5 and SPEC-0062 criterion 6 and SPEC-0080 criterion 7 and SPEC-0088 criterion 7: the typed decoders never panic, and every angle and number they return is
 //! finite and in its range. Run with `cargo +nightly fuzz run n2k_typed` from `crates/ingest`
 //! (see ADR-0023).
 //!
@@ -12,7 +12,7 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 98] = [
+const PGNS: [u32; 100] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
@@ -23,7 +23,7 @@ const PGNS: [u32; 98] = [
     127490, 127491, 127494, 127495, 127496, 127497,
     128776, 128777, 128778,
     130320, 130321, 130322, 130323, 130324,
-    129798, 129801, 129802, 129813,
+    129798, 129801, 129802, 129813, 129795, 129797,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -307,6 +307,12 @@ fuzz_target!(|data: &[u8]| {
                 assert!(text.as_ref().is_none_or(|t| !t.is_empty()));
             }
             assert!(v.ais_version.is_none_or(|n| n <= 3));
+        }
+        Typed::AisBinary(v) => {
+            if let Some(a) = &v.application {
+                assert!(a.data.len() <= payload.len() * 8);
+            }
+            let _ = v.content();
         }
         Typed::AisSarPosition(v) => {
             if let Some(p) = v.position {
