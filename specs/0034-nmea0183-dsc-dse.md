@@ -17,7 +17,8 @@ DSC (digital selective calling information) and DSE (its expansion) are the last
 group of SPEC-0018 that were not decoded (#145). This spec decodes both **as received**: raw fields that
 are validated, and the meaning of the codes where two public sources agree. It reaches nothing: a
 decoded call is a value for the alert layer to take later; nothing reaches the autopilot or the alarms
-from the decoder (CLAUDE.md, safety). Pairing a DSC with its DSE and the codes that stay numbers are #179.
+from the decoder (CLAUDE.md, safety). Pairing a DSC with its DSE and naming the codes that stay numbers here is
+SPEC-0078.
 
 ## Scope
 
@@ -135,7 +136,7 @@ Ordered by cost of changing later.
 6. **Names only where the ITU recommendation and a capture or a radio manual agree.** The recommendation is
    public (not an NMEA standard); the table of natures 00 to 10 and the formats, categories and ends of
    sequence are from it, checked against the captures (06 adrift, 05 sinking, 12 distress, `S`, `B`). The
-   extracted tables of the telecommands were not clean enough to transcribe; they stay numbers (#179).
+   extracted tables of the telecommands were not clean enough to transcribe; they stay numbers here (named in SPEC-0078).
 
 If the maintainer does not answer, merging accepts these entries as written.
 
@@ -162,7 +163,7 @@ In `parse/tests.rs` (the table, examples and never-panics hooks) and `dsc/tests.
   the expansion data sets: SPEC-0078.
 - The shape of a sparse alert: #283.
 - Delivering a received call to the alert layer, and what the plotter does with it: a spec of the alert
-  layer (no decoder reaches alarms or the autopilot).
+  layer (no decoder reaches alarms or the autopilot): #287.
 - DSC over NMEA 2000 (PGN 129808): #81.
 
 ## Sources

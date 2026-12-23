@@ -31,7 +31,7 @@ nothing reaches the alarms or the autopilot.
 6. **Given** a DSE that matches no waiting call (none, another address or talker, a number out of order or a
    different total), **then** it is `Unmatched` and any waiting call keeps waiting.
 7. **Given** the same call again while it waits (the radio repeats a distress alert), **then** it is
-   `Received` again, the wait starts again and nothing is missing; a different call from the same talker and
+   `Received` again, the wait starts again, the DSE sentences already received are kept and nothing is missing; a different call from the same talker and
    address first reports the waiting one as `ExpansionMissing`.
 8. **Given** 16 calls waiting and one more, **then** the one that has waited longest is `ExpansionMissing`.
 9. **Given** a first telecommand, **then** `telecommand()` names 00, 01, 03, 04, 05, 06, 09, 10, 12, 13, 15, 18,
@@ -59,12 +59,17 @@ Ordered by cost of changing later.
    radio that repeats its alerts before sending the expansion could delay it longer. Cost: the consumer has
    to update a call it has already shown.
 2. **The wait is 3 s**, the limit of every other group of sentences (SPEC-0014). The radio sends the DSE
-   right after the DSC, and a sentence takes under 0.2 s at 4800 baud. Too short only makes the finer
-   position (under 2 km) be reported as missing.
-3. **A repeated call restarts the wait.** ITU-R M.493 lets a radio send a single-frequency distress alert
-   five times and the expansion once after the last.
+   right after the DSC, and a sentence takes under 0.2 s at 4800 baud. Alternative: a longer wait, such as
+   10 s, which delays the news that it is missing. Cost if wrong: the finer position (under 2 km) is reported
+   as missing and then unmatched.
+3. **A repeated call restarts the wait and keeps the DSE sentences already received.** ITU-R M.493 lets a
+   radio send a single-frequency distress alert five times and the expansion once after the last.
+   Alternative: the wait runs from the first copy, which would report the expansion missing while the radio is
+   still repeating. Cost if wrong: a missing expansion is reported late, by the length of the repeats.
 4. **Codes are named where the ITU recommendation and canboat agree** (telecommands). The expansion codes
-   other than 00 rest on canboat alone: established open-source practice. Their data is not parsed (#284).
+   other than 00 rest on canboat alone: established open-source practice.
+   Alternative: leave them as numbers. Cost if wrong: an expansion set is given the wrong name. Their data is
+   not parsed (#284).
 
 If the maintainer does not answer, merging accepts these entries as written.
 
@@ -82,7 +87,7 @@ If the maintainer does not answer, merging accepts these entries as written.
 - Reading the data of the expansion sets other than the enhanced position: none has a public capture or
   NMEA layout: #284.
 - The shape of a sparse alert: #283.
-- Showing a call or raising an alarm: a spec of the alert layer.
+- Showing a call or raising an alarm: a spec of the alert layer (#287).
 
 ## Sources
 

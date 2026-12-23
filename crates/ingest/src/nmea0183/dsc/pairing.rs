@@ -70,9 +70,15 @@ impl DscAssembler {
     pub fn push_call(&mut self, now: Duration, call: Dsc) -> Vec<CallEvent> {
         let mut events = self.expire(now);
         let same = self.position_of(call.talker, call.address.as_deref());
+        // A repeat of a waiting call keeps what has arrived of its expansion.
+        let mut expansions = Vec::new();
+        let mut last = now;
         if let Some(index) = same {
             let old = self.waiting.remove(index);
-            if old.call != call {
+            if old.call == call {
+                expansions = old.expansions;
+                last = now.max(old.last);
+            } else {
                 events.push(CallEvent::ExpansionMissing { call: old.call });
             }
         }
@@ -96,8 +102,8 @@ impl DscAssembler {
         }
         self.waiting.push(Waiting {
             call,
-            expansions: Vec::new(),
-            last: now,
+            expansions,
+            last,
         });
         events.push(received);
         events
@@ -130,7 +136,7 @@ impl DscAssembler {
                 expansions: waiting.expansions,
             });
         } else {
-            waiting.last = now;
+            waiting.last = now.max(waiting.last);
             self.waiting.push(waiting);
         }
         events

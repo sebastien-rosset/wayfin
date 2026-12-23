@@ -210,3 +210,32 @@ fn at_most_sixteen_calls_wait() {
     );
     assert_eq!(pairs.expire(s(60)).len(), 16);
 }
+
+#[test]
+fn a_repeat_keeps_the_sentences_of_the_set_already_received() {
+    let call = dsc(ALERT);
+    let first = dse("CDDSE,2,1,A,3380400790,00,45894494");
+    let second = dse("CDDSE,2,2,A,3380400790,02,0050");
+    let mut pairs = DscAssembler::default();
+    pairs.push_call(s(0), call.clone());
+    pairs.push_expansion(s(1), first.clone());
+    pairs.push_call(s(2), call.clone());
+    let expanded = CallEvent::Expanded {
+        call,
+        expansions: vec![first, second.clone()],
+    };
+    assert_eq!(pairs.push_expansion(s(3), second), [expanded]);
+}
+
+#[test]
+fn a_clock_that_steps_back_does_not_shorten_the_wait() {
+    let call = dsc(ALERT);
+    let first = dse("CDDSE,2,1,A,3380400790,00,45894494");
+    let mut pairs = DscAssembler::default();
+    pairs.push_call(s(10), call.clone());
+    pairs.push_call(s(2), call.clone());
+    assert_eq!(pairs.expire(s(13)), []);
+    pairs.push_expansion(s(2), first);
+    assert_eq!(pairs.expire(s(13)), []);
+    assert_eq!(pairs.expire(s(14)), [missing(&call)]);
+}
