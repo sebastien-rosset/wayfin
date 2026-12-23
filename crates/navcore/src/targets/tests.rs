@@ -994,6 +994,7 @@ fn a_withdrawn_receiver_lets_any_other_move_its_ships_and_others_keep_their_plac
     assert!(snapshot.target(SHIP).expect("the ship").is_own());
     // Another connection goes: the first keeps its ships.
     store.withdraw(&["nmea0183:other:".to_owned()]);
+    assert!(at(&mut store, 2).target(SHIP).expect("the ship").is_own());
     store.apply_target(secs(2), SHIP, &second(), moves(motion(2.0)));
     assert_eq!(position(&at(&mut store, 2), 2), Some(place(1.0)));
     store.withdraw(&["nmea0183:own:".to_owned()]);
@@ -1004,15 +1005,12 @@ fn a_withdrawn_receiver_lets_any_other_move_its_ships_and_others_keep_their_plac
 }
 
 #[test]
-fn a_new_order_of_the_receivers_is_the_one_that_counts() {
+fn a_receiver_that_becomes_preferred_keeps_the_ships_it_had_moved() {
     let mut store = store();
-    store.apply_target(secs(1), SHIP, &first(), moves(motion(1.0)));
+    store.apply_target(secs(1), SHIP, &second(), moves(motion(1.0)));
     store.reconfigure(
         Config::new().with_devices(vec!["nmea0183:feed:".into(), "nmea0183:own:".into()]),
     );
-    store.apply_target(secs(2), SHIP, &second(), moves(motion(2.0)));
-    assert_eq!(position(&at(&mut store, 2), 2), Some(place(2.0)));
-    // And the one that is now second no longer moves it.
-    store.apply_target(secs(3), SHIP, &first(), moves(motion(3.0)));
-    assert_eq!(position(&at(&mut store, 3), 3), Some(place(2.0)));
+    store.apply_target(secs(2), SHIP, &first(), moves(motion(2.0)));
+    assert_eq!(position(&at(&mut store, 2), 2), Some(place(1.0)));
 }
