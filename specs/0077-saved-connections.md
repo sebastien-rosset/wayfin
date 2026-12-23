@@ -45,7 +45,7 @@ are called (`nmea0183:<id>:GPRMC`), so it does not change when the name does.
 | `kind` | `tcp`, `udp`, `serial`, `log`, `listen` | refused |
 | `enabled` | yes or no | yes |
 | `priority` | 1 to 1000, lower is preferred | 100 |
-| `format` | `nmea0183`, `ydraw`, `actisense`, `ikonvert` | `nmea0183` |
+| `format` | `nmea0183`, `ydraw`, `actisense`, `ikonvert`, `candump` | `nmea0183` |
 | `late` | 0 to 600 seconds (SPEC-0074) | 0 |
 | `transducer` | up to 64 assignments of `type`, `name`, `path` (SPEC-0075) | none |
 

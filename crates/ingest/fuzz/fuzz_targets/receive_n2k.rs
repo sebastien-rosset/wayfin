@@ -14,7 +14,8 @@ fuzz_target!(|data: &[u8]| {
         GatewayFormat::YachtDevicesRaw,
         GatewayFormat::ActisenseAscii,
         GatewayFormat::Ikonvert,
-    ][usize::from(*format) % 3];
+        GatewayFormat::Candump,
+    ][usize::from(*format) % 4];
     let mut gateway = Gateway::new(Origin::new("fuzz"), format);
     for (number, line) in rest.split(|&b| b == b'\n').enumerate() {
         let at = Duration::from_millis(number as u64 * 100);

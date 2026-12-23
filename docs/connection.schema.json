@@ -10,7 +10,7 @@
     "kind": {"enum": ["tcp", "udp", "serial", "log", "listen"], "description": "How it is reached."},
     "enabled": {"type": "boolean", "default": true, "description": "Whether it is opened."},
     "priority": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100, "description": "Lower is preferred."},
-    "format": {"enum": ["nmea0183", "ydraw", "actisense", "ikonvert"], "default": "nmea0183", "description": "What its lines are: sentences, or the NMEA 2000 lines of a gateway."},
+    "format": {"enum": ["nmea0183", "ydraw", "actisense", "ikonvert", "candump"], "default": "nmea0183", "description": "What its lines are: sentences, the NMEA 2000 lines of a gateway, or a candump log."},
     "late": {"type": "integer", "minimum": 0, "maximum": 600, "default": 0, "description": "How many seconds late its data is known to be."},
     "host": {"type": "string", "pattern": "^\\S+$", "description": "tcp: the host to connect to; udp: the address to listen on."},
     "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "tcp, udp, listen: the port."},
