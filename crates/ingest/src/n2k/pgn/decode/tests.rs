@@ -620,6 +620,7 @@ const BASE: FieldInfo = FieldInfo {
     unknown: None,
     out_of_range: None,
     reserved: None,
+    names: crate::n2k::pgn::Names::Unnamed,
 };
 
 fn one<'a>(info: &'static FieldInfo, payload: &'a [u8]) -> (Value<'a>, &'static str) {

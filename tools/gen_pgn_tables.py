@@ -13,7 +13,8 @@ release that changes them is looked at and not guessed at.
 The project's supplement, `data/nmea2000/supplement.json`, is merged in first (ADR-0026 decision 5, SPEC-0057):
 definitions canboat lacks and corrections to its fields, each with its source.
 
-`fields.rs` (SPEC-0027) holds the fields of the definitions whose layout is fixed. The others are
+`fields.rs` (SPEC-0027) holds the fields of the definitions whose layout is fixed, and the names of
+their lookups (SPEC-0083). The others are
 left out, and listed with the reason in a comment at the top of that file.
 """
 
@@ -368,7 +369,63 @@ def left_out_reason(entry: dict):
     return ", ".join(sorted(set(reasons)))
 
 
-def field_row(entry: dict, field: dict, expected_offset: int, after_string: bool = False) -> tuple:
+class NameTables:
+    """The tables of names of the lookup fields (SPEC-0083): one static per enumeration that is used."""
+
+    def __init__(self, database: dict):
+        self.sources = {
+            "Values": ("LookupEnumerations", "EnumValues", "(u64, &str)", lambda v: v["Value"]),
+            "Bits": ("LookupBitEnumerations", "EnumBitValues", "(u8, &str)", lambda v: v["Bit"]),
+            "Indirect": ("LookupIndirectEnumerations", "EnumValues", "((u64, u64), &str)", lambda v: (v["Value1"], v["Value2"])),
+        }
+        self.enumerations = {
+            variant: {e["Name"]: e[values] for e in database.get(section, [])}
+            for variant, (section, values, _, _) in self.sources.items()
+        }
+        self.statics = {}
+        self.tables = []
+
+    def static(self, where: str, variant: str, name: str) -> str:
+        if (variant, name) not in self.statics:
+            values = self.enumerations[variant].get(name)
+            if values is None:
+                raise GeneratorError(f"{where}: the database has no {self.sources[variant][0]} table {name!r}")
+            _, _, kind, key = self.sources[variant]
+            rows = sorted(values, key=key)
+            keys = [key(v) for v in rows]
+            if len(set(keys)) != len(keys):
+                raise GeneratorError(f"{where}: the table {name!r} names a number twice")
+            ident = f"N{len(self.tables)}"
+
+            def literal(value) -> str:
+                number = key(value)
+                number = f"({number[0]}, {number[1]})" if isinstance(number, tuple) else str(number)
+                return f"({number}, {rust_string(value['Name'])})"
+
+            self.tables.append(
+                f"#[rustfmt::skip]\nstatic {ident}: [{kind}; {len(rows)}] = [{', '.join(map(literal, rows))}];\n"
+            )
+            self.statics[(variant, name)] = ident
+        return self.statics[(variant, name)]
+
+    def of(self, entry: dict, field: dict) -> str:
+        """The `Names` of a field."""
+        where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
+        kind = field["FieldType"]
+        if kind == "LOOKUP" and "LookupEnumeration" in field:
+            return f"Names::Values(&{self.static(where, 'Values', field['LookupEnumeration'])})"
+        if kind == "BITLOOKUP" and "LookupBitEnumeration" in field:
+            return f"Names::Bits(&{self.static(where, 'Bits', field['LookupBitEnumeration'])})"
+        if kind == "INDIRECT_LOOKUP" and "LookupIndirectEnumeration" in field:
+            by = field.get("LookupIndirectEnumerationFieldOrder")
+            if not isinstance(by, int) or not 1 <= by <= len(entry["Fields"]) or entry["Fields"][by - 1] is field:
+                raise GeneratorError(f"{where}: {by!r} is not the order of another field")
+            table = self.static(where, "Indirect", field["LookupIndirectEnumeration"])
+            return f"Names::Indirect {{ by: {by}, names: &{table} }}"
+        return "Names::Unnamed"
+
+
+def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_string: bool = False) -> tuple:
     """The row of a field. `expected_offset` is where it starts when the layout is still fixed; after the
     first string it is not known, the row says 0, and the database's offset is not checked (SPEC-0042)."""
     where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
@@ -399,7 +456,7 @@ def field_row(entry: dict, field: dict, expected_offset: int, after_string: bool
         f"offset: {float_literal(offset)}, unit: {rust_string(field.get('Unit') or '')}, "
         f"match_value: {option(match)}, "
         + ", ".join(f"{name}: {special(entry, field, key)}" for key, name in SPECIAL_VALUES)
-        + " },"
+        + f", names: {names} }},"
     )
     return text, FIELD_KINDS[kind], bits
 
@@ -416,10 +473,11 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
         else:
             left_out.append(f"//   {entry['PGN']} {entry.get('Id')}: {reason}")
     kinds, tables, definitions = set(), [], []
+    names = NameTables(database)
     for index, entry in enumerate(included):
         lines, position, after_string = [], 0, False
         for field in entry["Fields"]:
-            text, kind, bits = field_row(entry, field, position, after_string)
+            text, kind, bits = field_row(entry, field, names.of(entry, field), position, after_string)
             kinds.add(kind)
             lines += ["    " + note for note in field.get(MARK, [])]
             lines.append(text)
@@ -454,8 +512,8 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
     lines.append("#[rustfmt::skip]")
     if kinds:
         lines.append("use super::FieldKind::{" + ", ".join(sorted(kinds)) + "};")
-    lines += ["use super::{Definition, FieldInfo, Repeat};", ""]
-    text = "\n".join(lines) + "\n" + "\n".join(tables)
+    lines += ["use super::{Definition, FieldInfo, Names, Repeat};", ""]
+    text = "\n".join(lines) + "\n" + "\n".join(names.tables + tables)
     text += f"\n#[rustfmt::skip]\npub(super) static DEFINITIONS: [Definition; {len(included)}] = [\n"
     text += "\n".join(definitions) + ("\n" if definitions else "") + "];\n"
     return text
