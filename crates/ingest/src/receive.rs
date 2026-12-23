@@ -71,9 +71,11 @@ pub enum Received {
     Course(SourceId, Box<Statement>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
-    /// A gateway line that completes no message, or a message that is for the reader itself (an
-    /// address claim).
+    /// A gateway line that completes no message, or an address claim that changes nothing.
     Incomplete,
+    /// An address claim renamed a device (SPEC-0081): the sources whose names start like these are
+    /// nobody's now.
+    Withdraw(Vec<String>),
 }
 
 /// The lines of one NMEA 0183 connection: it joins the sentences of an AIS message (SPEC-0066), and
@@ -179,8 +181,12 @@ impl Gateway {
             };
         };
         if message.pgn == ADDRESS_CLAIM {
-            self.mapper.claim(&message);
-            return Ok(Received::Incomplete);
+            let gone = self.mapper.claim(&message);
+            return Ok(if gone.is_empty() {
+                Received::Incomplete
+            } else {
+                Received::Withdraw(gone)
+            });
         }
         if is_ais(message.pgn) {
             let said = said_n2k(&message).ok_or(Rejection::NoValues)?;

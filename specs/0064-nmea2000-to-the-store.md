@@ -10,7 +10,8 @@
 `ingest::mapping::store_config` names the NMEA 2000 sources in the same priority lists as the NMEA 0183 ones.
 
 A source is `nmea2000:<connection>:<address>:<pgn>`, or `nmea2000:<connection>:<address>.<instance>:<pgn>`
-for temperature, humidity and pressure messages, which one device sends for several sensors.
+for temperature, humidity and pressure messages, which one device sends for several sensors. After the
+device's address claim, its NAME stands for the address (SPEC-0081), here and where this spec says address.
 
 ### Table
 

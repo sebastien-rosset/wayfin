@@ -38,7 +38,7 @@ fuzz_target!(|data: &[u8]| {
             time: None,
             data: payload.to_vec(),
         };
-        mapper.claim(&message);
+        let _ = mapper.claim(&message);
         let _ = said_n2k(&message);
         for entry in mapper.entries(&message, at) {
             if let Report::Value {
