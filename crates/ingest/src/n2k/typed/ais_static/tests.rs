@@ -206,7 +206,7 @@ fn the_four_numbers_give_their_own_variants() {
 
 #[test]
 fn the_other_ais_numbers_are_not_typed_here() {
-    for pgn in [129795, 129796, 129797, 129800, 129803] {
+    for pgn in [129796, 129800, 129803] {
         assert!(typed(pgn, &[0; 40]).is_none(), "{pgn}");
     }
 }

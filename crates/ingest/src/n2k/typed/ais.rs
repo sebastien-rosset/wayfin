@@ -122,24 +122,32 @@ pub(super) struct Common {
 }
 
 pub(super) fn transceiver(d: &Decoded<'_>) -> Option<AisTransceiver> {
-    lookup(d, "aisTransceiverInformation", |c| {
-        Some(match c {
-            0 => AisTransceiver::ReceivedA,
-            1 => AisTransceiver::ReceivedB,
-            2 => AisTransceiver::TransmittedA,
-            3 => AisTransceiver::TransmittedB,
-            4 => AisTransceiver::NotBroadcast,
-            _ => return None,
-        })
+    lookup(d, "aisTransceiverInformation", transceiver_of)
+}
+
+/// The transceiver information of a code.
+pub(super) fn transceiver_of(code: u64) -> Option<AisTransceiver> {
+    Some(match code {
+        0 => AisTransceiver::ReceivedA,
+        1 => AisTransceiver::ReceivedB,
+        2 => AisTransceiver::TransmittedA,
+        3 => AisTransceiver::TransmittedB,
+        4 => AisTransceiver::NotBroadcast,
+        _ => return None,
     })
 }
 
 /// Whether the transceiver information says that the own unit sends this message: a transmission on
 /// channel A or B, or own information that is not broadcast.
 pub(super) fn transmitted(d: &Decoded<'_>) -> bool {
+    is_own(transceiver(d))
+}
+
+/// Whether this says that the own unit sends the message.
+pub(super) fn is_own(transceiver: Option<AisTransceiver>) -> bool {
     use AisTransceiver::{NotBroadcast, TransmittedA, TransmittedB};
     matches!(
-        transceiver(d),
+        transceiver,
         Some(TransmittedA | TransmittedB | NotBroadcast)
     )
 }
