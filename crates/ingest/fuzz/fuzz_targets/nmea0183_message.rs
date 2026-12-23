@@ -64,6 +64,9 @@ fuzz_target!(|data: &[u8]| {
                 let _ = calls.push_call(at, sentence);
             }
             Ok(Sentence::Dse(sentence)) => {
+                for set in &sentence.sets {
+                    let _ = set.value();
+                }
                 let _ = calls.push_expansion(at, sentence);
             }
             _ => {}
