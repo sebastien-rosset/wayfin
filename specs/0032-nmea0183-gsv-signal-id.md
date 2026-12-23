@@ -123,7 +123,8 @@ If the maintainer does not answer, merging accepts these entries as written.
 ## Out of scope
 
 - Mixed-system `GN` GSV sentences (Decision 2): needs a capture of a receiver that sends them with ids.
-- GSA's system id field and the signal id of GRS and GST: the decoders do not have them; tracked in #232.
+- The other sentences with such ids: GSA has a system id (SPEC-0011); GBS and GRS have both (SPEC-0060); GST
+  has neither.
 - Showing the signal in a head, and using it to count satellites by band: #121's mapping and a design frame.
 
 ## Sources

@@ -100,8 +100,8 @@ impl Default for OutputPolicy {
 /// Why a guard was not made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyError {
-    /// The talker is a sensor's or an autopilot's.
-    SensorTalker(Talker),
+    /// The talker is not one a plotter speaks as.
+    NotOwnTalker(Talker),
 }
 
 /// Why an output stopped.
@@ -170,11 +170,10 @@ pub struct Outcome {
     pub notice: Option<Notice>,
 }
 
-/// Talkers of sensors and of autopilots: an output with one of these would pass for a device the
-/// plotter is not (ADR-0013 rule 3; gpsd's table of talker IDs).
-const NOT_THE_ENGINE: [&str; 16] = [
-    "GP", "GL", "GA", "GB", "GI", "GN", "GQ", "BD", "QZ", "HC", "HE", "GY", "SD", "SN", "WI", "AP",
-];
+/// The talkers a plotter may speak as: an electronic chart system, integrated instrumentation and
+/// integrated navigation. Any other would pass for a device the plotter is not (ADR-0013 rule 3;
+/// gpsd's table of talker IDs).
+const OWN_TALKERS: [&str; 3] = ["EC", "II", "IN"];
 
 /// What the guard knows of one output.
 #[derive(Debug, Clone, Copy, Default)]
@@ -207,10 +206,10 @@ pub struct OutputGuard {
 }
 
 impl OutputGuard {
-    /// A guard with every output off. The talker of the policy must not be a sensor's or an autopilot's.
+    /// A guard with every output off. The talker of the policy must be `EC`, `II` or `IN`.
     pub fn new(policy: OutputPolicy) -> Result<Self, PolicyError> {
-        if NOT_THE_ENGINE.contains(&policy.talker.as_str()) {
-            return Err(PolicyError::SensorTalker(policy.talker));
+        if !OWN_TALKERS.contains(&policy.talker.as_str()) {
+            return Err(PolicyError::NotOwnTalker(policy.talker));
         }
         Ok(Self {
             policy,

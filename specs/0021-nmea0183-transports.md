@@ -87,6 +87,8 @@ All with a loopback socket, a pseudo-terminal or a fake endpoint, never real har
     so the framer sees what it would have seen from a port). Lines are placed by `Timeline` (SPEC-0020,
     criterion 32), the first 1 024 bytes of a line deciding its time. A directory is refused with
     `InvalidInput`; a read error ends the connection as `ReadFailed` (Decision 10).
+17. **Given** an open serial port whose speed is changed, **then** what had arrived at the old speed is
+    dropped, so that it does not count against the new one. A driver that cannot drop it is no error.
 
 ## Decisions
 
@@ -169,7 +171,7 @@ pseudo-terminal pair and runs on Unix only; the speed-detection tests use a fake
 | --- | --- |
 | 1 to 4 | `tcp::tests` |
 | 5 | `udp::tests` |
-| 6 | `serial::tests` |
+| 6, 17 | `serial::tests` |
 | 7, 8 | `connection::tests` (a fake endpoint) |
 | 9, 16 | `file::tests` |
 | 10 to 13 | `connection::tests` |
@@ -177,7 +179,7 @@ pseudo-terminal pair and runs on Unix only; the speed-detection tests use a fake
 
 ## Out of scope
 
-Tracked together in #149 (and, for the serial flush and the other review follow-ups, #151):
+Tracked together in #149:
 
 - Feeding `Line` events to the engine (tag split, validate, parse, the store), and the configuration of
   connections in the headless engine.
