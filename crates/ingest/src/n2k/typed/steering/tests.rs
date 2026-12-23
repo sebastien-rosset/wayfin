@@ -4,6 +4,7 @@
 use super::*;
 use crate::n2k::typed::tests::{blank, code, info, near, set};
 use crate::n2k::typed::{Typed, typed};
+use crate::nmea0183::parse::Steer;
 use core::f64::consts::{PI, TAU};
 
 const RUDDER: u32 = 127245;
@@ -335,6 +336,30 @@ fn the_cross_track_error_message() {
     let mut p = filled_xte();
     set(&mut p, XTE, "xte", 12.34);
     assert!(near(xte(&p).xte.unwrap(), 12.34));
+}
+
+// ---- SPEC-0084
+
+#[test]
+fn the_side_of_a_cross_track_error() {
+    let side = |metres: f64| {
+        let mut p = filled_xte();
+        set(&mut p, XTE, "xte", metres);
+        let c = xte(&p).cross_track().expect("a known error");
+        (c.distance, c.steer)
+    };
+    // Positive: right of the track, so steer left.
+    let (distance, steer) = side(12.34);
+    assert!(near(distance, 12.34));
+    assert_eq!(steer, Some(Steer::Left));
+    let (distance, steer) = side(-12.34);
+    assert!(near(distance, 12.34));
+    assert_eq!(steer, Some(Steer::Right));
+    assert_eq!(side(0.0), (0.0, None));
+    let p = blank(8);
+    let mut unknown = xte(&p);
+    unknown.xte = None;
+    assert_eq!(unknown.cross_track(), None);
 }
 
 #[test]
