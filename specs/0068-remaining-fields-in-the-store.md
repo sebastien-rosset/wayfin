@@ -21,8 +21,8 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 
 | Sentence | Field | Path | Timeout | Rank |
 | --- | --- | --- | --- | --- |
-| ZDA | date and time | `navigation.datetime` | 5 s | 1 |
-| RMC | date and time | `navigation.datetime` | 5 s | 2 |
+| RMC | date and time | `navigation.datetime` | 5 s | 1 |
+| ZDA | date and time | `navigation.datetime` | 5 s | 2 |
 | GSA | HDOP | `navigation.gnss.horizontalDilution` | 10 s | 3 |
 | GGA | differential age | `navigation.gnss.differentialAge` | 10 s | 2 |
 | GGA | differential station | `navigation.gnss.differentialReference` | 10 s | 2 |
@@ -33,11 +33,8 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 | VDR | set, true | `environment.current.setTrue` | 5 s | 1 |
 | VDR | set, magnetic | `environment.current.setMagnetic` | 5 s | 1 |
 | VDR | drift | `environment.current.drift` | 5 s | 1 |
-| PASHR | true heading | `navigation.headingTrue` | 2 s | 4 |
-| PASHR | roll | `navigation.attitude.roll` | 2 s | 1 |
-| XDR | roll | `navigation.attitude.roll` | 2 s | 2 |
-| PASHR | pitch | `navigation.attitude.pitch` | 2 s | 1 |
-| XDR | pitch | `navigation.attitude.pitch` | 2 s | 2 |
+| XDR | roll | `navigation.attitude.roll` | 2 s | 1 |
+| XDR | pitch | `navigation.attitude.pitch` | 2 s | 1 |
 | XDR | air temperature | `environment.outside.temperature` | 60 s | 3 |
 | XDR | water temperature | `environment.water.temperature` | 60 s | 3 |
 | XDR | barometric pressure | `environment.outside.pressure` | 60 s | 2 |
@@ -49,22 +46,26 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 
 - **Time.** The store gets a new kind of value, `Value::Time`: milliseconds since 1970-01-01 UTC. It is the time that the receiver
   said, at the moment the line was received: a reader adds the age. It is a reading like any other. Nothing in the store
-  uses it as a clock (SPEC-0031, Decision 4). A sentence without its date or its time gives no entry. A void RMC gives "no valid
+  uses it as a clock (SPEC-0031, Decision 4). A fraction of a millisecond is dropped. A sentence without its date or its time gives no entry. A void RMC gives "no valid
   data".
 - **Depth.** An offset of zero or none gives only the depth below the transducer, as now. With an offset and no depth, the two offset
-  rows still have a value. A depth below the keel that comes out negative is given as it is: the keel is in the mud.
+  rows still have a value. A depth below the keel that comes out negative is given as it is: the keel the keel is in the mud, or the sounder sends 0 when it has
+  no echo, which cannot be told apart here.
 - **HDOP of a GSA** needs a fix mode of 2 or 3, as its PDOP does, and follows the position (SPEC-0063).
 - **XDR.** One sentence has several groups. A row takes the first group that measures its quantity and has its role (SPEC-0033). For
   salinity the quantity is enough, because nothing else on a boat is salt water.
 - **RPM.** A void RPM gives "no valid data" only for the engine or shaft it names, which the decoder must keep for a void sentence as it
-  does for a wind reference (SPEC-0031, criterion 19). One that names none gives no entry. The number is the sender's.
-- **GGA** decodes its last two fields, which it skipped until now, with the limits of GNS.
+  does for a wind reference (SPEC-0031, criterion 19). One that names none, or that has an unknown letter there, gives no entry and no error. A valid one without a source or a
+  number gives no entry. The number is the sender's.
+- **GGA** decodes its last two fields, which it skipped until now, with the limits of GNS. One that is outside them is absent and
+  never rejects the sentence: a GGA is the first choice for the position, and must not be lost for a station number.
+- **Differential station** of a GGA or a GNS: only with an age. Over 700 GGA lines in the recordings end in `,,0000`, which is no station.
 
 ## Not stored
 
 | Field | Why |
 | --- | --- |
-| GST, GBS, GRS, PGRME: errors of the fix | no path; #255 |
+| GST, GBS, GRS, PGRME, all: errors of the fix, suspect satellite, residuals | no path; #255 |
 | GSV satellites in view; GSA satellites, selection, fix mode, vertical dilution, system | no path; #255. The fix mode already decides whether the dilutions count |
 | TXT | text for a person, no path; #255 |
 | VLW distances over the ground | no path, and the two log paths are distances through the water. Tracks give the distance over the ground |
@@ -74,13 +75,15 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 | RSA port rudder | one path; SPEC-0031 uses the starboard one, which is also the single one |
 | RPM propeller pitch | no path for a pitch in percent |
 | OSD, all | the ship data of a radar: a copy of what the compass, log and receiver say themselves, or typed in by hand |
-| PASHR heave | the sign is not documented (SPEC-0018); a wrong one would turn wave heights over |
-| PASHR accuracies and flags | no path; the flags have no documented meaning |
-| PGRMZ altitude | above sea level by a barometer or a fix, not said which; GGA has the altitude |
-| XDR groups without a known name, and other quantities | nothing says what is measured; #256 |
+| PASHR, all | Decision 6 |
+| PGRMZ, altitude and fix | above sea level by a barometer or a fix, not said which; GGA has both |
+| Mode of VTG and THS | they decide whether the speed, course and heading are live; the method of the fix comes from GGA, GNS, RMC and GLL |
+| Mode of APB, RMB, XTE, BWC, BWR and WCV | it decides whether the sentence is void (SPEC-0069) |
+| XDR groups without a known name (outside humidity too), and other quantities | nothing says what is measured; #256 |
 | ALR, ACK | alarms of other devices: #127 |
 | DSC, DSE | distress calls: #179 |
 | VDM, VDO | targets: SPEC-0066 |
+| Sentences that are not decoded | #80 |
 
 ## Acceptance criteria
 
@@ -89,16 +92,18 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 2. **Given** a ZDA of 2024-02-29 23:59:59.25, **then** `navigation.datetime` is 1709251199250. An RMC of the same instant gives the same value. Without a
    date or without a time there is no entry.
 3. **Given** a DPT of 5 m with an offset of 0.5, -1.5, -6, 0 and none, **then** below the surface is 5.5 m, below the keel 3.5 m and -1 m, and the
-   last two give only the depth below the transducer.
+   last two give only the depth below the transducer. The offset itself is 0.5 m to the surface, 1.5 m and 6 m to the keel, also when the
+   depth is empty.
 4. **Given** a GSA with fix mode 1, **then** its HDOP is "no valid data".
 5. **Given** an XDR with roll, pitch, a cabin temperature and a barometer, **then** three paths are filled and the cabin temperature none. **Given** two
    groups with one role, **then** the first is used.
 6. **Given** an RPM of 1800 for engine 1, **then** `propulsion.engine1.revolutions` is 30 Hz. Engine 5 gives no entry. A void one for shaft 2 gives "no
    valid data" for shaft 2 only.
-7. **Given** a GGA with an age of 2.5 s and station 120, **then** both are decoded and stored; empty ones give no entry.
+7. **Given** a GGA with an age of 2.5 s and station 120, **then** both are decoded and stored; empty ones give no entry. An age of `x`
+   or a station of 99999 leaves the position as it is. A station `0000` without an age gives no entry, for a GGA and a GNS.
 8. **Given** the engine binary, **then** it prints a time as `2024-02-29T23:59:59.250Z`, and each new path with its unit.
-9. **Given** the variants of `Sentence`, **then** a test lists those without a row and fails when a new one is neither in the table nor in that
-   list.
+9. **Given** a new variant of `Sentence`, **then** a test that matches all of them without a wildcard does not compile until it is said to have a
+   row or not. Fields are checked by review.
 10. **Given** the benchmark of the store, **then** `Value` is still `Copy` and the budgets of `[store]` hold.
 
 ## Design
@@ -117,7 +122,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 1. **Only paths of the Signal K schema** (as in SPEC-0053, Decision 3). Alternative: paths of our own for the errors of the fix and the satellites.
    Trade-off: nobody else would read them, and no screen of ours does yet. Recommendation: wait for the first reader (#255). Cost if wrong: rows
    are added.
-2. **The time is a value of its own kind.** Alternative: a number of seconds, which prints and converts like a length. Cost if wrong: one variant.
+2. **The time is a value of its own kind.** Alternative: a number of seconds, which prints and converts like a length, and
+   which a reader could take for an age. Cost if wrong: one variant.
 3. **The time of an old receiver may be wrong by 19.7 years** (the week counter of GPS wraps). It is stored as sent, and judging it is for the
    plausibility checks (#120). Alternative: refuse dates before the year of the build, which also refuses every old recording. Nothing
    uses the time yet; whoever does must know this. Cost if wrong: one condition.
@@ -126,8 +132,19 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    name belongs to the mapping of its engines. Alternative: `port` and `starboard` now. Cost if wrong: the paths are renamed.
 5. **A depth below the keel from DPT comes after DBK.** DPT adds an offset that somebody typed into the sounder; DBK says it directly, though most likely
    from the same number. Cost if wrong: two ranks.
-6. **PASHR and XDR signs are as sent.** SPEC-0033 says so for XDR. For PASHR the same is assumed: a positive roll is starboard down. No screen
-   shows heel yet; a boat with such a sensor tells in a minute. Cost if wrong: one sign.
+6. **PASHR is not used.** Its two status flags have no documented meaning (SPEC-0018, Decision 5), so a heading or a roll from a unit that is not
+   ready would look live, and before NMEA 2000. The second flag is 0 in every recorded line. Alternative: use it without looking at the
+   flags. Boats rarely have such a unit. Cost if wrong: three rows.
+7. **RMC before ZDA for the time.** An RMC says when it is void; a ZDA cannot, and may come from the free-running clock of a receiver without a fix. The
+   ZDA is still used when there is no valid RMC, because such a clock is usually right to a second. Cost if wrong: a rank.
+8. **Set and drift are three values,** where the schema has one object, `environment.current`, with those three inside. It is what SPEC-0064 did for the
+   attitude. With two senders, the set could come from one and the drift from the other for up to 5 s, when one of them stops. Alternative: an
+   object value. Cost if wrong: three paths.
+
+## Changes to merged specs
+
+The implementation pull request edits these with the code: SPEC-0005 (GGA fields), SPEC-0010 (RPM), SPEC-0006 (`Value::Time`), and SPEC-0031 (the rows, criterion
+3 for the RPM, criterion 18 for the HDOP, the station of a GNS, and "Out of scope").
 
 ## Tests
 

@@ -2,7 +2,7 @@
 
 - **Charter job:** Navigate, Monitor
 - **Owner:** product owner
-- **Decision records:** ADR-0013, ADR-0014
+- **Decision records:** ADR-0013 (needs a change first, Decision 1), ADR-0014
 
 ## User story
 
@@ -11,46 +11,52 @@ off the track we are, so that I can see it here too, always as the plotter's cou
 
 ## Coverage goal
 
-Where the sentences about a waypoint, a leg or a route go (#173). Each one either fills the **received course**, or is listed below with where it
-goes instead.
+Where the sentences about a waypoint, a leg or a route go (#173). Each one either tells something about the **received course**, or is
+listed below with where it goes instead.
 
 ## The received course
 
-One record for each sender: a connection and a talker (`nmea0183:plotter:GP`). Each field has the sentence that filled it and
-the time it was received. Units are SI.
+The store keeps, for each sender (a connection and a talker, `nmea0183:plotter:GP`), the last sentence of each type below, with the time it
+was received. A reader gets a course put together from them, by the rules that follow. Units are SI.
 
-| Field | From, the best first | Signal K path (`navigation.courseRhumbline.`) |
+| Part | From, the best first | Signal K, under `navigation.` |
 | --- | --- | --- |
-| Destination name | RMB, APB, BWC, BWR, BOD, AAM, WCV, ZTG, WDC, WDR | none |
+| **Leg:** destination name and position | RMB, APB, BWC, BWR | `courseRhumbline.nextPoint.position` |
 | Origin name | RMB, BOD | none |
-| Destination position | RMB, BWC, BWR | `nextPoint.position` |
-| Distance to it | RMB, BWC, BWR, WDC, WDR | `nextPoint.distance` |
-| Bearing to it, true | RMB, APB, BWC, BWR | `nextPoint.bearingTrue` |
-| Bearing to it, magnetic | APB, BWC, BWR | `nextPoint.bearingMagnetic` |
+| **Range:** distance and bearings to the destination, true and magnetic, and the method | RMB, BWC, BWR, APB | `nextPoint.distance`, `bearingTrue`, `bearingMagnetic` |
+| Cross-track error: distance and side to steer | RMB, APB, XTE | `courseRhumbline.crossTrackError` |
+| Bearing of the track, true and magnetic | APB, BOD | `courseRhumbline.bearingTrackTrue`, `bearingTrackMagnetic` |
 | Closing speed | RMB, WCV | `nextPoint.velocityMadeGood` |
 | Time to go | ZTG | `nextPoint.timeToGo` |
-| Bearing of the track, true and magnetic | APB, BOD | `bearingTrackTrue`, `bearingTrackMagnetic` |
-| Cross-track error: distance and side to steer | RMB, APB, XTE | `crossTrackError` |
-| Heading to steer, true and magnetic | APB | none under this one |
-| Arrived: circle entered, perpendicular passed | APB, AAM; RMB fills only the circle | none |
+| Heading to steer, true or magnetic | APB | none under these |
+| Arrived, as the device says it: circle, perpendicular, or either (RMB does not say which) | APB, AAM, RMB | none |
 | Arrival radius | AAM | none |
 | Follows a route | WFM | none |
 
+The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR (`courseRhumbline`) and not stated for the others.
+
 ## Rules
 
-- **One leg at a time.** A sentence that names another destination than the record empties the record first. So the distance to one waypoint is never
-  shown with the name of another. Names are compared as sent. A sentence that names none fills its fields in the record as it is.
-- **Best sentence first.** A field that is fresh is replaced only by the same sentence type or a better one.
-- **Fresh for 5 s**, as the position is (SPEC-0031). A field that is not fresh is not given as live.
-- **Void.** A sentence that is void, or whose mode is not a live one (SPEC-0031, Mode), takes away the fields that its type had filled.
-- **References are kept.** True and magnetic bearings are separate, and none is computed from the other.
-- **The side** of the cross-track error is the one to steer to, as sent. Where it is given as one signed number, it is that of Signal K: negative when the
-  boat is left of the track and must steer right. An error with no side has no signed number.
-- **Which one.** The received course that a reader gets by default is that of the first connection, in the order of the settings, with a fresh
-  field; on one connection, of the talker heard first. All of them can be listed, with their senders.
-- **Only for showing.** The engine never steers by it, never compares it with its own course to raise an alarm, never takes it as its own
-  course, and never sends it on, except as ADR-0013 allows for relayed values. The arrival flags are what the device says; an alarm from them
-  is for the alert manager (#127).
+- **Fresh for 5 s,** as the position is (SPEC-0031). Only fresh sentences count. The limits for a time in the future are those of the store.
+- **The leg comes from one sentence:** the best type that is fresh and has a destination name, a destination position, a range or a cross-track error.
+  Without one there is no received course, except that an XTE alone gives a course with only its error.
+- **Other sentences add only what they are known to say about that leg:**
+  - one that has a field for the destination name must have the same name as the leg, and neither may be empty. Spaces at the ends do not count.
+  - XTE and WFM have no such field. They count only when they were received after the leg began.
+  - The leg began when the sentences of its type first had the present name and position. The same time holds for the sentences with a name, so nothing
+    said about an old mark stays when the mark is moved.
+- **A part comes from one sentence.** Distance and bearings are never put together from two, because one can be great circle and the other rhumb line.
+- **Void.** A sentence that is void, or whose mode is not a live one (SPEC-0031, Mode), replaces the last one of its type and counts for nothing.
+- **References are kept.** No magnetic bearing is made from a true one, or the other way round.
+- **The side** of the cross-track error is the one to steer to, as sent. As one signed number it is that of Signal K: negative when the boat is left of
+  the track and must steer right. An error with no side has no signed number.
+- **Which sender.** A reader gets the first sender with a course, in the order of the connections, then of first arrival. A change away from a sender is
+  made at once, and back to an earlier one after 5 s of course from it (SPEC-0006, criterion 9). Each change raises an event like that of a value. All
+  senders can be listed.
+- **Only for showing.** The engine never steers by it, raises no alarm from it, never takes it as its own course and never sends it on. The relaying
+  of ADR-0013 is for measured values, and this is not one: sending it on would need a change to that record. An alarm from the arrival is for the alert
+  manager (#127).
+- **Not our own echo.** A connection on which the engine sends a course itself gives no received course.
 - **Limit.** At most 16 senders are kept; the one heard longest ago makes room. A sender not heard for 60 s is dropped.
 
 ## Where the other sentences go
@@ -58,61 +64,82 @@ the time it was received. Units are SI.
 | Sentence | Where | Why |
 | --- | --- | --- |
 | RTE, R00, WPL | the route library, as an import the user accepts: #257 | they describe a plan, not what the boat does now |
-| BWW, WNC | nowhere | bearing and distance between any two named waypoints, not said to be the active leg; the track bearing of APB and BOD has it |
+| BWW, WNC | nowhere | bearing and distance between any two named waypoints, not said to be the active leg; APB and BOD have the bearing of the track |
+| WDC, WDR | nowhere | distance to any named waypoint; RMB, BWC and BWR have it with the bearing |
+| Time of BWC, BWR and ZTG | nowhere | the time of receipt is used (SPEC-0031, Decision 4) |
 
 ## Acceptance criteria
 
-1. **Given** a valid example of each sentence in the table, **then** it fills exactly its fields, in SI, with its source and time.
-2. **Given** an RMB to `WPT1` and then a BWC to `WPT2`, **then** the record has only what the BWC said.
-3. **Given** an RMB and an XTE with different errors, **then** the RMB's is given while it is fresh, then the XTE's.
-4. **Given** a void RMB after a valid one, **then** the fields of the RMB are gone and those of an APB stay. The same holds for each mode that is not live.
-5. **Given** a field filled 5 s ago, **then** it is fresh, and just after that it is not.
-6. **Given** an error of 100 m with "steer right", "steer left" and no side, **then** the signed number is -100, 100 and none.
-7. **Given** two talkers on one connection that name different destinations, **then** there are two records and neither empties the other.
-8. **Given** two connections, **then** the course of the first is given while it has a fresh field, then that of the second.
-9. **Given** an APB with a magnetic bearing, **then** there is no true bearing.
-10. **Given** any sentences in any order at any times, **then** nothing panics, no more than 16 records exist, and no field is fresh that was received more than 5 s
-    ago or in the future (property test).
-11. **Given** the engine binary and a log with an RMB, **then** it prints one line for the received course, named as received and with its sender.
-12. **Given** the recordings, which have 147 empty RMB, APB and AAM sentences, **then** they make no record with a fresh field.
+1. **Given** a valid RMB, APB, BWC, BWR or XTE alone, **then** the course has exactly the parts of the table that it fills, in SI, with its source and time. **Given**
+   an RMB and a BOD, WCV, ZTG, AAM or WFM after it for the same waypoint, **then** theirs are added. Those five alone give no course.
+2. **Given** a fresh RMB to `WPT1` and a BWC, WCV, ZTG or AAM for `WPT2`, **then** the course is what the RMB says, whatever the order.
+3. **Given** an RMB to `WPT1` with a WCV for it, **when** an RMB without a name follows, **then** nothing of the first two is in the course. The same when the name
+   stays and the position changes.
+4. **Given** an XTE, then an RMB to a new destination without an error, **then** there is no error until the next XTE.
+5. **Given** an RMB and an XTE with different errors, both sent every second, **then** the RMB's is given, and the XTE's when the RMB has no error.
+6. **Given** a void RMB after a valid one, and a fresh APB, **then** the course is the APB's. The same for each mode that is not live.
+7. **Given** a sentence received 5 s ago, **then** it counts, and just after that it does not.
+8. **Given** an error of 100 m with "steer right", "steer left" and no side, **then** the signed number is -100, 100 and none.
+9. **Given** an RMB without a distance and bearing, and a BWC and a BWR for its waypoint, **then** the distance and both bearings are the BWC's, marked as great
+   circle.
+10. **Given** two talkers on one connection with different destinations, **then** there are two courses and neither changes the other.
+11. **Given** two connections, **then** the first one's course is given; when it stops, the second one's, with an event; and the first one's again 5 s after it is
+    back. A pause shorter than 5 s changes nothing.
+12. **Given** a connection on which the engine sends an RMB or an APB, **then** an RMB received there gives no course.
+13. **Given** any sentences in any order at any times, **then** nothing panics, no more than 16 senders exist, and no part comes from a sentence that is not fresh
+    (property test).
+14. **Given** the engine binary and a log with an RMB, **then** it prints the received course, named as received, with its sender. A route output (#74) does not accept it
+    as its input: it is a type of its own.
+15. **Given** the recordings, **then** the 147 empty RMB, APB and AAM sentences and the 45 RMB sentences that have only a status and an arrival flag give no course.
 
 ## Design
 
-`navcore::received_course` has the record, the report and the rules, and knows no sentence. `Store::apply_course(at, sender, report)`
-writes, `Snapshot::received_course(now)` and `Snapshot::received_courses()` read. `ingest::mapping::course` turns a sentence into a report.
-Text is owned and at most as long as a sentence.
+`navcore::received_course` has the last statements, and the rules. It knows no sentence: a statement carries its source, an order number for
+each part, and whether its kind has a name field. `Store::apply_course(at, sender, statement)` writes, `Snapshot::received_course(now)` and
+`Snapshot::received_courses(now)` read. `ingest::mapping::course` turns a sentence into a statement. Names are at most as long as a sentence.
 
 ## Budgets
 
-`[store]` in `goals/budgets.toml`, unchanged. A boat has one or two such senders.
+`[store]` in `goals/budgets.toml`, unchanged. The benchmark of the store runs with one sender of ten sentence types a second, and the implementation reports the
+figures.
 
 ## Decisions
 
 Ordered by cost of changing later. If the maintainer does not answer, merging accepts them.
 
 1. **One record, not a path for each field.** The store chooses the best source for each path alone, so the name, distance and error could come from
-   different legs or devices. It also has no text values. This is the reasoning of SPEC-0066 for AIS targets, and the line that ADR-0013 needs
-   for those should name this record too. Alternative: rows as in SPEC-0068. Cost if wrong: readers change.
-2. **It is never the engine's course.** Alternative: follow the plotter automatically when the app has no route. Then a device could change what the
-   autopilot is told. Taking it over with a button can be added later on top of the record. Cost if wrong: none.
-3. **A talker is a sender.** Two devices behind one multiplexer are told apart only by it. A device that uses two talkers for one leg appears twice, and only
-   the first is shown by default. Cost if wrong: one key.
-4. **RMB before APB.** RMB has the position and the distance as well, so most fields come from one sentence. Cost if wrong: one order.
-5. **60 s and 16 senders** are my choice: long enough to see that a plotter went silent, and more senders than any boat has. Cost if wrong: two numbers.
+   different legs. It also has no text values. Alternative: rows as in SPEC-0068. **ADR-0013 needs a line that says so**, in its own pull request
+   before the implementation: the same line that SPEC-0066 asks for AIS targets. A course has no quality field, because what is not live does not count
+   at all. Cost if wrong: readers change.
+2. **It is never the engine's course.** Alternative: follow the plotter when the app has no route. Then a device could change what the autopilot is told.
+   Taking it over with a button can be added later. Cost if wrong: none.
+3. **The best sentence decides the leg, and the others must agree by name.** Alternative: the newest sentence decides, which makes the display jump between
+   two waypoints when a device also sends distances to others. A device that writes the name differently in two sentences loses the parts of the second
+   one: missing, not wrong. Cost if wrong: one rule.
+4. **No course from a connection that the engine sends one to.** Behind a multiplexer the engine would hear itself and show it as the plotter's. Alternatives:
+   ignore the engine's talkers, which hides a plotter that uses `EC`; or compare with what was sent. The cost is a plotter not shown on such a connection,
+   while the app itself is navigating. Cost if wrong: one rule.
+5. **A talker is a sender.** Two devices behind one multiplexer are told apart only by it. Alternative: the connection alone, which mixes them. A device that uses two
+   talkers for one leg appears twice, and the first is shown. Cost if wrong: one key.
+6. **RMB before APB.** RMB has the position and the distance as well. Alternative: APB first, which is what an autopilot follows; both come from the same
+   device and leg. Cost if wrong: one order.
+7. **5 s, 60 s and 16 senders.** At 6 knots a boat moves 15 m in 5 s. 60 s is long enough to list a plotter that went silent, and 16 is more senders than a
+   boat has. Alternative: 10 s, for devices that send every few seconds. Cost if wrong: three numbers.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1, 6, 9 | `ingest::mapping::course::tests` | table-driven |
-| 2 to 8, 10 | `navcore::received_course::tests` | unit, property, manual clock |
-| 11 | `crates/engine/tests/binary.rs` | integration |
-| 12 | `crates/ingest/tests/recordings.rs` | recorded data |
+| 1, 8 | `ingest::mapping::course::tests` | table-driven |
+| 2 to 7, 9 to 11, 13 | `navcore::received_course::tests` | unit, property, manual clock |
+| 12 | `engine::inputs::tests` | unit |
+| 14 | `crates/engine/tests/binary.rs` | integration |
+| 15 | `crates/ingest/tests/recordings.rs` | recorded data |
 
 ## Out of scope
 
 - Routes and waypoints: #257. The same data from NMEA 2000: #259.
-- Alarms from the arrival flags: #127. Sending the engine's own course: #74.
+- Alarms from the arrival: #127. Sending the engine's own course: #74.
 
 ## Sources
 
