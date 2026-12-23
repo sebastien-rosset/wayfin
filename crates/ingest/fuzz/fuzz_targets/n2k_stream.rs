@@ -28,6 +28,7 @@ fuzz_target!(|data: &[u8]| {
         GatewayFormat::YachtDevicesRaw,
         GatewayFormat::ActisenseAscii,
         GatewayFormat::Ikonvert,
+        GatewayFormat::Candump,
     ] {
         let mut framer = LineFramer::with_framing(Framing::Text);
         let mut reader = GatewayReader::new(format, limits, every_pgn);
