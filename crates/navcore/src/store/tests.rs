@@ -1623,8 +1623,8 @@ fn a_preferred_source_is_not_kept_out_by_lesser_ones() {
     assert_eq!(snapshot(&store).selected(&sog()), Some(&source("good")));
     store.apply(ms(60), &sog(), &source("best"), number(2.0));
     assert_eq!((store.refused(), store.evicted()), (0, 2));
-    store.tick(ms(70));
-    let held = names(&store, ms(70));
+    store.tick(ms(200));
+    let held = names(&store, ms(200));
     assert!(held.contains(&"good".to_owned()) && held.contains(&"best".to_owned()));
     // One that no list names is still refused.
     store.apply(ms(80), &sog(), &source("new"), number(1.0));
