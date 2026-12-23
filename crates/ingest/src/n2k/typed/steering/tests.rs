@@ -2,9 +2,9 @@
 //! second copy of them.
 
 use super::*;
-use crate::nmea0183::parse::Steer;
 use crate::n2k::typed::tests::{blank, code, info, near, set};
 use crate::n2k::typed::{Typed, typed};
+use crate::nmea0183::parse::Steer;
 use core::f64::consts::{PI, TAU};
 
 const RUDDER: u32 = 127245;

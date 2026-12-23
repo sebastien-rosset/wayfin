@@ -5,6 +5,8 @@
 
 use geodesy::{Angle, Position};
 
+use crate::nmea0183::parse::{CrossTrack, Steer};
+
 use super::gnss::{UtcStamp, byte, lookup, utc_of};
 use super::{
     Decoded, DirectionReference, code, direction_reference, number, position_in_range,
@@ -206,8 +208,29 @@ pub struct CrossTrackError {
     pub mode: Option<DataMode>,
     /// Whether the navigation is terminated.
     pub navigation_terminated: Option<bool>,
-    /// The cross-track error, metres, signed as sent; its sign is not interpreted (Decision 1, #184).
+    /// The cross-track error, metres, signed as sent: positive when the boat is right of the track,
+    /// as Signal K reads it (SPEC-0084; not confirmed with a device, #301). Use
+    /// [`cross_track`](Self::cross_track) rather than the sign.
     pub xte: Option<f64>,
+}
+
+impl CrossTrackError {
+    /// The error as NMEA 0183 states it, a distance and the way to steer (SPEC-0084); `None` when
+    /// the error is not known. On the track there is no way to steer.
+    pub fn cross_track(&self) -> Option<CrossTrack> {
+        let xte = self.xte?;
+        let steer = if xte > 0.0 {
+            Some(Steer::Left)
+        } else if xte < 0.0 {
+            Some(Steer::Right)
+        } else {
+            None
+        };
+        Some(CrossTrack {
+            distance: xte.abs(),
+            steer,
+        })
+    }
 }
 
 /// PGN 129284.
