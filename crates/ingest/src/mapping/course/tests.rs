@@ -319,8 +319,8 @@ fn navigation() -> NavigationData {
         arrival_circle_entered: Some(true),
         calculation: Some(BearingMode::GreatCircle),
         eta: UtcStamp {
-            date: None,
-            time: None,
+            days: None,
+            seconds: None,
         },
         bearing_origin_to_destination: Some(Angle::from_degrees(85.0)),
         bearing_position_to_destination: Some(Angle::from_degrees(45.0)),

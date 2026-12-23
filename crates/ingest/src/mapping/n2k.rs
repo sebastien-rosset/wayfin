@@ -9,6 +9,9 @@ use std::time::Duration;
 use geodesy::Angle;
 use navcore::store::{Key, Monotonic, Report, SourceId};
 
+use navcore::received_course::Statement;
+
+use super::course;
 use super::{Entry, Origin, Read, angle, code, if_live, number, position, wind_angle};
 use crate::n2k::Message;
 use crate::n2k::typed::{
@@ -201,6 +204,16 @@ impl Mapper {
         let prefix = source_prefix(&self.origin);
         let device = self.device(message.source);
         SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
+    }
+
+    /// The sender of a message about the course, a device of this connection, and what it says
+    /// (SPEC-0085). `None` for a message that is not about a course.
+    pub fn course(&self, message: &Message) -> Option<(SourceId, Statement)> {
+        let says = course::says_n2k(&typed(message.pgn, &message.data)?)?;
+        let prefix = source_prefix(&self.origin);
+        let sender = SourceId::new(&format!("{prefix}{}", self.device(message.source)));
+        let source = self.source(message);
+        Some((sender, Statement { source, says }))
     }
 
     fn device(&self, address: u8) -> Device {

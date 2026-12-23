@@ -523,16 +523,16 @@ fn a_gateway_gives_the_course_of_its_device() {
     let Ok(Received::Course(sender, statement)) = read(line) else {
         panic!("a course");
     };
-    assert_eq!(sender.as_str(), format!("nmea2000:{}:35", origin().as_str()));
+    assert_eq!(
+        sender.as_str(),
+        format!("nmea2000:{}:35", origin().as_str())
+    );
     assert_eq!(
         statement.source.as_str(),
         format!("{}:129283", sender.as_str())
     );
     let says = statement.says.expect("valid");
-    assert_eq!(
-        says.cross_track_error.map(|(_, e)| e.distance),
-        Some(100.0)
-    );
+    assert_eq!(says.cross_track_error.map(|(_, e)| e.distance), Some(100.0));
     let line = actisense(129_284, 34, &[("distanceToWaypoint", 185_200)]);
     let Ok(Received::Course(sender_again, statement)) = read(line) else {
         panic!("a course");
