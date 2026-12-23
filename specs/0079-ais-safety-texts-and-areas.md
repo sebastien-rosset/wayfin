@@ -67,7 +67,11 @@ Ordered by cost of changing later.
    consumer filters.
 4. **The parts are kept as sent; no shape is built.** Which corners and lines make an area is the drawing's
    work (#288). Cost if wrong: none for what is stored.
-5. **9 minutes for a part**, three intervals of 3 minutes, as for what does not move (SPEC-0066). Alternative:
+5. **A message with the "multiple dimension types" flag off replaces every part**, since it says the aid has
+   one kind only; with the flag on, only parts of its own kind are replaced, as the recommendation asks
+   (Table 84, note 1). Alternative: never remove other kinds, and let them age out. Cost if wrong: a part of an
+   area disappears until it is sent again.
+6. **9 minutes for a part**, three intervals of 3 minutes, as for what does not move (SPEC-0066). Alternative:
    as long as the target. Cost if wrong: a part of an aid that reports less often disappears between messages.
 
 If the maintainer does not answer, merging accepts these entries as written.

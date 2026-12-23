@@ -704,7 +704,10 @@ impl Details {
     fn apply_extent(&mut self, at: Monotonic, source: &SourceId, report: ExtentReport) -> bool {
         // A part that says none follow replaces all of them, so none may be newer.
         let older = |held: &Group<ExtentPart>| {
-            at < held.received && (!report.more || same_part(held.value.extent, report.extent))
+            at < held.received
+                && (!report.more
+                    || same_part(held.value.extent, report.extent)
+                    || other_polygon(held.value.extent, report.extent))
         };
         if self.extents.iter().any(older) {
             return false;
