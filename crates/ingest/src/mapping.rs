@@ -14,6 +14,7 @@ use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, V
 
 pub mod ais;
 pub mod course;
+pub mod fix;
 pub mod n2k;
 
 use crate::nmea0183::parse::{
