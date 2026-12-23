@@ -615,6 +615,38 @@ fn the_class_b_part_b_texts_and_cuts_follow_the_rules() {
     assert_eq!(part_b(&full[..34]).sequence_id, None);
 }
 
+#[test]
+fn every_text_ends_at_the_first_at_and_loses_its_spaces_as_from_nmea_0183() {
+    for (sent, expected) in [
+        (&b"AB   "[..], some("AB")),
+        (b"AB@CD", some("AB")),
+        (b"AB @CD", some("AB")),
+        (b" AB", some(" AB")),
+        (b"     ", None),
+        (b"@CD", None),
+    ] {
+        let mut a = full_static_a();
+        for id in ["callsign", "name", "destination"] {
+            put_text(&mut a, STATIC_A, id, sent);
+        }
+        let v = class_a(&a);
+        assert_eq!(v.call_sign, expected, "{sent:?}");
+        assert_eq!(v.name, expected, "{sent:?}");
+        assert_eq!(v.destination, expected, "{sent:?}");
+
+        let mut p = full_part_a();
+        put_text(&mut p, PART_A, "name", sent);
+        assert_eq!(part_a(&p).name, expected, "{sent:?}");
+
+        let mut p = full_part_b();
+        put_text(&mut p, PART_B, "vendorId", sent);
+        put_text(&mut p, PART_B, "callsign", sent);
+        let v = part_b(&p);
+        assert_eq!(v.vendor_id, expected, "{sent:?}");
+        assert_eq!(v.call_sign, expected, "{sent:?}");
+    }
+}
+
 // ---- no panics
 
 #[test]
