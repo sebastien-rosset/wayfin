@@ -158,7 +158,7 @@ fn the_two_numbers_give_their_own_variants() {
 
 #[test]
 fn the_remaining_ais_numbers_are_not_typed_here() {
-    for pgn in [129795, 129797, 129798, 129802] {
+    for pgn in [129795, 129796, 129797, 129800] {
         assert!(typed(pgn, &[0; 40]).is_none(), "{pgn}");
     }
 }
@@ -166,7 +166,7 @@ fn the_remaining_ais_numbers_are_not_typed_here() {
 // ---- the position fixing device
 
 #[test]
-fn the_database_names_nine_position_fixing_devices_and_no_other_code_has_one() {
+fn the_position_fixing_devices_are_those_of_0183_up_to_13() {
     let expected = [
         Some(Epfd::Undefined),
         Some(Epfd::Gps),
@@ -177,6 +177,12 @@ fn the_database_names_nine_position_fixing_devices_and_no_other_code_has_one() {
         Some(Epfd::IntegratedNavigation),
         Some(Epfd::Surveyed),
         Some(Epfd::Galileo),
+        // SPEC-0080 criterion 4.
+        Some(Epfd::BeiDou),
+        Some(Epfd::Reserved(10)),
+        Some(Epfd::Reserved(11)),
+        Some(Epfd::IntegratedPnt),
+        Some(Epfd::Inertial),
     ];
     for raw in 0..=15u64 {
         let want = expected.get(raw as usize).copied().flatten();

@@ -450,3 +450,193 @@ fn a_draught_of_zero_is_not_given() {
     p.set("draft", 0.0);
     assert_eq!(p.report().voyage.unwrap().draught, None);
 }
+
+// ---- SPEC-0080: the other AIS messages
+
+use crate::mapping::ais::said;
+use crate::nmea0183::ais::{
+    Addressed, AddressedSafety, AisMessage, Header, LongRange, SafetyBroadcast, SarAircraft,
+    TimeStamp,
+};
+use crate::nmea0183::parse::Talker;
+
+const OTHERS: [u32; 4] = [129_798, 129_801, 129_802, 129_813];
+const MOB: u32 = 972_000_001;
+
+fn header(message_type: u8, mmsi: u32) -> Header {
+    Header {
+        message_type,
+        repeat: 0,
+        mmsi: Mmsi(mmsi),
+    }
+}
+
+/// What the NMEA 0183 message tells the store.
+fn said_0183(message: &AisMessage) -> Option<Said> {
+    Some(said(message, false, Talker::new("AI").expect("a talker")))
+}
+
+/// A payload of the given length, with the MMSI in its field.
+fn other(pgn: u32, len: usize, mmsi: u32) -> Payload {
+    let mut p = Payload {
+        pgn,
+        data: vec![0; len],
+    };
+    let id = if matches!(pgn, 129_801 | 129_802) {
+        "sourceId"
+    } else {
+        "userId"
+    };
+    p.raw(id, mmsi.into());
+    p
+}
+
+fn with_text(mut p: Payload, text: &str) -> Payload {
+    p.data.push((text.len() + 2) as u8);
+    p.data.push(1);
+    p.data.extend_from_slice(text.as_bytes());
+    p
+}
+
+fn aircraft() -> Payload {
+    let mut p = other(129_798, 27, SHIP);
+    p.set("latitude", 45.0)
+        .set("longitude", -122.0)
+        .set("cog", 1.5)
+        .set("sog", 60.0)
+        .set("altitude", 300.0)
+        .raw("positionAccuracy", 1)
+        .raw("timeStamp", 7);
+    p
+}
+
+fn long(latency: u64) -> Payload {
+    let mut p = other(129_813, 20, SHIP);
+    p.set("latitude", 45.0)
+        .set("longitude", -122.0)
+        .set("cog", 1.5)
+        .set("sog", 5.0)
+        .raw("navStatus", 7)
+        .raw("positionAccuracy", 1)
+        .raw("positionLatency", latency);
+    p
+}
+
+// Criterion 5.
+#[test]
+fn an_aircraft_is_the_target_that_0183_makes_of_it() {
+    let found = said_n2k(&aircraft().message());
+    let Some(Said::Target { report, .. }) = &found else {
+        panic!("{found:?}")
+    };
+    let motion = report.motion.as_ref().expect("motion").motion;
+    let expected = said_0183(&AisMessage::SarAircraft(SarAircraft {
+        header: header(9, SHIP),
+        altitude: motion.altitude,
+        speed: motion.speed,
+        high_accuracy: true,
+        position: motion.position,
+        course: motion.course,
+        time_stamp: TimeStamp::Second(7),
+        barometric_altitude: false,
+        dte: true,
+        assigned: false,
+        raim: false,
+        regional: 0,
+    }));
+    assert!(motion.position.is_some() && close(motion.altitude.unwrap(), 300.0));
+    assert!(close(motion.speed.unwrap(), 60.0));
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn a_long_range_report_is_coarse_and_outdated_unless_current() {
+    for (latency, current) in [(0, true), (1, false)] {
+        let found = said_n2k(&long(latency).message());
+        let Some(Said::Target { report, .. }) = &found else {
+            panic!("{found:?}")
+        };
+        let motion = report.motion.as_ref().expect("motion").motion;
+        let expected = said_0183(&AisMessage::LongRange(LongRange {
+            header: header(27, SHIP),
+            high_accuracy: true,
+            raim: false,
+            status: NavStatus::Fishing,
+            position: motion.position,
+            speed: motion.speed,
+            course: motion.course,
+            current_position: current,
+        }));
+        assert!(motion.coarse && motion.position.is_some());
+        assert_eq!(found, expected, "latency {latency}");
+    }
+    // Too short to say how old the position is.
+    let mut short = long(0).message();
+    short.data.truncate(14);
+    let Some(Said::Target { report, .. }) = said_n2k(&short) else {
+        panic!()
+    };
+    assert!(report.motion.expect("motion").outdated);
+}
+
+#[test]
+fn safety_texts_are_those_of_0183() {
+    for (mmsi, text) in [
+        (SHIP, "LOG ADRIFT"),
+        (MOB, "MOB ACTIVE"),
+        (MOB, "MOB TEST"),
+        (MOB, "HELLO"),
+    ] {
+        let p = with_text(other(129_802, 6, mmsi), text);
+        let expected = said_0183(&AisMessage::SafetyBroadcast(SafetyBroadcast {
+            header: header(14, mmsi),
+            text: Some(text.to_owned()),
+        }));
+        assert_eq!(said_n2k(&p.message()), expected, "{mmsi} {text}");
+    }
+    let mut p = other(129_801, 11, SHIP);
+    p.raw("destinationId", 244_000_002);
+    let p = with_text(p, "MIND THE TOW");
+    let expected = said_0183(&AisMessage::AddressedSafety(AddressedSafety {
+        addressed: Addressed {
+            header: header(12, SHIP),
+            sequence: 0,
+            destination: Mmsi(244_000_002),
+            retransmit: false,
+        },
+        text: Some("MIND THE TOW".to_owned()),
+    }));
+    assert_eq!(said_n2k(&p.message()), expected);
+    // Addressed to nobody: not to be shown as a broadcast.
+    let mut p = other(129_801, 11, SHIP);
+    p.raw("destinationId", u64::from(u32::MAX));
+    let Some(Said::Target { report, .. }) = said_n2k(&with_text(p, "X").message()) else {
+        panic!()
+    };
+    assert_eq!(report.safety, None);
+}
+
+// Criterion 6.
+#[test]
+fn the_own_transponder_makes_no_target_of_these() {
+    for message in [
+        aircraft(),
+        long(0),
+        with_text(other(129_802, 6, SHIP), "X"),
+        with_text(other(129_801, 11, SHIP), "X"),
+    ]
+    .iter_mut()
+    {
+        assert!(is_ais(message.pgn));
+        message.raw("aisTransceiverInformation", 2);
+        assert_eq!(said_n2k(&message.message()), Some(Said::Nothing));
+    }
+}
+
+proptest! {
+    // Criterion 7.
+    #[test]
+    fn no_payload_of_the_other_messages_panics(pgn in prop::sample::select(OTHERS.to_vec()), data in prop::collection::vec(any::<u8>(), 0..256)) {
+        let _ = said_n2k(&Message { pgn, priority: 4, source: 43, destination: None, time: None, data });
+    }
+}
