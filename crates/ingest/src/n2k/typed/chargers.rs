@@ -1,4 +1,4 @@
-//! Typed values of chargers, inverters, batteries and automatic generator start (SPEC-0053).
+//! Typed values of chargers, inverters, batteries and automatic generator start (SPEC-0055).
 //!
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. These are values read from the bus: nothing is configured, switched, started or stopped.
@@ -580,7 +580,7 @@ pub struct BatteryConfiguration {
     pub chemistry: Option<BatteryChemistry>,
     /// Its capacity in coulombs.
     pub capacity: Option<f64>,
-    /// The temperature coefficient as a ratio, signed as sent (SPEC-0053 Decision 3).
+    /// The temperature coefficient as a ratio, signed as sent (SPEC-0055 Decision 3).
     pub temperature_coefficient: Option<f64>,
     /// The Peukert exponent.
     pub peukert_exponent: Option<f64>,
