@@ -1,4 +1,4 @@
-//! AIS messages: the bits of a payload and the message types 1 to 27 (SPEC-0019, 0023, 0058).
+//! AIS messages: the bits of a payload and the message types 1 to 28 (SPEC-0019, 0023, 0058, 0061).
 //!
 //! Spec: `specs/0019-ais-vdm-and-messages.md`. Pure: no I/O, nothing panics, no `unwrap`. A payload
 //! reaches this module as armored text (`unarmor`) or as the bits of an assembled message
@@ -584,6 +584,169 @@ pub struct AidToNavigation {
     pub assigned: bool,
 }
 
+/// What kind of station reports an aid in a type 28.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AidStation {
+    /// On a floating aid.
+    Floating,
+    /// On a fixed aid.
+    Fixed,
+    /// Sent from elsewhere for a real aid whose position is not watched.
+    SyntheticPredicted,
+    /// Sent from elsewhere for a real aid whose position is watched.
+    SyntheticMonitored,
+    /// No physical aid is there.
+    Virtual,
+    /// On an aid that moves.
+    Mobile,
+    /// Reserved, as sent.
+    Reserved(u8),
+}
+
+/// Whether an aid is where it should be, or what it marks (type 28).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AidStatus {
+    /// On station, or a mobile aid on its course.
+    OnStation,
+    /// On station but damaged, hidden, under water or otherwise not properly visible.
+    NotProperlyVisible,
+    /// Off station; this virtual aid gives the position where it should be.
+    IntendedPosition,
+    /// Off station, position unknown.
+    OffStationUnknown,
+    /// Off station, and this is where it is.
+    OffStation,
+    /// Off station and adrift.
+    Adrift,
+    /// Off station: removed or moved.
+    Removed,
+    /// On station as a new or temporary aid.
+    Temporary,
+    /// Not an aid: an unmarked hazard to navigation reported by a vessel.
+    UnmarkedHazard,
+    /// Not an aid: an unmarked obstruction.
+    UnmarkedObstruction,
+    /// Reserved, as sent.
+    Reserved(u8),
+}
+
+/// The course of a mobile aid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AidCourse {
+    /// Over the ground, from true north.
+    Course(Angle),
+    /// Not reported.
+    Unreported,
+    /// Held on station by its own propulsion; course not reported.
+    HeldOnStation,
+    /// Adrift on purpose; course not reported.
+    Adrift,
+    /// Tethered; course not reported.
+    Tethered,
+    /// Unknown.
+    Unknown,
+}
+
+/// What a line of a type 28 is part of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AidLineKind {
+    /// It starts at the position, is the right-hand edge of an area, and stands on its own or with a `SectorSide`.
+    FromPosition,
+    /// It starts at the position, and closes a sector clockwise with a `FromPosition`.
+    SectorSide,
+    /// Its middle is the position, and it bounds an area on its own or with a `QuadrilateralSide`.
+    ThroughPosition,
+    /// Its middle is the position, and it closes a quadrilateral with a `ThroughPosition`.
+    QuadrilateralSide,
+}
+
+/// What the two dimensions of a type 28 say. Lengths are in metres; one sent as 0 is not known.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AidExtent {
+    /// The size of the structure around the position.
+    Structure {
+        /// Radius; 511 means that or more.
+        radius: Option<f64>,
+        /// Height above sea level; 204.7 means that or more.
+        height: Option<f64>,
+    },
+    /// The circle a floating aid swings in around the position.
+    SwingCircle {
+        /// Radius.
+        radius: Option<f64>,
+    },
+    /// The movement of a mobile aid.
+    Movement {
+        /// Course.
+        course: AidCourse,
+        /// Speed over ground, metres per second.
+        speed: Option<f64>,
+    },
+    /// One corner of a polygon, each sent in a message of its own.
+    PolygonCorner {
+        /// Its number from 1; 0 is the last, which joins the first.
+        number: u16,
+        /// How many lines the polygon has, as sent. The recommendation allows 0 to 8 but speaks of up
+        /// to 9 lines, so 0 may mean "not known" and 8 may be one short (SPEC-0061, Decision 5).
+        lines: u16,
+    },
+    /// An area around the position.
+    Circle {
+        /// Radius.
+        radius: Option<f64>,
+    },
+    /// A line at the edge of an area.
+    Line {
+        /// What it is part of.
+        kind: AidLineKind,
+        /// Its direction, clockwise from true north.
+        bearing: Angle,
+        /// Its length.
+        length: Option<f64>,
+    },
+    /// The default type, whose layout the recommendation does not give, a reserved type, or a reserved
+    /// value: as sent.
+    Raw {
+        /// The type, 0 to 15.
+        kind: u8,
+        /// Dimension A.
+        a: u16,
+        /// Dimension B.
+        b: u16,
+    },
+}
+
+/// Type 28: aid-to-navigation report in one slot (SPEC-0061).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlotAidToNavigation {
+    /// Header.
+    pub header: Header,
+    /// Time stamp.
+    pub time_stamp: TimeStamp,
+    /// Position.
+    pub position: Option<Position>,
+    /// Where the aid may be operated, 0 to 3, as sent.
+    pub restricted_use: u8,
+    /// What reports it.
+    pub station: AidStation,
+    /// Aid type, 0 to 127 (see [`aid_type_name`]).
+    pub aid_type: u8,
+    /// The number of the aid in its nation's marine resource names; `None` when not assigned.
+    pub resource_number: Option<u32>,
+    /// Its size, movement or area.
+    pub extent: AidExtent,
+    /// More messages of this aid carry other extents.
+    pub more_extents: bool,
+    /// The aid is on the charts.
+    pub charted: bool,
+    /// Whether it is where it should be.
+    pub status: AidStatus,
+    /// The status bits of IALA R0126, as sent.
+    pub status_bits: u8,
+    /// The sender says that the message is authenticated. Nothing here checks it.
+    pub authenticated: bool,
+}
+
 /// The size of a vessel in a type 24 part B: the dimensions, or the mother ship of an auxiliary craft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VesselSize {
@@ -975,17 +1138,20 @@ pub enum AisMessage {
     GroupAssignment(GroupAssignment),
     /// Types 25 and 26.
     SlotBinary(SlotBinary),
+    /// Type 28.
+    SlotAidToNavigation(SlotAidToNavigation),
     /// A type that is not decoded.
     Other(Other),
 }
 
-/// The names of the aid types 0 to 31, in the wording of the reference (Sources of SPEC-0019).
-const AID_TYPES: [&str; 32] = [
+/// The names of the aid types 0 to 50, in the wording of the references (Sources of SPEC-0019 and
+/// SPEC-0061). From 32 on they are mobile aids, which only a type 28 can name.
+const AID_TYPES: [&str; 51] = [
     "Unspecified",
     "Reference point",
-    "RACON",
-    "Fixed offshore structure",
-    "Spare",
+    "RACON or mobile aid",
+    "Fixed structure",
+    "Emergency wreck marking buoy",
     "Light without sectors",
     "Light with sectors",
     "Leading light front",
@@ -1013,9 +1179,28 @@ const AID_TYPES: [&str; 32] = [
     "Safe water",
     "Special mark",
     "Light vessel / LANBY / rigs",
+    "Ocean data acquisition system",
+    "Water sampling or monitoring equipment",
+    "Research equipment",
+    "Towed cable, pipe or semi-submerged object marker",
+    "Towed vessel or object",
+    "Flotsam marker, large",
+    "Flotsam marker, small",
+    "Navigation hazard",
+    "Synthetic target marker",
+    "Protected species marker",
+    "Military operation target marker",
+    "Dangerous object",
+    "Pollution spill marker",
+    "Search and rescue datum mark",
+    "Datum mark",
+    "Operating underwater (at times)",
+    "Underwater operations marker",
+    "Military operation or restricted area",
+    "Dynamic area",
 ];
 
-/// The name of an aid type, 0 to 31; `None` above 31.
+/// The name of an aid type, 0 to 50; `None` above, where the types are reserved.
 pub fn aid_type_name(aid_type: u8) -> Option<&'static str> {
     AID_TYPES.get(usize::from(aid_type)).copied()
 }
@@ -1070,6 +1255,55 @@ impl Reader<'_> {
     /// A field of at most sixteen bits.
     fn word(&self, start: usize, len: usize) -> Result<u16, AisError> {
         u16::try_from(self.u(start, len)?).map_err(|_| self.short())
+    }
+
+    /// The extent of a type 28: its type in 4 bits, then dimension A in 9 and B in 11.
+    fn aid_extent(&self, start: usize) -> Result<AidExtent, AisError> {
+        let kind = self.byte(start, 4)?;
+        let a = self.word(start + 4, 9)?;
+        let b = self.word(start + 13, 11)?;
+        let length = |metres: f64| (metres > 0.0).then_some(metres);
+        let line = |kind, step: f64| AidExtent::Line {
+            kind,
+            bearing: Angle::from_degrees(f64::from(a)),
+            length: length(f64::from(b) * step),
+        };
+        Ok(match (kind, a, b) {
+            (1, _, _) => AidExtent::Structure {
+                radius: length(f64::from(a)),
+                height: length(f64::from(b) / 10.0),
+            },
+            (2, _, 0..=100) => AidExtent::SwingCircle {
+                radius: length(f64::from(a) * 100.0 + f64::from(b)),
+            },
+            (3, 0..=364, 0..=60) => AidExtent::Movement {
+                course: match a {
+                    360 => AidCourse::Unreported,
+                    361 => AidCourse::HeldOnStation,
+                    362 => AidCourse::Adrift,
+                    363 => AidCourse::Tethered,
+                    364 => AidCourse::Unknown,
+                    degrees => AidCourse::Course(Angle::from_degrees(f64::from(degrees))),
+                },
+                speed: (b < 60).then(|| f64::from(b) * KNOT),
+            },
+            (4, 0..=8, 0..=8) => AidExtent::PolygonCorner {
+                number: a,
+                lines: b,
+            },
+            (5, 0..=99, _) => AidExtent::Circle {
+                radius: length(f64::from(a) + f64::from(b) * 100.0),
+            },
+            (6, 0..=359, _) => line(AidLineKind::FromPosition, 10.0),
+            (7, 0..=359, _) => line(AidLineKind::SectorSide, 10.0),
+            (8, 0..=359, _) => line(AidLineKind::ThroughPosition, 10.0),
+            (9, 0..=359, _) => line(AidLineKind::QuadrilateralSide, 10.0),
+            (10, 0..=359, _) => line(AidLineKind::FromPosition, 200.0),
+            (11, 0..=359, _) => line(AidLineKind::SectorSide, 200.0),
+            (12, 0..=359, _) => line(AidLineKind::ThroughPosition, 200.0),
+            (13, 0..=359, _) => line(AidLineKind::QuadrilateralSide, 200.0),
+            _ => AidExtent::Raw { kind, a, b },
+        })
     }
 
     fn mmsi(&self, start: usize) -> Result<Mmsi, AisError> {
@@ -1700,6 +1934,46 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 application,
                 data: r.rest(at, end - at)?,
                 radio_status,
+            }))
+        }
+        28 => {
+            need(168)?;
+            let number = u32::try_from(r.u(111, 17)?).map_err(|_| r.short())?;
+            Ok(AisMessage::SlotAidToNavigation(SlotAidToNavigation {
+                header,
+                time_stamp: r.time_stamp(38)?,
+                position: r.position(44, 28, 72, 27, 600_000)?,
+                restricted_use: r.byte(99, 2)?,
+                station: match r.byte(101, 3)? {
+                    0 => AidStation::Floating,
+                    1 => AidStation::Fixed,
+                    2 => AidStation::SyntheticPredicted,
+                    3 => AidStation::SyntheticMonitored,
+                    4 => AidStation::Virtual,
+                    5 => AidStation::Mobile,
+                    other => AidStation::Reserved(other),
+                },
+                aid_type: r.byte(104, 7)?,
+                resource_number: (number != 0).then_some(number),
+                extent: r.aid_extent(128)?,
+                more_extents: r.flag(152)?,
+                charted: r.flag(153)?,
+                status: match r.byte(154, 4)? {
+                    0 | 1 => AidStatus::OnStation,
+                    2 => AidStatus::NotProperlyVisible,
+                    3 => AidStatus::IntendedPosition,
+                    4 => AidStatus::OffStationUnknown,
+                    5 => AidStatus::OffStation,
+                    6 => AidStatus::Adrift,
+                    7 => AidStatus::Removed,
+                    8 => AidStatus::Temporary,
+                    9 => AidStatus::UnmarkedHazard,
+                    10 => AidStatus::UnmarkedObstruction,
+                    other => AidStatus::Reserved(other),
+                },
+                status_bits: r.byte(158, 8)?,
+                // One spare bit before the flag.
+                authenticated: r.flag(167)?,
             }))
         }
         _ => Ok(AisMessage::Other(Other { header })),

@@ -1577,14 +1577,13 @@ fn aid_to_navigation_length_and_types() {
     );
     assert_eq!(aid_type_name(0), Some("Unspecified"));
     assert_eq!(aid_type_name(1), Some("Reference point"));
-    assert_eq!(aid_type_name(2), Some("RACON"));
+    assert_eq!(aid_type_name(2), Some("RACON or mobile aid"));
     assert_eq!(aid_type_name(6), Some("Light with sectors"));
     assert_eq!(aid_type_name(13), Some("Beacon, port hand"));
     assert_eq!(aid_type_name(20), Some("Cardinal mark N"));
     assert_eq!(aid_type_name(24), Some("Port hand mark"));
     assert_eq!(aid_type_name(30), Some("Special mark"));
     assert_eq!(aid_type_name(31), Some("Light vessel / LANBY / rigs"));
-    assert_eq!(aid_type_name(32), None);
     assert_eq!(aid_type_name(255), None);
     for value in 0..32 {
         assert!(aid_type_name(value).is_some(), "{value}");
@@ -1833,7 +1832,7 @@ fn long_range_sentinels_ranges_and_length() {
 
 #[test]
 fn other_types_are_only_headers() {
-    for message_type in [0u64, 28, 29, 63] {
+    for message_type in [0u64, 29, 63] {
         let mut w = W::default();
         header(&mut w, message_type, 3, 123_456_789);
         let expected = AisMessage::Other(Other {
@@ -1863,7 +1862,7 @@ fn headers_that_are_cut() {
         );
     }
     let mut w = W::default();
-    header(&mut w, 28, 0, 1);
+    header(&mut w, 29, 0, 1);
     assert_eq!(w.len(), 38);
     assert!(decode(&w.bits()).is_ok());
 }
@@ -2929,6 +2928,7 @@ fn remaining_types_too_short() {
         (23, 153),
         (25, 39),
         (26, 59),
+        (28, 167),
     ] {
         let mut w = W::default();
         w.u(first, 6);
@@ -2941,4 +2941,275 @@ fn remaining_types_too_short() {
             "type {first} with {bits} bits: {got:?}"
         );
     }
+}
+
+// --- SPEC-0061: type 28 --------------------------------------------------------------------------
+
+/// A type 28 with the given extent type, dimensions, station and status.
+fn slot_aid_bits(kind: u64, a: u64, b: u64, station: u64, status: u64) -> Bits {
+    let mut w = W::default();
+    header(&mut w, 28, 1, 993_672_077);
+    w.u(20, 6)
+        .i(raw(-122.375, PER_DEGREE), 28)
+        .i(raw(37.75, PER_DEGREE), 27)
+        .u(2, 2)
+        .u(station, 3)
+        .u(39, 7)
+        .u(131_071, 17)
+        .u(kind, 4)
+        .u(a, 9)
+        .u(b, 11)
+        .u(0, 1)
+        .u(1, 1)
+        .u(status, 4)
+        .u(0xA5, 8)
+        .u(1, 1)
+        .u(0, 1);
+    assert_eq!(w.len(), 168);
+    w.bits()
+}
+
+fn slot_aid(bits: &Bits) -> SlotAidToNavigation {
+    match decoded(bits) {
+        AisMessage::SlotAidToNavigation(a) => a,
+        other => panic!("expected a type 28, got {other:?}"),
+    }
+}
+
+fn extent(kind: u64, a: u64, b: u64) -> AidExtent {
+    slot_aid(&slot_aid_bits(kind, a, b, 0, 0)).extent
+}
+
+#[test]
+fn slot_aid_every_field() {
+    let a = slot_aid(&slot_aid_bits(1, 42, 1337, 5, 6));
+    assert_eq!((a.header.message_type, a.header.repeat), (28, 1));
+    assert_eq!(a.header.mmsi, mmsi(993_672_077));
+    assert_eq!(a.time_stamp, TimeStamp::Second(20));
+    let position = a.position.unwrap();
+    assert!((position.latitude_degrees() - 37.75).abs() < 1e-6);
+    assert!((position.longitude_degrees() + 122.375).abs() < 1e-6);
+    assert_eq!(a.restricted_use, 2);
+    assert_eq!(
+        (a.station, a.status),
+        (AidStation::Mobile, AidStatus::Adrift)
+    );
+    assert_eq!(aid_type_name(a.aid_type), Some("Navigation hazard"));
+    assert_eq!(a.resource_number, Some(131_071));
+    assert_eq!((a.more_extents, a.charted), (false, true));
+    // The spare bit before it is set; the flag is not.
+    assert_eq!((a.status_bits, a.authenticated), (0xA5, false));
+}
+
+/// pyais's own example (MIT licence): an encoder that is not ours.
+#[test]
+fn slot_aid_written_by_another_program() {
+    let AisMessage::SlotAidToNavigation(a) = real("L1mg=5@@G:uk?S:I0@ph>A5E>L@1", 0) else {
+        panic!("a type 28");
+    };
+    assert_eq!(a.header.mmsi, mmsi(123_456_789));
+    assert_eq!(a.time_stamp, TimeStamp::Second(1));
+    let position = a.position.unwrap();
+    assert!((position.longitude_degrees() - 10.123_712).abs() < 2e-6);
+    assert!((position.latitude_degrees() - 54.349_133).abs() < 2e-6);
+    assert_eq!((a.restricted_use, a.station), (0, AidStation::Fixed));
+    assert_eq!((a.aid_type, a.resource_number), (7, Some(12_345)));
+    assert_eq!(
+        a.extent,
+        AidExtent::Structure {
+            radius: Some(42.0),
+            height: Some(133.7)
+        }
+    );
+    assert!(a.more_extents && a.charted && a.authenticated);
+    assert_eq!((a.status, a.status_bits), (AidStatus::OnStation, 0));
+}
+
+#[test]
+fn slot_aid_defaults_are_absent() {
+    let mut w = W::default();
+    header(&mut w, 28, 0, 1);
+    w.u(60, 6).i(181 * 600_000, 28).i(91 * 600_000, 27);
+    while w.len() < 168 {
+        w.u(0, 1);
+    }
+    let a = slot_aid(&w.bits());
+    assert_eq!(a.time_stamp, TimeStamp::NotAvailable);
+    assert_eq!((a.position, a.resource_number), (None, None));
+    assert_eq!(
+        (a.station, a.status),
+        (AidStation::Floating, AidStatus::OnStation)
+    );
+    assert_eq!(
+        a.extent,
+        AidExtent::Raw {
+            kind: 0,
+            a: 0,
+            b: 0
+        }
+    );
+}
+
+#[test]
+fn slot_aid_stations_and_statuses() {
+    let stations = [
+        AidStation::Floating,
+        AidStation::Fixed,
+        AidStation::SyntheticPredicted,
+        AidStation::SyntheticMonitored,
+        AidStation::Virtual,
+        AidStation::Mobile,
+        AidStation::Reserved(6),
+        AidStation::Reserved(7),
+    ];
+    for (code, expected) in (0u64..).zip(stations) {
+        assert_eq!(slot_aid(&slot_aid_bits(0, 0, 0, code, 0)).station, expected);
+    }
+    let statuses = [
+        AidStatus::OnStation,
+        AidStatus::OnStation,
+        AidStatus::NotProperlyVisible,
+        AidStatus::IntendedPosition,
+        AidStatus::OffStationUnknown,
+        AidStatus::OffStation,
+        AidStatus::Adrift,
+        AidStatus::Removed,
+        AidStatus::Temporary,
+        AidStatus::UnmarkedHazard,
+        AidStatus::UnmarkedObstruction,
+        AidStatus::Reserved(11),
+        AidStatus::Reserved(12),
+        AidStatus::Reserved(13),
+        AidStatus::Reserved(14),
+        AidStatus::Reserved(15),
+    ];
+    for (code, expected) in (0u64..).zip(statuses) {
+        assert_eq!(slot_aid(&slot_aid_bits(0, 0, 0, 0, code)).status, expected);
+    }
+}
+
+#[test]
+fn slot_aid_sizes_and_areas() {
+    let structure = |radius, height| AidExtent::Structure { radius, height };
+    assert_eq!(extent(1, 0, 0), structure(None, None));
+    assert_eq!(extent(1, 511, 2047), structure(Some(511.0), Some(204.7)));
+    let swing = |radius| AidExtent::SwingCircle { radius };
+    assert_eq!(extent(2, 0, 0), swing(None));
+    assert_eq!(extent(2, 5, 42), swing(Some(542.0)));
+    assert_eq!(extent(2, 511, 100), swing(Some(51_200.0)));
+    let corner = |number, lines| AidExtent::PolygonCorner { number, lines };
+    assert_eq!(extent(4, 0, 5), corner(0, 5));
+    assert_eq!(extent(4, 8, 8), corner(8, 8));
+    let circle = |radius| AidExtent::Circle { radius };
+    assert_eq!(extent(5, 0, 0), circle(None));
+    assert_eq!(extent(5, 99, 2047), circle(Some(204_799.0)));
+}
+
+#[test]
+fn slot_aid_movement() {
+    let moving = |a, b| match extent(3, a, b) {
+        AidExtent::Movement { course, speed } => (course, speed),
+        other => panic!("a movement: {other:?}"),
+    };
+    let (course, speed) = moving(359, 59);
+    let AidCourse::Course(angle) = course else {
+        panic!("a course: {course:?}");
+    };
+    assert!((angle.degrees() - 359.0).abs() < 1e-9);
+    assert!((speed.unwrap() - 59.0 * 1852.0 / 3600.0).abs() < 1e-9);
+    assert_eq!(moving(0, 0).1, Some(0.0));
+    for (code, expected) in [
+        (360, AidCourse::Unreported),
+        (361, AidCourse::HeldOnStation),
+        (362, AidCourse::Adrift),
+        (363, AidCourse::Tethered),
+        (364, AidCourse::Unknown),
+    ] {
+        assert_eq!(moving(code, 60), (expected, None));
+    }
+}
+
+#[test]
+fn slot_aid_lines() {
+    for (kind, expected, step) in [
+        (6, AidLineKind::FromPosition, 10.0),
+        (7, AidLineKind::SectorSide, 10.0),
+        (8, AidLineKind::ThroughPosition, 10.0),
+        (9, AidLineKind::QuadrilateralSide, 10.0),
+        (10, AidLineKind::FromPosition, 200.0),
+        (11, AidLineKind::SectorSide, 200.0),
+        (12, AidLineKind::ThroughPosition, 200.0),
+        (13, AidLineKind::QuadrilateralSide, 200.0),
+    ] {
+        for (b, length) in [(0, None), (2047, Some(2047.0 * step))] {
+            assert_eq!(
+                extent(kind, 359, b),
+                AidExtent::Line {
+                    kind: expected,
+                    bearing: Angle::from_degrees(359.0),
+                    length
+                },
+                "type {kind}"
+            );
+        }
+    }
+}
+
+/// A reserved value is never read as a size, a course or a direction.
+#[test]
+fn slot_aid_reserved_extents_are_kept_as_sent() {
+    let mut cases = vec![
+        (0, 3, 4),
+        (2, 5, 101),
+        (3, 365, 0),
+        (3, 0, 61),
+        (4, 9, 1),
+        (4, 1, 9),
+        (5, 100, 1),
+        (14, 1, 1),
+        (15, 1, 1),
+    ];
+    cases.extend((6..=13).map(|kind| (kind, 360, 1)));
+    for (kind, a, b) in cases {
+        assert_eq!(
+            extent(kind, a, b),
+            AidExtent::Raw {
+                kind: kind as u8,
+                a: a as u16,
+                b: b as u16
+            }
+        );
+    }
+}
+
+#[test]
+fn aid_type_names_of_the_latest_revision() {
+    assert_eq!(aid_type_name(4), Some("Emergency wreck marking buoy"));
+    assert_eq!(aid_type_name(3), Some("Fixed structure"));
+    let mobile = [
+        "Ocean data acquisition system",
+        "Water sampling or monitoring equipment",
+        "Research equipment",
+        "Towed cable, pipe or semi-submerged object marker",
+        "Towed vessel or object",
+        "Flotsam marker, large",
+        "Flotsam marker, small",
+        "Navigation hazard",
+        "Synthetic target marker",
+        "Protected species marker",
+        "Military operation target marker",
+        "Dangerous object",
+        "Pollution spill marker",
+        "Search and rescue datum mark",
+        "Datum mark",
+        "Operating underwater (at times)",
+        "Underwater operations marker",
+        "Military operation or restricted area",
+        "Dynamic area",
+    ];
+    for (code, name) in (32u8..=50).zip(mobile) {
+        assert_eq!(aid_type_name(code), Some(name), "{code}");
+    }
+    assert_eq!(aid_type_name(51), None);
+    assert_eq!(aid_type_name(127), None);
 }
