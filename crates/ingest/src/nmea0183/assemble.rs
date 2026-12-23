@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-/// Most fragments one message may have (SPEC-0014, Decision 6).
+/// Most fragments one message may have (SPEC-0014, Decision 6), except a TXT message.
 pub const MAX_FRAGMENTS: u8 = 9;
 
 /// What identifies the fragments of one message.
@@ -40,7 +40,7 @@ impl Default for Limits {
 /// Why a fragment was not accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reject {
-    /// A total of 0 or above [`MAX_FRAGMENTS`], or a number of 0 or above the total.
+    /// A total of 0 or above the limit ([`MAX_FRAGMENTS`], or what the assembler was given), or a number of 0 or above the total.
     InvalidFragment,
     /// A fragment after the first, with no group waiting.
     Orphan,
@@ -93,6 +93,8 @@ struct Group<T> {
 pub struct Assembler<T> {
     limits: Limits,
     counters: Counters,
+    /// Most fragments one message may have.
+    max_fragments: u8,
     /// The waiting groups, in the order they were started.
     groups: Vec<Group<T>>,
 }
@@ -108,8 +110,16 @@ impl<T> Assembler<T> {
         Self {
             limits,
             counters: Counters::default(),
+            max_fragments: MAX_FRAGMENTS,
             groups: Vec::new(),
         }
+    }
+
+    /// The same assembler for messages of up to `max_fragments` fragments.
+    #[must_use]
+    pub fn with_max_fragments(mut self, max_fragments: u8) -> Self {
+        self.max_fragments = max_fragments;
+        self
     }
 
     /// Offers fragment `number` of `total`. `now` is a time since any fixed start, never going
@@ -123,7 +133,7 @@ impl<T> Assembler<T> {
         part: T,
     ) -> Outcome<T> {
         self.expire(now);
-        if total == 0 || total > MAX_FRAGMENTS || number == 0 || number > total {
+        if total == 0 || total > self.max_fragments || number == 0 || number > total {
             return self.reject(Reject::InvalidFragment);
         }
         if total == 1 {

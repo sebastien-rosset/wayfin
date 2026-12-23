@@ -267,6 +267,13 @@ impl Inputs {
             .map_or(0, |handle| handle.stats().dropped)
     }
 
+    /// Lines of a connection whose sentence was longer than the standard allows (SPEC-0029).
+    pub fn over_standard(&self, index: usize) -> u64 {
+        self.handles
+            .get(index)
+            .map_or(0, |handle| handle.stats().framer.over_standard)
+    }
+
     /// Every connection has ended (only logs end) and its events have been taken.
     pub fn is_finished(&self) -> bool {
         self.finished

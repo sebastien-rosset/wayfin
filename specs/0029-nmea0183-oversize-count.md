@@ -12,9 +12,8 @@ silently accepted.
 
 ## Coverage goal
 
-Part of #137 (the first of its two parts). SPEC-0002 accepts sentences up to 256 characters, because real senders
-exceed the standard's 80 (#119); this spec makes those sentences countable. Recording the non-conformance in the
-data quality of the values taken from such a sentence needs the store model of #121 and stays on #137.
+For #137. SPEC-0002 accepts sentences up to 256 characters, because real senders
+exceed the standard's 80 (#119); this spec makes those sentences countable.
 
 ## Acceptance criteria
 
@@ -32,6 +31,8 @@ data quality of the values taken from such a sentence needs the store model of #
 9. `transport::Stats::framer.over_standard` is the sum over every connection the thread has had, like the other
    counters (the same path serves serial ports, TCP and UDP).
 10. Text framing (SPEC-0025) never counts: it has no sentences.
+11. The engine binary says once on the error output, for each connection, that its sender writes
+    sentences longer than the standard, naming the connection.
 
 ## Decisions
 
@@ -44,14 +45,18 @@ data quality of the values taken from such a sentence needs the store model of #
    it; the standard itself was not read (ADR-0026), and SPEC-0002 states the number.
 3. **`$` and `!` sentences use the same limit.** AIS sentences follow the same 82-character rule. Alternative:
    a separate one for `!`. Recommendation: one; no source gives another.
+4. **The values of a long sentence carry no quality mark.** The checksum already covers its content, and
+   being long says nothing about whether a value is right, so a mark would cast doubt on good data.
+   The sender is what a user diagnoses, and the message names it. Cost if wrong: a flag on the store's
+   entries.
 
 ## Tests
 
-`stream/frame/tests.rs` (criteria 1 to 8 and 10) and `transport` `connection/tests.rs` and `tcp/tests.rs` (criterion 9).
+`stream/frame/tests.rs` (criteria 1 to 8 and 10) and `transport` `connection/tests.rs` and `tcp/tests.rs` (criterion 9) and `engine/tests/binary.rs` (criterion 11).
 
 ## Out of scope
 
-The data-quality note on values taken from a long sentence: #137 (stays open for it).
+Nothing.
 
 ## Sources
 

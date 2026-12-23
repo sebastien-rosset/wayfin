@@ -464,8 +464,7 @@ pub struct Mta {
     pub temperature: Option<f64>,
 }
 
-/// Meteorological composite (SPEC-0012). Every value is read on its own; the absolute humidity is
-/// checked and not returned (SPEC-0012 Decision 4).
+/// Meteorological composite (SPEC-0012). Every value is read on its own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mda {
     /// Who sent it.
@@ -478,6 +477,8 @@ pub struct Mda {
     pub water_temperature: Option<f64>,
     /// Relative humidity as a ratio from 0 to 1.
     pub relative_humidity: Option<f64>,
+    /// Absolute humidity as a ratio: the percentage the sender gives (SPEC-0012 Decision 4).
+    pub absolute_humidity: Option<f64>,
     /// Dew point in kelvin.
     pub dew_point: Option<f64>,
     /// Direction the wind comes from, true, in [0, 2π).
@@ -795,6 +796,8 @@ pub struct ApbData {
     pub bearing_to_destination: Option<Bearing>,
     /// The heading the sender says to steer.
     pub heading_to_steer: Option<Bearing>,
+    /// Positioning mode (NMEA 2.3 and later); absent when the sentence has none.
+    pub mode: Option<PositionMode>,
 }
 
 /// APB: autopilot sentence B (SPEC-0013). Another device's statement; nothing here reaches an
@@ -849,6 +852,38 @@ pub struct Wnc {
     pub destination: Option<WaypointId>,
     /// The FROM waypoint.
     pub origin: Option<WaypointId>,
+}
+
+/// WDC: the great-circle distance from the present position to a waypoint (SPEC-0015).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wdc {
+    /// Talker.
+    pub talker: Talker,
+    /// Distance in metres.
+    pub distance: Option<f64>,
+    /// The waypoint.
+    pub waypoint: Option<WaypointId>,
+}
+
+/// WDR: the rhumb-line distance from the present position to a waypoint (SPEC-0015).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wdr {
+    /// Talker.
+    pub talker: Talker,
+    /// Distance in metres.
+    pub distance: Option<f64>,
+    /// The waypoint.
+    pub waypoint: Option<WaypointId>,
+}
+
+/// WFM: whether the sender follows its route by itself (SPEC-0015). Another device's statement;
+/// nothing here reaches an autopilot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wfm {
+    /// Talker.
+    pub talker: Talker,
+    /// Automatic route following is on (`A`) or off (`V`).
+    pub following_route: Option<bool>,
 }
 
 /// VDR: set and drift of the current (SPEC-0015).
@@ -1299,6 +1334,12 @@ pub enum Sentence {
     Wnc(Wnc),
     /// VDR.
     Vdr(Vdr),
+    /// WDC.
+    Wdc(Wdc),
+    /// WDR.
+    Wdr(Wdr),
+    /// WFM.
+    Wfm(Wfm),
     /// GSV (one sentence of the group; see `message::GsvAssembler`).
     Gsv(Gsv),
     /// RTE (one sentence of the route; see `message::RouteAssembler`).
@@ -1375,6 +1416,9 @@ impl Sentence {
             Sentence::Bww(_) => "BWW",
             Sentence::Wnc(_) => "WNC",
             Sentence::Vdr(_) => "VDR",
+            Sentence::Wdc(_) => "WDC",
+            Sentence::Wdr(_) => "WDR",
+            Sentence::Wfm(_) => "WFM",
             Sentence::Gsv(_) => "GSV",
             Sentence::Rte(_) => "RTE",
             Sentence::R00(_) => "R00",
@@ -1443,6 +1487,9 @@ impl Sentence {
             Sentence::Bww(x) => x.talker.as_str(),
             Sentence::Wnc(x) => x.talker.as_str(),
             Sentence::Vdr(x) => x.talker.as_str(),
+            Sentence::Wdc(x) => x.talker.as_str(),
+            Sentence::Wdr(x) => x.talker.as_str(),
+            Sentence::Wfm(x) => x.talker.as_str(),
             Sentence::Gsv(x) => x.talker.as_str(),
             Sentence::Rte(x) => x.talker.as_str(),
             Sentence::R00(x) => x.talker.as_str(),
@@ -1564,6 +1611,8 @@ pub enum Field {
     Steer,
     /// An arrival flag (`A` or `V`).
     Arrival,
+    /// The WFM route following flag (`A` or `V`).
+    RouteFollowing,
     /// Closing velocity towards a waypoint.
     ClosingVelocity,
     /// Arrival circle radius.
@@ -1982,9 +2031,10 @@ pub const SUPPORTED: &[SupportedSentence] = &[
             "destination",
             "bearing_destination",
             "heading_to_steer",
+            "mode",
         ],
         min_fields: 14,
-        max_fields: 14,
+        max_fields: 15,
         decode: decode_apb,
     },
     SupportedSentence {
@@ -2083,6 +2133,7 @@ pub const SUPPORTED: &[SupportedSentence] = &[
             "air_temperature",
             "water_temperature",
             "relative_humidity",
+            "absolute_humidity",
             "dew_point",
             "wind_direction_true",
             "wind_direction_magnetic",
@@ -2119,6 +2170,27 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 6,
         max_fields: 6,
         decode: decode_wnc,
+    },
+    SupportedSentence {
+        sentence_type: "WDC",
+        absent_cases: &["distance", "waypoint"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_wdc,
+    },
+    SupportedSentence {
+        sentence_type: "WDR",
+        absent_cases: &["distance", "waypoint"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_wdr,
+    },
+    SupportedSentence {
+        sentence_type: "WFM",
+        absent_cases: &["following_route"],
+        min_fields: 1,
+        max_fields: 1,
+        decode: decode_wfm,
     },
     SupportedSentence {
         sentence_type: "VDR",
@@ -2882,10 +2954,6 @@ fn decode_gll(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     }))
 }
 
-/// Most constellations a GNS mode field may name. Five are named today (GPS, GLONASS, Galileo,
-/// BeiDou, QZSS); this leaves room (#102).
-const GNS_MAX_MODES: usize = 8;
-
 /// GNS: time, latitude, N/S, longitude, E/W, modes, satellites, HDOP, altitude, geoid separation,
 /// age of differential data, station ID, navigational status.
 ///
@@ -2894,7 +2962,7 @@ const GNS_MAX_MODES: usize = 8;
 fn decode_gns(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let time = time(at(f, 0))?;
     let mode_text = at(f, 5);
-    if mode_text.len() > GNS_MAX_MODES || !mode_text.bytes().all(|b| b.is_ascii_uppercase()) {
+    if !mode_text.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(ParseError::InvalidIndicator(Field::Mode));
     }
     let modes: Vec<PositionMode> = mode_text.chars().map(position_mode).collect();
@@ -3584,14 +3652,15 @@ fn statuses_allow(first: &str, second: &str) -> bool {
 
 /// APB: status, cycle-lock status, cross-track error, direction to steer, unit, arrival circle,
 /// perpendicular, bearing origin to destination and its reference, destination, bearing to the
-/// destination and its reference, heading to steer and its reference.
+/// destination and its reference, heading to steer and its reference, and (NMEA 2.3) mode.
 fn decode_apb(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
-    if !statuses_allow(at(f, 0), at(f, 1)) {
+    let mode = optional_mode(at(f, 14)).filter(|_| statuses_allow(at(f, 0), at(f, 1)));
+    let Some(mode) = mode else {
         return Ok(Sentence::Apb(Apb {
             talker,
             status: Validity::Void,
         }));
-    }
+    };
     Ok(Sentence::Apb(Apb {
         talker,
         status: Validity::Valid(ApbData {
@@ -3602,6 +3671,7 @@ fn decode_apb(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
             destination: waypoint_id(at(f, 9))?,
             bearing_to_destination: bearing(at(f, 10), at(f, 11))?,
             heading_to_steer: bearing(at(f, 12), at(f, 13))?,
+            mode,
         }),
     }))
 }
@@ -3645,6 +3715,38 @@ fn decode_wnc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         distance,
         destination: waypoint_id(at(f, 4))?,
         origin: waypoint_id(at(f, 5))?,
+    }))
+}
+
+/// WDC: distance in nautical miles, `N`, waypoint (SPEC-0015).
+fn decode_wdc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Wdc(Wdc {
+        talker,
+        distance: nautical_miles(at(f, 0), at(f, 1), Field::Distance)?,
+        waypoint: waypoint_id(at(f, 2))?,
+    }))
+}
+
+/// WDR: laid out like a WDC, along the rhumb line (SPEC-0015).
+fn decode_wdr(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    Ok(Sentence::Wdr(Wdr {
+        talker,
+        distance: nautical_miles(at(f, 0), at(f, 1), Field::Distance)?,
+        waypoint: waypoint_id(at(f, 2))?,
+    }))
+}
+
+/// WFM: `A` when the sender follows its route by itself, `V` when it does not (SPEC-0015).
+fn decode_wfm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    let following_route = match at(f, 0) {
+        "" => None,
+        "A" => Some(true),
+        "V" => Some(false),
+        _ => return Err(ParseError::InvalidIndicator(Field::RouteFollowing)),
+    };
+    Ok(Sentence::Wfm(Wfm {
+        talker,
+        following_route,
     }))
 }
 
@@ -4247,8 +4349,7 @@ fn decode_mda(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let air_temperature = temperature(at(f, 4), at(f, 5))?;
     let water_temperature = temperature(at(f, 6), at(f, 7))?;
     let relative_humidity = up_to(at(f, 8), Field::Humidity, 100.0)?.map(|percent| percent / 100.0);
-    // Checked as a number and not returned: its unit is not settled (SPEC-0012 Decision 4, #116).
-    number(at(f, 9), Field::Humidity)?;
+    let absolute_humidity = up_to(at(f, 9), Field::Humidity, 100.0)?.map(|percent| percent / 100.0);
     let dew_point = temperature(at(f, 10), at(f, 11))?;
     let wind_speed = agreed_speed(&[
         reading(at(f, 16), KNOT, Field::WindSpeed)?,
@@ -4260,6 +4361,7 @@ fn decode_mda(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         air_temperature,
         water_temperature,
         relative_humidity,
+        absolute_humidity,
         dew_point,
         wind_direction_true: angle(at(f, 12), Field::WindDirection)?,
         wind_direction_magnetic: angle(at(f, 14), Field::MagneticWindDirection)?,

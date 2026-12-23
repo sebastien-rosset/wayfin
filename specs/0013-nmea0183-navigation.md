@@ -17,7 +17,7 @@ boat is going.
 Sixth increment of the tracking issue #80 (broad NMEA 0183 support, one spec per group). This group
 is what a receiver or plotter sends while it navigates to a waypoint: the "active leg" sentences.
 Not part of it, each with an issue (Out of scope): RTE and R00 (routes, which span several sentences,
-so they need the assembly of #72), BWW, WNC, VDR, WDC, WDR and WFM (not sourced yet), XDR (#115) and
+so they need the assembly of #72), BWW, WNC, VDR, WDC, WDR and WFM (SPEC-0015), XDR (#115) and
 the encoding of any sentence.
 
 ## Scope
@@ -87,7 +87,9 @@ without their checksum; the tests add it.
 8. **APB.** **Given** `$ECAPB,A,A,0.25,L,N,V,V,087.5,T,MARK1,090.0,T,092.0,T`, **then** it is valid;
    the cross-track error is 463.0 m, steer left; arrival circle and perpendicular both `false`; the
    bearing from origin to destination 87.5° true; the destination `MARK1`; the bearing to the
-   destination 90.0° true; the heading to steer 92.0° true. An APB has exactly 14 fields. Field 1
+   destination 90.0° true; the heading to steer 92.0° true. An APB has 14 fields, or 15 with the mode indicator
+   of NMEA 2.3, which follows the rule of SPEC-0008: absent when empty or missing, and the sentence is
+   void unless the mode is a live one. Field 1
    must be `A`, otherwise (`V`, empty, any other letter) the sentence is void. Field 2 is live only when
    it is empty or `A`: `V`, or any other letter or text, makes it void too (Decision 3). The cross-track unit letter is `N`.
 9. **BOD.** **Given** `$ECBOD,085.0,T,092.5,M,MARK2,MARK1`, **then** the true bearing is 85.0°, the
@@ -191,15 +193,9 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    vendor says a receiver shows 999.9 nm for anything farther). The plausibility of a value is a store
    decision (#120), as for the GST deviations in SPEC-0011. Recommendation: finite only. Cost if
    wrong: a range check in the decoder.
-8. **APB has 14 fields.** The only layout I could source ends at the heading reference. I have not
-   seen a source for a mode indicator on APB, so a 15-field APB is a `FieldCount` error today.
-   Alternative: accept 15 and read the last as a mode. Trade-off: guessing a field I cannot source
-   against rejecting a sender that has one. Recommendation: 14 until a source is found (#131). Cost
-   if wrong: some autopilot-feeding plotters are not decoded; the failure is visible.
-9. **One existing test changes.** `unsupported_and_proprietary_sentences` used `GPRMB,A,0.66,L,003,004,`
-   as its example of a sentence whose type "only starts like a supported one". RMB is supported now,
-   so the example becomes `GPRMX,A,0.66,L,003,004,` and the assertion is the same. It is a change
-   forced by the new support, not a weaker check. Recommendation: as written.
+8. **APB has 14 or 15 fields.** gpsd's layout ends at the heading reference; go-nmea reads a
+   fifteenth field, the FAA mode indicator of NMEA 2.3, which is treated as on the other navigation
+   sentences (#131). The encoder writes it when the value has one.
 
 ## Sources
 
@@ -227,7 +223,8 @@ standards were not consulted.
     perpendicular passed" and one says "perpendicular passed", so the field is stored as "arrival"
     without that distinction;
   - the NMEA version that added the WCV mode: gpsd says both 2.3 and 3 (Decision 3);
-  - the absence of a mode on APB (Decision 8).
+- go-nmea (`apb.go`), field positions only: APB's fifteenth field, the FAA mode of NMEA 2.3 (#131).
+
   If a receiver disagrees, the criterion changes before the code.
 
 ## Design
@@ -274,10 +271,9 @@ them.
 Each item links to a deferred issue; none is dropped.
 
 - RTE and R00 (routes over several sentences, so they need the assembly of #72): #132.
-- BWW, WNC, VDR, WDC, WDR and WFM: layouts for the last three are not sourced yet: #133.
+- BWW, WNC, VDR, WDC, WDR and WFM: SPEC-0015.
 - Encoding sentences for an autopilot or another device: #130.
-- A mode indicator on APB: #131.
 - XDR (needs a data model): #115. GSV (multi-sentence) and the rest of #80: #72, #80.
-- Sentences over 256 characters: #137 (recording them; the limit itself was raised in SPEC-0002).
+- Recording sentences over the standard length: SPEC-0029 (the limit itself was raised in SPEC-0002).
 - Which store path a leg statement goes to, and comparing it with the engine's own cross-track error:
   #121.

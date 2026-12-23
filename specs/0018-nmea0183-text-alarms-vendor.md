@@ -14,7 +14,7 @@ engine can tell a good position from a poor one without guessing.
 ## Coverage goal
 
 Tenth increment of the tracking issue #80: TXT, ALR, ACK, PGRME, PGRMZ and PASHR. Not part of it, each
-with an issue (Out of scope): DSC and DSE (#145), TXT messages of more than nine sentences (#146).
+with an issue (Out of scope): DSC and DSE (#145).
 
 ## Scope
 
@@ -45,8 +45,9 @@ TXT:
 5. **Given** the sentences of one message in order (`TextAssembler`), **then** the last returns the
    whole message: the talker, the text id and the text of every sentence joined in order with
    nothing between them (Decision 3); sentences that disagree on the text id return `Inconsistent`;
-   a lost sentence, an orphan, a timeout and a message of more than nine sentences behave as
-   for GSV (SPEC-0016, criteria 8 and 10; `Rejected` with the reason, #146).
+   a lost sentence, an orphan and a timeout behave as for GSV (SPEC-0016, criteria 8 and 10;
+   `Rejected` with the reason). A message may have up to 99 sentences, all its two-digit total can
+   name (#146).
 
 ALR and ACK:
 
@@ -162,7 +163,6 @@ In `crates/ingest/src/nmea0183/parse/tests.rs` and `message/tests.rs`. The names
 Each item links to a deferred issue; none is dropped.
 
 - DSC and DSE, digital selective calling: #145.
-- TXT messages of more than nine sentences: #146.
 - The meaning of an alarm number, of a TXT text id, of the PASHR flags: device-specific, recorded in
   the decisions above, no issue (nothing to implement without a device).
 - Other alert sentences (ACN, ALA, ALC, ALF, AKD): not sourced yet; the tracking issue #80 lists

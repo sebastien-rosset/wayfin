@@ -129,6 +129,9 @@ impl AisAssembler {
     }
 }
 
+/// Most sentences one TXT message may have: the most its total field can name (SPEC-0018).
+pub const MAX_TEXT_SENTENCES: u8 = 99;
+
 /// Assembles TXT sentences into a whole message.
 #[derive(Debug)]
 pub struct TextAssembler {
@@ -139,7 +142,7 @@ impl TextAssembler {
     /// An assembler with the given bounds.
     pub fn new(limits: Limits) -> Self {
         Self {
-            inner: Assembler::new(limits),
+            inner: Assembler::new(limits).with_max_fragments(MAX_TEXT_SENTENCES),
         }
     }
 
