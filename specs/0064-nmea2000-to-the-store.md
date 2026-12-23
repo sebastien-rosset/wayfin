@@ -1,4 +1,4 @@
-# SPEC-0063: NMEA 2000 values in the store
+# SPEC-0064: NMEA 2000 values in the store
 
 - **Charter job:** navigate, monitor
 - **Issue:** #205 (part of #81)
@@ -98,6 +98,7 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 - `belowKeel` and `belowSurface` from the 128267 offset, `speedOverGround` from 128259, true wind relative to
   the ground: #243.
 - Identifying a device by its NAME instead of its address, which can change: #244.
+- Following paths (SPEC-0063: the quality of a fix follows the receiver of the position) for NMEA 2000 devices: #246.
 - Cross-track error (#184), route data (129284, 129285), engines, tanks and batteries.
 
 ## Sources

@@ -1,4 +1,4 @@
-//! Which field of which NMEA 2000 message fills which path of the store (SPEC-0063).
+//! Which field of which NMEA 2000 message fills which path of the store (SPEC-0064).
 //!
 //! The same shape as the NMEA 0183 table of the parent module: [`ROWS`] is the data, [`entries`] runs the
 //! rows of a message. Nothing here reads a clock or does I/O, and nothing panics on any payload.
@@ -60,7 +60,7 @@ macro_rules! read {
     };
 }
 
-/// The table of SPEC-0063.
+/// The table of SPEC-0064.
 #[rustfmt::skip]
 pub const ROWS: &[Row] = &[
     row(129029, "position", "navigation.position", 5, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), position(v.position)))),

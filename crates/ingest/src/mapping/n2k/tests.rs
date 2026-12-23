@@ -1,4 +1,4 @@
-//! Tests for SPEC-0063. Payloads are built from the vendored layouts (`pgn::definitions`).
+//! Tests for SPEC-0064. Payloads are built from the vendored layouts (`pgn::definitions`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
