@@ -4,14 +4,19 @@
 
 #![allow(clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use ingest::mapping::ais::Said;
+use ingest::mapping::{Origin, store_config};
 use ingest::nmea0183::ais;
 use ingest::nmea0183::message::{AisAssembler, Assembled};
 use ingest::nmea0183::parse::{Sentence, Validity, parse};
 use ingest::nmea0183::{tag, validate};
+use ingest::receive::{Received, Sentences};
+use navcore::store::{Monotonic, Store};
+use navcore::targets::Target;
 
 /// What is rejected on purpose: the sentence type, the error, how many, and why.
 const REJECTED: &[(&str, &str, u64, &str)] = &[
@@ -198,4 +203,53 @@ fn every_message_type_of_the_recommendation_is_decoded() {
     let missing: Vec<u64> = (1..=27).filter(|number| !seen.contains(number)).collect();
     // No recording has a type 11; it has type 4's layout and its unit tests.
     assert_eq!(missing, [11], "types no recording exercises");
+}
+
+// SPEC-0066, criterion 13.
+#[test]
+fn a_recording_gives_a_target_for_each_station_that_says_something_about_itself() {
+    let mut all = 0;
+    for log in logs() {
+        let bytes = std::fs::read(&log).expect("a readable log");
+        let origin = Origin::new("log");
+        let mut connection = Sentences::new(origin.clone());
+        let mut store = Store::new(store_config(&[origin]));
+        let mut assembler = AisAssembler::new(Default::default());
+        let mut expected = BTreeSet::new();
+        for line in bytes.split(|byte| *byte == b'\n') {
+            if let Ok(Received::Ais(source, Said::Target { mmsi, report })) =
+                connection.receive(Duration::ZERO, line)
+            {
+                store.apply_target(Monotonic::ZERO, mmsi, &source, *report);
+            }
+            // The same from the decoded messages, by the number of their type.
+            let Ok(Ok(split)) = std::str::from_utf8(line).map(tag::split) else {
+                continue;
+            };
+            let Ok(Sentence::Vdm(vdm)) = parse(split.sentence) else {
+                continue;
+            };
+            let Assembled::Complete(frame) = assembler.push(Duration::ZERO, vdm) else {
+                continue;
+            };
+            if frame.own || ais::decode(&frame.bits).is_err() {
+                continue;
+            }
+            let number = frame.bits.unsigned(0, 6).expect("a type");
+            let mmsi = frame.bits.unsigned(8, 30).expect("an MMSI");
+            let beacon = matches!(mmsi / 1_000_000, 970 | 972 | 974);
+            if matches!(number, 1..=5 | 9 | 11 | 18 | 19 | 21 | 24 | 27 | 28)
+                || (number == 14 && beacon)
+            {
+                expected.insert(u32::try_from(mmsi).expect("30 bits"));
+            }
+        }
+        store.tick(Monotonic::ZERO);
+        let snapshot = store.cell().load();
+        let found: BTreeSet<u32> = snapshot.targets().map(Target::mmsi).collect();
+        assert_eq!(found, expected, "{}", log.display());
+        assert_eq!(store.ignored(), 0);
+        all += found.len();
+    }
+    assert!(all > 500, "{all} targets in the recordings");
 }

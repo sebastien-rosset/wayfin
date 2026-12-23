@@ -16,7 +16,7 @@ connected. This spec connects them, for NMEA 0183 and the own vessel (first part
 
 | Part | Gives |
 | --- | --- |
-| `ingest::receive` (pure) | one received line and its connection name to the entries for the store, or why there are none |
+| `ingest::receive` (pure) | one received line and its connection name to the entries for the store, or why there are none; the sentences of an AIS message are joined for each connection |
 | `engine::inputs` | the connection settings, their threads, and the loop that applies entries and ticks the store |
 | `engine` binary | connections from the command line; prints the live values |
 
@@ -49,7 +49,8 @@ of preference between connections (SPEC-0031, Rules). Each place of a TCP server
    `mapping::entries` for that connection. A bad tag block does not lose a good sentence (SPEC-0014).
 2. **Given** bytes that are not UTF-8, a bad checksum, an unsupported or malformed sentence, or a sentence
    with no rows, **then** there are no entries, the reason is counted for the connection, and nothing panics
-   (property test and fuzz target).
+   (property test and fuzz target). An AIS sentence gives a target and no entries (SPEC-0066): it counts as used when it
+   completes a message that decodes or waits for the rest of one, else as invalid.
 3. **Given** each form of the table above, **then** it parses to its settings; a repeated name, a bad name, an
    unknown kind, a missing address or speed, or a bad allowlist is refused with a message that names the
    argument, and nothing is started.
@@ -111,5 +112,5 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 - Serial port discovery, UDP multicast, the sender's address, Android USB and Bluetooth: #210.
 - Saved settings and changes while running: #211.
-- NMEA 2000: #205. AIS targets: #212. Multi-sentence messages (GSV, RTE, TXT) have no rows yet: #173.
+- NMEA 2000: #205 (SPEC-0065). AIS targets: #212 (SPEC-0066). Multi-sentence messages (GSV, RTE, TXT) have no rows yet: #173.
 - Sending anything to a device: #150 and #206. Cautions from source changes: #127. Recording: #122.

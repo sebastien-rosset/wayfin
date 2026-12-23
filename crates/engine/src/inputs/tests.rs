@@ -151,6 +151,7 @@ fn lines_are_counted_by_connection_and_outcome() {
         invalid: 2,
         unsupported: 1,
         no_values: 0,
+        incomplete: 0,
     };
     let b = Status {
         lines: 1,
@@ -281,4 +282,157 @@ fn a_gateway_takes_over_from_a_silent_nmea0183_connection() {
         p.tick(ms(millis));
     }
     assert_eq!(selected(&p).as_deref(), Some("nmea2000:n2k:35:129025"));
+}
+
+// --- SPEC-0066: AIS targets ----------------------------------------------------------------------
+
+/// The payload of an AIS message made of fields: each a value and its length in bits.
+fn armored(fields: &[(i64, u32)]) -> String {
+    let mut bits: Vec<bool> = fields
+        .iter()
+        .flat_map(|&(value, length)| (0..length).rev().map(move |i| value >> i & 1 == 1))
+        .collect();
+    while !bits.len().is_multiple_of(6) {
+        bits.push(false);
+    }
+    bits.chunks(6)
+        .map(|six| {
+            six.iter()
+                .fold(0u8, |value, bit| value << 1 | u8::from(*bit))
+        })
+        .map(|value| char::from(value + if value < 40 { 48 } else { 56 }))
+        .collect()
+}
+
+/// A type 1 at this place, making 10 knots to the east, with every other field not available.
+fn position_report(mmsi: i64, latitude: f64, longitude: f64) -> String {
+    let raw = |degrees: f64| (degrees * 600_000.0).round() as i64;
+    armored(&[
+        (1, 6),
+        (0, 2),
+        (mmsi, 30),
+        (0, 4),
+        (-128, 8),
+        (100, 10),
+        (0, 1),
+        (raw(longitude), 28),
+        (raw(latitude), 27),
+        (900, 12),
+        (511, 9),
+        (7, 6),
+        (0, 25),
+    ])
+}
+
+/// A type 5 with this name and nothing else, 424 bits: two sentences of 62 and 9 characters.
+fn static_data(mmsi: i64, name: &str) -> String {
+    let mut fields = vec![(5, 6), (0, 2), (mmsi, 30), (0, 2), (0, 30), (0, 42)];
+    fields.extend((0..20).map(|i| {
+        let letter = name.as_bytes().get(i).copied().unwrap_or(b'@');
+        (i64::from(letter % 64), 6)
+    }));
+    fields.push((0, 60));
+    fields.extend([(0, 60), (0, 60), (0, 12)]);
+    armored(&fields)
+}
+
+/// The two sentences of a [`static_data`] payload, without their line ends.
+fn two_sentences(payload: &str, sequence: u8) -> [String; 2] {
+    let (first, second) = payload.split_at(60);
+    [
+        ais(&format!("AIVDM,2,1,{sequence},A,{first},0")),
+        ais(&format!("AIVDM,2,2,{sequence},A,{second},2")),
+    ]
+}
+
+fn ais(body: &str) -> String {
+    format!("!{body}*{:02X}", checksum(body))
+}
+
+const SHIP: i64 = 211_000_001;
+
+// Criterion 10.
+#[test]
+fn each_connection_joins_its_own_sentences() {
+    let mut p = pipeline(&["a", "b"]);
+    let a = two_sentences(&static_data(SHIP, "ANNA"), 3);
+    let b = two_sentences(&static_data(SHIP + 1, "BERTA"), 3);
+    for (time, connection, sentence) in [
+        (10, 0, &a[0]),
+        (20, 1, &b[0]),
+        (30, 0, &a[1]),
+        (40, 1, &b[1]),
+    ] {
+        line(&mut p, connection, time, sentence.clone().into_bytes());
+    }
+    p.tick(ms(100));
+    let snapshot = p.cell().load();
+    let found: Vec<_> = snapshot
+        .targets()
+        .map(|target| {
+            let name = target.name().expect("a name");
+            (
+                target.mmsi(),
+                name.value.clone(),
+                name.source.as_str().to_owned(),
+                name.received,
+            )
+        })
+        .collect();
+    let expected = [
+        (
+            211_000_001,
+            Some("ANNA".into()),
+            "nmea0183:a:AIVDM".to_owned(),
+            ms(30),
+        ),
+        (
+            211_000_002,
+            Some("BERTA".into()),
+            "nmea0183:b:AIVDM".to_owned(),
+            ms(40),
+        ),
+    ];
+    assert_eq!(found, expected);
+    assert!(p.statuses().iter().all(|status| status.used == 2));
+}
+
+#[test]
+fn an_ais_line_is_used_unless_it_cannot_be_read() {
+    let mut p = pipeline(&["a"]);
+    let position = position_report(SHIP, 53.5, 9.9);
+    let [first, second] = two_sentences(&static_data(SHIP, "ANNA"), 3);
+    let lines = [
+        ais(&format!("AIVDM,1,1,,A,{position},0")),
+        ais(&format!("AIVDO,1,1,,A,{position},0")),
+        // It says nothing about targets, and it is whole.
+        first.replace("AIVDM", "AIVDO"),
+        first.clone(),
+        second.clone(),
+        ais("AIVDM,1,1,,A,15,0"),
+        second,
+    ];
+    for (time, text) in (10..).step_by(10).zip(lines) {
+        let body = text
+            .trim_start_matches('!')
+            .split('*')
+            .next()
+            .expect("a body");
+        line(&mut p, 0, time, ais(body).into_bytes());
+    }
+    p.tick(ms(100));
+    let status = &p.statuses()[0];
+    assert_eq!((status.lines, status.used, status.invalid), (7, 5, 2));
+    assert_eq!(status.incomplete, 0);
+    // The first sentence of the own message still waits; after 3 s it is given up.
+    p.tick(ms(4000));
+    assert_eq!(p.statuses()[0].incomplete, 1);
+    let snapshot = p.cell().load();
+    let target = snapshot.target(211_000_001).expect("the ship");
+    assert!(target.is_own());
+    // Counts of the store.
+    assert_eq!((p.ignored_reports(), p.replaced_targets()), (0, 0));
+    let late = ais(&format!("AIVDM,1,1,,A,{position},0")).into_bytes();
+    line(&mut p, 0, 5, late);
+    assert_eq!(p.ignored_reports(), 1);
 }
