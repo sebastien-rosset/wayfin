@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::time::Duration;
 
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
@@ -43,6 +44,8 @@ pub struct Connection {
     pub kind: Kind,
     /// The gateway whose NMEA 2000 lines it carries; `None` for NMEA 0183.
     pub format: Option<GatewayFormat>,
+    /// How late its data is known to be (SPEC-0074); zero for most.
+    pub late: Duration,
 }
 
 /// Why the arguments were refused: a message that names the argument.
@@ -111,6 +114,7 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         name: name.to_owned(),
         kind,
         format,
+        late: Duration::ZERO,
     })
 }
 

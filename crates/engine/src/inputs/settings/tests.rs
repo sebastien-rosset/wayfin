@@ -1,7 +1,9 @@
 //! Tests for SPEC-0051, criterion 3: the connection arguments.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
+use ingest::n2k::stream::GatewayFormat;
 use proptest::prelude::*;
 use transport::tcp::server::parse_allowlist;
 
@@ -16,6 +18,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         name: name.to_owned(),
         kind,
         format: None,
+        late: Duration::ZERO,
     }
 }
 
@@ -238,6 +241,48 @@ fn a_bad_format_or_a_gateway_at_auto_speed_is_refused() {
         "a=+ydraw:host:1",
         "a=tcp+ydraw+ydraw:host:1",
         "a=serial+ydraw:/dev/ttyUSB0@auto",
+    ] {
+        let error = parse(&strings(&[argument])).expect_err(argument);
+        assert!(error.0.contains(argument), "{}", error.0);
+    }
+}
+
+// --- SPEC-0074: late connections --------------------------------------------------------------------
+
+#[test]
+fn late_is_read_beside_the_format_in_either_order() {
+    let cases = [
+        ("a=tcp+late=300:host:1", None, 300),
+        (
+            "a=udp+ydraw+late=1:0.0.0.0:1",
+            Some(GatewayFormat::YachtDevicesRaw),
+            1,
+        ),
+        (
+            "a=tcp+late=3600+ydraw:host:1",
+            Some(GatewayFormat::YachtDevicesRaw),
+            3600,
+        ),
+        ("a=tcp:host:1", None, 0),
+    ];
+    for (argument, format, seconds) in cases {
+        let got = parse(&strings(&[argument])).expect(argument);
+        assert_eq!(got[0].format, format, "{argument}");
+        assert_eq!(got[0].late, Duration::from_secs(seconds), "{argument}");
+    }
+}
+
+#[test]
+fn late_refuses_what_is_not_a_delay() {
+    for argument in [
+        "a=tcp+late=0:host:1",
+        "a=tcp+late=3601:host:1",
+        "a=tcp+late=+5:host:1",
+        "a=tcp+late=1.5:host:1",
+        "a=tcp+late=:host:1",
+        "a=tcp+late:host:1",
+        "a=tcp+late=5+late=5:host:1",
+        "a=tcp+ydraw+ydraw:host:1",
     ] {
         let error = parse(&strings(&[argument])).expect_err(argument);
         assert!(error.0.contains(argument), "{}", error.0);

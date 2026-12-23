@@ -125,6 +125,9 @@ impl Pipeline {
         }
     }
 
+    /// Says how late the data of a connection is known to be (SPEC-0074).
+    pub fn set_late(&mut self, _connection: ConnectionId, _by: Duration) {}
+
     /// Takes one event of a connection. Times in events become the store's times.
     pub fn handle(&mut self, event: &Event) {
         match event {

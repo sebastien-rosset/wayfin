@@ -467,3 +467,80 @@ fn a_connection_that_the_engine_sends_a_course_to_gives_none() {
     p.tick(ms(300));
     assert_eq!(p.cell().load().received_courses(ms(300)).len(), 2);
 }
+
+// --- SPEC-0074: late connections --------------------------------------------------------------------
+
+fn late(names: &[&str], connection: u16, seconds: u64) -> Pipeline {
+    let mut p = pipeline(names);
+    p.set_late(connection, Duration::from_secs(seconds));
+    p
+}
+
+fn ship_at(p: &mut Pipeline, connection: u16, millis: u64, latitude: f64) {
+    let body = format!("AIVDM,1,1,,A,{},0", position_report(SHIP, latitude, 9.9));
+    line(p, connection, millis, ais(&body).into_bytes());
+}
+
+#[test]
+fn late_positions_of_a_ship_are_old_and_not_fresh() {
+    let mut p = late(&["feed"], 0, 300);
+    ship_at(&mut p, 0, 1_000_000, 53.5);
+    p.tick(ms(1_000_000));
+    let snapshot = p.cell().load();
+    let target = snapshot.target(211_000_001).expect("the ship");
+    let motion = target.motion(ms(1_000_000)).expect("a motion");
+    assert_eq!(motion.group.received, ms(700_000));
+    assert_eq!(motion.freshness, Freshness::Stale);
+}
+
+#[test]
+fn late_positions_do_not_move_a_ship_heard_since() {
+    let mut p = late(&["own", "feed"], 1, 300);
+    ship_at(&mut p, 0, 900_000, 53.5);
+    p.tick(ms(900_000));
+    ship_at(&mut p, 1, 1_000_000, 54.0);
+    p.tick(ms(1_000_000));
+    let snapshot = p.cell().load();
+    let target = snapshot.target(211_000_001).expect("the ship");
+    let motion = target.motion(ms(1_000_000)).expect("a motion");
+    assert_eq!(motion.group.source.as_str(), "nmea0183:own:AIVDM");
+    assert_eq!(motion.group.received, ms(900_000));
+}
+
+#[test]
+fn late_by_a_little_is_live_and_ages_sooner() {
+    let mut p = late(&["gps"], 0, 2);
+    line(&mut p, 0, 10_000, gll());
+    p.tick(ms(10_000));
+    let key = Key::own(POSITION).expect("path");
+    let snapshot = p.cell().load();
+    let reading = snapshot.get(&key, ms(10_000)).expect("a position");
+    assert_eq!(reading.received, ms(8_000));
+    assert_eq!(reading.freshness, Freshness::Fresh);
+    let reading = snapshot.get(&key, ms(13_001)).expect("a position");
+    assert_eq!(reading.freshness, Freshness::Stale);
+}
+
+#[test]
+fn late_beyond_the_timeout_is_never_selected_and_gives_no_course() {
+    let mut p = late(&["feed"], 0, 10);
+    line(&mut p, 0, 100_000, gll());
+    line(&mut p, 0, 100_000, rmb("FAR"));
+    p.tick(ms(100_000));
+    assert_eq!(selected(&p), None);
+    assert!(p.cell().load().received_courses(ms(100_000)).is_empty());
+}
+
+#[test]
+fn late_lines_from_before_the_start_are_counted_and_not_taken() {
+    let mut p = late(&["feed"], 0, 300);
+    ship_at(&mut p, 0, 299_999, 53.5);
+    line(&mut p, 0, 299_999, gll());
+    p.tick(ms(299_999));
+    let snapshot = p.cell().load();
+    assert_eq!(snapshot.targets().count(), 0);
+    let key = Key::own(POSITION).expect("path");
+    assert!(snapshot.sources(&key, ms(299_999)).is_empty());
+    assert_eq!(p.statuses()[0].lines, 2);
+    assert_eq!(p.statuses()[0].used, 2);
+}
