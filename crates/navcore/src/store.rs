@@ -314,7 +314,8 @@ impl Config {
 
     /// Connections that carry many devices: after one of these starts (`nmea2000:n2k:`), a source's
     /// name goes on with the device's address or NAME, up to the next `.` or `:`, and the sources with
-    /// the same one are one device (SPEC-0064, SPEC-0081).
+    /// the same one are one device (SPEC-0064, SPEC-0081). The list is in the same order of connections
+    /// as [`Config::with_devices`]: a connection's place in either says how preferred it is.
     pub fn with_addressed_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
         self.addressed = prefixes;
         self
@@ -334,9 +335,10 @@ impl Config {
 
     /// The place of a source's device in the list, the first being preferred; `usize::MAX` with none.
     fn device_rank(&self, source: &SourceId) -> usize {
-        self.devices
-            .iter()
-            .enumerate()
+        // Both lists are in the order of the connections, so a place in either is the connection's.
+        [&self.devices, &self.addressed]
+            .into_iter()
+            .flat_map(|list| list.iter().enumerate())
             .filter(|(_, prefix)| source.as_str().starts_with(&***prefix))
             .max_by_key(|(_, prefix)| prefix.len())
             .map_or(usize::MAX, |(rank, _)| rank)

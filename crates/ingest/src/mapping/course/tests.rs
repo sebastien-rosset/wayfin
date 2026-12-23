@@ -2,11 +2,15 @@
 
 use std::time::Duration;
 
-use geodesy::Position;
+use geodesy::{Angle, Position};
 use navcore::received_course::{Destination, Part, ReceivedCourse};
 use navcore::store::{Config, Monotonic, Store};
 
 use super::*;
+use crate::n2k::typed::{
+    BearingMode, CrossTrackError as N2kError, DataMode, DirectionReference, NavigationData, Typed,
+    UtcStamp,
+};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::parse;
 
@@ -302,4 +306,115 @@ fn a_course_ends_with_its_sentence() {
     let at = |after| snapshot.received_course(Monotonic::ZERO.plus(after));
     assert!(at(Duration::from_secs(5)).is_some());
     assert!(at(Duration::from_millis(5001)).is_none());
+}
+
+// ---- NMEA 2000 (SPEC-0085)
+
+fn navigation() -> NavigationData {
+    NavigationData {
+        sid: Some(1),
+        distance_to_waypoint: Some(1852.0),
+        bearing_reference: Some(DirectionReference::True),
+        perpendicular_crossed: Some(false),
+        arrival_circle_entered: Some(true),
+        calculation: Some(BearingMode::GreatCircle),
+        eta: UtcStamp {
+            days: None,
+            seconds: None,
+        },
+        bearing_origin_to_destination: Some(Angle::from_degrees(85.0)),
+        bearing_position_to_destination: Some(Angle::from_degrees(45.0)),
+        origin_waypoint: Some(1),
+        destination_waypoint: Some(2),
+        destination: Some(mark()),
+        closing_velocity: Some(-1.5),
+    }
+}
+
+fn error(xte: f64, mode: DataMode, terminated: bool) -> Typed {
+    Typed::CrossTrackError(N2kError {
+        sid: None,
+        mode: Some(mode),
+        navigation_terminated: Some(terminated),
+        xte: Some(xte),
+    })
+}
+
+fn mark() -> Position {
+    Position::from_degrees(48.0, -122.0).expect("a position")
+}
+
+#[test]
+fn nmea2000_navigation_data_is_the_leg() {
+    let says = says_n2k(&Typed::NavigationData(navigation()))
+        .expect("about the course")
+        .expect("valid");
+    assert!(!says.names_destination);
+    assert_eq!(says.destination, None);
+    assert_eq!(says.leg, Some(1));
+    assert_eq!(says.position, Some(mark()));
+    let (_, range) = says.range.expect("a range");
+    assert_eq!(range.distance, Some(1852.0));
+    assert_eq!(range.bearing_true, Some(Angle::from_degrees(45.0)));
+    assert_eq!(range.bearing_magnetic, None);
+    assert_eq!(range.method, Method::GreatCircle);
+    let (_, track) = says.track.expect("a track");
+    assert_eq!(track.from_true, Some(Angle::from_degrees(85.0)));
+    assert_eq!(says.closing_speed.map(|(_, v)| v), Some(-1.5));
+    let (_, arrived) = says.arrived.expect("arrival");
+    assert_eq!(
+        (arrived.circle, arrived.perpendicular, arrived.either),
+        (Some(true), Some(false), None)
+    );
+    assert_eq!(says.time_to_go, None);
+    assert_eq!(says.cross_track_error, None);
+}
+
+#[test]
+fn nmea2000_bearings_keep_their_reference_and_need_one() {
+    let read = |reference, calculation| {
+        let mut n = navigation();
+        n.bearing_reference = reference;
+        n.calculation = calculation;
+        says_n2k(&Typed::NavigationData(n)).flatten().expect("says")
+    };
+    let magnetic = read(
+        Some(DirectionReference::Magnetic),
+        Some(BearingMode::Rhumbline),
+    );
+    let (_, range) = magnetic.range.expect("a range");
+    assert_eq!(range.bearing_true, None);
+    assert_eq!(range.bearing_magnetic, Some(Angle::from_degrees(45.0)));
+    assert_eq!(range.method, Method::RhumbLine);
+    let none = read(None, None);
+    let (_, range) = none.range.expect("the distance stays");
+    assert_eq!((range.bearing_true, range.bearing_magnetic), (None, None));
+    assert_eq!(range.method, Method::NotStated);
+    assert_eq!(none.track, None);
+}
+
+#[test]
+fn nmea2000_cross_track_error_says_the_side_to_steer() {
+    let says = says_n2k(&error(20.0, DataMode::Autonomous, false))
+        .flatten()
+        .expect("valid");
+    let (_, e) = says.cross_track_error.expect("an error");
+    assert_eq!((e.distance, e.steer), (20.0, Some(SteerTo::Port)));
+    assert_eq!(says.leg, None);
+    let says = says_n2k(&error(-20.0, DataMode::DifferentialEnhanced, false))
+        .flatten()
+        .expect("valid");
+    let (_, e) = says.cross_track_error.expect("an error");
+    assert_eq!(e.steer, Some(SteerTo::Starboard));
+}
+
+#[test]
+fn nmea2000_an_error_that_is_not_live_is_void() {
+    for mode in [DataMode::Estimated, DataMode::Manual, DataMode::Simulator] {
+        assert_eq!(says_n2k(&error(20.0, mode, false)), Some(None), "{mode:?}");
+    }
+    assert_eq!(
+        says_n2k(&error(20.0, DataMode::Autonomous, true)),
+        Some(None)
+    );
 }
