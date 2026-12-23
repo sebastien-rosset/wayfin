@@ -1,8 +1,8 @@
 //! The NMEA 2000 decoders over public recordings, committed in `third-party-data/nmea2000/` (see its
 //! README). Every file is either read, or listed here as being in a form that is not read yet.
 //!
-//! Yacht Devices RAW, Actisense N2K ASCII and iKonvert lines go through the product's parsers. The
-//! `candump` and canboat "plain" forms have no product reader (#306), so this test converts them.
+//! Yacht Devices RAW, Actisense N2K ASCII, iKonvert and `candump` lines go through the product's
+//! parsers. The canboat "plain" form has no product reader (#308), so this test converts it.
 //!
 //! The normal test run reads the start of each file, which keeps it quick (it also runs once for each
 //! mutant of the mutation tests). The nightly workflow reads every line:
@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use ingest::mapping::Origin;
 use ingest::mapping::n2k::Mapper;
+use ingest::n2k::candump::{CandumpLine, parse_candump};
 use ingest::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
 use ingest::n2k::gateway::parse_actisense_ascii;
 use ingest::n2k::pgn::{decode, is_fast};
@@ -24,41 +25,12 @@ use ingest::n2k::typed::typed;
 use ingest::n2k::{CanId, Frame, Message};
 use navcore::store::Monotonic;
 
-/// A line in one of the forms that the product does not read.
-enum Converted {
-    Frame(Frame),
-    /// canboat "plain": a PGN and its data, which is one frame or a whole message.
-    Plain(Message),
-}
-
 fn hex(text: &str) -> Option<u8> {
     u8::from_str_radix(text, 16).ok()
 }
 
-/// `(time) can0 09F8027F#00FC`, or `can0 09F8027F [8] 00 FC` with an optional time before it.
-fn candump(line: &str) -> Option<Converted> {
-    let mut tokens: Vec<&str> = line.split_whitespace().collect();
-    let frame = |id: &str, data: &[u8]| {
-        let id = (id.len() == 8).then(|| u32::from_str_radix(id, 16).ok())??;
-        Frame::new(CanId::new(id)?, data).map(Converted::Frame)
-    };
-    if let Some((id, data)) = tokens.last().and_then(|last| last.split_once('#')) {
-        let data: Option<Vec<u8>> = (0..data.len())
-            .step_by(2)
-            .map(|at| hex(data.get(at..at + 2)?))
-            .collect();
-        return frame(id, &data?);
-    }
-    let length = tokens
-        .iter()
-        .position(|token| token.len() == 3 && token.starts_with('[') && token.ends_with(']'))?;
-    let data = tokens.split_off(length + 1);
-    let data: Option<Vec<u8>> = data.iter().map(|byte| hex(byte)).collect();
-    frame(tokens.get(length.checked_sub(1)?)?, &data?)
-}
-
 /// `time,priority,pgn,source,destination,length,b0,b1,...`
-fn plain(line: &str) -> Option<Converted> {
+fn plain(line: &str) -> Option<Message> {
     let mut fields = line.trim_end().split(',');
     let _time = fields.next()?;
     let priority: u8 = fields.next()?.parse().ok()?;
@@ -67,15 +39,13 @@ fn plain(line: &str) -> Option<Converted> {
     let destination: u8 = fields.next()?.parse().ok()?;
     let length: usize = fields.next()?.parse().ok()?;
     let data: Vec<u8> = fields.map(hex).collect::<Option<_>>()?;
-    (data.len() == length && !data.is_empty()).then(|| {
-        Converted::Plain(Message {
-            pgn,
-            priority,
-            source,
-            destination: (destination != 255).then_some(destination),
-            time: None,
-            data,
-        })
+    (data.len() == length && !data.is_empty()).then(|| Message {
+        pgn,
+        priority,
+        source,
+        destination: (destination != 255).then_some(destination),
+        time: None,
+        data,
     })
 }
 
@@ -87,6 +57,8 @@ fn gateway_format(line: &str) -> Option<GatewayFormat> {
         Some(GatewayFormat::ActisenseAscii)
     } else if bytes.get(2) == Some(&b':') && matches!(bytes.get(12..15), Some(b" R " | b" T ")) {
         Some(GatewayFormat::YachtDevicesRaw)
+    } else if matches!(parse_candump(line), Ok(CandumpLine::Frame(_))) {
+        Some(GatewayFormat::Candump)
     } else {
         None
     }
@@ -100,8 +72,7 @@ fn gateway_format(line: &str) -> Option<GatewayFormat> {
 fn messages(text: &str) -> (Vec<Message>, Vec<String>) {
     let says_whole = text.lines().any(|line| {
         line.starts_with("# format=FAST")
-            || matches!(plain(line), Some(Converted::Plain(message))
-                if is_fast(message.pgn) && message.data.len() != 8)
+            || plain(line).is_some_and(|message| is_fast(message.pgn) && message.data.len() != 8)
     });
     let found = read(text, says_whole);
     if found.0.is_empty() && !says_whole {
@@ -140,24 +111,19 @@ fn read(text: &str, whole_messages: bool) -> (Vec<Message>, Vec<String>) {
                     refused.push(line.to_owned());
                 }
             }
-        } else if let Some(converted) = candump(line).or_else(|| plain(line)) {
-            match converted {
-                Converted::Frame(frame) => assemble(frame, &mut found),
-                Converted::Plain(message) => {
-                    let frame = CanId::from_parts(
-                        message.priority,
-                        message.pgn,
-                        message.source,
-                        message.destination,
-                    )
-                    .and_then(|id| Frame::new(id, &message.data));
-                    match frame {
-                        Some(frame) if !whole_messages && is_fast(message.pgn) => {
-                            assemble(frame, &mut found);
-                        }
-                        _ => found.push(message),
-                    }
+        } else if let Some(message) = plain(line) {
+            let frame = CanId::from_parts(
+                message.priority,
+                message.pgn,
+                message.source,
+                message.destination,
+            )
+            .and_then(|id| Frame::new(id, &message.data));
+            match frame {
+                Some(frame) if !whole_messages && is_fast(message.pgn) => {
+                    assemble(frame, &mut found);
                 }
+                _ => found.push(message),
             }
         }
     }
@@ -259,7 +225,6 @@ const UNREAD: &[&str] = &[
     "canboat/samples/can0-1.pcap",
     "canboat/samples/can0-2.pcap",
     "canboat/samples/can0-3.pcap",
-    "canboat/samples/candumpSample1.txt",
     "canboat/samples/ebl-65005.in",
     "canboat/samples/ebl.in",
     "canboat/samples/gen-all.awk",
@@ -309,7 +274,7 @@ fn check(found: &Found, expected: &Expected, refused: u64) {
 }
 
 const QUICK: [(&str, [u64; 5]); 5] = [
-    ("canboat", [214, 80_217, 73_184, 54_801, 69_947]),
+    ("canboat", [215, 81_009, 73_925, 55_539, 70_924]),
     ("go-nmea-client", [18, 3_430, 3_418, 2_998, 4_109]),
     ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
     ("openskipper", [2, 2_192, 2_182, 2_148, 2_408]),
@@ -317,7 +282,7 @@ const QUICK: [(&str, [u64; 5]); 5] = [
 ];
 
 const EVERY: [(&str, [u64; 5]); 5] = [
-    ("canboat", [214, 2_106_106, 1_936_407, 1_553_537, 1_796_961]),
+    ("canboat", [215, 2_108_484, 1_938_665, 1_555_790, 1_800_046]),
     ("go-nmea-client", [18, 5_250, 5_224, 4_543, 6_253]),
     ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
     ("openskipper", [2, 276_505, 276_387, 275_978, 301_792]),
