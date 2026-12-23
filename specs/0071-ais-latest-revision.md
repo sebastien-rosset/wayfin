@@ -1,4 +1,4 @@
-# SPEC-0067: AIS types 1 to 27 as the 2026 revision has them
+# SPEC-0071: AIS types 1 to 27 as the 2026 revision has them
 
 - **Charter job:** Navigate, Monitor
 - **Owner:** product owner

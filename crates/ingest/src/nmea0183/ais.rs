@@ -957,7 +957,7 @@ pub struct SafetyBroadcast {
 impl SafetyBroadcast {
     /// What a beacon says: only when the text is one of those that the recommendation gives for the
     /// kind of device the MMSI names, on its own or with the three characters that start its identity
-    /// (SPEC-0067, criterion 3).
+    /// (SPEC-0071, criterion 3).
     pub fn beacon_state(&self) -> Option<BeaconState> {
         let device = match self.header.mmsi.class() {
             MmsiClass::AisSart => "SART",
@@ -986,7 +986,7 @@ impl SafetyBroadcast {
     }
 
     /// The Cospas-Sarsat identity that an EPIRB sends in turn with its state: 15 or 23 hexadecimal
-    /// digits (SPEC-0067, criterion 4).
+    /// digits (SPEC-0071, criterion 4).
     pub fn epirb_hex_id(&self) -> Option<&str> {
         let text = self.text.as_deref()?;
         let is_id = matches!(text.len(), 15 | 23) && text.bytes().all(|b| b.is_ascii_hexdigit());
@@ -1526,7 +1526,7 @@ impl Reader<'_> {
     /// The size bits of a type 24 part B. An auxiliary craft of an older revision has the MMSI of its
     /// mother ship there; a newer one has its own dimensions, and names its parent in the call sign (`A`
     /// and the last six digits of the MMSI). So bits that are not the MMSI of a ship, or not that of the
-    /// parent named, are dimensions (SPEC-0067, Decision 2).
+    /// parent named, are dimensions (SPEC-0071, Decision 2).
     fn vessel_size(&self, sender: Mmsi, call_sign: Option<&str>) -> Result<VesselSize, AisError> {
         if sender.class() == MmsiClass::AssociatedCraft {
             let mother = self.mmsi(132)?;
