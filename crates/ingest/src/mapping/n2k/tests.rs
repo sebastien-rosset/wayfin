@@ -1,0 +1,575 @@
+//! Tests for SPEC-0063. Payloads are built from the vendored layouts (`pgn::definitions`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use navcore::store::{ManualClock, Monotonic, Path, Report, SourceId, Store, Value};
+use proptest::prelude::*;
+
+use super::*;
+use crate::mapping::{ROWS as ROWS_0183, store_config};
+use crate::n2k::pgn::definitions;
+use navcore::store::Key;
+
+/// A payload that starts with every field "unknown" (all ones), so only what a case sets is present.
+struct Payload {
+    pgn: u32,
+    data: Vec<u8>,
+}
+
+impl Payload {
+    fn new(pgn: u32) -> Self {
+        let bits = definitions(pgn)[0]
+            .fields
+            .iter()
+            .map(|f| usize::from(f.bit_offset) + usize::from(f.bit_length))
+            .max()
+            .unwrap();
+        let mut p = Self {
+            pgn,
+            data: vec![0xff; bits.div_ceil(8)],
+        };
+        // A signed field's "unknown" is its largest positive value, not all ones.
+        for f in definitions(pgn)[0].fields {
+            if let Some(unknown) = f.unknown {
+                p.raw(f.id, unknown as u64);
+            }
+        }
+        p
+    }
+
+    fn raw(&mut self, id: &str, value: u64) -> &mut Self {
+        let f = definitions(self.pgn)[0]
+            .fields
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap_or_else(|| panic!("{} has no field {id}", self.pgn));
+        for i in 0..usize::from(f.bit_length) {
+            let at = usize::from(f.bit_offset) + i;
+            if (value >> i) & 1 == 1 {
+                self.data[at / 8] |= 1 << (at % 8);
+            } else {
+                self.data[at / 8] &= !(1 << (at % 8));
+            }
+        }
+        self
+    }
+
+    /// A value in the database's unit (degrees for 129025 and 129029).
+    fn set(&mut self, id: &str, value: f64) -> &mut Self {
+        let f = definitions(self.pgn)[0]
+            .fields
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap();
+        let raw = ((value - f.offset) / f.resolution).round() as i64;
+        self.raw(id, raw as u64)
+    }
+
+    fn message(&self) -> Message {
+        Message {
+            pgn: self.pgn,
+            priority: 2,
+            source: 35,
+            destination: None,
+            time: None,
+            data: self.data.clone(),
+        }
+    }
+}
+
+/// What a fresh mapper of connection `can0` says about one message.
+fn entries(message: &Message, origin: &Origin) -> Vec<Entry> {
+    Mapper::new(origin.clone()).entries(message, Monotonic::ZERO)
+}
+
+/// The reports of a payload on connection `can0`, by path.
+fn reports(p: &Payload) -> BTreeMap<String, Report> {
+    entries(&p.message(), &Origin::new("can0"))
+        .into_iter()
+        .map(|e| (e.key.path.as_str().to_owned(), e.report))
+        .collect()
+}
+
+fn number(reports: &BTreeMap<String, Report>, path: &str) -> f64 {
+    match reports.get(path) {
+        Some(Report::Value {
+            value: Value::Number(n),
+            ..
+        }) => *n,
+        other => panic!("{path}: {other:?}"),
+    }
+}
+
+fn word(reports: &BTreeMap<String, Report>, path: &str) -> &'static str {
+    match reports.get(path) {
+        Some(Report::Value {
+            value: Value::Code(c),
+            ..
+        }) => c,
+        other => panic!("{path}: {other:?}"),
+    }
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-3
+}
+
+/// A 129029 with a live differential fix.
+fn gnss() -> Payload {
+    let mut p = Payload::new(129029);
+    p.set("latitude", 45.0)
+        .set("longitude", -90.0)
+        .raw("method", 2)
+        .raw("integrity", 1);
+    p.set("altitude", 12.0)
+        .set("numberOfSvs", 9.0)
+        .set("hdop", 0.8)
+        .set("pdop", 1.4);
+    p.set("geoidalSeparation", -20.0);
+    p
+}
+
+#[test]
+fn the_tables_are_well_formed() {
+    let mut seen = BTreeSet::new();
+    let mut ranks: BTreeMap<&str, BTreeSet<u8>> = BTreeMap::new();
+    for row in ROWS {
+        assert!(Path::new(row.path).is_ok(), "{}", row.path);
+        assert!(!row.timeout.is_zero());
+        assert!(
+            seen.insert((row.pgn, row.field, row.path)),
+            "{} {}",
+            row.pgn,
+            row.field
+        );
+        ranks.entry(row.path).or_default().insert(row.rank);
+        // One path has one timeout, whichever network it comes from.
+        for other in ROWS_0183.iter().filter(|o| o.path == row.path) {
+            assert_eq!(other.timeout, row.timeout, "{}", row.path);
+        }
+        for other in ROWS.iter().filter(|o| o.path == row.path) {
+            assert_eq!(other.timeout, row.timeout, "{}", row.path);
+        }
+    }
+    assert!(!ranks.is_empty());
+    for (path, ranks) in ranks {
+        let expected: BTreeSet<u8> = (1..=u8::try_from(ranks.len()).unwrap()).collect();
+        assert_eq!(ranks, expected, "{path}");
+    }
+}
+
+#[test]
+fn a_gnss_fix_fills_position_and_quality() {
+    let r = reports(&gnss());
+    let Some(Report::Value {
+        value: Value::Position(at),
+        ..
+    }) = r.get("navigation.position")
+    else {
+        panic!("{r:?}");
+    };
+    assert!(close(at.latitude_degrees(), 45.0) && close(at.longitude_degrees(), -90.0));
+    assert!(close(number(&r, "navigation.gnss.satellites"), 9.0));
+    assert!(close(number(&r, "navigation.gnss.horizontalDilution"), 0.8));
+    assert!(close(number(&r, "navigation.gnss.positionDilution"), 1.4));
+    assert!(close(number(&r, "navigation.gnss.antennaAltitude"), 12.0));
+    assert!(close(
+        number(&r, "navigation.gnss.geoidalSeparation"),
+        -20.0
+    ));
+    assert_eq!(word(&r, "navigation.gnss.methodQuality"), "DGNSS fix");
+    assert_eq!(word(&r, "navigation.gnss.integrity"), "Safe");
+    assert_eq!(r.len(), 9);
+}
+
+#[test]
+fn a_method_that_is_not_live_voids_the_position_and_the_altitude_only() {
+    let words = [
+        (0, "no GPS", false),
+        (1, "GNSS Fix", true),
+        (2, "DGNSS fix", true),
+        (3, "Precise GNSS", true),
+        (4, "RTK fixed integer", true),
+        (5, "RTK float", true),
+        (6, "Estimated (DR) mode", false),
+        (7, "Manual input", false),
+        (8, "Simulator mode", false),
+    ];
+    for (method, expected, live) in words {
+        let mut p = gnss();
+        p.raw("method", method);
+        let r = reports(&p);
+        assert_eq!(word(&r, "navigation.gnss.methodQuality"), expected);
+        for path in ["navigation.position", "navigation.gnss.antennaAltitude"] {
+            assert_eq!(r[path] != Report::NoValidData, live, "{method} {path}");
+        }
+        assert!(close(number(&r, "navigation.gnss.satellites"), 9.0));
+    }
+    // No method is not known to be live, and an empty position that is not live still says so.
+    let mut p = Payload::new(129029);
+    let r = reports(&p);
+    assert_eq!(r["navigation.position"], Report::NoValidData);
+    assert_eq!(r["navigation.gnss.antennaAltitude"], Report::NoValidData);
+    assert_eq!(r.len(), 2);
+    p.raw("integrity", 0);
+    assert_eq!(
+        word(&reports(&p), "navigation.gnss.integrity"),
+        "no Integrity checking"
+    );
+    for (raw, expected) in [(2, "Caution"), (3, "Unsafe")] {
+        p.raw("integrity", raw);
+        assert_eq!(word(&reports(&p), "navigation.gnss.integrity"), expected);
+    }
+}
+
+#[test]
+fn a_device_whose_fix_is_not_live_voids_its_rapid_position_and_course_too() {
+    let mut mapper = Mapper::new(Origin::new("can0"));
+    let mut fast = Payload::new(129025);
+    fast.set("latitude", 45.0).set("longitude", -90.0);
+    let mut cog = Payload::new(129026);
+    cog.raw("cogReference", 0).set("cog", 1.5).set("sog", 3.2);
+    let mut estimated = gnss();
+    estimated.raw("method", 6);
+
+    let mut voided = |payload: &Payload, address: u8, millis: u64| {
+        let mut message = payload.message();
+        message.source = address;
+        let entries = mapper.entries(&message, Monotonic::from_millis(millis));
+        assert!(!entries.is_empty());
+        entries.iter().all(|e| e.report == Report::NoValidData)
+    };
+
+    assert!(!voided(&fast, 35, 0));
+    voided(&estimated, 35, 1000);
+    assert!(voided(&fast, 35, 1100));
+    assert!(voided(&cog, 35, 1100));
+    // Another device is not concerned.
+    assert!(!voided(&fast, 36, 1100));
+    // It holds for 10 s after the device last said so.
+    assert!(voided(&fast, 35, 11_000));
+    assert!(!voided(&fast, 35, 11_001));
+    // A live fix ends it at once.
+    voided(&estimated, 35, 12_000);
+    voided(&gnss(), 35, 12_500);
+    assert!(!voided(&fast, 35, 12_600));
+}
+
+#[test]
+fn the_rapid_position_and_the_dilutions() {
+    let mut p = Payload::new(129025);
+    p.set("latitude", 45.0).set("longitude", -90.0);
+    assert_eq!(
+        reports(&p).keys().collect::<Vec<_>>(),
+        ["navigation.position"]
+    );
+    let mut p = Payload::new(129539);
+    p.set("hdop", 1.1);
+    assert!(close(
+        number(&reports(&p), "navigation.gnss.horizontalDilution"),
+        1.1
+    ));
+}
+
+#[test]
+fn course_and_heading_follow_their_reference() {
+    for (raw, cog, other) in [
+        (
+            0,
+            "navigation.courseOverGroundTrue",
+            "navigation.courseOverGroundMagnetic",
+        ),
+        (
+            1,
+            "navigation.courseOverGroundMagnetic",
+            "navigation.courseOverGroundTrue",
+        ),
+    ] {
+        let mut p = Payload::new(129026);
+        p.raw("cogReference", raw).set("cog", 1.5).set("sog", 3.2);
+        let r = reports(&p);
+        assert!(close(number(&r, cog), 1.5));
+        assert!(!r.contains_key(other));
+        assert!(close(number(&r, "navigation.speedOverGround"), 3.2));
+    }
+    // Error (2) and unknown (3) are no reference.
+    for raw in [2, 3] {
+        let mut p = Payload::new(129026);
+        p.raw("cogReference", raw).set("cog", 1.5);
+        assert!(reports(&p).is_empty(), "{raw}");
+    }
+
+    let mut p = Payload::new(127250);
+    p.raw("reference", 0)
+        .set("heading", 1.0)
+        .set("deviation", 0.1)
+        .set("variation", -0.2);
+    let r = reports(&p);
+    assert!(close(number(&r, "navigation.headingTrue"), 1.0));
+    assert!(!r.contains_key("navigation.headingMagnetic"));
+    assert!(close(number(&r, "navigation.magneticDeviation"), 0.1));
+    assert!(close(number(&r, "navigation.magneticVariation"), -0.2));
+
+    // A magnetic heading is corrected for deviation, across north.
+    for (heading, deviation, expected) in [(1.0, 0.1, 1.1), (6.2, 0.2, 6.4 - std::f64::consts::TAU)]
+    {
+        let mut p = Payload::new(127250);
+        p.raw("reference", 1)
+            .set("heading", heading)
+            .set("deviation", deviation);
+        assert!(close(
+            number(&reports(&p), "navigation.headingMagnetic"),
+            expected
+        ));
+    }
+    let mut p = Payload::new(127250);
+    p.raw("reference", 1).set("heading", 1.0);
+    assert!(close(
+        number(&reports(&p), "navigation.headingMagnetic"),
+        1.0
+    ));
+}
+
+#[test]
+fn motion_depth_log_and_rudder() {
+    let mut p = Payload::new(127258);
+    p.set("variation", 0.2);
+    assert!(close(
+        number(&reports(&p), "navigation.magneticVariation"),
+        0.2
+    ));
+    let mut p = Payload::new(127251);
+    p.set("rate", 0.05);
+    assert!(close(number(&reports(&p), "navigation.rateOfTurn"), 0.05));
+    let mut p = Payload::new(127257);
+    p.set("yaw", 0.1).set("pitch", -0.2).set("roll", 0.3);
+    let r = reports(&p);
+    for (axis, value) in [("yaw", 0.1), ("pitch", -0.2), ("roll", 0.3)] {
+        assert!(close(
+            number(&r, &format!("navigation.attitude.{axis}")),
+            value
+        ));
+    }
+    let mut p = Payload::new(128259);
+    p.set("speedWaterReferenced", 2.5)
+        .set("speedGroundReferenced", 2.7);
+    let r = reports(&p);
+    assert!(close(number(&r, "navigation.speedThroughWater"), 2.5));
+    assert_eq!(r.len(), 1);
+    let mut p = Payload::new(128267);
+    p.set("depth", 7.5).set("offset", 0.5);
+    let r = reports(&p);
+    assert!(close(number(&r, "environment.depth.belowTransducer"), 7.5));
+    assert_eq!(r.len(), 1);
+    let mut p = Payload::new(128275);
+    p.set("log", 5000.0).set("tripLog", 120.0);
+    let r = reports(&p);
+    assert!(close(number(&r, "navigation.log"), 5000.0));
+    assert!(close(number(&r, "navigation.trip.log"), 120.0));
+    let mut p = Payload::new(127245);
+    p.raw("instance", 0).set("position", -0.3);
+    assert!(close(number(&reports(&p), "steering.rudderAngle"), -0.3));
+    p.raw("instance", 1);
+    assert!(reports(&p).is_empty());
+}
+
+#[test]
+fn the_wind_reference_picks_the_paths() {
+    const W: &str = "environment.wind.";
+    let expected: [(u64, &[&str]); 7] = [
+        (0, &["directionTrue", "speedTrue"]),
+        (1, &["directionMagnetic", "speedTrue"]),
+        (2, &["angleApparent", "speedApparent"]),
+        (3, &[]),
+        (4, &["angleTrueWater", "speedTrue"]),
+        (5, &[]),
+        (7, &[]),
+    ];
+    for (reference, paths) in expected {
+        let mut p = Payload::new(130306);
+        p.raw("reference", reference)
+            .set("windSpeed", 6.0)
+            .set("windAngle", 5.5);
+        let r = reports(&p);
+        let got: Vec<&str> = r.keys().map(|k| k.strip_prefix(W).unwrap()).collect();
+        assert_eq!(got, paths, "{reference}");
+    }
+    // An angle from the bow is negative to port; a direction stays in [0, 2 pi).
+    let mut p = Payload::new(130306);
+    p.raw("reference", 2).set("windAngle", 5.5);
+    assert!(close(
+        number(&reports(&p), "environment.wind.angleApparent"),
+        5.5 - std::f64::consts::TAU
+    ));
+    p.raw("reference", 0);
+    assert!(close(
+        number(&reports(&p), "environment.wind.directionTrue"),
+        5.5
+    ));
+}
+
+#[test]
+fn water_air_and_pressure_follow_their_source() {
+    const SEA: &str = "environment.water.temperature";
+    const AIR: &str = "environment.outside.temperature";
+    const DEW: &str = "environment.outside.dewPointTemperature";
+    for (pgn, source, value) in [
+        (130316, "source", "temperature"),
+        (130312, "source", "actualTemperature"),
+        (130311, "temperatureSource", "temperature"),
+    ] {
+        for (raw, path) in [(0, Some(SEA)), (1, Some(AIR)), (9, Some(DEW)), (2, None)] {
+            let mut p = Payload::new(pgn);
+            p.raw(source, raw).set(value, 290.0);
+            let r = reports(&p);
+            assert_eq!(r.keys().next().map(String::as_str), path, "{pgn} {raw}");
+            if let Some(path) = path {
+                assert!(close(number(&r, path), 290.0));
+            }
+        }
+    }
+    let mut p = Payload::new(130310);
+    p.set("waterTemperature", 285.0)
+        .set("outsideAmbientAirTemperature", 291.0);
+    p.set("atmosphericPressure", 101_300.0);
+    let r = reports(&p);
+    assert!(close(number(&r, SEA), 285.0));
+    assert!(close(number(&r, AIR), 291.0));
+    assert!(close(number(&r, "environment.outside.pressure"), 101_300.0));
+
+    const HUMIDITY: &str = "environment.outside.relativeHumidity";
+    for (pgn, source, value) in [
+        (130313, "source", "actualHumidity"),
+        (130311, "humiditySource", "humidity"),
+    ] {
+        let mut p = Payload::new(pgn);
+        p.raw(source, 1).set(value, 55.0);
+        assert!(close(number(&reports(&p), HUMIDITY), 0.55), "{pgn}");
+        p.raw(source, 0);
+        assert!(reports(&p).is_empty(), "{pgn}");
+    }
+    let mut p = Payload::new(130314);
+    p.raw("source", 0).set("pressure", 101_000.0);
+    assert!(close(
+        number(&reports(&p), "environment.outside.pressure"),
+        101_000.0
+    ));
+    p.raw("source", 1);
+    assert!(reports(&p).is_empty());
+    let mut p = Payload::new(130311);
+    p.set("atmosphericPressure", 100_500.0);
+    assert!(close(
+        number(&reports(&p), "environment.outside.pressure"),
+        100_500.0
+    ));
+}
+
+#[test]
+fn an_unknown_field_gives_no_entry_never_zero() {
+    let pgns: BTreeSet<u32> = ROWS.iter().map(|r| r.pgn).collect();
+    for pgn in pgns {
+        // 129029 alone speaks when it is empty: it says the fix is not live (tested above).
+        if pgn != 129029 {
+            assert!(reports(&Payload::new(pgn)).is_empty(), "{pgn}");
+        }
+    }
+}
+
+#[test]
+fn the_source_names_the_connection_the_address_the_instance_and_the_pgn() {
+    let source = |p: &Payload| {
+        entries(&p.message(), &Origin::new("can0"))[0]
+            .source
+            .clone()
+    };
+    let mut p = Payload::new(128267);
+    p.set("depth", 3.0);
+    assert_eq!(source(&p), SourceId::new("nmea2000:can0:35:128267"));
+    let mut p = Payload::new(130316);
+    p.raw("source", 0)
+        .raw("instance", 2)
+        .set("temperature", 285.0);
+    assert_eq!(source(&p), SourceId::new("nmea2000:can0:35.2:130316"));
+    // A number with no row gives nothing.
+    let mut other = p.message();
+    other.pgn = 127488;
+    assert!(entries(&other, &Origin::new("can0")).is_empty());
+}
+
+/// A store with the priority lists of the two connections.
+struct Rig {
+    clock: ManualClock,
+    store: Store,
+}
+
+impl Rig {
+    fn new() -> Self {
+        Self {
+            clock: ManualClock::new(),
+            store: Store::new(store_config(&[Origin::new("gps"), Origin::new("can0")])),
+        }
+    }
+}
+
+#[test]
+fn an_nmea2000_position_takes_over_from_a_silent_nmea0183_one_and_back() {
+    let rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A*";
+    let rmc = format!(
+        "{rmc}{:02X}",
+        crate::nmea0183::checksum(&rmc[1..rmc.len() - 1])
+    );
+    let mut fast = Payload::new(129025);
+    fast.set("latitude", 45.0).set("longitude", -90.0);
+    let key = Key::own("navigation.position").unwrap();
+
+    let mut rig = Rig::new();
+    // Both every second; the RMC is silent after 3 s and back at 12 s: stale after 8 s, and selected
+    // again after it has been back for the failback time (5 s).
+    for millis in (0..=20_000_u64).step_by(100) {
+        let now = Monotonic::from_millis(millis);
+        rig.clock.set(now);
+        if millis % 1000 == 0 {
+            for e in entries(&fast.message(), &Origin::new("can0")) {
+                rig.store.apply(now, &e.key, &e.source, e.report);
+            }
+            if millis <= 3000 || millis >= 12_000 {
+                for e in crate::receive::receive(rmc.as_bytes(), &Origin::new("gps")).unwrap() {
+                    rig.store.apply(now, &e.key, &e.source, e.report);
+                }
+            }
+        }
+        rig.store.tick(now);
+        let reading = rig.store.cell().load().get(&key, now).expect("a position");
+        let expected = if millis <= 8000 || millis >= 17_000 {
+            "nmea0183:gps:GPRMC"
+        } else {
+            "nmea2000:can0:35:129025"
+        };
+        assert_eq!(reading.source, SourceId::new(expected), "at {millis} ms");
+    }
+}
+
+proptest! {
+    #[test]
+    fn no_payload_panics_and_every_value_is_finite_on_a_path_of_the_table(
+        index in 0..ROWS.len().max(1),
+        data in proptest::collection::vec(any::<u8>(), 0..64),
+    ) {
+        if let Some(row) = ROWS.get(index) {
+            let message = Message {
+                pgn: row.pgn,
+                priority: 2,
+                source: 1,
+                destination: None,
+                time: None,
+                data,
+            };
+            for e in entries(&message, &Origin::new("can0")) {
+                prop_assert!(ROWS.iter().any(|r| r.path == e.key.path.as_str()));
+                if let Report::Value { value: Value::Number(n), .. } = e.report {
+                    prop_assert!(n.is_finite());
+                }
+            }
+        }
+    }
+}
