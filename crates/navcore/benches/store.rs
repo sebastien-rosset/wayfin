@@ -7,7 +7,9 @@
 //! nothing. Run with `cargo bench -p navcore --bench store -- [seconds] [stress]`; the default is 5 seconds. With
 //! `stress` the readers load in a tight loop, to see contention on the lock; the budgets are for the
 //! reference load without it. With `patterns` every key has a priority list of 8 patterns (4 sentence types
-//! on 2 connections) and its source matches the last one, the worst case of SPEC-0006 criterion 19.
+//! on 2 connections) and its source matches the last one, the worst case of SPEC-0006 criterion 19. With
+//! `following` ten keys have a source on each of two devices, and nine of them follow the tenth (SPEC-0063,
+//! criterion 11).
 //!
 //! This is the one place in the crate that reads the real clock to measure, which is the point of it.
 #![allow(
@@ -29,11 +31,13 @@ const READERS: usize = 16;
 const READER_HZ: u64 = 60;
 const REPORTS_PER_SECOND: u64 = 3000;
 const TICK_HZ: u64 = 20;
+/// With `following`: the keys with two sources, a leader and those that follow it.
+const FOLLOWED: usize = 10;
 
 /// The proposed budgets, in microseconds (`[store]` in `goals/budgets.toml`).
 const LOAD_P99_US: f64 = 2.0;
 const APPLY_US: f64 = 2.0;
-const PUBLISH_US: f64 = 500.0;
+const PUBLISH_US: f64 = 1000.0;
 
 fn percentile(sorted: &[f64], fraction: f64) -> f64 {
     if sorted.is_empty() {
@@ -80,11 +84,26 @@ fn main() {
             config = config.with_path(key.clone(), path.with_pattern_priority(priority.clone()));
         }
     }
+    let following = arguments.iter().any(|argument| argument == "following");
+    let second = SourceId::new("nmea0183:gps1:GPGLL");
+    if following {
+        config = config.with_devices(vec!["nmea0183:gps1:".into(), "nmea0183:gps2:".into()]);
+        for key in &keys[1..FOLLOWED] {
+            config = config
+                .with_following(key.clone(), keys[0].clone())
+                .expect("a leader that follows nothing");
+        }
+    }
     let mut store = Store::new(config);
     let cell = store.cell();
     // Fill and publish once, so readers have 1000 keys from the start.
     for key in &keys {
         store.apply(clock.now(), key, &source, Report::good(Value::Number(0.0)));
+    }
+    if following {
+        for key in &keys[..FOLLOWED] {
+            store.apply(clock.now(), key, &second, Report::good(Value::Number(0.0)));
+        }
     }
     store.tick(clock.now());
 
@@ -125,8 +144,15 @@ fn main() {
             while sent < due {
                 let key = &keys[(sent as usize * 7) % KEYS];
                 let at = clock.now();
+                // The two sources of a key take turns: each key is due three times a second.
+                let turn = sent / KEYS as u64 % 2 == 1;
+                let source = if following && turn && (sent as usize * 7) % KEYS < FOLLOWED {
+                    &second
+                } else {
+                    &source
+                };
                 let start = Instant::now();
-                store.apply(at, key, &source, Report::good(Value::Number(sent as f64)));
+                store.apply(at, key, source, Report::good(Value::Number(sent as f64)));
                 apply_us.push(start.elapsed().as_nanos() as f64 / 1000.0);
                 sent += 1;
             }

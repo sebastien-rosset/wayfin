@@ -180,6 +180,8 @@ sentences carry it: 1 is preferred.
   talker is not known before a sentence arrives, so each place of the list is a pattern that
   stands for any talker (SPEC-0006, criterion 19; Decision 9). A source on a connection that was not given is
   kept as a reading and never selected (SPEC-0006, criterion 12).
+- **Following.** The nine paths under `navigation.gnss` follow `navigation.position`: `store_config` makes each origin a
+  device, and these paths take their values only from the connection that the position comes from (SPEC-0063).
 
 ## Acceptance criteria
 
