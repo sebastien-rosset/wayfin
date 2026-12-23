@@ -144,7 +144,7 @@ fn recorded_sentences_decode_or_are_rejected_for_a_known_reason() {
     assert_eq!(found, expected, "first of each: {:#?}", tally.rejected);
     assert_eq!(
         (tally.decoded, tally.not_decoded_types, tally.ais_messages),
-        (0, 0, 0),
+        (36_178, 3_181, 1_914),
         "a change here says a sentence is now read differently: check it, then update the counts"
     );
 }

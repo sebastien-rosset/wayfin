@@ -115,6 +115,19 @@ the usual `$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W` an
     (a two-letter talker and a type) and `P` and a manufacturer code of at least three characters for
     a proprietary one. Otherwise the sentence is rejected (`InvalidTime`, `InvalidAddress`).
 
+### From recorded output (#225)
+
+Seen in gpsd's test logs (`third-party-data/gpsd/`); these amend the criteria above.
+
+- **RMC variation `999.9`** means the receiver does not know it: the variation is absent and the rest
+  of the sentence stands.
+- **RMC with the variation direction left out.** A receiver sends a zero variation and then the mode
+  letter, one field short (`...,181207,0,A`). With 11 fields, a variation of zero and a mode letter
+  in the direction's place, the letter is the mode (a mode that is not live voids the sentence) and
+  the variation is absent. A non-zero variation with a wrong direction is still rejected.
+- **GGA with 13 or 15 fields.** 13 leaves out the station. A fifteenth field, the receiver's own, is
+  not read.
+
 ## Design
 
 No UI. Results are checked as data.
