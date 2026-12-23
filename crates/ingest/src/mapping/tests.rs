@@ -1171,3 +1171,210 @@ fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
     assert_eq!(seen.get(METHOD), Some(&BTreeSet::from(METHOD_WORDS)));
     assert_eq!(seen.get(INTEGRITY), Some(&BTreeSet::from(INTEGRITY_WORDS)));
 }
+
+// --- The figures of the fix follow the position (SPEC-0063) -----------------------------------------
+
+const SATELLITES: &str = "navigation.gnss.satellites";
+const HDOP: &str = "navigation.gnss.horizontalDilution";
+const SEPARATION: &str = "navigation.gnss.geoidalSeparation";
+
+/// The paths that say something about one fix, as the spec lists them.
+const OF_THE_FIX: [&str; 9] = [
+    METHOD,
+    INTEGRITY,
+    SATELLITES,
+    HDOP,
+    "navigation.gnss.positionDilution",
+    ALTITUDE,
+    SEPARATION,
+    "navigation.gnss.differentialAge",
+    "navigation.gnss.differentialReference",
+];
+
+/// A receiver with a fix sends these every second; together they fill the position and all nine.
+const WITH_FIX: [&str; 4] = [GGA, GNS, GSA, RMC];
+
+/// What a receiver sends without a fix: a GGA of quality 0, and the others void.
+fn no_fix() -> Vec<String> {
+    vec![
+        with_fields(GGA, &[5], "0"),
+        with_fields(GNS, &[5], "NN"),
+        with_fields(GSA, &[1], "1"),
+        with_fields(RMC, &[1], "V"),
+    ]
+}
+
+/// The connection that the value of a path comes from.
+fn connection(snapshot: &Snapshot, path: &str) -> Option<String> {
+    let source = snapshot.selected(&own(path))?;
+    source.as_str().split(':').nth(1).map(str::to_owned)
+}
+
+fn word(snapshot: &Snapshot, now: u64) -> Option<Value> {
+    let reading = snapshot.get(&own(METHOD), Monotonic::from_millis(now))?;
+    Some(reading.value)
+}
+
+/// `gps1` and `gps2`, both with a fix, at 0 s.
+fn two_receivers() -> Rig {
+    let mut rig = Rig::new(&["gps1", "gps2"]);
+    for body in WITH_FIX {
+        rig.receive("gps1", body);
+        rig.receive("gps2", body);
+    }
+    let snapshot = rig.tick_at(0);
+    for path in OF_THE_FIX.into_iter().chain([POSITION]) {
+        let from = connection(&snapshot, path);
+        assert_eq!(from.as_deref(), Some("gps1"), "{path}");
+    }
+    rig
+}
+
+// Criterion 1.
+#[test]
+fn following_1_all_come_from_the_first_receiver() {
+    two_receivers();
+}
+
+// Criteria 2 and 3.
+#[test]
+fn following_2_and_3_the_figures_move_and_return_with_the_position() {
+    let mut rig = two_receivers();
+    // gps1 has no fix from 1 s to 4 s and is good again from 5 s: the position returns at 10 s.
+    for millis in (100..=12_000).step_by(100) {
+        rig.clock.set(Monotonic::from_millis(millis));
+        if millis % 1000 == 0 {
+            for body in WITH_FIX {
+                rig.receive("gps2", body);
+            }
+            if (1000..5000).contains(&millis) {
+                for body in no_fix() {
+                    rig.receive("gps1", &body);
+                }
+            } else {
+                for body in WITH_FIX {
+                    rig.receive("gps1", body);
+                }
+            }
+        }
+        let snapshot = rig.tick_at(millis);
+        let expected = if (1000..10_000).contains(&millis) {
+            "gps2"
+        } else {
+            "gps1"
+        };
+        for path in OF_THE_FIX.into_iter().chain([POSITION]) {
+            let from = connection(&snapshot, path);
+            assert_eq!(from.as_deref(), Some(expected), "{path} at {millis} ms");
+        }
+        assert_eq!(
+            word(&snapshot, millis),
+            Some(Value::Code("GNSS Fix")),
+            "at {millis} ms"
+        );
+    }
+}
+
+// Criterion 4.
+#[test]
+fn following_4_a_figure_that_the_receiver_does_not_send_has_no_value() {
+    let mut rig = Rig::new(&["gps1", "gps2"]);
+    for body in no_fix() {
+        rig.receive("gps1", &body);
+    }
+    rig.receive("gps2", &with_fields(GGA, &[7], ""));
+    let snapshot = rig.tick_at(0);
+    assert_eq!(connection(&snapshot, POSITION).as_deref(), Some("gps2"));
+    assert_eq!(connection(&snapshot, SATELLITES).as_deref(), Some("gps2"));
+    assert_eq!(snapshot.get(&own(HDOP), Monotonic::ZERO), None);
+    let listed = snapshot.sources(&own(HDOP), Monotonic::ZERO);
+    let gga = listed
+        .iter()
+        .find(|s| s.source.as_str() == "nmea0183:gps1:GPGGA")
+        .expect("the reading of gps1");
+    assert!(gga.reading.is_some() && !gga.selected);
+}
+
+// Criterion 5.
+#[test]
+fn following_5_the_figures_of_a_silent_sentence_go_by_their_own_timeouts() {
+    let mut rig = Rig::new(&["gps1", "gps2"]);
+    for millis in (0..=12_000).step_by(100) {
+        rig.clock.set(Monotonic::from_millis(millis));
+        if millis % 1000 == 0 {
+            rig.receive("gps1", RMC);
+        }
+        if millis == 0 {
+            rig.receive("gps1", GGA);
+            rig.receive("gps1", GNS);
+        }
+        let snapshot = rig.tick_at(millis);
+        let selected = |path| {
+            let source = snapshot.selected(&own(path));
+            source.map(|source| source.as_str().to_owned())
+        };
+        let kind = if millis <= 5000 { "GPGGA" } else { "GPRMC" };
+        for path in [POSITION, METHOD] {
+            let expected = format!("nmea0183:gps1:{kind}");
+            assert_eq!(selected(path), Some(expected), "{path} at {millis} ms");
+        }
+        for path in [SATELLITES, HDOP, ALTITUDE, SEPARATION] {
+            let expected = (millis <= 10_000).then(|| "nmea0183:gps1:GPGGA".to_owned());
+            assert_eq!(selected(path), expected, "{path} at {millis} ms");
+        }
+    }
+}
+
+// Criterion 6.
+#[test]
+fn following_6_without_a_position_the_word_says_why() {
+    let mut rig = Rig::new(&["gps1", "gps2"]);
+    for body in no_fix() {
+        rig.receive("gps1", &body);
+        rig.receive("gps2", &body);
+    }
+    let snapshot = rig.tick_at(0);
+    assert_eq!(snapshot.get(&own(POSITION), Monotonic::ZERO), None);
+    assert_eq!(word(&snapshot, 0), Some(Value::Code("no GPS")));
+    assert_eq!(connection(&snapshot, METHOD).as_deref(), Some("gps1"));
+}
+
+// Criterion 13.
+#[test]
+fn every_gnss_path_follows() {
+    let of_the_table: BTreeSet<&str> = ROWS
+        .iter()
+        .map(|row| row.path)
+        .filter(|path| path.starts_with("navigation.gnss."))
+        .collect();
+    assert_eq!(of_the_table, BTreeSet::from(OF_THE_FIX));
+    assert_eq!(of_the_table, BTreeSet::from(FOLLOW_THE_POSITION));
+    // The store applies it to each: a value of gps1 is not used beside the position of gps2.
+    for path in FOLLOW_THE_POSITION {
+        let mut rig = Rig::new(&["gps1", "gps2"]);
+        rig.receive("gps2", GGA);
+        for row in ROWS.iter().filter(|row| row.path == path) {
+            let source = SourceId::new(&format!("nmea0183:gps1:GP{}", row.sentence));
+            let report = Report::good(Value::Number(1.0));
+            rig.store
+                .apply(Monotonic::ZERO, &own(path), &source, report);
+        }
+        let snapshot = rig.tick_at(0);
+        assert_eq!(connection(&snapshot, POSITION).as_deref(), Some("gps2"));
+        let from = connection(&snapshot, path);
+        assert_ne!(from.as_deref(), Some("gps1"), "{path}");
+    }
+}
+
+// Criterion 14: with no connections named there are no devices, so nothing can follow.
+#[test]
+fn without_origins_nothing_follows() {
+    let mut rig = Rig::new(&[]);
+    rig.receive("gps1", GGA);
+    rig.receive("gps1", RMC);
+    let snapshot = rig.tick_at(0);
+    for path in [POSITION, METHOD, INTEGRITY, SATELLITES] {
+        let from = connection(&snapshot, path);
+        assert_eq!(from.as_deref(), Some("gps1"), "{path}");
+    }
+}

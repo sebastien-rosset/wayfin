@@ -67,7 +67,7 @@ of preference between connections (SPEC-0031, Rules). Each place of a TCP server
 10. **Given** lines dropped because the engine was slow, **then** the count is readable for each connection.
 11. **Given** a stop, **then** every connection thread ends within 2 s.
 12. **Given** the binary with a `log:` connection, **then** it prints each path with its value, unit, source and age,
-    marks a stale value as stale, and exits after the log ends.
+    marks a stale value as stale and a fresh one that the store does not use as `not used` (SPEC-0063), and exits after the log ends.
 
 ## Design
 

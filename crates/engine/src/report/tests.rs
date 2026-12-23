@@ -127,8 +127,9 @@ fn a_position_is_in_degrees() {
     );
 }
 
+// SPEC-0063, criterion 12.
 #[test]
-fn a_fresh_value_of_a_source_that_is_not_selected_is_not_printed_as_live() {
+fn fresh_but_unselected_is_not_used() {
     let path = "navigation.speedOverGround";
     let settings = PathConfig::new(Duration::from_secs(5))
         .expect("a timeout")
@@ -142,7 +143,12 @@ fn a_fresh_value_of_a_source_that_is_not_selected_is_not_printed_as_live() {
     store.tick(ms(0));
     assert_eq!(
         text(&store, 0),
-        format!("{path} 1.5000 m/s from other age 0.0 s stale\n")
+        format!("{path} 1.5000 m/s from other age 0.0 s not used\n")
+    );
+    // Once it is old, that is what matters.
+    assert_eq!(
+        text(&store, 6000),
+        format!("{path} 1.5000 m/s from other age 6.0 s stale\n")
     );
 }
 

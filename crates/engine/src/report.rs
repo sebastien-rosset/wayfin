@@ -45,6 +45,8 @@ pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -
         let mark = match (source.health, reading.freshness) {
             (SourceHealth::NoValidData, _) => " no valid data",
             (_, Freshness::Fresh) if source.selected => "",
+            // Recent, but the store does not use it: it is not of the receiver of the position, say.
+            (_, Freshness::Fresh) => " not used",
             _ => " stale",
         };
         writeln!(

@@ -91,7 +91,8 @@ fn a_log_is_printed_with_path_value_unit_source_and_age_and_the_binary_exits() {
     for line in [position, speed] {
         assert!(line.contains("nmea0183:trip:GPRMC"), "{line}");
         assert!(line.contains("age"), "{line}");
-        assert!(!line.contains("stale"), "{line}");
+        // A live value has no mark after its age.
+        assert!(line.ends_with(" s"), "{line}");
     }
     let _ = std::fs::remove_file(log);
 }
@@ -108,7 +109,8 @@ fn a_value_that_went_stale_is_marked_stale() {
     assert!(position.contains("stale"), "{position}");
     let depth = last(&output, "environment.depth.belowTransducer");
     assert!(depth.contains("nmea0183:trip:SDDPT"), "{depth}");
-    assert!(!depth.contains("stale"), "{depth}");
+    // A live value has no mark after its age.
+    assert!(depth.ends_with(" s"), "{depth}");
     let _ = std::fs::remove_file(log);
 }
 
