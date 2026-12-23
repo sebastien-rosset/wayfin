@@ -163,6 +163,31 @@ fn a_connection_that_cannot_open_or_is_lost_is_reported_and_retried_alone() {
 }
 
 #[test]
+fn a_server_with_an_ipv6_entry_takes_peers_of_both_families() {
+    // Some containers have no IPv6; CI must, so that this is never skipped there.
+    if TcpListener::bind("[::1]:0").is_err() {
+        assert!(std::env::var_os("CI").is_none(), "CI has no IPv6");
+        return;
+    }
+    let port = free_tcp_port();
+    let argument = format!("phone=listen:{port}/::1,127.0.0.1");
+    let connections = engine::inputs::settings::parse(&[argument]).expect("settings");
+    let mut inputs = Inputs::start(&connections).expect("starts");
+    let mut peers: Vec<TcpStream> = ["::1", "127.0.0.1"]
+        .iter()
+        .map(|host| TcpStream::connect((*host, port)).expect("connect"))
+        .collect();
+    for peer in &mut peers {
+        peer.write_all(&line(RMC)).expect("write");
+    }
+    run_until(&mut inputs, Duration::from_secs(3), "two sources", |i| {
+        let mut got = sources(i, "navigation.position");
+        got.sort();
+        got == ["nmea0183:phone-1:GPRMC", "nmea0183:phone-2:GPRMC"]
+    });
+}
+
+#[test]
 fn two_devices_on_a_server_are_two_sources() {
     let port = free_tcp_port();
     let allow = parse_allowlist("127.0.0.1").expect("allowlist");
