@@ -5251,6 +5251,7 @@ fn rpm_example() {
     assert_close(data.pitch.expect("pitch"), 0.5, 1e-12, "pitch");
     let engine = rpm("ERRPM,E,2,1500.0,-100.0,A");
     assert_eq!(rpm_data(&engine).source, Some(RpmSource::Engine));
+    assert_eq!(engine.void_source, None);
     assert_close(
         rpm_data(&engine).pitch.expect("pitch"),
         -1.0,
@@ -5264,13 +5265,26 @@ fn rpm_void_and_rules() {
     assert!(matches!(rpm(RPM).status, Validity::Valid(_)), "guard");
     for status in ["V", "", "X", "a", "AA"] {
         // Nothing else is read: garbage in every other field is not an error.
+        // Only what it is about is kept, if it can be read.
         let garbage = [(0, "Z"), (1, "x"), (2, "-5"), (3, "999"), (4, status)];
-        for edits in [&garbage[..], &[(4, status)][..]] {
+        let half = [(1, "x"), (4, status)];
+        for (edits, void_source) in [
+            (&garbage[..], None),
+            (&half[..], None),
+            (&[(0, ""), (4, status)][..], None),
+            (&[(1, ""), (4, status)][..], None),
+            (&[(4, status)][..], Some((RpmSource::Shaft, 1))),
+            (
+                &[(0, "E"), (1, "2"), (4, status)][..],
+                Some((RpmSource::Engine, 2)),
+            ),
+        ] {
             assert_eq!(
                 parse_body(&body("ERRPM", &RPM_FIELDS, edits)),
                 Ok(Sentence::Rpm(Rpm {
                     talker: rpm(RPM).talker,
-                    status: Validity::Void
+                    status: Validity::Void,
+                    void_source,
                 })),
                 "status {status:?}"
             );
@@ -9245,4 +9259,32 @@ fn vhw_speed_cut_off_instead_of_rounded() {
         assert!(speed(knots, kmh).is_ok(), "{knots} {kmh}");
     }
     assert_eq!(speed("6.4", "12.2"), Err(ParseError::InconsistentSpeed));
+}
+
+// --- SPEC-0068, criterion 7: the age and the station of a GGA ------------------------------------------
+
+#[test]
+fn a_gga_has_a_differential_age_and_station_that_never_reject_it() {
+    let with = |age, station| {
+        let g = gga(&body("GPGGA", &GGA_FIELDS, &[(12, age), (13, station)]));
+        assert!(g.position.is_some());
+        (g.differential_age, g.differential_station)
+    };
+    assert_eq!(with("2.5", "0120"), (Some(2.5), Some(120)));
+    assert_eq!(with("0", "0"), (Some(0.0), Some(0)));
+    assert_eq!(with("", ""), (None, None));
+    assert_eq!(with("", "0000"), (None, Some(0)));
+    assert_eq!(with("2.5", "4095"), (Some(2.5), Some(4095)));
+    for age in ["x", "-1", "1e3", "NaN"] {
+        assert_eq!(with(age, "0120"), (None, Some(120)), "{age}");
+    }
+    for station in ["99999", "4096", "x", "-1", "+1"] {
+        assert_eq!(with("2.5", station), (Some(2.5), None), "{station}");
+    }
+    // Thirteen fields: the station is left out.
+    let short = gga(&GGA[..GGA.len() - 1]);
+    assert_eq!(
+        (short.differential_age, short.differential_station),
+        (None, None)
+    );
 }

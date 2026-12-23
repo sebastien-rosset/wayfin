@@ -37,6 +37,24 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("environment.depth.belowKeel", "m"),
         ("environment.depth.belowSurface", "m"),
         ("environment.depth.belowTransducer", "m"),
+        ("environment.current.drift", "m/s"),
+        ("environment.current.setMagnetic", "rad"),
+        ("environment.current.setTrue", "rad"),
+        ("environment.depth.surfaceToTransducer", "m"),
+        ("environment.depth.transducerToKeel", "m"),
+        ("environment.water.salinity", ""),
+        ("navigation.attitude.pitch", "rad"),
+        ("navigation.attitude.roll", "rad"),
+        ("propulsion.engine0.revolutions", "Hz"),
+        ("propulsion.engine1.revolutions", "Hz"),
+        ("propulsion.engine2.revolutions", "Hz"),
+        ("propulsion.engine3.revolutions", "Hz"),
+        ("propulsion.engine4.revolutions", "Hz"),
+        ("propulsion.shaft0.revolutions", "Hz"),
+        ("propulsion.shaft1.revolutions", "Hz"),
+        ("propulsion.shaft2.revolutions", "Hz"),
+        ("propulsion.shaft3.revolutions", "Hz"),
+        ("propulsion.shaft4.revolutions", "Hz"),
         ("environment.outside.dewPointTemperature", "K"),
         ("environment.outside.pressure", "Pa"),
         ("environment.outside.relativeHumidity", ""),
@@ -68,9 +86,10 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("navigation.trip.log", "m"),
         ("steering.rudderAngle", "rad"),
     ];
-    // Positions and codes (SPEC-0053) are not numbers; their own tests print them.
+    // Positions, times and codes (SPEC-0053) are not numbers; their own tests print them.
     let not_numbers = [
         "navigation.position",
+        "navigation.datetime",
         "navigation.gnss.methodQuality",
         "navigation.gnss.integrity",
     ];
@@ -258,5 +277,27 @@ fn every_kind_and_state_has_its_word() {
     ];
     for (state, name) in states {
         assert_eq!(beacon_name(state), name);
+    }
+}
+
+// SPEC-0068, criterion 8.
+#[test]
+fn a_time_is_printed_as_a_date_and_a_time() {
+    for (time, text_of_it) in [
+        (1_709_251_199_250, "2024-02-29T23:59:59.250Z"),
+        (1_709_251_200_000, "2024-03-01T00:00:00.000Z"),
+        (0, "1970-01-01T00:00:00.000Z"),
+        (-1, "1969-12-31T23:59:59.999Z"),
+        (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+        (4_102_444_799_999, "2099-12-31T23:59:59.999Z"),
+        (4_107_542_400_000, "2100-03-01T00:00:00.000Z"),
+    ] {
+        let mut store = Store::new(Config::new());
+        let key = Key::own("navigation.datetime").expect("path");
+        let value = Report::good(Value::Time(time));
+        store.apply(ms(0), &key, &SourceId::new("a"), value);
+        store.tick(ms(100));
+        let expected = format!("navigation.datetime {text_of_it} from a age 0.1 s\n");
+        assert_eq!(text(&store, 100), expected);
     }
 }

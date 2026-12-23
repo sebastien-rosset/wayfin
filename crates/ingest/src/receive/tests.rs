@@ -124,7 +124,7 @@ fn a_sentence_type_that_is_not_decoded_is_unsupported() {
 
 #[test]
 fn a_decoded_sentence_that_fills_no_path_gives_no_values() {
-    for body in ["GPZDA,123519.00,23,03,1994,00,00", "HEHDT,,T"] {
+    for body in ["GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9", "HEHDT,,T"] {
         assert_eq!(
             receive(sentence(body).as_bytes(), &origin()),
             Err(Rejection::NoValues),
