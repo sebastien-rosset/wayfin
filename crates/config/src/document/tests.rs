@@ -79,6 +79,43 @@ fn a_good_document_gives_its_values_and_defaults() {
 }
 
 #[test]
+fn every_kind_of_value_is_read_and_the_given_fields_are_said() {
+    const OTHER: DocumentType = DocumentType {
+        title: "other",
+        fields: &[
+            field("flag", Kind::Bool, false, None),
+            field(
+                "count",
+                Kind::Integer { min: 0, max: 9 },
+                false,
+                Some(Literal::Integer(1)),
+            ),
+            field(
+                "depth",
+                Kind::Number {
+                    unit: "m",
+                    min: 0.0,
+                    max: 9.0,
+                },
+                false,
+                None,
+            ),
+        ],
+        tables: &[],
+    };
+    let document = OTHER
+        .parse("schema = 1\nflag = true\ndepth = 2.5\n")
+        .expect("good");
+    assert_eq!(document.fields.yes("flag"), Some(true));
+    assert_eq!(document.fields.given(), ["flag", "depth"]);
+    let document = OTHER.parse("schema = 1\ncount = 4\n").expect("good");
+    assert_eq!(document.fields.integer("count"), Some(4));
+    assert_eq!(document.fields.yes("flag"), None);
+    let schema = OTHER.schema();
+    assert!(schema.contains("\"x-unit\": \"m\""), "{schema}");
+}
+
+#[test]
 fn each_problem_names_its_field_and_refuses_the_document() {
     let cases = [
         ("schema = 1\n", "kind"),

@@ -1478,3 +1478,40 @@ fn a_withdrawn_source_keeps_its_last_reading_and_is_not_selected() {
     store.apply(secs(3), &sog(), &gps, number(4.0));
     assert_eq!(store.ignored(), 0);
 }
+
+// A new configuration keeps who leads and who follows: they move in the same tick.
+#[test]
+fn a_follower_still_moves_with_its_leader_after_a_new_configuration() {
+    let mut store = Store::new(following_config());
+    store.reconfigure(following_config());
+    for name in ["gps1:a", "gps2:a"] {
+        store.apply(secs(1), &position(), &source(name), number(1.0));
+        store.apply(secs(1), &method(), &source(name), number(1.0));
+    }
+    // The follower is asked about first only if the leader is not known as one.
+    store.tick(secs(1));
+    store.apply(secs(2), &position(), &source("gps1:a"), LOST);
+    store.tick(secs(2));
+    let held = snapshot(&store);
+    assert_eq!(held.selected(&position()), Some(&source("gps2:a")));
+    assert_eq!(held.selected(&method()), Some(&source("gps2:a")));
+}
+
+#[test]
+fn a_new_configuration_brings_its_timeouts() {
+    let timed = |seconds| {
+        Config::new().with_path(
+            sog(),
+            PathConfig::new(Duration::from_secs(seconds)).expect("a timeout"),
+        )
+    };
+    let mut store = Store::new(timed(5));
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    store.reconfigure(timed(60));
+    store.tick(secs(30));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("A")));
+    store.reconfigure(timed(2));
+    store.tick(secs(31));
+    assert_eq!(snapshot(&store).selected(&sog()), None);
+}

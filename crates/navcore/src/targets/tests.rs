@@ -982,3 +982,37 @@ fn a_transponder_does_not_change_the_set_own_mmsi() {
     store.set_own_mmsi(Some(SHIP));
     assert_eq!(marked(&mut store, 3), [SHIP]);
 }
+
+// --- SPEC-0077: connections that go, and a new order of preference ----------------------------------
+
+#[test]
+fn a_withdrawn_receiver_lets_any_other_move_its_ships_and_others_keep_their_place() {
+    let mut store = store();
+    store.apply_own_mmsi(secs(1), &first(), SHIP);
+    store.apply_target(secs(1), SHIP, &first(), moves(motion(1.0)));
+    let snapshot = at(&mut store, 1);
+    assert!(snapshot.target(SHIP).expect("the ship").is_own());
+    // Another connection goes: the first keeps its ships.
+    store.withdraw(&["nmea0183:other:".to_owned()]);
+    store.apply_target(secs(2), SHIP, &second(), moves(motion(2.0)));
+    assert_eq!(position(&at(&mut store, 2), 2), Some(place(1.0)));
+    store.withdraw(&["nmea0183:own:".to_owned()]);
+    let snapshot = at(&mut store, 3);
+    assert!(!snapshot.target(SHIP).expect("the ship").is_own());
+    store.apply_target(secs(4), SHIP, &second(), moves(motion(3.0)));
+    assert_eq!(position(&at(&mut store, 4), 4), Some(place(3.0)));
+}
+
+#[test]
+fn a_new_order_of_the_receivers_is_the_one_that_counts() {
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), moves(motion(1.0)));
+    store.reconfigure(
+        Config::new().with_devices(vec!["nmea0183:feed:".into(), "nmea0183:own:".into()]),
+    );
+    store.apply_target(secs(2), SHIP, &second(), moves(motion(2.0)));
+    assert_eq!(position(&at(&mut store, 2), 2), Some(place(2.0)));
+    // And the one that is now second no longer moves it.
+    store.apply_target(secs(3), SHIP, &first(), moves(motion(3.0)));
+    assert_eq!(position(&at(&mut store, 3), 3), Some(place(2.0)));
+}
