@@ -60,7 +60,9 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 5. **Given** the relative humidity, **then** it is a percentage from 0 to 100, returned as a ratio
    from 0 to 1 (`OutOfRange(Humidity)` outside, `InvalidNumber(Humidity)` for a non-number); empty is
    absent. **Given** the absolute humidity (field 10), **then** it follows the same rule as the
-   relative one, 0 to 100, and is returned as a ratio from 0 to 1 (Decisions).
+   relative one, 0 to 100, and is returned as a ratio from 0 to 1 (Decisions). Outside that range
+   the sentence is rejected, as for every other field of it: a percentage above 100 or below 0 says
+   the sentence is corrupt or means something else by the field.
 6. **Given** the wind direction and speed, **then** they follow MWD (SPEC-0009 criteria 6, 7 and 12):
    the directions are 0 to 360 (360 is 0), the speed in knots and in metres per second must agree,
    the first one present is used.
@@ -159,6 +161,8 @@ documents; the standards were not consulted. Nothing was copied from any project
   `I`, `B`, `C`, `C`, `C`, `T`, `M`, `N`, `M`, the pressure in two units, humidity in percent, wind in
   two units); the page says MDA is obsolete as of 2009 and lists MTA and VWT only among the obsolete
   sentences, without a layout. MTW's layout (SPEC-0009) is the model for MTA.
+- "Absolute humidity, percent" (#116): Airmar's PB200 weather station manual
+  (manualsdir.com/manuals/793852/airmar-pb200.html?page=95), gpsd, go-nmea (`mda.go`) and pynmea2.
 - Garmin owner's manuals (NMEA 0183 information pages): MDA is received by chartplotters, which is
   why it is still in the field.
 - **Resting on one source, not confirmed in a second:**

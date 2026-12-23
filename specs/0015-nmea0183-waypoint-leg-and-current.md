@@ -19,8 +19,6 @@ boat on a 4.00 network sends BWW where an older one sends BOD (SPEC-0013).
 
 WDC (distance to a waypoint, great circle), WDR (the same, rhumb line) and WFM (route following)
 were added for #133. gpsd lists them without a layout; the layouts are those of nmea_plus.
-following mode) as obsolete, and gives no field layout for any of them; I found no second public
-source. They stay `Unsupported` until a layout is sourced.
 
 ## Scope
 
@@ -49,11 +47,10 @@ table test (15), the unit-letter rule (18). A criterion below is only about what
 4. **Given** `GPWDC,1.2,N,MARK2` or the same as WDR, **then** the distance is 2222.4 m and the waypoint
    `MARK2`. There are three fields; a unit other than `N` is `InvalidUnit(Distance)`, and a negative
    distance is out of range. **Given** `GPWFM,A`, **then** route following is on; `V` is off, empty is
-   absent, anything else is `InvalidIndicator(RouteFollowing)`. WFM has one field. As for any
-   sentence the table does not know.
-5. **Given** any of the three sentences with every field empty, **then** it decodes with every value
+   absent, anything else is `InvalidIndicator(RouteFollowing)`. WFM has one field.
+5. **Given** any of BWW, WNC or VDR with every field empty, **then** it decodes with every value
    absent.
-6. **Given** the fuzz target and the never-panics tests, **then** they cover the three addresses.
+6. **Given** the fuzz target and the never-panics tests, **then** they cover the six addresses.
 
 ## Decisions
 
