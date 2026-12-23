@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::n2k::candump::{self, CandumpLine, parse_candump};
 use crate::n2k::gateway::{
     IkonvertLine, parse_actisense_ascii, parse_ikonvert, parse_yacht_devices_raw,
 };
@@ -17,6 +18,9 @@ const MAX_STEP: Duration = Duration::from_secs(60);
 /// After how long a gateway's time of day, and an iKonvert's timer, start again at zero.
 const DAY: Duration = Duration::from_secs(86_400);
 const TIMER_PERIOD: Duration = Duration::from_secs(100_000);
+/// A `candump` time does not wrap, but the clock that wrote it may be set, so it is placed by the same
+/// rule as a gateway's (SPEC-0087, Decision 4). Longer than any time that is read.
+const NEVER_WRAPS: Duration = Duration::from_secs(1 << 40);
 
 /// What the times of the lines are being measured from.
 #[derive(Debug, Clone, Copy)]
@@ -215,13 +219,22 @@ fn line_time(line: &[u8]) -> Option<LineTime> {
     if let Ok(message) = parse_actisense_ascii(text) {
         return message.time.map(of_day);
     }
-    match parse_ikonvert(text) {
-        Ok(IkonvertLine::Message(message)) => message.time.map(|time| LineTime::Cycle {
+    if let Ok(IkonvertLine::Message(message)) = parse_ikonvert(text) {
+        return message.time.map(|time| LineTime::Cycle {
             time,
             period: TIMER_PERIOD,
-        }),
-        _ => None,
+        });
     }
+    let time = match parse_candump(text) {
+        Ok(CandumpLine::Frame(line)) => line.time,
+        // A frame of another protocol on the same bus was still recorded then.
+        Ok(CandumpLine::Other) => candump::line_time(text),
+        Err(_) => None,
+    };
+    time.map(|time| LineTime::Cycle {
+        time,
+        period: NEVER_WRAPS,
+    })
 }
 
 /// The `c` time of the tag block at the start of a line, if there is a good one.

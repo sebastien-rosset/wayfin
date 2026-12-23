@@ -2,12 +2,13 @@
 
 use std::time::Duration;
 
-use super::Message;
+use super::candump::{CandumpLine, parse_candump};
 use super::fast::{Counters, FastPacketAssembler, Limits, Reassembled};
 use super::gateway::{
     Direction, IkonvertLine, LineError, parse_actisense_ascii, parse_ikonvert,
     parse_yacht_devices_raw,
 };
+use super::{Frame, Message};
 
 /// Which gateway's lines a connection carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub enum GatewayFormat {
     ActisenseAscii,
     /// Digital Yacht iKonvert: one message per `!PDGY` sentence.
     Ikonvert,
+    /// A `candump` recording: one CAN frame per line (SPEC-0087).
+    Candump,
 }
 
 /// What the reader did with the lines it was given.
@@ -27,9 +30,9 @@ pub struct StreamCounters {
     pub lines: u64,
     /// Messages returned.
     pub messages: u64,
-    /// iKonvert status lines.
+    /// iKonvert status lines, and `candump` lines that are no NMEA 2000 frame.
     pub status: u64,
-    /// Yacht Devices frames the gateway transmitted.
+    /// Frames marked as transmitted.
     pub transmitted: u64,
     /// Lines that were not UTF-8.
     pub not_text: u64,
@@ -68,6 +71,7 @@ impl GatewayReader {
         };
         let message = match self.format {
             GatewayFormat::YachtDevicesRaw => self.raw_frame(at, text),
+            GatewayFormat::Candump => self.candump_frame(at, text),
             GatewayFormat::ActisenseAscii => {
                 let parsed = parse_actisense_ascii(text);
                 self.message(parsed)
@@ -99,13 +103,39 @@ impl GatewayReader {
                 return None;
             }
         };
-        if line.direction == Direction::Transmitted {
+        self.frame(at, line.direction, Some(line.time), line.frame)
+    }
+
+    /// A `candump` line, read the same way (SPEC-0087, criterion 6).
+    fn candump_frame(&mut self, at: Duration, text: &str) -> Option<Message> {
+        match parse_candump(text) {
+            Ok(CandumpLine::Frame(line)) => self.frame(at, line.direction, line.time, line.frame),
+            Ok(CandumpLine::Other) => {
+                self.counters.status += 1;
+                None
+            }
+            Err(error) => {
+                self.refused(error);
+                None
+            }
+        }
+    }
+
+    /// One frame of a line that had this time.
+    fn frame(
+        &mut self,
+        at: Duration,
+        direction: Direction,
+        time: Option<Duration>,
+        frame: Frame,
+    ) -> Option<Message> {
+        if direction == Direction::Transmitted {
             self.counters.transmitted += 1;
             return None;
         }
-        match self.assembler.push(at, line.frame) {
+        match self.assembler.push(at, frame) {
             Reassembled::Message(mut message) => {
-                message.time = Some(line.time);
+                message.time = time;
                 Some(message)
             }
             Reassembled::Pending | Reassembled::Rejected(_) => None,
