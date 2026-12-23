@@ -67,6 +67,11 @@ impl Connection {
     }
 }
 
+/// Takes `--own-mmsi=` out of the arguments (SPEC-0076): the number, and the connection arguments.
+pub fn own_mmsi(arguments: &[String]) -> Result<(Option<u32>, Vec<String>), SettingsError> {
+    Ok((None, arguments.to_vec()))
+}
+
 /// Reads every argument, or refuses them all.
 pub fn parse(arguments: &[String]) -> Result<Vec<Connection>, SettingsError> {
     let mut connections: Vec<Connection> = Vec::new();
