@@ -1,4 +1,4 @@
-//! Typed values of station reports: tide, current, salinity, weather and moored buoy (SPEC-0061).
+//! Typed values of station reports: tide, current, salinity, weather and moored buoy (SPEC-0062).
 //!
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
