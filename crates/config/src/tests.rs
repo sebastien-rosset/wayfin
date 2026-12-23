@@ -216,3 +216,23 @@ proptest! {
         let _ = registry().resolve([], [(key, text)]);
     }
 }
+
+/// The text of a file: its values, what is not a single value, and text that is not TOML.
+#[test]
+fn file_text() {
+    let found = parse_section(
+        "a",
+        "schema = 1\nflag = true\ncount = 4\ndepth = 1.5\nword = \"x\"\nlist = [1]\n",
+    )
+    .unwrap();
+    let expected = [
+        ("a.count", Value::Integer(4)),
+        ("a.depth", Value::Number(1.5)),
+        ("a.flag", Value::Bool(true)),
+        ("a.word", Value::Text("x".to_owned())),
+    ];
+    let expected: Vec<_> = expected.map(|(k, v)| (k.to_owned(), v)).into();
+    assert_eq!(found.values, expected);
+    assert_eq!(found.problems, ["a.list: not a single value"]);
+    assert!(parse_section("a", "count = ").is_err());
+}

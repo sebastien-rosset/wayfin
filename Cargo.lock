@@ -164,6 +164,7 @@ name = "config"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "toml",
 ]
 
 [[package]]
@@ -256,7 +257,6 @@ dependencies = [
  "navcore",
  "proptest",
  "route",
- "toml",
  "transport",
 ]
 

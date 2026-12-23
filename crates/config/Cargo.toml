@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+toml.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

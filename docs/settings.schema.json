@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "vessel.mmsi": {"type": "string", "pattern": "^(?!000000000)(?!97[024])[0-9]{9}$", "description": "The MMSI of the own vessel. Without it, what the transponder says is used.", "x-applies": "at-once"}
+  }
+}
