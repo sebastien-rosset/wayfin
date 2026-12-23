@@ -596,7 +596,7 @@ fn the_quality_follows_the_position_to_the_same_address() {
     // 129025 gives a position and no quality; a 129029 without one gives the quality.
     let mut fast = Payload::new(129025);
     fast.set("latitude", 45.0).set("longitude", -90.0);
-    let mut quality = |address: u8, method: u64| {
+    let quality = |address: u8, method: u64| {
         let mut p = Payload::new(129029);
         p.raw("method", method);
         let mut message = p.message();
