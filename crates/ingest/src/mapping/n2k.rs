@@ -209,15 +209,61 @@ impl Mapper {
             .map_or(Device::Address(address), |&name| Device::Name(name))
     }
 
-    /// Takes note of an address claim (SPEC-0081). Any other message changes nothing.
-    pub fn claim(&mut self, message: &Message) {
+    /// Takes note of an address claim (SPEC-0081). Any other message changes nothing. Gives how the
+    /// names of the sources start that are no longer anybody's: their values are to be taken out.
+    #[must_use]
+    pub fn claim(&mut self, message: &Message) -> Vec<String> {
         if message.pgn != ADDRESS_CLAIM {
-            return;
+            return Vec::new();
         }
         let address = message.source;
+        let before = self.device(address);
+        let held = self.names.clone();
+        self.hear(address, &message.data);
+        let after = self.device(address);
+        let mut gone = Vec::new();
+        if before != after {
+            self.hand_over(before, after);
+            gone.push(before);
+        }
+        // A claim from no address also takes the name from where it was.
+        if address >= NO_ADDRESS {
+            for (&other, &name) in &held {
+                if self.names.get(&other) != Some(&name) {
+                    self.hand_over(Device::Name(name), Device::Address(other));
+                    gone.push(Device::Name(name));
+                }
+            }
+        }
+        // A name that only moved to another address keeps its sources.
+        gone.retain(|device| match device {
+            Device::Name(name) => !self.names.values().any(|held| held == name),
+            Device::Address(_) => true,
+        });
+        let prefix = source_prefix(&self.origin);
+        gone.iter()
+            .flat_map(|device| [format!("{prefix}{device}:"), format!("{prefix}{device}.")])
+            .collect()
+    }
+
+    /// What was said at an address stays said, of whoever is there now. An address's word goes to
+    /// the name that claims it; a name keeps its own and leaves a copy behind.
+    fn hand_over(&mut self, before: Device, after: Device) {
+        let said = match before {
+            Device::Address(_) => self.not_live.remove(&before),
+            Device::Name(_) => self.not_live.get(&before).copied(),
+        };
+        if let Some(said) = said {
+            let kept = self.not_live.entry(after).or_insert(said);
+            *kept = (*kept).max(said);
+        }
+    }
+
+    /// Who is at `address` after it sent this claim.
+    fn hear(&mut self, address: u8, payload: &[u8]) {
         // Whoever was at the address is not there any more.
         self.names.remove(&address);
-        let Some(Typed::AddressClaim(claim)) = typed(message.pgn, &message.data) else {
+        let Some(Typed::AddressClaim(claim)) = typed(ADDRESS_CLAIM, payload) else {
             return;
         };
         // All ones is the bus's "no value", which the decoder gives as sent.
@@ -230,11 +276,6 @@ impl Mapper {
         }
         self.seen.insert(name);
         self.names.insert(address, name);
-        // What was said at this address before its claim was heard is this device's.
-        if let Some(said) = self.not_live.remove(&Device::Address(address)) {
-            let kept = self.not_live.entry(Device::Name(name)).or_insert(said);
-            *kept = (*kept).max(said);
-        }
     }
 
     /// What the store is told for one message received at `at`: one entry for each row of its PGN whose

@@ -23,6 +23,11 @@ not measuring, stays with that device.
   A claim with an unknown NAME takes away the name of its address.
 - What a device said about its fix (SPEC-0064, "not live") follows it to its new address. What was said at an
   address before its claim was heard belongs to the device that claims it.
+- When a claim changes who is at an address, what was sent under the old naming is taken out, as for a
+  connection that is removed (SPEC-0077): not shown as live, until it is heard again. A device that only
+  moved keeps its sources.
+- What was said about a fix at an address also holds for whoever is at it after the claim, so that a claim
+  cannot make an estimated position live.
 - A connection keeps at most 512 names. A further one is not used, and its device is named by its address.
 
 ## Acceptance criteria
@@ -36,6 +41,10 @@ not measuring, stays with that device.
 6. AIS messages are attributed in the same way.
 7. **Given** a gateway line with a claim, **then** it gives the store nothing and is not counted as unsupported.
 8. No sequence of claims and messages panics; the names kept are bounded.
+9. **Given** values in the store from an address, **when** its claim renames it, **then** they are no longer
+   selected at the next tick.
+10. **Given** a fix said to be not live, **then** no claim that takes the name from the address (a short or
+    unknown one, 254, another device) makes the 129025 or 129026 of that address live within the 10 s.
 
 ## Decisions
 
@@ -45,10 +54,17 @@ Ordered by cost of changing later. Merging accepts them as written.
    connection opened keeps its address as its name until it claims again. Alternative: send the request, which
    transmits on the bus (ADR-0013 output rules, #150). Cost if wrong: after a restart of the app, names are
    addresses until the next claim.
-2. **The first claim changes a source's name** from the address to the NAME. The store sees a new source, and the
-   old one goes stale after its timeout. Alternative: hold values back until the claim, which may never come.
-3. **At most 512 names per connection**: a bus holds 252 addresses, so this is two whole buses. It stops a faulty
-   sender from filling the store with sources (#139).
+2. **The first claim changes a source's name** from the address to the NAME, and takes the old source out at
+   once, so the value is absent until the device's next message (100 ms for a rapid position). Alternative:
+   let the old source time out, which shows its last value as live for seconds, also when the device has since
+   said it is estimating. Recommendation: take it out. Cost if wrong: a gap of one update after the claim.
+3. **At most 512 names per connection**: a bus holds 252 addresses, so this is two whole buses. It stops a
+   faulty sender from filling the store with sources (#139). Alternative: forget the names not heard for
+   longest, which is more state for a case no boat has. Cost if wrong: after 512 different devices on one
+   connection, a new one is named by its address until the connection is opened again.
+4. **A newcomer at an address inherits "not live" for up to 10 s**, or until its own live 129029. Alternative:
+   believe the newcomer at once; a competing claim would then make an estimated position live. Cost if wrong: a
+   position of a new device is missing for one GNSS message.
 
 ## Design
 
@@ -68,5 +84,5 @@ None of `goals/budgets.toml` changes.
 
 ## Out of scope
 
-- Keeping names across restarts, and asking devices for their claims: #150 is where the engine first transmits.
-- Showing a device's product name instead of its NAME: no screen lists sources yet.
+- Asking devices for their claims, and keeping names across restarts: #294.
+- Showing a device's product name instead of its NAME: #295.
