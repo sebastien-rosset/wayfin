@@ -9,7 +9,7 @@ them: the start of each file in every test run, every line in the nightly workfl
 | `go-nmea-client/` | `go-nmea-client-n2k-recordings` | Actisense and SocketCAN captures | https://github.com/aldas/go-nmea-client, `75bc78b9f6f8` | Apache-2.0 (`LICENSE`) |
 | `open-ships-n2k/` | `open-ships-n2k-recordings` | a `candump` log and H5000 messages | https://github.com/open-ships/n2k, `954c662cbda5` | MIT (`LICENSE`) |
 | `signalk-server/` | `signalk-n2k-recordings` | `aava-n2k.data`, ten minutes under way | https://github.com/SignalK/signalk-server, `57e9dc5058a5` | Apache-2.0 (`LICENSE`) |
-| `openskipper/` | `openskipper-n2k-recordings` | two long recordings and a weather station | https://github.com/OpenSkipper/SampleLogs, `60a7eb103d10` | CC BY-SA 3.0 with two added conditions (`LICENSE`) |
+| `openskipper/` | `openskipper-n2k-recordings` | a long recording, a Yacht Devices RAW sample and a weather station | https://github.com/OpenSkipper/SampleLogs, `60a7eb103d10` | CC BY-SA 3.0 with two added conditions (`LICENSE`) |
 
 **OpenSkipper.** The files are under Creative Commons Attribution-ShareAlike 3.0, not the repository's
 licence. Its `LICENSE` asks that derived works are published under the same terms, and that software

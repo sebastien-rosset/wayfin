@@ -223,9 +223,10 @@
       "include": [
         "LICENSE",
         "*NMEA2000*.log",
+        "*NMEA 2000*.log",
         "*.LOG"
       ],
-      "tree_sha256": "850914efba8d6caab152fdddd794c82b5a25daa30ff13702ee3b85e8fb572f76"
+      "tree_sha256": "36a8eadf3720ac0a689d7261735295bc2df0cc4233a106d99fbdf603c00c3dbe"
     }
   ]
 }
