@@ -754,3 +754,11 @@ fn a_candump_line_without_a_time_follows_by_the_default_gap() {
     assert_eq!(offsets, [ms(0), ms(100), ms(200)]);
     assert_eq!(stats.timed, 0);
 }
+
+#[test]
+fn a_candump_frame_of_another_protocol_is_placed_by_its_time_too() {
+    let mut lines = vec![candump("100.000000")];
+    lines.extend(["100.010000", "100.020000"].map(|time| format!("({time}) can0 6C0#C1187800")));
+    lines.push(candump("100.030000"));
+    assert_eq!(placed(&lines).0, [ms(0), ms(10), ms(20), ms(30)]);
+}

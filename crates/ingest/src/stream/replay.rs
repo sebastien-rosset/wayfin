@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::n2k::candump::{CandumpLine, parse_candump};
+use crate::n2k::candump::{self, CandumpLine, parse_candump};
 use crate::n2k::gateway::{
     IkonvertLine, parse_actisense_ascii, parse_ikonvert, parse_yacht_devices_raw,
 };
@@ -225,13 +225,16 @@ fn line_time(line: &[u8]) -> Option<LineTime> {
             period: TIMER_PERIOD,
         });
     }
-    match parse_candump(text) {
-        Ok(CandumpLine::Frame(line)) => line.time.map(|time| LineTime::Cycle {
-            time,
-            period: NEVER_WRAPS,
-        }),
-        _ => None,
-    }
+    let time = match parse_candump(text) {
+        Ok(CandumpLine::Frame(line)) => line.time,
+        // A frame of another protocol on the same bus was still recorded then.
+        Ok(CandumpLine::Other) => candump::line_time(text),
+        Err(_) => None,
+    };
+    time.map(|time| LineTime::Cycle {
+        time,
+        period: NEVER_WRAPS,
+    })
 }
 
 /// The `c` time of the tag block at the start of a line, if there is a good one.
