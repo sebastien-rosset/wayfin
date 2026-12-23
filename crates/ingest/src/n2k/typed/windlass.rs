@@ -4,6 +4,10 @@
 //! never off and never zero. 128776 says what a windlass is told to do: it is read, never sent.
 
 use super::Decoded;
+use super::gnss::{byte, lookup};
+use super::number;
+use super::steering::yes_no;
+use super::{Value, code};
 
 /// Which way the windlass is told to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,45 +320,58 @@ pub struct WindlassMonitoringStatus {
     pub motor_time: Option<f64>,
 }
 
-pub(super) fn windlass_control(_d: &Decoded<'_>) -> WindlassControl {
+/// The bit field as sent; absent when its bits are not all in the message.
+fn events(d: &Decoded<'_>, id: &str) -> Option<u8> {
+    code(d, id).and_then(|bits| u8::try_from(bits).ok())
+}
+
+/// The one byte of a binary field. 255 is "not available" on the bus, so it is absent (SPEC-0059 Decision 1).
+fn first_byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
+    match d.fields.iter().find(|f| f.info.id == id).map(|f| &f.value) {
+        Some(Value::Bytes(bytes)) => bytes.first().copied().filter(|b| *b != u8::MAX),
+        _ => None,
+    }
+}
+
+pub(super) fn windlass_control(d: &Decoded<'_>) -> WindlassControl {
     WindlassControl {
-        sequence_id: None,
-        windlass_id: None,
-        direction: None,
-        anchor_docking_control: None,
-        speed_type: None,
-        speed_control: None,
-        power_enabled: None,
-        mechanical_lock: None,
-        deck_wash: None,
-        anchor_light: None,
-        command_timeout: None,
-        events: None,
+        sequence_id: byte(d, "sid"),
+        windlass_id: byte(d, "windlassId"),
+        direction: lookup(d, "windlassDirectionControl", WindlassDirection::from_code),
+        anchor_docking_control: yes_no(d, "anchorDockingControl"),
+        speed_type: lookup(d, "speedControlType", SpeedType::from_code),
+        speed_control: first_byte(d, "speedControl"),
+        power_enabled: yes_no(d, "powerEnable"),
+        mechanical_lock: yes_no(d, "mechanicalLock"),
+        deck_wash: yes_no(d, "deckAndAnchorWash"),
+        anchor_light: yes_no(d, "anchorLight"),
+        command_timeout: number(d, "commandTimeout"),
+        events: events(d, "windlassControlEvents").map(WindlassControlEvents),
     }
 }
 
-pub(super) fn windlass_operating(_d: &Decoded<'_>) -> WindlassOperatingStatus {
+pub(super) fn windlass_operating(d: &Decoded<'_>) -> WindlassOperatingStatus {
     WindlassOperatingStatus {
-        sequence_id: None,
-        windlass_id: None,
-        direction: None,
-        motion: None,
-        rode_type: None,
-        rode_length: None,
-        line_speed: None,
-        docking: None,
-        events: None,
+        sequence_id: byte(d, "sid"),
+        windlass_id: byte(d, "windlassId"),
+        direction: lookup(d, "windlassDirectionControl", WindlassDirection::from_code),
+        motion: lookup(d, "windlassMotionStatus", WindlassMotion::from_code),
+        rode_type: lookup(d, "rodeTypeStatus", RodeType::from_code),
+        rode_length: number(d, "rodeCounterValue"),
+        line_speed: number(d, "windlassLineSpeed"),
+        docking: lookup(d, "anchorDockingStatus", DockingStatus::from_code),
+        events: events(d, "windlassOperatingEvents").map(WindlassOperatingEvents),
     }
 }
 
-pub(super) fn windlass_monitoring(_d: &Decoded<'_>) -> WindlassMonitoringStatus {
+pub(super) fn windlass_monitoring(d: &Decoded<'_>) -> WindlassMonitoringStatus {
     WindlassMonitoringStatus {
-        sequence_id: None,
-        windlass_id: None,
-        events: None,
-        controller_voltage: None,
-        motor_current: None,
-        motor_time: None,
+        sequence_id: byte(d, "sid"),
+        windlass_id: byte(d, "windlassId"),
+        events: events(d, "windlassMonitoringEvents").map(WindlassMonitoringEvents),
+        controller_voltage: number(d, "controllerVoltage"),
+        motor_current: number(d, "motorCurrent"),
+        motor_time: number(d, "totalMotorTime"),
     }
 }
 
