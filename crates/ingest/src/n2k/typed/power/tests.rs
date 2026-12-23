@@ -87,7 +87,7 @@ fn each_pgn_gives_its_own_variant() {
     assert!(matches!(typed(DC, &[0; 11]), Some(Typed::DcStatus(_))));
     assert!(matches!(typed(BATTERY, &[0; 8]), Some(Typed::Battery(_))));
     // The neighbours are not in the table.
-    for pgn in [127487, 127490, 127494, 127500, 127501, 127502] {
+    for pgn in [127487, 127490, 127494, 127495, 127496, 127497] {
         assert_eq!(typed(pgn, &[0; 11]), None, "{pgn}");
     }
 }
