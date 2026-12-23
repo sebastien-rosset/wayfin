@@ -549,6 +549,36 @@ fn a_late_message_is_ignored_and_counted() {
 }
 
 #[test]
+fn the_last_message_of_one_moment_counts() {
+    let mut store = store();
+    tell(&mut store, 1000, PLOTTER, "RMB", rmb("ONE"));
+    tell(&mut store, 1000, PLOTTER, "RMB", rmb("TWO"));
+    assert_eq!(store.ignored(), 0);
+    let course = course(&mut store, 1000).expect("a course");
+    assert_eq!(name(&course), Some("TWO"));
+}
+
+// Criterion 12.
+#[test]
+fn the_courses_of_one_connection_are_forgotten_and_no_other() {
+    let mut store =
+        Store::new(Config::new().with_devices(vec!["one:".into(), "two:".into(), "three:".into()]));
+    for sender in ["one:GP", "two:GP", "two:II", "three:GP"] {
+        tell(&mut store, 0, sender, "RMB", rmb("X"));
+    }
+    let senders = |store: &mut Store, millis| -> Vec<String> {
+        let courses = at(store, millis).received_courses(ms(millis));
+        let senders = courses.iter().map(|course| course.sender.as_str().into());
+        senders.collect()
+    };
+    assert_eq!(senders(&mut store, 0).len(), 4);
+    store.forget_courses(1);
+    assert_eq!(senders(&mut store, 100), ["one:GP", "three:GP"]);
+    store.forget_courses(1);
+    assert!(!store.tick(ms(200)), "nothing changed");
+}
+
+#[test]
 fn nothing_new_publishes_nothing() {
     let mut store = store();
     assert!(!store.tick(ms(0)));
