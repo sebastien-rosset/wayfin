@@ -1,0 +1,23 @@
+[package]
+name = "engine-fuzz"
+description = "Fuzz target for connection documents (SPEC-0077). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+engine = { path = ".." }
+
+[[bin]]
+name = "connection_file"
+path = "fuzz_targets/connection_file.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

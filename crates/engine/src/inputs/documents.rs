@@ -1,0 +1,517 @@
+//! Connection documents (SPEC-0077): one file for each connection in the data directory, what they
+//! read to, and which of them are in force as the files change. Only [`read_directory`] does I/O.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{self, ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use config::document::{Document, DocumentType, Field, TableField};
+use config::{Kind as Holds, Literal};
+use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
+use ingest::n2k::stream::GatewayFormat;
+use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
+
+/// The folder of the documents in the data directory.
+pub const DIRECTORY: &str = "connections";
+
+/// The most documents.
+pub const MAX_DOCUMENTS: usize = 64;
+
+/// The largest document, in bytes.
+const MAX_BYTES: u64 = 64 * 1024;
+
+/// The longest id of a connection.
+const MAX_ID: usize = 32;
+
+/// How the speed of a serial port is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Baud {
+    /// This speed.
+    Fixed(u32),
+    /// Detected.
+    Auto,
+}
+
+/// Where a connection's bytes come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// A TCP server to connect to, `host:port`.
+    Tcp(String),
+    /// A UDP address to listen on, `address:port`.
+    Udp(String),
+    /// A serial port.
+    Serial(String, Baud),
+    /// A log file to replay.
+    Log(PathBuf),
+    /// A TCP server of its own: its port and who may connect.
+    Listen(u16, Allowlist),
+}
+
+/// One connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connection {
+    /// The name of its file, which its sources are called by.
+    pub id: String,
+    /// What the crew calls it.
+    pub label: String,
+    /// Lower is preferred.
+    pub priority: u16,
+    /// Whether it is to be opened.
+    pub enabled: bool,
+    /// Its kind and address.
+    pub kind: Kind,
+    /// The gateway whose NMEA 2000 lines it carries; `None` for NMEA 0183.
+    pub format: Option<GatewayFormat>,
+    /// How late its data is known to be (SPEC-0074); zero for most.
+    pub late: Duration,
+    /// What the user says its transducers measure (SPEC-0075).
+    pub transducers: Vec<Assignment>,
+}
+
+impl Connection {
+    /// The names this connection's sources take: its id, or one for each place of a server.
+    pub fn names(&self) -> Vec<String> {
+        match self.kind {
+            Kind::Listen(..) => (1..=DEFAULT_LIMIT)
+                .map(|place| format!("{}-{place}", self.id))
+                .collect(),
+            _ => vec![self.id.clone()],
+        }
+    }
+}
+
+// --- The fields ---------------------------------------------------------------------------------
+
+fn label(text: &str) -> bool {
+    (1..=64).contains(&text.chars().count())
+}
+
+fn host(text: &str) -> bool {
+    !text.is_empty() && !text.contains(char::is_whitespace)
+}
+
+fn filled(text: &str) -> bool {
+    !text.is_empty()
+}
+
+fn any(_: &str) -> bool {
+    true
+}
+
+fn letter(text: &str) -> bool {
+    text.chars().count() == 1
+}
+
+fn address(text: &str) -> bool {
+    !text.contains(',') && parse_allowlist(text).is_ok_and(|list| !list.is_empty())
+}
+
+/// A field that need not be there and has no default.
+const fn field(name: &'static str, kind: Holds, description: &'static str) -> Field {
+    Field {
+        name,
+        kind,
+        required: false,
+        default: None,
+        description,
+    }
+}
+
+const fn required(name: &'static str, kind: Holds, description: &'static str) -> Field {
+    Field {
+        required: true,
+        ..field(name, kind, description)
+    }
+}
+
+const fn or(default: Literal, field: Field) -> Field {
+    Field {
+        default: Some(default),
+        ..field
+    }
+}
+
+const fn text(pattern: &'static str, check: fn(&str) -> bool) -> Holds {
+    Holds::Text { pattern, check }
+}
+
+/// What a connection document is made of.
+pub const DOCUMENT: DocumentType = DocumentType {
+    title: "connection",
+    fields: &[
+        field("name", text("^.{1,64}$", label), "What the crew calls it."),
+        required(
+            "kind",
+            Holds::Choice(&["tcp", "udp", "serial", "log", "listen"]),
+            "How it is reached.",
+        ),
+        or(
+            Literal::Bool(true),
+            field("enabled", Holds::Bool, "Whether it is opened."),
+        ),
+        or(
+            Literal::Integer(100),
+            field(
+                "priority",
+                Holds::Integer { min: 1, max: 1000 },
+                "Lower is preferred.",
+            ),
+        ),
+        or(
+            Literal::Text("nmea0183"),
+            field(
+                "format",
+                Holds::Choice(&["nmea0183", "ydraw", "actisense", "ikonvert"]),
+                "What its lines are: sentences, or the NMEA 2000 lines of a gateway.",
+            ),
+        ),
+        or(
+            Literal::Integer(0),
+            field(
+                "late",
+                Holds::Integer { min: 0, max: 600 },
+                "How many seconds late its data is known to be.",
+            ),
+        ),
+        field(
+            "host",
+            text("^\\S+$", host),
+            "tcp: the host to connect to; udp: the address to listen on.",
+        ),
+        field(
+            "port",
+            Holds::Integer { min: 1, max: 65535 },
+            "tcp, udp, listen: the port.",
+        ),
+        field("path", text("^.+$", filled), "serial: the port."),
+        field(
+            "speed",
+            Holds::Integer {
+                min: 1,
+                max: u32::MAX as i64,
+            },
+            "serial: bits per second; detected when absent.",
+        ),
+        field("file", text("^.+$", filled), "log: the file to replay."),
+        field(
+            "allow",
+            Holds::List {
+                pattern: "^[^,]+$",
+                check: address,
+                max: 64,
+            },
+            "listen: the addresses and ranges that may connect.",
+        ),
+    ],
+    tables: &[TableField {
+        name: "transducer",
+        fields: &[
+            required("type", text("^.$", letter), "The type letter of the group."),
+            required(
+                "name",
+                text("^.*$", any),
+                "Its name exactly; it may be empty.",
+            ),
+            required(
+                "path",
+                text("^.+$", filled),
+                "The path of what it measures.",
+            ),
+        ],
+        max: MAX_ASSIGNED,
+        description: "What the transducers of XDR sentences measure.",
+    }],
+};
+
+/// The fields of one kind of connection or another.
+const OF_A_KIND: [&str; 6] = ["host", "port", "path", "speed", "file", "allow"];
+
+// --- One document -------------------------------------------------------------------------------
+
+/// The connection that the document with this id describes, or everything that is wrong with it, each
+/// as `field: why`.
+pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
+    let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    if !(1..=MAX_ID).contains(&id.len()) || !id.bytes().all(good) {
+        return Err(vec![
+            "id: the name of the file is 1 to 32 ASCII letters, digits, - or _".to_owned(),
+        ]);
+    }
+    let document = DOCUMENT.parse(text)?;
+    let fields = &document.fields;
+    let mut problems = Vec::new();
+
+    let format = match fields.text("format") {
+        Some("ydraw") => Some(GatewayFormat::YachtDevicesRaw),
+        Some("actisense") => Some(GatewayFormat::ActisenseAscii),
+        Some("ikonvert") => Some(GatewayFormat::Ikonvert),
+        _ => None,
+    };
+    let kind = kind(&document, format.is_some(), &mut problems);
+    let transducers = transducers(&document, format.is_some(), &mut problems);
+    // The limits of the fields keep the numbers in range.
+    let priority = fields
+        .integer("priority")
+        .and_then(|n| u16::try_from(n).ok());
+    let late = fields.integer("late").and_then(|n| u64::try_from(n).ok());
+
+    match kind {
+        Some(kind) if problems.is_empty() => Ok(Connection {
+            id: id.to_owned(),
+            label: fields.text("name").unwrap_or(id).to_owned(),
+            priority: priority.unwrap_or(100),
+            enabled: fields.yes("enabled").unwrap_or(true),
+            kind,
+            format,
+            late: Duration::from_secs(late.unwrap_or_default()),
+            transducers,
+        }),
+        _ => Err(problems),
+    }
+}
+
+/// The kind with its address, from the fields of that kind; fields of another kind are refused.
+fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Option<Kind> {
+    let fields = &document.fields;
+    let kind = fields.text("kind")?;
+    let own: &[&str] = match kind {
+        "tcp" | "udp" => &["host", "port"],
+        "serial" => &["path", "speed"],
+        "log" => &["file"],
+        _ => &["port", "allow"],
+    };
+    for name in fields.given() {
+        if OF_A_KIND.contains(name) && !own.contains(name) {
+            problems.push(format!("{name}: not a field of this kind"));
+        }
+    }
+    for name in own {
+        // The speed of a serial port is detected when it is not said.
+        if *name != "speed" && !fields.given().contains(name) {
+            problems.push(format!("{name}: missing"));
+        }
+    }
+    let port = fields.integer("port").and_then(|n| u16::try_from(n).ok());
+    let host_and_port = || {
+        let (host, port) = (fields.text("host")?, port?);
+        // An IPv6 address is written in brackets before a port.
+        Some(if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        })
+    };
+    match kind {
+        "tcp" => host_and_port().map(Kind::Tcp),
+        "udp" => host_and_port().map(Kind::Udp),
+        "serial" => {
+            let speed = fields.integer("speed").and_then(|n| u32::try_from(n).ok());
+            if gateway && speed.is_none() {
+                problems.push("speed: a gateway on a serial port needs a fixed speed".to_owned());
+            }
+            let speed = speed.map_or(Baud::Auto, Baud::Fixed);
+            Some(Kind::Serial(fields.text("path")?.to_owned(), speed))
+        }
+        "log" => Some(Kind::Log(PathBuf::from(fields.text("file")?))),
+        _ => {
+            let entries = fields.list("allow")?;
+            let list = parse_allowlist(&entries.join(",")).ok();
+            let Some(list) = list.filter(|list| !list.is_empty()) else {
+                problems.push("allow: a server needs an address that may connect".to_owned());
+                return None;
+            };
+            Some(Kind::Listen(port?, list))
+        }
+    }
+}
+
+/// The assigned transducers (SPEC-0075).
+fn transducers(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Vec<Assignment> {
+    let tables = document.table("transducer");
+    if gateway && !tables.is_empty() {
+        problems.push("transducer: a gateway has no transducers to name".to_owned());
+        return Vec::new();
+    }
+    let mut taken: Vec<Assignment> = Vec::new();
+    for (number, table) in (1..).zip(tables) {
+        let (Some(kind), Some(name), Some(path)) = (
+            table.text("type").and_then(|text| text.chars().next()),
+            table.text("name"),
+            table.text("path"),
+        ) else {
+            continue;
+        };
+        let mut refuse = |field: &str, why: &str| {
+            problems.push(format!("transducer.{number}.{field}: {why}"));
+        };
+        let Some(assignment) = Assignment::new(kind, name, path) else {
+            refuse("path", "not a path for this type of transducer");
+            continue;
+        };
+        if taken.iter().any(|a| a.path() == path) {
+            refuse("path", "the path is given twice");
+        } else if taken.iter().any(|a| (a.kind(), a.name()) == (kind, name)) {
+            refuse("name", "the transducer is given twice");
+        } else {
+            taken.push(assignment);
+        }
+    }
+    taken
+}
+
+// --- All of them --------------------------------------------------------------------------------
+
+/// The connections in the order of preference: those that are not late first, then by priority, then
+/// by id.
+pub fn preference(connections: &[Connection]) -> Vec<&Connection> {
+    let mut order: Vec<&Connection> = connections.iter().collect();
+    order.sort_by_key(|c| (!c.late.is_zero(), c.priority, &c.id));
+    order
+}
+
+/// The files of one reading: for each id its text, or why it cannot be read.
+pub type Reading = BTreeMap<String, Result<String, String>>;
+
+/// What is in force after a reading.
+#[derive(Debug, Default, PartialEq)]
+pub struct Update {
+    /// The connections, by id.
+    pub connections: Vec<Connection>,
+    /// What is wrong now and was not said after the reading before.
+    pub problems: Vec<String>,
+}
+
+/// The documents as the readings of the directory show them. A file counts once two readings in a row
+/// show it the same, so that one half written is not taken; the first reading counts at once.
+#[derive(Debug, Default)]
+pub struct Files {
+    last: Option<Reading>,
+    settled: Reading,
+    /// The last good form of each connection.
+    good: BTreeMap<String, Connection>,
+    said: BTreeSet<String>,
+}
+
+impl Files {
+    /// Takes the next reading.
+    pub fn update(&mut self, reading: Reading) -> Update {
+        let last = self.last.as_ref();
+        for (id, file) in &reading {
+            if last.is_none_or(|last| last.get(id) == Some(file)) {
+                self.settled.insert(id.clone(), file.clone());
+            }
+        }
+        // Gone in this reading and the one before.
+        self.settled.retain(|id, _| {
+            reading.contains_key(id) || last.is_some_and(|last| last.contains_key(id))
+        });
+        self.good.retain(|id, _| self.settled.contains_key(id));
+        self.last = Some(reading);
+
+        let mut problems = Vec::new();
+        let mut problem = |id: &str, why: &str| {
+            problems.push(format!("{DIRECTORY}/{id}.toml: {why}"));
+        };
+        for (number, (id, file)) in self.settled.iter().enumerate() {
+            if number >= MAX_DOCUMENTS {
+                problem(id, "not applied: there are more than 64 connections");
+                self.good.remove(id);
+                continue;
+            }
+            match file.as_ref().map(|text| read(id, text)) {
+                Ok(Ok(connection)) => {
+                    self.good.insert(id.clone(), connection);
+                }
+                Ok(Err(found)) => found.iter().for_each(|why| problem(id, why)),
+                Err(why) => problem(id, why),
+            }
+        }
+        let mut taken = BTreeSet::new();
+        let mut connections = Vec::new();
+        for connection in self.good.values() {
+            let mut names = connection.names();
+            if !names.contains(&connection.id) {
+                names.push(connection.id.clone());
+            }
+            match names.iter().find(|name| taken.contains(*name)) {
+                Some(name) => problem(&connection.id, &format!("the name {name} is taken")),
+                None => {
+                    taken.extend(names);
+                    connections.push(connection.clone());
+                }
+            }
+        }
+        let new = problems
+            .iter()
+            .filter(|p| !self.said.contains(*p))
+            .cloned()
+            .collect();
+        self.said = problems.into_iter().collect();
+        Update {
+            connections,
+            problems: new,
+        }
+    }
+}
+
+/// Reads the documents of a data directory: each `*.toml` of its folder that is not hidden. A data
+/// directory with no folder has none; one that cannot be listed is an error, so that nothing is taken
+/// for removed.
+pub fn read_directory(data: &Path) -> io::Result<Reading> {
+    let entries = match std::fs::read_dir(data.join(DIRECTORY)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound && data.is_dir() => {
+            return Ok(Reading::new());
+        }
+        Err(error) => return Err(error),
+    };
+    let mut files = BTreeMap::new();
+    for entry in entries {
+        let path = entry?.path();
+        let id = path
+            .file_name()
+            .map(|name| name.to_string_lossy())
+            .filter(|name| !name.starts_with('.'))
+            .and_then(|name| name.strip_suffix(".toml").map(str::to_owned));
+        if let Some(id) = id {
+            files.insert(id, path);
+        }
+    }
+    Ok(files
+        .into_iter()
+        .enumerate()
+        .map(|(number, (id, path))| {
+            // Those beyond the limit are reported without being read.
+            let text = if number < MAX_DOCUMENTS {
+                read_file(&path)
+            } else {
+                Ok(String::new())
+            };
+            (id, text)
+        })
+        .collect())
+}
+
+/// The text of a file of a reasonable size.
+fn read_file(path: &Path) -> Result<String, String> {
+    let say = |error: io::Error| error.to_string();
+    // Looked at first: opening a pipe would wait for its writer.
+    if !std::fs::metadata(path).map_err(say)?.is_file() {
+        return Err("not a file".to_owned());
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(say)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(say)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("larger than 64 KiB".to_owned());
+    }
+    String::from_utf8(bytes).map_err(|_| "not text".to_owned())
+}
+
+#[cfg(test)]
+mod tests;

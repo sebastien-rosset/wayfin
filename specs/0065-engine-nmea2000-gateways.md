@@ -13,13 +13,13 @@ connection and see its data, live and with its source, as I do for NMEA 0183.
 
 ## Connections
 
-A gateway's format follows the kind: `name=kind+format:address`.
+A connection document says its gateway's `format` (SPEC-0077).
 
-| Format | Gateway | Example |
-| --- | --- | --- |
-| `ydraw` | Yacht Devices RAW | `n2k=tcp+ydraw:192.168.4.1:1457` |
-| `actisense` | Actisense N2K ASCII | `n2k=udp+actisense:0.0.0.0:60002` |
-| `ikonvert` | Digital Yacht iKonvert | `n2k=serial+ikonvert:/dev/ttyUSB0@230400` |
+| Format | Gateway |
+| --- | --- |
+| `ydraw` | Yacht Devices RAW |
+| `actisense` | Actisense N2K ASCII |
+| `ikonvert` | Digital Yacht iKonvert |
 
 Without a format a connection is NMEA 0183, as before. Every kind takes a format. A serial gateway needs a
 fixed speed (SPEC-0025, Decision 4). Each place of a TCP server has its own reader.
@@ -27,7 +27,7 @@ fixed speed (SPEC-0025, Decision 4). Each place of a TCP server has its own read
 ## Acceptance criteria
 
 1. **Given** each kind with each format, **then** it parses to its settings; an unknown format, or a serial
-   gateway at `auto`, is refused with a message that names the argument.
+   gateway at `auto`, is refused with a message that names the file and the field.
 2. `ingest::receive::Gateway` (pure) takes one line of one connection and gives the entries of
    `mapping::n2k::Mapper`. A line that completes no message (a part of a fast packet, a gateway's status or
    transmitted line) gives none and no rejection.
@@ -64,7 +64,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 | `engine::inputs::settings::tests` | table |
+| 1 | `engine::inputs::documents::tests` | table |
 | 2, 3 | `ingest::receive::tests`, `crates/ingest/fuzz/fuzz_targets/receive_n2k.rs` | unit, property, fuzz |
 | 4 | `crates/engine/tests/inputs.rs` | integration, loopback |
 | 5, 6 | `engine::inputs::tests` | unit, manual clock |

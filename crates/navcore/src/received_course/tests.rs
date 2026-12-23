@@ -652,3 +652,58 @@ proptest! {
         }
     }
 }
+
+// SPEC-0077: the courses of a connection that goes, and no others, are dropped at once.
+#[test]
+fn a_withdrawn_connection_takes_its_courses_and_no_others() {
+    let mut store = store();
+    for (name, waypoint) in [
+        ("nmea0183:plotter:GP", "ONE"),
+        ("nmea0183:tiller:GP", "TWO"),
+    ] {
+        let statement = Statement {
+            source: SourceId::new(&format!("{name}RMB")),
+            says: Some(rmb(waypoint)),
+        };
+        store.apply_course(ms(0), &SourceId::new(name), statement);
+    }
+    store.tick(ms(0));
+    let held = store.cell().load();
+    assert_eq!(held.received_courses(ms(0)).len(), 2);
+    store.withdraw(&["nmea0183:other:".to_owned()]);
+    store.tick(ms(100));
+    assert_eq!(store.cell().load().received_courses(ms(100)).len(), 2);
+    store.withdraw(&["nmea0183:tiller:".to_owned()]);
+    store.tick(ms(200));
+    let left = store.cell().load().received_courses(ms(200));
+    assert_eq!(left.len(), 1);
+    // The one that was not shown is gone too.
+    assert_eq!(left[0].sender.as_str(), "nmea0183:plotter:GP");
+}
+
+// SPEC-0077, criterion 7.
+#[test]
+fn a_new_order_of_the_connections_changes_the_course_shown_at_once() {
+    let mut store = store();
+    for name in ["nmea0183:plotter:GP", "nmea0183:tiller:GP"] {
+        let statement = Statement {
+            source: SourceId::new(&format!("{name}RMB")),
+            says: Some(rmb("WPT")),
+        };
+        store.apply_course(ms(0), &SourceId::new(name), statement);
+    }
+    store.tick(ms(0));
+    store.drain_events();
+    let prefixes = ["nmea0183:tiller:", "nmea0183:plotter:"];
+    store.reconfigure(Config::new().with_devices(prefixes.map(Into::into).to_vec()));
+    store.tick(ms(100));
+    let shown = store
+        .cell()
+        .load()
+        .received_course(ms(100))
+        .expect("a course");
+    assert_eq!(shown.sender.as_str(), "nmea0183:tiller:GP");
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].reason, ChangeReason::Reconfigured);
+}

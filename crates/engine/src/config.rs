@@ -10,6 +10,11 @@ pub fn registry() -> Result<Registry, DefinitionError> {
     Registry::new(navcore::settings::DEFINITIONS.iter().copied())
 }
 
+/// The JSON Schema of a connection document (SPEC-0077).
+pub fn connection_schema() -> String {
+    crate::inputs::documents::DOCUMENT.schema()
+}
+
 /// The settings arguments.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Arguments {
@@ -17,7 +22,7 @@ pub struct Arguments {
     pub data_dir: Option<PathBuf>,
     /// Each `--set key=value`.
     pub overrides: Vec<(String, String)>,
-    /// The other arguments: the connections.
+    /// The other arguments.
     pub rest: Vec<String>,
 }
 

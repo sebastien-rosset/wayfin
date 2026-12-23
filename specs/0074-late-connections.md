@@ -17,21 +17,20 @@ received course.
 
 ## Rules
 
-- A connection argument may say `late=SECONDS`, a whole number from 1 to 600, after the kind, as a gateway's
-  format is said: `feed=tcp+late=300:host:port`, `sat=udp+ydraw+late=60:0.0.0.0:1457`. Each at most once.
+- A connection document may say `late`, a whole number of seconds up to 600 (SPEC-0077); 0, or nothing, is
+  not late.
 - What such a connection gives is stamped **that much before it was read**. Its age, its freshness, the choice
   among sources and the 20 minutes of a target then follow from the rules there already are. A target that the
   boat's own receiver has heard since is not moved back (SPEC-0066, times).
-- Late connections are named after all the others, or the arguments are refused. The order of the names is the
-  order of preference, and a late feed named first would keep a live receiver from moving a ship (SPEC-0066,
-  several receivers).
+- Late connections are preferred after all the others, whatever their priority says: a late feed preferred to
+  a live receiver would keep it from moving a ship (SPEC-0066, several receivers).
 - A line that would be stamped before the engine started is not taken: the store has no time before that.
 - Joining the parts of a message (AIS sentences, fast packets) and SPEC-0073 use the time of reading.
 
 ## Acceptance criteria
 
-1. **Given** each form above, **then** it parses; `late=0`, `late=601`, a sign, a fraction, `late` alone, or one
-   given twice is refused with the argument. Without it the connection is not late.
+1. **Given** `late` from 0 to 600, **then** it reads; 601, a negative number or a fraction is refused with the
+   file and the field.
 2. **Given** a connection that is 300 s late, **when** a class A position is read at 1000 s, **then** its target's
    motion was received at 700 s and is not fresh.
 3. **Given** a position of the same ship from the boat's own receiver at 900 s, **then** a late one read at 1000 s
@@ -41,13 +40,14 @@ received course.
    received course.
 6. **Given** a line read less than the delay after the engine started, **then** the store gets nothing from it,
    and the line is still counted.
-7. **Given** a late connection named after a TCP server, **then** the running engine stamps its values that much
+7. **Given** a late connection beside a TCP server, **then** the running engine stamps its values that much
    early.
-8. **Given** a late connection named before one that is not late, **then** the arguments are refused.
+8. **Given** a late connection with a lower `priority` number than a live one, **then** the live one is
+   preferred.
 
 ## Design
 
-No UI. `settings::Connection` gets `late`; `Pipeline::set_late` takes it and stamps what it gives the store.
+No UI. `documents::Connection` has `late`; `Pipeline::set_late` takes it and stamps what it gives the store.
 
 ## Budgets
 
@@ -64,9 +64,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 2. **Is the time moved, or the data marked late?** Now: moved. Alternative: a flag, which keeps the time of
    reading but must be honoured by every head and alarm. Recommendation: moved, because the freshness rules then
    work unchanged. Cost if wrong: the pipeline changes, and readers learn a flag.
-3. **May a late connection be named first?** Now: no, refused. Alternative: accept it and rank it last by
-   ourselves, which keeps any order but makes the order of the names no longer the order of preference, and
-   needs a second order in the store. Recommendation: refuse. Cost if wrong: a user moves an argument.
+3. **May a late connection be preferred?** No: it is ranked after the live ones (SPEC-0077, Decision 4).
    Debt: values are ranked by sentence before connection (SPEC-0031), so a late source a few seconds old can
    still be selected over a live one of a lower sentence rank. Its age is shown, and it never is when the delay is
    longer than the path's limit.
@@ -82,11 +80,11 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1, 8 | `engine::inputs::settings::tests::late_*` | unit |
+| 1, 8 | `engine::inputs::documents::tests` | unit |
 | 2 to 6 | `engine::inputs::tests::late_*` | unit, manual clock |
 | 7 | `crates/engine/tests/inputs.rs::a_late_connection_is_stamped_early` | loopback |
 
 ## Out of scope
 
 - The times of the sentences themselves: #268.
-- Changing the setting while the engine runs, and saving it: #211.
+- Saving a setting that a head changes: #275.
