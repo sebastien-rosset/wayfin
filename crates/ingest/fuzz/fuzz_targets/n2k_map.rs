@@ -22,10 +22,14 @@ fuzz_target!(|data: &[u8]| {
             129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810, 129_798,
             129_801, 129_802, 129_813,
         ];
-        let pick = usize::from(*row) % (ROWS.len() + AIS.len());
+        // One past the AIS messages is an address claim (SPEC-0081).
+        let pick = usize::from(*row) % (ROWS.len() + AIS.len() + 1);
         let pgn = ROWS
             .get(pick)
-            .map_or_else(|| AIS[pick - ROWS.len()], |row| row.pgn);
+            .map_or_else(
+                || AIS.get(pick - ROWS.len()).copied().unwrap_or(60_928),
+                |row| row.pgn,
+            );
         let message = Message {
             pgn,
             priority: 2,
@@ -34,6 +38,7 @@ fuzz_target!(|data: &[u8]| {
             time: None,
             data: payload.to_vec(),
         };
+        let _ = mapper.claim(&message);
         let _ = said_n2k(&message);
         for entry in mapper.entries(&message, at) {
             if let Report::Value {

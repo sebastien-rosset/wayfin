@@ -312,8 +312,8 @@ impl Config {
     }
 
     /// Connections that carry many devices: after one of these starts (`nmea2000:n2k:`), a source's
-    /// name goes on with the device's address, up to the next `.` or `:`, and the sources of one
-    /// address are one device (SPEC-0064).
+    /// name goes on with the device's address or NAME, up to the next `.` or `:`, and the sources with
+    /// the same one are one device (SPEC-0064, SPEC-0081).
     pub fn with_addressed_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
         self.addressed = prefixes;
         self

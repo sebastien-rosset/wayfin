@@ -8,7 +8,7 @@ use navcore::store::{Monotonic, SourceId};
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
-use crate::mapping::n2k::{Mapper, ROWS};
+use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, ROWS};
 use crate::mapping::{Entry, Origin, course, source};
 use crate::n2k::fast::Limits;
 use crate::n2k::pgn::is_fast;
@@ -71,8 +71,11 @@ pub enum Received {
     Course(SourceId, Box<Statement>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
-    /// A gateway line that completes no message.
+    /// A gateway line that completes no message, or an address claim that changes nothing.
     Incomplete,
+    /// An address claim renamed a device (SPEC-0081): the sources whose names start like these are
+    /// nobody's now.
+    Withdraw(Vec<String>),
 }
 
 /// The lines of one NMEA 0183 connection: it joins the sentences of an AIS message (SPEC-0066), and
@@ -177,6 +180,14 @@ impl Gateway {
                 Ok(Received::Incomplete)
             };
         };
+        if message.pgn == ADDRESS_CLAIM {
+            let gone = self.mapper.claim(&message);
+            return Ok(if gone.is_empty() {
+                Received::Incomplete
+            } else {
+                Received::Withdraw(gone)
+            });
+        }
         if is_ais(message.pgn) {
             let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
             return Ok(Received::Ais(self.mapper.source(&message), said));

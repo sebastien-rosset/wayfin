@@ -10,7 +10,8 @@
 `ingest::mapping::store_config` names the NMEA 2000 sources in the same priority lists as the NMEA 0183 ones.
 
 A source is `nmea2000:<connection>:<address>:<pgn>`, or `nmea2000:<connection>:<address>.<instance>:<pgn>`
-for temperature, humidity and pressure messages, which one device sends for several sensors.
+for temperature, humidity and pressure messages, which one device sends for several sensors. After the
+device's address claim, its NAME stands for the address (SPEC-0081), here and where this spec says address.
 
 ### Table
 
@@ -115,7 +116,7 @@ PGNs gave it.
 
 - Reading NMEA 2000 connections in the engine: #242. Until then these values do not reach the app.
 - AIS targets (#212).
-- Identifying a device by its NAME instead of its address, which can change: #244.
+- Identifying a device by its NAME instead of its address: SPEC-0081.
 - Cross-track error (#184), route data (129284, 129285), engines, tanks and batteries.
 
 ## Sources
