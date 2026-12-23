@@ -21,6 +21,8 @@ pub fn is_ais(pgn: u32) -> bool {
             ..=129_041
                 | 129_793
                 | 129_794
+                | 129_795
+                | 129_797
                 | 129_798
                 | 129_801
                 | 129_802
@@ -53,6 +55,8 @@ pub fn said_n2k(message: &Message) -> Option<Said> {
 fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
     let mut report = TargetReport::default();
     let mmsi = match value {
+        // It says nothing about its sender, except that it is there.
+        Typed::AisBinary(m) => m.header.mmsi?,
         Typed::AisClassAPosition(m) => {
             let mmsi = m.mmsi?;
             let status_sent = m.nav_status.unwrap_or(NavStatus::Undefined);

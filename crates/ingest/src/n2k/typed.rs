@@ -10,6 +10,7 @@ use geodesy::{Angle, Position};
 use super::pgn::{Decoded, Value, decode};
 
 mod ais;
+mod ais_binary;
 mod ais_extra;
 mod ais_other;
 mod ais_static;
@@ -34,6 +35,7 @@ mod trip;
 mod windlass;
 
 pub use ais::{AisClassAPosition, AisClassBPosition, AisTransceiver};
+pub use ais_binary::{AisApplicationData, AisBinary, AisBinaryAddressee};
 pub use ais_extra::{AisAtonReport, AisClassBExtended, AisDimensions};
 pub use ais_other::{AisAddressedSafety, AisLongRange, AisSafetyBroadcast, AisSarPosition};
 pub use ais_static::{
@@ -334,6 +336,8 @@ pub enum Typed {
     AisClassBStaticA(AisClassBStaticA),
     /// PGN 129810.
     AisClassBStaticB(AisClassBStaticB),
+    /// PGNs 129795 and 129797.
+    AisBinary(AisBinary),
     /// PGN 129798.
     AisSarPosition(AisSarPosition),
     /// PGN 129801.
@@ -434,11 +438,20 @@ pub enum Typed {
 
 /// Whether an AIS message says that the own transponder sends it, as VDO does in NMEA 0183.
 pub fn ais_transmitted(pgn: u32, payload: &[u8]) -> bool {
-    decode(pgn, payload).is_some_and(|d| ais::transmitted(&d))
+    match pgn {
+        129795 | 129797 => ais::is_own(ais_binary::transceiver(payload)),
+        _ => decode(pgn, payload).is_some_and(|d| ais::transmitted(&d)),
+    }
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059, SPEC-0062 and SPEC-0080 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059, SPEC-0062, SPEC-0080 and SPEC-0088 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
+    // These two have a field of variable length, which `decode` does not read.
+    match pgn {
+        129795 => return Some(Typed::AisBinary(ais_binary::addressed(payload))),
+        129797 => return Some(Typed::AisBinary(ais_binary::broadcast(payload))),
+        _ => {}
+    }
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
