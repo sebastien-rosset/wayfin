@@ -589,6 +589,53 @@ fn fast_packet(id: u32, data: &[u8]) -> String {
         .collect()
 }
 
+// SPEC-0087, criterion 7: the same frames as a `candump` log give the same values.
+#[test]
+fn a_candump_log_gives_what_the_same_yacht_devices_lines_give() {
+    // A position in one frame and, in several, an AIS position of another ship.
+    let mut report = vec![0x12, 0xc1, 0x9a, 0x93, 0x0c];
+    report.extend((-1_220_000_000_i32).to_le_bytes());
+    report.extend(450_000_000_i32.to_le_bytes());
+    report.push(30 << 2 | 1);
+    report.extend(15_000_u16.to_le_bytes());
+    report.extend(500_u16.to_le_bytes());
+    report.extend([0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0xff]);
+    let ydraw = format!(
+        "17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA\r\n{}",
+        fast_packet(0x11F8_0F2B_u32, &report)
+    );
+    let candump: String = ydraw
+        .lines()
+        .map(|line| {
+            let mut words = line.split(' ').skip(2);
+            let id = words.next().expect("an identifier");
+            let data: String = words.collect();
+            format!("(1676903040.000000) can0 {id}#{data}\n")
+        })
+        .collect();
+
+    let printed = |name: &str, format: &str, text: &str| {
+        let log = temp_log(name, text);
+        let bus = format!("{}\nformat = \"{format}\"", log_document(&log));
+        let arguments = with(name, &[("bus", bus)]);
+        let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+        assert!(status.success(), "{errors}");
+        let _ = std::fs::remove_file(log);
+        // Without the age, which is the time of the run.
+        ["navigation.position", "target 211000001"].map(|path| {
+            let line = last(&output, path);
+            line.split(" age ").next().unwrap_or(line).to_owned()
+        })
+    };
+    let from_candump = printed("candump", "candump", &candump);
+    assert!(from_candump[0].contains("45.0"), "{from_candump:?}");
+    assert!(
+        from_candump[0].contains("nmea2000:bus:35:129025"),
+        "{from_candump:?}"
+    );
+    assert_eq!(from_candump, printed("ydrawsame", "ydraw", &ydraw));
+}
+
 // SPEC-0076, criterion 7.
 #[test]
 fn the_target_with_the_saved_mmsi_is_printed_as_the_own_vessel() {
