@@ -960,7 +960,7 @@ fn the_set_own_mmsi_marks_its_target_for_good() {
     // Long after a transponder's report would have been forgotten, and after the target was dropped.
     assert!(marked(&mut other, 3000).is_empty());
     other.apply_target(secs(3000), SHIP, &first(), named("one"));
-    assert_eq!(marked(&mut other, 3000), [SHIP]);
+    assert_eq!(marked(&mut other, 3001), [SHIP]);
 }
 
 fn store_with_setting(mmsi: u32) -> Store {
