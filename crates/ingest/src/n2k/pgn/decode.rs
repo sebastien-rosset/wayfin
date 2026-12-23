@@ -4,7 +4,7 @@
 //! panics: a field that does not fit in the payload is `Unknown`, and the number of repetitions of a
 //! repeating set is bounded by the payload and by [`MAX_REPEATS`].
 
-use super::{Definition, FieldInfo, FieldKind, definitions};
+use super::{Definition, FieldInfo, FieldKind, Names, definitions};
 
 /// The most repetitions of a repeating set that [`decode`] returns (SPEC-0027 Decision 4).
 pub const MAX_REPEATS: usize = 255;
@@ -54,6 +54,58 @@ pub struct Decoded<'a> {
     pub definition: &'static Definition,
     /// The fields, in order; reserved and spare fields are not listed.
     pub fields: Vec<DecodedField<'a>>,
+}
+
+/// The name of a number or bit in a table sorted by it.
+fn name_in<K: Ord + Copy>(table: &[(K, &'static str)], key: K) -> Option<&'static str> {
+    let at = table.binary_search_by_key(&key, |(k, _)| *k).ok()?;
+    table.get(at).map(|(_, name)| *name)
+}
+
+impl DecodedField<'_> {
+    /// The set bits of a bit lookup, lowest first, each with its name when the database has one.
+    /// Empty for every other field and for a value that is not known.
+    pub fn set_bits(&self) -> impl Iterator<Item = (u8, Option<&'static str>)> {
+        let (bits, table) = match (&self.value, self.info.names) {
+            (Value::Code(code), Names::Bits(table)) => (*code, table),
+            _ => (0, &[][..]),
+        };
+        (0..64u8)
+            .filter(move |bit| (bits >> bit) & 1 == 1)
+            .map(move |bit| (bit, name_in(table, bit)))
+    }
+}
+
+impl Decoded<'_> {
+    /// The name of a lookup field of this message, by its number; `None` when the field is not a
+    /// lookup, its value is not known or the database has no name for it.
+    pub fn name(&self, field: &DecodedField<'_>) -> Option<&'static str> {
+        let Value::Code(code) = field.value else {
+            return None;
+        };
+        match field.info.names {
+            Names::Values(table) => name_in(table, code),
+            Names::Indirect { by, names } => {
+                let other = self
+                    .definition
+                    .fields
+                    .get(usize::from(by).checked_sub(1)?)?;
+                let same = |f: &&DecodedField<'_>| core::ptr::eq(f.info, other);
+                let found = self
+                    .fields
+                    .iter()
+                    .filter(same)
+                    .find(|f| f.repetition == field.repetition)
+                    // The other field does not repeat.
+                    .or_else(|| self.fields.iter().find(same))?;
+                let Value::Code(first) = found.value else {
+                    return None;
+                };
+                name_in(names, (first, code))
+            }
+            Names::Unnamed | Names::Bits(_) => None,
+        }
+    }
 }
 
 /// The bits of `payload` as an integer: bit 0 is the least significant bit of byte 0 and the value
