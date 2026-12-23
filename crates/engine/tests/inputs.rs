@@ -26,6 +26,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         name: name.to_owned(),
         kind,
         format: None,
+        late: Duration::ZERO,
     }
 }
 
@@ -388,4 +389,40 @@ fn a_gateway_position_over_tcp_is_in_the_snapshot_within_a_second() {
     });
     let reading = found.expect("a position");
     assert_eq!(reading.source.as_str(), "nmea2000:n2k:35:129025");
+}
+
+// SPEC-0074, criterion 7.
+#[test]
+fn a_late_connection_is_stamped_early() {
+    let (listener, address) = listener();
+    let mut feed = connection("gps", Kind::Tcp(address));
+    feed.late = Duration::from_secs(1);
+    // A server before it, so that the delay has to be given to the connection after its places.
+    let server = connection(
+        "phone",
+        Kind::Listen(
+            free_tcp_port(),
+            parse_allowlist("127.0.0.1").expect("allowlist"),
+        ),
+    );
+    let mut inputs = Inputs::start(&[server, feed]).expect("starts");
+    let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
+    run_until(
+        &mut inputs,
+        Duration::from_secs(3),
+        "a second has passed",
+        |i| i.now() > navcore::store::Monotonic::from_millis(1100),
+    );
+    peer.write_all(&line(RMC)).expect("write");
+    let key = Key::own("navigation.position").expect("path");
+    run_until(&mut inputs, Duration::from_secs(3), "a position", |i| {
+        i.pipeline().cell().load().get(&key, i.now()).is_some()
+    });
+    let reading = inputs
+        .pipeline()
+        .cell()
+        .load()
+        .get(&key, inputs.now())
+        .expect("position");
+    assert!(reading.age >= Duration::from_secs(1), "{:?}", reading.age);
 }
