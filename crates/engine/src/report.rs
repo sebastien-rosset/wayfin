@@ -36,6 +36,7 @@ pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -
         let value = match reading.value {
             Value::Number(number) => format!("{number:.4} {}", unit(path)),
             Value::Code(code) => code.to_owned(),
+            Value::Time(time) => date_and_time(time),
             Value::Position(position) => format!(
                 "{:.6} {:.6} deg",
                 position.latitude_degrees(),
@@ -156,11 +157,37 @@ fn beacon_name(state: BeaconState) -> &'static str {
     }
 }
 
+/// Milliseconds since 1970 as `2024-02-29T23:59:59.250Z`.
+fn date_and_time(milliseconds: i64) -> String {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let (days, rest) = (milliseconds.div_euclid(DAY), milliseconds.rem_euclid(DAY));
+    // Days since 1 March of year 0, in eras of 400 years: a leap day is the last of its year.
+    let shifted = days + 719_468;
+    let (era, day) = (shifted.div_euclid(146_097), shifted.rem_euclid(146_097));
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let day = day - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = era * 400 + year + i64::from(month <= 2);
+    let (minutes, milliseconds) = (rest / 60_000, rest % 60_000);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        minutes / 60,
+        minutes % 60,
+        milliseconds / 1000,
+        milliseconds % 1000
+    )
+}
+
 /// The SI unit of a path of the mapping; empty for a count or a ratio without one.
 fn unit(path: &str) -> &'static str {
     let name = path.rsplit('.').next().unwrap_or_default();
     match path {
         _ if path.starts_with("environment.depth.") => "m",
+        "environment.current.drift" => "m/s",
+        _ if path.starts_with("environment.current.") => "rad",
+        _ if path.starts_with("navigation.attitude.") => "rad",
         "navigation.log" | "navigation.trip.log" => "m",
         "navigation.gnss.antennaAltitude" | "navigation.gnss.geoidalSeparation" => "m",
         "navigation.gnss.differentialAge" => "s",
@@ -168,6 +195,7 @@ fn unit(path: &str) -> &'static str {
         "environment.outside.pressure" => "Pa",
         "navigation.magneticDeviation" | "navigation.magneticVariation" => "rad",
         "steering.rudderAngle" => "rad",
+        _ if name == "revolutions" => "Hz",
         _ if name.ends_with("emperature") => "K",
         _ if name.starts_with("speed") => "m/s",
         _ if name.starts_with("heading") || name.starts_with("courseOverGround") => "rad",
