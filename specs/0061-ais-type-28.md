@@ -27,8 +27,8 @@ The revision also names more aid types, one of which a type 21 can carry.
    absent.
 6. **Given** a reserved extent type or a value in a reserved range, **then** the whole extent is `Raw`, as sent, so
    that a reserved number is never read as a size, a course or a direction. The other fields still stand.
-7. **Given** an aid type, **then** `aid_type_name` names 0 to 50; type 4, a spare before, is "Emergency wreck marking
-   buoy". Above 50 there is no name.
+7. **Given** an aid type, **then** `aid_type_name` names 0 to 50; types 2 to 4 have the names of the new revision
+   ("RACON or mobile aid", "Fixed structure", "Emergency wreck marking buoy"; 4 was a spare). Above 50 there is no name.
 8. **Given** a sentence that another program encoded (pyais), **then** the values are those it was made from.
 
 ## Decisions
@@ -38,8 +38,14 @@ The revision also names more aid types, one of which a type 21 can carry.
 2. **`authenticated` only repeats the sender's flag.** Nothing here checks a signature. Cost if wrong: a consumer that
    trusts it; the field says so.
 3. **The new name of type 4 applies to type 21 too.** A sender of the older revision had no meaning for 4. An emergency
-   wreck buoy marks a new danger, so "Spare" would hide it.
+   wreck buoy marks a new danger, so "Spare" would hide it. Cost if wrong: a wrong name for a sender that uses 4
+   for something of its own.
 4. **Nothing is drawn or raised from it yet.** AIS targets reach the store with #212.
+5. **The line count of a polygon is given as sent.** Table 84 allows 0 to 8 but says "up to 9 lines", and eight
+   numbered corners and the closing one do make nine. The count may be one less than the lines, or 0 may mean "not
+   known". A consumer should close the polygon at corner 0 and not rely on the count. Cost if wrong: one field.
+6. **One reserved number makes the whole extent `Raw`** (criterion 6). Alternative: drop only that number, which leaves
+   half a shape. Cost if wrong: one match arm.
 
 ## Design
 

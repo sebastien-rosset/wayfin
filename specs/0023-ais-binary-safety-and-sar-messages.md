@@ -100,7 +100,7 @@ is a decision for the engine and its own spec.
 
 ### Other
 
-12. **Types still reported as `Other`:** 0 and 28 to 63 (SPEC-0058 decodes the rest) decode as
+12. **Types still reported as `Other`:** 0 and 29 to 63 (SPEC-0058 and SPEC-0061 decode the rest) decode as
     `Other { header }` as in SPEC-0019 criterion 20.
 
 ### Quality

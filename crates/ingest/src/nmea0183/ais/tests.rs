@@ -1577,7 +1577,7 @@ fn aid_to_navigation_length_and_types() {
     );
     assert_eq!(aid_type_name(0), Some("Unspecified"));
     assert_eq!(aid_type_name(1), Some("Reference point"));
-    assert_eq!(aid_type_name(2), Some("RACON"));
+    assert_eq!(aid_type_name(2), Some("RACON or mobile aid"));
     assert_eq!(aid_type_name(6), Some("Light with sectors"));
     assert_eq!(aid_type_name(13), Some("Beacon, port hand"));
     assert_eq!(aid_type_name(20), Some("Cardinal mark N"));
@@ -3185,9 +3185,31 @@ fn slot_aid_reserved_extents_are_kept_as_sent() {
 #[test]
 fn aid_type_names_of_the_latest_revision() {
     assert_eq!(aid_type_name(4), Some("Emergency wreck marking buoy"));
-    assert_eq!(aid_type_name(32), Some("Ocean data acquisition system"));
-    assert_eq!(aid_type_name(43), Some("Dangerous object"));
-    assert_eq!(aid_type_name(50), Some("Dynamic area"));
+    assert_eq!(aid_type_name(3), Some("Fixed structure"));
+    let mobile = [
+        "Ocean data acquisition system",
+        "Water sampling or monitoring equipment",
+        "Research equipment",
+        "Towed cable, pipe or semi-submerged object marker",
+        "Towed vessel or object",
+        "Flotsam marker, large",
+        "Flotsam marker, small",
+        "Navigation hazard",
+        "Synthetic target marker",
+        "Protected species marker",
+        "Military operation target marker",
+        "Dangerous object",
+        "Pollution spill marker",
+        "Search and rescue datum mark",
+        "Datum mark",
+        "Operating underwater (at times)",
+        "Underwater operations marker",
+        "Military operation or restricted area",
+        "Dynamic area",
+    ];
+    for (code, name) in (32u8..=50).zip(mobile) {
+        assert_eq!(aid_type_name(code), Some(name), "{code}");
+    }
     assert_eq!(aid_type_name(51), None);
     assert_eq!(aid_type_name(127), None);
 }

@@ -1,4 +1,4 @@
-//! AIS messages: the bits of a payload and the message types 1 to 27 (SPEC-0019, 0023, 0058).
+//! AIS messages: the bits of a payload and the message types 1 to 28 (SPEC-0019, 0023, 0058, 0061).
 //!
 //! Spec: `specs/0019-ais-vdm-and-messages.md`. Pure: no I/O, nothing panics, no `unwrap`. A payload
 //! reaches this module as armored text (`unarmor`) or as the bits of an assembled message
@@ -650,7 +650,7 @@ pub enum AidCourse {
 /// What a line of a type 28 is part of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AidLineKind {
-    /// It starts at the position and bounds an area on its own or with a `SectorSide`.
+    /// It starts at the position, is the right-hand edge of an area, and stands on its own or with a `SectorSide`.
     FromPosition,
     /// It starts at the position, and closes a sector clockwise with a `FromPosition`.
     SectorSide,
@@ -686,7 +686,8 @@ pub enum AidExtent {
     PolygonCorner {
         /// Its number from 1; 0 is the last, which joins the first.
         number: u16,
-        /// How many lines the polygon has.
+        /// How many lines the polygon has, as sent. The recommendation allows 0 to 8 but speaks of up
+        /// to 9 lines, so 0 may mean "not known" and 8 may be one short (SPEC-0061, Decision 5).
         lines: u16,
     },
     /// An area around the position.
@@ -1148,8 +1149,8 @@ pub enum AisMessage {
 const AID_TYPES: [&str; 51] = [
     "Unspecified",
     "Reference point",
-    "RACON",
-    "Fixed offshore structure",
+    "RACON or mobile aid",
+    "Fixed structure",
     "Emergency wreck marking buoy",
     "Light without sectors",
     "Light with sectors",
