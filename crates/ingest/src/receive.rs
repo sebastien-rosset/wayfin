@@ -65,6 +65,8 @@ pub enum Received {
     Course(SourceId, Box<Statement>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
+    /// A gateway line that completes no message.
+    Incomplete,
 }
 
 /// The lines of one NMEA 0183 connection: it joins the sentences of an AIS message (SPEC-0066), and
@@ -144,8 +146,8 @@ impl Gateway {
         }
     }
 
-    /// The entries of one line read at `at`. Empty when the line completes no message.
-    pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Vec<Entry>, Rejection> {
+    /// What one line read at `at` gives.
+    pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
         let before = self.reader.counters();
         let Some(message) = self.reader.line(at, line) else {
             let after = self.reader.counters();
@@ -156,7 +158,7 @@ impl Gateway {
             {
                 Err(Rejection::Invalid)
             } else {
-                Ok(Vec::new())
+                Ok(Received::Incomplete)
             };
         };
         if !ROWS.iter().any(|row| row.pgn == message.pgn) {
@@ -167,7 +169,7 @@ impl Gateway {
         if entries.is_empty() {
             return Err(Rejection::NoValues);
         }
-        Ok(entries)
+        Ok(Received::Values(entries))
     }
 }
 
