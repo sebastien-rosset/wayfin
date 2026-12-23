@@ -397,7 +397,15 @@ fn a_late_connection_is_stamped_early() {
     let (listener, address) = listener();
     let mut feed = connection("gps", Kind::Tcp(address));
     feed.late = Duration::from_secs(1);
-    let mut inputs = Inputs::start(&[feed]).expect("starts");
+    // A server before it, so that the delay has to be given to the connection after its places.
+    let server = connection(
+        "phone",
+        Kind::Listen(
+            free_tcp_port(),
+            parse_allowlist("127.0.0.1").expect("allowlist"),
+        ),
+    );
+    let mut inputs = Inputs::start(&[server, feed]).expect("starts");
     let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
     run_until(
         &mut inputs,

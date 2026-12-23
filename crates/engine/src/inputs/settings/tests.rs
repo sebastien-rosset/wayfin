@@ -259,9 +259,9 @@ fn late_is_read_beside_the_format_in_either_order() {
             1,
         ),
         (
-            "a=tcp+late=3600+ydraw:host:1",
+            "a=tcp+late=600+ydraw:host:1",
             Some(GatewayFormat::YachtDevicesRaw),
-            3600,
+            600,
         ),
         ("a=tcp:host:1", None, 0),
     ];
@@ -276,7 +276,7 @@ fn late_is_read_beside_the_format_in_either_order() {
 fn late_refuses_what_is_not_a_delay() {
     for argument in [
         "a=tcp+late=0:host:1",
-        "a=tcp+late=3601:host:1",
+        "a=tcp+late=601:host:1",
         "a=tcp+late=+5:host:1",
         "a=tcp+late=1.5:host:1",
         "a=tcp+late=:host:1",
@@ -287,4 +287,17 @@ fn late_refuses_what_is_not_a_delay() {
         let error = parse(&strings(&[argument])).expect_err(argument);
         assert!(error.0.contains(argument), "{}", error.0);
     }
+}
+
+// SPEC-0074, criterion 8: the order of the names is the order of preference.
+#[test]
+fn late_connections_are_named_last() {
+    let error = parse(&strings(&["feed=tcp+late=30:host:1", "own=tcp:host:2"])).expect_err("order");
+    assert!(error.0.contains("own=tcp:host:2"), "{}", error.0);
+    let good = [
+        "own=tcp:host:2",
+        "feed=tcp+late=30:host:1",
+        "sat=tcp+late=5:host:3",
+    ];
+    assert!(parse(&strings(&good)).is_ok());
 }
