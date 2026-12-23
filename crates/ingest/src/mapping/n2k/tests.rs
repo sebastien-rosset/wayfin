@@ -492,6 +492,20 @@ fn the_source_names_the_connection_the_address_the_instance_and_the_pgn() {
         .raw("instance", 2)
         .set("temperature", 285.0);
     assert_eq!(source(&p), SourceId::new("nmea2000:can0:35.2:130316"));
+    // The other messages a device sends for several sensors name the instance too.
+    for (pgn, field, value, instance) in [
+        (130312, "source", "actualTemperature", 4),
+        (130313, "source", "actualHumidity", 5),
+        (130314, "source", "pressure", 6),
+    ] {
+        let mut p = Payload::new(pgn);
+        let kind = u64::from(pgn != 130314);
+        p.raw(field, kind)
+            .raw("instance", instance)
+            .set(value, 50.0);
+        let expected = format!("nmea2000:can0:35.{instance}:{pgn}");
+        assert_eq!(source(&p), SourceId::new(&expected));
+    }
     // A number with no row gives nothing.
     let mut other = p.message();
     other.pgn = 127488;
