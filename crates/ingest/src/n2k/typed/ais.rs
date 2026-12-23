@@ -98,6 +98,12 @@ pub(super) struct Common {
     pub(super) sequence_id: Option<u8>,
 }
 
+/// Whether the transceiver information says that the own unit sends this message: a transmission on
+/// channel A or B, or own information that is not broadcast (`AIS_TRANSCEIVER` of the database).
+pub(super) fn transmitted(d: &Decoded<'_>) -> bool {
+    matches!(code(d, "aisTransceiverInformation"), Some(2..=4))
+}
+
 pub(super) fn common(d: &Decoded<'_>) -> Common {
     let position = match (number(d, "latitude"), number(d, "longitude")) {
         (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),

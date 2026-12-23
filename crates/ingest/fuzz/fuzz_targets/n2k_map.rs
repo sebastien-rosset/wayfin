@@ -2,6 +2,7 @@
 #![no_main]
 
 use ingest::mapping::Origin;
+use ingest::mapping::ais::said_n2k;
 use ingest::mapping::n2k::{Mapper, ROWS};
 use ingest::n2k::Message;
 use libfuzzer_sys::fuzz_target;
@@ -16,14 +17,23 @@ fuzz_target!(|data: &[u8]| {
         let (payload, next) = tail.split_at(usize::from(*len).min(tail.len()));
         rest = next;
         at = at.plus(std::time::Duration::from_millis(u64::from(*step) * 100));
+        // Past the rows come the AIS messages (SPEC-0072).
+        const AIS: [u32; 8] = [
+            129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810,
+        ];
+        let pick = usize::from(*row) % (ROWS.len() + AIS.len());
+        let pgn = ROWS
+            .get(pick)
+            .map_or_else(|| AIS[pick - ROWS.len()], |row| row.pgn);
         let message = Message {
-            pgn: ROWS[usize::from(*row) % ROWS.len()].pgn,
+            pgn,
             priority: 2,
             source: *address,
             destination: None,
             time: None,
             data: payload.to_vec(),
         };
+        let _ = said_n2k(&message);
         for entry in mapper.entries(&message, at) {
             if let Report::Value {
                 value: Value::Number(n),

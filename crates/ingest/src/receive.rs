@@ -5,7 +5,7 @@ use std::time::Duration;
 use navcore::received_course::Statement;
 use navcore::store::{Monotonic, SourceId};
 
-use crate::mapping::ais::{Said, said};
+use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::n2k::{Mapper, ROWS};
 use crate::mapping::{Entry, Origin, course, entries, source};
 use crate::n2k::fast::Limits;
@@ -161,6 +161,10 @@ impl Gateway {
                 Ok(Received::Incomplete)
             };
         };
+        if is_ais(message.pgn) {
+            let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
+            return Ok(Received::Ais(self.mapper.source(&message), said));
+        }
         if !ROWS.iter().any(|row| row.pgn == message.pgn) {
             return Err(Rejection::Unsupported);
         }
