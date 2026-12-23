@@ -21,7 +21,7 @@ use std::time::Duration;
 use geodesy::Position;
 
 use crate::received_course::{CourseWriter, Courses, ReceivedCourse, Statement};
-use crate::targets::{Target, TargetReport, Targets, find, named};
+use crate::targets::{Messages, SafetyMessage, Target, TargetReport, Targets, find, named};
 
 pub use cell::SnapshotCell;
 pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
@@ -483,6 +483,7 @@ pub struct Snapshot {
     keys: HashMap<Key, Arc<PathState>>,
     /// In order of MMSI.
     targets: Arc<[Arc<Target>]>,
+    messages: Arc<[SafetyMessage]>,
     pub(crate) courses: Arc<Courses>,
 }
 
@@ -494,6 +495,7 @@ impl Snapshot {
             published: Monotonic::ZERO,
             keys: HashMap::new(),
             targets: Arc::from([]),
+            messages: Arc::from([]),
             courses: Arc::default(),
         }
     }
@@ -516,6 +518,11 @@ impl Snapshot {
     /// Whether it holds no keys.
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
+    }
+
+    /// The AIS safety messages, the one heard longest ago first (SPEC-0079).
+    pub fn safety_messages(&self) -> impl ExactSizeIterator<Item = &SafetyMessage> {
+        self.messages.iter()
     }
 
     /// Every AIS target, in order of MMSI (SPEC-0066). The one with the own MMSI is marked, not left out.
@@ -719,6 +726,7 @@ pub struct Store {
     events: Vec<SourceChanged>,
     ignored: u64,
     targets: Targets,
+    messages: Messages,
     courses: CourseWriter,
 }
 
@@ -742,6 +750,7 @@ impl Store {
             .collect();
         Self {
             targets: Targets::new(config.max_future),
+            messages: Messages::default(),
             courses: CourseWriter::new(config.max_future),
             config,
             entries: BTreeMap::new(),
@@ -794,9 +803,13 @@ impl Store {
         at: Monotonic,
         mmsi: u32,
         source: &SourceId,
-        report: TargetReport,
+        mut report: TargetReport,
     ) {
         let taken = !self.is_too_far_ahead(at) && {
+            if let Some(said) = report.safety.take() {
+                self.messages.apply(at, mmsi, source, said);
+                self.dirty = true;
+            }
             let rank = self.config.device_rank(source);
             self.targets.apply(at, mmsi, source, rank, report)
         };
@@ -1027,6 +1040,7 @@ impl Store {
         }
         self.dirty |= courses_changed || self.events.len() > before;
         self.dirty |= self.targets.tick(now);
+        self.dirty |= self.messages.tick(now);
         self.publish_if_due(now)
     }
 
@@ -1048,6 +1062,7 @@ impl Store {
             published: now,
             keys,
             targets: self.targets.list(),
+            messages: self.messages.list(),
             courses: self.courses.list(),
         }));
         self.last_publish = Some(now);

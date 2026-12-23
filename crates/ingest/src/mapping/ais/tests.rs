@@ -4,11 +4,13 @@
 use geodesy::{Angle, Position};
 
 use super::*;
+use crate::nmea0183::ais::{Addressed, AddressedSafety};
 use crate::nmea0183::ais::{
     AidLineKind, BaseStation, Bits, ClassBExtended, ClassBPosition, ClassBStatic, Epfd, Eta,
     Header, LongRange, Maneuver, Mmsi, PositionReport, SafetyBroadcast, SarAircraft,
     SlotAidToNavigation, StaticAndVoyage, UtcDateTime,
 };
+use navcore::targets::{AidCourse as Course, AidLine, Extent, ExtentReport, SafetyText};
 
 const SHIP: u32 = 211_000_001;
 const MOB: u32 = 972_000_001;
@@ -449,7 +451,12 @@ fn a_mobile_aid_has_the_motion_of_its_extent() {
         }),
         ..TargetReport::default()
     };
-    let of = |extent| of(&AisMessage::SlotAidToNavigation(slot_aid(extent)));
+    // The part that is kept (SPEC-0079) is checked in `safety_texts_and_extents_are_told`.
+    let of = |extent| {
+        let mut report = of(&AisMessage::SlotAidToNavigation(slot_aid(extent)));
+        assert!(report.extent.take().is_some(), "{extent:?}");
+        report
+    };
     assert_eq!(of(STILL), expected(None, None, 540));
     assert_eq!(of(moving(2.0)), expected(Some(2.0), course(), 540));
     assert_eq!(of(moving(2.5)), expected(Some(2.5), course(), 90));
@@ -563,12 +570,24 @@ fn a_safety_text_is_about_a_beacon_only_if_a_beacon_sent_it() {
         ("HELLO", BeaconState::Unknown),
     ];
     for (said, state) in cases {
+        let kept = TargetReport {
+            safety: Some(SafetyText {
+                to: None,
+                text: said.into(),
+            }),
+            ..TargetReport::default()
+        };
+        // A text that says a state is the beacon's state; any other is a message too (SPEC-0079).
         let expected = TargetReport {
             beacon: Some(state),
+            safety: kept
+                .safety
+                .clone()
+                .filter(|_| state == BeaconState::Unknown),
             ..TargetReport::default()
         };
         assert_eq!(text(MOB, said), expected);
-        assert_eq!(text(SHIP, said), TargetReport::default());
+        assert_eq!(text(SHIP, said), kept);
     }
 }
 
@@ -776,4 +795,120 @@ fn only_a_position_report_of_a_transponder_says_the_own_mmsi() {
     for message in &others {
         assert_eq!(own(message), Said::Nothing);
     }
+}
+
+// SPEC-0079 criteria 1 to 3, 8 and 14.
+#[test]
+fn safety_texts_and_extents_are_told() {
+    let broadcast = |mmsi, text: Option<&str>| {
+        of(&AisMessage::SafetyBroadcast(SafetyBroadcast {
+            header: header(14, mmsi),
+            text: text.map(Into::into),
+        }))
+    };
+    let said = |to, text: &str| {
+        Some(SafetyText {
+            to,
+            text: text.into(),
+        })
+    };
+    assert_eq!(
+        broadcast(SHIP, Some("MOB ACTIVE")).safety,
+        said(None, "MOB ACTIVE")
+    );
+    assert_eq!(broadcast(SHIP, None).safety, None);
+    assert_eq!(broadcast(MOB, Some("MOB ACTIVE")).safety, None);
+    assert_eq!(broadcast(MOB, Some("MOB CANCEL")).safety, None);
+    assert_eq!(broadcast(MOB, Some("HELP")).safety, said(None, "HELP"));
+    let addressed = of(&AisMessage::AddressedSafety(AddressedSafety {
+        header: header(12, SHIP),
+        addressed: Addressed {
+            sequence: 0,
+            destination: Mmsi(MOB),
+            retransmit: false,
+        },
+        text: Some("CALL ME".into()),
+    }));
+    assert_eq!(addressed.safety, said(Some(MOB), "CALL ME"));
+
+    let part = |extent| of(&AisMessage::SlotAidToNavigation(slot_aid(extent))).extent;
+    let told = |extent| {
+        Some(ExtentReport {
+            extent,
+            position: place(),
+            more: false,
+        })
+    };
+    let bearing = Angle::from_degrees(45.0);
+    for (sent, kept) in [
+        (
+            AidExtent::Structure {
+                radius: Some(3.0),
+                height: Some(2.5),
+            },
+            Extent::Structure {
+                radius: Some(3.0),
+                height: Some(2.5),
+            },
+        ),
+        (STILL, Extent::SwingCircle { radius: None }),
+        (
+            AidExtent::Movement {
+                course: ais::AidCourse::Tethered,
+                speed: Some(1.0),
+            },
+            Extent::Movement {
+                course: Course::Tethered,
+                speed: Some(1.0),
+            },
+        ),
+        (
+            AidExtent::PolygonCorner {
+                number: 2,
+                lines: 4,
+            },
+            Extent::PolygonCorner {
+                number: 2,
+                lines: 4,
+            },
+        ),
+        (
+            AidExtent::Circle {
+                radius: Some(100.0),
+            },
+            Extent::Circle {
+                radius: Some(100.0),
+            },
+        ),
+        (
+            AidExtent::Line {
+                kind: AidLineKind::SectorSide,
+                bearing,
+                length: Some(10.0),
+            },
+            Extent::Line {
+                kind: AidLine::SectorSide,
+                bearing,
+                length: Some(10.0),
+            },
+        ),
+    ] {
+        assert_eq!(part(sent), told(kept), "{sent:?}");
+    }
+    assert_eq!(
+        part(AidExtent::Raw {
+            kind: 0,
+            a: 1,
+            b: 2
+        }),
+        None
+    );
+
+    let mut lost = slot_aid(STILL);
+    lost.status = ais::AidStatus::OffStationUnknown;
+    lost.more_extents = true;
+    let kept = of(&AisMessage::SlotAidToNavigation(lost))
+        .extent
+        .expect("a part");
+    assert_eq!((kept.position, kept.more), (None, true));
 }

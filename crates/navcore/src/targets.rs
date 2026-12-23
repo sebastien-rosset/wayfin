@@ -16,6 +16,10 @@ use geodesy::{Angle, Position};
 
 use crate::store::{Freshness, Monotonic, Quality, SourceId};
 
+mod messages;
+pub(crate) use messages::Messages;
+pub use messages::{KEPT_MESSAGES_FOR, MAX_MESSAGES, SafetyMessage, SafetyText};
+
 /// Most targets the store holds.
 pub const MAX_TARGETS: usize = 2000;
 /// How long a target that is not heard any more is kept.
@@ -315,6 +319,106 @@ pub enum BeaconState {
     Unknown,
 }
 
+/// The course of a mobile aid, or why it has none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AidCourse {
+    /// Over the ground, from true north.
+    Course(Angle),
+    /// Not reported.
+    Unreported,
+    /// Held on station by its own propulsion.
+    HeldOnStation,
+    /// Adrift on purpose.
+    Adrift,
+    /// Tethered.
+    Tethered,
+    /// Unknown.
+    Unknown,
+}
+
+/// What a line of an area is part of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AidLine {
+    /// It starts at the position and is the right-hand edge of an area.
+    FromPosition,
+    /// It starts at the position and closes a sector.
+    SectorSide,
+    /// Its middle is the position and it bounds an area.
+    ThroughPosition,
+    /// Its middle is the position and it closes a quadrilateral.
+    QuadrilateralSide,
+}
+
+/// The size, movement or area of a mobile aid, or one part of its area. Lengths are in metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Extent {
+    /// The size of the structure around the position.
+    Structure {
+        /// Radius.
+        radius: Option<f64>,
+        /// Height above sea level.
+        height: Option<f64>,
+    },
+    /// The circle a floating aid swings in around the position.
+    SwingCircle {
+        /// Radius.
+        radius: Option<f64>,
+    },
+    /// The movement of the aid.
+    Movement {
+        /// Course.
+        course: AidCourse,
+        /// Speed over ground, metres per second.
+        speed: Option<f64>,
+    },
+    /// One corner of a polygon.
+    PolygonCorner {
+        /// Its number from 1; 0 is the last, which joins the first.
+        number: u16,
+        /// How many lines the polygon has, as sent.
+        lines: u16,
+    },
+    /// An area around the position.
+    Circle {
+        /// Radius.
+        radius: Option<f64>,
+    },
+    /// A line at the edge of an area.
+    Line {
+        /// What it is part of.
+        kind: AidLine,
+        /// Its direction, clockwise from true north.
+        bearing: Angle,
+        /// Its length.
+        length: Option<f64>,
+    },
+}
+
+/// One part as a source tells it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtentReport {
+    /// The part.
+    pub extent: Extent,
+    /// The position of its message.
+    pub position: Option<Position>,
+    /// Whether other messages carry more parts.
+    pub more: bool,
+}
+
+/// One part as it is held.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtentPart {
+    /// The part.
+    pub extent: Extent,
+    /// The position of its message.
+    pub position: Option<Position>,
+}
+
+/// Most parts one target holds.
+pub const MAX_EXTENTS: usize = 20;
+/// How long a part is shown after it was last heard.
+pub const EXTENT_KEPT_FOR: Duration = Duration::from_secs(9 * 60);
+
 // --- What a source tells ------------------------------------------------------------------------
 
 /// When a motion replaces the one the target has.
@@ -369,6 +473,10 @@ pub struct TargetReport {
     pub aid: Option<Aid>,
     /// What it says as a distress beacon; nothing for any other MMSI.
     pub beacon: Option<BeaconState>,
+    /// The size, movement or area of a mobile aid, or one part of it.
+    pub extent: Option<ExtentReport>,
+    /// A safety message it sent; it is kept apart from the target.
+    pub safety: Option<SafetyText>,
 }
 
 impl TargetReport {
@@ -380,6 +488,7 @@ impl TargetReport {
             || self.data.is_some()
             || self.voyage.is_some()
             || self.aid.is_some()
+            || self.extent.is_some()
             || (self.beacon.is_some() && beacon.is_some())
     }
 }
@@ -444,6 +553,8 @@ struct Details {
     data: Option<Group<Static>>,
     voyage: Option<Group<Voyage>>,
     aid: Option<Group<Aid>>,
+    /// In the order they were last heard, oldest first.
+    extents: Vec<Group<ExtentPart>>,
 }
 
 /// One station, as the last messages left it.
@@ -535,6 +646,14 @@ impl Target {
         self.details.aid.as_ref()
     }
 
+    /// The parts of its size and area that were heard lately (SPEC-0079).
+    pub fn extents(&self, now: Monotonic) -> impl Iterator<Item = &Group<ExtentPart>> {
+        self.details.extents.iter().filter(move |part| {
+            part.received <= now.plus(self.max_future)
+                && now.since(part.received) <= EXTENT_KEPT_FOR
+        })
+    }
+
     /// Its state as a distress beacon.
     pub fn beacon(&self) -> Option<&Group<BeaconState>> {
         self.beacon.as_ref()
@@ -545,6 +664,25 @@ impl Target {
 
 fn is_fresh(motion: &Group<Motion>, now: Monotonic, max_future: Duration) -> bool {
     motion.received <= now.plus(max_future) && now.since(motion.received) <= motion.value.fresh_for
+}
+
+/// Whether one part takes the place of the other: of the same kind, the same corner or the same line.
+fn same_part(a: Extent, b: Extent) -> bool {
+    match (a, b) {
+        (Extent::PolygonCorner { number: a, .. }, Extent::PolygonCorner { number: b, .. }) => {
+            a == b
+        }
+        (Extent::Line { kind: a, .. }, Extent::Line { kind: b, .. }) => a == b,
+        _ => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+    }
+}
+
+/// Whether both are corners, of polygons with different numbers of lines.
+fn other_polygon(a: Extent, b: Extent) -> bool {
+    matches!(
+        (a, b),
+        (Extent::PolygonCorner { lines: a, .. }, Extent::PolygonCorner { lines: b, .. }) if a != b
+    )
 }
 
 /// Puts a value in its place, unless the one there is newer. Returns whether it did.
@@ -562,6 +700,41 @@ fn replace<T>(held: &mut Option<Group<T>>, at: Monotonic, source: &SourceId, val
 }
 
 impl Details {
+    /// Takes one part of an extent. Returns `false` if it is older than what it would replace.
+    fn apply_extent(&mut self, at: Monotonic, source: &SourceId, report: ExtentReport) -> bool {
+        // A part that says none follow replaces all of them, so none may be newer.
+        let older = |held: &Group<ExtentPart>| {
+            at < held.received
+                && (!report.more
+                    || same_part(held.value.extent, report.extent)
+                    || other_polygon(held.value.extent, report.extent))
+        };
+        if self.extents.iter().any(older) {
+            return false;
+        }
+        self.extents.retain(|held| {
+            report.more
+                && !same_part(held.value.extent, report.extent)
+                && !other_polygon(held.value.extent, report.extent)
+                && at.since(held.received) <= EXTENT_KEPT_FOR
+        });
+        let part = Group {
+            value: ExtentPart {
+                extent: report.extent,
+                position: report.position,
+            },
+            source: source.clone(),
+            received: at,
+            quality: Quality::Good,
+        };
+        let place = self.extents.partition_point(|held| held.received <= at);
+        self.extents.insert(place, part);
+        if self.extents.len() > MAX_EXTENTS {
+            self.extents.remove(0);
+        }
+        true
+    }
+
     /// Takes the groups of one report. Returns `false` if one was older than what it would replace.
     fn apply(
         &mut self,
@@ -662,15 +835,21 @@ impl Target {
             || report.data.is_some()
             || report.voyage.is_some()
             || report.aid.is_some()
+            || report.extent.is_some()
         {
             let TargetReport {
                 name,
                 data,
                 voyage,
                 aid,
+                extent,
                 ..
             } = report;
-            in_order &= Arc::make_mut(&mut self.details).apply(at, source, name, data, voyage, aid);
+            let details = Arc::make_mut(&mut self.details);
+            in_order &= details.apply(at, source, name, data, voyage, aid);
+            if let Some(extent) = extent {
+                in_order &= details.apply_extent(at, source, extent);
+            }
         }
         if let (Some(state), Kind::Distress(_)) = (beacon, self.kind) {
             self.has_been_active |= state == BeaconState::Active;

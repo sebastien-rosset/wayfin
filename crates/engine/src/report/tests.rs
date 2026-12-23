@@ -8,7 +8,9 @@ use navcore::received_course::{CrossTrackError, Method, Range, Says, Statement, 
 use navcore::store::{
     Config, Key, Monotonic, PathConfig, Quality, Report, SourceId, SourcePattern, Store, Value,
 };
-use navcore::targets::{KindReport, Motion, MotionReport, Replaces, TargetReport};
+use navcore::targets::{
+    Extent, ExtentReport, KindReport, Motion, MotionReport, Replaces, SafetyText, TargetReport,
+};
 
 use super::*;
 
@@ -400,5 +402,54 @@ fn the_units_of_assigned_paths() {
         ("some.other.current", ""),
     ] {
         assert_eq!(unit(path), expected, "{path}");
+    }
+}
+
+// SPEC-0079 criterion 15.
+#[test]
+fn safety_messages_and_parts_are_printed() {
+    let mut store = Store::new(Config::new());
+    let source = SourceId::new("nmea0183:own:AIVDM");
+    let says = |to, text: &str| TargetReport {
+        safety: Some(SafetyText {
+            to,
+            text: text.into(),
+        }),
+        ..TargetReport::default()
+    };
+    store.apply_target(ms(1_000), 2_111_000, &source, says(None, "NAV WARNING"));
+    store.apply_target(
+        ms(1_000),
+        211_000_001,
+        &source,
+        says(Some(211_000_002), "CALL"),
+    );
+    for extent in [
+        Extent::Circle {
+            radius: Some(100.0),
+        },
+        Extent::PolygonCorner {
+            number: 2,
+            lines: 4,
+        },
+    ] {
+        let report = TargetReport {
+            extent: Some(ExtentReport {
+                extent,
+                position: Some(Position::from_degrees(53.5, -9.25).expect("a position")),
+                more: true,
+            }),
+            ..TargetReport::default()
+        };
+        store.apply_target(ms(1_000), 992_111_001, &source, report);
+    }
+    let printed = targets(&mut store, 3_000);
+    for line in [
+        "message 002111000 to all age 2.0 s: NAV WARNING",
+        "message 211000001 to 211000002 age 2.0 s: CALL",
+        "part 992111001 circle radius 100 m at 53.500000 -9.250000 deg",
+        "part 992111001 polygon corner 2 of 4 lines at 53.500000 -9.250000 deg",
+    ] {
+        assert!(printed.lines().any(|l| l == line), "{line} in {printed}");
     }
 }
