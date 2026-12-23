@@ -4,5 +4,6 @@
 //! through `engine-api`.
 
 pub mod config;
+pub mod data_directory;
 pub mod inputs;
 pub mod report;
