@@ -20,15 +20,9 @@ fn main() -> ExitCode {
     let arguments = match arguments {
         Ok(arguments) if !arguments.is_empty() => arguments,
         Ok(_) => {
-            return fail(
-                "usage: engine [--own-mmsi=NNNNNNNNN] name=kind[+format][+late=seconds]:address ...",
-            );
+            return fail("usage: engine name=kind[+format][+late=seconds]:address ...");
         }
         Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
-    };
-    let (own_mmsi, arguments) = match settings::own_mmsi(&arguments) {
-        Ok(split) => split,
-        Err(error) => return fail(&error.0),
     };
     let connections = match settings::parse(&arguments) {
         Ok(connections) => connections,
@@ -38,7 +32,6 @@ fn main() -> ExitCode {
         Ok(inputs) => inputs,
         Err(error) => return fail(&error.0),
     };
-    inputs.set_own_mmsi(own_mmsi);
     let mut states: Vec<Option<State>> = vec![None; inputs.names().len()];
     let mut long_said = vec![false; inputs.names().len()];
     let mut printed = Instant::now();

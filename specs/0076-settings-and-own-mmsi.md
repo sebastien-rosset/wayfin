@@ -1,0 +1,82 @@
+# SPEC-0076: Settings, and the own MMSI as the first one
+
+- **Charter job:** Navigate
+- **Owner:** product owner
+- **Decision records:** ADR-0029, ADR-0013, ADR-0014
+
+## User story
+
+As a skipper, I want to write my boat's MMSI down once, where all settings are kept, so that my own boat is
+never shown or alarmed as another ship.
+
+## Rules
+
+**Definitions**
+
+- A setting is defined once, by the crate that uses it: a key `section.name` (lower case letters, digits and
+  `_`), a type (yes or no, whole number with limits, number with a unit and limits, text with a pattern and a
+  check), a default or none, whether a change applies at once or after a restart, and a description.
+- A registry collects the definitions. It refuses a key used twice or badly formed, an empty description and a
+  default that its own type refuses.
+- The registry generates a JSON Schema, committed as `docs/settings.schema.json`; a test fails when it differs.
+
+**Layers**
+
+- Default, then the saved value, then `--set key=value` for this run.
+- Saved values are in `<data directory>/<section>.toml`, one key for each name, and `schema = 1`. The data
+  directory is given with `--data-dir PATH`; without it nothing is read.
+- A file that cannot be read, a value that its type refuses and a key that nothing defines are said on the
+  error output, and the default is used. Other values of the file still count. Nothing is written.
+- A `--set` with an unknown key, a refused value, no `=`, or a key set twice stops the engine with a message.
+
+**The own MMSI** (`vessel.mmsi`, text, no default, applies at once)
+
+- Nine digits, not all zero, and not of a distress beacon (970, 972, 974).
+- With it, the target of that MMSI is marked as the own vessel, and **no other target is**: what a
+  transponder says the own MMSI is (SPEC-0066, SPEC-0072) is not used.
+- Without it, the own MMSI is learnt from the transponder as before.
+
+## Acceptance criteria
+
+1. **Given** definitions that break a rule of the registry, **then** it is refused; good ones are found by key.
+2. **Given** each type, **then** values at its limits are taken and values beyond them refused, from a file and
+   from `--set` alike.
+3. **Given** default, saved and override values, **then** the last layer wins and says which it is; a bad saved
+   value or unknown key is a problem, a bad override an error.
+4. **Given** the registry of the app, **then** the committed schema is what it generates.
+5. **Given** a data directory with a good, a broken or no file, **then** the values and problems are as said.
+6. **Given** the own MMSI, **then** its target is marked whether it was heard before or after, and only it;
+   **given** it is taken away, the transponder's marks again.
+7. **Given** a log with the own ship's report and `vessel.mmsi` from a file or `--set`, **then** the engine
+   prints that target as the own vessel.
+
+## Design
+
+No UI. A core crate `config` (definitions, registry, schema, layers); `navcore::settings` defines
+`vessel.mmsi` and `Store::set_own_mmsi` takes it; `engine::config` collects the definitions and reads the
+files. `toml` is added for reading them (ADR-0029).
+
+## Budgets
+
+None of `goals/budgets.toml` changes.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 to 3 | `config::tests` | unit, property |
+| 4, 5 | `engine::config::tests` | unit |
+| 6 | `navcore::targets::tests` | unit |
+| 7 | `crates/engine/tests/binary.rs` | integration |
+
+## Out of scope
+
+- Changing and saving settings, and `engine-api`: #275.
+- Connections as documents: #211.
+- Safe direction and floor of safety settings: #276.
+- The default data directory of each platform: #277.
+- A warning when the transponder says another MMSI: #272.
+
+## Sources
+
+ITU-R M.1371 as recorded in SPEC-0066 (the ranges of the distress beacons). JSON Schema draft 2020-12.
