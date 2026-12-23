@@ -2,11 +2,13 @@
 
 use std::time::Duration;
 
-use geodesy::Position;
+use geodesy::{Angle, Position};
 use ingest::mapping::ROWS;
+use navcore::received_course::{CrossTrackError, Method, Range, Says, Statement, SteerTo};
 use navcore::store::{
     Config, Key, Monotonic, PathConfig, Quality, Report, SourceId, SourcePattern, Store, Value,
 };
+use navcore::targets::{KindReport, Motion, MotionReport, Replaces, TargetReport};
 
 use super::*;
 
@@ -36,6 +38,24 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("environment.depth.belowKeel", "m"),
         ("environment.depth.belowSurface", "m"),
         ("environment.depth.belowTransducer", "m"),
+        ("environment.current.drift", "m/s"),
+        ("environment.current.setMagnetic", "rad"),
+        ("environment.current.setTrue", "rad"),
+        ("environment.depth.surfaceToTransducer", "m"),
+        ("environment.depth.transducerToKeel", "m"),
+        ("environment.water.salinity", ""),
+        ("navigation.attitude.pitch", "rad"),
+        ("navigation.attitude.roll", "rad"),
+        ("propulsion.engine0.revolutions", "Hz"),
+        ("propulsion.engine1.revolutions", "Hz"),
+        ("propulsion.engine2.revolutions", "Hz"),
+        ("propulsion.engine3.revolutions", "Hz"),
+        ("propulsion.engine4.revolutions", "Hz"),
+        ("propulsion.shaft0.revolutions", "Hz"),
+        ("propulsion.shaft1.revolutions", "Hz"),
+        ("propulsion.shaft2.revolutions", "Hz"),
+        ("propulsion.shaft3.revolutions", "Hz"),
+        ("propulsion.shaft4.revolutions", "Hz"),
         ("environment.outside.dewPointTemperature", "K"),
         ("environment.outside.pressure", "Pa"),
         ("environment.outside.relativeHumidity", ""),
@@ -67,9 +87,10 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("navigation.trip.log", "m"),
         ("steering.rudderAngle", "rad"),
     ];
-    // Positions and codes (SPEC-0053) are not numbers; their own tests print them.
+    // Positions, times and codes (SPEC-0053) are not numbers; their own tests print them.
     let not_numbers = [
         "navigation.position",
+        "navigation.datetime",
         "navigation.gnss.methodQuality",
         "navigation.gnss.integrity",
     ];
@@ -158,4 +179,202 @@ fn a_selected_value_read_after_its_timeout_is_stale() {
     number(&mut store, "navigation.log", "a", 0);
     store.tick(ms(0));
     assert!(text(&store, 6000).ends_with("age 6.0 s stale\n"));
+}
+
+// --- SPEC-0066, criterion 14 -----------------------------------------------------------------------
+
+fn targets(store: &mut Store, now: u64) -> String {
+    store.tick(ms(now));
+    let mut out = Vec::new();
+    write_targets(&mut out, &store.cell().load(), ms(now)).expect("a vector takes it");
+    String::from_utf8(out).expect("text")
+}
+
+fn moving() -> MotionReport {
+    MotionReport {
+        motion: Motion {
+            position: Some(Position::from_degrees(53.5, -9.25).expect("a position")),
+            speed: Some(5.0),
+            ..Motion::new(Duration::from_secs(60))
+        },
+        outdated: false,
+        replaces: Replaces::Always,
+    }
+}
+
+#[test]
+fn a_target_is_printed_with_what_is_known_and_how_far_it_is_live() {
+    let source = SourceId::new("a");
+    let whole = |outdated| TargetReport {
+        kind: Some(KindReport::Is(Kind::ClassB)),
+        name: Some(Some("ANNA".into())),
+        motion: Some(MotionReport {
+            outdated,
+            ..moving()
+        }),
+        ..TargetReport::default()
+    };
+    let start =
+        "target 002110001 class B ANNA position 53.500000 -9.250000 deg speed 5.0000 m/s from a";
+    for (outdated, now, end) in [
+        (false, 60_000, "age 60.0 s\n"),
+        (false, 60_001, "age 60.0 s stale\n"),
+        (true, 60_000, "age 60.0 s last known suspect\n"),
+        (true, 61_000, "age 61.0 s last known suspect stale\n"),
+    ] {
+        let mut store = Store::new(Config::new());
+        store.apply_target(ms(0), 2_110_001, &source, whole(outdated));
+        assert_eq!(targets(&mut store, now), format!("{start} {end}"));
+    }
+}
+
+#[test]
+fn a_target_with_no_position_says_so() {
+    let mut store = Store::new(Config::new());
+    let source = SourceId::new("a");
+    let report = TargetReport {
+        beacon: Some(BeaconState::Active),
+        ..TargetReport::default()
+    };
+    store.apply_target(ms(0), 972_000_001, &source, report);
+    store.apply_own_mmsi(ms(0), &source, 211_000_001);
+    let report = TargetReport {
+        name: Some(None),
+        ..TargetReport::default()
+    };
+    store.apply_target(ms(500), 211_000_001, &source, report);
+    assert_eq!(
+        targets(&mut store, 1000),
+        "target 211000001 unknown (own vessel) no position, heard 0.5 s ago\n\
+         target 972000001 man overboard ACTIVE no position, heard 1.0 s ago\n"
+    );
+}
+
+#[test]
+fn every_kind_and_state_has_its_word() {
+    let kinds = [
+        (Kind::ClassA, "class A"),
+        (Kind::ClassB, "class B"),
+        (Kind::BaseStation, "base station"),
+        (Kind::Aircraft, "aircraft"),
+        (Kind::AidToNavigation, "aid to navigation"),
+        (Kind::Distress(DistressBeacon::Sart), "SART"),
+        (
+            Kind::Distress(DistressBeacon::ManOverboard),
+            "man overboard",
+        ),
+        (Kind::Distress(DistressBeacon::Epirb), "EPIRB"),
+        (Kind::Unknown, "unknown"),
+    ];
+    for (kind, name) in kinds {
+        assert_eq!(kind_name(kind), name);
+    }
+    let states = [
+        (BeaconState::Active, "ACTIVE"),
+        (BeaconState::Test, "test"),
+        (BeaconState::Off, "off"),
+        (BeaconState::Cancelled, "cancelled"),
+        (BeaconState::Unknown, "state unknown"),
+    ];
+    for (state, name) in states {
+        assert_eq!(beacon_name(state), name);
+    }
+}
+
+// SPEC-0068, criterion 8.
+#[test]
+fn a_time_is_printed_as_a_date_and_a_time() {
+    for (time, text_of_it) in [
+        (1_709_251_199_250, "2024-02-29T23:59:59.250Z"),
+        (1_709_251_200_000, "2024-03-01T00:00:00.000Z"),
+        (0, "1970-01-01T00:00:00.000Z"),
+        (-1, "1969-12-31T23:59:59.999Z"),
+        (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+        (4_102_444_799_999, "2099-12-31T23:59:59.999Z"),
+        (4_107_542_400_000, "2100-03-01T00:00:00.000Z"),
+    ] {
+        let mut store = Store::new(Config::new());
+        let key = Key::own("navigation.datetime").expect("path");
+        let value = Report::good(Value::Time(time));
+        store.apply(ms(0), &key, &SourceId::new("a"), value);
+        store.tick(ms(100));
+        let expected = format!("navigation.datetime {text_of_it} from a age 0.1 s\n");
+        assert_eq!(text(&store, 100), expected);
+    }
+}
+
+// --- SPEC-0069, criterion 14 -----------------------------------------------------------------------
+
+#[test]
+fn a_received_course_is_printed_with_what_it_has() {
+    let direction = |degrees| Some(Angle::from_degrees(degrees));
+    let range = |distance, bearing_true, bearing_magnetic| {
+        let method = Method::NotStated;
+        Some((
+            1,
+            Range {
+                distance,
+                bearing_true,
+                bearing_magnetic,
+                method,
+            },
+        ))
+    };
+    let error = |steer| {
+        Some((
+            1,
+            CrossTrackError {
+                distance: 55.56,
+                steer,
+            },
+        ))
+    };
+    let whole = Says {
+        names_destination: true,
+        destination: Some("WPT1".into()),
+        position: Position::from_degrees(53.5, -9.25).ok(),
+        leg: Some(1),
+        range: range(Some(4630.0), direction(90.0), direction(45.0)),
+        cross_track_error: error(Some(SteerTo::Port)),
+        ..Says::default()
+    };
+    let other = Says {
+        position: None,
+        destination: None,
+        range: None,
+        cross_track_error: error(Some(SteerTo::Starboard)),
+        ..whole.clone()
+    };
+    let alone = Says {
+        cross_track_error: error(None),
+        ..Says::default()
+    };
+    let cases = [
+        (
+            whole,
+            "received course from a to WPT1 at 53.500000 -9.250000 deg distance 4630.0 m \
+             bearing 1.5708 rad true bearing 0.7854 rad magnetic off track 55.6 m steer to port\n",
+        ),
+        (
+            other,
+            "received course from a off track 55.6 m steer to starboard\n",
+        ),
+        (alone, "received course from a off track 55.6 m\n"),
+    ];
+    for (says, expected) in cases {
+        let mut store = Store::new(Config::new());
+        let statement = Statement {
+            source: SourceId::new("aRMB"),
+            says: Some(says),
+        };
+        store.apply_course(ms(0), &SourceId::new("a"), statement);
+        store.tick(ms(0));
+        let print = |now| {
+            let mut out = Vec::new();
+            write_received_course(&mut out, &store.cell().load(), ms(now)).expect("written");
+            String::from_utf8(out).expect("text")
+        };
+        assert_eq!(print(5000), expected);
+        assert_eq!(print(5001), "");
+    }
 }

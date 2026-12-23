@@ -14,17 +14,17 @@ use crate::nmea0183::parse::KNOT;
 
 /// Writes fields into bits, most significant bit first.
 #[derive(Default)]
-struct W(Vec<bool>);
+pub(super) struct W(pub(super) Vec<bool>);
 
 impl W {
-    fn u(&mut self, value: u64, len: usize) -> &mut Self {
+    pub(super) fn u(&mut self, value: u64, len: usize) -> &mut Self {
         for shift in (0..len).rev() {
             self.0.push(value >> shift & 1 == 1);
         }
         self
     }
 
-    fn i(&mut self, value: i64, len: usize) -> &mut Self {
+    pub(super) fn i(&mut self, value: i64, len: usize) -> &mut Self {
         let mask = if len == 64 {
             u64::MAX
         } else {
@@ -34,7 +34,7 @@ impl W {
     }
 
     /// Six-bit text of exactly `chars` characters, padded with `@`.
-    fn t(&mut self, text: &str, chars: usize) -> &mut Self {
+    pub(super) fn t(&mut self, text: &str, chars: usize) -> &mut Self {
         let mut written = 0;
         for c in text.chars().take(chars) {
             let value = match c {
@@ -51,11 +51,11 @@ impl W {
         self
     }
 
-    fn bits(&self) -> Bits {
+    pub(super) fn bits(&self) -> Bits {
         Bits::from_bits(self.0.iter().copied())
     }
 
-    fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.0.len()
     }
 }
@@ -309,6 +309,7 @@ struct A {
     heading: u64,
     second: u64,
     maneuver: u64,
+    low_power: bool,
     raim: bool,
 }
 
@@ -327,6 +328,7 @@ impl Default for A {
             heading: 511,
             second: 60,
             maneuver: 0,
+            low_power: false,
             raim: false,
         }
     }
@@ -346,7 +348,8 @@ impl A {
             .u(self.heading, 9)
             .u(self.second, 6)
             .u(self.maneuver, 2)
-            .u(0, 3)
+            .u(0, 2)
+            .u(self.low_power as u64, 1)
             .u(self.raim as u64, 1)
             .u(0x5_5555, 19);
         assert_eq!(w.len(), 168);
@@ -376,6 +379,7 @@ fn class_a_every_field() {
         heading: 321,
         second: 33,
         maneuver: 2,
+        low_power: false,
         raim: true,
     };
     for message_type in [1, 2, 3] {
@@ -402,19 +406,20 @@ fn class_a_every_field() {
         assert!(near(degrees(r.heading).expect("heading"), 321.0, 1e-9));
         assert_eq!(r.time_stamp, TimeStamp::Second(33));
         assert_eq!(r.maneuver, Maneuver::Special);
-        assert!(r.raim);
+        assert!(r.raim && !r.low_power);
     }
     // The same values with the flags the other way round.
     let r = position_report(
         &A {
             accuracy: false,
             raim: false,
+            low_power: true,
             maneuver: 1,
             ..report
         }
         .bits(1),
     );
-    assert!(!r.high_accuracy && !r.raim);
+    assert!(!r.high_accuracy && !r.raim && r.low_power);
     assert_eq!(r.maneuver, Maneuver::NoSpecial);
 }
 
@@ -917,8 +922,12 @@ fn epfd_values() {
         (6, IntegratedNavigation),
         (7, Surveyed),
         (8, Galileo),
-        (9, Reserved(9)),
-        (14, Reserved(14)),
+        (9, BeiDou),
+        (10, Reserved(10)),
+        (11, Reserved(11)),
+        (12, IntegratedPnt),
+        (13, Inertial),
+        (14, TerrestrialRadio),
         (15, InternalGnss),
     ] {
         let b = base_station(&base_station_bits(
@@ -1196,6 +1205,7 @@ struct B {
     course: u64,
     heading: u64,
     second: u64,
+    low_power: bool,
     flags: [bool; 7],
 }
 
@@ -1208,6 +1218,7 @@ impl Default for B {
             course: 3600,
             heading: 511,
             second: 60,
+            low_power: false,
             flags: [false; 7],
         }
     }
@@ -1229,7 +1240,7 @@ impl B {
     fn bits_18(&self) -> Bits {
         let mut w = W::default();
         self.common(&mut w, 18);
-        w.u(0, 2);
+        w.u(self.low_power as u64, 1).u(0, 1);
         for flag in self.flags {
             w.u(flag as u64, 1);
         }
@@ -1255,6 +1266,7 @@ fn class_b_every_field() {
         course: 2701,
         heading: 270,
         second: 12,
+        low_power: false,
         // cs, display, dsc, band, message 22, assigned, raim
         flags: [true, false, true, false, true, false, true],
     };
@@ -1275,9 +1287,10 @@ fn class_b_every_field() {
     assert!(near(degrees(r.heading).expect("heading"), 270.0, 1e-9));
     assert_eq!(r.time_stamp, TimeStamp::Second(12));
     assert!(r.carrier_sense && !r.has_display && r.has_dsc && !r.whole_band);
-    assert!(r.accepts_message_22 && !r.assigned && r.raim);
+    assert!(r.accepts_message_22 && !r.assigned && r.raim && !r.low_power);
     let flipped = class_b(
         &B {
+            low_power: true,
             flags: [false, true, false, true, false, true, false],
             ..b
         }
@@ -1286,7 +1299,7 @@ fn class_b_every_field() {
     assert!(
         !flipped.carrier_sense && flipped.has_display && !flipped.has_dsc && flipped.whole_band
     );
-    assert!(!flipped.accepts_message_22 && flipped.assigned && !flipped.raim);
+    assert!(!flipped.accepts_message_22 && flipped.assigned && !flipped.raim && flipped.low_power);
 }
 
 #[test]
@@ -1513,6 +1526,7 @@ fn aid_to_navigation_every_field() {
     assert_eq!(a.time_stamp, TimeStamp::Second(20));
     assert_eq!(a.off_position, Some(true));
     assert!(a.raim && !a.virtual_aid && a.assigned);
+    assert_eq!((a.status_bits, a.label), (0x5A, None));
     let b = aid(&aid_bits("X", None, 59, false, [false, true, false]));
     assert_eq!(b.off_position, Some(false));
     assert!(!b.raim && b.virtual_aid && !b.assigned);
@@ -1548,9 +1562,9 @@ fn aid_to_navigation_name_extension() {
         [false; 3],
     ));
     assert_eq!(a.name.as_deref(), Some("ABCDEFGHIJKLMNOPQRSTUVWXYZ"));
-    // The extension is not padded with `@` and a name shorter than 20 characters ends at the `@`.
+    // A name shorter than 20 characters ends at the `@`, and the extension is its designator.
     let short = aid(&aid_bits("SHORT", Some("MORE"), 60, false, [false; 3]));
-    assert_eq!(short.name.as_deref(), Some("SHORTMORE"));
+    assert_eq!(short.name.as_deref(), Some("SHORT MORE"));
     // Trailing spaces of the whole name go; spaces inside stay.
     let spaced = aid(&aid_bits("A B", Some("  "), 60, false, [false; 3]));
     assert_eq!(spaced.name.as_deref(), Some("A B"));
@@ -1561,6 +1575,28 @@ fn aid_to_navigation_name_extension() {
     assert_eq!(aid(&w).name.as_deref(), Some("ABCDEFGHIJKLMNOPQRST"));
     // No name at all.
     assert_eq!(aid(&aid_bits("", None, 60, false, [false; 3])).name, None);
+}
+
+// SPEC-0071: an extension that starts with `@@@` is a label of its own.
+#[test]
+fn aid_to_navigation_label() {
+    let read = |name, extension| {
+        let a = aid(&aid_bits(name, Some(extension), 60, false, [false; 3]));
+        (a.name, a.label)
+    };
+    let text = |t: &str| Some(t.to_owned());
+    assert_eq!(read("BUOY", "@@@LB1"), (text("BUOY"), text("LB1")));
+    assert_eq!(
+        read("ABCDEFGHIJKLMNOPQRST", "@@@LB 1 "),
+        (text("ABCDEFGHIJKLMNOPQRST"), text("LB 1"))
+    );
+    assert_eq!(read("", "@@@A"), (None, text("A")));
+    // No text after the mark, and fewer marks than three.
+    assert_eq!(read("BUOY", "@@@"), (text("BUOY"), None));
+    assert_eq!(read("BUOY", "@@LB1"), (text("BUOY"), None));
+    assert_eq!(read("BUOY", "LB1"), (text("BUOY LB1"), None));
+    assert_eq!(read("BUOY", " LB1"), (text("BUOY LB1"), None));
+    assert_eq!(read("", "LB1"), (text("LB1"), None));
 }
 
 #[test]
@@ -1601,6 +1637,11 @@ fn part_a_bits(mmsi: u64, name: &str, len: usize) -> Bits {
 }
 
 fn part_b_bits(mmsi: u64, mother: Option<u64>, len: usize) -> Bits {
+    part_b_with("CALL123", 0, mmsi, mother, len)
+}
+
+/// Part B with a call sign and the last six bits.
+fn part_b_with(call: &str, end: u64, mmsi: u64, mother: Option<u64>, len: usize) -> Bits {
     let mut w = W::default();
     header(&mut w, 24, 0, mmsi);
     w.u(1, 2)
@@ -1608,12 +1649,12 @@ fn part_b_bits(mmsi: u64, mother: Option<u64>, len: usize) -> Bits {
         .t("VND", 3)
         .u(9, 4)
         .u(123_456, 20)
-        .t("CALL123", 7);
+        .t(call, 7);
     match mother {
         Some(mother) => w.u(mother, 30),
         None => w.u(21, 9).u(22, 9).u(5, 6).u(6, 6),
     };
-    w.u(0, 6);
+    w.u(end, 6);
     w.0.truncate(len);
     w.bits()
 }
@@ -1679,6 +1720,8 @@ fn class_b_static_part_b() {
                 to_port: 5,
                 to_starboard: 6
             }),
+            epfd: Some(Epfd::Undefined),
+            vdes: Some(VdesCapability::AisOnly),
         }
     );
     // The minimum is 162 bits.
@@ -1711,6 +1754,65 @@ fn class_b_static_auxiliary_craft_names_its_mother_ship() {
             ..
         }
     ));
+}
+
+// SPEC-0071: the call sign says which reading of the bits an auxiliary craft uses.
+#[test]
+fn class_b_static_auxiliary_craft_with_its_own_dimensions() {
+    let size = |call, mother| {
+        let bits = part_b_with(call, 0, 982_000_001, mother, 168);
+        match class_b_static(&bits).part {
+            ClassBStaticPart::B { size, .. } => size,
+            other => panic!("expected part B, got {other:?}"),
+        }
+    };
+    let own = VesselSize::Dimensions(Dimensions {
+        to_bow: 21,
+        to_stern: 22,
+        to_port: 5,
+        to_starboard: 6,
+    });
+    // `A` and six digits name the parent, and the bits are not that parent's MMSI.
+    assert_eq!(size("A123456", None), own);
+    // They are: the older reading.
+    let parent = VesselSize::MotherShip(mmsi(366_123_456));
+    assert_eq!(size("A123456", Some(366_123_456)), parent);
+    // Any other call sign does not say, so the older reading stays.
+    for call in ["", "A12345", "A12345X", "A+12345", "B123456"] {
+        assert_eq!(size(call, Some(366_123_456)), parent, "{call}");
+        // Bits that are not the MMSI of a ship are dimensions whatever the call sign is.
+        assert_eq!(size(call, None), own, "{call}");
+        assert_eq!(
+            size(call, Some(0)),
+            VesselSize::Dimensions(Dimensions {
+                to_bow: 0,
+                to_stern: 0,
+                to_port: 0,
+                to_starboard: 0
+            })
+        );
+    }
+}
+
+// SPEC-0071: the last six bits of part B.
+#[test]
+fn class_b_static_fixing_device_and_vdes() {
+    let end = |end: u64, len: usize| {
+        let bits = part_b_with("CALL123", end, 338_000_001, None, len);
+        match class_b_static(&bits).part {
+            ClassBStaticPart::B { epfd, vdes, .. } => (epfd, vdes),
+            other => panic!("expected part B, got {other:?}"),
+        }
+    };
+    use VdesCapability::*;
+    assert_eq!(end(1 << 2, 168), (Some(Epfd::Gps), Some(AisOnly)));
+    assert_eq!(end(9 << 2 | 1, 168), (Some(Epfd::BeiDou), Some(Asm)));
+    assert_eq!(end(15 << 2 | 2, 168).1, Some(AsmTerrestrial));
+    assert_eq!(end(3, 168).1, Some(AsmTerrestrialSatellite));
+    // Some senders leave the bits out.
+    assert_eq!(end(1 << 2, 167), (Some(Epfd::Gps), None));
+    assert_eq!(end(1 << 2, 166), (Some(Epfd::Gps), None));
+    assert_eq!(end(1 << 2, 165), (None, None));
 }
 
 #[test]
@@ -1788,9 +1890,9 @@ fn long_range_every_field() {
     );
     assert!(near(l.speed.expect("speed"), 12.0 * KN, 1e-9));
     assert!(near(degrees(l.course).expect("course"), 321.0, 1e-9));
-    assert!(l.current_gnss_position);
+    assert!(l.current_position);
     let other = long_range(&long_range_bits(0, 0, 0, 0, 1));
-    assert!(!other.current_gnss_position);
+    assert!(!other.current_position);
     assert_eq!(other.speed, Some(0.0));
     assert_eq!(degrees(other.course), Some(0.0));
 }
@@ -2591,7 +2693,7 @@ fn beacon_state_needs_the_text_of_the_mmsi_s_kind_of_device() {
     assert_eq!(state(0, "SART ACTIVE"), None);
     // Any other text, however close.
     assert_eq!(state(970_010_001, "SART ACTIV"), None);
-    assert_eq!(state(970_010_001, "SART ACTIVE NOW"), None);
+    assert_eq!(state(970_010_001, "SART ACTIVE NOW PLEASE"), None);
     assert_eq!(state(970_010_001, "ACTIVE"), None);
     assert_eq!(state(970_010_001, "SART  TEST"), None);
     assert_eq!(state(970_010_001, ""), None);
@@ -2608,6 +2710,58 @@ fn beacon_state_needs_the_text_of_the_mmsi_s_kind_of_device() {
     assert_eq!(state(366_123_456, "EPIRB ACTIVE"), None);
     // Trailing spaces and padding are not part of the text.
     assert_eq!(state(970_010_001, "SART TEST  "), Some(BeaconState::Test));
+}
+
+// SPEC-0071: the texts of the latest revision.
+#[test]
+fn beacon_texts_of_the_latest_revision() {
+    use BeaconState::*;
+    let state = |mmsi: u64, text: &str| safety(&safety_bits(mmsi, text, text.len())).beacon_state();
+    for (mmsi, device) in [
+        (970_010_001, "SART"),
+        (972_123_456, "MOB"),
+        (974_123_456, "EPIRB"),
+    ] {
+        let words = [
+            ("ACTIVE", Active),
+            ("TEST", Test),
+            ("OFF", Off),
+            ("CANCEL", Cancelled),
+        ];
+        for (word, expected) in words {
+            // With and without the start of the serial number.
+            for suffix in ["", " A12", " 7 B"] {
+                let text = format!("{device} {word}{suffix}");
+                let known = suffix != " 7 B" && (device, word) != ("SART", "CANCEL");
+                let want = known.then_some(expected);
+                assert_eq!(state(mmsi, &text), want, "{text}");
+            }
+        }
+    }
+    assert_eq!(state(970_010_001, "SART ACTIVE NOW"), Some(Active));
+    for text in ["MOB ACTIVE A1", "MOB ACTIVE A123", "MOB ACTIVEA12", "MOB"] {
+        assert_eq!(state(972_123_456, text), None, "{text}");
+    }
+}
+
+// SPEC-0071: an EPIRB sends its identity in turn with its state.
+#[test]
+fn epirb_identity() {
+    let id = |mmsi: u64, text: &str| {
+        let message = safety(&safety_bits(mmsi, text, text.len()));
+        assert_eq!(message.beacon_state(), None, "{text}");
+        message.epirb_hex_id().map(str::to_owned)
+    };
+    let short = "9D0A5E3F1C2B4A7";
+    let long = "9D0A5E3F1C2B4A79D0A5E3F";
+    assert_eq!((short.len(), long.len()), (15, 23));
+    for text in [short, long] {
+        assert_eq!(id(974_123_456, text).as_deref(), Some(text));
+        assert_eq!(id(970_010_001, text), None, "not an EPIRB");
+        assert_eq!(id(974_123_456, &text[1..]), None, "a digit is missing");
+    }
+    assert_eq!(id(974_123_456, "9D0A5E3F1C2B4AG"), None, "not a digit");
+    assert_eq!(id(974_123_456, ""), None);
 }
 
 // --- criterion 11: DGNSS ------------------------------------------------------------------------
@@ -2851,7 +3005,7 @@ fn channel_management_type_22() {
         panic!("type 22");
     };
     assert_eq!((c.channel_a, c.channel_b, c.tx_rx), (2087, 2088, 0));
-    assert!(!c.high_power && !c.narrow_band_a && !c.narrow_band_b);
+    assert!(c.high_power && !c.narrow_band_a && !c.narrow_band_b);
     assert_eq!(c.transition_zone, 4);
     let ChannelTarget::Area(Some(area)) = c.target else {
         panic!("an area: {:?}", c.target);
@@ -2865,7 +3019,7 @@ fn channel_management_type_22() {
         c.target,
         ChannelTarget::Stations([station(28_144_881), station(268_435_519)])
     );
-    assert!(c.high_power);
+    assert!(!c.high_power);
 }
 
 #[test]
@@ -2912,9 +3066,10 @@ fn slot_binary_types_25_and_26() {
     assert_eq!(m.destination, Some(station(838_351_848)));
     assert_eq!(m.application, Some((450, 15)));
     assert_eq!(m.radio_status, Some(4096));
-    assert_eq!(m.data.len(), 256 - 72 - 16 - 20);
+    // Four spare bits come before it, and are not data.
+    assert_eq!(m.data.len(), 256 - 72 - 16 - 4 - 20);
     let m = slot("J4qrtbSov`t", 2);
-    assert_eq!((m.radio_status, m.data.len()), (Some(522_895), 4));
+    assert_eq!((m.radio_status, m.data.len()), (Some(522_895), 0));
 }
 
 #[test]
@@ -3212,4 +3367,115 @@ fn aid_type_names_of_the_latest_revision() {
     }
     assert_eq!(aid_type_name(51), None);
     assert_eq!(aid_type_name(127), None);
+}
+
+// SPEC-0071: only four bits after the last whole byte are spare.
+#[test]
+fn slot_binary_type_26_without_spare_bits_keeps_its_data() {
+    for (data, kept) in [(8, 8), (12, 8), (13, 13), (16, 16), (20, 16)] {
+        let mut w = W::default();
+        header(&mut w, 26, 0, 1);
+        w.u(0, 2).u((1 << data) - 1, data).u(0x1_2345, 20);
+        let AisMessage::SlotBinary(m) = decoded(&w.bits()) else {
+            panic!("type 26");
+        };
+        assert_eq!(m.data.len(), kept, "{data}");
+        assert_eq!(m.radio_status, Some(0x1_2345), "{data}");
+    }
+}
+
+// SPEC-0071: every name of Table 51, and nothing for the other codes.
+#[test]
+fn ship_type_names() {
+    let names = [
+        (1, "Research vessel"),
+        (2, "Training vessel"),
+        (3, "Government ship"),
+        (4, "Icebreaker"),
+        (5, "Buoy tender"),
+        (6, "Cable layer"),
+        (7, "Pipe layer"),
+        (9, "Special purpose ship"),
+        (11, "Floating production and storage vessel"),
+        (12, "Fish factory ship"),
+        (13, "Fish farm support vessel"),
+        (14, "Offshore support vessel"),
+        (17, "Construction vessel"),
+        (18, "Crew boat"),
+        (19, "Support vessel"),
+        (20, "Wing-in-ground craft"),
+        (21, "Wing-in-ground craft, dangerous cargo X"),
+        (22, "Wing-in-ground craft, dangerous cargo Y"),
+        (23, "Wing-in-ground craft, dangerous cargo Z"),
+        (24, "Wing-in-ground craft, dangerous cargo OS"),
+        (29, "Wing-in-ground craft"),
+        (30, "Fishing vessel"),
+        (31, "Towing"),
+        (32, "Towing, long or wide tow"),
+        (33, "Dredger"),
+        (34, "Diving vessel"),
+        (35, "Warship or naval auxiliary"),
+        (36, "Sailing vessel"),
+        (37, "Pleasure motor craft"),
+        (38, "Trawler"),
+        (39, "Patrol vessel"),
+        (40, "High-speed craft"),
+        (41, "High-speed craft, dangerous cargo X"),
+        (42, "High-speed craft, dangerous cargo Y"),
+        (43, "High-speed craft, dangerous cargo Z"),
+        (44, "High-speed craft, dangerous cargo OS"),
+        (45, "High-speed craft, passengers"),
+        (46, "High-speed craft, ro-ro"),
+        (49, "High-speed craft"),
+        (50, "Pilot vessel"),
+        (51, "Search and rescue vessel"),
+        (52, "Tug"),
+        (53, "Port or fish tender"),
+        (54, "Anti-pollution or firefighting vessel"),
+        (55, "Law enforcement vessel"),
+        (56, "Local vessel"),
+        (57, "Local vessel"),
+        (58, "Medical transport"),
+        (59, "Ship of a State not party to an armed conflict"),
+        (60, "Passenger ship"),
+        (61, "Passenger ship, dangerous cargo X"),
+        (62, "Passenger ship, dangerous cargo Y"),
+        (63, "Passenger ship, dangerous cargo Z"),
+        (64, "Passenger ship, dangerous cargo OS"),
+        (65, "Passenger ship, cruise"),
+        (66, "Passenger ship, ferry"),
+        (67, "Passenger ship, excursion"),
+        (69, "Passenger ship"),
+        (70, "Cargo ship"),
+        (71, "Cargo ship, dangerous cargo X"),
+        (72, "Cargo ship, dangerous cargo Y"),
+        (73, "Cargo ship, dangerous cargo Z"),
+        (74, "Cargo ship, dangerous cargo OS"),
+        (75, "Cargo ship, bulk carrier"),
+        (76, "Cargo ship, container ship"),
+        (77, "Cargo ship, ro-ro"),
+        (78, "Cargo ship, landing craft"),
+        (79, "Cargo ship"),
+        (80, "Tanker"),
+        (81, "Tanker, dangerous cargo X"),
+        (82, "Tanker, dangerous cargo Y"),
+        (83, "Tanker, dangerous cargo Z"),
+        (84, "Tanker, dangerous cargo OS"),
+        (85, "Tanker, no dangerous cargo"),
+        (86, "Integrated tug and tank barge"),
+        (89, "Tanker"),
+        (90, "Other ship"),
+        (91, "Other ship, dangerous cargo X"),
+        (92, "Other ship, dangerous cargo Y"),
+        (93, "Other ship, dangerous cargo Z"),
+        (94, "Other ship, dangerous cargo OS"),
+        (99, "Other ship"),
+    ];
+    for code in 0..=u8::MAX {
+        let name = names
+            .iter()
+            .find(|(c, _)| *c == code)
+            .map(|(_, name)| *name);
+        assert_eq!(ship_type_name(code), name, "{code}");
+    }
 }

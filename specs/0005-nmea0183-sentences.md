@@ -35,7 +35,7 @@ Supported sentences, with any two-letter talker identifier (`GP`, `GN`, `GL`, `G
 | Sentence | Gives |
 | --- | --- |
 | RMC | status, UTC time and date, position, speed over ground, course over ground (true), magnetic variation |
-| GGA | UTC time, position, fix quality, satellites in use, HDOP, antenna altitude above mean sea level, geoid separation |
+| GGA | UTC time, position, fix quality, satellites in use, HDOP, antenna altitude above mean sea level, geoid separation, age of the corrections and reference station |
 | VTG | course over ground (true and magnetic), speed over ground, mode |
 | HDT | heading (true) |
 | DPT | depth below the transducer and the transducer offset |
@@ -125,6 +125,8 @@ Seen in gpsd's test logs (`third-party-data/gpsd/`); these amend the criteria ab
   letter, one field short (`...,181207,0,A`). With 11 fields, a variation of zero and a mode letter
   other than `E` in the direction's place (`E` there is east, the usual end of an older RMC), the letter is the mode (a mode that is not live voids the sentence) and
   the variation is absent. A non-zero variation with a wrong direction is still rejected.
+- **The last two fields of a GGA** (SPEC-0068): the age of the corrections, not negative, and the station, 0 to 4095.
+  One that is anything else is absent and never rejects the sentence.
 - **GGA with 13 or 15 fields.** 13 leaves out the station. A fifteenth field, the receiver's own, is
   not read.
 

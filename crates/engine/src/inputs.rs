@@ -3,13 +3,15 @@
 
 pub mod settings;
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
+use ingest::mapping::ais::Said;
 use ingest::mapping::{Origin, store_config};
 use ingest::n2k::stream::GatewayFormat;
-use ingest::receive::{Gateway, Rejection, receive};
+use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::store::{Monotonic, SnapshotCell, Store};
@@ -40,16 +42,34 @@ pub struct Status {
     pub down: Option<Reason>,
     /// Lines read.
     pub lines: u64,
-    /// Lines that gave entries for the store.
+    /// Lines that gave something for the store, or a part of an AIS message.
     pub used: u64,
     /// Lines that were not UTF-8.
     pub not_text: u64,
-    /// Lines with a bad tag block, checksum or sentence.
+    /// Lines with a bad tag block, checksum or sentence, or an AIS message that cannot be read.
     pub invalid: u64,
     /// Sentences of a type that is not decoded.
     pub unsupported: u64,
     /// Decoded sentences that fill no path.
     pub no_values: u64,
+    /// AIS messages given up because a sentence was missing (SPEC-0066).
+    pub incomplete: u64,
+}
+
+/// What turns the lines of one connection into something for the store.
+#[derive(Debug)]
+enum Reader {
+    Sentences(Sentences),
+    Gateway(Gateway),
+}
+
+impl Reader {
+    fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
+        match self {
+            Self::Sentences(sentences) => sentences.receive(at, line),
+            Self::Gateway(gateway) => gateway.receive(at, line).map(Received::Values),
+        }
+    }
 }
 
 /// The part of the loop with no I/O: events in, a ticked store out. Connection ids are the positions
@@ -57,11 +77,11 @@ pub struct Status {
 #[derive(Debug)]
 pub struct Pipeline {
     store: Store,
-    origins: Vec<Origin>,
-    /// The reader of each connection that is an NMEA 2000 gateway.
-    gateways: Vec<Option<Gateway>>,
+    readers: Vec<Reader>,
     statuses: Vec<Status>,
     source_changes: u64,
+    /// The connections on which the engine sends a course.
+    sends_course: BTreeSet<usize>,
 }
 
 impl Pipeline {
@@ -77,16 +97,31 @@ impl Pipeline {
         Self {
             store: Store::new(store_config(&origins)),
             statuses: vec![Status::default(); origins.len()],
-            gateways: origins
-                .iter()
+            readers: origins
+                .into_iter()
                 .enumerate()
-                .map(|(index, origin)| {
-                    let format = formats.get(index).copied().flatten()?;
-                    Some(Gateway::new(origin.clone(), format))
-                })
+                .map(
+                    |(index, origin)| match formats.get(index).copied().flatten() {
+                        Some(format) => Reader::Gateway(Gateway::new(origin, format)),
+                        None => Reader::Sentences(Sentences::new(origin)),
+                    },
+                )
                 .collect(),
-            origins,
             source_changes: 0,
+            sends_course: BTreeSet::new(),
+        }
+    }
+
+    /// Says whether the engine sends a course on a connection. While it does, no course is taken from
+    /// there, and what was taken before is dropped: behind a multiplexer the engine would hear itself
+    /// (SPEC-0069).
+    pub fn set_sends_course(&mut self, connection: ConnectionId, sends: bool) {
+        let index = usize::from(connection);
+        if sends {
+            self.sends_course.insert(index);
+            self.store.forget_courses(index);
+        } else {
+            self.sends_course.remove(&index);
         }
     }
 
@@ -114,23 +149,38 @@ impl Pipeline {
     }
 
     fn line(&mut self, index: usize, at: Monotonic, bytes: &[u8]) {
-        let (Some(origin), Some(status)) = (self.origins.get(index), self.statuses.get_mut(index))
+        let (Some(reader), Some(status)) =
+            (self.readers.get_mut(index), self.statuses.get_mut(index))
         else {
             return;
         };
         status.lines += 1;
-        let received = match self.gateways.get_mut(index) {
-            Some(Some(gateway)) => gateway.receive(Duration::from_nanos(at.as_nanos()), bytes),
-            _ => receive(bytes, origin),
-        };
-        match received {
-            Ok(entries) => {
+        match reader.receive(Duration::from_nanos(at.as_nanos()), bytes) {
+            Ok(Received::Values(entries)) => {
                 status.used += u64::from(!entries.is_empty());
                 for entry in entries {
                     self.store
                         .apply(at, &entry.key, &entry.source, entry.report);
                 }
             }
+            Ok(Received::Ais(source, said)) => {
+                status.used += 1;
+                match said {
+                    Said::Target { mmsi, report } => {
+                        self.store.apply_target(at, mmsi, &source, *report);
+                    }
+                    Said::OwnMmsi(mmsi) => self.store.apply_own_mmsi(at, &source, mmsi),
+                    Said::Nothing => {}
+                }
+            }
+            Ok(Received::Course(sender, statement)) => {
+                status.used += 1;
+                // It may be the engine's own course that comes back (SPEC-0069, Decision 4).
+                if !self.sends_course.contains(&index) {
+                    self.store.apply_course(at, &sender, *statement);
+                }
+            }
+            Ok(Received::Waiting) => status.used += 1,
             Err(Rejection::NotText) => status.not_text += 1,
             Err(Rejection::Invalid) => status.invalid += 1,
             Err(Rejection::Unsupported) => status.unsupported += 1,
@@ -140,6 +190,12 @@ impl Pipeline {
 
     /// Ticks the store and takes its events.
     pub fn tick(&mut self, now: Monotonic) {
+        for (reader, status) in self.readers.iter_mut().zip(&mut self.statuses) {
+            if let Reader::Sentences(sentences) = reader {
+                sentences.expire(Duration::from_nanos(now.as_nanos()));
+                status.incomplete = sentences.incomplete();
+            }
+        }
         self.store.tick(now);
         let changes = self.store.drain_events().len();
         self.source_changes = self
@@ -155,6 +211,16 @@ impl Pipeline {
     /// The status of each connection, in the order of the names.
     pub fn statuses(&self) -> &[Status] {
         &self.statuses
+    }
+
+    /// Reports the store has ignored because their time went backwards or was too far ahead.
+    pub fn ignored_reports(&self) -> u64 {
+        self.store.ignored()
+    }
+
+    /// AIS targets that made room for others.
+    pub fn replaced_targets(&self) -> u64 {
+        self.store.replaced_targets()
     }
 
     /// Source changes the store has reported so far.

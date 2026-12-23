@@ -1,4 +1,5 @@
-//! Tests for SPEC-0051, criteria 1 and 2: one received line to the store's entries or a reason.
+//! Tests for SPEC-0051, criteria 1 and 2, and SPEC-0066, criterion 10: one received line to what the
+//! store is told, or a reason.
 
 use proptest::prelude::*;
 
@@ -123,7 +124,7 @@ fn a_sentence_type_that_is_not_decoded_is_unsupported() {
 
 #[test]
 fn a_decoded_sentence_that_fills_no_path_gives_no_values() {
-    for body in ["GPZDA,123519.00,23,03,1994,00,00", "HEHDT,,T"] {
+    for body in ["GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9", "HEHDT,,T"] {
         assert_eq!(
             receive(sentence(body).as_bytes(), &origin()),
             Err(Rejection::NoValues),
@@ -197,7 +198,7 @@ fn gateway() -> Gateway {
 }
 
 fn feed(gateway: &mut Gateway, line: &[u8]) -> Result<Vec<Entry>, Rejection> {
-    gateway.receive(std::time::Duration::from_secs(1), line)
+    gateway.receive(Duration::from_secs(1), line)
 }
 
 #[test]
@@ -249,6 +250,220 @@ proptest! {
         let mut gateway = Gateway::new(origin(), format);
         for line in lines {
             let _ = feed(&mut gateway, &line);
+        }
+    }
+}
+
+// --- SPEC-0066: AIS sentences --------------------------------------------------------------------
+
+/// The payload of an AIS message made of fields: each a value and its length in bits.
+fn armored(fields: &[(i64, u32)]) -> String {
+    let mut bits: Vec<bool> = fields
+        .iter()
+        .flat_map(|&(value, length)| (0..length).rev().map(move |i| value >> i & 1 == 1))
+        .collect();
+    while !bits.len().is_multiple_of(6) {
+        bits.push(false);
+    }
+    bits.chunks(6)
+        .map(|six| {
+            six.iter()
+                .fold(0u8, |value, bit| value << 1 | u8::from(*bit))
+        })
+        .map(|value| char::from(value + if value < 40 { 48 } else { 56 }))
+        .collect()
+}
+
+/// A type 1 at this place, making 10 knots to the east, with every other field not available.
+fn position_report(mmsi: i64, latitude: f64, longitude: f64) -> String {
+    let raw = |degrees: f64| (degrees * 600_000.0).round() as i64;
+    armored(&[
+        (1, 6),
+        (0, 2),
+        (mmsi, 30),
+        (0, 4),
+        (-128, 8),
+        (100, 10),
+        (0, 1),
+        (raw(longitude), 28),
+        (raw(latitude), 27),
+        (900, 12),
+        (511, 9),
+        (7, 6),
+        (0, 25),
+    ])
+}
+
+/// A type 5 with this name and nothing else, 424 bits: two sentences of 62 and 9 characters.
+fn static_data(mmsi: i64, name: &str) -> String {
+    let mut fields = vec![(5, 6), (0, 2), (mmsi, 30), (0, 2), (0, 30), (0, 42)];
+    fields.extend((0..20).map(|i| {
+        let letter = name.as_bytes().get(i).copied().unwrap_or(b'@');
+        (i64::from(letter % 64), 6)
+    }));
+    fields.push((0, 60));
+    fields.extend([(0, 60), (0, 60), (0, 12)]);
+    armored(&fields)
+}
+
+/// The two sentences of a [`static_data`] payload, without their line ends.
+fn two_sentences(payload: &str, sequence: u8) -> [String; 2] {
+    let (first, second) = payload.split_at(60);
+    [
+        ais(&format!("AIVDM,2,1,{sequence},A,{first},0")),
+        ais(&format!("AIVDM,2,2,{sequence},A,{second},2")),
+    ]
+}
+
+fn ais(body: &str) -> String {
+    format!("!{body}*{:02X}", checksum(body))
+}
+
+fn sentences() -> Sentences {
+    Sentences::new(origin())
+}
+
+const SHIP: i64 = 211_000_001;
+
+fn at(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
+}
+
+fn target(received: Result<Received, Rejection>) -> (String, u32, navcore::targets::TargetReport) {
+    match received {
+        Ok(Received::Ais(source, Said::Target { mmsi, report })) => {
+            (source.as_str().to_owned(), mmsi, *report)
+        }
+        other => panic!("no target: {other:?}"),
+    }
+}
+
+#[test]
+fn a_sentence_that_is_not_ais_gives_the_entries_of_receive() {
+    let mut connection = sentences();
+    for body in [RMC, GLL, VOID_RMC, DPT, "GPXYZ,1", "HEHDT,,T"] {
+        let line = sentence(body);
+        assert_eq!(
+            connection.receive(at(0), line.as_bytes()),
+            receive(line.as_bytes(), &origin()).map(Received::Values),
+        );
+    }
+}
+
+#[test]
+fn an_ais_message_of_one_sentence_gives_a_target_report() {
+    let payload = position_report(SHIP, 53.5, 9.9);
+    let line = ais(&format!("AIVDM,1,1,,A,{payload},0"));
+    let (source, mmsi, report) = target(sentences().receive(at(0), line.as_bytes()));
+    assert_eq!(
+        (source.as_str(), mmsi),
+        ("nmea0183:gps1:AIVDM", 211_000_001)
+    );
+    let position = report.motion.expect("a motion").motion.position;
+    let position = position.expect("a position");
+    assert!((position.latitude_degrees() - 53.5).abs() < 1e-6);
+    // The same from the own transponder.
+    let line = ais(&format!("AIVDO,1,1,,A,{payload},0"));
+    let received = sentences().receive(at(0), line.as_bytes());
+    let source = SourceId::new("nmea0183:gps1:AIVDO");
+    assert_eq!(
+        received,
+        Ok(Received::Ais(source, Said::OwnMmsi(211_000_001)))
+    );
+}
+
+// SPEC-0069.
+#[test]
+fn a_course_sentence_gives_a_statement_of_its_sender() {
+    let body = "GPRMB,A,0.30,R,WPT0,WPT1,4807.04,N,12217.34,W,2.5,075.0,3.2,V,A";
+    for (body, valid) in [
+        (body.to_owned(), true),
+        (body.replace("RMB,A", "RMB,V"), false),
+    ] {
+        let received = sentences().receive(at(0), sentence(&body).as_bytes());
+        let Ok(Received::Course(sender, statement)) = received else {
+            panic!("no statement: {received:?}");
+        };
+        assert_eq!(sender, SourceId::new("nmea0183:gps1:GP"));
+        assert_eq!(statement.says.is_some(), valid);
+    }
+}
+
+// Criterion 10.
+#[test]
+fn a_message_of_two_sentences_is_whole_with_the_second() {
+    let mut connection = sentences();
+    let [first, second] = two_sentences(&static_data(SHIP, "ANNA"), 3);
+    let waiting = connection.receive(at(0), first.as_bytes());
+    assert_eq!(waiting, Ok(Received::Waiting));
+    // Other sentences may come between.
+    assert!(connection.receive(at(1), sentence(RMC).as_bytes()).is_ok());
+    let (_, mmsi, report) = target(connection.receive(at(3), second.as_bytes()));
+    assert_eq!(mmsi, 211_000_001);
+    assert_eq!(report.name, Some(Some("ANNA".into())));
+    assert_eq!(connection.incomplete(), 0);
+}
+
+// Criterion 10.
+#[test]
+fn a_message_that_lacks_a_sentence_gives_nothing_and_is_counted() {
+    let [first, second] = two_sentences(&static_data(SHIP, "ANNA"), 3);
+    let mut connection = sentences();
+    // The second alone.
+    let alone = connection.receive(at(0), second.as_bytes());
+    assert_eq!(alone, Err(Rejection::Invalid));
+    assert_eq!(connection.incomplete(), 0, "that is one more invalid line");
+    // The first alone: it waits 3 s.
+    assert!(connection.receive(at(0), first.as_bytes()).is_ok());
+    connection.expire(at(3));
+    assert_eq!(connection.incomplete(), 0);
+    connection.expire(at(4));
+    assert_eq!(connection.incomplete(), 1);
+    // The first again and again.
+    assert!(connection.receive(at(5), first.as_bytes()).is_ok());
+    assert!(connection.receive(at(6), first.as_bytes()).is_ok());
+    assert_eq!(connection.incomplete(), 2);
+    // The first twice in a message, by its number.
+    let again = second.replace("AIVDM,2,2", "AIVDM,3,2");
+    let again = ais(again
+        .trim_start_matches('!')
+        .split('*')
+        .next()
+        .expect("a body"));
+    let broken = connection.receive(at(7), again.as_bytes());
+    assert_eq!(broken, Err(Rejection::Invalid));
+    assert_eq!(connection.incomplete(), 3);
+    // More messages at once than the limit.
+    for sequence in 0..17 {
+        let first = ais(&format!(
+            "AIVDM,2,1,{},{},55,0",
+            sequence % 9,
+            if sequence < 9 { "A" } else { "B" }
+        ));
+        let _ = connection.receive(at(8), first.as_bytes());
+    }
+    assert!(connection.incomplete() > 3);
+}
+
+#[test]
+fn a_payload_that_does_not_decode_is_invalid() {
+    let mut connection = sentences();
+    // A type 1 of 12 bits, and a payload with a padding of its own length.
+    for body in ["AIVDM,1,1,,A,15,0", "AIVDM,1,1,,A,,0"] {
+        let received = connection.receive(at(0), ais(body).as_bytes());
+        assert_eq!(received, Err(Rejection::Invalid), "{body}");
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_connection_never_panics(
+        lines in prop::collection::vec((near_lines(), any::<u32>()), 0..20),
+    ) {
+        let mut connection = sentences();
+        for (line, time) in lines {
+            let _ = connection.receive(Duration::from_millis(time.into()), &line);
+            connection.expire(Duration::from_millis(time.into()));
         }
     }
 }

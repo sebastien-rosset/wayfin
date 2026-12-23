@@ -11,7 +11,7 @@ const READERS: u64 = 4;
 fn number(reading: &navcore::store::Reading) -> f64 {
     match reading.value {
         Value::Number(value) => value,
-        Value::Position(_) | Value::Code(_) => f64::NAN,
+        Value::Position(_) | Value::Code(_) | Value::Time(_) => f64::NAN,
     }
 }
 

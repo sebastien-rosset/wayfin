@@ -18,7 +18,7 @@ use crate::nmea0183::parse::parse;
 
 /// The RMC example with the mode and the navigational status filled.
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,S";
-const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,";
+const GGA: &str = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,2.5,0120";
 const GLL: &str = "GPGLL,4807.038,N,01131.000,E,123519,A,A";
 /// The GNS example with the differential age, station and navigational status filled.
 const GNS: &str = "GNGNS,123519.00,4807.038,N,01131.000,E,AD,12,0.9,545.4,46.9,2.5,0120,S";
@@ -32,6 +32,25 @@ const ROT: &str = "HEROT,-11.2,A";
 const RSA: &str = "ERRSA,-5.0,A,3.5,A";
 const VLW: &str = "VWVLW,123.4,N,5.6,N,200.0,N,7.8,N";
 const DPT: &str = "SDDPT,10.5,0.5";
+/// The offset is to the keel.
+const DPT_KEEL: &str = "SDDPT,10.5,-1.5";
+const ZDA: &str = "GPZDA,123519.00,23,03,1994,00,00";
+const VDR: &str = "IIVDR,270.0,T,265.0,M,1.2,N";
+const XDR: &str = "IIXDR,A,-3.0,D,ROLL,A,1.5,D,PTCH,C,21.5,C,AirTemp,C,18.2,C,WTHI,P,1.013,B,Barometer,L,35.0,S,SALT";
+const ENGINES: [&str; 5] = [
+    "IIRPM,E,0,1800.0,,A",
+    "IIRPM,E,1,1800.0,,A",
+    "IIRPM,E,2,1800.0,,A",
+    "IIRPM,E,3,1800.0,,A",
+    "IIRPM,E,4,1800.0,,A",
+];
+const SHAFTS: [&str; 5] = [
+    "IIRPM,S,0,740.0,50.0,A",
+    "IIRPM,S,1,740.0,50.0,A",
+    "IIRPM,S,2,740.0,50.0,A",
+    "IIRPM,S,3,740.0,50.0,A",
+    "IIRPM,S,4,740.0,50.0,A",
+];
 const DBT: &str = "SDDBT,34.4,f,10.5,M,5.7,F";
 const DBK: &str = "SDDBK,34.4,f,10.5,M,5.7,F";
 const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
@@ -49,9 +68,10 @@ const MDA: &str = "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12
 
 /// Sentences that decode and have no row.
 const WITHOUT_ROWS: [&str; 7] = [
-    "GPZDA,123519.00,23,03,1994,00,00",
+    "GPGBS,123519.00,1.4,1.3,3.1,03,,-21.4,3.8",
     "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9",
-    "ERRPM,S,1,740.0,50.0,A",
+    // The angle of a propeller, which has no name that says what it is.
+    "IIXDR,A,12.0,D,PROP",
     "IIOSD,274.1,A,270.5,W,5.5,W,090.0,0.8,N",
     "ECAPB,A,A,0.25,L,N,V,V,087.5,T,MARK1,090.0,T,092.0,T",
     "GNTXT,01,01,02,u-blox AG - www.u-blox.com",
@@ -71,12 +91,17 @@ enum Want {
     /// Latitude and longitude in degrees.
     Pos(f64, f64),
     Code(&'static str),
+    /// Milliseconds since 1970.
+    Time(i64),
     NoData,
 }
-use Want::{Code, NoData, Num, Pos};
+use Want::{Code, NoData, Num, Pos, Time};
 
 /// 48 degrees 07.038 minutes north, 11 degrees 31.000 minutes east.
 const FIX: Want = Pos(48.0 + 7.038 / 60.0, 11.0 + 31.0 / 60.0);
+
+/// 1994-03-23 12:35:19 UTC.
+const WHEN: Want = Time(764_426_119_000);
 
 const POSITION: &str = "navigation.position";
 const ALTITUDE: &str = "navigation.gnss.antennaAltitude";
@@ -121,13 +146,20 @@ fn cases() -> Vec<Case> {
         case(GNS, "navigation.gnss.satellites", 10, 2, &[6], Num(12.0)),
         case(GGA, "navigation.gnss.horizontalDilution", 10, 1, &[7], Num(0.9)),
         case(GNS, "navigation.gnss.horizontalDilution", 10, 2, &[7], Num(0.9)),
+        case(GSA, "navigation.gnss.horizontalDilution", 10, 3, &[15], Num(1.2)),
         case(GSA, "navigation.gnss.positionDilution", 10, 1, &[14], Num(2.1)),
         case(GGA, "navigation.gnss.antennaAltitude", 10, 1, &[8], Num(545.4)),
         case(GNS, "navigation.gnss.antennaAltitude", 10, 2, &[8], Num(545.4)),
         case(GGA, "navigation.gnss.geoidalSeparation", 10, 1, &[10], Num(46.9)),
         case(GNS, "navigation.gnss.geoidalSeparation", 10, 2, &[9], Num(46.9)),
         case(GNS, "navigation.gnss.differentialAge", 10, 1, &[10], Num(2.5)),
-        case(GNS, "navigation.gnss.differentialReference", 10, 1, &[11], Num(120.0)),
+        case(GGA, "navigation.gnss.differentialAge", 10, 2, &[12], Num(2.5)),
+        // A station counts only with an age.
+        case(GNS, "navigation.gnss.differentialReference", 10, 1, &[10, 11], Num(120.0)),
+        case(GGA, "navigation.gnss.differentialReference", 10, 2, &[12, 13], Num(120.0)),
+        // Date and time.
+        case(RMC, "navigation.datetime", 5, 1, &[0, 8], WHEN),
+        case(ZDA, "navigation.datetime", 5, 2, &[0, 1, 2, 3], WHEN),
         // Codes (SPEC-0053). The GNS modes are `AD`: the best live one is `D`.
         case(GGA, METHOD, 5, 1, &[5], Code("GNSS Fix")),
         case(GNS, METHOD, 5, 2, &[5], Code("DGNSS fix")),
@@ -156,6 +188,32 @@ fn cases() -> Vec<Case> {
         case(DBT, "environment.depth.belowTransducer", 5, 2, &[0, 2, 4], Num(10.5)),
         case(DBK, "environment.depth.belowKeel", 5, 1, &[0, 2, 4], Num(10.5)),
         case(DBS, "environment.depth.belowSurface", 5, 1, &[0, 2, 4], Num(10.5)),
+        case(DPT, "environment.depth.belowSurface", 5, 2, &[0, 1], Num(11.0)),
+        case(DPT_KEEL, "environment.depth.belowKeel", 5, 2, &[0, 1], Num(9.0)),
+        case(DPT, "environment.depth.surfaceToTransducer", 5, 1, &[1], Num(0.5)),
+        case(DPT_KEEL, "environment.depth.transducerToKeel", 5, 1, &[1], Num(1.5)),
+        // Current.
+        case(VDR, "environment.current.setTrue", 5, 1, &[0], Num(270.0 * DEG)),
+        case(VDR, "environment.current.setMagnetic", 5, 1, &[2], Num(265.0 * DEG)),
+        case(VDR, "environment.current.drift", 5, 1, &[4], Num(1.2 * KN)),
+        // Transducers.
+        case(XDR, "navigation.attitude.roll", 2, 1, &[1], Num(-3.0 * DEG)),
+        case(XDR, "navigation.attitude.pitch", 2, 1, &[5], Num(1.5 * DEG)),
+        case(XDR, "environment.outside.temperature", 60, 3, &[9], Num(21.5 + ZERO_C)),
+        case(XDR, "environment.water.temperature", 60, 3, &[13], Num(18.2 + ZERO_C)),
+        case(XDR, "environment.outside.pressure", 60, 2, &[17], Num(101_300.0)),
+        case(XDR, "environment.water.salinity", 60, 1, &[21], Num(0.035)),
+        // Engines and shafts.
+        case(ENGINES[0], "propulsion.engine0.revolutions", 5, 1, &[2], Num(30.0)),
+        case(ENGINES[1], "propulsion.engine1.revolutions", 5, 1, &[2], Num(30.0)),
+        case(ENGINES[2], "propulsion.engine2.revolutions", 5, 1, &[2], Num(30.0)),
+        case(ENGINES[3], "propulsion.engine3.revolutions", 5, 1, &[2], Num(30.0)),
+        case(ENGINES[4], "propulsion.engine4.revolutions", 5, 1, &[2], Num(30.0)),
+        case(SHAFTS[0], "propulsion.shaft0.revolutions", 5, 1, &[2], Num(740.0 / 60.0)),
+        case(SHAFTS[1], "propulsion.shaft1.revolutions", 5, 1, &[2], Num(740.0 / 60.0)),
+        case(SHAFTS[2], "propulsion.shaft2.revolutions", 5, 1, &[2], Num(740.0 / 60.0)),
+        case(SHAFTS[3], "propulsion.shaft3.revolutions", 5, 1, &[2], Num(740.0 / 60.0)),
+        case(SHAFTS[4], "propulsion.shaft4.revolutions", 5, 1, &[2], Num(740.0 / 60.0)),
         // Wind.
         case(MWV_R, "environment.wind.angleApparent", 2, 1, &[0], Num(45.0 * DEG)),
         case(VWR, "environment.wind.angleApparent", 2, 2, &[0], Num(75.0 * DEG)),
@@ -211,11 +269,29 @@ fn bodies() -> BTreeSet<&'static str> {
 
 /// What the table says an example body gives.
 fn wants(body: &str) -> Vec<(&'static str, Want)> {
-    cases()
+    wants_without(body, &[])
+}
+
+/// The same with these fields empty: the rows that read one of them are absent.
+fn wants_without(body: &str, empty: &[usize]) -> Vec<(&'static str, Want)> {
+    let mut cases = cases();
+    if body == DPT_KEEL {
+        // Its first row is that of the other DPT.
+        cases.retain(|case| case.body != DPT || case.fields == [0]);
+        cases
+            .iter_mut()
+            .for_each(|case| case.body = body_or(case.body, DPT, DPT_KEEL));
+    }
+    cases
         .iter()
         .filter(|case| case.body == body)
+        .filter(|case| !case.fields.iter().any(|field| empty.contains(field)))
         .map(|case| (case.path, case.want))
         .collect()
+}
+
+fn body_or(body: &'static str, from: &str, to: &'static str) -> &'static str {
+    if body == from { to } else { body }
 }
 
 /// "No valid data" on every row of a sentence type.
@@ -274,6 +350,7 @@ fn agrees(report: &Report, want: Want) -> bool {
             match (value, want) {
                 (Value::Number(number), Num(expected)) => close(*number, expected),
                 (Value::Code(code), Code(expected)) => *code == expected,
+                (Value::Time(time), Time(expected)) => *time == expected,
                 (Value::Position(p), Pos(latitude, longitude)) => {
                     close(p.latitude_degrees(), latitude) && close(p.longitude_degrees(), longitude)
                 }
@@ -518,8 +595,7 @@ fn a_gns_with_several_modes() {
 #[test]
 fn an_absent_field_gives_no_entry() {
     for case in cases() {
-        let mut others = wants(case.body);
-        others.retain(|(path, _)| *path != case.path);
+        let mut others = wants_without(case.body, case.fields);
         if case.path == "navigation.magneticDeviation" {
             // The heading of a compass that sends no deviation is taken as it is (criterion 17).
             for (path, want) in &mut others {
@@ -1376,5 +1452,231 @@ fn without_origins_nothing_follows() {
     for path in [POSITION, METHOD, INTEGRITY, SATELLITES] {
         let from = connection(&snapshot, path);
         assert_eq!(from.as_deref(), Some("gps1"), "{path}");
+    }
+}
+
+// --- The remaining fields (SPEC-0068) ---------------------------------------------------------------
+
+const DATETIME: &str = "navigation.datetime";
+
+// Criterion 2.
+#[test]
+fn a_date_and_a_time_give_milliseconds_since_1970() {
+    let zda = |time: &str, day: &str, month: &str, year: &str| {
+        format!("GPZDA,{time},{day},{month},{year},00,00")
+    };
+    let cases = [
+        (zda("235959.25", "29", "02", "2024"), 1_709_251_199_250),
+        (zda("000000", "01", "03", "2024"), 1_709_251_200_000),
+        (zda("000000.00", "01", "01", "2000"), 946_684_800_000),
+        // What is less than a millisecond is dropped, and a decimal fraction is not cut short.
+        (zda("000000.2909", "01", "01", "2000"), 946_684_800_290),
+        (zda("000000.29", "01", "01", "2000"), 946_684_800_290),
+    ];
+    for (body, expected) in cases {
+        assert_entries(&body, vec![(DATETIME, Time(expected))]);
+    }
+    let rmc = with_fields(&with_fields(RMC, &[0], "235959.25"), &[8], "290224");
+    assert_eq!(
+        report_of(&rmc, DATETIME),
+        Some(Report::good(Value::Time(1_709_251_199_250)))
+    );
+    for body in [
+        zda("", "29", "02", "2024"),
+        zda("235959", "", "", ""),
+        with_fields(RMC, &[0], ""),
+        with_fields(RMC, &[8], ""),
+    ] {
+        assert_eq!(report_of(&body, DATETIME), None, "{body}");
+    }
+}
+
+// Criterion 3.
+#[test]
+fn the_offset_of_a_dpt_is_to_the_surface_or_to_the_keel() {
+    const TRANSDUCER: &str = "environment.depth.belowTransducer";
+    const SURFACE: &str = "environment.depth.belowSurface";
+    const KEEL: &str = "environment.depth.belowKeel";
+    const TO_SURFACE: &str = "environment.depth.surfaceToTransducer";
+    const TO_KEEL: &str = "environment.depth.transducerToKeel";
+    let depth = (TRANSDUCER, Num(5.0));
+    let cases = [
+        (
+            "5.0,0.5",
+            vec![depth, (SURFACE, Num(5.5)), (TO_SURFACE, Num(0.5))],
+        ),
+        (
+            "5.0,-1.5",
+            vec![depth, (KEEL, Num(3.5)), (TO_KEEL, Num(1.5))],
+        ),
+        (
+            "5.0,-6.0",
+            vec![depth, (KEEL, Num(-1.0)), (TO_KEEL, Num(6.0))],
+        ),
+        ("5.0,0.0", vec![depth]),
+        ("5.0,", vec![depth]),
+        (",0.5", vec![(TO_SURFACE, Num(0.5))]),
+        (",-1.5", vec![(TO_KEEL, Num(1.5))]),
+    ];
+    for (fields, expected) in cases {
+        assert_entries(&format!("SDDPT,{fields}"), expected);
+    }
+}
+
+// Criterion 5.
+#[test]
+fn an_xdr_gives_the_first_group_of_each_role() {
+    assert_entries(
+        "IIXDR,A,4.0,D,ROLL,C,30.0,C,CABIN,A,2.0,D,PITCH,P,1.0,B,BARO",
+        vec![
+            ("navigation.attitude.roll", Num(4.0 * DEG)),
+            ("navigation.attitude.pitch", Num(2.0 * DEG)),
+            ("environment.outside.pressure", Num(100_000.0)),
+        ],
+    );
+    assert_entries(
+        "IIXDR,A,4.0,D,ROLL,A,5.0,D,ROLL",
+        vec![("navigation.attitude.roll", Num(4.0 * DEG))],
+    );
+    // A group that measures nothing is passed over; a name in place of the unit is no roll.
+    assert_entries(
+        "IIXDR,A,,D,ROLL,A,5.0,D,ROLL",
+        vec![("navigation.attitude.roll", Num(5.0 * DEG))],
+    );
+    assert_entries("IIXDR,A,5.0,,ROLL", vec![]);
+}
+
+// Criterion 6.
+#[test]
+fn an_rpm_is_of_the_engine_or_the_shaft_that_it_names() {
+    for body in [
+        "IIRPM,E,5,1800.0,,A",
+        "IIRPM,E,,1800.0,,A",
+        "IIRPM,,1,1800.0,,A",
+        "IIRPM,E,1,,,A",
+    ] {
+        assert_entries(body, vec![]);
+    }
+    assert_entries(
+        "IIRPM,S,2,740.0,50.0,V",
+        vec![("propulsion.shaft2.revolutions", NoData)],
+    );
+    assert_entries(
+        "IIRPM,E,1,,,V",
+        vec![("propulsion.engine1.revolutions", NoData)],
+    );
+    for body in [
+        "IIRPM,E,5,,,V",
+        "IIRPM,,1,,,V",
+        "IIRPM,E,,,,V",
+        "IIRPM,X,1,,,V",
+    ] {
+        assert_entries(body, vec![]);
+    }
+}
+
+// Criterion 7.
+#[test]
+fn a_differential_station_counts_only_with_an_age() {
+    const AGE: &str = "navigation.gnss.differentialAge";
+    const STATION: &str = "navigation.gnss.differentialReference";
+    for (body, age, station) in [(GGA, 12, 13), (GNS, 10, 11)] {
+        let without_age = with_fields(&with_fields(body, &[age], ""), &[station], "0000");
+        assert_eq!(report_of(&without_age, STATION), None, "{body}");
+        let zero = with_fields(body, &[station], "0000");
+        assert_eq!(
+            report_of(&zero, STATION),
+            Some(Report::good(Value::Number(0.0)))
+        );
+    }
+    let bad = with_fields(&with_fields(GGA, &[12], "x"), &[13], "99999");
+    assert_eq!(report_of(&bad, AGE), None);
+    assert_eq!(report_of(&bad, STATION), None);
+    assert!(report_of(&bad, POSITION).is_some());
+}
+
+/// Whether a sentence has rows. There is no `_`: a new sentence type does not compile until somebody
+/// says it here, and in the table or in "Not stored" of SPEC-0068.
+fn is_mapped(sentence: &Sentence) -> bool {
+    match sentence {
+        Sentence::Rmc(_)
+        | Sentence::Gga(_)
+        | Sentence::Vtg(_)
+        | Sentence::Hdt(_)
+        | Sentence::Dpt(_)
+        | Sentence::Dbt(_)
+        | Sentence::Gll(_)
+        | Sentence::Gns(_)
+        | Sentence::Zda(_)
+        | Sentence::Hdg(_)
+        | Sentence::Hdm(_)
+        | Sentence::Ths(_)
+        | Sentence::Mwv(_)
+        | Sentence::Mwd(_)
+        | Sentence::Vwr(_)
+        | Sentence::Mtw(_)
+        | Sentence::Vhw(_)
+        | Sentence::Rot(_)
+        | Sentence::Rsa(_)
+        | Sentence::Rpm(_)
+        | Sentence::Vlw(_)
+        | Sentence::Dbk(_)
+        | Sentence::Dbs(_)
+        | Sentence::Gsa(_)
+        | Sentence::Mda(_)
+        | Sentence::Mta(_)
+        | Sentence::Vwt(_)
+        | Sentence::Vdr(_)
+        | Sentence::Xdr(_) => true,
+        // Errors of the fix and satellites (#255), and texts.
+        Sentence::Gbs(_)
+        | Sentence::Grs(_)
+        | Sentence::Gst(_)
+        | Sentence::Gsv(_)
+        | Sentence::Txt(_)
+        | Sentence::Pgrme(_)
+        | Sentence::Pgrmz(_)
+        | Sentence::Pashr(_)
+        | Sentence::Osd(_) => false,
+        // Waypoints, legs and routes: SPEC-0069.
+        Sentence::Apb(_)
+        | Sentence::Bod(_)
+        | Sentence::Bwc(_)
+        | Sentence::Bwr(_)
+        | Sentence::Rmb(_)
+        | Sentence::Wpl(_)
+        | Sentence::Xte(_)
+        | Sentence::Wcv(_)
+        | Sentence::Ztg(_)
+        | Sentence::Aam(_)
+        | Sentence::Bww(_)
+        | Sentence::Wnc(_)
+        | Sentence::Wdc(_)
+        | Sentence::Wdr(_)
+        | Sentence::Wfm(_)
+        | Sentence::Rte(_)
+        | Sentence::R00(_) => false,
+        // Alarms, distress calls and AIS (SPEC-0066).
+        Sentence::Alr(_)
+        | Sentence::Ack(_)
+        | Sentence::Dsc(_)
+        | Sentence::Dse(_)
+        | Sentence::Vdm(_) => false,
+        Sentence::Unsupported(_) => false,
+    }
+}
+
+// Criterion 9.
+#[test]
+fn every_sentence_is_mapped_or_listed() {
+    for body in bodies() {
+        assert!(is_mapped(&sentence(body)), "{body}");
+    }
+    for body in WITHOUT_ROWS {
+        let parsed = sentence(body);
+        let has_rows = ROWS
+            .iter()
+            .any(|row| row.sentence == parsed.sentence_type());
+        assert_eq!(is_mapped(&parsed), has_rows, "{body}");
     }
 }

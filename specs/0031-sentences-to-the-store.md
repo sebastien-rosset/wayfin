@@ -74,7 +74,7 @@ sentences carry it: 1 is preferred.
 | GGA | geoid separation | `navigation.gnss.geoidalSeparation` | 10 s | 1 |
 | GNS | geoid separation | `navigation.gnss.geoidalSeparation` | 10 s | 2 |
 | GNS | differential age | `navigation.gnss.differentialAge` | 10 s | 1 |
-| GNS | differential station | `navigation.gnss.differentialReference` | 10 s | 1 |
+| GNS | differential station, only with an age (SPEC-0068) | `navigation.gnss.differentialReference` | 10 s | 1 |
 
 **Heading, turn and rudder**
 
@@ -183,6 +183,10 @@ sentences carry it: 1 is preferred.
 - **Following.** The nine paths under `navigation.gnss` follow `navigation.position`: `store_config` makes each origin a
   device, and these paths take their values only from the connection that the position comes from (SPEC-0063).
 
+**The rows of SPEC-0068**: the date and time, the HDOP of a GSA, the last two fields of a GGA, the offset of a DPT, the
+current of a VDR, the transducers of an XDR and the engines and shafts of an RPM. They are listed there and follow the
+rules and criteria here.
+
 ## Acceptance criteria
 
 Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come from a `ManualClock`.
@@ -194,7 +198,8 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
    exactly the values its rows say (numbers in SI, a `Position` for position), one entry for each row whose
    field is present, and none for any other path. One test case for each row, as data.
 3. **Given** a void RMC, VTG, GLL, GNS, THS, MWV or ROT, **then** every row of
-   that sentence gives `NoValidData` and no row gives a value.
+   that sentence gives `NoValidData` and no row gives a value. A void RPM does so only for the engine or shaft that it
+   names (SPEC-0068).
 4. **Given** a mode letter of `N`, `E`, `M`, `S` or an unknown letter on a GLL, RMC, VTG or THS, **then** its
    position, speed and course rows give `NoValidData`; for `A`, `D`, `F`, `P` and `R` they give the values. For a
    THS only `A` gives the value: the other letters are not heading modes and the decoder voids them (SPEC-0007).
@@ -233,7 +238,7 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
     position gives `NoValidData`.
 17. **Given** an HDG of 98.3 degrees with a deviation of 10 degrees east, **then** `headingMagnetic` is 108.3 degrees; 88.3
     with 10 degrees west; 98.3 with no deviation; and the result stays in [0, 360) across north.
-18. **Given** a GSA with a fix mode of 1 or none, **then** its dilution gives `NoValidData`, whatever the field says.
+18. **Given** a GSA with a fix mode of 1 or none, **then** its two dilutions give `NoValidData`, whatever the field says.
 19. **Given** a void MWV with reference `R`, **then** only the apparent paths give `NoValidData`; with `T`, only the
     true paths; with none or an unknown one, all four. So an instrument that alternates a valid apparent wind
     and a void true wind keeps its apparent wind.
@@ -381,14 +386,12 @@ If the maintainer does not answer, merging accepts these entries as written.
 
 ## Out of scope
 
-- Fields that are not numbers or positions: fix quality, navigation status and mode are in SPEC-0053; the GSA
-  fix mode is in #173.
-- Fields with no Signal K path, or no place in the store yet (GST, GSA satellites and vertical dilution,
-  VLW distances over the ground, time, XDR, the navigation and route sentences, alarms, the vendor
-  sentences, RPM, OSD, the DPT offset and the second rudder of RSA): #173.
+- Fields that are not numbers or positions: fix quality, navigation status and mode are in SPEC-0053.
+- Every other field of the decoded sentences: SPEC-0068 has a row for it, or the reason why there is none. The navigation
+  and route sentences: SPEC-0069.
 - Estimated, manual and simulated data as such, not as "no data", and keeping `E`, `M`, `S` in RMC and VTG: #174.
 - The NMEA 2000 typed decoders (SPEC-0028 and the groups to come) fill the same paths: one mapping spec each,
-  with #81. AIS fills other vessels: its own mapping.
+  with #81. AIS fills other vessels: SPEC-0066.
 - Building the connections and the engine that applies the entries: #149. Plausibility checks: #120.
 
 ## Sources
