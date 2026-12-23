@@ -702,11 +702,48 @@ impl Entry {
         Some(&self.tracks.get(index)?.device)
     }
 
+    /// Removes the source that has been silent the longest, if one that is not selected has been
+    /// silent at `at` for longer than the timeout. The others keep their order.
+    fn evict_silent(&mut self, at: Monotonic) -> bool {
+        let timeout = self.shared.timeout;
+        let selected = self.shared.selected;
+        let silent = self
+            .shared
+            .sources
+            .iter()
+            .enumerate()
+            .filter(|&(index, source)| {
+                Some(index) != selected && at.since(source.last_arrival) > timeout
+            })
+            .min_by_key(|(_, source)| source.last_arrival)
+            .map(|(index, _)| index);
+        let Some(index) = silent else {
+            return false;
+        };
+        if index >= self.tracks.len() {
+            return false;
+        }
+        self.tracks.remove(index);
+        let path = Arc::make_mut(&mut self.shared);
+        path.sources.remove(index);
+        path.selected = selected.map(|held| held - usize::from(held > index));
+        true
+    }
+
     /// The device of the selected source.
     fn selected_device(&self) -> Option<&Device> {
         self.device(self.shared.selected?)
     }
 }
+
+/// How many keys a store holds (SPEC-0082).
+pub const MAX_KEYS: usize = 1024;
+
+/// How many sources a key holds (SPEC-0082).
+pub const MAX_SOURCES_PER_KEY: usize = 32;
+
+/// How many source-change events wait to be taken (SPEC-0082).
+pub const MAX_EVENTS: usize = 1024;
 
 /// The single writer of the store.
 #[derive(Debug)]
@@ -725,6 +762,9 @@ pub struct Store {
     dirty: bool,
     events: Vec<SourceChanged>,
     ignored: u64,
+    refused: u64,
+    evicted: u64,
+    dropped_events: u64,
     targets: Targets,
     messages: Messages,
     courses: CourseWriter,
@@ -763,6 +803,9 @@ impl Store {
             dirty: false,
             events: Vec::new(),
             ignored: 0,
+            refused: 0,
+            evicted: 0,
+            dropped_events: 0,
         }
     }
 
@@ -774,6 +817,21 @@ impl Store {
     /// Reports and ticks that were ignored because their time went backwards.
     pub fn ignored(&self) -> u64 {
         self.ignored
+    }
+
+    /// Reports refused because the store, or their key, was full (SPEC-0082).
+    pub fn refused(&self) -> u64 {
+        self.refused
+    }
+
+    /// Silent sources that made room for new ones.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
+
+    /// Source-change events dropped because nobody took them.
+    pub fn dropped_events(&self) -> u64 {
+        self.dropped_events
     }
 
     /// Takes the source-change events raised since the last call.
@@ -924,6 +982,11 @@ impl Store {
             self.ignored = self.ignored.saturating_add(1);
             return;
         }
+        // The length first: the look-up is made only once the store is full.
+        if self.entries.len() >= MAX_KEYS && !self.entries.contains_key(key) {
+            self.refused = self.refused.saturating_add(1);
+            return;
+        }
         let entry = self.entries.entry(key.clone()).or_insert_with(|| {
             let path_config = self.config.paths.get(key);
             Entry {
@@ -956,6 +1019,13 @@ impl Store {
         {
             self.ignored = self.ignored.saturating_add(1);
             return;
+        }
+        if position.is_none() && entry.shared.sources.len() >= MAX_SOURCES_PER_KEY {
+            if !entry.evict_silent(at) {
+                self.refused = self.refused.saturating_add(1);
+                return;
+            }
+            self.evicted = self.evicted.saturating_add(1);
         }
         let timeout = entry.shared.timeout;
         let path = Arc::make_mut(&mut entry.shared);
@@ -1039,6 +1109,10 @@ impl Store {
             });
         }
         self.dirty |= courses_changed || self.events.len() > before;
+        if let Some(excess) = self.events.len().checked_sub(MAX_EVENTS).filter(|&n| n > 0) {
+            self.events.drain(..excess);
+            self.dropped_events = self.dropped_events.saturating_add(excess as u64);
+        }
         self.dirty |= self.targets.tick(now);
         self.dirty |= self.messages.tick(now);
         self.publish_if_due(now)

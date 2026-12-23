@@ -1580,7 +1580,8 @@ fn the_longest_silent_source_makes_room_but_never_the_selected_one() {
     // s0 is the first to arrive and so the selected one; it is also the longest silent.
     store.tick(ms(100));
     assert_eq!(snapshot(&store).selected(&sog()), Some(&numbered_source(0)));
-    let later = secs(60);
+    // More than the timeout of 5 s later, and not too far ahead of the last tick.
+    let later = secs(6);
     store.apply(later, &sog(), &source("new"), number(1.0));
     assert_eq!((store.refused(), store.evicted()), (0, 1));
     store.tick(later);
@@ -1602,14 +1603,14 @@ fn the_selection_stays_when_a_source_before_it_is_evicted() {
     let last = numbered_source(MAX_SOURCES_PER_KEY - 1);
     store.apply(secs(30), &sog(), &last, number(7.0));
     store.tick(secs(30));
-    store.apply(secs(60), &sog(), &last, number(7.0));
-    store.tick(secs(60));
+    store.apply(secs(38), &sog(), &last, number(7.0));
+    store.tick(secs(38));
     assert_eq!(snapshot(&store).selected(&sog()), Some(&last));
     let _ = store.drain_events();
-    store.apply(secs(60), &sog(), &source("new"), number(1.0));
-    store.tick(secs(60));
+    store.apply(secs(38), &sog(), &source("new"), number(1.0));
+    store.tick(secs(38));
     assert_eq!(snapshot(&store).selected(&sog()), Some(&last));
-    let reading = snapshot(&store).get(&sog(), secs(60)).expect("a value");
+    let reading = snapshot(&store).get(&sog(), secs(38)).expect("a value");
     assert!((value_of(&reading) - 7.0).abs() < 1e-9);
     assert!(store.drain_events().is_empty());
 }
