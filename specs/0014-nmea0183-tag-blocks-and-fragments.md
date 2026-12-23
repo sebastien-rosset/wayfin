@@ -22,8 +22,8 @@ recorded-log replay of #71. Two independent, pure pieces, both in `ingest`:
    hands back the parts of a message in order once it is complete, and that says what it dropped and
    why.
 
-Not part of it, each with an issue (Out of scope): assembling arbitrary sentences into a tag block
-group (`g`), the NMEA 4.00 tag keys, and the I/O that feeds both (transports).
+Sentences of a tag block group and the NMEA 4.00 keys were added later (criteria 26 to 28). The
+I/O that feeds these modules is not part of it (Out of scope).
 
 ## Scope
 
@@ -75,7 +75,7 @@ Tag blocks (`tag::split`):
     (`c:1,,s:x`, or a trailing comma) is `EmptyField`.
 12. **Given** the entries of a block, **then** an entry without a colon is `MissingColon`; a key that is
     not exactly one ASCII letter is `InvalidKey`; a key that occurs twice is `DuplicateKey` with the key;
-    any other single letter than the seven defined here is not an error and is listed, in order, in
+    any other single letter than those of criteria 6 to 10 and 26 is not an error and is listed, in order, in
     `unknown_keys` (Decision 8).
 13. **Given** a block with a non-ASCII character, **then** `tag` is `Some(Err(NonAscii))` and the
     sentence after it is still returned.
@@ -116,6 +116,21 @@ Multi-sentence assembly (`assemble::Assembler`):
 25. **Given** any random sequence of pushes and expiries, **then** the number of pending groups never
     exceeds `max_groups`, a `Complete` has exactly `total` parts, in order, and nothing panics
     (property test, and the fuzz target).
+
+NMEA 4.00 keys and groups:
+
+26. **Given** the keys of the 4.00 form (IEC 62320-1), **then** `x` is read as `n` (line count), `i` as
+    `t` (text), and a key `<number>G<total>` with the group id as its value as `g`, each with the value
+    rules of criteria 7 to 9. Two spellings of one entry in a block are `DuplicateKey` with the 4.10
+    letter.
+27. **Given** lines of one group, **then** `message::TagGroupAssembler` returns their sentences in
+    order once all have arrived, whatever their types. A group is named by id and the source of its
+    first line; a later line without a source joins the one waiting group of its id, and is
+    `Rejected(Orphan)` when two sources wait on it. A group holds at most 99 lines and follows criteria
+    19 to 24. A line with no valid group, or with a sentence over 256 characters, is
+    `Rejected(InvalidFragment)`.
+28. **Given** `n`, `r`, `d` and `t`, **then** they are decoded and exposed on `TagBlock` and nothing
+    acts on them (Decision 10).
 
 ## Decisions
 
@@ -172,19 +187,29 @@ Ordered by cost of changing later. Merging accepts them as written.
    16 groups of 9 parts of at most one sentence (256 bytes) each: about 37 KB plus the part type's own
    overhead. As the code grows: more constellations or senders raise `max_groups` (the field is
    public in `Limits`), a faster link lowers the timeout; both are arguments, not constants.
-7. **`g` groups of arbitrary sentences are not assembled.** The tag block's `g` is decoded and
-   exposed. Assembling the sentences it groups (anything, not only fragmenting types) needs the
-   semantics of a group that the one public source describes in a single sentence. Alternative: build
-   a second assembler keyed by `g` now. Trade-off: guessing what a consumer would do with an assembled
-   group of unlike sentences against waiting for a real capture. Recommendation: defer (#141).
-   Cost if wrong: a second `Assembler` instance keyed by the group id, which this design allows.
-8. **Unknown keys are kept as names, not errors.** The NMEA 4.00 form of the block (IEC 62320-1) uses
-   other keys (the source names `i` for text and `x` for a line count). A block with them is not an
-   error: the sentence and the keys of 4.10 are still delivered, and `unknown_keys` lists the letters
-   so a diagnostic can show them. Alternative: reject. Trade-off: rejecting would drop the metadata of
-   every 4.00 sender for no gain. Their values are not decoded: I have no second source for them
-   (#142). Recommendation: as written.
-9. **No existing test changes.** Both modules are new and `validate` and `parse` are untouched.
+7. **`g` groups are assembled on request, by `TagGroupAssembler`.** Alternative: make the fragment
+   assemblers use the group. Trade-off: fragments already number themselves, so a consumer of AIS
+   or GSV needs no group; a group of unlike sentences (a report and a line about its signal) has no
+   consumer in the engine, and the sentences that would go with a report are not decoded.
+   Recommendation: keep it a separate piece that a caller opts into. No capture of a group of unlike
+   sentences backs it; the recorded groups we have are AIS fragments. Cost if wrong: unused code.
+8. **Unknown keys are kept as names, not errors.** A letter that neither form defines is listed in
+   `unknown_keys`. Alternative: reject. Trade-off: rejecting loses the rest of the block for one key.
+   Recommendation: keep. Cost if wrong: one check.
+9. **No test of another module changes.** The 4.00 keys change one SPEC-0014 test that used `x` and
+   `i` as examples of unknown letters.
+10. **Nothing acts on `n`, `r`, `d`, `t`.** `n` counts lines, which only a link diagnostic would use and
+    there is none yet. The unit of `r` is not established. `d` and `t` address and label lines for a
+    receiver that filters, and the app has no such setting. Alternative: invent a use. Trade-off: a
+    guessed use could drop or mislabel input. Cost if wrong: the values are already on `TagBlock`.
+11. **What the 4.00 keys rest on.** The grouping key `<number>G<total>:<id>` is in gpsd's table and in
+    the sample lines and tests of AisLib (criterion 27's recorded test). `x` and `i` are in gpsd's
+    table only. Alternative: leave them as unknown keys until a second source. Trade-off: the
+    maintainer ruled that common open-source practice is enough evidence (#177). Cost if wrong: a
+    line count or a text read from a key that meant something else; nothing acts on either.
+12. **The numbers of a group.** 99 lines, the TXT limit, so that nothing that can number itself is
+    refused. A sentence over 256 characters (SPEC-0029) is not kept, so 16 groups of 98 lines are
+    at most about 400 KB per input.
 
 ## Design
 
@@ -225,6 +250,10 @@ In `crates/ingest/src/nmea0183/tag/tests.rs`, `crates/ingest/src/nmea0183/assemb
 | 12 | `tag::tests::key_rules_and_unknown_keys` | unit |
 | 13 | `tag::tests::non_ascii_block_keeps_the_sentence` | unit |
 | 14 | `tests/tag_blocks.rs::tagged_sentence_parses_like_the_plain_one` | integration |
+| 26 | `tag::tests::keys_of_nmea_4_00` | unit |
+| 27 | `tests/tag_blocks.rs::a_group_of_unlike_sentences_is_collected_in_order` | integration |
+| 27 | `tests/tag_blocks.rs::a_recorded_group_names_its_time_on_the_first_line_only`, `group_lines_without_a_source_and_the_limits_of_a_group`, `a_sentence_too_long_for_the_standard_is_not_kept` | integration |
+| 28 | `tag::tests::line_count_and_relative_time`, `destination_and_text_limits` | unit |
 | 15 | `tag::tests::split_never_panics`, `crates/ingest/fuzz` | property / fuzz |
 | 16 | `assemble::tests::single_fragment_completes_at_once` | unit |
 | 17 | `assemble::tests::in_order_group_completes` | unit |
@@ -241,9 +270,6 @@ In `crates/ingest/src/nmea0183/tag/tests.rs`, `crates/ingest/src/nmea0183/assemb
 
 Each item links to a deferred issue; none is dropped.
 
-- Assembling the sentences of a tag block group (`g`) that are not fragments of one message, and the
-  semantics of `n`, `r`, `d` and `t` beyond decoding them: #141.
-- The NMEA 4.00 tag keys (`i`, `x` and others) decoded: #142.
 - Reading a stream into lines (resynchronising after garbage, serial, TCP, UDP): #71.
 - Which sentences use the assembler: GSV, TXT and RTE (this PR, own specs), AIS (#73).
 

@@ -1,4 +1,4 @@
-//! AIS messages: the bits of a payload and the ten message types of SPEC-0019.
+//! AIS messages: the bits of a payload and the message types 1 to 27 (SPEC-0019, 0023, 0058).
 //!
 //! Spec: `specs/0019-ais-vdm-and-messages.md`. Pure: no I/O, nothing panics, no `unwrap`. A payload
 //! reaches this module as armored text (`unarmor`) or as the bits of an assembled message
@@ -728,12 +728,12 @@ pub struct AddressedSafety {
     pub text: Option<String>,
 }
 
-/// What an AIS-SART says in its type 14 message.
+/// What a locating beacon (AIS-SART, man-overboard device, EPIRB) says in its type 14 message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SartState {
-    /// `SART ACTIVE`: a distress.
+pub enum BeaconState {
+    /// `... ACTIVE`: a distress.
     Active,
-    /// `SART TEST`: a test.
+    /// `... TEST`: a test.
     Test,
 }
 
@@ -747,15 +747,18 @@ pub struct SafetyBroadcast {
 }
 
 impl SafetyBroadcast {
-    /// What an AIS-SART says: only when the MMSI is an AIS-SART's and the text is exactly one of
-    /// the two texts of the standard (SPEC-0023 criterion 10).
-    pub fn sart_state(&self) -> Option<SartState> {
-        if self.header.mmsi.class() != MmsiClass::AisSart {
-            return None;
-        }
-        match self.text.as_deref() {
-            Some("SART ACTIVE") => Some(SartState::Active),
-            Some("SART TEST") => Some(SartState::Test),
+    /// What a beacon says: only when the text is exactly one of the two that the recommendation
+    /// gives for the kind of device the MMSI names (SPEC-0023 criterion 10, SPEC-0058).
+    pub fn beacon_state(&self) -> Option<BeaconState> {
+        let device = match self.header.mmsi.class() {
+            MmsiClass::AisSart => "SART",
+            MmsiClass::ManOverboard => "MOB",
+            MmsiClass::EpirbAis => "EPIRB",
+            _ => return None,
+        };
+        match self.text.as_deref()?.strip_prefix(device)? {
+            " ACTIVE" => Some(BeaconState::Active),
+            " TEST" => Some(BeaconState::Test),
             _ => None,
         }
     }
@@ -770,6 +773,161 @@ pub struct DgnssBroadcast {
     pub position: Option<Position>,
     /// The correction data, as sent (RTCM 2, not interpreted).
     pub data: Bits,
+}
+
+/// One station that an acknowledgement names (types 7 and 13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Acknowledged {
+    /// Whose message is acknowledged.
+    pub station: Mmsi,
+    /// The sequence number of that message.
+    pub sequence: u8,
+}
+
+/// Types 7 and 13: acknowledgement of binary or safety messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acknowledge {
+    /// Header (type 7 or 13).
+    pub header: Header,
+    /// Up to four stations.
+    pub acknowledged: Vec<Acknowledged>,
+}
+
+/// One message that an interrogation asks a station for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Request {
+    /// The station asked.
+    pub station: Mmsi,
+    /// The message type asked for.
+    pub message_type: u8,
+    /// The slot to answer in, as sent.
+    pub slot_offset: u16,
+}
+
+/// Type 15: interrogation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interrogation {
+    /// Header.
+    pub header: Header,
+    /// Up to three requests, to up to two stations.
+    pub requests: Vec<Request>,
+}
+
+/// The slots one station is told to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Assignment {
+    /// The station.
+    pub station: Mmsi,
+    /// Slot offset, as sent.
+    pub offset: u16,
+    /// Slot increment, as sent.
+    pub increment: u16,
+}
+
+/// Type 16: assignment mode command, from a base station.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssignmentCommand {
+    /// Header.
+    pub header: Header,
+    /// One or two stations.
+    pub assignments: Vec<Assignment>,
+}
+
+/// A block of slots that a base station reserves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reservation {
+    /// Slot offset.
+    pub offset: u16,
+    /// Consecutive slots.
+    pub slots: u8,
+    /// Time-out in minutes.
+    pub timeout_minutes: u8,
+    /// Repeat increment.
+    pub increment: u16,
+}
+
+/// Type 20: data link management.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkManagement {
+    /// Header.
+    pub header: Header,
+    /// Up to four reservations.
+    pub reservations: Vec<Reservation>,
+}
+
+/// A rectangle given by two corners.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    /// North-east corner.
+    pub north_east: Position,
+    /// South-west corner.
+    pub south_west: Position,
+}
+
+/// Who a channel management command is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ChannelTarget {
+    /// Two named stations.
+    Stations([Mmsi; 2]),
+    /// Everyone in an area; `None` when a corner is not available.
+    Area(Option<Area>),
+}
+
+/// Type 22: channel management.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChannelManagement {
+    /// Header.
+    pub header: Header,
+    /// Channel number A.
+    pub channel_a: u16,
+    /// Channel number B.
+    pub channel_b: u16,
+    /// Transmit and receive mode, as sent.
+    pub tx_rx: u8,
+    /// High rather than low power.
+    pub high_power: bool,
+    /// Stations or an area.
+    pub target: ChannelTarget,
+    /// Channel A uses the 12.5 kHz band.
+    pub narrow_band_a: bool,
+    /// Channel B uses the 12.5 kHz band.
+    pub narrow_band_b: bool,
+    /// Size of the transition zone, as sent.
+    pub transition_zone: u8,
+}
+
+/// Type 23: group assignment command.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroupAssignment {
+    /// Header.
+    pub header: Header,
+    /// Where it applies; `None` when a corner is not available.
+    pub area: Option<Area>,
+    /// Station type addressed, as sent.
+    pub station_type: u8,
+    /// Ship and cargo type addressed, as sent.
+    pub ship_type: u8,
+    /// Transmit and receive mode, as sent.
+    pub tx_rx: u8,
+    /// Reporting interval code, as sent.
+    pub interval: u8,
+    /// Quiet time in minutes; 0 for none.
+    pub quiet_minutes: u8,
+}
+
+/// Types 25 and 26: a binary message of one slot, or of several.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotBinary {
+    /// Header (type 25 or 26).
+    pub header: Header,
+    /// The station it is for; `None` for a broadcast.
+    pub destination: Option<Mmsi>,
+    /// Designated area code and function identifier, when the message carries them.
+    pub application: Option<(u16, u8)>,
+    /// The application data, as sent.
+    pub data: Bits,
+    /// The communication state at the end of a type 26, as sent.
+    pub radio_status: Option<u32>,
 }
 
 /// One decoded AIS message.
@@ -803,7 +961,21 @@ pub enum AisMessage {
     SafetyBroadcast(SafetyBroadcast),
     /// Type 17.
     DgnssBroadcast(DgnssBroadcast),
-    /// Any other type.
+    /// Types 7 and 13.
+    Acknowledge(Acknowledge),
+    /// Type 15.
+    Interrogation(Interrogation),
+    /// Type 16.
+    AssignmentCommand(AssignmentCommand),
+    /// Type 20.
+    LinkManagement(LinkManagement),
+    /// Type 22.
+    ChannelManagement(ChannelManagement),
+    /// Type 23.
+    GroupAssignment(GroupAssignment),
+    /// Types 25 and 26.
+    SlotBinary(SlotBinary),
+    /// A type that is not decoded.
     Other(Other),
 }
 
@@ -904,6 +1076,27 @@ impl Reader<'_> {
         Ok(Mmsi(
             u32::try_from(self.u(start, 30)?).map_err(|_| self.short())?,
         ))
+    }
+
+    /// A type 15 request: the message type at `start`, then the slot offset.
+    fn request(&self, station: Mmsi, start: usize) -> Result<Request, AisError> {
+        Ok(Request {
+            station,
+            message_type: self.byte(start, 6)?,
+            slot_offset: self.word(start + 6, 12)?,
+        })
+    }
+
+    /// Two corners in tenths of a minute, north-east then south-west, from `start`.
+    fn area(&self, start: usize) -> Result<Option<Area>, AisError> {
+        let north_east = self.position(start, 18, start + 18, 17, 600)?;
+        let south_west = self.position(start + 35, 18, start + 53, 17, 600)?;
+        Ok(north_east
+            .zip(south_west)
+            .map(|(north_east, south_west)| Area {
+                north_east,
+                south_west,
+            }))
     }
 
     /// The sequence number, destination and retransmit flag of an addressed message that starts
@@ -1360,6 +1553,153 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 header,
                 position: r.position(40, 18, 58, 17, 600)?,
                 data: r.rest(80, 736)?,
+            }))
+        }
+        7 | 13 => {
+            need(70)?;
+            let mut acknowledged = Vec::new();
+            // As many stations as the message has room for; unused places are zero.
+            for start in [40, 72, 104, 136] {
+                if bits.len() < start + 30 {
+                    break;
+                }
+                let station = r.mmsi(start)?;
+                if station.0 != 0 {
+                    let sequence = bits.unsigned(start + 30, 2).unwrap_or(0);
+                    acknowledged.push(Acknowledged {
+                        station,
+                        sequence: u8::try_from(sequence).map_err(|_| r.short())?,
+                    });
+                }
+            }
+            Ok(AisMessage::Acknowledge(Acknowledge {
+                header,
+                acknowledged,
+            }))
+        }
+        15 => {
+            need(88)?;
+            let first = r.mmsi(40)?;
+            let mut requests = vec![r.request(first, 70)?];
+            if bits.len() >= 108 {
+                requests.push(r.request(first, 90)?);
+            }
+            if bits.len() >= 158 {
+                requests.push(r.request(r.mmsi(110)?, 140)?);
+            }
+            requests.retain(|request| request.message_type != 0);
+            Ok(AisMessage::Interrogation(Interrogation {
+                header,
+                requests,
+            }))
+        }
+        16 => {
+            need(96)?;
+            let assignment = |start: usize| -> Result<Assignment, AisError> {
+                Ok(Assignment {
+                    station: r.mmsi(start)?,
+                    offset: r.word(start + 30, 12)?,
+                    increment: r.word(start + 42, 10)?,
+                })
+            };
+            let mut assignments = vec![assignment(40)?];
+            if bits.len() >= 144 {
+                assignments.push(assignment(92)?);
+            }
+            assignments.retain(|a| a.station.0 != 0);
+            Ok(AisMessage::AssignmentCommand(AssignmentCommand {
+                header,
+                assignments,
+            }))
+        }
+        20 => {
+            need(70)?;
+            let mut reservations = Vec::new();
+            for start in [40, 70, 100, 130] {
+                if bits.len() < start + 30 {
+                    break;
+                }
+                let reservation = Reservation {
+                    offset: r.word(start, 12)?,
+                    slots: r.byte(start + 12, 4)?,
+                    timeout_minutes: r.byte(start + 16, 3)?,
+                    increment: r.word(start + 19, 11)?,
+                };
+                // An unused place is all zeros.
+                if reservation.slots != 0 {
+                    reservations.push(reservation);
+                }
+            }
+            Ok(AisMessage::LinkManagement(LinkManagement {
+                header,
+                reservations,
+            }))
+        }
+        22 => {
+            need(145)?;
+            let target = if r.flag(139)? {
+                ChannelTarget::Stations([r.mmsi(69)?, r.mmsi(104)?])
+            } else {
+                ChannelTarget::Area(r.area(69)?)
+            };
+            Ok(AisMessage::ChannelManagement(ChannelManagement {
+                header,
+                channel_a: r.word(40, 12)?,
+                channel_b: r.word(52, 12)?,
+                tx_rx: r.byte(64, 4)?,
+                high_power: r.flag(68)?,
+                target,
+                narrow_band_a: r.flag(140)?,
+                narrow_band_b: r.flag(141)?,
+                transition_zone: r.byte(142, 3)?,
+            }))
+        }
+        23 => {
+            need(154)?;
+            Ok(AisMessage::GroupAssignment(GroupAssignment {
+                header,
+                area: r.area(40)?,
+                station_type: r.byte(110, 4)?,
+                ship_type: r.byte(114, 8)?,
+                tx_rx: r.byte(144, 2)?,
+                interval: r.byte(146, 4)?,
+                quiet_minutes: r.byte(150, 4)?,
+            }))
+        }
+        25 | 26 => {
+            need(40)?;
+            let addressed = r.flag(38)?;
+            let structured = r.flag(39)?;
+            // Two spare bits follow the destination.
+            let mut at = 40;
+            let destination = if addressed {
+                at = 72;
+                Some(r.mmsi(40)?)
+            } else {
+                None
+            };
+            let application = if structured {
+                let id = (r.word(at, 10)?, r.byte(at + 10, 6)?);
+                at += 16;
+                Some(id)
+            } else {
+                None
+            };
+            let (end, radio_status) = if header.message_type == 26 {
+                let end = bits.len().saturating_sub(20);
+                need(at + 20)?;
+                let state = u32::try_from(r.u(end, 20)?).map_err(|_| r.short())?;
+                (end, Some(state))
+            } else {
+                need(at)?;
+                (bits.len(), None)
+            };
+            Ok(AisMessage::SlotBinary(SlotBinary {
+                header,
+                destination,
+                application,
+                data: r.rest(at, end - at)?,
+                radio_status,
             }))
         }
         _ => Ok(AisMessage::Other(Other { header })),

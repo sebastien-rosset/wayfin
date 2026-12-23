@@ -5,7 +5,7 @@ AIS stations. `crates/ingest/tests/recordings.rs` runs the decoders over every o
 
 | Folder | Entry in `sources.json` | What | Source |
 | --- | --- | --- | --- |
-| `gpsd-logs/` | `gpsd-test-logs` | `test/daemon/*.log` and `COPYING` | https://gitlab.com/gpsd/gpsd, commit `007bd8539af1e48d7b90c89e0e75a963bc0e7392` (2026-12-21), fetched 2026-12-22 |
+| `gpsd-logs/` | `gpsd-test-logs` | `test/daemon/*.log`, `test/sample.aivdm` (AIS sentences of every message type) and `COPYING` | https://gitlab.com/gpsd/gpsd, commit `007bd8539af1e48d7b90c89e0e75a963bc0e7392` (2026-12-21), fetched 2026-12-22 |
 
 **Terms.** BSD-2-Clause: `gpsd-logs/COPYING`, which carries the copyright notice that the licence asks
 to keep. Most logs name the licence in their header; the others are covered by the project's

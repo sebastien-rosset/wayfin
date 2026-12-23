@@ -151,9 +151,10 @@
       "commit": "007bd8539af1e48d7b90c89e0e75a963bc0e7392",
       "include": [
         "COPYING",
-        "test/daemon/*.log"
+        "test/daemon/*.log",
+        "test/sample.aivdm"
       ],
-      "tree_sha256": "e97ddbb90b0dcef8fa5e3ec707abba1b56c7c364c05bb0903d73ca4b75090943"
+      "tree_sha256": "b71a514211c577aa93697018490cbd57787937d8c4d4bbf06b5952d42105ae15"
     }
   ]
 }
