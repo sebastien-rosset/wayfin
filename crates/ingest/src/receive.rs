@@ -192,6 +192,9 @@ impl Gateway {
             let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
             return Ok(Received::Ais(self.mapper.source(&message), said));
         }
+        if let Some((sender, statement)) = self.mapper.course(&message) {
+            return Ok(Received::Course(sender, Box::new(statement)));
+        }
         if !ROWS.iter().any(|row| row.pgn == message.pgn) {
             return Err(Rejection::Unsupported);
         }
