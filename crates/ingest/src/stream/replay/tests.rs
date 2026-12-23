@@ -699,3 +699,10 @@ fn a_line_that_its_parser_refuses_has_no_time() {
     assert_eq!(offsets, [ms(0), ms(100), ms(200)]);
     assert_eq!(stats.timed, 1);
 }
+
+#[test]
+fn a_timer_is_not_compared_with_a_time_of_day() {
+    // Ten and a half seconds on the timer, after ten seconds past midnight: two different clocks.
+    let (offsets, _) = placed(&[raw("00:00:10.000"), ikonvert("10.500")]);
+    assert_eq!(offsets, [ms(0), ms(100)]);
+}
