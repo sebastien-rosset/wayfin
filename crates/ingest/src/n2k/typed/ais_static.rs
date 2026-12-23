@@ -9,7 +9,7 @@ use geodesy::Position;
 use super::ais::{AisTransceiver, communication_state, transceiver};
 use super::ais_extra::{AisDimensions, byte_code, distance, epfd};
 use super::gnss::{UtcStamp, byte, lookup, utc_of};
-use super::satellites::text;
+use super::satellites::ais_text;
 use super::steering::yes_no;
 use super::{Decoded, code, number, position_in_range};
 
@@ -155,14 +155,14 @@ pub(super) fn class_a_static(d: &Decoded<'_>) -> AisClassAStatic {
     AisClassAStatic {
         header: header(d, "userId"),
         imo_number: number(d, "imoNumber").and_then(|n| u32::try_from(n as u64).ok()),
-        call_sign: text(d, "callsign"),
-        name: text(d, "name"),
+        call_sign: ais_text(d, "callsign"),
+        name: ais_text(d, "name"),
         ship_type: byte_code(d, "typeOfShip"),
         dimensions: dimensions(d),
         epfd: lookup(d, "gnssType", epfd),
         eta: utc_of(d, "etaDate", "etaTime"),
         draft: distance(d, "draft"),
-        destination: text(d, "destination"),
+        destination: ais_text(d, "destination"),
         ais_version: lookup(d, "aisVersionIndicator", |c| {
             u8::try_from(c).ok().filter(|v| *v <= 3)
         }),
@@ -175,7 +175,7 @@ pub(super) fn class_a_static(d: &Decoded<'_>) -> AisClassAStatic {
 pub(super) fn class_b_static_a(d: &Decoded<'_>) -> AisClassBStaticA {
     AisClassBStaticA {
         header: header(d, "userId"),
-        name: text(d, "name"),
+        name: ais_text(d, "name"),
         sequence_id: byte(d, "sequenceId"),
     }
 }
@@ -184,8 +184,8 @@ pub(super) fn class_b_static_b(d: &Decoded<'_>) -> AisClassBStaticB {
     AisClassBStaticB {
         header: header(d, "userId"),
         ship_type: byte_code(d, "typeOfShip"),
-        vendor_id: text(d, "vendorId"),
-        call_sign: text(d, "callsign"),
+        vendor_id: ais_text(d, "vendorId"),
+        call_sign: ais_text(d, "callsign"),
         dimensions: dimensions(d),
         mothership: mmsi(d, "mothershipUserId"),
         epfd: lookup(d, "gnssType", epfd),
