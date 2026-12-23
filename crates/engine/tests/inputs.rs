@@ -427,3 +427,26 @@ fn a_late_connection_is_stamped_early() {
         .expect("position");
     assert!(reading.age >= Duration::from_secs(1), "{:?}", reading.age);
 }
+
+// SPEC-0075: an assignment of a server holds for each of its places, and for no connection after it.
+#[test]
+fn a_server_gives_its_transducers_to_every_place() {
+    const FRIDGE: &str = "environment.inside.refrigerator.temperature";
+    let port = free_tcp_port();
+    let allowlist = parse_allowlist("127.0.0.1").expect("allowlist");
+    let mut server = connection("phone", Kind::Listen(port, allowlist));
+    server.transducers = ingest::mapping::assigned::Assignment::new('C', "T", FRIDGE)
+        .into_iter()
+        .collect();
+    let mut inputs = Inputs::start(&[server]).expect("starts");
+    let mut peers: Vec<TcpStream> = (0..2)
+        .map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect"))
+        .collect();
+    for peer in &mut peers {
+        peer.write_all(&line("IIXDR,C,4,C,T")).expect("write");
+    }
+    run_until(&mut inputs, Duration::from_secs(3), "both places", |i| {
+        sources(i, FRIDGE).len() == 2
+    });
+    assert_eq!(inputs.assigned_paths(), [FRIDGE]);
+}

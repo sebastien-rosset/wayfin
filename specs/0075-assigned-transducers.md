@@ -91,6 +91,10 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    angles, as the rows of SPEC-0031 and SPEC-0068 have them; electrics are my figure. 64 is far more sensors
    than a sentence stream names. Cost if wrong: numbers.
 
+5. **Does another transducer still fill an assigned path?** Now: no, no other group of an XDR on that connection
+   does, also one with a known name for the path. Alternative: both, so that the path takes whichever came last.
+   Recommendation: no, the user has said which transducer the path is. Cost if wrong: one line.
+
 ## Sources
 
 The Signal K schema 1.8.6 (`@signalk/signalk-schema`) for the paths, their units and the tank types.
@@ -100,11 +104,16 @@ The Signal K schema 1.8.6 (`@signalk/signalk-schema`) for the paths, their units
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `engine::inputs::settings::tests::transducer_*` | unit |
-| 2 to 6, 9 | `ingest::mapping::assigned::tests` | unit, property |
+| 2 to 5, 9 | `ingest::mapping::assigned::tests` | unit, property |
+| 6 | `engine::inputs::tests::assigned_path_is_of_one_connection` | unit |
+| places of a server | `crates/engine/tests/inputs.rs::a_server_gives_its_transducers_to_every_place` | loopback |
 | 7 | `engine::inputs::tests::assigned_*` | unit, manual clock |
 | 8 | `crates/engine/tests/binary.rs::an_assigned_transducer_is_printed` | integration |
 
 ## Out of scope
 
 - Saving the settings and changing them while the engine runs: #211.
+- Frequency (`F`), force (`N`), flow rate (`R`), length (`D`) and absolute humidity (`B`): Signal K has no path
+  that such a group gives as it is. A frequency is not the revolutions of an engine (`T` is), the fuel rate of
+  an engine is in m3/s but a group of `R` does not say that it is fuel (#271).
 - Transducers of an NMEA 2000 gateway: its messages name their quantities.
