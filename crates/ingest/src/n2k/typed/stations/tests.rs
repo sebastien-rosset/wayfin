@@ -1,4 +1,4 @@
-//! Tests for SPEC-0061. Payloads are built from the vendored layouts (`pgn::definitions`): the fixed fields,
+//! Tests for SPEC-0062. Payloads are built from the vendored layouts (`pgn::definitions`): the fixed fields,
 //! then the strings, each with its length and encoding.
 
 use super::*;
