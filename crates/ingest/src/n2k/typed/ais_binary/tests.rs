@@ -186,3 +186,22 @@ proptest! {
         }
     }
 }
+
+// Criterion 1: the database's unknown, out of range and reserved codes are absent, as in the other
+// AIS values.
+#[test]
+fn the_special_codes_are_absent() {
+    for code in [u32::MAX, u32::MAX - 1, u32::MAX - 2] {
+        let mut p = addressed(128, &INLAND);
+        p[1..5].copy_from_slice(&code.to_le_bytes());
+        p[6..10].copy_from_slice(&code.to_le_bytes());
+        let v = value(ADDRESSED, &p);
+        assert_eq!(v.header.mmsi, None, "{code}");
+        assert_eq!(v.addressed.expect("addressed").destination, None, "{code}");
+    }
+    for message_type in [62, 63] {
+        let mut p = broadcast(128, &INLAND);
+        p[0] = message_type;
+        assert_eq!(value(BROADCAST, &p).header.message_type, None);
+    }
+}

@@ -88,7 +88,8 @@ pub(super) fn broadcast(payload: &[u8]) -> AisBinary {
 fn header(payload: &[u8]) -> AisHeader {
     let first = payload.first().copied();
     AisHeader {
-        message_type: first.map(|b| b & 0x3F),
+        // 62 is out of range and 63 unknown.
+        message_type: first.map(|b| b & 0x3F).filter(|t| *t < 62),
         repeat: first.map(|b| b >> 6),
         mmsi: mmsi(payload, 1),
         transceiver: transceiver(payload),
@@ -100,11 +101,11 @@ pub(super) fn transceiver(payload: &[u8]) -> Option<AisTransceiver> {
     transceiver_of(u64::from((payload.get(5)? >> 1) & 0x1F))
 }
 
-/// Four bytes, little-endian; all ones is unknown.
+/// Four bytes, little-endian. The three highest values are reserved, out of range and unknown.
 fn mmsi(payload: &[u8], at: usize) -> Option<Mmsi> {
     let bytes = payload.get(at..at + 4)?;
     let value = u32::from_le_bytes(bytes.try_into().ok()?);
-    (value != u32::MAX).then_some(Mmsi(value))
+    (value < u32::MAX - 2).then_some(Mmsi(value))
 }
 
 /// The number of bits at `at`, and the data after it.

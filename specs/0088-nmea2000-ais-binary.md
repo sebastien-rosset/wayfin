@@ -59,7 +59,7 @@ being the most significant bit of the first byte.
 Ordered by cost of changing later. Merging accepts them as written.
 
 1. **A stated length that does not fit drops the application data.** Alternative: read the bytes that are
-   there. Trade-off: part of a message can pass SPEC-0070's length rules and be shown with values missing or
+   there. Recommendation: drop it, because a stated length is the only check that the data is whole. Trade-off: part of a message can pass SPEC-0070's length rules and be shown with values missing or
    made of the wrong bits. In one public recording 245 messages state 128 bits and carry none. Cost if wrong:
    a sender that states too much is not read.
 2. **129814 and 129815 are not read.** The database marks both layouts as incomplete: "Field lengths and types
@@ -88,7 +88,9 @@ None of `goals/budgets.toml` changes.
 ## Changes to existing tests
 
 The lists of AIS PGNs that are not typed (the tests of SPEC-0045, 0046 and 0047) lose 129795 and 129797, which
-are typed now.
+are typed now. The recording
+counts of typed messages (`crates/ingest/tests/n2k_recordings.rs`) rise by the binary messages of the canboat
+samples: 4 in the quick run and 246 in the full one.
 
 ## Out of scope
 
