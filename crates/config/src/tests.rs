@@ -63,7 +63,8 @@ fn good_definitions_are_found_by_key_and_section() {
 #[test]
 fn bad_definitions_are_refused() {
     for key in [
-        "flag", "a.", ".flag", "a.b.c", "A.flag", "a.fl ag", "a-b.flag",
+        "flag", "a.", ".flag", "a..b", "a.b.", "A.flag", "a.Flag", "a.2", "a.fl ag", "a-b.flag",
+        "a.schema",
     ] {
         let made = Registry::new([definition(key, Kind::Bool, None)]);
         assert!(made.is_err(), "{key}");
@@ -268,5 +269,53 @@ fn keys_take_digits_and_underscores() {
             Registry::new([definition(key, Kind::Bool, None)]).is_ok(),
             "{key}"
         );
+    }
+}
+
+/// Signal K names: camelCase and more than two names, in tables of the section's file.
+#[test]
+fn deeper_keys() {
+    let keys = [
+        "design.aisShipType",
+        "design.airHeight",
+        "design.draft.maximum",
+        "design.draft.schema",
+    ];
+    let registry = Registry::new(keys.map(|key| definition(key, COUNT, None))).unwrap();
+    assert_eq!(registry.sections(), ["design"]);
+    let found = parse_section(
+        "design",
+        "schema = 1\nairHeight = 2\n[draft]\nmaximum = 3\n\"a.b\" = 4\n",
+    )
+    .unwrap();
+    assert_eq!(
+        found.values,
+        saved(&[
+            ("design.airHeight", Value::Integer(2)),
+            ("design.draft.maximum", Value::Integer(3)),
+        ])
+    );
+    assert_eq!(found.problems.len(), 1);
+}
+
+/// A key cannot also be the beginning of another, in either order.
+#[test]
+fn a_key_is_not_a_table_too() {
+    let short = definition("a.b", Kind::Bool, None);
+    let long = definition("a.b.c", Kind::Bool, None);
+    assert!(Registry::new([short, long]).is_err());
+    assert!(Registry::new([long, short]).is_err());
+    let beside = definition("a.bc", Kind::Bool, None);
+    assert!(Registry::new([short, beside]).is_ok());
+}
+
+/// A file without the version, or with another, says so and is still read.
+#[test]
+fn the_version_of_a_file() {
+    for text in ["x = 1\n", "schema = 2\nx = 1\n", "schema = \"1\"\nx = 1\n"] {
+        let found = parse_section("a", text).unwrap();
+        assert_eq!(found.values.len(), 1, "{text}");
+        assert_eq!(found.problems.len(), 1, "{text}");
+        assert!(found.problems[0].contains("schema"), "{text}");
     }
 }
