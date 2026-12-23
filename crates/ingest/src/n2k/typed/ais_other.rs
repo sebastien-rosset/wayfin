@@ -13,7 +13,7 @@ use super::ais_static::{AisHeader, header, mmsi};
 use super::gnss::{byte, lookup};
 use super::satellites::text;
 use super::steering::yes_no;
-use super::{Decoded, code, number, position_in_range, unsigned_angle};
+use super::{Decoded, number, position_in_range, unsigned_angle};
 
 /// PGN 129798: the position of a search-and-rescue aircraft.
 #[derive(Debug, Clone, PartialEq)]
