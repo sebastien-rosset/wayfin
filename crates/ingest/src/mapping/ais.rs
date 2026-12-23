@@ -18,8 +18,8 @@ use navcore::targets::{
 use navcore::targets::{AidCourse as Course, AidLine, Extent, ExtentReport, SafetyText};
 
 use crate::nmea0183::ais::{
-    self, AidCourse, AidExtent, AidLineKind, AisMessage, ClassBStaticPart, Dimensions, NavStatus,
-    RateOfTurn, TimeStamp, VesselSize,
+    self, AidCourse, AidExtent, AidLineKind, AisMessage, ClassBStaticPart, Dimensions, Mmsi,
+    NavStatus, RateOfTurn, TimeStamp, VesselSize,
 };
 use crate::nmea0183::parse::{KNOT, Talker};
 
@@ -211,19 +211,17 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
             m.header.mmsi
         }
         AisMessage::LongRange(m) => {
-            report.motion = Some(MotionReport {
-                motion: Motion {
+            report.motion = Some(long_range_motion(
+                Motion {
                     position: m.position,
                     speed: m.speed,
                     course: m.course,
                     status: status(m.status),
                     high_accuracy: m.high_accuracy,
-                    coarse: true,
                     ..Motion::new(SELDOM)
                 },
-                outdated: !m.current_position,
-                replaces: Replaces::Coarse,
-            });
+                m.current_position,
+            ));
             m.header.mmsi
         }
         AisMessage::SarAircraft(m) => {
@@ -240,21 +238,7 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
             m.header.mmsi
         }
         AisMessage::SafetyBroadcast(m) => {
-            // From any other station it is a safety text, and so is a text of a beacon that says no
-            // state.
-            let distress = DistressBeacon::of(m.header.mmsi.0).is_some();
-            if !distress || m.beacon_state().is_none() {
-                report.safety = safety(&m.text, None);
-            }
-            if distress {
-                report.beacon = Some(match m.beacon_state() {
-                    Some(ais::BeaconState::Active) => BeaconState::Active,
-                    Some(ais::BeaconState::Test) => BeaconState::Test,
-                    Some(ais::BeaconState::Off) => BeaconState::Off,
-                    Some(ais::BeaconState::Cancelled) => BeaconState::Cancelled,
-                    None => BeaconState::Unknown,
-                });
-            }
+            safety_broadcast(&mut report, m.header.mmsi, m.text.as_deref());
             m.header.mmsi
         }
         // These say nothing about their sender, except that it is there.
@@ -301,6 +285,37 @@ fn motion(motion: Motion) -> MotionReport {
         motion,
         outdated: false,
         replaces: Replaces::Always,
+    }
+}
+
+/// The motion of a long range report: coarse, and outdated unless it is known to be current.
+fn long_range_motion(motion: Motion, current: bool) -> MotionReport {
+    MotionReport {
+        motion: Motion {
+            coarse: true,
+            ..motion
+        },
+        outdated: !current,
+        replaces: Replaces::Coarse,
+    }
+}
+
+/// What a type 14 message says: from any other station than a beacon it is a safety text, and so is a
+/// text of a beacon that says no state.
+fn safety_broadcast(report: &mut TargetReport, mmsi: Mmsi, text: Option<&str>) {
+    let state = ais::BeaconState::said(mmsi, text);
+    let distress = DistressBeacon::of(mmsi.0).is_some();
+    if !distress || state.is_none() {
+        report.safety = safety(&text.map(str::to_owned), None);
+    }
+    if distress {
+        report.beacon = Some(match state {
+            Some(ais::BeaconState::Active) => BeaconState::Active,
+            Some(ais::BeaconState::Test) => BeaconState::Test,
+            Some(ais::BeaconState::Off) => BeaconState::Off,
+            Some(ais::BeaconState::Cancelled) => BeaconState::Cancelled,
+            None => BeaconState::Unknown,
+        });
     }
 }
 

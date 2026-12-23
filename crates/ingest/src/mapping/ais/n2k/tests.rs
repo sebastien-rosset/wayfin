@@ -539,10 +539,9 @@ fn an_aircraft_is_the_target_that_0183_makes_of_it() {
         course: motion.course,
         time_stamp: TimeStamp::Second(7),
         barometric_altitude: false,
-        dte: true,
+        dte_available: true,
         assigned: false,
         raim: false,
-        regional: 0,
     }));
     assert!(motion.position.is_some() && close(motion.altitude.unwrap(), 300.0));
     assert!(close(motion.speed.unwrap(), 60.0));
@@ -598,8 +597,8 @@ fn safety_texts_are_those_of_0183() {
     p.raw("destinationId", 244_000_002);
     let p = with_text(p, "MIND THE TOW");
     let expected = said_0183(&AisMessage::AddressedSafety(AddressedSafety {
+        header: header(12, SHIP),
         addressed: Addressed {
-            header: header(12, SHIP),
             sequence: 0,
             destination: Mmsi(244_000_002),
             retransmit: false,

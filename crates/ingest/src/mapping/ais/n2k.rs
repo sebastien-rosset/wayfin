@@ -6,8 +6,8 @@ use navcore::targets::{
 };
 
 use super::{
-    OFTEN, SELDOM, Said, class_a_fresh_for, class_b_fresh_for, fix, known, motion, size, status,
-    text,
+    OFTEN, SELDOM, Said, class_a_fresh_for, class_b_fresh_for, fix, known, long_range_motion,
+    motion, safety, safety_broadcast, size, status, text,
 };
 use crate::n2k::Message;
 use crate::n2k::typed::{AisDimensions, Typed, UtcStamp, ais_transmitted, typed};
@@ -17,7 +17,16 @@ use crate::nmea0183::ais::{Dimensions, Mmsi, NavStatus};
 pub fn is_ais(pgn: u32) -> bool {
     matches!(
         pgn,
-        129_038..=129_041 | 129_793 | 129_794 | 129_809 | 129_810
+        129_038
+            ..=129_041
+                | 129_793
+                | 129_794
+                | 129_798
+                | 129_801
+                | 129_802
+                | 129_809
+                | 129_810
+                | 129_813
     )
 }
 
@@ -187,6 +196,46 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
                 has_call_sign: true,
             });
             mmsi
+        }
+        Typed::AisSarPosition(m) => {
+            let mmsi = m.mmsi?;
+            report.kind = Some(KindReport::Is(Kind::Aircraft));
+            report.motion = Some(motion(Motion {
+                position: m.position,
+                speed: m.speed,
+                course: m.course,
+                altitude: m.altitude,
+                high_accuracy: m.high_accuracy == Some(true),
+                fix: m.time_stamp.and_then(fix),
+                ..Motion::new(OFTEN)
+            }));
+            mmsi
+        }
+        Typed::AisAddressedSafety(m) => {
+            // Without its destination a text for one station would read as one for everybody.
+            if let Some(to) = m.destination {
+                report.safety = safety(&m.text, Some(to.0));
+            }
+            m.header.mmsi?
+        }
+        Typed::AisSafetyBroadcast(m) => {
+            let mmsi = m.header.mmsi?;
+            safety_broadcast(&mut report, mmsi, m.text.as_deref());
+            mmsi
+        }
+        Typed::AisLongRange(m) => {
+            report.motion = Some(long_range_motion(
+                Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    status: status(m.nav_status.unwrap_or(NavStatus::Undefined)),
+                    high_accuracy: m.high_accuracy == Some(true),
+                    ..Motion::new(SELDOM)
+                },
+                m.current_position == Some(true),
+            ));
+            m.header.mmsi?
         }
         _ => return None,
     };

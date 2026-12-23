@@ -67,6 +67,8 @@ fn header(message_type: u8, repeat: u8, mmsi: u32) -> AisHeader {
         message_type: Some(message_type),
         repeat: Some(repeat),
         mmsi: Some(Mmsi(mmsi)),
+        // The payloads of these tests leave the field at 0.
+        transceiver: Some(crate::n2k::typed::AisTransceiver::ReceivedA),
     }
 }
 

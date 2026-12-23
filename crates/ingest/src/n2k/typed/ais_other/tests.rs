@@ -91,13 +91,15 @@ fn an_aircraft_report_has_every_field() {
 #[test]
 fn what_an_aircraft_report_does_not_know_is_absent() {
     let mut p = full_sar();
-    for id in ["longitude", "cog", "sog", "altitude", "timeStamp"] {
+    for id in ["longitude", "cog", "sog", "altitude"] {
         unknown(&mut p, SAR, id);
     }
+    // The time stamp says "not available" with its own code.
+    code(&mut p, SAR, "timeStamp", 60);
     let v = sar(&p);
     assert_eq!(v.position, None);
     assert_eq!((v.course, v.speed, v.altitude), (None, None, None));
-    assert!(matches!(v.time_stamp, None | Some(TimeStamp::NotAvailable)));
+    assert_eq!(v.time_stamp, Some(TimeStamp::NotAvailable));
     let empty = sar(&[]);
     assert_eq!(empty.mmsi, None);
     assert_eq!(empty.communication_state, None);
@@ -121,7 +123,9 @@ fn the_transceiver_information_says_how_the_message_came() {
     for raw in 0..32u64 {
         let mut p = full_sar();
         code(&mut p, SAR, "aisTransceiverInformation", raw);
-        let want = usize::try_from(raw).ok().and_then(|i| want.get(i).copied().flatten());
+        let want = usize::try_from(raw)
+            .ok()
+            .and_then(|i| want.get(i).copied().flatten());
         assert_eq!(sar(&p).transceiver, want, "{raw}");
     }
 }
@@ -140,14 +144,20 @@ fn full_addressed(text: &[u8]) -> Vec<u8> {
     code(&mut p, ADDRESSED, "sequenceNumber", 2);
     code(&mut p, ADDRESSED, "destinationId", 244_000_002);
     code(&mut p, ADDRESSED, "retransmitFlag", 1);
-    assert_eq!(usize::from(info(ADDRESSED, "safetyRelatedText").bit_offset), 88);
+    assert_eq!(
+        usize::from(info(ADDRESSED, "safetyRelatedText").bit_offset),
+        88
+    );
     p.extend(lau(text));
     p
 }
 
 fn full_broadcast(text: &[u8]) -> Vec<u8> {
     let mut p = head(BROADCAST, 6, 14);
-    assert_eq!(usize::from(info(BROADCAST, "safetyRelatedText").bit_offset), 48);
+    assert_eq!(
+        usize::from(info(BROADCAST, "safetyRelatedText").bit_offset),
+        48
+    );
     p.extend(lau(text));
     p
 }
@@ -204,7 +214,10 @@ fn full_long() -> Vec<u8> {
 #[test]
 fn a_long_range_report_has_every_field() {
     let v = long_range(&full_long());
-    assert_eq!((v.header.message_type, v.header.repeat), (Some(27), Some(3)));
+    assert_eq!(
+        (v.header.message_type, v.header.repeat),
+        (Some(27), Some(3))
+    );
     assert_eq!(v.header.mmsi, Some(Mmsi(538_000_001)));
     let p = v.position.expect("position");
     assert!(is(Some(p.latitude_degrees()), -20.5) && is(Some(p.longitude_degrees()), 150.0));
@@ -237,7 +250,9 @@ proptest! {
 // Criteria 2 and 3: the values of SPEC-0045 to 0047 carry them too.
 #[test]
 fn every_ais_value_says_its_transceiver_information_and_state() {
-    for pgn in [129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810] {
+    for pgn in [
+        129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810,
+    ] {
         let mut p = blank(80);
         code(&mut p, pgn, "aisTransceiverInformation", 3);
         let found = match typed(pgn, &p) {
