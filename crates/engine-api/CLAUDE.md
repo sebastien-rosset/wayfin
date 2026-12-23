@@ -2,6 +2,7 @@
 
 Public contract for heads, plugins and remote clients.
 
-- Depends on no other workspace crate. Keep it small and stable.
-- Every public item is documented. Breaking changes need an ADR and a version bump in `API_VERSION`.
+- Depends on no other workspace crate. Keep it small.
+- Every public item is documented. No compatibility is kept before pre-release (ADR-0030): change the
+  API and its users together, and leave `API_VERSION` as it is.
 - Types are serialisable and transport-neutral (in-process or over the network).

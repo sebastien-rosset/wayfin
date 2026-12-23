@@ -5,7 +5,8 @@
 ## Decision
 
 - Plugins are WebAssembly components on WASI 0.3 (target `wasm32-wasip3`), with interfaces in
-  WIT under `wit/`, versioned semantically. Sensor subscriptions use native `stream<T>`.
+  WIT under `wit/`, versioned semantically from pre-release (ADR-0030). Sensor subscriptions use native
+  `stream<T>`.
 - Plugins run in a separate low-privilege host process (`plugin-host`) that reads engine
   snapshots through shared memory. Capabilities are declared and approved at install.
 - Plugins contribute map layers and UI declaratively; the engine and heads draw them.

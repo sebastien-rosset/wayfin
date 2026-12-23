@@ -14,7 +14,8 @@ Apply to every pull request, by humans and by automated review. Block the change
    The tests were committed before the code that makes them pass, and CI is green: a pull request
    that fails CI stays a draft and is not merged.
 3. **Decisions.** Nothing contradicts an ADR (an out-of-date ADR is fixed in its own pull request).
-   A new dependency, interface change or architecture change comes with an ADR.
+   A new dependency, interface or architecture change comes with an ADR. No compatibility code before
+   pre-release (ADR-0030).
 4. **Boundaries.** Crate dependency rules hold. Heads use only `engine-api`. No GDAL outside
    `chart-compiler`. No new `unsafe` outside the allowlist.
 5. **Safety.** No panics on external input, no `unwrap` outside tests, no stale data shown as live,
