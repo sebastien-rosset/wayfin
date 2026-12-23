@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use ingest::mapping::ROWS;
 use navcore::received_course::SteerTo;
 use navcore::store::{Freshness, Key, Monotonic, Quality, Snapshot, SourceHealth, Value};
-use navcore::targets::{BeaconState, DistressBeacon, Kind};
+use navcore::targets::{AidCourse, AidLine, BeaconState, DistressBeacon, Extent, Kind};
 
 /// One line for each path of the mapping that has a value: the selected one, or else the newest,
 /// marked as not live.
@@ -200,8 +200,87 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
             )?,
         }
         writeln!(out)?;
+        for part in target.extents(now) {
+            write!(
+                out,
+                "part {:09} {}",
+                target.mmsi(),
+                extent_text(part.value.extent)
+            )?;
+            if let Some(position) = part.value.position {
+                write!(
+                    out,
+                    " at {:.6} {:.6} deg",
+                    position.latitude_degrees(),
+                    position.longitude_degrees()
+                )?;
+            }
+            writeln!(out)?;
+        }
+    }
+    for message in snapshot.safety_messages() {
+        let to = message
+            .to
+            .map_or_else(|| "all".to_owned(), |to| format!("{to:09}"));
+        writeln!(
+            out,
+            "message {:09} to {to} age {:.1} s: {}",
+            message.from,
+            now.since(message.last_heard).as_secs_f64(),
+            message.text
+        )?;
     }
     out.flush()
+}
+
+/// What a part of an extent says, without its position.
+fn extent_text(extent: Extent) -> String {
+    let metres = |name: &str, value: Option<f64>| {
+        value.map_or_else(String::new, |value| format!(" {name} {value} m"))
+    };
+    match extent {
+        Extent::Structure { radius, height } => {
+            format!(
+                "structure{}{}",
+                metres("radius", radius),
+                metres("height", height)
+            )
+        }
+        Extent::SwingCircle { radius } => format!("swing circle{}", metres("radius", radius)),
+        Extent::Movement { course, speed } => {
+            let course = match course {
+                AidCourse::Course(course) => format!("course {:.4} rad", course.radians()),
+                AidCourse::Unreported => "course not reported".to_owned(),
+                AidCourse::HeldOnStation => "held on station".to_owned(),
+                AidCourse::Adrift => "adrift".to_owned(),
+                AidCourse::Tethered => "tethered".to_owned(),
+                AidCourse::Unknown => "course unknown".to_owned(),
+            };
+            let speed = speed.map_or_else(String::new, |speed| format!(" speed {speed:.4} m/s"));
+            format!("movement {course}{speed}")
+        }
+        Extent::PolygonCorner { number, lines } => {
+            format!("polygon corner {number} of {lines} lines")
+        }
+        Extent::Circle { radius } => format!("circle{}", metres("radius", radius)),
+        Extent::Line {
+            kind,
+            bearing,
+            length,
+        } => {
+            let kind = match kind {
+                AidLine::FromPosition => "line from position",
+                AidLine::SectorSide => "sector side",
+                AidLine::ThroughPosition => "line through position",
+                AidLine::QuadrilateralSide => "quadrilateral side",
+            };
+            format!(
+                "{kind} bearing {:.4} rad{}",
+                bearing.radians(),
+                metres("length", length)
+            )
+        }
+    }
 }
 
 fn kind_name(kind: Kind) -> &'static str {

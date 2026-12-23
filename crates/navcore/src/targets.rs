@@ -488,6 +488,7 @@ impl TargetReport {
             || self.data.is_some()
             || self.voyage.is_some()
             || self.aid.is_some()
+            || self.extent.is_some()
             || (self.beacon.is_some() && beacon.is_some())
     }
 }
@@ -552,6 +553,8 @@ struct Details {
     data: Option<Group<Static>>,
     voyage: Option<Group<Voyage>>,
     aid: Option<Group<Aid>>,
+    /// In the order they were last heard, oldest first.
+    extents: Vec<Group<ExtentPart>>,
 }
 
 /// One station, as the last messages left it.
@@ -644,8 +647,11 @@ impl Target {
     }
 
     /// The parts of its size and area that were heard lately (SPEC-0079).
-    pub fn extents(&self, _now: Monotonic) -> impl Iterator<Item = &Group<ExtentPart>> {
-        std::iter::empty()
+    pub fn extents(&self, now: Monotonic) -> impl Iterator<Item = &Group<ExtentPart>> {
+        self.details.extents.iter().filter(move |part| {
+            part.received <= now.plus(self.max_future)
+                && now.since(part.received) <= EXTENT_KEPT_FOR
+        })
     }
 
     /// Its state as a distress beacon.
@@ -658,6 +664,25 @@ impl Target {
 
 fn is_fresh(motion: &Group<Motion>, now: Monotonic, max_future: Duration) -> bool {
     motion.received <= now.plus(max_future) && now.since(motion.received) <= motion.value.fresh_for
+}
+
+/// Whether one part takes the place of the other: of the same kind, the same corner or the same line.
+fn same_part(a: Extent, b: Extent) -> bool {
+    match (a, b) {
+        (Extent::PolygonCorner { number: a, .. }, Extent::PolygonCorner { number: b, .. }) => {
+            a == b
+        }
+        (Extent::Line { kind: a, .. }, Extent::Line { kind: b, .. }) => a == b,
+        _ => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+    }
+}
+
+/// Whether both are corners, of polygons with different numbers of lines.
+fn other_polygon(a: Extent, b: Extent) -> bool {
+    matches!(
+        (a, b),
+        (Extent::PolygonCorner { lines: a, .. }, Extent::PolygonCorner { lines: b, .. }) if a != b
+    )
 }
 
 /// Puts a value in its place, unless the one there is newer. Returns whether it did.
@@ -675,6 +700,38 @@ fn replace<T>(held: &mut Option<Group<T>>, at: Monotonic, source: &SourceId, val
 }
 
 impl Details {
+    /// Takes one part of an extent. Returns `false` if it is older than what it would replace.
+    fn apply_extent(&mut self, at: Monotonic, source: &SourceId, report: ExtentReport) -> bool {
+        // A part that says none follow replaces all of them, so none may be newer.
+        let older = |held: &Group<ExtentPart>| {
+            at < held.received && (!report.more || same_part(held.value.extent, report.extent))
+        };
+        if self.extents.iter().any(older) {
+            return false;
+        }
+        self.extents.retain(|held| {
+            report.more
+                && !same_part(held.value.extent, report.extent)
+                && !other_polygon(held.value.extent, report.extent)
+                && at.since(held.received) <= EXTENT_KEPT_FOR
+        });
+        let part = Group {
+            value: ExtentPart {
+                extent: report.extent,
+                position: report.position,
+            },
+            source: source.clone(),
+            received: at,
+            quality: Quality::Good,
+        };
+        let place = self.extents.partition_point(|held| held.received <= at);
+        self.extents.insert(place, part);
+        if self.extents.len() > MAX_EXTENTS {
+            self.extents.remove(0);
+        }
+        true
+    }
+
     /// Takes the groups of one report. Returns `false` if one was older than what it would replace.
     fn apply(
         &mut self,
@@ -775,15 +832,21 @@ impl Target {
             || report.data.is_some()
             || report.voyage.is_some()
             || report.aid.is_some()
+            || report.extent.is_some()
         {
             let TargetReport {
                 name,
                 data,
                 voyage,
                 aid,
+                extent,
                 ..
             } = report;
-            in_order &= Arc::make_mut(&mut self.details).apply(at, source, name, data, voyage, aid);
+            let details = Arc::make_mut(&mut self.details);
+            in_order &= details.apply(at, source, name, data, voyage, aid);
+            if let Some(extent) = extent {
+                in_order &= details.apply_extent(at, source, extent);
+            }
         }
         if let (Some(state), Kind::Distress(_)) = (beacon, self.kind) {
             self.has_been_active |= state == BeaconState::Active;
