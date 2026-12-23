@@ -460,6 +460,27 @@ format = \"ydraw\"",
     assert!(position.contains("nmea2000:bus:35:129025"), "{position}");
 }
 
+// SPEC-0087, criterion 7: the same frame as a `candump` log gives the same value.
+#[test]
+fn a_candump_log_is_printed_with_its_nmea2000_source() {
+    let log = temp_log(
+        "candump",
+        "(1676903040.575159) can0 09F80123#8074D21A00175BCA\n",
+    );
+    let bus = format!(
+        "{}
+format = \"candump\"",
+        log_document(&log)
+    );
+    let arguments = with("candump", &[("bus", bus)]);
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let position = last(&output, "navigation.position");
+    assert!(position.contains("45.0"), "{position}");
+    assert!(position.contains("nmea2000:bus:35:129025"), "{position}");
+    let _ = std::fs::remove_file(log);
+}
+
 // --- SPEC-0066, criterion 14: AIS targets ----------------------------------------------------------
 
 /// The payload of an AIS message made of fields: each a value and its length in bits.
