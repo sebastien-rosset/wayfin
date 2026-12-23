@@ -90,6 +90,13 @@ pub const ROWS: &[Row] = &[
     row(128275, "total", "navigation.log", 30, 1, read!(DistanceLog, |v| number(v.total))),
     row(128275, "trip", "navigation.trip.log", 30, 1, read!(DistanceLog, |v| number(v.trip))),
     row(128267, "depth", "environment.depth.belowTransducer", 5, 1, read!(WaterDepth, |v| number(v.depth))),
+    row(128267, "depth and offset to the surface", "environment.depth.belowSurface", 5, 1, read!(WaterDepth, |v| number(v.depth.zip(to_surface(v.offset)).map(|(depth, offset)| depth + offset)))),
+    row(128267, "depth and offset to the keel", "environment.depth.belowKeel", 5, 1, read!(WaterDepth, |v| number(v.depth.zip(to_keel(v.offset)).map(|(depth, offset)| depth - offset)))),
+    row(128267, "offset to the surface", "environment.depth.surfaceToTransducer", 5, 1, read!(WaterDepth, |v| number(to_surface(v.offset)))),
+    row(128267, "offset to the keel", "environment.depth.transducerToKeel", 5, 1, read!(WaterDepth, |v| number(to_keel(v.offset)))),
+    row(128259, "speed over ground", "navigation.speedOverGround", 5, 2, read!(Speed, |v| number(v.over_ground))),
+    row(130306, "angle, true (boat referenced)", "environment.wind.angleTrueGround", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::TrueBoat) { wind_angle(v.angle) } else { Read::Absent })),
+    row(130306, "speed, true (boat referenced)", "environment.wind.speedOverGround", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::TrueBoat) { number(v.speed) } else { Read::Absent })),
     row(130306, "angle, apparent", "environment.wind.angleApparent", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::Apparent) { wind_angle(v.angle) } else { Read::Absent })),
     row(130306, "speed, apparent", "environment.wind.speedApparent", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::Apparent) { number(v.speed) } else { Read::Absent })),
     row(130306, "angle, true (water)", "environment.wind.angleTrueWater", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::TrueWater) { wind_angle(v.angle) } else { Read::Absent })),
@@ -113,6 +120,16 @@ pub const ROWS: &[Row] = &[
     row(130311, "atmospheric pressure", "environment.outside.pressure", 60, 2, read!(Environment, |v| number(v.pressure))),
     row(130310, "atmospheric pressure", "environment.outside.pressure", 60, 3, read!(EnvironmentObsolete, |v| number(v.pressure))),
 ];
+
+/// The offset of a 128267 when it is to the surface: positive.
+fn to_surface(offset: Option<f64>) -> Option<f64> {
+    offset.filter(|offset| *offset > 0.0)
+}
+
+/// The offset of a 128267 when it is to the keel, without its sign.
+fn to_keel(offset: Option<f64>) -> Option<f64> {
+    offset.filter(|offset| *offset < 0.0).map(f64::abs)
+}
 
 /// How the name of every source of a connection starts.
 pub(super) fn source_prefix(origin: &Origin) -> String {
