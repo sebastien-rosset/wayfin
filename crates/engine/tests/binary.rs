@@ -284,12 +284,73 @@ fn an_argument_that_is_not_text_is_refused_without_a_panic() {
     assert!(errors.contains("a=log:"), "{errors}");
 }
 
+/// The name of the default data directory: the repository's.
+fn directory_name() -> &'static str {
+    let url = env!("CARGO_PKG_REPOSITORY");
+    url.rsplit('/').next().expect("a name")
+}
+
+// SPEC-0076, criterion 10.
+#[cfg(target_os = "linux")]
 #[test]
-fn no_argument_says_how_to_use_it_and_fails() {
-    let (status, output, errors) = run(&[], Duration::from_secs(10));
-    assert_eq!(status.code(), Some(1));
-    assert!(errors.contains("usage"), "{errors}");
-    assert!(output.is_empty(), "{output}");
+fn without_data_dir_the_directory_of_the_user_is_read() {
+    let base = data("default-read", &[]).join("share");
+    let connections = base.join(directory_name()).join("connections");
+    std::fs::create_dir_all(&connections).expect("directory");
+    let log = temp_log("default-read", &timed(1_700_000_000, RMC));
+    let document = format!("schema = 1\n{}\n", log_document(&log));
+    std::fs::write(connections.join("trip.toml"), document).expect("document");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .env("XDG_DATA_HOME", &base)
+        .output()
+        .expect("the binary runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    assert!(
+        errors.contains(&base.join(directory_name()).display().to_string()),
+        "{errors}"
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("navigation.position"));
+}
+
+// SPEC-0076, criterion 10.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_default_directory_that_is_not_there_is_made() {
+    let home = data("default-made", &[]);
+    let expected = home.join(".local/share").join(directory_name());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .env_remove("XDG_DATA_HOME")
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary starts");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !expected.is_dir() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let running = child.try_wait().expect("wait").is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(expected.is_dir(), "{}", expected.display());
+    assert!(running, "with no connection it waits for one");
+}
+
+// SPEC-0076, criterion 10.
+#[cfg(target_os = "linux")]
+#[test]
+fn with_no_directory_to_use_data_dir_is_asked_for() {
+    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .env_clear()
+        .output()
+        .expect("the binary runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{errors}");
+    assert!(errors.contains("--data-dir"), "{errors}");
+    assert!(output.stdout.is_empty());
 }
 
 #[test]

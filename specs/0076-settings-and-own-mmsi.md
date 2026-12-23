@@ -30,8 +30,20 @@ never shown or alarmed as another ship.
   for each further name, in tables where there are more (`design.draft.maximum` is `maximum` under `[draft]` in
   `design.toml`), and `schema = 1`. A missing or other version is said on the error output, and the values that
   are understood still count.
-- The data directory is given with `--data-dir PATH`; without it nothing is read. A path that is not a
-  directory stops the engine with a message.
+- The data directory is given with `--data-dir PATH`. A path that is not a directory stops the engine with a
+  message.
+- Without it, the engine uses the user's directory of the platform, makes it if it is not there, and says
+  which it is on the error output. Its name is the last part of the repository URL in `Cargo.toml`, taken
+  when the engine is built.
+
+  | Platform | Directory |
+  | --- | --- |
+  | Linux and others | `$XDG_DATA_HOME/<name>`, else `$HOME/.local/share/<name>` |
+  | macOS | `$HOME/Library/Application Support/<name>` |
+  | Windows | `%APPDATA%\<name>` |
+
+  A variable that is empty, or on Linux and macOS not an absolute path, counts as not set. With none to
+  use, or a directory that cannot be made, the engine says so and stops.
 - A file that cannot be read, a value that its type refuses and a key that nothing defines are said on the
   error output, and the default is used. Other values of the file still count. Nothing is written.
 - Any other argument, `--set` included, stops the engine with a message that names it.
@@ -56,6 +68,10 @@ never shown or alarmed as another ship.
 7. **Given** a log with the own ship's report and `vessel.mmsi` from a file, **then** the engine prints
    that target as the own vessel.
 8. **Given** `--set` or any other argument but the data directory, **then** the engine names it and stops.
+9. **Given** the variables of each platform, **then** the default directory is the one of the table; with none
+   to use there is none.
+10. **Given** the binary without `--data-dir`, **then** it reads the default directory, making it if needed, and
+    says which; with none it says to give `--data-dir` and stops.
 
 ## Design
 
@@ -74,14 +90,14 @@ None of `goals/budgets.toml` changes.
 | 1 to 3 | `config::tests` | unit, property |
 | 4, 5 | `engine::config::tests` | unit |
 | 6 | `navcore::targets::tests` | unit |
-| 7, 8 | `crates/engine/tests/binary.rs` | integration |
+| 7, 8, 10 | `crates/engine/tests/binary.rs` | integration |
+| 9 | `engine::data_directory::tests` | unit |
 
 ## Out of scope
 
 - Changing and saving settings, and `engine-api`: #275.
 - Connections as documents: #211.
 - Safe direction and floor of safety settings: #276.
-- The default data directory of each platform: #277.
 - A warning when the transponder says another MMSI: #272.
 - Migrations of renamed or removed keys: none before pre-release.
 
