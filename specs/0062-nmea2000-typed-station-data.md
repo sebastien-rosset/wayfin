@@ -1,4 +1,4 @@
-# SPEC-0061: NMEA 2000: typed decoders for station reports
+# SPEC-0062: NMEA 2000: typed decoders for station reports
 
 - **Charter job:** Navigate
 - **Owner:** product owner
