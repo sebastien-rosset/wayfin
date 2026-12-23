@@ -44,6 +44,30 @@ fn named(name: &str) -> Says {
 }
 
 /// An RMB, by its name and nothing else.
+/// Every part, those that few types of message have too.
+fn everything(name: &str) -> Says {
+    let direction = Direction {
+        from_true: Some(Angle::from_degrees(75.0)),
+        from_magnetic: None,
+    };
+    Says {
+        leg: Some(9),
+        origin: Some((1, "START".into())),
+        track: Some((2, direction)),
+        heading_to_steer: Some((1, direction)),
+        arrived: Some((
+            2,
+            Arrived {
+                circle: Some(true),
+                perpendicular: None,
+                either: None,
+            },
+        )),
+        arrival_radius: Some((1, 50.0)),
+        ..named(name)
+    }
+}
+
 fn rmb(name: &str) -> Says {
     Says {
         leg: Some(1),
@@ -538,7 +562,7 @@ fn nothing_new_publishes_nothing() {
 
 fn any_says() -> impl Strategy<Value = Option<Says>> {
     let name = prop::sample::select(vec!["", "A", "B"]);
-    (any::<bool>(), 0..7_usize, name).prop_map(|(valid, kind, name)| {
+    (any::<bool>(), 0..8_usize, name).prop_map(|(valid, kind, name)| {
         let says = [
             rmb(name),
             apb(name),
@@ -547,6 +571,7 @@ fn any_says() -> impl Strategy<Value = Option<Says>> {
             ztg(name),
             xte(1.0),
             wfm(),
+            everything(name),
         ];
         valid.then(|| says[kind].clone())
     })
@@ -583,6 +608,11 @@ proptest! {
                     course.closing_speed.map(|part| part.received),
                     course.time_to_go.map(|part| part.received),
                     course.follows_route.map(|part| part.received),
+                    course.origin.map(|part| part.received),
+                    course.track.map(|part| part.received),
+                    course.heading_to_steer.map(|part| part.received),
+                    course.arrived.map(|part| part.received),
+                    course.arrival_radius.map(|part| part.received),
                 ];
                 for received in times.into_iter().flatten() {
                     prop_assert!(now.since(received) <= Duration::from_secs(5));

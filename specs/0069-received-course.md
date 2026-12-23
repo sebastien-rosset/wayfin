@@ -56,7 +56,7 @@ The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR
 - **Only for showing.** The engine never steers by it, raises no alarm from it, never takes it as its own course and never sends it on. The relaying
   of ADR-0013 is for measured values, and this is not one: sending it on would need a change to that record. An alarm from the arrival is for the alert
   manager (#127).
-- **Not our own echo.** A connection on which the engine sends a course itself gives no received course.
+- **Not our own echo.** A connection on which the engine sends a course itself gives no received course, and what was received there before is dropped.
 - **Limit.** At most 16 senders are kept; the one heard longest ago makes room. A sender not heard for 60 s is dropped.
 
 ## Where the other sentences go
@@ -85,7 +85,7 @@ The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR
 10. **Given** two talkers on one connection with different destinations, **then** there are two courses and neither changes the other.
 11. **Given** two connections, **then** the first one's course is given; when it stops, the second one's, with an event; and the first one's again 5 s after it is
     back. A pause shorter than 5 s changes nothing.
-12. **Given** a connection on which the engine sends an RMB or an APB, **then** an RMB received there gives no course.
+12. **Given** a connection on which the engine sends an RMB or an APB, **then** an RMB received there gives no course, also one received just before the engine began.
 13. **Given** any sentences in any order at any times, **then** nothing panics, no more than 16 senders exist, and no part comes from a sentence that is not fresh
     (property test).
 14. **Given** the engine binary and a log with an RMB, **then** it prints the received course, named as received, with its sender. A route output (#74) does not accept it
@@ -125,6 +125,10 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    device and leg. Cost if wrong: one order.
 7. **5 s, 60 s and 16 senders.** At 6 knots a boat moves 15 m in 5 s. 60 s is long enough to list a plotter that went silent, and 16 is more senders than a
    boat has. Alternative: 10 s, for devices that send every few seconds. Cost if wrong: three numbers.
+
+8. **The first sender with anything is shown, also when it has only a cross-track error.** Alternative: prefer a sender with a waypoint, so that a GPS that sends
+   only XTE does not hide a plotter behind it in the list. Then the shown sender would no longer follow the order that the user gave. All senders can be
+   listed. Recommendation: as written until such a pair is seen. Cost if wrong: one condition.
 
 ## Tests
 

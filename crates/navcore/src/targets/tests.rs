@@ -285,6 +285,69 @@ fn a_position_that_is_lost_keeps_the_time_it_was_last_current() {
 }
 
 #[test]
+fn an_old_position_does_not_get_younger_by_being_rounded() {
+    let mut exact = motion(1.0);
+    exact.motion.fix = Some(Fix::Inoperative);
+    let mut coarse = motion(1.0);
+    coarse.motion.coarse = true;
+    coarse.motion.position = Some(
+        Position::from_degrees(
+            place(1.0).latitude_degrees() + 0.0008,
+            place(1.0).longitude_degrees() - 0.0008,
+        )
+        .expect("a place"),
+    );
+    coarse.outdated = true;
+    coarse.replaces = Replaces::Coarse;
+    let last = |store: &mut Store, second| {
+        let snapshot = at(store, second);
+        let last = snapshot.target(SHIP).and_then(Target::last_position);
+        last.map(|last| (last.value.position, last.value.coarse, last.received))
+    };
+
+    // The exact place stays, with the time at which it was current.
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), moves(motion(1.0)));
+    for second in (30..600).step_by(30) {
+        let report = if second % 60 == 0 { &coarse } else { &exact };
+        store.tick(secs(second - 1));
+        store.apply_target(secs(second), SHIP, &first(), moves(*report));
+        assert_eq!(last(&mut store, second), Some((place(1.0), false, secs(1))));
+    }
+    // Somewhere else is news.
+    let mut elsewhere = exact;
+    elsewhere.motion.position = Some(place(2.0));
+    store.tick(secs(600 - 1));
+    store.apply_target(secs(600), SHIP, &first(), moves(elsewhere));
+    assert_eq!(last(&mut store, 600), Some((place(2.0), false, secs(600))));
+
+    // The exact one makes the rounded one better, and no younger.
+    let mut store = self::store();
+    store.apply_target(secs(1), SHIP, &first(), moves(coarse));
+    assert!(last(&mut store, 1).is_some_and(|(_, coarse, _)| coarse));
+    store.tick(secs(30 - 1));
+    store.apply_target(secs(30), SHIP, &first(), moves(exact));
+    assert_eq!(last(&mut store, 30), Some((place(1.0), false, secs(1))));
+}
+
+#[test]
+fn speed_and_course_of_a_system_that_does_not_work_are_suspect() {
+    let mut lost = motion(1.0);
+    lost.motion.fix = Some(Fix::Inoperative);
+    let mut old = motion(1.0);
+    old.outdated = true;
+    for report in [lost, old] {
+        let mut store = store();
+        store.apply_target(secs(1), SHIP, &first(), moves(report));
+        let snapshot = at(&mut store, 1);
+        let target = snapshot.target(SHIP).expect("the ship");
+        let motion = target.motion(secs(1)).expect("a motion");
+        assert_eq!(motion.group.quality, Quality::Suspect);
+        assert!(motion.group.value.position.is_none());
+    }
+}
+
+#[test]
 fn a_position_by_hand_or_dead_reckoning_is_current_and_suspect() {
     for (fix, quality) in [
         (Some(Fix::Manual), Quality::Suspect),

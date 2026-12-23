@@ -68,6 +68,7 @@ They follow the rules of SPEC-0031. Units are SI. Paths are those of the Signal 
 | GST, GBS, GRS, PGRME, all: errors of the fix, suspect satellite, residuals | no path; #255 |
 | GSV satellites in view; GSA satellites, selection, fix mode, vertical dilution, system | no path; #255. The fix mode already decides whether the dilutions count |
 | TXT | text for a person, no path; #255 |
+| RMC, ZDA with second 60 (a leap second) | the decoder rejects the whole sentence, so that second has no time and the next one has |
 | VLW distances over the ground | no path, and the two log paths are distances through the water. Tracks give the distance over the ground |
 | ZDA local zone | many receivers send 00 when it is not set, so 0 cannot be told from "unknown" |
 | Time without a date (GGA, GLL, GNS, GST, GBS, GRS, PASHR, BWC, BWR, ZTG, ALR) | the date would be a guess around midnight, and RMC or ZDA comes with it |

@@ -113,5 +113,5 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 - Serial port discovery, UDP multicast, the sender's address, Android USB and Bluetooth: #210.
 - Saved settings and changes while running: #211.
-- NMEA 2000: #205 (SPEC-0065). AIS targets: #212 (SPEC-0066). Multi-sentence messages (GSV, RTE, TXT) have no rows yet: #173.
+- NMEA 2000: #205 (SPEC-0065). AIS targets: #212 (SPEC-0066). Multi-sentence messages have no rows: GSV and TXT #255, RTE #257.
 - Sending anything to a device: #150 and #206. Cautions from source changes: #127. Recording: #122.

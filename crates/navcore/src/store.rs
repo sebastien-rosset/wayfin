@@ -783,6 +783,12 @@ impl Store {
         self.count_ignored(taken);
     }
 
+    /// Drops what the devices of one connection said about their course: the connection at this place of
+    /// [`Config::with_devices`]. Snapshots lose it at the next [`Store::tick`].
+    pub fn forget_courses(&mut self, connection: usize) {
+        self.courses.forget(connection);
+    }
+
     /// Applies one report that arrived at `at`. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].

@@ -4,7 +4,7 @@ use std::io::{self, Write};
 
 use ingest::mapping::ROWS;
 use navcore::received_course::SteerTo;
-use navcore::store::{Freshness, Key, Monotonic, Snapshot, SourceHealth, Value};
+use navcore::store::{Freshness, Key, Monotonic, Quality, Snapshot, SourceHealth, Value};
 use navcore::targets::{BeaconState, DistressBeacon, Kind};
 
 /// One line for each path of the mapping that has a value: the selected one, or else the newest,
@@ -169,8 +169,13 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
                 if current.is_none() {
                     write!(out, " last known")?;
                 }
-                if motion.is_some_and(|motion| motion.freshness == Freshness::Stale) {
-                    write!(out, " stale")?;
+                if let Some(motion) = motion {
+                    if motion.group.quality == Quality::Suspect {
+                        write!(out, " suspect")?;
+                    }
+                    if motion.freshness == Freshness::Stale {
+                        write!(out, " stale")?;
+                    }
                 }
             }
             None => write!(

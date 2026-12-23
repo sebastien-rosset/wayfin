@@ -248,8 +248,8 @@ fn a_warning_gives_every_field() {
         ],
         kind: Some(1),
         // A sign and a size, with no sign given to either.
-        lowest_as_sent: 0x107,
-        highest_as_sent: 0xFD,
+        lowest_as_sent: Some(0x107),
+        highest_as_sent: Some(0xFD),
         strength: Some(3),
         wind_direction: degrees(90.0),
     };
@@ -267,12 +267,17 @@ fn a_warning_gives_every_field() {
         end: InlandTime::default(),
         area: [None; 2],
         kind: None,
-        lowest_as_sent: 511,
-        highest_as_sent: 255,
+        lowest_as_sent: None,
+        highest_as_sent: None,
         strength: None,
         wind_direction: None,
     };
     assert_eq!(warning(w), nothing);
+    // Beyond 253, with either sign, is a value.
+    for raw in [254, 510] {
+        let beyond = warning(change(warning_bits(), 170, 9, raw)).lowest_as_sent;
+        assert_eq!(beyond, Some(raw as u16));
+    }
 }
 
 #[test]

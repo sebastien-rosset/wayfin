@@ -68,9 +68,11 @@ several kinds of station send them. A target that only these named is unknown.
   with its own time and with a mark if it is coarse. A reader can never take one for the other.
 - **Not current:** a report with no position; one whose positioning system does not work; a type 27 that says its position
   is older than 5 s; a type 28 that says the aid is off station at an unknown position. A position in such a message
-  becomes the last known one. If it is the same as the last known one, that keeps its time: an old position that is sent
+  becomes the last known one. If it is the same as the last known one, or within the tenth of a minute to which one of
+  the two is rounded, that keeps its time and the finer of the two places: an old position that is sent
   again and again does not get younger. A person in the water whose beacon has lost its fix is shown
-  where it last was, also when that is its first message.
+  where it last was, also when that is its first message. The speed and course of such a report come from the same system,
+  so the motion is `Suspect`.
 - **Entered by hand or by dead reckoning:** current, with quality `Suspect` and the fix that says why.
 - **A type 27 is coarse**: a tenth of a minute, about 185 m. It replaces a motion only when that one is not fresh, has no
   current position, or is itself from a type 27.
@@ -146,7 +148,7 @@ message that filled the motion. It is three reporting intervals of ITU-R M.1371-
     number of targets equals the number of different MMSIs that sent, in a VDM, a type that makes a target, counted from the
     decoded messages.
 14. **Given** the engine binary and a log with AIS, **then** it prints one line for each target: MMSI, kind, name, position,
-    speed, course, source and age. A motion that is not fresh has `stale`, a last known position `last known`, and a target with
+    speed, course, source and age. A motion that is not fresh has `stale`, one of quality `Suspect` has `suspect`, a last known position `last known`, and a target with
     neither `no position`. The counts (messages that lack a sentence, ignored reports, replaced targets) are readable from
     the engine.
 15. **Given** the benchmark with 200 targets, and with 2000, each reporting every 5 s, beside its 1000 values, **then** `load`,
@@ -192,7 +194,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 2. **2000 targets, and the one heard longest ago makes room.** 2000 is ten times the reference load. Alternatives: refuse new
    targets, which could hide a ship that has just come near; or drop the farthest, which needs the own position and is
    better if a satellite feed ever fills the list. A sender of false MMSIs can push out real ones, which come back with
-   their next report. Recommendation: as written. Cost if wrong: one function and one number.
+   their next report. Beacons are kept for 24 hours, so 2000 false ones would leave one place for all the ships;
+   beacons could get a limit of their own if that is ever seen. Recommendation: as written. Cost if wrong: one function and one number.
 3. **Fresh for three intervals, at least 60 s.** A shorter limit marks ships stale whenever a few messages are lost, as happens
    at long range; a longer one shows a fast ship as live where it no longer is: at 20 knots, 60 s is 0.3 nautical miles. The age
    is always there for the collision alarm to use a stricter rule. The factor and the minimum are my choice, not a
