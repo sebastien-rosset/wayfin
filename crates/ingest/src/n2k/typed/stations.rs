@@ -5,9 +5,10 @@
 
 use geodesy::{Angle, Position};
 
-use super::gnss::UtcStamp;
+use super::gnss::{UtcStamp, lookup, utc_of};
+use super::satellites::text;
 use super::steering::DataMode;
-use super::{Decoded, WindReference};
+use super::{Decoded, WindReference, code, number, position_in_range, unsigned_angle};
 
 /// Which way the tide is going.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,93 +178,96 @@ pub struct MooredBuoyStation {
     pub water_temperature: Option<f64>,
 }
 
-pub(super) fn tide(_d: &Decoded<'_>) -> TideStation {
+fn position(d: &Decoded<'_>) -> Option<Position> {
+    position_in_range(
+        number(d, "stationLatitude")?,
+        number(d, "stationLongitude")?,
+    )
+}
+
+fn wind_reference(d: &Decoded<'_>) -> Option<WindReference> {
+    Some(match code(d, "windReference")? {
+        0 => WindReference::TrueNorth,
+        1 => WindReference::MagneticNorth,
+        2 => WindReference::Apparent,
+        3 => WindReference::TrueBoat,
+        4 => WindReference::TrueWater,
+        _ => return None,
+    })
+}
+
+pub(super) fn tide(d: &Decoded<'_>) -> TideStation {
     TideStation {
-        mode: None,
-        measured: UtcStamp {
-            days: None,
-            seconds: None,
-        },
-        position: None,
-        station_id: None,
-        station_name: None,
-        tendency: None,
-        level: None,
-        level_deviation: None,
+        mode: lookup(d, "mode", DataMode::from_code),
+        measured: utc_of(d, "measurementDate", "measurementTime"),
+        position: position(d),
+        station_id: text(d, "stationId"),
+        station_name: text(d, "stationName"),
+        tendency: lookup(d, "tideTendency", TideTendency::from_code),
+        level: number(d, "tideLevel"),
+        level_deviation: number(d, "tideLevelStandardDeviation"),
     }
 }
 
-pub(super) fn salinity(_d: &Decoded<'_>) -> SalinityStation {
+pub(super) fn salinity(d: &Decoded<'_>) -> SalinityStation {
     SalinityStation {
-        mode: None,
-        measured: UtcStamp {
-            days: None,
-            seconds: None,
-        },
-        position: None,
-        station_id: None,
-        station_name: None,
-        salinity: None,
-        water_temperature: None,
+        mode: lookup(d, "mode", DataMode::from_code),
+        measured: utc_of(d, "measurementDate", "measurementTime"),
+        position: position(d),
+        station_id: text(d, "stationId"),
+        station_name: text(d, "stationName"),
+        salinity: number(d, "salinity").map(|v| v * 0.001),
+        water_temperature: number(d, "waterTemperature"),
     }
 }
 
-pub(super) fn current(_d: &Decoded<'_>) -> CurrentStation {
+pub(super) fn current(d: &Decoded<'_>) -> CurrentStation {
     CurrentStation {
-        mode: None,
-        measured: UtcStamp {
-            days: None,
-            seconds: None,
-        },
-        position: None,
-        station_id: None,
-        station_name: None,
-        flow: None,
-        depth: None,
-        speed: None,
-        direction: None,
-        water_temperature: None,
+        mode: lookup(d, "mode", DataMode::from_code),
+        measured: utc_of(d, "measurementDate", "measurementTime"),
+        position: position(d),
+        station_id: text(d, "stationId"),
+        station_name: text(d, "stationName"),
+        flow: lookup(d, "state", FloodState::from_code),
+        depth: number(d, "measurementDepth"),
+        speed: number(d, "currentSpeed"),
+        direction: unsigned_angle(number(d, "currentFlowDirection")),
+        water_temperature: number(d, "waterTemperature"),
     }
 }
 
-pub(super) fn meteorological(_d: &Decoded<'_>) -> MeteorologicalStation {
+pub(super) fn meteorological(d: &Decoded<'_>) -> MeteorologicalStation {
     MeteorologicalStation {
-        mode: None,
-        measured: UtcStamp {
-            days: None,
-            seconds: None,
-        },
-        position: None,
-        station_id: None,
-        station_name: None,
-        wind_speed: None,
-        wind_reference: None,
-        wind_direction: None,
-        wind_gusts: None,
-        pressure: None,
-        air_temperature: None,
+        mode: lookup(d, "mode", DataMode::from_code),
+        measured: utc_of(d, "measurementDate", "measurementTime"),
+        position: position(d),
+        station_id: text(d, "stationId"),
+        station_name: text(d, "stationName"),
+        wind_speed: number(d, "windSpeed"),
+        wind_reference: wind_reference(d),
+        wind_direction: wind_reference(d).and_then(|_| unsigned_angle(number(d, "windDirection"))),
+        wind_gusts: number(d, "windGusts"),
+        pressure: number(d, "atmosphericPressure"),
+        air_temperature: number(d, "ambientTemperature"),
     }
 }
 
-pub(super) fn moored_buoy(_d: &Decoded<'_>) -> MooredBuoyStation {
+pub(super) fn moored_buoy(d: &Decoded<'_>) -> MooredBuoyStation {
     MooredBuoyStation {
-        mode: None,
-        measured: UtcStamp {
-            days: None,
-            seconds: None,
-        },
-        position: None,
-        station_id: None,
-        wind_speed: None,
-        wind_reference: None,
-        wind_direction: None,
-        wind_gusts: None,
-        wave_height: None,
-        wave_period: None,
-        pressure: None,
-        pressure_tendency: None,
-        air_temperature: None,
-        water_temperature: None,
+        mode: lookup(d, "mode", DataMode::from_code),
+        measured: utc_of(d, "measurementDate", "measurementTime"),
+        position: position(d),
+        station_id: text(d, "stationId"),
+        wind_speed: number(d, "windSpeed"),
+        wind_reference: wind_reference(d),
+        wind_direction: wind_reference(d).and_then(|_| unsigned_angle(number(d, "windDirection"))),
+        wind_gusts: number(d, "windGusts"),
+        wave_height: number(d, "waveHeight"),
+        wave_period: number(d, "dominantWavePeriod"),
+        pressure: number(d, "atmosphericPressure"),
+        pressure_tendency: number(d, "pressureTendencyRate"),
+        air_temperature: number(d, "airTemperature"),
+        water_temperature: number(d, "waterTemperature"),
     }
 }
 
