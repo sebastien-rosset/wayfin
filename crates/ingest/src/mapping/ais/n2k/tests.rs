@@ -530,6 +530,13 @@ fn an_aircraft_is_the_target_that_0183_makes_of_it() {
         panic!("{found:?}")
     };
     let motion = report.motion.as_ref().expect("motion").motion;
+    let position = motion.position.expect("position");
+    assert!(close(position.latitude_degrees(), 45.0));
+    assert!(close(position.longitude_degrees(), -122.0));
+    assert!(close(motion.course.expect("course").radians(), 1.5));
+    assert!(close(motion.altitude.unwrap(), 300.0));
+    assert!(close(motion.speed.unwrap(), 60.0));
+    // The values are checked above; the rest must be what 0183 makes of them.
     let expected = said_0183(&AisMessage::SarAircraft(SarAircraft {
         header: header(9, SHIP),
         altitude: motion.altitude,
@@ -543,8 +550,6 @@ fn an_aircraft_is_the_target_that_0183_makes_of_it() {
         assigned: false,
         raim: false,
     }));
-    assert!(motion.position.is_some() && close(motion.altitude.unwrap(), 300.0));
-    assert!(close(motion.speed.unwrap(), 60.0));
     assert_eq!(found, expected);
 }
 
@@ -556,6 +561,11 @@ fn a_long_range_report_is_coarse_and_outdated_unless_current() {
             panic!("{found:?}")
         };
         let motion = report.motion.as_ref().expect("motion").motion;
+        let position = motion.position.expect("position");
+        assert!(close(position.latitude_degrees(), 45.0));
+        assert!(close(position.longitude_degrees(), -122.0));
+        assert!(close(motion.course.expect("course").radians(), 1.5));
+        assert!(close(motion.speed.expect("speed"), 5.0));
         let expected = said_0183(&AisMessage::LongRange(LongRange {
             header: header(27, SHIP),
             high_accuracy: true,
@@ -566,7 +576,7 @@ fn a_long_range_report_is_coarse_and_outdated_unless_current() {
             course: motion.course,
             current_position: current,
         }));
-        assert!(motion.coarse && motion.position.is_some());
+        assert!(motion.coarse);
         assert_eq!(found, expected, "latency {latency}");
     }
     // Too short to say how old the position is.
@@ -606,10 +616,33 @@ fn safety_texts_are_those_of_0183() {
         text: Some("MIND THE TOW".to_owned()),
     }));
     assert_eq!(said_n2k(&p.message()), expected);
-    // Addressed to nobody: not to be shown as a broadcast.
+    // A destination the message does not know: the text is not lost, and not shown as a broadcast.
     let mut p = other(129_801, 11, SHIP);
     p.raw("destinationId", u64::from(u32::MAX));
     let Some(Said::Target { report, .. }) = said_n2k(&with_text(p, "X").message()) else {
+        panic!()
+    };
+    let safety = report.safety.expect("the text");
+    assert_eq!((safety.to, &*safety.text), (Some(0), "X"));
+}
+
+// Criterion 5: a sender that pads its texts says the same as one that does not.
+#[test]
+fn a_padded_safety_text_is_read_as_0183_reads_it() {
+    for (mmsi, padded, text) in [
+        (MOB, "MOB TEST   ", "MOB TEST"),
+        (MOB, "MOB ACTIVE@@@ ", "MOB ACTIVE"),
+        (SHIP, "LOG ADRIFT @JUNK", "LOG ADRIFT"),
+    ] {
+        assert_eq!(
+            said_n2k(&with_text(other(129_802, 6, mmsi), padded).message()),
+            said_n2k(&with_text(other(129_802, 6, mmsi), text).message()),
+            "{padded}"
+        );
+    }
+    let Some(Said::Target { report, .. }) =
+        said_n2k(&with_text(other(129_802, 6, SHIP), "   ").message())
+    else {
         panic!()
     };
     assert_eq!(report.safety, None);
