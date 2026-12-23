@@ -12,8 +12,8 @@ beacon texts are read and none is silently only a header.
 
 ## Coverage goal
 
-Finishes #147 for types 1 to 27 (SPEC-0019 and SPEC-0023 have the others). Type 28 (#231) and the
-application payloads of the binary messages (#230) are not part of it.
+Finishes #147 for types 1 to 27 (SPEC-0019 and SPEC-0023 have the others). Type 28 (SPEC-0061) and
+the application payloads of the binary messages (#230) are not part of it.
 
 ## Acceptance criteria
 
@@ -39,7 +39,7 @@ is given.
 9. **Beacon texts.** `SafetyBroadcast::beacon_state()` is `Active` or `Test` when the text is exactly
    the one for the MMSI's kind of device: `SART`, `MOB` or `EPIRB`, then `ACTIVE` or `TEST`. It replaces
    `sart_state()` of SPEC-0023 criterion 10.
-10. **Types 0 and 28 to 63** are `Other { header }`.
+10. **Types 0 and 29 to 63** are `Other { header }`. (Type 28 was too, until SPEC-0061.)
 11. **Recordings.** Over the recordings of `third-party-data/gpsd`, which now include gpsd's AIS
     sample, every type from 1 to 27 except 11 occurs and none is `Other`. No recording has a type 11.
 
@@ -80,7 +80,7 @@ None. The mutation and coverage floors of `ingest` apply.
 ## Out of scope
 
 - Application payloads of types 6, 8, 25 and 26: #230.
-- Type 28: #231.
+- Type 28: SPEC-0061.
 
 ## Sources
 
