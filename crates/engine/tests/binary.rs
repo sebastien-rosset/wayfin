@@ -234,3 +234,16 @@ fn the_method_of_a_fix_is_printed_as_its_word_with_source_and_age_and_no_unit() 
     assert!(seconds.is_some(), "{line}");
     let _ = std::fs::remove_file(log);
 }
+
+// SPEC-0029: the crew can see that a sender writes sentences longer than the standard.
+#[test]
+fn a_sender_of_over_long_sentences_is_said_once_on_the_error_output() {
+    let long = format!("GPTXT,01,01,01,{}", "x".repeat(80));
+    let text = format!("{}{}", timed(1, &long), timed(2, &long));
+    let log = temp_log("long", &text);
+    let argument = format!("trip=log:{}", log.display());
+    let (status, _, errors) = run(&[argument], Duration::from_secs(20));
+    assert!(status.success(), "{errors}");
+    let said = "trip: sends sentences longer than the standard";
+    assert_eq!(errors.matches(said).count(), 1, "{errors}");
+}
