@@ -290,9 +290,9 @@ pub enum NavStatus {
     Fishing,
     /// 8: under way sailing.
     UnderWaySailing,
-    /// 9: reserved for high-speed craft.
+    /// 9: reserved; for high-speed craft until the 2026 revision.
     ReservedHsc,
-    /// 10: reserved for wing-in-ground craft.
+    /// 10: reserved; for wing-in-ground craft until the 2026 revision.
     ReservedWig,
     /// 11: power-driven vessel towing astern (regional).
     TowingAstern,
@@ -300,7 +300,7 @@ pub enum NavStatus {
     PushingAhead,
     /// 13: reserved.
     Reserved,
-    /// 14: AIS-SART is active.
+    /// 14: an active distress beacon: AIS-SART, man-overboard device or EPIRB.
     AisSartActive,
     /// 15: undefined (the default).
     Undefined,
@@ -368,7 +368,15 @@ pub enum Epfd {
     Galileo,
     /// 15.
     InternalGnss,
-    /// 9 to 14, reserved.
+    /// 9.
+    BeiDou,
+    /// 12: an integrated positioning, navigation and timing system.
+    IntegratedPnt,
+    /// 13.
+    Inertial,
+    /// 14.
+    TerrestrialRadio,
+    /// 10 and 11, reserved.
     Reserved(u8),
 }
 
@@ -439,6 +447,8 @@ pub struct PositionReport {
     pub time_stamp: TimeStamp,
     /// Special manoeuvre.
     pub maneuver: Maneuver,
+    /// It transmits with low power.
+    pub low_power: bool,
     /// RAIM in use.
     pub raim: bool,
 }
@@ -506,6 +516,8 @@ pub struct ClassBPosition {
     pub heading: Option<Angle>,
     /// Time stamp.
     pub time_stamp: TimeStamp,
+    /// It transmits with low power.
+    pub low_power: bool,
     /// True for a carrier-sense (CS) unit, false for SOTDMA.
     pub carrier_sense: bool,
     /// The unit has a display.
@@ -562,8 +574,11 @@ pub struct AidToNavigation {
     pub header: Header,
     /// Aid type, 0 to 31 (see [`aid_type_name`]).
     pub aid_type: u8,
-    /// Name, with the extension bits appended.
+    /// Name, with the extension: joined when the name fills its 20 characters, after a space when it is
+    /// shorter and the extension is the aid's designator.
     pub name: Option<String>,
+    /// The label to show for the aid, when the extension holds one and not more of the name.
+    pub label: Option<String>,
     /// Position accuracy flag.
     pub high_accuracy: bool,
     /// Position.
@@ -574,8 +589,12 @@ pub struct AidToNavigation {
     pub epfd: Epfd,
     /// Time stamp.
     pub time_stamp: TimeStamp,
-    /// Floating aid off its position; `None` when the time stamp is above 59 (the flag is not valid).
+    /// The aid is outside the zone set when it was installed; `None` when the time stamp is above 59
+    /// (the flag is not valid). A floating aid is then adrift. A fixed aid has not moved: its own
+    /// receiver is wrong, so GNSS may be disturbed there.
     pub off_position: Option<bool>,
+    /// The status bits of IALA R0126, as sent.
+    pub status_bits: u8,
     /// RAIM in use.
     pub raim: bool,
     /// A virtual aid (no physical aid is there).
@@ -756,6 +775,19 @@ pub enum VesselSize {
     MotherShip(Mmsi),
 }
 
+/// What a station can do of the VHF data exchange system (VDES).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VdesCapability {
+    /// 0: AIS only. Senders of older revisions have this value too.
+    AisOnly,
+    /// 1: application specific messages.
+    Asm,
+    /// 2: the same and the terrestrial data exchange.
+    AsmTerrestrial,
+    /// 3: the same and the satellite data exchange.
+    AsmTerrestrialSatellite,
+}
+
 /// One part of a type 24 message.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClassBStaticPart {
@@ -778,6 +810,10 @@ pub enum ClassBStaticPart {
         call_sign: Option<String>,
         /// Dimensions or mother ship.
         size: VesselSize,
+        /// Position fixing device, `None` when the message ends before it.
+        epfd: Option<Epfd>,
+        /// VDES capability, `None` when the message ends before it.
+        vdes: Option<VdesCapability>,
     },
 }
 
@@ -807,8 +843,9 @@ pub struct LongRange {
     pub speed: Option<f64>,
     /// Course over ground, whole degrees.
     pub course: Option<Angle>,
-    /// True when the position is a current GNSS position.
-    pub current_gnss_position: bool,
+    /// The position was less than 5 seconds old when it was sent. A sender of an older revision says
+    /// here whether it is a current GNSS position.
+    pub current_position: bool,
 }
 
 /// A message of a type this module does not read; only the header is.
@@ -898,6 +935,11 @@ pub enum BeaconState {
     Active,
     /// `... TEST`: a test.
     Test,
+    /// `... OFF`: switched off by hand.
+    Off,
+    /// `... CANCEL`: the user ended the distress. The recommendation calls it "information only", so it
+    /// must not end an alert by itself.
+    Cancelled,
 }
 
 /// Type 14: a safety-related broadcast.
@@ -910,8 +952,9 @@ pub struct SafetyBroadcast {
 }
 
 impl SafetyBroadcast {
-    /// What a beacon says: only when the text is exactly one of the two that the recommendation
-    /// gives for the kind of device the MMSI names (SPEC-0023 criterion 10, SPEC-0058).
+    /// What a beacon says: only when the text is one of those that the recommendation gives for the
+    /// kind of device the MMSI names, on its own or with the three characters that start its identity
+    /// (SPEC-0067, criterion 3).
     pub fn beacon_state(&self) -> Option<BeaconState> {
         let device = match self.header.mmsi.class() {
             MmsiClass::AisSart => "SART",
@@ -919,11 +962,32 @@ impl SafetyBroadcast {
             MmsiClass::EpirbAis => "EPIRB",
             _ => return None,
         };
-        match self.text.as_deref()?.strip_prefix(device)? {
-            " ACTIVE" => Some(BeaconState::Active),
-            " TEST" => Some(BeaconState::Test),
+        let text = self
+            .text
+            .as_deref()?
+            .strip_prefix(device)?
+            .strip_prefix(' ')?;
+        let word = match text.split_once(' ') {
+            Some((word, identity)) if identity.len() == 3 && !identity.contains(' ') => word,
+            Some(_) => return None,
+            None => text,
+        };
+        match word {
+            "ACTIVE" => Some(BeaconState::Active),
+            "TEST" => Some(BeaconState::Test),
+            "OFF" => Some(BeaconState::Off),
+            // A SART has no such text.
+            "CANCEL" if device != "SART" => Some(BeaconState::Cancelled),
             _ => None,
         }
+    }
+
+    /// The Cospas-Sarsat identity that an EPIRB sends in turn with its state: 15 or 23 hexadecimal
+    /// digits (SPEC-0067, criterion 4).
+    pub fn epirb_hex_id(&self) -> Option<&str> {
+        let text = self.text.as_deref()?;
+        let is_id = matches!(text.len(), 15 | 23) && text.bytes().all(|b| b.is_ascii_hexdigit());
+        (is_id && self.header.mmsi.class() == MmsiClass::EpirbAis).then_some(text)
     }
 }
 
@@ -1051,9 +1115,9 @@ pub struct ChannelManagement {
     pub high_power: bool,
     /// Stations or an area.
     pub target: ChannelTarget,
-    /// Channel A uses the 12.5 kHz band.
+    /// Channel A uses the 12.5 kHz band. The 2026 revision always has 25 kHz.
     pub narrow_band_a: bool,
-    /// Channel B uses the 12.5 kHz band.
+    /// Channel B uses the 12.5 kHz band. The 2026 revision always has 25 kHz.
     pub narrow_band_b: bool,
     /// Size of the transition zone, as sent.
     pub transition_zone: u8,
@@ -1203,6 +1267,92 @@ const AID_TYPES: [&str; 51] = [
 /// The name of an aid type, 0 to 50; `None` above, where the types are reserved.
 pub fn aid_type_name(aid_type: u8) -> Option<&'static str> {
     AID_TYPES.get(usize::from(aid_type)).copied()
+}
+
+/// The name of a ship and cargo type, from Table 51 of ITU-R M.1371-6, shortened. `None` for 0 (not
+/// available) and for the codes that are reserved.
+///
+/// "Dangerous cargo" stands for dangerous goods, harmful substances, marine pollutants and materials
+/// hazardous only in bulk, with the category (X, Y, Z or OS).
+pub fn ship_type_name(ship_type: u8) -> Option<&'static str> {
+    Some(match ship_type {
+        1 => "Research vessel",
+        2 => "Training vessel",
+        3 => "Government ship",
+        4 => "Icebreaker",
+        5 => "Buoy tender",
+        6 => "Cable layer",
+        7 => "Pipe layer",
+        9 => "Special purpose ship",
+        11 => "Floating production and storage vessel",
+        12 => "Fish factory ship",
+        13 => "Fish farm support vessel",
+        14 => "Offshore support vessel",
+        17 => "Construction vessel",
+        18 => "Crew boat",
+        19 => "Support vessel",
+        20 | 29 => "Wing-in-ground craft",
+        21 => "Wing-in-ground craft, dangerous cargo X",
+        22 => "Wing-in-ground craft, dangerous cargo Y",
+        23 => "Wing-in-ground craft, dangerous cargo Z",
+        24 => "Wing-in-ground craft, dangerous cargo OS",
+        30 => "Fishing vessel",
+        31 => "Towing",
+        32 => "Towing, long or wide tow",
+        33 => "Dredger",
+        34 => "Diving vessel",
+        35 => "Warship or naval auxiliary",
+        36 => "Sailing vessel",
+        37 => "Pleasure motor craft",
+        38 => "Trawler",
+        39 => "Patrol vessel",
+        40 | 49 => "High-speed craft",
+        41 => "High-speed craft, dangerous cargo X",
+        42 => "High-speed craft, dangerous cargo Y",
+        43 => "High-speed craft, dangerous cargo Z",
+        44 => "High-speed craft, dangerous cargo OS",
+        45 => "High-speed craft, passengers",
+        46 => "High-speed craft, ro-ro",
+        50 => "Pilot vessel",
+        51 => "Search and rescue vessel",
+        52 => "Tug",
+        53 => "Port or fish tender",
+        54 => "Anti-pollution or firefighting vessel",
+        55 => "Law enforcement vessel",
+        56 | 57 => "Local vessel",
+        58 => "Medical transport",
+        59 => "Ship of a State not party to an armed conflict",
+        60 | 69 => "Passenger ship",
+        61 => "Passenger ship, dangerous cargo X",
+        62 => "Passenger ship, dangerous cargo Y",
+        63 => "Passenger ship, dangerous cargo Z",
+        64 => "Passenger ship, dangerous cargo OS",
+        65 => "Passenger ship, cruise",
+        66 => "Passenger ship, ferry",
+        67 => "Passenger ship, excursion",
+        70 | 79 => "Cargo ship",
+        71 => "Cargo ship, dangerous cargo X",
+        72 => "Cargo ship, dangerous cargo Y",
+        73 => "Cargo ship, dangerous cargo Z",
+        74 => "Cargo ship, dangerous cargo OS",
+        75 => "Cargo ship, bulk carrier",
+        76 => "Cargo ship, container ship",
+        77 => "Cargo ship, ro-ro",
+        78 => "Cargo ship, landing craft",
+        80 | 89 => "Tanker",
+        81 => "Tanker, dangerous cargo X",
+        82 => "Tanker, dangerous cargo Y",
+        83 => "Tanker, dangerous cargo Z",
+        84 => "Tanker, dangerous cargo OS",
+        85 => "Tanker, no dangerous cargo",
+        86 => "Integrated tug and tank barge",
+        90 | 99 => "Other ship",
+        91 => "Other ship, dangerous cargo X",
+        92 => "Other ship, dangerous cargo Y",
+        93 => "Other ship, dangerous cargo Z",
+        94 => "Other ship, dangerous cargo OS",
+        _ => return None,
+    })
 }
 
 const NAV_STATUSES: [NavStatus; 16] = [
@@ -1370,6 +1520,25 @@ impl Reader<'_> {
         })
     }
 
+    /// The size bits of a type 24 part B. An auxiliary craft of an older revision has the MMSI of its
+    /// mother ship there; a newer one has its own dimensions, and names its parent in the call sign (`A`
+    /// and the last six digits of the MMSI). So bits that are not the MMSI of a ship, or not that of the
+    /// parent named, are dimensions (SPEC-0067, Decision 2).
+    fn vessel_size(&self, sender: Mmsi, call_sign: Option<&str>) -> Result<VesselSize, AisError> {
+        if sender.class() == MmsiClass::AssociatedCraft {
+            let mother = self.mmsi(132)?;
+            let parent = call_sign
+                .and_then(|call| call.strip_prefix('A'))
+                .filter(|digits| digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|digits| digits.parse::<u32>().ok());
+            let named = parent.is_none_or(|digits| mother.0 % 1_000_000 == digits);
+            if named && mother.class() == MmsiClass::Ship {
+                return Ok(VesselSize::MotherShip(mother));
+            }
+        }
+        Ok(VesselSize::Dimensions(self.dimensions(132)?))
+    }
+
     fn epfd(&self, start: usize) -> Result<Epfd, AisError> {
         Ok(match self.byte(start, 4)? {
             0 => Epfd::Undefined,
@@ -1381,6 +1550,10 @@ impl Reader<'_> {
             6 => Epfd::IntegratedNavigation,
             7 => Epfd::Surveyed,
             8 => Epfd::Galileo,
+            9 => Epfd::BeiDou,
+            12 => Epfd::IntegratedPnt,
+            13 => Epfd::Inertial,
+            14 => Epfd::TerrestrialRadio,
             15 => Epfd::InternalGnss,
             other => Epfd::Reserved(other),
         })
@@ -1550,6 +1723,7 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                     2 => Maneuver::Special,
                     _ => Maneuver::Reserved,
                 },
+                low_power: r.flag(147)?,
                 raim: r.flag(148)?,
             }))
         }
@@ -1611,6 +1785,7 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 course: r.course_tenths(112)?,
                 heading: r.heading(124)?,
                 time_stamp: r.time_stamp(133)?,
+                low_power: r.flag(139)?,
                 carrier_sense: r.flag(141)?,
                 has_display: r.flag(142)?,
                 has_dsc: r.flag(143)?,
@@ -1642,14 +1817,25 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
         21 => {
             need(271)?;
             let mut name = bits.raw_text(43, 120);
-            // The extension has no padding, and continues the name.
-            name.push_str(&bits.raw_text(272, bits.len().saturating_sub(272)));
+            // The extension has no padding. It continues a full name, or is the designator of a
+            // shorter one, unless `@@@` makes it a label.
+            let label = match bits.unsigned(272, 18) {
+                Some(0) => bits.text(290, bits.len().saturating_sub(290)),
+                _ => None,
+            };
+            let extension = bits.raw_text(272, bits.len().saturating_sub(272));
+            if (1..20).contains(&name.len()) && !extension.is_empty() && !extension.starts_with(' ')
+            {
+                name.push(' ');
+            }
+            name.push_str(&extension);
             let name = name.trim_end_matches(' ');
             let time_stamp = r.time_stamp(253)?;
             Ok(AisMessage::AidToNavigation(AidToNavigation {
                 header,
                 aid_type: r.byte(38, 5)?,
                 name: (!name.is_empty()).then(|| name.to_string()),
+                label,
                 high_accuracy: r.flag(163)?,
                 position: r.position(164, 28, 192, 27, 600_000)?,
                 dimensions: r.dimensions(219)?,
@@ -1659,6 +1845,7 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                     TimeStamp::Second(_) => Some(r.flag(259)?),
                     _ => None,
                 },
+                status_bits: r.byte(260, 8)?,
                 raim: r.flag(268)?,
                 virtual_aid: r.flag(269)?,
                 assigned: r.flag(270)?,
@@ -1675,18 +1862,21 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 }
                 1 => {
                     need(162)?;
+                    let call_sign = bits.text(90, 42);
                     ClassBStaticPart::B {
                         ship_type: r.ship_type(40)?,
                         vendor_id: bits.text(48, 18),
                         model: r.byte(66, 4)?,
                         serial: u32::try_from(r.u(70, 20)?).map_err(|_| r.short())?,
-                        call_sign: bits.text(90, 42),
-                        size: if header.mmsi.class() == MmsiClass::AssociatedCraft {
-                            VesselSize::MotherShip(Mmsi(
-                                u32::try_from(r.u(132, 30)?).map_err(|_| r.short())?,
-                            ))
-                        } else {
-                            VesselSize::Dimensions(r.dimensions(132)?)
+                        size: r.vessel_size(header.mmsi, call_sign.as_deref())?,
+                        call_sign,
+                        epfd: (bits.len() >= 166).then(|| r.epfd(162)).transpose()?,
+                        vdes: match bits.unsigned(166, 2) {
+                            Some(0) => Some(VdesCapability::AisOnly),
+                            Some(1) => Some(VdesCapability::Asm),
+                            Some(2) => Some(VdesCapability::AsmTerrestrial),
+                            Some(_) => Some(VdesCapability::AsmTerrestrialSatellite),
+                            None => None,
                         },
                     }
                 }
@@ -1713,7 +1903,7 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                     }
                     degrees => Some(Angle::from_degrees(f64::from(degrees))),
                 },
-                current_gnss_position: !r.flag(94)?,
+                current_position: !r.flag(94)?,
             }))
         }
         6 => {
@@ -1881,7 +2071,7 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 channel_a: r.word(40, 12)?,
                 channel_b: r.word(52, 12)?,
                 tx_rx: r.byte(64, 4)?,
-                high_power: r.flag(68)?,
+                high_power: !r.flag(68)?,
                 target,
                 narrow_band_a: r.flag(140)?,
                 narrow_band_b: r.flag(141)?,
@@ -1923,7 +2113,9 @@ pub fn decode(bits: &Bits) -> Result<AisMessage, AisError> {
                 let end = bits.len().saturating_sub(20);
                 need(at + 20)?;
                 let state = u32::try_from(r.u(end, 20)?).map_err(|_| r.short())?;
-                (end, Some(state))
+                // The data is whole bytes; four spare bits after them complete the message's last byte.
+                let spare = if (end - at) % 8 == 4 { 4 } else { 0 };
+                (end - spare, Some(state))
             } else {
                 need(at)?;
                 (bits.len(), None)
