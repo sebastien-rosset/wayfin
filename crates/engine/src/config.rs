@@ -51,6 +51,13 @@ pub fn load(registry: &Registry, arguments: &Arguments) -> Result<Settings, Stri
     let mut saved = Vec::new();
     let mut problems = Vec::new();
     if let Some(directory) = &arguments.data_dir {
+        // A mistyped path would otherwise read as a directory with nothing saved.
+        if !directory.is_dir() {
+            return Err(format!(
+                "--data-dir {}: not a directory",
+                directory.display()
+            ));
+        }
         for section in registry.sections() {
             let path = directory.join(format!("{section}.toml"));
             read_section(&path, section, &mut saved, &mut problems);
