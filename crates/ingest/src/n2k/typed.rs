@@ -422,6 +422,11 @@ pub enum Typed {
     EngineTripParameters(EngineTripParameters),
 }
 
+/// Whether an AIS message says that the own transponder sends it, as VDO does in NMEA 0183.
+pub fn ais_transmitted(pgn: u32, payload: &[u8]) -> bool {
+    decode(pgn, payload).is_some_and(|d| ais::transmitted(&d))
+}
+
 /// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059 and SPEC-0062 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {

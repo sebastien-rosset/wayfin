@@ -232,7 +232,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 ## Out of scope
 
-- AIS from NMEA 2000: #250.
+- AIS from NMEA 2000: SPEC-0072.
 - The text of safety messages, and the size and areas of a mobile aid (type 28): #251.
 - Closest point of approach, lost targets and guard zones: #252.
 - The application data of types 6, 8, 25 and 26: decoded by SPEC-0070, not in the store (#260).
