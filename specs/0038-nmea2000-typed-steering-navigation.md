@@ -121,7 +121,7 @@ made for 127489 and SPEC-0037 for 129029).
 
 ## Out of scope
 
-- The sign convention of the cross-track error: #184.
+- The sign convention of the cross-track error: settled later by SPEC-0084, which replaces Decision 1.
 - The satellites in view (129540), the datum (129044), the route and waypoint list (129285) and the other PGNs
   of #81: later specs, listed in #81.
 - Names for the other lookups of the database: #161.
