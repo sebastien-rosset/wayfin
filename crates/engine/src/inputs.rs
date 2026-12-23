@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
-use ingest::mapping::{Origin, store_config};
+use ingest::mapping::{Origin, store_config_with};
 use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
@@ -96,9 +96,19 @@ impl Pipeline {
     /// A pipeline whose connections carry these gateway formats, in the order of the names; a
     /// connection with none, or past the end of the list, is NMEA 0183.
     pub fn with_formats(names: &[String], formats: &[Option<GatewayFormat>]) -> Self {
+        Self::build(names, formats, &[])
+    }
+
+    /// The pipeline of connections with these names, formats and assigned transducers, each list in
+    /// the order of the names; a connection past the end of a list has none.
+    fn build(
+        names: &[String],
+        formats: &[Option<GatewayFormat>],
+        transducers: &[Vec<Assignment>],
+    ) -> Self {
         let origins: Vec<Origin> = names.iter().map(|name| Origin::new(name)).collect();
         Self {
-            store: Store::new(store_config(&origins)),
+            store: Store::new(store_config_with(&origins, &transducers.concat())),
             statuses: vec![Status::default(); origins.len()],
             late: vec![Duration::ZERO; origins.len()],
             readers: origins
@@ -107,7 +117,10 @@ impl Pipeline {
                 .map(
                     |(index, origin)| match formats.get(index).copied().flatten() {
                         Some(format) => Reader::Gateway(Gateway::new(origin, format)),
-                        None => Reader::Sentences(Sentences::new(origin)),
+                        None => Reader::Sentences(Sentences::with_assigned(
+                            origin,
+                            transducers.get(index).cloned().unwrap_or_default(),
+                        )),
                     },
                 )
                 .collect(),
@@ -118,8 +131,8 @@ impl Pipeline {
 
     /// A pipeline whose NMEA 0183 connections have these assigned transducers (SPEC-0075), in the order of
     /// the names.
-    pub fn with_transducers(names: &[String], _transducers: &[Vec<Assignment>]) -> Self {
-        Self::new(names)
+    pub fn with_transducers(names: &[String], transducers: &[Vec<Assignment>]) -> Self {
+        Self::build(names, &[], transducers)
     }
 
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
@@ -269,6 +282,8 @@ pub struct StartError(pub String);
 pub struct Inputs {
     pipeline: Pipeline,
     names: Vec<String>,
+    /// The paths that the user gave to transducers.
+    paths: Vec<String>,
     // Dropped in this order: the connections stop, then the servers close, then the channel.
     handles: Vec<Handle>,
     _servers: Vec<TcpServer>,
@@ -341,7 +356,18 @@ impl Inputs {
             }
             .map_err(failed)?;
         }
-        let mut pipeline = Pipeline::with_formats(&names, &formats);
+        let transducers: Vec<Vec<Assignment>> = connections
+            .iter()
+            .flat_map(|c| c.names().into_iter().map(|_| c.transducers.clone()))
+            .collect();
+        let mut paths: Vec<String> = transducers
+            .iter()
+            .flatten()
+            .map(|a| a.path().to_owned())
+            .collect();
+        paths.sort_unstable();
+        paths.dedup();
+        let mut pipeline = Pipeline::build(&names, &formats, &transducers);
         let delays = connections
             .iter()
             .flat_map(|c| c.names().into_iter().map(|_| c.late));
@@ -351,6 +377,7 @@ impl Inputs {
         Ok(Self {
             pipeline,
             names,
+            paths,
             handles: starter.handles,
             _servers: servers,
             events,
@@ -397,6 +424,11 @@ impl Inputs {
     /// The names, with one for each place of a server.
     pub fn names(&self) -> &[String] {
         &self.names
+    }
+
+    /// The paths that the user gave to transducers (SPEC-0075), each once.
+    pub fn assigned_paths(&self) -> &[String] {
+        &self.paths
     }
 
     /// Lines dropped on a connection because the engine was slow.

@@ -524,7 +524,7 @@ pub fn store_config(origins: &[Origin]) -> Config {
 }
 
 /// [`store_config`], with the paths that the user gave to transducers (SPEC-0075).
-pub fn store_config_with(origins: &[Origin], _assigned: &[assigned::Assignment]) -> Config {
+pub fn store_config_with(origins: &[Origin], assigned: &[assigned::Assignment]) -> Config {
     // For each path: its timeout, and (NMEA 2000, rank, sentence or PGN) of each row.
     type Sources = Vec<(bool, u8, String)>;
     let mut by_path: BTreeMap<&str, (Duration, Sources)> = BTreeMap::new();
@@ -534,7 +534,11 @@ pub fn store_config_with(origins: &[Origin], _assigned: &[assigned::Assignment])
     let nmea2000 = n2k::ROWS
         .iter()
         .map(|r| (r.path, r.timeout, (true, r.rank, format!(":{}", r.pgn))));
-    for (path, timeout, source) in nmea0183.chain(nmea2000) {
+    // After every row of its path: a sentence that names what it measures comes first.
+    let users = assigned
+        .iter()
+        .map(|a| (a.path(), a.timeout(), (false, u8::MAX, "XDR".to_owned())));
+    for (path, timeout, source) in nmea0183.chain(nmea2000).chain(users) {
         let entry = by_path.entry(path).or_insert((timeout, Vec::new()));
         entry.0 = entry.0.min(timeout);
         entry.1.push(source);
