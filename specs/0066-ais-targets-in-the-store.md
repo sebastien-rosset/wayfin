@@ -185,8 +185,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    of 1 ms, and 2000 targets 10 to 20 ms. Copying the pointers of 2000 shared records took 13 µs (median) on the same kind of
    machine. Keys also need text values, and could mix the heading of one report with the position of another. The record keeps
    the context, SI units, and the source, time, quality, staleness and order of sources of the ADR. It does not raise a
-   caution when another receiver takes over a target, which would be noise. Recommendation: the record. **ADR-0013 needs
-   a line that says so.** If you merge this, I propose that line in a pull request of its own before the implementation.
+   caution when another receiver takes over a target, which would be noise. Recommendation: the record. ADR-0013 (Records) says so.
    Cost if wrong: every reader of targets changes.
 2. **2000 targets, and the one heard longest ago makes room.** 2000 is ten times the reference load. Alternatives: refuse new
    targets, which could hide a ship that has just come near; or drop the farthest, which needs the own position and is
