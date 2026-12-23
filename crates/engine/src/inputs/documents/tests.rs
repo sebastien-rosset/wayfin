@@ -74,6 +74,7 @@ fn a_document_of_each_kind_reads_to_its_settings() {
         ("nmea0183", None),
         ("actisense", Some(GatewayFormat::ActisenseAscii)),
         ("ikonvert", Some(GatewayFormat::Ikonvert)),
+        ("candump", Some(GatewayFormat::Candump)),
     ] {
         assert_eq!(
             good("a", &format!("{UDP}\nformat = \"{format}\"")).format,

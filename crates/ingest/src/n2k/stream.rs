@@ -18,6 +18,8 @@ pub enum GatewayFormat {
     ActisenseAscii,
     /// Digital Yacht iKonvert: one message per `!PDGY` sentence.
     Ikonvert,
+    /// A `candump` recording: one CAN frame per line (SPEC-0087).
+    Candump,
 }
 
 /// What the reader did with the lines it was given.
@@ -27,9 +29,9 @@ pub struct StreamCounters {
     pub lines: u64,
     /// Messages returned.
     pub messages: u64,
-    /// iKonvert status lines.
+    /// iKonvert status lines, and `candump` lines that are no NMEA 2000 frame.
     pub status: u64,
-    /// Yacht Devices frames the gateway transmitted.
+    /// Frames marked as transmitted.
     pub transmitted: u64,
     /// Lines that were not UTF-8.
     pub not_text: u64,
@@ -68,6 +70,7 @@ impl GatewayReader {
         };
         let message = match self.format {
             GatewayFormat::YachtDevicesRaw => self.raw_frame(at, text),
+            GatewayFormat::Candump => None,
             GatewayFormat::ActisenseAscii => {
                 let parsed = parse_actisense_ascii(text);
                 self.message(parsed)

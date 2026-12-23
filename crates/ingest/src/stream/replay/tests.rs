@@ -706,3 +706,51 @@ fn a_timer_is_not_compared_with_a_time_of_day() {
     let (offsets, _) = placed(&[raw("00:00:10.000"), ikonvert("10.500")]);
     assert_eq!(offsets, [ms(0), ms(100)]);
 }
+
+// --- SPEC-0087, criterion 8: candump times -----------------------------------------------------------
+
+fn candump(time: &str) -> String {
+    format!("({time}) can0 09F80123#8074D21A00175BCA")
+}
+
+#[test]
+fn a_candump_line_is_placed_by_its_own_time() {
+    let lines = [
+        "1676903040.575159",
+        "1676903040.577159",
+        "1676903043.075159",
+    ]
+    .map(candump);
+    let (offsets, stats) = placed(&lines);
+    assert_eq!(offsets, [ms(0), ms(2), ms(2500)]);
+    assert_eq!((stats.timed, stats.time_regressions), (3, 0));
+    let console = [
+        " (000.000000)  can0  09F80123   [1]  00",
+        " (000.250000)  can0  09F80123   [1]  00",
+    ]
+    .map(str::to_owned);
+    assert_eq!(placed(&console).0, [ms(0), ms(250)]);
+}
+
+#[test]
+fn a_candump_clock_that_is_set_is_not_waited_for() {
+    // A computer without a clock battery starts in 1970 and jumps.
+    let lines = [
+        "5.000000",
+        "1676903040.000000",
+        "1676903041.000000",
+        "1676903040.500000",
+    ]
+    .map(candump);
+    let (offsets, stats) = placed(&lines);
+    assert_eq!(offsets, [ms(0), ms(100), ms(1100), ms(1100)]);
+    assert_eq!(stats.time_regressions, 1);
+}
+
+#[test]
+fn a_candump_line_without_a_time_follows_by_the_default_gap() {
+    let lines = ["  can0  09F80123   [1]  00"; 3].map(str::to_owned);
+    let (offsets, stats) = placed(&lines);
+    assert_eq!(offsets, [ms(0), ms(100), ms(200)]);
+    assert_eq!(stats.timed, 0);
+}
