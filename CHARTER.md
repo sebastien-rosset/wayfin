@@ -32,7 +32,9 @@ Every feature and every pull request serves at least one of these. Work that ser
 1. **Map-first.** The chart is the app; controls appear when the task needs them.
 2. **Offline-first.** Every navigation feature works with no network.
 3. **Safety before features.** Nothing shown as valid unless checked; no stale value shown as live.
-4. **AI proposes, the engine decides.** Models never touch alarms or the autopilot.
+4. **The user decides what AI may do.** A model acts only through the engine's API, under the user's
+   policy, which starts with read and propose. The engine's checks and safety floors apply to a model
+   as to anyone.
 5. **Native where it shapes the product, plugins at the edges.** (Plan: "Native or plugin".)
 6. **Polished or hidden.** Unfinished UI stays behind a flag; the main build is always demo-ready.
 
