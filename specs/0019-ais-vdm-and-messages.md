@@ -97,7 +97,7 @@ autopilot or the alarms of the engine from this code (the safety rule of CLAUDE.
     `(raw / 4.733)²` degrees per minute with the sign of the raw value; the time stamp 60 to 63 are
     `NotAvailable`, `Manual`, `DeadReckoning` and `Inoperative`; navigation status 0 to 15 are the sixteen
     named states. A value beyond a field's range that is not a sentinel (latitude above 90°, course
-    from 3601 to 4095, heading 360 to 510) is `OutOfRange`; nothing is clamped. Speed 1022 is kept as
+    from 3601 to 4095, heading 360 to 510) is `OutOfRange`, except a heading, which is `None` (#225); nothing is clamped. Speed 1022 is kept as
     102.2 knots (the standard says "or higher").
 14. **Type 4 (base station report, 149 bits or more).** MMSI, position and accuracy, EPFD type, RAIM flag, and the
     UTC time as year, month, day, hour, minute and second, each `None` when it is the sentinel (0, 0, 0,
@@ -167,9 +167,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    transponder sends 420 bits (gpsd's page calls this common). Recommendation: tolerate. Cost if wrong:
    a stricter length check and its tests.
 4. **No sentinel is turned into a value, and no out-of-range value into a sentinel.** Heading 511 is
-   `None`, heading 400 is an error. Alternative: clamp or treat any too-large value as not available.
+   `None`, and so is heading 400: real transponders send it, and an error would lose the position
+   with it (#225). Alternative: clamp or treat any too-large value as not available.
    Trade-off: a corrupt message that passes the checksum is rare; showing it as "not available" hides
-   the fault, an error counts it. Recommendation: error. Cost if wrong: counters of rejected messages
+   the fault, an error counts it. Recommendation: error, for every field but the heading. A heading
+   above 359 is what some transponders send all the time, so there it is not a sign of corruption. Cost if wrong: counters of rejected messages
    rise on poor receivers; relaxing is one match arm.
 5. **Dimensions and the draught are kept as sent.** Zero ("not available" in the standard I have not
    read) and the "or larger" values (511, 63) are not interpreted, because the public reference gives

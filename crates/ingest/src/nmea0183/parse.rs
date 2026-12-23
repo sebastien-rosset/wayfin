@@ -1809,8 +1809,8 @@ pub const SUPPORTED: &[SupportedSentence] = &[
             "altitude",
             "geoid_separation",
         ],
-        min_fields: 14,
-        max_fields: 14,
+        min_fields: 13,
+        max_fields: 15,
         decode: decode_gga,
     },
     SupportedSentence {
@@ -1985,9 +1985,10 @@ pub const SUPPORTED: &[SupportedSentence] = &[
     SupportedSentence {
         sentence_type: "GSA",
         absent_cases: &["selection", "fix", "pdop", "hdop", "vdop", "system_id"],
-        // Seventeen fields; the GNSS system ID (NMEA 4.11) is optional.
+        // Seventeen fields; the GNSS system ID (NMEA 4.11) is optional. Some receivers have 24
+        // satellite slots instead of 12, which makes 29.
         min_fields: 17,
-        max_fields: 18,
+        max_fields: 29,
         decode: decode_gsa,
     },
     SupportedSentence {
@@ -2252,7 +2253,7 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         sentence_type: "TXT",
         absent_cases: &["text_id", "text"],
         min_fields: 4,
-        max_fields: 4,
+        max_fields: 123,
         decode: decode_txt,
     },
     SupportedSentence {
@@ -2388,6 +2389,17 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
                 sentence_type: rest.to_string(),
             }));
         };
+        // Ashtech uses one address for several messages; all but the attitude name theirs first.
+        let another_message = rest == "ASHR"
+            && fields.first().is_some_and(|name| {
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase())
+            });
+        if another_message {
+            return Ok(Sentence::Unsupported(Unsupported {
+                talker: "P".to_string(),
+                sentence_type: rest.to_string(),
+            }));
+        }
         if fields.len() < entry.min_fields || fields.len() > entry.max_fields {
             return Err(ParseError::FieldCount {
                 found: fields.len(),
@@ -2498,6 +2510,18 @@ fn angle(text: &str, field: Field) -> Result<Option<Angle>, ParseError> {
         let degrees = if degrees >= 360.0 { 0.0 } else { degrees };
         Angle::from_degrees(degrees)
     }))
+}
+
+/// The orientation of a GST error ellipse. Some receivers count it from -180 degrees, so a
+/// negative one is the same axis from the other side (SPEC-0011).
+fn orientation(text: &str) -> Result<Option<Angle>, ParseError> {
+    match number(text, Field::Orientation)? {
+        Some(degrees) if !(-360.0..=360.0).contains(&degrees) => {
+            Err(ParseError::OutOfRange(Field::Orientation))
+        }
+        Some(degrees) => Ok(Some(Angle::from_degrees(degrees.rem_euclid(360.0)))),
+        None => Ok(None),
+    }
 }
 
 /// Checks a unit or reference letter. A letter that is present must be the expected one; a missing
@@ -2681,13 +2705,23 @@ fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let date = date(at(f, 8))?;
     // Valid only with status `A` and a mode that is empty (or missing, before NMEA 2.3) or says
     // the data is good (SPEC-0008). Otherwise void, and nothing but time and date is read.
-    let mode = optional_mode(at(f, 11));
+    // Some receivers leave the direction of a zero variation out altogether, so that the mode
+    // letter stands where the direction belongs (SPEC-0005). `E` there is read as east: it is how
+    // every RMC from before NMEA 2.3 with no variation ends.
+    let direction_left_out = f.len() == 11
+        && at(f, 9).parse::<f64>().is_ok_and(|value| value == 0.0)
+        && matches!(at(f, 10), "A" | "D" | "F" | "P" | "R" | "M" | "S" | "N");
+    let mode = optional_mode(at(f, if direction_left_out { 10 } else { 11 }));
     let status = if at(f, 1) == "A" && mode.is_some() {
         Validity::Valid(RmcData {
             position: position(at(f, 2), at(f, 3), at(f, 4), at(f, 5))?,
             speed_over_ground: non_negative(at(f, 6), Field::Speed)?.map(|knots| knots * KNOT),
             course_over_ground: angle(at(f, 7), Field::Course)?,
-            magnetic_variation: variation(at(f, 9), at(f, 10))?,
+            magnetic_variation: if direction_left_out || is_unknown_variation(at(f, 9)) {
+                None
+            } else {
+                variation(at(f, 9), at(f, 10))?
+            },
             mode: mode.flatten(),
             navigation_status: navigation_status(at(f, 12))?,
         })
@@ -2705,6 +2739,11 @@ fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
 /// Magnetic variation in degrees from 0 to 180 and `E` or `W`; east is positive.
 fn variation(value: &str, hemisphere: &str) -> Result<Option<Angle>, ParseError> {
     east_west_angle(value, hemisphere, Field::MagneticVariation)
+}
+
+/// What some receivers send in an RMC for a variation they do not know (SPEC-0005).
+fn is_unknown_variation(value: &str) -> bool {
+    value.parse::<f64>().is_ok_and(|degrees| degrees == 999.9)
 }
 
 /// An angle from 0 to 180 degrees with `E` or `W` (variation, deviation); east is positive. An
@@ -2729,6 +2768,9 @@ fn east_west_angle(
 /// separation, M, age of differential data, differential station.
 ///
 /// With quality 0 (no fix) the position is absent and its fields are not read.
+///
+/// Some receivers leave out the station (13 fields) and some add a value of their own after it
+/// (15), which is not read.
 fn decode_gga(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     let time = time(at(f, 0))?;
     let quality = small_integer(at(f, 5), Field::Quality)?.map(|n| match n {
@@ -3050,7 +3092,7 @@ fn local_zone(hours: &str, minutes: &str) -> Result<Option<i16>, ParseError> {
     }
     let (negative, hour_digits) = match hours.strip_prefix('-') {
         Some(rest) => (true, rest),
-        None => (false, hours),
+        None => (false, hours.strip_prefix('+').unwrap_or(hours)),
     };
     let two_digits = |text: &str| {
         if text.len() == 2 && text.bytes().all(|b| b.is_ascii_digit()) {
@@ -3132,6 +3174,16 @@ struct Reading {
     value: f64,
     /// Half the rounding step in that unit.
     half_step: f64,
+}
+
+impl Reading {
+    /// The same reading from a sender that may have cut the last digit off instead of rounding.
+    fn cut_off(self) -> Self {
+        Self {
+            half_step: self.half_step * 2.0,
+            ..self
+        }
+    }
 }
 
 /// Reads a non-negative field whose unit has already been checked. `unit_size` is the size of one
@@ -3302,9 +3354,10 @@ fn decode_vhw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     unit(at(f, 2), at(f, 3), "M", Field::MagneticHeading)?;
     unit(at(f, 4), at(f, 5), "N", Field::Speed)?;
     unit(at(f, 6), at(f, 7), "K", Field::Speed)?;
+    // Instruments cut a speed off as often as they round it, so each may be a whole step out.
     let speed_through_water = agreed_speed(&[
-        reading(at(f, 4), KNOT, Field::Speed)?,
-        reading(at(f, 6), 1.0 / 3.6, Field::Speed)?,
+        reading(at(f, 4), KNOT, Field::Speed)?.map(Reading::cut_off),
+        reading(at(f, 6), 1.0 / 3.6, Field::Speed)?.map(Reading::cut_off),
     ])?;
     Ok(Sentence::Vhw(Vhw {
         talker,
@@ -3469,6 +3522,16 @@ fn satellite_id(text: &str) -> Result<Option<u16>, ParseError> {
     }
 }
 
+/// The field after the dilutions of a GSA: the GNSS system ID. Some receivers put a fourth
+/// dilution there, which has a decimal point and is not read (SPEC-0011).
+fn system_id(text: &str) -> Result<Option<u8>, ParseError> {
+    if text.contains('.') {
+        non_negative(text, Field::System)?;
+        return Ok(None);
+    }
+    small_integer(text, Field::System)
+}
+
 /// GSA: selection mode, fix mode, twelve satellite slots, PDOP, HDOP, VDOP and, from NMEA 4.11, the
 /// GNSS system ID.
 ///
@@ -3487,8 +3550,14 @@ fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         Some(3) => Some(GsaFix::Fix3d),
         Some(_) => return Err(ParseError::OutOfRange(Field::FixMode)),
     };
+    let slots = match f.len() {
+        17 | 18 => 12,
+        29 => 24,
+        found => return Err(ParseError::FieldCount { found }),
+    };
+    let dops = 2 + slots;
     let mut satellites = Vec::new();
-    for slot in 2..14 {
+    for slot in 2..dops {
         if let Some(id) = satellite_id(at(f, slot))? {
             satellites.push(id);
         }
@@ -3498,10 +3567,10 @@ fn decode_gsa(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         selection,
         fix,
         satellites,
-        pdop: non_negative(at(f, 14), Field::Dilution)?,
-        hdop: non_negative(at(f, 15), Field::Dilution)?,
-        vdop: non_negative(at(f, 16), Field::Dilution)?,
-        system_id: small_integer(at(f, 17), Field::System)?,
+        pdop: non_negative(at(f, dops), Field::Dilution)?,
+        hdop: non_negative(at(f, dops + 1), Field::Dilution)?,
+        vdop: non_negative(at(f, dops + 2), Field::Dilution)?,
+        system_id: system_id(at(f, dops + 3))?,
     }))
 }
 
@@ -3515,7 +3584,7 @@ fn decode_gst(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         rms: non_negative(at(f, 1), Field::Deviation)?,
         semi_major: non_negative(at(f, 2), Field::Deviation)?,
         semi_minor: non_negative(at(f, 3), Field::Deviation)?,
-        orientation: angle(at(f, 4), Field::Orientation)?,
+        orientation: orientation(at(f, 4))?,
         latitude_deviation: non_negative(at(f, 5), Field::Deviation)?,
         longitude_deviation: non_negative(at(f, 6), Field::Deviation)?,
         altitude_deviation: non_negative(at(f, 7), Field::Deviation)?,
@@ -4004,7 +4073,8 @@ fn decode_txt(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         total_sentences,
         number,
         text_id,
-        text: plain_text(at(f, 3), Field::Text)?,
+        // Receivers write commas in their texts, so everything after the identifier is the text.
+        text: plain_text(&f.get(3..).unwrap_or_default().join(","), Field::Text)?,
     }))
 }
 

@@ -113,6 +113,14 @@ Examples are hand-built, not copied from another project's tests (ADR-0026).
 15. **Given** a void MWV, **then** it keeps the reference it names, `R` or `T`, so that a receiver can tell which wind
     is not there; an empty or unknown reference gives none, and the sentence is still void (#202).
 
+### From recorded output (#225)
+
+Seen in gpsd's test logs (`third-party-data/gpsd/`); these amend the criteria above.
+
+- **VHW speeds may be cut off, not rounded.** `6.4,N,12.0,K` is what an instrument sends for a speed
+  between the two. For VHW alone, the knots and km/h figures agree when they differ by no more than a
+  whole step of each, in place of half a step.
+
 ## Decisions
 
 Ordered by cost of changing later. If the maintainer does not answer, merging accepts them as written.
