@@ -53,7 +53,8 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
 - **Project name:** the name is a working name. Never write it in code, crate names, binaries,
   identifiers, paths, environment variables or docs. Say "the project", "the engine" or "the app".
   It appears only in the README title, the GitHub repository name and the `repository` URL in
-  `Cargo.toml`.
+  `Cargo.toml`. One thing outside the files carries it: the default data directory on a user's disk,
+  named at build time from that URL (SPEC-0076).
 - **Dependencies:** none may be added without an entry in `tools/allowed-deps.txt` and an ADR.
   Licences must pass `deny.toml` (MPL-2.0 compatible).
 - **Architecture:** respect crate boundaries (`tools/check-deps.py`). Heads talk to the engine only

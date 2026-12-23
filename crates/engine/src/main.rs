@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use engine::config;
+use engine::data_directory::{Platform, default_directory};
 use engine::inputs::Inputs;
 use engine::inputs::documents::{Files, read_directory};
 use engine::report::{write_received_course, write_targets, write_values_with};
@@ -20,10 +21,12 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 /// How often the connection documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
 
-const USAGE: &str = "usage: engine --data-dir PATH";
+const USAGE: &str = "usage: engine [--data-dir PATH]";
 
 fn main() -> ExitCode {
-    let data = match data_directory(std::env::args_os().skip(1)) {
+    let data = match given_directory(std::env::args_os().skip(1))
+        .and_then(|given| given.map_or_else(users_directory, Ok))
+    {
         Ok(data) => data,
         Err(error) => return fail(&error),
     };
@@ -71,10 +74,13 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The data directory: the one argument. Everything that configures the engine is in its files.
-fn data_directory(mut arguments: impl Iterator<Item = OsString>) -> Result<PathBuf, String> {
+/// The data directory of the one argument, `None` when it is not given. Everything that configures
+/// the engine is in its files.
+fn given_directory(
+    mut arguments: impl Iterator<Item = OsString>,
+) -> Result<Option<PathBuf>, String> {
     match arguments.next() {
-        None => return Err(USAGE.to_owned()),
+        None => return Ok(None),
         Some(name) if name != "--data-dir" => {
             return Err(format!(
                 "not an argument: {}\n{USAGE}",
@@ -90,7 +96,17 @@ fn data_directory(mut arguments: impl Iterator<Item = OsString>) -> Result<PathB
             other.to_string_lossy()
         ));
     }
-    Ok(path.into())
+    Ok(Some(path.into()))
+}
+
+/// The platform's directory for this user, made if it is not there.
+fn users_directory() -> Result<PathBuf, String> {
+    let directory = default_directory(Platform::CURRENT, |name| std::env::var_os(name))
+        .ok_or_else(|| format!("no directory for the data is known: give --data-dir\n{USAGE}"))?;
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    say(&format!("data directory: {}", directory.display()));
+    Ok(directory)
 }
 
 /// The connection documents of the data directory, and what was last said about them.
