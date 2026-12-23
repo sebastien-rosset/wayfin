@@ -47,6 +47,9 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
 
 ## Rules
 
+- **Stage: pre-alpha** (ADR-0030; only the maintainer changes it). Nothing of the project's own is kept
+  backward compatible: change it and everything that uses it, and leave no shim, alias, migration or
+  old-format reader behind. Prefer refactoring to working around a shape that no longer fits.
 - **Project name:** the name is a working name. Never write it in code, crate names, binaries,
   identifiers, paths, environment variables or docs. Say "the project", "the engine" or "the app".
   It appears only in the README title, the GitHub repository name and the `repository` URL in

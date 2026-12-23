@@ -700,7 +700,7 @@ Every pull request names the charter job it serves; work that serves none is rej
 
 - Crate dependency rules: heads depend only on the engine API crate; nothing depends on a head.
 - New dependencies need a decision record (cargo-deny allowlist). `unsafe` code only in allowlisted crates.
-- Public interface diff checks on the engine API and the WIT files (cargo-semver-checks).
+- Public interface diff checks on the engine API and the WIT files (cargo-semver-checks), from pre-release (ADR-0030).
 - Small pull requests, one spec item each.
 
 ### 5. The polish bar: design and rendering
