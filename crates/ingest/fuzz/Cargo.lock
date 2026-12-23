@@ -79,6 +79,7 @@ dependencies = [
  "geodesy",
  "ingest",
  "libfuzzer-sys",
+ "navcore",
 ]
 
 [[package]]

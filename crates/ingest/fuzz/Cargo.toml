@@ -13,6 +13,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 geodesy = { path = "../../geodesy" }
 ingest = { path = ".." }
+navcore = { path = "../../navcore" }
 
 [[bin]]
 name = "nmea0183_parse"
@@ -94,6 +95,13 @@ bench = false
 [[bin]]
 name = "receive"
 path = "fuzz_targets/receive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "n2k_map"
+path = "fuzz_targets/n2k_map.rs"
 test = false
 doc = false
 bench = false
