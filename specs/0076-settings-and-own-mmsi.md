@@ -24,7 +24,8 @@ never shown or alarmed as another ship.
 
 **Layers**
 
-- Default, then the saved value, then `--set key=value` for this run.
+- Default, then the saved value. No argument of the engine sets a value: the one argument is the data
+  directory.
 - Saved values are in `<data directory>/<section>.toml`, the section being the first name of the key: one key
   for each further name, in tables where there are more (`design.draft.maximum` is `maximum` under `[draft]` in
   `design.toml`), and `schema = 1`. A missing or other version is said on the error output, and the values that
@@ -33,7 +34,7 @@ never shown or alarmed as another ship.
   directory stops the engine with a message.
 - A file that cannot be read, a value that its type refuses and a key that nothing defines are said on the
   error output, and the default is used. Other values of the file still count. Nothing is written.
-- A `--set` with an unknown key, a refused value, no `=`, or a key set twice stops the engine with a message.
+- Any other argument, `--set` included, stops the engine with a message that names it.
 
 **The own MMSI** (`vessel.mmsi`, text, no default, applies at once)
 
@@ -45,16 +46,16 @@ never shown or alarmed as another ship.
 ## Acceptance criteria
 
 1. **Given** definitions that break a rule of the registry, **then** it is refused; good ones are found by key.
-2. **Given** each type, **then** values at its limits are taken and values beyond them refused, from a file and
-   from `--set` alike.
-3. **Given** default, saved and override values, **then** the last layer wins and says which it is; a bad saved
-   value or unknown key is a problem, a bad override an error.
+2. **Given** each type, **then** values at its limits are taken and values beyond them refused.
+3. **Given** default and saved values, **then** the saved one wins and each says which it is; a bad saved value or
+   unknown key is a problem and is not used.
 4. **Given** the registry of the app, **then** the committed schema is what it generates.
 5. **Given** a data directory with a good, a broken or no file, **then** the values and problems are as said.
 6. **Given** the own MMSI, **then** its target is marked whether it was heard before or after, and only it;
    **given** it is taken away, the transponder's marks again.
-7. **Given** a log with the own ship's report and `vessel.mmsi` from a file or `--set`, **then** the engine
-   prints that target as the own vessel.
+7. **Given** a log with the own ship's report and `vessel.mmsi` from a file, **then** the engine prints
+   that target as the own vessel.
+8. **Given** `--set` or any other argument but the data directory, **then** the engine names it and stops.
 
 ## Design
 
@@ -73,7 +74,7 @@ None of `goals/budgets.toml` changes.
 | 1 to 3 | `config::tests` | unit, property |
 | 4, 5 | `engine::config::tests` | unit |
 | 6 | `navcore::targets::tests` | unit |
-| 7 | `crates/engine/tests/binary.rs` | integration |
+| 7, 8 | `crates/engine/tests/binary.rs` | integration |
 
 ## Out of scope
 

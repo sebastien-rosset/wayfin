@@ -2,6 +2,7 @@
 //! (SPEC-0051, SPEC-0077).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,34 +20,19 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 /// How often the connection documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
 
-const USAGE: &str = "usage: engine --data-dir PATH [--set key=value ...]";
+const USAGE: &str = "usage: engine --data-dir PATH";
 
 fn main() -> ExitCode {
-    let arguments: Result<Vec<String>, _> = std::env::args_os()
-        .skip(1)
-        .map(|argument| argument.into_string())
-        .collect();
-    let arguments = match arguments {
-        Ok(arguments) if !arguments.is_empty() => arguments,
-        Ok(_) => return fail(USAGE),
-        Err(bad) => return fail(&format!("not text: {}", bad.to_string_lossy())),
+    let data = match data_directory(std::env::args_os().skip(1)) {
+        Ok(data) => data,
+        Err(error) => return fail(&error),
     };
     let Ok(registry) = config::registry() else {
         return fail("the settings of the app are badly defined");
     };
-    let split = match config::split(&arguments) {
-        Ok(split) => split,
-        Err(error) => return fail(&error),
-    };
-    if let Some(other) = split.rest.first() {
-        return fail(&format!("not an argument: {other}\n{USAGE}"));
-    }
-    let saved = match config::load(&registry, &split) {
+    let saved = match config::load(&registry, &data) {
         Ok(saved) => saved,
         Err(error) => return fail(&error),
-    };
-    let Some(data) = split.data_dir else {
-        return fail(USAGE);
     };
     for problem in &saved.problems {
         say(problem);
@@ -83,6 +69,28 @@ fn main() -> ExitCode {
     // A closed output at the very end is no failure either.
     let _ = print(&inputs);
     ExitCode::SUCCESS
+}
+
+/// The data directory: the one argument. Everything that configures the engine is in its files.
+fn data_directory(mut arguments: impl Iterator<Item = OsString>) -> Result<PathBuf, String> {
+    match arguments.next() {
+        None => return Err(USAGE.to_owned()),
+        Some(name) if name != "--data-dir" => {
+            return Err(format!(
+                "not an argument: {}\n{USAGE}",
+                name.to_string_lossy()
+            ));
+        }
+        Some(_) => {}
+    }
+    let path = arguments.next().ok_or("--data-dir needs a directory")?;
+    if let Some(other) = arguments.next() {
+        return Err(format!(
+            "not an argument: {}\n{USAGE}",
+            other.to_string_lossy()
+        ));
+    }
+    Ok(path.into())
 }
 
 /// The connection documents of the data directory, and what was last said about them.
