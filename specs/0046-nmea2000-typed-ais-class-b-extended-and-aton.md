@@ -70,6 +70,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 2. **A position-fixing code that the database does not name (9 to 15) is `None`**, as for the navigation status in
    SPEC-0045. The 0183 enum has `Reserved(n)` and `InternalGnss`. Alternative: map them. Trade-off: the database
    has no name for them; a value no table knows is not shown as a type. Cost if wrong: two variants.
+   SPEC-0080 changes this for the codes 9 to 13.
 3. **The off-position flag is `None` unless the time stamp is a second.** Alternative: always give the flag.
    Trade-off: the flag of a report that says "no time stamp" is meaningless and a floating buoy would be shown as
    adrift. Cost if wrong: a field's rule.

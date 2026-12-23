@@ -382,6 +382,29 @@ pub enum Epfd {
     Reserved(u8),
 }
 
+impl Epfd {
+    /// The device of a code of 4 bits (ITU-R M.1371-6).
+    pub(crate) fn from_code(code: u8) -> Self {
+        match code {
+            0 => Epfd::Undefined,
+            1 => Epfd::Gps,
+            2 => Epfd::Glonass,
+            3 => Epfd::CombinedGpsGlonass,
+            4 => Epfd::LoranC,
+            5 => Epfd::Chayka,
+            6 => Epfd::IntegratedNavigation,
+            7 => Epfd::Surveyed,
+            8 => Epfd::Galileo,
+            9 => Epfd::BeiDou,
+            12 => Epfd::IntegratedPnt,
+            13 => Epfd::Inertial,
+            14 => Epfd::TerrestrialRadio,
+            15 => Epfd::InternalGnss,
+            other => Epfd::Reserved(other),
+        }
+    }
+}
+
 /// Distances from the reference point to the four sides of the vessel, in metres, as sent. The
 /// standard's "or more" values (511, 63) and zero are not interpreted (Decision 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -945,31 +968,17 @@ pub enum BeaconState {
     Cancelled,
 }
 
-/// Type 14: a safety-related broadcast.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SafetyBroadcast {
-    /// Header.
-    pub header: Header,
-    /// The text, `None` when empty.
-    pub text: Option<String>,
-}
-
-impl SafetyBroadcast {
+impl BeaconState {
     /// What a beacon says: only when the text is one of those that the recommendation gives for the
-    /// kind of device the MMSI names, on its own or with the three characters that start its identity
-    /// (SPEC-0071, criterion 3).
-    pub fn beacon_state(&self) -> Option<BeaconState> {
-        let device = match self.header.mmsi.class() {
+    /// kind of device the MMSI names, on its own or with the three characters that start its identity.
+    pub(crate) fn said(mmsi: Mmsi, text: Option<&str>) -> Option<Self> {
+        let device = match mmsi.class() {
             MmsiClass::AisSart => "SART",
             MmsiClass::ManOverboard => "MOB",
             MmsiClass::EpirbAis => "EPIRB",
             _ => return None,
         };
-        let text = self
-            .text
-            .as_deref()?
-            .strip_prefix(device)?
-            .strip_prefix(' ')?;
+        let text = text?.strip_prefix(device)?.strip_prefix(' ')?;
         let word = match text.split_once(' ') {
             Some((word, identity)) if identity.len() == 3 && !identity.contains(' ') => word,
             Some(_) => return None,
@@ -983,6 +992,22 @@ impl SafetyBroadcast {
             "CANCEL" if device != "SART" => Some(BeaconState::Cancelled),
             _ => None,
         }
+    }
+}
+
+/// Type 14: a safety-related broadcast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SafetyBroadcast {
+    /// Header.
+    pub header: Header,
+    /// The text, `None` when empty.
+    pub text: Option<String>,
+}
+
+impl SafetyBroadcast {
+    /// What a beacon says (SPEC-0071, criterion 3): see [`BeaconState::said`].
+    pub fn beacon_state(&self) -> Option<BeaconState> {
+        BeaconState::said(self.header.mmsi, self.text.as_deref())
     }
 
     /// The Cospas-Sarsat identity that an EPIRB sends in turn with its state: 15 or 23 hexadecimal
@@ -1543,23 +1568,7 @@ impl Reader<'_> {
     }
 
     fn epfd(&self, start: usize) -> Result<Epfd, AisError> {
-        Ok(match self.byte(start, 4)? {
-            0 => Epfd::Undefined,
-            1 => Epfd::Gps,
-            2 => Epfd::Glonass,
-            3 => Epfd::CombinedGpsGlonass,
-            4 => Epfd::LoranC,
-            5 => Epfd::Chayka,
-            6 => Epfd::IntegratedNavigation,
-            7 => Epfd::Surveyed,
-            8 => Epfd::Galileo,
-            9 => Epfd::BeiDou,
-            12 => Epfd::IntegratedPnt,
-            13 => Epfd::Inertial,
-            14 => Epfd::TerrestrialRadio,
-            15 => Epfd::InternalGnss,
-            other => Epfd::Reserved(other),
-        })
+        Ok(Epfd::from_code(self.byte(start, 4)?))
     }
 
     fn time_stamp(&self, start: usize) -> Result<TimeStamp, AisError> {

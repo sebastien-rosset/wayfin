@@ -11,6 +11,21 @@ use super::gnss::{byte, lookup};
 use super::steering::yes_no;
 use super::{Decoded, code, number, position_in_range, unsigned_angle};
 
+/// How an AIS message came to the sender (`AIS_TRANSCEIVER` of the database).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AisTransceiver {
+    /// Received on channel A.
+    ReceivedA,
+    /// Received on channel B.
+    ReceivedB,
+    /// Sent by the own transponder on channel A.
+    TransmittedA,
+    /// Sent by the own transponder on channel B.
+    TransmittedB,
+    /// Own information that is not broadcast.
+    NotBroadcast,
+}
+
 /// PGN 129038: a class A position report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AisClassAPosition {
@@ -42,6 +57,10 @@ pub struct AisClassAPosition {
     pub maneuver: Option<Maneuver>,
     /// The sequence number as sent.
     pub sequence_id: Option<u8>,
+    /// The 19 bits of the communication state, as sent.
+    pub communication_state: Option<u32>,
+    /// How the message came.
+    pub transceiver: Option<AisTransceiver>,
 }
 
 /// PGN 129039: a class B position report.
@@ -81,6 +100,10 @@ pub struct AisClassBPosition {
     pub accepts_message_22: Option<bool>,
     /// Mode: true when assigned, false when autonomous.
     pub assigned: Option<bool>,
+    /// The 19 bits of the communication state, as sent.
+    pub communication_state: Option<u32>,
+    /// How the message came.
+    pub transceiver: Option<AisTransceiver>,
 }
 
 /// The fields of the two reports that are the same.
@@ -98,10 +121,31 @@ pub(super) struct Common {
     pub(super) sequence_id: Option<u8>,
 }
 
+pub(super) fn transceiver(d: &Decoded<'_>) -> Option<AisTransceiver> {
+    lookup(d, "aisTransceiverInformation", |c| {
+        Some(match c {
+            0 => AisTransceiver::ReceivedA,
+            1 => AisTransceiver::ReceivedB,
+            2 => AisTransceiver::TransmittedA,
+            3 => AisTransceiver::TransmittedB,
+            4 => AisTransceiver::NotBroadcast,
+            _ => return None,
+        })
+    })
+}
+
 /// Whether the transceiver information says that the own unit sends this message: a transmission on
-/// channel A or B, or own information that is not broadcast (`AIS_TRANSCEIVER` of the database).
+/// channel A or B, or own information that is not broadcast.
 pub(super) fn transmitted(d: &Decoded<'_>) -> bool {
-    matches!(code(d, "aisTransceiverInformation"), Some(2..=4))
+    use AisTransceiver::{NotBroadcast, TransmittedA, TransmittedB};
+    matches!(
+        transceiver(d),
+        Some(TransmittedA | TransmittedB | NotBroadcast)
+    )
+}
+
+pub(super) fn communication_state(d: &Decoded<'_>) -> Option<u32> {
+    code(d, "communicationState").and_then(|c| u32::try_from(c).ok())
 }
 
 pub(super) fn common(d: &Decoded<'_>) -> Common {
@@ -140,7 +184,7 @@ fn time_stamp(code: u64) -> Option<TimeStamp> {
 
 /// The navigation status of a code of the database (`NAV_STATUS`); 13 and 15 have no name there
 /// (Decision 2).
-fn nav_status(code: u64) -> Option<NavStatus> {
+pub(super) fn nav_status(code: u64) -> Option<NavStatus> {
     Some(match code {
         0 => NavStatus::UnderWayEngine,
         1 => NavStatus::AtAnchor,
@@ -187,6 +231,8 @@ pub(super) fn class_a(d: &Decoded<'_>) -> AisClassAPosition {
         nav_status: lookup(d, "navStatus", nav_status),
         maneuver: lookup(d, "specialManeuverIndicator", maneuver),
         sequence_id: c.sequence_id,
+        communication_state: communication_state(d),
+        transceiver: transceiver(d),
     }
 }
 
@@ -210,6 +256,8 @@ pub(super) fn class_b(d: &Decoded<'_>) -> AisClassBPosition {
         whole_band: yes_no(d, "band"),
         accepts_message_22: yes_no(d, "canHandleMsg22"),
         assigned: yes_no(d, "aisMode"),
+        communication_state: communication_state(d),
+        transceiver: transceiver(d),
     }
 }
 

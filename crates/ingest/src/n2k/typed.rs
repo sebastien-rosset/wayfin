@@ -33,8 +33,9 @@ mod texts;
 mod trip;
 mod windlass;
 
-pub use ais::{AisClassAPosition, AisClassBPosition};
+pub use ais::{AisClassAPosition, AisClassBPosition, AisTransceiver};
 pub use ais_extra::{AisAtonReport, AisClassBExtended, AisDimensions};
+pub use ais_other::{AisAddressedSafety, AisLongRange, AisSafetyBroadcast, AisSarPosition};
 pub use ais_static::{
     AisClassAStatic, AisClassBStaticA, AisClassBStaticB, AisHeader, AisUtcReport,
 };
@@ -333,6 +334,14 @@ pub enum Typed {
     AisClassBStaticA(AisClassBStaticA),
     /// PGN 129810.
     AisClassBStaticB(AisClassBStaticB),
+    /// PGN 129798.
+    AisSarPosition(AisSarPosition),
+    /// PGN 129801.
+    AisAddressedSafety(AisAddressedSafety),
+    /// PGN 129802.
+    AisSafetyBroadcast(AisSafetyBroadcast),
+    /// PGN 129813.
+    AisLongRange(AisLongRange),
     /// PGN 128000.
     Leeway(Leeway),
     /// PGN 127252.
@@ -428,7 +437,7 @@ pub fn ais_transmitted(pgn: u32, payload: &[u8]) -> bool {
     decode(pgn, payload).is_some_and(|d| ais::transmitted(&d))
 }
 
-/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059 and SPEC-0062 into typed values.
+/// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059, SPEC-0062 and SPEC-0080 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     let d = match pgn {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
@@ -436,12 +445,13 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
         | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
         | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
-        | 129794 | 129809 | 129810 | 128000 | 127252 | 129291 | 130578 | 127233 | 129301
-        | 129302 | 129027 | 129028 | 126983 | 126984 | 126986 | 126987 | 126988 | 127503
-        | 127504 | 127744 | 127745 | 127746 | 127747 | 127748 | 127749 | 127750 | 127751
-        | 127507 | 127509 | 127510 | 127511 | 127512 | 127513 | 127514 | 127500 | 127501
-        | 127502 | 127490 | 127491 | 127494 | 127495 | 127496 | 127497 | 128776 | 128777
-        | 128778 | 130320 | 130321 | 130322 | 130323 | 130324 => decode(pgn, payload)?,
+        | 129794 | 129809 | 129810 | 129798 | 129801 | 129802 | 129813 | 128000 | 127252
+        | 129291 | 130578 | 127233 | 129301 | 129302 | 129027 | 129028 | 126983 | 126984
+        | 126986 | 126987 | 126988 | 127503 | 127504 | 127744 | 127745 | 127746 | 127747
+        | 127748 | 127749 | 127750 | 127751 | 127507 | 127509 | 127510 | 127511 | 127512
+        | 127513 | 127514 | 127500 | 127501 | 127502 | 127490 | 127491 | 127494 | 127495
+        | 127496 | 127497 | 128776 | 128777 | 128778 | 130320 | 130321 | 130322 | 130323
+        | 130324 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -503,6 +513,10 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129794 => Typed::AisClassAStatic(ais_static::class_a_static(&d)),
         129809 => Typed::AisClassBStaticA(ais_static::class_b_static_a(&d)),
         129810 => Typed::AisClassBStaticB(ais_static::class_b_static_b(&d)),
+        129798 => Typed::AisSarPosition(ais_other::sar(&d)),
+        129801 => Typed::AisAddressedSafety(ais_other::addressed_safety(&d)),
+        129802 => Typed::AisSafetyBroadcast(ais_other::safety_broadcast(&d)),
+        129813 => Typed::AisLongRange(ais_other::long_range(&d)),
         128000 => Typed::Leeway(motion::leeway(&d)),
         127252 => Typed::Heave(motion::heave(&d)),
         129291 => Typed::SetAndDrift(motion::set_and_drift(&d)),
