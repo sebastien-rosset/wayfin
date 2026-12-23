@@ -13,18 +13,24 @@ never shown or alarmed as another ship.
 
 **Definitions**
 
-- A setting is defined once, by the crate that uses it: a key `section.name` (lower case letters, digits and
-  `_`), a type (yes or no, whole number with limits, number with a unit and limits, text with a pattern and a
+- A setting is defined once, by the crate that uses it: a key of two or more names joined by dots
+  (`vessel.mmsi`, `design.draft.maximum`), as Signal K names it where it does (ADR-0029). Each name starts
+  with a lower case letter and goes on with letters, digits and `_` (`design.aisShipType`). A type (yes or no, whole number with limits, number with a unit and limits, text with a pattern and a
   check), a default or none, whether a change applies at once or after a restart, and a description.
-- A registry collects the definitions. It refuses a key used twice or badly formed, an empty description and a
-  default that its own type refuses.
+- A registry collects the definitions. It refuses a key used twice or badly formed, a key that is also the
+  beginning of another (a file cannot hold both), a second name `schema` (it is the file's version), an empty
+  description and a default that its own type refuses.
 - The registry generates a JSON Schema, committed as `docs/settings.schema.json`; a test fails when it differs.
 
 **Layers**
 
 - Default, then the saved value, then `--set key=value` for this run.
-- Saved values are in `<data directory>/<section>.toml`, one key for each name, and `schema = 1`. The data
-  directory is given with `--data-dir PATH`; without it nothing is read.
+- Saved values are in `<data directory>/<section>.toml`, the section being the first name of the key: one key
+  for each further name, in tables where there are more (`design.draft.maximum` is `maximum` under `[draft]` in
+  `design.toml`), and `schema = 1`. A missing or other version is said on the error output, and the values that
+  are understood still count.
+- The data directory is given with `--data-dir PATH`; without it nothing is read. A path that is not a
+  directory stops the engine with a message.
 - A file that cannot be read, a value that its type refuses and a key that nothing defines are said on the
   error output, and the default is used. Other values of the file still count. Nothing is written.
 - A `--set` with an unknown key, a refused value, no `=`, or a key set twice stops the engine with a message.
@@ -76,6 +82,7 @@ None of `goals/budgets.toml` changes.
 - Safe direction and floor of safety settings: #276.
 - The default data directory of each platform: #277.
 - A warning when the transponder says another MMSI: #272.
+- The check that a removed or renamed key has a migration: #278.
 
 ## Sources
 

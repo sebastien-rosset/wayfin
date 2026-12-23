@@ -1,6 +1,6 @@
 //! Tests for SPEC-0076, criteria 4 and 5.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use config::Layer;
 
@@ -96,9 +96,14 @@ fn the_files_of_the_data_directory_are_read() {
     // A file of a later version, with a key this one does not know.
     let later = read("schema = 2\nmmsi = \"211000001\"\nhull = \"blue\"\n");
     assert_eq!(later.text("vessel.mmsi"), Some("211000001"));
-    assert_eq!(later.problems.len(), 1);
-    assert!(later.problems[0].contains("vessel.hull"));
-    for bad in ["mmsi = 211000001\n", "mmsi = \n", "mmsi = [1]\n"] {
+    assert_eq!(later.problems.len(), 2);
+    assert!(later.problems.iter().any(|p| p.contains("vessel.schema")));
+    assert!(later.problems.iter().any(|p| p.contains("vessel.hull")));
+    for bad in [
+        "schema = 1\nmmsi = 211000001\n",
+        "mmsi = \n",
+        "schema = 1\nmmsi = [1]\n",
+    ] {
         let found = read(bad);
         assert_eq!(found.text("vessel.mmsi"), None, "{bad}");
         assert_eq!(found.problems.len(), 1, "{bad}: {:?}", found.problems);
@@ -106,7 +111,7 @@ fn the_files_of_the_data_directory_are_read() {
     // Nothing was written back.
     assert_eq!(
         std::fs::read_to_string(&file).expect("file"),
-        "mmsi = [1]\n"
+        "schema = 1\nmmsi = [1]\n"
     );
     // A directory where the file should be cannot be read.
     std::fs::remove_file(&file).expect("remove");
@@ -119,4 +124,18 @@ fn the_files_of_the_data_directory_are_read() {
         1
     );
     let _ = std::fs::remove_dir_all(directory);
+}
+
+// Criterion 5.
+#[test]
+fn a_data_directory_that_is_not_there_is_an_error() {
+    let registry = registry().expect("registry");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    for path in [PathBuf::from("/no/such/directory"), PathBuf::new(), file] {
+        let arguments = Arguments {
+            data_dir: Some(path.clone()),
+            ..Arguments::default()
+        };
+        assert!(load(&registry, &arguments).is_err(), "{path:?}");
+    }
 }

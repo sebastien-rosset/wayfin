@@ -947,7 +947,7 @@ fn marked(store: &mut Store, seconds: u64) -> Vec<u32> {
         .collect()
 }
 
-// Criterion 1.
+// SPEC-0076, criterion 6.
 #[test]
 fn the_set_own_mmsi_marks_its_target_for_good() {
     let mut store = store();
@@ -969,7 +969,7 @@ fn store_with_setting(mmsi: u32) -> Store {
     store
 }
 
-// Criteria 2 and 3.
+// SPEC-0076, criterion 6.
 #[test]
 fn a_transponder_does_not_change_the_set_own_mmsi() {
     let mut store = store_with_setting(SHIP);
