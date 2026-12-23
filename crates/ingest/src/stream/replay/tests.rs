@@ -581,3 +581,121 @@ fn a_speed_is_checked_as_a_replay_checks_it() {
         assert_eq!(Speed::Ratio(bad).check(), Err(ReplayError::InvalidSpeed));
     }
 }
+
+// --- SPEC-0067: the times of NMEA 2000 gateway lines ------------------------------------------------
+
+fn raw(time: &str) -> String {
+    format!("{time} R 09F80123 80 74 D2 1A 00 17 5B CA")
+}
+
+fn actisense(time: &str) -> String {
+    format!("A{time} 23FF2 1F801 8074D21A00175BCA")
+}
+
+fn ikonvert(timer: &str) -> String {
+    format!("!PDGY,129025,2,35,255,{timer},gHTSGgAXW8o=")
+}
+
+/// The offsets of these lines, and what was counted.
+fn placed(lines: &[String]) -> (Vec<Duration>, LogStats) {
+    let mut t = Timeline::new(ms(100));
+    let offsets = lines.iter().map(|l| t.place(l.as_bytes())).collect();
+    (offsets, t.stats())
+}
+
+#[test]
+fn a_gateway_line_is_placed_by_its_own_time() {
+    for lines in [
+        ["17:33:21.108", "17:33:21.110", "17:33:23.608"].map(raw),
+        ["173321.108", "173321.110", "173323.608"].map(actisense),
+        ["100.108", "100.110", "102.608"].map(ikonvert),
+    ] {
+        let (offsets, stats) = placed(&lines);
+        assert_eq!(offsets, [ms(0), ms(2), ms(2500)], "{lines:?}");
+        assert_eq!(
+            stats,
+            LogStats {
+                timed: 3,
+                time_regressions: 0
+            }
+        );
+    }
+}
+
+#[test]
+fn a_clock_that_wraps_goes_on() {
+    for lines in [
+        [
+            "23:59:59.900",
+            "00:00:00.100",
+            "23:59:59.950",
+            "00:00:00.300",
+        ]
+        .map(raw),
+        ["99999.900", "0.100", "99999.950", "0.300"].map(ikonvert),
+    ] {
+        let (offsets, stats) = placed(&lines);
+        assert_eq!(offsets, [ms(0), ms(200), ms(200), ms(400)], "{lines:?}");
+        assert_eq!(stats.time_regressions, 1);
+    }
+}
+
+#[test]
+fn a_step_of_more_than_a_minute_is_not_waited_for() {
+    // Forward and back, as when a gateway gets the time from the bus.
+    let lines = [
+        "00:00:05.000",
+        "14:32:00.000",
+        "14:32:01.000",
+        "09:00:00.000",
+        "09:00:00.500",
+    ];
+    let (offsets, stats) = placed(&lines.map(raw));
+    assert_eq!(offsets, [ms(0), ms(100), ms(1100), ms(1200), ms(1700)]);
+    assert_eq!(stats.time_regressions, 0);
+    // A minute exactly is waited for; a moment more is not.
+    let (offsets, _) = placed(&["10:00:00.000", "10:01:00.000"].map(raw));
+    assert_eq!(offsets, [ms(0), secs(60)]);
+    let (offsets, _) = placed(&["10:00:00.000", "10:01:00.001"].map(raw));
+    assert_eq!(offsets, [ms(0), ms(100)]);
+    let (offsets, stats) = placed(&["10:01:00.000", "10:00:00.000"].map(raw));
+    assert_eq!((offsets, stats.time_regressions), (vec![ms(0), ms(0)], 1));
+}
+
+#[test]
+fn another_kind_of_time_starts_afresh_and_untimed_lines_add_no_drift() {
+    let tagged = format!("{}{}", tag("c:1700000001000"), sentence("GPXXX,1"));
+    let lines = [
+        raw("10:00:00.000"),
+        tagged,
+        raw("10:00:30.000"),
+        raw("10:00:31.000"),
+        ikonvert("5.000"),
+    ];
+    let (offsets, _) = placed(&lines);
+    assert_eq!(offsets, [ms(0), ms(100), ms(200), ms(1200), ms(1300)]);
+
+    // A line with no time (a gateway's status) between timed ones does not slow the replay.
+    let status = "$PDGY,000000,,,,,,".to_owned();
+    let lines = [
+        raw("10:00:00.000"),
+        status.clone(),
+        raw("10:00:01.000"),
+        status,
+        raw("10:00:02.000"),
+    ];
+    let (offsets, _) = placed(&lines);
+    assert_eq!(offsets, [ms(0), ms(100), ms(1000), ms(1100), ms(2000)]);
+}
+
+#[test]
+fn a_line_that_its_parser_refuses_has_no_time() {
+    let lines = [
+        raw("10:00:00.000"),
+        "10:00:30.000 R".to_owned(),
+        "A100030.000".to_owned(),
+    ];
+    let (offsets, stats) = placed(&lines);
+    assert_eq!(offsets, [ms(0), ms(100), ms(200)]);
+    assert_eq!(stats.timed, 1);
+}
