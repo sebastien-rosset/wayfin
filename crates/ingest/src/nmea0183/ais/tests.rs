@@ -1577,7 +1577,7 @@ fn aid_to_navigation_name_extension() {
     assert_eq!(aid(&aid_bits("", None, 60, false, [false; 3])).name, None);
 }
 
-// SPEC-0067: an extension that starts with `@@@` is a label of its own.
+// SPEC-0071: an extension that starts with `@@@` is a label of its own.
 #[test]
 fn aid_to_navigation_label() {
     let read = |name, extension| {
@@ -1756,7 +1756,7 @@ fn class_b_static_auxiliary_craft_names_its_mother_ship() {
     ));
 }
 
-// SPEC-0067: the call sign says which reading of the bits an auxiliary craft uses.
+// SPEC-0071: the call sign says which reading of the bits an auxiliary craft uses.
 #[test]
 fn class_b_static_auxiliary_craft_with_its_own_dimensions() {
     let size = |call, mother| {
@@ -1794,7 +1794,7 @@ fn class_b_static_auxiliary_craft_with_its_own_dimensions() {
     }
 }
 
-// SPEC-0067: the last six bits of part B.
+// SPEC-0071: the last six bits of part B.
 #[test]
 fn class_b_static_fixing_device_and_vdes() {
     let end = |end: u64, len: usize| {
@@ -2712,7 +2712,7 @@ fn beacon_state_needs_the_text_of_the_mmsi_s_kind_of_device() {
     assert_eq!(state(970_010_001, "SART TEST  "), Some(BeaconState::Test));
 }
 
-// SPEC-0067: the texts of the latest revision.
+// SPEC-0071: the texts of the latest revision.
 #[test]
 fn beacon_texts_of_the_latest_revision() {
     use BeaconState::*;
@@ -2744,7 +2744,7 @@ fn beacon_texts_of_the_latest_revision() {
     }
 }
 
-// SPEC-0067: an EPIRB sends its identity in turn with its state.
+// SPEC-0071: an EPIRB sends its identity in turn with its state.
 #[test]
 fn epirb_identity() {
     let id = |mmsi: u64, text: &str| {
@@ -3369,7 +3369,7 @@ fn aid_type_names_of_the_latest_revision() {
     assert_eq!(aid_type_name(127), None);
 }
 
-// SPEC-0067: only four bits after the last whole byte are spare.
+// SPEC-0071: only four bits after the last whole byte are spare.
 #[test]
 fn slot_binary_type_26_without_spare_bits_keeps_its_data() {
     for (data, kept) in [(8, 8), (12, 8), (13, 13), (16, 16), (20, 16)] {
@@ -3384,7 +3384,7 @@ fn slot_binary_type_26_without_spare_bits_keeps_its_data() {
     }
 }
 
-// SPEC-0067: every name of Table 51, and nothing for the other codes.
+// SPEC-0071: every name of Table 51, and nothing for the other codes.
 #[test]
 fn ship_type_names() {
     let names = [

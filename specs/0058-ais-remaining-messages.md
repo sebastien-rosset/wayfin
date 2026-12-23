@@ -29,18 +29,18 @@ is given.
    increment). A block of 0 slots is left out.
 5. **Type 22** (145 bits): `ChannelManagement` gives both channels, the transmit mode, the power, both
    bandwidth flags, the transition zone, and either two station MMSIs (addressed flag set) or an area.
-   SPEC-0067, criterion 6, corrects the meaning of the power bit.
+   SPEC-0071, criterion 6, corrects the meaning of the power bit.
 6. **Type 23** (154 bits): `GroupAssignment` gives the area, station type, ship type, transmit mode,
    interval code and quiet time.
 7. An area is two corners in tenths of a minute. It is `None` when a corner is not a position.
 8. **Types 25 and 26** (40 and 60 bits): `SlotBinary` gives the destination when addressed, the area
    code and function when structured, the data bits, and for type 26 the last 20 bits as the
    communication state. An addressed message has two spare bits after the destination. A message too
-   short for the fields its flags announce is `TooShort`. SPEC-0067, criterion 9, takes the four spare
+   short for the fields its flags announce is `TooShort`. SPEC-0071, criterion 9, takes the four spare
    bits before the communication state out of the data.
 9. **Beacon texts.** `SafetyBroadcast::beacon_state()` is `Active` or `Test` when the text is exactly
    the one for the MMSI's kind of device: `SART`, `MOB` or `EPIRB`, then `ACTIVE` or `TEST`. It replaces
-   `sart_state()` of SPEC-0023 criterion 10. SPEC-0067, criteria 3 and 4, adds the texts of the 2026 revision.
+   `sart_state()` of SPEC-0023 criterion 10. SPEC-0071, criteria 3 and 4, adds the texts of the 2026 revision.
 10. **Types 0 and 29 to 63** are `Other { header }`. (Type 28 was too, until SPEC-0061.)
 11. **Recordings.** Over the recordings of `third-party-data/gpsd`, which now include gpsd's AIS
     sample, every type from 1 to 27 except 11 occurs and none is `Other`. No recording has a type 11.
@@ -50,7 +50,7 @@ is given.
 1. **Spare bits of types 25 and 26.** The public sources differ: the US Coast Guard pages, citing
    ITU-R M.1371-5, and gpsd put two spare bits after the destination; pyais and libais read the next
    field at once. This follows the first. Cost if wrong: the application identifier and data of an
-   addressed message are shifted by two bits. (ITU-R M.1371-6 confirms the two bits, SPEC-0067.)
+   addressed message are shifted by two bits. (ITU-R M.1371-6 confirms the two bits, SPEC-0071.)
 2. **Unused places are left out**, as criteria 1 to 4 say, so a list holds only real entries.
 3. **`beacon_state` only reports.** Nothing raises an alarm from it (SPEC-0023).
 4. **Changed existing tests.** The list of `Other` types and the length example that used type 7
