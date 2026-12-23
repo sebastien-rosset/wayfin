@@ -1,6 +1,6 @@
 # ADR-0029: One configuration system: typed settings and named documents
 
-- **Date:** 2026-12-23
+- **Date:** 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003)
 - **Decider:** maintainer
 
 ## Context
@@ -46,8 +46,8 @@ toward safety.
 
 **The engine owns the configuration.** Heads, and plugins for their own namespace, read the schema and
 values and ask for changes through `engine-api`. A change set is validated as a whole and applied
-entirely or not at all; readers then get a new immutable snapshot with a revision number. AI code and
-plugins never change a safety setting (ADR-0017).
+entirely or not at all; readers then get a new immutable snapshot with a revision number. Plugins never
+change a safety setting; an AI client does only when the user's policy grants it (ADR-0003, ADR-0017).
 
 **Saved as TOML files** in one data directory, one per section and one per document, each with a
 schema version, written so that a crash leaves the old file or the new one. From pre-release

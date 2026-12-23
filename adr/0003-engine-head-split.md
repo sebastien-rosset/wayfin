@@ -73,16 +73,20 @@ caller may do is not built into the kind of client: it is a **policy** that the 
 - Only the user changes the policy. No client can widen its own grants.
 - **Defaults are cautious.** A client through which an AI model acts starts with read and propose, and
   a remote client with what was granted when it was paired. The user can grant more.
+- **The policy can grant any operation to any client, a model's too**, alarms, the autopilot, safety
+  settings and routing profiles included. For a model each of these is granted by name, never as part
+  of a wider grant, and is off until then. An acknowledgement, a silencing, an activation and a change
+  record which client made them, and the crew can see it. A model inside the app is a client of the
+  policy like any other.
 - The engine cannot tell whether a caller is a model. A client says so when it is added (the MCP
   server always does), and the grant is what is enforced.
 - The network API is off by default, with pairing and TLS. Its protocol is a later record.
 
-**What a policy cannot grant today.** Some rules are fixed by the charter and other records, and a
-policy does not override them: a model never touches alarms or the autopilot (charter principle 4),
-which includes changing the active route while an autopilot output is on; values from AI or plugins
-are never output (ADR-0013); and AI and plugins never change a safety setting or a routing profile
-(ADR-0017, ADR-0021, ADR-0029). They apply to a client that is marked as a model's. To open one to the
-user's policy is to change that rule, in a pull request of its own.
+**What the policy does not change**, because it holds for every caller: safety floors (ADR-0017), the
+route check, the output rules (ADR-0013), and no stale value shown as live. A **source** is not a
+client: a value or a condition that AI, a plugin or a CEL rule feeds into the engine without asking
+for an operation can still only tighten a limit, and is never output as a value (ADR-0013, ADR-0017,
+ADR-0020).
 
 ## Consequences
 

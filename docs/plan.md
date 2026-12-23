@@ -362,7 +362,7 @@ WASM plugins are held to the same budgets through fuel and memory limits.
 
 ## ML and AI features
 
-AI proposes, and the deterministic engine decides. Models help plan, adjust and learn, but every route they suggest passes the same chart check, and no model sits in the alarm or autopilot path.
+AI proposes, and the deterministic engine decides. Models help plan, adjust and learn, but every route they suggest passes the same chart check, and no model sits in the alarm or autopilot path unless the user’s policy puts it there (ADR-0003).
 
 ### Plan
 
@@ -397,7 +397,7 @@ AI proposes, and the deterministic engine decides. Models help plan, adjust and 
 ### Guardrails
 
 - Every AI-proposed route goes through the vector route check and is labelled as a proposal until accepted.
-- Models never acknowledge, silence or change alarms, and never write to the autopilot.
+- By default a model cannot acknowledge, silence or change alarms, or reach the autopilot; only the user’s policy grants it (ADR-0003).
 - Every suggestion shows its inputs and confidence.
 - Learning stays on the boat. Any sharing is opt-in and anonymised.
 - Each model has an evaluation set in CI, built from archived voyages, forecasts and AIS data.
