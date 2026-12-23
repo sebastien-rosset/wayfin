@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+config.workspace = true
 engine-api.workspace = true
 navcore.workspace = true
 ingest.workspace = true

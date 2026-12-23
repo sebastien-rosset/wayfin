@@ -135,6 +135,11 @@ impl Pipeline {
         Self::build(names, &[], transducers)
     }
 
+    /// The own MMSI as the skipper set it (SPEC-0076).
+    pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
+        self.store.set_own_mmsi(mmsi);
+    }
+
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
     /// there, and what was taken before is dropped: behind a multiplexer the engine would hear itself
     /// (SPEC-0069).
@@ -384,6 +389,11 @@ impl Inputs {
             origin,
             finished: false,
         })
+    }
+
+    /// The own MMSI as the skipper set it (SPEC-0076).
+    pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
+        self.pipeline.set_own_mmsi(mmsi);
     }
 
     /// Takes the events that arrive within [`TICK`] and ticks the store.

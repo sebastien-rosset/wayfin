@@ -772,6 +772,8 @@ pub(crate) struct Targets {
     // Ordered, so that a snapshot can be searched and a replayed session gives the same list.
     held: BTreeMap<u32, Arc<Target>>,
     own: Vec<Own>,
+    /// The own MMSI as the skipper set it; while there is one, the transponders' are not used.
+    set_own: Option<u32>,
     /// No target is dropped before this moment has passed.
     next_drop: Option<Monotonic>,
     replaced: u64,
@@ -785,6 +787,7 @@ impl Targets {
             max_future,
             held: BTreeMap::new(),
             own: Vec::new(),
+            set_own: None,
             next_drop: None,
             replaced: 0,
             published: None,
@@ -817,11 +820,11 @@ impl Targets {
             }
             self.make_room();
         }
-        let own = &self.own;
-        let target = self.held.entry(mmsi).or_insert_with(|| {
-            let is_own = own.iter().any(|own| own.mmsi == mmsi);
-            Arc::new(Target::new(mmsi, at, is_own, self.max_future))
-        });
+        let is_own = self.is_own(mmsi);
+        let target = self
+            .held
+            .entry(mmsi)
+            .or_insert_with(|| Arc::new(Target::new(mmsi, at, is_own, self.max_future)));
         let target = Arc::make_mut(target);
         let in_order = target.apply(at, source, rank, report);
         let until = target.kept_until();
@@ -887,11 +890,31 @@ impl Targets {
         true
     }
 
+    /// Whether this is the MMSI of the own vessel: the one that was set, or else one that a
+    /// transponder says (SPEC-0076).
+    fn is_own(&self, mmsi: u32) -> bool {
+        match self.set_own {
+            Some(set) => set == mmsi,
+            None => self.own.iter().any(|own| own.mmsi == mmsi),
+        }
+    }
+
+    /// Takes the own MMSI as the skipper set it.
+    pub(crate) fn set_own(&mut self, mmsi: Option<u32>) {
+        self.set_own = mmsi;
+        self.mark_own();
+    }
+
     /// Marks the targets that have an own MMSI, and no other.
     fn mark_own(&mut self) {
-        for (mmsi, target) in &mut self.held {
-            let own = self.own.iter().any(|own| own.mmsi == *mmsi);
-            if target.own != own {
+        let marks: Vec<(u32, bool)> = self
+            .held
+            .values()
+            .map(|target| (target.mmsi, self.is_own(target.mmsi)))
+            .filter(|&(mmsi, own)| self.held.get(&mmsi).is_some_and(|target| target.own != own))
+            .collect();
+        for (mmsi, own) in marks {
+            if let Some(target) = self.held.get_mut(&mmsi) {
                 Arc::make_mut(target).own = own;
                 self.published = None;
             }
