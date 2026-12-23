@@ -14,7 +14,22 @@ use navcore::targets::{BeaconState, DistressBeacon, Kind};
 ///
 /// What `out` says when it cannot be written to.
 pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -> io::Result<()> {
+    write_values_with(out, snapshot, now, &[])
+}
+
+/// [`write_values`], with the paths that the user gave to transducers (SPEC-0075).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_values_with(
+    out: &mut impl Write,
+    snapshot: &Snapshot,
+    now: Monotonic,
+    assigned: &[String],
+) -> io::Result<()> {
     let mut paths: Vec<&str> = ROWS.iter().map(|row| row.path).collect();
+    paths.extend(assigned.iter().map(String::as_str));
     paths.sort_unstable();
     paths.dedup();
     for path in paths {
@@ -252,6 +267,10 @@ fn unit(path: &str) -> &'static str {
         "navigation.magneticDeviation" | "navigation.magneticVariation" => "rad",
         "steering.rudderAngle" => "rad",
         _ if name == "revolutions" => "Hz",
+        _ if name.ends_with("oltage") => "V",
+        _ if name.ends_with("ressure") => "Pa",
+        _ if path.starts_with("electrical.") && name == "current" => "A",
+        _ if name == "currentVolume" => "m3",
         _ if name.ends_with("emperature") => "K",
         _ if name.starts_with("speed") => "m/s",
         _ if name.starts_with("heading") || name.starts_with("courseOverGround") => "rad",

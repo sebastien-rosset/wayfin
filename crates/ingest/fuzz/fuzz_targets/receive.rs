@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use ingest::mapping::Origin;
+use ingest::mapping::assigned::Assignment;
 use ingest::receive::{Received, Sentences, receive};
 use libfuzzer_sys::fuzz_target;
 
@@ -18,7 +19,8 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     // The same input as many lines, each at a time taken from its length.
-    let mut lines = Sentences::new(Origin::new("fuzz"));
+    let assigned = Assignment::new('C', "T", "environment.inside.temperature");
+    let mut lines = Sentences::with_assigned(Origin::new("fuzz"), assigned.into_iter().collect());
     let mut at = Duration::ZERO;
     for line in data.split(|&byte| byte == b'\n') {
         at += Duration::from_secs(line.len() as u64 % 41);
