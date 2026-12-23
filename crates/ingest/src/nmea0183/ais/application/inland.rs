@@ -152,11 +152,11 @@ pub struct InlandWarning {
     /// What it warns of, a code: 1 wind, 2 rain, 3 snow and ice, 4 thunderstorm, 5 fog, 6 low
     /// temperature, 7 high temperature, 8 flood, 9 forest fire.
     pub kind: Option<u8>,
-    /// The lowest value, the 9 bits as sent: a sign and a size. The references do not agree on which
-    /// sign it means, nor say what is measured.
-    pub lowest_as_sent: u16,
+    /// The lowest value, the 9 bits as sent: a sign and a size, of which 254 means beyond 253. The
+    /// references do not agree on which sign it means, nor say what is measured.
+    pub lowest_as_sent: Option<u16>,
     /// The highest value, as sent.
-    pub highest_as_sent: u16,
+    pub highest_as_sent: Option<u16>,
     /// How strong, a code: 1 slight, 2 medium, 3 strong.
     pub strength: Option<u8>,
     /// Where the wind comes from, one of eight directions.
@@ -186,8 +186,8 @@ pub(super) fn warning(c: &mut Cursor<'_>) -> Option<Application> {
         end,
         area: [c.fine_position()?, c.fine_position()?],
         kind: c.code(4, 0)?,
-        lowest_as_sent: c.word(9)?,
-        highest_as_sent: c.word(9)?,
+        lowest_as_sent: signed_size(c)?,
+        highest_as_sent: signed_size(c)?,
         strength: c.code(2, 0)?,
         wind_direction: c
             .angle(4, 1, 8, 45)?
@@ -195,6 +195,12 @@ pub(super) fn warning(c: &mut Cursor<'_>) -> Option<Application> {
     };
     c.end(6)?;
     Some(Application::InlandWarning(Box::new(warning)))
+}
+
+/// A sign and a size in nine bits, as sent; a size of 255 is no value with either sign.
+fn signed_size(c: &mut Cursor<'_>) -> Option<Option<u16>> {
+    let raw = c.word(9)?;
+    Some((raw & 0xFF != 0xFF).then_some(raw))
 }
 
 /// Water levels of inland waters.

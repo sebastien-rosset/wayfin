@@ -419,6 +419,23 @@ pub struct LastPosition {
     pub coarse: bool,
 }
 
+impl LastPosition {
+    /// Whether both can be the same place: exactly, or within the tenth of a minute to which a coarse one
+    /// is rounded.
+    fn is_same_place(&self, other: &Self) -> bool {
+        const COARSE: f64 = 0.1 / 60.0;
+        if !self.coarse && !other.coarse {
+            return self.position == other.position;
+        }
+        let near = |a: f64, b: f64| (a - b).abs() <= COARSE;
+        let longitude = self.position.longitude_degrees() - other.position.longitude_degrees();
+        near(
+            self.position.latitude_degrees(),
+            other.position.latitude_degrees(),
+        ) && (near(longitude, 0.0) || near(longitude.abs(), 360.0))
+    }
+}
+
 /// What a station sends every few minutes. Apart from the rest, because a target is copied when a
 /// position arrives.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -693,31 +710,38 @@ impl Target {
                 return true;
             }
         }
-        let quality = match motion.fix {
+        let mut quality = match motion.fix {
             Some(Fix::Manual | Fix::DeadReckoning) => Quality::Suspect,
             _ => Quality::Good,
         };
         let outdated = report.outdated || motion.fix == Some(Fix::Inoperative);
         if let Some(position) = motion.position {
+            let last = LastPosition {
+                position,
+                coarse: motion.coarse,
+            };
+            // An old position that is sent again and again does not get younger, nor less exact.
             let repeated = self
                 .last_position
-                .as_ref()
-                .is_some_and(|last| last.value.position == position);
-            // An old position that is sent again and again does not get younger.
-            if !(outdated && repeated) {
-                self.last_position = Some(Group {
-                    value: LastPosition {
-                        position,
-                        coarse: motion.coarse,
-                    },
-                    source: source.clone(),
-                    received: at,
-                    quality,
-                });
+                .as_mut()
+                .filter(|held| outdated && held.value.is_same_place(&last));
+            match repeated {
+                Some(held) if held.value.coarse => held.value = last,
+                Some(_) => {}
+                None => {
+                    self.last_position = Some(Group {
+                        value: last,
+                        source: source.clone(),
+                        received: at,
+                        quality,
+                    });
+                }
             }
         }
         if outdated {
             motion.position = None;
+            // The speed and the course come from the same system.
+            quality = Quality::Suspect;
         }
         self.motion = Some(Group {
             value: motion,

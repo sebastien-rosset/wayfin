@@ -2,6 +2,7 @@
 
 use geodesy::{Angle, Position};
 
+use super::super::Bits;
 use super::{Application, Bound, Cursor, Lasting, Moment, Reading, Scale, Trend};
 use crate::nmea0183::parse::KNOT;
 
@@ -201,7 +202,7 @@ pub(super) fn newer(c: &mut Cursor<'_>) -> Option<Application> {
     values(c, &NEWER, position, Some(accurate), time, 10)
 }
 
-/// The fields that both layouts have in the same order.
+/// The fields after the time, and the end of the message.
 fn values(
     c: &mut Cursor<'_>,
     layout: &Layout,
@@ -210,6 +211,31 @@ fn values(
     time: Moment,
     spare: usize,
 ) -> Option<Application> {
+    let start = c.at;
+    let mut weather = fields(c, layout, position, accurate, time)?;
+    c.end(spare)?;
+    // The lowest pressure together with the lowest water level is no weather: the station sends zeros
+    // for what it does not measure.
+    let lowest = |scale: Scale| scale.read(0).map(|reading| reading.value);
+    if weather.pressure.map(|pressure| pressure.value) == lowest(layout.pressure)
+        && weather.water_level == lowest(layout.water_level)
+    {
+        // In the older layout all bits set is no value in every field.
+        let bits = Bits::from_bits((start..c.at).map(|_| true));
+        let mut nothing = Cursor { bits: &bits, at: 0 };
+        weather = fields(&mut nothing, &OLDER, position, accurate, time)?;
+    }
+    Some(Application::Weather(Box::new(weather)))
+}
+
+/// The fields that both layouts have in the same order.
+fn fields(
+    c: &mut Cursor<'_>,
+    layout: &Layout,
+    position: Option<Position>,
+    accurate: Option<bool>,
+    time: Moment,
+) -> Option<Weather> {
     let temperature = |c: &mut Cursor<'_>, scale: Scale| {
         if layout.all_set_is_absent && c.bits.signed(c.at, scale.len)? == -1 {
             c.at += scale.len;
@@ -217,7 +243,7 @@ fn values(
         }
         c.value(scale)
     };
-    let weather = Weather {
+    Some(Weather {
         position,
         accurate,
         time,
@@ -258,9 +284,7 @@ fn values(
         precipitation: c.code(3, 7)?,
         salinity: c.reading(layout.salinity)?,
         ice: c.code(2, 3)?,
-    };
-    c.end(spare)?;
-    Some(Application::Weather(Box::new(weather)))
+    })
 }
 
 /// Tenths of a nautical mile after a bit that says "or more".
@@ -790,7 +814,7 @@ pub struct CodedShipWeather {
     pub visibility: Option<f64>,
     /// Weather now, table 020003.
     pub weather: Option<u16>,
-    /// Weather before, tables 020004 and 020005.
+    /// Weather before, tables 020004 and 020005 of the two.
     pub past_weather: [Option<u8>; 2],
     /// How much of the sky has clouds, 0 to 1.
     pub cloud_cover: Option<f64>,

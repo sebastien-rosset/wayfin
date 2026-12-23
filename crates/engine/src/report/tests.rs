@@ -219,8 +219,8 @@ fn a_target_is_printed_with_what_is_known_and_how_far_it_is_live() {
     for (outdated, now, end) in [
         (false, 60_000, "age 60.0 s\n"),
         (false, 60_001, "age 60.0 s stale\n"),
-        (true, 60_000, "age 60.0 s last known\n"),
-        (true, 61_000, "age 61.0 s last known stale\n"),
+        (true, 60_000, "age 60.0 s last known suspect\n"),
+        (true, 61_000, "age 61.0 s last known suspect stale\n"),
     ] {
         let mut store = Store::new(Config::new());
         store.apply_target(ms(0), 2_110_001, &source, whole(outdated));

@@ -9,7 +9,7 @@
 
 use std::time::Duration;
 
-use ingest::nmea0183::ais::application::{self, Application, Carrier};
+use ingest::nmea0183::ais::application::{self, Application, Carrier, Lasting};
 use ingest::nmea0183::ais::{AisMessage, Bits, decode, unarmor};
 use ingest::nmea0183::assemble::Limits;
 use ingest::nmea0183::checksum;
@@ -67,8 +67,17 @@ fn read_application(data: &[u8]) {
     let content = application::read(carrier, area, function, &bits);
     // The lists keep the bounds of the spec.
     match &content {
-        Some(Application::Notice(notice)) => assert!(notice.shapes.len() <= 10),
-        Some(Application::Route(route)) => assert!(route.points.len() <= 16),
+        Some(Application::Notice(notice)) => {
+            assert!(notice.shapes.len() <= 10);
+            assert!(!notice.shapes.is_empty() || notice.lasting == Lasting::Cancelled);
+        }
+        Some(Application::Route(route)) => {
+            assert!(route.points.len() <= 16);
+            assert!(!route.points.is_empty() || route.lasting == Lasting::Cancelled);
+        }
+        Some(Application::CentreTargets(targets)) => assert!((1..=4).contains(&targets.len())),
+        Some(Application::TidalWindow(window)) => assert!((1..=3).contains(&window.places.len())),
+        Some(Application::InlandLevels(levels)) => assert!((1..=4).contains(&levels.gauges.len())),
         Some(Application::Sensors(reports)) => assert!((1..=8).contains(&reports.len())),
         Some(Application::Cargo(cargo)) => assert!((1..=28).contains(&cargo.items.len())),
         _ => {}

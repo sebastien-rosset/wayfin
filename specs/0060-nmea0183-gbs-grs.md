@@ -40,7 +40,7 @@ Part of #80. It settles #232, which asked for the system id of GSA and the signa
    example has `-0.031`. Rejecting it would lose the sentence. Cost if wrong: a consumer has to take the size.
 2. **A residual keeps its slot.** It belongs to the satellite in the same slot of the GSA, so the empty ones
    are kept, unlike the satellites of a GSA (SPEC-0011). Cost if wrong: an array becomes a list.
-3. **Nothing fills the store.** Signal K has no path for any of it: #173.
+3. **Nothing fills the store.** Signal K has no path for any of it: #255.
 
 ## Design
 
@@ -64,7 +64,7 @@ The examples of `SUPPORTED` and the fuzz target `nmea0183_parse` cover both type
 
 ## Out of scope
 
-- A place in the store: #173.
+- A place in the store: #255.
 
 ## Sources
 

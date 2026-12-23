@@ -463,6 +463,15 @@ impl CourseWriter {
         Arc::make_mut(&mut entry.shared).apply(at, self.count, statement)
     }
 
+    /// Drops the senders of the connection with this place in the order of preference.
+    pub(crate) fn forget(&mut self, rank: usize) {
+        let before = self.entries.len();
+        self.entries.retain(|entry| entry.rank != rank);
+        if self.entries.len() != before {
+            self.published = None;
+        }
+    }
+
     /// Drops the sender heard longest ago if there is no place left.
     fn make_room(&mut self) {
         if self.entries.len() < MAX_SENDERS {

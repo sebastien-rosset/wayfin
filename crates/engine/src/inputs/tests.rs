@@ -447,16 +447,21 @@ fn rmb(name: &str) -> Vec<u8> {
 #[test]
 fn a_connection_that_the_engine_sends_a_course_to_gives_none() {
     let mut p = pipeline(&["a", "b"]);
+    // Also what was received just before.
+    line(&mut p, 0, 0, rmb("BEFORE"));
+    p.tick(ms(5));
+    assert_eq!(p.cell().load().received_courses(ms(5)).len(), 1);
     p.set_sends_course(0, true);
     line(&mut p, 0, 10, rmb("ECHO"));
     p.tick(ms(100));
     assert!(p.cell().load().received_courses(ms(100)).is_empty());
-    assert_eq!(p.statuses()[0].used, 1);
+    assert_eq!(p.statuses()[0].used, 2);
     line(&mut p, 1, 200, rmb("PLOTTER"));
     p.tick(ms(200));
     let found = p.cell().load().received_course(ms(200)).expect("a course");
     assert_eq!(found.sender.as_str(), "nmea0183:b:GP");
-    assert_eq!(p.source_changes(), 1);
+    // To the first one, away from it, and to the second one.
+    assert_eq!(p.source_changes(), 3);
     p.set_sends_course(0, false);
     line(&mut p, 0, 300, rmb("REAL"));
     p.tick(ms(300));

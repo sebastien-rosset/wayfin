@@ -94,7 +94,10 @@ It stays as sent, with its numbers, as before.
   follows the spare bits must be all zeros: a 1/31 in the recordings has 8 of them. Otherwise it stays as sent.
 - **Repeated parts** are counted from the length, not from a count in the message: a route in the recordings says 31 positions and has 3. The whole parts that fit
   are read, at least 1 and at most the number in the table; more make the message stay as sent. A part of only zeros at the end is padding; an unknown cargo or gauge
-  there is lost with it, which loses nothing. Fewer bits than a part must be zeros. A cancellation (below) needs no part, so that one is never missed.
+  there is lost with it, which loses nothing. Fewer bits than a part must be zeros. The last part must be whole, its spare bits too: a missing end cannot be told from another message. A cancellation (below) needs no part, and is
+  read without them when they do not fit: a missed one leaves a warning up that is over.
+- **Zeros are no weather.** A station that sends the lowest pressure and the lowest water level at the same time (1/11, 1/31) sends zeros for what it does not measure:
+  one in the recordings would read -60 degrees Celsius, 800 hPa and 10 m below datum. Only its position and time are given.
 - **A text** has the whole characters that fit. Up to 5 bits may be left over.
 - **Fields that show that it is something else:** a coordinate, a date or a time outside its range (also a day of 0 in 1/11), a shape or a kind of sensor that is reserved, an
   MMSI of more than 9 digits or an IMO number of more than 7 (1/17), a light signal of more than 9 digits (200/40). Then all of it stays as sent.
@@ -120,7 +123,7 @@ range is used. **Where both fit, or neither, the field is given as sent and name
 | Field | Problem | Read as |
 | --- | --- | --- |
 | 200/24 water level | the reference has a signed number, libais a sign bit and a size; +727 cm in one is -727 cm in the other | as sent: the 14 bits, with no sign and no unit |
-| 200/23 lowest and highest value | a sign bit and a size, not said which sign it means, nor what is measured | as sent |
+| 200/23 lowest and highest value | a sign bit and a size, not said which sign it means, nor what is measured | as sent; absent when the size is 255, "unknown" with either sign |
 | 1/31 temperatures and dew point | all bits set is "not available" for senders that follow 1/11, one of them in the recordings, and -0.1 degrees by the layout | absent |
 | 1/31 humidity, directions, visibility | the same senders use the values of 1/11 | absent: outside the range |
 | 1/21 longitude (WMO) | "not available" is 65536, which 16 bits cannot hold | 65535 is absent |
@@ -138,6 +141,11 @@ range is used. **Where both fit, or neither, the field is given as sent and name
 | 1/26 conductivity | steps of 0.1 S/m, but 701 is 7.01 | steps of 0.01 S/m |
 | 1/24 power | "1 hp", with no word on which horsepower | the number, in horsepower |
 | 200/10 draught | 1 to 200 in steps of 0.01 m, which is 2 m at most; libais has steps of 0.1 m | 1 to 2000 in steps of 0.01 m: the recordings have 1.6 m and 3.2 m |
+| 1/21 pressure change (WMO) | 0 to 100, for -50 to 50 hPa in steps of 0.1 | 0 to 1000 |
+| 1/21 past weather (WMO) | table 020005 for the first and 020004 for the second; the names of the tables are the other way round | the numbers as sent, in the order of the message |
+| 1/26 forecast water level | steps of 0.001 m, with the range of steps of 0.01 m | steps of 0.01 m |
+| 1/27 latitude | steps of 0.001 minutes, in the 27 bits that 1/28 has for 0.0001 | steps of 0.0001 minutes |
+| 200/40 orientation | 0 to 39 degrees in 9 bits | 0 to 359 degrees |
 | 200/21, 200/22 time | libais reads it one bit later, and the air draught in steps of 0.1 m | as the reference: its fields follow each other and end at the length |
 
 ## Acceptance criteria
@@ -151,7 +159,7 @@ range is used. **Where both fit, or neither, the field is given as sent and name
 5. **Given** each layout with repeated parts, **then** 1 and the most parts are read, 0 and one more than the most stay as sent, a part cut short that contains a 1 makes it stay as sent, and a
    wrong count in the message changes nothing.
 6. **Given** a coordinate, a month, a shape or a kind of sensor outside its range, or a line with nothing before it, **then** the whole message stays as sent.
-7. **Given** each row of the table of corrections, **then** a test has the value it is about. A 1/11 with day 31, hour 5 has a time.
+7. **Given** each row of the table of corrections, **then** a test has the value it is about. **Given** a 1/11 and a 1/31 of zeros, **then** they have only a position and a time. A 1/11 with day 31, hour 5 has a time.
 8. **Given** the same data in a type 6 and an addressed type 25 and 26, or in a type 8 and a broadcast one, **then** the result is the same, also for data longer than a real type 25 has. For
    1/0 the layouts differ by the receipt bit, and each has a test.
 9. **Given** a cancellation of each kind, also one with no part, **then** the type says so.
@@ -194,6 +202,9 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    are only in libais, which puts the fields elsewhere, so they stay as sent. Alternative: only the listed forms. Cost if wrong: one table.
 7. **Reading only.** Showing a notice, a water level or a wind from ashore needs a place in the store and a design (#260). A target made by a traffic centre (1/17) is not an AIS target of
    SPEC-0066 until that is decided. Alternative: decide it here, before anyone has seen real data. Recommendation: read first. Cost if wrong: the types change once when they are first used.
+
+8. **The lowest pressure with the lowest water level is no weather.** Alternative: believe the message, and show -60 degrees and a low tide of 10 m. A real station that measures both of these
+   lowest values at once does not exist. Recommendation: as written. Cost if wrong: one condition.
 
 ## Tests
 

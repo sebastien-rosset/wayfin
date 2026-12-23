@@ -331,7 +331,7 @@ fn a_reserved_shape_or_a_wrong_time_is_another_message() {
 fn a_notice_is_cancelled_by_its_duration_or_its_kind() {
     for (kind, minutes) in [(26, 0), (126, 90), (126, 262_143), (126, 0)] {
         let mut bits = header(kind, minutes);
-        // It needs no shape, and zeros may follow.
+        // It needs no shape.
         for more in [0, 1, 87] {
             bits.0.extend(vec![false; more]);
             let notice = read_notice(W(bits.0.clone()));
@@ -344,7 +344,11 @@ fn a_notice_is_cancelled_by_its_duration_or_its_kind() {
         assert_eq!(read_notice(bits).shapes.len(), 1);
         let mut bits = header(kind, minutes);
         bits.0.extend(&circle().0[..60]);
-        assert_eq!(sample(BROADCAST, 22, W::default()).with(bits), None);
+        // Nor one that is whole, or known.
+        assert_eq!(read_notice(bits).shapes, []);
+        let mut bits = header(kind, minutes);
+        bits.0.extend(&shape_of(start_of(7, 0)).0);
+        assert_eq!(read_notice(bits).shapes, []);
     }
 }
 
@@ -475,6 +479,11 @@ fn a_route_is_cancelled_by_its_duration_or_its_kind() {
         assert_eq!(route.lasting, Lasting::Cancelled);
         assert_eq!(route.kind, Some(kind as u8));
         assert_eq!(route.points, []);
+        let mut bits = route_header(kind, minutes, 1);
+        bits.0.extend(&point(1).0);
+        assert_eq!(read_route(W(bits.0.clone())).points.len(), 1);
+        bits.0.pop();
+        assert_eq!(read_route(bits).points, []);
     }
 }
 

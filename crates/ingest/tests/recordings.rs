@@ -11,6 +11,7 @@ use std::time::Duration;
 use ingest::mapping::ais::Said;
 use ingest::mapping::{Origin, store_config};
 use ingest::nmea0183::ais;
+use ingest::nmea0183::ais::application::Application;
 use ingest::nmea0183::message::{AisAssembler, Assembled};
 use ingest::nmea0183::parse::{Sentence, Validity, parse};
 use ingest::nmea0183::{tag, validate};
@@ -357,6 +358,25 @@ fn binary_messages() -> Vec<ais::Binary> {
         }
     }
     found
+}
+
+// A station off Estonia sends zeros for what it does not measure: that is no -60 degrees.
+#[test]
+fn a_recorded_station_that_sends_zeros_has_no_weather() {
+    let found: Vec<_> = binary_messages()
+        .iter()
+        .filter(|message| message.header.mmsi.0 == 2_766_080)
+        .filter_map(|message| match message.content()? {
+            Application::Weather(weather) => Some(weather),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(found.len(), 1);
+    let weather = &found[0];
+    assert!(weather.position.is_some() && weather.time.day == Some(20));
+    assert_eq!(weather.air_temperature, None);
+    assert_eq!(weather.pressure, None);
+    assert_eq!(weather.wind.speed, None);
 }
 
 #[test]

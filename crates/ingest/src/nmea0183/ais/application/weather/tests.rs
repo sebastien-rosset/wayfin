@@ -172,6 +172,42 @@ fn the_older_layout_without_values() {
 }
 
 #[test]
+fn zeros_for_what_a_station_does_not_measure_are_no_weather() {
+    // As a station of the recordings sends it, with a few other bits: only the place and the time.
+    for (function, whole, start, pressure, level) in [
+        (11, older_bits(), 65, 125, 144),
+        (31, newer_bits(), 66, 126, 145),
+    ] {
+        let message = sample(function, W::default());
+        let len = whole.len();
+        let mut zeros = W(whole.0);
+        zeros.0.truncate(start);
+        zeros.0.resize(len, false);
+        let accurate = (function == 31).then_some(true);
+        let zeros = || W(zeros.0.clone());
+        for bits in [zeros(), change(zeros(), start, 7, 5)] {
+            let found = weather(&message, bits);
+            let expected = Weather {
+                position: found.position,
+                time: day_time(17, 13, 42),
+                ..no_weather(accurate)
+            };
+            assert_eq!(found, expected);
+            assert!(found.position.is_some());
+        }
+        // Either of them alone is a value.
+        let real = weather(&message, change(zeros(), pressure, 9, 214));
+        assert_eq!(real.water_level, Some(-10.0));
+        let real = weather(
+            &message,
+            change(zeros(), level + if function == 31 { 3 } else { 0 }, 9, 137),
+        );
+        assert!(real.pressure.is_some());
+        assert_eq!(real.wind.speed, exact(0.0));
+    }
+}
+
+#[test]
 fn the_31st_is_a_day_in_the_older_layout() {
     let sample = sample(11, older_bits());
     let time = |day: i64, hour: i64, minute: i64| {

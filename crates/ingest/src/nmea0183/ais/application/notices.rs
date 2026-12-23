@@ -91,14 +91,7 @@ pub(super) fn notice(c: &mut Cursor<'_>) -> Option<Application> {
     let kind = c.byte(7)?;
     let start = c.month_day_time()?;
     let lasting = cancelled_if(kind == CANCELS_NOTICE, c.lasting(18)?);
-    let count = parts_unless_cancelled(c, lasting, SHAPE, MOST_SHAPES)?;
-    let first = c.at;
-    let mut shapes: Vec<Shape> = Vec::with_capacity(count);
-    for index in 0..count {
-        c.at = first + index * SHAPE;
-        let shape = shape(c, shapes.last())?;
-        shapes.push(shape);
-    }
+    let shapes = unless_cancelled(shapes(c), lasting)?;
     Some(Application::Notice(Notice {
         linkage,
         kind,
@@ -116,17 +109,24 @@ fn cancelled_if(cancelled: bool, lasting: Lasting) -> Lasting {
     }
 }
 
-/// As [`Cursor::parts`], but a cancellation needs no part.
-fn parts_unless_cancelled(
-    c: &Cursor<'_>,
-    lasting: Lasting,
-    size: usize,
-    most: usize,
-) -> Option<usize> {
-    if lasting == Lasting::Cancelled && c.end(0).is_some() {
-        return Some(0);
+/// The parts of a message. A cancellation needs none, and stands also when they do not fit: a missed one
+/// would leave a warning on the chart that is over.
+fn unless_cancelled<T>(parts: Option<Vec<T>>, lasting: Lasting) -> Option<Vec<T>> {
+    match lasting {
+        Lasting::Cancelled => Some(parts.unwrap_or_default()),
+        _ => parts,
     }
-    c.parts(size, most)
+}
+
+fn shapes(c: &mut Cursor<'_>) -> Option<Vec<Shape>> {
+    let first = c.at;
+    let mut shapes: Vec<Shape> = Vec::new();
+    for index in 0..c.parts(SHAPE, MOST_SHAPES)? {
+        c.at = first + index * SHAPE;
+        let shape = shape(c, shapes.last())?;
+        shapes.push(shape);
+    }
+    Some(shapes)
 }
 
 /// One shape. `before` is the shape before it, from which a line or a polygon starts.
@@ -338,10 +338,12 @@ pub(super) fn route(c: &mut Cursor<'_>) -> Option<Application> {
     let lasting = cancelled_if(kind == Some(CANCELS_ROUTE), c.lasting(18)?);
     // How many points the sender says there are, which real senders get wrong.
     c.byte(5)?;
-    let count = parts_unless_cancelled(c, lasting, 55, 16)?;
-    let points = (0..count)
-        .map(|_| c.fine_position())
-        .collect::<Option<Vec<_>>>()?;
+    let points = c.parts(55, 16).and_then(|count| {
+        (0..count)
+            .map(|_| c.fine_position())
+            .collect::<Option<Vec<_>>>()
+    });
+    let points = unless_cancelled(points, lasting)?;
     Some(Application::Route(Route {
         linkage,
         sender,

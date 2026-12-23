@@ -113,11 +113,13 @@ impl Pipeline {
     }
 
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
-    /// there: behind a multiplexer the engine would hear itself (SPEC-0069).
+    /// there, and what was taken before is dropped: behind a multiplexer the engine would hear itself
+    /// (SPEC-0069).
     pub fn set_sends_course(&mut self, connection: ConnectionId, sends: bool) {
         let index = usize::from(connection);
         if sends {
             self.sends_course.insert(index);
+            self.store.forget_courses(index);
         } else {
             self.sends_course.remove(&index);
         }
