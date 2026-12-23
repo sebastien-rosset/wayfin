@@ -66,6 +66,7 @@ every one that is not late, whatever its `priority` says (this replaces SPEC-007
 **A wrong document.** A file that is not TOML, has an unknown key, a refused value or a missing field, or
 takes a name that another has (the places of a server are `<id>-1` to `<id>-4`; the earlier id keeps it), is
 reported and not applied. The other documents are. If the connection was running, it goes on as last applied.
+A name that is taken is the exception: the connection with the later id is closed, also when it was running.
 No input makes the engine panic (fuzz target).
 
 **Reading while running.** The engine reads the directory once a second and applies a file when two readings a
@@ -76,7 +77,7 @@ files are not read. A directory that cannot be listed leaves every connection as
 **What a change does.**
 
 - `name` or `priority`: nothing is reconnected. The selected source follows the new order within 1 s, without
-  waiting for the failback time.
+  waiting for the failback time, and so does the received course.
 - `kind`, a field of a kind, `format`, `late`, `transducer` or `enabled`: that connection is stopped and
   started as it now is. No other connection is touched.
 - A connection that is stopped, changed this way or removed gives no valid data at once: another source takes

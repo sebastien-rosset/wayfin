@@ -352,7 +352,7 @@ impl Pipeline {
         self.store.cell()
     }
 
-    /// The status of each connection, in the order of the names.
+    /// The status of each connection, by its id; an id with no connection has the default.
     pub fn statuses(&self) -> &[Status] {
         &self.statuses
     }

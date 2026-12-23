@@ -606,3 +606,44 @@ fn a_disabled_connection_is_not_opened_and_nothing_to_do_is_not_finished() {
     assert!(gps.accept().is_err());
     assert!(!inputs.is_finished());
 }
+
+// Criteria 4, 7 and 8, through `apply`.
+#[test]
+fn apply_gives_the_order_of_preference_and_closes_what_is_disabled() {
+    let (first, first_address) = listener();
+    let (second, second_address) = listener();
+    let mut all = [
+        connection("a", Kind::Tcp(first_address)),
+        connection("b", Kind::Tcp(second_address)),
+    ];
+    let mut inputs = Inputs::start(&all);
+    let mut a = accept(&mut inputs, &first, Duration::from_secs(3));
+    let mut b = accept(&mut inputs, &second, Duration::from_secs(3));
+    let key = Key::own("navigation.position").expect("path");
+    let selected = |i: &Inputs| {
+        let snapshot = i.pipeline().cell().load();
+        snapshot.selected(&key).map(|s| s.as_str().to_owned())
+    };
+    a.write_all(&line(RMC)).expect("write");
+    b.write_all(&line(RMC)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "both", |i| {
+        sources(i, "navigation.position").len() == 2
+    });
+    run_until(&mut inputs, Duration::from_secs(1), "a", |i| {
+        selected(i).as_deref() == Some("nmea0183:a:GPRMC")
+    });
+    all[1].priority = 1;
+    assert!(inputs.apply(&all).is_empty());
+    run_until(&mut inputs, Duration::from_secs(1), "b", |i| {
+        selected(i).as_deref() == Some("nmea0183:b:GPRMC")
+    });
+    all[1].enabled = false;
+    assert!(inputs.apply(&all).is_empty());
+    assert_eq!(inputs.names(), ["a"]);
+    run_until(&mut inputs, Duration::from_secs(1), "a again", |i| {
+        selected(i).as_deref() == Some("nmea0183:a:GPRMC")
+    });
+    b.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    assert_eq!(b.read(&mut [0]).expect("closed"), 0);
+}

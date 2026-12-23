@@ -671,11 +671,18 @@ impl Entry {
         self.priority.iter().position(|listed| listed.matches(id))
     }
 
-    /// Its sources, the preferred one first; those that are never selected last.
+    /// The sources that can be in an order of preference, the preferred one first: those with a
+    /// place whose last report was a value.
     fn order(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.shared.sources.len()).collect();
-        order.sort_by_key(|&index| self.rank(index).unwrap_or(usize::MAX));
-        order
+        let mut order: Vec<(usize, usize)> = (0..self.shared.sources.len())
+            .filter(|&index| {
+                let source = self.shared.sources.get(index);
+                source.is_some_and(|source| source.health == SourceHealth::Good)
+            })
+            .filter_map(|index| Some((self.rank(index)?, index)))
+            .collect();
+        order.sort_unstable();
+        order.into_iter().map(|(_, index)| index).collect()
     }
 
     /// Whether a source can be selected at `now`; `device` is the only one allowed, if any.
@@ -855,7 +862,13 @@ impl Store {
             for (track, source) in entry.tracks.iter_mut().zip(&entry.shared.sources) {
                 track.device = self.config.device(&source.id);
             }
-            entry.reordered |= entry.order() != before;
+            // Only a change between sources that have a place in both orders: one that comes or goes
+            // moves nobody past anybody.
+            let after = entry.order();
+            entry.reordered |= before
+                .iter()
+                .filter(|index| after.contains(index))
+                .ne(after.iter().filter(|index| before.contains(index)));
         }
         // Where the leaders are now, so that the next tick does not take them for moved.
         for leader in &mut self.leaders {

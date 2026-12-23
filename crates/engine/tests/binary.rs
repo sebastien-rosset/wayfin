@@ -143,13 +143,17 @@ fn a_value_that_went_stale_is_marked_stale() {
 #[test]
 fn an_old_connection_argument_is_named_and_the_binary_fails_without_output() {
     let log = temp_log("bad", &timed(1_700_000_000, RMC));
-    let mut arguments = replaying("bad", &log);
-    let old = format!("trip=log:{}", log.display());
-    arguments.push(old.clone());
-    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
-    assert!(!status.success());
-    assert!(errors.contains(&old), "{errors}");
-    assert!(!output.contains("navigation."), "{output}");
+    let arguments = replaying("bad", &log);
+    let connection = format!("trip=log:{}", log.display());
+    let transducer = "xdr:trip:A:R=steering.rudderAngle".to_owned();
+    for old in [connection, transducer] {
+        let mut arguments = arguments.clone();
+        arguments.push(old.clone());
+        let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+        assert!(!status.success());
+        assert!(errors.contains(&old), "{errors}");
+        assert!(!output.contains("navigation."), "{output}");
+    }
     let _ = std::fs::remove_file(log);
 }
 
@@ -171,6 +175,32 @@ fn a_wrong_document_is_said_and_the_others_are_opened() {
         "{errors}"
     );
     assert!(last(&output, "navigation.position").contains("nmea0183:trip:GPRMC"));
+    let _ = std::fs::remove_file(log);
+}
+
+// Criterion 5.
+#[test]
+fn a_log_added_while_running_is_read_and_printed() {
+    let log = temp_log("later", &timed(1_700_000_000, RMC));
+    let directory = data("later", &[]);
+    let file = directory.join("connections/trip.toml");
+    let document = format!("schema = 1\n{}\n", log_document(&log));
+    let added = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::write(file, document).expect("document");
+    });
+    let arguments = ["--data-dir".to_owned(), directory.display().to_string()];
+    let started = Instant::now();
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    added.join().expect("written");
+    assert!(status.success(), "{errors}");
+    assert!(last(&output, "navigation.position").contains("nmea0183:trip:GPRMC"));
+    // Seen at the second reading after it was written, and printed within the second after.
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        started.elapsed()
+    );
     let _ = std::fs::remove_file(log);
 }
 
@@ -317,7 +347,7 @@ fn a_connection_that_is_down_is_said_on_the_error_output() {
 #[test]
 fn the_method_of_a_fix_is_printed_as_its_word_with_source_and_age_and_no_unit() {
     let log = temp_log("method", &timed(1_700_000_000, GGA));
-    let (status, output, errors) = run(&replaying("bad", &log), Duration::from_secs(10));
+    let (status, output, errors) = run(&replaying("method", &log), Duration::from_secs(10));
     assert!(status.success(), "{errors}");
     let line = last(&output, "navigation.gnss.methodQuality");
     // The whole line but the age: nothing stands between the word and the source.

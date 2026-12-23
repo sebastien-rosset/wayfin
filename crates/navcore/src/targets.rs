@@ -934,7 +934,9 @@ impl Targets {
             own.rank = rank(&own.source);
         }
         for target in self.held.values_mut() {
+            // One that was withdrawn stays without a place until it is moved again.
             if let Some(new) = target.motion.as_ref().map(|motion| rank(&motion.source))
+                && target.motion_rank != usize::MAX
                 && new != target.motion_rank
             {
                 Arc::make_mut(target).motion_rank = new;
