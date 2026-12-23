@@ -32,3 +32,12 @@ jobs:
         with:
           name: mutants
           path: mutants.out
+
+  recordings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      # Pull requests read only the start of each NMEA 2000 recording; this reads every line.
+      - name: Every line of the NMEA 2000 recordings
+        run: cargo test --release -p ingest --test n2k_recordings -- --ignored
