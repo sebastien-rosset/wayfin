@@ -6,9 +6,10 @@ use navcore::received_course::Statement;
 use navcore::store::{Monotonic, SourceId};
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
+use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{Mapper, ROWS};
-use crate::mapping::{Entry, Origin, course, entries, source};
+use crate::mapping::{Entry, Origin, course, source};
 use crate::n2k::fast::Limits;
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
@@ -33,7 +34,7 @@ pub enum Rejection {
 /// The entries of one line that arrived on `origin`, never empty when `Ok`. It keeps nothing, so a
 /// message of several sentences is not read: see [`Sentences`].
 pub fn receive(line: &[u8], origin: &Origin) -> Result<Vec<Entry>, Rejection> {
-    values(&sentence(line)?, origin)
+    values(&sentence(line)?, origin, &[])
 }
 
 /// The sentence of one line, if it is of a type that is decoded.
@@ -47,8 +48,12 @@ fn sentence(line: &[u8]) -> Result<Sentence, Rejection> {
     }
 }
 
-fn values(sentence: &Sentence, origin: &Origin) -> Result<Vec<Entry>, Rejection> {
-    let entries = entries(sentence, origin);
+fn values(
+    sentence: &Sentence,
+    origin: &Origin,
+    assigned: &[Assignment],
+) -> Result<Vec<Entry>, Rejection> {
+    let entries = assigned::entries(sentence, origin, assigned);
     if entries.is_empty() {
         return Err(Rejection::NoValues);
     }
@@ -77,12 +82,19 @@ pub struct Sentences {
     origin: Origin,
     ais: AisAssembler,
     measuring: Measuring,
+    assigned: Vec<Assignment>,
 }
 
 impl Sentences {
     /// The receiver of one connection.
     pub fn new(origin: Origin) -> Self {
+        Self::with_assigned(origin, Vec::new())
+    }
+
+    /// The receiver of one connection whose user said what some transducers measure (SPEC-0075).
+    pub fn with_assigned(origin: Origin, assigned: Vec<Assignment>) -> Self {
         Self {
+            assigned,
             measuring: Measuring::new(),
             origin,
             ais: AisAssembler::new(assemble::Limits::default()),
@@ -97,7 +109,7 @@ impl Sentences {
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
-                    None => values(&other, &self.origin)
+                    None => values(&other, &self.origin, &self.assigned)
                         .map(|entries| Received::Values(self.measuring.apply(at, &other, entries))),
                 };
             }

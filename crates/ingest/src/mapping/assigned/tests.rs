@@ -153,6 +153,17 @@ fn an_assigned_group_is_only_what_the_user_says() {
     );
 }
 
+// Criterion 5: the user says which transducer a path is.
+#[test]
+fn no_other_group_fills_an_assigned_path() {
+    let assigned = [assign('C', "T", "environment.outside.temperature")];
+    assert_eq!(
+        values("IIXDR,C,4,C,AirTemp,C,8,C,T", &assigned),
+        [one("environment.outside.temperature", 281.15)]
+    );
+    assert_eq!(values("IIXDR,C,4,C,AirTemp", &assigned), []);
+}
+
 #[test]
 fn a_connection_without_assignments_is_as_before() {
     let body = sentence("IIXDR,C,4.5,C,TEMP2,C,20,C,AirTemp");

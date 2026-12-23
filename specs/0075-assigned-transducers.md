@@ -45,6 +45,7 @@ The type says what kind of quantity it is, and the path must be one for that qua
 - An assigned group is **only** what the user says: it fills no row of the table, also when its name is a known one.
 - The value is that of the first group of the sentence with this type and name whose unit and value are good
   (SPEC-0033). A group of another quantity, or one with no good value, gives nothing: the earlier value ages.
+- On a connection where a path is assigned, no other group of an XDR fills it.
 - The source is that of the sentence, `nmea0183:<connection>:<talker>XDR`. On a path that sentences fill too, they
   come first (SPEC-0031, ranks), and an assigned source after them.
 - A connection has at most 64 assignments. A path, and a type with a name, are assigned once on a connection.
