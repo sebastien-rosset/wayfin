@@ -387,20 +387,32 @@ fn fast_packet(id: u32, data: &[u8]) -> String {
         .collect()
 }
 
-// SPEC-0076, criterion 5.
+// SPEC-0076, criterion 7.
 #[test]
 fn the_target_with_the_set_mmsi_is_printed_as_the_own_vessel() {
     let text = timed_ais(1_700_000_000, &position_report(211_000_001, 53.5, 9.9));
     let log = temp_log("ownmmsi", &text);
-    let arguments = [
-        "--own-mmsi=211000001".to_owned(),
-        format!("trip=log:{}", log.display()),
-    ];
-    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
-    assert!(status.success(), "{errors}");
-    let line = last(&output, "target 211000001");
-    assert!(line.contains("(own vessel)"), "{line}");
+    let trip = format!("trip=log:{}", log.display());
+    let data = log.with_extension("data");
+    std::fs::create_dir_all(&data).expect("directory");
+    std::fs::write(
+        data.join("vessel.toml"),
+        "schema = 1\nmmsi = \"211000001\"\n",
+    )
+    .expect("file");
+    for setting in [
+        vec!["--set".to_owned(), "vessel.mmsi=211000001".to_owned()],
+        vec!["--data-dir".to_owned(), data.display().to_string()],
+    ] {
+        let mut arguments = setting;
+        arguments.push(trip.clone());
+        let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+        assert!(status.success(), "{errors}");
+        let line = last(&output, "target 211000001");
+        assert!(line.contains("(own vessel)"), "{line}");
+    }
     let _ = std::fs::remove_file(log);
+    let _ = std::fs::remove_dir_all(data);
 }
 
 // SPEC-0069, criterion 14.

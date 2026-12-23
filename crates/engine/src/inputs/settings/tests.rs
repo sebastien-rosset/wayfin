@@ -113,38 +113,7 @@ fn a_name_is_1_to_32_letters_digits_hyphens_or_underscores() {
     }
 }
 
-/// SPEC-0076, criterion 4.
-#[test]
-fn the_own_mmsi_is_read_from_among_the_arguments() {
-    let (mmsi, rest) = own_mmsi(&strings(&["a=udp:0.0.0.0:1", "--own-mmsi=211000001"])).unwrap();
-    assert_eq!(mmsi, Some(211_000_001));
-    assert_eq!(rest, strings(&["a=udp:0.0.0.0:1"]));
-    let (mmsi, rest) = own_mmsi(&strings(&["a=udp:0.0.0.0:1"])).unwrap();
-    assert_eq!((mmsi, rest.len()), (None, 1));
-    // An auxiliary craft and a number with leading zeros are numbers too.
-    for (text, number) in [("982110001", 982_110_001), ("002110001", 2_110_001)] {
-        let argument = format!("--own-mmsi={text}");
-        assert_eq!(own_mmsi(&[argument]).unwrap().0, Some(number));
-    }
-    for bad in [
-        "",
-        "21100000",
-        "2110000010",
-        "21100000a",
-        "+21100001",
-        "000000000",
-        "970000001",
-        "972000001",
-        "974000001",
-    ] {
-        let argument = format!("--own-mmsi={bad}");
-        assert!(own_mmsi(&[argument]).is_err(), "{bad}");
-    }
-    let twice = strings(&["--own-mmsi=211000001", "--own-mmsi=211000001"]);
-    assert!(own_mmsi(&twice).is_err());
-}
-
-// Refused alone and after a good argument, with a message that names the argument.
+/// Refused alone and after a good argument, with a message that names the argument.
 fn assert_refused(argument: &str) {
     for arguments in [vec![argument], vec!["good=log:/g", argument]] {
         let error = parse(&strings(&arguments)).expect_err(argument);
