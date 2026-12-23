@@ -1,9 +1,9 @@
-//! SPEC-0016 criterion 18 and SPEC-0018 criterion 5: the GSV, RTE and TXT assemblers keep their bounds under any sequence of
-//! sentences. Run with `cargo +nightly fuzz run nmea0183_message` from `crates/ingest` (see
+//! SPEC-0016 criterion 18, SPEC-0018 criterion 5 and SPEC-0078 criterion 12: the GSV, RTE, TXT and DSC assemblers keep
+//! their bounds under any sequence of sentences. Run with `cargo +nightly fuzz run nmea0183_message` from `crates/ingest` (see
 //! ADR-0023).
 //!
 //! The input is read as lines. Each gets a correct checksum, so the decoder sees the text and not a
-//! checksum error; a GSV, RTE, R00 or TXT that decodes goes to the assemblers. The time between lines is
+//! checksum error; a GSV, RTE, R00, TXT, DSC or DSE that decodes goes to the assemblers. The time between lines is
 //! taken from the line itself, and goes back when the line starts with a minus sign.
 
 #![no_main]
@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use ingest::nmea0183::assemble::Limits;
 use ingest::nmea0183::checksum;
+use ingest::nmea0183::dsc::DscAssembler;
 use ingest::nmea0183::message::{Assembled, GsvAssembler, RouteAssembler, TextAssembler};
 use ingest::nmea0183::parse::{Sentence, parse};
 use libfuzzer_sys::fuzz_target;
@@ -33,6 +34,7 @@ fuzz_target!(|data: &[u8]| {
     let mut gsv = GsvAssembler::new(limits);
     let mut route = RouteAssembler::new(limits);
     let mut texts = TextAssembler::new(limits);
+    let mut calls = DscAssembler::new(limits);
     let mut now: u64 = 1_000;
     for line in text.lines().take(200) {
         let delta = (line.len() as u64) * 37;
@@ -58,8 +60,15 @@ fuzz_target!(|data: &[u8]| {
                     assert!(all.text.map_or(0, |t| t.len()) <= MOST_TEXT);
                 }
             }
+            Ok(Sentence::Dsc(sentence)) => {
+                let _ = calls.push_call(at, sentence);
+            }
+            Ok(Sentence::Dse(sentence)) => {
+                let _ = calls.push_expansion(at, sentence);
+            }
             _ => {}
         }
         assert!(gsv.pending() <= 4 && route.pending() <= 4 && texts.pending() <= 4);
+        assert!(calls.pending() <= 4);
     }
 });
