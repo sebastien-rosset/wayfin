@@ -387,6 +387,22 @@ fn fast_packet(id: u32, data: &[u8]) -> String {
         .collect()
 }
 
+// SPEC-0076, criterion 5.
+#[test]
+fn the_target_with_the_set_mmsi_is_printed_as_the_own_vessel() {
+    let text = timed_ais(1_700_000_000, &position_report(211_000_001, 53.5, 9.9));
+    let log = temp_log("ownmmsi", &text);
+    let arguments = [
+        "--own-mmsi=211000001".to_owned(),
+        format!("trip=log:{}", log.display()),
+    ];
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "target 211000001");
+    assert!(line.contains("(own vessel)"), "{line}");
+    let _ = std::fs::remove_file(log);
+}
+
 // SPEC-0069, criterion 14.
 #[test]
 fn a_received_course_is_printed_with_its_sender() {

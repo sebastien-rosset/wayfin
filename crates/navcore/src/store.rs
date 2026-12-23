@@ -785,6 +785,9 @@ impl Store {
         self.count_ignored(taken);
     }
 
+    /// The own MMSI as the skipper set it (SPEC-0076); `None` to learn it from the transponder.
+    pub fn set_own_mmsi(&mut self, _mmsi: Option<u32>) {}
+
     /// Takes the MMSI that the own transponder sends: the target with it is marked as the own vessel
     /// (SPEC-0066). An MMSI of 0 or of a distress beacon is never taken.
     pub fn apply_own_mmsi(&mut self, at: Monotonic, source: &SourceId, mmsi: u32) {
