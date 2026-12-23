@@ -620,10 +620,6 @@ fn text_message_assembles() {
     assert_eq!(a.pending(), 1);
     assert_eq!(a.expire(ms(1501)), 1);
     assert_eq!(a.counters().expired, 1);
-    assert_eq!(
-        a.push(ms(2000), txt("GNTXT,10,01,01,a")),
-        Assembled::Rejected(Reject::InvalidFragment)
-    );
     // Messages of two talkers do not mix.
     let mut a = TextAssembler::new(Limits::default());
     assert_eq!(a.push(ms(0), txt("GNTXT,02,01,01,x")), Assembled::Pending);
@@ -707,4 +703,16 @@ proptest! {
             prop_assert!(g.pending() <= 3 && r.pending() <= 3);
         }
     }
+}
+
+// SPEC-0018: a TXT message may be split into as many sentences as its total field can name.
+#[test]
+fn txt_message_of_ninety_nine_sentences() {
+    let mut a = TextAssembler::new(Limits::default());
+    for number in 1..99 {
+        let part = txt(&format!("GNTXT,99,{number:02},01,x"));
+        assert_eq!(a.push(ms(number), part), Assembled::Pending, "{number}");
+    }
+    let whole = complete(a.push(ms(99), txt("GNTXT,99,99,01,y")));
+    assert_eq!(whole.text.expect("text"), format!("{}y", "x".repeat(98)));
 }

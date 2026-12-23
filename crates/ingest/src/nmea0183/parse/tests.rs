@@ -168,7 +168,10 @@ const XTE_FIELDS: [&str; 6] = ["A", "A", "0.15", "L", "N", "A"];
 const WCV_FIELDS: [&str; 4] = ["4.2", "N", "MARK2", "A"];
 const ZTG_FIELDS: [&str; 3] = ["123519", "014530", "MARK2"];
 const AAM_FIELDS: [&str; 5] = ["V", "V", "0.05", "N", "MARK1"];
-// SPEC-0015 (group 7: BWW, WNC, VDR).
+// SPEC-0015 (group 7: BWW, WNC, VDR, WDC, WDR, WFM).
+const WDC: &str = "GPWDC,1.2,N,MARK2";
+const WDR: &str = "GPWDR,1.2,N,MARK2";
+const WFM: &str = "GPWFM,A";
 const BWW: &str = "IIBWW,085.0,T,092.5,M,MARK2,MARK1";
 const WNC: &str = "GPWNC,6.8,N,12.6,K,MARK2,MARK1";
 const VDR: &str = "IIVDR,270.0,T,265.0,M,1.2,N";
@@ -1304,6 +1307,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Bww(x) => x.talker = talker,
         Sentence::Wnc(x) => x.talker = talker,
         Sentence::Vdr(x) => x.talker = talker,
+        Sentence::Wdc(x) => x.talker = talker,
+        Sentence::Wdr(x) => x.talker = talker,
+        Sentence::Wfm(x) => x.talker = talker,
         Sentence::Gsv(x) => x.talker = talker,
         Sentence::Rte(x) => x.talker = talker,
         Sentence::R00(x) => x.talker = talker,
@@ -1327,7 +1333,7 @@ fn talker_independent() {
     let samples = [
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR,
         TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM, VDO,
     ];
     for sample in samples {
@@ -1388,7 +1394,7 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GPGSA", GSA_FIELDS.to_vec(), 17, 18),
         ("GPGST", GST_FIELDS.to_vec(), 8, 8),
         ("IIOSD", OSD_FIELDS.to_vec(), 9, 9),
-        ("ECAPB", APB_FIELDS.to_vec(), 14, 14),
+        ("ECAPB", APB_FIELDS.to_vec(), 14, 15),
         ("ECBOD", BOD_FIELDS.to_vec(), 5, 6),
         ("GPBWC", BWC_FIELDS.to_vec(), 12, 13),
         ("GPBWR", BWC_FIELDS.to_vec(), 12, 13),
@@ -1404,6 +1410,9 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("IIBWW", BWW_FIELDS.to_vec(), 6, 6),
         ("GPWNC", WNC_FIELDS.to_vec(), 6, 6),
         ("IIVDR", VDR_FIELDS.to_vec(), 6, 6),
+        ("GPWDC", vec!["1.2", "N", "MARK2"], 3, 3),
+        ("GPWDR", vec!["1.2", "N", "MARK2"], 3, 3),
+        ("GPWFM", vec!["A"], 1, 1),
         // GSV: blocks of four after three, so some counts in between are rejected by
         // `gsv_field_counts`; RTE and R00 are lists that the framing bounds.
         ("GPGSV", GSV_FIELDS.to_vec(), 3, 52),
@@ -1545,7 +1554,7 @@ fn assert_all_examples_decode() {
     for sample in [
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, OSD, APB, BOD, BWC, BWR, RMB, WPL,
-        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
+        XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR,
         ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
     ] {
         assert!(
@@ -1632,7 +1641,7 @@ proptest! {
             "HCHDM", "GPTHS", "WIMWV", "IIMWD", "IIVWR", "IIMTW", "IIVHW", "HEROT", "ERRSA", "ERRPM",
             "VWVLW", "SDDBK", "SDDBS", "GPGSA", "GPGST", "IIOSD", "ECAPB", "ECBOD", "GPBWC", "GPBWR", "GPRMB", "ECWPL", "GPXTE", "GPWCV",
             "GPZTG", "GPAAM", "GPGSV", "PGRMZ", "AIVDM", "AIVDO",
-            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR", "CDDSC", "CDDSE",
+            "WIMDA", "WIMTA", "IIVWT", "IIBWW", "GPWNC", "IIVDR", "GPWDC", "GPWDR", "GPWFM", "GPRTE", "GPR00", "HCXDR", "GNTXT", "GPALR", "GPACK", "PGRME", "PASHR", "CDDSC", "CDDSE",
         ]),
         fields in prop::collection::vec(field_text(), 0..=14),
         free_text in printable_text(76),
@@ -1755,6 +1764,20 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("APB", Absent("mode"), APB),
+    ex(
+        "MDA",
+        Absent("absolute_humidity"),
+        "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M",
+    ),
+    ex("WDC", Valid, WDC),
+    ex("WDC", Absent("distance"), "GPWDC,,N,MARK2"),
+    ex("WDC", Absent("waypoint"), "GPWDC,1.2,N,"),
+    ex("WDR", Valid, WDR),
+    ex("WDR", Absent("distance"), "GPWDR,,N,MARK2"),
+    ex("WDR", Absent("waypoint"), "GPWDR,1.2,N,"),
+    ex("WFM", Valid, WFM),
+    ex("WFM", Absent("following_route"), "GPWFM,"),
     ex("BWW", Valid, BWW),
     ex(
         "BWW",
@@ -2854,6 +2877,13 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Vdr(v), "set_true") => v.set_true.is_none(),
         (Sentence::Vdr(v), "set_magnetic") => v.set_magnetic.is_none(),
         (Sentence::Vdr(v), "drift") => v.drift.is_none(),
+        (Sentence::Apb(a), "mode") => valid(&a.status).mode.is_none(),
+        (Sentence::Mda(m), "absolute_humidity") => m.absolute_humidity.is_none(),
+        (Sentence::Wdc(w), "distance") => w.distance.is_none(),
+        (Sentence::Wdc(w), "waypoint") => w.waypoint.is_none(),
+        (Sentence::Wdr(w), "distance") => w.distance.is_none(),
+        (Sentence::Wdr(w), "waypoint") => w.waypoint.is_none(),
+        (Sentence::Wfm(w), "following_route") => w.following_route.is_none(),
         (Sentence::Gsv(g), "satellites_in_view") => g.satellites_in_view.is_none(),
         (Sentence::Gsv(g), "satellite_id") => g.satellites.first().is_some_and(|s| s.id.is_none()),
         (Sentence::Gsv(g), "elevation") => {
@@ -3574,7 +3604,13 @@ fn gns_mode_length_and_characters() {
         8,
         "eight letters are accepted"
     );
-    for mode in ["AAAAAAAAA", "a", "A1", "A ", "A-", "AAAAAAAAAAAAAAAA"] {
+    // A receiver with more constellations sends more letters; the position is not thrown away.
+    for length in [9, 16] {
+        let mode = "A".repeat(length);
+        let long = gns(&body("GNGNS", &GNS_FIELDS, &[(5, &mode)]));
+        assert_eq!(gns_data(&long).modes.len(), length);
+    }
+    for mode in ["a", "A1", "A ", "A-", "AAAAAAAAa"] {
         assert_eq!(
             parse_body(&body("GNGNS", &GNS_FIELDS, &[(5, mode)])),
             Err(ParseError::InvalidIndicator(Field::Mode)),
@@ -6903,9 +6939,7 @@ fn mda_humidity() {
         mda_with(&[(8, "abc")]),
         Err(ParseError::InvalidNumber(Field::Humidity))
     );
-    // The absolute humidity is checked and not returned: a number or empty, and nothing changes.
-    let without = mda_with(&[(9, "")]).expect("empty");
-    assert_eq!(mda_with(&[(9, "50")]).expect("number"), without);
+    // The absolute humidity is a number or empty (its value: `mda_absolute_humidity`).
     assert_eq!(
         mda_with(&[(9, "abc")]),
         Err(ParseError::InvalidNumber(Field::Humidity))
@@ -7267,18 +7301,57 @@ fn vdr_example_and_units() {
     );
 }
 
-// Criterion 4: the obsolete sentences without a sourced layout stay unsupported.
+// Criterion 4: WDC and WDR give the distance from here to a waypoint.
 #[test]
-fn obsolete_distance_and_route_mode_sentences_stay_unsupported() {
-    // A decoder that rejects everything must not pass: the sentences next to them decode.
-    assert!(parse_body(BWW).is_ok());
-    for kind in ["WDC", "WDR", "WFM"] {
-        let parsed = parse_body(&format!("GP{kind},6.8,N,12.6,K,MARK2,MARK1"));
-        match parsed {
-            Ok(Sentence::Unsupported(u)) => assert_eq!(u.sentence_type, kind),
-            other => panic!("{kind}: expected Unsupported, got {other:?}"),
+fn wdc_and_wdr_distance_to_waypoint() {
+    for (kind, address) in [("WDC", "GPWDC"), ("WDR", "GPWDR")] {
+        let (distance, waypoint) = wdx(&format!("{address},1.2,N,MARK2"));
+        assert_close(distance.expect("distance"), 1.2 * 1852.0, 1e-6, kind);
+        assert_eq!(waypoint.expect("waypoint").as_str(), "MARK2", "{kind}");
+        let (distance, waypoint) = wdx(&format!("{address},,N,"));
+        assert!(distance.is_none() && waypoint.is_none(), "{kind}");
+        for (bad, error) in [
+            ("1.2,K,MARK2", ParseError::InvalidIndicator(Field::Distance)),
+            ("-1,N,MARK2", ParseError::OutOfRange(Field::Distance)),
+            ("x,N,MARK2", ParseError::InvalidNumber(Field::Distance)),
+        ] {
+            assert_eq!(parse_body(&format!("{address},{bad}")), Err(error), "{bad}");
+        }
+        for bad in ["1.2,N", "1.2,N,MARK2,MARK1"] {
+            assert!(matches!(
+                parse_body(&format!("{address},{bad}")),
+                Err(ParseError::FieldCount { .. })
+            ));
         }
     }
+}
+
+fn wdx(body: &str) -> (Option<f64>, Option<WaypointId>) {
+    match parse_body(body) {
+        Ok(Sentence::Wdc(w)) => (w.distance, w.waypoint),
+        Ok(Sentence::Wdr(w)) => (w.distance, w.waypoint),
+        other => panic!("expected a WDC or WDR from {body}, got {other:?}"),
+    }
+}
+
+// Criterion 4: WFM says whether the sender follows its route by itself.
+#[test]
+fn wfm_route_following() {
+    let following = |body: &str| match parse_body(body) {
+        Ok(Sentence::Wfm(w)) => w.following_route,
+        other => panic!("expected a WFM from {body}, got {other:?}"),
+    };
+    assert_eq!(following("GPWFM,A"), Some(true));
+    assert_eq!(following("GPWFM,V"), Some(false));
+    assert_eq!(following("GPWFM,"), None);
+    assert_eq!(
+        parse_body("GPWFM,X"),
+        Err(ParseError::InvalidIndicator(Field::RouteFollowing))
+    );
+    assert!(matches!(
+        parse_body("GPWFM,A,A"),
+        Err(ParseError::FieldCount { .. })
+    ));
 }
 
 // --- SPEC-0016 (group 8: GSV, RTE, R00) -------------------------------------------------------
@@ -8750,4 +8823,46 @@ fn rsa_says_which_rudder_is_invalid() {
             "{body}"
         );
     }
+}
+
+// SPEC-0013: APB's fifteenth field is the mode indicator of NMEA 2.3.
+#[test]
+fn apb_mode_indicator() {
+    let without = apb(APB);
+    assert_eq!(valid(&without.status).mode, None);
+    for (letter, mode) in [
+        ("A", PositionMode::Autonomous),
+        ("D", PositionMode::Differential),
+    ] {
+        let with = apb(&format!("{APB},{letter}"));
+        assert_eq!(valid(&with.status).mode, Some(mode), "{letter}");
+    }
+    assert_eq!(valid(&apb(&format!("{APB},")).status).mode, None);
+    for letter in ["N", "E", "M", "S", "X"] {
+        assert_eq!(
+            apb(&format!("{APB},{letter}")).status,
+            Validity::Void,
+            "{letter}"
+        );
+    }
+    assert!(matches!(
+        parse_body(&format!("{APB},A,A")),
+        Err(ParseError::FieldCount { .. })
+    ));
+}
+
+// SPEC-0012: the absolute humidity, a percentage as sent, is a ratio here.
+#[test]
+fn mda_absolute_humidity() {
+    let ratio = |value: &str| mda_ok(&[(9, value)]).absolute_humidity;
+    assert_close(ratio("8.5").expect("humidity"), 0.085, 1e-12, "8.5 %");
+    assert_eq!(ratio(""), None);
+    assert_eq!(
+        mda_with(&[(9, "-1")]),
+        Err(ParseError::OutOfRange(Field::Humidity))
+    );
+    assert_eq!(
+        mda_with(&[(9, "100.1")]),
+        Err(ParseError::OutOfRange(Field::Humidity))
+    );
 }
