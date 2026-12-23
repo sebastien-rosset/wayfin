@@ -2706,13 +2706,11 @@ fn decode_rmc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
     // Valid only with status `A` and a mode that is empty (or missing, before NMEA 2.3) or says
     // the data is good (SPEC-0008). Otherwise void, and nothing but time and date is read.
     // Some receivers leave the direction of a zero variation out altogether, so that the mode
-    // letter stands where the direction belongs (SPEC-0005).
+    // letter stands where the direction belongs (SPEC-0005). `E` there is read as east: it is how
+    // every RMC from before NMEA 2.3 with no variation ends.
     let direction_left_out = f.len() == 11
         && at(f, 9).parse::<f64>().is_ok_and(|value| value == 0.0)
-        && matches!(
-            at(f, 10),
-            "A" | "D" | "F" | "P" | "R" | "E" | "M" | "S" | "N"
-        );
+        && matches!(at(f, 10), "A" | "D" | "F" | "P" | "R" | "M" | "S" | "N");
     let mode = optional_mode(at(f, if direction_left_out { 10 } else { 11 }));
     let status = if at(f, 1) == "A" && mode.is_some() {
         Validity::Valid(RmcData {

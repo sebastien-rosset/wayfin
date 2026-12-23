@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ingest::nmea0183::ais;
 use ingest::nmea0183::message::{AisAssembler, Assembled};
-use ingest::nmea0183::parse::{Sentence, parse};
+use ingest::nmea0183::parse::{Sentence, Validity, parse};
 use ingest::nmea0183::{tag, validate};
 
 /// What is rejected on purpose: the sentence type, the error, how many, and why.
@@ -58,6 +58,8 @@ struct Tally {
     decoded: u64,
     not_decoded_types: u64,
     ais_messages: u64,
+    /// RMC sentences read as carrying no data, so that a change which voids live ones shows.
+    void_rmc: u64,
     rejected: BTreeMap<(String, String), (u64, String)>,
 }
 
@@ -121,6 +123,10 @@ fn run() -> Tally {
                         }
                     }
                 }
+                Ok(Sentence::Rmc(rmc)) => {
+                    tally.decoded += 1;
+                    tally.void_rmc += u64::from(matches!(rmc.status, Validity::Void));
+                }
                 Ok(_) => tally.decoded += 1,
                 Err(error) => tally.reject(kind, format!("{error:?}"), sentence),
             }
@@ -143,8 +149,13 @@ fn recorded_sentences_decode_or_are_rejected_for_a_known_reason() {
         .collect();
     assert_eq!(found, expected, "first of each: {:#?}", tally.rejected);
     assert_eq!(
-        (tally.decoded, tally.not_decoded_types, tally.ais_messages),
-        (36_178, 3_181, 1_914),
+        (
+            tally.decoded,
+            tally.not_decoded_types,
+            tally.ais_messages,
+            tally.void_rmc
+        ),
+        (36_178, 3_181, 1_914, 406),
         "a change here says a sentence is now read differently: check it, then update the counts"
     );
 }
