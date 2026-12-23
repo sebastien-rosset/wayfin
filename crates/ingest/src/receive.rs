@@ -6,6 +6,7 @@ use navcore::received_course::Statement;
 use navcore::store::{Monotonic, SourceId};
 
 use crate::mapping::ais::{Said, said};
+use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{Mapper, ROWS};
 use crate::mapping::{Entry, Origin, course, entries, source};
 use crate::n2k::fast::Limits;
@@ -73,12 +74,14 @@ pub enum Received {
 pub struct Sentences {
     origin: Origin,
     ais: AisAssembler,
+    measuring: Measuring,
 }
 
 impl Sentences {
     /// The receiver of one connection.
     pub fn new(origin: Origin) -> Self {
         Self {
+            measuring: Measuring::new(),
             origin,
             ais: AisAssembler::new(assemble::Limits::default()),
         }
@@ -92,7 +95,8 @@ impl Sentences {
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
-                    None => values(&other, &self.origin).map(Received::Values),
+                    None => values(&other, &self.origin)
+                        .map(|entries| Received::Values(self.measuring.apply(at, &other, entries))),
                 };
             }
         };
