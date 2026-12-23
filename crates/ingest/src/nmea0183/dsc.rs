@@ -6,6 +6,9 @@
 
 use geodesy::Position;
 
+mod pairing;
+pub use pairing::{CallEvent, DscAssembler};
+
 use super::parse::Talker;
 
 /// The kind of call, from the format specifier (ITU symbol without its leading 1).
@@ -171,6 +174,106 @@ pub struct EnhancedPosition {
     pub latitude_minutes: f64,
     /// Longitude minutes beyond the DSC's whole minute, 0 to 0.9999.
     pub longitude_minutes: f64,
+}
+
+/// A telecommand: what a call asks for, or the subsequent communication of a distress call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Telecommand {
+    /// 00: VHF FM telephony.
+    FmTelephony,
+    /// 01: VHF FM duplex telephony.
+    FmDuplexTelephony,
+    /// 03.
+    Polling,
+    /// 04.
+    UnableToComply,
+    /// 05.
+    EndOfCall,
+    /// 06.
+    Data,
+    /// 09: single sideband telephony.
+    SsbTelephony,
+    /// 10.
+    DistressAcknowledgement,
+    /// 12.
+    DistressRelay,
+    /// 13: teleprinter with forward error correction.
+    FecTeleprinter,
+    /// 15: teleprinter with repeat on request.
+    ArqTeleprinter,
+    /// 18.
+    Test,
+    /// 21: ship position or location registration.
+    ShipPosition,
+    /// 26.
+    NoInformation,
+    /// Any other code.
+    Other(u8),
+}
+
+/// The second telecommand: mostly why a call cannot be met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecondTelecommand {
+    /// 00.
+    NoReason,
+    /// 01: congestion at the switching centre.
+    Congestion,
+    /// 02.
+    Busy,
+    /// 03.
+    Queued,
+    /// 04.
+    StationBarred,
+    /// 05.
+    NoOperator,
+    /// 06.
+    OperatorUnavailable,
+    /// 07.
+    EquipmentDisabled,
+    /// 08: cannot use the proposed channel.
+    ChannelUnusable,
+    /// 09: cannot use the proposed mode.
+    ModeUnusable,
+    /// 10: ships and aircraft of states not party to an armed conflict.
+    NotPartyToConflict,
+    /// 11: medical transport.
+    MedicalTransport,
+    /// 12: pay phone or public call office.
+    PayPhone,
+    /// 13.
+    FaxOrData,
+    /// 26.
+    NoInformation,
+    /// Any other code.
+    Other(u8),
+}
+
+/// What a DSE data set holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExpansionData {
+    /// 00.
+    EnhancedPosition,
+    /// 01: source and datum of the position.
+    PositionSource,
+    /// 02: speed over ground.
+    Speed,
+    /// 03: course over ground.
+    Course,
+    /// 04: additional station identification.
+    StationIdentification,
+    /// 05: enhanced geographic area.
+    GeographicArea,
+    /// 06.
+    PersonsOnBoard,
+    /// Any other code.
+    Other(u8),
+}
+
+impl DataSet {
+    /// What the set holds.
+    pub fn kind(&self) -> Option<ExpansionData> {
+        None
+    }
 }
 
 impl Format {
@@ -357,6 +460,21 @@ impl Dsc {
     /// Whether fields 5 and 6 are a position and a time: a distress alert, or a first telecommand 21.
     pub fn carries_position(&self) -> bool {
         self.is_distress() || self.first_telecommand() == Some(SHIP_POSITION)
+    }
+
+    /// The first telecommand by name.
+    pub fn telecommand(&self) -> Option<Telecommand> {
+        None
+    }
+
+    /// Field 4 of a distress alert, acknowledgement or relay.
+    pub fn subsequent_communication(&self) -> Option<Telecommand> {
+        None
+    }
+
+    /// Field 4 of any other call.
+    pub fn second_telecommand(&self) -> Option<SecondTelecommand> {
+        None
     }
 
     /// The position, to the minute, for a call that carries one.
