@@ -249,8 +249,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
     `SystemClock` and the benchmark carry an `allow`. Anyone can add another `allow`; review catches it.
     The store module also denies indexing (`clippy::indexing_slicing`), so criterion 17's "no panic"
     does not depend on the length of two vectors staying equal.
-14. **Growth is unbounded.** Keys, sources and undrained events are never dropped. Deferred: #139. The
-    only producer today is one vessel's NMEA 0183 input, which has a few dozen keys.
+14. **Growth was unbounded.** SPEC-0082 limits keys, sources and undrained events.
 15. **No red commit.** I wrote the tests and the code together, so the branch has no commit where the tests
     fail. Two tests failed on their first run, which is how the event-order and test-time bugs were
     found. If you want the red state recorded, say so.
@@ -324,4 +323,4 @@ Each is a deferred item of #69, one spec per item; none is dropped.
 - The update stream for full-rate consumers: #126. Cautions from store events: #127. Raw, calibrated and
   derived values and sensor geometry: #128.
 - Persistence: the store is in memory; the history store is ADR-0016.
-- Evicting silent keys and sources, capping growth and bounding the event queue: #139.
+- Evicting silent keys and sources, capping growth and bounding the event queue: SPEC-0082.

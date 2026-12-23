@@ -1515,3 +1515,179 @@ fn a_new_configuration_brings_its_timeouts() {
     store.tick(secs(31));
     assert_eq!(snapshot(&store).selected(&sog()), None);
 }
+
+// ---- SPEC-0082: limits
+
+fn numbered_key(n: usize) -> Key {
+    key(&format!("test.k{n}"))
+}
+
+fn numbered_source(n: usize) -> SourceId {
+    source(&format!("s{n}"))
+}
+
+/// A store with `MAX_SOURCES_PER_KEY` sources of speed, source n last heard at n milliseconds.
+fn full_key() -> Store {
+    let mut store = Store::new(Config::new());
+    for n in 0..MAX_SOURCES_PER_KEY {
+        store.apply(ms(n as u64), &sog(), &numbered_source(n), number(n as f64));
+    }
+    store
+}
+
+fn names(store: &Store, now: Monotonic) -> Vec<String> {
+    snapshot(store)
+        .sources(&sog(), now)
+        .into_iter()
+        .map(|s| s.source.as_str().to_owned())
+        .collect()
+}
+
+// Criterion 1.
+#[test]
+fn keys_are_limited() {
+    let mut store = Store::new(Config::new());
+    for n in 0..MAX_KEYS {
+        store.apply(secs(1), &numbered_key(n), &source("A"), number(1.0));
+    }
+    assert_eq!(store.refused(), 0);
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    assert_eq!(store.refused(), 1);
+    store.apply(secs(2), &numbered_key(0), &source("A"), number(2.0));
+    assert_eq!(store.refused(), 1);
+    store.tick(secs(2));
+    let now = snapshot(&store);
+    assert!(now.get(&sog(), secs(2)).is_none());
+    let held = now.get(&numbered_key(0), secs(2)).expect("held");
+    assert!((value_of(&held) - 2.0).abs() < 1e-9);
+}
+
+// Criterion 2.
+#[test]
+fn a_key_full_of_live_sources_refuses_another() {
+    let mut store = full_key();
+    store.apply(secs(1), &sog(), &source("new"), number(1.0));
+    assert_eq!((store.refused(), store.evicted()), (1, 0));
+    store.tick(secs(1));
+    assert_eq!(names(&store, secs(1)).len(), MAX_SOURCES_PER_KEY);
+    assert!(!names(&store, secs(1)).contains(&"new".to_owned()));
+}
+
+// Criteria 3 and 4.
+#[test]
+fn the_longest_silent_source_makes_room() {
+    let mut store = full_key();
+    store.tick(ms(100));
+    // More than the timeout of 5 s later by the store's time; s0 is the longest silent.
+    store.tick(secs(6));
+    store.apply(secs(6), &sog(), &source("new"), number(1.0));
+    assert_eq!((store.refused(), store.evicted()), (0, 1));
+    store.tick(secs(7));
+    let mut expected: Vec<String> = (1..MAX_SOURCES_PER_KEY).map(|n| format!("s{n}")).collect();
+    expected.push("new".to_owned());
+    assert_eq!(names(&store, secs(7)), expected);
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("new")));
+}
+
+// Silence is measured by the store's time: a report stamped ahead cannot push out a live source.
+#[test]
+fn a_report_from_ahead_does_not_make_the_others_silent() {
+    let mut store = full_key();
+    store.tick(ms(100));
+    store.apply(secs(6), &sog(), &source("new"), number(1.0));
+    assert_eq!((store.refused(), store.evicted()), (1, 0));
+}
+
+// Criterion 7.
+#[test]
+fn a_source_with_no_valid_data_makes_room() {
+    let mut store = full_key();
+    store.apply(ms(40), &sog(), &numbered_source(5), Report::NoValidData);
+    store.tick(ms(50));
+    store.apply(ms(60), &sog(), &source("new"), number(1.0));
+    assert_eq!((store.refused(), store.evicted()), (0, 1));
+    store.tick(ms(200));
+    let held = names(&store, ms(200));
+    assert!(held.contains(&"new".to_owned()) && !held.contains(&"s5".to_owned()));
+}
+
+// Criterion 8.
+#[test]
+fn a_preferred_source_is_not_kept_out_by_lesser_ones() {
+    let mut store = store_with_priority(&sog(), &["best", "good"]);
+    for n in 0..MAX_SOURCES_PER_KEY {
+        store.apply(ms(n as u64), &sog(), &numbered_source(n), number(n as f64));
+    }
+    store.apply(ms(40), &sog(), &source("good"), number(1.0));
+    store.tick(ms(50));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("good")));
+    store.apply(ms(60), &sog(), &source("best"), number(2.0));
+    assert_eq!((store.refused(), store.evicted()), (0, 2));
+    store.tick(ms(200));
+    let held = names(&store, ms(200));
+    assert!(held.contains(&"good".to_owned()) && held.contains(&"best".to_owned()));
+    // One that no list names is still refused.
+    store.apply(ms(80), &sog(), &source("new"), number(1.0));
+    assert_eq!(store.refused(), 1);
+}
+
+#[test]
+fn the_selection_stays_when_a_source_before_it_is_evicted() {
+    let mut store = full_key();
+    // Only the last source goes on speaking, so it is the one selected.
+    let last = numbered_source(MAX_SOURCES_PER_KEY - 1);
+    store.apply(secs(30), &sog(), &last, number(7.0));
+    store.tick(secs(30));
+    store.apply(secs(38), &sog(), &last, number(7.0));
+    store.tick(secs(38));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&last));
+    let _ = store.drain_events();
+    store.apply(secs(38), &sog(), &source("new"), number(1.0));
+    store.tick(secs(38));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&last));
+    let reading = snapshot(&store).get(&sog(), secs(38)).expect("a value");
+    assert!((value_of(&reading) - 7.0).abs() < 1e-9);
+    assert!(store.drain_events().is_empty());
+}
+
+// Criterion 5.
+#[test]
+fn events_that_nobody_takes_are_bounded() {
+    let mut store = Store::new(Config::new());
+    // Each round: one source speaks (selected), then goes stale (nothing selected): two events.
+    let rounds = MAX_EVENTS;
+    for n in 0..rounds as u64 {
+        store.apply(secs(20 * n), &sog(), &source("A"), number(1.0));
+        store.tick(secs(20 * n));
+        store.tick(secs(20 * n + 10));
+    }
+    assert_eq!(store.dropped_events(), MAX_EVENTS as u64);
+    let events = store.drain_events();
+    assert_eq!(events.len(), MAX_EVENTS);
+    assert_eq!(
+        events.last().map(|e| e.at),
+        Some(secs(20 * (rounds as u64 - 1) + 10))
+    );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+    // Criterion 6.
+    #[test]
+    fn no_sequence_exceeds_the_limits(steps in prop::collection::vec((0..100u64, 0..80usize, any::<bool>()), 0..400)) {
+        let mut store = Store::new(Config::new());
+        let mut at = 0;
+        for (wait, from, void) in steps {
+            at += wait * 100;
+            let report = if void { Report::NoValidData } else { number(1.0) };
+            store.apply(ms(at), &numbered_key(from % 3), &numbered_source(from), report);
+            store.apply(ms(at), &sog(), &numbered_source(from), report);
+            store.tick(ms(at));
+        }
+        store.tick(ms(at + 1_000));
+        for n in 0..3 {
+            prop_assert!(snapshot(&store).sources(&numbered_key(n), ms(at)).len() <= MAX_SOURCES_PER_KEY);
+        }
+        prop_assert!(snapshot(&store).sources(&sog(), ms(at)).len() <= MAX_SOURCES_PER_KEY);
+    }
+}
