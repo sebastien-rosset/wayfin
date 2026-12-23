@@ -14,17 +14,17 @@ use crate::nmea0183::parse::KNOT;
 
 /// Writes fields into bits, most significant bit first.
 #[derive(Default)]
-struct W(Vec<bool>);
+pub(super) struct W(pub(super) Vec<bool>);
 
 impl W {
-    fn u(&mut self, value: u64, len: usize) -> &mut Self {
+    pub(super) fn u(&mut self, value: u64, len: usize) -> &mut Self {
         for shift in (0..len).rev() {
             self.0.push(value >> shift & 1 == 1);
         }
         self
     }
 
-    fn i(&mut self, value: i64, len: usize) -> &mut Self {
+    pub(super) fn i(&mut self, value: i64, len: usize) -> &mut Self {
         let mask = if len == 64 {
             u64::MAX
         } else {
@@ -34,7 +34,7 @@ impl W {
     }
 
     /// Six-bit text of exactly `chars` characters, padded with `@`.
-    fn t(&mut self, text: &str, chars: usize) -> &mut Self {
+    pub(super) fn t(&mut self, text: &str, chars: usize) -> &mut Self {
         let mut written = 0;
         for c in text.chars().take(chars) {
             let value = match c {
@@ -51,11 +51,11 @@ impl W {
         self
     }
 
-    fn bits(&self) -> Bits {
+    pub(super) fn bits(&self) -> Bits {
         Bits::from_bits(self.0.iter().copied())
     }
 
-    fn len(&self) -> usize {
+    pub(super) fn len(&self) -> usize {
         self.0.len()
     }
 }

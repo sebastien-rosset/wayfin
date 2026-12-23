@@ -94,10 +94,10 @@ It stays as sent, with its numbers, as before.
   follows the spare bits must be all zeros: a 1/31 in the recordings has 8 of them. Otherwise it stays as sent.
 - **Repeated parts** are counted from the length, not from a count in the message: a route in the recordings says 31 positions and has 3. The whole parts that fit
   are read, at least 1 and at most the number in the table; more make the message stay as sent. A part of only zeros at the end is padding; an unknown cargo or gauge
-  there is lost with it, which loses nothing. Fewer bits than a part must be zeros.
+  there is lost with it, which loses nothing. Fewer bits than a part must be zeros. A cancellation (below) needs no part, so that one is never missed.
 - **A text** has the whole characters that fit. Up to 5 bits may be left over.
-- **Fields that show that it is something else:** a coordinate, a date or a time outside its range, a shape or a kind of sensor that is reserved. Then all of it
-  stays as sent.
+- **Fields that show that it is something else:** a coordinate, a date or a time outside its range (also a day of 0 in 1/11), a shape or a kind of sensor that is reserved, an
+  MMSI of more than 9 digits or an IMO number of more than 7 (1/17), a light signal of more than 9 digits (200/40). Then all of it stays as sent.
 
 **Values**
 
@@ -108,6 +108,7 @@ It stays as sent, with its numbers, as before.
   light signal (200/40), which the reference does not explain and is given as an angle of unknown reference.
 - **Times** are given as sent, and nothing completes them: only 200/23 has a year. The inland messages do not say if they are in UTC, and the type says so. In 1/11 the
   time is absent only when day, hour and minute all are; a day of 31 with an hour is the 31st.
+- **An amount of cargo** (1/12, 1/25) without a unit is absent. What a cargo is (1/25) is a number as sent, because its meaning depends on the rules it is carried under.
 - **A duration of 0 cancels** in 1/22, 1/23, 1/26, 1/27 and 1/28, and so does notice 126 or route type 31. It is a cancellation in the type, never a length of 0.
 - **Lines and polygons** of a notice start at the shape before them: a point, or another line or polygon that goes on. Without one, the message stays as sent. The points are given as
   sent (direction and distance), with the start.
@@ -128,6 +129,16 @@ range is used. **Where both fit, or neither, the field is given as sent and name
 | 1/24 fuel | 16382 is both "or more" and "not available" | 16382 is "or more", 16383 absent |
 | 1/21 pressure (WMO) | no "not available" value | above 2000 is absent |
 | 1/17 speed | 10 bits, but only 8 are left | 8 bits |
+| positions | "not available" is 181000 and 91000, which are good places 3 and 1.5 degrees from zero | 181 and 91 degrees are absent |
+| salinity, all messages | per cent, up to 50; the sea has 3.5 | per mille |
+| 1/21, 1/26, 1/31 pressure | "add 400", or 0 is "800 or less" while 1 is 800 | 1 is 800 hPa, 0 is 799 or less, 402 is 1201 or more |
+| 1/11, 1/31 depth of a current | steps of 0.1 m, but 5 bits for 0 to 30 m | whole metres |
+| 1/21 course (WMO) | steps of 1 degree, but 7 bits for 0 to 359 | steps of 5 degrees, as the heading and as libais |
+| 1/26 swell height | steps of 0.1 m, then "value * 0.5"; "or more" is 24.6 m at 246 | steps of 0.1 m |
+| 1/26 conductivity | steps of 0.1 S/m, but 701 is 7.01 | steps of 0.01 S/m |
+| 1/24 power | "1 hp", with no word on which horsepower | the number, in horsepower |
+| 200/10 draught | 1 to 200 in steps of 0.01 m, which is 2 m at most; libais has steps of 0.1 m | 1 to 2000 in steps of 0.01 m: the recordings have 1.6 m and 3.2 m |
+| 200/21, 200/22 time | libais reads it one bit later, and the air draught in steps of 0.1 m | as the reference: its fields follow each other and end at the length |
 
 ## Acceptance criteria
 
@@ -143,9 +154,9 @@ range is used. **Where both fit, or neither, the field is given as sent and name
 7. **Given** each row of the table of corrections, **then** a test has the value it is about. A 1/11 with day 31, hour 5 has a time.
 8. **Given** the same data in a type 6 and an addressed type 25 and 26, or in a type 8 and a broadcast one, **then** the result is the same, also for data longer than a real type 25 has. For
    1/0 the layouts differ by the receipt bit, and each has a test.
-9. **Given** a cancellation of each kind, **then** the type says so.
-10. **Given** the recordings, **then** a table in the test says how many of each number are read and how many stay as sent, and why. Read: 12 of 1/11, 19 of 1/31, 2 of 1/27, 51 of
-    200/10, 49 of 200/55, 8 of 235/10, 3 of 1/40, and 1 each of 1/16, 1/28 and 1/30. As sent: 1/12, 1/14, 1/18 and 1/32, all too short, and the 200/10 and two 1/16 above.
+9. **Given** a cancellation of each kind, also one with no part, **then** the type says so.
+10. **Given** the recordings, **then** a table in the test says how many of each number are read and how many stay as sent, and why. Read: 10 of 1/11, 19 of 1/31, 2 of 1/27, 51 of
+    200/10, 49 of 200/55, 7 of 235/10, 3 of 1/40, and 1 each of 1/16, 1/28 and 1/30. As sent: 1/12, 1/14, 1/18 and 1/32, all too short, and the 200/10 and two 1/16 above.
 11. **Given** any bits with any number and form, **then** nothing panics (fuzz target).
 12. **Given** any message, **then** its numbers and raw data are still there.
 

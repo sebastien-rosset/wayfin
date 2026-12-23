@@ -302,3 +302,79 @@ fn the_empty_course_sentences_of_the_recordings_give_no_course() {
         expected(&[("APB", 147), ("BWC", 11), ("RMB", 197), ("XTE", 160)])
     );
 }
+
+/// SPEC-0070, criterion 10: by form (6 or 8), area and function, how many messages of the recordings
+/// have a content that is read, how many stay as sent, and why.
+const APPLICATIONS: &[(u8, u16, u8, u64, u64, &str)] = &[
+    (6, 0, 29, 0, 2, "a number for tests"),
+    (6, 1, 2, 0, 6, "a question between machines"),
+    (6, 1, 12, 0, 1, "too short"),
+    (6, 1, 14, 0, 1, "too short"),
+    (6, 1, 16, 1, 0, ""),
+    (6, 1, 18, 0, 3, "too short"),
+    (6, 1, 28, 1, 0, ""),
+    (6, 1, 30, 1, 0, ""),
+    (6, 1, 32, 0, 2, "too short"),
+    (6, 1, 40, 3, 0, ""),
+    (6, 200, 3, 0, 1, "no public description"),
+    (6, 200, 55, 49, 0, ""),
+    (6, 232, 1, 0, 4, "no public description"),
+    (6, 235, 10, 7, 0, ""),
+    (6, 669, 11, 0, 1, "no public description"),
+    (8, 1, 11, 10, 0, ""),
+    (8, 1, 16, 0, 2, "hundreds of bits more than the message has"),
+    (8, 1, 27, 2, 0, ""),
+    (8, 1, 31, 19, 0, ""),
+    (8, 200, 10, 51, 1, "256 bits more than the message has"),
+    (8, 211, 1, 0, 4, "no public description"),
+    (8, 366, 56, 0, 4, "encrypted"),
+    (8, 366, 57, 0, 1, "no public description"),
+    (8, 367, 33, 0, 1, "no public description"),
+    (8, 415, 1, 0, 3, "no public description"),
+];
+
+/// Every binary message of the recordings.
+fn binary_messages() -> Vec<ais::Binary> {
+    let mut found = Vec::new();
+    for log in logs() {
+        let bytes = std::fs::read(&log).expect("a readable log");
+        let mut messages = AisAssembler::new(Default::default());
+        for raw in bytes.split(|byte| *byte == b'\n') {
+            let Ok(line) = std::str::from_utf8(raw) else {
+                continue;
+            };
+            let Ok(split) = tag::split(line.trim_end()) else {
+                continue;
+            };
+            let Ok(Sentence::Vdm(vdm)) = parse(split.sentence) else {
+                continue;
+            };
+            if let Assembled::Complete(frame) = messages.push(Duration::ZERO, vdm)
+                && let Ok(ais::AisMessage::Binary(message)) = ais::decode(&frame.bits)
+            {
+                found.push(message);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn the_application_messages_of_the_recordings_are_read_or_listed() {
+    let mut counts: BTreeMap<(u8, u16, u8), (u64, u64)> = BTreeMap::new();
+    for message in binary_messages() {
+        let form = if message.addressed.is_some() { 6 } else { 8 };
+        let count = counts
+            .entry((form, message.area_code, message.function))
+            .or_default();
+        match message.content() {
+            Some(_) => count.0 += 1,
+            None => count.1 += 1,
+        }
+    }
+    let expected = APPLICATIONS
+        .iter()
+        .map(|(form, area, function, read, sent, _)| ((*form, *area, *function), (*read, *sent)))
+        .collect();
+    assert_eq!(counts, expected);
+}
