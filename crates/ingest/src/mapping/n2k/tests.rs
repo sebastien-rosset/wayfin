@@ -179,7 +179,7 @@ fn a_gnss_fix_fills_position_and_quality() {
     ));
     assert_eq!(word(&r, "navigation.gnss.methodQuality"), "DGNSS fix");
     assert_eq!(word(&r, "navigation.gnss.integrity"), "Safe");
-    assert_eq!(r.len(), 9);
+    assert_eq!(r.len(), 8);
 }
 
 #[test]
@@ -210,7 +210,9 @@ fn a_method_that_is_not_live_voids_the_position_and_the_altitude_only() {
     let r = reports(&p);
     assert_eq!(r["navigation.position"], Report::NoValidData);
     assert_eq!(r["navigation.gnss.antennaAltitude"], Report::NoValidData);
-    assert_eq!(r.len(), 2);
+    // Integrity is a 2-bit field with no "unknown": all ones is the code for "Unsafe".
+    assert_eq!(word(&r, "navigation.gnss.integrity"), "Unsafe");
+    assert_eq!(r.len(), 3);
     p.raw("integrity", 0);
     assert_eq!(
         word(&reports(&p), "navigation.gnss.integrity"),

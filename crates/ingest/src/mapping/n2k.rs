@@ -6,11 +6,15 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use navcore::store::Monotonic;
+use geodesy::Angle;
+use navcore::store::{Key, Monotonic, Report, SourceId};
 
-use super::{Entry, Origin, Read};
+use super::{Entry, Origin, Read, angle, code, if_live, number, position, wind_angle};
 use crate::n2k::Message;
-use crate::n2k::typed::Typed;
+use crate::n2k::typed::{
+    DirectionReference, GnssIntegrity, GnssMethod, HumiditySource, PressureSource,
+    TemperatureSource, Typed, WindReference, typed,
+};
 
 /// One row of the table: a field of a PGN and the path it fills.
 #[derive(Debug, Clone, Copy)]
@@ -28,7 +32,6 @@ pub struct Row {
     read: fn(&Typed) -> Read,
 }
 
-#[expect(dead_code, reason = "the rows come with the implementation")]
 const fn row(
     pgn: u32,
     field: &'static str,
@@ -47,16 +50,91 @@ const fn row(
     }
 }
 
+/// A row's reader: the value of one typed message.
+macro_rules! read {
+    ($variant:ident, |$v:ident| $value:expr) => {
+        |message| match message {
+            Typed::$variant($v) => $value,
+            _ => Read::Absent,
+        }
+    };
+}
+
 /// The table of SPEC-0063.
-pub const ROWS: &[Row] = &[];
+#[rustfmt::skip]
+pub const ROWS: &[Row] = &[
+    row(129029, "position", "navigation.position", 5, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), position(v.position)))),
+    row(129025, "position", "navigation.position", 5, 2, read!(PositionRapid, |v| position(v.position))),
+    row(129026, "SOG", "navigation.speedOverGround", 5, 1, read!(CogSog, |v| number(v.speed))),
+    row(129026, "COG, reference true", "navigation.courseOverGroundTrue", 5, 1, read!(CogSog, |v| referenced(v.reference, DirectionReference::True, v.course))),
+    row(129026, "COG, reference magnetic", "navigation.courseOverGroundMagnetic", 5, 1, read!(CogSog, |v| referenced(v.reference, DirectionReference::Magnetic, v.course))),
+    row(129029, "satellites", "navigation.gnss.satellites", 10, 1, read!(GnssPosition, |v| number(v.satellites))),
+    row(129029, "HDOP", "navigation.gnss.horizontalDilution", 10, 1, read!(GnssPosition, |v| number(v.hdop))),
+    row(129539, "HDOP", "navigation.gnss.horizontalDilution", 10, 2, read!(GnssDops, |v| number(v.hdop))),
+    row(129029, "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(GnssPosition, |v| number(v.pdop))),
+    row(129029, "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), number(v.altitude)))),
+    row(129029, "geoidal separation", "navigation.gnss.geoidalSeparation", 10, 1, read!(GnssPosition, |v| number(v.geoidal_separation))),
+    row(129029, "method", "navigation.gnss.methodQuality", 5, 1, read!(GnssPosition, |v| method_word_of(v.method))),
+    row(129029, "integrity", "navigation.gnss.integrity", 5, 1, read!(GnssPosition, |v| integrity_word(v.integrity))),
+    row(127250, "heading, reference true", "navigation.headingTrue", 2, 1, read!(Heading, |v| referenced(v.reference, DirectionReference::True, v.heading))),
+    row(127250, "heading, reference magnetic", "navigation.headingMagnetic", 2, 1, read!(Heading, |v| referenced(v.reference, DirectionReference::Magnetic, corrected(v.heading, v.deviation)))),
+    row(127250, "deviation", "navigation.magneticDeviation", 2, 1, read!(Heading, |v| angle(v.deviation))),
+    row(127258, "variation", "navigation.magneticVariation", 5, 1, read!(MagneticVariation, |v| angle(v.variation))),
+    row(127250, "variation", "navigation.magneticVariation", 5, 2, read!(Heading, |v| angle(v.variation))),
+    row(127251, "rate", "navigation.rateOfTurn", 2, 1, read!(RateOfTurn, |v| number(v.rate))),
+    row(127257, "yaw", "navigation.attitude.yaw", 2, 1, read!(Attitude, |v| angle(v.yaw))),
+    row(127257, "pitch", "navigation.attitude.pitch", 2, 1, read!(Attitude, |v| angle(v.pitch))),
+    row(127257, "roll", "navigation.attitude.roll", 2, 1, read!(Attitude, |v| angle(v.roll))),
+    row(127245, "position, rudder 0", "steering.rudderAngle", 2, 1, read!(Rudder, |v| if v.instance == Some(0) { angle(v.position) } else { Read::Absent })),
+    row(128259, "speed through water", "navigation.speedThroughWater", 2, 1, read!(Speed, |v| number(v.through_water))),
+    row(128275, "total", "navigation.log", 30, 1, read!(DistanceLog, |v| number(v.total))),
+    row(128275, "trip", "navigation.trip.log", 30, 1, read!(DistanceLog, |v| number(v.trip))),
+    row(128267, "depth", "environment.depth.belowTransducer", 5, 1, read!(WaterDepth, |v| number(v.depth))),
+    row(130306, "angle, apparent", "environment.wind.angleApparent", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::Apparent) { wind_angle(v.angle) } else { Read::Absent })),
+    row(130306, "speed, apparent", "environment.wind.speedApparent", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::Apparent) { number(v.speed) } else { Read::Absent })),
+    row(130306, "angle, true (water)", "environment.wind.angleTrueWater", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::TrueWater) { wind_angle(v.angle) } else { Read::Absent })),
+    row(130306, "speed, true", "environment.wind.speedTrue", 2, 1, read!(Wind, |v| if matches!(v.reference, Some(WindReference::TrueWater | WindReference::TrueNorth | WindReference::MagneticNorth)) { number(v.speed) } else { Read::Absent })),
+    row(130306, "direction, true north", "environment.wind.directionTrue", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::TrueNorth) { angle(v.angle) } else { Read::Absent })),
+    row(130306, "direction, magnetic north", "environment.wind.directionMagnetic", 2, 1, read!(Wind, |v| if v.reference == Some(WindReference::MagneticNorth) { angle(v.angle) } else { Read::Absent })),
+    row(130316, "temperature, source sea", "environment.water.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::Sea) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source outside", "environment.outside.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::Outside) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source dew point", "environment.outside.dewPointTemperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::DewPoint) { number(v.temperature) } else { Read::Absent })),
+    row(130312, "temperature, source sea", "environment.water.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::Sea) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source outside", "environment.outside.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::Outside) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source dew point", "environment.outside.dewPointTemperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::DewPoint) { number(v.actual) } else { Read::Absent })),
+    row(130311, "temperature, source sea", "environment.water.temperature", 60, 3, read!(Environment, |v| if v.temperature_source == Some(TemperatureSource::Sea) { number(v.temperature) } else { Read::Absent })),
+    row(130311, "temperature, source outside", "environment.outside.temperature", 60, 3, read!(Environment, |v| if v.temperature_source == Some(TemperatureSource::Outside) { number(v.temperature) } else { Read::Absent })),
+    row(130311, "temperature, source dew point", "environment.outside.dewPointTemperature", 60, 3, read!(Environment, |v| if v.temperature_source == Some(TemperatureSource::DewPoint) { number(v.temperature) } else { Read::Absent })),
+    row(130310, "water temperature", "environment.water.temperature", 60, 4, read!(EnvironmentObsolete, |v| number(v.water_temperature))),
+    row(130310, "air temperature", "environment.outside.temperature", 60, 4, read!(EnvironmentObsolete, |v| number(v.air_temperature))),
+    row(130313, "humidity, source outside", "environment.outside.relativeHumidity", 60, 1, read!(Humidity, |v| if v.source == Some(HumiditySource::Outside) { number(v.actual) } else { Read::Absent })),
+    row(130311, "humidity, source outside", "environment.outside.relativeHumidity", 60, 2, read!(Environment, |v| if v.humidity_source == Some(HumiditySource::Outside) { number(v.humidity) } else { Read::Absent })),
+    row(130314, "pressure, source atmospheric", "environment.outside.pressure", 60, 1, read!(Pressure, |v| if v.source == Some(PressureSource::Atmospheric) { number(v.pressure) } else { Read::Absent })),
+    row(130311, "atmospheric pressure", "environment.outside.pressure", 60, 2, read!(Environment, |v| number(v.pressure))),
+    row(130310, "atmospheric pressure", "environment.outside.pressure", 60, 3, read!(EnvironmentObsolete, |v| number(v.pressure))),
+];
+
+/// How the name of every source of a connection starts.
+pub(super) fn source_prefix(origin: &Origin) -> String {
+    format!("nmea2000:{}:", origin.as_str())
+}
+
+/// The instance of a message that can come from several sensors of one device.
+fn instance(message: &Typed) -> Option<u8> {
+    match message {
+        Typed::Temperature(v) => v.instance,
+        Typed::TemperatureExtended(v) => v.instance,
+        Typed::Humidity(v) => v.instance,
+        Typed::Pressure(v) => v.instance,
+        _ => None,
+    }
+}
 
 /// How long a GNSS device's "not live" method voids its other position messages.
-#[expect(dead_code, reason = "used by the implementation")]
 const NOT_LIVE_FOR: Duration = Duration::from_secs(10);
 
 /// Maps the messages of one connection. It remembers which devices last said their fix is not live.
 #[derive(Debug)]
-#[expect(dead_code, reason = "used by the implementation")]
 pub struct Mapper {
     origin: Origin,
     not_live: BTreeMap<u8, Monotonic>,
@@ -71,10 +149,127 @@ impl Mapper {
         }
     }
 
-    /// What the store is told for one message received at `at`.
-    pub fn entries(&mut self, _message: &Message, _at: Monotonic) -> Vec<Entry> {
-        Vec::new()
+    /// What the store is told for one message received at `at`: one entry for each row of its PGN whose
+    /// field is present.
+    pub fn entries(&mut self, message: &Message, at: Monotonic) -> Vec<Entry> {
+        let Some(value) = typed(message.pgn, &message.data) else {
+            return Vec::new();
+        };
+        if let Typed::GnssPosition(v) = &value
+            && v.method.is_some()
+        {
+            if fix_is_live(v.method) {
+                self.not_live.remove(&message.source);
+            } else {
+                self.not_live.insert(message.source, at);
+            }
+        }
+        // 129025 and 129026 carry no quality of their own: the device's GNSS method speaks for them.
+        let voided = matches!(message.pgn, 129_025 | 129_026)
+            && self
+                .not_live
+                .get(&message.source)
+                .is_some_and(|&said| at.since(said) <= NOT_LIVE_FOR);
+        let device = match instance(&value) {
+            Some(instance) => format!("{}.{instance}", message.source),
+            None => message.source.to_string(),
+        };
+        let prefix = source_prefix(&self.origin);
+        let source = SourceId::new(&format!("{prefix}{device}:{}", message.pgn));
+        ROWS.iter()
+            .filter(|row| row.pgn == message.pgn)
+            .filter_map(|row| {
+                let report = match (row.read)(&value) {
+                    Read::Absent => return None,
+                    Read::Value(value) if !voided => Report::good(value),
+                    Read::Value(_) | Read::NotLive => Report::NoValidData,
+                };
+                Some(Entry {
+                    key: Key::own(row.path).ok()?,
+                    source: source.clone(),
+                    report,
+                })
+            })
+            .collect()
     }
+}
+
+/// An angle that means something only with its north reference.
+fn referenced(
+    reference: Option<DirectionReference>,
+    wanted: DirectionReference,
+    value: impl IntoRead,
+) -> Read {
+    if reference == Some(wanted) {
+        value.into_read()
+    } else {
+        Read::Absent
+    }
+}
+
+trait IntoRead {
+    fn into_read(self) -> Read;
+}
+
+impl IntoRead for Option<Angle> {
+    fn into_read(self) -> Read {
+        angle(self)
+    }
+}
+
+impl IntoRead for Read {
+    fn into_read(self) -> Read {
+        self
+    }
+}
+
+/// A compass reading plus its deviation (east positive), in [0, 2 pi).
+fn corrected(heading: Option<Angle>, deviation: Option<Angle>) -> Read {
+    let deviation = deviation.map_or(0.0, Angle::radians);
+    number(heading.map(|h| (h.radians() + deviation).rem_euclid(std::f64::consts::TAU)))
+}
+
+/// Whether the method says the position is measured now, not estimated, typed in or simulated.
+fn fix_is_live(method: Option<GnssMethod>) -> bool {
+    matches!(
+        method,
+        Some(
+            GnssMethod::GnssFix
+                | GnssMethod::DgnssFix
+                | GnssMethod::PreciseGnss
+                | GnssMethod::RtkFixed
+                | GnssMethod::RtkFloat
+        )
+    )
+}
+
+fn method_word_of(method: Option<GnssMethod>) -> Read {
+    let Some(method) = method else {
+        return Read::Absent;
+    };
+    code(match method {
+        GnssMethod::NoGnss => "no GPS",
+        GnssMethod::GnssFix => "GNSS Fix",
+        GnssMethod::DgnssFix => "DGNSS fix",
+        GnssMethod::PreciseGnss => "Precise GNSS",
+        GnssMethod::RtkFixed => "RTK fixed integer",
+        GnssMethod::RtkFloat => "RTK float",
+        GnssMethod::Estimated => "Estimated (DR) mode",
+        GnssMethod::Manual => "Manual input",
+        GnssMethod::Simulate => "Simulator mode",
+    })
+}
+
+fn integrity_word(integrity: Option<GnssIntegrity>) -> Read {
+    let Some(integrity) = integrity else {
+        return Read::Absent;
+    };
+    code(match integrity {
+        GnssIntegrity::NoChecking => "no Integrity checking",
+        GnssIntegrity::Safe => "Safe",
+        GnssIntegrity::Caution => "Caution",
+        GnssIntegrity::Unsafe => "Unsafe",
+    })
 }
 
 #[cfg(test)]
