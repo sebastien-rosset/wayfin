@@ -1042,3 +1042,266 @@ fn a_code_fails_over_and_back_like_a_number() {
         );
     }
 }
+
+// --- A key that follows another (SPEC-0063) -------------------------------------------------------
+
+fn position() -> Key {
+    key("navigation.position")
+}
+
+/// A store in which `method()` follows `position()`, with the devices `gps1:` and `gps2:`. Each has two
+/// sources, `a` and `b`; every `a` comes before every `b`.
+fn following_config() -> Config {
+    let listed: Vec<SourceId> = ["gps1:a", "gps2:a", "gps1:b", "gps2:b"].map(source).into();
+    let path = || {
+        PathConfig::new(Duration::from_secs(5))
+            .expect("a timeout")
+            .with_priority(listed.clone())
+    };
+    Config::new()
+        .with_path(position(), path())
+        .with_path(method(), path())
+        .with_devices(vec!["gps1:".into(), "gps2:".into()])
+        .with_following(method(), position())
+        .expect("a leader that follows nothing")
+}
+
+/// Applies the reports, ticks, and gives the source selected for the leader and for the follower and
+/// the events of that tick on the follower.
+fn follow(
+    store: &mut Store,
+    at: Monotonic,
+    reports: &[(Key, &str, Report)],
+) -> (Option<String>, Option<String>, Vec<SourceChanged>) {
+    for (key, name, report) in reports {
+        store.apply(at, key, &source(name), *report);
+    }
+    store.tick(at);
+    let held = snapshot(store);
+    let name = |key: &Key| held.selected(key).map(|s| s.as_str().to_owned());
+    let events = store
+        .drain_events()
+        .into_iter()
+        .filter(|event| event.key == method())
+        .collect();
+    (name(&position()), name(&method()), events)
+}
+
+/// The follower changed once: from, to, reason.
+fn assert_change(
+    events: &[SourceChanged],
+    from: Option<&str>,
+    to: Option<&str>,
+    reason: ChangeReason,
+) {
+    let [event] = events else {
+        panic!("expected one event, got {events:?}");
+    };
+    assert_eq!(event.from, from.map(source));
+    assert_eq!(event.to, to.map(source));
+    assert_eq!(event.reason, reason);
+}
+
+const LOST: Report = Report::NoValidData;
+
+/// Both devices send both keys from their `a`; the leader and the follower are on `gps1`.
+fn both_on_gps1() -> Store {
+    let mut store = Store::new(following_config());
+    let (leader, follower, _) = follow(
+        &mut store,
+        secs(0),
+        &[
+            (position(), "gps1:a", number(1.0)),
+            (method(), "gps1:a", number(1.0)),
+            (position(), "gps2:a", number(2.0)),
+            (method(), "gps2:a", number(2.0)),
+        ],
+    );
+    assert_eq!(leader.as_deref(), Some("gps1:a"));
+    assert_eq!(follower.as_deref(), Some("gps1:a"));
+    store
+}
+
+// Criterion 8: the follower's own source is still good.
+#[test]
+fn followed_reason_when_the_leader_moves_to_another_device() {
+    let mut store = both_on_gps1();
+    let (leader, _, events) = follow(&mut store, secs(1), &[(position(), "gps1:a", LOST)]);
+    assert_eq!(leader.as_deref(), Some("gps2:a"));
+    assert_change(
+        &events,
+        Some("gps1:a"),
+        Some("gps2:a"),
+        ChangeReason::Followed,
+    );
+}
+
+// Criterion 8: the follower's own source fails in the same tick, by silence.
+#[test]
+fn followed_reason_when_the_followers_source_fails_at_the_same_time() {
+    let mut store = both_on_gps1();
+    follow(
+        &mut store,
+        secs(4),
+        &[
+            (position(), "gps2:a", number(2.0)),
+            (method(), "gps2:a", number(2.0)),
+        ],
+    );
+    let (leader, _, events) = follow(&mut store, ms(5001), &[]);
+    assert_eq!(leader.as_deref(), Some("gps2:a"));
+    assert_change(
+        &events,
+        Some("gps1:a"),
+        Some("gps2:a"),
+        ChangeReason::Followed,
+    );
+}
+
+// Criterion 8, and "never another device's value": the new device does not send the follower.
+#[test]
+fn followed_reason_when_the_follower_loses_and_finds_its_value() {
+    let mut store = both_on_gps1();
+    follow(&mut store, secs(1), &[(method(), "gps2:a", LOST)]);
+    let (_, follower, events) = follow(&mut store, secs(2), &[(position(), "gps1:a", LOST)]);
+    assert_eq!(
+        follower, None,
+        "gps1 has a value, but the position is of gps2"
+    );
+    assert_change(&events, Some("gps1:a"), None, ChangeReason::Followed);
+    let held = snapshot(&store);
+    assert!(held.get(&method(), secs(2)).is_none());
+    let gps1 = &held.sources(&method(), secs(2))[0];
+    assert!(!gps1.selected && gps1.reading.is_some(), "still listed");
+    // The leader is lost everywhere: the follower chooses freely again.
+    let (leader, _, events) = follow(&mut store, secs(3), &[(position(), "gps2:a", LOST)]);
+    assert_eq!(leader, None);
+    assert_change(&events, None, Some("gps1:a"), ChangeReason::Followed);
+}
+
+// Criterion 8: while the leader stays on its device, the reasons are the usual ones, also when the
+// leader changes to another source of that device.
+#[test]
+fn followed_reason_is_only_for_a_change_of_device() {
+    let mut store = both_on_gps1();
+    let (leader, follower, events) = follow(
+        &mut store,
+        secs(1),
+        &[
+            (position(), "gps1:b", number(1.0)),
+            (method(), "gps1:b", number(1.0)),
+            (position(), "gps2:a", LOST),
+            (method(), "gps1:a", LOST),
+        ],
+    );
+    assert_eq!(leader.as_deref(), Some("gps1:a"));
+    assert_eq!(
+        follower.as_deref(),
+        Some("gps1:b"),
+        "gps2:a has a better rank, but is another device"
+    );
+    assert_change(
+        &events,
+        Some("gps1:a"),
+        Some("gps1:b"),
+        ChangeReason::NoValidData,
+    );
+    let (leader, _, events) = follow(
+        &mut store,
+        secs(2),
+        &[
+            (position(), "gps1:a", LOST),
+            (method(), "gps1:a", number(1.0)),
+        ],
+    );
+    assert_eq!(leader.as_deref(), Some("gps1:b"));
+    assert_eq!(events, [], "the same device, and the failback time runs");
+    let (_, _, events) = follow(
+        &mut store,
+        ms(6500),
+        &[
+            (position(), "gps1:b", number(1.0)),
+            (method(), "gps1:a", number(1.0)),
+            (method(), "gps1:b", number(1.0)),
+        ],
+    );
+    assert_eq!(events, [], "4.5 s of the 5 s");
+    let (_, _, events) = follow(&mut store, secs(7), &[]);
+    assert_change(
+        &events,
+        Some("gps1:b"),
+        Some("gps1:a"),
+        ChangeReason::Failback,
+    );
+}
+
+// Rule "Device": the longest prefix wins, and a source with no prefix is a device of its own.
+#[test]
+fn the_device_of_a_source() {
+    let build = |devices: &[&str]| {
+        let config = Config::new()
+            .with_devices(devices.iter().map(|&d| d.into()).collect())
+            .with_following(method(), position())
+            .expect("a leader that follows nothing");
+        Store::new(config)
+    };
+    let follower = |devices: &[&str], leading: &str, other: &str| {
+        let reports = [
+            (position(), leading, number(1.0)),
+            (method(), other, number(1.0)),
+        ];
+        follow(&mut build(devices), secs(0), &reports).1
+    };
+    assert_eq!(follower(&["n:"], "n:a", "n:b").as_deref(), Some("n:b"));
+    for devices in [["n:", "n:x:"], ["n:x:", "n:"]] {
+        assert_eq!(follower(&devices, "n:a", "n:x:b"), None, "{devices:?}");
+        let same = follower(&devices, "n:x:a", "n:x:b");
+        assert_eq!(same.as_deref(), Some("n:x:b"), "{devices:?}");
+    }
+    assert_eq!(follower(&[], "a", "b"), None);
+    assert_eq!(follower(&[], "a", "a").as_deref(), Some("a"));
+}
+
+// Criterion 9.
+#[test]
+fn invalid_following_is_an_error() {
+    let (a, b, c) = (key("a"), key("b"), key("c"));
+    let start = || Config::new().with_following(a.clone(), b.clone());
+    assert!(start().is_ok());
+    let itself = Config::new().with_following(a.clone(), a.clone());
+    assert_eq!(itself, Err(InvalidFollowing));
+    // `a` follows `b`: nothing follows `a`, and `b` follows nothing.
+    let chain = start().expect("valid").with_following(c.clone(), a.clone());
+    assert_eq!(chain, Err(InvalidFollowing));
+    let chain = start().expect("valid").with_following(b.clone(), c.clone());
+    assert_eq!(chain, Err(InvalidFollowing));
+    // A second leader replaces the first, which is then free to follow.
+    let replaced = start()
+        .and_then(|config| config.with_following(a.clone(), c.clone()))
+        .and_then(|config| config.with_following(b.clone(), c.clone()));
+    assert!(replaced.is_ok());
+}
+
+proptest! {
+    // Criterion 7.
+    #[test]
+    fn followers_never_mix_devices(steps in prop::collection::vec(
+        (0u64..3000, any::<bool>(), 0usize..4, prop::option::weighted(0.7, 0.0f64..9.0)),
+        0..80,
+    )) {
+        let names = ["gps1:a", "gps2:a", "gps1:b", "gps2:b"];
+        let mut store = Store::new(following_config());
+        let mut now = 0;
+        for (step, leads, name, value) in steps {
+            now += step;
+            let key = if leads { position() } else { method() };
+            let report = value.map_or(LOST, number);
+            store.apply(ms(now), &key, &source(names[name]), report);
+            store.tick(ms(now));
+            let held = snapshot(&store);
+            if let (Some(leader), Some(follower)) = (held.selected(&position()), held.selected(&method())) {
+                prop_assert_eq!(&leader.as_str()[..5], &follower.as_str()[..5]);
+            }
+        }
+    }
+}
