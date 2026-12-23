@@ -77,6 +77,15 @@ fn the_type_and_the_path_must_be_of_one_quantity() {
         ('V', "tanks.freshWater.1.currentVolume", 60),
         ('V', "tanks.fuel.port.currentVolume", 60),
         ('L', "environment.water.salinity", 60),
+        ('F', "electrical.ac.shore.phase.single.frequency", 10),
+        ('F', "electrical.ac.shore.phase.A.frequency", 10),
+        ('F', "electrical.ac.gen.phase.B.frequency", 10),
+        ('F', "electrical.ac.gen.phase.C.frequency", 10),
+        ('F', "electrical.inverters.1.ac.frequency", 10),
+        ('R', "propulsion.port.fuel.rate", 5),
+        ('D', "environment.depth.belowTransducer", 5),
+        ('D', "environment.depth.belowKeel", 5),
+        ('D', "environment.depth.belowSurface", 5),
     ];
     for (kind, path, seconds) in good {
         assert_eq!(
@@ -103,6 +112,15 @@ fn the_type_and_the_path_must_be_of_one_quantity() {
         ('P', "tanks.milk.1.pressure".to_owned()),
         ('P', "tanks.gas.a_b.pressure".to_owned()),
         ('V', "tanks.fuel.a_b.currentVolume".to_owned()),
+        ('F', "propulsion.port.revolutions".to_owned()),
+        ('F', "electrical.ac.a_b.phase.A.frequency".to_owned()),
+        ('F', "electrical.ac.shore.phase.D.frequency".to_owned()),
+        ('R', "propulsion.a_b.fuel.rate".to_owned()),
+        ('R', "propulsion.port.fuel.economyRate".to_owned()),
+        ('D', "environment.depth.transducerToKeel".to_owned()),
+        // Signal K has no path in newtons or for a humidity in kg/m3.
+        ('N', "environment.outside.pressure".to_owned()),
+        ('B', "environment.outside.airDensity".to_owned()),
     ];
     for (kind, path) in bad {
         assert_eq!(Assignment::new(kind, "x", &path), None, "{kind} {path}");
@@ -129,6 +147,39 @@ fn a_type_of_two_letters_is_not_the_assigned_one() {
         name: Some("TEMP2".to_owned()),
     };
     assert!(!assigned[0].names(&group));
+}
+
+// Criterion 10: the added quantities arrive in SI.
+#[test]
+fn an_assigned_frequency_flow_and_length_are_in_si() {
+    let assigned = [
+        assign('F', "AC", "electrical.ac.shore.phase.single.frequency"),
+        assign('R', "FUEL", "propulsion.port.fuel.rate"),
+        assign('D', "SOUND", "environment.depth.belowTransducer"),
+    ];
+    let found: Vec<(String, f64)> = entries(
+        &sentence("IIXDR,F,50.1,H,AC,R,0.002,I,FUEL,D,3.4,M,SOUND"),
+        &Origin::new("eng"),
+        &assigned,
+    )
+    .into_iter()
+    .map(|entry| match entry.report {
+        Report::Value {
+            value: Value::Number(number),
+            ..
+        } => (entry.key.path.as_str().to_owned(), number),
+        other => panic!("{other:?}"),
+    })
+    .collect();
+    assert_eq!(found.len(), 3, "{found:?}");
+    let value = |path: &str| {
+        let found = found.iter().find(|(p, _)| p == path);
+        found.unwrap_or_else(|| panic!("no {path}")).1
+    };
+    assert!((value("electrical.ac.shore.phase.single.frequency") - 50.1).abs() < 1e-9);
+    // Litres a second to cubic metres a second.
+    assert!((value("propulsion.port.fuel.rate") - 0.000_002).abs() < 1e-12);
+    assert!((value("environment.depth.belowTransducer") - 3.4).abs() < 1e-9);
 }
 
 #[test]
