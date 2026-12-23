@@ -1198,3 +1198,21 @@ fn extents_are_bounded_and_an_older_message_changes_nothing() {
     assert!(!held.contains(&circle(1.0)));
     assert!(!held.contains(&circle(3.0)));
 }
+
+// SPEC-0079 criterion 7: the connection is removed.
+#[test]
+fn safety_messages_stay_when_the_connection_is_removed() {
+    let mut store = store();
+    store.apply_target(secs(1), SHIP, &first(), says(None, "STAYS"));
+    store.withdraw(&["nmea0183:own:".into()]);
+    assert_eq!(texts(&at(&mut store, 2)), ["STAYS"]);
+}
+
+// SPEC-0079 criterion 13: an older corner of another polygon.
+#[test]
+fn extents_of_an_older_polygon_do_not_remove_newer_corners() {
+    let mut store = store();
+    store.apply_target(secs(30), SHIP, &first(), part(corner(1, 4), true));
+    store.apply_target(secs(25), SHIP, &first(), part(corner(2, 3), true));
+    assert_eq!(parts(&at(&mut store, 31), 31), [corner(1, 4)]);
+}
