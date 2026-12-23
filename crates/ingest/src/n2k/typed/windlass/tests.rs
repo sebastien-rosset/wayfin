@@ -226,3 +226,15 @@ fn no_payload_panics() {
         }
     }
 }
+
+#[test]
+fn a_clear_control_event_bit_is_not_reported() {
+    for raw in [0, 2, 0b1110] {
+        let mut p = blank(8);
+        code(&mut p, CONTROL, "windlassControlEvents", raw);
+        let events = windlass_control_of(&p).events.unwrap();
+        assert_eq!(u64::from(events.bits()), raw);
+        assert!(!events.contains(WindlassControlEvent::AnotherDeviceControlling));
+        assert!(events.flags().is_empty());
+    }
+}
