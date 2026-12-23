@@ -20,6 +20,7 @@ A connection document says its gateway's `format` (SPEC-0077).
 | `ydraw` | Yacht Devices RAW |
 | `actisense` | Actisense N2K ASCII |
 | `ikonvert` | Digital Yacht iKonvert |
+| `candump` | none: a `candump` recording (SPEC-0087) |
 
 Without a format a connection is NMEA 0183, as before. Every kind takes a format. A serial gateway needs a
 fixed speed (SPEC-0025, Decision 4). Each place of a TCP server has its own reader.

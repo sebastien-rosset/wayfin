@@ -45,13 +45,15 @@ or **other**: a line that is not an NMEA 2000 frame but is no fault of the file.
    recording in the log form gives the same values in the store as the same frames as Yacht Devices lines.
 8. **Given** a `candump` recording with times, **then** a replay keeps the differences of the times, by the
    rules of SPEC-0067: a step of more than 60 s is not waited for, a small step back is held and counted. Lines
-   without a time follow by the default gap.
+   without a time follow by the default gap; an `Other` line with a time, such as an 11-bit frame, is
+   placed by it.
 9. **Given** records with the same time, interface and identifier and payloads A, B, B, **then** reading them
    gives A, B, B, and writing A, B, B gives three lines in that order.
 10. **Given** a time, an interface name and a frame, **then** `write_line` gives one line of the log form,
     with seconds of at least ten digits, six decimals and an identifier of eight hex digits.
-11. **Given** any frame and time, **then** reading the written line gives the same frame, interface and time
-    (to the microsecond). An interface name that is empty, longer than 15 bytes or holds white space is refused.
+11. **Given** any frame and a time of at most eleven digits of seconds, **then** reading the written line gives the same frame, interface and time
+    (to the microsecond). An interface name that is empty, longer than 15 bytes or holds white space is refused, and
+    so is a later time.
 12. **Given** any bytes, **then** reading never panics (the `candump`, `n2k_stream`, `receive_n2k` and
     `replay_log` fuzz targets).
 13. **Given** the public recordings, **then** the recordings test reads their `candump` files with this reader.

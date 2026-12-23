@@ -144,6 +144,7 @@ fn a_bad_field_is_invalid_and_another_line_is_not_this_format() {
         "  can0  15FD0616   [2]  01 C1 70",
         "  can0  15FD0616   [9]  01 01 01 01 01 01 01 01 01",
         "  can0  15FD0616   [2]  01 C",
+        "  can0  15FD0616   [ab]  01",
         " (2023-13-20 16:17:04.590873)  can0  15FD0616   [1]  01",
         " (99999999999999999999.000000)  can0  15FD0616   [1]  01",
     ] {
@@ -202,6 +203,15 @@ fn records_that_differ_only_in_data_keep_their_order() {
             "(0000000001.000000) can0 09F8027F#BB",
         ]
     );
+}
+
+#[test]
+fn a_time_that_would_not_be_read_is_not_written() {
+    let f = frame(1, &[]);
+    let last = Duration::from_secs(99_999_999_999);
+    let line = write_line(last, "can0", &f).expect("a line");
+    assert_eq!(read(&line).time, Some(last));
+    assert_eq!(write_line(last + Duration::from_secs(1), "can0", &f), None);
 }
 
 proptest! {

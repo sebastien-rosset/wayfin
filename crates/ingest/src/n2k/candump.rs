@@ -159,7 +159,7 @@ fn console<'a>(
         return Ok(CandumpLine::Other);
     };
     // Two digits are the length of a CAN FD frame.
-    if count.len() == 2 {
+    if count.len() == 2 && count.bytes().all(|b| b.is_ascii_digit()) {
         return Ok(CandumpLine::Other);
     }
     let count = match count.as_bytes() {
@@ -266,10 +266,17 @@ fn date_time(date: &str, time: &str) -> Result<u64, LineError> {
     Ok(((days * 24 + hour) * 60 + minute) * 60 + second)
 }
 
-/// One line of the log form, without a line end; `None` when `interface` cannot be written
-/// (SPEC-0087, criteria 10 and 11).
+/// The time at the start of a line, for one that gives no frame: a replay keeps to it too.
+pub fn line_time(line: &str) -> Option<Duration> {
+    let (time, _) = line.trim_ascii_start().strip_prefix('(')?.split_once(')')?;
+    read_time(time).ok()
+}
+
+/// One line of the log form, without a line end; `None` when `interface` cannot be written or `time`
+/// is too far to be read (SPEC-0087, criteria 10 and 11).
 pub fn write_line(time: Duration, interface: &str, frame: &Frame) -> Option<String> {
-    let writable = (1..=MAX_INTERFACE_LEN).contains(&interface.len())
+    let writable = time.as_secs() < 10u64.pow(MAX_SECOND_DIGITS as u32)
+        && (1..=MAX_INTERFACE_LEN).contains(&interface.len())
         && !interface.contains(|c: char| c.is_whitespace() || c.is_control());
     if !writable {
         return None;
