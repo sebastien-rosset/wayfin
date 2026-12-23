@@ -270,7 +270,6 @@ fn unit(path: &str) -> &'static str {
         _ if name.ends_with("oltage") => "V",
         _ if name.ends_with("ressure") => "Pa",
         _ if path.starts_with("electrical.") && name == "current" => "A",
-        "environment.water.salinity" => "",
         _ if name == "currentVolume" => "m3",
         _ if name.ends_with("emperature") => "K",
         _ if name.starts_with("speed") => "m/s",

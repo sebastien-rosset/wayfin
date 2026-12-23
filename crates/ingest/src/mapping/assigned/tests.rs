@@ -96,10 +96,39 @@ fn the_type_and_the_path_must_be_of_one_quantity() {
         ('C', format!("environment.inside.{long}.temperature")),
         ('V', "tanks.milk.1.currentVolume".to_owned()),
         ('C', String::new()),
+        ('C', "propulsion.a_b.temperature".to_owned()),
+        ('C', "propulsion.port.runTime".to_owned()),
+        ('C', "tanks.milk.1.temperature".to_owned()),
+        ('C', "tanks.gas.a_b.temperature".to_owned()),
+        ('P', "tanks.milk.1.pressure".to_owned()),
+        ('P', "tanks.gas.a_b.pressure".to_owned()),
+        ('V', "tanks.fuel.a_b.currentVolume".to_owned()),
     ];
     for (kind, path) in bad {
         assert_eq!(Assignment::new(kind, "x", &path), None, "{kind} {path}");
     }
+}
+
+#[test]
+fn an_assignment_tells_what_it_was_made_of() {
+    let assignment = assign('C', "TEMP2", FRIDGE);
+    assert_eq!(
+        (assignment.kind(), assignment.name(), assignment.path()),
+        ('C', "TEMP2", FRIDGE)
+    );
+}
+
+// The type of a group is one letter; a longer one is another type.
+#[test]
+fn a_type_of_two_letters_is_not_the_assigned_one() {
+    let assigned = [assign('C', "TEMP2", FRIDGE)];
+    let group = Transducer {
+        kind: Some("CX".to_owned()),
+        value: Some(4.0),
+        unit: Some("C".to_owned()),
+        name: Some("TEMP2".to_owned()),
+    };
+    assert!(!assigned[0].names(&group));
 }
 
 #[test]
