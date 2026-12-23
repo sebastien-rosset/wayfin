@@ -1339,7 +1339,7 @@ fn following_6_without_a_position_the_word_says_why() {
     assert_eq!(connection(&snapshot, METHOD).as_deref(), Some("gps1"));
 }
 
-// Criterion 13, on the table; that the store applies it is seen in the tests above.
+// Criterion 13.
 #[test]
 fn every_gnss_path_follows() {
     let of_the_table: BTreeSet<&str> = ROWS
@@ -1349,6 +1349,21 @@ fn every_gnss_path_follows() {
         .collect();
     assert_eq!(of_the_table, BTreeSet::from(OF_THE_FIX));
     assert_eq!(of_the_table, BTreeSet::from(FOLLOW_THE_POSITION));
+    // The store applies it to each: a value of gps1 is not used beside the position of gps2.
+    for path in FOLLOW_THE_POSITION {
+        let mut rig = Rig::new(&["gps1", "gps2"]);
+        rig.receive("gps2", GGA);
+        for row in ROWS.iter().filter(|row| row.path == path) {
+            let source = SourceId::new(&format!("nmea0183:gps1:GP{}", row.sentence));
+            let report = Report::good(Value::Number(1.0));
+            rig.store
+                .apply(Monotonic::ZERO, &own(path), &source, report);
+        }
+        let snapshot = rig.tick_at(0);
+        assert_eq!(connection(&snapshot, POSITION).as_deref(), Some("gps2"));
+        let from = connection(&snapshot, path);
+        assert_ne!(from.as_deref(), Some("gps1"), "{path}");
+    }
 }
 
 // Criterion 14: with no connections named there are no devices, so nothing can follow.

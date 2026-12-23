@@ -111,8 +111,8 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
 **Keys that follow another** (added by SPEC-0063)
 
 20. **Given** a key that follows another one, **then** it selects only among the sources of the device that the
-    leader's value comes from, and moves with it in the same tick, with the reason `Followed`. The criteria above hold
-    for it within that device. SPEC-0063 has the rules and their tests.
+    leader's value comes from. When that device changes, it moves in the same tick, with the reason `Followed`. The
+    criteria above hold for it within that device. SPEC-0063 has the rules and their tests.
 
 **Budgets** (Decisions: the numbers, and why they are proposed)
 
@@ -219,7 +219,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
     digits (array indexes), which this accepts, but I have not checked it against the full
     specification. Widening it later is compatible, narrowing it is not. (b)
     `Context::Other` holds `Arc<str>`, not `String`, so keys clone without copying text. (c)
-    `ChangeReason` has four values (and `Followed`, since SPEC-0063): `Timeout`, `NoValidData`, `Failback` and `Selected` (a first
+    `ChangeReason` has five values: `Followed` (SPEC-0063), `Timeout`, `NoValidData`, `Failback` and `Selected` (a first
     selection, or a selection after there was none). (d) `SourceHealth`, `SourceReading` and
     `Store::ignored()` (the count of reports and ticks ignored). (e) `Config` and `PathConfig` builders
     for the publish interval, default timeout, default failback time, per-path timeout, priority and
@@ -307,6 +307,7 @@ In `crates/navcore/src/store/tests.rs`, `crates/navcore/tests/` for threads, and
 | 17 | `store::tests::never_panics_on_any_sequence` (times over the whole range of `u64`, and nothing stale shown as live after every publish), `store::tests::a_time_from_the_future_is_ignored_or_never_fresh`, `store::tests::time_going_backwards_is_ignored_and_counted`, `store::tests::a_report_at_the_same_instant_is_applied`, the fuzz target `crates/navcore/fuzz` (ADR-0023) | property / unit / fuzz |
 | 18 | `crates/navcore/benches/store.rs` (`cargo bench -p navcore --bench store -- 20`; `stress` for tight-loop readers) | benchmark |
 | 19 | `store::tests::a_pattern_matches_its_sources_only`, `store::tests::priority_by_pattern` | unit |
+| 20 | the tests of SPEC-0063 | unit, property, fuzz |
 
 Also tested, from the Decisions: `store::tests::paths_are_checked`, `names_are_kept`, `snapshot_size`, `clocks`,
 `zero_timeout_is_rejected`, `default_failback_is_configurable`, `flapping_source_never_switches`,
