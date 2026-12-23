@@ -82,7 +82,7 @@ None of `goals/budgets.toml` changes.
 - Safe direction and floor of safety settings: #276.
 - The default data directory of each platform: #277.
 - A warning when the transponder says another MMSI: #272.
-- The check that a removed or renamed key has a migration: #278.
+- Migrations of renamed or removed keys: none before pre-release.
 
 ## Sources
 
