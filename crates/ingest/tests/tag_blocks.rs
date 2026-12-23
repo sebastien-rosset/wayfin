@@ -1,5 +1,10 @@
 //! SPEC-0014 criterion 14: a sentence behind a tag block parses as it does without one.
 
+use std::time::Duration;
+
+use ingest::nmea0183::assemble::{Limits, Reject};
+use ingest::nmea0183::checksum;
+use ingest::nmea0183::message::{Assembled, TagGroupAssembler};
 use ingest::nmea0183::parse::parse;
 use ingest::nmea0183::tag::{TagError, split};
 
@@ -46,4 +51,34 @@ fn the_parser_still_refuses_a_line_that_starts_with_a_backslash() {
     let line = with_block("s:a*4B", GGA);
     assert!(parse(&line).is_err());
     assert_eq!(split("\\s:a*4B"), Err(TagError::Unterminated));
+}
+
+// SPEC-0014: the sentences of a `g` group are collected whatever their types are.
+#[test]
+fn a_group_of_unlike_sentences_is_collected_in_order() {
+    let mut groups = TagGroupAssembler::new(Limits::default());
+    let line =
+        |block: &str, sentence: &str| format!("\\{block}*{:02X}\\{sentence}", checksum(block));
+    let at = Duration::from_millis(1);
+    let mut push = |line: &str| groups.push(at, &split(line).expect("a tag block"));
+    // Two stations use the same id at once; their groups do not mix.
+    assert_eq!(push(&line("g:1-2-7,s:a", "$GPZDA,1")), Assembled::Pending);
+    assert_eq!(push(&line("g:1-2-7,s:b", "$GPGLL,9")), Assembled::Pending);
+    assert_eq!(
+        push(&line("g:2-2-7,s:a", "$GPVTG,2")),
+        Assembled::Complete(vec!["$GPZDA,1".to_owned(), "$GPVTG,2".to_owned()])
+    );
+    assert_eq!(
+        push(&line("g:2-2-99,s:a", "$GPVTG,3")),
+        Assembled::Rejected(Reject::Orphan)
+    );
+    assert_eq!(
+        push(&line("g:1-100-1", "$GPZDA,1")),
+        Assembled::Rejected(Reject::InvalidFragment)
+    );
+    // A line in no group is not the assembler's business.
+    assert_eq!(
+        push("$GPZDA,1"),
+        Assembled::Rejected(Reject::InvalidFragment)
+    );
 }

@@ -335,8 +335,8 @@ fn key_rules_and_unknown_keys() {
     assert_eq!(block("x:1,x:2"), Some(Err(TagError::DuplicateKey('x'))));
 
     // Other single letters are kept by name, in order, and are not an error. Case matters.
-    let tag = only("x:5,s:src,i:abc,z:");
-    assert_eq!(tag.unknown_keys, vec!['x', 'i', 'z']);
+    let tag = only("y:5,s:src,a:abc,z:");
+    assert_eq!(tag.unknown_keys, vec!['y', 'a', 'z']);
     assert_eq!(tag.source.as_deref(), Some("src"));
     let tag = only("c:1,C:2");
     assert_eq!(tag.unknown_keys, vec!['C']);
@@ -395,5 +395,34 @@ proptest! {
         prop_assert_eq!(tag.time, Some(TagTime::Seconds(time)));
         prop_assert_eq!(tag.line_count, Some(count));
         prop_assert_eq!(tag.source.as_deref(), Some(source.as_str()));
+    }
+}
+
+// The keys of NMEA 4.00 (IEC 62320-1): `x` counts lines, `i` is a text, `<n>G<total>` groups.
+#[test]
+fn keys_of_nmea_4_00() {
+    let tag = only("x:157,i:hello,s:r003669945");
+    assert_eq!(tag.line_count, Some(157));
+    assert_eq!(tag.text.as_deref(), Some("hello"));
+    assert!(tag.unknown_keys.is_empty());
+    let tag = only("1G2:6243,s:x,c:1241544035");
+    assert_eq!(
+        tag.group,
+        Some(TagGroup {
+            number: 1,
+            total: 2,
+            id: 6243
+        })
+    );
+    assert_eq!(only("12G12:0").group.map(|g| g.id), Some(0));
+    // The same entry under its two names is a duplicate.
+    for (bad, key) in [("n:1,x:2", 'n'), ("t:a,i:b", 't'), ("g:1-2-3,1G2:3", 'g')] {
+        assert_eq!(block(bad), Some(Err(TagError::DuplicateKey(key))), "{bad}");
+    }
+    for bad in ["0G2:1", "3G2:1", "1G2:x", "1G2:1-2"] {
+        assert_eq!(block(bad), Some(Err(TagError::InvalidValue('g'))), "{bad}");
+    }
+    for bad in ["G2:1", "1G:1", "1H2:1", "1G2G3:1"] {
+        assert_eq!(block(bad), Some(Err(TagError::InvalidKey)), "{bad}");
     }
 }

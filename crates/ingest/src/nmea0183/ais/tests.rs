@@ -2728,3 +2728,203 @@ proptest! {
         }
     }
 }
+
+// --- SPEC-0054: the remaining types, on real sentences -------------------------------------------
+//
+// The sentences are from gpsd's `test/sample.aivdm` and the expected values are what gpsd decodes
+// from them (BSD-2-Clause, see `third-party-data/gpsd/`).
+
+/// Decodes a payload given with its fill bits.
+fn real(payload: &str, fill: u8) -> AisMessage {
+    let bits = unarmor(payload, fill).expect("a payload");
+    decode(&bits).expect("a message")
+}
+
+fn station(mmsi: u32) -> Mmsi {
+    Mmsi(mmsi)
+}
+
+#[test]
+fn acknowledgements_types_7_and_13() {
+    let AisMessage::Acknowledge(a) = real("702R5`hwCjq8", 0) else {
+        panic!("type 7");
+    };
+    assert_eq!(a.header.message_type, 7);
+    assert_eq!(a.acknowledged.len(), 1);
+    assert_eq!(a.acknowledged[0].station, station(265_538_450));
+    let AisMessage::Acknowledge(a) = real("7IiQ4T`UjA9lC;b:M<MWE@", 4) else {
+        panic!("type 7");
+    };
+    let stations: Vec<u32> = a.acknowledged.iter().map(|x| x.station.0).collect();
+    assert_eq!(stations, [158_483_613, 321_823_389, 836_359_488]);
+    let AisMessage::Acknowledge(a) = real("=39UOj0jFs9R", 0) else {
+        panic!("type 13");
+    };
+    assert_eq!(a.header.message_type, 13);
+    assert_eq!(a.acknowledged[0].station, station(211_217_560));
+}
+
+#[test]
+fn interrogation_type_15() {
+    let requests = |payload: &str, fill: u8| match real(payload, fill) {
+        AisMessage::Interrogation(i) => i
+            .requests
+            .iter()
+            .map(|r| (r.station.0, r.message_type, r.slot_offset))
+            .collect::<Vec<_>>(),
+        other => panic!("type 15: {other:?}"),
+    };
+    assert_eq!(requests("?5OP=l00052HD00", 2), [(5158, 5, 0)]);
+    assert_eq!(
+        requests("?h3Ovn1GP<K0<P@59a0", 2),
+        [(367_014_320, 3, 516), (367_014_320, 5, 617)]
+    );
+    assert_eq!(
+        requests("?39a?2PjKFFPD01o:Gq1igvp2<3w", 0),
+        [
+            (211_507_560, 5, 0),
+            (211_507_560, 55, 663),
+            (605_843_451, 32, 560)
+        ]
+    );
+}
+
+#[test]
+fn assignment_type_16() {
+    let assignments = |payload: &str| match real(payload, 0) {
+        AisMessage::AssignmentCommand(a) => a
+            .assignments
+            .iter()
+            .map(|x| (x.station.0, x.offset, x.increment))
+            .collect::<Vec<_>>(),
+        other => panic!("type 16: {other:?}"),
+    };
+    assert_eq!(assignments("@01uEO@mMk7P<P00"), [(224_251_000, 200, 0)]);
+    assert_eq!(
+        assignments("@6STUk004lQ206bCKNOBAb6SJ@5s"),
+        [(315_920, 2049, 681), (230_137_673, 424, 419)]
+    );
+}
+
+#[test]
+fn link_management_type_20() {
+    let reservations = |payload: &str, fill: u8| match real(payload, fill) {
+        AisMessage::LinkManagement(m) => m
+            .reservations
+            .iter()
+            .map(|r| (r.offset, r.slots, r.timeout_minutes, r.increment))
+            .collect::<Vec<_>>(),
+        other => panic!("type 20: {other:?}"),
+    };
+    assert_eq!(reservations("Dh3OvjB8IN>4", 0), [(2182, 5, 7, 225)]);
+    assert_eq!(
+        reservations("D030p8@2tN?b<`O6DmQO6D0", 2),
+        [(47, 1, 7, 250), (2250, 1, 7, 1125), (856, 5, 7, 1125)]
+    );
+}
+
+fn degrees(position: Position) -> (f64, f64) {
+    (position.latitude_degrees(), position.longitude_degrees())
+}
+
+fn close((lat, lon): (f64, f64), (want_lat, want_lon): (f64, f64)) {
+    assert!(
+        (lat - want_lat).abs() < 1e-5 && (lon - want_lon).abs() < 1e-5,
+        "{lat} {lon}, wanted {want_lat} {want_lon}"
+    );
+}
+
+#[test]
+fn channel_management_type_22() {
+    let AisMessage::ChannelManagement(c) = real("F030ot22N2P6aoQbhe4736L20000", 0) else {
+        panic!("type 22");
+    };
+    assert_eq!((c.channel_a, c.channel_b, c.tx_rx), (2087, 2088, 0));
+    assert!(!c.high_power && !c.narrow_band_a && !c.narrow_band_b);
+    assert_eq!(c.transition_zone, 4);
+    let ChannelTarget::Area(Some(area)) = c.target else {
+        panic!("an area: {:?}", c.target);
+    };
+    close(degrees(area.north_east), (45.55, -73.5));
+    close(degrees(area.south_west), (42.333_333, -80.166_667));
+    let AisMessage::ChannelManagement(c) = real("F@@W>gOP00PH=JrN9l000?wB2HH;", 0) else {
+        panic!("type 22");
+    };
+    assert_eq!(
+        c.target,
+        ChannelTarget::Stations([station(28_144_881), station(268_435_519)])
+    );
+    assert!(c.high_power);
+}
+
+#[test]
+fn group_assignment_type_23() {
+    let AisMessage::GroupAssignment(g) = real("G02:Kn01R`sn@291nj600000900", 2) else {
+        panic!("type 23");
+    };
+    let area = g.area.expect("area");
+    close(degrees(area.north_east), (51.07, 2.63));
+    close(degrees(area.south_west), (50.68, 1.826_667));
+    assert_eq!(
+        (
+            g.station_type,
+            g.ship_type,
+            g.tx_rx,
+            g.interval,
+            g.quiet_minutes
+        ),
+        (6, 0, 0, 9, 0)
+    );
+}
+
+#[test]
+fn slot_binary_types_25_and_26() {
+    let slot = |payload: &str, fill: u8| match real(payload, fill) {
+        AisMessage::SlotBinary(m) => m,
+        other => panic!("type 25 or 26: {other:?}"),
+    };
+    // Addressed, with two spare bits after the destination.
+    let m = slot("I6SWo?8P00a3PKpEKEVj0?vNP<65", 0);
+    assert_eq!(m.destination, Some(station(134_218_384)));
+    assert_eq!((m.application, m.radio_status), (None, None));
+    assert_eq!(m.data.len(), 96);
+    // Broadcast with an application id: area code 2, function 6.
+    let m = slot("I8IRGB40QPPa0:<HP::V=gwv0l48", 0);
+    assert_eq!((m.destination, m.application), (None, Some((2, 6))));
+    assert_eq!(m.data.len(), 112);
+    let m = slot("I6SWVNP001a3P8FEKNf=Qb0@00S8", 0);
+    assert_eq!((m.destination, m.application), (None, None));
+    assert_eq!(m.data.len(), 128);
+    // Type 26 ends with the radio status.
+    let m = slot("JB3R0GO7p>vQL8tjw0b5hqpd0706kh9d3lR2vbl0400", 2);
+    assert_eq!(m.header.message_type, 26);
+    assert_eq!(m.destination, Some(station(838_351_848)));
+    assert_eq!(m.application, Some((28_815 >> 6, 28_815 & 63)));
+    assert_eq!(m.radio_status, Some(4096));
+    assert_eq!(m.data.len(), 256 - 72 - 16 - 20);
+    let m = slot("J4qrtbSov`t", 2);
+    assert_eq!((m.radio_status, m.data.len()), (Some(522_895), 4));
+}
+
+#[test]
+fn remaining_types_too_short() {
+    for (first, bits) in [
+        (7u64, 69),
+        (15, 87),
+        (16, 95),
+        (20, 69),
+        (22, 144),
+        (23, 153),
+        (25, 39),
+        (26, 59),
+    ] {
+        let mut w = W::default();
+        w.u(first, 6);
+        w.u(0, bits - 6);
+        let got = decode(&Bits::from_bits(w.0.clone()));
+        assert!(
+            matches!(got, Err(AisError::TooShort { .. })),
+            "type {first} with {bits} bits: {got:?}"
+        );
+    }
+}
