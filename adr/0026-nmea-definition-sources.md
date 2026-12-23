@@ -78,11 +78,22 @@ For NMEA 2000:
 4. **Test vectors** are built by hand, taken from captured logs the maintainer owns (with where they
    came from), or produced by our own encoder. They are not copied from another project's test
    suite, whatever its licence.
+5. **The project keeps its own NMEA 2000 supplement, merged with canboat by the generator.** It holds
+   what canboat lacks or has wrong: whole definitions it does not have, and corrections to a field (a unit, a
+   resolution, an offset, a sign, a name). It is a file of its own that we write; the vendored canboat file
+   is never edited. Every entry names its source: a manufacturer's public manual, a public reference, or
+   traffic captured from a real device by the maintainer or a contributor who permits the use. The bans of
+   decisions 1 and 3 apply: nothing from the NMEA or IEC standards, GPL code or a vendor's confidential
+   documents. A correction states the value it replaces and an addition states a definition canboat does not
+   have, so a canboat upgrade that changes either fails the generator and someone decides again. The
+   supplement is merged when the code is generated; the running app does not load definitions from files.
 
 ## Consequences
 
 - #68 is answered. #80 can proceed one spec per group. #81 and #82 can be scheduled once the
   generator exists, as a spec of its own: its first pull request builds the generator and one PGN.
+- A supplement entry is under the project's licence, not canboat's. If the legal view removes canboat, the
+  whole definitions in the supplement remain usable.
 - The Apache-2.0 attribution is added to the NOTICE file when the first canboat-derived file lands
   (a NOTICE file does not exist yet; that pull request creates it).
 - Before the repository is made public, the `Open` item above moves to #40's checklist: if the legal
