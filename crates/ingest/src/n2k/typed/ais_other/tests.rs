@@ -281,3 +281,49 @@ fn every_ais_value_says_its_transceiver_information_and_state() {
         assert_eq!(state(&p[..20]), None, "{pgn}");
     }
 }
+
+// Criterion 1: absent stays absent in a long range report too.
+#[test]
+fn what_a_long_range_report_does_not_know_is_absent() {
+    let mut p = full_long();
+    for id in ["longitude", "sog", "cog"] {
+        unknown(&mut p, LONG, id);
+    }
+    code(&mut p, LONG, "navStatus", 15);
+    let v = long_range(&p);
+    assert_eq!(v.position, None);
+    assert_eq!((v.speed, v.course, v.nav_status), (None, None, None));
+    let mut p = full_long();
+    set(&mut p, LONG, "latitude", 91.0);
+    assert_eq!(long_range(&p).position, None);
+}
+
+#[test]
+fn a_text_in_an_unknown_encoding_is_absent() {
+    let mut p = full_broadcast(b"SECURITE");
+    p[7] = 9;
+    assert_eq!(broadcast(&p).text, None);
+}
+
+// Criterion 2.
+#[test]
+fn the_texts_and_the_long_range_report_say_how_they_came() {
+    let mut p = full_long();
+    code(&mut p, LONG, "aisTransceiverInformation", 1);
+    assert_eq!(
+        long_range(&p).header.transceiver,
+        Some(AisTransceiver::ReceivedB)
+    );
+    let mut p = full_addressed(b"X");
+    code(&mut p, ADDRESSED, "aisTransceiverInformation", 3);
+    assert_eq!(
+        addressed(&p).header.transceiver,
+        Some(AisTransceiver::TransmittedB)
+    );
+    let mut p = full_broadcast(b"X");
+    code(&mut p, BROADCAST, "aisTransceiverInformation", 4);
+    assert_eq!(
+        broadcast(&p).header.transceiver,
+        Some(AisTransceiver::NotBroadcast)
+    );
+}
