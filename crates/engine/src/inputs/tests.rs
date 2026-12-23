@@ -574,3 +574,101 @@ fn assigned_path_is_of_one_connection() {
     let key = Key::own(FRIDGE).expect("path");
     assert!(p.cell().load().sources(&key, ms(1_000)).is_empty());
 }
+
+// --- SPEC-0077: connections that come, go and change place ------------------------------------------
+
+fn added(pipeline: &mut Pipeline, name: &str) -> u16 {
+    pipeline
+        .add(&Source {
+            name: name.to_owned(),
+            format: None,
+            late: Duration::ZERO,
+            transducers: Vec::new(),
+        })
+        .expect("a free place")
+}
+
+// Criterion 7.
+#[test]
+fn a_new_order_is_followed_at_once() {
+    let mut p = pipeline(&["a", "b"]);
+    line(&mut p, 0, 0, gll());
+    line(&mut p, 1, 0, gll());
+    p.tick(ms(100));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGLL"));
+    p.prefer(&[1, 0]);
+    p.tick(ms(200));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
+}
+
+// Criterion 8.
+#[test]
+fn a_removed_connection_is_not_live_and_the_next_takes_over() {
+    let mut p = pipeline(&["a", "b"]);
+    line(&mut p, 0, 0, gll());
+    line(&mut p, 1, 0, gll());
+    p.tick(ms(100));
+    p.remove(0);
+    p.tick(ms(200));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
+    // What it had read before it went is not applied.
+    line(&mut p, 0, 250, gll());
+    p.tick(ms(300));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
+    p.remove(1);
+    p.tick(ms(400));
+    assert_eq!(selected(&p), None);
+}
+
+#[test]
+fn a_connection_that_comes_back_under_its_name_is_heard_even_when_later() {
+    let mut p = pipeline(&["a"]);
+    line(&mut p, 0, 20_000, gll());
+    p.tick(ms(20_000));
+    p.remove(0);
+    let again = added(&mut p, "a");
+    p.set_late(again, Duration::from_secs(2));
+    p.prefer(&[again]);
+    line(&mut p, again, 20_100, gll());
+    p.tick(ms(20_100));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGLL"));
+}
+
+#[test]
+fn a_removed_connection_takes_its_course_and_own_mmsi_with_it() {
+    let mut p = pipeline(&["a"]);
+    line(&mut p, 0, 0, rmb("WPT1"));
+    let own = position_report(211_000_001, 53.5, 9.9);
+    line(
+        &mut p,
+        0,
+        0,
+        ais(&format!("AIVDO,1,1,,A,{own},0")).into_bytes(),
+    );
+    line(
+        &mut p,
+        0,
+        0,
+        ais(&format!("AIVDM,1,1,,A,{own},0")).into_bytes(),
+    );
+    p.tick(ms(100));
+    let snapshot = p.cell().load();
+    assert!(snapshot.received_course(ms(100)).is_some());
+    assert!(snapshot.target(211_000_001).is_some());
+    p.remove(0);
+    p.tick(ms(200));
+    let snapshot = p.cell().load();
+    assert!(snapshot.received_course(ms(200)).is_none());
+    // The target it heard stays; only that it was the own vessel is forgotten.
+    let target = snapshot.target(211_000_001).expect("still there");
+    assert!(!target.is_own());
+}
+
+#[test]
+fn a_new_connection_takes_no_number_that_is_still_in_use() {
+    let mut p = pipeline(&["a", "b"]);
+    let c = added(&mut p, "c");
+    assert_eq!(c, 2);
+    p.remove(1);
+    assert_eq!(added(&mut p, "d"), 1);
+}
