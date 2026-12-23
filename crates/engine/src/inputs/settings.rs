@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
+use ingest::mapping::assigned::Assignment;
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
@@ -49,6 +50,8 @@ pub struct Connection {
     pub format: Option<GatewayFormat>,
     /// How late its data is known to be (SPEC-0074); zero for most.
     pub late: Duration,
+    /// What the user says its transducers measure (SPEC-0075).
+    pub transducers: Vec<Assignment>,
 }
 
 /// Why the arguments were refused: a message that names the argument.
@@ -123,6 +126,7 @@ fn parse_one(argument: &str) -> Result<Connection, &'static str> {
         kind,
         format,
         late,
+        transducers: Vec::new(),
     })
 }
 

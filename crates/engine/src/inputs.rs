@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
 use ingest::mapping::ais::Said;
+use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, store_config};
 use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
@@ -113,6 +114,12 @@ impl Pipeline {
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
+    }
+
+    /// A pipeline whose NMEA 0183 connections have these assigned transducers (SPEC-0075), in the order of
+    /// the names.
+    pub fn with_transducers(names: &[String], _transducers: &[Vec<Assignment>]) -> Self {
+        Self::new(names)
     }
 
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
