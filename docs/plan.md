@@ -653,7 +653,7 @@ A one-page `CHARTER.md` at the repository root, signed off before any feature co
 
 - **Who it is for:** cruising and offshore sailors on their own boats first; racing navigators second.
 - **The five jobs:** plan, navigate, anchor, review, monitor the boat.
-- **Principles:** map-first, offline-first, safety before features, AI proposes and the engine decides.
+- **Principles:** map-first, offline-first, safety before features, the user decides what AI may do.
 - **Quality bar:** the goals table in this plan, word for word.
 - **Non-goals:** the list in this plan.
 
