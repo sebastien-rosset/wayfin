@@ -93,7 +93,7 @@ Multi-sentence assembly (`assemble::Assembler`):
     with the same key assembles the same way.
 18. **Given** groups whose keys differ in talker, sentence type or sequence id, **then** they assemble
     independently, even when their fragments are interleaved.
-19. **Given** a total of 0 or above `MAX_FRAGMENTS` (9), or a number of 0 or above the total, **then**
+19. **Given** a total of 0 or above the assembler's limit (`MAX_FRAGMENTS`, 9; 99 for TXT), or a number of 0 or above the total, **then**
     the result is `Rejected(InvalidFragment)` and no state changes.
 20. **Given** a fragment `n > 1` with no pending group, **then** `Rejected(Orphan)`; **given** a pending
     group, a fragment whose number is not the next one expected (a repeat or a skip) is
@@ -165,7 +165,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    digits, a source of 20 characters, six commas and the checksum) is 133 characters, so 160 holds
    it with room and stays a bound a line reader can buffer. `MAX_FRAGMENTS` = 9: the public GSV layout
    numbers sentences 1 to 9, and the longest AIS message the public tables list (type 6) takes five. A
-   TXT with a total above 9, if one exists, is rejected and becomes an issue with a capture. `max_groups`
+   TXT has a limit of 99 of its own (#146, SPEC-0018); its groups are dropped by the same timeout and `max_groups`, so the text held at once stays under 100 KB per input. `max_groups`
    = 16: a boat has about four GSV groups (one per constellation talker), up to ten AIS sequence ids
    (0 to 9) in flight and a TXT or two. Timeout 3 s: at 4800 baud, 8N1, an 82-character sentence takes
    about 170 ms, a nine-fragment GSV burst about 1.5 s, and 3 s is twice that. Worst-case memory is

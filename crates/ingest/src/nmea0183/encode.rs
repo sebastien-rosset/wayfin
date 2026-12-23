@@ -232,7 +232,8 @@ fn sentence(talker: Talker, formatter: &str, fields: &[String]) -> Result<String
 // --- Sentences -------------------------------------------------------------------------------------------------
 
 /// APB: status, cycle-lock status, cross-track error, direction to steer, unit, arrival circle,
-/// perpendicular, bearing origin to destination, destination, bearing to destination, heading to steer.
+/// perpendicular, bearing origin to destination, destination, bearing to destination, heading to steer,
+/// mode when there is one.
 pub fn apb(talker: Talker, sentence_in: &Apb) -> Result<String, EncodeError> {
     let Validity::Valid(data) = &sentence_in.status else {
         return Err(EncodeError::Void);
@@ -246,6 +247,7 @@ pub fn apb(talker: Talker, sentence_in: &Apb) -> Result<String, EncodeError> {
     fields.push(name(data.destination.as_ref())?);
     fields.extend(bearing(data.bearing_to_destination)?);
     fields.extend(bearing(data.heading_to_steer)?);
+    fields.extend(mode(data.mode)?);
     sentence(talker, "APB", &fields)
 }
 
