@@ -4,6 +4,10 @@
 //! `match` in it: every type is named, so a new one cannot be forgotten. Pure: nothing here reads a
 //! clock or keeps anything.
 
+mod n2k;
+
+pub use n2k::{is_ais, said_n2k};
+
 use std::time::Duration;
 
 use navcore::targets::{

@@ -337,6 +337,56 @@ fn an_ais_log_is_printed_with_a_line_for_each_target() {
     let _ = std::fs::remove_file(log);
 }
 
+// SPEC-0072, criterion 4: a 129809 (name of a class B vessel) and a 129039 of one ship.
+#[test]
+fn a_gateway_log_with_ais_is_printed_with_its_target() {
+    // 129809: message 24, MMSI 211000001, "TERN". 129039: MMSI 211000001 at 45 N 122 W, 5 m/s.
+    let mut name = vec![0x18, 0xc1, 0x9a, 0x93, 0x0c];
+    name.extend(b"TERN@@@@@@@@@@@@@@@@");
+    name.extend([0xe0, 0x00]);
+    let mut position = vec![0x12, 0xc1, 0x9a, 0x93, 0x0c];
+    position.extend((-1_220_000_000_i32).to_le_bytes());
+    position.extend(450_000_000_i32.to_le_bytes());
+    position.push(30 << 2 | 1);
+    position.extend(15_000_u16.to_le_bytes());
+    position.extend(500_u16.to_le_bytes());
+    position.extend([0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0xff]);
+    let text = fast_packet(0x11F8_0F2B_u32, &position) + &fast_packet(0x11FB_112B, &name);
+    let log = temp_log("n2kais", &text);
+    let argument = format!("bus=log+ydraw:{}", log.display());
+    let (status, output, errors) = run(&[argument], Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let line = last(&output, "target 211000001");
+    assert!(
+        line.contains("class B TERN position 45.000000 -122.000000"),
+        "{line}"
+    );
+    assert!(line.contains("nmea2000:bus:43:129039"), "{line}");
+    let _ = std::fs::remove_file(log);
+}
+
+/// The Yacht Devices lines of one fast packet.
+fn fast_packet(id: u32, data: &[u8]) -> String {
+    let mut frames = vec![[0xff_u8; 8]];
+    frames[0][0] = 0;
+    frames[0][1] = data.len() as u8;
+    let (first, rest) = data.split_at(data.len().min(6));
+    frames[0][2..2 + first.len()].copy_from_slice(first);
+    for (number, chunk) in rest.chunks(7).enumerate() {
+        let mut frame = [0xff_u8; 8];
+        frame[0] = number as u8 + 1;
+        frame[1..1 + chunk.len()].copy_from_slice(chunk);
+        frames.push(frame);
+    }
+    frames
+        .iter()
+        .map(|frame| {
+            let bytes: Vec<String> = frame.iter().map(|b| format!("{b:02X}")).collect();
+            format!("17:33:21.108 R {id:08X} {}\r\n", bytes.join(" "))
+        })
+        .collect()
+}
+
 // SPEC-0069, criterion 14.
 #[test]
 fn a_received_course_is_printed_with_its_sender() {

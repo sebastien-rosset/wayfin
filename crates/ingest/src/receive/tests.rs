@@ -198,7 +198,11 @@ fn gateway() -> Gateway {
 }
 
 fn feed(gateway: &mut Gateway, line: &[u8]) -> Result<Vec<Entry>, Rejection> {
-    gateway.receive(Duration::from_secs(1), line)
+    match gateway.receive(Duration::from_secs(1), line)? {
+        Received::Values(entries) => Ok(entries),
+        Received::Incomplete => Ok(Vec::new()),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -249,7 +253,7 @@ proptest! {
         ][format];
         let mut gateway = Gateway::new(origin(), format);
         for line in lines {
-            let _ = feed(&mut gateway, &line);
+            let _ = gateway.receive(Duration::from_secs(1), &line);
         }
     }
 }

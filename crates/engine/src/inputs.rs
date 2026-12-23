@@ -67,7 +67,7 @@ impl Reader {
     fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
         match self {
             Self::Sentences(sentences) => sentences.receive(at, line),
-            Self::Gateway(gateway) => gateway.receive(at, line).map(Received::Values),
+            Self::Gateway(gateway) => gateway.receive(at, line),
         }
     }
 }
@@ -181,6 +181,7 @@ impl Pipeline {
                 }
             }
             Ok(Received::Waiting) => status.used += 1,
+            Ok(Received::Incomplete) => {}
             Err(Rejection::NotText) => status.not_text += 1,
             Err(Rejection::Invalid) => status.invalid += 1,
             Err(Rejection::Unsupported) => status.unsupported += 1,
