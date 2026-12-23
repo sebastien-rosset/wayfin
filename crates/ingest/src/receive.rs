@@ -8,7 +8,7 @@ use navcore::store::{Monotonic, SourceId};
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
-use crate::mapping::n2k::{Mapper, ROWS};
+use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, ROWS};
 use crate::mapping::{Entry, Origin, course, source};
 use crate::n2k::fast::Limits;
 use crate::n2k::pgn::is_fast;
@@ -71,7 +71,8 @@ pub enum Received {
     Course(SourceId, Box<Statement>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
-    /// A gateway line that completes no message.
+    /// A gateway line that completes no message, or a message that is for the reader itself (an
+    /// address claim).
     Incomplete,
 }
 
@@ -177,6 +178,10 @@ impl Gateway {
                 Ok(Received::Incomplete)
             };
         };
+        if message.pgn == ADDRESS_CLAIM {
+            self.mapper.claim(&message);
+            return Ok(Received::Incomplete);
+        }
         if is_ais(message.pgn) {
             let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
             return Ok(Received::Ais(self.mapper.source(&message), said));

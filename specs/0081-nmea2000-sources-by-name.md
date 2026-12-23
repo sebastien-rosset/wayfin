@@ -19,8 +19,8 @@ not measuring, stays with that device.
   an address is heard, they are named by the address, as before.
 - A claim moves the NAME to that address: the address it held before is unnamed until it is claimed again, and
   the device that held the claimed address before is no longer there.
-- A claim from address 254 (the device could not claim one) or with an unknown NAME names no address, and takes
-  away the NAME's old one.
+- A claim from address 254 (the device could not claim one) names no address, and takes away the NAME's old one.
+  A claim with an unknown NAME takes away the name of its address.
 - What a device said about its fix (SPEC-0064, "not live") follows it to its new address. What was said at an
   address before its claim was heard belongs to the device that claims it.
 - A connection keeps at most 512 names. A further one is not used, and its device is named by its address.
