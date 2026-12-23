@@ -72,7 +72,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 ## Out of scope
 
-- Replaying a gateway log at its recorded speed (lines are 100 ms apart): #248.
+- Replaying a gateway log at its recorded speed: SPEC-0067.
 - SocketCAN and the binary gateway formats: #82. Sending to the bus: #74.
 - Treating one device's PGNs as one receiver for the fix quality: #246.
 - AIS targets from NMEA 2000: #212.
