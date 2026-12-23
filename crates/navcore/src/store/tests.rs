@@ -1691,3 +1691,18 @@ proptest! {
         prop_assert!(snapshot(&store).sources(&sog(), ms(at)).len() <= MAX_SOURCES_PER_KEY);
     }
 }
+
+/// SPEC-0085 criterion 5: the order of the connections holds for devices on addressed ones too. The
+/// two lists are in that order.
+#[test]
+fn a_device_on_an_addressed_connection_has_its_connections_place() {
+    let config = Config::new()
+        .with_devices(vec!["one:a:".into(), "one:b:".into()])
+        .with_addressed_devices(vec!["many:a:".into(), "many:b:".into()]);
+    let rank = |name: &str| config.device_rank(&SourceId::new(name));
+    assert_eq!(rank("one:a:GP"), 0);
+    assert_eq!(rank("many:a:35"), 0);
+    assert_eq!(rank("one:b:GP"), 1);
+    assert_eq!(rank("many:b:35"), 1);
+    assert_eq!(rank("many:c:35"), usize::MAX);
+}

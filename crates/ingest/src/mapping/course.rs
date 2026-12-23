@@ -12,6 +12,7 @@ use navcore::received_course::{
 use navcore::store::SourceId;
 
 use super::{Origin, source};
+use crate::n2k::typed::{BearingMode, DataMode, DirectionReference, NavigationData, Typed};
 use crate::nmea0183::parse::{
     Bearing, BearingReference, CrossTrack, Sentence, Steer, Validity, WaypointBearingData,
     WaypointId,
@@ -101,6 +102,61 @@ pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Stat
             says,
         },
     ))
+}
+
+/// What a NMEA 2000 message says about the course its sender is steering (SPEC-0085): `None` for a
+/// message that is not about it, `Some(None)` for one that says it is not valid.
+pub fn says_n2k(message: &Typed) -> Option<Option<Says>> {
+    match message {
+        Typed::CrossTrackError(d) => {
+            let live = matches!(
+                d.mode,
+                None | Some(DataMode::Autonomous | DataMode::DifferentialEnhanced)
+            );
+            let valid = live && d.navigation_terminated != Some(true);
+            Some(valid.then(|| Says {
+                // The same place as an XTE, which also has no name of a destination.
+                cross_track_error: d.cross_track().map(|error| (3, cross_track(error))),
+                ..Says::default()
+            }))
+        }
+        Typed::NavigationData(d) => Some(Some(navigation(d))),
+        _ => None,
+    }
+}
+
+/// PGN 129284: it says which leg it is, as an RMB does, but names nothing.
+fn navigation(d: &NavigationData) -> Says {
+    let with_reference = |angle: Option<Angle>| {
+        let (angle, reference) = angle.zip(d.bearing_reference)?;
+        let is_true = reference == DirectionReference::True;
+        Some(Direction {
+            from_true: is_true.then_some(angle),
+            from_magnetic: (!is_true).then_some(angle),
+        })
+    };
+    let to_destination = with_reference(d.bearing_position_to_destination);
+    let method = match d.calculation {
+        Some(BearingMode::GreatCircle) => Method::GreatCircle,
+        Some(BearingMode::Rhumbline) => Method::RhumbLine,
+        None => Method::NotStated,
+    };
+    Says {
+        leg: Some(1),
+        position: d.destination,
+        range: range(
+            d.distance_to_waypoint,
+            to_destination.and_then(|b| b.from_true),
+            to_destination.and_then(|b| b.from_magnetic),
+            method,
+        )
+        .map(|range| (1, range)),
+        track: with_reference(d.bearing_origin_to_destination).map(|track| (1, track)),
+        closing_speed: d.closing_velocity.map(|speed| (1, speed)),
+        arrived: arrived(d.arrival_circle_entered, d.perpendicular_crossed, None)
+            .map(|arrived| (3, arrived)),
+        ..Says::default()
+    }
 }
 
 fn valid<T>(status: &Validity<T>, says: impl FnOnce(&T) -> Says) -> Option<Says> {
