@@ -16,12 +16,15 @@ An XDR group has a type, a unit and a free name. Only the names that public soft
 
 ## The setting
 
-One argument for each transducer, beside the connections (SPEC-0051):
+Each connection document may list its transducers (SPEC-0077):
 
-    xdr:CONNECTION:TYPE:NAME=PATH        xdr:engine:C:TEMP2=environment.inside.refrigerator.temperature
+    [[transducer]]
+    type = "C"
+    name = "TEMP2"
+    path = "environment.inside.refrigerator.temperature"
 
-`TYPE` is the group's type letter. `NAME` is the group's name exactly, and may be empty. The connection is one of
-the arguments, not a gateway's; for a TCP server it holds for each of its places.
+`type` is the group's type letter. `name` is the group's name exactly, and may be empty. A gateway connection
+has none; for a TCP server they hold for each of its places.
 
 The type says what kind of quantity it is, and the path must be one for that quantity:
 
@@ -52,9 +55,9 @@ The type says what kind of quantity it is, and the path must be one for that qua
 
 ## Acceptance criteria
 
-1. **Given** the form above, **then** it parses; an unknown connection, a gateway connection, a type or path that
-   the table does not pair, a bad zone, id or tank type, a repeated path or transducer, or a 65th assignment is
-   refused with the argument, and nothing is started.
+1. **Given** the form above, **then** it reads; a gateway connection, a type or path that the table does not
+   pair, a bad zone, id or tank type, a repeated path or transducer, or a 65th assignment is refused with the
+   file and the field.
 2. **Given** a named group that is assigned, **then** its value is under the path, in SI, from the sentence's source.
 3. **Given** a group with no name, assigned by an empty name, **then** the same.
 4. **Given** an assigned `C` group whose unit is not a temperature, **then** nothing is stored under the path.
@@ -81,9 +84,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 1. **Which paths?** Now: the list above, by quantity. Alternative: any path the user writes. A free path takes a
    typing error, or a temperature under a voltage, and no screen knows its unit. Recommendation: the list; a path
    is one line to add. Cost if wrong: a boat's sensor has no path until it is added.
-2. **The form of the setting.** Now: one argument for each, as connections are given. Alternative: a settings
-   file, which is nicer for a dozen sensors and has to be designed with saving (#211). Recommendation: the
-   argument now. Cost if wrong: the parser.
+2. **The form of the setting.** A list of tables in the connection document (SPEC-0077).
 3. **Does a type letter alone give the quantity?** Now: yes, and the unit must be one of its own (SPEC-0033).
    Alternative: let the user give a unit too, for senders that write a wrong one. None is known. Cost if wrong:
    one optional part in the argument.
@@ -103,7 +104,7 @@ The Signal K schema 1.8.6 (`@signalk/signalk-schema`) for the paths, their units
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 | `engine::inputs::settings::tests::transducer_*` | unit |
+| 1 | `engine::inputs::documents::tests` | unit |
 | 2 to 5, 9 | `ingest::mapping::assigned::tests` | unit, property |
 | 6 | `engine::inputs::tests::assigned_path_is_of_one_connection` | unit |
 | places of a server | `crates/engine/tests/inputs.rs::a_server_gives_its_transducers_to_every_place` | loopback |
@@ -112,7 +113,7 @@ The Signal K schema 1.8.6 (`@signalk/signalk-schema`) for the paths, their units
 
 ## Out of scope
 
-- Saving the settings and changing them while the engine runs: #211.
+- Saving a setting that a head changes: #275.
 - Frequency (`F`), force (`N`), flow rate (`R`), length (`D`) and absolute humidity (`B`): Signal K has no path
   that such a group gives as it is. A frequency is not the revolutions of an engine (`T` is), the fuel rate of
   an engine is in m3/s but a group of `R` does not say that it is fuel (#271).

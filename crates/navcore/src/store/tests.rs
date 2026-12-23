@@ -1426,3 +1426,92 @@ fn a_time_is_kept_as_it_was_sent() {
         );
     }
 }
+
+// --- SPEC-0077: a new configuration while running ---------------------------------------------------
+
+fn preferring(names: [&str; 2]) -> Config {
+    Config::new().with_path(
+        sog(),
+        PathConfig::new(Duration::from_secs(5))
+            .expect("a timeout")
+            .with_priority(names.iter().map(|name| source(name)).collect()),
+    )
+}
+
+// Criterion 7.
+#[test]
+fn a_new_order_is_followed_at_the_next_tick_without_the_failback_time() {
+    let mut store = Store::new(preferring(["nmea0183:a:X", "nmea0183:b:X"]));
+    for name in ["nmea0183:a:X", "nmea0183:b:X"] {
+        store.apply(secs(1), &sog(), &source(name), number(1.0));
+    }
+    store.tick(secs(1));
+    store.drain_events();
+    store.reconfigure(preferring(["nmea0183:b:X", "nmea0183:a:X"]));
+    store.tick(secs(2));
+    assert_eq!(
+        snapshot(&store).selected(&sog()),
+        Some(&source("nmea0183:b:X"))
+    );
+    let events = store.drain_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].reason, ChangeReason::Reconfigured);
+}
+
+// Criterion 8.
+#[test]
+fn a_withdrawn_source_keeps_its_last_reading_and_is_not_selected() {
+    let mut store = Store::new(Config::new());
+    let gps = source("nmea0183:gps:GPRMC");
+    let other = source("nmea0183:gps-1:GPRMC");
+    store.apply(secs(5), &sog(), &gps, number(1.0));
+    store.apply(secs(5), &sog(), &other, number(2.0));
+    store.tick(secs(5));
+    store.withdraw(&["nmea0183:gps:".to_owned()]);
+    store.tick(secs(6));
+    let held = snapshot(&store);
+    assert_eq!(held.selected(&sog()), Some(&other));
+    let sources = held.sources(&sog(), secs(6));
+    assert_eq!(sources[0].health, SourceHealth::NoValidData);
+    assert_eq!(sources[0].reading.as_ref().map(value_of), Some(1.0));
+    // A report from before the withdrawal time is taken again: the source starts over.
+    store.apply(secs(3), &sog(), &gps, number(4.0));
+    assert_eq!(store.ignored(), 0);
+}
+
+// A new configuration keeps who leads and who follows: they move in the same tick.
+#[test]
+fn a_follower_still_moves_with_its_leader_after_a_new_configuration() {
+    let mut store = Store::new(following_config());
+    store.reconfigure(following_config());
+    for name in ["gps1:a", "gps2:a"] {
+        store.apply(secs(1), &position(), &source(name), number(1.0));
+        store.apply(secs(1), &method(), &source(name), number(1.0));
+    }
+    // The follower is asked about first only if the leader is not known as one.
+    store.tick(secs(1));
+    store.apply(secs(2), &position(), &source("gps1:a"), LOST);
+    store.tick(secs(2));
+    let held = snapshot(&store);
+    assert_eq!(held.selected(&position()), Some(&source("gps2:a")));
+    assert_eq!(held.selected(&method()), Some(&source("gps2:a")));
+}
+
+#[test]
+fn a_new_configuration_brings_its_timeouts() {
+    let timed = |seconds| {
+        Config::new().with_path(
+            sog(),
+            PathConfig::new(Duration::from_secs(seconds)).expect("a timeout"),
+        )
+    };
+    let mut store = Store::new(timed(5));
+    store.apply(secs(1), &sog(), &source("A"), number(1.0));
+    store.tick(secs(1));
+    store.reconfigure(timed(60));
+    store.tick(secs(30));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("A")));
+    store.reconfigure(timed(2));
+    store.tick(secs(31));
+    assert_eq!(snapshot(&store).selected(&sog()), None);
+}

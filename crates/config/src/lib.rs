@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+pub mod document;
+
 /// What a setting holds.
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
@@ -31,6 +33,17 @@ pub enum Kind {
         /// Whether a text is a value.
         check: fn(&str) -> bool,
     },
+    /// One of these words.
+    Choice(&'static [&'static str]),
+    /// A list of texts that the check takes.
+    List {
+        /// The regular expression of each text, for the schema.
+        pattern: &'static str,
+        /// Whether a text is one.
+        check: fn(&str) -> bool,
+        /// The most texts.
+        max: usize,
+    },
 }
 
 /// A default, written in a definition.
@@ -57,6 +70,8 @@ pub enum Value {
     Number(f64),
     /// Text.
     Text(String),
+    /// Texts.
+    List(Vec<String>),
 }
 
 /// When a change takes effect.
@@ -133,6 +148,16 @@ impl Kind {
             (Self::Number { .. }, _) => Err("expected a number within the limits"),
             (Self::Text { check, .. }, Value::Text(text)) if check(&text) => Ok(Value::Text(text)),
             (Self::Text { .. }, _) => Err("expected text in quotes that the setting accepts"),
+            (Self::Choice(words), Value::Text(text)) if words.contains(&text.as_str()) => {
+                Ok(Value::Text(text))
+            }
+            (Self::Choice(_), _) => Err("expected one of the words of the setting"),
+            (Self::List { check, max, .. }, Value::List(list))
+                if list.len() <= max && list.iter().all(|text| check(text)) =>
+            {
+                Ok(Value::List(list))
+            }
+            (Self::List { .. }, _) => Err("expected a list of texts that the setting accepts"),
         }
     }
 
@@ -142,10 +167,52 @@ impl Kind {
             Self::Bool => text.parse().map(Value::Bool).ok(),
             Self::Integer { .. } => text.parse().map(Value::Integer).ok(),
             Self::Number { .. } => text.parse().map(Value::Number).ok(),
-            Self::Text { .. } => Some(Value::Text(text.to_owned())),
+            Self::Text { .. } | Self::Choice(_) => Some(Value::Text(text.to_owned())),
+            // A list is not written on the command line.
+            Self::List { .. } => None,
         };
         // What does not parse is refused with the same words as what is out of the limits.
         self.take(value.unwrap_or_else(|| Value::Text(String::new())))
+    }
+}
+
+impl Kind {
+    /// The parts of its property in a schema.
+    fn schema(&self) -> Vec<String> {
+        match *self {
+            Self::Bool => vec!["\"type\": \"boolean\"".to_owned()],
+            Self::Integer { min, max } => vec![format!(
+                "\"type\": \"integer\", \"minimum\": {min}, \"maximum\": {max}"
+            )],
+            Self::Number { unit, min, max } => vec![format!(
+                "\"type\": \"number\", \"minimum\": {min}, \"maximum\": {max}, \"x-unit\": {}",
+                quoted(unit)
+            )],
+            Self::Text { pattern, .. } => vec![format!(
+                "\"type\": \"string\", \"pattern\": {}",
+                quoted(pattern)
+            )],
+            Self::Choice(words) => {
+                let words: Vec<String> = words.iter().map(|word| quoted(word)).collect();
+                vec![format!("\"enum\": [{}]", words.join(", "))]
+            }
+            Self::List { pattern, max, .. } => vec![format!(
+                "\"type\": \"array\", \"maxItems\": {max}, \"items\": {{\"type\": \"string\", \"pattern\": {}}}",
+                quoted(pattern)
+            )],
+        }
+    }
+}
+
+impl Literal {
+    /// As JSON writes it.
+    fn json(&self) -> String {
+        match *self {
+            Self::Bool(b) => b.to_string(),
+            Self::Integer(n) => n.to_string(),
+            Self::Number(n) => n.to_string(),
+            Self::Text(text) => quoted(text),
+        }
     }
 }
 
@@ -194,28 +261,9 @@ fn quoted(text: &str) -> String {
 impl Definition {
     /// Its property of the schema.
     fn schema(&self) -> String {
-        let mut parts = Vec::new();
-        match self.kind {
-            Kind::Bool => parts.push("\"type\": \"boolean\"".to_owned()),
-            Kind::Integer { min, max } => parts.push(format!(
-                "\"type\": \"integer\", \"minimum\": {min}, \"maximum\": {max}"
-            )),
-            Kind::Number { unit, min, max } => parts.push(format!(
-                "\"type\": \"number\", \"minimum\": {min}, \"maximum\": {max}, \"x-unit\": {}",
-                quoted(unit)
-            )),
-            Kind::Text { pattern, .. } => parts.push(format!(
-                "\"type\": \"string\", \"pattern\": {}",
-                quoted(pattern)
-            )),
-        }
+        let mut parts = self.kind.schema();
         if let Some(default) = self.default {
-            let default = match default {
-                Literal::Bool(b) => b.to_string(),
-                Literal::Integer(n) => n.to_string(),
-                Literal::Number(n) => n.to_string(),
-                Literal::Text(text) => quoted(text),
-            };
+            let default = default.json();
             parts.push(format!("\"default\": {default}"));
         }
         parts.push(format!("\"description\": {}", quoted(self.description)));

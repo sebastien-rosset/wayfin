@@ -1,0 +1,307 @@
+//! Tests for SPEC-0077, criteria 1, 2, 4, 6 and 10: connection documents, the order of preference and
+//! the reading of the files.
+
+use std::time::Duration;
+
+use proptest::prelude::*;
+
+use super::*;
+
+fn document(body: &str) -> String {
+    format!("schema = 1\n{body}\n")
+}
+
+fn good(id: &str, body: &str) -> Connection {
+    read(id, &document(body)).unwrap_or_else(|problems| panic!("{body}: {problems:?}"))
+}
+
+const UDP: &str = "kind = \"udp\"\nhost = \"0.0.0.0\"\nport = 10110";
+
+#[test]
+fn a_document_of_each_kind_reads_to_its_settings() {
+    let tcp = good(
+        "plotter",
+        "kind = \"tcp\"\nhost = \"192.168.1.10\"\nport = 10110",
+    );
+    assert_eq!(tcp.kind, Kind::Tcp("192.168.1.10:10110".to_owned()));
+    assert_eq!(
+        (tcp.id.as_str(), tcp.label.as_str()),
+        ("plotter", "plotter")
+    );
+    assert_eq!((tcp.priority, tcp.enabled), (100, true));
+    assert_eq!((tcp.format, tcp.late), (None, Duration::ZERO));
+    assert!(tcp.transducers.is_empty());
+    assert_eq!(
+        good("v6", "kind = \"tcp\"\nhost = \"fe80::1\"\nport = 1").kind,
+        Kind::Tcp("[fe80::1]:1".to_owned())
+    );
+    assert_eq!(good("w", UDP).kind, Kind::Udp("0.0.0.0:10110".to_owned()));
+    assert_eq!(
+        good(
+            "g",
+            "kind = \"serial\"\npath = \"/dev/ttyUSB0\"\nspeed = 4800"
+        )
+        .kind,
+        Kind::Serial("/dev/ttyUSB0".to_owned(), Baud::Fixed(4800))
+    );
+    assert_eq!(
+        good("g", "kind = \"serial\"\npath = \"COM3\"").kind,
+        Kind::Serial("COM3".to_owned(), Baud::Auto)
+    );
+    assert_eq!(
+        good("t", "kind = \"log\"\nfile = \"/data/trip.log\"").kind,
+        Kind::Log("/data/trip.log".into())
+    );
+    let server = good(
+        "phone",
+        "kind = \"listen\"\nport = 10110\nallow = [\"192.168.1.0/24\", \"::1\"]",
+    );
+    assert!(matches!(server.kind, Kind::Listen(10110, ref allow) if allow.has_ipv6()));
+    assert_eq!(server.names(), ["phone-1", "phone-2", "phone-3", "phone-4"]);
+    let all = good(
+        "bus",
+        &format!(
+            "{UDP}\nname = \"Mast\"\nenabled = false\npriority = 7\nformat = \"ydraw\"\nlate = 600"
+        ),
+    );
+    assert_eq!(
+        (all.label.as_str(), all.priority, all.enabled),
+        ("Mast", 7, false)
+    );
+    assert_eq!(all.format, Some(GatewayFormat::YachtDevicesRaw));
+    assert_eq!(all.late, Duration::from_secs(600));
+    for (format, expected) in [
+        ("nmea0183", None),
+        ("actisense", Some(GatewayFormat::ActisenseAscii)),
+        ("ikonvert", Some(GatewayFormat::Ikonvert)),
+    ] {
+        assert_eq!(
+            good("a", &format!("{UDP}\nformat = \"{format}\"")).format,
+            expected
+        );
+    }
+    let named = good(
+        "eng",
+        &format!(
+            "{UDP}\n[[transducer]]\ntype = \"C\"\nname = \"T\"\npath = \"environment.inside.refrigerator.temperature\"\n\
+             [[transducer]]\ntype = \"U\"\nname = \"\"\npath = \"electrical.batteries.house.voltage\""
+        ),
+    );
+    assert_eq!(named.transducers.len(), 2);
+    assert_eq!(
+        (named.transducers[1].kind(), named.transducers[1].name()),
+        ('U', "")
+    );
+}
+
+#[test]
+fn each_wrong_document_is_refused_with_its_field() {
+    let serial = "kind = \"serial\"\npath = \"/dev/x\"";
+    let fridge =
+        "[[transducer]]\ntype = \"C\"\nname = \"T\"\npath = \"environment.inside.temperature\"";
+    let cases = [
+        ("host = \"a\"\nport = 1".to_owned(), "kind"),
+        ("kind = \"ftp\"".to_owned(), "kind"),
+        ("kind = \"tcp\"\nport = 1".to_owned(), "host"),
+        ("kind = \"tcp\"\nhost = \"a\"".to_owned(), "port"),
+        ("kind = \"tcp\"\nhost = \"\"\nport = 1".to_owned(), "host"),
+        ("kind = \"tcp\"\nhost = \"a\"\nport = 0".to_owned(), "port"),
+        (
+            "kind = \"tcp\"\nhost = \"a\"\nport = 65536".to_owned(),
+            "port",
+        ),
+        ("kind = \"serial\"".to_owned(), "path"),
+        (format!("{serial}\nspeed = 0"), "speed"),
+        (format!("{serial}\nport = 1"), "port"),
+        (format!("{serial}\nformat = \"ydraw\""), "speed"),
+        ("kind = \"log\"".to_owned(), "file"),
+        (format!("{UDP}\nfile = \"a\""), "file"),
+        ("kind = \"listen\"\nport = 1".to_owned(), "allow"),
+        (
+            "kind = \"listen\"\nport = 1\nallow = []".to_owned(),
+            "allow",
+        ),
+        (
+            "kind = \"listen\"\nport = 1\nallow = [\"nope\"]".to_owned(),
+            "allow",
+        ),
+        (
+            "kind = \"listen\"\nport = 1\nallow = [\"::1,::2\"]".to_owned(),
+            "allow",
+        ),
+        (format!("{UDP}\nname = \"\""), "name"),
+        (format!("{UDP}\nname = \"{}\"", "x".repeat(65)), "name"),
+        (format!("{UDP}\npriority = 0"), "priority"),
+        (format!("{UDP}\npriority = 1001"), "priority"),
+        (format!("{UDP}\nlate = 601"), "late"),
+        (format!("{UDP}\nlate = -1"), "late"),
+        (format!("{UDP}\nformat = \"seatalk\""), "format"),
+        (format!("{UDP}\nbaud = 1"), "baud"),
+        (format!("{UDP}\nformat = \"ydraw\"\n{fridge}"), "transducer"),
+        (format!("{UDP}\n{fridge}\n{fridge}"), "transducer.2.path"),
+        (
+            format!(
+                "{UDP}\n{fridge}\n{}",
+                fridge.replace("inside.temperature", "outside.temperature")
+            ),
+            "transducer.2.name",
+        ),
+        (
+            format!("{UDP}\n{}", fridge.replace("\"C\"", "\"U\"")),
+            "transducer.1.path",
+        ),
+        (
+            format!("{UDP}\n{}", fridge.replace("\"C\"", "\"CC\"")),
+            "transducer.1.type",
+        ),
+    ];
+    for (body, named) in cases {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert_eq!(problems.len(), 1, "{body}: {problems:?}");
+        assert!(
+            problems[0].starts_with(&format!("{named}: ")),
+            "{body}: {problems:?}"
+        );
+    }
+    for bad in ["", "a b", "é", "a.b", &"x".repeat(33)] {
+        assert!(read(bad, &document(UDP)).is_err(), "{bad}");
+    }
+}
+
+fn reading(files: &[(&str, &str)]) -> Reading {
+    files
+        .iter()
+        .map(|&(id, body)| (id.to_owned(), Ok(document(body))))
+        .collect()
+}
+
+fn ids(update: &Update) -> Vec<&str> {
+    update.connections.iter().map(|c| c.id.as_str()).collect()
+}
+
+#[test]
+fn preference_is_by_priority_then_id_with_late_ones_last() {
+    let connections = [
+        good("b", UDP),
+        good("a", UDP),
+        good("sat", &format!("{UDP}\nlate = 60\npriority = 1")),
+        good("c", &format!("{UDP}\npriority = 5")),
+    ];
+    let order: Vec<&str> = preference(&connections)
+        .into_iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    assert_eq!(order, ["c", "a", "b", "sat"]);
+}
+
+#[test]
+fn the_first_reading_is_applied_at_once() {
+    let mut files = Files::default();
+    let update = files.update(reading(&[("a", UDP), ("b", UDP)]));
+    assert_eq!(ids(&update), ["a", "b"]);
+    assert!(update.problems.is_empty());
+}
+
+// Criterion 6.
+#[test]
+fn a_file_is_applied_only_when_two_readings_agree() {
+    let mut files = Files::default();
+    files.update(reading(&[("a", UDP)]));
+    let renamed = |label: &str| reading(&[("a", &format!("{UDP}\nname = \"{label}\""))]);
+    for label in ["one", "two", "three"] {
+        let update = files.update(renamed(label));
+        assert_eq!(update.connections[0].label, "a", "{label}");
+    }
+    assert_eq!(files.update(renamed("three")).connections[0].label, "three");
+    // A file that comes and one that goes are changes like any other.
+    let both = reading(&[("b", UDP)]);
+    assert_eq!(ids(&files.update(both.clone())), ["a"]);
+    assert_eq!(ids(&files.update(both)), ["b"]);
+}
+
+// Criterion 10.
+#[test]
+fn a_file_that_becomes_wrong_leaves_the_connection_and_is_said_once() {
+    let mut files = Files::default();
+    files.update(reading(&[("a", UDP)]));
+    let wrong = reading(&[("a", "kind = \"ftp\""), ("b", UDP)]);
+    files.update(wrong.clone());
+    let update = files.update(wrong.clone());
+    assert_eq!(ids(&update), ["a", "b"]);
+    assert_eq!(update.problems.len(), 1, "{:?}", update.problems);
+    assert!(
+        update.problems[0].starts_with("connections/a.toml: kind: "),
+        "{:?}",
+        update.problems
+    );
+    assert!(files.update(wrong).problems.is_empty());
+    // A file that cannot be read is the same.
+    let mut unreadable = reading(&[("b", UDP)]);
+    unreadable.insert("a".to_owned(), Err("denied".to_owned()));
+    files.update(unreadable.clone());
+    let update = files.update(unreadable);
+    assert_eq!(ids(&update), ["a", "b"]);
+    assert_eq!(update.problems, ["connections/a.toml: denied"]);
+}
+
+#[test]
+fn the_places_of_a_server_keep_their_names_for_the_earlier_id() {
+    let server = "kind = \"listen\"\nport = 1\nallow = [\"::1\"]";
+    let mut files = Files::default();
+    let update = files.update(reading(&[("phone", server), ("phone-1", UDP), ("z", UDP)]));
+    assert_eq!(ids(&update), ["phone", "z"]);
+    assert_eq!(update.problems.len(), 1);
+    assert!(
+        update.problems[0].contains("phone-1"),
+        "{:?}",
+        update.problems
+    );
+}
+
+#[test]
+fn documents_beyond_the_limit_are_not_applied() {
+    let mut files = Files::default();
+    let many: Reading = (0..MAX_DOCUMENTS + 2)
+        .map(|i| (format!("c{i:03}"), Ok(document(UDP))))
+        .collect();
+    let update = files.update(many);
+    assert_eq!(update.connections.len(), MAX_DOCUMENTS);
+    assert_eq!(update.problems.len(), 2);
+}
+
+#[test]
+fn a_directory_is_read_file_by_file() {
+    let directory = std::env::temp_dir().join(format!("documents-{}", std::process::id()));
+    let connections = directory.join(DIRECTORY);
+    // No data directory is an error, and a data directory with no folder has no connections.
+    assert!(read_directory(&directory).is_err());
+    std::fs::create_dir_all(&directory).expect("directory");
+    assert!(read_directory(&directory).expect("reading").is_empty());
+    std::fs::create_dir_all(connections.join("folder.toml")).expect("directory");
+    std::fs::write(connections.join("a.toml"), document(UDP)).expect("file");
+    std::fs::write(connections.join("big.toml"), "#".repeat(65 * 1024)).expect("file");
+    std::fs::write(connections.join("bytes.toml"), [0xff, 0xfe]).expect("file");
+    std::fs::write(connections.join("notes.txt"), "x").expect("file");
+    let reading = read_directory(&directory).expect("reading");
+    let found: Vec<&str> = reading.keys().map(String::as_str).collect();
+    assert_eq!(found, ["a", "big", "bytes", "folder"]);
+    assert!(reading["a"].is_ok());
+    for bad in ["big", "bytes", "folder"] {
+        assert!(reading[bad].is_err(), "{bad}");
+    }
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+proptest! {
+    // Criterion 2.
+    #[test]
+    fn any_document_is_read_without_a_panic(id in ".{0,40}", text in ".*") {
+        let _ = read(&id, &text);
+    }
+
+    #[test]
+    fn any_host_and_list_are_read_without_a_panic(host in ".{0,40}", allow in ".{0,40}") {
+        let _ = read("a", &format!("schema = 1\nkind = \"tcp\"\nhost = {host:?}\nport = 1\n"));
+        let _ = read("a", &format!("schema = 1\nkind = \"listen\"\nport = 1\nallow = [{allow:?}]\n"));
+    }
+}

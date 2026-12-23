@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use engine::inputs::Inputs;
-use engine::inputs::settings::{Connection, Kind};
+use engine::inputs::documents::{self, Connection, DIRECTORY, Files, Kind, read_directory};
 use ingest::nmea0183::checksum;
 use navcore::store::Key;
 use transport::tcp::server::parse_allowlist;
@@ -23,7 +23,10 @@ fn line(body: &str) -> Vec<u8> {
 
 fn connection(name: &str, kind: Kind) -> Connection {
     Connection {
-        name: name.to_owned(),
+        id: name.to_owned(),
+        label: name.to_owned(),
+        priority: 100,
+        enabled: true,
         kind,
         format: None,
         late: Duration::ZERO,
@@ -103,7 +106,7 @@ fn state(inputs: &Inputs, index: usize) -> Option<State> {
 #[test]
 fn an_rmc_over_tcp_is_in_the_snapshot_within_a_second() {
     let (listener, address) = listener();
-    let mut inputs = Inputs::start(&[connection("gps", Kind::Tcp(address))]).expect("starts");
+    let mut inputs = Inputs::start(&[connection("gps", Kind::Tcp(address))]);
     let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
     run_until(&mut inputs, Duration::from_secs(1), "connected", |i| {
         state(i, 0) == Some(State::Connected)
@@ -130,8 +133,7 @@ fn a_connection_that_cannot_open_or_is_lost_is_reported_and_retried_alone() {
     let mut inputs = Inputs::start(&[
         connection("down", Kind::Tcp(closed_address.clone())),
         connection("gps", Kind::Tcp(good_address)),
-    ])
-    .expect("an unreachable peer does not stop the start");
+    ]);
 
     let mut peer = accept(&mut inputs, &good, Duration::from_secs(3));
     run_until(&mut inputs, Duration::from_secs(3), "open failed", |i| {
@@ -173,9 +175,10 @@ fn a_server_with_an_ipv6_entry_takes_peers_of_both_families() {
         return;
     }
     let port = free_tcp_port();
-    let argument = format!("phone=listen:{port}/::1,127.0.0.1");
-    let connections = engine::inputs::settings::parse(&[argument]).expect("settings");
-    let mut inputs = Inputs::start(&connections).expect("starts");
+    let text =
+        format!("schema = 1\nkind = \"listen\"\nport = {port}\nallow = [\"::1\", \"127.0.0.1\"]\n");
+    let phone = documents::read("phone", &text).expect("a document");
+    let mut inputs = Inputs::start(&[phone]);
     let mut peers: Vec<TcpStream> = ["::1", "127.0.0.1"]
         .iter()
         .map(|host| TcpStream::connect((*host, port)).expect("connect"))
@@ -198,8 +201,7 @@ fn two_devices_on_a_server_are_two_sources() {
     let mut inputs = Inputs::start(&[
         connection("gps", Kind::Tcp(address)),
         connection("phone", Kind::Listen(port, allow)),
-    ])
-    .expect("starts");
+    ]);
     assert_eq!(
         inputs.names(),
         ["gps", "phone-1", "phone-2", "phone-3", "phone-4"]
@@ -217,29 +219,34 @@ fn two_devices_on_a_server_are_two_sources() {
     });
 }
 
+// SPEC-0077: a port in use is said and tried again, and the other connections work.
 #[test]
-fn a_server_port_in_use_stops_the_whole_start() {
+fn a_server_port_in_use_is_reported_and_retried_while_the_others_run() {
     let taken = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).expect("bind");
     let port = taken.local_addr().expect("address").port();
     let udp = free_udp_port();
-    let first = connection("wifi", Kind::Udp(format!("127.0.0.1:{udp}")));
-    drop(Inputs::start(std::slice::from_ref(&first)).expect("the first alone starts"));
     let allow = parse_allowlist("127.0.0.1").expect("allowlist");
-    let result = Inputs::start(&[first, connection("phone", Kind::Listen(port, allow))]);
-    let error = result.expect_err("the port is taken");
-    assert!(error.0.contains("phone"), "{}", error.0);
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while UdpSocket::bind((Ipv4Addr::LOCALHOST, udp)).is_err() {
-        assert!(Instant::now() < deadline, "the first connection still runs");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let all = [
+        connection("wifi", Kind::Udp(format!("127.0.0.1:{udp}"))),
+        connection("phone", Kind::Listen(port, allow)),
+    ];
+    let mut inputs = Inputs::start(&[]);
+    let problems = inputs.apply(&all);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("phone: "), "{problems:?}");
+    assert_eq!(inputs.names(), ["wifi"]);
+    drop(taken);
+    assert!(inputs.apply(&all).is_empty());
+    assert_eq!(
+        inputs.names(),
+        ["wifi", "phone-1", "phone-2", "phone-3", "phone-4"]
+    );
 }
 
 #[test]
 fn the_loop_ticks_the_store_when_no_lines_arrive() {
     let port = free_udp_port();
-    let mut inputs = Inputs::start(&[connection("wifi", Kind::Udp(format!("127.0.0.1:{port}")))])
-        .expect("starts");
+    let mut inputs = Inputs::start(&[connection("wifi", Kind::Udp(format!("127.0.0.1:{port}")))]);
     let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
     let key = Key::own("navigation.headingTrue").expect("path");
     run_until(&mut inputs, Duration::from_secs(3), "a heading", |i| {
@@ -266,8 +273,7 @@ fn lines_dropped_because_the_engine_is_slow_are_counted_by_connection() {
     let mut inputs = Inputs::start(&[
         connection("fast", Kind::Tcp(address)),
         connection("quiet", Kind::Tcp(quiet_address)),
-    ])
-    .expect("starts");
+    ]);
     let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
     let chunk = line(RMC).repeat(1000);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -299,8 +305,7 @@ fn a_stop_ends_every_connection_thread_within_two_seconds() {
         connection("wifi", Kind::Udp(format!("127.0.0.1:{udp}"))),
         connection("phone", Kind::Listen(server, allow)),
         connection("trip", Kind::Log(log.clone())),
-    ])
-    .expect("starts");
+    ]);
     let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
 
     let start = Instant::now();
@@ -321,7 +326,7 @@ fn the_stop_does_not_wait_for_one_connection_after_another() {
     let connections: Vec<Connection> = (0..60)
         .map(|i| connection(&format!("u{i}"), Kind::Udp("127.0.0.1:0".to_owned())))
         .collect();
-    let mut inputs = Inputs::start(&connections).expect("starts");
+    let mut inputs = Inputs::start(&connections);
     run_until(&mut inputs, Duration::from_secs(5), "all open", |i| {
         (0..60).all(|index| state(i, index) == Some(State::Connected))
     });
@@ -337,7 +342,7 @@ fn the_stop_does_not_wait_for_one_connection_after_another() {
 #[test]
 fn a_log_is_replayed_once_and_then_the_inputs_are_finished() {
     let log = temp_log("once", &line(RMC));
-    let mut inputs = Inputs::start(&[connection("trip", Kind::Log(log.clone()))]).expect("starts");
+    let mut inputs = Inputs::start(&[connection("trip", Kind::Log(log.clone()))]);
     run_until(
         &mut inputs,
         Duration::from_secs(3),
@@ -375,7 +380,7 @@ fn a_gateway_position_over_tcp_is_in_the_snapshot_within_a_second() {
         format: Some(ingest::n2k::stream::GatewayFormat::YachtDevicesRaw),
         ..connection("n2k", Kind::Tcp(address))
     };
-    let mut inputs = Inputs::start(&[gateway]).expect("starts");
+    let mut inputs = Inputs::start(&[gateway]);
     let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
     run_until(&mut inputs, Duration::from_secs(1), "connected", |i| {
         state(i, 0) == Some(State::Connected)
@@ -406,7 +411,7 @@ fn a_late_connection_is_stamped_early() {
             parse_allowlist("127.0.0.1").expect("allowlist"),
         ),
     );
-    let mut inputs = Inputs::start(&[server, feed]).expect("starts");
+    let mut inputs = Inputs::start(&[server, feed]);
     let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
     run_until(
         &mut inputs,
@@ -438,7 +443,7 @@ fn a_server_gives_its_transducers_to_every_place() {
     server.transducers = ingest::mapping::assigned::Assignment::new('C', "T", FRIDGE)
         .into_iter()
         .collect();
-    let mut inputs = Inputs::start(&[server]).expect("starts");
+    let mut inputs = Inputs::start(&[server]);
     let mut peers: Vec<TcpStream> = (0..2)
         .map(|_| TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect"))
         .collect();
@@ -449,4 +454,196 @@ fn a_server_gives_its_transducers_to_every_place() {
         sources(i, FRIDGE).len() == 2
     });
     assert_eq!(inputs.assigned_paths(), [FRIDGE]);
+}
+
+// --- SPEC-0077: connections that are added, changed and removed while running -----------------------
+
+/// A data directory with a connections folder.
+fn data_directory(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("inputs-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join(DIRECTORY)).expect("directory");
+    directory
+}
+
+fn write(directory: &std::path::Path, id: &str, body: &str) {
+    let file = directory.join(DIRECTORY).join(format!("{id}.toml"));
+    std::fs::write(file, format!("schema = 1\n{body}\n")).expect("file");
+}
+
+fn tcp(address: &str) -> String {
+    let (host, port) = address.rsplit_once(':').expect("host:port");
+    format!("kind = \"tcp\"\nhost = \"{host}\"\nport = {port}")
+}
+
+/// One reading of the directory, applied.
+fn look(inputs: &mut Inputs, files: &mut Files, directory: &std::path::Path) {
+    let update = files.update(read_directory(directory).expect("reading"));
+    assert!(inputs.apply(&update.connections).is_empty());
+}
+
+// Criteria 5, 8 and 9.
+#[test]
+fn a_connection_is_added_changed_and_removed_while_the_others_run() {
+    let directory = data_directory("running");
+    let (gps, gps_address) = listener();
+    let (depth, depth_address) = listener();
+    let (moved, moved_address) = listener();
+    write(&directory, "gps", &tcp(&gps_address));
+    let mut files = Files::default();
+    let mut inputs = Inputs::start(&[]);
+    look(&mut inputs, &mut files, &directory);
+    let mut gps_peer = accept(&mut inputs, &gps, Duration::from_secs(3));
+
+    // Added: applied at the second reading that sees it.
+    write(&directory, "depth", &tcp(&depth_address));
+    look(&mut inputs, &mut files, &directory);
+    assert_eq!(inputs.names(), ["gps"]);
+    look(&mut inputs, &mut files, &directory);
+    assert_eq!(inputs.names(), ["gps", "depth"]);
+    let mut depth_peer = accept(&mut inputs, &depth, Duration::from_secs(3));
+    depth_peer
+        .write_all(&line("SDDPT,10.5,0.5"))
+        .expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "a depth", |i| {
+        sources(i, "environment.depth.belowTransducer") == ["nmea0183:depth:SDDPT"]
+    });
+
+    // Changed: that one is opened anew, and the other stays connected.
+    write(&directory, "depth", &tcp(&moved_address));
+    look(&mut inputs, &mut files, &directory);
+    look(&mut inputs, &mut files, &directory);
+    let key = Key::own("environment.depth.belowTransducer").expect("path");
+    run_until(&mut inputs, Duration::from_secs(1), "not live", |i| {
+        i.pipeline().cell().load().selected(&key).is_none()
+    });
+    let _moved_peer = accept(&mut inputs, &moved, Duration::from_secs(3));
+    gps_peer
+        .write_all(&line(RMC))
+        .expect("the old peer is still there");
+    run_until(&mut inputs, Duration::from_secs(2), "a position", |i| {
+        sources(i, "navigation.position") == ["nmea0183:gps:GPRMC"]
+    });
+    assert!(gps.accept().is_err(), "the other was not opened again");
+
+    // Removed.
+    std::fs::remove_file(directory.join(DIRECTORY).join("gps.toml")).expect("remove");
+    look(&mut inputs, &mut files, &directory);
+    look(&mut inputs, &mut files, &directory);
+    assert_eq!(inputs.names(), ["depth"]);
+    let key = Key::own("navigation.position").expect("path");
+    run_until(&mut inputs, Duration::from_secs(1), "not live", |i| {
+        i.pipeline().cell().load().selected(&key).is_none()
+    });
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+// Criterion 7.
+#[test]
+fn a_new_priority_or_name_reopens_nothing() {
+    let (gps, address) = listener();
+    let mut first = connection("gps", Kind::Tcp(address));
+    let mut inputs = Inputs::start(std::slice::from_ref(&first));
+    let mut peer = accept(&mut inputs, &gps, Duration::from_secs(3));
+    first.priority = 5;
+    first.label = "Masthead".to_owned();
+    assert!(inputs.apply(std::slice::from_ref(&first)).is_empty());
+    peer.write_all(&line(RMC)).expect("the same connection");
+    run_until(&mut inputs, Duration::from_secs(2), "a position", |i| {
+        sources(i, "navigation.position") == ["nmea0183:gps:GPRMC"]
+    });
+    assert!(gps.accept().is_err());
+}
+
+// Criterion 11.
+#[test]
+fn a_server_removed_and_added_again_listens_again() {
+    let port = free_tcp_port();
+    let allow = parse_allowlist("127.0.0.1").expect("allowlist");
+    let phone = [connection("phone", Kind::Listen(port, allow))];
+    let mut inputs = Inputs::start(&phone);
+    assert!(inputs.apply(&[]).is_empty());
+    assert!(inputs.names().is_empty());
+    assert!(inputs.apply(&phone).is_empty());
+    let mut peer = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+    peer.write_all(&line(RMC)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(3), "a position", |i| {
+        sources(i, "navigation.position") == ["nmea0183:phone-1:GPRMC"]
+    });
+}
+
+// Criterion 13.
+#[test]
+fn a_stop_during_a_change_ends_every_thread_within_two_seconds() {
+    let (first, first_address) = listener();
+    let (_second, second_address) = listener();
+    let mut inputs = Inputs::start(&[connection("gps", Kind::Tcp(first_address))]);
+    let mut peer = accept(&mut inputs, &first, Duration::from_secs(3));
+    assert!(
+        inputs
+            .apply(&[connection("gps", Kind::Tcp(second_address))])
+            .is_empty()
+    );
+    let start = Instant::now();
+    drop(inputs);
+    assert!(start.elapsed() < Duration::from_secs(2));
+    peer.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    assert_eq!(peer.read(&mut [0]).expect("closed"), 0);
+}
+
+// An enabled log is all that can finish; a disabled connection is not opened.
+#[test]
+fn a_disabled_connection_is_not_opened_and_nothing_to_do_is_not_finished() {
+    let (gps, address) = listener();
+    let mut off = connection("gps", Kind::Tcp(address));
+    off.enabled = false;
+    let mut inputs = Inputs::start(&[off]);
+    for _ in 0..3 {
+        inputs.run_once();
+    }
+    assert!(inputs.names().is_empty());
+    assert!(gps.accept().is_err());
+    assert!(!inputs.is_finished());
+}
+
+// Criteria 4, 7 and 8, through `apply`.
+#[test]
+fn apply_gives_the_order_of_preference_and_closes_what_is_disabled() {
+    let (first, first_address) = listener();
+    let (second, second_address) = listener();
+    let mut all = [
+        connection("a", Kind::Tcp(first_address)),
+        connection("b", Kind::Tcp(second_address)),
+    ];
+    let mut inputs = Inputs::start(&all);
+    let mut a = accept(&mut inputs, &first, Duration::from_secs(3));
+    let mut b = accept(&mut inputs, &second, Duration::from_secs(3));
+    let key = Key::own("navigation.position").expect("path");
+    let selected = |i: &Inputs| {
+        let snapshot = i.pipeline().cell().load();
+        snapshot.selected(&key).map(|s| s.as_str().to_owned())
+    };
+    a.write_all(&line(RMC)).expect("write");
+    b.write_all(&line(RMC)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "both", |i| {
+        sources(i, "navigation.position").len() == 2
+    });
+    run_until(&mut inputs, Duration::from_secs(1), "a", |i| {
+        selected(i).as_deref() == Some("nmea0183:a:GPRMC")
+    });
+    all[1].priority = 1;
+    assert!(inputs.apply(&all).is_empty());
+    run_until(&mut inputs, Duration::from_secs(1), "b", |i| {
+        selected(i).as_deref() == Some("nmea0183:b:GPRMC")
+    });
+    all[1].enabled = false;
+    assert!(inputs.apply(&all).is_empty());
+    assert_eq!(inputs.names(), ["a"]);
+    run_until(&mut inputs, Duration::from_secs(1), "a again", |i| {
+        selected(i).as_deref() == Some("nmea0183:a:GPRMC")
+    });
+    b.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    assert_eq!(b.read(&mut [0]).expect("closed"), 0);
 }

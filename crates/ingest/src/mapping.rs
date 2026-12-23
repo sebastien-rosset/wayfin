@@ -509,6 +509,12 @@ pub fn entries(sentence: &Sentence, origin: &Origin) -> Vec<Entry> {
     .collect()
 }
 
+/// How the names of the sources of a connection start: of its sentences, and of its gateway's
+/// messages.
+pub fn source_prefixes(origin: &Origin) -> [String; 2] {
+    [source_prefix(origin), n2k::source_prefix(origin)]
+}
+
 /// The store settings for these connections: the timeout of each path of the tables and the order of
 /// its sources. All NMEA 0183 sources come before all NMEA 2000 ones; within each, by rank, then by
 /// connection in the order given (whoever the talker or the device is).

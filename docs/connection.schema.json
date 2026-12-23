@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "connection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind"],
+  "properties": {
+    "schema": {"const": 1, "description": "The version of the layout."},
+    "name": {"type": "string", "pattern": "^.{1,64}$", "description": "What the crew calls it."},
+    "kind": {"enum": ["tcp", "udp", "serial", "log", "listen"], "description": "How it is reached."},
+    "enabled": {"type": "boolean", "default": true, "description": "Whether it is opened."},
+    "priority": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100, "description": "Lower is preferred."},
+    "format": {"enum": ["nmea0183", "ydraw", "actisense", "ikonvert"], "default": "nmea0183", "description": "What its lines are: sentences, or the NMEA 2000 lines of a gateway."},
+    "late": {"type": "integer", "minimum": 0, "maximum": 600, "default": 0, "description": "How many seconds late its data is known to be."},
+    "host": {"type": "string", "pattern": "^\\S+$", "description": "tcp: the host to connect to; udp: the address to listen on."},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "tcp, udp, listen: the port."},
+    "path": {"type": "string", "pattern": "^.+$", "description": "serial: the port."},
+    "speed": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "serial: bits per second; detected when absent."},
+    "file": {"type": "string", "pattern": "^.+$", "description": "log: the file to replay."},
+    "allow": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[^,]+$"}, "description": "listen: the addresses and ranges that may connect."},
+    "transducer": {"type": "array", "maxItems": 64, "description": "What the transducers of XDR sentences measure.", "items": {"type": "object", "additionalProperties": false, "required": ["type", "name", "path"], "properties": {"type": {"type": "string", "pattern": "^.$", "description": "The type letter of the group."}, "name": {"type": "string", "pattern": "^.*$", "description": "Its name exactly; it may be empty."}, "path": {"type": "string", "pattern": "^.+$", "description": "The path of what it measures."}}}}
+  }
+}
