@@ -33,6 +33,15 @@ fn every_output_sentence_is_written_with_the_values_it_had() {
     }
 }
 
+#[test]
+fn a_longitude_that_rounds_to_180_degrees_is_written_the_same_way_twice() {
+    for letter in ["E", "W"] {
+        let body = format!("GPWPL,4917.1612,N,17959.99999,{letter},DEST");
+        let written = check(&decode(&body).expect("decodes")).expect("written");
+        assert!(written.contains(",18000.0000,E,"), "{written}");
+    }
+}
+
 /// A changed digit or letter is another sentence to the oracle, in every field that holds a value.
 #[test]
 fn the_oracle_notices_a_change_in_any_field() {

@@ -51,7 +51,7 @@ impl OutputKind {
         }
     }
 
-    /// An output an autopilot steers by: the watchdog applies to it (ADR-0013 rule 2).
+    /// An output an autopilot steers by: it shares the watchdog (ADR-0013 rule 2).
     pub fn autopilot(self) -> bool {
         !matches!(self, OutputKind::Wpl)
     }

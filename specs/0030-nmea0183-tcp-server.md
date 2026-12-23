@@ -29,7 +29,7 @@ address on a line (#149), and any output. A server connection is **input only**.
 3. **Given** an allowlist of entries, each a single IP address or a CIDR range (`192.168.1.0/24`,
    `fd00::/8`, `10.0.0.7`), **then** a peer is allowed when its IP address is in an entry; its port does not
    matter. An IPv4 address that arrives as an IPv4-mapped IPv6 address (`::ffff:10.0.0.7`) is compared as
-   IPv4.
+   IPv4, and so is an entry written that way.
 4. **Given** a peer that is not allowed, **then** its connection is closed at once, no byte is read from it
    and none reaches a line, and the server counts it (`refused_not_allowed`).
 5. **Given** the limit of connections (default 4, at most 16; 0 or more than 16 is an error,

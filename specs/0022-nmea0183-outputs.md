@@ -174,12 +174,6 @@ Ordered by cost of changing later. Merging accepts them as written.
     describe a plotter. The first version refused 16 sensor and autopilot talkers, so `SI`, `YX` or `RA`
     passed. Alternative: extend that list, which misses the next one. Cost if wrong: an autopilot that
     listens only to `GP` cannot be served, which rule 3 of ADR-0013 rules out anyway.
-13. **Each autopilot output has its own watchdog timer; the time and the rule are shared.** ADR-0013 rule 2
-    says that they "share the autopilot output watchdog". One timer fed by every output would let an XTE
-    that still goes out hide an APB that has stopped, and the helm may be steering by the APB. Alternative:
-    one timer, one caution for all. Trade-off: up to six cautions when everything stops at once, which
-    whoever shows them can group, against a stop that nobody is told about. Recommendation: one timer for
-    each output. Cost if wrong: one field in the guard.
 
 ## Design
 

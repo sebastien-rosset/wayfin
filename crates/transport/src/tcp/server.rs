@@ -45,8 +45,8 @@ impl Net {
 
 /// Which peers may connect: single addresses and CIDR ranges.
 ///
-/// An IPv4 address that arrives on an IPv6 socket (`::ffff:a.b.c.d`) is compared as IPv4, so list it as
-/// IPv4. The port of a peer does not matter.
+/// An IPv4 address that arrives on an IPv6 socket (`::ffff:a.b.c.d`) is compared as
+/// IPv4, in an entry too. The port of a peer does not matter.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Allowlist {
     nets: Vec<Net>,
@@ -82,6 +82,14 @@ impl Allowlist {
     }
 }
 
+fn v4_net(ip: Ipv4Addr, prefix: u32) -> Net {
+    let mask = u32::MAX.checked_shl(32 - prefix).unwrap_or(0);
+    Net::V4 {
+        net: u32::from(ip) & mask,
+        mask,
+    }
+}
+
 fn parse_entry(entry: &str) -> Result<Net, &'static str> {
     if entry.is_empty() {
         return Err("an empty entry");
@@ -104,14 +112,12 @@ fn parse_entry(entry: &str) -> Result<Net, &'static str> {
         Some(_) => return Err("the prefix is not a number"),
     };
     Ok(match ip {
-        IpAddr::V4(ip) => {
-            let mask = u32::MAX.checked_shl(32 - prefix).unwrap_or(0);
-            Net::V4 {
-                net: u32::from(ip) & mask,
-                mask,
-            }
-        }
+        IpAddr::V4(ip) => v4_net(ip, prefix),
         IpAddr::V6(ip) => {
+            // Peers are compared as IPv4 when they are IPv4-mapped, so such an entry is IPv4 too.
+            if let (Some(v4), Some(prefix)) = (ip.to_ipv4_mapped(), prefix.checked_sub(96)) {
+                return Ok(v4_net(v4, prefix));
+            }
             let mask = u128::MAX.checked_shl(128 - prefix).unwrap_or(0);
             Net::V6 {
                 net: u128::from(ip) & mask,
