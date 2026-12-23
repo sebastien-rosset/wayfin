@@ -324,4 +324,4 @@ Each is a deferred item of #69, one spec per item; none is dropped.
 - The update stream for full-rate consumers: #126. Cautions from store events: #127. Raw, calibrated and
   derived values and sensor geometry: #128.
 - Persistence: the store is in memory; the history store is ADR-0016.
-- Evicting silent keys and sources, capping growth and bounding the event queue: #139.
+- Evicting silent keys and sources, capping growth and bounding the event queue: SPEC-0082.

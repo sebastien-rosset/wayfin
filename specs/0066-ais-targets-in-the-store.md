@@ -238,7 +238,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 - The application data of types 6, 8, 25 and 26: decoded by SPEC-0070, not in the store (#260).
 - The texts of beacons that the 2026 revision adds (`OFF`, `CANCEL`, the identity of an EPIRB): SPEC-0071.
 - A setting for a connection that is known to be late: #253.
-- Limits for the keys, sources and events of the store: #139.
+- Limits for the keys, sources and events of the store: SPEC-0082.
 - Impossible jumps, false targets and two ships with one MMSI: #120.
 
 ## Sources
