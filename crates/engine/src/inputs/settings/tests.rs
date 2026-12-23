@@ -19,6 +19,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         kind,
         format: None,
         late: Duration::ZERO,
+        transducers: Vec::new(),
     }
 }
 
@@ -300,4 +301,61 @@ fn late_connections_are_named_last() {
         "sat=tcp+late=5:host:3",
     ];
     assert!(parse(&strings(&good)).is_ok());
+}
+
+// --- SPEC-0075: assigned transducers ----------------------------------------------------------------
+
+#[test]
+fn transducer_arguments_are_given_to_their_connection() {
+    let got = parse(&strings(&[
+        "xdr:eng:C:TEMP2=environment.inside.refrigerator.temperature",
+        "eng=tcp:host:1",
+        "gps=tcp:host:2",
+        "xdr:eng:U:=electrical.batteries.house.voltage",
+        "xdr:eng:C:a:b=c=environment.water.temperature",
+    ]))
+    .expect("parses");
+    let of: Vec<(char, &str, &str)> = got[0]
+        .transducers
+        .iter()
+        .map(|a| (a.kind(), a.name(), a.path()))
+        .collect();
+    assert_eq!(
+        of,
+        [
+            ('C', "TEMP2", "environment.inside.refrigerator.temperature"),
+            ('U', "", "electrical.batteries.house.voltage"),
+            ('C', "a:b=c", "environment.water.temperature"),
+        ]
+    );
+    assert!(got[1].transducers.is_empty());
+    assert_eq!(got.len(), 2);
+}
+
+#[test]
+fn transducer_arguments_that_are_wrong_are_refused() {
+    let base = ["eng=tcp:host:1", "n2k=tcp+ydraw:host:2"];
+    let first = "xdr:eng:C:T=environment.water.temperature";
+    for argument in [
+        "xdr:nobody:C:T=environment.water.temperature",
+        "xdr:n2k:C:T=environment.water.temperature",
+        "xdr:eng:C:U=electrical.batteries.house.voltage",
+        "xdr:eng:CC:U=environment.water.temperature",
+        "xdr:eng:C=environment.water.temperature",
+        "xdr:eng:C:U",
+        "xdr:eng:C:T=environment.outside.temperature",
+        "xdr:eng:C:U=environment.water.temperature",
+    ] {
+        let mut arguments = base.to_vec();
+        arguments.extend([first, argument]);
+        let error = parse(&strings(&arguments)).expect_err(argument);
+        assert!(error.0.contains(argument), "{}", error.0);
+    }
+    let many: Vec<String> = (0..65)
+        .map(|n| format!("xdr:eng:C:T{n}=environment.inside.z{n}.temperature"))
+        .chain(["eng=tcp:host:1".to_owned()])
+        .collect();
+    assert!(parse(&many[1..]).is_ok());
+    let error = parse(&many).expect_err("one too many");
+    assert!(error.0.contains("T64"), "{}", error.0);
 }

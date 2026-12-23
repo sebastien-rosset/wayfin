@@ -27,6 +27,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         kind,
         format: None,
         late: Duration::ZERO,
+        transducers: Vec::new(),
     }
 }
 
