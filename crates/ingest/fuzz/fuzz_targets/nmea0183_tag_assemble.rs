@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use ingest::nmea0183::assemble::{Assembler, GroupKey, Limits, Outcome};
 use ingest::nmea0183::checksum;
+use ingest::nmea0183::message::TagGroupAssembler;
 use ingest::nmea0183::tag::split;
 use libfuzzer_sys::fuzz_target;
 
@@ -18,7 +19,7 @@ fuzz_target!(|data: &[u8]| {
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
-    match mode % 3 {
+    match mode % 4 {
         // The text as it is.
         0 => {
             let Ok(text) = std::str::from_utf8(rest) else {
@@ -36,6 +37,23 @@ fuzz_target!(|data: &[u8]| {
             let line = format!("\\{text}*{:02X}\\$GPGLL,,,,,,V*00", checksum(text));
             if let Ok(out) = split(&line) {
                 assert!(line.ends_with(out.sentence));
+            }
+        }
+        // Lines of a script, each given to the group assembler.
+        3 => {
+            let Ok(text) = std::str::from_utf8(rest) else {
+                return;
+            };
+            let mut groups = TagGroupAssembler::new(Limits {
+                max_groups: 4,
+                timeout: Duration::from_millis(500),
+            });
+            for (seconds, block) in text.lines().enumerate() {
+                let line = format!("\\{block}*{:02X}\\$GPGLL,,,,,,V*00", checksum(block));
+                if let Ok(out) = split(&line) {
+                    let _ = groups.push(Duration::from_secs(seconds as u64 / 4), &out);
+                }
+                assert!(groups.pending() <= 4);
             }
         }
         // Four bytes per fragment: time step, sequence, total, number.

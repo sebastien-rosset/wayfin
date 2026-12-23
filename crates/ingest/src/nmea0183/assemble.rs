@@ -202,6 +202,20 @@ impl<T> Assembler<T> {
         expired
     }
 
+    /// The talkers of the waiting groups of one sentence type.
+    pub(crate) fn talkers<'a>(&'a self, sentence_type: &'a str) -> impl Iterator<Item = &'a str> {
+        self.groups
+            .iter()
+            .filter(move |group| group.key.sentence_type == sentence_type)
+            .map(|group| group.key.talker.as_str())
+    }
+
+    /// Counts and reports a fragment that its caller could not offer.
+    pub(crate) fn refuse(&mut self, now: Duration, reason: Reject) -> Outcome<T> {
+        self.expire(now);
+        self.reject(reason)
+    }
+
     /// The number of groups waiting for their next fragment.
     pub fn pending(&self) -> usize {
         self.groups.len()
