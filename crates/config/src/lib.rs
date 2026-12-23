@@ -160,16 +160,21 @@ impl From<Literal> for Value {
     }
 }
 
-/// `section.name`, in lower case letters, digits and `_`.
+/// Names joined by dots, at least two, each a lower case letter and then letters, digits and `_`
+/// (`design.draft.maximum`). The second is not `schema`, the version of a section's file.
 fn well_formed(key: &str) -> bool {
     let word = |word: &str| {
-        !word.is_empty()
-            && word
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        word.starts_with(|c: char| c.is_ascii_lowercase())
+            && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     };
-    key.split_once('.')
-        .is_some_and(|(section, name)| word(section) && word(name))
+    key.contains('.') && key.split('.').all(word) && key.split('.').nth(1) != Some("schema")
+}
+
+/// Whether `key` is a table that holds `other`.
+fn holds(key: &str, other: &str) -> bool {
+    other
+        .strip_prefix(key)
+        .is_some_and(|rest| rest.starts_with('.'))
 }
 
 /// A JSON string.
@@ -232,6 +237,10 @@ impl Registry {
             let refuse = |why: &str| DefinitionError(format!("{key}: {why}"));
             if !well_formed(key) {
                 return Err(refuse("not a key of the form section.name"));
+            }
+            let mut others = registry.definitions.keys();
+            if others.any(|other| holds(key, other) || holds(other, key)) {
+                return Err(refuse("a key and a table at once"));
             }
             if definition.description.is_empty() {
                 return Err(refuse("no description"));
@@ -325,31 +334,52 @@ pub struct Section {
     pub problems: Vec<String>,
 }
 
-/// The values and the problems of the text of a section's file (`schema` and `name = value` lines).
-/// A text that is not TOML at all is an error.
+/// The version of the layout of a section's file.
+const FILE_VERSION: i64 = 1;
+
+/// The values and the problems of the text of a section's file (`schema`, `name = value` lines and
+/// tables of them). A text that is not TOML at all is an error.
 pub fn parse_section(section: &str, text: &str) -> Result<Section, String> {
-    let table = text.parse::<toml::Table>().map_err(|e| e.to_string())?;
-    let mut values = Vec::new();
-    let mut problems = Vec::new();
-    for (name, value) in table {
-        // The version of the file's layout; there is only one so far.
-        if name == "schema" {
-            continue;
-        }
-        let key = format!("{section}.{name}");
-        let value = match value {
-            toml::Value::Boolean(b) => Value::Bool(b),
-            toml::Value::Integer(n) => Value::Integer(n),
-            toml::Value::Float(n) => Value::Number(n),
-            toml::Value::String(text) => Value::Text(text),
-            _ => {
-                problems.push(format!("{key}: not a single value"));
+    let mut table = text.parse::<toml::Table>().map_err(|e| e.to_string())?;
+    let mut found = Section::default();
+    // Values of a file without the version, or of another one, count as far as they are understood.
+    let version = table.remove("schema");
+    if version.and_then(|v| v.as_integer()) != Some(FILE_VERSION) {
+        let problem = format!("{section}.schema: expected `schema = {FILE_VERSION}`");
+        found.problems.push(problem);
+    }
+    found.take(section, table);
+    Ok(found)
+}
+
+impl Section {
+    /// The values of a table whose key is `prefix`. The parser limits how deep tables go.
+    fn take(&mut self, prefix: &str, table: toml::Table) {
+        for (name, value) in table {
+            let key = format!("{prefix}.{name}");
+            // A quoted name with a dot would say the same key as a table does.
+            if name.contains('.') {
+                self.problems
+                    .push(format!("{key}: a name cannot have a dot"));
                 continue;
             }
-        };
-        values.push((key, value));
+            let value = match value {
+                toml::Value::Boolean(b) => Value::Bool(b),
+                toml::Value::Integer(n) => Value::Integer(n),
+                toml::Value::Float(n) => Value::Number(n),
+                toml::Value::String(text) => Value::Text(text),
+                toml::Value::Table(table) => {
+                    self.take(&key, table);
+                    continue;
+                }
+                _ => {
+                    self.problems.push(format!("{key}: not a single value"));
+                    continue;
+                }
+            };
+            self.values.push((key, value));
+        }
     }
-    Ok(Section { values, problems })
 }
 
 impl Settings {
