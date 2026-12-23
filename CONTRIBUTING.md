@@ -52,6 +52,9 @@ The pull request rules check (`tools/check-pr.py`) fails a pull request that has
 GitHub bots (Dependabot) are exempt. To fix: `git rebase --signoff origin/main`, then push with
 `--force-with-lease`.
 
+The same check needs the description to have a `Charter job:` line, a `Spec:` line and, for issues,
+`Closes #N`, `Part of #N` or `Issues: none`. Text in HTML comments does not count.
+
 ## Clean-room rule
 
 Do not copy code from GPL projects. Use standards (IHO, NMEA, IEC) and public specifications as

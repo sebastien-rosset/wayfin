@@ -1,14 +1,17 @@
-"""Tests for the sign-off (DCO) check in tools/check-pr.py, on a throwaway git repository.
+"""Tests for tools/check-pr.py: sign-off (DCO) and changed tests on a throwaway git repository, and the
+lines the description needs.
 
 Run: python3 -m unittest discover -s tools/tests
 """
 
 import importlib.util
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("check_pr", HERE.parent / "check-pr.py")
@@ -154,11 +157,8 @@ class ExistingTestsTests(unittest.TestCase):
         self.assertEqual(self.changed(), [])
 
     def test_changed_tests_never_fail_the_check(self):
-        import os
-        from unittest import mock
-
         env = {
-            "PR_BODY": "Charter job: None\nSpec: none, test",
+            "PR_BODY": "Charter job: None\nSpec: none, test\nIssues: none",
             "BASE_SHA": "a" * 40,
             "HEAD_SHA": "b" * 40,
         }
@@ -171,6 +171,62 @@ class ExistingTestsTests(unittest.TestCase):
             self.assertEqual(check_pr.main(), 0)
         output = " ".join(str(c.args[0]) for c in printed.call_args_list)
         self.assertIn("crates/a/tests/it.rs", output)
+
+
+class DescriptionTests(unittest.TestCase):
+    """The description names the issues it finishes or advances, or says there are none (#165)."""
+
+    HEAD = "Charter job: None\nSpec: none, test\n"
+
+    def run_main(self, body):
+        with (
+            mock.patch.dict(os.environ, {"PR_BODY": body}, clear=True),
+            mock.patch("builtins.print") as printed,
+        ):
+            code = check_pr.main()
+        return code, "\n".join(str(c.args[0]) for c in printed.call_args_list)
+
+    def assert_passes(self, lines):
+        code, output = self.run_main(self.HEAD + lines)
+        self.assertEqual(code, 0, f"{lines!r}: {output}")
+
+    def assert_needs_issues(self, lines):
+        code, output = self.run_main(self.HEAD + lines)
+        self.assertEqual(code, 1, repr(lines))
+        self.assertIn("Issues:", output, repr(lines))
+
+    def test_issues_none_passes(self):
+        self.assert_passes("Issues: none")
+        self.assert_passes("issues: None.\r\n\r\n## What and why")
+        self.assert_passes("Issues: none, a typo fix")
+
+    def test_closes_and_part_of_lines_pass_with_or_without_the_heading(self):
+        self.assert_passes("Closes #12")
+        self.assert_passes("Part of #7")
+        self.assert_passes("Issues:\r\nCloses #12\r\nPart of #7")
+        self.assert_passes("Issues: Closes #12")
+        self.assert_passes("- Closes #12")
+
+    def test_no_issues_line_fails(self):
+        self.assert_needs_issues("## What and why\n\nIt fixes the thing.")
+
+    def test_an_empty_issues_line_fails(self):
+        self.assert_needs_issues("Issues:")
+        self.assert_needs_issues("Issues:\n\n## What and why")
+        self.assert_needs_issues("Issues: TBD")
+        self.assert_needs_issues("Issues: nonetheless")
+
+    def test_the_untouched_template_fails(self):
+        template = (HERE.parent.parent / ".github" / "pull_request_template.md").read_text()
+        code, output = self.run_main(template)
+        self.assertEqual(code, 1)
+        for line in ("Charter job:", "Spec:", "Issues:"):
+            self.assertIn(line, output)
+
+    def test_an_issue_mentioned_in_prose_or_in_a_comment_does_not_count(self):
+        self.assert_needs_issues("This is like the case that Closes #12 handled.")
+        self.assert_needs_issues("<!-- Closes #12 -->")
+        self.assert_needs_issues("<!--\nIssues: none\n-->")
 
 
 if __name__ == "__main__":
