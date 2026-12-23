@@ -10,7 +10,8 @@
 //! on 2 connections) and its source matches the last one, the worst case of SPEC-0006 criterion 19. With
 //! `following` ten keys have a source on each of two devices, and nine of them follow the tenth (SPEC-0063,
 //! criterion 11). With `targets=N` there are N AIS targets besides, each sending a motion every 5 s, and
-//! the time of `apply_target` is reported too (SPEC-0066, criterion 15).
+//! the time of `apply_target` is reported too (SPEC-0066, criterion 15). With `course` a plotter sends ten types
+//! of sentence about its course every second besides (SPEC-0069).
 //!
 //! This is the one place in the crate that reads the real clock to measure, which is the point of it.
 #![allow(
@@ -24,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use geodesy::Position;
+use navcore::received_course::{Says, Statement};
 use navcore::store::{
     Clock, Config, Key, PathConfig, Report, SourceId, SourcePattern, Store, SystemClock, Value,
 };
@@ -45,6 +47,21 @@ fn motion(sent: u64) -> TargetReport {
             replaces: Replaces::Always,
         }),
         ..TargetReport::default()
+    }
+}
+
+/// One of ten types of sentence about the course of a plotter.
+fn statement(sent: u64) -> Statement {
+    let kind = sent % 10;
+    Statement {
+        source: SourceId::new(&format!("nmea0183:gps2:GP{kind}")),
+        says: Some(Says {
+            names_destination: true,
+            destination: Some("WAYPOINT1".into()),
+            leg: (kind < 4).then_some(kind as u8),
+            closing_speed: Some((kind as u8, 3.0)),
+            ..Says::default()
+        }),
     }
 }
 
@@ -104,6 +121,8 @@ fn main() {
         .collect();
     let patterns = arguments.iter().any(|argument| argument == "patterns");
     let source = SourceId::new("nmea0183:gps2:GPGLL");
+    let course = arguments.iter().any(|argument| argument == "course");
+    let plotter = SourceId::new("nmea0183:gps2:GP");
     let targets: u32 = arguments
         .iter()
         .find_map(|argument| argument.strip_prefix("targets=")?.parse().ok())
@@ -185,6 +204,7 @@ fn main() {
         let mut next_tick = begin;
         let mut sent = 0u64;
         let mut heard = 0u64;
+        let mut said = 0u64;
         while begin.elapsed() < Duration::from_secs(seconds) {
             // Reports are due at a steady rate: catch up to where the clock says we should be.
             let due = (begin.elapsed().as_secs_f64() * REPORTS_PER_SECOND as f64) as u64;
@@ -202,6 +222,10 @@ fn main() {
                 store.apply(at, key, source, Report::good(Value::Number(sent as f64)));
                 apply_us.push(start.elapsed().as_nanos() as f64 / 1000.0);
                 sent += 1;
+            }
+            while course && said < begin.elapsed().as_secs() * 10 {
+                store.apply_course(clock.now(), &plotter, statement(said));
+                said += 1;
             }
             let due = (begin.elapsed().as_secs_f64() * f64::from(targets) / 5.0) as u64;
             while heard < due {

@@ -50,7 +50,8 @@ of preference between connections (SPEC-0031, Rules). Each place of a TCP server
 2. **Given** bytes that are not UTF-8, a bad checksum, an unsupported or malformed sentence, or a sentence
    with no rows, **then** there are no entries, the reason is counted for the connection, and nothing panics
    (property test and fuzz target). An AIS sentence gives a target and no entries (SPEC-0066): it counts as used when it
-   completes a message that decodes or waits for the rest of one, else as invalid.
+   completes a message that decodes or waits for the rest of one, else as invalid. A sentence about a
+   course (SPEC-0069) counts as used, also when it is void.
 3. **Given** each form of the table above, **then** it parses to its settings; a repeated name, a bad name, an
    unknown kind, a missing address or speed, or a bad allowlist is refused with a message that names the
    argument, and nothing is started.

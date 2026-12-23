@@ -90,7 +90,8 @@ The **method** is great circle for BWC (`courseGreatCircle`), rhumb line for BWR
     (property test).
 14. **Given** the engine binary and a log with an RMB, **then** it prints the received course, named as received, with its sender. A route output (#74) does not accept it
     as its input: it is a type of its own.
-15. **Given** the recordings, **then** the 147 empty RMB, APB and AAM sentences and the 45 RMB sentences that have only a status and an arrival flag give no course.
+15. **Given** the recordings, **then** none of their sentences about a course gives one: they are empty (147 each of RMB, APB and AAM), void, or have only a
+    status and an arrival flag (45 RMB).
 
 ## Design
 
@@ -100,7 +101,7 @@ each part, and whether its kind has a name field. `Store::apply_course(at, sende
 
 ## Budgets
 
-`[store]` in `goals/budgets.toml`, unchanged. The benchmark of the store runs with one sender of ten sentence types a second, and the implementation reports the
+`[store]` in `goals/budgets.toml`, unchanged. The benchmark of the store runs with one sender of ten sentence types a second, and the pull request reports the
 figures.
 
 ## Decisions
