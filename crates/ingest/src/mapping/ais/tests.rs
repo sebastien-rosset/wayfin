@@ -451,7 +451,12 @@ fn a_mobile_aid_has_the_motion_of_its_extent() {
         }),
         ..TargetReport::default()
     };
-    let of = |extent| of(&AisMessage::SlotAidToNavigation(slot_aid(extent)));
+    // The part that is kept (SPEC-0079) is checked in `safety_texts_and_extents_are_told`.
+    let of = |extent| {
+        let mut report = of(&AisMessage::SlotAidToNavigation(slot_aid(extent)));
+        assert!(report.extent.take().is_some(), "{extent:?}");
+        report
+    };
     assert_eq!(of(STILL), expected(None, None, 540));
     assert_eq!(of(moving(2.0)), expected(Some(2.0), course(), 540));
     assert_eq!(of(moving(2.5)), expected(Some(2.5), course(), 90));
@@ -565,12 +570,24 @@ fn a_safety_text_is_about_a_beacon_only_if_a_beacon_sent_it() {
         ("HELLO", BeaconState::Unknown),
     ];
     for (said, state) in cases {
+        let kept = TargetReport {
+            safety: Some(SafetyText {
+                to: None,
+                text: said.into(),
+            }),
+            ..TargetReport::default()
+        };
+        // A text that says a state is the beacon's state; any other is a message too (SPEC-0079).
         let expected = TargetReport {
             beacon: Some(state),
+            safety: kept
+                .safety
+                .clone()
+                .filter(|_| state == BeaconState::Unknown),
             ..TargetReport::default()
         };
         assert_eq!(text(MOB, said), expected);
-        assert_eq!(text(SHIP, said), TargetReport::default());
+        assert_eq!(text(SHIP, said), kept);
     }
 }
 

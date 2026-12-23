@@ -15,10 +15,11 @@ use navcore::targets::{
     Motion, MotionReport, NavigationStatus, Replaces, Size, Static, StaticReport, TargetReport,
     TurnRate, Voyage,
 };
+use navcore::targets::{AidCourse as Course, AidLine, Extent, ExtentReport, SafetyText};
 
 use crate::nmea0183::ais::{
-    self, AidCourse, AidExtent, AisMessage, ClassBStaticPart, Dimensions, NavStatus, RateOfTurn,
-    TimeStamp, VesselSize,
+    self, AidCourse, AidExtent, AidLineKind, AisMessage, ClassBStaticPart, Dimensions, NavStatus,
+    RateOfTurn, TimeStamp, VesselSize,
 };
 use crate::nmea0183::parse::{KNOT, Talker};
 
@@ -181,6 +182,7 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
                 station: Some(aid_station(m.station)),
                 status: Some(aid_status(m.status)),
             });
+            report.extent = extent(m);
             m.header.mmsi
         }
         AisMessage::ClassBStatic(m) => {
@@ -238,8 +240,13 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
             m.header.mmsi
         }
         AisMessage::SafetyBroadcast(m) => {
-            // From any other station it is a safety text.
-            if DistressBeacon::of(m.header.mmsi.0).is_some() {
+            // From any other station it is a safety text, and so is a text of a beacon that says no
+            // state.
+            let distress = DistressBeacon::of(m.header.mmsi.0).is_some();
+            if !distress || m.beacon_state().is_none() {
+                report.safety = safety(&m.text, None);
+            }
+            if distress {
                 report.beacon = Some(match m.beacon_state() {
                     Some(ais::BeaconState::Active) => BeaconState::Active,
                     Some(ais::BeaconState::Test) => BeaconState::Test,
@@ -253,7 +260,10 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
         // These say nothing about their sender, except that it is there.
         AisMessage::Binary(m) => m.header.mmsi,
         AisMessage::UtcInquiry(m) => m.header.mmsi,
-        AisMessage::AddressedSafety(m) => m.header.mmsi,
+        AisMessage::AddressedSafety(m) => {
+            report.safety = safety(&m.text, Some(m.addressed.destination.0));
+            m.header.mmsi
+        }
         AisMessage::DgnssBroadcast(m) => m.header.mmsi,
         AisMessage::Acknowledge(m) => m.header.mmsi,
         AisMessage::Interrogation(m) => m.header.mmsi,
@@ -320,6 +330,54 @@ fn mobile_aid_motion(aid: &ais::SlotAidToNavigation) -> MotionReport {
             _ => Replaces::Always,
         },
     }
+}
+
+fn safety(text: &Option<String>, to: Option<u32>) -> Option<SafetyText> {
+    let text = text.as_deref()?.into();
+    Some(SafetyText { to, text })
+}
+
+/// The part of an extent that a type 28 carries. A raw one has no known meaning and is not kept.
+fn extent(aid: &ais::SlotAidToNavigation) -> Option<ExtentReport> {
+    let extent = match aid.extent {
+        AidExtent::Structure { radius, height } => Extent::Structure { radius, height },
+        AidExtent::SwingCircle { radius } => Extent::SwingCircle { radius },
+        AidExtent::Movement { course, speed } => Extent::Movement {
+            course: match course {
+                AidCourse::Course(course) => Course::Course(course),
+                AidCourse::Unreported => Course::Unreported,
+                AidCourse::HeldOnStation => Course::HeldOnStation,
+                AidCourse::Adrift => Course::Adrift,
+                AidCourse::Tethered => Course::Tethered,
+                AidCourse::Unknown => Course::Unknown,
+            },
+            speed,
+        },
+        AidExtent::PolygonCorner { number, lines } => Extent::PolygonCorner { number, lines },
+        AidExtent::Circle { radius } => Extent::Circle { radius },
+        AidExtent::Line {
+            kind,
+            bearing,
+            length,
+        } => Extent::Line {
+            kind: match kind {
+                AidLineKind::FromPosition => AidLine::FromPosition,
+                AidLineKind::SectorSide => AidLine::SectorSide,
+                AidLineKind::ThroughPosition => AidLine::ThroughPosition,
+                AidLineKind::QuadrilateralSide => AidLine::QuadrilateralSide,
+            },
+            bearing,
+            length,
+        },
+        AidExtent::Raw { .. } => return None,
+    };
+    Some(ExtentReport {
+        extent,
+        position: aid
+            .position
+            .filter(|_| aid.status != ais::AidStatus::OffStationUnknown),
+        more: aid.more_extents,
+    })
 }
 
 fn class_a_fresh_for(mmsi: u32, status: NavStatus, speed: Option<f64>) -> Duration {

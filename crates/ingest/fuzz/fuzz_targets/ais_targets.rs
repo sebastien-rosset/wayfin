@@ -1,4 +1,4 @@
-//! SPEC-0066 criterion 12, and the received course of SPEC-0069: any lines on two connections, at any times, into the targets of a store: no
+//! SPEC-0066 criterion 12, SPEC-0079 (at most 100 safety messages and 20 parts of a target), and the received course of SPEC-0069: any lines on two connections, at any times, into the targets of a store: no
 //! panic, never more than 2000 targets, and no motion fresh after its limit. The first byte of a line
 //! picks the connection, whether the store ticks and the bits of an AIS payload to use instead of the
 //! line, and the next two the time.
@@ -63,7 +63,9 @@ fuzz_target!(|data: &[u8]| {
     let courses = snapshot.received_courses(Monotonic::from_secs(latest));
     assert!(courses.len() <= 16);
     assert!(snapshot.targets().len() <= 2000);
+    assert!(snapshot.safety_messages().len() <= 100);
     for target in snapshot.targets() {
+        assert!(target.extents(Monotonic::from_secs(latest)).count() <= 20);
         for now in [0, latest, latest + 60, latest + 600] {
             let now = Monotonic::from_secs(now);
             let Some(motion) = target.motion(now) else {
