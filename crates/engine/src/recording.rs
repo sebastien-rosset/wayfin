@@ -1,6 +1,7 @@
 //! The voyage data recorder (SPEC-0095). The engine's loop hands it lines and samples the store; its
 //! own thread formats and writes, so that a slow disk never delays the input path.
 
+pub mod compress;
 pub mod documents;
 pub mod summary;
 pub mod writer;
@@ -288,6 +289,7 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
         match receiver.recv_timeout(FLUSH_EVERY) {
             Ok(Message::Configure(new)) => {
                 writer.configure(&new);
+                writer.tend();
                 recordings = new;
             }
             Ok(Message::Line {
@@ -343,6 +345,7 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
         }
         if flushed.elapsed() >= FLUSH_EVERY {
             writer.flush();
+            writer.tend();
             flushed = Instant::now();
         }
         told.lost
@@ -532,6 +535,24 @@ mod tests {
         recorder.configure(&[full(Detail::Nmea0183)]);
         recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         until(|| recorded(&data).contains("$GPGLL"));
+    }
+
+    // SPEC-0102, criteria 2 and 4.
+    #[test]
+    fn what_was_left_is_compressed_while_it_runs() {
+        let data = directory("pack");
+        let folder = data.join("recorded/default");
+        std::fs::create_dir_all(&folder).expect("folder");
+        std::fs::write(folder.join("20231114T221320Z.nmea"), "one\n").expect("left");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[Recording {
+            compress: true,
+            ..full(Detail::Nmea0183)
+        }]);
+        until(|| {
+            folder.join("20231114T221320Z.nmea.gz").exists()
+                && !folder.join("20231114T221320Z.nmea").exists()
+        });
     }
 
     #[test]

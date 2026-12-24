@@ -21,6 +21,7 @@ envstore.workspace = true
 route.workspace = true
 transport.workspace = true
 geodesy.workspace = true
+flate2.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

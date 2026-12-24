@@ -14,6 +14,7 @@
     "interval": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "summary: seconds between rows, 10 when absent."},
     "paths": {"type": "array", "maxItems": 256, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.]+$"}, "description": "summary: the Signal K paths of the columns; a navigation set when absent."},
     "segment": {"type": "integer", "minimum": 60, "maximum": 86400, "default": 3600, "description": "Seconds in one file."},
-    "limit": {"type": "integer", "minimum": 10000000, "maximum": 1000000000000, "default": 1000000000, "description": "The most bytes its files take; the oldest goes first."}
+    "limit": {"type": "integer", "minimum": 10000000, "maximum": 1000000000000, "default": 1000000000, "description": "The most bytes its files take; the oldest goes first."},
+    "compress": {"type": "boolean", "description": "Whether closed files are gzip; yes for full and no for a summary when absent."}
   }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "transport-fuzz"
-description = "Fuzz target for the allowlist text of the TCP server (SPEC-0030). Not part of the workspace."
+description = "Fuzz targets for the allowlist text of the TCP server (SPEC-0030) and replayed log files (SPEC-0102). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -12,10 +12,18 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 transport = { path = ".." }
+ingest = { path = "../../ingest" }
 
 [[bin]]
 name = "allowlist_parse"
 path = "fuzz_targets/allowlist_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "log_file"
+path = "fuzz_targets/log_file.rs"
 test = false
 doc = false
 bench = false
