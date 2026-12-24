@@ -105,7 +105,7 @@ pub struct Part<T> {
 pub struct ReceivedCourse {
     /// The connection and the device.
     pub sender: SourceId,
-    /// Whether this is the sender that [`crate::store::Snapshot::received_course`] shows.
+    /// Whether this is the sender that [`crate::Snapshot::received_course`] shows.
     pub selected: bool,
     /// Where it goes. `None` if the sender says only how far off the track the boat is.
     pub destination: Option<Part<Destination>>,

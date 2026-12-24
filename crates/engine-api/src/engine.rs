@@ -19,6 +19,10 @@ pub trait Engine {
 
     /// Whether every input has ended: each connection is a log, read to its end and taken.
     fn is_finished(&self) -> bool;
+
+    /// Whether the engine has stopped by itself, which is a fault: nothing more is read or ticked.
+    /// It then has no connections, and what [`Engine::read`] gives only grows older.
+    fn has_failed(&self) -> bool;
 }
 
 /// The most notices that are kept; the oldest goes first. A wrong document, a lost connection or a

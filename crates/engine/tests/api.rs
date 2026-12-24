@@ -164,6 +164,9 @@ fn a_log_is_read_with_source_age_freshness_quality_and_targets() {
     assert_eq!(connections[0].name, "trip");
     assert_eq!(connections[0].lines, 2);
     assert_eq!(connections[0].used, 2);
+    assert_eq!(connections[0].dropped, 0);
+    assert_eq!(connections[0].over_standard, 0);
+    assert!(!engine.has_failed());
 }
 
 // Criterion 2.

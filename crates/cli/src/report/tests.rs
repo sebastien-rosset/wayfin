@@ -204,6 +204,40 @@ fn a_path_that_only_nmea2000_fills_is_printed() {
     assert!(text(&store, 0).starts_with("steering.trimTab.port 1.5000 "));
 }
 
+// SPEC-0086, criterion 11: the paths that are made for an instance have their units too.
+#[test]
+fn the_values_of_an_engine_a_tank_and_a_battery_have_their_units() {
+    for (path, unit) in [
+        ("propulsion.engine0.runTime", "s"),
+        ("electrical.batteries.1.capacity.timeRemaining", "s"),
+        ("tanks.fuel.0.capacity", "m3"),
+        ("propulsion.engine0.alternatorVoltage", "V"),
+        ("propulsion.engine0.boostPressure", "Pa"),
+    ] {
+        let mut store = Store::new(Config::new());
+        number(&mut store, path, "a", 0);
+        store.tick(ms(0));
+        let expected = format!("{path} 1.5000 {unit} from a ");
+        assert!(
+            text(&store, 0).starts_with(&expected),
+            "{}",
+            text(&store, 0)
+        );
+    }
+}
+
+// A fuel rate of 5 l/h is 0.000001389 m3/s.
+#[test]
+fn a_small_fuel_rate_is_not_printed_as_zero() {
+    let mut store = Store::new(Config::new());
+    let key = Key::own("propulsion.engine0.fuel.rate").expect("path");
+    let rate = Report::good(Value::Number(5.0e-3 / 3600.0));
+    store.apply(ms(0), &key, &SourceId::new("a"), rate);
+    store.tick(ms(0));
+    let line = text(&store, 0);
+    assert!(line.contains("fuel.rate 0.000001389 m3/s "), "{line}");
+}
+
 // --- SPEC-0066, criterion 14 -----------------------------------------------------------------------
 
 fn targets(store: &mut Store, now: u64) -> String {

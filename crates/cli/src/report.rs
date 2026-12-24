@@ -33,6 +33,10 @@ pub fn write_values(out: &mut impl Write, view: &View) -> io::Result<()> {
             continue;
         };
         let value = match &reading.value {
+            // A litre an hour is under a millionth of a cubic metre a second.
+            Value::Number(number) if path.ends_with(".fuel.rate") => {
+                format!("{number:.9} {}", unit(path))
+            }
             Value::Number(number) => format!("{number:.4} {}", unit(path)),
             Value::Code(code) => code.to_string(),
             Value::Time(time) => utc_text(*time),
@@ -302,6 +306,9 @@ fn unit(path: &str) -> &'static str {
         "navigation.magneticDeviation" | "navigation.magneticVariation" => "rad",
         "steering.rudderAngle" => "rad",
         _ if name == "revolutions" => "Hz",
+        _ if path.ends_with(".fuel.rate") => "m3/s",
+        _ if name == "runTime" || name == "timeRemaining" => "s",
+        _ if path.starts_with("tanks.") && name == "capacity" => "m3",
         _ if name.ends_with("oltage") => "V",
         _ if name.ends_with("ressure") => "Pa",
         _ if path.starts_with("electrical.") && name == "current" => "A",
