@@ -1,0 +1,119 @@
+# SPEC-0095: Voyage recording with a chosen detail and format
+
+- **Charter job:** Review
+- **Owner:** product owner
+- **Decision records:** ADR-0016, ADR-0029, ADR-0028, ADR-0014, ADR-0023
+- **Issues:** #318, part of #122
+- **Builds on:** SPEC-0077 (documents), SPEC-0087 (candump), SPEC-0014 (tag blocks)
+
+## User story
+
+As a skipper or racer, I want to choose what my boat records, how detailed and in which format, so that I
+can keep everything for a debrief or a fault, and a light summary of a whole season on the same card.
+
+## A recording document
+
+A new document type of the one configuration system (ADR-0029): `<data directory>/recordings/<id>.toml`.
+Its fields are declared by the crate that uses them and collected in the registry, which generates
+`docs/recording.schema.json`. It follows the rules connections have (SPEC-0077): the same ids, limits on
+files, applying while the engine runs and reporting of wrong documents. A wrong file leaves a running
+recording as last applied. Nothing is set on the command line.
+
+```toml
+schema = 1
+name = "Season log"
+detail = "full"             # full | summary
+format = "candump"          # full: candump | nmea0183. summary: csv
+connections = ["masthead"]  # all when absent
+segment = 3600              # seconds in one file
+limit = 2_000_000_000       # bytes for this recording; the oldest file goes first
+```
+
+| Field | Values | When absent |
+| --- | --- | --- |
+| `name` | 1 to 64 characters | the id |
+| `detail`, `format` | as above | refused |
+| `enabled` | yes or no | yes |
+| `connections` | connection ids | all |
+| `interval` | 1 to 3600 s, summary only | 10 |
+| `paths` | Signal K paths, summary only | a default navigation set (below) |
+| `segment` | 60 to 86400 s | 3600 |
+| `limit` | 10 MB to 1 TB, in bytes | 1 000 000 000 |
+
+Recorded files are not configuration and are kept apart from it: `<data directory>/recorded/<id>/<UTC start>.<log|nmea|csv>`.
+
+Default paths: position, course and speed over ground, heading, speed through water, depth, apparent and
+true wind angle and speed (both true winds once #331 is done), cross-track error.
+
+## Acceptance criteria
+
+1. **Given** each valid document, **then** it is read; a wrong value, an unknown field, a field of the other
+   detail, a format that does not fit the detail or a connection that does not exist is reported with the
+   file and the field. **Given** the app's registry, **then** the committed schema is what it generates.
+2. **Given** `candump`, **then** every NMEA 2000 frame of the chosen connections is written as
+   `write_line` gives it, with the connection's id as interface name; other input is not written.
+3. **Given** a gateway that gives whole messages (Actisense, iKonvert), **then** each is split into fast-packet
+   frames, and reading the file back gives the same messages.
+4. **Given** `nmea0183`, **then** every received line of the chosen connections is written byte for byte after
+   a tag block with the receive time (`c:`) and the connection (`s:`), bad checksums included. A line that
+   already has a tag block keeps it and gets no second one.
+5. **Given** a recording made from a Yacht Devices connection and one from an Actisense connection, **when**
+   each is replayed, **then** the store has the same values (#318).
+6. **Given** `csv`, **then** there is one row at each interval: UTC time and one column for each path, in SI
+   units. A value that is not live, or not of good quality, is an empty cell.
+7. **Given** several recordings, **then** each is written by its own rules.
+8. **Given** the segment time, **then** a new file starts; **given** the limit, **then** the oldest file of that
+   recording is deleted first. Files the recording did not make are never deleted.
+9. **Given** a slow or full disk, **then** no input line is delayed or lost to the store; what is not recorded is
+   counted and the crew is told once; recording resumes when the disk allows.
+10. **Given** a kill at any moment, **then** every complete line already flushed reads back, and at most 5 s is lost.
+11. **Given** any bytes as input or document, **then** nothing panics (fuzz targets).
+
+## Decisions
+
+Ordered by cost of changing later.
+
+1. **Nothing is recorded until a document exists.** Alternative: ship a 10 s summary that is on, so there is
+   always a black box. Trade-off: it would be there after an incident, but it keeps a position history the
+   crew did not ask for and writes to the SD card. Recommendation: off until the crew says so, and ask at
+   first run once there is a settings screen. Cost if wrong: one shipped document.
+2. **A summary takes the latest value at each tick.** Alternative: minimum, mean and maximum per interval
+   (ADR-0016's value history). Means of angles need care and triple the columns; gusts between ticks are
+   missed. Recommendation: latest value first, statistics as a later option. Cost if wrong: more columns.
+3. **The numbers.** 10 s is about 1.5 boat lengths at 6 knots on a 12 m boat; an estimate of 200 bytes a row
+   gives under 2 MB a day. 1000 MB per recording holds roughly 6 to 11 days of full data at the 86 to
+   173 MB a day that Yacht Devices states for its recorder. 5 s of loss keeps card writes rare.
+4. **No compression yet.** It needs a dependency and its own ADR. Text logs usually shrink several times.
+
+## Design
+
+No UI.
+
+## Budgets
+
+The store budgets of `goals/budgets.toml` apply unchanged with recording on. Recording size budgets are a
+maintainer's to add (ADR-0016).
+
+## Tests
+
+The names are the plan.
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `config::document::tests`, `engine::recording::documents::tests` | unit |
+| 2, 4 | `ingest::record::tests` | unit, property |
+| 3 | `ingest::n2k::candump::tests` (split and read back) | property |
+| 5 | `crates/engine/tests/recording.rs` | replay |
+| 6 | `navcore::sample::tests` | unit, manual clock |
+| 7, 8, 9, 10 | `engine::recording::tests` | unit (fake disk), integration |
+| 11 | `crates/engine/fuzz`, `crates/ingest/fuzz` | fuzz |
+
+## Out of scope
+
+- The native full recording with connection events, clock anchor and user inputs: #122.
+- Replay controls: #123.
+- Compression: #343.
+- GPX tracks of a summary: #344.
+- Signal K input and formats: #345.
+- AIS targets and alarms in a summary: #346.
+- Changing recordings through `engine-api`: #275.
