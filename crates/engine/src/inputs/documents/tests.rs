@@ -100,6 +100,20 @@ fn a_document_of_each_kind_reads_to_its_settings() {
     );
 }
 
+// SPEC-0096 criterion 5.
+#[test]
+fn the_ngt1_format_reads_on_every_live_kind() {
+    for body in [
+        "kind = \"tcp\"\nhost = \"a\"\nport = 1",
+        "kind = \"udp\"\nhost = \"0.0.0.0\"\nport = 1",
+        "kind = \"serial\"\npath = \"/dev/x\"\nspeed = 115200",
+        "kind = \"listen\"\nport = 1\nallow = [\"10.0.0.1\"]",
+    ] {
+        let connection = good("ngt", &format!("{body}\nformat = \"ngt1\""));
+        assert_eq!(connection.format, Some(GatewayFormat::Ngt1), "{body}");
+    }
+}
+
 #[test]
 fn each_wrong_document_is_refused_with_its_field() {
     let serial = "kind = \"serial\"\npath = \"/dev/x\"";
@@ -129,6 +143,10 @@ fn each_wrong_document_is_refused_with_its_field() {
         (format!("{serial}\nport = 1"), "port"),
         (format!("{serial}\nformat = \"ydraw\""), "speed"),
         ("kind = \"log\"".to_owned(), "file"),
+        (
+            "kind = \"log\"\nfile = \"a\"\nformat = \"ngt1\"".to_owned(),
+            "format",
+        ),
         (format!("{UDP}\nfile = \"a\""), "file"),
         ("kind = \"listen\"\nport = 1".to_owned(), "allow"),
         (

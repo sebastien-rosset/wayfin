@@ -82,8 +82,8 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
    themselves with factor 1. A test lists every unit used by the table and fails for one the function does not know
    (so a new database release is looked at). `Decoded` carries the unit it reports after conversion.
 10. `decode(pgn, payload) -> Option<Decoded>` picks the first definition of the number whose `match_value` fields
-    all equal the payload's (for example the group function code of 126208, whose acknowledge form is the only one
-    with a fixed layout), reads each field and returns
+    all equal the payload's (for example the group function code of 126208; its acknowledge form is the only one
+    with a fixed layout, and SPEC-0093 reads the others), reads each field and returns
     `Decoded { definition, fields: Vec<DecodedField> }`; a `DecodedField` has `info`, `repetition` (0 outside a repeating set,
     the index of the repetition inside it), `value` and `unit`. A payload shorter than the definition's `min_length` (or
     `length`) is decoded as far as it goes, with the missing fields `Unknown`, because senders cut trailing

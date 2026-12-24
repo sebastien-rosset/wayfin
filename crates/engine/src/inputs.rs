@@ -9,7 +9,7 @@ pub use transport::serial::ports as serial_ports;
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
@@ -27,6 +27,8 @@ use transport::udp::Udp;
 use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, spawn};
 
 use documents::{Baud, Connection, Kind, preference};
+
+use crate::recording::{Line, Recorder};
 
 /// The longest the loop waits before it ticks the store.
 pub const TICK: Duration = Duration::from_millis(50);
@@ -385,6 +387,13 @@ impl Pipeline {
     }
 }
 
+/// The computer's time since 1970, which dates what is recorded.
+fn wall_clock() -> Duration {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
 /// A time since the origin as a time of the store.
 fn monotonic(since_origin: Duration) -> Monotonic {
     Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
@@ -436,6 +445,7 @@ pub struct Inputs {
     events: Receiver<Event>,
     origin: Instant,
     finished: bool,
+    recorder: Option<Recorder>,
 }
 
 impl Inputs {
@@ -453,6 +463,7 @@ impl Inputs {
             events,
             origin: Instant::now(),
             finished: false,
+            recorder: None,
         };
         inputs.apply(connections);
         inputs
@@ -585,6 +596,7 @@ impl Inputs {
         place: Option<ServerEndpoint>,
     ) -> Result<Handle, String> {
         let framed = |config: Config| match connection.format {
+            Some(GatewayFormat::Ngt1) => config.with_framing(Framing::Ngt1),
             Some(_) => config.with_framing(Framing::Text),
             None => config,
         };
@@ -629,6 +641,51 @@ impl Inputs {
         self.pipeline.set_own_mmsi(mmsi);
     }
 
+    /// Records what is received with this recorder (SPEC-0095).
+    pub fn record_with(&mut self, recorder: Recorder) {
+        self.recorder = Some(recorder);
+    }
+
+    /// The recorder, when there is one.
+    pub fn recorder(&mut self) -> Option<&mut Recorder> {
+        self.recorder.as_mut()
+    }
+
+    /// Takes one event, for the store and for the recorder.
+    fn take(&mut self, event: &Event) {
+        if let (
+            Some(recorder),
+            Event::Line {
+                connection,
+                at,
+                bytes,
+            },
+        ) = (&mut self.recorder, event)
+        {
+            let found = self.running.iter().find_map(|running| {
+                let place = running.ids.iter().position(|id| id == connection)?;
+                Some((
+                    &running.connection,
+                    running.connection.names().into_iter().nth(place)?,
+                ))
+            });
+            if let Some((source, name)) = found {
+                let age = self.origin.elapsed().saturating_sub(*at);
+                recorder.line(
+                    &Line {
+                        connection: &source.id,
+                        name: &name,
+                        format: source.format,
+                        interface: source.interface.as_deref(),
+                        bytes,
+                    },
+                    wall_clock().saturating_sub(age),
+                );
+            }
+        }
+        self.pipeline.handle(event);
+    }
+
     /// Whether there is nothing left to wait for: every connection is a log, and each has ended.
     fn ended(&self) -> bool {
         !self.unopened
@@ -651,10 +708,13 @@ impl Inputs {
         let mut idle = false;
         match self.events.recv_timeout(TICK) {
             Ok(event) => {
-                self.pipeline.handle(&event);
+                self.take(&event);
                 // Bounded, so that a fast sender cannot keep the store from being ticked.
-                for event in self.events.try_iter().take(QUEUE) {
-                    self.pipeline.handle(&event);
+                for _ in 0..QUEUE {
+                    let Ok(event) = self.events.try_recv() else {
+                        break;
+                    };
+                    self.take(&event);
                 }
             }
             Err(RecvTimeoutError::Timeout) => idle = true,
@@ -669,6 +729,17 @@ impl Inputs {
         self.retiring.retain(|_| !stopped.next().unwrap_or(false));
         let now = self.now();
         self.pipeline.tick(now);
+        if let Some(recorder) = &mut self.recorder {
+            let running = &self.running;
+            let names = |id: &str| {
+                running
+                    .iter()
+                    .filter(|r| r.connection.id == id)
+                    .flat_map(|r| r.connection.names())
+                    .collect()
+            };
+            recorder.sample(&self.pipeline.cell().load(), now, wall_clock(), &names);
+        }
         self.finished = ended && idle;
     }
 

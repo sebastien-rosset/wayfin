@@ -327,8 +327,8 @@ fn run(lines: usize) -> Found {
 /// Files in a form that nothing here reads, each for one of these reasons:
 /// - a product's own format, not read by the engine (#82): Actisense binary logs and command dumps
 ///   (`.ebl`, `.in`, `.dle`, `.bin`, `actisense-ngt1-*`, `actisense_rawactisense_*`, the W2K-1
-///   payloads), and NMEA 2000 wrapped in other sentences (`$MXPGN`, `$PCDIN`, which an
-///   NMEA 0183 connection reads, see `n2k_in_sentences.rs`, and `$PSMD`);
+///   payloads; a connection reads an NGT-1 stream, see `n2k_ngt1.rs`), and NMEA 2000 wrapped in other sentences
+///   (`$MXPGN`, `$PCDIN`, which an NMEA 0183 connection reads, see `n2k_in_sentences.rs`, and `$PSMD`);
 /// - the decoded output of another tool, which would test its decoder, not ours: canboat's analysed and
 ///   JSON text (`merrimac-ydwg-2020.txt`, the `analyzed` log, the `ubsan` inputs);
 /// - no NMEA 2000 traffic: a script, a README and an 11-bit CAN bus that is not NMEA 2000.
@@ -389,7 +389,7 @@ fn check(found: &Found, expected: &Expected, refused: u64) {
 }
 
 const QUICK: [(&str, [u64; 5]); 5] = [
-    ("canboat", [221, 88_733, 84_683, 62_573, 79_569]),
+    ("canboat", [221, 88_733, 84_943, 62_573, 79_569]),
     ("go-nmea-client", [18, 3_430, 3_418, 2_998, 4_109]),
     ("open-ships-n2k", [2, 981, 981, 967, 1_224]),
     ("openskipper", [3, 4_187, 4_177, 4_018, 4_898]),
@@ -397,7 +397,7 @@ const QUICK: [(&str, [u64; 5]); 5] = [
 ];
 
 const EVERY: [(&str, [u64; 5]); 5] = [
-    ("canboat", [221, 2_191_479, 2_123_113, 1_625_396, 1_969_518]),
+    ("canboat", [221, 2_191_479, 2_123_901, 1_625_396, 1_969_518]),
     ("go-nmea-client", [18, 5_250, 5_224, 4_543, 6_253]),
     ("open-ships-n2k", [2, 981, 981, 967, 1_224]),
     ("openskipper", [3, 316_583, 316_381, 313_463, 351_751]),

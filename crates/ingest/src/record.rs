@@ -1,0 +1,144 @@
+//! Received lines in the forms a recording keeps them (SPEC-0095). Pure: time is an argument, nothing
+//! is read or written, nothing panics.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use crate::n2k::candump::{CandumpLine, parse_candump, write_line};
+use crate::n2k::fast::split;
+use crate::n2k::gateway::{
+    Direction, IkonvertLine, Ngt1Frame, parse_actisense_ascii, parse_ikonvert, parse_ngt1,
+    parse_yacht_devices_raw,
+};
+use crate::n2k::pgn::is_fast;
+use crate::n2k::stream::GatewayFormat;
+use crate::n2k::{Frame, Message};
+use crate::nmea0183::checksum;
+
+/// A received message that no `candump` line can hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unrecorded;
+
+/// Turns the lines of one gateway connection into the lines of a `candump` log.
+#[derive(Debug)]
+pub struct Candump {
+    format: GatewayFormat,
+    /// The one interface of a `candump` input that the connection reads.
+    interface: Option<String>,
+    /// The next fast-packet sequence of each sender and group, for messages that are split.
+    sequences: BTreeMap<(u8, u32), u8>,
+}
+
+impl Candump {
+    /// The recorder of a connection with this format.
+    pub fn new(format: GatewayFormat, interface: Option<String>) -> Self {
+        Self {
+            format,
+            interface,
+            sequences: BTreeMap::new(),
+        }
+    }
+
+    /// The log lines for one received line, at `time` since 1970, under the name `name`. None for a
+    /// line that carries no frame.
+    ///
+    /// # Errors
+    ///
+    /// [`Unrecorded`] for a message that no frames can carry.
+    pub fn lines(
+        &mut self,
+        time: Duration,
+        name: &str,
+        line: &[u8],
+    ) -> Result<Vec<String>, Unrecorded> {
+        // The one binary input: its line is a frame of an NGT-1, not text.
+        if self.format == GatewayFormat::Ngt1 {
+            return match parse_ngt1(line) {
+                Ok(Ngt1Frame::Received(message)) => self.split(time, name, &message),
+                _ => Ok(Vec::new()),
+            };
+        }
+        let Ok(text) = std::str::from_utf8(line) else {
+            return Ok(Vec::new());
+        };
+        let (frame, direction) = match self.format {
+            // Read above.
+            GatewayFormat::Ngt1 => return Ok(Vec::new()),
+            GatewayFormat::YachtDevicesRaw => match parse_yacht_devices_raw(text) {
+                Ok(raw) => (raw.frame, raw.direction),
+                Err(_) => return Ok(Vec::new()),
+            },
+            GatewayFormat::Candump => match parse_candump(text) {
+                Ok(CandumpLine::Frame(found))
+                    if self
+                        .interface
+                        .as_deref()
+                        .is_none_or(|wanted| found.interface == Some(wanted)) =>
+                {
+                    (found.frame, found.direction)
+                }
+                _ => return Ok(Vec::new()),
+            },
+            GatewayFormat::ActisenseAscii => {
+                return match parse_actisense_ascii(text) {
+                    Ok(message) => self.split(time, name, &message),
+                    Err(_) => Ok(Vec::new()),
+                };
+            }
+            GatewayFormat::Ikonvert => {
+                return match parse_ikonvert(text) {
+                    Ok(IkonvertLine::Message(message)) => self.split(time, name, &message),
+                    _ => Ok(Vec::new()),
+                };
+            }
+        };
+        written(time, name, &frame, direction).map(|line| vec![line])
+    }
+
+    /// The lines of a message that came whole.
+    fn split(
+        &mut self,
+        time: Duration,
+        name: &str,
+        message: &Message,
+    ) -> Result<Vec<String>, Unrecorded> {
+        let sequence = self
+            .sequences
+            .entry((message.source, message.pgn))
+            .or_default();
+        let frames = split(message, is_fast, *sequence).ok_or(Unrecorded)?;
+        *sequence = sequence.wrapping_add(1) & 7;
+        frames
+            .iter()
+            .map(|frame| written(time, name, frame, Direction::Received))
+            .collect()
+    }
+}
+
+fn written(
+    time: Duration,
+    name: &str,
+    frame: &Frame,
+    direction: Direction,
+) -> Result<String, Unrecorded> {
+    let mut line = write_line(time, name, frame).ok_or(Unrecorded)?;
+    if direction == Direction::Transmitted {
+        line.push_str(" T");
+    }
+    Ok(line)
+}
+
+/// A sentence behind a tag block with the time it was received and its connection, byte for byte. A
+/// line that has a tag block keeps it and gets no second one.
+pub fn tagged(time: Duration, source: &str, line: &[u8]) -> Vec<u8> {
+    if line.starts_with(b"\\") {
+        return line.to_vec();
+    }
+    let block = format!("s:{source},c:{}", time.as_millis());
+    let mut out = format!("\\{block}*{:02X}\\", checksum(&block)).into_bytes();
+    out.extend_from_slice(line);
+    out
+}
+
+#[cfg(test)]
+mod tests;
