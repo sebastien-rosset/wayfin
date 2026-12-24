@@ -123,8 +123,8 @@ sentences carry it: 1 is preferred.
 | MDA | direction (true) | `environment.wind.directionTrue` | 2 s | 2 |
 | MWD | direction (magnetic) | `environment.wind.directionMagnetic` | 2 s | 1 |
 | MDA | direction (magnetic) | `environment.wind.directionMagnetic` | 2 s | 2 |
-| MWD | speed | `environment.wind.speedTrue` | 2 s | 3 |
-| MDA | speed | `environment.wind.speedTrue` | 2 s | 4 |
+| MWD | speed | `environment.wind.speedOverGround` | 2 s | 1 |
+| MDA | speed | `environment.wind.speedOverGround` | 2 s | 2 |
 
 **Water, air and pressure**
 
@@ -296,14 +296,15 @@ Ordered by cost of changing later.
    sentences with no time (most of them) would need the received time anyway. Recommendation: received time.
    Cost if wrong: a delay on the line (a slow network) counts as age that is not there; the transports' own
    timestamps (SPEC-0021) are the first thing to improve.
-5. **MWV `T` and VWT map to the true wind over the water; MWD and MDA wind speed to `speedTrue`.** The
+5. **MWV `T` and VWT map to the true wind over the water; MWD and MDA wind speed to `speedOverGround`.** The
    Signal K specification names a true wind angle and speed over the water (`angleTrueWater`, `speedTrue`)
-   and over the ground; NMEA does not say which a theoretical wind is, nor whether MWD's speed is over the
-   water or the ground. Alternative: map them to the over-the-ground paths, or leave them out. Trade-off:
-   the path name decides what a head or a polar calls "true wind". Recommendation: over the water for MWV `T`
-   and VWT (a theoretical wind is computed from the speed through the water on most instruments) and
-   `speedTrue` for MWD and MDA, until a source says otherwise; the Sources section lists what was checked.
-   Cost if wrong: true wind shown from the wrong reference, corrected by changing four rows.
+   and over the ground. MWD and MDA give a wind from true or magnetic north, a direction over the ground, so
+   their speed goes with `directionTrue`, as PGN 130306 does when it is north referenced (SPEC-0064). NMEA
+   does not say which a theoretical wind of MWV `T` or VWT is; it is computed from the speed through the water
+   on most instruments. Signal K's own NMEA 0183 parser maps MDA's speed to `speedOverGround` and MWD's to
+   `speedTrue`. Alternative: keep MWD and MDA on `speedTrue`. Trade-off: that puts a ground speed beside an
+   angle over the water, which differ by the current (#359). Recommendation: as written. Cost if wrong: an
+   instrument that means water speed in MWD is shown as ground speed, corrected by changing two rows.
 6. **A GNS position is void if any satellite system is simulated, manual or estimated.** Alternative: valid
    if any system is live. Trade-off: a receiver in simulation mode for one system sends a position that is
    at least partly invented; one live system and one simulated means the position may be a mix. The cost of
