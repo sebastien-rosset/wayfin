@@ -43,12 +43,19 @@ before it changes nothing.
 
 ## Out of scope
 
-- `$PSMD` and other multiplexer sentences; sending either sentence (#74).
+- `$PSMD` and other multiplexer sentences (#82); sending either sentence (#74).
 
 ## Decisions
 
-1. **Byte order of `$MXPGN`.** Last byte first, as the recording of a real MiniPlex-3 shows. canboatjs reads
-   it in order unless told otherwise, and canboat's `actisense-mxpgn.in` test is written in order. Cost if
-   wrong for some source: its values are nonsense, mostly out of range.
-2. **On without a setting.** The sentences say what they are. Cost if wrong: a user who receives the same
-   instruments both ways sees two sources; NMEA 0183 ranks first.
+1. **Byte order of `$MXPGN`.** Last byte first, as the recording of a real MiniPlex-3 shows: read that way it
+   gives the position of the boat in its own NMEA 0183 log. The alternative is in order, as canboatjs reads
+   it unless told otherwise and as canboat's `actisense-mxpgn.in` is written. Recommended: last byte first,
+   the only one backed by a device's own recording. Cost if wrong for some source: its values are nonsense,
+   mostly out of range.
+2. **On without a setting.** The sentences say what they are. The alternative is a setting per connection,
+   which nobody would know to turn on. Cost if wrong: a user who receives the same instruments both ways
+   sees two sources; NMEA 0183 ranks first.
+3. **What the sentences leave out.** `$PCDIN` carries no priority or destination: it is read as priority 6,
+   the usual one for device information, sent to everybody. An `$MXPGN` frame of an addressed group has no
+   destination in its attribute word: it is read as sent to everybody too. The alternative is to refuse
+   those, which loses address claims. Cost if wrong: a message meant for one device is read by us as well.

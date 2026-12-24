@@ -8,6 +8,7 @@ use crate::mapping::source_prefixes;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
+use navcore::store::{Key, Store};
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
 const GLL: &str = "GPGLL,4807.038,N,01131.000,E,123519,A,A";
@@ -627,5 +628,103 @@ fn an_nmea0183_connection_reads_the_nmea2000_it_carries() {
     assert_eq!(
         lines.receive(Duration::ZERO, b"$PCDIN,01F801*00"),
         Err(Rejection::Invalid)
+    );
+}
+
+/// The messages of one device, as (PGN, payload in hexadecimal): its address claim, a position, a cross
+/// track error and an AIS position report.
+const TRAFFIC: [(u32, &str); 4] = [
+    (60_928, "01006022008C50C0"),
+    (129_025, "E0F9331FB5A70703"),
+    (129_283, "0000D0070000FFFF"),
+    (
+        129_038,
+        "0140420F00E0F9331FB5A70703FCFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+    ),
+];
+
+#[test]
+fn a_carried_message_gives_what_a_gateway_line_of_it_gives() {
+    let mut gateway = Gateway::new(origin(), GatewayFormat::ActisenseAscii);
+    let mut lines = sentences();
+    for (pgn, data) in TRAFFIC {
+        let line = format!("A000001.000 23FF6 {pgn:05X} {data}");
+        let expected = gateway.receive(at(1), line.as_bytes());
+        let carried = wrapped(&format!("PCDIN,{pgn:06X},00000000,23,{data}"));
+        let got = lines.receive(at(1), carried.as_bytes());
+        assert_eq!(got, expected, "{pgn}");
+        assert!(
+            matches!(
+                got,
+                Ok(Received::Withdraw(_)
+                    | Received::Values(_)
+                    | Received::Course(..)
+                    | Received::Ais(..))
+            ),
+            "{pgn}: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn the_frames_of_a_fast_packet_give_its_message_once() {
+    let (pgn, data) = TRAFFIC[3];
+    let bytes: Vec<u8> = (0..data.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&data[i..i + 2], 16).expect("hex"))
+        .collect();
+    let mut frames = vec![[vec![0, 28], bytes[..6].to_vec()].concat()];
+    for (number, chunk) in bytes[6..].chunks(7).enumerate() {
+        let mut frame = [
+            vec![u8::try_from(number + 1).expect("small")],
+            chunk.to_vec(),
+        ]
+        .concat();
+        frame.resize(8, 0xFF);
+        frames.push(frame);
+    }
+    let mut lines = sentences();
+    let mut got: Vec<_> = frames
+        .iter()
+        .map(|frame| {
+            let reversed: String = frame.iter().rev().map(|b| format!("{b:02X}")).collect();
+            let line = wrapped(&format!("MXPGN,{pgn:06X},2823,{reversed}"));
+            lines.receive(at(1), line.as_bytes())
+        })
+        .collect();
+    let last = got.pop().expect("frames");
+    assert!(
+        got.iter().all(|r| *r == Ok(Received::Incomplete)),
+        "{got:?}"
+    );
+    let whole = wrapped(&format!("PCDIN,{pgn:06X},00000000,23,{data}"));
+    assert_eq!(last, sentences().receive(at(1), whole.as_bytes()));
+}
+
+// SPEC-0094 Decision 2.
+#[test]
+fn a_position_in_nmea0183_ranks_before_the_one_carried() {
+    let mut store = Store::new(crate::mapping::store_config(&[origin()]));
+    let mut lines = sentences();
+    let gll = sentence("GPGLL,4807.038,N,01131.000,E,123519,A,A");
+    let carried = wrapped("MXPGN,01F801,280B,0307A7B51F33F9E0");
+    for line in [carried, gll] {
+        let Ok(Received::Values(entries)) = lines.receive(at(1), line.as_bytes()) else {
+            panic!("{line}");
+        };
+        for e in entries {
+            store.apply(Monotonic::from_millis(1000), &e.key, &e.source, e.report);
+        }
+    }
+    store.tick(Monotonic::from_millis(1000));
+    let key = Key::own("navigation.position").expect("a path");
+    let reading = store
+        .cell()
+        .load()
+        .get(&key, Monotonic::from_millis(1000))
+        .expect("a position");
+    assert!(
+        reading.source.as_str().starts_with("nmea0183:"),
+        "{reading:?}"
     );
 }

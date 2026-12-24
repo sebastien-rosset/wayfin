@@ -12,6 +12,7 @@ const RECORDING: &str = concat!(
     "/../../third-party-data/nmea2000/canboat/samples/miniplex-3wi-n2k-mxpgn.txt"
 );
 
+// The position is that of the RMC sentences in `miniplex-3wi-n2k-nmea0183.txt`, beside the recording.
 #[test]
 fn a_miniplex_recording_is_where_its_own_rmc_says() {
     let text = std::fs::read(RECORDING).expect("the recording");
