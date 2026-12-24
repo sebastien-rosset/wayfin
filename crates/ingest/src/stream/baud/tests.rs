@@ -31,6 +31,40 @@ fn detector() -> BaudDetector {
     BaudDetector::new(BaudConfig::default(), None)
 }
 
+// --- criterion 33 -------------------------------------------------------------------------------
+
+/// The bytes of a 7-bit port with parity, as a port set to 8 bits reads them.
+fn with_parity(bytes: &[u8], odd: bool) -> Vec<u8> {
+    bytes
+        .iter()
+        .map(|b| b | (((b.count_ones() % 2 == 1) != odd) as u8) << 7)
+        .collect()
+}
+
+fn three_good() -> Vec<u8> {
+    [good(1), good(2), good(3)].concat()
+}
+
+#[test]
+fn a_port_with_parity_locks_and_says_the_top_bit_is_parity() {
+    for odd in [false, true] {
+        let mut d = detector();
+        let bytes = with_parity(&three_good(), odd);
+        assert_ne!(bytes, three_good(), "odd {odd}");
+        assert_eq!(d.observe(ms(0), &bytes), Verdict::Locked(4800), "odd {odd}");
+        assert!(d.high_bit_is_parity(), "odd {odd}");
+        d.restart(None);
+        assert!(!d.high_bit_is_parity());
+    }
+}
+
+#[test]
+fn a_port_without_parity_locks_without_it() {
+    let mut d = detector();
+    assert_eq!(d.observe(ms(0), &three_good()), Verdict::Locked(4800));
+    assert!(!d.high_bit_is_parity());
+}
+
 // --- criterion 11 -------------------------------------------------------------------------------
 
 #[test]
