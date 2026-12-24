@@ -97,3 +97,13 @@ fn what_arrived_at_the_old_speed_is_dropped_when_the_speed_changes() {
     let read = port.read(&mut buffer).unwrap();
     assert_eq!(&buffer[..read], b"new\n");
 }
+
+// SPEC-0090 criterion 4.
+#[test]
+fn the_list_of_ports_is_sorted_and_has_no_duplicates() {
+    let listed = ports();
+    let mut expected = listed.clone();
+    expected.sort();
+    expected.dedup();
+    assert_eq!(listed, expected);
+}

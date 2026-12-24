@@ -3,6 +3,9 @@
 
 pub mod documents;
 
+/// The serial ports of this computer, for a settings page (SPEC-0090).
+pub use transport::serial::ports as serial_ports;
+
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
