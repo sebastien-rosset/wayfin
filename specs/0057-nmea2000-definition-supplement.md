@@ -30,8 +30,9 @@ log that calls for it.
 4. **Corrections.** A correction names the PGN, the definition id, the field id, the key (`Unit`,
    `Resolution`, `Offset`, `Signed` or `Name`), the value it replaces (`was`) and the new one (`now`). The
    generator fails when the target does not exist, when canboat's value is not `was`, or when two corrections
-   name the same key of the same field. It also fails on a `Unit` that canboat uses nowhere (the decoder would
-   pass it through unconverted), and on a correction to a definition that is left out of the field tables (it
+   name the same key of the same field. It also fails on a `Unit` that canboat uses nowhere and that is not one
+   of the SI units the project adds (`m/s2`, which `pgn::to_si` knows; the decoder would pass any other through
+   unconverted), and on a correction to a definition that is left out of the field tables (it
    would have no effect).
 5. When the supplement has entries, the generated files name it and its SHA-256, and each supplemented row is marked with a comment
    that gives its source.
