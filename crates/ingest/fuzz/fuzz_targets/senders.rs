@@ -1,4 +1,4 @@
-//! SPEC-0115 criterion 11: any lines from any senders at any times: no panic, and no more senders
+//! SPEC-0115 criterion 12: any lines from any senders at any times: no panic, and no more senders
 //! than the limit. Run with `cargo +nightly fuzz run senders` from `crates/ingest` (see ADR-0023).
 
 #![no_main]

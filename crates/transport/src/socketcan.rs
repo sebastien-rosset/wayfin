@@ -1,0 +1,173 @@
+//! A Linux CAN interface as an endpoint (SPEC-0117, ADR-0034): each NMEA 2000 frame becomes a
+//! `candump` log line, so that it is read as a `candump` input is. Nothing is ever sent.
+//!
+//! What turns frames into lines is the same everywhere; the socket is built on Linux only.
+
+use std::collections::VecDeque;
+use std::io::{self, Read};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use ingest::n2k::Frame;
+use ingest::n2k::candump::{MAX_INTERFACE_LEN, write_line};
+
+use crate::connection::{Endpoint, Kind};
+
+/// Where frames come from: the socket, or a test.
+pub trait Source: Send + 'static {
+    /// The next frame; `None` for one that is not NMEA 2000.
+    ///
+    /// # Errors
+    ///
+    /// `WouldBlock` or `TimedOut` when none has come within the read timeout; anything else loses
+    /// the connection.
+    fn frame(&mut self) -> io::Result<Option<Frame>>;
+}
+
+/// The frames of one interface as bytes: a log line for each.
+#[derive(Debug)]
+pub struct Lines<S> {
+    interface: String,
+    source: S,
+    /// What of the last line has not been read.
+    pending: VecDeque<u8>,
+}
+
+impl<S: Source> Lines<S> {
+    /// The lines of the frames of `source`, named after `interface`.
+    pub fn new(interface: impl Into<String>, source: S) -> Self {
+        Self {
+            interface: interface.into(),
+            source,
+            pending: VecDeque::new(),
+        }
+    }
+}
+
+impl<S: Source> Read for Lines<S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.pending.is_empty() {
+            let line = self.source.frame()?.and_then(|frame| {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default();
+                write_line(now, &self.interface, &frame)
+            });
+            // One frame a read, so that a bus of other frames does not keep a stop waiting.
+            let Some(line) = line else {
+                return Err(io::ErrorKind::Interrupted.into());
+            };
+            self.pending.extend(line.bytes());
+            self.pending.push_back(b'\n');
+        }
+        let n = buf.len().min(self.pending.len());
+        for (slot, byte) in buf.iter_mut().zip(self.pending.drain(..n)) {
+            *slot = byte;
+        }
+        Ok(n)
+    }
+}
+
+/// The CAN interface of this name.
+#[derive(Debug, Clone)]
+pub struct SocketCan {
+    interface: String,
+}
+
+impl SocketCan {
+    /// An endpoint for `interface`, such as `can0`.
+    pub fn new(interface: impl Into<String>) -> Self {
+        Self {
+            interface: interface.into(),
+        }
+    }
+
+    /// Whether the kernel can have an interface of this name, and a log line can hold it.
+    fn check_name(&self) -> io::Result<()> {
+        let name = &self.interface;
+        let good = (1..=MAX_INTERFACE_LEN).contains(&name.len())
+            && !name.contains(|c: char| c.is_whitespace() || c.is_control());
+        if good {
+            Ok(())
+        } else {
+            Err(io::ErrorKind::InvalidInput.into())
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod kernel {
+    use std::io;
+
+    use ingest::n2k::{CanId, Frame};
+    use socketcan::{CanFrame, CanSocket, EmbeddedFrame, Id, Socket};
+
+    use super::Source;
+    use crate::connection::READ_TIMEOUT;
+
+    /// A raw CAN socket, which by default passes data and remote frames and no error frames.
+    #[derive(Debug)]
+    pub struct Bus(CanSocket);
+
+    impl Bus {
+        pub fn open(interface: &str) -> io::Result<Self> {
+            let socket = CanSocket::open(interface)?;
+            socket.set_read_timeout(READ_TIMEOUT)?;
+            Ok(Self(socket))
+        }
+    }
+
+    impl Source for Bus {
+        fn frame(&mut self) -> io::Result<Option<Frame>> {
+            let CanFrame::Data(frame) = self.0.read_frame()? else {
+                return Ok(None);
+            };
+            let Id::Extended(id) = frame.id() else {
+                return Ok(None);
+            };
+            Ok(CanId::new(id.as_raw()).and_then(|id| Frame::new(id, frame.data())))
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod kernel {
+    use std::io;
+
+    use ingest::n2k::Frame;
+
+    use super::Source;
+
+    /// There is no SocketCAN here; this cannot be opened.
+    #[derive(Debug)]
+    pub enum Bus {}
+
+    impl Bus {
+        pub fn open(_interface: &str) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    impl Source for Bus {
+        fn frame(&mut self) -> io::Result<Option<Frame>> {
+            match *self {}
+        }
+    }
+}
+
+impl Endpoint for SocketCan {
+    type Reader = Lines<kernel::Bus>;
+
+    fn open(&mut self, baud: Option<u32>) -> io::Result<Self::Reader> {
+        let _ = baud;
+        self.check_name()?;
+        let bus = kernel::Bus::open(&self.interface)?;
+        Ok(Lines::new(self.interface.clone(), bus))
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Stream
+    }
+}
+
+#[cfg(test)]
+mod tests;

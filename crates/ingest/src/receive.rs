@@ -19,6 +19,7 @@ use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
+use navcore::engine_warnings::StatusReport;
 
 pub mod senders;
 
@@ -73,6 +74,16 @@ pub enum Received {
     Ais(SourceId, Said),
     /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
     Course(SourceId, Box<Statement>),
+    /// The status words of an engine or its transmission (SPEC-0112), with what the same message
+    /// gives the store, which may be nothing.
+    Status {
+        /// The device, as the names of its sources start.
+        device: String,
+        /// What it says.
+        report: StatusReport,
+        /// Values for the store.
+        entries: Vec<Entry>,
+    },
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -222,6 +233,14 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
     if let Some((sender, statement)) = mapper.course(&message, at) {
         return Ok(Received::Course(sender, Box::new(statement)));
+    }
+    if let Some((device, report)) = mapper.status(&message) {
+        let entries = mapper.entries(&message, at);
+        return Ok(Received::Status {
+            device,
+            report,
+            entries,
+        });
     }
     if !fills_paths(message.pgn) {
         return Err(Rejection::Unsupported);
