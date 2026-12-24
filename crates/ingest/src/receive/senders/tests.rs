@@ -334,6 +334,51 @@ fn a_ninth_sender_replaces_the_longest_silent_one() {
     assert_eq!(senders.dropped(), 0);
 }
 
+#[test]
+fn handing_on_the_plain_name_takes_nothing_out() {
+    let mut senders = Senders::new(origin());
+    name_of(&mut senders, secs(0), ip(5));
+    let turn = senders.turn(secs(60), ip(7), Sentences::new).unwrap();
+    assert!(turn.withdraw.is_empty());
+    assert!(turn.retired.is_some());
+}
+
+/// The frames of one PGN 129029 from bus address 0x23, as a `YDRAW` gateway writes them.
+fn fast_packet() -> Vec<String> {
+    let data: Vec<u8> = (0..43).collect();
+    let mut frames = vec![[&[0, 43][..], &data[..6]].concat()];
+    for (number, chunk) in (1u8..).zip(data[6..].chunks(7)) {
+        let mut frame = [&[number][..], chunk].concat();
+        frame.resize(8, 0xFF);
+        frames.push(frame);
+    }
+    frames
+        .iter()
+        .map(|frame| {
+            let bytes: Vec<String> = frame.iter().map(|b| format!("{b:02X}")).collect();
+            format!("00:00:01.000 R 09F80523 {}", bytes.join(" "))
+        })
+        .collect()
+}
+
+#[test]
+fn the_frames_of_two_fast_packets_do_not_mix() {
+    let yacht_devices = |origin| Gateway::new(origin, GatewayFormat::YachtDevicesRaw);
+    let mut senders = Senders::new(origin());
+    let mut last = Vec::new();
+    for frame in fast_packet() {
+        last = [ip(5), ip(7)]
+            .map(|from| {
+                let turn = senders.turn(secs(1), from, yacht_devices).unwrap();
+                turn.reader.receive(secs(1), frame.as_bytes())
+            })
+            .to_vec();
+    }
+    for got in &last {
+        assert_ne!(*got, Ok(Received::Incomplete), "a message is whole");
+    }
+}
+
 proptest! {
     #[test]
     fn any_senders_and_times_keep_at_most_eight(
