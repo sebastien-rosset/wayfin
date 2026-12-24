@@ -1,9 +1,10 @@
-//! What is typed while the engine runs: taking an alert (SPEC-0104).
+//! What is typed while the engine runs: taking an alert (SPEC-0104) and the anchor watch
+//! (SPEC-0106).
 
 use std::io::{self, BufRead, Read};
 use std::sync::mpsc::{self, Receiver};
 
-use engine_api::{AlertId, NotAcknowledged, NotSilenced, Safety};
+use engine_api::{AlertId, AnchorRefused, NotAcknowledged, NotSilenced, Placed, Position, Safety};
 
 /// The longest line that is looked at; a command is a word and a number.
 const MAX_LINE: u64 = 80;
@@ -46,37 +47,73 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
     Ok(Some(line))
 }
 
-/// Does what a typed line says, or says why not.
+const COMMANDS: &str =
+    "ack N, silence N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off";
+
+/// Does what a typed line says, or says why not. What is to be said of what was done is returned.
 ///
 /// # Errors
 ///
 /// The line to print: why nothing was done.
-pub fn take(safety: &impl Safety, line: &str) -> Result<(), String> {
-    let mut words = line.split_whitespace();
-    let command = (
-        words.next(),
-        words.next().and_then(|n| n.parse().ok()).map(AlertId),
-        words.next(),
-    );
-    let refused = match command {
-        (Some("ack"), Some(id), None) => safety.acknowledge(id).err().map(|why| match why {
-            NotAcknowledged::NoSuchAlert => "no such alert",
-            NotAcknowledged::Already => "already acknowledged",
-            NotAcknowledged::EngineStopped => "the engine stopped",
+pub fn take(safety: &impl Safety, line: &str) -> Result<Option<String>, String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let unknown = || format!("not a command: {line}; the commands are {COMMANDS}");
+    let refused = |why: &str| format!("{line}: {why}");
+    let number = |word: &str| word.parse::<f64>().map_err(|_| unknown());
+    let alert = |word: &str| word.parse().map(AlertId).map_err(|_| unknown());
+    match words.as_slice() {
+        ["ack", id] => safety.acknowledge(alert(id)?).map_err(|why| {
+            refused(match why {
+                NotAcknowledged::NoSuchAlert => "no such alert",
+                NotAcknowledged::Already => "already acknowledged",
+                NotAcknowledged::EngineStopped => "the engine stopped",
+            })
         }),
-        (Some("silence"), Some(id), None) => safety.silence(id).err().map(|why| match why {
-            NotSilenced::NoSuchAlert => "no such alert",
-            NotSilenced::Acknowledged => "already acknowledged",
-            NotSilenced::Ended => "it has ended",
-            NotSilenced::EngineStopped => "the engine stopped",
+        ["silence", id] => safety.silence(alert(id)?).map_err(|why| {
+            refused(match why {
+                NotSilenced::NoSuchAlert => "no such alert",
+                NotSilenced::Acknowledged => "already acknowledged",
+                NotSilenced::Ended => "it has ended",
+                NotSilenced::EngineStopped => "the engine stopped",
+            })
         }),
-        _ => {
-            return Err(format!(
-                "not a command: {line}; the commands are ack N and silence N"
-            ));
+        ["anchor", "off"] => safety
+            .stop_anchor()
+            .map_err(|why| refused(&anchor_words(&why))),
+        ["anchor", "radius", radius] => safety
+            .set_anchor_radius(number(radius)?)
+            .map_err(|why| refused(&anchor_words(&why))),
+        ["anchor", radius, rest @ ..] => {
+            let radius = number(radius)?;
+            let position = match rest {
+                [] => None,
+                [latitude, longitude] => Some(
+                    Position::from_degrees(number(latitude)?, number(longitude)?)
+                        .map_err(|_| refused("not a position"))?,
+                ),
+                _ => return Err(unknown()),
+            };
+            let placed = safety
+                .set_anchor(position, radius)
+                .map_err(|why| refused(&anchor_words(&why)))?;
+            return Ok((placed == Placed::AtAntenna).then(|| {
+                "the anchor is at the antenna: the distance to the bow or the heading is not known"
+                    .to_owned()
+            }));
         }
-    };
-    refused.map_or(Ok(()), |why| Err(format!("{line}: {why}")))
+        _ => Err(unknown()),
+    }
+    .map(|()| None)
+}
+
+fn anchor_words(why: &AnchorRefused) -> String {
+    match why {
+        AnchorRefused::Radius => "the radius is from 10 to 500 m".to_owned(),
+        AnchorRefused::NoPosition => "there is no position to drop the anchor at".to_owned(),
+        AnchorRefused::NotWatching => "there is no anchor watch".to_owned(),
+        AnchorRefused::NotSaved(why) => format!("the watch could not be saved: {why}"),
+        AnchorRefused::EngineStopped => "the engine stopped".to_owned(),
+    }
 }
 
 #[cfg(test)]

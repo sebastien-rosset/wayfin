@@ -9,14 +9,18 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    AlertId, Connection, DownReason, Engine, Event, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState,
-    NotAcknowledged, NotSilenced, Notice, Safety, Transition, View,
+    AlertId, AnchorRefused, AnchorWatch, Connection, DownReason, Engine, Event, KEPT_NOTICES,
+    KEPT_TRANSITIONS, LinkState, NotAcknowledged, NotSilenced, Notice, Placed, Safety, Transition,
+    View,
 };
+use geodesy::Position;
 use navcore::alerts::AlertsCell;
+use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
 use crate::actions::{self, Service};
+use crate::anchor::{self, Saved};
 use crate::config;
 use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
@@ -45,6 +49,10 @@ pub fn start(data: &Path) -> Result<Handle, String> {
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
+    let from_bow = match saved.get(navcore::settings::GNSS_FROM_BOW) {
+        Some((::config::Value::Number(metres), _)) => Some(*metres),
+        _ => None,
+    };
     match Recorder::start(data) {
         Ok(recorder) => inputs.record_with(recorder),
         Err(error) => said.push(Event::NotRecording(error.to_string())),
@@ -62,6 +70,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         connections: Vec::new(),
         finished: false,
         transitions: VecDeque::new(),
+        anchor: None,
     }));
     // Before the engine's thread: a start that fails leaves nothing running.
     let problems = Arc::clone(&shared);
@@ -77,6 +86,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         long_said: BTreeSet::new(),
         shared: Arc::clone(&shared),
         asked,
+        from_bow,
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -128,7 +138,32 @@ pub struct ClientSafety {
     asks: Sender<Ask>,
 }
 
+impl ClientSafety {
+    /// Asks the engine's thread and waits for what it did.
+    fn ask<T>(&self, ask: impl FnOnce(SyncSender<T>) -> Ask) -> Option<T> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        // An engine that stopped drops what it was asked, and with it the way to answer.
+        self.asks.send(ask(reply)).ok()?;
+        answer.recv().ok()
+    }
+}
+
 impl Safety for ClientSafety {
+    fn set_anchor(&self, anchor: Option<Position>, radius: f64) -> Result<Placed, AnchorRefused> {
+        self.ask(|to| Ask::SetAnchor(anchor, radius, self.client.clone(), to))
+            .unwrap_or(Err(AnchorRefused::EngineStopped))
+    }
+
+    fn set_anchor_radius(&self, radius: f64) -> Result<(), AnchorRefused> {
+        self.ask(|to| Ask::SetAnchorRadius(radius, to))
+            .unwrap_or(Err(AnchorRefused::EngineStopped))
+    }
+
+    fn stop_anchor(&self) -> Result<(), AnchorRefused> {
+        self.ask(Ask::StopAnchor)
+            .unwrap_or(Err(AnchorRefused::EngineStopped))
+    }
+
     fn acknowledge(&self, id: AlertId) -> Result<(), NotAcknowledged> {
         let (reply, answer) = mpsc::sync_channel(1);
         let ask = Ask::Acknowledge(id, self.client.clone(), reply);
@@ -154,29 +189,24 @@ impl Safety for ClientSafety {
 enum Ask {
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
     Silence(AlertId, String, SyncSender<Result<(), NotSilenced>>),
+    SetAnchor(
+        Option<Position>,
+        f64,
+        String,
+        SyncSender<Result<Placed, AnchorRefused>>,
+    ),
+    SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
+    StopAnchor(SyncSender<Result<(), AnchorRefused>>),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
-enum Answer {
-    Acknowledged(
-        SyncSender<Result<(), NotAcknowledged>>,
-        Result<(), NotAcknowledged>,
-    ),
-    Silenced(SyncSender<Result<(), NotSilenced>>, Result<(), NotSilenced>),
-}
+type Answer = Box<dyn FnOnce() + Send>;
 
-impl Answer {
-    fn give(self) {
-        // A client that went away needs no answer.
-        match self {
-            Self::Acknowledged(to, result) => {
-                let _ = to.send(result);
-            }
-            Self::Silenced(to, result) => {
-                let _ = to.send(result);
-            }
-        }
-    }
+/// Gives `result` to whoever asked, later. A client that went away needs no answer.
+fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
+    Box::new(move || {
+        let _ = to.send(result);
+    })
 }
 
 impl Engine for Handle {
@@ -184,7 +214,16 @@ impl Engine for Handle {
         // Loaded before the clock is read, so that no value is from after the time of the read.
         let data = self.cell.load();
         let alerts = self.alerts.load();
-        View::new(data, crate::inputs::monotonic(self.origin.elapsed())).with_alerts(alerts)
+        let mut anchor = lock(&self.shared).anchor.clone();
+        // A distance that nothing renews is not shown as the distance now.
+        if self.has_failed()
+            && let Some(anchor) = &mut anchor
+        {
+            anchor.distance = None;
+        }
+        View::new(data, crate::inputs::monotonic(self.origin.elapsed()))
+            .with_alerts(alerts)
+            .with_anchor(anchor)
     }
 
     fn connections(&self) -> Vec<Connection> {
@@ -244,6 +283,7 @@ struct Shared {
     finished: bool,
     /// The last [`KEPT_TRANSITIONS`] of the alerts.
     transitions: VecDeque<Transition>,
+    anchor: Option<AnchorWatch>,
 }
 
 impl Shared {
@@ -292,6 +332,8 @@ struct Running {
     long_said: BTreeSet<(ConnectionId, String)>,
     shared: Arc<Mutex<Shared>>,
     asked: Receiver<Ask>,
+    /// How far the GNSS antenna is behind the bow, if the settings say.
+    from_bow: Option<f64>,
 }
 
 impl Running {
@@ -308,21 +350,86 @@ impl Running {
                 looked = Instant::now();
             }
             self.publish(said);
-            answers.into_iter().for_each(Answer::give);
+            answers.into_iter().for_each(|give| give());
         }
+    }
+
+    fn set_anchor(
+        &mut self,
+        anchor: Option<Position>,
+        radius: f64,
+        by: String,
+    ) -> Result<Placed, AnchorRefused> {
+        if !radius_in_range(radius) {
+            return Err(AnchorRefused::Radius);
+        }
+        let (anchor, placed) = match anchor {
+            Some(anchor) => (anchor, Placed::Given),
+            None => {
+                let antenna = self
+                    .inputs
+                    .fresh_position()
+                    .ok_or(AnchorRefused::NoPosition)?;
+                let bow = self
+                    .from_bow
+                    .zip(self.inputs.fresh_heading())
+                    .and_then(|(metres, heading)| ahead(antenna, heading, metres));
+                bow.map_or((antenna, Placed::AtAntenna), |bow| (bow, Placed::Ahead))
+            }
+        };
+        let watch = Watch { anchor, radius };
+        self.keep_watch(Some(Saved { watch, by }))?;
+        Ok(placed)
+    }
+
+    fn set_anchor_radius(&mut self, radius: f64) -> Result<(), AnchorRefused> {
+        if !radius_in_range(radius) {
+            return Err(AnchorRefused::Radius);
+        }
+        let mut saved = self
+            .documents
+            .anchor
+            .saved()
+            .cloned()
+            .ok_or(AnchorRefused::NotWatching)?;
+        saved.watch.radius = radius;
+        self.keep_watch(Some(saved))
+    }
+
+    fn stop_anchor(&mut self) -> Result<(), AnchorRefused> {
+        if !self.documents.anchor.is_there() {
+            return Err(AnchorRefused::NotWatching);
+        }
+        self.keep_watch(None)
+    }
+
+    /// Saves the watch and only then keeps it, so that what is on survives a restart.
+    fn keep_watch(&mut self, saved: Option<Saved>) -> Result<(), AnchorRefused> {
+        let watch = saved.as_ref().map(|saved| saved.watch);
+        self.documents
+            .anchor
+            .save(saved)
+            .map_err(|error| AnchorRefused::NotSaved(error.to_string()))?;
+        self.inputs.watch_unreadable(false);
+        self.inputs.watch(watch);
+        Ok(())
     }
 
     /// Does what clients have asked since the last time, before the tick that carries it on.
     fn take_asked(&mut self) -> Vec<Answer> {
         let mut answers = Vec::new();
-        for ask in self.asked.try_iter() {
+        let asked: Vec<Ask> = self.asked.try_iter().collect();
+        for ask in asked {
             answers.push(match ask {
                 Ask::Acknowledge(id, client, to) => {
-                    Answer::Acknowledged(to, self.inputs.acknowledge(id, &client))
+                    answer(to, self.inputs.acknowledge(id, &client))
                 }
-                Ask::Silence(id, client, to) => {
-                    Answer::Silenced(to, self.inputs.silence(id, &client))
+                Ask::Silence(id, client, to) => answer(to, self.inputs.silence(id, &client)),
+                Ask::SetAnchor(anchor, radius, client, to) => {
+                    answer(to, self.set_anchor(anchor, radius, client))
                 }
+                Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
+                Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
             });
         }
         answers
@@ -338,6 +445,12 @@ impl Running {
             shared.said.push(notice.event);
         }
         shared.keep(transitions);
+        shared.anchor = self.documents.anchor.saved().map(|saved| AnchorWatch {
+            anchor: saved.watch.anchor,
+            radius: saved.watch.radius,
+            by: saved.by.clone(),
+            distance: self.inputs.anchor_distance(),
+        });
         shared.connections = connections;
         shared.finished = self.inputs.is_finished();
     }
@@ -430,6 +543,7 @@ struct Documents {
     files: Files,
     recordings: recording::documents::Files,
     actions: actions::documents::Files,
+    anchor: anchor::Document,
     /// Whether the action documents could not be read, which was said.
     no_actions: bool,
     /// The ids of the connections, which recordings name.
@@ -442,11 +556,13 @@ struct Documents {
 
 impl Documents {
     fn new(data: PathBuf) -> Self {
+        let anchor = anchor::Document::new(data.clone());
         Self {
             data,
             files: Files::default(),
             recordings: recording::documents::Files::default(),
             actions: actions::documents::Files::default(),
+            anchor,
             no_actions: false,
             connections: Vec::new(),
             unreadable: false,
@@ -475,6 +591,12 @@ impl Documents {
         self.failed = failed.into_iter().collect();
         self.look_at_recordings(inputs, said);
         self.look_at_actions(inputs, said);
+        let update = self.anchor.look();
+        if let Some(problem) = update.problem {
+            said.push(Event::Problem(problem));
+        }
+        inputs.watch_unreadable(update.unreadable);
+        inputs.watch(update.saved.map(|saved| saved.watch));
     }
 
     /// Reads the rule documents and makes the actions what they say. A folder that cannot be read
