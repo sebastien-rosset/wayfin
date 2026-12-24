@@ -766,3 +766,65 @@ fn what_a_binary_stream_loses_is_counted() {
         (1, 1, 3, 0)
     );
 }
+
+// --- SPEC-0108: `.ebl` records ------------------------------------------------------------------
+
+fn framed(framing: Framing, bytes: &[u8], size: usize) -> Vec<Vec<u8>> {
+    let mut framer = LineFramer::with_framing(framing);
+    let mut frames = Vec::new();
+    for chunk in bytes.chunks(size) {
+        framer.push(chunk, |frame| frames.push(frame.to_vec()));
+        assert!(framer.buffered() <= MAX_LINE_LEN);
+    }
+    frames
+}
+
+// Criterion 2: a time record, a `0x07 0x95` record with a doubled ESC and a `DLE STX` among its
+// data, and a binary frame between records.
+const EBL: &[u8] = &[
+    0x1B, 0x01, 0x03, 1, 2, 3, 4, 5, 6, 7, 8, 0x1B, 0x0A, //
+    0x1B, 0x01, 0x07, 0x95, 0x08, 0x28, 0x9A, 0x00, 0x01, 0xF8, 0x09, 0x1B, 0x1B, 0x10,
+    0x02, //
+    0x1B, 0x0A, //
+    0x10, 0x02, 0xA0, 0x01, 0x07, 0x58, 0x10, 0x03,
+];
+
+#[test]
+fn ebl_records_give_their_frames_with_a_checksum() {
+    // What the record holds after its 0x07, then the checksum of it.
+    let mut raw = vec![
+        0x95, 0x08, 0x28, 0x9A, 0x00, 0x01, 0xF8, 0x09, 0x1B, 0x10, 0x02,
+    ];
+    raw.truncate(10);
+    let sum = raw.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    raw.push(sum.wrapping_neg());
+    for size in [1, 2, 3, 7, EBL.len()] {
+        let frames = framed(Framing::ActisenseLog, EBL, size);
+        assert_eq!(frames.len(), 2, "{size}: {frames:?}");
+        assert_eq!(frames[0][..3], [0x95, 0x08, 0x28]);
+        assert_eq!(
+            frames[0].iter().fold(0u8, |sum, b| sum.wrapping_add(*b)),
+            0,
+            "the checksum is added"
+        );
+        assert_eq!(frames[1], [0xA0, 0x01, 0x07, 0x58]);
+    }
+}
+
+#[test]
+fn an_unended_or_over_long_record_is_dropped_and_the_next_one_read() {
+    let mut bytes = vec![0x1B, 0x01, 0x07, 0x95];
+    bytes.extend([0x55; 2 * MAX_LINE_LEN]);
+    bytes.extend([0x1B, 0x0A, 0x1B, 0x01, 0x07, 0x95, 0x01]);
+    // Cut by the start of another.
+    bytes.extend([0x1B, 0x01, 0x07, 0xA0, 0x00, 0x1B, 0x0A]);
+    let frames = framed(Framing::ActisenseLog, &bytes, 9);
+    assert_eq!(frames, [vec![0xA0, 0x00, 0x60]]);
+}
+
+// Criterion 3.
+#[test]
+fn a_live_binary_stream_takes_ebl_marks_as_noise() {
+    let frames = framed(Framing::ActisenseBinary, EBL, 4);
+    assert_eq!(frames, [vec![0xA0, 0x01, 0x07, 0x58]]);
+}

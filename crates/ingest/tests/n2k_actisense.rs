@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use engine_api::Value;
 use ingest::mapping::Origin;
-use ingest::n2k::stream::GatewayFormat;
+use ingest::n2k::fast::Limits;
+use ingest::n2k::pgn::is_fast;
+use ingest::n2k::stream::{GatewayFormat, GatewayReader};
 use ingest::receive::{Gateway, Received, Rejection};
 use ingest::stream::frame::{Framing, LineFramer};
 use navcore::store::Report;
@@ -70,4 +72,43 @@ fn a_recording_of_n2k_frames_has_positions() {
     let (frames, invalid, positions) = read("actisense_n2kactisense.bin");
     assert_eq!((frames, invalid), (2022, 0));
     assert!(positions > 50, "{positions}");
+}
+
+/// SPEC-0108 criterion 8: the messages and the invalid frames of a file.
+fn read_log(path: &str) -> (usize, usize) {
+    let root = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../third-party-data/nmea2000/"
+    );
+    let bytes = std::fs::read(format!("{root}{path}")).expect("the recording");
+    let mut framer = LineFramer::with_framing(Framing::ActisenseLog);
+    let mut reader = GatewayReader::new(GatewayFormat::ActisenseBinary, Limits::default(), is_fast);
+    let mut messages = 0;
+    framer.push(&bytes, |frame| {
+        messages += usize::from(reader.line(Duration::ZERO, frame).is_some());
+    });
+    (
+        messages,
+        usize::try_from(reader.counters().invalid).expect("small"),
+    )
+}
+
+#[test]
+fn the_ebl_and_dle_recordings_give_messages() {
+    // (file, at least this many messages, invalid frames: a checksum that is wrong in the file)
+    for (path, least, invalid) in [
+        ("canboat/samples/actisense-523.rx.ebl", 384, 1),
+        ("canboat/samples/actisense1.ebl", 13, 1),
+        ("canboat/samples/pgn1.ebl", 1, 0),
+        ("canboat/samples/ydnu-02-raymarine-ev1.dle", 23_535, 0),
+        (
+            "go-nmea-client/actisense/testdata/actisense_w2k1_bst95.ebl",
+            20,
+            0,
+        ),
+    ] {
+        let (messages, bad) = read_log(path);
+        assert!(messages >= least, "{path}: {messages}");
+        assert_eq!(bad, invalid, "{path}");
+    }
 }
