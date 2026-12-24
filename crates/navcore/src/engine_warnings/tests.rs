@@ -177,6 +177,17 @@ fn a_word_that_is_not_given_changes_nothing() {
     );
 }
 
+#[test]
+fn a_device_with_nothing_raised_makes_room_before_one_with_an_alarm() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.report("first", engine(0, 2, 0), &mut alerts, secs(1));
+    for n in 0..MAX_FOLLOWED {
+        warnings.report(&format!("d{n}"), engine(0, 0, 0), &mut alerts, secs(2));
+    }
+    assert_eq!(list(&alerts)[0].condition, Condition::Active);
+}
+
 // The devices followed are bounded, and what one that is dropped said is not left as current.
 #[test]
 fn the_device_heard_longest_ago_makes_room_and_its_warnings_are_unknown() {
@@ -184,7 +195,79 @@ fn the_device_heard_longest_ago_makes_room_and_its_warnings_are_unknown() {
     let mut alerts = Alerts::default();
     warnings.report("first", engine(0, 2, 0), &mut alerts, secs(1));
     for n in 0..MAX_FOLLOWED {
-        warnings.report(&format!("d{n}"), engine(0, 0, 0), &mut alerts, secs(2));
+        warnings.report(&format!("d{n}"), engine(0, 2, 0), &mut alerts, secs(2));
     }
     assert_eq!(list(&alerts)[0].condition, Condition::Unknown);
+}
+
+fn conditions(alerts: &Alerts) -> Vec<Condition> {
+    list(alerts).iter().map(|a| a.condition).collect()
+}
+
+// Criterion 4: a word that is no longer given is silence about what it said.
+#[test]
+fn a_word_that_stops_being_given_leaves_its_alerts_unknown() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.report("a", engine(0, 2, 0x80), &mut alerts, secs(1));
+    let only_first = StatusReport {
+        words: [Some(2), None],
+        ..engine(0, 0, 0)
+    };
+    for t in 2..=31 {
+        warnings.report("a", only_first, &mut alerts, secs(t));
+        warnings.tick(&mut alerts, secs(t));
+    }
+    assert_eq!(conditions(&alerts), [Condition::Active, Condition::Unknown]);
+}
+
+// Criterion 10.
+#[test]
+fn a_renamed_device_leaves_nothing_behind_once_its_successor_speaks() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    let old = "nmea2000:c:5";
+    warnings.report(old, engine(0, 2, 0), &mut alerts, secs(1));
+    warnings.report("nmea2000:c:50", engine(1, 2, 0), &mut alerts, secs(1));
+    let prefixes = [format!("{old}:"), format!("{old}.")];
+    warnings.withdraw(&prefixes, &mut alerts, secs(2));
+    assert_eq!(conditions(&alerts), [Condition::Unknown, Condition::Active]);
+    // Another part, instance or connection does not speak for it.
+    warnings.report("nmea2000:c:n1", gearbox(0, 0), &mut alerts, secs(3));
+    warnings.report("nmea2000:c:n1", engine(1, 0, 0), &mut alerts, secs(3));
+    warnings.report("nmea2000:d:n1", engine(0, 0, 0), &mut alerts, secs(3));
+    assert_eq!(conditions(&alerts)[0], Condition::Unknown);
+    warnings.report("nmea2000:c:n1", engine(0, 2, 0), &mut alerts, secs(4));
+    assert_eq!(
+        conditions(&alerts),
+        [Condition::Ended, Condition::Active, Condition::Active]
+    );
+}
+
+#[test]
+fn a_successor_that_gives_one_word_speaks_for_that_word_only() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.report("nmea2000:c:5", engine(0, 2, 0x80), &mut alerts, secs(1));
+    warnings.withdraw(&["nmea2000:c:5:".to_owned()], &mut alerts, secs(2));
+    let only_first = StatusReport {
+        words: [Some(0), None],
+        ..engine(0, 0, 0)
+    };
+    warnings.report("nmea2000:c:n1", only_first, &mut alerts, secs(3));
+    assert_eq!(conditions(&alerts), [Condition::Ended, Condition::Unknown]);
+}
+
+// Criterion 11.
+#[test]
+fn a_device_that_was_dropped_still_ends_what_it_clears() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.report("first", engine(0, 2, 0), &mut alerts, secs(1));
+    for n in 0..MAX_FOLLOWED {
+        warnings.report(&format!("d{n}"), engine(0, 2, 0), &mut alerts, secs(2));
+    }
+    assert_eq!(conditions(&alerts)[0], Condition::Unknown);
+    warnings.report("first", engine(0, 0, 0), &mut alerts, secs(3));
+    assert_eq!(conditions(&alerts)[0], Condition::Ended);
 }

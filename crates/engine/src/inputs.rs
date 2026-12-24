@@ -385,6 +385,8 @@ impl Pipeline {
             Ok(Received::Incomplete) => {}
             Ok(Received::Withdraw(prefixes)) => {
                 self.store.withdraw(&prefixes);
+                self.engine_warnings
+                    .withdraw(&prefixes, &mut self.alerts, at);
                 self.withdrawn.extend(prefixes);
             }
             Err(Rejection::NotText) => status.not_text += 1,
