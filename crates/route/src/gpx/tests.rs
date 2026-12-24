@@ -229,3 +229,35 @@ fn a_leg_setting_that_cannot_be_read_skips_the_route() {
         assert_eq!(d.skipped.len(), 1, "{leg}");
     }
 }
+
+#[test]
+fn a_track_is_written_point_by_point_in_its_segments() {
+    let at = |latitude, longitude| {
+        geodesy::Position::from_degrees(latitude, longitude).expect("position")
+    };
+    let mut out = Vec::new();
+    let mut track = TrackWriter::new(&mut out, "a<b");
+    track
+        .point(at(1.0, 180.0), "2026-12-24T12:00:00Z", false)
+        .expect("point");
+    track
+        .point(at(2.0, 3.0), "2026-12-24T12:00:10Z", false)
+        .expect("point");
+    track
+        .point(at(4.0, 5.0), "2026-12-24T13:00:00Z", true)
+        .expect("point");
+    assert_eq!(track.finish().expect("finished"), 3);
+    let text = String::from_utf8(out).expect("UTF-8");
+    assert!(text.contains("<name>a&lt;b 2026-12-24T12:00:00Z</name>"), "{text}");
+    assert!(text.contains(r#"lon="-180""#), "{}", text.len());
+    assert_eq!(text.matches("<trkseg>").count(), 2);
+    let read = read(text.as_bytes()).expect("well formed");
+    assert_eq!(read.tracks, 1);
+
+    let mut nothing = Vec::new();
+    assert_eq!(
+        TrackWriter::new(&mut nothing, "n").finish().expect("finished"),
+        0
+    );
+    assert!(nothing.is_empty());
+}
