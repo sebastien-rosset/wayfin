@@ -160,6 +160,15 @@ impl BearingMode {
     }
 }
 
+/// PGN 130576 (SPEC-0097). Each tab is the signed share that the message carries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SmallCraftStatus {
+    /// The port trim tab, as a ratio.
+    pub port_trim_tab: Option<f64>,
+    /// The starboard trim tab, as a ratio.
+    pub starboard_trim_tab: Option<f64>,
+}
+
 /// PGN 127245.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rudder {
@@ -299,6 +308,13 @@ pub(super) fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
 /// A whole number of 32 bits, as sent.
 fn number32(d: &Decoded<'_>, id: &str) -> Option<u32> {
     number(d, id).and_then(|n| u32::try_from(n as u64).ok())
+}
+
+pub(super) fn small_craft_status(d: &Decoded<'_>) -> SmallCraftStatus {
+    SmallCraftStatus {
+        port_trim_tab: number(d, "portTrimTab"),
+        starboard_trim_tab: number(d, "starboardTrimTab"),
+    }
 }
 
 pub(super) fn rudder(d: &Decoded<'_>) -> Rudder {

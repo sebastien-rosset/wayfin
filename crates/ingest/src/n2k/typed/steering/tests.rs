@@ -172,9 +172,7 @@ fn each_pgn_gives_its_own_variant() {
         Some(Typed::DirectionData(_))
     ));
     // The neighbours are not in the table. (129285 is typed since SPEC-0044, 130578 since SPEC-0048.)
-    for pgn in [
-        127244, 127246, 129045, 128274, 128276, 129282, 130579,
-    ] {
+    for pgn in [127244, 127246, 129045, 128274, 128276, 129282, 130579] {
         assert_eq!(typed(pgn, &[0; 34]), None, "{pgn}");
     }
 }
@@ -758,14 +756,21 @@ fn tabs(p: &[u8]) -> SmallCraftStatus {
 fn each_trim_tab_is_a_signed_ratio() {
     // 40 % and -7 %.
     let v = tabs(&[40, 0xF9, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-    assert_eq!((v.port_trim_tab, v.starboard_trim_tab), (Some(0.4), Some(-0.07)));
+    assert_eq!(
+        (v.port_trim_tab, v.starboard_trim_tab),
+        (Some(0.4), Some(-0.07))
+    );
 }
 
 #[test]
 fn a_trim_tab_that_is_not_known_is_absent() {
     for raw in [127, 126, 125] {
         let v = tabs(&[raw, raw, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
-        assert_eq!((v.port_trim_tab, v.starboard_trim_tab), (None, None), "{raw}");
+        assert_eq!(
+            (v.port_trim_tab, v.starboard_trim_tab),
+            (None, None),
+            "{raw}"
+        );
     }
     assert_eq!(tabs(&[]).port_trim_tab, None);
     assert_eq!(tabs(&[3]).starboard_trim_tab, None);
