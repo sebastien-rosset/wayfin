@@ -169,8 +169,15 @@ pub const DOCUMENT: DocumentType = DocumentType {
             Literal::Text("nmea0183"),
             field(
                 "format",
-                Holds::Choice(&["nmea0183", "ydraw", "actisense", "ikonvert", "candump"]),
-                "What its lines are: sentences, the NMEA 2000 lines of a gateway, or a candump log.",
+                Holds::Choice(&[
+                    "nmea0183",
+                    "ydraw",
+                    "actisense",
+                    "ikonvert",
+                    "candump",
+                    "ngt1",
+                ]),
+                "What its lines are: sentences, the NMEA 2000 lines of a gateway, a candump log, or ngt1's binary frames.",
             ),
         ),
         field(
@@ -259,9 +266,14 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
         Some("actisense") => Some(GatewayFormat::ActisenseAscii),
         Some("ikonvert") => Some(GatewayFormat::Ikonvert),
         Some("candump") => Some(GatewayFormat::Candump),
+        Some("ngt1") => Some(GatewayFormat::Ngt1),
         _ => None,
     };
     let kind = kind(&document, format.is_some(), &mut problems);
+    // A recorded file is replayed line by line (SPEC-0096).
+    if format == Some(GatewayFormat::Ngt1) && matches!(kind, Some(Kind::Log(_))) {
+        problems.push("format: a log is read as lines, and ngt1 is binary".to_owned());
+    }
     let interface = fields.text("interface");
     if interface.is_some() && format != Some(GatewayFormat::Candump) {
         problems.push("interface: only for the candump format".to_owned());
