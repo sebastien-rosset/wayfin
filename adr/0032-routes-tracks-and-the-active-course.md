@@ -69,7 +69,7 @@ What the active route is:
   tracks with their GPX export, from a recording's summary among them (#344).
 - `docs/plan.md` "User data" changes with this record.
 - A whole-library sync between devices has to be designed on files with revisions, or this record changes.
-- Every GPX file a user exports names no more than they saved; nothing is exported by itself.
+- Nothing is exported by itself: a file is written only when asked for.
 
 ## Revisit when
 
