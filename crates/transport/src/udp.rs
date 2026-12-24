@@ -1,11 +1,11 @@
-//! A UDP listener endpoint (SPEC-0021 criterion 5).
+//! A UDP listener endpoint (SPEC-0021 criterion 5), which joins a multicast group (SPEC-0090).
 
 use std::io::{self, Read};
-use std::net::UdpSocket;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
-/// Binds to `address` (`host:port`) and reads datagrams.
+/// Binds to `address` (`host:port`) and reads datagrams. A multicast address is a group to join.
 #[derive(Debug, Clone)]
 pub struct Udp {
     address: String,
@@ -35,13 +35,43 @@ impl Endpoint for Udp {
 
     fn open(&mut self, baud: Option<u32>) -> io::Result<UdpReader> {
         let _ = baud;
-        let socket = UdpSocket::bind(&self.address)?;
+        let socket = match multicast(&self.address) {
+            Some(group) => join(group)?,
+            None => UdpSocket::bind(&self.address)?,
+        };
         socket.set_read_timeout(Some(READ_TIMEOUT))?;
         Ok(UdpReader(socket))
     }
 
     fn kind(&self) -> Kind {
         Kind::Datagram
+    }
+}
+
+/// The group, when `address` is a multicast address and a port.
+fn multicast(address: &str) -> Option<SocketAddr> {
+    address
+        .parse::<SocketAddr>()
+        .ok()
+        .filter(|address| address.ip().is_multicast())
+}
+
+/// A socket on the port of `group` that has joined it, on the interface the system picks.
+fn join(group: SocketAddr) -> io::Result<UdpSocket> {
+    // Bound to the group itself, the socket hears nothing else sent to the port. Windows cannot
+    // bind to a group.
+    let bind = |any: SocketAddr| if cfg!(windows) { any } else { group };
+    match group {
+        SocketAddr::V4(v4) => {
+            let socket = UdpSocket::bind(bind((Ipv4Addr::UNSPECIFIED, group.port()).into()))?;
+            socket.join_multicast_v4(v4.ip(), &Ipv4Addr::UNSPECIFIED)?;
+            Ok(socket)
+        }
+        SocketAddr::V6(v6) => {
+            let socket = UdpSocket::bind(bind((Ipv6Addr::UNSPECIFIED, group.port()).into()))?;
+            socket.join_multicast_v6(v6.ip(), v6.scope_id())?;
+            Ok(socket)
+        }
     }
 }
 
