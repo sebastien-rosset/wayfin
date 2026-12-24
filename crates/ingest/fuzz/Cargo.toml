@@ -136,3 +136,10 @@ bench = false
 
 # Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
 [workspace]
+
+[[bin]]
+name = "record"
+path = "fuzz_targets/record.rs"
+test = false
+doc = false
+bench = false

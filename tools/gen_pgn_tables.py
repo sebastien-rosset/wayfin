@@ -92,6 +92,8 @@ FIELD_KINDS = {
     "DYNAMIC_FIELD_KEY": "DynamicKey",
     "DYNAMIC_FIELD_LENGTH": "DynamicLength",
     "DYNAMIC_FIELD_VALUE": "DynamicValue",
+    "FIELD_INDEX": "FieldIndex",
+    "VARIABLE": "Variable",
 }
 
 # Strings that start with their own length (SPEC-0042): a definition with one is read with a cursor.
@@ -103,7 +105,12 @@ KEY_VALUE_TYPES = {"NUMBER", "DURATION", "LOOKUP", "BITLOOKUP", "ISO_NAME"}
 # The field that counts the bits of a binary field, as the database names it.
 COUNT_OF_BITS = "numberOfBitsInBinaryDataField"
 
-# Types the generator knows it cannot read yet (#329): a definition with one is left out.
+# Binary fields whose count the database gives no unit for and that is known to count bytes: canboat 10
+# describes "Count / 4 presets stored", and its recording of one preset counts 4 (SPEC-0091, #332).
+COUNTS_OF_BYTES = {(130820, "fusionSiriusxmPresets")}
+
+# Types that only mean something beside the PGN whose field they name (SPEC-0093): a definition with one and
+# no such PGN before it is left out.
 UNREADABLE_FIELD_TYPES = {
     "FIELD_INDEX",
     "VARIABLE",
@@ -370,9 +377,17 @@ def check_counts(entry: dict) -> None:
             between += field.get("BitLength", 0)
 
 
+def is_group(entry: dict) -> bool:
+    """A group function (SPEC-0093): it names a PGN and then fields of that PGN and their values."""
+    orders = {kind: [f.get("Order", 0) for f in entry.get("Fields") or [] if f.get("FieldType") == kind]
+              for kind in ("PGN", "VARIABLE")}
+    named = any(f.get("Id") == "pgn" for f in entry.get("Fields") or [] if f.get("FieldType") == "PGN")
+    return named and bool(orders["VARIABLE"]) and min(orders["PGN"]) < min(orders["VARIABLE"])
+
+
 def has_no_width(field: dict) -> bool:
     """Whether the length of a field is only known from the payload."""
-    return field.get("FieldType") in STRING_TYPES | {"DYNAMIC_FIELD_VALUE"} or is_counted_binary(field)
+    return field.get("FieldType") in STRING_TYPES | {"DYNAMIC_FIELD_VALUE", "VARIABLE"} or is_counted_binary(field)
 
 
 def left_out_reason(entry: dict):
@@ -381,26 +396,31 @@ def left_out_reason(entry: dict):
     if not fields:
         return "no fields"
     reasons = []
+    group = is_group(entry)
     for field in fields:
         kind = field.get("FieldType")
         if kind not in FIELD_KINDS and kind not in UNREADABLE_FIELD_TYPES:
             raise GeneratorError(f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')} has the unknown type {kind!r}")
-        if kind in UNREADABLE_FIELD_TYPES:
+        if kind in UNREADABLE_FIELD_TYPES and not group:
             reasons.append(kind)
         # A string starts with its length (SPEC-0042); a counted binary field and a value of a key
         # have it in another field (SPEC-0091).
-        if is_counted_binary(field) and entry["Fields"][field["Order"] - 2].get("Id") != COUNT_OF_BITS:
+        if (is_counted_binary(field) and entry["Fields"][field["Order"] - 2].get("Id") != COUNT_OF_BITS
+                and (entry["PGN"], entry.get("Id")) not in COUNTS_OF_BYTES):
             reasons.append("length in a unit that is not stated")
         if not has_no_width(field):
             if "BitLength" not in field:
                 reasons.append("no bit length")
             if field.get("BitLengthVariable"):
                 reasons.append("variable length")
-        if field.get("Condition"):
+        condition = field.get("Condition")
+        if condition and not (group and condition == "PGNIsProprietary"):
             reasons.append("condition")
     first = entry.get("RepeatingFieldSet1StartField")
     size = entry.get("RepeatingFieldSet1Size")
-    if entry.get("RepeatingFieldSet2Size"):
+    if group:
+        pass  # The sets are pairs that the decoder walks by their counts.
+    elif entry.get("RepeatingFieldSet2Size"):
         reasons.append("second repeating set")
     elif size:
         count = entry.get("RepeatingFieldSet1CountField")
@@ -530,6 +550,9 @@ def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_
     if after_string:
         expected_offset = 0
     resolution = field.get("Resolution", 1.0)
+    # For a counted binary field: how many bits each of its count is.
+    if is_counted_binary(field) and (entry["PGN"], entry.get("Id")) in COUNTS_OF_BYTES:
+        resolution = 8.0
     if not isinstance(resolution, (int, float)) or isinstance(resolution, bool) or not (math.isfinite(resolution) and resolution > 0):
         raise GeneratorError(f"{where}: resolution {resolution!r} is not a finite positive number")
     match = field.get("Match")
@@ -578,7 +601,8 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
             lines += ["    " + note for note in field.get(MARK, [])]
             lines.append(text)
             position += bits
-            if has_no_width(field):
+            # After a field that is only there sometimes, the payload says where the next one starts.
+            if has_no_width(field) or field.get("Condition"):
                 after_string = True
         length = entry.get("Length")
         if length is not None and position > length * 8:
@@ -590,7 +614,7 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
             f"{note}#[rustfmt::skip]\nstatic F{index}: [FieldInfo; {len(entry['Fields'])}] = [\n" + "\n".join(lines) + "\n];\n"
         )
         size = entry.get("RepeatingFieldSet1Size")
-        if size:
+        if size and not is_group(entry):
             count = entry.get("RepeatingFieldSet1CountField")
             repeat = (
                 f"Some(Repeat {{ start_field: {entry['RepeatingFieldSet1StartField']}, size: {size}, "
@@ -602,7 +626,7 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
             f"    Definition {{ pgn: {entry['PGN']}, id: {rust_string(entry['Id'])}, fields: &F{index}, repeat: {repeat} }},"
         )
     lines = header(database, sha256, "SPEC-0027", supplement_sha)
-    lines += ["//", f"// Left out because their layout is not fixed or not readable yet (SPEC-0027, #329): {len(left_out)} definitions."]
+    lines += ["//", f"// Left out because their layout is not fixed or not readable yet (SPEC-0027): {len(left_out)} definitions."]
     lines += left_out
     lines.append("")
     lines.append("#[rustfmt::skip]")

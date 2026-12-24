@@ -47,7 +47,8 @@ pub struct DecodedField<'a> {
     pub unit: &'static str,
 }
 
-/// A decoded message.
+/// A decoded message. The values of a group function (SPEC-0093) carry the descriptions of the fields of
+/// the PGN it names, not of this definition; each follows the number that names it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decoded<'a> {
     /// The definition that was used.
@@ -92,6 +93,16 @@ impl Decoded<'_> {
         match field.info.names {
             Names::Values(table) => name_in(table, code),
             Names::Indirect { by, names } => {
+                // A field that a group function read is another definition's (SPEC-0093), where `by`
+                // counts other fields.
+                let mine = self
+                    .definition
+                    .fields
+                    .iter()
+                    .any(|f| core::ptr::eq(f, field.info));
+                if !mine {
+                    return None;
+                }
                 let other = self
                     .definition
                     .fields
@@ -198,6 +209,13 @@ pub fn decode(pgn: u32, payload: &[u8]) -> Option<Decoded<'_>> {
 
 /// Reads a payload with one definition.
 pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded<'a> {
+    if definition
+        .fields
+        .iter()
+        .any(|f| f.kind == FieldKind::Variable)
+    {
+        return read_group(definition, payload);
+    }
     if definition.is_variable() {
         return read_variable(definition, payload);
     }
@@ -320,6 +338,178 @@ fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Deco
     Decoded { definition, fields }
 }
 
+/// Whether a PGN is one that each manufacturer lays out for itself.
+fn is_proprietary(pgn: u64) -> bool {
+    matches!(pgn, 61_184 | 65_280..=65_535 | 126_720 | 130_816..=131_071)
+}
+
+/// The one definition of a PGN that a group function speaks of: of a proprietary number, the one of its
+/// manufacturer and industry. `None` when there is no such one or more than one.
+fn named_definition(
+    pgn: u64,
+    manufacturer: Option<u64>,
+    industry: Option<u64>,
+) -> Option<&'static Definition> {
+    let wanted = |d: &Definition, id: &str| {
+        let field = d.fields.iter().find(|f| f.id == id)?;
+        u64::try_from(field.match_value?).ok()
+    };
+    // A definition that names no manufacturer is nobody's in particular, so it is not the one of this
+    // one; the industry may be left open.
+    let mut found = definitions(u32::try_from(pgn).ok()?).iter().filter(|d| {
+        !is_proprietary(pgn)
+            || (manufacturer.is_some()
+                && wanted(d, "manufacturerCode") == manufacturer
+                && wanted(d, "industryCode").is_none_or(|of| industry == Some(of)))
+    });
+    let one = found.next()?;
+    found.next().is_none().then_some(one)
+}
+
+/// The field of a place in the definition of a PGN that a group function speaks of. The first three fields
+/// of a proprietary PGN (manufacturer, reserved, industry) are laid out the same in every definition.
+fn named_field(
+    pgn: u64,
+    manufacturer: Option<u64>,
+    industry: Option<u64>,
+    at: usize,
+) -> Option<&'static FieldInfo> {
+    match named_definition(pgn, manufacturer, industry) {
+        Some(definition) => definition.fields.get(at),
+        None if is_proprietary(pgn) && at < 3 => definitions(u32::try_from(pgn).ok()?)
+            .first()?
+            .fields
+            .get(at),
+        None => None,
+    }
+}
+
+/// Reads a group function (SPEC-0093): the header, then the pairs of the number of a field of the named
+/// PGN and its value, as many as their counts say. A value whose width cannot be known ends it.
+fn read_group<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded<'a> {
+    let mut fields = Vec::new();
+    let mut cursor = Cursor::default();
+    let all = definition.fields;
+    let sets = all
+        .iter()
+        .position(|f| f.kind == FieldKind::FieldIndex)
+        .unwrap_or(all.len());
+    let code_of = |fields: &[DecodedField<'_>], id: &str| {
+        fields
+            .iter()
+            .find_map(|f| match (f.info.id == id, &f.value) {
+                (true, Value::Code(code)) => Some(*code),
+                _ => None,
+            })
+    };
+    let mut proprietary = false;
+    let mut after_manufacturer = false;
+    for info in &all[..sets] {
+        // These are there only for a proprietary PGN.
+        let conditional = matches!(info.id, "manufacturerCode" | "industryCode")
+            || (after_manufacturer && info.kind == FieldKind::Reserved);
+        after_manufacturer = info.id == "manufacturerCode";
+        if conditional && !proprietary {
+            continue;
+        }
+        step(&mut fields, definition, info, payload, &mut cursor, 0);
+        if info.id == "pgn" {
+            proprietary = code_of(&fields, "pgn").is_some_and(is_proprietary);
+        }
+    }
+    let pgn = code_of(&fields, "pgn");
+
+    let rest = &all[sets..];
+    let selections = rest.iter().take_while(|f| f.id.starts_with("selection"));
+    let (selections, parameters) = rest.split_at(selections.count());
+    let counted = |fields: &[DecodedField<'_>], id: &str| {
+        fields
+            .iter()
+            .find_map(|f| match (f.info.id == id, &f.value) {
+                (true, Value::Number(n)) => Some((*n as usize).min(MAX_REPEATS)),
+                _ => None,
+            })
+            .unwrap_or(0)
+    };
+    let pairs = [
+        (selections, counted(&fields, "numberOfSelectionPairs")),
+        (parameters, counted(&fields, "numberOfParameters")),
+    ];
+    for (set, count) in pairs {
+        for repetition in 0..count {
+            for info in set {
+                // A number without its value is followed by a value that is unknown.
+                let ended = cursor.bit >= payload.len().saturating_mul(8);
+                if cursor.lost || (ended && info.kind != FieldKind::Variable) {
+                    return Decoded { definition, fields };
+                }
+                if info.kind != FieldKind::Variable {
+                    step(
+                        &mut fields,
+                        definition,
+                        info,
+                        payload,
+                        &mut cursor,
+                        repetition,
+                    );
+                    continue;
+                }
+                let field = match fields.last().map(|f| &f.value) {
+                    Some(Value::Code(number)) => usize::try_from(*number)
+                        .ok()
+                        .and_then(|number| number.checked_sub(1))
+                        .and_then(|at| {
+                            // A read or write names the manufacturer in its header, a request or a
+                            // command among its parameters.
+                            let manufacturer = code_of(&fields, "manufacturerCode");
+                            let industry = code_of(&fields, "industryCode");
+                            named_field(pgn?, manufacturer, industry, at)
+                        }),
+                    _ => None,
+                };
+                let field_or_value = field.unwrap_or(info);
+                let (value, unit) = named_value(field_or_value, payload, &mut cursor);
+                fields.push(DecodedField {
+                    info: field_or_value,
+                    repetition,
+                    value,
+                    unit,
+                });
+            }
+        }
+    }
+    Decoded { definition, fields }
+}
+
+/// The value of a field of another PGN, at the cursor: its width rounded up to whole bytes, as canboat
+/// reads it.
+fn named_value<'a>(
+    info: &'static FieldInfo,
+    payload: &'a [u8],
+    cursor: &mut Cursor,
+) -> (Value<'a>, &'static str) {
+    if matches!(info.kind, FieldKind::StringLau | FieldKind::StringLz) {
+        return match string_at(info.kind, payload, cursor.bit) {
+            Some((value, next)) => {
+                cursor.bit = next;
+                (value, info.unit)
+            }
+            None => lose(cursor, info),
+        };
+    }
+    let length = usize::from(info.bit_length);
+    let end = cursor.bit.saturating_add(length);
+    let unsized_kind = matches!(info.kind, FieldKind::DynamicValue | FieldKind::Variable);
+    if length == 0 || unsized_kind || end > payload.len().saturating_mul(8) {
+        return lose(cursor, info);
+    }
+    let mut read = *info;
+    read.bit_offset = 0;
+    let value = value_of(&read, payload, cursor.bit);
+    cursor.bit += length.div_ceil(8) * 8;
+    value
+}
+
 /// Reads one field of a variable definition at the cursor and moves the cursor past it.
 fn step<'a>(
     out: &mut Vec<DecodedField<'a>>,
@@ -342,9 +532,9 @@ fn step<'a>(
             None => lose(cursor, info),
         }
     } else if info.kind == FieldKind::Binary && info.bit_length == 0 {
-        // The count of bits is the field just before.
+        // The count is the field just before; the resolution says how many bits each one is.
         let bits = match out.last().map(|f| &f.value) {
-            Some(Value::Number(n)) => Some(*n as usize),
+            Some(Value::Number(n)) => Some((*n * info.resolution) as usize),
             _ => None,
         };
         match bits.and_then(|bits| bytes_at(payload, cursor.bit, bits.div_ceil(8))) {

@@ -154,6 +154,70 @@ fn raw_time(token: &str) -> Option<Duration> {
     )
 }
 
+/// What a binary frame of an Actisense NGT-1 is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ngt1Frame {
+    /// A message from the bus.
+    Received(Message),
+    /// A message that was sent to the bus.
+    Sent,
+    /// The gateway talking about itself.
+    Other,
+}
+
+/// Reads a frame of an Actisense NGT-1: command, length, body and checksum, without the marks
+/// around them (SPEC-0096, criteria 2 and 3).
+pub fn parse_ngt1(frame: &[u8]) -> Result<Ngt1Frame, LineError> {
+    const RECEIVED: u8 = 0x93;
+    const SENT: u8 = 0x94;
+    let [command, length, rest @ ..] = frame else {
+        return Err(LineError::Invalid);
+    };
+    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    if rest.len() != usize::from(*length) + 1 || sum != 0 {
+        return Err(LineError::Invalid);
+    }
+    match *command {
+        RECEIVED => {}
+        SENT => return Ok(Ngt1Frame::Sent),
+        _ => return Ok(Ngt1Frame::Other),
+    }
+    let body = &rest[..usize::from(*length)];
+    let [
+        priority,
+        low,
+        middle,
+        high,
+        destination,
+        source,
+        _,
+        _,
+        _,
+        _,
+        count,
+        data @ ..,
+    ] = body
+    else {
+        return Err(LineError::Invalid);
+    };
+    let pgn = u32::from_le_bytes([*low, *middle, *high, 0]);
+    if *priority > 7
+        || pgn > 0x3FFFF
+        || data.len() != usize::from(*count)
+        || data.len() > MAX_MESSAGE_LEN
+    {
+        return Err(LineError::Invalid);
+    }
+    Ok(Ngt1Frame::Received(Message {
+        pgn,
+        priority: *priority,
+        source: *source,
+        destination: (*destination != 255).then_some(*destination),
+        time: None,
+        data: data.to_vec(),
+    }))
+}
+
 /// Reads an Actisense N2K ASCII line (criterion 14).
 pub fn parse_actisense_ascii(line: &str) -> Result<Message, LineError> {
     if line.len() > MAX_LINE_LEN {
