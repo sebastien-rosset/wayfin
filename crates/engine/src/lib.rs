@@ -14,7 +14,7 @@ mod recording;
 
 use std::path::{Path, PathBuf};
 
-use engine_api::{LibraryChange, LibraryError, LibraryRead};
+use engine_api::{LibraryChange, LibraryError, LibraryRead, Tracks};
 
 pub use handle::{Handle, start};
 
@@ -28,6 +28,12 @@ pub fn library(
     data: &Path,
 ) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
     database::library::Library::open(data)
+}
+
+/// The tracks of what was recorded in a data directory (SPEC-0105). It starts no connection,
+/// changes nothing, and works beside an engine that records.
+pub fn tracks(data: &Path) -> impl Tracks + std::fmt::Debug + use<> {
+    recording::track::Recorded::new(data)
 }
 
 /// The serial ports of this computer, for a settings page (SPEC-0090).
@@ -52,6 +58,11 @@ pub mod fuzz {
     /// Reads a recording document.
     pub fn recording_file(id: &str, text: &str) {
         let _ = crate::recording::documents::read(id, text);
+    }
+
+    /// Reads a file of a summary recording.
+    pub fn summary_file(bytes: &[u8]) {
+        crate::recording::track::fuzz(bytes);
     }
 
     /// Reads a rule document of the actions.

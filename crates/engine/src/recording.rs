@@ -4,6 +4,7 @@
 pub mod compress;
 pub mod documents;
 pub mod summary;
+pub mod track;
 pub mod writer;
 
 use std::collections::BTreeMap;

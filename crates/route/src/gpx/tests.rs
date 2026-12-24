@@ -248,7 +248,10 @@ fn a_track_is_written_point_by_point_in_its_segments() {
         .expect("point");
     assert_eq!(track.finish().expect("finished"), 3);
     let text = String::from_utf8(out).expect("UTF-8");
-    assert!(text.contains("<name>a&lt;b 2026-12-24T12:00:00Z</name>"), "{text}");
+    assert!(
+        text.contains("<name>a&lt;b 2026-12-24T12:00:00Z</name>"),
+        "{text}"
+    );
     assert!(text.contains(r#"lon="-180""#), "{}", text.len());
     assert_eq!(text.matches("<trkseg>").count(), 2);
     let read = read(text.as_bytes()).expect("well formed");
@@ -256,7 +259,9 @@ fn a_track_is_written_point_by_point_in_its_segments() {
 
     let mut nothing = Vec::new();
     assert_eq!(
-        TrackWriter::new(&mut nothing, "n").finish().expect("finished"),
+        TrackWriter::new(&mut nothing, "n")
+            .finish()
+            .expect("finished"),
         0
     );
     assert!(nothing.is_empty());

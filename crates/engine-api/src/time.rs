@@ -64,3 +64,31 @@ pub fn utc_text(milliseconds: i64) -> String {
         milliseconds % 1000
     )
 }
+
+/// The milliseconds since 1970 of a UTC date and time written as `2024-02-29T23:59:59Z`, with or
+/// without milliseconds; `None` for any other text, a date that there is not among them.
+pub fn utc_millis(text: &str) -> Option<i64> {
+    let whole = match text.len() {
+        20 => format!("{}.000Z", text.strip_suffix('Z')?),
+        24 => text.to_owned(),
+        _ => return None,
+    };
+    let number = |from: usize, to: usize| -> Option<i64> {
+        let digits = whole.get(from..to)?;
+        digits
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| digits.parse().ok())?
+    };
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute) = (number(11, 13)?, number(14, 16)?);
+    let (second, rest) = (number(17, 19)?, number(20, 23)?);
+    // The inverse of the days of `utc_text`.
+    let year = year - i64::from(month <= 2);
+    let (era, year) = (year.div_euclid(400), year.rem_euclid(400));
+    let day = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + year * 365 + year / 4 - year / 100 + day - 719_468;
+    let millis = (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000 + rest;
+    // Written again it is the same only if every field was in its range.
+    (utc_text(millis) == whole).then_some(millis)
+}

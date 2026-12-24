@@ -10,6 +10,7 @@ mod library;
 mod snapshot;
 mod target;
 mod time;
+mod track;
 mod value;
 
 pub use course::*;
@@ -18,6 +19,7 @@ pub use library::*;
 pub use snapshot::*;
 pub use target::*;
 pub use time::*;
+pub use track::*;
 pub use value::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.

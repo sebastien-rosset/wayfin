@@ -67,6 +67,7 @@ cargo run -p cli -- import plans.gpx     # keep the waypoints and routes of a GP
 cargo run -p cli -- routes               # list them with their ids (also: waypoints)
 cargo run -p cli -- export > all.gpx     # all as GPX, or name the ids to export
 cargo run -p cli -- delete ID
+cargo run -p cli -- track > season.gpx   # where the boat was (--from, --to, --gap)
 ```
 
 Each takes `--data-dir PATH` first; without it they use your data directory.
