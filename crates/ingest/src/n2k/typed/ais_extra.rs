@@ -5,10 +5,10 @@
 
 use geodesy::{Angle, Position};
 
-use crate::nmea0183::ais::{Epfd, Mmsi, TimeStamp};
+use crate::nmea0183::ais::{Epfd, TimeStamp};
 
 use super::ais::common;
-use super::ais::{AisTransceiver, transceiver};
+use super::ais_static::{AisHeader, header};
 use super::gnss::lookup;
 use super::satellites::ais_text;
 use super::steering::yes_no;
@@ -30,12 +30,8 @@ pub struct AisDimensions {
 /// PGN 129040: an extended class B position report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AisClassBExtended {
-    /// The AIS message type as sent (19).
-    pub message_type: Option<u8>,
-    /// The repeat indicator as sent, 0 to 3.
-    pub repeat: Option<u8>,
-    /// Who sent it.
-    pub mmsi: Option<Mmsi>,
+    /// The header (message type 19).
+    pub header: AisHeader,
     /// Where it is; `None` when either coordinate is unknown or out of range.
     pub position: Option<Position>,
     /// True when the position is accurate to 10 m or better.
@@ -62,19 +58,13 @@ pub struct AisClassBExtended {
     pub dte_available: Option<bool>,
     /// Mode: true when assigned, false when autonomous.
     pub assigned: Option<bool>,
-    /// How the message came.
-    pub transceiver: Option<AisTransceiver>,
 }
 
 /// PGN 129041: an aid-to-navigation report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AisAtonReport {
-    /// The AIS message type as sent (21).
-    pub message_type: Option<u8>,
-    /// The repeat indicator as sent, 0 to 3.
-    pub repeat: Option<u8>,
-    /// Who sent it.
-    pub mmsi: Option<Mmsi>,
+    /// The header (message type 21).
+    pub header: AisHeader,
     /// Where it is; `None` when either coordinate is unknown or out of range.
     pub position: Option<Position>,
     /// True when the position is accurate to 10 m or better.
@@ -105,8 +95,6 @@ pub struct AisAtonReport {
     pub status: Option<u8>,
     /// The aid's name.
     pub name: Option<String>,
-    /// How the message came.
-    pub transceiver: Option<AisTransceiver>,
 }
 
 /// A distance in metres: not negative.
@@ -123,9 +111,7 @@ pub(super) fn epfd(code: u64) -> Option<Epfd> {
 pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
     let c = common(d);
     AisClassBExtended {
-        message_type: c.message_type,
-        repeat: c.repeat,
-        mmsi: c.mmsi,
+        header: header(d, "userId"),
         position: c.position,
         high_accuracy: c.high_accuracy,
         raim: c.raim,
@@ -145,7 +131,6 @@ pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
         // The database's table is "Available" (0) and "Not available" (1).
         dte_available: yes_no(d, "dte").map(|not_available| !not_available),
         assigned: yes_no(d, "aisMode"),
-        transceiver: transceiver(d),
     }
 }
 
@@ -157,9 +142,7 @@ pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
         _ => None,
     };
     AisAtonReport {
-        message_type: c.message_type,
-        repeat: c.repeat,
-        mmsi: c.mmsi,
+        header: header(d, "userId"),
         position: c.position,
         high_accuracy: c.high_accuracy,
         raim: c.raim,
@@ -181,7 +164,6 @@ pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
             None => None,
         },
         name: ais_text(d, "atonName"),
-        transceiver: transceiver(d),
     }
 }
 
