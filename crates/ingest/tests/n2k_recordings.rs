@@ -2,7 +2,9 @@
 //! README). Every file is either read, or listed here as being in a form that is not read yet.
 //!
 //! Yacht Devices RAW, Actisense N2K ASCII, iKonvert and `candump` lines go through the product's
-//! parsers. The canboat "plain" form has no product reader (#308), so this test converts it.
+//! parsers. The canboat "plain" form, PCAN-View traces, SocketCAN `pcap` captures, the CSV tables of
+//! Garmin's diagnostics and the weather station's log have no product reader, so this test converts
+//! them.
 //!
 //! The normal test run reads the start of each file, which keeps it quick (it also runs once for each
 //! mutant of the mutation tests). The nightly workflow reads every line:
@@ -21,7 +23,7 @@ use ingest::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
 use ingest::n2k::gateway::parse_actisense_ascii;
 use ingest::n2k::pgn::{decode, is_fast};
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
-use ingest::n2k::typed::typed;
+use ingest::n2k::typed::{Typed, typed};
 use ingest::n2k::{CanId, Frame, Message};
 use navcore::store::Monotonic;
 
@@ -47,6 +49,112 @@ fn plain(line: &str) -> Option<Message> {
         time: None,
         data,
     })
+}
+
+/// A frame from its 29-bit identifier.
+fn frame_of(id: u32, data: &[u8]) -> Option<Frame> {
+    Frame::new(CanId::new(id)?, data)
+}
+
+/// PCAN-View: `number) milliseconds Rx identifier length b0 b1 ...`
+fn pcan(line: &str) -> Option<Frame> {
+    let mut fields = line.split_whitespace();
+    fields.next()?.strip_suffix(')')?;
+    let _time = fields.next()?;
+    fields.next().filter(|way| matches!(*way, "Rx" | "Tx"))?;
+    let id = u32::from_str_radix(fields.next()?, 16).ok()?;
+    let length: usize = fields.next()?.parse().ok()?;
+    let data: Vec<u8> = fields.map(hex).collect::<Option<_>>()?;
+    frame_of(id, data.get(..length)?)
+}
+
+/// The weather station's log: `time: -> pgn identifier data`.
+fn station(line: &str) -> Option<Frame> {
+    let mut fields = line.split_whitespace();
+    let _time = fields.next()?;
+    fields.next().filter(|way| matches!(*way, "->" | "<-"))?;
+    let _pgn = fields.next()?;
+    let id = u32::from_str_radix(fields.next()?, 16).ok()?;
+    frame_of(id, &hex_string(fields.next()?)?)
+}
+
+fn hex_string(text: &str) -> Option<Vec<u8>> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| text.get(at..at + 2).and_then(hex))
+        .collect()
+}
+
+/// Garmin's diagnostic tables: whole messages, the columns named by the first line.
+fn garmin(text: &str) -> Vec<Message> {
+    let mut lines = text.lines();
+    let columns: Vec<&str> = lines.next().unwrap_or_default().split(',').collect();
+    let column = |name: &str| columns.iter().position(|known| *known == name);
+    let (Some(pgn), Some(source), Some(priority), Some(packet)) = (
+        column("PGN"),
+        column("Remote Address"),
+        column("Priority"),
+        column("Packet"),
+    ) else {
+        return Vec::new();
+    };
+    lines
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split(',').collect();
+            Some(Message {
+                pgn: fields.get(pgn)?.parse().ok()?,
+                priority: fields.get(priority)?.parse().ok()?,
+                source: fields.get(source)?.parse().ok()?,
+                destination: None,
+                time: None,
+                data: hex_string(fields.get(packet)?.trim().strip_prefix("0x")?)?,
+            })
+        })
+        .collect()
+}
+
+/// The first `records` frames of a `pcap` file of SocketCAN frames (link type 227): each record
+/// holds the identifier in network order, the length, three bytes of padding and the data.
+fn pcap(bytes: &[u8], records: usize) -> Vec<Frame> {
+    let little = |at: usize| {
+        let field = bytes.get(at..at.checked_add(4)?)?;
+        Some(u32::from_le_bytes(field.try_into().ok()?))
+    };
+    assert_eq!(little(0), Some(0xa1b2_c3d4), "a little-endian pcap");
+    assert_eq!(little(20), Some(227), "SocketCAN frames");
+    let mut found = Vec::new();
+    let mut at = 24;
+    while found.len() < records {
+        let Some(length) = little(at + 8).and_then(|n| usize::try_from(n).ok()) else {
+            break;
+        };
+        let Some(record) = bytes.get(at + 16..at + 16 + length) else {
+            break;
+        };
+        at += 16 + length;
+        let frame = record.first_chunk::<4>().and_then(|id| {
+            let id = u32::from_be_bytes(*id);
+            // Only data frames with an extended identifier are NMEA 2000.
+            let extended = id & 0xE000_0000 == 0x8000_0000;
+            let length = usize::from(*record.get(4)?);
+            let data = record.get(8..8 + length)?;
+            extended.then(|| frame_of(id & 0x1FFF_FFFF, data)).flatten()
+        });
+        found.extend(frame);
+    }
+    found
+}
+
+/// The messages that frames make.
+fn assembled(frames: impl IntoIterator<Item = Frame>) -> Vec<Message> {
+    let mut assembler = FastPacketAssembler::new(Limits::default(), is_fast);
+    frames
+        .into_iter()
+        .filter_map(|frame| match assembler.push(Duration::ZERO, frame) {
+            Reassembled::Message(message) => Some(message),
+            _ => None,
+        })
+        .collect()
 }
 
 fn gateway_format(line: &str) -> Option<GatewayFormat> {
@@ -93,7 +201,9 @@ fn read(text: &str, whole_messages: bool) -> (Vec<Message>, Vec<String>) {
         }
     };
     for line in text.lines() {
-        if let Some(format) = gateway_format(line) {
+        if let Some(frame) = pcan(line).or_else(|| station(line)) {
+            assemble(frame, &mut found);
+        } else if let Some(format) = gateway_format(line) {
             if !readers.iter().any(|(known, _)| *known == format) {
                 readers.push((
                     format,
@@ -186,7 +296,14 @@ fn run(lines: usize) -> Found {
             .filter(|(_, byte)| **byte == b'\n')
             .nth(lines.saturating_sub(1))
             .map_or(bytes.len(), |(at, _)| at);
-        let (messages, refused) = messages(&String::from_utf8_lossy(&bytes[..end]));
+        let text = String::from_utf8_lossy(&bytes[..end]);
+        let (messages, refused) = if name.ends_with(".pcap") {
+            (assembled(pcap(&bytes, lines)), Vec::new())
+        } else if text.starts_with("Sequence #,") {
+            (garmin(&text), Vec::new())
+        } else {
+            messages(&text)
+        };
         let source = name.split('/').next().unwrap_or_default().to_owned();
         let tally = found.tallies.entry(source).or_default();
         found.refused += u64::try_from(refused.len()).expect("a small number");
@@ -207,9 +324,13 @@ fn run(lines: usize) -> Found {
     found
 }
 
-/// Files in a form that nothing here reads.
-/// Actisense binary logs (#82), captures and tables of other tools, other sentences that wrap NMEA 2000
-/// (#82), and analysed output and other tools' tables (#308).
+/// Files in a form that nothing here reads, each for one of these reasons:
+/// - a product's own format, not read by the engine (#82): Actisense binary logs and command dumps
+///   (`.ebl`, `.in`, `.dle`, `.bin`, `actisense-ngt1-*`, `actisense_rawactisense_*`, the W2K-1
+///   payloads), and NMEA 2000 wrapped in other sentences (`$MXPGN`, `$PCDIN`, `$PSMD`);
+/// - the decoded output of another tool, which would test its decoder, not ours: canboat's analysed and
+///   JSON text (`merrimac-ydwg-2020.txt`, the `analyzed` log, the `ubsan` inputs);
+/// - no NMEA 2000 traffic: a script, a README and an 11-bit CAN bus that is not NMEA 2000.
 const UNREAD: &[&str] = &[
     "canboat/analyzer/tests/actisense-mxpgn.in",
     "canboat/analyzer/tests/miniplex.in",
@@ -222,9 +343,6 @@ const UNREAD: &[&str] = &[
     "canboat/samples/actisense-523.tx.ebl",
     "canboat/samples/actisense-ngt1-fw2690.txt",
     "canboat/samples/actisense1.ebl",
-    "canboat/samples/can0-1.pcap",
-    "canboat/samples/can0-2.pcap",
-    "canboat/samples/can0-3.pcap",
     "canboat/samples/ebl-65005.in",
     "canboat/samples/ebl.in",
     "canboat/samples/gen-all.awk",
@@ -236,9 +354,6 @@ const UNREAD: &[&str] = &[
     "canboat/samples/pgn129538.ebl",
     "canboat/samples/pgn129551.ebl",
     "canboat/samples/quick-pcs-windlass-chain-up-down.candump",
-    "canboat/samples/sample3_GPSMAP4008_NMEA2000_6_21_2015_16_7_59.csv",
-    "canboat/samples/sample3_GPSMAP820_NMEA2000_6_21_2015_16_11_8.n2klog.csv",
-    "canboat/samples/sample3_PCAN-View.trc",
     "canboat/samples/ydnu-02-raymarine-ev1.dle",
     "go-nmea-client/actisense/testdata/actisense-ngt1-my-debug-20215131-1636.txt",
     "go-nmea-client/actisense/testdata/actisense-serial-ng1-cat-usb-2021-05-14-1005.bin",
@@ -247,7 +362,6 @@ const UNREAD: &[&str] = &[
     "go-nmea-client/actisense/testdata/actisense_w2k1_bst95.ebl",
     "go-nmea-client/socketcan/testdata/candump-req59904_126996-canboat-analyzed.log",
     "open-ships-n2k/testdata/README.md",
-    "openskipper/Nov_08_2009WEATHERSTATION_2000.LOG",
 ];
 
 /// By source: files read, messages, of a catalogued PGN, read by a typed decoder, values for the store.
@@ -274,18 +388,18 @@ fn check(found: &Found, expected: &Expected, refused: u64) {
 }
 
 const QUICK: [(&str, [u64; 5]); 5] = [
-    ("canboat", [215, 81_009, 73_925, 55_543, 70_924]),
+    ("canboat", [221, 88_733, 81_291, 62_573, 76_605]),
     ("go-nmea-client", [18, 3_430, 3_418, 2_998, 4_109]),
     ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
-    ("openskipper", [2, 2_192, 2_182, 2_148, 2_408]),
+    ("openskipper", [3, 4_187, 4_177, 4_018, 4_898]),
     ("signalk-server", [1, 2_000, 1_439, 1_439, 1_330]),
 ];
 
 const EVERY: [(&str, [u64; 5]); 5] = [
-    ("canboat", [215, 2_108_484, 1_938_665, 1_556_036, 1_800_046]),
+    ("canboat", [221, 2_191_479, 2_015_931, 1_625_396, 1_875_636]),
     ("go-nmea-client", [18, 5_250, 5_224, 4_543, 6_253]),
     ("open-ships-n2k", [2, 981, 975, 967, 1_212]),
-    ("openskipper", [2, 276_505, 276_387, 275_978, 301_792]),
+    ("openskipper", [3, 316_583, 316_371, 313_463, 351_751]),
     ("signalk-server", [1, 21_595, 15_668, 15_668, 13_796]),
 ];
 
@@ -298,4 +412,52 @@ fn the_start_of_every_recording_is_read() {
 #[ignore = "reads more than two million messages; the nightly workflow runs it in release"]
 fn every_line_of_every_recording_is_read() {
     check(&run(usize::MAX), &EVERY, 17);
+}
+
+/// SPEC-0084: the side of a cross track error, checked against where the boat was. In a long
+/// recording under way, the position (129025), the leg being steered (129284: the destination and
+/// the bearing of the track to it) and the error (129283) are on the bus together, so the side of the
+/// track follows from geometry. Recordings of the OpenSkipper project, http://www.openskipper.com.
+#[test]
+fn a_positive_cross_track_error_is_right_of_the_track() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../third-party-data/nmea2000/openskipper/Kees NMEA2000 Sample.log");
+    let bytes = std::fs::read(path).expect("a readable file");
+    let (messages, _) = messages(&String::from_utf8_lossy(&bytes));
+
+    let (mut boat, mut leg) = (None, None);
+    let (mut agree, mut disagree) = (0, 0);
+    for message in messages {
+        match typed(message.pgn, &message.data) {
+            Some(Typed::PositionRapid(p)) => boat = p.position.or(boat),
+            Some(Typed::NavigationData(n)) => {
+                leg = n.destination.zip(n.bearing_origin_to_destination);
+            }
+            Some(Typed::CrossTrackError(e)) => {
+                let (Some(boat), Some((destination, track)), Some(error)) = (boat, leg, e.xte)
+                else {
+                    continue;
+                };
+                // Metres north and east of the destination: flat is close enough for a side.
+                let north = (boat.latitude_degrees() - destination.latitude_degrees()) * 111_195.0;
+                let east = (boat.longitude_degrees() - destination.longitude_degrees())
+                    * 111_195.0
+                    * destination.latitude_degrees().to_radians().cos();
+                let right = east * track.radians().cos() - north * track.radians().sin();
+                // Where the two sizes agree they are about the same track, and far enough from
+                // it for the side to be certain.
+                let ratio = (error / right).abs();
+                if right.abs() > 10.0 && error.abs() > 10.0 && (0.7..1.4).contains(&ratio) {
+                    if (error > 0.0) == (right > 0.0) {
+                        agree += 1;
+                    } else {
+                        disagree += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(agree > 1_000, "{agree}");
+    assert_eq!(disagree, 0);
 }

@@ -209,7 +209,7 @@ pub struct CrossTrackError {
     /// Whether the navigation is terminated.
     pub navigation_terminated: Option<bool>,
     /// The cross-track error, metres, signed as sent: positive when the boat is right of the track,
-    /// as Signal K reads it (SPEC-0084; not confirmed with a device, #301). Use
+    /// as Signal K reads it and as a recording confirms (SPEC-0084). Use
     /// [`cross_track`](Self::cross_track) rather than the sign.
     pub xte: Option<f64>,
 }
