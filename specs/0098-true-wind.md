@@ -75,7 +75,7 @@ The computation is a few operations for each apparent wind report; no new entry 
 ## Out of scope
 
 Heel, mast rotation, upwash, leeway and sensor height (calibration, #15); other derived values (#128); sending
-computed wind to the boat's networks (#74); how a head labels the two winds (with the head's own spec, #331).
+computed wind to the boat's networks (#74); how a head labels the two winds (with the head's own spec, #357).
 
 ## Decisions
 
