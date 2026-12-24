@@ -284,6 +284,31 @@ fn candump_lines_that_give_no_message_are_counted() {
     );
 }
 
+// Criterion 14.
+#[test]
+fn a_named_interface_is_the_only_one_read() {
+    let lines = [
+        "(1.000000) can0 19F51323#AA",
+        "(1.000000) can1 19F51323#BB",
+        "  19F51323   [1]  CC",
+    ];
+    let mut r = reader(GatewayFormat::Candump).with_interface("can1");
+    let data: Vec<Vec<u8>> = lines
+        .iter()
+        .filter_map(|line| r.line(at(0), line.as_bytes()))
+        .map(|message| message.data)
+        .collect();
+    assert_eq!(data, [vec![0xBB]]);
+    assert_eq!(r.counters().status, 2);
+    // Without it, the two buses are one.
+    let mut r = reader(GatewayFormat::Candump);
+    let all = lines
+        .iter()
+        .filter_map(|line| r.line(at(0), line.as_bytes()))
+        .count();
+    assert_eq!(all, 3);
+}
+
 #[test]
 fn candump_messages_keep_the_order_of_the_file() {
     let mut r = reader(GatewayFormat::Candump);
