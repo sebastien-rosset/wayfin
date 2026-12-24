@@ -3,6 +3,7 @@
 //! Values are stored by Signal K path in SI units, each with its source, timestamp and quality.
 //! Readers get immutable snapshots; nothing here may block the render thread.
 
+pub mod alerts;
 pub mod received_course;
 pub mod settings;
 pub mod store;
