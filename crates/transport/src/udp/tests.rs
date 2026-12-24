@@ -131,3 +131,41 @@ fn text_datagrams_give_their_lines_and_the_last_one_needs_no_end() {
     );
     handle.stop();
 }
+
+// SPEC-0090 criterion 1. The group is in the administratively scoped block, so it leaves no boat.
+#[test]
+fn lines_sent_to_a_multicast_group_arrive() {
+    let port = UdpSocket::bind("0.0.0.0:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let address = format!("239.255.42.99:{port}");
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        3,
+        Udp::new(address.clone()),
+        quick_config(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+
+    let sender = UdpSocket::bind("0.0.0.0:0").unwrap();
+    sender.set_multicast_loop_v4(true).unwrap();
+    sender.send_to(&good(1), &address).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(lines(&events), vec![sentence(1).into_bytes()]);
+    handle.stop();
+}
+
+// SPEC-0090 criterion 2.
+#[test]
+fn only_multicast_addresses_are_joined() {
+    assert!(multicast("239.1.2.3:10110").is_some());
+    assert!(multicast("[ff02::1]:10110").is_some());
+    for other in ["127.0.0.1:10110", "0.0.0.0:10110", "localhost:10110", "nonsense"] {
+        assert!(multicast(other).is_none(), "{other}");
+    }
+}
