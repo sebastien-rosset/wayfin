@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use engine::actions::{Service, documents as actions};
 use engine::config;
 use engine::data_directory::{Platform, default_directory};
 use engine::inputs::Inputs;
@@ -51,6 +52,7 @@ fn main() -> ExitCode {
         Ok(recorder) => inputs.record_with(recorder),
         Err(error) => say(&format!("nothing is recorded: {error}")),
     }
+    inputs.act_with(Service::new(&data));
     let mut documents = Documents::new(data);
     documents.look(&mut inputs);
     // By id and name: a connection that is opened anew has another id, and is spoken of afresh.
@@ -119,6 +121,9 @@ struct Documents {
     data: PathBuf,
     files: Files,
     recordings: recordings::Files,
+    actions: actions::Files,
+    /// Whether the action documents could not be read, which was said.
+    no_actions: bool,
     /// The ids of the connections, which recordings name.
     connections: Vec<String>,
     /// Whether the recording documents could not be read, which was said.
@@ -133,6 +138,8 @@ impl Documents {
             data,
             files: Files::default(),
             recordings: recordings::Files::default(),
+            actions: actions::Files::default(),
+            no_actions: false,
             connections: Vec::new(),
             unreadable: false,
             failed: BTreeSet::new(),
@@ -156,6 +163,34 @@ impl Documents {
         }
         self.failed = failed.into_iter().collect();
         self.look_at_recordings(inputs);
+        self.look_at_actions(inputs);
+    }
+
+    /// Reads the rule documents and makes the actions what they say. A folder that cannot be read
+    /// leaves them as they are; at the start those are the built-in rules.
+    fn look_at_actions(&mut self, inputs: &mut Inputs) {
+        let Some(service) = inputs.actions() else {
+            return;
+        };
+        match read_folder(&self.data, actions::DIRECTORY) {
+            Ok(reading) => {
+                let update = self.actions.update(reading);
+                update.problems.iter().for_each(|problem| say(problem));
+                service.configure(update.rules);
+                self.no_actions = false;
+            }
+            Err(error) => {
+                if !self.no_actions {
+                    say(&format!("{}: {error}", actions::DIRECTORY));
+                    self.no_actions = true;
+                    service.configure(self.actions.update(actions::Reading::new()).rules);
+                }
+            }
+        }
+        service
+            .take_problems()
+            .iter()
+            .for_each(|problem| say(problem));
     }
 
     /// Reads the recording documents and makes the recorder what they say. A folder that cannot be

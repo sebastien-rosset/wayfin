@@ -34,6 +34,9 @@ pub const SOURCE_REPLACED: Kind = "source.replaced";
 /// The kind of the caution for a source that nothing replaces.
 pub const SOURCE_LOST: Kind = "source.lost";
 
+/// The name of the producer of the alerts about actions (SPEC-0101).
+pub const ACTIONS: &str = "actions";
+
 /// The producer of the source cautions.
 pub const STORE: Origin = Origin::Engine("store");
 
@@ -379,7 +382,9 @@ impl Alerts {
             let overdue = alert.priority == Priority::Warning
                 && alert.condition != Condition::Ended
                 && alert.acknowledged.is_none()
-                && matches!(alert.identity.origin, Origin::Engine(_))
+                // The alerts about actions keep their priority: as an alarm, one that says that alarms
+                // cannot be delivered would leave the rules that still deliver (SPEC-0101).
+                && matches!(alert.identity.origin, Origin::Engine(name) if name != ACTIONS)
                 && self
                     .timing
                     .get(&alert.id)
