@@ -9,6 +9,8 @@ use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
+use engine_api::Priority;
+use navcore::device_alerts::Says;
 use navcore::engine_warnings::Part;
 use std::time::Duration;
 
@@ -1272,4 +1274,50 @@ fn the_status_words_are_told_with_their_device_and_instance() {
     gearbox.raw("discreteStatus1", 1).raw("instance", 0xff);
     assert_eq!(mapper().status(&gearbox.message()), None);
     assert_eq!(mapper().status(&Payload::new(127488).message()), None);
+}
+
+// SPEC-0111: what 126983 says by its state, type and trigger.
+#[test]
+fn an_alert_message_says_active_over_or_nothing() {
+    let mapper = Mapper::new(Origin::new("bus"));
+    let said = |alert_type: u64, state: u64, trigger: u64| {
+        let mut p = Payload::new(126983);
+        p.raw("alertType", alert_type)
+            .raw("alertId", 9)
+            .raw("alertState", state)
+            .raw("triggerCondition", trigger)
+            .raw("acknowledgeStatus", 0);
+        mapper.device_alert(&p.message()).expect("an alert").says
+    };
+    for (code, priority) in [
+        (1, Priority::Emergency),
+        (2, Priority::Alarm),
+        (5, Priority::Warning),
+        (8, Priority::Caution),
+        (9, Priority::Warning),
+    ] {
+        let Says::Active {
+            priority: found, ..
+        } = said(code, 2, 1)
+        else {
+            panic!("active");
+        };
+        assert_eq!(found, priority, "{code}");
+    }
+    for (state, acknowledged) in [(3, false), (4, true), (5, false)] {
+        let Says::Active {
+            acknowledged: found,
+            ..
+        } = said(2, state, 1)
+        else {
+            panic!("active {state}");
+        };
+        assert_eq!(found, acknowledged, "{state}");
+    }
+    assert_eq!(said(2, 0, 1), Says::Over);
+    assert_eq!(said(2, 1, 1), Says::Over);
+    assert_eq!(said(2, 2, 2), Says::Nothing);
+    // With no number it names no alert, and another PGN is none.
+    assert_eq!(mapper.device_alert(&Payload::new(126983).message()), None);
+    assert_eq!(mapper.device_alert(&Payload::new(127488).message()), None);
 }

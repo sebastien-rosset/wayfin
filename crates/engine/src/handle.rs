@@ -597,6 +597,9 @@ impl Documents {
         }
         inputs.watch_unreadable(update.unreadable);
         inputs.watch(update.saved.map(|saved| saved.watch));
+        for problem in inputs.take_device_problems() {
+            said.push(Event::Problem(problem));
+        }
     }
 
     /// Reads the rule documents and makes the actions what they say. A folder that cannot be read

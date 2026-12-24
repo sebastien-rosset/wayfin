@@ -744,3 +744,24 @@ fn a_position_in_nmea0183_ranks_before_the_one_carried() {
         "{reading:?}"
     );
 }
+
+// SPEC-0111, criterion 7: an ALR with no alarm number or condition says nothing.
+#[test]
+fn an_alr_says_its_alarm_or_nothing() {
+    let mut sentences = Sentences::new(Origin::new("gps"));
+    let mut receive = |body: &str| {
+        let sum = body.bytes().fold(0_u8, |sum, byte| sum ^ byte);
+        let line = format!("${body}*{sum:02X}");
+        sentences.receive(Duration::ZERO, line.as_bytes())
+    };
+    let Ok(Received::Alert(report)) = receive("IIALR,123519,051,A,A,Bilge") else {
+        panic!("an alert");
+    };
+    assert_eq!(
+        (report.device.as_str(), report.number),
+        ("nmea0183:gps:II", 51)
+    );
+    for body in ["IIALR,123519,,A,V,Bilge", "IIALR,123519,051,,V,Bilge"] {
+        assert_eq!(receive(body), Err(Rejection::NoValues), "{body}");
+    }
+}
