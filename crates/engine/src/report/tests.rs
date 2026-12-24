@@ -68,6 +68,7 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("environment.wind.directionMagnetic", "rad"),
         ("environment.wind.directionTrue", "rad"),
         ("environment.wind.speedApparent", "m/s"),
+        ("environment.wind.speedOverGround", "m/s"),
         ("environment.wind.speedTrue", "m/s"),
         ("navigation.courseOverGroundMagnetic", "rad"),
         ("navigation.courseOverGroundTrue", "rad"),
