@@ -24,8 +24,8 @@ not give changes nothing.
 | warning | low system voltage, water in fuel, high boost, rev limit, EGR, throttle sensor, warning level 1 and 2, power reduction, communication error | check transmission, sail drive |
 | none | preheat indicator, maintenance needed, sub throttle, neutral start protect | |
 
-The priority is the device's and does not change with time. The engine gains a typed decoder for 127493
-(instance, gear, oil pressure, oil temperature, status).
+The priority is the device's and does not change with time. The typed decoder of 127493 gives the
+status (SPEC-0041).
 
 ## Acceptance criteria
 
@@ -49,13 +49,13 @@ No new entry.
 | --- | --- | --- |
 | 1 to 6 | `navcore::engine_warnings::tests` | unit, manual clock |
 | 7 | `ingest::n2k` typed tests | unit |
-| 8 | `crates/ingest/fuzz` (`n2k_typed`) | fuzz |
+| 8 | `crates/ingest/fuzz` (`n2k_typed`, `receive_n2k`) | fuzz |
 | 9 | `engine` pipeline tests | replay |
 
 ## Out of scope
 
 - Printing engine and tank values in the command-line report, the last item of #340: stays on #340.
-- Engine values past a limit the crew sets: SPEC-0110.
+- Engine values past a limit the crew sets: SPEC-0115.
 - NMEA 0183 has no engine status words.
 
 ## Decisions
