@@ -94,6 +94,19 @@ fn whole_messages_are_split_into_fast_packets_and_read_back() {
 }
 
 #[test]
+fn an_ikonvert_message_is_split_and_read_back() {
+    // Ten bytes, 0 to 9.
+    let line = "!PDGY,129029,3,5,255,1.0,AAECAwQFBgcICQ==".to_owned();
+    let mut recorder = Candump::new(GatewayFormat::Ikonvert, None);
+    let written = recorder.lines(AT, "gw", line.as_bytes()).expect("frames");
+    assert_eq!(written.len(), 2);
+    assert_eq!(
+        messages(GatewayFormat::Candump, &written),
+        messages(GatewayFormat::Ikonvert, &[line])
+    );
+}
+
+#[test]
 fn a_message_too_long_for_its_group_is_counted_as_unrecorded() {
     let mut recorder = Candump::new(GatewayFormat::ActisenseAscii, None);
     // A single-frame group with more than 8 bytes cannot be read back.

@@ -65,11 +65,12 @@ recording is applied, so that the connection can be added later.
    `write_line` gives it, with the connection's id as interface name; other input is not written. A name
    longer than 15 bytes keeps its first 8 and last 6 around `~`, so that the places of a server stay
    apart. A frame marked transmitted is written with ` T`.
-3. **Given** a gateway that gives whole messages (Actisense, iKonvert), **then** each is split into fast-packet
+3. **Given** a gateway that gives whole messages (Actisense text or binary, iKonvert), **then** each is split into fast-packet
    frames, and reading the file back gives the same messages.
 4. **Given** `nmea0183`, **then** every received line of the chosen connections is written byte for byte after
    a tag block with the receive time (`c:`) and the connection (`s:`), bad checksums included. A line that
-   already has a tag block keeps it and gets no second one.
+   already has a tag block keeps it and gets no second one. Nothing of a gateway
+   connection is written in this form, so a binary input never reaches a text file.
 5. **Given** a recording made from a Yacht Devices connection and one from an Actisense connection, **when**
    each is replayed, **then** the store has the same values (#318).
 6. **Given** `csv`, **then** there is one row at each interval: UTC time and one column for each path, in SI
@@ -101,6 +102,13 @@ Ordered by cost of changing later.
    gives under 2 MB a day. 1000 MB per recording holds roughly 6 to 11 days of full data at the 86 to
    173 MB a day that Yacht Devices states for its recorder. 5 s of loss keeps card writes rare.
 4. **No compression yet.** It needs a dependency and its own ADR. Text logs usually shrink several times.
+5. **Files are ordered by the time in their names.** A computer with no clock battery can start in 1970; after
+   a restart its new files then look oldest and are deleted first at the limit. Alternative: a sequence
+   number in the name, which makes names harder to read. Tracked in #352. Cost if wrong: the
+   newest data of such a boat.
+6. **The other numbers.** 4096 lines may wait for the disk, a few seconds of a busy bus and under 2 MB. An
+   end waits 2 s for the disk. A file is at most an eighth of the limit, so deleting the oldest keeps
+   seven eighths.
 
 ## Design
 
@@ -134,3 +142,4 @@ The names are the plan.
 - Signal K input and formats: #345.
 - AIS targets and alarms in a summary: #346.
 - Changing recordings through `engine-api`: #275.
+- Ordering files when the clock is wrong: #352.
