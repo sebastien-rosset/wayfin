@@ -689,3 +689,49 @@ fn text_framing_never_counts() {
     framer.push(line.as_bytes(), |_| {});
     assert_eq!(framer.stats().over_standard, 0);
 }
+
+// --- SPEC-0096 criterion 1: binary framing -------------------------------------------------------
+
+fn binary_frames(chunks: &[&[u8]]) -> (Vec<Vec<u8>>, FramerStats) {
+    let mut framer = LineFramer::with_framing(Framing::Ngt1);
+    let mut frames = Vec::new();
+    for chunk in chunks {
+        framer.push(chunk, |l| frames.push(l.to_vec()));
+    }
+    (frames, framer.stats())
+}
+
+#[test]
+fn binary_frames_are_given_without_their_marks() {
+    // Noise, a frame with a doubled 0x10, noise, a second frame.
+    let stream = b"\x03\x0d\x10\x02\x93\x10\x10\x0a\r\n\x10\x03zz\x10\x02\xa0\x01\x10\x03";
+    let expected = [b"\x93\x10\x0a\r\n".to_vec(), b"\xa0\x01".to_vec()];
+    assert_eq!(binary_frames(&[stream]).0, expected);
+    for cut in 0..stream.len() {
+        let (a, b) = stream.split_at(cut);
+        assert_eq!(binary_frames(&[a, b]).0, expected, "cut at {cut}");
+    }
+}
+
+#[test]
+fn a_broken_binary_frame_is_dropped_and_the_next_one_read() {
+    let good = b"\x10\x02\x01\x02\x10\x03";
+    // Cut by the next start, and a 0x10 followed by neither mark nor itself.
+    for broken in [&b"\x10\x02\x05\x05"[..], b"\x10\x02\x05\x10\x07\x05"] {
+        let stream = [broken, good].concat();
+        assert_eq!(binary_frames(&[&stream]).0, [vec![1, 2]], "{broken:?}");
+    }
+    let long = [&b"\x10\x02"[..], &[5; 2 * MAX_LINE_LEN], b"\x10\x03", good].concat();
+    let (frames, stats) = binary_frames(&[&long]);
+    assert_eq!(frames, [vec![1, 2]]);
+    assert_eq!(stats.overflowed, 1);
+}
+
+#[test]
+fn a_binary_frame_without_an_end_is_not_given_at_the_end_of_the_stream() {
+    let mut framer = LineFramer::with_framing(Framing::Ngt1);
+    let mut frames = 0;
+    framer.push(b"\x10\x02\x93\x01", |_| frames += 1);
+    framer.finish(|_| frames += 1);
+    assert_eq!(frames, 0);
+}

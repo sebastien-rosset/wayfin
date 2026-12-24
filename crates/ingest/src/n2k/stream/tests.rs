@@ -320,3 +320,82 @@ fn candump_messages_keep_the_order_of_the_file() {
         .collect();
     assert_eq!(data, [vec![0xAA], vec![0xBB], vec![0xBB]]);
 }
+
+// --- SPEC-0096 criteria 2 and 3: NGT-1 frames ----------------------------------------------------
+
+/// A frame as the framer gives it: command, length, body and checksum.
+fn ngt1(command: u8, body: &[u8]) -> Vec<u8> {
+    let mut frame = vec![command, u8::try_from(body.len()).expect("short")];
+    frame.extend_from_slice(body);
+    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    frame.push(sum.wrapping_neg());
+    frame
+}
+
+/// A received 129025 from address 127, priority 2, to everybody.
+const NGT1_BODY: [u8; 19] = [
+    2, 0x01, 0xF8, 0x01, 0xFF, 0x7F, 0xAF, 0x3A, 0x0A, 0x09, 8, 0xE7, 0x15, 0xB3, 0x22, 0xC3, 0x18,
+    0x59, 0x0D,
+];
+
+fn ngt1_reader() -> GatewayReader {
+    GatewayReader::new(GatewayFormat::Ngt1, Limits::default(), |_| false)
+}
+
+#[test]
+fn a_received_ngt1_frame_is_its_message() {
+    let mut reader = ngt1_reader();
+    let message = reader
+        .line(Duration::ZERO, &ngt1(0x93, &NGT1_BODY))
+        .expect("a message");
+    assert_eq!(
+        (message.pgn, message.priority, message.source, message.destination),
+        (129_025, 2, 127, None)
+    );
+    assert_eq!(message.data, NGT1_BODY[11..]);
+    let mut addressed = NGT1_BODY;
+    addressed[4] = 35;
+    let message = reader
+        .line(Duration::ZERO, &ngt1(0x93, &addressed))
+        .expect("a message");
+    assert_eq!(message.destination, Some(35));
+}
+
+#[test]
+fn ngt1_frames_that_are_no_received_message_are_counted() {
+    let mut reader = ngt1_reader();
+    for frame in [ngt1(0xA0, &[1, 2, 3]), ngt1(0x94, &NGT1_BODY)] {
+        assert_eq!(reader.line(Duration::ZERO, &frame), None);
+    }
+    let counters = reader.counters();
+    assert_eq!((counters.status, counters.transmitted, counters.invalid), (1, 1, 0));
+}
+
+#[test]
+fn a_wrong_ngt1_frame_is_invalid() {
+    let good = ngt1(0x93, &NGT1_BODY);
+    let mut wrong_sum = good.clone();
+    *wrong_sum.last_mut().expect("a checksum") ^= 1;
+    let mut wrong_count = NGT1_BODY;
+    wrong_count[10] = 9;
+    let mut wrong_priority = NGT1_BODY;
+    wrong_priority[0] = 8;
+    let mut wrong_pgn = NGT1_BODY;
+    wrong_pgn[3] = 4;
+    let bad = [
+        Vec::new(),
+        vec![0x93],
+        good[..good.len() - 1].to_vec(),
+        wrong_sum,
+        ngt1(0x93, &NGT1_BODY[..10]),
+        ngt1(0x93, &wrong_count),
+        ngt1(0x93, &wrong_priority),
+        ngt1(0x93, &wrong_pgn),
+    ];
+    let count = bad.len() as u64;
+    let mut reader = ngt1_reader();
+    for frame in bad {
+        assert_eq!(reader.line(Duration::ZERO, &frame), None, "{frame:?}");
+    }
+    assert_eq!(reader.counters().invalid, count);
+}
