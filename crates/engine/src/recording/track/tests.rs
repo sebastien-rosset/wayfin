@@ -1,4 +1,4 @@
-//! SPEC-0105: a track from the files of a summary recording.
+//! SPEC-0105: a track from the files of a track recording.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -120,7 +120,7 @@ fn the_gap_is_twice_the_interval_of_the_recording_or_what_is_asked() {
     std::fs::create_dir_all(data.join("recordings")).expect("directory");
     std::fs::write(
         data.join("recordings/default.toml"),
-        "schema = 1\ndetail = \"summary\"\nformat = \"csv\"\ninterval = 30\n",
+        "schema = 1\ndetail = \"track\"\nformat = \"csv\"\ninterval = 30\n",
     )
     .expect("write");
     assert_eq!(segments(&track(&data, &whole()).0), [2, 1]);
@@ -269,7 +269,7 @@ fn nothing_is_written_when_there_is_nothing_to_write() {
 }
 
 #[test]
-fn a_full_recording_is_not_a_summary() {
+fn a_full_recording_is_not_a_track() {
     let data = directory("full");
     std::fs::create_dir_all(data.join("recordings")).expect("directory");
     std::fs::write(
@@ -281,7 +281,7 @@ fn a_full_recording_is_not_a_summary() {
         recording: "all".to_owned(),
         ..whole()
     };
-    assert_eq!(refused(&data, &request), TrackError::NotSummary);
+    assert_eq!(refused(&data, &request), TrackError::NotATrack);
 }
 
 /// Deletes a file when the first byte is written.
@@ -364,7 +364,7 @@ fn document(data: &std::path::Path, text: &str) {
 fn a_wrong_document_refuses_the_export_unless_the_gap_is_given() {
     let data = directory("wrong");
     file(&data, "20261224T120000Z.csv", &[row(0), row(10)]);
-    document(&data, "schema = 1\ndetail = \"summary\"\n");
+    document(&data, "schema = 1\ndetail = \"track\"\n");
     let error = refused(&data, &whole());
     let TrackError::Document(why) = &error else {
         panic!("{error:?}");
@@ -378,7 +378,7 @@ fn a_wrong_document_refuses_the_export_unless_the_gap_is_given() {
 }
 
 #[test]
-fn files_of_a_summary_that_the_document_no_longer_describes_use_the_usual_gap() {
+fn files_of_a_track_recording_that_the_document_no_longer_describes_use_the_usual_gap() {
     let data = directory("changed");
     file(&data, "20261224T120000Z.csv", &[row(0), row(20), row(41)]);
     document(

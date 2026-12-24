@@ -9,7 +9,7 @@
 ## User story
 
 As a skipper or racer, I want to choose what my boat records, how detailed and in which format, so that I
-can keep everything for a debrief or a fault, and a light summary of a whole season on the same card.
+can keep everything for a debrief or a fault, and the track of a whole season on the same card.
 
 ## A recording document
 
@@ -22,15 +22,15 @@ recording as last applied. Nothing is set on the command line.
 ```toml
 schema = 1
 name = "Season log"
-detail = "full"             # full | summary
-format = "candump"          # full: candump | nmea0183. summary: csv
+detail = "full"             # full | track
+format = "candump"          # full: candump | nmea0183. track: csv
 connections = ["masthead"]  # all when absent
 segment = 3600              # seconds in one file
 limit = 2_000_000_000       # bytes for this recording; the oldest file goes first
 ```
 
-**The default recording.** With nothing set up, the engine records a summary every 10 s: a built-in
-recording with the id `default` (`detail = "summary"`, `format = "csv"`, every other field as below when
+**The default recording.** With nothing set up, the engine records a track every 10 s: a built-in
+recording with the id `default` (`detail = "track"`, `format = "csv"`, every other field as below when
 absent). A file `recordings/default.toml` replaces it as a whole, so `enabled = false` there turns it off.
 Other recordings run beside it. The engine does not write that file itself.
 
@@ -40,19 +40,22 @@ Other recordings run beside it. The engine does not write that file itself.
 | `detail`, `format` | as above | refused |
 | `enabled` | yes or no | yes |
 | `connections` | connection ids | all |
-| `interval` | 1 to 3600 s, summary only | 10 |
-| `paths` | Signal K paths, summary only | a default navigation set (below) |
+| `interval` | 1 to 3600 s, track only | 10 |
+| `paths` | Signal K paths besides the position, track only | a default navigation set (below) |
 | `segment` | 60 to 86400 s | 3600 |
 | `limit` | 10 MB to 1 TB, in bytes | 1 000 000 000 |
 
 Recorded files are not configuration and are kept apart from it: `<data directory>/recorded/<id>/<UTC start>.<log|nmea|csv>`.
+
+A track always records the position (`navigation.position`): it is added, as the first column, to `paths`
+that leave it out. Beside it are the other readings at that point.
 
 Default paths: position, course and speed over ground, true and magnetic heading, speed through water,
 depth below the transducer, apparent wind, true wind over the water and over the ground, and the signed
 cross-track error of the received course (`navigation.courseRhumbline.crossTrackError`). A position is
 written in degrees of latitude and longitude, every other value in SI units.
 
-With `connections`, a summary takes values from those connections only: the selected source if it is one
+With `connections`, a track takes values from those connections only: the selected source if it is one
 of theirs, else the newest of theirs that is live. A connection that does not exist is reported and the
 recording is applied, so that the connection can be added later.
 
@@ -94,11 +97,11 @@ recording is applied, so that the connection can be added later.
 
 Ordered by cost of changing later.
 
-1. **A 10 s summary is recorded by default** (the maintainer's choice, 2026-12-23), so there is always a
+1. **A 10 s track is recorded by default** (the maintainer's choice, 2026-12-23), so there is always a
    record after an incident. Alternative: record nothing until asked. Trade-off: the default keeps a
    position history on the boat and writes to the SD card, under 2 MB a day (estimated); the limit of
    1 GB holds more than a year of it. Cost if wrong: one built-in document.
-2. **A summary takes the latest value at each tick.** Alternative: minimum, mean and maximum per interval
+2. **A track takes the latest value at each tick.** Alternative: minimum, mean and maximum per interval
    (ADR-0016's value history). Means of angles need care and triple the columns; gusts between ticks are
    missed. Recommendation: latest value first, statistics as a later option. Cost if wrong: more columns.
 3. **The numbers.** 10 s is about 1.5 boat lengths at 6 knots on a 12 m boat; an estimate of 200 bytes a row
@@ -133,7 +136,7 @@ The names are the plan.
 | 2, 4 | `ingest::record::tests` | unit, property |
 | 3 | `ingest::record::tests` (split and read back) | property |
 | 5, 12 | `crates/engine/tests/recording.rs` | replay, integration |
-| 6 | `engine::recording::summary::tests` | unit, manual clock |
+| 6 | `engine::recording::row::tests` | unit, manual clock |
 | 7, 8, 9, 10, 12 | `engine::recording::writer::tests` | unit (temporary directory), integration |
 | 11 | `crates/engine/fuzz` (`recording_file`), `crates/ingest/fuzz` (`record`) | fuzz |
 
@@ -142,7 +145,7 @@ The names are the plan.
 - The native full recording with connection events, clock anchor and user inputs: #122.
 - Replay controls: #123.
 - Compression: #343.
-- GPX tracks of a summary: #344.
+- GPX from a track recording: SPEC-0105.
 - Signal K input and formats: #345.
-- AIS targets and alarms in a summary: #346.
+- AIS targets and alarms in a track recording: #346.
 - Changing recordings through `engine-api`: #275.
