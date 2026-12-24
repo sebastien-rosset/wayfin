@@ -165,6 +165,13 @@ impl Gateway {
         }
     }
 
+    /// The receiver of one interface of a `candump` log (SPEC-0087, criterion 14).
+    #[must_use]
+    pub fn with_interface(mut self, interface: &str) -> Self {
+        self.reader = self.reader.with_interface(interface);
+        self
+    }
+
     /// What one line read at `at` gives.
     pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
         let before = self.reader.counters();
