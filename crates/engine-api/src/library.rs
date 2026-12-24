@@ -1,0 +1,285 @@
+//! Waypoints and routes as a client reads and changes them (SPEC-0103). Their limits and what is
+//! computed from them are in the `route` crate. SI units, WGS84.
+
+use std::fmt;
+use std::io;
+
+use geodesy::Position;
+
+/// The id of a saved thing: 32 lower-case hexadecimal digits. It never changes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Id(String);
+
+impl Id {
+    /// The id of this text, if it is one.
+    pub fn parse(text: &str) -> Option<Self> {
+        let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        (text.len() == 32 && text.bytes().all(hex)).then(|| Self(text.to_owned()))
+    }
+
+    /// Its digits.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Id {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// The path of a leg.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LegMethod {
+    /// A constant course.
+    #[default]
+    Rhumb,
+    /// The shortest path.
+    GreatCircle,
+}
+
+/// The settings of the leg that ends at a route point.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Leg {
+    /// Its path.
+    pub method: LegMethod,
+    /// How near the point counts as arrived, in metres.
+    pub arrival_radius: Option<f64>,
+    /// How far off the leg is too far, in metres.
+    pub cross_track_limit: Option<f64>,
+}
+
+/// What a waypoint holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Waypoint {
+    /// Its name.
+    pub name: String,
+    /// Where it is.
+    pub position: Position,
+    /// What the user wrote about it.
+    pub note: String,
+}
+
+/// One point of a route.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoutePoint {
+    /// Where it is.
+    pub position: Position,
+    /// Its name; may be empty.
+    pub name: String,
+    /// The waypoint it came from.
+    pub waypoint: Option<Id>,
+    /// The leg that ends here. The first point has none.
+    pub leg: Leg,
+}
+
+/// What a route holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Route {
+    /// Its name.
+    pub name: String,
+    /// What the user wrote about it.
+    pub note: String,
+    /// Its points in order.
+    pub points: Vec<RoutePoint>,
+}
+
+/// A thing as it is saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Saved<T> {
+    /// Its id.
+    pub id: Id,
+    /// Counts its changes, from 1.
+    pub revision: u64,
+    /// What it holds.
+    pub data: T,
+}
+
+/// The field that is outside what may be saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invalid(pub &'static str);
+
+impl fmt::Display for Invalid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "not a valid {}", self.0)
+    }
+}
+
+impl std::error::Error for Invalid {}
+
+/// Why an operation was not done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryError {
+    /// A field is outside what may be saved.
+    Invalid(Invalid),
+    /// The saved revision is another one.
+    Changed {
+        /// The saved one.
+        revision: u64,
+    },
+    /// There is nothing with this id.
+    NotFound(Id),
+    /// The file to import is not one that is read; the text says why.
+    Refused(String),
+    /// The export would be larger than a file that can be imported.
+    TooLarge,
+    /// The library cannot be read; it is left as it is.
+    Unreadable(String),
+    /// The database failed.
+    Failed(String),
+}
+
+impl fmt::Display for LibraryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(invalid) => invalid.fmt(f),
+            Self::Changed { revision } => write!(f, "changed since: it is now revision {revision}"),
+            Self::NotFound(id) => write!(f, "nothing has the id {id}"),
+            Self::Refused(why) => write!(f, "not imported: {why}"),
+            Self::TooLarge => f.write_str("too much for one file: export fewer at a time"),
+            Self::Unreadable(why) => write!(f, "the library cannot be read: {why}"),
+            Self::Failed(why) => write!(f, "the library failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for LibraryError {}
+
+/// What happens to the route points that came from a waypoint that is replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Points {
+    /// They take its position and name.
+    Move,
+    /// They stay as they are.
+    Keep,
+}
+
+/// A route in a list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Summary {
+    /// Its id.
+    pub id: Id,
+    /// Its revision.
+    pub revision: u64,
+    /// Its name.
+    pub name: String,
+    /// How many points it has.
+    pub points: usize,
+    /// The length of its legs, in metres.
+    pub length: f64,
+}
+
+/// What an import did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Report {
+    /// Waypoints added.
+    pub waypoints: usize,
+    /// Routes added.
+    pub routes: usize,
+    /// Things that were there already.
+    pub present: usize,
+    /// Names of things added with a new id because the saved one with their id differs.
+    pub renumbered: Vec<String>,
+    /// Why each thing was left out.
+    pub skipped: Vec<String>,
+    /// Tracks, which are not taken.
+    pub tracks: usize,
+    /// Other elements that are not kept.
+    pub dropped: usize,
+}
+
+/// The library of one data directory, as far as reading goes (ADR-0003, the read group).
+pub trait LibraryRead {
+    /// The waypoints, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When the library fails.
+    fn waypoints(&self) -> Result<Vec<Saved<Waypoint>>, LibraryError>;
+
+    /// The routes, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When the library fails.
+    fn routes(&self) -> Result<Vec<Summary>, LibraryError>;
+
+    /// One waypoint.
+    ///
+    /// # Errors
+    ///
+    /// When there is none with this id.
+    fn waypoint(&self, id: &Id) -> Result<Saved<Waypoint>, LibraryError>;
+
+    /// One route.
+    ///
+    /// # Errors
+    ///
+    /// When there is none with this id.
+    fn route(&self, id: &Id) -> Result<Saved<Route>, LibraryError>;
+
+    /// The GPX document of the chosen things, or of all when none is chosen.
+    ///
+    /// # Errors
+    ///
+    /// When there is nothing with one of the ids, or the document would be too large to import.
+    fn export(&self, ids: &[Id]) -> Result<String, LibraryError>;
+}
+
+/// The operations that change a library (ADR-0003, the change group).
+pub trait LibraryChange {
+    /// Saves a new waypoint.
+    ///
+    /// # Errors
+    ///
+    /// When a field is not valid.
+    fn add_waypoint(&mut self, data: &Waypoint) -> Result<Saved<Waypoint>, LibraryError>;
+
+    /// Saves a new route.
+    ///
+    /// # Errors
+    ///
+    /// When a field is not valid, or a point names a waypoint that is not saved.
+    fn add_route(&mut self, data: &Route) -> Result<Saved<Route>, LibraryError>;
+
+    /// Replaces a waypoint.
+    ///
+    /// # Errors
+    ///
+    /// When `revision` is not the saved one, or a field is not valid.
+    fn replace_waypoint(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        data: &Waypoint,
+        points: Points,
+    ) -> Result<Saved<Waypoint>, LibraryError>;
+
+    /// Replaces a route.
+    ///
+    /// # Errors
+    ///
+    /// When `revision` is not the saved one, or a field is not valid.
+    fn replace_route(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        data: &Route,
+    ) -> Result<Saved<Route>, LibraryError>;
+
+    /// Deletes a waypoint or a route. Route points that came from a waypoint stay, without the link.
+    ///
+    /// # Errors
+    ///
+    /// When there is nothing with this id.
+    fn delete(&mut self, id: &Id) -> Result<(), LibraryError>;
+
+    /// Adds what a GPX file holds, all of it in one change. No more of `file` is read than it takes
+    /// to know that it is too large.
+    ///
+    /// # Errors
+    ///
+    /// When the file is refused, which changes nothing, or the library fails.
+    fn import(&mut self, file: &mut dyn io::Read) -> Result<Report, LibraryError>;
+}

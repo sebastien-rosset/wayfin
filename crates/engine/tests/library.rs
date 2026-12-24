@@ -59,11 +59,17 @@ fn a_file_that_cannot_be_read_is_refused_with_the_reason() {
     let data = directory("refused");
     let mut library = engine::library(&data).expect("opens");
     let refused = library.import(&mut &b"<!DOCTYPE gpx><gpx/>"[..]);
-    assert!(matches!(refused, Err(LibraryError::Refused(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(LibraryError::Refused(_))),
+        "{refused:?}"
+    );
     // No more of an endless file is read than it takes to refuse it.
     let mut endless = std::io::repeat(b' ');
     let refused = library.import(&mut endless);
-    assert!(matches!(refused, Err(LibraryError::Refused(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(LibraryError::Refused(_))),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -98,9 +104,10 @@ fn an_unreadable_library_is_said_left_as_it_is_and_the_engine_runs() {
     std::fs::write(data.join(FILE), b"not a database, not at all").expect("write");
     let engine = engine::start(&data).expect("starts");
     until("a notice", || {
-        engine.notices(0).iter().any(|notice| {
-            matches!(&notice.event, Event::Problem(text) if text.contains("library"))
-        })
+        engine
+            .notices(0)
+            .iter()
+            .any(|notice| matches!(&notice.event, Event::Problem(text) if text.contains("library")))
     });
     assert!(!engine.has_failed());
     assert!(matches!(
