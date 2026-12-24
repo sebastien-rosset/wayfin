@@ -151,3 +151,88 @@ fn a_name_cannot_write_to_the_terminal() {
         "{waypoints:?}"
     );
 }
+
+#[test]
+fn an_import_says_only_what_there_is_to_say() {
+    let data = directory("report");
+    let file = data.join("in.gpx");
+    let with_more = FILE.replace("<name>Buoy</name>", "<name>Buoy</name><sym>Flag</sym>");
+    std::fs::write(&file, with_more).expect("write");
+    let file = file.to_str().expect("UTF-8");
+    let first = done(&data, &["import", file]);
+    assert!(first.contains("not kept: 1 other element"), "{first}");
+    assert!(!first.contains("there already"), "{first}");
+    let second = done(&data, &["import", file]);
+    assert!(second.contains("added: 0 waypoints, 0 routes"), "{second}");
+    assert!(second.contains("there already: 2"), "{second}");
+
+    let (_, plain) = imported("report-plain");
+    assert!(!plain.contains("other element"), "{plain}");
+    let bare = data.join("bare.gpx");
+    std::fs::write(&bare, "<gpx><wpt lat=\"1\" lon=\"2\"/></gpx>").expect("write");
+    let bare = done(&data, &["import", bare.to_str().expect("UTF-8")]);
+    assert_eq!(bare, "added: 1 waypoint, 0 routes\n");
+}
+
+#[test]
+fn a_file_over_the_limit_is_refused_for_its_size() {
+    let data = directory("large");
+    let file = data.join("large.gpx");
+    let large = std::fs::File::create(&file).expect("create");
+    large.set_len(100_000_001).expect("length");
+    let errors = failed(&data, &["import", file.to_str().expect("UTF-8")]);
+    assert!(errors.contains("larger than 100 MB"), "{errors}");
+}
+
+/// A data directory whose export is larger than a pipe holds.
+fn much(name: &str) -> PathBuf {
+    let data = directory(name);
+    let points: String = (0..2000)
+        .map(|n| format!("<wpt lat=\"1\" lon=\"2\"><name>{n}</name></wpt>"))
+        .collect();
+    let file = data.join("in.gpx");
+    std::fs::write(&file, format!("<gpx>{points}</gpx>")).expect("write");
+    done(&data, &["import", file.to_str().expect("UTF-8")]);
+    data
+}
+
+fn export_to(data: &Path, out: Stdio) -> std::process::Child {
+    Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(data)
+        .arg("export")
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary runs")
+}
+
+#[test]
+fn an_output_that_nobody_reads_is_no_failure() {
+    let data = much("closed");
+    let mut child = export_to(&data, Stdio::piped());
+    drop(child.stdout.take());
+    let output = child.wait_with_output().expect("ends");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_output_that_cannot_be_written_is_a_failure() {
+    let data = much("full");
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .expect("opens");
+    let output = export_to(&data, full.into())
+        .wait_with_output()
+        .expect("ends");
+    assert!(!output.status.success());
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("could not be written"), "{errors}");
+}

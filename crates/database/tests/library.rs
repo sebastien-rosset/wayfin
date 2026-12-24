@@ -84,6 +84,11 @@ fn a_replace_of_another_revision_changes_nothing() {
         library.replace_waypoint(&mark.id, 7, &waypoint("N", 1.0, 2.0), Points::Keep),
         Err(LibraryError::Changed { revision: 1 })
     );
+    let moved = library
+        .replace_waypoint(&mark.id, 1, &waypoint("M", 3.0, 4.0), Points::Keep)
+        .expect("replace");
+    assert_eq!(library.waypoint(&mark.id).expect("get"), moved);
+    assert_eq!(moved.revision, 2);
 }
 
 #[test]
