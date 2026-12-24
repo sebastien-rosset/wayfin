@@ -105,7 +105,7 @@ fn a_document_of_each_kind_reads_to_its_settings() {
 fn the_ngt1_format_reads_on_every_live_kind() {
     for body in [
         "kind = \"tcp\"\nhost = \"a\"\nport = 1",
-        "kind = \"udp\"\nport = 1",
+        "kind = \"udp\"\nhost = \"0.0.0.0\"\nport = 1",
         "kind = \"serial\"\npath = \"/dev/x\"\nspeed = 115200",
         "kind = \"listen\"\nport = 1\nallow = [\"10.0.0.1\"]",
     ] {

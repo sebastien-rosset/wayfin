@@ -349,7 +349,12 @@ fn a_received_ngt1_frame_is_its_message() {
         .line(Duration::ZERO, &ngt1(0x93, &NGT1_BODY))
         .expect("a message");
     assert_eq!(
-        (message.pgn, message.priority, message.source, message.destination),
+        (
+            message.pgn,
+            message.priority,
+            message.source,
+            message.destination
+        ),
         (129_025, 2, 127, None)
     );
     assert_eq!(message.data, NGT1_BODY[11..]);
@@ -368,7 +373,10 @@ fn ngt1_frames_that_are_no_received_message_are_counted() {
         assert_eq!(reader.line(Duration::ZERO, &frame), None);
     }
     let counters = reader.counters();
-    assert_eq!((counters.status, counters.transmitted, counters.invalid), (1, 1, 0));
+    assert_eq!(
+        (counters.status, counters.transmitted, counters.invalid),
+        (1, 1, 0)
+    );
 }
 
 #[test]
