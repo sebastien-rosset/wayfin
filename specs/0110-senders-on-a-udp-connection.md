@@ -1,4 +1,4 @@
-# SPEC-0108: Two senders on one UDP connection stay two sources
+# SPEC-0110: Two senders on one UDP connection stay two sources
 
 - **Charter job:** Navigate, Monitor
 - **Owner:** product owner
