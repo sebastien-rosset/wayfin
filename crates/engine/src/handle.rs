@@ -3,11 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use engine_api::{Connection, DownReason, Engine, Event, KEPT_NOTICES, LinkState, Notice, View};
+use engine_api::{
+    AlertId, Connection, DownReason, Engine, Event, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState,
+    NotAcknowledged, NotSilenced, Notice, Safety, Transition, View,
+};
+use navcore::alerts::AlertsCell;
 use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
@@ -49,11 +54,14 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     documents.look(&mut inputs, &mut said);
 
     let cell = inputs.pipeline().cell();
+    let alerts = inputs.pipeline().alerts();
+    let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
     let shared = Arc::new(Mutex::new(Shared {
         said,
         connections: Vec::new(),
         finished: false,
+        transitions: VecDeque::new(),
     }));
     // Before the engine's thread: a start that fails leaves nothing running.
     let problems = Arc::clone(&shared);
@@ -68,6 +76,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         states: BTreeMap::new(),
         long_said: BTreeSet::new(),
         shared: Arc::clone(&shared),
+        asked,
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -78,6 +87,8 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     Ok(Handle {
         copies: Some(copies),
         cell,
+        alerts,
+        asks,
         origin,
         shared,
         stop,
@@ -89,6 +100,8 @@ pub fn start(data: &Path) -> Result<Handle, String> {
 #[derive(Debug)]
 pub struct Handle {
     cell: SnapshotCell,
+    alerts: AlertsCell,
+    asks: Sender<Ask>,
     origin: Instant,
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
@@ -96,11 +109,82 @@ pub struct Handle {
     copies: Option<Copies>,
 }
 
+impl Handle {
+    /// The operations of the *safety* group for a client that is named `client` (SPEC-0104). Whoever
+    /// holds the handle decides who is given them.
+    #[must_use]
+    pub fn safety(&self, client: &str) -> ClientSafety {
+        ClientSafety {
+            client: client.to_owned(),
+            asks: self.asks.clone(),
+        }
+    }
+}
+
+/// The [`Safety`] of one client of a running engine.
+#[derive(Debug, Clone)]
+pub struct ClientSafety {
+    client: String,
+    asks: Sender<Ask>,
+}
+
+impl Safety for ClientSafety {
+    fn acknowledge(&self, id: AlertId) -> Result<(), NotAcknowledged> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        let ask = Ask::Acknowledge(id, self.client.clone(), reply);
+        // An engine that stopped drops what it was asked, and with it the way to answer.
+        self.asks
+            .send(ask)
+            .map_err(|_| NotAcknowledged::EngineStopped)?;
+        answer.recv().map_err(|_| NotAcknowledged::EngineStopped)?
+    }
+
+    fn silence(&self, id: AlertId) -> Result<(), NotSilenced> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        let ask = Ask::Silence(id, self.client.clone(), reply);
+        self.asks
+            .send(ask)
+            .map_err(|_| NotSilenced::EngineStopped)?;
+        answer.recv().map_err(|_| NotSilenced::EngineStopped)?
+    }
+}
+
+/// What a client asks of the engine's thread, with where the answer goes.
+#[derive(Debug)]
+enum Ask {
+    Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
+    Silence(AlertId, String, SyncSender<Result<(), NotSilenced>>),
+}
+
+/// An answer that is ready, to be given once what it did can be read.
+enum Answer {
+    Acknowledged(
+        SyncSender<Result<(), NotAcknowledged>>,
+        Result<(), NotAcknowledged>,
+    ),
+    Silenced(SyncSender<Result<(), NotSilenced>>, Result<(), NotSilenced>),
+}
+
+impl Answer {
+    fn give(self) {
+        // A client that went away needs no answer.
+        match self {
+            Self::Acknowledged(to, result) => {
+                let _ = to.send(result);
+            }
+            Self::Silenced(to, result) => {
+                let _ = to.send(result);
+            }
+        }
+    }
+}
+
 impl Engine for Handle {
     fn read(&self) -> View {
         // Loaded before the clock is read, so that no value is from after the time of the read.
         let data = self.cell.load();
-        View::new(data, crate::inputs::monotonic(self.origin.elapsed()))
+        let alerts = self.alerts.load();
+        View::new(data, crate::inputs::monotonic(self.origin.elapsed())).with_alerts(alerts)
     }
 
     fn connections(&self) -> Vec<Connection> {
@@ -117,6 +201,15 @@ impl Engine for Handle {
             .kept
             .iter()
             .filter(|notice| notice.number > after)
+            .cloned()
+            .collect()
+    }
+
+    fn alert_transitions(&self, after: u64) -> Vec<Transition> {
+        lock(&self.shared)
+            .transitions
+            .iter()
+            .filter(|transition| transition.sequence > after)
             .cloned()
             .collect()
     }
@@ -149,6 +242,19 @@ struct Shared {
     said: Said,
     connections: Vec<Connection>,
     finished: bool,
+    /// The last [`KEPT_TRANSITIONS`] of the alerts.
+    transitions: VecDeque<Transition>,
+}
+
+impl Shared {
+    fn keep(&mut self, new: impl IntoIterator<Item = Transition>) {
+        for transition in new {
+            if self.transitions.len() >= KEPT_TRANSITIONS {
+                self.transitions.pop_front();
+            }
+            self.transitions.push_back(transition);
+        }
+    }
 }
 
 /// The notices that are kept.
@@ -185,12 +291,14 @@ struct Running {
     states: BTreeMap<(ConnectionId, String), Option<State>>,
     long_said: BTreeSet<(ConnectionId, String)>,
     shared: Arc<Mutex<Shared>>,
+    asked: Receiver<Ask>,
 }
 
 impl Running {
     fn run(&mut self, stop: &AtomicBool) {
         let mut looked = Instant::now();
         while !stop.load(Ordering::Acquire) {
+            let answers = self.take_asked();
             self.inputs.run_once();
             let mut said = Said::default();
             self.report_states(&mut said);
@@ -200,17 +308,36 @@ impl Running {
                 looked = Instant::now();
             }
             self.publish(said);
+            answers.into_iter().for_each(Answer::give);
         }
+    }
+
+    /// Does what clients have asked since the last time, before the tick that carries it on.
+    fn take_asked(&mut self) -> Vec<Answer> {
+        let mut answers = Vec::new();
+        for ask in self.asked.try_iter() {
+            answers.push(match ask {
+                Ask::Acknowledge(id, client, to) => {
+                    Answer::Acknowledged(to, self.inputs.acknowledge(id, &client))
+                }
+                Ask::Silence(id, client, to) => {
+                    Answer::Silenced(to, self.inputs.silence(id, &client))
+                }
+            });
+        }
+        answers
     }
 
     /// Gives the handle the connections as they are and what was said since the last time, together,
     /// so that a client that sees the engine finished has all of it.
     fn publish(&mut self, said: Said) {
         let connections = self.connections();
+        let transitions = self.inputs.take_transitions();
         let mut shared = lock(&self.shared);
         for notice in said.kept {
             shared.said.push(notice.event);
         }
+        shared.keep(transitions);
         shared.connections = connections;
         shared.finished = self.inputs.is_finished();
     }

@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::View;
+use crate::{Transition, View};
 
 /// A running engine. Dropping the handle that implements it stops an engine in process.
 pub trait Engine {
@@ -16,6 +16,11 @@ pub trait Engine {
     /// What the engine had to say after the notice with this number, the oldest first; all that is
     /// kept, from 0. The engine keeps the last [`KEPT_NOTICES`].
     fn notices(&self, after: u64) -> Vec<Notice>;
+
+    /// What happened to the alerts after the transition with this number, the oldest first; all
+    /// that is kept, from 0. The engine keeps the last [`crate::KEPT_TRANSITIONS`]: a client whose
+    /// first is not `after + 1` has missed some, and reads the alerts.
+    fn alert_transitions(&self, after: u64) -> Vec<Transition>;
 
     /// Whether every input has ended: each connection is a log, read to its end and taken.
     fn is_finished(&self) -> bool;

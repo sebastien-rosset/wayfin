@@ -430,9 +430,9 @@ fn an_ended_caution_is_left_as_it_was() {
 fn raise(number: u32, priority: Priority) -> Raise {
     Raise {
         identity: Identity {
-            kind: "test.condition",
+            kind: "test.condition".into(),
             subject: Subject::Target(number),
-            origin: Origin::Engine("test"),
+            origin: Origin::Engine("test".into()),
         },
         priority,
         details: Details::default(),

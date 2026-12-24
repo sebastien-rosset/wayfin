@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use config::document::DocumentType;
 use config::{Kind as Holds, Literal};
+use engine_api::{Change, Priority};
 use navcore::actions::{Action, Rule, SubjectKind, default_on, default_rules};
-use navcore::alerts::{Change, Priority};
 
 pub use crate::inputs::documents::Reading;
 use crate::inputs::documents::{MAX_DOCUMENTS, Settled, field, label, or, required, text};

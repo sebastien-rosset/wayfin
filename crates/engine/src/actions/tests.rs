@@ -1,7 +1,7 @@
 //! Tests for SPEC-0101: the tones and the queue of runs.
 
 use engine_api::Monotonic;
-use navcore::alerts::{Details, Identity, Origin};
+use engine_api::{Details, Identity, Origin};
 
 use super::*;
 
@@ -37,9 +37,9 @@ fn due(rule: &str, alert: u64, repeat: bool, change: Change) -> Due {
         alert: Alert {
             id: AlertId(alert),
             identity: Identity {
-                kind: "test.condition",
+                kind: "test.condition".into(),
                 subject: Subject::OwnVessel,
-                origin: Origin::Engine("test"),
+                origin: Origin::Engine("test".into()),
             },
             priority: Priority::Alarm,
             condition: Condition::Active,
