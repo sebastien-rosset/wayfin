@@ -346,3 +346,27 @@ fn it_tries_again_as_soon_as_the_wait_is_over() {
     writer.flush();
     assert_eq!(files(&data, "a")[0].1, "three\n");
 }
+
+// Criterion 13: a computer with no clock battery starts in 1970 after a restart (#352).
+#[test]
+fn files_written_after_the_clock_went_back_are_not_the_first_to_go() {
+    let data = directory("clock");
+    let line = vec![b'x'; 1_000_000];
+    let write = |wall: Duration, count: u64| {
+        let mut writer = Writer::new(&data);
+        writer.configure(&[recording("a", Detail::Nmea0183)]);
+        for n in 0..count {
+            // One file each: a new segment.
+            writer.write("a", wall + secs(n * 60), secs(n * 60), &line, None);
+        }
+        writer.flush();
+    };
+    write(WALL, 5);
+    // Restart, and the clock says 1970. Seven more files, into a limit of ten of them.
+    write(secs(5), 7);
+    let names: Vec<String> = files(&data, "a").into_iter().map(|(name, _)| name).collect();
+    // The oldest ones, from before the restart, went first.
+    assert!(!names.contains(&"20231114T221320Z.nmea".to_owned()), "{names:?}");
+    assert!(!names.iter().any(|name| name.starts_with("1970")), "{names:?}");
+    assert_eq!(names.len(), 9, "{names:?}");
+}
