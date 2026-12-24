@@ -24,14 +24,22 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use engine_api::{Key, SourceId, Value};
+use engine_api::{Kind, Motion, Static};
 use geodesy::Position;
 use navcore::received_course::{Says, Statement};
-use navcore::store::{
-    Clock, Config, Key, PathConfig, Report, SourceId, SourcePattern, Store, SystemClock, Value,
-};
-use navcore::targets::{
-    Kind, KindReport, Motion, MotionReport, Replaces, Static, StaticReport, TargetReport,
-};
+use navcore::store::Clock;
+use navcore::store::Config;
+use navcore::store::PathConfig;
+use navcore::store::Report;
+use navcore::store::SourcePattern;
+use navcore::store::Store;
+use navcore::store::SystemClock;
+use navcore::targets::KindReport;
+use navcore::targets::MotionReport;
+use navcore::targets::Replaces;
+use navcore::targets::StaticReport;
+use navcore::targets::TargetReport;
 
 /// A position report of an AIS target.
 fn motion(sent: u64) -> TargetReport {
@@ -185,7 +193,7 @@ fn main() {
                     let mut samples = Vec::new();
                     while !done.load(Ordering::Acquire) {
                         let start = Instant::now();
-                        let held = cell.load();
+                        let held: std::sync::Arc<dyn engine_api::Snapshot> = cell.load();
                         samples.push(start.elapsed().as_nanos() as f64 / 1000.0);
                         let now = clock.now();
                         for key in keys.iter().skip(reader).step_by(KEYS / 20) {

@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use engine_api::Monotonic;
 use ingest::mapping::Origin;
 use ingest::mapping::n2k::Mapper;
 use ingest::n2k::candump::{CandumpLine, parse_candump};
@@ -25,7 +26,6 @@ use ingest::n2k::pgn::{decode, is_fast};
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
 use ingest::n2k::typed::{Typed, typed};
 use ingest::n2k::{CanId, Frame, Message};
-use navcore::store::Monotonic;
 
 fn hex(text: &str) -> Option<u8> {
     u8::from_str_radix(text, 16).ok()

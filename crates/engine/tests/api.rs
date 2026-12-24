@@ -88,7 +88,8 @@ fn log(data: &Path, id: &str, text: &str) {
 }
 
 fn tcp(address: &str) -> String {
-    format!("kind = \"tcp\"\naddress = \"{address}\"")
+    let (host, port) = address.rsplit_once(':').expect("host:port");
+    format!("kind = \"tcp\"\nhost = \"{host}\"\nport = {port}")
 }
 
 fn listener() -> (TcpListener, String) {
@@ -207,12 +208,16 @@ fn a_held_snapshot_does_not_change_and_an_unpublished_one_is_not_copied() {
     assert!(!Arc::ptr_eq(old.data(), new.data()));
     assert_eq!(latitude(&old), held);
 
-    wait("two reads with no publish between", Duration::from_secs(5), || {
-        let (a, b) = (engine.read(), engine.read());
-        (a.data().sequence() == b.data().sequence()).then(|| {
-            assert!(Arc::ptr_eq(a.data(), b.data()), "it was copied");
-        })
-    });
+    wait(
+        "two reads with no publish between",
+        Duration::from_secs(5),
+        || {
+            let (a, b) = (engine.read(), engine.read());
+            (a.data().sequence() == b.data().sequence()).then(|| {
+                assert!(Arc::ptr_eq(a.data(), b.data()), "it was copied");
+            })
+        },
+    );
 }
 
 // Criterion 5.
@@ -264,7 +269,10 @@ fn what_cannot_be_read_is_said_through_the_api() {
     // Each is read once: none after the last.
     let last = notices.last().expect("a notice").number;
     assert!(engine.notices(last).iter().all(|n| n.number > last));
-    assert_eq!(engine.notices(0).first().map(|n| n.number), Some(notices[0].number));
+    assert_eq!(
+        engine.notices(0).first().map(|n| n.number),
+        Some(notices[0].number)
+    );
 }
 
 #[test]
@@ -284,12 +292,16 @@ fn reads_follow_a_document_that_is_added_changed_and_removed() {
 
     connect(&data, "gps", &tcp(&first_address));
     let mut peer = accept(&first);
-    peer.write_all(sentence('$', RMC).as_bytes()).expect("write");
-    wait("its position", Duration::from_secs(5), || latitude(&engine.read()));
+    peer.write_all(sentence('$', RMC).as_bytes())
+        .expect("write");
+    wait("its position", Duration::from_secs(5), || {
+        latitude(&engine.read())
+    });
 
     connect(&data, "gps", &tcp(&second_address));
     let mut peer = accept(&second);
-    peer.write_all(sentence('$', RMC_LATER).as_bytes()).expect("write");
+    peer.write_all(sentence('$', RMC_LATER).as_bytes())
+        .expect("write");
     wait("the other's position", Duration::from_secs(5), || {
         latitude(&engine.read()).filter(|latitude| *latitude > 48.125)
     });

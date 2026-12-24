@@ -1,8 +1,9 @@
 //! Tests for SPEC-0072. Payloads are built from the vendored layouts (`pgn::definitions`).
 
-use navcore::targets::{
-    BeaconState, Fix, Kind, KindReport, Replaces, Size, TargetReport, TurnRate,
-};
+use engine_api::{BeaconState, Fix, Kind, Size, TurnRate};
+use navcore::targets::KindReport;
+use navcore::targets::Replaces;
+use navcore::targets::TargetReport;
 use proptest::prelude::*;
 
 use super::*;

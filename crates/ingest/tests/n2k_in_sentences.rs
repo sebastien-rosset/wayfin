@@ -3,9 +3,10 @@
 
 use std::time::Duration;
 
+use engine_api::Value;
 use ingest::mapping::Origin;
 use ingest::receive::{Received, Sentences};
-use navcore::store::{Report, Value};
+use navcore::store::Report;
 
 const RECORDING: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

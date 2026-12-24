@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
+use engine_api::{Freshness, Key, Monotonic, Quality, SourceHealth, SourceId, Value};
 use ingest::mapping::{Origin, source_prefixes};
-use navcore::store::{Freshness, Key, Monotonic, Quality, Snapshot, SourceHealth, SourceId, Value};
+use navcore::store::Snapshot;
 
-use crate::report::date_and_time;
+use engine_api::utc_text;
 
 /// The path that is read from the received course, not from a path of the store.
 const CROSS_TRACK: &str = "navigation.courseRhumbline.crossTrackError";
@@ -97,7 +98,7 @@ fn value(
 fn written(value: Value) -> Option<Vec<String>> {
     Some(match value {
         Value::Number(number) => vec![format!("{number:.4}")],
-        Value::Code(code) => vec![code.to_owned()],
+        Value::Code(code) => vec![code.into_owned()],
         Value::Time(time) => vec![time_text(time)],
         Value::Position(position) => vec![
             format!("{:.6}", position.latitude_degrees()),
@@ -108,7 +109,7 @@ fn written(value: Value) -> Option<Vec<String>> {
 
 /// UTC, without the milliseconds when there are none.
 fn time_text(milliseconds: i64) -> String {
-    date_and_time(milliseconds).replace(".000Z", "Z")
+    utc_text(milliseconds).replace(".000Z", "Z")
 }
 
 #[cfg(test)]

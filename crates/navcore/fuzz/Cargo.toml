@@ -10,6 +10,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+engine-api = { path = "../../engine-api" }
 libfuzzer-sys = "0.4"
 navcore = { path = ".." }
 

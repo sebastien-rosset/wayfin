@@ -8,7 +8,8 @@ use crate::mapping::source_prefixes;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
-use navcore::store::{Key, Store};
+use engine_api::Key;
+use navcore::store::Store;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
 const GLL: &str = "GPGLL,4807.038,N,01131.000,E,123519,A,A";

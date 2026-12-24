@@ -6,7 +6,10 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use super::*;
-use crate::store::{Config, Freshness, Key, PathConfig, Quality, Reading, Report, SourceId, Value};
+use crate::store::Config;
+use crate::store::PathConfig;
+use crate::store::Report;
+use engine_api::{Freshness, Key, Quality, Reading, SourceId, Value};
 
 const ANGLE: &str = "environment.wind.angleApparent";
 const SPEED: &str = "environment.wind.speedApparent";
@@ -300,7 +303,7 @@ fn a_void_or_suspect_input_takes_the_computed_value_away_at_once() {
         let mut boat = Boat::new();
         boat.sails(1000);
         boat.run(1000);
-        boat.from(1500, STW, "sensor", report);
+        boat.from(1500, STW, "sensor", report.clone());
         boat.run(1500);
         assert!(boat.get(WATER_SPEED, 1550).is_none(), "{report:?}");
         assert!(boat.get(WATER_ANGLE, 1550).is_none(), "{report:?}");

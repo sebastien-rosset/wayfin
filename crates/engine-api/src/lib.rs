@@ -1,8 +1,22 @@
 //! Public engine API.
 //!
 //! Every head (native, web, helm-display app), every plugin and every remote client talks to the
-//! engine through the types in this crate. It must not depend on any other crate in this workspace.
-//! Nothing here is kept backward compatible before pre-release (ADR-0030).
+//! engine through the types in this crate. It depends on no other crate of this workspace but
+//! `geodesy` and `config`. Nothing here is kept backward compatible before pre-release (ADR-0030).
+
+mod course;
+mod engine;
+mod snapshot;
+mod target;
+mod time;
+mod value;
+
+pub use course::*;
+pub use engine::*;
+pub use snapshot::*;
+pub use target::*;
+pub use time::*;
+pub use value::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.
 pub const API_VERSION: &str = "0.0.0";

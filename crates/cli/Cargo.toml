@@ -1,0 +1,27 @@
+[package]
+name = "cli"
+description = "The headless engine as a command-line tool: a client of the engine API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Named for what it runs, as before the tool had a crate of its own.
+[[bin]]
+name = "engine"
+path = "src/main.rs"
+
+[dependencies]
+engine-api.workspace = true
+engine.workspace = true
+
+# Only to make the data that the tests print.
+[dev-dependencies]
+geodesy.workspace = true
+ingest.workspace = true
+navcore.workspace = true

@@ -2,15 +2,26 @@
 
 use std::time::Duration;
 
+use engine_api::{CrossTrackError, Method, Range, SteerTo};
+use engine_api::{Extent, Motion};
+use engine_api::{Key, Monotonic, Quality, SourceId, Value};
 use geodesy::{Angle, Position};
 use ingest::mapping::ROWS;
-use navcore::received_course::{CrossTrackError, Method, Range, Says, Statement, SteerTo};
-use navcore::store::{
-    Config, Key, Monotonic, PathConfig, Quality, Report, SourceId, SourcePattern, Store, Value,
-};
-use navcore::targets::{
-    Extent, ExtentReport, KindReport, Motion, MotionReport, Replaces, SafetyText, TargetReport,
-};
+use navcore::received_course::Says;
+use navcore::received_course::Statement;
+use navcore::store::Config;
+use navcore::store::PathConfig;
+use navcore::store::Report;
+use navcore::store::SourcePattern;
+use navcore::store::Store;
+use navcore::targets::ExtentReport;
+use navcore::targets::KindReport;
+use navcore::targets::MotionReport;
+use navcore::targets::Replaces;
+use navcore::targets::SafetyText;
+use navcore::targets::TargetReport;
+
+use engine_api::View;
 
 use super::*;
 
@@ -30,7 +41,7 @@ fn number(store: &mut Store, path: &str, source: &str, at: u64) {
 
 fn text(store: &Store, now: u64) -> String {
     let mut out = Vec::new();
-    write_values(&mut out, &store.cell().load(), ms(now)).expect("a vector takes it");
+    write_values(&mut out, &View::new(store.cell().load(), ms(now))).expect("a vector takes it");
     String::from_utf8(out).expect("text")
 }
 
@@ -123,7 +134,7 @@ fn a_code_is_printed_as_it_is_with_no_unit() {
         ("navigation.gnss.integrity", "no Integrity checking"),
     ] {
         let mut store = Store::new(Config::new());
-        let value = Report::good(Value::Code(word));
+        let value = Report::good(Value::Code(word.into()));
         let key = Key::own(path).expect("path");
         store.apply(ms(0), &key, &SourceId::new("a"), value);
         store.tick(ms(100));
@@ -184,12 +195,21 @@ fn a_selected_value_read_after_its_timeout_is_stale() {
     assert!(text(&store, 6000).ends_with("age 6.0 s stale\n"));
 }
 
+// SPEC-0086, criterion 11.
+#[test]
+fn a_path_that_only_nmea2000_fills_is_printed() {
+    let mut store = Store::new(Config::new());
+    number(&mut store, "steering.trimTab.port", "a", 0);
+    store.tick(ms(0));
+    assert!(text(&store, 0).starts_with("steering.trimTab.port 1.5000 "));
+}
+
 // --- SPEC-0066, criterion 14 -----------------------------------------------------------------------
 
 fn targets(store: &mut Store, now: u64) -> String {
     store.tick(ms(now));
     let mut out = Vec::new();
-    write_targets(&mut out, &store.cell().load(), ms(now)).expect("a vector takes it");
+    write_targets(&mut out, &View::new(store.cell().load(), ms(now))).expect("a vector takes it");
     String::from_utf8(out).expect("text")
 }
 
@@ -374,7 +394,8 @@ fn a_received_course_is_printed_with_what_it_has() {
         store.tick(ms(0));
         let print = |now| {
             let mut out = Vec::new();
-            write_received_course(&mut out, &store.cell().load(), ms(now)).expect("written");
+            write_received_course(&mut out, &View::new(store.cell().load(), ms(now)))
+                .expect("written");
             String::from_utf8(out).expect("text")
         };
         assert_eq!(print(5000), expected);

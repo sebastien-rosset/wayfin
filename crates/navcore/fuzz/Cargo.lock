@@ -36,6 +36,9 @@ dependencies = [
 [[package]]
 name = "engine-api"
 version = "0.0.0"
+dependencies = [
+ "geodesy",
+]
 
 [[package]]
 name = "equivalent"
@@ -137,6 +140,7 @@ dependencies = [
 name = "navcore-fuzz"
 version = "0.0.0"
 dependencies = [
+ "engine-api",
  "libfuzzer-sys",
  "navcore",
 ]
