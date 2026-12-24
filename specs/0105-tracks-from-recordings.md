@@ -51,6 +51,12 @@ is UTC, as `2026-12-24` or `2026-12-24T17:00:00Z`; a date alone means the start 
 8. **Given** a season of files, **then** memory does not grow with the number of points.
 9. **Given** any bytes as a recorded file, **then** nothing panics (fuzz target).
 10. **Given** the command, **then** it changes no file in the data directory.
+11. **Given** a wrong document of the recording and no `--gap`, **then** nothing is written and the command
+    says what is wrong and that `--gap` gets past it.
+12. **Given** a full recording with no summary files, **then** the command says that it is not a summary.
+    **Given** summary files whose document is gone or is now full, **then** the gap is 20 s.
+13. **Given** a file without the position columns among others, **then** its rows are rows without a
+    position. A file that has no complete header yet says nothing.
 
 ## Design
 

@@ -98,22 +98,102 @@ fn a_damaged_line_is_said_after_the_track_is_written() {
 #[test]
 fn no_file_of_the_data_directory_is_changed() {
     let data = directory("untouched");
+    let folder = data.join("recorded/default");
+    // What a compression that was cut short leaves.
+    for name in ["20261223T235950Z.csv.gz", "20261226T000000Z.csv.gz.part"] {
+        std::fs::write(folder.join(name), b"not gzip").expect("write");
+    }
     let list = || {
-        let mut found: Vec<PathBuf> = Vec::new();
+        let mut found: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         let mut folders = vec![data.clone()];
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).expect("list") {
                 let path = entry.expect("entry").path();
                 if path.is_dir() {
                     folders.push(path.clone());
+                    found.push((path, Vec::new()));
+                } else {
+                    let bytes = std::fs::read(&path).expect("read");
+                    found.push((path, bytes));
                 }
-                found.push(path);
             }
         }
         found.sort();
         found
     };
     let before = list();
-    points(&run(&data, &[]));
+    run(&data, &[]);
     assert_eq!(list(), before);
+}
+
+#[test]
+fn an_output_that_nobody_reads_is_no_failure() {
+    let data = directory("closed");
+    let rows: String = (0..3000)
+        .map(|n| {
+            format!(
+                "2026-12-26T{:02}:{:02}:00Z,48.000000,-4.000000\n",
+                n / 60,
+                n % 60
+            )
+        })
+        .collect();
+    std::fs::write(
+        data.join("recorded/default/20261226T000000Z.csv"),
+        format!("{HEADER}{rows}"),
+    )
+    .expect("write");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(&data)
+        .arg("track")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary runs");
+    drop(child.stdout.take());
+    let output = child.wait_with_output().expect("ends");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_output_that_cannot_be_written_is_a_failure() {
+    let data = directory("full");
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .expect("opens");
+    let output = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(&data)
+        .arg("track")
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(full))
+        .stderr(Stdio::piped())
+        .output()
+        .expect("the binary runs");
+    assert!(!output.status.success());
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("could not be written"), "{errors}");
+}
+
+#[test]
+fn a_wrong_document_cannot_write_to_the_terminal_and_the_gap_gets_past_it() {
+    let data = directory("control");
+    std::fs::create_dir_all(data.join("recordings")).expect("directory");
+    std::fs::write(
+        data.join("recordings/default.toml"),
+        "schema = 1\n\"\\u001b[31mred\" = 1\n",
+    )
+    .expect("write");
+    let errors = failed(&data, &[]);
+    assert!(errors.contains("--gap"), "{errors}");
+    assert!(!errors.contains('\u{1b}'), "{errors:?}");
+    assert_eq!(points(&run(&data, &["--gap", "20"])), 4);
 }
