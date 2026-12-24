@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use crate::actions::Service;
 use crate::inputs::Pipeline;
 use engine_api::Monotonic;
+use engine_api::{Alert, Condition, Details, Identity, Origin, Priority, Subject};
 use navcore::actions::{ACTION_FAILED, Action, Rule, UNDELIVERED, default_on};
-use navcore::alerts::{Alert, Condition, Details, Identity, Origin, Priority, Raise, Subject};
+use navcore::alerts::Raise;
 
 /// A directory of this test's own, empty.
 fn directory(name: &str) -> PathBuf {
@@ -39,9 +40,9 @@ fn shell(id: &str, script: &str, extra: &str) -> Rule {
 
 fn raise(pipeline: &mut Pipeline, priority: Priority, at: u64) {
     let identity = Identity {
-        kind: "test.condition",
+        kind: "test.condition".into(),
         subject: Subject::Source("a b;$(false)".into()),
-        origin: Origin::Engine("test"),
+        origin: Origin::Engine("test".into()),
     };
     let raise = Raise {
         identity,
@@ -170,9 +171,9 @@ fn the_tones_are_written_for_the_player() {
 /// Raises an alert about a station of its own.
 fn raise_about(pipeline: &mut Pipeline, station: u32, priority: Priority) {
     let identity = Identity {
-        kind: "test.condition",
+        kind: "test.condition".into(),
         subject: Subject::Target(station),
-        origin: Origin::Engine("test"),
+        origin: Origin::Engine("test".into()),
     };
     let raise = Raise {
         identity,

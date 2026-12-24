@@ -6,6 +6,7 @@
 //! Acknowledging and silencing are a person's, or a client's under the user's policy (ADR-0003).
 //! Time is passed in, so a replayed session gives the same alerts.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +15,10 @@ use crate::store::ChangeReason;
 use crate::store::SnapshotCell;
 use crate::store::SourceChanged;
 use crate::targets::named;
-use engine_api::{Context, Key, Monotonic, SourceId};
+use engine_api::{
+    Acknowledgement, Alert, AlertId, Change, Condition, Context, Details, Identity, Key, Monotonic,
+    NotAcknowledged, NotSilenced, Origin, Priority, Silence, SourceId, Subject, Transition, Values,
+};
 
 /// How many alerts there are at most.
 pub const MAX_ALERTS: usize = 256;
@@ -28,187 +32,17 @@ pub const SILENCE: Duration = Duration::from_secs(30);
 /// How long a warning of the engine stays unacknowledged before it is an alarm.
 pub const ESCALATE_AFTER: Duration = Duration::from_secs(300);
 
-/// The stable code of a condition.
-pub type Kind = &'static str;
-
 /// The kind of the caution for a source that another one took over from.
-pub const SOURCE_REPLACED: Kind = "source.replaced";
+pub const SOURCE_REPLACED: &str = "source.replaced";
 
 /// The kind of the caution for a source that nothing replaces.
-pub const SOURCE_LOST: Kind = "source.lost";
+pub const SOURCE_LOST: &str = "source.lost";
 
 /// The name of the producer of the alerts about actions (SPEC-0101).
 pub const ACTIONS: &str = "actions";
 
 /// The producer of the source cautions.
-pub const STORE: Origin = Origin::Engine("store");
-
-/// What an alert is about.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Subject {
-    /// This vessel.
-    OwnVessel,
-    /// A source of data, by name.
-    Source(Arc<str>),
-    /// Another station, by MMSI.
-    Target(u32),
-    /// A device or an engine instance.
-    Instance(Arc<str>),
-    /// An output of the engine.
-    Output(Arc<str>),
-}
-
-/// Who raised it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Origin {
-    /// A producer in the engine.
-    Engine(&'static str),
-    /// A device, with its own identifier for the alert.
-    Device {
-        /// The device.
-        source: Arc<str>,
-        /// Its identifier.
-        id: u32,
-    },
-}
-
-/// What makes two reports the same alert.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Identity {
-    /// The condition.
-    pub kind: Kind,
-    /// What it is about.
-    pub subject: Subject,
-    /// Who raised it.
-    pub origin: Origin,
-}
-
-/// How urgent an alert is, the most urgent first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Priority {
-    /// Danger to life or the vessel now.
-    Emergency,
-    /// Needs action at once.
-    Alarm,
-    /// Needs attention soon.
-    Warning,
-    /// To be aware of.
-    Caution,
-}
-
-/// Whether what the alert is about is still so.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Condition {
-    /// It is.
-    Active,
-    /// It is not any more.
-    Ended,
-    /// The producer cannot tell: its input is stale or lost.
-    Unknown,
-}
-
-/// Values of the own vessel, each with the source that took over, if any.
-pub type Values = BTreeMap<Key, Option<SourceId>>;
-
-/// What a client needs to word an alert.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Details {
-    /// Named values in SI units.
-    pub values: Vec<(&'static str, f64)>,
-    /// Where it is.
-    pub position: Option<geodesy::Position>,
-    /// The text that the sender sent.
-    pub text: Option<String>,
-    /// For a source caution: the values concerned, each with the source that took over, if any.
-    pub keys: Values,
-}
-
-/// Who acknowledged an alert, and when.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Acknowledgement {
-    /// The person or client.
-    pub actor: String,
-    /// When.
-    pub at: Monotonic,
-}
-
-/// Who quietened an alert, when, and until when.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Silence {
-    /// The person or client.
-    pub actor: String,
-    /// When.
-    pub at: Monotonic,
-    /// When it sounds again.
-    pub until: Monotonic,
-}
-
-/// The name of an alert for as long as it lives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct AlertId(pub u64);
-
-/// One alert.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Alert {
-    /// Its name.
-    pub id: AlertId,
-    /// Kind, subject and origin.
-    pub identity: Identity,
-    /// How urgent.
-    pub priority: Priority,
-    /// Whether it is still so.
-    pub condition: Condition,
-    /// What a client words it from.
-    pub details: Details,
-    /// When it was raised.
-    pub raised: Monotonic,
-    /// When anything about it last changed.
-    pub changed: Monotonic,
-    /// When its condition ended.
-    pub ended: Option<Monotonic>,
-    /// By whom and when, if it was.
-    pub acknowledged: Option<Acknowledgement>,
-    /// While it is quietened.
-    pub silence: Option<Silence>,
-    /// When its priority last went up while it was live.
-    pub escalated: Option<Monotonic>,
-}
-
-/// What happened to an alert.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
-    /// It is new.
-    Raised,
-    /// Its details, priority or condition changed.
-    Updated,
-    /// Someone quietened it.
-    Silenced,
-    /// It sounds again: the time was up, or something new happened.
-    SilenceEnded,
-    /// Its priority went up, and it is to be acknowledged again.
-    Escalated,
-    /// Someone acknowledged it.
-    Acknowledged,
-    /// Its producer cannot tell any more.
-    Unknown,
-    /// Its condition ended.
-    Ended,
-    /// Its condition came back before anyone acknowledged it.
-    Returned,
-    /// It is gone.
-    Removed,
-}
-
-/// One change, with the alert as it then was.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Transition {
-    /// Larger for every transition.
-    pub sequence: u64,
-    /// What happened.
-    pub change: Change,
-    /// The alert after it.
-    pub alert: Alert,
-}
+pub const STORE: Origin = Origin::Engine(Cow::Borrowed("store"));
 
 /// What a producer says is so.
 #[derive(Debug, Clone, PartialEq)]
@@ -219,26 +53,6 @@ pub struct Raise {
     pub priority: Priority,
     /// What a client words it from.
     pub details: Details,
-}
-
-/// Why an acknowledgement did nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotAcknowledged {
-    /// There is no such alert.
-    NoSuchAlert,
-    /// It was acknowledged before.
-    Already,
-}
-
-/// Why a silence did nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotSilenced {
-    /// There is no such alert.
-    NoSuchAlert,
-    /// It is acknowledged, so it makes no noise.
-    Acknowledged,
-    /// Its condition ended.
-    Ended,
 }
 
 /// What the manager keeps about an alert that readers do not need.
@@ -387,7 +201,7 @@ impl Alerts {
                 && alert.acknowledged.is_none()
                 // The alerts about actions keep their priority: as an alarm, one that says that alarms
                 // cannot be delivered would leave the rules that still deliver (SPEC-0101).
-                && matches!(alert.identity.origin, Origin::Engine(name) if name != ACTIONS)
+                && matches!(alert.identity.origin, Origin::Engine(ref name) if name != ACTIONS)
                 && self
                     .timing
                     .get(&alert.id)
@@ -522,7 +336,8 @@ impl Alerts {
                 SOURCE_LOST
             } else {
                 SOURCE_REPLACED
-            },
+            }
+            .into(),
             subject: Subject::Source(source.as_str().into()),
             origin: STORE,
         };

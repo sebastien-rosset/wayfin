@@ -1,14 +1,15 @@
 //! Which actions are due on alert changes (SPEC-0101). Pure: rules, transitions and a time go in,
 //! and what is to be run comes out; running it is the engine's.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use crate::alerts::{
-    self, Alert, AlertId, Change, Condition, Details, Identity, Origin, Priority, Raise, Subject,
-    Transition,
-};
+use crate::alerts::{self, Raise};
 use engine_api::Monotonic;
+use engine_api::{
+    Alert, AlertId, Change, Condition, Details, Identity, Origin, Priority, Subject, Transition,
+};
 
 /// The kind of the caution for a rule whose last run failed.
 pub const ACTION_FAILED: &str = "action.failed";
@@ -23,7 +24,7 @@ pub const DEFAULT_URGENT: &str = "default-urgent";
 pub const DEFAULT_WARNING: &str = "default-warning";
 
 /// The producer of the alerts about actions.
-const ACTIONS: Origin = Origin::Engine(alerts::ACTIONS);
+const ACTIONS: Origin = Origin::Engine(Cow::Borrowed(alerts::ACTIONS));
 
 /// What a rule does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +87,7 @@ pub struct Rule {
 
 impl Rule {
     fn matches(&self, alert: &Alert) -> bool {
-        let kind = alert.identity.kind;
+        let kind: &str = &alert.identity.kind;
         self.enabled
             && self
                 .priorities
@@ -142,7 +143,7 @@ pub fn default_rules() -> Vec<Rule> {
 pub fn failure(rule: &str) -> Raise {
     Raise {
         identity: Identity {
-            kind: ACTION_FAILED,
+            kind: ACTION_FAILED.into(),
             subject: Subject::Output(rule.into()),
             origin: ACTIONS,
         },
@@ -155,7 +156,7 @@ pub fn failure(rule: &str) -> Raise {
 pub fn undelivered_alert() -> Raise {
     Raise {
         identity: Identity {
-            kind: UNDELIVERED,
+            kind: UNDELIVERED.into(),
             subject: Subject::OwnVessel,
             origin: ACTIONS,
         },

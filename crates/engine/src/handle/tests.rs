@@ -1,5 +1,9 @@
 //! Tests for SPEC-0086: an engine that stopped by itself (criterion 12) and the notices.
 
+use engine_api::{
+    Alert, AlertId, Change, Condition, Details, Identity, Monotonic, NotAcknowledged, NotSilenced,
+    Origin, Priority, Safety, Subject, Transition,
+};
 use navcore::store::Store;
 
 use super::*;
@@ -14,6 +18,7 @@ fn stopped() -> Handle {
             ..Connection::default()
         }],
         finished: false,
+        transitions: VecDeque::new(),
     };
     let thread = std::thread::spawn(|| {});
     while !thread.is_finished() {
@@ -21,6 +26,9 @@ fn stopped() -> Handle {
     }
     Handle {
         cell: Store::new(navcore::store::Config::new()).cell(),
+        alerts: navcore::alerts::Alerts::default().cell(),
+        // Nobody takes what is asked.
+        asks: std::sync::mpsc::channel().0,
         origin: Instant::now(),
         shared: Arc::new(Mutex::new(shared)),
         stop: Arc::default(),
@@ -48,4 +56,50 @@ fn the_oldest_notice_makes_room_for_a_new_one() {
     said.push(problem());
     assert_eq!(said.kept.len(), KEPT_NOTICES);
     assert_eq!(said.kept.front().map(|n| n.number), Some(2));
+}
+
+// SPEC-0104, criterion 3.
+#[test]
+fn the_oldest_transition_makes_room_for_a_new_one() {
+    let transition = |sequence| Transition {
+        sequence,
+        change: Change::Raised,
+        alert: Alert {
+            id: AlertId(1),
+            identity: Identity {
+                kind: "source.lost".into(),
+                subject: Subject::OwnVessel,
+                origin: Origin::Engine("store".into()),
+            },
+            priority: Priority::Caution,
+            condition: Condition::Active,
+            details: Details::default(),
+            raised: Monotonic::ZERO,
+            changed: Monotonic::ZERO,
+            ended: None,
+            acknowledged: None,
+            silence: None,
+            escalated: None,
+        },
+    };
+    let engine = stopped();
+    let kept = u64::try_from(KEPT_TRANSITIONS).expect("small");
+    lock(&engine.shared).keep((1..=kept).map(transition));
+    assert_eq!(engine.alert_transitions(0)[0].sequence, 1);
+    lock(&engine.shared).keep([transition(kept + 1)]);
+    let all = engine.alert_transitions(0);
+    assert_eq!(all.len(), KEPT_TRANSITIONS);
+    assert_eq!(all[0].sequence, 2);
+    assert_eq!(engine.alert_transitions(kept).len(), 1);
+}
+
+// SPEC-0104, criterion 7.
+#[test]
+fn an_engine_that_stopped_takes_no_acknowledgement_and_does_not_wait() {
+    let safety = stopped().safety("cli");
+    assert_eq!(
+        safety.acknowledge(AlertId(1)),
+        Err(NotAcknowledged::EngineStopped)
+    );
+    assert_eq!(safety.silence(AlertId(1)), Err(NotSilenced::EngineStopped));
 }

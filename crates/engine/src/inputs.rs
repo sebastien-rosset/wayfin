@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
+use engine_api::{AlertId, Identity, NotAcknowledged, NotSilenced, Transition};
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_with};
@@ -16,9 +17,7 @@ use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
-use navcore::alerts::{
-    AlertId, Alerts, AlertsCell, Identity, NotAcknowledged, NotSilenced, Raise, Transition,
-};
+use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -410,10 +409,6 @@ impl Pipeline {
     }
 
     /// Acknowledges an alert for a person or a client; nothing here does it by itself.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a client gets this with the alerts (#366)")
-    )]
     pub fn acknowledge(
         &mut self,
         id: AlertId,
@@ -424,10 +419,6 @@ impl Pipeline {
     }
 
     /// Quietens an alert for a person or a client (SPEC-0100).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "a client gets this with the alerts (#366)")
-    )]
     pub fn silence(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotSilenced> {
         self.alerts.silence(id, actor, at)
     }
@@ -547,6 +538,8 @@ pub struct Inputs {
     finished: bool,
     recorder: Option<Recorder>,
     actions: Option<Service>,
+    /// What happened to the alerts that nobody has taken yet.
+    transitions: Vec<Transition>,
 }
 
 impl Inputs {
@@ -567,6 +560,7 @@ impl Inputs {
             finished: false,
             recorder: None,
             actions: None,
+            transitions: Vec::new(),
         };
         inputs.apply(connections);
         inputs
@@ -845,9 +839,11 @@ impl Inputs {
         self.retiring.retain(|_| !stopped.next().unwrap_or(false));
         let now = self.now();
         self.pipeline.tick(now);
-        if let Some(actions) = &mut self.actions {
-            actions.step(&mut self.pipeline, now);
-        }
+        // Only the last tick's: whoever wants them takes them after each.
+        self.transitions = match &mut self.actions {
+            Some(actions) => actions.step(&mut self.pipeline, now),
+            None => self.pipeline.drain_alert_transitions(),
+        };
         if let Some(recorder) = &mut self.recorder {
             let running = &self.running;
             let names = |id: &str| {
@@ -860,6 +856,31 @@ impl Inputs {
             recorder.sample(&self.pipeline.cell().load(), now, wall_clock(), &names);
         }
         self.finished = ended && idle;
+    }
+
+    /// What happened to the alerts in the last [`Inputs::run_once`], in order.
+    pub fn take_transitions(&mut self) -> Vec<Transition> {
+        std::mem::take(&mut self.transitions)
+    }
+
+    /// Acknowledges an alert now, for this client.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    pub fn acknowledge(&mut self, id: AlertId, client: &str) -> Result<(), NotAcknowledged> {
+        let now = self.now();
+        self.pipeline.acknowledge(id, client, now)
+    }
+
+    /// Quietens an alert now, for this client.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    pub fn silence(&mut self, id: AlertId, client: &str) -> Result<(), NotSilenced> {
+        let now = self.now();
+        self.pipeline.silence(id, client, now)
     }
 
     /// The instant that the clock of the store and the events starts at.
