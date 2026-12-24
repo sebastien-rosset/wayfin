@@ -1,4 +1,4 @@
-# SPEC-0107: Man overboard and distress beacons raise an emergency
+# SPEC-0114: Man overboard and distress beacons raise an emergency
 
 - **Charter job:** Navigate, Monitor
 - **Owner:** maintainer
