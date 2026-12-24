@@ -10,8 +10,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::store::{ChangeReason, Context, Key, Monotonic, SnapshotCell, SourceChanged, SourceId};
+use crate::store::ChangeReason;
+use crate::store::SnapshotCell;
+use crate::store::SourceChanged;
 use crate::targets::named;
+use engine_api::{Context, Key, Monotonic, SourceId};
 
 /// How many alerts there are at most.
 pub const MAX_ALERTS: usize = 256;

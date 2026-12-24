@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use engine_api::Monotonic;
 use ingest::nmea0183::checksum;
-use navcore::store::Monotonic;
 use transport::Event;
 
 use super::*;

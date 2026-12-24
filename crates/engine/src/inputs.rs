@@ -3,14 +3,12 @@
 
 pub mod documents;
 
-/// The serial ports of this computer, for a settings page (SPEC-0090).
-pub use transport::serial::ports as serial_ports;
-
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use engine_api::Monotonic;
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_with};
@@ -21,7 +19,7 @@ use ingest::stream::replay::Speed;
 use navcore::alerts::{
     AlertId, Alerts, AlertsCell, Identity, NotAcknowledged, NotSilenced, Raise, Transition,
 };
-use navcore::store::{ChangeReason, Monotonic, SnapshotCell, Store};
+use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
 use transport::serial::Serial;
@@ -159,6 +157,10 @@ impl Pipeline {
 
     /// A pipeline whose NMEA 0183 connections have these assigned transducers (SPEC-0075), in the
     /// order of the names.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no client operation yet")
+    )]
     pub fn with_transducers(names: &[String], transducers: &[Vec<Assignment>]) -> Self {
         Self::build(names.iter().enumerate().map(|(index, name)| Source {
             name: name.clone(),
@@ -184,6 +186,10 @@ impl Pipeline {
     }
 
     /// Adds a connection as the least preferred one. `None` when there is no id left.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no client operation yet")
+    )]
     pub fn add(&mut self, source: &Source) -> Option<ConnectionId> {
         self.add_avoiding(source, &BTreeSet::new())
     }
@@ -259,6 +265,10 @@ impl Pipeline {
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
     /// there, and what was taken before is dropped: behind a multiplexer the engine would hear itself
     /// (SPEC-0069).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "for the course output (SPEC-0069)")
+    )]
     pub fn set_sends_course(&mut self, connection: ConnectionId, sends: bool) {
         let index = usize::from(connection);
         if sends {
@@ -273,6 +283,13 @@ impl Pipeline {
     }
 
     /// Says how late the data of a connection is known to be (SPEC-0074).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read by the tests; a connection says its own delay"
+        )
+    )]
     pub fn set_late(&mut self, connection: ConnectionId, by: Duration) {
         if let Some(Some(slot)) = self.slots.get_mut(usize::from(connection)) {
             slot.source.late = by;
@@ -393,6 +410,10 @@ impl Pipeline {
     }
 
     /// Acknowledges an alert for a person or a client; nothing here does it by itself.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "a client gets this with the alerts (#366)")
+    )]
     pub fn acknowledge(
         &mut self,
         id: AlertId,
@@ -403,6 +424,10 @@ impl Pipeline {
     }
 
     /// Quietens an alert for a person or a client (SPEC-0100).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "a client gets this with the alerts (#366)")
+    )]
     pub fn silence(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotSilenced> {
         self.alerts.silence(id, actor, at)
     }
@@ -434,16 +459,28 @@ impl Pipeline {
     }
 
     /// Reports the store has ignored because their time went backwards or was too far ahead.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no client operation yet")
+    )]
     pub fn ignored_reports(&self) -> u64 {
         self.store.ignored()
     }
 
     /// AIS targets that made room for others.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no client operation yet")
+    )]
     pub fn replaced_targets(&self) -> u64 {
         self.store.replaced_targets()
     }
 
     /// Source changes the store has reported so far.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no client operation yet")
+    )]
     pub fn source_changes(&self) -> u64 {
         self.source_changes
     }
@@ -457,7 +494,7 @@ fn wall_clock() -> Duration {
 }
 
 /// A time since the origin as a time of the store.
-fn monotonic(since_origin: Duration) -> Monotonic {
+pub(crate) fn monotonic(since_origin: Duration) -> Monotonic {
     Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
 }
 
@@ -502,6 +539,7 @@ pub struct Inputs {
     /// Whether a connection that should be open could not be opened.
     unopened: bool,
     /// The paths that the user gave to transducers.
+    #[cfg(test)]
     paths: Vec<String>,
     sender: SyncSender<Event>,
     events: Receiver<Event>,
@@ -521,6 +559,7 @@ impl Inputs {
             running: Vec::new(),
             retiring: Vec::new(),
             unopened: false,
+            #[cfg(test)]
             paths: Vec::new(),
             sender,
             events,
@@ -645,10 +684,13 @@ impl Inputs {
                 }
             }
         }
-        let paths = connection.transducers.iter().map(|a| a.path().to_owned());
-        self.paths.extend(paths);
-        self.paths.sort_unstable();
-        self.paths.dedup();
+        #[cfg(test)]
+        {
+            let paths = connection.transducers.iter().map(|a| a.path().to_owned());
+            self.paths.extend(paths);
+            self.paths.sort_unstable();
+            self.paths.dedup();
+        }
         Ok(running)
     }
 
@@ -820,6 +862,11 @@ impl Inputs {
         self.finished = ended && idle;
     }
 
+    /// The instant that the clock of the store and the events starts at.
+    pub fn origin(&self) -> Instant {
+        self.origin
+    }
+
     /// The time on the clock of the store and the events.
     pub fn now(&self) -> Monotonic {
         monotonic(self.origin.elapsed())
@@ -842,6 +889,7 @@ impl Inputs {
     }
 
     /// The names of the open connections, in the order of [`Inputs::connections`].
+    #[cfg(test)]
     pub fn names(&self) -> Vec<String> {
         self.connections()
             .into_iter()
@@ -851,6 +899,7 @@ impl Inputs {
 
     /// The paths that the user gave to transducers (SPEC-0075), each once; those of a connection
     /// that is gone stay, as their last values do.
+    #[cfg(test)]
     pub fn assigned_paths(&self) -> &[String] {
         &self.paths
     }
@@ -894,5 +943,7 @@ impl Drop for Inputs {
     }
 }
 
+#[cfg(test)]
+mod connections_tests;
 #[cfg(test)]
 mod tests;

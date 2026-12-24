@@ -1,0 +1,425 @@
+//! Tests for SPEC-0086, criteria 1 to 8: an engine started and read through `engine` and
+//! `engine-api` alone.
+
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::fmt::Write as _;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use engine_api::{
+    DownReason, Engine, Event, Freshness, Key, LinkState, Quality, SourceHealth, Value, View,
+};
+
+const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
+const RMC_LATER: &str = "GPRMC,123521,A,4808.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
+
+fn checksum(body: &str) -> u8 {
+    body.bytes().fold(0, |sum, byte| sum ^ byte)
+}
+
+fn sentence(start: char, body: &str) -> String {
+    format!("{start}{body}*{:02X}\r\n", checksum(body))
+}
+
+fn timed(seconds: u64, body: &str) -> String {
+    let tag = format!("c:{seconds}");
+    format!("\\{tag}*{:02X}\\{}", checksum(&tag), sentence('$', body))
+}
+
+/// An AIS type 1 report of this MMSI at 48 N 11 E, making 10 knots to the east.
+fn ais(mmsi: i64) -> String {
+    let fields: [(i64, u32); 14] = [
+        (1, 6),
+        (0, 2),
+        (mmsi, 30),
+        (0, 4),
+        (-128, 8),
+        (100, 10),
+        (0, 1),
+        (11 * 600_000, 28),
+        (48 * 600_000, 27),
+        (900, 12),
+        (511, 9),
+        (60, 6),
+        (0, 6),
+        (0, 19),
+    ];
+    let mut bits = String::new();
+    for (value, length) in fields {
+        let masked = (value as u64) & ((1u64 << length) - 1);
+        write!(bits, "{masked:0width$b}", width = length as usize).expect("a string");
+    }
+    let payload: String = bits
+        .as_bytes()
+        .chunks(6)
+        .map(|six| {
+            let value = six.iter().fold(0u8, |v, b| (v << 1) | (b - b'0'));
+            char::from(value + if value < 40 { 48 } else { 56 })
+        })
+        .collect();
+    sentence('!', &format!("AIVDM,1,1,,A,{payload},0"))
+}
+
+/// A new, empty data directory.
+fn data(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("api-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("connections")).expect("directory");
+    directory
+}
+
+fn connect(data: &Path, id: &str, body: &str) {
+    let file = data.join("connections").join(format!("{id}.toml"));
+    std::fs::write(file, format!("schema = 1\n{body}\n")).expect("document");
+}
+
+fn log(data: &Path, id: &str, text: &str) {
+    let file = data.join(format!("{id}.log"));
+    std::fs::write(&file, text).expect("log");
+    connect(
+        data,
+        id,
+        &format!("kind = \"log\"\nfile = {:?}", file.display().to_string()),
+    );
+}
+
+fn tcp(address: &str) -> String {
+    let (host, port) = address.rsplit_once(':').expect("host:port");
+    format!("kind = \"tcp\"\nhost = \"{host}\"\nport = {port}")
+}
+
+fn listener() -> (TcpListener, String) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("address").to_string();
+    (listener, address)
+}
+
+/// What `found` gives once it gives something.
+fn wait<T>(what: &str, limit: Duration, mut found: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(value) = found() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "not in {limit:?}: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn accept(listener: &TcpListener) -> TcpStream {
+    listener.set_nonblocking(true).expect("nonblocking");
+    let stream = wait("a connection", Duration::from_secs(5), || {
+        listener.accept().ok()
+    })
+    .0;
+    stream.set_nonblocking(false).expect("blocking");
+    stream
+}
+
+fn position() -> Key {
+    Key::own("navigation.position").expect("a path")
+}
+
+fn latitude(view: &View) -> Option<f64> {
+    match view.get(&position())?.value {
+        Value::Position(position) => Some(position.latitude_degrees()),
+        _ => None,
+    }
+}
+
+// Criterion 1.
+#[test]
+fn a_log_is_read_with_source_age_freshness_quality_and_targets() {
+    let data = data("log");
+    let text = sentence('$', RMC) + &ais(211_000_001);
+    log(&data, "trip", &text);
+    let engine = engine::start(&data).expect("it starts");
+    let view = wait("the log", Duration::from_secs(5), || {
+        engine.is_finished().then(|| engine.read())
+    });
+
+    let reading = view.get(&position()).expect("a position");
+    assert_eq!(reading.source.as_str(), "nmea0183:trip:GPRMC");
+    assert!(reading.age < Duration::from_secs(5), "{:?}", reading.age);
+    assert_eq!(reading.freshness, Freshness::Fresh);
+    assert_eq!(reading.quality, Quality::Good);
+    assert!(view.keys().contains(&position()));
+    let sources = view.sources(&position());
+    assert_eq!(sources.len(), 1);
+    assert!(sources[0].selected);
+    assert_eq!(sources[0].health, SourceHealth::Good);
+
+    let target = view.target(211_000_001).expect("the target");
+    assert_eq!(view.targets().count(), 1);
+    let motion = view.motion(target).expect("it moves");
+    assert_eq!(motion.freshness, Freshness::Fresh);
+    assert!(motion.group.value.position.is_some());
+
+    let connections = engine.connections();
+    assert_eq!(connections.len(), 1);
+    assert_eq!(connections[0].name, "trip");
+    assert_eq!(connections[0].lines, 2);
+    assert_eq!(connections[0].used, 2);
+    assert_eq!(connections[0].dropped, 0);
+    assert_eq!(connections[0].over_standard, 0);
+    assert!(!engine.has_failed());
+}
+
+// Criterion 2.
+#[test]
+fn a_value_not_renewed_is_stale_and_a_key_with_no_value_has_no_reading() {
+    let data = data("stale");
+    log(&data, "trip", &sentence('$', RMC));
+    let engine = engine::start(&data).expect("it starts");
+    let first = wait("a position", Duration::from_secs(5), || {
+        engine.read().get(&position())
+    });
+    assert_eq!(first.freshness, Freshness::Fresh);
+    let stale = wait("a stale position", Duration::from_secs(15), || {
+        engine
+            .read()
+            .sources(&position())
+            .into_iter()
+            .filter_map(|source| source.reading)
+            .find(|reading| reading.freshness == Freshness::Stale)
+    });
+    assert!(stale.age > first.age);
+    let depth = Key::own("environment.depth.belowKeel").expect("a path");
+    assert!(engine.read().get(&depth).is_none());
+    assert!(engine.read().sources(&depth).is_empty());
+}
+
+// Criteria 3 and 4.
+#[test]
+fn a_held_snapshot_does_not_change_and_an_unpublished_one_is_not_copied() {
+    let data = data("held");
+    let text = timed(1_700_000_000, RMC) + &timed(1_700_000_002, RMC_LATER);
+    log(&data, "trip", &text);
+    let engine = engine::start(&data).expect("it starts");
+    let old = wait("a position", Duration::from_secs(5), || {
+        Some(engine.read()).filter(|view| latitude(view).is_some())
+    });
+    let held = latitude(&old);
+    let new = wait("the next position", Duration::from_secs(10), || {
+        Some(engine.read()).filter(|view| latitude(view) != held)
+    });
+    assert!(new.data().sequence() > old.data().sequence());
+    assert!(!Arc::ptr_eq(old.data(), new.data()));
+    assert_eq!(latitude(&old), held);
+
+    wait(
+        "two reads with no publish between",
+        Duration::from_secs(5),
+        || {
+            let (a, b) = (engine.read(), engine.read());
+            (a.data().sequence() == b.data().sequence()).then(|| {
+                assert!(Arc::ptr_eq(a.data(), b.data()), "it was copied");
+            })
+        },
+    );
+}
+
+// Criterion 5.
+#[test]
+fn a_connection_that_goes_down_says_so_and_why() {
+    let (server, address) = listener();
+    let data = data("down");
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let peer = accept(&server);
+    wait("connected", Duration::from_secs(5), || {
+        (engine.connections().first()?.state == Some(LinkState::Connected)).then_some(())
+    });
+    drop(server);
+    drop(peer);
+    let why = wait("down", Duration::from_secs(5), || {
+        engine.connections().first()?.down
+    });
+    assert!(
+        matches!(why, DownReason::Closed | DownReason::OpenFailed(_)),
+        "{why:?}"
+    );
+    wait("the notice", Duration::from_secs(5), || {
+        engine
+            .notices(0)
+            .into_iter()
+            .find(|notice| {
+                matches!(&notice.event, Event::Disconnected { connection, .. } if connection == "gps")
+            })
+            .map(|_| ())
+    });
+}
+
+// Criterion 6.
+#[test]
+fn what_cannot_be_read_is_said_through_the_api() {
+    let data = data("problems");
+    std::fs::write(data.join("vessel.toml"), "schema = 1\nmmsi = \"twelve\"\n").expect("settings");
+    connect(&data, "wrong", "kind = \"carrier pigeon\"");
+    let engine = engine::start(&data).expect("it starts");
+    let notices = engine.notices(0);
+    let said = |part: &str| {
+        notices
+            .iter()
+            .any(|notice| matches!(&notice.event, Event::Problem(text) if text.contains(part)))
+    };
+    assert!(said("mmsi"), "{notices:?}");
+    assert!(said("wrong"), "{notices:?}");
+    // Each is read once: none after the last.
+    let last = notices.last().expect("a notice").number;
+    assert!(engine.notices(last).iter().all(|n| n.number > last));
+    assert_eq!(
+        engine.notices(0).first().map(|n| n.number),
+        Some(notices[0].number)
+    );
+}
+
+#[test]
+fn a_data_directory_that_is_not_there_does_not_start() {
+    let missing = data("missing").join("nothing");
+    assert!(engine::start(&missing).is_err());
+}
+
+/// How many notices say this.
+fn said(engine: &engine::Handle, event: impl Fn(&Event) -> bool) -> usize {
+    engine
+        .notices(0)
+        .iter()
+        .filter(|notice| event(&notice.event))
+        .count()
+}
+
+fn problems(engine: &engine::Handle, part: &str) -> usize {
+    said(
+        engine,
+        |event| matches!(event, Event::Problem(text) if text.contains(part)),
+    )
+}
+
+// Criterion 6: what goes wrong while it runs is said once, however often it is looked at.
+#[test]
+fn a_wrong_or_unreadable_document_and_a_port_in_use_are_said_once() {
+    let taken = TcpListener::bind("0.0.0.0:0").expect("bind");
+    let port = taken.local_addr().expect("address").port();
+    let data = data("once");
+    connect(
+        &data,
+        "phone",
+        &format!("kind = \"listen\"\nport = {port}\nallow = [\"127.0.0.1\"]"),
+    );
+    for (folder, file) in [("actions", "horn"), ("recordings", "logbook")] {
+        std::fs::create_dir_all(data.join(folder)).expect("folder");
+        std::fs::write(
+            data.join(folder).join(format!("{file}.toml")),
+            "schema = 1\nx = 1\n",
+        )
+        .expect("document");
+    }
+    let engine = engine::start(&data).expect("it starts");
+    let expected = ["phone: ", "actions/horn.toml", "recordings/logbook.toml"];
+    for part in expected {
+        assert!(
+            problems(&engine, part) > 0,
+            "{part}: {:?}",
+            engine.notices(0)
+        );
+    }
+    let first = engine.notices(0).len();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(engine.notices(0).len(), first, "{:?}", engine.notices(0));
+
+    for folder in ["actions", "recordings"] {
+        std::fs::remove_dir_all(data.join(folder)).expect("remove");
+        std::fs::write(data.join(folder), "").expect("in the way");
+    }
+    wait("both folders", Duration::from_secs(5), || {
+        (problems(&engine, "actions: ") > 0 && problems(&engine, "recordings: ") > 0).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(problems(&engine, "actions: "), 1);
+    assert_eq!(problems(&engine, "recordings: "), 1);
+}
+
+// Criterion 6, and SPEC-0029.
+#[test]
+fn a_sender_of_long_sentences_is_said_once_and_counted() {
+    let data = data("long");
+    let long = format!("GPTXT,01,01,01,{}", "x".repeat(80));
+    let text = timed(1, &long) + &timed(2, &long) + &sentence('$', RMC);
+    log(&data, "trip", &text);
+    log(&data, "short", &sentence('$', RMC));
+    let engine = engine::start(&data).expect("it starts");
+    wait("the end", Duration::from_secs(10), || {
+        engine.is_finished().then_some(())
+    });
+    let long = |name: &'static str| {
+        said(
+            &engine,
+            move |event| matches!(event, Event::OverStandardLength { connection } if connection == name),
+        )
+    };
+    assert_eq!((long("trip"), long("short")), (1, 0));
+    let trip = engine.connections().into_iter().find(|c| c.name == "trip");
+    assert_eq!(trip.map(|c| c.over_standard), Some(2));
+}
+
+#[test]
+fn the_default_directory_is_the_users() {
+    let directory = engine::default_directory().expect("a test has a home");
+    let repository = env!("CARGO_PKG_REPOSITORY").rsplit('/').next();
+    assert_eq!(directory.file_name().and_then(|n| n.to_str()), repository);
+}
+
+// Criterion 7.
+#[test]
+fn reads_follow_a_document_that_is_added_changed_and_removed() {
+    let (first, first_address) = listener();
+    let (second, second_address) = listener();
+    let data = data("documents");
+    let engine = engine::start(&data).expect("it starts");
+    assert!(engine.connections().is_empty());
+
+    connect(&data, "gps", &tcp(&first_address));
+    let mut peer = accept(&first);
+    peer.write_all(sentence('$', RMC).as_bytes())
+        .expect("write");
+    wait("its position", Duration::from_secs(5), || {
+        latitude(&engine.read())
+    });
+
+    connect(&data, "gps", &tcp(&second_address));
+    let mut peer = accept(&second);
+    peer.write_all(sentence('$', RMC_LATER).as_bytes())
+        .expect("write");
+    wait("the other's position", Duration::from_secs(5), || {
+        latitude(&engine.read()).filter(|latitude| *latitude > 48.125)
+    });
+
+    std::fs::remove_file(data.join("connections/gps.toml")).expect("remove");
+    wait("no connection", Duration::from_secs(5), || {
+        engine.connections().is_empty().then_some(())
+    });
+    wait("no live value", Duration::from_secs(5), || {
+        engine.read().get(&position()).is_none().then_some(())
+    });
+}
+
+// Criterion 8.
+#[test]
+fn dropping_the_handle_stops_every_connection() {
+    let (server, address) = listener();
+    let data = data("drop");
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut peer = accept(&server);
+    peer.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    let dropped = Instant::now();
+    drop(engine);
+    assert_eq!(peer.read(&mut [0]).expect("closed"), 0);
+    assert!(dropped.elapsed() < Duration::from_secs(2));
+}

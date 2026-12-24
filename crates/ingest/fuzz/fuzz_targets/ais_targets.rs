@@ -12,7 +12,8 @@ use ingest::nmea0183::ais::{Bits, decode};
 use ingest::nmea0183::parse::Talker;
 use ingest::receive::{Received, Sentences};
 use libfuzzer_sys::fuzz_target;
-use navcore::store::{Freshness, Monotonic, SourceId, Store};
+use engine_api::{Freshness, Monotonic, SourceId};
+use navcore::store::Store;
 
 fuzz_target!(|data: &[u8]| {
     let origins = [Origin::new("a"), Origin::new("b")];

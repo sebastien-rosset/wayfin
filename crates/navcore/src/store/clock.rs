@@ -7,45 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-/// A point on a monotonic clock, in nanoseconds from an arbitrary start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Monotonic(u64);
-
-impl Monotonic {
-    /// The start of the clock.
-    pub const ZERO: Monotonic = Monotonic(0);
-
-    /// An instant from nanoseconds.
-    pub const fn from_nanos(nanos: u64) -> Self {
-        Self(nanos)
-    }
-
-    /// An instant from milliseconds, saturating at the largest instant.
-    pub const fn from_millis(millis: u64) -> Self {
-        Self(millis.saturating_mul(1_000_000))
-    }
-
-    /// An instant from whole seconds, saturating at the largest instant.
-    pub const fn from_secs(secs: u64) -> Self {
-        Self(secs.saturating_mul(1_000_000_000))
-    }
-
-    /// Nanoseconds from the start of the clock.
-    pub const fn as_nanos(self) -> u64 {
-        self.0
-    }
-
-    /// This instant plus a duration, saturating at the largest instant.
-    pub fn plus(self, duration: Duration) -> Self {
-        let nanos = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
-        Self(self.0.saturating_add(nanos))
-    }
-
-    /// The time from `earlier` to this instant; zero if `earlier` is later.
-    pub fn since(self, earlier: Monotonic) -> Duration {
-        Duration::from_nanos(self.0.saturating_sub(earlier.0))
-    }
-}
+use engine_api::Monotonic;
 
 /// A source of monotonic time.
 pub trait Clock: Send + Sync {
@@ -78,7 +40,7 @@ impl Default for SystemClock {
 impl Clock for SystemClock {
     #[allow(clippy::disallowed_methods)]
     fn now(&self) -> Monotonic {
-        Monotonic(u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX))
+        Monotonic::from_nanos(u64::try_from(self.start.elapsed().as_nanos()).unwrap_or(u64::MAX))
     }
 }
 
@@ -96,7 +58,7 @@ impl ManualClock {
 
     /// Moves the clock to `instant`.
     pub fn set(&self, instant: Monotonic) {
-        self.nanos.store(instant.0, Ordering::SeqCst);
+        self.nanos.store(instant.as_nanos(), Ordering::SeqCst);
     }
 
     /// Moves the clock forward.
@@ -113,6 +75,6 @@ impl ManualClock {
 
 impl Clock for ManualClock {
     fn now(&self) -> Monotonic {
-        Monotonic(self.nanos.load(Ordering::SeqCst))
+        Monotonic::from_nanos(self.nanos.load(Ordering::SeqCst))
     }
 }

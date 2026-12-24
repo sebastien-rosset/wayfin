@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
+use engine_api::Value;
 use ingest::mapping::Origin;
 use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received};
 use ingest::stream::frame::{Framing, LineFramer};
-use navcore::store::{Report, Value};
+use navcore::store::Report;
 
 const RECORDING: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

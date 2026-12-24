@@ -1,11 +1,45 @@
 //! Engine: assembles the engine services behind the engine API.
 //!
-//! Heads may depend on this crate only to start an in-process engine; everything else goes
-//! through `engine-api`.
+//! [`start`] gives a [`Handle`] that implements [`engine_api::Engine`]; everything a client reads goes
+//! through `engine-api`. Heads may depend on this crate only to start an in-process engine.
 
-pub mod actions;
-pub mod config;
-pub mod data_directory;
-pub mod inputs;
-pub mod recording;
-pub mod report;
+mod actions;
+mod config;
+mod data_directory;
+mod handle;
+mod inputs;
+mod recording;
+
+use std::path::PathBuf;
+
+pub use handle::{Handle, start};
+
+/// The serial ports of this computer, for a settings page (SPEC-0090).
+pub use transport::serial::ports as serial_ports;
+
+/// The user's data directory on this platform (SPEC-0076); `None` when the environment does not say
+/// where it could be. It is not made.
+pub fn default_directory() -> Option<PathBuf> {
+    data_directory::default_directory(data_directory::Platform::CURRENT, |name| {
+        std::env::var_os(name)
+    })
+}
+
+/// Entry points for the fuzz targets of the documents. Not part of the contract.
+#[doc(hidden)]
+pub mod fuzz {
+    /// Reads a connection document.
+    pub fn connection_file(id: &str, text: &str) {
+        let _ = crate::inputs::documents::read(id, text);
+    }
+
+    /// Reads a recording document.
+    pub fn recording_file(id: &str, text: &str) {
+        let _ = crate::recording::documents::read(id, text);
+    }
+
+    /// Reads a rule document of the actions.
+    pub fn action_file(id: &str, text: &str) {
+        let _ = crate::actions::documents::read(id, text);
+    }
+}

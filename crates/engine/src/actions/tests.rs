@@ -1,7 +1,7 @@
 //! Tests for SPEC-0101: the tones and the queue of runs.
 
+use engine_api::Monotonic;
 use navcore::alerts::{Details, Identity, Origin};
-use navcore::store::Monotonic;
 
 use super::*;
 

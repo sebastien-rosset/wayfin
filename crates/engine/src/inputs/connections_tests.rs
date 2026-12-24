@@ -8,10 +8,10 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use engine::inputs::Inputs;
-use engine::inputs::documents::{self, Connection, DIRECTORY, Files, Kind, read_directory};
+use crate::inputs::Inputs;
+use crate::inputs::documents::{self, Connection, DIRECTORY, Files, Kind, read_directory};
+use engine_api::Key;
 use ingest::nmea0183::checksum;
-use navcore::store::Key;
 use transport::tcp::server::parse_allowlist;
 use transport::{Reason, State};
 
@@ -418,7 +418,7 @@ fn a_late_connection_is_stamped_early() {
         &mut inputs,
         Duration::from_secs(3),
         "a second has passed",
-        |i| i.now() > navcore::store::Monotonic::from_millis(1100),
+        |i| i.now() > engine_api::Monotonic::from_millis(1100),
     );
     peer.write_all(&line(RMC)).expect("write");
     let key = Key::own("navigation.position").expect("path");

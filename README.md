@@ -28,7 +28,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 
 | Crate | Role |
 | --- | --- |
-| `engine-api` | Public engine API used by heads, plugins and remote clients. Depends on nothing internal. |
+| `engine-api` | Public engine API used by heads, plugins and remote clients. Depends only on `geodesy` and `config`. |
 | `geodesy` | WGS84 positions, legs, cross-track error, projections. |
 | `navcore` | Live data store, navigation state, alert manager. |
 | `ingest` | NMEA 0183, NMEA 2000 and Signal K input and output. |
@@ -36,7 +36,8 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `chart-render` | wgpu renderer for those drawing instructions (used by `head`, and by the tests of `engine`). |
 | `envstore` | Environment store and timeline engine. |
 | `route` | Route check, look-ahead, coastal and weather routing. |
-| `engine` | Assembles the engine; headless engine binary. |
+| `engine` | Assembles the engine and runs it behind `engine-api`. |
+| `cli` | The headless engine as a command-line tool, a client of `engine-api`. |
 | `chart-compiler` | Chart compiler (the only crate allowed to use GDAL). |
 | `plugin-host` | WebAssembly plugin host process. |
 | `head` | Native UI application (toolkit pending ADR-0004). |

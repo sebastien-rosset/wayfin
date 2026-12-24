@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::store::{Monotonic, SourceId};
+use engine_api::SafetyMessage;
+
+use engine_api::{Monotonic, SourceId};
 
 /// Most messages the store holds.
 pub const MAX_MESSAGES: usize = 100;
@@ -17,23 +19,6 @@ pub struct SafetyText {
     pub to: Option<u32>,
     /// The text.
     pub text: Arc<str>,
-}
-
-/// A safety message as it is held.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SafetyMessage {
-    /// The sender.
-    pub from: u32,
-    /// The station it is for; `None` for a broadcast.
-    pub to: Option<u32>,
-    /// The text.
-    pub text: Arc<str>,
-    /// The source that heard it last.
-    pub source: SourceId,
-    /// When it was first heard.
-    pub first_heard: Monotonic,
-    /// When it was last heard.
-    pub last_heard: Monotonic,
 }
 
 /// Every message, as the writer of the store keeps them.

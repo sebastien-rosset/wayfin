@@ -2,41 +2,24 @@
 
 use std::io::{self, Write};
 
-use ingest::mapping::ROWS;
-use navcore::received_course::SteerTo;
-use navcore::store::{Freshness, Key, Monotonic, Quality, Snapshot, SourceHealth, Value};
-use navcore::targets::{AidCourse, AidLine, BeaconState, DistressBeacon, Extent, Kind};
+use engine_api::{
+    AidCourse, AidLine, BeaconState, Context, DistressBeacon, Extent, Freshness, Kind, Quality,
+    SourceHealth, SteerTo, Value, View, utc_text,
+};
 
-/// One line for each path of the mapping that has a value: the selected one, or else the newest,
+/// One line for each path of the own vessel that has a value: the selected one, or else the newest,
 /// marked as not live.
 ///
 /// # Errors
 ///
 /// What `out` says when it cannot be written to.
-pub fn write_values(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -> io::Result<()> {
-    write_values_with(out, snapshot, now, &[])
-}
-
-/// [`write_values`], with the paths that the user gave to transducers (SPEC-0075).
-///
-/// # Errors
-///
-/// What `out` says when it cannot be written to.
-pub fn write_values_with(
-    out: &mut impl Write,
-    snapshot: &Snapshot,
-    now: Monotonic,
-    assigned: &[String],
-) -> io::Result<()> {
-    let mut paths: Vec<&str> = ROWS.iter().map(|row| row.path).collect();
-    paths.extend(assigned.iter().map(String::as_str));
-    paths.sort_unstable();
-    paths.dedup();
-    for path in paths {
-        let Ok(key) = Key::own(path) else {
+pub fn write_values(out: &mut impl Write, view: &View) -> io::Result<()> {
+    for key in view.keys() {
+        if key.context != Context::SelfVessel {
             continue;
-        };
-        let sources = snapshot.sources(&key, now);
+        }
+        let path = key.path.as_str();
+        let sources = view.sources(&key);
         let found = sources
             .iter()
             .filter(|s| s.selected)
@@ -49,10 +32,14 @@ pub fn write_values_with(
         let Some((source, reading)) = found else {
             continue;
         };
-        let value = match reading.value {
+        let value = match &reading.value {
+            // A litre an hour is under a millionth of a cubic metre a second.
+            Value::Number(number) if path.ends_with(".fuel.rate") => {
+                format!("{number:.9} {}", unit(path))
+            }
             Value::Number(number) => format!("{number:.4} {}", unit(path)),
-            Value::Code(code) => code.to_owned(),
-            Value::Time(time) => date_and_time(time),
+            Value::Code(code) => code.to_string(),
+            Value::Time(time) => utc_text(*time),
             Value::Position(position) => format!(
                 "{:.6} {:.6} deg",
                 position.latitude_degrees(),
@@ -82,12 +69,8 @@ pub fn write_values_with(
 /// # Errors
 ///
 /// What `out` says when it cannot be written to.
-pub fn write_received_course(
-    out: &mut impl Write,
-    snapshot: &Snapshot,
-    now: Monotonic,
-) -> io::Result<()> {
-    let Some(course) = snapshot.received_course(now) else {
+pub fn write_received_course(out: &mut impl Write, view: &View) -> io::Result<()> {
+    let Some(course) = view.received_course() else {
         return Ok(());
     };
     write!(out, "received course from {}", course.sender.as_str())?;
@@ -134,8 +117,8 @@ pub fn write_received_course(
 /// # Errors
 ///
 /// What `out` says when it cannot be written to.
-pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) -> io::Result<()> {
-    for target in snapshot.targets() {
+pub fn write_targets(out: &mut impl Write, view: &View) -> io::Result<()> {
+    for target in view.targets() {
         write!(
             out,
             "target {:09} {}",
@@ -151,7 +134,7 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
         if let Some(state) = target.beacon() {
             write!(out, " {}", beacon_name(state.value))?;
         }
-        let motion = target.motion(now);
+        let motion = view.motion(target);
         let current = motion.as_ref().and_then(|motion| {
             let position = motion.group.value.position?;
             Some((position, &motion.group.source, motion.group.received))
@@ -179,7 +162,7 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
                     out,
                     " from {} age {:.1} s",
                     source.as_str(),
-                    now.since(received).as_secs_f64()
+                    view.age(received).as_secs_f64()
                 )?;
                 if current.is_none() {
                     write!(out, " last known")?;
@@ -196,11 +179,11 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
             None => write!(
                 out,
                 " no position, heard {:.1} s ago",
-                now.since(target.last_heard()).as_secs_f64()
+                view.age(target.last_heard()).as_secs_f64()
             )?,
         }
         writeln!(out)?;
-        for part in target.extents(now) {
+        for part in view.extents(target) {
             write!(
                 out,
                 "part {:09} {}",
@@ -218,7 +201,7 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
             writeln!(out)?;
         }
     }
-    for message in snapshot.safety_messages() {
+    for message in view.safety_messages() {
         let to = message
             .to
             .map_or_else(|| "all".to_owned(), |to| format!("{to:09}"));
@@ -226,7 +209,7 @@ pub fn write_targets(out: &mut impl Write, snapshot: &Snapshot, now: Monotonic) 
             out,
             "message {:09} to {to} age {:.1} s: {}",
             message.from,
-            now.since(message.last_heard).as_secs_f64(),
+            view.age(message.last_heard).as_secs_f64(),
             message.text
         )?;
     }
@@ -307,29 +290,6 @@ fn beacon_name(state: BeaconState) -> &'static str {
     }
 }
 
-/// Milliseconds since 1970 as `2024-02-29T23:59:59.250Z`.
-pub(crate) fn date_and_time(milliseconds: i64) -> String {
-    const DAY: i64 = 24 * 60 * 60 * 1000;
-    let (days, rest) = (milliseconds.div_euclid(DAY), milliseconds.rem_euclid(DAY));
-    // Days since 1 March of year 0, in eras of 400 years: a leap day is the last of its year.
-    let shifted = days + 719_468;
-    let (era, day) = (shifted.div_euclid(146_097), shifted.rem_euclid(146_097));
-    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
-    let day = day - (365 * year + year / 4 - year / 100);
-    let month = (5 * day + 2) / 153;
-    let day = day - (153 * month + 2) / 5 + 1;
-    let month = if month < 10 { month + 3 } else { month - 9 };
-    let year = era * 400 + year + i64::from(month <= 2);
-    let (minutes, milliseconds) = (rest / 60_000, rest % 60_000);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        minutes / 60,
-        minutes % 60,
-        milliseconds / 1000,
-        milliseconds % 1000
-    )
-}
-
 /// The SI unit of a path of the mapping; empty for a count or a ratio without one.
 fn unit(path: &str) -> &'static str {
     let name = path.rsplit('.').next().unwrap_or_default();
@@ -346,6 +306,9 @@ fn unit(path: &str) -> &'static str {
         "navigation.magneticDeviation" | "navigation.magneticVariation" => "rad",
         "steering.rudderAngle" => "rad",
         _ if name == "revolutions" => "Hz",
+        _ if path.ends_with(".fuel.rate") => "m3/s",
+        _ if name == "runTime" || name == "timeRemaining" => "s",
+        _ if path.starts_with("tanks.") && name == "capacity" => "m3",
         _ if name.ends_with("oltage") => "V",
         _ if name.ends_with("ressure") => "Pa",
         _ if path.starts_with("electrical.") && name == "current" => "A",

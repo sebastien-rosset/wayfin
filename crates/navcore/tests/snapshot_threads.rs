@@ -3,12 +3,15 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use navcore::store::{Config, Freshness, Key, Monotonic, Report, SourceId, Store, Value};
+use engine_api::{Freshness, Key, Monotonic, SourceId, Value};
+use navcore::store::Config;
+use navcore::store::Report;
+use navcore::store::Store;
 
 const PUBLISHES: u64 = 2_000;
 const READERS: u64 = 4;
 
-fn number(reading: &navcore::store::Reading) -> f64 {
+fn number(reading: &engine_api::Reading) -> f64 {
     match reading.value {
         Value::Number(value) => value,
         Value::Position(_) | Value::Code(_) | Value::Time(_) => f64::NAN,

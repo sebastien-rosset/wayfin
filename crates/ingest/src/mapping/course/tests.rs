@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
+use engine_api::Monotonic;
+use engine_api::{Destination, Part, ReceivedCourse};
 use geodesy::{Angle, Position};
-use navcore::received_course::{Destination, Part, ReceivedCourse};
-use navcore::store::{Config, Monotonic, Store};
+use navcore::store::Config;
+use navcore::store::Store;
 
 use super::memory::Memory;
 use super::*;

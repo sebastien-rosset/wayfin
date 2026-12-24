@@ -19,93 +19,25 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
-use geodesy::Position;
+use engine_api::{
+    Freshness, Key, Monotonic, Quality, Reading, ReceivedCourse, SafetyMessage, SourceHealth,
+    SourceId, SourceReading, Target, Value,
+};
 
-use crate::received_course::{CourseWriter, Courses, ReceivedCourse, Statement};
-use crate::targets::{Messages, SafetyMessage, Target, TargetReport, Targets, find, named};
+use crate::received_course::CourseWriter;
+use crate::received_course::Courses;
+use crate::received_course::Statement;
+use crate::targets::Held;
+use crate::targets::Messages;
+use crate::targets::TargetReport;
+use crate::targets::Targets;
+use crate::targets::find;
+use crate::targets::named;
 
 pub use cell::SnapshotCell;
-pub use clock::{Clock, ManualClock, Monotonic, SystemClock};
+pub use clock::{Clock, ManualClock, SystemClock};
 
 // --- Keys, values and sources -------------------------------------------------------------------
-
-/// A Signal K path such as `navigation.speedOverGround`: dot-separated, non-empty segments of ASCII
-/// letters, digits, `_` and `-`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Path(Arc<str>);
-
-/// Why a [`Path`] was rejected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidPath;
-
-impl Path {
-    /// Checks and keeps a path.
-    pub fn new(text: &str) -> Result<Self, InvalidPath> {
-        let valid = !text.is_empty()
-            && text.split('.').all(|segment| {
-                !segment.is_empty()
-                    && segment
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            });
-        if valid {
-            Ok(Self(Arc::from(text)))
-        } else {
-            Err(InvalidPath)
-        }
-    }
-
-    /// The path as text.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Whose data a key is about (ADR-0013: nothing may assume a single boat).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Context {
-    /// This vessel.
-    SelfVessel,
-    /// Another vessel, by identifier (an AIS target, say).
-    Other(Arc<str>),
-}
-
-/// What a value is about: a vessel and a path.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Key {
-    /// The vessel.
-    pub context: Context,
-    /// The path.
-    pub path: Path,
-}
-
-impl Key {
-    /// A key from its parts.
-    pub fn new(context: Context, path: Path) -> Self {
-        Self { context, path }
-    }
-
-    /// A key of this vessel.
-    pub fn own(path: &str) -> Result<Self, InvalidPath> {
-        Ok(Self::new(Context::SelfVessel, Path::new(path)?))
-    }
-}
-
-/// Who reported a value: a connection or device. Cheap to clone.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SourceId(Arc<str>);
-
-impl SourceId {
-    /// A source from its name.
-    pub fn new(name: &str) -> Self {
-        Self(Arc::from(name))
-    }
-
-    /// The name.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 /// Which sources one place of a priority list stands for (SPEC-0006, criterion 19).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,31 +68,8 @@ impl SourcePattern {
     }
 }
 
-/// A stored value, in SI units.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Value {
-    /// A number in the SI unit of its path (metres, metres per second, radians, kelvin, pascal...).
-    Number(f64),
-    /// A position.
-    Position(Position),
-    /// A word from a fixed list (SPEC-0053), such as the method of a fix.
-    Code(&'static str),
-    /// A date and time that a source sent, in milliseconds since 1970-01-01 UTC, as it was when the
-    /// report arrived (SPEC-0068). A reading like any other: the store never uses it as a clock.
-    Time(i64),
-}
-
-/// How far a value can be trusted, as its source says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Quality {
-    /// Nothing is known against it.
-    Good,
-    /// A check (plausibility, #120) doubts it. Nothing in this spec sets it; it is stored and returned.
-    Suspect,
-}
-
 /// What a source tells the store.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Report {
     /// A value.
     Value {
@@ -376,57 +285,7 @@ impl Default for Config {
 
 // --- What readers see ---------------------------------------------------------------------------
 
-/// Whether a value is recent enough to be shown as live.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Freshness {
-    /// Received within the key's timeout.
-    Fresh,
-    /// Older than the key's timeout: never shown as live.
-    Stale,
-}
-
-/// A value with where it came from and how old it is at the time of the read.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Reading {
-    /// The value.
-    pub value: Value,
-    /// Who reported it.
-    pub source: SourceId,
-    /// When it arrived.
-    pub received: Monotonic,
-    /// Its age at the time of the read.
-    pub age: Duration,
-    /// Fresh or stale at the time of the read.
-    pub freshness: Freshness,
-    /// Its quality.
-    pub quality: Quality,
-}
-
-/// What a source last said it was doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SourceHealth {
-    /// Its last report was a value.
-    Good,
-    /// Its last report said it has no valid data.
-    NoValidData,
-}
-
-/// One source's last word on a key, selected or not. A source that said "no valid data" keeps its
-/// earlier reading here, which can still say `Fresh` for a while: look at `health` and `selected`
-/// before showing it as a value.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SourceReading {
-    /// The source.
-    pub source: SourceId,
-    /// Its last value, if it ever sent one.
-    pub reading: Option<Reading>,
-    /// Whether its last report was a value or "no valid data".
-    pub health: SourceHealth,
-    /// Whether it is the source the key's value comes from.
-    pub selected: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Sample {
     value: Value,
     quality: Quality,
@@ -461,10 +320,10 @@ struct PathState {
 impl PathState {
     fn reading(&self, index: usize, now: Monotonic) -> Option<Reading> {
         let source = self.sources.get(index)?;
-        let sample = source.sample?;
+        let sample = source.sample.as_ref()?;
         let age = now.since(sample.received);
         Some(Reading {
-            value: sample.value,
+            value: sample.value.clone(),
             source: source.id.clone(),
             received: sample.received,
             age,
@@ -485,7 +344,7 @@ pub struct Snapshot {
     published: Monotonic,
     keys: HashMap<Key, Arc<PathState>>,
     /// In order of MMSI.
-    targets: Arc<[Arc<Target>]>,
+    targets: Arc<[Arc<Held>]>,
     messages: Arc<[SafetyMessage]>,
     pub(crate) courses: Arc<Courses>,
 }
@@ -530,7 +389,7 @@ impl Snapshot {
 
     /// Every AIS target, in order of MMSI (SPEC-0066). The one with the own MMSI is marked, not left out.
     pub fn targets(&self) -> impl ExactSizeIterator<Item = &Target> {
-        self.targets.iter().map(|target| &**target)
+        self.targets.iter().map(|held| &held.target)
     }
 
     /// The AIS target with this MMSI.
@@ -577,6 +436,50 @@ impl Snapshot {
                 selected: path.selected == Some(index),
             })
             .collect()
+    }
+}
+
+impl engine_api::Snapshot for Snapshot {
+    fn sequence(&self) -> u64 {
+        Snapshot::sequence(self)
+    }
+
+    fn published_at(&self) -> Monotonic {
+        Snapshot::published_at(self)
+    }
+
+    fn keys(&self) -> Vec<Key> {
+        let mut keys: Vec<Key> = self.keys.keys().cloned().collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    fn get(&self, key: &Key, now: Monotonic) -> Option<Reading> {
+        Snapshot::get(self, key, now)
+    }
+
+    fn sources(&self, key: &Key, now: Monotonic) -> Vec<SourceReading> {
+        Snapshot::sources(self, key, now)
+    }
+
+    fn targets(&self) -> Box<dyn Iterator<Item = &Target> + '_> {
+        Box::new(Snapshot::targets(self))
+    }
+
+    fn target(&self, mmsi: u32) -> Option<&Target> {
+        Snapshot::target(self, mmsi)
+    }
+
+    fn safety_messages(&self) -> Box<dyn Iterator<Item = &SafetyMessage> + '_> {
+        Box::new(Snapshot::safety_messages(self))
+    }
+
+    fn received_courses(&self, now: Monotonic) -> Vec<ReceivedCourse> {
+        Snapshot::received_courses(self, now)
+    }
+
+    fn received_course(&self, now: Monotonic) -> Option<ReceivedCourse> {
+        Snapshot::received_course(self, now)
     }
 }
 
@@ -1213,6 +1116,7 @@ fn source_usable(path: &PathState, index: usize, now: Monotonic) -> bool {
         source.health == SourceHealth::Good
             && source
                 .sample
+                .as_ref()
                 .is_some_and(|sample| sample.is_fresh(now, path.timeout, path.max_future))
     })
 }

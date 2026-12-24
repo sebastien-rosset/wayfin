@@ -6,7 +6,8 @@ use ingest::mapping::ais::said_n2k;
 use ingest::mapping::n2k::{Mapper, ROWS};
 use ingest::n2k::Message;
 use libfuzzer_sys::fuzz_target;
-use navcore::store::{Monotonic, Report, Value};
+use engine_api::{Monotonic, Value};
+use navcore::store::Report;
 
 fuzz_target!(|data: &[u8]| {
     let mut mapper = Mapper::new(Origin::new("fuzz"));

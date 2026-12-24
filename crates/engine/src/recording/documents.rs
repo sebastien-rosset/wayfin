@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use config::document::DocumentType;
 use config::{Kind as Holds, Literal};
-use navcore::store::Path;
+use engine_api::Path;
 
 pub use crate::inputs::documents::Reading;
 use crate::inputs::documents::{MAX_DOCUMENTS, Settled, field, label, or, required, text};

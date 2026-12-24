@@ -7,7 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use navcore::store::{Clock, Freshness, ManualClock, Monotonic, Quality, Snapshot, Store};
+use engine_api::{Freshness, Monotonic, Quality};
+use navcore::store::Clock;
+use navcore::store::ManualClock;
+use navcore::store::Snapshot;
+use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
@@ -698,7 +702,10 @@ fn a_wind_angle_has_one_range_whatever_the_sentence() {
         let angle = |body: &str| {
             let found = entries_of(body);
             let entry = found.iter().find(|entry| entry.key == own(path));
-            entry.unwrap_or_else(|| panic!("no angle: {body}")).report
+            entry
+                .unwrap_or_else(|| panic!("no angle: {body}"))
+                .report
+                .clone()
         };
         for (sent, expected) in [
             ("0.0", 0.0),
@@ -750,7 +757,7 @@ fn an_hdg_heading_is_corrected_for_deviation() {
         let found = entries_of(&format!("HCHDG,{fields}"));
         let key = own("navigation.headingMagnetic");
         let entry = found.iter().find(|entry| entry.key == key);
-        let report = entry.expect("a heading").report;
+        let report = entry.expect("a heading").report.clone();
         assert!(agrees(&report, Num(expected * DEG)), "{fields}: {report:?}");
     }
 }
@@ -1011,7 +1018,7 @@ fn report_of(body: &str, path: &str) -> Option<Report> {
 }
 
 fn code(word: &'static str) -> Option<Report> {
-    Some(Report::good(Value::Code(word)))
+    Some(Report::good(Value::Code(word.into())))
 }
 
 // SPEC-0053, criterion 2.
@@ -1165,7 +1172,7 @@ fn a_simulated_fix_is_named_in_the_store_and_its_position_is_not_given() {
         let snapshot = rig.tick_at(0);
         let reading = snapshot.get(&own(METHOD), Monotonic::ZERO);
         let value = reading.map(|reading| reading.value);
-        assert_eq!(value, Some(Value::Code("Simulator mode")), "{body}");
+        assert_eq!(value, Some(Value::Code("Simulator mode".into())), "{body}");
         assert_eq!(
             snapshot.get(&own(POSITION), Monotonic::ZERO),
             None,
@@ -1202,7 +1209,7 @@ proptest! {
                 };
                 if let Report::Value { value, .. } = entry.report {
                     match value {
-                        Value::Code(word) => prop_assert!(words.contains(&word), "{}: {}", body, word),
+                        Value::Code(word) => prop_assert!(words.contains(&&*word), "{}: {}", body, word),
                         _ => prop_assert!(words.is_empty(), "{}: {} is not a code", body, path),
                     }
                 }
@@ -1227,7 +1234,7 @@ fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
         bodies.push(with_fields(RMC, &[12], status));
         bodies.push(with_fields(GNS, &[12], status));
     }
-    let mut seen: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut seen: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for body in &bodies {
         for (path, key) in [(METHOD, own(METHOD)), (INTEGRITY, own(INTEGRITY))] {
             for entry in entries_of(body)
@@ -1239,13 +1246,14 @@ fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
                     ..
                 } = entry.report
                 {
-                    seen.entry(path).or_default().insert(word);
+                    seen.entry(path).or_default().insert(word.into_owned());
                 }
             }
         }
     }
-    assert_eq!(seen.get(METHOD), Some(&BTreeSet::from(METHOD_WORDS)));
-    assert_eq!(seen.get(INTEGRITY), Some(&BTreeSet::from(INTEGRITY_WORDS)));
+    let words = |all: &[&str]| all.iter().map(|word| (*word).to_owned()).collect();
+    assert_eq!(seen.get(METHOD), Some(&words(&METHOD_WORDS)));
+    assert_eq!(seen.get(INTEGRITY), Some(&words(&INTEGRITY_WORDS)));
 }
 
 // --- The figures of the fix follow the position (SPEC-0063) -----------------------------------------
@@ -1345,7 +1353,7 @@ fn following_2_and_3_the_figures_move_and_return_with_the_position() {
         }
         assert_eq!(
             word(&snapshot, millis),
-            Some(Value::Code("GNSS Fix")),
+            Some(Value::Code("GNSS Fix".into())),
             "at {millis} ms"
         );
     }
@@ -1411,7 +1419,7 @@ fn following_6_without_a_position_the_word_says_why() {
     }
     let snapshot = rig.tick_at(0);
     assert_eq!(snapshot.get(&own(POSITION), Monotonic::ZERO), None);
-    assert_eq!(word(&snapshot, 0), Some(Value::Code("no GPS")));
+    assert_eq!(word(&snapshot, 0), Some(Value::Code("no GPS".into())));
     assert_eq!(connection(&snapshot, METHOD).as_deref(), Some("gps1"));
 }
 
