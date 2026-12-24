@@ -13,14 +13,11 @@ fn going(speed: f64, course: f64) -> Velocity {
 }
 
 fn close(value: f64, expected: f64) {
-    assert!(
-        (value - expected).abs() <= expected.abs() * 0.01 + 1.0,
-        "{value} is not {expected}"
-    );
+    // No message: what is compared comes from positions, and a message is a log line.
+    assert!((value - expected).abs() <= expected.abs() * 0.01 + 1.0);
 }
 
-// At 45 N a minute of latitude is 1111.3 m, and a minute of longitude 1111.3 * ... = 1314.0 m at
-// 45 degrees for one hundredth of a degree (WGS84 tables: 111 132 m and 78 847 m a degree).
+// Metres in a degree of latitude and of longitude at 45 N (WGS84).
 const NORTH: f64 = 111_132.0;
 const EAST: f64 = 78_847.0;
 
