@@ -19,8 +19,7 @@ use ingest::stream::replay::Speed;
 use navcore::alerts::{
     AlertId, Alerts, AlertsCell, Identity, NotAcknowledged, NotSilenced, Raise, Transition,
 };
-use navcore::store::SnapshotCell;
-use navcore::store::Store;
+use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
 use transport::serial::Serial;
@@ -396,9 +395,13 @@ impl Pipeline {
         self.alerts.observe(&changes, &self.withdrawn, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
-        self.source_changes = self
-            .source_changes
-            .saturating_add(u64::try_from(changes.len()).unwrap_or(u64::MAX));
+        self.source_changes = self.source_changes.saturating_add(
+            // A recovery is told among them, but changes no selection.
+            changes
+                .iter()
+                .filter(|change| change.reason != ChangeReason::Recovered)
+                .fold(0_u64, |count, _| count.saturating_add(1)),
+        );
     }
 
     /// Where readers load the alerts (SPEC-0099).

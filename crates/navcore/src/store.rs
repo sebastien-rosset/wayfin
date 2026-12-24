@@ -501,6 +501,10 @@ pub enum ChangeReason {
     Followed,
     /// The order of preference was changed (SPEC-0077).
     Reconfigured,
+    /// Not a change of selection: a source that was lost has given good data for the failback time
+    /// again (SPEC-0099). `from` is that source and `to` the one selected, which stays. It is told
+    /// for every value the source has recovered, when one more joins them.
+    Recovered,
 }
 
 /// The selected source of a key changed (ADR-0013: failover raises a caution; the alert manager
@@ -558,6 +562,20 @@ struct Track {
     /// Since when it has been usable without a break.
     usable_since: Option<Monotonic>,
     device: Device,
+    /// It stopped serving this key, and has not been selected for it since.
+    lost: bool,
+    /// Its recovery has been told and has not broken since.
+    told: bool,
+}
+
+impl Track {
+    /// Lost, and usable again without a break for the failback time.
+    fn recovered(&self, now: Monotonic, failback: Duration) -> bool {
+        self.lost
+            && self
+                .usable_since
+                .is_some_and(|since| now.since(since) >= failback)
+    }
 }
 
 /// The writer's own bookkeeping for a key: the shared state, and what only the writer needs.
@@ -899,6 +917,7 @@ impl Store {
                     source.health = SourceHealth::NoValidData;
                     source.last_arrival = Monotonic::ZERO;
                     track.usable_since = None;
+                    track.lost = false;
                 }
             }
         }
@@ -972,6 +991,8 @@ impl Store {
             entry.tracks.push(Track {
                 usable_since: None,
                 device: self.config.device(source),
+                lost: false,
+                told: false,
             });
             path.sources.len().saturating_sub(1)
         });
@@ -1042,6 +1063,7 @@ impl Store {
             });
         }
         self.dirty |= courses_changed || self.events.len() > before;
+        recoveries(&mut self.entries, &mut self.courses, now, &mut self.events);
         if let Some(excess) = self.events.len().checked_sub(MAX_EVENTS).filter(|&n| n > 0) {
             self.events.drain(..excess);
             self.dropped_events = self.dropped_events.saturating_add(excess as u64);
@@ -1115,16 +1137,28 @@ fn update(
     let path = Arc::make_mut(&mut entry.shared);
     let id = |index: Option<usize>| Some(path.sources.get(index?)?.id.clone());
     let (from, to) = (id(path.selected), id(change.to));
+    let reason = if leader.is_some_and(|leader| leader.moved) {
+        ChangeReason::Followed
+    } else {
+        change.reason
+    };
+    let lost = matches!(
+        reason,
+        ChangeReason::Timeout | ChangeReason::NoValidData | ChangeReason::Followed
+    );
+    if lost && let Some(track) = path.selected.and_then(|index| entry.tracks.get_mut(index)) {
+        track.lost = true;
+        track.told = false;
+    }
+    if let Some(track) = change.to.and_then(|index| entry.tracks.get_mut(index)) {
+        track.lost = false;
+    }
     path.selected = change.to;
     events.push(SourceChanged {
         key: key.clone(),
         from,
         to,
-        reason: if leader.is_some_and(|leader| leader.moved) {
-            ChangeReason::Followed
-        } else {
-            change.reason
-        },
+        reason,
         at: now,
     });
 }
@@ -1132,6 +1166,59 @@ fn update(
 struct Change {
     to: Option<usize>,
     reason: ChangeReason,
+}
+
+/// Tells which lost sources have been usable for the failback time again. Recovery belongs to a
+/// source and not to one key, so each time one more of its values joins, every value it has
+/// recovered is told: who listens can see whether all it needs are back at once.
+fn recoveries(
+    entries: &mut BTreeMap<Key, Entry>,
+    courses: &mut CourseWriter,
+    now: Monotonic,
+    events: &mut Vec<SourceChanged>,
+) {
+    // Empty, and so not allocated, on every tick but the one that finds a recovery.
+    let mut news: Vec<SourceId> = Vec::new();
+    for entry in entries.values_mut() {
+        for (source, track) in entry.shared.sources.iter().zip(&mut entry.tracks) {
+            if !track.recovered(now, entry.failback) {
+                track.told = false;
+            } else if !track.told && !news.contains(&source.id) {
+                news.push(source.id.clone());
+            }
+        }
+    }
+    courses.recovery_news(now, &mut news);
+    if news.is_empty() {
+        return;
+    }
+    for (key, entry) in entries {
+        let path = &entry.shared;
+        let selected = path.selected.and_then(|index| path.sources.get(index));
+        for (source, track) in path.sources.iter().zip(&mut entry.tracks) {
+            if news.contains(&source.id) && track.recovered(now, entry.failback) {
+                track.told = true;
+                events.push(SourceChanged {
+                    key: key.clone(),
+                    from: Some(source.id.clone()),
+                    to: selected.map(|selected| selected.id.clone()),
+                    reason: ChangeReason::Recovered,
+                    at: now,
+                });
+            }
+        }
+    }
+    if let Some(key) = received_course_key() {
+        for (from, to) in courses.tell_recovered(now, &news) {
+            events.push(SourceChanged {
+                key: key.clone(),
+                from: Some(from),
+                to,
+                reason: ChangeReason::Recovered,
+                at: now,
+            });
+        }
+    }
 }
 
 /// Decides which source a key should use at `now`, and updates how long each has been usable.
