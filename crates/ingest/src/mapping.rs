@@ -228,8 +228,8 @@ pub const ROWS: &[Row] = &[
     row("MDA", "direction (true)", "environment.wind.directionTrue", 2, 2, read!(plain Mda, |d| angle(d.wind_direction_true))),
     row("MWD", "direction (magnetic)", "environment.wind.directionMagnetic", 2, 1, read!(plain Mwd, |d| angle(d.direction_magnetic))),
     row("MDA", "direction (magnetic)", "environment.wind.directionMagnetic", 2, 2, read!(plain Mda, |d| angle(d.wind_direction_magnetic))),
-    row("MWD", "speed", "environment.wind.speedTrue", 2, 3, read!(plain Mwd, |d| number(d.speed))),
-    row("MDA", "speed", "environment.wind.speedTrue", 2, 4, read!(plain Mda, |d| number(d.wind_speed))),
+    row("MWD", "speed", "environment.wind.speedOverGround", 2, 1, read!(plain Mwd, |d| number(d.speed))),
+    row("MDA", "speed", "environment.wind.speedOverGround", 2, 2, read!(plain Mda, |d| number(d.wind_speed))),
     // Water, air and pressure.
     row("MTW", "temperature", "environment.water.temperature", 60, 1, read!(plain Mtw, |d| number(d.temperature))),
     row("MDA", "water temperature", "environment.water.temperature", 60, 2, read!(plain Mda, |d| number(d.water_temperature))),
