@@ -1714,15 +1714,15 @@ fn a_lost_source_that_is_heard_again_and_not_selected_is_told_as_recovered_once(
         let path = PathConfig::new(Duration::from_secs(5))
             .expect("a timeout")
             .with_priority(order.iter().map(|&name| SourceId::new(name)).collect());
-        Config::new().with_path(Key::own("navigation.position"), path)
+        Config::new().with_path(Key::own("navigation.position").expect("a key"), path)
     };
-    let key = Key::own("navigation.position");
+    let key = Key::own("navigation.position").expect("a key");
     let mut store = Store::new(config(&["a", "b"]));
     let send = |store: &mut Store, source: &str, at: u64| {
         let value = Report::good(Value::Number(1.0));
         store.apply(
             Monotonic::from_millis(at * 1000),
-            &Key::own("navigation.position"),
+            &Key::own("navigation.position").expect("a key"),
             &SourceId::new(source),
             value,
         );
