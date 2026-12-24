@@ -522,7 +522,7 @@ fn a_client_with_safety_silences_and_acknowledges_under_its_name() {
     let silence = view.alerts()[0].silence.clone().expect("silenced");
     assert_eq!(silence.actor, "deck");
     assert!(view.age(silence.at) < Duration::from_secs(5));
-    assert!(silence.until > silence.at);
+    assert_eq!(silence.until, silence.at.plus(Duration::from_secs(30)));
 
     assert_eq!(safety.acknowledge(id), Ok(()));
     let acknowledged = engine.read().alerts()[0].acknowledged.clone();

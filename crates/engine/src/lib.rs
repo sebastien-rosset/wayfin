@@ -1,7 +1,8 @@
 //! Engine: assembles the engine services behind the engine API.
 //!
 //! [`start`] gives a [`Handle`] that implements [`engine_api::Engine`]; everything a client reads goes
-//! through `engine-api`. Heads may depend on this crate only to start an in-process engine.
+//! through `engine-api`. Heads may depend on this crate only to start an in-process engine or to
+//! open the library of a data directory.
 //!
 //! Acknowledging and silencing alerts are [`engine_api::Safety`], which [`Handle::safety`] gives. A
 //! client that holds only the [`engine_api::Engine`] cannot (SPEC-0104):
@@ -24,14 +25,29 @@
 
 mod actions;
 mod config;
+mod copies;
 mod data_directory;
 mod handle;
 mod inputs;
 mod recording;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use engine_api::{LibraryChange, LibraryError, LibraryRead};
 
 pub use handle::{ClientSafety, Handle, start};
+
+/// The waypoints and routes of a data directory (SPEC-0103), made when there are none. It starts no
+/// connection, and works beside an engine that runs on the same directory.
+///
+/// # Errors
+///
+/// When the library cannot be read; it is left as it is.
+pub fn library(
+    data: &Path,
+) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
+    database::library::Library::open(data)
+}
 
 /// The serial ports of this computer, for a settings page (SPEC-0090).
 pub use transport::serial::ports as serial_ports;

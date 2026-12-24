@@ -832,6 +832,7 @@ fn an_alert_is_printed_and_acknowledged_by_a_typed_command() {
         let name = if typed { "typed" } else { "closed" };
         let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
             .args(with(name, &documents))
+            .arg("--take-alerts")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -875,4 +876,37 @@ fn an_alert_is_printed_and_acknowledged_by_a_typed_command() {
         let _ = child.kill();
         let _ = child.wait();
     }
+}
+
+// SPEC-0104: without the option the tool leaves its input alone, so that it can run in the
+// background of a terminal.
+#[test]
+fn without_the_option_nothing_typed_is_read() {
+    let text = timed(1_700_000_000, RMC) + &timed(1_700_000_002, RMC);
+    let log = temp_log("untyped", &text);
+    let mut arguments = replaying("untyped", &log);
+    arguments.push("--take-alerts".to_owned());
+    for (arguments, answered) in [(&arguments[..2], false), (&arguments[..], true)] {
+        // At the speed of the recording, so that it runs long enough to look at its input.
+        let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the binary starts");
+        let errors = lines(child.stderr.take().expect("stderr"));
+        let _printed = lines(child.stdout.take().expect("stdout"));
+        let mut input = child.stdin.take().expect("stdin");
+        let _ = writeln!(input, "hello");
+        let status = wait_within(&mut child, Duration::from_secs(10));
+        assert!(status.success());
+        let said: Vec<String> = errors.iter().collect();
+        assert_eq!(
+            said.iter().any(|line| line.contains("not a command")),
+            answered,
+            "{said:?}"
+        );
+    }
+    let _ = std::fs::remove_file(log);
 }
