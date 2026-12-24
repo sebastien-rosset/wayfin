@@ -339,3 +339,25 @@ fn an_id_is_32_lower_case_hexadecimal_digits() {
         assert_eq!(crate::Id::parse(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn a_time_that_is_written_is_read_back_and_no_other_date_is_taken() {
+    for millis in [0, 1_700_000_000_250, -1000, 4_102_444_799_999] {
+        assert_eq!(utc_millis(&utc_text(millis)), Some(millis));
+    }
+    assert_eq!(utc_millis("2026-12-24T17:00:00Z"), Some(1_798_131_600_000));
+    for bad in [
+        "",
+        "2026-12-24",
+        "2026-02-29T00:00:00Z",
+        "2026-13-01T00:00:00Z",
+        "2026-12-24T24:00:00Z",
+        "2026-12-24T17:00:00",
+        "2026-12-24T17:00:00+01:00",
+        "+026-12-24T17:00:00Z",
+        "2026-12-24T17:00:00.5Z",
+        "99999999999999999999-01-01T00:00:00Z",
+    ] {
+        assert_eq!(utc_millis(bad), None, "{bad}");
+    }
+}
