@@ -90,6 +90,8 @@ pub const ROWS: &[Row] = &[
     row(127257, "pitch", "navigation.attitude.pitch", 2, 1, read!(Attitude, |v| angle(v.pitch))),
     row(127257, "roll", "navigation.attitude.roll", 2, 1, read!(Attitude, |v| angle(v.roll))),
     row(127245, "position, rudder 0", "steering.rudderAngle", 2, 1, read!(Rudder, |v| if v.instance == Some(0) { angle(v.position) } else { Read::Absent })),
+    row(130576, "port trim tab", "steering.trimTab.port", 5, 1, read!(SmallCraftStatus, |v| number(v.port_trim_tab))),
+    row(130576, "starboard trim tab", "steering.trimTab.starboard", 5, 1, read!(SmallCraftStatus, |v| number(v.starboard_trim_tab))),
     row(128259, "speed through water", "navigation.speedThroughWater", 2, 1, read!(Speed, |v| number(v.through_water))),
     row(128275, "total", "navigation.log", 30, 1, read!(DistanceLog, |v| number(v.total))),
     row(128275, "trip", "navigation.trip.log", 30, 1, read!(DistanceLog, |v| number(v.trip))),

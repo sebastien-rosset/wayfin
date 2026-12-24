@@ -91,7 +91,7 @@ pub use stations::{
 };
 pub use steering::{
     BearingMode, CrossTrackError, DataMode, DirectionData, DistanceLog, Gear, NavigationData,
-    Rudder, RudderDirection, Transmission, TransmissionFlag, TransmissionStatus,
+    Rudder, RudderDirection, SmallCraftStatus, Transmission, TransmissionFlag, TransmissionStatus,
 };
 pub use switches::{BANK_SIZE, LoadController, SwitchAction, SwitchBankControl, SwitchBankStatus};
 pub use texts::{AlertCategory, AlertText, AlertType, ConfigurationInformation, EngineStatic};
@@ -294,6 +294,8 @@ pub enum Typed {
     CrossTrackError(CrossTrackError),
     /// PGN 129284.
     NavigationData(NavigationData),
+    /// PGN 130576.
+    SmallCraftStatus(SmallCraftStatus),
     /// PGN 130577.
     DirectionData(DirectionData),
     /// PGN 129540.
@@ -456,15 +458,15 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
         | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
         | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
-        | 129284 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996 | 127237
-        | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041 | 129793
-        | 129794 | 129809 | 129810 | 129798 | 129801 | 129802 | 129813 | 128000 | 127252
-        | 129291 | 130578 | 127233 | 129301 | 129302 | 129027 | 129028 | 126983 | 126984
-        | 126986 | 126987 | 126988 | 127503 | 127504 | 127744 | 127745 | 127746 | 127747
-        | 127748 | 127749 | 127750 | 127751 | 127507 | 127509 | 127510 | 127511 | 127512
-        | 127513 | 127514 | 127500 | 127501 | 127502 | 127490 | 127491 | 127494 | 127495
-        | 127496 | 127497 | 128776 | 128777 | 128778 | 130320 | 130321 | 130322 | 130323
-        | 130324 => decode(pgn, payload)?,
+        | 129284 | 130576 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996
+        | 127237 | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041
+        | 129793 | 129794 | 129809 | 129810 | 129798 | 129801 | 129802 | 129813 | 128000
+        | 127252 | 129291 | 130578 | 127233 | 129301 | 129302 | 129027 | 129028 | 126983
+        | 126984 | 126986 | 126987 | 126988 | 127503 | 127504 | 127744 | 127745 | 127746
+        | 127747 | 127748 | 127749 | 127750 | 127751 | 127507 | 127509 | 127510 | 127511
+        | 127512 | 127513 | 127514 | 127500 | 127501 | 127502 | 127490 | 127491 | 127494
+        | 127495 | 127496 | 127497 | 128776 | 128777 | 128778 | 130320 | 130321 | 130322
+        | 130323 | 130324 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -505,6 +507,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         128275 => Typed::DistanceLog(steering::distance_log(&d)),
         129283 => Typed::CrossTrackError(steering::cross_track_error(&d)),
         129284 => Typed::NavigationData(steering::navigation_data(&d)),
+        130576 => Typed::SmallCraftStatus(steering::small_craft_status(&d)),
         130577 => Typed::DirectionData(steering::direction_data(&d)),
         129540 => Typed::SatellitesInView(satellites::satellites_in_view(&d)),
         129044 => Typed::Datum(satellites::datum(&d)),

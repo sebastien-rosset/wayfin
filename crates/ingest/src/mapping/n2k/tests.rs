@@ -913,7 +913,10 @@ fn each_known_trim_tab_fills_its_path() {
     };
     let both = filled(vec![100, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
     let paths: Vec<&str> = both.iter().map(|(path, _)| path.as_str()).collect();
-    assert_eq!(paths, ["steering.trimTab.port", "steering.trimTab.starboard"]);
+    assert_eq!(
+        paths,
+        ["steering.trimTab.port", "steering.trimTab.starboard"]
+    );
     let one = filled(vec![127, 50, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
     assert_eq!(one.len(), 1);
     assert!(
