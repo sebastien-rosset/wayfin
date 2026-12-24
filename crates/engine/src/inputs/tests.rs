@@ -1006,3 +1006,97 @@ fn an_address_claim_raises_no_caution() {
     p.tick(ms(1500));
     assert!(p.alerts().load().is_empty());
 }
+
+// --- SPEC-0114: man overboard and distress beacons ------------------------------------------------
+
+fn beacons(p: &Pipeline) -> Vec<(String, engine_api::Condition)> {
+    p.alerts()
+        .load()
+        .iter()
+        .filter(|a| a.identity.kind == "mob" || a.identity.kind.starts_with("ais."))
+        .map(|a| (a.identity.kind.to_string(), a.condition))
+        .collect()
+}
+
+// Criteria 5, 6 and 9.
+#[test]
+fn a_replayed_notification_and_the_button_raise_emergencies() {
+    use engine_api::Condition::{Active, Ended};
+    let mut p = gateways(&["n2k"], &[ACTISENSE]);
+    let notification = |status| {
+        n2k(
+            127_233,
+            35,
+            &[("mobEmitterId", 9), ("manOverboardStatus", status)],
+        )
+    };
+    line(&mut p, 0, 100, notification(2));
+    p.tick(ms(100));
+    assert_eq!(beacons(&p), [], "a test");
+    line(&mut p, 0, 200, notification(1));
+    p.tick(ms(200));
+    assert_eq!(beacons(&p), [("mob".to_owned(), Active)]);
+    line(&mut p, 0, 300, notification(3));
+    p.tick(ms(300));
+    assert_eq!(beacons(&p), [("mob".to_owned(), Ended)]);
+    assert_eq!(p.statuses()[0].used, 3, "{:?}", p.statuses());
+
+    assert_eq!(p.raise_mob(ms(400)), Ok(()));
+    assert_eq!(beacons(&p)[1], ("mob".to_owned(), Active));
+    let id = p.alerts().load()[1].id;
+    assert_eq!(p.end_alert(id, ms(500)), Ok(()));
+    assert_eq!(beacons(&p)[1], ("mob".to_owned(), Ended));
+}
+
+/// A position report (type 1) of `mmsi` with this navigation status, as a receiver gives it.
+fn ais_position(mmsi: u32, status: u32) -> Vec<u8> {
+    let mut bits = Vec::new();
+    let mut push = |value: i64, width: u32| {
+        bits.extend((0..width).rev().map(|bit| u8::from(value >> bit & 1 == 1)));
+    };
+    push(1, 6);
+    push(0, 2);
+    push(mmsi.into(), 30);
+    push(status.into(), 4);
+    push(-128, 8); // rate of turn not available
+    push(0, 10); // speed
+    push(0, 1);
+    push(-4 * 600_000, 28); // longitude
+    push(48 * 600_000, 27);
+    push(0, 12);
+    push(511, 9);
+    push(1, 6); // time stamp
+    push(0, 6 + 19 - 2);
+    bits.resize(168, 0);
+    let armoured: String = bits
+        .chunks(6)
+        .map(|six| {
+            let value = six.iter().fold(0_u8, |all, &bit| all << 1 | bit);
+            char::from(if value < 40 { value + 48 } else { value + 56 })
+        })
+        .collect();
+    let body = format!("AIVDM,1,1,,A,{armoured},0");
+    format!("!{body}*{:02X}", checksum(&body)).into_bytes()
+}
+
+// Criteria 1, 4 and 9: a beacon heard by the receiver.
+#[test]
+fn a_heard_beacon_raises_and_is_unknown_after_ten_silent_minutes() {
+    use engine_api::Condition::{Active, Unknown};
+    let mut p = pipeline(&["ais"]);
+    line(&mut p, 0, 1000, ais_position(970_000_001, 14));
+    p.tick(ms(1000));
+    assert_eq!(
+        beacons(&p),
+        [("ais.sart".to_owned(), Active)],
+        "{:?}",
+        p.statuses()
+    );
+    let alert = p.alerts().load()[0].clone();
+    let position = alert.details.position.expect("a position");
+    assert!((position.latitude_degrees() - 48.0).abs() < 1e-6);
+    p.tick(ms(600_999));
+    assert_eq!(beacons(&p), [("ais.sart".to_owned(), Active)]);
+    p.tick(ms(601_000));
+    assert_eq!(beacons(&p), [("ais.sart".to_owned(), Unknown)]);
+}

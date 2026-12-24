@@ -11,6 +11,7 @@ use engine_api::{Key, Monotonic, SourceId};
 use geodesy::Angle;
 use navcore::store::Report;
 
+use navcore::beacons::{MobReport, Says};
 use navcore::received_course::Statement;
 
 pub(super) mod power;
@@ -19,6 +20,7 @@ use super::course;
 use super::course::memory::Memory;
 use super::{Entry, Origin, Read, angle, code, if_live, number, position, wind_angle};
 use crate::n2k::Message;
+use crate::n2k::typed::MobStatus;
 use crate::n2k::typed::{
     DirectionReference, GnssIntegrity, GnssMethod, HumiditySource, PressureSource,
     TemperatureSource, Typed, WindReference, typed,
@@ -218,6 +220,24 @@ impl Mapper {
         let prefix = source_prefix(&self.origin);
         let device = self.device(message.source);
         SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
+    }
+
+    /// What a man overboard notification says (SPEC-0114); `None` for any other message.
+    pub fn man_overboard(message: &Message) -> Option<MobReport> {
+        let Typed::ManOverboard(v) = typed(message.pgn, &message.data)? else {
+            return None;
+        };
+        let says = match v.status {
+            Some(MobStatus::TestMode) => Says::Test,
+            Some(MobStatus::NotActive) => Says::Over,
+            // Also with no state: somebody may be in the water.
+            Some(MobStatus::EmitterActivated | MobStatus::ManualButton) | None => Says::Overboard,
+        };
+        Some(MobReport {
+            emitter: v.emitter_id,
+            says,
+            position: v.position,
+        })
     }
 
     /// The sender of a message about the course, a device of this connection, and what it says

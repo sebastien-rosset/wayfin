@@ -24,7 +24,8 @@ All are priority **emergency**, raised by the engine (origin `beacons`).
 | `ais.epirb` | target (MMSI) | an AIS beacon of the 974 range |
 
 **Which beacons.** A beacon whose state is *active* or *unknown* raises. One that says *test* raises
-nothing. One that says *off* or *cancelled* ends the condition; the alert stays until acknowledged. PGN
+nothing, and one already raised by it ends. One that says *off* or *cancelled* ends the condition; the
+alert stays until acknowledged. PGN
 127233 *test mode* raises nothing, and *not active* ends.
 
 **The place.** For a beacon or an emitter, the alert has its latest position, updated as it is heard. For
@@ -46,7 +47,7 @@ ended by hand. A second press while a button alert is live changes nothing and s
 
 1. **Given** an AIS beacon of each range that is active, **then** one emergency alert of its kind with the
    MMSI and position; more messages update the position and raise nothing more.
-2. **Given** a beacon that says test, **then** nothing is raised.
+2. **Given** a beacon that says test, **then** nothing is raised, and one raised before it said so ends.
 3. **Given** a beacon alert, **when** it says off or cancelled, **then** the condition ends and it stays until
    acknowledged.
 4. **Given** a beacon alert, **when** nothing is heard for 10 minutes, **then** the condition is unknown, also

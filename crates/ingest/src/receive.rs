@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use engine_api::{Monotonic, SourceId};
+use navcore::beacons::MobReport;
 use navcore::received_course::Statement;
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
@@ -71,6 +72,8 @@ pub enum Received {
     Ais(SourceId, Said),
     /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
     Course(SourceId, Box<Statement>),
+    /// A man overboard notification (SPEC-0114).
+    Mob(MobReport),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -220,6 +223,9 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
     if let Some((sender, statement)) = mapper.course(&message, at) {
         return Ok(Received::Course(sender, Box::new(statement)));
+    }
+    if let Some(report) = Mapper::man_overboard(&message) {
+        return Ok(Received::Mob(report));
     }
     if !fills_paths(message.pgn) {
         return Err(Rejection::Unsupported);
