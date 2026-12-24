@@ -31,7 +31,11 @@ ALLOWED_INTERNAL = {
 # External crates restricted to one workspace crate.
 RESTRICTED_EXTERNAL = {"gdal": "chart-compiler", "gdal-sys": "chart-compiler"}
 # Workspace crates only the listed crates may depend on (ADR-0014).
-RESTRICTED_INTERNAL = {"chart-render": {"engine", "head"}}
+RESTRICTED_INTERNAL = {"chart-render": {"head"}}
+# The same, for dev-dependencies only: the engine draws in its conformance tests.
+RESTRICTED_INTERNAL_DEV = {"chart-render": {"engine", "head"}}
+# Crates that must build with no GPU, windowing or UI crate, whatever their tests use (ADR-0003).
+HEADLESS = {"engine"}
 
 # ADR-0014: core crates are pure logic, testable without a UI, a window or a GPU.
 CORE = {"config", "engine-api", "geodesy", "navcore", "ingest", "chart", "envstore", "route"}
@@ -130,10 +134,11 @@ def load_allowlist(root: pathlib.Path) -> set[str]:
 TREE_LINE = re.compile(r"^(\d+)(\S+) v\S+(?: \(([^)]*)\))?(?: \(\*\))?$")
 
 
-def tree(root: pathlib.Path, crate: str, target: str) -> list[tuple[int, str, str | None]]:
+def tree(root: pathlib.Path, crate: str, target: str,
+         edges: str = "normal,build,dev") -> list[tuple[int, str, str | None]]:
     """(depth, name, path or None) for each line of `cargo tree` for one crate and target."""
     out = run(["cargo", "tree", "--locked", "-p", crate, "--all-features", "-e",
-               "normal,build,dev", "--target", target, "--prefix", "depth"], root)
+               edges, "--target", target, "--prefix", "depth"], root)
     rows = []
     for line in out.splitlines():
         m = TREE_LINE.match(line.strip())
@@ -179,14 +184,35 @@ def check_core(ws: Workspace, errors: list[str]) -> None:
                 )
 
 
+def check_headless(ws: Workspace, errors: list[str]) -> None:
+    for crate in sorted(HEADLESS & set(ws.members)):
+        reported: set[str] = set()
+        for target in NATIVE_TARGETS:
+            stack: list[str] = []
+            for depth, name, path in tree(ws.root, crate, target, "normal,build"):
+                del stack[depth:]
+                stack.append(name)
+                if depth and name not in reported and not ws.is_internal_tree_node(name, path) \
+                        and forbidden_external(name):
+                    reported.add(name)
+                    errors.append(
+                        f"{crate} reaches {name} ({' -> '.join(stack)}) on {target}; it must build "
+                        "with no GPU, windowing or UI crate (ADR-0003)"
+                    )
+
+
 def check_members(ws: Workspace, allowlist: set[str], errors: list[str]) -> None:
     for name, pkg in sorted(ws.members.items()):
-        internal, external = set(), set()
+        internal, external, shipped = set(), set(), set()
         for dep in pkg["dependencies"]:
             (internal if ws.is_internal_dep(dep) else external).add(dep["name"])
+            if ws.is_internal_dep(dep) and dep.get("kind") != "dev":
+                shipped.add(dep["name"])
 
         for dep, allowed in RESTRICTED_INTERNAL.items():
-            if dep in internal and name not in allowed:
+            used = dep in shipped and name not in allowed
+            tested = dep in internal and name not in RESTRICTED_INTERNAL_DEV[dep]
+            if used or tested:
                 errors.append(f"{name} depends on {dep}; only {sorted(allowed)} may")
         for leaf in sorted(internal & LEAVES):
             errors.append(f"{name} depends on {leaf}, which nothing may depend on")
@@ -210,6 +236,7 @@ def check(root: pathlib.Path) -> list[str]:
     errors: list[str] = []
     check_members(ws, load_allowlist(root), errors)
     check_core(ws, errors)
+    check_headless(ws, errors)
     return errors
 
 
