@@ -29,6 +29,11 @@ segment = 3600              # seconds in one file
 limit = 2_000_000_000       # bytes for this recording; the oldest file goes first
 ```
 
+**The default recording.** With nothing set up, the engine records a summary every 10 s: a built-in
+recording with the id `default` (`detail = "summary"`, `format = "csv"`, every other field as below when
+absent). A file `recordings/default.toml` replaces it as a whole, so `enabled = false` there turns it off.
+Other recordings run beside it. The engine does not write that file itself.
+
 | Field | Values | When absent |
 | --- | --- | --- |
 | `name` | 1 to 64 characters | the id |
@@ -60,7 +65,8 @@ true wind angle and speed (both true winds once #331 is done), cross-track error
 5. **Given** a recording made from a Yacht Devices connection and one from an Actisense connection, **when**
    each is replayed, **then** the store has the same values (#318).
 6. **Given** `csv`, **then** there is one row at each interval: UTC time and one column for each path, in SI
-   units. A value that is not live, or not of good quality, is an empty cell.
+   units. A value that is not live, or not of good quality, is an empty cell. An interval at which no value
+   is live gives no row, so an engine with no instruments writes nothing.
 7. **Given** several recordings, **then** each is written by its own rules.
 8. **Given** the segment time, **then** a new file starts; **given** the limit, **then** the oldest file of that
    recording is deleted first. Files the recording did not make are never deleted.
@@ -68,15 +74,17 @@ true wind angle and speed (both true winds once #331 is done), cross-track error
    counted and the crew is told once; recording resumes when the disk allows.
 10. **Given** a kill at any moment, **then** every complete line already flushed reads back, and at most 5 s is lost.
 11. **Given** any bytes as input or document, **then** nothing panics (fuzz targets).
+12. **Given** no `recordings/default.toml`, **then** the default recording runs; **given** one, **then** it
+    replaces the built-in one, and `enabled = false` records nothing under that id.
 
 ## Decisions
 
 Ordered by cost of changing later.
 
-1. **Nothing is recorded until a document exists.** Alternative: ship a 10 s summary that is on, so there is
-   always a black box. Trade-off: it would be there after an incident, but it keeps a position history the
-   crew did not ask for and writes to the SD card. Recommendation: off until the crew says so, and ask at
-   first run once there is a settings screen. Cost if wrong: one shipped document.
+1. **A 10 s summary is recorded by default** (the maintainer's choice, 2026-12-23), so there is always a
+   record after an incident. Alternative: record nothing until asked. Trade-off: the default keeps a
+   position history on the boat and writes to the SD card, under 2 MB a day (estimated); the limit of
+   1 GB holds more than a year of it. Cost if wrong: one built-in document.
 2. **A summary takes the latest value at each tick.** Alternative: minimum, mean and maximum per interval
    (ADR-0016's value history). Means of angles need care and triple the columns; gusts between ticks are
    missed. Recommendation: latest value first, statistics as a later option. Cost if wrong: more columns.
@@ -105,7 +113,7 @@ The names are the plan.
 | 3 | `ingest::n2k::candump::tests` (split and read back) | property |
 | 5 | `crates/engine/tests/recording.rs` | replay |
 | 6 | `navcore::sample::tests` | unit, manual clock |
-| 7, 8, 9, 10 | `engine::recording::tests` | unit (fake disk), integration |
+| 7, 8, 9, 10, 12 | `engine::recording::tests` | unit (fake disk), integration |
 | 11 | `crates/engine/fuzz`, `crates/ingest/fuzz` | fuzz |
 
 ## Out of scope
