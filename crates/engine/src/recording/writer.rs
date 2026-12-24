@@ -1,13 +1,15 @@
 //! The files of the recordings (SPEC-0095, criteria 7 to 10): `recorded/<id>/<UTC start>.<ext>`. A new
 //! file after each segment, the oldest deleted at the limit, and nothing but its own files touched.
+//! Closed files are compressed, one at a time, on another thread (SPEC-0102).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use crate::recording::compress::Compressor;
+use crate::recording::compress::{Compressor, GZ, Job, tidy};
 use crate::recording::documents::{Detail, Recording};
 use crate::report::date_and_time;
 
@@ -49,11 +51,20 @@ struct Track {
     failing: bool,
     /// The time of the last line, on the clock that never steps.
     last: Duration,
+    /// Whether closed files are compressed.
+    compress: bool,
+    /// The file that is being compressed.
+    packing: Option<String>,
+    /// A compression failed; until the next file closes.
+    stopped: bool,
+    /// Whether that was said; until one succeeds.
+    said: bool,
 }
 
 /// The time of a file's name and its number among those of the same second; `None` for a file that
 /// this did not make.
-fn order(name: &str) -> Option<(String, u32)> {
+pub(crate) fn order(name: &str) -> Option<(String, u32)> {
+    let name = name.strip_suffix(GZ).unwrap_or(name);
     let (stem, extension) = name.rsplit_once('.')?;
     if !matches!(extension, "log" | "nmea" | "csv") {
         return None;
@@ -97,11 +108,21 @@ fn scan(folder: &Path) -> io::Result<Vec<(String, u64)>> {
 }
 
 impl Track {
-    fn start(&mut self, wall: Duration, at: Duration, header: Option<&str>) -> io::Result<Open> {
-        std::fs::create_dir_all(&self.folder)?;
+    /// Reads the closed files from the folder, if that is not done, and removes what a kill left.
+    fn load(&mut self) -> io::Result<()> {
         if self.closed.is_none() {
+            // What is being compressed now is not left over.
+            if self.packing.is_none() {
+                tidy(&self.folder)?;
+            }
             self.closed = Some(scan(&self.folder)?);
         }
+        Ok(())
+    }
+
+    fn start(&mut self, wall: Duration, at: Duration, header: Option<&str>) -> io::Result<Open> {
+        std::fs::create_dir_all(&self.folder)?;
+        self.load()?;
         // Files are ordered by name, so none is named earlier than the newest there is: a clock
         // that went back (no clock battery) would otherwise make the newest data the first to go.
         let newest = self
@@ -123,7 +144,13 @@ impl Track {
                 n => format!("{time}-{n}.{}", self.extension),
             };
             let path = self.folder.join(&name);
-            match OpenOptions::new().write(true).create_new(true).open(path) {
+            // A compressed file has its name too.
+            let created = if self.folder.join(format!("{name}{GZ}")).exists() {
+                Err(ErrorKind::AlreadyExists.into())
+            } else {
+                OpenOptions::new().write(true).create_new(true).open(path)
+            };
+            match created {
                 Ok(file) => break (file, name),
                 Err(error) if error.kind() == ErrorKind::AlreadyExists && number - first < 1000 => {
                     number += 1;
@@ -154,6 +181,7 @@ impl Track {
         if let Some(closed) = &mut self.closed {
             closed.push((open.name, open.size));
         }
+        self.stopped = false;
         Ok(())
     }
 
@@ -237,6 +265,8 @@ pub struct Writer {
     lost: u64,
     problems: Vec<String>,
     compressor: Option<Compressor>,
+    /// Whether it has a file.
+    busy: bool,
 }
 
 impl Writer {
@@ -248,6 +278,7 @@ impl Writer {
             lost: 0,
             problems: Vec::new(),
             compressor: None,
+            busy: false,
         }
     }
 
@@ -284,6 +315,10 @@ impl Writer {
                     retry: None,
                     failing: false,
                     last: Duration::ZERO,
+                    compress: recording.compress,
+                    packing: None,
+                    stopped: false,
+                    said: false,
                 });
             if track.extension != extension {
                 let _ = track.close();
@@ -291,6 +326,7 @@ impl Writer {
             }
             track.segment = recording.segment;
             track.limit = recording.limit;
+            track.compress = recording.compress;
         }
     }
 
@@ -344,12 +380,100 @@ impl Writer {
         self.lost += track.fail(at);
     }
 
-    /// Takes what was compressed and gives the compressor its next file.
-    pub fn tend(&mut self) {}
+    /// Takes what was compressed and gives the compressor its next file: the oldest plain one of a
+    /// recording that compresses. Never waits.
+    pub fn tend(&mut self) {
+        self.take_compressed();
+        if self.compressing() {
+            return;
+        }
+        let next = self.tracks.iter_mut().find_map(|(id, track)| {
+            // A folder that cannot be read is said when a line is written to it.
+            if track.retry.is_none() {
+                let _ = track.load();
+            }
+            if !track.compress || track.stopped {
+                return None;
+            }
+            let closed = track.closed.as_ref()?;
+            let (name, _) = closed.iter().find(|(name, _)| !name.ends_with(GZ))?;
+            Some(Job {
+                id: id.clone(),
+                folder: track.folder.clone(),
+                name: name.clone(),
+            })
+        });
+        let Some(job) = next else {
+            return;
+        };
+        if self.compressor.is_none() {
+            // Without a thread the files stay plain, and it is tried again.
+            self.compressor = Compressor::start().ok();
+        }
+        let (id, name) = (job.id.clone(), job.name.clone());
+        if self
+            .compressor
+            .as_ref()
+            .is_some_and(|c| c.jobs.try_send(job).is_ok())
+            && let Some(track) = self.tracks.get_mut(&id)
+        {
+            track.packing = Some(name);
+            self.busy = true;
+        }
+    }
+
+    fn take_compressed(&mut self) {
+        let Some(compressor) = &self.compressor else {
+            return;
+        };
+        let done = match compressor.done.try_recv() {
+            Ok(done) => done,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.compressor = None;
+                self.busy = false;
+                self.tracks.values_mut().for_each(|t| t.packing = None);
+                return;
+            }
+        };
+        self.busy = false;
+        let Some(track) = self.tracks.get_mut(&done.job.id) else {
+            return;
+        };
+        track.packing = None;
+        match done.result {
+            Ok(size) => {
+                track.said = false;
+                // Not read yet: the next reading finds it.
+                let Some(closed) = &mut track.closed else {
+                    return;
+                };
+                let packed = format!("{}{GZ}", done.job.name);
+                if let Some(at) = closed.iter().position(|(name, _)| *name == done.job.name) {
+                    closed[at] = (packed, size);
+                } else if !closed.iter().any(|(name, _)| *name == packed) {
+                    // The limit took it meanwhile.
+                    let _ = std::fs::remove_file(done.job.folder.join(packed));
+                }
+            }
+            // The limit took it before it was read.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                track.stopped = true;
+                if !track.said {
+                    self.problems.push(format!(
+                        "recording {}: not compressed: {error}",
+                        done.job.id
+                    ));
+                    track.said = true;
+                }
+            }
+        }
+    }
 
     /// Whether a file is being compressed.
     pub fn compressing(&self) -> bool {
-        false
+        self.busy
     }
 
     /// Lines that could not be written.

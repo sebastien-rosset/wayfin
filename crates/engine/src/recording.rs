@@ -289,6 +289,7 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
         match receiver.recv_timeout(FLUSH_EVERY) {
             Ok(Message::Configure(new)) => {
                 writer.configure(&new);
+                writer.tend();
                 recordings = new;
             }
             Ok(Message::Line {
@@ -344,6 +345,7 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
         }
         if flushed.elapsed() >= FLUSH_EVERY {
             writer.flush();
+            writer.tend();
             flushed = Instant::now();
         }
         told.lost

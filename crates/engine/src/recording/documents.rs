@@ -176,6 +176,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 "The most bytes its files take; the oldest goes first.",
             ),
         ),
+        field(
+            "compress",
+            Holds::Bool,
+            "Whether closed files are gzip; yes for full and no for a summary when absent.",
+        ),
     ],
     tables: &[],
 };
@@ -224,7 +229,7 @@ pub fn read(id: &str, text: &str) -> Result<Recording, Vec<String>> {
             connections: fields.list("connections").map(<[String]>::to_vec),
             segment: seconds("segment", SEGMENT),
             limit: fields.integer("limit").unwrap_or(LIMIT).unsigned_abs(),
-            compress: false,
+            compress: fields.yes("compress").unwrap_or(!summary),
             detail,
         }),
         _ => Err(problems),

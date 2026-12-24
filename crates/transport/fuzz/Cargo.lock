@@ -408,6 +408,7 @@ dependencies = [
 name = "transport-fuzz"
 version = "0.0.0"
 dependencies = [
+ "ingest",
  "libfuzzer-sys",
  "transport",
 ]
