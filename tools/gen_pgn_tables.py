@@ -100,6 +100,9 @@ STRING_TYPES = {"STRING_LAU", "STRING_LZ"}
 # The types a key can give its value (SPEC-0091).
 KEY_VALUE_TYPES = {"NUMBER", "DURATION", "LOOKUP", "BITLOOKUP", "ISO_NAME"}
 
+# The field that counts the bits of a binary field, as the database names it.
+COUNT_OF_BITS = "numberOfBitsInBinaryDataField"
+
 # Types the generator knows it cannot read yet (#329): a definition with one is left out.
 UNREADABLE_FIELD_TYPES = {
     "FIELD_INDEX",
@@ -340,12 +343,31 @@ def float_literal(value) -> str:
 
 
 def is_counted_binary(field: dict) -> bool:
-    """A binary field whose length in bits is in the field just before it (SPEC-0091)."""
+    """A binary field whose length in bits is in the field just before it, which says that it counts bits
+    (SPEC-0091). A count whose unit the database does not state is not one."""
     return (
         field.get("FieldType") == "BINARY"
         and bool(field.get("BitLengthVariable"))
         and field.get("BitLengthField") == field.get("Order", 0) - 1
     )
+
+
+def check_counts(entry: dict) -> None:
+    """The bytes the database says stand between a record's length and its value are those the fields add up
+    to, which is what the decoder subtracts."""
+    between = None
+    overhead = 0
+    for field in entry["Fields"]:
+        if field["FieldType"] == "DYNAMIC_FIELD_LENGTH":
+            between, overhead = 0, field.get("DynamicFieldLengthOverhead", 0)
+        elif field["FieldType"] == "DYNAMIC_FIELD_VALUE":
+            if between is not None and between != overhead * 8:
+                raise GeneratorError(
+                    f"PGN {entry['PGN']} {entry.get('Id')}: {between} bits stand between the length and the value, "
+                    f"the database says {overhead} bytes"
+                )
+        elif between is not None:
+            between += field.get("BitLength", 0)
 
 
 def has_no_width(field: dict) -> bool:
@@ -367,6 +389,8 @@ def left_out_reason(entry: dict):
             reasons.append(kind)
         # A string starts with its length (SPEC-0042); a counted binary field and a value of a key
         # have it in another field (SPEC-0091).
+        if is_counted_binary(field) and entry["Fields"][field["Order"] - 2].get("Id") != COUNT_OF_BITS:
+            reasons.append("length in a unit that is not stated")
         if not has_no_width(field):
             if "BitLength" not in field:
                 reasons.append("no bit length")
@@ -540,6 +564,7 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
     kinds, tables, definitions = set(), [], []
     names = NameTables(database)
     for index, entry in enumerate(included):
+        check_counts(entry)
         lines, position, after_string, described = [], 0, False, False
         for field in entry["Fields"]:
             # Without a key the value is bytes, and then something has to say how many.

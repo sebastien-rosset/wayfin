@@ -452,7 +452,7 @@ class LookupNameTests(unittest.TestCase):
 def counted_binary(length_field: int) -> dict:
     data = simple_field(2, "data", "BINARY", 16, 0, BitLengthVariable=True, BitLengthField=length_field)
     del data["BitLength"]
-    return fields_of(simple_field(1, "bits", "NUMBER", 0, 16), data)
+    return fields_of(simple_field(1, "numberOfBitsInBinaryDataField", "NUMBER", 0, 16), data)
 
 
 def key_value_database(*fields: dict, table=None) -> dict:
@@ -485,6 +485,20 @@ class VariableFieldTests(unittest.TestCase):
     def test_a_binary_field_counted_by_another_field_is_left_out(self):
         out = gen.render_fields(database(counted_binary(7)), SHA)
         self.assertIn("[Definition; 0]", out)
+
+    def test_a_binary_field_counted_in_an_unstated_unit_is_left_out(self):
+        r = counted_binary(1)
+        r["Fields"][0]["Id"] = "count"
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 0]", out)
+        self.assertIn("unit that is not stated", out)
+
+    def test_bytes_between_a_length_and_its_value_must_be_the_ones_the_database_says(self):
+        length = simple_field(1, "length", "DYNAMIC_FIELD_LENGTH", 0, 8, DynamicFieldLengthOverhead=2)
+        kind = simple_field(2, "type", "NUMBER", 8, 8)
+        value = value_field(3)
+        with self.assertRaisesRegex(gen.GeneratorError, "between the length"):
+            gen.render_fields(key_value_database(length, kind, value), SHA)
 
     def test_a_key_and_its_value_are_included_with_the_table_of_types(self):
         out = gen.render_fields(key_value_database(key_field(), value_field()), SHA)
@@ -678,8 +692,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 626]", out)
-        self.assertEqual(out.count("\n    FieldInfo {"), 5106)
+        self.assertIn("[Definition; 625]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5099)
 
 
 class CheckedInTests(unittest.TestCase):

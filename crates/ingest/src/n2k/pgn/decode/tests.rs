@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 626);
+    assert_eq!(all.len(), 625);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 346);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5106);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5099);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_ha
         .iter()
         .filter(|d| d.is_variable())
         .collect();
-    assert_eq!(variable.len(), 89);
+    assert_eq!(variable.len(), 88);
     for d in &variable {
         let first = d
             .fields
@@ -1808,7 +1808,7 @@ fn a_record_that_is_cut_is_not_returned() {
 }
 
 #[test]
-fn a_record_length_covers_the_fields_between_it_and_the_value() {
+fn a_record_is_read_at_the_width_its_length_says() {
     // 130852: instance, then records of a field id, a length and a value.
     let mut p = proprietary(NAVICO);
     p.push(0);
@@ -1853,5 +1853,44 @@ fn fields_after_a_repeating_set_follow_the_counted_repetitions() {
         put(&mut p, 80, 16, count);
         let d = decode(130571, &p).expect("decodes");
         assert_eq!(field(&d, "artist").value, Value::Unknown, "{count}");
+    }
+}
+
+#[test]
+fn a_record_length_covers_the_fields_between_it_and_the_value() {
+    // 130823: report type 5, then records of a length, a type, a data type and a value. The length
+    // counts the type and the data type, and these data types have no table: the value is bytes.
+    let mut p = proprietary(NAVICO);
+    p.extend_from_slice(&[0, 0, 5, 1, 0]);
+    p.extend_from_slice(&[4, 2, 1, 0, 0xAB]);
+    p.extend_from_slice(&[5, 2, 2, 0, 0xCD, 0xEF]);
+    let d = decode(130823, &p).expect("decodes");
+    let v: Vec<_> = values(&d).iter().map(|f| f.value.clone()).collect();
+    assert_eq!(v, [Value::Bytes(&[0xAB]), Value::Bytes(&[0xCD, 0xEF])]);
+}
+
+#[test]
+fn a_value_too_wide_for_a_number_is_bytes_and_an_empty_one_is_unknown() {
+    let mut p = proprietary(BANDG);
+    p.extend(bandg_record(65, &[1; 9]));
+    p.extend(bandg_record(65, &[]));
+    let d = decode(130824, &p).expect("decodes");
+    let v: Vec<_> = values(&d).iter().map(|f| f.value.clone()).collect();
+    assert_eq!(v, [Value::Bytes(&[1; 9]), Value::Unknown]);
+}
+
+#[test]
+fn a_value_at_the_top_of_64_bits_is_not_a_reading() {
+    for (low, wanted) in [
+        (0xFF, Value::Unknown),
+        (0xFE, Value::OutOfRange),
+        (0xFD, Value::Reserved),
+    ] {
+        let mut value = [0xFF; 8];
+        value[0] = low;
+        let mut p = proprietary(BANDG);
+        p.extend(bandg_record(65, &value));
+        let d = decode(130824, &p).expect("decodes");
+        assert_eq!(values(&d)[0].value, wanted, "{low:#x}");
     }
 }
