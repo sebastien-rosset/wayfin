@@ -5,6 +5,7 @@
 //! `geodesy` and `config`. Nothing here is kept backward compatible before pre-release (ADR-0030).
 
 mod alert;
+mod anchor;
 mod course;
 mod engine;
 mod library;
@@ -15,8 +16,11 @@ mod track;
 mod value;
 
 pub use alert::*;
+// A client that gives a position makes it with this, and needs no other crate.
+pub use anchor::*;
 pub use course::*;
 pub use engine::*;
+pub use geodesy::Position;
 pub use library::*;
 pub use snapshot::*;
 pub use target::*;

@@ -11,9 +11,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    Alert, AlertId, Change, DownReason, Engine, Event, Freshness, Key, LinkState, NotAcknowledged,
-    NotSilenced, Priority, Quality, Safety, SourceHealth, Subject, Value, View,
+    Alert, AlertId, AnchorRefused, Change, Condition, DownReason, Engine, Event, Freshness, Key,
+    LinkState, NotAcknowledged, NotSilenced, Placed, Priority, Quality, Safety, SourceHealth,
+    Subject, Value, View,
 };
+use geodesy::Position;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
 const RMC_LATER: &str = "GPRMC,123521,A,4808.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
@@ -542,4 +544,121 @@ fn a_client_with_safety_silences_and_acknowledges_under_its_name() {
     drop(engine);
     assert_eq!(safety.acknowledge(id), Err(NotAcknowledged::EngineStopped));
     assert_eq!(safety.silence(id), Err(NotSilenced::EngineStopped));
+}
+
+// SPEC-0106, criteria 7, 8, 9 and 13.
+#[test]
+fn an_anchor_watch_is_set_changed_kept_over_a_restart_and_stopped() {
+    const HEADING: &str = "GPHDT,0.0,T";
+    let data = data("anchor");
+    std::fs::write(data.join("vessel.toml"), "schema = 1\ngnss_from_bow = 12\n").expect("settings");
+    let (server, address) = listener();
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut peer = accept(&server);
+    let safety = engine.safety("deck");
+    assert_eq!(
+        safety.set_anchor(None, 40.0),
+        Err(AnchorRefused::NoPosition)
+    );
+    assert_eq!(safety.set_anchor(None, 5.0), Err(AnchorRefused::Radius));
+    assert_eq!(
+        safety.set_anchor_radius(40.0),
+        Err(AnchorRefused::NotWatching)
+    );
+    assert_eq!(safety.stop_anchor(), Err(AnchorRefused::NotWatching));
+    assert!(engine.read().anchor().is_none());
+
+    let both = sentence('$', RMC) + &sentence('$', HEADING);
+    wait("a position and a heading", Duration::from_secs(5), || {
+        peer.write_all(both.as_bytes()).expect("written");
+        let view = engine.read();
+        let heading = Key::own("navigation.headingTrue").expect("a path");
+        view.get(&position()).and(view.get(&heading))
+    });
+    assert_eq!(safety.set_anchor(None, 40.0), Ok(Placed::Ahead));
+    let watch = engine.read().anchor().cloned().expect("a watch");
+    assert_eq!(watch.by, "deck");
+    assert!((watch.radius - 40.0).abs() < 1e-9);
+    // 12 m north of the antenna.
+    let latitude = 48.0 + 7.038 / 60.0;
+    let north = (watch.anchor.latitude_degrees() - latitude) * 111_200.0;
+    assert!((north - 12.0).abs() < 0.2);
+
+    assert_eq!(safety.set_anchor_radius(600.0), Err(AnchorRefused::Radius));
+    assert_eq!(safety.set_anchor_radius(60.0), Ok(()));
+    let changed = engine.read().anchor().cloned().expect("a watch");
+    assert_eq!(changed.anchor, watch.anchor);
+    assert!((changed.radius - 60.0).abs() < 1e-9);
+
+    drop(engine);
+    assert_eq!(safety.stop_anchor(), Err(AnchorRefused::EngineStopped));
+    assert_eq!(
+        safety.set_anchor(None, 40.0),
+        Err(AnchorRefused::EngineStopped)
+    );
+    let engine = engine::start(&data).expect("it starts again");
+    let restored = engine.read().anchor().cloned().expect("the watch is on");
+    assert_eq!(restored.radius, changed.radius);
+    assert_eq!(restored.distance, None);
+    let given = Position::from_degrees(48.0, 11.0).expect("a position");
+    let safety = engine.safety("deck");
+    assert_eq!(safety.set_anchor(Some(given), 30.0), Ok(Placed::Given));
+    assert_eq!(safety.stop_anchor(), Ok(()));
+    assert!(engine.read().anchor().is_none());
+    assert!(!data.join("anchor.toml").exists());
+}
+
+fn alarm(engine: &impl Engine, kind: &str) -> Option<Condition> {
+    let view = engine.read();
+    view.alerts()
+        .iter()
+        .find(|a| a.identity.kind == kind && a.condition != Condition::Ended)
+        .map(|a| a.condition)
+}
+
+// SPEC-0106, criteria 9 and 10: a watch from the file alarms, and a file that breaks is said.
+#[test]
+fn a_watch_written_by_hand_alarms_and_a_broken_file_is_blindness() {
+    let data = data("anchor-file");
+    let document = data.join("anchor.toml");
+    std::fs::write(
+        &document,
+        "schema = 1\nlatitude = 47.0\nlongitude = 11.0\nradius = 40\n",
+    )
+    .expect("written");
+    let (server, address) = listener();
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut peer = accept(&server);
+    let line = sentence('$', RMC);
+    wait("the drag alarm", Duration::from_secs(30), || {
+        peer.write_all(line.as_bytes()).expect("written");
+        std::thread::sleep(Duration::from_millis(200));
+        alarm(&engine, "anchor.drag")
+    });
+    assert_eq!(alarm(&engine, "anchor.blind"), None);
+
+    std::fs::write(&document, "schema = 1\nradius = 5\n").expect("written");
+    wait("blindness", Duration::from_secs(10), || {
+        alarm(&engine, "anchor.blind")
+    });
+    assert!(
+        engine
+            .notices(0)
+            .iter()
+            .any(|n| format!("{n:?}").contains("anchor.toml")),
+        "{:?}",
+        engine.notices(0)
+    );
+    assert!(engine.read().anchor().is_some());
+
+    std::fs::remove_file(&document).expect("removed");
+    wait("the watch to stop", Duration::from_secs(10), || {
+        engine.read().anchor().is_none().then_some(())
+    });
+    wait("the alarms to end", Duration::from_secs(10), || {
+        (alarm(&engine, "anchor.drag").is_none() && alarm(&engine, "anchor.blind").is_none())
+            .then_some(())
+    });
 }

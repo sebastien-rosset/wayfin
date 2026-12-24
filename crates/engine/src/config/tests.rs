@@ -132,3 +132,14 @@ fn the_committed_action_schema_is_what_the_fields_generate() {
     let committed = std::fs::read_to_string(path).expect("docs/action.schema.json");
     assert_eq!(action_schema(), committed);
 }
+
+#[test]
+fn the_committed_anchor_schema_is_what_the_fields_generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/anchor.schema.json");
+    let committed = std::fs::read_to_string(path).expect("docs/anchor.schema.json");
+    assert_eq!(
+        committed,
+        anchor_schema(),
+        "write the generated schema to the file"
+    );
+}

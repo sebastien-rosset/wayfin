@@ -10,6 +10,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
 use engine_api::{AlertId, Identity, NotAcknowledged, NotSilenced, Transition};
+use engine_api::{Freshness, Key, Quality, SourceHealth, Value};
+use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_with};
@@ -18,6 +20,7 @@ use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
+use navcore::anchor::{Watch, Watcher};
 use navcore::engine_warnings::EngineWarnings;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
@@ -136,6 +139,7 @@ pub struct Pipeline {
     /// The ids, the preferred one first.
     order: Vec<usize>,
     source_changes: u64,
+    anchor: Watcher,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
 }
@@ -182,6 +186,7 @@ impl Pipeline {
             statuses: vec![Status::default(); slots.len()],
             slots,
             order,
+            anchor: Watcher::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
@@ -413,6 +418,8 @@ impl Pipeline {
         let changes = self.store.drain_events();
         self.alerts.observe(&changes, &self.withdrawn, now);
         self.engine_warnings.tick(&mut self.alerts, now);
+        let position = self.fresh_position(now);
+        self.anchor.step(position, &mut self.alerts, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
         self.source_changes = self.source_changes.saturating_add(
@@ -422,6 +429,60 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// The position that can be relied on at `now`: of the selected source, valid, fresh and not
+    /// doubted.
+    pub fn fresh_position(&self, now: Monotonic) -> Option<Position> {
+        match self.fresh("navigation.position", now)? {
+            Value::Position(position) => Some(position),
+            _ => None,
+        }
+    }
+
+    /// The true heading at `now`, also from a magnetic one and its variation.
+    pub fn fresh_heading(&self, now: Monotonic) -> Option<Angle> {
+        let number = |path| match self.fresh(path, now)? {
+            Value::Number(number) => Some(number),
+            _ => None,
+        };
+        number("navigation.headingTrue")
+            .or_else(|| {
+                Some(
+                    number("navigation.headingMagnetic")? + number("navigation.magneticVariation")?,
+                )
+            })
+            .map(Angle::from_radians)
+    }
+
+    fn fresh(&self, path: &str, now: Monotonic) -> Option<Value> {
+        let key = Key::own(path).ok()?;
+        self.store
+            .cell()
+            .load()
+            .sources(&key, now)
+            .into_iter()
+            .find(|source| source.selected && source.health == SourceHealth::Good)?
+            .reading
+            .filter(|reading| {
+                reading.freshness == Freshness::Fresh && reading.quality == Quality::Good
+            })
+            .map(|reading| reading.value)
+    }
+
+    /// The anchor watch, for the document and the client that set it.
+    pub fn watch(&mut self, watch: Option<Watch>, now: Monotonic) {
+        self.anchor.set(watch, &mut self.alerts, now);
+    }
+
+    /// Says whether the document of the watch can be read.
+    pub fn watch_unreadable(&mut self, unreadable: bool) {
+        self.anchor.unreadable(unreadable);
+    }
+
+    /// How far the boat is from the anchor, with a watch and a position.
+    pub fn anchor_distance(&self) -> Option<f64> {
+        self.anchor.distance()
     }
 
     /// Where readers load the alerts (SPEC-0099).
@@ -902,6 +963,32 @@ impl Inputs {
     pub fn silence(&mut self, id: AlertId, client: &str) -> Result<(), NotSilenced> {
         let now = self.now();
         self.pipeline.silence(id, client, now)
+    }
+
+    /// The position that can be relied on now.
+    pub fn fresh_position(&self) -> Option<Position> {
+        self.pipeline.fresh_position(self.now())
+    }
+
+    /// The true heading now.
+    pub fn fresh_heading(&self) -> Option<Angle> {
+        self.pipeline.fresh_heading(self.now())
+    }
+
+    /// Takes the anchor watch.
+    pub fn watch(&mut self, watch: Option<Watch>) {
+        let now = self.now();
+        self.pipeline.watch(watch, now);
+    }
+
+    /// How far the boat is from the anchor, with a watch and a position.
+    pub fn anchor_distance(&self) -> Option<f64> {
+        self.pipeline.anchor_distance()
+    }
+
+    /// Says whether the document of the watch can be read.
+    pub fn watch_unreadable(&mut self, unreadable: bool) {
+        self.pipeline.watch_unreadable(unreadable);
     }
 
     /// The instant that the clock of the store and the events starts at.

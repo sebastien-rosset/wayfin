@@ -4,7 +4,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::{Key, Monotonic, SourceId};
+use geodesy::Position;
+
+use crate::{AnchorRefused, Key, Monotonic, Placed, SourceId};
 
 /// The stable code of a condition.
 pub type AlertKind = Cow<'static, str>;
@@ -204,7 +206,7 @@ pub enum NotSilenced {
     EngineStopped,
 }
 
-/// Acknowledging and silencing, which are of the *safety* group of operations (ADR-0003). It is
+/// The operations of the *safety* group (ADR-0003): taking an alert and keeping watch. It is
 /// not part of [`crate::Engine`]: whoever starts an engine gives one to a client that it names, and
 /// that name is recorded as who took the alert. A client without it cannot.
 pub trait Safety {
@@ -221,4 +223,25 @@ pub trait Safety {
     ///
     /// Why nothing was done.
     fn silence(&self, id: AlertId) -> Result<(), NotSilenced>;
+
+    /// Sets the anchor watch (SPEC-0106): the anchor at `anchor`, or where the boat is now.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn set_anchor(&self, anchor: Option<Position>, radius: f64) -> Result<Placed, AnchorRefused>;
+
+    /// Changes the radius of the watch that is on, and leaves the anchor where it is.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn set_anchor_radius(&self, radius: f64) -> Result<(), AnchorRefused>;
+
+    /// Stops the watch.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn stop_anchor(&self) -> Result<(), AnchorRefused>;
 }

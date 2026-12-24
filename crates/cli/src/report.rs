@@ -389,3 +389,25 @@ fn described(alert: &Alert) -> String {
     };
     format!("{priority} {} {subject}", alert.identity.kind)
 }
+
+/// The anchor watch, if there is one (SPEC-0106).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_anchor(out: &mut impl Write, view: &View) -> io::Result<()> {
+    let Some(watch) = view.anchor() else {
+        return Ok(());
+    };
+    write!(
+        out,
+        "anchor {:.6} {:.6} radius {:.0} m, ",
+        watch.anchor.latitude_degrees(),
+        watch.anchor.longitude_degrees(),
+        watch.radius
+    )?;
+    match watch.distance {
+        Some(distance) => writeln!(out, "distance {distance:.0} m"),
+        None => writeln!(out, "no position"),
+    }
+}
