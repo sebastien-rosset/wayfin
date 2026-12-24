@@ -44,12 +44,14 @@ pub struct Approach {
     pub relative_speed: f64,
 }
 
-/// How the other passes. `None` when a number given is not finite.
+/// How the other passes, whose position was where it is said to be `age` seconds ago and is carried on
+/// at its velocity. `None` when a number given is not finite.
 pub fn approach(
     own: Position,
     own_velocity: Velocity,
     other: Position,
     other_velocity: Velocity,
+    age: f64,
 ) -> Option<Approach> {
     // The radii of the ellipsoid half way between, north-south and east-west.
     let middle = (own.latitude_radians() + other.latitude_radians()) / 2.0;
@@ -59,8 +61,10 @@ pub fn approach(
     let vertical = RADIUS / under.sqrt();
     let mut across = other.longitude_radians() - own.longitude_radians();
     across -= std::f64::consts::TAU * (across / std::f64::consts::TAU).round();
-    let east = across * cos * vertical;
-    let north = (other.latitude_radians() - own.latitude_radians()) * meridian;
+    // Where the other is by now, if its position is some time old.
+    let east = across * cos * vertical + other_velocity.east * age;
+    let north =
+        (other.latitude_radians() - own.latitude_radians()) * meridian + other_velocity.north * age;
     let (u, v) = (
         other_velocity.east - own_velocity.east,
         other_velocity.north - own_velocity.north,

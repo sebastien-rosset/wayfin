@@ -40,6 +40,24 @@ fn target(number: u32, metres_east: f64) -> Target {
     }
 }
 
+fn moved(target: &Target, now: Monotonic) -> Target {
+    let mut target = target.clone();
+    target.last_heard = now;
+    if let Some(motion) = &mut target.motion {
+        // Heard 5 s ago.
+        motion.received = Monotonic::from_millis((now.as_nanos() / 1_000_000).saturating_sub(5000));
+        let east = f64::from(u32::try_from(now.as_nanos() / 1_000_000_000).unwrap_or(0));
+        if let Some(position) = motion.value.position {
+            motion.value.position = Position::from_degrees(
+                position.latitude_degrees(),
+                position.longitude_degrees() + east * 1e-6,
+            )
+            .ok();
+        }
+    }
+    target
+}
+
 fn main() {
     let own = Own {
         position: Position::from_degrees(45.0, 7.0).expect("a position"),
@@ -49,12 +67,16 @@ fn main() {
     for (name, apart) in [("clear", 5000.0), ("all dangerous", 0.0)] {
         let targets: Vec<Target> = (0..TARGETS).map(|n| target(n, apart)).collect();
         let (mut assessor, mut alerts) = (Assessor::default(), Alerts::default());
-        let started = Instant::now();
+        let mut spent = Duration::ZERO;
         for round in 1..=ROUNDS {
             let now = Monotonic::from_millis(round * 1000);
-            assessor.step(Some(own), targets.iter(), &mut alerts, now);
+            // Each one is where its latest report says, so that the values change.
+            let moved: Vec<Target> = targets.iter().map(|t| moved(t, now)).collect();
+            let started = Instant::now();
+            assessor.step(Some(own), moved.iter(), &mut alerts, now);
+            spent += started.elapsed();
         }
-        let each = started.elapsed() / u32::try_from(ROUNDS).expect("small");
+        let each = spent / u32::try_from(ROUNDS).expect("small");
         println!("{name}: {each:?} an assessment of {TARGETS} targets (proposed: under 5 ms)");
     }
 }

@@ -32,6 +32,7 @@ fn head_on_they_meet_in_the_middle() {
         going(5.0, 0.0),
         at(45.02, 7.0),
         going(5.0, 180.0),
+        0.0,
     )
     .unwrap();
     close(found.range, 0.02 * NORTH);
@@ -50,6 +51,7 @@ fn crossing_at_right_angles_they_pass_behind_and_ahead() {
         going(5.0, 0.0),
         at(45.0 + 1000.0 / NORTH, 7.0 + 2000.0 / EAST),
         going(5.0, 270.0),
+        0.0,
     )
     .unwrap();
     close(found.time.unwrap(), 300.0);
@@ -60,12 +62,12 @@ fn crossing_at_right_angles_they_pass_behind_and_ahead() {
 fn overtaking_and_parallel() {
     // 1 km ahead on the same course, 2 m/s slower: reached in 500 s.
     let ahead = at(45.0 + 1000.0 / NORTH, 7.0);
-    let found = approach(at(45.0, 7.0), going(6.0, 0.0), ahead, going(4.0, 0.0)).unwrap();
+    let found = approach(at(45.0, 7.0), going(6.0, 0.0), ahead, going(4.0, 0.0), 0.0).unwrap();
     close(found.time.unwrap(), 500.0);
     close(found.distance, 0.0);
     // Abeam on the same course and speed: no time, and the distance stays.
     let abeam = at(45.0, 7.0 + 500.0 / EAST);
-    let found = approach(at(45.0, 7.0), going(5.0, 0.0), abeam, going(5.0, 0.0)).unwrap();
+    let found = approach(at(45.0, 7.0), going(5.0, 0.0), abeam, going(5.0, 0.0), 0.0).unwrap();
     assert_eq!(found.time, None);
     close(found.distance, 500.0);
 }
@@ -77,6 +79,7 @@ fn one_that_moves_away_has_passed() {
         going(0.0, 0.0),
         at(45.01, 7.0),
         going(5.0, 0.0),
+        0.0,
     )
     .unwrap();
     assert!(found.time.unwrap() < 0.0);
@@ -89,6 +92,7 @@ fn across_the_date_line_is_near() {
         going(0.0, 0.0),
         at(0.0, -179.999),
         going(0.0, 0.0),
+        0.0,
     )
     .unwrap();
     close(found.range, 222.6);
@@ -101,7 +105,7 @@ fn a_speed_that_is_no_number_gives_nothing() {
         north: 0.0,
     };
     let here = at(0.0, 0.0);
-    assert_eq!(approach(here, bad, here, Velocity::default()), None);
+    assert_eq!(approach(here, bad, here, Velocity::default(), 0.0), None);
 }
 
 // SPEC-0108, criterion 11.
@@ -114,10 +118,23 @@ proptest! {
         v in (any::<f64>(), any::<f64>()),
     ) {
         let velocity = |(east, north)| Velocity { east, north };
-        if let Some(found) = approach(at(a.0, a.1), velocity(u), at(b.0, b.1), velocity(v)) {
+        if let Some(found) = approach(at(a.0, a.1), velocity(u), at(b.0, b.1), velocity(v), 0.0) {
             prop_assert!(found.range.is_finite() && found.distance.is_finite());
             prop_assert!(found.relative_speed.is_finite());
             prop_assert!(found.time.is_none_or(f64::is_finite));
         }
     }
+}
+
+#[test]
+fn an_old_position_is_carried_on() {
+    let found = approach(
+        at(45.0, 7.0),
+        going(0.0, 0.0),
+        at(45.02, 7.0),
+        going(5.0, 180.0),
+        60.0,
+    )
+    .unwrap();
+    close(found.range, 0.02 * NORTH - 300.0);
 }
