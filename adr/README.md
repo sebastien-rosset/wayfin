@@ -39,6 +39,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0028](0028-serial-and-sockets.md) | Serial ports and sockets: the `serialport` crate, standard threads, a `transport` crate |
 | [0029](0029-configuration.md) | One configuration system: typed settings and named documents |
 | [0030](0030-no-compatibility-before-pre-release.md) | No backward compatibility before pre-release |
+| [0031](0031-compressed-recording-files.md) | Recorded files are compressed with gzip, through `flate2` |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
