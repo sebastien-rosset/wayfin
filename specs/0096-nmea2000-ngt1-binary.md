@@ -52,8 +52,10 @@ logs and replaying binary files (#82).
 
 ## Decisions
 
-1. **The name `ngt1`.** The format is that gateway's. The alternative, `actisense-binary`, would also suggest
-   the newer binary formats of the same maker, which are not read.
-2. **The gateway keeps its own message list.** Passing every message needs writing to the device, which the
-   engine does not do yet (#74). Cost: some PGNs may not arrive until the list is widened with the maker's
-   tool.
+1. **The name `ngt1`.** The format is that gateway's. The alternative is `actisense-binary`, which would also
+   suggest the newer binary formats of the same maker, which are not read. Recommended: `ngt1`. Cost if
+   wrong: a user of another gateway that speaks this protocol does not guess the name.
+2. **The gateway keeps its own message list.** Passing every message means writing to the device, which the
+   engine does not do yet (#74). The alternative is to send that one command on opening a serial connection,
+   which would be the engine's first write to a device and needs its own rules. Recommended: read only. Cost:
+   some PGNs may not arrive until the list is widened with the maker's tool.

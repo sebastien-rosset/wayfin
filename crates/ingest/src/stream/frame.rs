@@ -88,10 +88,14 @@ impl LineFramer {
         }
     }
 
-    /// Hands over what is collected and not yet ended; the framer is empty afterwards.
+    /// Hands over the line that is collected and not yet ended; the framer is empty afterwards. A
+    /// binary frame is kept, as it may go on (SPEC-0096).
     pub fn finish(&mut self, mut line: impl FnMut(&[u8])) {
-        // A binary frame without its end mark is not a frame.
-        if self.mode == Mode::Collecting && self.framing != Framing::Ngt1 {
+        // A binary frame ends at its end mark, not where a datagram does: what has come stays.
+        if self.framing == Framing::Ngt1 {
+            return;
+        }
+        if self.mode == Mode::Collecting {
             self.emit(&mut line);
         }
         self.reset();
@@ -113,6 +117,7 @@ impl LineFramer {
         self.in_tag = false;
         self.sentence = false;
         self.in_frame = false;
+        self.escaped = false;
     }
 
     /// Hands over the collected line, if there is one, and empties the buffer.
@@ -229,6 +234,12 @@ impl LineFramer {
                         self.emit(line);
                     }
                     self.reset();
+                    return;
+                }
+                // Outside a frame the second of two may start a mark.
+                DLE if !self.in_frame => {
+                    self.stats.garbage_bytes += 1;
+                    self.escaped = true;
                     return;
                 }
                 DLE => Some(DLE),
