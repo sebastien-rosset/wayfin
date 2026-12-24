@@ -1006,3 +1006,58 @@ fn an_address_claim_raises_no_caution() {
     p.tick(ms(1500));
     assert!(p.alerts().load().is_empty());
 }
+
+// --- SPEC-0112: engine and transmission warnings --------------------------------------------------
+
+/// The kinds of the alerts and their conditions, in order.
+fn warnings(p: &Pipeline) -> Vec<(String, engine_api::Condition)> {
+    p.alerts()
+        .load()
+        .iter()
+        .filter(|a| {
+            let kind = &a.identity.kind;
+            kind.starts_with("engine.") || kind.starts_with("transmission.")
+        })
+        .map(|a| (a.identity.kind.to_string(), a.condition))
+        .collect()
+}
+
+// Criteria 4 and 9: an engine overheats, recovers, and another goes silent.
+#[test]
+fn a_replayed_overheating_raises_one_alarm_that_ends() {
+    use engine_api::Condition::{Active, Ended, Unknown};
+    let mut p = gateways(&["n2k"], &[ACTISENSE]);
+    let status = |bits| {
+        n2k(
+            127_489,
+            26,
+            &[
+                ("instance", 0),
+                ("discreteStatus1", bits),
+                ("discreteStatus2", 0),
+            ],
+        )
+    };
+    for t in 1..=20_u64 {
+        let bits = if (5..10).contains(&t) { 0b10 } else { 0 };
+        line(&mut p, 0, t * 1000, status(bits));
+        p.tick(ms(t * 1000));
+    }
+    assert_eq!(
+        warnings(&p),
+        [("engine.over-temperature".to_owned(), Ended)]
+    );
+    assert_eq!(p.statuses()[0].used, 20);
+
+    let gearbox = |bits| n2k(127_493, 8, &[("instance", 1), ("discreteStatus1", bits)]);
+    line(&mut p, 0, 21_000, gearbox(0b100));
+    p.tick(ms(21_000));
+    let pressure = "transmission.low-oil-pressure".to_owned();
+    assert_eq!(warnings(&p)[1], (pressure.clone(), Active));
+    // Criterion 6: a byte that is not given changes nothing.
+    line(&mut p, 0, 22_000, gearbox(0xff));
+    p.tick(ms(51_999));
+    assert_eq!(warnings(&p).len(), 2);
+    p.tick(ms(52_000));
+    assert_eq!(warnings(&p)[1], (pressure, Unknown));
+}
