@@ -40,6 +40,9 @@ serialport = { version = "4", default-features = false }
 flate2 = "1.1"
 # ADR-0032: the SQLite stores (database crate). The bundled SQLite, the same on every platform.
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+# ADR-0034: reading a Linux CAN interface (transport crate, Linux only). Default features off (no
+# netlink, no dump reader, no async runtime).
+socketcan = { version = "4", default-features = false }
 # ADR-0033: reading and writing GPX (route crate). Default features off (no encodings, no serde).
 quick-xml = { version = "0.43", default-features = false }
 

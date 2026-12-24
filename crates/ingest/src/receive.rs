@@ -20,6 +20,7 @@ use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
+use navcore::engine_warnings::StatusReport;
 
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,16 @@ pub enum Received {
     Course(SourceId, Box<Statement>),
     /// A man overboard notification (SPEC-0114).
     Mob(MobReport),
+    /// The status words of an engine or its transmission (SPEC-0112), with what the same message
+    /// gives the store, which may be nothing.
+    Status {
+        /// The device, as the names of its sources start.
+        device: String,
+        /// What it says.
+        report: StatusReport,
+        /// Values for the store.
+        entries: Vec<Entry>,
+    },
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -226,6 +237,15 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     }
     if let Some(report) = Mapper::man_overboard(&message) {
         return Ok(Received::Mob(report));
+    }
+
+    if let Some((device, report)) = mapper.status(&message) {
+        let entries = mapper.entries(&message, at);
+        return Ok(Received::Status {
+            device,
+            report,
+            entries,
+        });
     }
     if !fills_paths(message.pgn) {
         return Err(Rejection::Unsupported);

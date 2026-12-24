@@ -1,4 +1,4 @@
-//! I/O for NMEA 0183 inputs: TCP, UDP, serial ports and log files.
+//! I/O for the inputs: TCP, UDP, serial ports, log files and Linux CAN interfaces.
 //!
 //! Spec: `specs/0021-nmea0183-transports.md`, ADR-0028. The logic of a byte stream is `ingest::stream`
 //! (SPEC-0020); this crate opens the port or socket, waits for bytes with a timeout, and reports lines and
@@ -7,6 +7,7 @@
 pub mod connection;
 pub mod file;
 pub mod serial;
+pub mod socketcan;
 pub mod tcp;
 pub mod udp;
 
