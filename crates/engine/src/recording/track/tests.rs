@@ -321,3 +321,98 @@ proptest! {
         fuzz(&bytes);
     }
 }
+
+#[test]
+fn a_file_that_has_only_begun_is_no_lack_of_columns() {
+    for begun in ["", "time,navi"] {
+        let data = directory("begun");
+        std::fs::write(data.join("recorded/default/20261224T120000Z.csv"), begun).expect("write");
+        assert_eq!(
+            refused(&data, &whole()),
+            TrackError::NoPosition(Vec::new()),
+            "{begun:?}"
+        );
+    }
+}
+
+#[test]
+fn rows_of_a_file_without_a_position_break_the_segment() {
+    let data = directory("columns");
+    file(&data, "20261224T120000Z.csv", &[row(0)]);
+    std::fs::write(
+        data.join("recorded/default/20261224T120005Z.csv"),
+        "time,environment.depth.belowTransducer\n2026-12-24T12:00:05Z,3\n",
+    )
+    .expect("write");
+    file(&data, "20261224T120010Z.csv", &[row(10)]);
+    assert_eq!(segments(&track(&data, &whole()).0), [1, 1]);
+    // With no row, it says nothing about the position.
+    std::fs::write(
+        data.join("recorded/default/20261224T120005Z.csv"),
+        "time,environment.depth.belowTransducer\n",
+    )
+    .expect("write");
+    assert_eq!(segments(&track(&data, &whole()).0), [2]);
+}
+
+fn document(data: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(data.join("recordings")).expect("directory");
+    std::fs::write(data.join("recordings/default.toml"), text).expect("write");
+}
+
+#[test]
+fn a_wrong_document_refuses_the_export_unless_the_gap_is_given() {
+    let data = directory("wrong");
+    file(&data, "20261224T120000Z.csv", &[row(0), row(10)]);
+    document(&data, "schema = 1\ndetail = \"summary\"\n");
+    let error = refused(&data, &whole());
+    let TrackError::Document(why) = &error else {
+        panic!("{error:?}");
+    };
+    assert!(why.starts_with("recordings/default.toml: "), "{why}");
+    let asked = TrackRequest {
+        gap: Some(Duration::from_secs(20)),
+        ..whole()
+    };
+    assert_eq!(track(&data, &asked).1.points, 2);
+}
+
+#[test]
+fn files_of_a_summary_that_the_document_no_longer_describes_use_the_usual_gap() {
+    let data = directory("changed");
+    file(&data, "20261224T120000Z.csv", &[row(0), row(20), row(41)]);
+    document(
+        &data,
+        "schema = 1\ndetail = \"full\"\nformat = \"nmea0183\"\n",
+    );
+    assert_eq!(segments(&track(&data, &whole()).0), [2, 1]);
+    // A recording whose document is gone.
+    let folder = data.join("recorded/season");
+    std::fs::create_dir_all(&folder).expect("directory");
+    std::fs::copy(
+        data.join("recorded/default/20261224T120000Z.csv"),
+        folder.join("20261224T120000Z.csv"),
+    )
+    .expect("copy");
+    let season = TrackRequest {
+        recording: "season".to_owned(),
+        ..whole()
+    };
+    assert_eq!(segments(&track(&data, &season).0), [2, 1]);
+}
+
+#[test]
+fn a_data_directory_that_is_not_there_is_said() {
+    let data = directory("missing").join("nowhere");
+    let error = refused(&data, &whole());
+    assert!(matches!(&error, TrackError::Failed(_)), "{error:?}");
+}
+
+#[test]
+fn an_output_that_fails_ends_the_track() {
+    let data = directory("output");
+    file(&data, "20261224T120000Z.csv", &[row(0)]);
+    let mut full = [0u8; 8];
+    let error = export(&data, &whole(), &mut &mut full[..]).expect_err("full");
+    assert_eq!(error, TrackError::Output(std::io::ErrorKind::WriteZero));
+}
