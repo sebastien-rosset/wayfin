@@ -1144,3 +1144,16 @@ fn alarms_of_other_devices_from_sentences_and_messages() {
     p.tick(ms(60_100));
     assert_eq!(devices(&p)[0].0, Unknown);
 }
+
+// SPEC-0111, criterion 8: a device with too many is named once, until it is taken.
+#[test]
+fn a_device_with_too_many_alarms_is_named_once() {
+    let mut p = pipeline(&["plain"]);
+    for number in 100..140 {
+        let body = format!("IIALR,123519,{number},A,V,Bilge");
+        line(&mut p, 0, 100, sentence(&body));
+    }
+    assert_eq!(p.statuses()[0].used, 40);
+    assert_eq!(p.take_device_problems().len(), 1);
+    assert!(p.take_device_problems().is_empty());
+}

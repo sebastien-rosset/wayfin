@@ -9,6 +9,7 @@ use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
 use engine_api::Key;
+use navcore::device_alerts::Says;
 use navcore::store::Store;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
@@ -761,6 +762,20 @@ fn an_alr_says_its_alarm_or_nothing() {
         (report.device.as_str(), report.number),
         ("nmea0183:gps:II", 51)
     );
+    let acknowledged = |says: &Says| {
+        matches!(
+            says,
+            Says::Active {
+                acknowledged: true,
+                ..
+            }
+        )
+    };
+    assert!(acknowledged(&report.says));
+    let Ok(Received::Alert(report)) = receive("IIALR,123519,051,A,V,Bilge") else {
+        panic!("an alert");
+    };
+    assert!(!acknowledged(&report.says));
     for body in ["IIALR,123519,,A,V,Bilge", "IIALR,123519,051,,V,Bilge"] {
         assert_eq!(receive(body), Err(Rejection::NoValues), "{body}");
     }

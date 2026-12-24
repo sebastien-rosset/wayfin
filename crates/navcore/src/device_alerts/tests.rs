@@ -231,3 +231,110 @@ fn an_acknowledged_unknown_alert_makes_room_for_a_new_one() {
     assert!(watch.list().iter().any(|a| a.details.values[0].1 == 99.0));
     assert_eq!(watch.list().len(), MAX_LIVE);
 }
+
+fn full_and_silent(watch: &mut Watch) {
+    for number in 0..32 {
+        watch.from(SOUNDER, number, active(None), 1);
+    }
+    watch.devices.tick(&mut watch.alerts, secs(100));
+}
+
+fn acknowledge_number(watch: &mut Watch, source: &str, number: u32) {
+    let origin = Origin::Device {
+        source: source.into(),
+        id: number,
+    };
+    let id = watch
+        .list()
+        .into_iter()
+        .find(|a| a.identity.origin == origin);
+    let id = id.expect("listed").id;
+    watch.alerts.acknowledge(id, "crew", secs(100)).unwrap();
+}
+
+#[test]
+fn what_nobody_acknowledged_or_is_still_live_gives_no_room() {
+    let refused = Some(Refused::Device(SOUNDER.to_owned()));
+    let mut unseen = Watch::default();
+    full_and_silent(&mut unseen);
+    assert_eq!(unseen.from(SOUNDER, 99, active(None), 101), refused);
+    // Acknowledged, but the device still says it.
+    let mut live = Watch::default();
+    for number in 0..32 {
+        live.from(SOUNDER, number, active(None), 1);
+    }
+    acknowledge_number(&mut live, SOUNDER, 3);
+    assert_eq!(live.from(SOUNDER, 99, active(None), 2), refused);
+    // What another device raised makes no room here.
+    let mut theirs = Watch::default();
+    theirs.from("nmea0183:x:II", 1, active(None), 1);
+    full_and_silent(&mut theirs);
+    acknowledge_number(&mut theirs, "nmea0183:x:II", 1);
+    assert_eq!(theirs.from(SOUNDER, 99, active(None), 101), refused);
+}
+
+#[test]
+fn what_is_remembered_is_bounded_and_a_live_alert_is_never_forgotten() {
+    let mut watch = Watch::default();
+    watch.says(active(None), 1);
+    let other = "nmea0183:x:II";
+    let words = |n: u32| Says::Text(format!("alarm {n}"));
+    // Fills what is remembered; number 0 is the oldest of the words.
+    for n in 0..511 {
+        watch.from(other, n, words(n), 2);
+    }
+    // Saying one again forgets none.
+    watch.from("nmea0183:x:SD", 0, words(0), 3);
+    watch.devices.tick(&mut watch.alerts, secs(100));
+    assert_eq!(watch.one().condition, Condition::Unknown);
+    watch.from(other, 510, words(510), 101);
+    watch.from(other, 1, active(None), 101);
+    let again = watch.list();
+    let again = again.iter().find(|a| a.details.values[0].1 == 1.0);
+    assert_eq!(again.unwrap().details.text.as_deref(), Some("alarm 1"));
+}
+
+#[test]
+fn a_successor_ends_only_the_same_alert_of_the_same_connection() {
+    let mut watch = Watch::default();
+    let renamed = ["nmea2000:bus:12:".to_owned()];
+    watch.from("nmea2000:bus:12", 7, active(None), 1);
+    watch.from("nmea2000:bus:12", 8, active(None), 1);
+    watch.from("nmea2000:bus:44", 9, active(None), 1);
+    watch.devices.renamed(&renamed, &mut watch.alerts, secs(2));
+    let condition = |watch: &Watch, source: &str, number: u32| {
+        let origin = Origin::Device {
+            source: source.into(),
+            id: number,
+        };
+        let list = watch.list();
+        list.iter()
+            .find(|a| a.identity.origin == origin)
+            .map(|a| a.condition)
+    };
+    // The device at 44 was not renamed: it is neither unknown nor anyone's to end.
+    assert_eq!(
+        condition(&watch, "nmea2000:bus:44", 9),
+        Some(Condition::Active)
+    );
+    watch.from("nmea2000:other:abc", 7, active(None), 3);
+    watch.from("nmea2000:bus:abc", 9, active(None), 3);
+    for number in [7, 8] {
+        assert_eq!(
+            condition(&watch, "nmea2000:bus:12", number),
+            Some(Condition::Unknown)
+        );
+    }
+    assert_eq!(
+        condition(&watch, "nmea2000:bus:44", 9),
+        Some(Condition::Active)
+    );
+    watch.from("nmea2000:bus:abc", 7, active(None), 4);
+    watch.from("nmea2000:bus:abc", 8, active(None), 4);
+    for number in [7, 8] {
+        assert_eq!(
+            condition(&watch, "nmea2000:bus:12", number),
+            Some(Condition::Ended)
+        );
+    }
+}
