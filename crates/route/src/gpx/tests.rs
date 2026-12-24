@@ -205,3 +205,12 @@ proptest! {
         prop_assert_eq!(d.waypoints, waypoints);
     }
 }
+
+#[test]
+fn a_hostile_file_is_bounded() {
+    let many = "<rte/>".repeat(5000);
+    assert_eq!(read_body(&many).skipped.len(), 1001);
+    let attributes: String = (0..10_000).map(|i| format!(" a{i}='1'")).collect();
+    let wide = format!("<gpx><wpt{attributes}/></gpx>");
+    assert!(matches!(read(wide.as_bytes()), Err(Refused::NotGpx(_))));
+}

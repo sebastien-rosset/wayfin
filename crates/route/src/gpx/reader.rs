@@ -1,0 +1,384 @@
+//! Reading GPX: a walk over the events of the XML, with only the open elements held.
+
+use geodesy::Position;
+use quick_xml::XmlVersion;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::{Namespace, ResolveResult};
+use quick_xml::reader::NsReader;
+
+use super::{Document, Item, MAX_BYTES, MAX_FILE_POINTS, NAMESPACE, Refused};
+use crate::library::{Id, Leg, LegMethod, MAX_POINTS, Route, RoutePoint, Waypoint};
+
+/// The most elements inside one another.
+const MAX_DEPTH: usize = 64;
+/// The longest start tag, in bytes: its attributes are compared with one another.
+const MAX_TAG: usize = 65_536;
+/// The most reasons that are listed for what was left out.
+const MAX_SKIPPED: usize = 1000;
+
+/// What an open element is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tag {
+    Gpx,
+    Wpt,
+    Rte,
+    Rtept,
+    Extensions,
+    Name,
+    Desc,
+    Cmt,
+    OwnId,
+    OwnWaypoint,
+    /// An element of which only the content is not wanted.
+    Other,
+}
+
+/// The waypoint, route or route point that is being read.
+#[derive(Debug, Default)]
+struct Fields {
+    position: Option<Position>,
+    name: String,
+    desc: Option<String>,
+    cmt: Option<String>,
+    id: Option<Id>,
+    waypoint: Option<Id>,
+    leg: Leg,
+}
+
+#[derive(Debug, Default)]
+struct Walk {
+    open: Vec<Tag>,
+    text: String,
+    waypoint: Fields,
+    route: Fields,
+    point: Fields,
+    points: Vec<RoutePoint>,
+    /// Why the route being read cannot be taken.
+    broken: Option<&'static str>,
+    waypoints_seen: usize,
+    routes_seen: usize,
+    points_seen: usize,
+    roots: usize,
+    document: Document,
+}
+
+fn bad(why: impl ToString) -> Refused {
+    Refused::NotGpx(why.to_string())
+}
+
+/// Whether XML may hold the character.
+fn allowed(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'))
+}
+
+/// The position of an element, when both of its attributes are there and in range.
+fn position(latitude: Option<&str>, longitude: Option<&str>) -> Option<Position> {
+    let latitude: f64 = latitude?.trim().parse().ok()?;
+    let longitude: f64 = longitude?.trim().parse().ok()?;
+    // Out of range is refused here; `Position` would wrap a longitude.
+    (longitude.abs() <= 180.0)
+        .then(|| Position::from_degrees(latitude, longitude).ok())
+        .flatten()
+}
+
+/// The values of the named attributes; an error for a malformed or repeated one.
+fn attributes<const N: usize>(
+    start: &BytesStart<'_>,
+    names: [&str; N],
+) -> Result<[Option<String>; N], Refused> {
+    let mut found = [const { None }; N];
+    for attribute in start.attributes() {
+        let attribute = attribute.map_err(bad)?;
+        let value = attribute
+            .normalized_value(XmlVersion::Implicit1_0)
+            .map_err(bad)?;
+        for (name, slot) in names.iter().zip(&mut found) {
+            if attribute.key.as_ref() == *name {
+                *slot = Some(value.to_string());
+            }
+        }
+    }
+    Ok(found)
+}
+
+impl Walk {
+    fn counted(&mut self) -> Result<(), Refused> {
+        self.points_seen += 1;
+        if self.points_seen > MAX_FILE_POINTS {
+            return Err(Refused::TooManyPoints);
+        }
+        Ok(())
+    }
+
+    fn skip(&mut self, why: String) {
+        let listed = self.document.skipped.len();
+        if listed < MAX_SKIPPED {
+            self.document.skipped.push(why);
+        } else if listed == MAX_SKIPPED {
+            self.document.skipped.push("and more".to_owned());
+        }
+    }
+
+    fn start(&mut self, own: bool, start: &BytesStart<'_>) -> Result<(), Refused> {
+        let local = start.local_name();
+        let local = local.as_ref();
+        if start.len() > MAX_TAG {
+            return Err(bad("a tag that is too long"));
+        }
+        if self.open.len() >= MAX_DEPTH {
+            return Err(bad("elements nested too deeply"));
+        }
+        let parent = self.open.last().copied();
+        // Attributes are looked at on every element, so that a malformed one is refused.
+        let [lat, lon, method, radius, limit] = attributes(
+            start,
+            ["lat", "lon", "method", "arrivalRadius", "crossTrackLimit"],
+        )?;
+        let tag = match (parent, local) {
+            (None, "gpx") => {
+                self.roots += 1;
+                if self.roots > 1 {
+                    return Err(bad("more than one root"));
+                }
+                Tag::Gpx
+            }
+            (None, _) => return Err(bad("the root is not gpx")),
+            (Some(Tag::Gpx), "wpt") => {
+                self.counted()?;
+                self.waypoints_seen += 1;
+                self.waypoint = Fields {
+                    position: position(lat.as_deref(), lon.as_deref()),
+                    ..Fields::default()
+                };
+                Tag::Wpt
+            }
+            (Some(Tag::Gpx), "rte") => {
+                self.routes_seen += 1;
+                self.route = Fields::default();
+                self.points.clear();
+                self.broken = None;
+                Tag::Rte
+            }
+            (Some(Tag::Rte), "rtept") => {
+                self.counted()?;
+                self.point = Fields {
+                    position: position(lat.as_deref(), lon.as_deref()),
+                    ..Fields::default()
+                };
+                Tag::Rtept
+            }
+            (Some(Tag::Gpx), "trk") => {
+                self.document.tracks += 1;
+                Tag::Other
+            }
+            (Some(Tag::Wpt | Tag::Rte), "name") | (Some(Tag::Rtept), "name") => Tag::Name,
+            (Some(Tag::Wpt | Tag::Rte), "desc") => Tag::Desc,
+            (Some(Tag::Wpt), "cmt") => Tag::Cmt,
+            (Some(Tag::Wpt | Tag::Rte | Tag::Rtept), "extensions") => Tag::Extensions,
+            (Some(Tag::Extensions), "id") if own && !self.in_point() => Tag::OwnId,
+            (Some(Tag::Extensions), "waypoint") if own && self.in_point() => Tag::OwnWaypoint,
+            (Some(Tag::Extensions), "leg") if own && self.in_point() => {
+                let metres = |text: Option<String>| text.and_then(|t| t.parse::<f64>().ok());
+                self.point.leg = Leg {
+                    method: match method.as_deref() {
+                        Some("great-circle") => LegMethod::GreatCircle,
+                        _ => LegMethod::Rhumb,
+                    },
+                    arrival_radius: metres(radius),
+                    cross_track_limit: metres(limit),
+                };
+                Tag::Other
+            }
+            (Some(Tag::Gpx | Tag::Wpt | Tag::Rte | Tag::Rtept | Tag::Extensions), _) => {
+                self.document.dropped += 1;
+                Tag::Other
+            }
+            _ => Tag::Other,
+        };
+        if matches!(
+            tag,
+            Tag::Name | Tag::Desc | Tag::Cmt | Tag::OwnId | Tag::OwnWaypoint
+        ) {
+            self.text.clear();
+        }
+        self.open.push(tag);
+        Ok(())
+    }
+
+    fn in_point(&self) -> bool {
+        self.open.contains(&Tag::Rtept)
+    }
+
+    fn text(&mut self, text: &str) -> Result<(), Refused> {
+        if !text.chars().all(allowed) {
+            return Err(bad("a character that XML does not allow"));
+        }
+        match self.open.last() {
+            Some(Tag::Name | Tag::Desc | Tag::Cmt | Tag::OwnId | Tag::OwnWaypoint) => {
+                self.text.push_str(text);
+            }
+            None if !text.trim_start_matches('\u{feff}').trim().is_empty() => {
+                return Err(bad("text outside the root"));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The element that the fields of the innermost thing belong to.
+    fn fields(&mut self) -> &mut Fields {
+        if self.open.contains(&Tag::Rtept) {
+            &mut self.point
+        } else if self.open.contains(&Tag::Rte) {
+            &mut self.route
+        } else {
+            &mut self.waypoint
+        }
+    }
+
+    fn end(&mut self) -> Result<(), Refused> {
+        let Some(tag) = self.open.pop() else {
+            return Err(bad("an end with no start"));
+        };
+        let text = std::mem::take(&mut self.text);
+        match tag {
+            Tag::Name => self.fields().name = text,
+            Tag::Desc => self.fields().desc = Some(text),
+            Tag::Cmt => self.fields().cmt = Some(text),
+            Tag::OwnId => self.fields().id = Id::parse(text.trim()),
+            Tag::OwnWaypoint => self.point.waypoint = Id::parse(text.trim()),
+            Tag::Wpt => self.take_waypoint(),
+            Tag::Rtept => self.take_point(),
+            Tag::Rte => self.take_route(),
+            _ => self.text = text,
+        }
+        Ok(())
+    }
+
+    fn take_waypoint(&mut self) {
+        let fields = std::mem::take(&mut self.waypoint);
+        let number = self.waypoints_seen;
+        // The comment stands for the note only where there is no description.
+        if fields.desc.is_some() && fields.cmt.is_some() {
+            self.document.dropped += 1;
+        }
+        let Some(position) = fields.position else {
+            self.skip(format!("waypoint {number}: no usable position"));
+            return;
+        };
+        let data = Waypoint {
+            name: named(fields.name, "Waypoint", number),
+            position,
+            note: fields.desc.or(fields.cmt).unwrap_or_default(),
+        };
+        match data.check() {
+            Ok(()) => self.document.waypoints.push(Item {
+                id: fields.id,
+                data,
+            }),
+            Err(invalid) => self.skip(format!("waypoint {number}: {invalid}")),
+        }
+    }
+
+    fn take_point(&mut self) {
+        let fields = std::mem::take(&mut self.point);
+        let Some(position) = fields.position else {
+            self.broken = Some("a point has no usable position");
+            return;
+        };
+        if self.points.len() >= MAX_POINTS {
+            self.broken = Some("more than 10000 points");
+            return;
+        }
+        let leg = if self.points.is_empty() {
+            Leg::default()
+        } else {
+            fields.leg
+        };
+        self.points.push(RoutePoint {
+            position,
+            name: fields.name,
+            waypoint: fields.waypoint,
+            leg,
+        });
+    }
+
+    fn take_route(&mut self) {
+        let fields = std::mem::take(&mut self.route);
+        let number = self.routes_seen;
+        let data = Route {
+            name: named(fields.name, "Route", number),
+            note: fields.desc.unwrap_or_default(),
+            points: std::mem::take(&mut self.points),
+        };
+        let checked = match self.broken.take() {
+            Some(why) => Err(why.to_owned()),
+            None => data.check().map_err(|invalid| invalid.to_string()),
+        };
+        match checked {
+            Ok(()) => self.document.routes.push(Item {
+                id: fields.id,
+                data,
+            }),
+            Err(why) => self.skip(format!("route {number}: {why}")),
+        }
+    }
+}
+
+fn named(name: String, kind: &str, number: usize) -> String {
+    if name.trim().is_empty() {
+        format!("{kind} {number}")
+    } else {
+        name
+    }
+}
+
+/// Reads a GPX file.
+///
+/// # Errors
+///
+/// When nothing of it can be taken.
+pub fn read(bytes: &[u8]) -> Result<Document, Refused> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Refused::TooLarge);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| Refused::NotUtf8)?;
+    let mut reader = NsReader::from_str(text.strip_prefix('\u{feff}').unwrap_or(text));
+    let mut walk = Walk::default();
+    loop {
+        let (namespace, event) = reader.read_resolved_event().map_err(bad)?;
+        let own = matches!(namespace, ResolveResult::Bound(Namespace(n)) if n == NAMESPACE);
+        match event {
+            Event::Start(start) => walk.start(own, &start)?,
+            Event::Empty(start) => {
+                walk.start(own, &start)?;
+                walk.end()?;
+            }
+            Event::End(_) => walk.end()?,
+            Event::Text(text) => walk.text(&text.xml_content(XmlVersion::Implicit1_0))?,
+            Event::CData(text) => walk.text(&text.xml_content(XmlVersion::Implicit1_0))?,
+            Event::GeneralRef(reference) => {
+                let character = match reference.resolve_char_ref().map_err(bad)? {
+                    Some(character) => character.to_string(),
+                    None => {
+                        let name = reference.xml_content(XmlVersion::Implicit1_0);
+                        quick_xml::escape::resolve_predefined_entity(&name)
+                            .ok_or_else(|| bad("an entity that is not defined"))?
+                            .to_owned()
+                    }
+                };
+                if walk.open.is_empty() {
+                    return Err(bad("text outside the root"));
+                }
+                walk.text(&character)?;
+            }
+            Event::DocType(_) => return Err(Refused::DocumentType),
+            Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
+            Event::Eof => break,
+        }
+    }
+    if walk.roots == 0 || !walk.open.is_empty() {
+        return Err(bad("the document ends before it is complete"));
+    }
+    Ok(walk.document)
+}

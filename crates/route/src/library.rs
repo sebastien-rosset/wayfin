@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use geodesy::Position;
+use geodesy::{Leg as Line, LegKind, Position};
 
 /// The most characters of a name.
 pub const MAX_NAME: usize = 200;
@@ -114,6 +114,33 @@ impl fmt::Display for Invalid {
 
 impl std::error::Error for Invalid {}
 
+/// Whether XML can carry the text: GPX is how it leaves (SPEC-0103).
+fn writable(text: &str) -> bool {
+    text.chars().all(|c| {
+        matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'))
+    })
+}
+
+fn text(value: &str, most: usize, field: &'static str) -> Result<(), Invalid> {
+    (value.chars().count() <= most && writable(value))
+        .then_some(())
+        .ok_or(Invalid(field))
+}
+
+fn name(value: &str) -> Result<(), Invalid> {
+    if value.trim().is_empty() {
+        return Err(Invalid("name"));
+    }
+    text(value, MAX_NAME, "name")
+}
+
+fn distance(value: Option<f64>, field: &'static str) -> Result<(), Invalid> {
+    value
+        .is_none_or(|metres| metres.is_finite() && metres > 0.0)
+        .then_some(())
+        .ok_or(Invalid(field))
+}
+
 impl Waypoint {
     /// Whether it may be saved.
     ///
@@ -121,7 +148,8 @@ impl Waypoint {
     ///
     /// The first field that is outside the limits of SPEC-0103.
     pub fn check(&self) -> Result<(), Invalid> {
-        Ok(())
+        name(&self.name)?;
+        text(&self.note, MAX_NOTE, "note")
     }
 }
 
@@ -132,12 +160,37 @@ impl Route {
     ///
     /// The first field that is outside the limits of SPEC-0103.
     pub fn check(&self) -> Result<(), Invalid> {
+        name(&self.name)?;
+        text(&self.note, MAX_NOTE, "note")?;
+        if self.points.is_empty() || self.points.len() > MAX_POINTS {
+            return Err(Invalid("points"));
+        }
+        if self.points.first().is_some_and(|p| p.leg != Leg::default()) {
+            return Err(Invalid("first point's leg"));
+        }
+        for point in &self.points {
+            text(&point.name, MAX_NAME, "point name")?;
+            distance(point.leg.arrival_radius, "arrival radius")?;
+            distance(point.leg.cross_track_limit, "cross-track limit")?;
+        }
         Ok(())
     }
 
     /// The length of its legs, in metres.
     pub fn length(&self) -> f64 {
-        0.0
+        self.points
+            .iter()
+            .zip(self.points.iter().skip(1))
+            .map(|(from, to)| {
+                let kind = match to.leg.method {
+                    LegMethod::Rhumb => LegKind::RhumbLine,
+                    LegMethod::GreatCircle => LegKind::Geodesic,
+                };
+                Line::new(kind, from.position, to.position)
+                    .length()
+                    .metres()
+            })
+            .sum()
     }
 }
 

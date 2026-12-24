@@ -1,5 +1,7 @@
 //! SPEC-0103, criteria 6 to 10.
 
+#![allow(clippy::expect_used)]
+
 mod common;
 
 use common::{directory, route, waypoint};
@@ -70,7 +72,10 @@ fn the_same_id_with_other_content_is_added_beside_it_once() {
     let text = all(&library).replace("<name>Mark</name>", "<name>Edited</name>");
     let report = import(&mut library, &text);
     assert_eq!((report.waypoints, report.present), (1, 0));
-    assert_eq!(report.renumbered, vec!["Edited".to_owned()]);
+    assert_eq!(
+        report.renumbered,
+        vec!["Edited".to_owned(), "Plan".to_owned()]
+    );
     // The route of the file now leads to the new waypoint, so it differs too.
     assert_eq!(report.routes, 1);
     assert_eq!(library.waypoint(&before.id).expect("get"), before);
@@ -112,4 +117,33 @@ fn an_export_of_an_unknown_id_fails() {
         library.export(std::slice::from_ref(&id)),
         Err(Error::NotFound(id))
     );
+}
+
+#[test]
+fn an_id_never_names_both_a_waypoint_and_a_route() {
+    let mut library = filled("shared-id");
+    let route = library.routes().expect("list")[0].id.clone();
+    let text = format!(
+        r#"<gpx xmlns:x="urn:x-marine:gpx:1"><wpt lat="7" lon="8"><name>W</name><extensions><x:id>{route}</x:id></extensions></wpt></gpx>"#
+    );
+    let report = import(&mut library, &text);
+    assert_eq!((report.waypoints, report.renumbered.len()), (1, 1));
+    assert!(
+        library
+            .waypoints()
+            .expect("list")
+            .iter()
+            .all(|w| w.id != route)
+    );
+}
+
+#[test]
+fn a_large_file_of_waypoints_is_imported_in_one_pass() {
+    let mut library = library("large");
+    let points: String = (0..20_000)
+        .map(|i| format!(r#"<wpt lat="1" lon="2"><name>{i}</name></wpt>"#))
+        .collect();
+    let text = format!("<gpx>{points}</gpx>");
+    assert_eq!(import(&mut library, &text).waypoints, 20_000);
+    assert_eq!(import(&mut library, &text).present, 20_000);
 }
