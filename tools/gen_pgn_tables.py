@@ -105,6 +105,10 @@ KEY_VALUE_TYPES = {"NUMBER", "DURATION", "LOOKUP", "BITLOOKUP", "ISO_NAME"}
 # The field that counts the bits of a binary field, as the database names it.
 COUNT_OF_BITS = "numberOfBitsInBinaryDataField"
 
+# Binary fields whose count the database gives no unit for and that is known to count bytes: canboat 10
+# describes "Count / 4 presets stored", and its recording of one preset counts 4 (SPEC-0091, #332).
+COUNTS_OF_BYTES = {(130820, "fusionSiriusxmPresets")}
+
 # Types that only mean something beside the PGN whose field they name (SPEC-0093): a definition with one and
 # no such PGN before it is left out.
 UNREADABLE_FIELD_TYPES = {
@@ -401,7 +405,8 @@ def left_out_reason(entry: dict):
             reasons.append(kind)
         # A string starts with its length (SPEC-0042); a counted binary field and a value of a key
         # have it in another field (SPEC-0091).
-        if is_counted_binary(field) and entry["Fields"][field["Order"] - 2].get("Id") != COUNT_OF_BITS:
+        if (is_counted_binary(field) and entry["Fields"][field["Order"] - 2].get("Id") != COUNT_OF_BITS
+                and (entry["PGN"], entry.get("Id")) not in COUNTS_OF_BYTES):
             reasons.append("length in a unit that is not stated")
         if not has_no_width(field):
             if "BitLength" not in field:
@@ -545,6 +550,9 @@ def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_
     if after_string:
         expected_offset = 0
     resolution = field.get("Resolution", 1.0)
+    # For a counted binary field: how many bits each of its count is.
+    if is_counted_binary(field) and (entry["PGN"], entry.get("Id")) in COUNTS_OF_BYTES:
+        resolution = 8.0
     if not isinstance(resolution, (int, float)) or isinstance(resolution, bool) or not (math.isfinite(resolution) and resolution > 0):
         raise GeneratorError(f"{where}: resolution {resolution!r} is not a finite positive number")
     match = field.get("Match")

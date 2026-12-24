@@ -101,7 +101,7 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 631);
+    assert_eq!(all.len(), 632);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 346);
@@ -221,7 +221,7 @@ fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_ha
         .iter()
         .filter(|d| d.is_variable())
         .collect();
-    assert_eq!(variable.len(), 94);
+    assert_eq!(variable.len(), 95);
     for d in &variable {
         let first = d
             .fields
@@ -1725,7 +1725,7 @@ fn a_binary_field_takes_its_length_in_bits_from_the_field_before() {
 fn the_siriusxm_presets_are_counted_in_bytes() {
     let mut p = vec![0xA3, 0x99, 0x2C, 0x80, 0x04, 0x04, 0x64, 0x00, 0x00, 0x00];
     let d = decode(130820, &p).expect("decodes");
-    assert_eq!(d.id, "fusionSiriusxmPresets");
+    assert_eq!(d.definition.id, "fusionSiriusxmPresets");
     assert_eq!(field(&d, "values").value, Value::Bytes(&[0x64, 0, 0, 0]));
     // More bytes than the payload holds.
     p[5] = 5;

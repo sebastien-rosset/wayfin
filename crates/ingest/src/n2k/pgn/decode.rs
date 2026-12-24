@@ -532,9 +532,9 @@ fn step<'a>(
             None => lose(cursor, info),
         }
     } else if info.kind == FieldKind::Binary && info.bit_length == 0 {
-        // The count of bits is the field just before.
+        // The count is the field just before; the resolution says how many bits each one is.
         let bits = match out.last().map(|f| &f.value) {
-            Some(Value::Number(n)) => Some(*n as usize),
+            Some(Value::Number(n)) => Some((*n * info.resolution) as usize),
             _ => None,
         };
         match bits.and_then(|bits| bytes_at(payload, cursor.bit, bits.div_ceil(8))) {

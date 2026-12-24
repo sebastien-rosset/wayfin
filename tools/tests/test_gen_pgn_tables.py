@@ -700,8 +700,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 631]", out)
-        self.assertEqual(out.count("\n    FieldInfo {"), 5160)
+        self.assertIn("[Definition; 632]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5167)
 
 
 class CheckedInTests(unittest.TestCase):

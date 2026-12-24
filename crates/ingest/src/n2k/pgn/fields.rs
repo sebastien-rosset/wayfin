@@ -23,8 +23,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Left out because their layout is not fixed or not readable yet (SPEC-0027): 1 definitions.
-//   130820 fusionSiriusxmPresets: length in a unit that is not stated
+// Left out because their layout is not fixed or not readable yet (SPEC-0027): 0 definitions.
 
 #[rustfmt::skip]
 use super::FieldKind::{Address, Binary, BitLookup, Date, Decimal, Duration, DynamicKey, DynamicLength, DynamicValue, FieldIndex, Float, IndirectLookup, IsoName, Lookup, Mmsi, Number, Pgn, Reserved, Spare, StringFix, StringLau, StringLz, Time, Variable};
@@ -7418,7 +7417,18 @@ static F504: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F505: [FieldInfo; 15] = [
+static F505: [FieldInfo; 7] = [
+    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
+    FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
+    FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
+    FieldInfo { id: "messageId", name: "Message ID", kind: Lookup, bit_offset: 16, bit_length: 16, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(32812), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N238) },
+    FieldInfo { id: "sourceId", name: "Source ID", kind: Number, bit_offset: 32, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(253), names: Names::Unnamed },
+    FieldInfo { id: "count", name: "Count", kind: Number, bit_offset: 40, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(253), names: Names::Unnamed },
+    FieldInfo { id: "values", name: "Values", kind: Binary, bit_offset: 48, bit_length: 0, signed: false, resolution: 8.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
+];
+
+#[rustfmt::skip]
+static F506: [FieldInfo; 15] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7437,7 +7447,7 @@ static F505: [FieldInfo; 15] = [
 ];
 
 #[rustfmt::skip]
-static F506: [FieldInfo; 8] = [
+static F507: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7449,7 +7459,7 @@ static F506: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F507: [FieldInfo; 7] = [
+static F508: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7460,7 +7470,7 @@ static F507: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F508: [FieldInfo; 6] = [
+static F509: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7470,7 +7480,7 @@ static F508: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F509: [FieldInfo; 14] = [
+static F510: [FieldInfo; 14] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7488,7 +7498,7 @@ static F509: [FieldInfo; 14] = [
 ];
 
 #[rustfmt::skip]
-static F510: [FieldInfo; 6] = [
+static F511: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7498,7 +7508,7 @@ static F510: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F511: [FieldInfo; 6] = [
+static F512: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7508,7 +7518,7 @@ static F511: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F512: [FieldInfo; 5] = [
+static F513: [FieldInfo; 5] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(419), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7517,7 +7527,7 @@ static F512: [FieldInfo; 5] = [
 ];
 
 #[rustfmt::skip]
-static F513: [FieldInfo; 5] = [
+static F514: [FieldInfo; 5] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7526,7 +7536,7 @@ static F513: [FieldInfo; 5] = [
 ];
 
 #[rustfmt::skip]
-static F514: [FieldInfo; 13] = [
+static F515: [FieldInfo; 13] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7543,7 +7553,7 @@ static F514: [FieldInfo; 13] = [
 ];
 
 #[rustfmt::skip]
-static F515: [FieldInfo; 15] = [
+static F516: [FieldInfo; 15] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7562,7 +7572,7 @@ static F515: [FieldInfo; 15] = [
 ];
 
 #[rustfmt::skip]
-static F516: [FieldInfo; 4] = [
+static F517: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(295), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7570,7 +7580,7 @@ static F516: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F517: [FieldInfo; 9] = [
+static F518: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7583,7 +7593,7 @@ static F517: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F518: [FieldInfo; 15] = [
+static F519: [FieldInfo; 15] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7602,7 +7612,7 @@ static F518: [FieldInfo; 15] = [
 ];
 
 #[rustfmt::skip]
-static F519: [FieldInfo; 10] = [
+static F520: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7616,7 +7626,7 @@ static F519: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F520: [FieldInfo; 15] = [
+static F521: [FieldInfo; 15] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7635,7 +7645,7 @@ static F520: [FieldInfo; 15] = [
 ];
 
 #[rustfmt::skip]
-static F521: [FieldInfo; 10] = [
+static F522: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7649,7 +7659,7 @@ static F521: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F522: [FieldInfo; 10] = [
+static F523: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7663,7 +7673,7 @@ static F522: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F523: [FieldInfo; 16] = [
+static F524: [FieldInfo; 16] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7683,7 +7693,7 @@ static F523: [FieldInfo; 16] = [
 ];
 
 #[rustfmt::skip]
-static F524: [FieldInfo; 10] = [
+static F525: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7697,7 +7707,7 @@ static F524: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F525: [FieldInfo; 13] = [
+static F526: [FieldInfo; 13] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7714,7 +7724,7 @@ static F525: [FieldInfo; 13] = [
 ];
 
 #[rustfmt::skip]
-static F526: [FieldInfo; 29] = [
+static F527: [FieldInfo; 29] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(295), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7747,7 +7757,7 @@ static F526: [FieldInfo; 29] = [
 ];
 
 #[rustfmt::skip]
-static F527: [FieldInfo; 9] = [
+static F528: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(144), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7760,7 +7770,7 @@ static F527: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F528: [FieldInfo; 8] = [
+static F529: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7772,7 +7782,7 @@ static F528: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F529: [FieldInfo; 12] = [
+static F530: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7788,7 +7798,7 @@ static F529: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F530: [FieldInfo; 12] = [
+static F531: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7804,7 +7814,7 @@ static F530: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F531: [FieldInfo; 9] = [
+static F532: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7817,7 +7827,7 @@ static F531: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F532: [FieldInfo; 6] = [
+static F533: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(381), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7827,7 +7837,7 @@ static F532: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F533: [FieldInfo; 8] = [
+static F534: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7839,7 +7849,7 @@ static F533: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F534: [FieldInfo; 6] = [
+static F535: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(144), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7849,7 +7859,7 @@ static F534: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F535: [FieldInfo; 8] = [
+static F536: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7861,7 +7871,7 @@ static F535: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F536: [FieldInfo; 11] = [
+static F537: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7876,7 +7886,7 @@ static F536: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F537: [FieldInfo; 22] = [
+static F538: [FieldInfo; 22] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(295), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7902,7 +7912,7 @@ static F537: [FieldInfo; 22] = [
 ];
 
 #[rustfmt::skip]
-static F538: [FieldInfo; 10] = [
+static F539: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(144), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7916,7 +7926,7 @@ static F538: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F539: [FieldInfo; 5] = [
+static F540: [FieldInfo; 5] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(144), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7925,7 +7935,7 @@ static F539: [FieldInfo; 5] = [
 ];
 
 #[rustfmt::skip]
-static F540: [FieldInfo; 6] = [
+static F541: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7935,7 +7945,7 @@ static F540: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F541: [FieldInfo; 4] = [
+static F542: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(295), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7943,7 +7953,7 @@ static F541: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F542: [FieldInfo; 9] = [
+static F543: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(144), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7956,7 +7966,7 @@ static F542: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F543: [FieldInfo; 9] = [
+static F544: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(140), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7969,7 +7979,7 @@ static F543: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F544: [FieldInfo; 10] = [
+static F545: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -7983,7 +7993,7 @@ static F544: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F545: [FieldInfo; 13] = [
+static F546: [FieldInfo; 13] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(306), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8000,14 +8010,14 @@ static F545: [FieldInfo; 13] = [
 ];
 
 #[rustfmt::skip]
-static F546: [FieldInfo; 3] = [
+static F547: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F547: [FieldInfo; 12] = [
+static F548: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8023,7 +8033,7 @@ static F547: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F548: [FieldInfo; 8] = [
+static F549: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(306), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8035,7 +8045,7 @@ static F548: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F549: [FieldInfo; 8] = [
+static F550: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(144), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8047,7 +8057,7 @@ static F549: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F550: [FieldInfo; 10] = [
+static F551: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8061,14 +8071,14 @@ static F550: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F551: [FieldInfo; 3] = [
+static F552: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(586), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F552: [FieldInfo; 4] = [
+static F553: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8076,14 +8086,14 @@ static F552: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F553: [FieldInfo; 3] = [
+static F554: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(586), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F554: [FieldInfo; 11] = [
+static F555: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8098,14 +8108,14 @@ static F554: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F555: [FieldInfo; 3] = [
+static F556: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F556: [FieldInfo; 6] = [
+static F557: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8115,7 +8125,7 @@ static F556: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F557: [FieldInfo; 9] = [
+static F558: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(381), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8128,7 +8138,7 @@ static F557: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F558: [FieldInfo; 10] = [
+static F559: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8142,7 +8152,7 @@ static F558: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F559: [FieldInfo; 9] = [
+static F560: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8155,14 +8165,14 @@ static F559: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F560: [FieldInfo; 3] = [
+static F561: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F561: [FieldInfo; 7] = [
+static F562: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8173,7 +8183,7 @@ static F561: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F562: [FieldInfo; 6] = [
+static F563: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8183,14 +8193,14 @@ static F562: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F563: [FieldInfo; 3] = [
+static F564: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F564: [FieldInfo; 12] = [
+static F565: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8206,7 +8216,7 @@ static F564: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F565: [FieldInfo; 12] = [
+static F566: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8222,21 +8232,21 @@ static F565: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F566: [FieldInfo; 3] = [
+static F567: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(586), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F567: [FieldInfo; 3] = [
+static F568: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F568: [FieldInfo; 12] = [
+static F569: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8252,7 +8262,7 @@ static F568: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F569: [FieldInfo; 4] = [
+static F570: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8260,15 +8270,8 @@ static F569: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F570: [FieldInfo; 3] = [
-    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(586), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
-    FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
-    FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
-];
-
-#[rustfmt::skip]
 static F571: [FieldInfo; 3] = [
-    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
+    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(586), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
@@ -8281,7 +8284,14 @@ static F572: [FieldInfo; 3] = [
 ];
 
 #[rustfmt::skip]
-static F573: [FieldInfo; 6] = [
+static F573: [FieldInfo; 3] = [
+    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
+    FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
+    FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
+];
+
+#[rustfmt::skip]
+static F574: [FieldInfo; 6] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8291,7 +8301,7 @@ static F573: [FieldInfo; 6] = [
 ];
 
 #[rustfmt::skip]
-static F574: [FieldInfo; 11] = [
+static F575: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8306,7 +8316,7 @@ static F574: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F575: [FieldInfo; 4] = [
+static F576: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8314,7 +8324,7 @@ static F575: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F576: [FieldInfo; 16] = [
+static F577: [FieldInfo; 16] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8334,7 +8344,7 @@ static F576: [FieldInfo; 16] = [
 ];
 
 #[rustfmt::skip]
-static F577: [FieldInfo; 9] = [
+static F578: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8347,7 +8357,7 @@ static F577: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F578: [FieldInfo; 11] = [
+static F579: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8362,7 +8372,7 @@ static F578: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F579: [FieldInfo; 18] = [
+static F580: [FieldInfo; 18] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8384,7 +8394,7 @@ static F579: [FieldInfo; 18] = [
 ];
 
 #[rustfmt::skip]
-static F580: [FieldInfo; 7] = [
+static F581: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8395,7 +8405,7 @@ static F580: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F581: [FieldInfo; 4] = [
+static F582: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8403,7 +8413,7 @@ static F581: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F582: [FieldInfo; 7] = [
+static F583: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8414,14 +8424,14 @@ static F582: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F583: [FieldInfo; 3] = [
+static F584: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F584: [FieldInfo; 4] = [
+static F585: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(176), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8429,7 +8439,7 @@ static F584: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F585: [FieldInfo; 4] = [
+static F586: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8437,7 +8447,7 @@ static F585: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F586: [FieldInfo; 16] = [
+static F587: [FieldInfo; 16] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8457,7 +8467,7 @@ static F586: [FieldInfo; 16] = [
 ];
 
 #[rustfmt::skip]
-static F587: [FieldInfo; 10] = [
+static F588: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8471,7 +8481,7 @@ static F587: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F588: [FieldInfo; 11] = [
+static F589: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8486,7 +8496,7 @@ static F588: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F589: [FieldInfo; 4] = [
+static F590: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(137), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8494,7 +8504,7 @@ static F589: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F590: [FieldInfo; 5] = [
+static F591: [FieldInfo; 5] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8503,7 +8513,7 @@ static F590: [FieldInfo; 5] = [
 ];
 
 #[rustfmt::skip]
-static F591: [FieldInfo; 4] = [
+static F592: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8511,7 +8521,7 @@ static F591: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F592: [FieldInfo; 8] = [
+static F593: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1851), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8523,7 +8533,7 @@ static F592: [FieldInfo; 8] = [
 ];
 
 #[rustfmt::skip]
-static F593: [FieldInfo; 9] = [
+static F594: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1851), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8536,14 +8546,14 @@ static F593: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F594: [FieldInfo; 3] = [
+static F595: [FieldInfo; 3] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
-static F595: [FieldInfo; 4] = [
+static F596: [FieldInfo; 4] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1855), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8551,7 +8561,7 @@ static F595: [FieldInfo; 4] = [
 ];
 
 #[rustfmt::skip]
-static F596: [FieldInfo; 10] = [
+static F597: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8565,7 +8575,7 @@ static F596: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F597: [FieldInfo; 10] = [
+static F598: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8579,7 +8589,7 @@ static F597: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F598: [FieldInfo; 10] = [
+static F599: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8593,7 +8603,7 @@ static F598: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F599: [FieldInfo; 10] = [
+static F600: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8607,7 +8617,7 @@ static F599: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F600: [FieldInfo; 10] = [
+static F601: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8621,7 +8631,7 @@ static F600: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F601: [FieldInfo; 11] = [
+static F602: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8636,7 +8646,7 @@ static F601: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F602: [FieldInfo; 10] = [
+static F603: [FieldInfo; 10] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8650,7 +8660,7 @@ static F602: [FieldInfo; 10] = [
 ];
 
 #[rustfmt::skip]
-static F603: [FieldInfo; 12] = [
+static F604: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8666,7 +8676,7 @@ static F603: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F604: [FieldInfo; 11] = [
+static F605: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8681,7 +8691,7 @@ static F604: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F605: [FieldInfo; 12] = [
+static F606: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8697,7 +8707,7 @@ static F605: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F606: [FieldInfo; 13] = [
+static F607: [FieldInfo; 13] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8714,7 +8724,7 @@ static F606: [FieldInfo; 13] = [
 ];
 
 #[rustfmt::skip]
-static F607: [FieldInfo; 13] = [
+static F608: [FieldInfo; 13] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8731,7 +8741,7 @@ static F607: [FieldInfo; 13] = [
 ];
 
 #[rustfmt::skip]
-static F608: [FieldInfo; 12] = [
+static F609: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8747,7 +8757,7 @@ static F608: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F609: [FieldInfo; 12] = [
+static F610: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8763,7 +8773,7 @@ static F609: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F610: [FieldInfo; 7] = [
+static F611: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(275), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8774,7 +8784,7 @@ static F610: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F611: [FieldInfo; 7] = [
+static F612: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8785,7 +8795,7 @@ static F611: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F612: [FieldInfo; 9] = [
+static F613: [FieldInfo; 9] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1857), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8798,7 +8808,7 @@ static F612: [FieldInfo; 9] = [
 ];
 
 #[rustfmt::skip]
-static F613: [FieldInfo; 7] = [
+static F614: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(135), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8809,7 +8819,7 @@ static F613: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F614: [FieldInfo; 7] = [
+static F615: [FieldInfo; 7] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(135), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8820,7 +8830,7 @@ static F614: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F615: [FieldInfo; 15] = [
+static F616: [FieldInfo; 15] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(168), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8839,7 +8849,7 @@ static F615: [FieldInfo; 15] = [
 ];
 
 #[rustfmt::skip]
-static F616: [FieldInfo; 12] = [
+static F617: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(168), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8855,7 +8865,7 @@ static F616: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F617: [FieldInfo; 12] = [
+static F618: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(168), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8871,7 +8881,7 @@ static F617: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F618: [FieldInfo; 14] = [
+static F619: [FieldInfo; 14] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(168), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8889,7 +8899,7 @@ static F618: [FieldInfo; 14] = [
 ];
 
 #[rustfmt::skip]
-static F619: [FieldInfo; 17] = [
+static F620: [FieldInfo; 17] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(168), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8910,7 +8920,7 @@ static F619: [FieldInfo; 17] = [
 ];
 
 #[rustfmt::skip]
-static F620: [FieldInfo; 11] = [
+static F621: [FieldInfo; 11] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(1851), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8925,7 +8935,7 @@ static F620: [FieldInfo; 11] = [
 ];
 
 #[rustfmt::skip]
-static F621: [FieldInfo; 5] = [
+static F622: [FieldInfo; 5] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(176), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8934,7 +8944,7 @@ static F621: [FieldInfo; 5] = [
 ];
 
 #[rustfmt::skip]
-static F622: [FieldInfo; 12] = [
+static F623: [FieldInfo; 12] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(798), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8950,7 +8960,7 @@ static F622: [FieldInfo; 12] = [
 ];
 
 #[rustfmt::skip]
-static F623: [FieldInfo; 8] = [
+static F624: [FieldInfo; 8] = [
     FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(135), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
     FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
@@ -8959,13 +8969,6 @@ static F623: [FieldInfo; 8] = [
     FieldInfo { id: "numberOfIdTestResultPairsToFollow", name: "Number of ID/test result pairs to follow", kind: Number, bit_offset: 24, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(253), names: Names::Unnamed },
     FieldInfo { id: "testId", name: "Test ID", kind: Lookup, bit_offset: 32, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(253), names: Names::Values(&N284) },
     FieldInfo { id: "testResult", name: "Test result", kind: Number, bit_offset: 40, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(253), names: Names::Unnamed },
-];
-
-#[rustfmt::skip]
-static F624: [FieldInfo; 3] = [
-    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(198), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
-    FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
-    FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
 ];
 
 #[rustfmt::skip]
@@ -9011,7 +9014,14 @@ static F630: [FieldInfo; 3] = [
 ];
 
 #[rustfmt::skip]
-pub(super) static DEFINITIONS: [Definition; 631] = [
+static F631: [FieldInfo; 3] = [
+    FieldInfo { id: "manufacturerCode", name: "Manufacturer Code", kind: Lookup, bit_offset: 0, bit_length: 11, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(198), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N2) },
+    FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 11, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
+    FieldInfo { id: "industryCode", name: "Industry Code", kind: Lookup, bit_offset: 13, bit_length: 3, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: Some(4), unknown: None, out_of_range: None, reserved: None, names: Names::Values(&N5) },
+];
+
+#[rustfmt::skip]
+pub(super) static DEFINITIONS: [Definition; 632] = [
     Definition { pgn: 59392, id: "isoAcknowledgement", fields: &F0, repeat: None },
     Definition { pgn: 59904, id: "isoRequest", fields: &F1, repeat: None },
     Definition { pgn: 60160, id: "isoTransportProtocolDataTransfer", fields: &F2, repeat: None },
@@ -9517,130 +9527,131 @@ pub(super) static DEFINITIONS: [Definition; 631] = [
     Definition { pgn: 130820, id: "fusionSiriusxmContentInfo", fields: &F502, repeat: None },
     Definition { pgn: 130820, id: "fusionSiriusxmCategory", fields: &F503, repeat: None },
     Definition { pgn: 130820, id: "fusionSiriusxmSignal", fields: &F504, repeat: None },
-    Definition { pgn: 130820, id: "maretronAlertResponse", fields: &F505, repeat: None },
-    Definition { pgn: 130820, id: "fusionMenuActionStatus", fields: &F506, repeat: None },
-    Definition { pgn: 130820, id: "fusionMenuCount", fields: &F507, repeat: None },
-    Definition { pgn: 130820, id: "fusionLoudness", fields: &F508, repeat: None },
-    Definition { pgn: 130820, id: "fusionZoneCapabilitiesExtended", fields: &F509, repeat: None },
-    Definition { pgn: 130820, id: "fusionExternalAmpGain", fields: &F510, repeat: None },
-    Definition { pgn: 130820, id: "fusionInternalAmpGain", fields: &F511, repeat: None },
-    Definition { pgn: 130820, id: "fusionSystemCapabilities", fields: &F512, repeat: None },
-    Definition { pgn: 130821, id: "navicoAsciiData", fields: &F513, repeat: None },
-    Definition { pgn: 130821, id: "furunoUnknown130821", fields: &F514, repeat: None },
-    Definition { pgn: 130821, id: "maretronAlertText", fields: &F515, repeat: None },
-    Definition { pgn: 130821, id: "bepMarineProprietaryPgn130821", fields: &F516, repeat: None },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseObjectPing", fields: &F517, repeat: None },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseSourceReport", fields: &F518, repeat: None },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseBulkReport2", fields: &F519, repeat: None },
-    Definition { pgn: 130822, id: "navicoConfigurationSet", fields: &F520, repeat: None },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseBulkReport4", fields: &F521, repeat: None },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseShortReport5", fields: &F522, repeat: None },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseObjectDump", fields: &F523, repeat: Some(Repeat { start_field: 13, size: 4, count_field: None }) },
-    Definition { pgn: 130822, id: "navicoUdbDatabaseShortReport7", fields: &F524, repeat: None },
-    Definition { pgn: 130822, id: "maretronAlertControl", fields: &F525, repeat: None },
-    Definition { pgn: 130822, id: "bepMarineProprietaryPgn130822", fields: &F526, repeat: None },
-    Definition { pgn: 130822, id: "mercuryEngineTelemetryLowSpeed", fields: &F527, repeat: None },
-    Definition { pgn: 130823, id: "maretronProprietaryTemperatureHighRange", fields: &F528, repeat: None },
-    Definition { pgn: 130823, id: "navicoDataTypeSourceDirectory", fields: &F529, repeat: Some(Repeat { start_field: 9, size: 4, count_field: None }) },
-    Definition { pgn: 130823, id: "navicoDataTypeSourceDirectoryFullReport", fields: &F530, repeat: Some(Repeat { start_field: 9, size: 4, count_field: None }) },
-    Definition { pgn: 130823, id: "navicoBoatSpeedPolarTable", fields: &F531, repeat: None },
-    Definition { pgn: 130824, id: "bGKeyValueData", fields: &F532, repeat: Some(Repeat { start_field: 4, size: 3, count_field: None }) },
-    Definition { pgn: 130824, id: "maretronAnnunciator", fields: &F533, repeat: None },
-    Definition { pgn: 130824, id: "mercuryEngineKeyValueData", fields: &F534, repeat: Some(Repeat { start_field: 4, size: 3, count_field: None }) },
-    Definition { pgn: 130825, id: "maretronDataInstanceChannelCorrelation", fields: &F535, repeat: None },
-    Definition { pgn: 130825, id: "navicoAlarm", fields: &F536, repeat: None },
-    Definition { pgn: 130825, id: "bepMarineProprietaryPgn130825", fields: &F537, repeat: None },
-    Definition { pgn: 130825, id: "mercuryCruiseControlData", fields: &F538, repeat: None },
-    Definition { pgn: 130825, id: "mercuryCommandResponse", fields: &F539, repeat: None },
-    Definition { pgn: 130826, id: "maretronSwitchIndicatorStatus", fields: &F540, repeat: Some(Repeat { start_field: 6, size: 1, count_field: Some(5) }) },
-    Definition { pgn: 130826, id: "bepMarineProprietaryPgn130826", fields: &F541, repeat: None },
-    Definition { pgn: 130826, id: "mercuryBamDigitalDataProxy", fields: &F542, repeat: None },
-    Definition { pgn: 130827, id: "lowranceUnknown", fields: &F543, repeat: None },
-    Definition { pgn: 130827, id: "furunoNavpilotStatus", fields: &F544, repeat: None },
-    Definition { pgn: 130827, id: "sleipnerThrusterStatus", fields: &F545, repeat: None },
-    Definition { pgn: 130828, id: "simnetSetSerialNumber", fields: &F546, repeat: None },
-    Definition { pgn: 130828, id: "maretronDometicHvacControlStatus", fields: &F547, repeat: None },
-    Definition { pgn: 130828, id: "sleipnerDeviceStatusFast", fields: &F548, repeat: None },
-    Definition { pgn: 130829, id: "mercuryEngineStatus", fields: &F549, repeat: None },
-    Definition { pgn: 130830, id: "maretronDometicHvacStatus", fields: &F550, repeat: None },
-    Definition { pgn: 130830, id: "suzukiEngineData", fields: &F551, repeat: None },
-    Definition { pgn: 130831, id: "maretronUniversalConfigurationFp", fields: &F552, repeat: None },
-    Definition { pgn: 130831, id: "suzukiEngineAndStorageDeviceConfig", fields: &F553, repeat: None },
-    Definition { pgn: 130832, id: "maretronVesselOperatingMode", fields: &F554, repeat: None },
-    Definition { pgn: 130832, id: "simnetFuelUsedHighResolution", fields: &F555, repeat: None },
-    Definition { pgn: 130833, id: "maretronVesselDataRecorderStatus", fields: &F556, repeat: None },
-    Definition { pgn: 130833, id: "bGUserAndRemoteRename", fields: &F557, repeat: None },
-    Definition { pgn: 130833, id: "furunoShipParametersAndAntennaPosition", fields: &F558, repeat: None },
-    Definition { pgn: 130834, id: "maretronSmsStatus", fields: &F559, repeat: None },
-    Definition { pgn: 130834, id: "simnetEngineAndTankConfiguration", fields: &F560, repeat: None },
-    Definition { pgn: 130834, id: "furunoSpeedCalculationPosition", fields: &F561, repeat: None },
-    Definition { pgn: 130835, id: "maretronSmsTextMessage", fields: &F562, repeat: None },
-    Definition { pgn: 130835, id: "simnetSetEngineAndTankConfiguration", fields: &F563, repeat: None },
-    Definition { pgn: 130836, id: "simnetFluidLevelSensorConfiguration", fields: &F564, repeat: None },
-    Definition { pgn: 130836, id: "maretronSwitchStatusCounter", fields: &F565, repeat: None },
-    Definition { pgn: 130837, id: "suzukiEngineSensorData", fields: &F566, repeat: None },
-    Definition { pgn: 130837, id: "simnetFuelFlowTurbineConfiguration", fields: &F567, repeat: None },
-    Definition { pgn: 130837, id: "maretronSwitchStatusTimer", fields: &F568, repeat: None },
-    Definition { pgn: 130838, id: "maretronBnwas", fields: &F569, repeat: None },
-    Definition { pgn: 130838, id: "suzukiFuelManagement", fields: &F570, repeat: None },
-    Definition { pgn: 130838, id: "simnetFluidLevelWarning", fields: &F571, repeat: None },
-    Definition { pgn: 130839, id: "simnetPressureSensorConfiguration", fields: &F572, repeat: None },
-    Definition { pgn: 130840, id: "maretronGenericSensor", fields: &F573, repeat: None },
-    Definition { pgn: 130840, id: "simnetDataSourceSelection", fields: &F574, repeat: None },
-    Definition { pgn: 130841, id: "maretronCanFrameForwarding", fields: &F575, repeat: None },
-    Definition { pgn: 130842, id: "maretronWindlassOperatingStatus", fields: &F576, repeat: None },
-    Definition { pgn: 130842, id: "simnetAisClassBStaticDataMsg24PartA", fields: &F577, repeat: None },
-    Definition { pgn: 130842, id: "furunoSixDegreesOfFreedomMovement", fields: &F578, repeat: None },
-    Definition { pgn: 130842, id: "simnetAisClassBStaticDataMsg24PartB", fields: &F579, repeat: None },
-    Definition { pgn: 130842, id: "simnetAisSilentMode", fields: &F580, repeat: None },
-    Definition { pgn: 130843, id: "maretronWindlassControlCommand", fields: &F581, repeat: None },
-    Definition { pgn: 130843, id: "furunoHeelAngleRollInformation", fields: &F582, repeat: None },
-    Definition { pgn: 130843, id: "simnetSonarStatusFrequencyAndDspVoltage", fields: &F583, repeat: None },
-    Definition { pgn: 130844, id: "carlingProprietary", fields: &F584, repeat: None },
-    Definition { pgn: 130845, id: "maretronDcEnergy", fields: &F585, repeat: None },
-    Definition { pgn: 130845, id: "furunoMultiSatsInViewExtended", fields: &F586, repeat: Some(Repeat { start_field: 11, size: 6, count_field: None }) },
-    Definition { pgn: 130845, id: "simnetKeyValue", fields: &F587, repeat: None },
-    Definition { pgn: 130846, id: "simnetParameterSet", fields: &F588, repeat: None },
-    Definition { pgn: 130846, id: "maretronBatteryAmpHourRecord", fields: &F589, repeat: None },
-    Definition { pgn: 130846, id: "furunoMotionSensorStatusExtended", fields: &F590, repeat: None },
-    Definition { pgn: 130847, id: "navicoAsciiIdentifier", fields: &F591, repeat: None },
-    Definition { pgn: 130847, id: "seatalkNodeStatistics", fields: &F592, repeat: None },
-    Definition { pgn: 130848, id: "seatalkWaypointInformation", fields: &F593, repeat: None },
-    Definition { pgn: 130849, id: "navicoProprietaryFp", fields: &F594, repeat: None },
-    Definition { pgn: 130849, id: "furunoRemoteHost", fields: &F595, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApStandby", fields: &F596, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApNodrift", fields: &F597, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApWind", fields: &F598, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApNav", fields: &F599, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApHeading", fields: &F600, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApTack", fields: &F601, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApFollowUp", fields: &F602, repeat: None },
-    Definition { pgn: 130850, id: "simnetCommandApChangeCourse", fields: &F603, repeat: None },
-    Definition { pgn: 130850, id: "simnetEventCommandTimer", fields: &F604, repeat: None },
-    Definition { pgn: 130850, id: "simnetAlarm", fields: &F605, repeat: None },
-    Definition { pgn: 130850, id: "simnetApCommand", fields: &F606, repeat: None },
-    Definition { pgn: 130850, id: "simnetEvent", fields: &F607, repeat: None },
-    Definition { pgn: 130851, id: "simnetApCommandReplyChangeCourse", fields: &F608, repeat: None },
-    Definition { pgn: 130851, id: "simnetApCommandReply", fields: &F609, repeat: None },
-    Definition { pgn: 130852, id: "navicoDiagnosticData", fields: &F610, repeat: Some(Repeat { start_field: 5, size: 3, count_field: None }) },
-    Definition { pgn: 130856, id: "simnetAlarmMessage", fields: &F611, repeat: None },
-    Definition { pgn: 130860, id: "simnetApUnknown4", fields: &F612, repeat: None },
-    Definition { pgn: 130880, id: "airmarAdditionalWeatherData", fields: &F613, repeat: None },
-    Definition { pgn: 130881, id: "airmarHeaterControl", fields: &F614, repeat: None },
-    Definition { pgn: 130900, id: "xantrexAcStatus", fields: &F615, repeat: None },
-    Definition { pgn: 130910, id: "xantrexDcSourceConfigurationStatus", fields: &F616, repeat: None },
-    Definition { pgn: 130911, id: "xantrexAcOutputConfigurationStatus", fields: &F617, repeat: None },
-    Definition { pgn: 130912, id: "xantrexChargerConfigurationStatus", fields: &F618, repeat: None },
-    Definition { pgn: 130913, id: "xantrexAcInputConfigurationStatus", fields: &F619, repeat: None },
-    Definition { pgn: 130918, id: "seatalkRouteInformation", fields: &F620, repeat: None },
-    Definition { pgn: 130921, id: "carlingBreakerStatusAndConfiguration", fields: &F621, repeat: None },
-    Definition { pgn: 130939, id: "lumishoreLightControl", fields: &F622, repeat: None },
-    Definition { pgn: 130944, id: "airmarPost", fields: &F623, repeat: Some(Repeat { start_field: 7, size: 2, count_field: Some(6) }) },
-    Definition { pgn: 130945, id: "yamahaEngineData", fields: &F624, repeat: None },
-    Definition { pgn: 130946, id: "yamahaEngineData2", fields: &F625, repeat: None },
-    Definition { pgn: 130947, id: "yamahaEngineData3", fields: &F626, repeat: None },
-    Definition { pgn: 130951, id: "yamahaEngineData4", fields: &F627, repeat: None },
-    Definition { pgn: 131008, id: "yamahaEngineData5", fields: &F628, repeat: None },
-    Definition { pgn: 131011, id: "yamahaEngineData6", fields: &F629, repeat: None },
-    Definition { pgn: 131012, id: "yamahaEngineData7", fields: &F630, repeat: None },
+    Definition { pgn: 130820, id: "fusionSiriusxmPresets", fields: &F505, repeat: None },
+    Definition { pgn: 130820, id: "maretronAlertResponse", fields: &F506, repeat: None },
+    Definition { pgn: 130820, id: "fusionMenuActionStatus", fields: &F507, repeat: None },
+    Definition { pgn: 130820, id: "fusionMenuCount", fields: &F508, repeat: None },
+    Definition { pgn: 130820, id: "fusionLoudness", fields: &F509, repeat: None },
+    Definition { pgn: 130820, id: "fusionZoneCapabilitiesExtended", fields: &F510, repeat: None },
+    Definition { pgn: 130820, id: "fusionExternalAmpGain", fields: &F511, repeat: None },
+    Definition { pgn: 130820, id: "fusionInternalAmpGain", fields: &F512, repeat: None },
+    Definition { pgn: 130820, id: "fusionSystemCapabilities", fields: &F513, repeat: None },
+    Definition { pgn: 130821, id: "navicoAsciiData", fields: &F514, repeat: None },
+    Definition { pgn: 130821, id: "furunoUnknown130821", fields: &F515, repeat: None },
+    Definition { pgn: 130821, id: "maretronAlertText", fields: &F516, repeat: None },
+    Definition { pgn: 130821, id: "bepMarineProprietaryPgn130821", fields: &F517, repeat: None },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseObjectPing", fields: &F518, repeat: None },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseSourceReport", fields: &F519, repeat: None },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseBulkReport2", fields: &F520, repeat: None },
+    Definition { pgn: 130822, id: "navicoConfigurationSet", fields: &F521, repeat: None },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseBulkReport4", fields: &F522, repeat: None },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseShortReport5", fields: &F523, repeat: None },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseObjectDump", fields: &F524, repeat: Some(Repeat { start_field: 13, size: 4, count_field: None }) },
+    Definition { pgn: 130822, id: "navicoUdbDatabaseShortReport7", fields: &F525, repeat: None },
+    Definition { pgn: 130822, id: "maretronAlertControl", fields: &F526, repeat: None },
+    Definition { pgn: 130822, id: "bepMarineProprietaryPgn130822", fields: &F527, repeat: None },
+    Definition { pgn: 130822, id: "mercuryEngineTelemetryLowSpeed", fields: &F528, repeat: None },
+    Definition { pgn: 130823, id: "maretronProprietaryTemperatureHighRange", fields: &F529, repeat: None },
+    Definition { pgn: 130823, id: "navicoDataTypeSourceDirectory", fields: &F530, repeat: Some(Repeat { start_field: 9, size: 4, count_field: None }) },
+    Definition { pgn: 130823, id: "navicoDataTypeSourceDirectoryFullReport", fields: &F531, repeat: Some(Repeat { start_field: 9, size: 4, count_field: None }) },
+    Definition { pgn: 130823, id: "navicoBoatSpeedPolarTable", fields: &F532, repeat: None },
+    Definition { pgn: 130824, id: "bGKeyValueData", fields: &F533, repeat: Some(Repeat { start_field: 4, size: 3, count_field: None }) },
+    Definition { pgn: 130824, id: "maretronAnnunciator", fields: &F534, repeat: None },
+    Definition { pgn: 130824, id: "mercuryEngineKeyValueData", fields: &F535, repeat: Some(Repeat { start_field: 4, size: 3, count_field: None }) },
+    Definition { pgn: 130825, id: "maretronDataInstanceChannelCorrelation", fields: &F536, repeat: None },
+    Definition { pgn: 130825, id: "navicoAlarm", fields: &F537, repeat: None },
+    Definition { pgn: 130825, id: "bepMarineProprietaryPgn130825", fields: &F538, repeat: None },
+    Definition { pgn: 130825, id: "mercuryCruiseControlData", fields: &F539, repeat: None },
+    Definition { pgn: 130825, id: "mercuryCommandResponse", fields: &F540, repeat: None },
+    Definition { pgn: 130826, id: "maretronSwitchIndicatorStatus", fields: &F541, repeat: Some(Repeat { start_field: 6, size: 1, count_field: Some(5) }) },
+    Definition { pgn: 130826, id: "bepMarineProprietaryPgn130826", fields: &F542, repeat: None },
+    Definition { pgn: 130826, id: "mercuryBamDigitalDataProxy", fields: &F543, repeat: None },
+    Definition { pgn: 130827, id: "lowranceUnknown", fields: &F544, repeat: None },
+    Definition { pgn: 130827, id: "furunoNavpilotStatus", fields: &F545, repeat: None },
+    Definition { pgn: 130827, id: "sleipnerThrusterStatus", fields: &F546, repeat: None },
+    Definition { pgn: 130828, id: "simnetSetSerialNumber", fields: &F547, repeat: None },
+    Definition { pgn: 130828, id: "maretronDometicHvacControlStatus", fields: &F548, repeat: None },
+    Definition { pgn: 130828, id: "sleipnerDeviceStatusFast", fields: &F549, repeat: None },
+    Definition { pgn: 130829, id: "mercuryEngineStatus", fields: &F550, repeat: None },
+    Definition { pgn: 130830, id: "maretronDometicHvacStatus", fields: &F551, repeat: None },
+    Definition { pgn: 130830, id: "suzukiEngineData", fields: &F552, repeat: None },
+    Definition { pgn: 130831, id: "maretronUniversalConfigurationFp", fields: &F553, repeat: None },
+    Definition { pgn: 130831, id: "suzukiEngineAndStorageDeviceConfig", fields: &F554, repeat: None },
+    Definition { pgn: 130832, id: "maretronVesselOperatingMode", fields: &F555, repeat: None },
+    Definition { pgn: 130832, id: "simnetFuelUsedHighResolution", fields: &F556, repeat: None },
+    Definition { pgn: 130833, id: "maretronVesselDataRecorderStatus", fields: &F557, repeat: None },
+    Definition { pgn: 130833, id: "bGUserAndRemoteRename", fields: &F558, repeat: None },
+    Definition { pgn: 130833, id: "furunoShipParametersAndAntennaPosition", fields: &F559, repeat: None },
+    Definition { pgn: 130834, id: "maretronSmsStatus", fields: &F560, repeat: None },
+    Definition { pgn: 130834, id: "simnetEngineAndTankConfiguration", fields: &F561, repeat: None },
+    Definition { pgn: 130834, id: "furunoSpeedCalculationPosition", fields: &F562, repeat: None },
+    Definition { pgn: 130835, id: "maretronSmsTextMessage", fields: &F563, repeat: None },
+    Definition { pgn: 130835, id: "simnetSetEngineAndTankConfiguration", fields: &F564, repeat: None },
+    Definition { pgn: 130836, id: "simnetFluidLevelSensorConfiguration", fields: &F565, repeat: None },
+    Definition { pgn: 130836, id: "maretronSwitchStatusCounter", fields: &F566, repeat: None },
+    Definition { pgn: 130837, id: "suzukiEngineSensorData", fields: &F567, repeat: None },
+    Definition { pgn: 130837, id: "simnetFuelFlowTurbineConfiguration", fields: &F568, repeat: None },
+    Definition { pgn: 130837, id: "maretronSwitchStatusTimer", fields: &F569, repeat: None },
+    Definition { pgn: 130838, id: "maretronBnwas", fields: &F570, repeat: None },
+    Definition { pgn: 130838, id: "suzukiFuelManagement", fields: &F571, repeat: None },
+    Definition { pgn: 130838, id: "simnetFluidLevelWarning", fields: &F572, repeat: None },
+    Definition { pgn: 130839, id: "simnetPressureSensorConfiguration", fields: &F573, repeat: None },
+    Definition { pgn: 130840, id: "maretronGenericSensor", fields: &F574, repeat: None },
+    Definition { pgn: 130840, id: "simnetDataSourceSelection", fields: &F575, repeat: None },
+    Definition { pgn: 130841, id: "maretronCanFrameForwarding", fields: &F576, repeat: None },
+    Definition { pgn: 130842, id: "maretronWindlassOperatingStatus", fields: &F577, repeat: None },
+    Definition { pgn: 130842, id: "simnetAisClassBStaticDataMsg24PartA", fields: &F578, repeat: None },
+    Definition { pgn: 130842, id: "furunoSixDegreesOfFreedomMovement", fields: &F579, repeat: None },
+    Definition { pgn: 130842, id: "simnetAisClassBStaticDataMsg24PartB", fields: &F580, repeat: None },
+    Definition { pgn: 130842, id: "simnetAisSilentMode", fields: &F581, repeat: None },
+    Definition { pgn: 130843, id: "maretronWindlassControlCommand", fields: &F582, repeat: None },
+    Definition { pgn: 130843, id: "furunoHeelAngleRollInformation", fields: &F583, repeat: None },
+    Definition { pgn: 130843, id: "simnetSonarStatusFrequencyAndDspVoltage", fields: &F584, repeat: None },
+    Definition { pgn: 130844, id: "carlingProprietary", fields: &F585, repeat: None },
+    Definition { pgn: 130845, id: "maretronDcEnergy", fields: &F586, repeat: None },
+    Definition { pgn: 130845, id: "furunoMultiSatsInViewExtended", fields: &F587, repeat: Some(Repeat { start_field: 11, size: 6, count_field: None }) },
+    Definition { pgn: 130845, id: "simnetKeyValue", fields: &F588, repeat: None },
+    Definition { pgn: 130846, id: "simnetParameterSet", fields: &F589, repeat: None },
+    Definition { pgn: 130846, id: "maretronBatteryAmpHourRecord", fields: &F590, repeat: None },
+    Definition { pgn: 130846, id: "furunoMotionSensorStatusExtended", fields: &F591, repeat: None },
+    Definition { pgn: 130847, id: "navicoAsciiIdentifier", fields: &F592, repeat: None },
+    Definition { pgn: 130847, id: "seatalkNodeStatistics", fields: &F593, repeat: None },
+    Definition { pgn: 130848, id: "seatalkWaypointInformation", fields: &F594, repeat: None },
+    Definition { pgn: 130849, id: "navicoProprietaryFp", fields: &F595, repeat: None },
+    Definition { pgn: 130849, id: "furunoRemoteHost", fields: &F596, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApStandby", fields: &F597, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApNodrift", fields: &F598, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApWind", fields: &F599, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApNav", fields: &F600, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApHeading", fields: &F601, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApTack", fields: &F602, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApFollowUp", fields: &F603, repeat: None },
+    Definition { pgn: 130850, id: "simnetCommandApChangeCourse", fields: &F604, repeat: None },
+    Definition { pgn: 130850, id: "simnetEventCommandTimer", fields: &F605, repeat: None },
+    Definition { pgn: 130850, id: "simnetAlarm", fields: &F606, repeat: None },
+    Definition { pgn: 130850, id: "simnetApCommand", fields: &F607, repeat: None },
+    Definition { pgn: 130850, id: "simnetEvent", fields: &F608, repeat: None },
+    Definition { pgn: 130851, id: "simnetApCommandReplyChangeCourse", fields: &F609, repeat: None },
+    Definition { pgn: 130851, id: "simnetApCommandReply", fields: &F610, repeat: None },
+    Definition { pgn: 130852, id: "navicoDiagnosticData", fields: &F611, repeat: Some(Repeat { start_field: 5, size: 3, count_field: None }) },
+    Definition { pgn: 130856, id: "simnetAlarmMessage", fields: &F612, repeat: None },
+    Definition { pgn: 130860, id: "simnetApUnknown4", fields: &F613, repeat: None },
+    Definition { pgn: 130880, id: "airmarAdditionalWeatherData", fields: &F614, repeat: None },
+    Definition { pgn: 130881, id: "airmarHeaterControl", fields: &F615, repeat: None },
+    Definition { pgn: 130900, id: "xantrexAcStatus", fields: &F616, repeat: None },
+    Definition { pgn: 130910, id: "xantrexDcSourceConfigurationStatus", fields: &F617, repeat: None },
+    Definition { pgn: 130911, id: "xantrexAcOutputConfigurationStatus", fields: &F618, repeat: None },
+    Definition { pgn: 130912, id: "xantrexChargerConfigurationStatus", fields: &F619, repeat: None },
+    Definition { pgn: 130913, id: "xantrexAcInputConfigurationStatus", fields: &F620, repeat: None },
+    Definition { pgn: 130918, id: "seatalkRouteInformation", fields: &F621, repeat: None },
+    Definition { pgn: 130921, id: "carlingBreakerStatusAndConfiguration", fields: &F622, repeat: None },
+    Definition { pgn: 130939, id: "lumishoreLightControl", fields: &F623, repeat: None },
+    Definition { pgn: 130944, id: "airmarPost", fields: &F624, repeat: Some(Repeat { start_field: 7, size: 2, count_field: Some(6) }) },
+    Definition { pgn: 130945, id: "yamahaEngineData", fields: &F625, repeat: None },
+    Definition { pgn: 130946, id: "yamahaEngineData2", fields: &F626, repeat: None },
+    Definition { pgn: 130947, id: "yamahaEngineData3", fields: &F627, repeat: None },
+    Definition { pgn: 130951, id: "yamahaEngineData4", fields: &F628, repeat: None },
+    Definition { pgn: 131008, id: "yamahaEngineData5", fields: &F629, repeat: None },
+    Definition { pgn: 131011, id: "yamahaEngineData6", fields: &F630, repeat: None },
+    Definition { pgn: 131012, id: "yamahaEngineData7", fields: &F631, repeat: None },
 ];
