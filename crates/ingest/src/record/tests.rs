@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::n2k::candump::{CandumpLine, parse_candump};
-use crate::n2k::fast::Limits;
+use crate::n2k::fast::{Limits, split};
 use crate::n2k::gateway::Direction;
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
@@ -104,6 +104,39 @@ fn an_ikonvert_message_is_split_and_read_back() {
         messages(GatewayFormat::Candump, &written),
         messages(GatewayFormat::Ikonvert, &[line])
     );
+}
+
+#[test]
+fn the_sequence_of_fast_packets_counts_to_seven_and_starts_again() {
+    let line = actisense(0x05FF3, 129029, &[0; 10]);
+    let mut recorder = Candump::new(GatewayFormat::ActisenseAscii, None);
+    let first: Vec<String> = (0..10)
+        .map(|_| {
+            let lines = recorder.lines(AT, "gw", line.as_bytes()).expect("frames");
+            lines[0].split_once('#').expect("data").1[..2].to_owned()
+        })
+        .collect();
+    assert_eq!(
+        first,
+        ["00", "20", "40", "60", "80", "A0", "C0", "E0", "00", "20"]
+    );
+}
+
+#[test]
+fn no_frames_carry_an_empty_or_too_long_fast_packet() {
+    let mut message = Message {
+        pgn: 129029,
+        priority: 3,
+        source: 5,
+        destination: None,
+        time: None,
+        data: Vec::new(),
+    };
+    assert_eq!(split(&message, is_fast, 0), None);
+    message.data = vec![0; 224];
+    assert_eq!(split(&message, is_fast, 0), None);
+    message.data = vec![0; 223];
+    assert_eq!(split(&message, is_fast, 0).map(|f| f.len()), Some(32));
 }
 
 #[test]
