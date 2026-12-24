@@ -1,6 +1,8 @@
 //! SPEC-0096 criterion 4 and SPEC-0107 criterion 8: recordings of Actisense gateways' binary
 //! streams are read whole and give positions.
 
+#![allow(clippy::expect_used)] // A helper outside a test reads the recording.
+
 use std::time::Duration;
 
 use engine_api::Value;
