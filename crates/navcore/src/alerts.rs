@@ -1,12 +1,14 @@
 //! The alert manager (SPEC-0099): one model and lifecycle for every alert, whatever raises it, and
-//! the cautions for a source of data that is replaced or lost.
+//! the cautions for a source of data that is replaced or lost. Silencing and escalation are
+//! SPEC-0100.
 //!
 //! Producers say only what is true: [`Alerts::raise`], [`Alerts::end`] and [`Alerts::unknown`].
-//! Acknowledging is a person's, or a client's under the user's policy (ADR-0003). Time is passed in,
-//! so a replayed session gives the same alerts.
+//! Acknowledging and silencing are a person's, or a client's under the user's policy (ADR-0003).
+//! Time is passed in, so a replayed session gives the same alerts.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::store::{ChangeReason, Context, Key, Monotonic, SnapshotCell, SourceChanged, SourceId};
 use crate::targets::named;
@@ -16,6 +18,12 @@ pub const MAX_ALERTS: usize = 256;
 
 /// How many transitions wait to be taken at most.
 pub const MAX_TRANSITIONS: usize = 1024;
+
+/// How long a silence lasts.
+pub const SILENCE: Duration = Duration::from_secs(30);
+
+/// How long a warning of the engine stays unacknowledged before it is an alarm.
+pub const ESCALATE_AFTER: Duration = Duration::from_secs(300);
 
 /// The stable code of a condition.
 pub type Kind = &'static str;
@@ -118,6 +126,17 @@ pub struct Acknowledgement {
     pub at: Monotonic,
 }
 
+/// Who quietened an alert, when, and until when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Silence {
+    /// The person or client.
+    pub actor: String,
+    /// When.
+    pub at: Monotonic,
+    /// When it sounds again.
+    pub until: Monotonic,
+}
+
 /// The name of an alert for as long as it lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AlertId(pub u64);
@@ -143,6 +162,10 @@ pub struct Alert {
     pub ended: Option<Monotonic>,
     /// By whom and when, if it was.
     pub acknowledged: Option<Acknowledgement>,
+    /// While it is quietened.
+    pub silence: Option<Silence>,
+    /// When its priority last went up while it was live.
+    pub escalated: Option<Monotonic>,
 }
 
 /// What happened to an alert.
@@ -152,6 +175,12 @@ pub enum Change {
     Raised,
     /// Its details, priority or condition changed.
     Updated,
+    /// Someone quietened it.
+    Silenced,
+    /// It sounds again: the time was up, or something new happened.
+    SilenceEnded,
+    /// Its priority went up, and it is to be acknowledged again.
+    Escalated,
     /// Someone acknowledged it.
     Acknowledged,
     /// Its producer cannot tell any more.
@@ -195,6 +224,26 @@ pub enum NotAcknowledged {
     Already,
 }
 
+/// Why a silence did nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSilenced {
+    /// There is no such alert.
+    NoSuchAlert,
+    /// It is acknowledged, so it makes no noise.
+    Acknowledged,
+    /// Its condition ended.
+    Ended,
+}
+
+/// What the manager keeps about an alert that readers do not need.
+#[derive(Debug, Clone, Copy)]
+struct Timing {
+    /// The priority the producer last gave.
+    given: Priority,
+    /// Since when the alert has had its priority, counting a return as new.
+    since: Monotonic,
+}
+
 /// The alerts, as readers see them, in the order they were raised.
 pub type AlertsCell = SnapshotCell<Vec<Alert>>;
 
@@ -203,6 +252,8 @@ pub type AlertsCell = SnapshotCell<Vec<Alert>>;
 pub struct Alerts {
     /// In the order they were raised.
     list: Vec<Alert>,
+    /// One for each alert, by its id.
+    timing: BTreeMap<AlertId, Timing>,
     last_id: u64,
     sequence: u64,
     transitions: VecDeque<Transition>,
@@ -217,6 +268,7 @@ impl Default for Alerts {
     fn default() -> Self {
         Self {
             list: Vec::new(),
+            timing: BTreeMap::new(),
             last_id: 0,
             sequence: 0,
             transitions: VecDeque::new(),
@@ -281,6 +333,7 @@ impl Alerts {
             actor: actor.to_owned(),
             at,
         });
+        alert.silence = None;
         alert.changed = at;
         let ended = alert.condition == Condition::Ended;
         self.record(Change::Acknowledged, index);
@@ -289,6 +342,57 @@ impl Alerts {
         }
         self.publish();
         Ok(())
+    }
+
+    /// Quietens an alert for [`SILENCE`], for a person or a client. It stays to be acknowledged.
+    /// Who may is not decided here (#317).
+    pub fn silence(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotSilenced> {
+        let Some((index, alert)) = self.list.iter_mut().enumerate().find(|(_, a)| a.id == id)
+        else {
+            return Err(NotSilenced::NoSuchAlert);
+        };
+        if alert.condition == Condition::Ended {
+            return Err(NotSilenced::Ended);
+        }
+        if alert.acknowledged.is_some() {
+            return Err(NotSilenced::Acknowledged);
+        }
+        alert.silence = Some(Silence {
+            actor: actor.to_owned(),
+            at,
+            until: at.plus(SILENCE),
+        });
+        alert.changed = at;
+        self.record(Change::Silenced, index);
+        self.publish();
+        Ok(())
+    }
+
+    /// Does what is due: ends the silences whose time is up, and makes an alarm of each warning of
+    /// the engine that nobody acknowledged in [`ESCALATE_AFTER`].
+    pub fn tick(&mut self, now: Monotonic) {
+        for index in 0..self.list.len() {
+            let Some(alert) = self.list.get(index) else {
+                continue;
+            };
+            let silence_over = alert.silence.as_ref().is_some_and(|s| now >= s.until);
+            let overdue = alert.priority == Priority::Warning
+                && alert.condition != Condition::Ended
+                && alert.acknowledged.is_none()
+                && matches!(alert.identity.origin, Origin::Engine(_))
+                && self
+                    .timing
+                    .get(&alert.id)
+                    .is_some_and(|t| now >= t.since.plus(ESCALATE_AFTER));
+            if silence_over {
+                self.end_silence(index, now);
+            }
+            if overdue {
+                self.escalate(index, Priority::Alarm, now);
+                self.record(Change::Escalated, index);
+            }
+        }
+        self.publish();
     }
 
     /// Takes what the store says changed in one tick. `withdrawn` names, by the start of their
@@ -406,11 +510,13 @@ impl Alerts {
             && alert.condition != Condition::Ended
         {
             // What was acknowledged did not include a value that is new here.
-            if keys.keys().any(|key| !alert.details.keys.contains_key(key)) {
-                alert.acknowledged = None;
-            }
+            let new = keys.keys().any(|key| !alert.details.keys.contains_key(key));
             for (key, to) in &alert.details.keys {
                 keys.entry(key.clone()).or_insert_with(|| to.clone());
+            }
+            if new {
+                alert.acknowledged = None;
+                self.end_silence(index, at);
             }
         }
         self.put(
@@ -433,25 +539,7 @@ impl Alerts {
     /// [`Alerts::raise`], not yet published.
     fn put(&mut self, raise: Raise, at: Monotonic) -> Option<AlertId> {
         if let Some(index) = self.find(&raise.identity) {
-            let alert = self.list.get_mut(index)?;
-            let id = alert.id;
-            let same = alert.condition == Condition::Active
-                && alert.priority == raise.priority
-                && alert.details == raise.details;
-            if !same {
-                let change = if alert.condition == Condition::Ended {
-                    Change::Returned
-                } else {
-                    Change::Updated
-                };
-                alert.condition = Condition::Active;
-                alert.priority = raise.priority;
-                alert.details = raise.details;
-                alert.changed = at;
-                alert.ended = None;
-                self.record(change, index);
-            }
-            return Some(id);
+            return Some(self.put_again(index, raise, at));
         }
         if self.list.len() >= MAX_ALERTS && !self.make_room() {
             self.refused = self.refused.saturating_add(1);
@@ -459,6 +547,13 @@ impl Alerts {
         }
         self.last_id = self.last_id.saturating_add(1);
         let id = AlertId(self.last_id);
+        self.timing.insert(
+            id,
+            Timing {
+                given: raise.priority,
+                since: at,
+            },
+        );
         self.list.push(Alert {
             id,
             identity: raise.identity,
@@ -469,9 +564,87 @@ impl Alerts {
             changed: at,
             ended: None,
             acknowledged: None,
+            silence: None,
+            escalated: None,
         });
         self.record(Change::Raised, self.list.len() - 1);
         Some(id)
+    }
+
+    /// News of the alert at `index`.
+    fn put_again(&mut self, index: usize, raise: Raise, at: Monotonic) -> AlertId {
+        let Some(alert) = self.list.get_mut(index) else {
+            return AlertId(self.last_id);
+        };
+        let id = alert.id;
+        let returned = alert.condition == Condition::Ended;
+        let timing = self.timing.entry(id).or_insert(Timing {
+            given: alert.priority,
+            since: at,
+        });
+        let given = std::mem::replace(&mut timing.given, raise.priority);
+        // The priority follows the producer only when the producer changes its mind, so that an
+        // escalation by time holds. The most urgent is the smallest.
+        let priority = if returned || raise.priority != given {
+            raise.priority
+        } else {
+            alert.priority
+        };
+        let up = !returned && priority < alert.priority;
+        let same = alert.condition == Condition::Active
+            && alert.priority == priority
+            && alert.details == raise.details;
+        if same {
+            return id;
+        }
+        if returned || alert.priority != priority {
+            timing.since = at;
+        }
+        if returned {
+            alert.escalated = None;
+        }
+        alert.condition = Condition::Active;
+        alert.details = raise.details;
+        alert.changed = at;
+        alert.ended = None;
+        if up {
+            self.escalate(index, priority, at);
+        } else {
+            alert.priority = priority;
+        }
+        let change = if returned {
+            Change::Returned
+        } else if up {
+            Change::Escalated
+        } else {
+            Change::Updated
+        };
+        self.record(change, index);
+        id
+    }
+
+    /// Raises the priority of the alert at `index`, which is then to be acknowledged again. The
+    /// caller records the escalation.
+    fn escalate(&mut self, index: usize, priority: Priority, at: Monotonic) {
+        self.end_silence(index, at);
+        let Some(alert) = self.list.get_mut(index) else {
+            return;
+        };
+        alert.priority = priority;
+        alert.escalated = Some(at);
+        alert.acknowledged = None;
+        alert.changed = at;
+    }
+
+    /// Ends the silence of the alert at `index`, if it has one, before anything else ends it.
+    fn end_silence(&mut self, index: usize, at: Monotonic) {
+        let Some(alert) = self.list.get_mut(index) else {
+            return;
+        };
+        if alert.silence.take().is_some() {
+            alert.changed = at;
+            self.record(Change::SilenceEnded, index);
+        }
     }
 
     /// Removes the oldest ended alert, else the oldest acknowledged caution. Says whether it did.
@@ -515,6 +688,7 @@ impl Alerts {
         }
         alert.condition = Condition::Ended;
         alert.ended = Some(at);
+        alert.silence = None;
         alert.changed = at;
         let acknowledged = alert.acknowledged.is_some();
         self.record(Change::Ended, index);
@@ -526,7 +700,8 @@ impl Alerts {
     fn remove(&mut self, index: usize) {
         self.record(Change::Removed, index);
         if index < self.list.len() {
-            self.list.remove(index);
+            let alert = self.list.remove(index);
+            self.timing.remove(&alert.id);
         }
     }
 
