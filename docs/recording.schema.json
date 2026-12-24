@@ -7,14 +7,14 @@
   "properties": {
     "schema": {"const": 1, "description": "The version of the layout."},
     "name": {"type": "string", "pattern": "^.{1,64}$", "description": "What the crew calls it."},
-    "detail": {"enum": ["full", "summary"], "description": "Everything received, or values at an interval."},
-    "format": {"enum": ["candump", "nmea0183", "csv"], "description": "full: candump or nmea0183; summary: csv."},
+    "detail": {"enum": ["full", "track"], "description": "Everything received, or values at an interval."},
+    "format": {"enum": ["candump", "nmea0183", "csv"], "description": "full: candump or nmea0183; track: csv."},
     "enabled": {"type": "boolean", "default": true, "description": "Whether it records."},
     "connections": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,32}$"}, "description": "The connections it records; all when absent."},
-    "interval": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "summary: seconds between rows, 10 when absent."},
-    "paths": {"type": "array", "maxItems": 256, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.]+$"}, "description": "summary: the Signal K paths of the columns; a navigation set when absent."},
+    "interval": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "track: seconds between rows, 10 when absent."},
+    "paths": {"type": "array", "maxItems": 256, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.]+$"}, "description": "track: the Signal K paths recorded besides the position; a navigation set when absent."},
     "segment": {"type": "integer", "minimum": 60, "maximum": 86400, "default": 3600, "description": "Seconds in one file."},
     "limit": {"type": "integer", "minimum": 10000000, "maximum": 1000000000000, "default": 1000000000, "description": "The most bytes its files take; the oldest goes first."},
-    "compress": {"type": "boolean", "description": "Whether closed files are gzip; yes for full and no for a summary when absent."}
+    "compress": {"type": "boolean", "description": "Whether closed files are gzip; yes for full and no for a track when absent."}
   }
 }

@@ -17,7 +17,7 @@ A recording (SPEC-0095) gets one field:
 
 | Field | Values | When absent |
 | --- | --- | --- |
-| `compress` | yes or no | yes for `detail = "full"`, no for `detail = "summary"` |
+| `compress` | yes or no | yes for `detail = "full"`, no for `detail = "track"` |
 
 ## What happens to a file
 
@@ -65,8 +65,8 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 1. **gzip** (ADR-0031; read it for the options and measurements). Cost if wrong: files already written
    stay gzip, so the replay keeps a gzip reader beside the new one.
-2. **Full recordings are compressed by default, summaries are not.** A full recording is large (86 to
-   173 MB a day) and is read by tools; the replay reads it as it is. A summary is under 2 MB a day
+2. **Full recordings are compressed by default, tracks are not.** A full recording is large (86 to
+   173 MB a day) and is read by tools; the replay reads it as it is. A track is under 2 MB a day
    (estimated), 1 GB holds more than a year of it, and a skipper opens it in a spreadsheet, which
    does not open `.gz`. Alternative: compress everything by default. Cost if wrong: one default.
 3. **Only closed files are compressed.** Alternative: write gzip from the start. That needs no second

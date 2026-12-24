@@ -79,8 +79,8 @@ pub mod fuzz {
         let _ = crate::recording::documents::read(id, text);
     }
 
-    /// Reads a file of a summary recording.
-    pub fn summary_file(bytes: &[u8]) {
+    /// Reads a file of a track recording.
+    pub fn track_file(bytes: &[u8]) {
         crate::recording::track::fuzz(bytes);
     }
 

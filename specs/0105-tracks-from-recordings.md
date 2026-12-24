@@ -1,4 +1,4 @@
-# SPEC-0105: A GPX track from a summary recording
+# SPEC-0105: A GPX track from a track recording
 
 - **Charter job:** Review
 - **Owner:** product owner
@@ -35,7 +35,7 @@ is UTC, as `2026-12-24` or `2026-12-24T17:00:00Z`; a date alone means the start 
 
 ## Acceptance criteria
 
-1. **Given** a summary recording of a position, **then** each row with a position is one point, in order,
+1. **Given** a track recording, **then** each row with a position is one point, in order,
    with its time, and the output is well-formed GPX 1.1.
 2. **Given** a row without a position, a step longer than the gap, or a time that goes back, **then** a
    new segment starts there. Two files that follow on within the gap are one segment.
@@ -53,14 +53,14 @@ is UTC, as `2026-12-24` or `2026-12-24T17:00:00Z`; a date alone means the start 
 10. **Given** the command, **then** it changes no file in the data directory.
 11. **Given** a wrong document of the recording and no `--gap`, **then** nothing is written and the command
     says what is wrong and that `--gap` gets past it.
-12. **Given** a full recording with no summary files, **then** the command says that it is not a summary.
-    **Given** summary files whose document is gone or is now full, **then** the gap is 20 s.
+12. **Given** a full recording with no CSV files, **then** the command says that it is not a track.
+    **Given** CSV files whose document is gone or is now full, **then** the gap is 20 s.
 13. **Given** a file without the position columns among others, **then** its rows are rows without a
     position. A file that has no complete header yet says nothing.
 
 ## Design
 
-No UI. Reading a summary's rows is pure and beside the code that writes them (`engine`, recording). The
+No UI. Reading a track recording's rows is pure and beside the code that writes them (`engine`, recording). The
 GPX track writer is in `route::gpx`. No new dependency.
 
 ## Budgets
@@ -78,7 +78,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    it from the steps between rows, which fails for short files. Cost if wrong: after the interval of a
    recording is changed, older files are cut too often or too seldom until `--gap` is given.
 3. **Twice the interval.** A row written a little late does not cut the track; one missing row does.
-4. **Only summaries, position and time.** The default recording is a summary, so every boat has one.
+4. **Only track recordings, position and time.** The default recording is a track, so every boat has one.
    Full recordings and other values are #409. Cost if wrong: they are added later.
 5. **One `trk` for one export.** Alternative: one for each day, which a logbook tool lists better but which
    splits an overnight passage. The user can choose the time with `--from` and `--to`.
@@ -91,7 +91,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 | `route::gpx::tests` (track writer) | unit |
 | 5 | `crates/engine/tests/track.rs` | integration |
 | 3, 7, 10 | `crates/cli/tests/track.rs` | integration |
-| 9 | `crates/engine/fuzz` (`summary_file`) | fuzz |
+| 9 | `crates/engine/fuzz` (`track_file`) | fuzz |
 
 ## Out of scope
 
