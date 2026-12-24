@@ -31,7 +31,7 @@ fn all(library: &Library) -> String {
 }
 
 fn import(library: &mut Library, text: &str) -> engine_api::Report {
-    library.import(&mut text.as_bytes()).expect("import")
+    library.import(text.as_bytes()).expect("import")
 }
 
 #[test]

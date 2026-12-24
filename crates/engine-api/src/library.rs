@@ -2,9 +2,11 @@
 //! computed from them are in the `route` crate. SI units, WGS84.
 
 use std::fmt;
-use std::io;
 
 use geodesy::Position;
+
+/// The largest GPX document that is imported or exported, in bytes.
+pub const MAX_GPX_BYTES: usize = 100_000_000;
 
 /// The id of a saved thing: 32 lower-case hexadecimal digits. It never changes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -275,11 +277,10 @@ pub trait LibraryChange {
     /// When there is nothing with this id.
     fn delete(&mut self, id: &Id) -> Result<(), LibraryError>;
 
-    /// Adds what a GPX file holds, all of it in one change. No more of `file` is read than it takes
-    /// to know that it is too large.
+    /// Adds what a GPX document holds, all of it in one change.
     ///
     /// # Errors
     ///
     /// When the file is refused, which changes nothing, or the library fails.
-    fn import(&mut self, file: &mut dyn io::Read) -> Result<Report, LibraryError>;
+    fn import(&mut self, gpx: &[u8]) -> Result<Report, LibraryError>;
 }
