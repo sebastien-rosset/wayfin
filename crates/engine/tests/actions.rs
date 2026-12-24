@@ -1,0 +1,168 @@
+//! SPEC-0101, criteria 5 to 8: actions that start real programs.
+
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use engine::actions::Service;
+use engine::inputs::Pipeline;
+use navcore::actions::{ACTION_FAILED, Action, Rule, UNDELIVERED, default_on};
+use navcore::alerts::{Alert, Condition, Details, Identity, Origin, Priority, Raise, Subject};
+use navcore::store::Monotonic;
+
+/// A directory of this test's own, empty.
+fn directory(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("actions-{name}"));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("a directory");
+    path
+}
+
+fn shell(id: &str, script: &str, extra: &str) -> Rule {
+    Rule {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        enabled: true,
+        priorities: None,
+        kinds: Some(vec!["test.".to_owned()]),
+        subjects: None,
+        on: default_on(),
+        action: Action::Command(
+            ["/bin/sh", "-c", script, "sh", extra]
+                .map(str::to_owned)
+                .to_vec(),
+        ),
+        repeat: None,
+    }
+}
+
+fn raise(pipeline: &mut Pipeline, priority: Priority, at: u64) {
+    let identity = Identity {
+        kind: "test.condition",
+        subject: Subject::Source("a b;$(false)".into()),
+        origin: Origin::Engine("test"),
+    };
+    let raise = Raise {
+        identity,
+        priority,
+        details: Details::default(),
+    };
+    pipeline.raise(raise, Monotonic::from_secs(at));
+}
+
+/// Steps the service, as time goes by, until `done` says so.
+fn until(
+    service: &mut Service,
+    pipeline: &mut Pipeline,
+    what: &str,
+    done: impl Fn(&Pipeline) -> bool,
+) {
+    let started = Instant::now();
+    loop {
+        service.step(pipeline, Monotonic::from_secs(2));
+        if done(pipeline) {
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn alert(pipeline: &Pipeline, kind: &str) -> Option<Alert> {
+    let alerts = pipeline.alerts().load();
+    alerts.iter().find(|a| a.identity.kind == kind).cloned()
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+// Criterion 5.
+#[test]
+fn a_command_is_given_the_alert_in_its_environment() {
+    let data = directory("environment");
+    let out = data.join("out");
+    let script = "printf '%s\\n' \"$ALERT_ID\" \"$ALERT_KIND\" \"$ALERT_SUBJECT\" \"$ALERT_PRIORITY\" \
+                  \"$ALERT_CONDITION\" \"$ALERT_TRANSITION\" \"$1\" > \"$2.part\"; mv \"$2.part\" \"$2\"";
+    let mut rule = shell("tell", script, "$(false) x");
+    if let Action::Command(command) = &mut rule.action {
+        command.push(out.display().to_string());
+    }
+    let mut service = Service::new(&data);
+    service.configure(vec![rule]);
+    let mut pipeline = Pipeline::new(&[]);
+    raise(&mut pipeline, Priority::Alarm, 1);
+    until(&mut service, &mut pipeline, "the output", |_| out.exists());
+    assert_eq!(
+        read(&out),
+        "1\ntest.condition\nsource:a b;$(false)\nalarm\nactive\nraised\n$(false) x\n"
+    );
+}
+
+// Criteria 6 and 8.
+#[test]
+fn a_failing_command_is_reported_until_it_succeeds() {
+    let data = directory("failing");
+    let ok = data.join("ok");
+    let mut rule = shell("flaky", "test -e \"$1\"", &ok.display().to_string());
+    rule.repeat = Some(Duration::from_secs(2));
+    let mut service = Service::new(&data);
+    service.configure(vec![rule]);
+    let mut pipeline = Pipeline::new(&[]);
+    raise(&mut pipeline, Priority::Alarm, 1);
+    until(&mut service, &mut pipeline, "failed", |p| {
+        alert(p, ACTION_FAILED).is_some() && alert(p, UNDELIVERED).is_some()
+    });
+    let failed = alert(&pipeline, ACTION_FAILED).expect("failed");
+    assert_eq!(failed.priority, Priority::Caution);
+    assert_eq!(failed.identity.subject, Subject::Output("flaky".into()));
+    let problems = service.take_problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    std::fs::write(&ok, "").expect("written");
+    // The repeat tries again.
+    let started = Instant::now();
+    let mut at = 10;
+    while alert(&pipeline, ACTION_FAILED).is_some_and(|a| a.condition != Condition::Ended)
+        || alert(&pipeline, UNDELIVERED).is_some_and(|a| a.condition != Condition::Ended)
+    {
+        service.step(&mut pipeline, Monotonic::from_secs(at));
+        at += 1;
+        assert!(started.elapsed() < Duration::from_secs(20), "still failed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+// Criterion 7.
+#[test]
+fn a_command_that_does_not_end_delays_nothing_and_is_stopped() {
+    let data = directory("endless");
+    let out = data.join("out");
+    let mut service = Service::with_limit(&data, Duration::from_millis(500));
+    service.configure(vec![
+        shell("endless", "exec sleep 60", ""),
+        shell("quick", "echo done > \"$1\"", &out.display().to_string()),
+    ]);
+    let mut pipeline = Pipeline::new(&[]);
+    raise(&mut pipeline, Priority::Alarm, 1);
+    let started = Instant::now();
+    service.step(&mut pipeline, Monotonic::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    until(&mut service, &mut pipeline, "the quick one", |_| {
+        read(&out) == "done\n"
+    });
+    until(&mut service, &mut pipeline, "stopped", |p| {
+        alert(p, ACTION_FAILED).is_some()
+    });
+    assert!(started.elapsed() < Duration::from_secs(30));
+}
+
+#[test]
+fn the_tones_are_written_for_the_player() {
+    let data = directory("tones");
+    let _service = Service::new(&data);
+    for priority in ["emergency", "alarm", "warning", "caution"] {
+        let bytes = std::fs::read(data.join(format!("sounds/{priority}.wav"))).expect("a tone");
+        assert_eq!((&bytes[..4], &bytes[8..12]), (&b"RIFF"[..], &b"WAVE"[..]));
+    }
+}

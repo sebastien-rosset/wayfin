@@ -42,7 +42,9 @@ repeat = 5
 
 **Which run.** A rule runs once for each transition that it matches. With `repeat` it runs again at that
 interval while the alert is unacknowledged, not silenced and not ended. A condition that is unknown still
-repeats. A producer's lower priority that no longer matches stops it.
+repeats. A producer's lower priority that no longer matches stops it. A repeating rule that runs on `raised`
+also takes up, at once, an alert that it was not told about: one that was there when the rule was added, or
+that a change of priority brought to it. A rule never runs for the `action.failed` about itself.
 
 **`sound`** plays a tone for the alert's priority that the engine writes to its data directory, with the
 system's player: `aplay` on Linux, `afplay` on macOS. Elsewhere, or without the player, the run fails.
@@ -66,7 +68,7 @@ status other than zero, stopped) raises `action.failed`, a caution about the rul
 successful run.
 
 **Nothing can deliver.** While an emergency or alarm is unacknowledged, not silenced and not ended, and no
-enabled rule matches it or every matching rule's last run failed, the engine raises `alert.undelivered`, a
+enabled rule that runs on `raised` matches it, or every such rule's last run failed, the engine raises `alert.undelivered`, a
 warning. It does not count for itself.
 
 **Parts.** `navcore::actions` decides what is due, from transitions, rules and a time that is passed in.
@@ -92,6 +94,8 @@ warning. It does not count for itself.
    it ends when the alarm is acknowledged or a rule delivers it.
 9. **Given** any bytes as a rule document, or any sequence of transitions, **then** nothing panics (fuzz target,
    property test).
+10. **Given** an alert already there when a repeating rule is added, or one whose priority is lowered into a
+    repeating rule, **then** the rule runs for it at once.
 
 ## Budgets
 
@@ -101,9 +105,9 @@ No new entry.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 | `engine::inputs::documents::tests` | unit |
-| 2 to 4, 8 | `navcore::actions::tests` | unit, manual clock |
-| 5 to 7 | `crates/engine/tests/actions.rs` | integration, with small programs |
+| 1, 4 | `engine::actions::documents::tests`, `engine::config::tests` | unit |
+| 2 to 4, 6, 8, 10 | `navcore::actions::tests` | unit, manual clock |
+| 5 to 8 | `crates/engine/tests/actions.rs` | integration, with small programs |
 | 9 | `navcore::actions::tests`, `crates/engine/fuzz` | property, fuzz |
 
 ## Out of scope
