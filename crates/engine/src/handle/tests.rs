@@ -104,3 +104,17 @@ fn an_engine_that_stopped_takes_no_acknowledgement_and_does_not_wait() {
     );
     assert_eq!(safety.silence(AlertId(1)), Err(NotSilenced::EngineStopped));
 }
+
+// SPEC-0106: a distance that nothing renews is not shown as the distance now.
+#[test]
+fn an_engine_that_stopped_shows_the_watch_with_no_distance() {
+    let engine = stopped();
+    lock(&engine.shared).anchor = Some(AnchorWatch {
+        anchor: Position::from_degrees(48.0, 11.0).expect("a position"),
+        radius: 40.0,
+        by: "cli".to_owned(),
+        distance: Some(12.0),
+    });
+    let watch = engine.read().anchor().cloned().expect("a watch");
+    assert_eq!(watch.distance, None);
+}

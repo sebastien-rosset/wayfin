@@ -168,3 +168,76 @@ fn a_replayed_loss_of_the_gnss_blinds_the_watch() {
     replay(&mut pipeline, 81..=82, |_| Some(10.0));
     assert_eq!(blind(&pipeline).expect("kept").condition, Condition::Ended);
 }
+
+#[test]
+fn a_data_directory_that_is_gone_changes_nothing() {
+    let data = folder("gone");
+    let mut document = Document::new(data.clone());
+    document.save(Some(saved())).expect("saved");
+    std::fs::remove_dir_all(&data).expect("removed");
+    let kept = document.look();
+    assert_eq!(kept.saved, Some(saved()));
+    assert_eq!(document.look(), kept);
+    let mut none = Document::new(data);
+    assert_eq!(none.look(), Update::default());
+    assert_eq!(none.look(), Update::default());
+}
+
+#[test]
+fn an_empty_name_is_written_as_unknown() {
+    let mut nameless = saved();
+    nameless.by = "\"".to_owned();
+    assert_eq!(read(&written(&nameless)).expect("read").by, "unknown");
+}
+
+// Criterion 8.
+#[test]
+fn a_watch_that_cannot_be_saved_leaves_the_one_that_is_on() {
+    let data = folder("unsaved");
+    let mut document = Document::new(data.clone());
+    document.save(Some(saved())).expect("saved");
+    std::fs::create_dir(data.join(format!("{FILE}.part"))).expect("in the way");
+    let mut wider = saved();
+    wider.watch.radius = 100.0;
+    assert!(document.save(Some(wider)).is_err());
+    assert_eq!(document.saved(), Some(&saved()));
+    assert_eq!(document.look().saved, Some(saved()));
+}
+
+fn feed(pipeline: &mut Pipeline, seconds: u64, body: &str) {
+    let bytes = format!("${body}*{:02X}", checksum(body)).into_bytes();
+    pipeline.handle(&Event::Line {
+        connection: 0,
+        at: Duration::from_secs(seconds),
+        bytes,
+    });
+    pipeline.tick(Monotonic::from_secs(seconds));
+}
+
+// Criterion 4: data that is not valid is no position.
+#[test]
+fn a_position_without_valid_data_is_none() {
+    let mut pipeline = watching();
+    let void = "GPRMC,123519,V,4807.038,N,01131.000,E,000.0,000.0,230394,,";
+    for t in 1..=40 {
+        feed(&mut pipeline, t, void);
+    }
+    assert_eq!(pipeline.fresh_position(Monotonic::from_secs(40)), None);
+    assert!(
+        alerts(&pipeline)
+            .iter()
+            .any(|a| a.identity.kind == "anchor.blind")
+    );
+}
+
+// Criterion 7: a magnetic heading and the variation make a true one.
+#[test]
+fn a_magnetic_heading_with_variation_is_a_true_heading() {
+    let mut pipeline = Pipeline::new(&["gps".to_owned()]);
+    let now = Monotonic::from_secs(1);
+    assert_eq!(pipeline.fresh_heading(now), None);
+    feed(&mut pipeline, 1, "HCHDG,90.0,,,5.0,E");
+    let heading = pipeline.fresh_heading(now).expect("a heading");
+    assert!((heading.degrees() - 95.0).abs() < 0.01, "{heading:?}");
+    assert_eq!(pipeline.fresh_heading(Monotonic::from_secs(60)), None);
+}
