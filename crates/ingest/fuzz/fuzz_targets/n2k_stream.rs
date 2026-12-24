@@ -29,8 +29,14 @@ fuzz_target!(|data: &[u8]| {
         GatewayFormat::ActisenseAscii,
         GatewayFormat::Ikonvert,
         GatewayFormat::Candump,
+        GatewayFormat::Ngt1,
     ] {
-        let mut framer = LineFramer::with_framing(Framing::Text);
+        let framing = if format == GatewayFormat::Ngt1 {
+            Framing::Ngt1
+        } else {
+            Framing::Text
+        };
+        let mut framer = LineFramer::with_framing(framing);
         let mut reader = GatewayReader::new(format, limits, every_pgn);
         let mut now = Duration::ZERO;
         for chunk in bytes.chunks(size) {

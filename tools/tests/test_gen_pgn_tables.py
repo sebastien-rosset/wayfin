@@ -493,6 +493,14 @@ class VariableFieldTests(unittest.TestCase):
         self.assertIn("[Definition; 0]", out)
         self.assertIn("unit that is not stated", out)
 
+    def test_the_one_count_known_to_count_bytes_says_so(self):
+        r = counted_binary(1)
+        r["PGN"], r["Id"] = 130820, "fusionSiriusxmPresets"
+        r["Fields"][0]["Id"] = "count"
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn('kind: Binary, bit_offset: 16, bit_length: 0, signed: false, resolution: 8.0', out)
+
     def test_bytes_between_a_length_and_its_value_must_be_the_ones_the_database_says(self):
         length = simple_field(1, "length", "DYNAMIC_FIELD_LENGTH", 0, 8, DynamicFieldLengthOverhead=2)
         kind = simple_field(2, "type", "NUMBER", 8, 8)
@@ -692,8 +700,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 625]", out)
-        self.assertEqual(out.count("\n    FieldInfo {"), 5099)
+        self.assertIn("[Definition; 632]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5167)
 
 
 class CheckedInTests(unittest.TestCase):
@@ -707,6 +715,35 @@ class CheckedInTests(unittest.TestCase):
         entry = next(e for e in manifest["sources"] if e["id"] == "canboat-pgn-database")
         self.assertIn("/v9.2.0/", entry["files"][0]["url"])
         self.assertEqual(gen.SOURCE.parent.as_posix(), (ROOT / entry["dest"]).as_posix())
+
+
+class GroupFunctionTests(unittest.TestCase):
+    """SPEC-0093 criterion 1."""
+
+    def group(self, **extra):
+        return fields_of(
+            simple_field(1, "pgn", "PGN", 0, 24),
+            simple_field(2, "manufacturerCode", "NUMBER", 24, 11, Condition="PGNIsProprietary"),
+            simple_field(3, "parameter", "FIELD_INDEX", 35, 8),
+            {"Order": 4, "Id": "value", "Name": "Value", "FieldType": "VARIABLE", "BitLengthVariable": True},
+            **extra,
+        )
+
+    def test_a_definition_that_names_a_pgn_is_included_with_two_sets_and_a_condition(self):
+        out = gen.render_fields(database(self.group(
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=3, RepeatingFieldSet1CountField=1,
+            RepeatingFieldSet2Size=1, RepeatingFieldSet2StartField=4, RepeatingFieldSet2CountField=1,
+        )), SHA)
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn("kind: FieldIndex", out)
+        self.assertIn("kind: Variable", out)
+        self.assertIn("repeat: None", out)
+
+    def test_another_condition_is_still_left_out(self):
+        row = self.group()
+        row["Fields"][1]["Condition"] = "other"
+        out = gen.render_fields(database(row), SHA)
+        self.assertIn("[Definition; 0]", out)
 
 
 if __name__ == "__main__":

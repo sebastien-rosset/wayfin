@@ -460,6 +460,66 @@ format = \"ydraw\"",
     assert!(position.contains("nmea2000:bus:35:129025"), "{position}");
 }
 
+// SPEC-0096, criterion 5: the engine reads a live binary connection, also when a datagram ends inside a
+// frame.
+#[test]
+fn an_ngt1_connection_is_read_across_datagrams() {
+    let free = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind");
+    let port = free.local_addr().expect("address").port();
+    drop(free);
+    // A 129025 position from address 127.
+    let body: [u8; 19] = [
+        2, 0x01, 0xF8, 0x01, 0xFF, 0x7F, 0xAF, 0x3A, 0x0A, 0x09, 8, 0xE7, 0x15, 0xB3, 0x22, 0xC3,
+        0x18, 0x59, 0x0D,
+    ];
+    let mut frame = vec![0x93, 19];
+    frame.extend_from_slice(&body);
+    frame.push(
+        frame
+            .iter()
+            .fold(0u8, |sum, b| sum.wrapping_add(*b))
+            .wrapping_neg(),
+    );
+    let stream = [&[0x10, 0x02][..], &frame, &[0x10, 0x03]].concat();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .args(with(
+            "binary",
+            &[(
+                "ngt",
+                format!("kind = \"udp\"\nhost = \"127.0.0.1\"\nport = {port}\nformat = \"ngt1\""),
+            )],
+        ))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary starts");
+    let output = BufReader::new(child.stdout.take().expect("stdout"));
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in output.lines().map_while(Result::ok) {
+            if line.contains("nmea2000:ngt:127:129025") {
+                let _ = sender.send(line);
+                break;
+            }
+        }
+    });
+    let out = std::net::UdpSocket::bind("127.0.0.1:0").expect("bind");
+    let mut found = None;
+    for _ in 0..50 {
+        for part in [&stream[..9], &stream[9..]] {
+            out.send_to(part, ("127.0.0.1", port)).expect("send");
+        }
+        if let Ok(line) = receiver.recv_timeout(Duration::from_millis(200)) {
+            found = Some(line);
+            break;
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let line = found.expect("a position");
+    assert!(line.contains("58.2"), "{line}");
+}
+
 // --- SPEC-0066, criterion 14: AIS targets ----------------------------------------------------------
 
 /// The payload of an AIS message made of fields: each a value and its length in bits.
