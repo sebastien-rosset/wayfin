@@ -147,3 +147,58 @@ fn a_large_file_of_waypoints_is_imported_in_one_pass() {
     assert_eq!(import(&mut library, &text).waypoints, 20_000);
     assert_eq!(import(&mut library, &text).present, 20_000);
 }
+
+#[test]
+fn what_is_exported_can_always_be_imported() {
+    let mut library = library("too-much");
+    let points: Vec<(f64, f64)> = (0..10_000).map(|_| (1.0, 2.0)).collect();
+    for n in 0..11 {
+        library
+            .add_route(&route(&n.to_string(), &points))
+            .expect("route");
+    }
+    assert_eq!(library.export(&[]), Err(Error::TooLarge));
+    let one = library.routes().expect("list")[0].id.clone();
+    assert!(gpx::read(library.export(&[one]).expect("one").as_bytes()).is_ok());
+
+    let mut library = Library::open(&directory("too-long")).expect("open");
+    let mut mark = waypoint("M", 1.0, 2.0);
+    mark.note = "&".repeat(10_000);
+    for n in 0..2_100 {
+        mark.name = n.to_string();
+        library.add_waypoint(&mark).expect("waypoint");
+    }
+    assert_eq!(library.export(&[]), Err(Error::TooLarge));
+}
+
+#[test]
+fn many_routes_are_imported_in_one_pass() {
+    let mut library = library("many-routes");
+    let routes: String = (0..20_000)
+        .map(|i| {
+            format!(
+                r#"<rte><name>same</name><rtept lat="1" lon="{}"/></rte>"#,
+                f64::from(i) / 1000.0
+            )
+        })
+        .collect();
+    let text = format!("<gpx>{routes}</gpx>");
+    let started = std::time::Instant::now();
+    assert_eq!(import(&mut library, &text).routes, 20_000);
+    assert_eq!(import(&mut library, &text).present, 20_000);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
+}
+
+#[test]
+fn an_id_held_by_the_other_kind_is_added_only_once() {
+    let mut library = filled("other-kind");
+    let waypoint = library.waypoints().expect("list")[0].id.clone();
+    let route = library.routes().expect("list")[0].id.clone();
+    let text = format!(
+        r#"<gpx xmlns:x="urn:x-marine:gpx:1"><wpt lat="7" lon="8"><name>W</name><extensions><x:id>{route}</x:id></extensions></wpt><rte><name>R</name><extensions><x:id>{waypoint}</x:id></extensions><rtept lat="1" lon="2"/></rte></gpx>"#
+    );
+    let report = import(&mut library, &text);
+    assert_eq!((report.waypoints, report.routes), (1, 1));
+    let report = import(&mut library, &text);
+    assert_eq!((report.waypoints, report.routes, report.present), (0, 0, 2));
+}

@@ -61,6 +61,8 @@ pub enum Error {
     },
     /// There is nothing with this id.
     NotFound(Id),
+    /// The export would be larger than a file that can be imported.
+    TooLarge,
     /// The library cannot be read; it is left as it is.
     Unreadable(String),
     /// The database failed.
@@ -73,6 +75,7 @@ impl fmt::Display for Error {
             Self::Invalid(invalid) => invalid.fmt(f),
             Self::Changed { revision } => write!(f, "changed since: it is now revision {revision}"),
             Self::NotFound(id) => write!(f, "nothing has the id {id}"),
+            Self::TooLarge => f.write_str("too much for one file: export fewer at a time"),
             Self::Unreadable(why) => write!(f, "the library cannot be read: {why}"),
             Self::Failed(why) => write!(f, "the library failed: {why}"),
         }
