@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod alerts;
 pub mod anchor;
+pub mod engine_warnings;
 pub mod limits;
 pub mod received_course;
 pub mod settings;
