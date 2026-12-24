@@ -22,6 +22,9 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+//
+// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 2caf432a763d305905cc51fd488beb255a34acbdc932b85fbad76352ae48b6b2.
+// Its entries are under the project's licence, and each is marked with its source.
 
 use super::PgnInfo;
 use super::Transmission::{Fast, Iso, Single};
