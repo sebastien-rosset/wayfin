@@ -141,10 +141,13 @@ fn what_cannot_be_done_ends_with_a_failure() {
 fn a_name_cannot_write_to_the_terminal() {
     let data = directory("control");
     let file = data.join("in.gpx");
-    let text = FILE.replace("Buoy", "Bu&#x9b;2J&#10;oy");
+    let text = FILE.replace("Buoy", "Bu&#x9b;2J&#10;o&#x2028;&#x200f;&#x202e;y");
     std::fs::write(&file, text).expect("write");
     done(&data, &["import", file.to_str().expect("UTF-8")]);
     let waypoints = done(&data, &["waypoints"]);
     assert_eq!(waypoints.lines().count(), 1, "{waypoints:?}");
-    assert!(!waypoints.contains('\u{9b}'), "{waypoints:?}");
+    assert!(
+        !waypoints.contains(['\u{9b}', '\u{2028}', '\u{200f}', '\u{202e}']),
+        "{waypoints:?}"
+    );
 }

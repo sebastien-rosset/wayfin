@@ -49,7 +49,7 @@ fn a_client_saves_exports_and_imports_without_starting_a_connection() {
         .export(&[])
         .expect("exported");
     let mut library = engine::library(&to).expect("opens");
-    let report = library.import(&mut file.as_bytes()).expect("imported");
+    let report = library.import(file.as_bytes()).expect("imported");
     assert_eq!((report.waypoints, report.routes), (1, 0));
     assert_eq!(library.waypoints().expect("list")[0].data, waypoint("Buoy"));
 }
@@ -58,14 +58,13 @@ fn a_client_saves_exports_and_imports_without_starting_a_connection() {
 fn a_file_that_cannot_be_read_is_refused_with_the_reason() {
     let data = directory("refused");
     let mut library = engine::library(&data).expect("opens");
-    let refused = library.import(&mut &b"<!DOCTYPE gpx><gpx/>"[..]);
+    let refused = library.import(b"<!DOCTYPE gpx><gpx/>");
     assert!(
         matches!(refused, Err(LibraryError::Refused(_))),
         "{refused:?}"
     );
-    // No more of an endless file is read than it takes to refuse it.
-    let mut endless = std::io::repeat(b' ');
-    let refused = library.import(&mut endless);
+    let large = vec![b' '; engine_api::MAX_GPX_BYTES + 1];
+    let refused = library.import(&large);
     assert!(
         matches!(refused, Err(LibraryError::Refused(_))),
         "{refused:?}"
@@ -89,6 +88,22 @@ fn an_engine_copies_a_library_that_changed() {
     assert!(!data.join(COPY).exists());
     let _engine = engine::start(&data).expect("starts");
     until("a copy", || data.join(COPY).exists());
+}
+
+#[test]
+fn a_copy_that_cannot_be_made_is_said() {
+    let data = directory("no-copy");
+    add(&data, "Buoy");
+    // Nothing can be renamed over a directory.
+    std::fs::create_dir(data.join(COPY)).expect("directory");
+    let engine = engine::start(&data).expect("starts");
+    until("a notice", || {
+        engine
+            .notices(0)
+            .iter()
+            .any(|notice| matches!(&notice.event, Event::Problem(text) if text.contains(COPY)))
+    });
+    assert!(!engine.has_failed());
 }
 
 #[test]

@@ -2,10 +2,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use engine_api::{Id, LibraryChange, LibraryRead, Report};
+use engine_api::{Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Report};
 
 use crate::{USAGE, say};
 
@@ -87,8 +87,13 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
             }),
         Command::Import(path) => {
             let at = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-            let mut file = File::open(path).map_err(|error| at(&error))?;
-            let report = library.import(&mut file).map_err(|error| at(&error))?;
+            // One byte more than may be imported says that there is more.
+            let most = u64::try_from(MAX_GPX_BYTES).map_or(u64::MAX, |most| most + 1);
+            let mut bytes = Vec::new();
+            File::open(path)
+                .and_then(|file| file.take(most).read_to_end(&mut bytes))
+                .map_err(|error| at(&error))?;
+            let report = library.import(&bytes).map_err(|error| at(&error))?;
             write_report(&mut out, &report)
         }
         Command::Export(ids) => {
@@ -149,9 +154,13 @@ fn count(number: usize, thing: &str) -> String {
 fn shown(text: &str) -> String {
     text.chars()
         .map(|c| {
-            // The marks that turn the direction of text can make a line read as another.
-            let turns = matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-            if c.is_control() || turns { ' ' } else { c }
+            // Line and paragraph separators, and the marks that turn the direction of text, can
+            // make a line read as another.
+            let breaks = matches!(
+                c,
+                '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            );
+            if c.is_control() || breaks { ' ' } else { c }
         })
         .collect()
 }

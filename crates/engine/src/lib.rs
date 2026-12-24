@@ -1,7 +1,8 @@
 //! Engine: assembles the engine services behind the engine API.
 //!
 //! [`start`] gives a [`Handle`] that implements [`engine_api::Engine`]; everything a client reads goes
-//! through `engine-api`. Heads may depend on this crate only to start an in-process engine.
+//! through `engine-api`. Heads may depend on this crate only to start an in-process engine or to open the library of a
+//! data directory.
 
 mod actions;
 mod config;
@@ -23,7 +24,9 @@ pub use handle::{Handle, start};
 /// # Errors
 ///
 /// When the library cannot be read; it is left as it is.
-pub fn library(data: &Path) -> Result<impl LibraryRead + LibraryChange + use<>, LibraryError> {
+pub fn library(
+    data: &Path,
+) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
     database::library::Library::open(data)
 }
 

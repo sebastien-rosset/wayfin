@@ -140,10 +140,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5, 12, 13 | `crates/database/tests/library.rs` | integration (temporary directory) |
+| 1 to 5, 12, 13 | `crates/database/tests/library.rs`, `crates/engine/tests/library.rs` | integration (temporary directory) |
 | 6 to 10 | `route::gpx::tests`, `crates/database/tests/import.rs` | unit, property |
 | 11 | `crates/route/fuzz` (`gpx`) | fuzz |
-| 14 | `crates/cli/tests/library.rs`, `crates/engine/tests/library.rs` | integration |
+| 14 | `crates/cli/tests/library.rs` | integration |
 | 13, the daily copy | `engine::copies::tests` | unit |
 
 ## Out of scope

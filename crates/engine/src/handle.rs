@@ -55,6 +55,12 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         connections: Vec::new(),
         finished: false,
     }));
+    // Before the engine's thread: a start that fails leaves nothing running.
+    let problems = Arc::clone(&shared);
+    let copies = Copies::start(data.to_owned(), copies::EVERY, move |problem| {
+        lock(&problems).said.push(Event::Problem(problem));
+    })
+    .map_err(|error| format!("the engine could not start: {error}"))?;
     let stop = Arc::new(AtomicBool::new(false));
     let mut running = Running {
         inputs,
@@ -69,11 +75,6 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         .name("engine".to_owned())
         .spawn(move || running.run(&stopped))
         .map_err(|error| format!("the engine could not start: {error}"))?;
-    let problems = Arc::clone(&shared);
-    let copies = Copies::start(data.to_owned(), copies::EVERY, move |problem| {
-        lock(&problems).said.push(Event::Problem(problem));
-    })
-    .map_err(|error| format!("the engine could not start: {error}"))?;
     Ok(Handle {
         copies: Some(copies),
         cell,

@@ -9,7 +9,7 @@ pub use reader::read;
 pub use writer::write;
 
 /// The largest file that is read, in bytes.
-pub const MAX_BYTES: usize = 100_000_000;
+pub const MAX_BYTES: usize = engine_api::MAX_GPX_BYTES;
 /// The most points, of waypoints and routes together, that one file may hold.
 pub const MAX_FILE_POINTS: usize = 100_000;
 /// The namespace of what GPX has no element for.

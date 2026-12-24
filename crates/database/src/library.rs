@@ -1,7 +1,6 @@
 //! The route and waypoint library, `library.db` (SPEC-0103).
 
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
@@ -635,15 +634,8 @@ impl LibraryChange for Library {
         )?)
     }
 
-    fn import(&mut self, file: &mut dyn io::Read) -> Result<Report, LibraryError> {
-        // One byte more than a file may have says that it has more.
-        let most = u64::try_from(gpx::MAX_BYTES).map_or(u64::MAX, |most| most.saturating_add(1));
-        let mut bytes = Vec::new();
-        file.take(most)
-            .read_to_end(&mut bytes)
-            .map_err(|error| LibraryError::Refused(error.to_string()))?;
-        let file = gpx::read(&bytes).map_err(|why| LibraryError::Refused(why.to_string()))?;
-        drop(bytes);
+    fn import(&mut self, gpx: &[u8]) -> Result<Report, LibraryError> {
+        let file = gpx::read(gpx).map_err(|why| LibraryError::Refused(why.to_string()))?;
         Ok(store::change(
             &mut self.connection,
             |change| -> Result<_, Failure> {
