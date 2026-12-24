@@ -73,6 +73,14 @@ impl Record {
         }
     }
 
+    /// The number of a field.
+    pub fn number(&self, name: &str) -> Option<f64> {
+        match self.values.get(name)? {
+            Value::Number(n) => Some(*n),
+            _ => None,
+        }
+    }
+
     /// Whether a field says yes.
     pub fn yes(&self, name: &str) -> Option<bool> {
         match self.values.get(name)? {

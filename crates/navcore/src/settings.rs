@@ -7,17 +7,33 @@ use engine_api::DistressBeacon;
 /// The key of the own MMSI.
 pub const OWN_MMSI: &str = "vessel.mmsi";
 
+/// The key of the distance from the bow to the GNSS antenna.
+pub const GNSS_FROM_BOW: &str = "vessel.gnss_from_bow";
+
 /// The definitions of this crate.
-pub const DEFINITIONS: &[Definition] = &[Definition {
-    key: OWN_MMSI,
-    kind: Kind::Text {
-        pattern: "^(?!000000000)(?!97[024])[0-9]{9}$",
-        check: |text| mmsi(text).is_some(),
+pub const DEFINITIONS: &[Definition] = &[
+    Definition {
+        key: GNSS_FROM_BOW,
+        kind: Kind::Number {
+            unit: "m",
+            min: 0.0,
+            max: 100.0,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.",
     },
-    default: None,
-    applies: Applies::AtOnce,
-    description: "The MMSI of the own vessel. Without it, what the transponder says is used.",
-}];
+    Definition {
+        key: OWN_MMSI,
+        kind: Kind::Text {
+            pattern: "^(?!000000000)(?!97[024])[0-9]{9}$",
+            check: |text| mmsi(text).is_some(),
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "The MMSI of the own vessel. Without it, what the transponder says is used.",
+    },
+];
 
 /// The MMSI of a vessel in a text: nine digits, not all zero, and not of a distress beacon.
 pub fn mmsi(text: &str) -> Option<u32> {

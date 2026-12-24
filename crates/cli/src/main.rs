@@ -15,7 +15,10 @@ use std::time::{Duration, Instant};
 use engine_api::{Engine, Event};
 
 use library::Command;
-use report::{transition_words, write_alerts, write_received_course, write_targets, write_values};
+use report::{
+    transition_words, write_alerts, write_anchor, write_received_course, write_targets,
+    write_values,
+};
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
@@ -23,11 +26,11 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 /// How often the engine is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-const USAGE: &str = "usage: engine [--data-dir PATH] [--take-alerts | COMMAND]
+const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
 with no command, the engine runs and prints the live values
-with --take-alerts, it also reads `ack N` and `silence N` from the input";
+with --interactive, it also reads commands about alerts and the anchor watch from the input";
 
 /// What the tool is called as the one who took an alert. Whoever runs it grants it that.
 const CLIENT: &str = "cli";
@@ -41,7 +44,7 @@ fn main() -> ExitCode {
         Ok(data) => data,
         Err(error) => return fail(&error),
     };
-    let take_alerts = match run {
+    let interactive = match run {
         Run::Command(command) => {
             let done = match &command {
                 Command::Track(request) => track::run(&data, request),
@@ -52,7 +55,7 @@ fn main() -> ExitCode {
                 Err(error) => fail(&error),
             };
         }
-        Run::Engine { take_alerts } => take_alerts,
+        Run::Engine { interactive } => interactive,
     };
     let engine = match engine::start(&data) {
         Ok(engine) => engine,
@@ -60,7 +63,7 @@ fn main() -> ExitCode {
     };
     // Only when asked for: a program that reads its terminal is stopped when it is put in the
     // background, and this one watches the boat.
-    let typed = take_alerts.then(|| (engine.safety(CLIENT), typed::lines()));
+    let typed = interactive.then(|| (engine.safety(CLIENT), typed::lines()));
     let mut said = 0;
     let mut told = 0;
     let mut printed = Instant::now();
@@ -76,8 +79,9 @@ fn main() -> ExitCode {
         }
         if let Some((safety, lines)) = &typed {
             for line in lines.try_iter().take(typed::AT_ONCE) {
-                if let Err(why) = typed::take(safety, &line) {
-                    say(&why);
+                match typed::take(safety, &line) {
+                    Ok(Some(note)) | Err(note) => say(&note),
+                    Ok(None) => {}
                 }
             }
         }
@@ -128,7 +132,7 @@ fn words(event: &Event) -> String {
 /// What the arguments ask for.
 enum Run {
     /// Run the engine, taking typed commands about alerts or not.
-    Engine { take_alerts: bool },
+    Engine { interactive: bool },
     /// One command on the library.
     Command(Command),
 }
@@ -145,9 +149,9 @@ fn arguments(
         next = arguments.next();
     }
     let run = match next {
-        None => Run::Engine { take_alerts: false },
-        Some(name) if name == "--take-alerts" && arguments.next().is_none() => {
-            Run::Engine { take_alerts: true }
+        None => Run::Engine { interactive: false },
+        Some(name) if name == "--interactive" && arguments.next().is_none() => {
+            Run::Engine { interactive: true }
         }
         Some(name) => Run::Command(library::command(&name, arguments.collect())?),
     };
@@ -171,6 +175,7 @@ fn print(engine: &impl Engine) -> io::Result<()> {
     write_values(&mut out, &view)?;
     write_received_course(&mut out, &view)?;
     write_targets(&mut out, &view)?;
+    write_anchor(&mut out, &view)?;
     write_alerts(&mut out, &view)
 }
 

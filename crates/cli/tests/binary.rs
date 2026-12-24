@@ -832,7 +832,7 @@ fn an_alert_is_printed_and_acknowledged_by_a_typed_command() {
         let name = if typed { "typed" } else { "closed" };
         let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
             .args(with(name, &documents))
-            .arg("--take-alerts")
+            .arg("--interactive")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -863,11 +863,7 @@ fn an_alert_is_printed_and_acknowledged_by_a_typed_command() {
             writeln!(input, "ack 999").expect("typed");
             until(&mut [&mut b], &errors, "ack 999: no such alert");
             writeln!(input, "hello").expect("typed");
-            until(
-                &mut [&mut b],
-                &errors,
-                "the commands are ack N and silence N",
-            );
+            until(&mut [&mut b], &errors, "the commands are ack N, silence N");
             writeln!(input, "silence 1").expect("typed");
             until(&mut [&mut b], &printed, "active, silenced by cli");
             writeln!(input, "ack 1").expect("typed");
@@ -885,7 +881,7 @@ fn without_the_option_nothing_typed_is_read() {
     let text = timed(1_700_000_000, RMC) + &timed(1_700_000_002, RMC);
     let log = temp_log("untyped", &text);
     let mut arguments = replaying("untyped", &log);
-    arguments.push("--take-alerts".to_owned());
+    arguments.push("--interactive".to_owned());
     for (arguments, answered) in [(&arguments[..2], false), (&arguments[..], true)] {
         // At the speed of the recording, so that it runs long enough to look at its input.
         let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
@@ -909,4 +905,33 @@ fn without_the_option_nothing_typed_is_read() {
         );
     }
     let _ = std::fs::remove_file(log);
+}
+
+// SPEC-0106, criterion 14.
+#[test]
+fn the_anchor_watch_is_set_printed_and_stopped_by_typed_commands() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let body = format!("kind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {port}");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .args(with("anchor", &[("gps", body)]))
+        .arg("--interactive")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let mut peer = listener.accept().expect("a connection").0;
+    let printed = lines(child.stdout.take().expect("stdout"));
+    let errors = lines(child.stderr.take().expect("stderr"));
+    let mut input = child.stdin.take().expect("stdin");
+    until(&mut [&mut peer], &printed, "navigation.position");
+    writeln!(input, "anchor 40").expect("typed");
+    until(&mut [&mut peer], &errors, "the anchor is at the antenna");
+    until(&mut [&mut peer], &printed, "radius 40 m, distance 0 m");
+    writeln!(input, "anchor off").expect("typed");
+    writeln!(input, "anchor off").expect("typed");
+    until(&mut [&mut peer], &errors, "there is no anchor watch");
+    let _ = child.kill();
+    let _ = child.wait();
 }

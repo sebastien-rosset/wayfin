@@ -39,7 +39,7 @@ acknowledged, ended, or the engine has stopped.
 - While there are alerts, each print of the values ends with a section that lists them: number,
   priority, kind, subject, condition, and whether it is acknowledged or silenced and by whom. With no
   alert the output is what it is today.
-- Started with `--take-alerts`, it reads commands from its input, one a line: `ack N` and `silence N`,
+- Started with `--interactive`, it reads commands from its input, one a line: `ack N` and `silence N`,
   where N is the number in the list. It prints why one was refused. Anything else is answered with the
   two commands, whatever its bytes or length. The end of the input changes nothing: the tool runs on.
   Without the option it reads nothing: a program that reads its terminal is stopped when it is put in
@@ -63,7 +63,7 @@ acknowledged, ended, or the engine has stopped.
 8. **Given** the tool and an alert, **when** `ack N` is typed, **then** the next list says `cli`
    acknowledged it; `ack 999` and `hello` are answered and nothing changes.
 9. **Given** the tool with its input closed, **then** it keeps printing.
-10. **Given** the tool started without `--take-alerts`, **then** it reads nothing from its input.
+10. **Given** the tool started without `--interactive`, **then** it reads nothing from its input.
 
 ## Budgets
 
