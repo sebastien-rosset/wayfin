@@ -762,3 +762,97 @@ fn a_candump_frame_of_another_protocol_is_placed_by_its_time_too() {
     lines.push(candump("100.030000"));
     assert_eq!(placed(&lines).0, [ms(0), ms(10), ms(20), ms(30)]);
 }
+
+// --- SPEC-0108: binary logs ---------------------------------------------------------------------
+
+/// A binary frame with its marks and its checksum.
+fn marked(mut frame: Vec<u8>) -> Vec<u8> {
+    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    frame.push(sum.wrapping_neg());
+    let mut out = vec![0x10, 0x02];
+    for byte in frame {
+        out.push(byte);
+        if byte == 0x10 {
+            out.push(byte);
+        }
+    }
+    out.extend([0x10, 0x03]);
+    out
+}
+
+/// A `0x93` frame of no data at this many milliseconds.
+fn ngt(millis: u32) -> Vec<u8> {
+    let mut frame = vec![0x93, 11, 2, 1, 0xF8, 1, 255, 5];
+    frame.extend(millis.to_le_bytes());
+    frame.push(0);
+    marked(frame)
+}
+
+/// A `0x95` frame at this 16 bit time.
+fn raw(millis: u16) -> Vec<u8> {
+    let mut frame = vec![0x95, 6];
+    frame.extend(millis.to_le_bytes());
+    frame.extend(0x09F8_0100u32.to_le_bytes());
+    marked(frame)
+}
+
+/// The pieces of a log and the milliseconds they are due.
+fn placed(bytes: &[u8]) -> Vec<(Vec<u8>, u128)> {
+    let mut log = BinaryLog::new();
+    let mut timeline = Timeline::new(DEFAULT_GAP);
+    let mut pieces = Vec::new();
+    for &byte in bytes {
+        if let Some(piece) = log.push(byte) {
+            let at = timeline.place_frame(piece.time);
+            pieces.push((piece.bytes, at.as_millis()));
+        }
+    }
+    if let Some(piece) = log.finish() {
+        let at = timeline.place_frame(piece.time);
+        pieces.push((piece.bytes, at.as_millis()));
+    }
+    pieces
+}
+
+// Criteria 4 and 6.
+#[test]
+fn a_binary_log_is_cut_after_each_frame_and_placed_by_its_time() {
+    let status = marked(vec![0xA0, 0]);
+    let log = [ngt(5_000), status, ngt(5_250), ngt(6_000), vec![1, 2, 3]].concat();
+    let pieces = placed(&log);
+    let bytes: Vec<u8> = pieces.iter().flat_map(|(bytes, _)| bytes.clone()).collect();
+    assert_eq!(bytes, log, "nothing is changed or lost");
+    let at: Vec<u128> = pieces.iter().map(|(_, at)| *at).collect();
+    assert_eq!(at, [0, 0, 250, 1_000, 1_000]);
+}
+
+// Criterion 5.
+#[test]
+fn a_16_bit_time_that_wraps_goes_on() {
+    let log = [raw(65_000), raw(65_500), raw(400), raw(300), raw(900)].concat();
+    let at: Vec<u128> = placed(&log).iter().map(|(_, at)| *at).collect();
+    assert_eq!(at, [0, 500, 936, 936, 1_436]);
+}
+
+// Criterion 4: an `.ebl` record is cut and timed as its frame.
+#[test]
+fn ebl_records_are_placed_by_their_frames() {
+    let record = |millis: u16| {
+        let mut out = vec![0x1B, 0x01, 0x07, 0x95, 6];
+        out.extend(millis.to_le_bytes());
+        out.extend(0x09F8_0100u32.to_le_bytes());
+        out.extend([0x1B, 0x0A]);
+        out
+    };
+    let pieces = placed(&[record(10), record(40)].concat());
+    assert_eq!(pieces, [(record(10), 0), (record(40), 30)]);
+}
+
+// Criterion 7.
+#[test]
+fn bytes_without_a_frame_are_passed_on_in_bounded_pieces() {
+    let noise = vec![0x55; 5_000];
+    let pieces = placed(&noise);
+    assert!(pieces.iter().all(|(bytes, _)| bytes.len() <= 1_024));
+    assert_eq!(pieces.iter().map(|(b, _)| b.len()).sum::<usize>(), 5_000);
+}

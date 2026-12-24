@@ -464,3 +464,34 @@ fn a_gzip_log_keeps_its_timing() {
     assert!(started.elapsed() >= Duration::from_millis(200));
     handle.stop();
 }
+
+// SPEC-0108 criterion 4.
+#[test]
+fn a_binary_log_is_replayed_unchanged_at_the_times_of_its_frames() {
+    // Two `0x93` frames 400 ms apart, at four times the speed.
+    let frame = |millis: u32| {
+        let mut body = vec![0x93, 11, 2, 1, 0xF8, 1, 255, 5];
+        body.extend(millis.to_le_bytes());
+        body.push(0);
+        let sum = body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+        body.push(sum.wrapping_neg());
+        [&[0x10, 0x02][..], &body, &[0x10, 0x03]].concat()
+    };
+    let log = [frame(1_000), frame(1_400)].concat();
+    let file = TempLog::new("binary.ebl", &log);
+    let (tx, rx) = channel(64);
+    let endpoint = LogFile::new(&file.0, Speed::Ratio(4.0), DEFAULT_GAP).binary();
+    let framing = config().with_framing(ingest::stream::frame::Framing::ActisenseLog);
+    let handle = spawn(9, endpoint, framing, Instant::now(), tx).unwrap();
+    let events = collect_until(&rx, |e| states(e).contains(&State::Ended));
+    let at: Vec<Duration> = events
+        .iter()
+        .filter_map(|e| match e {
+            crate::connection::Event::Line { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(at.len(), 2);
+    assert!(at[1] - at[0] >= Duration::from_millis(90), "{at:?}");
+    handle.stop();
+}
