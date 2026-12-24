@@ -31,8 +31,8 @@ value in a source caution). A silence whose time is up, or that escalation or a 
 transition `silence ended`; acknowledgement and the end of the condition already have their own.
 
 **Escalation** by time: a **warning** of the engine's own producers that stays unacknowledged for 5 minutes
-becomes an **alarm**. The 5 minutes count from when it was raised, or returned, and silencing does not stop
-them. A condition that is unknown counts as live. Cautions, alarms and emergencies do not change with time.
+becomes an **alarm**. The 5 minutes count from when it became a warning (raised, returned, or changed by its
+producer), and silencing does not stop them. A condition that is unknown counts as live. Cautions, alarms and emergencies do not change with time.
 An alert whose origin is a device keeps the priority that the device gives it.
 
 **Escalation by the producer:** a raise with a higher priority than the alert has escalates it, whoever the
@@ -68,6 +68,7 @@ producer's.
 8. **Given** a silenced source caution, **when** a new value is added to it, **then** the silence ends.
 9. **Given** the same calls and ticks twice, **then** the same alerts and transitions.
 10. The property test of SPEC-0099 also covers silencing and ticks.
+11. **Given** a caution that its producer makes a warning later, **then** its 5 minutes start then.
 
 ## Budgets
 
@@ -77,8 +78,8 @@ No new entry. A tick looks at no more than 256 alerts.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 9 | `navcore::alerts::tests` | unit, manual clock |
-| 4 through the pipeline | `engine::inputs::tests` | unit |
+| 1 to 9, 11 | `navcore::alerts::tests` | unit, manual clock |
+| 1 through the pipeline | `engine::inputs::tests` | unit |
 | 10 | `navcore::alerts::tests` | property |
 
 ## Out of scope
