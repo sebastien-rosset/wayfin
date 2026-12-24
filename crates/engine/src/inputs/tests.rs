@@ -933,3 +933,26 @@ fn true_wind_is_computed_from_sentences_and_an_instrument_wins() {
         Some("nmea0183:a:IIMWV")
     );
 }
+
+// SPEC-0099, criterion 1, end to end.
+#[test]
+fn a_silent_gps_raises_a_caution_and_a_removed_connection_does_not() {
+    let mut p = pipeline(&["a", "b"]);
+    line(&mut p, 0, 1000, gll());
+    line(&mut p, 1, 1000, gll());
+    p.tick(ms(1000));
+    assert!(p.alerts().load().is_empty());
+    line(&mut p, 1, 7000, gll());
+    p.tick(ms(7000));
+    let alerts = p.alerts().load();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].identity.kind, "source.replaced");
+    assert_eq!(p.acknowledge(alerts[0].id, "crew", ms(7100)), Ok(()));
+    assert_eq!(p.drain_alert_transitions().len(), 2);
+    p.remove(0);
+    p.tick(ms(7200));
+    assert!(p.alerts().load().is_empty());
+    p.remove(1);
+    p.tick(ms(7300));
+    assert!(p.alerts().load().is_empty());
+}
