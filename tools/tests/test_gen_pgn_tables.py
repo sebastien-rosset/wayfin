@@ -495,9 +495,14 @@ class VariableFieldTests(unittest.TestCase):
         self.assertIn('id: "value", name: "Speed", kind: Number', out)
         self.assertIn('bit_length: 16, signed: false, resolution: 0.01, offset: 0.0, unit: "m/s"', out)
 
-    def test_a_value_without_a_key_before_it_fails(self):
-        with self.assertRaisesRegex(gen.GeneratorError, "key"):
+    def test_a_value_with_neither_a_key_nor_a_length_before_it_fails(self):
+        with self.assertRaisesRegex(gen.GeneratorError, "key or a length"):
             gen.render_fields(key_value_database(value_field(1)), SHA)
+
+    def test_a_value_with_a_length_and_no_key_is_included(self):
+        length = simple_field(1, "length", "DYNAMIC_FIELD_LENGTH", 0, 16)
+        out = gen.render_fields(key_value_database(length, value_field()), SHA)
+        self.assertIn("[Definition; 1]", out)
 
     def test_a_key_without_a_table_fails(self):
         key = key_field()
@@ -673,8 +678,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 606]", out)
-        self.assertEqual(out.count("    FieldInfo {"), 4891)
+        self.assertIn("[Definition; 626]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5106)
 
 
 class CheckedInTests(unittest.TestCase):

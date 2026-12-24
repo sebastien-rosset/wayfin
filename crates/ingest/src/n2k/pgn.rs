@@ -84,6 +84,13 @@ pub enum FieldKind {
     IsoName,
     /// Binary-coded decimal digits.
     Decimal,
+    /// The number that says what the value beside it is (SPEC-0091).
+    DynamicKey,
+    /// The number of bytes of the record from here on (SPEC-0091).
+    DynamicLength,
+    /// A value whose type the key gives (SPEC-0091). A decoded value of a known key carries the key's
+    /// field instead, so this is the kind of a value that no table describes.
+    DynamicValue,
 }
 
 /// One field of a fixed-layout definition.
@@ -121,7 +128,7 @@ pub struct FieldInfo {
 
 /// The names the database gives the numbers of a lookup field (SPEC-0083). Each table is sorted by
 /// number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Names {
     /// The field is not a lookup.
     Unnamed,
@@ -129,6 +136,8 @@ pub enum Names {
     Values(&'static [(u64, &'static str)]),
     /// Each set bit names one thing, by bit number.
     Bits(&'static [(u8, &'static str)]),
+    /// A key: each number names a value and says how it is read (SPEC-0091).
+    Keys(&'static [(u64, FieldInfo)]),
     /// A number names a thing together with the number of another field.
     Indirect {
         /// The place of the other field in the definition, counted from 1.
@@ -163,12 +172,16 @@ pub struct Definition {
 }
 
 impl Definition {
-    /// Whether a field is a string whose length is in the payload (SPEC-0042). The offsets of the fields
-    /// from the first such string on mean nothing: the reader walks the payload with a cursor.
+    /// Whether the length of a field is in the payload: a string (SPEC-0042), a counted binary field or
+    /// a value of a key (SPEC-0091). The offsets of the fields from the first such field on mean nothing:
+    /// the reader walks the payload with a cursor.
     pub fn is_variable(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|f| matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz))
+        self.fields.iter().any(|f| {
+            matches!(
+                f.kind,
+                FieldKind::StringLau | FieldKind::StringLz | FieldKind::DynamicValue
+            ) || (f.kind == FieldKind::Binary && f.bit_length == 0)
+        })
     }
 }
 

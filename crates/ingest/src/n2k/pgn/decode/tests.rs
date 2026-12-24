@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 606);
+    assert_eq!(all.len(), 626);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), 337);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 4891);
+    assert_eq!(numbers.len(), 346);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5106);
 }
 
 #[test]
@@ -126,8 +126,8 @@ fn definitions_are_sorted_and_each_has_a_catalogue_row_of_the_same_id() {
 fn a_number_without_a_fixed_layout_has_no_definition() {
     assert!(definitions(1).is_empty());
     assert!(definitions(0x3FFFF).is_empty());
-    // 129792 has a field with no bit length that waits for #160.
-    assert!(definitions(129792).is_empty());
+    // Every definition of 126208 but the acknowledgement waits for #329.
+    assert_eq!(definitions(126208).len(), 1);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn position_rapid_update_has_two_signed_32_bit_fields_in_degrees() {
 
 #[test]
 fn only_the_acknowledge_group_function_has_a_fixed_layout() {
-    // The request, command, read and write group functions have key/value fields (#160).
+    // The request, command, read and write group functions name fields of another PGN (#329).
     let defs = definitions(126208);
     assert_eq!(defs.len(), 1);
     assert_eq!(defs[0].id, "nmeaAcknowledgeGroupFunction");
@@ -165,15 +165,17 @@ fn only_the_acknowledge_group_function_has_a_fixed_layout() {
 }
 
 #[test]
-fn a_repeating_set_is_the_last_fields_and_a_count_field_comes_before_it() {
+fn a_repeating_set_is_the_last_fields_or_counted_and_followed_by_fields() {
     let mut repeating = 0;
     for d in all_definitions() {
         if let Some(r) = d.repeat {
             repeating += 1;
             assert!(r.start_field >= 1 && r.size >= 1, "{}", d.id);
-            assert_eq!(
-                r.start_field as usize - 1 + r.size as usize,
-                d.fields.len(),
+            let end = r.start_field as usize - 1 + r.size as usize;
+            // Fields after a set are only found by a count and a walk (SPEC-0091 criterion 9).
+            assert!(
+                end == d.fields.len()
+                    || end < d.fields.len() && r.count_field.is_some() && d.is_variable(),
                 "{}",
                 d.id
             );
@@ -182,7 +184,7 @@ fn a_repeating_set_is_the_last_fields_and_a_count_field_comes_before_it() {
             }
         }
     }
-    assert_eq!(repeating, 39);
+    assert_eq!(repeating, 47);
 }
 
 #[test]
@@ -190,9 +192,9 @@ fn fields_follow_each_other_without_a_gap_or_an_overlap() {
     for d in all_definitions() {
         let mut next = 0;
         for f in d.fields {
-            // The offsets of a definition with a string mean something up to the first string, which
-            // has no width of its own (SPEC-0042 criterion 1).
-            if matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz) {
+            // The offsets of a variable definition mean something up to the first field that has no
+            // width of its own (SPEC-0042 criterion 1, SPEC-0091).
+            if has_no_width(f) {
                 assert_eq!(f.bit_offset, next, "{} {}", d.id, f.id);
                 assert_eq!(f.bit_length, 0, "{} {}", d.id, f.id);
                 break;
@@ -205,18 +207,18 @@ fn fields_follow_each_other_without_a_gap_or_an_overlap() {
 }
 
 #[test]
-fn a_definition_is_variable_when_it_has_a_string_and_the_fields_after_it_have_no_offset() {
+fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_have_no_offset() {
     let variable: Vec<_> = all_definitions()
         .iter()
         .filter(|d| d.is_variable())
         .collect();
-    assert_eq!(variable.len(), 70);
+    assert_eq!(variable.len(), 89);
     for d in &variable {
         let first = d
             .fields
             .iter()
-            .position(|f| matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz))
-            .expect("a string");
+            .position(has_no_width)
+            .expect("a field of variable length");
         for f in &d.fields[first + 1..] {
             assert_eq!(f.bit_offset, 0, "{} {}", d.id, f.id);
         }
@@ -227,8 +229,14 @@ fn a_definition_is_variable_when_it_has_a_string_and_the_fields_after_it_have_no
             .filter(|d| !d.is_variable())
             .all(|d| d.fields.iter().all(|f| f.bit_length > 0))
     );
-    // The one string definition left out: its repeating set is not last.
-    assert!(definitions(130571).is_empty());
+}
+
+/// Whether the length of a field is only in the payload.
+fn has_no_width(f: &FieldInfo) -> bool {
+    matches!(
+        f.kind,
+        FieldKind::StringLau | FieldKind::StringLz | FieldKind::DynamicValue
+    ) || (f.kind == FieldKind::Binary && f.bit_length == 0)
 }
 
 // ---- decoding (criteria 7 to 12 and 15)
@@ -399,8 +407,8 @@ fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
 #[test]
 fn a_number_without_a_definition_does_not_decode() {
     assert!(decode(1, &[0u8; 8]).is_none());
-    // 129792 has a field with no bit length: no layout.
-    assert!(decode(129792, &[0u8; 20]).is_none());
+    // A group function other than the acknowledgement has no layout (#329).
+    assert!(decode(126208, &[0u8; 20]).is_none());
 }
 
 #[test]
@@ -1633,6 +1641,10 @@ fn every_lookup_field_of_the_database_has_a_sorted_table() {
                 }
                 Names::Bits(table) => {
                     assert_eq!(f.kind, FieldKind::BitLookup);
+                    table.windows(2).all(|w| w[0].0 < w[1].0)
+                }
+                Names::Keys(table) => {
+                    assert_eq!(f.kind, FieldKind::DynamicKey);
                     table.windows(2).all(|w| w[0].0 < w[1].0)
                 }
                 Names::Indirect { by, names } => {
