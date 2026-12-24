@@ -57,6 +57,10 @@ or **other**: a line that is not an NMEA 2000 frame but is no fault of the file.
 12. **Given** any bytes, **then** reading never panics (the `candump`, `n2k_stream`, `receive_n2k` and
     `replay_log` fuzz targets).
 13. **Given** the public recordings, **then** the recordings test reads their `candump` files with this reader.
+14. **Given** a `candump` connection that names an `interface`, **then** only the frames of that interface
+    are read; frames of another, and of a line that names none, count as status lines. Two buses that have a
+    device at the same address are read as one network without it, and each by itself with a connection of
+    its own. `interface` is refused for any other format.
 
 ## Decisions
 
@@ -66,9 +70,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    deliver it. Trade-off: only `candump -x` marks direction. A frame this computer sent would come back as if
    a device had sent it; against that, a recording made on the computer that also sends replays without its own
    frames. Cost if wrong: one match arm.
-2. **All interfaces in a log are one network.** Alternative: keep only the first interface seen. Trade-off:
-   most logs have one. A log of two buses mixes devices that share an address (#319). Cost if wrong:
-   one field on the connection.
+2. **All interfaces in a log are one network unless the connection names one** (criterion 14). Alternative:
+   keep each interface as its own network in one connection, which needs a name for each in every source.
+   Trade-off: most logs have one; a log of two buses is read with two connections to the same file. Cost if
+   wrong: the field goes and sources are named by interface.
 3. **A `-t d` recording is replayed too fast.** Its times are steps between lines and look exactly like the
    times since the start of `-t z`, which is what they are read as: a step of 0.25 s followed by one of 0.01 s
    is a small step back and is held. Alternative: guess from the first lines. Recommendation: do not guess;

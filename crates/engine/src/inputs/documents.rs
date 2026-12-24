@@ -64,6 +64,8 @@ pub struct Connection {
     pub kind: Kind,
     /// The gateway whose NMEA 2000 lines it carries; `None` for NMEA 0183.
     pub format: Option<GatewayFormat>,
+    /// The one interface of a `candump` log that is read (SPEC-0087).
+    pub interface: Option<String>,
     /// How late its data is known to be (SPEC-0074); zero for most.
     pub late: Duration,
     /// What the user says its transducers measure (SPEC-0075).
@@ -83,6 +85,10 @@ impl Connection {
 }
 
 // --- The fields ---------------------------------------------------------------------------------
+
+fn interface(text: &str) -> bool {
+    (1..=15).contains(&text.len()) && !text.chars().any(char::is_whitespace)
+}
 
 fn label(text: &str) -> bool {
     (1..=64).contains(&text.chars().count())
@@ -166,6 +172,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 Holds::Choice(&["nmea0183", "ydraw", "actisense", "ikonvert", "candump"]),
                 "What its lines are: sentences, the NMEA 2000 lines of a gateway, or a candump log.",
             ),
+        ),
+        field(
+            "interface",
+            text("^\\S{1,15}$", interface),
+            "candump: the one interface of the log to read; all of them when absent.",
         ),
         or(
             Literal::Integer(0),
@@ -251,6 +262,10 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
         _ => None,
     };
     let kind = kind(&document, format.is_some(), &mut problems);
+    let interface = fields.text("interface");
+    if interface.is_some() && format != Some(GatewayFormat::Candump) {
+        problems.push("interface: only for the candump format".to_owned());
+    }
     let transducers = transducers(&document, format.is_some(), &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
@@ -266,6 +281,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             enabled: fields.yes("enabled").unwrap_or(true),
             kind,
             format,
+            interface: interface.map(str::to_owned),
             late: Duration::from_secs(late.unwrap_or_default()),
             transducers,
         }),

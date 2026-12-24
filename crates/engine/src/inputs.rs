@@ -83,6 +83,8 @@ pub struct Source {
     pub name: String,
     /// The gateway whose lines it carries; `None` for NMEA 0183.
     pub format: Option<GatewayFormat>,
+    /// The one interface of a `candump` log that is read (SPEC-0087).
+    pub interface: Option<String>,
     /// How late its data is known to be (SPEC-0074).
     pub late: Duration,
     /// What its transducers measure (SPEC-0075).
@@ -100,7 +102,13 @@ impl Slot {
     fn new(source: Source) -> Self {
         let origin = Origin::new(&source.name);
         let reader = match source.format {
-            Some(format) => Reader::Gateway(Gateway::new(origin, format)),
+            Some(format) => {
+                let gateway = Gateway::new(origin, format);
+                Reader::Gateway(match &source.interface {
+                    Some(interface) => gateway.with_interface(interface),
+                    None => gateway,
+                })
+            }
             None => Reader::Sentences(Sentences::with_assigned(origin, source.transducers.clone())),
         };
         Self { source, reader }
@@ -409,7 +417,8 @@ struct Running {
 
 /// Whether a change from one to the other needs the connection to be opened anew.
 fn same_link(a: &Connection, b: &Connection) -> bool {
-    (&a.kind, a.format, a.late, &a.transducers) == (&b.kind, b.format, b.late, &b.transducers)
+    (&a.kind, a.format, &a.interface, a.late, &a.transducers)
+        == (&b.kind, b.format, &b.interface, b.late, &b.transducers)
 }
 
 /// Running connections and the pipeline they feed.
@@ -541,6 +550,7 @@ impl Inputs {
             let source = Source {
                 name,
                 format: connection.format,
+                interface: connection.interface.clone(),
                 late: connection.late,
                 transducers: connection.transducers.clone(),
             };

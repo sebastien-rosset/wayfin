@@ -50,6 +50,8 @@ pub struct GatewayReader {
     format: GatewayFormat,
     assembler: FastPacketAssembler,
     counters: StreamCounters,
+    /// The one interface of a `candump` log that is read; all of them when there is none.
+    interface: Option<String>,
 }
 
 impl GatewayReader {
@@ -59,7 +61,15 @@ impl GatewayReader {
             format,
             assembler: FastPacketAssembler::new(limits, is_fast),
             counters: StreamCounters::default(),
+            interface: None,
         }
+    }
+
+    /// A reader of the frames of one interface of a `candump` log (SPEC-0087, criterion 14).
+    #[must_use]
+    pub fn with_interface(mut self, interface: &str) -> Self {
+        self.interface = Some(interface.to_owned());
+        self
     }
 
     /// Takes one line read at `at`; the message it completes, if any.
@@ -109,6 +119,15 @@ impl GatewayReader {
     /// A `candump` line, read the same way (SPEC-0087, criterion 6).
     fn candump_frame(&mut self, at: Duration, text: &str) -> Option<Message> {
         match parse_candump(text) {
+            Ok(CandumpLine::Frame(line))
+                if self
+                    .interface
+                    .as_deref()
+                    .is_some_and(|wanted| line.interface != Some(wanted)) =>
+            {
+                self.counters.status += 1;
+                None
+            }
             Ok(CandumpLine::Frame(line)) => self.frame(at, line.direction, line.time, line.frame),
             Ok(CandumpLine::Other) => {
                 self.counters.status += 1;
