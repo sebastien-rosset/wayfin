@@ -3,7 +3,7 @@
 
 pub mod compress;
 pub mod documents;
-pub mod summary;
+pub mod row;
 pub mod track;
 pub mod writer;
 
@@ -84,9 +84,9 @@ pub struct Recorder {
     told: Arc<Told>,
     /// The recordings in force.
     recordings: Vec<Recording>,
-    /// When the next row of each summary is due.
+    /// When the next row of each track recording is due.
     due: BTreeMap<String, Monotonic>,
-    /// The snapshot in which a due summary found nothing live: it is not looked at again.
+    /// The snapshot in which a due track recording found nothing live: it is not looked at again.
     empty: BTreeMap<String, u64>,
     dropped: u64,
     said_lost: bool,
@@ -163,7 +163,7 @@ impl Recorder {
         }
     }
 
-    /// Writes the row of each summary that is due. An interval with nothing live stays due, so that
+    /// Writes the row of each track recording that is due. An interval with nothing live stays due, so that
     /// the first value is written when it comes. `names` are what the sources of a connection are
     /// called by.
     pub fn sample(
@@ -175,7 +175,7 @@ impl Recorder {
     ) {
         let mut rows = Vec::new();
         for recording in self.recordings.iter().filter(|r| r.enabled) {
-            let Detail::Summary { interval, paths } = &recording.detail else {
+            let Detail::Track { interval, paths } = &recording.detail else {
                 continue;
             };
             if self.due.get(&recording.id).is_some_and(|&due| now < due)
@@ -187,7 +187,7 @@ impl Recorder {
                 .connections
                 .as_ref()
                 .map(|ids| ids.iter().flat_map(|id| names(id)).collect());
-            let Some(row) = summary::row(snapshot, now, wall, paths, from.as_deref()) else {
+            let Some(row) = row::row(snapshot, now, wall, paths, from.as_deref()) else {
                 self.empty.insert(recording.id.clone(), snapshot.sequence());
                 continue;
             };
@@ -196,7 +196,7 @@ impl Recorder {
                 id: recording.id.clone(),
                 wall,
                 at: self.origin.elapsed(),
-                header: summary::header(paths),
+                header: row::header(paths),
                 row,
             });
         }
@@ -604,14 +604,14 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_writes_a_row_at_each_interval() {
+    fn a_track_writes_a_row_at_each_interval() {
         let (mut recorder, receiver) = {
             let (sender, receiver) = mpsc::sync_channel(8);
             let (mut recorder, _) = hung();
             recorder.sender = sender;
             (recorder, receiver)
         };
-        recorder.recordings = vec![full(Detail::Summary {
+        recorder.recordings = vec![full(Detail::Track {
             interval: Duration::from_secs(2),
             paths: documents::default_paths(),
         })];
