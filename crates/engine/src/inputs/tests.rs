@@ -1006,3 +1006,109 @@ fn an_address_claim_raises_no_caution() {
     p.tick(ms(1500));
     assert!(p.alerts().load().is_empty());
 }
+
+// --- SPEC-0112: engine and transmission warnings --------------------------------------------------
+
+/// The kinds of the alerts and their conditions, in order.
+fn warnings(p: &Pipeline) -> Vec<(String, engine_api::Condition)> {
+    p.alerts()
+        .load()
+        .iter()
+        .filter(|a| {
+            let kind = &a.identity.kind;
+            kind.starts_with("engine.") || kind.starts_with("transmission.")
+        })
+        .map(|a| (a.identity.kind.to_string(), a.condition))
+        .collect()
+}
+
+// Criteria 4 and 9: an engine overheats, recovers, and another goes silent.
+#[test]
+fn a_replayed_overheating_raises_one_alarm_that_ends() {
+    use engine_api::Condition::{Active, Ended, Unknown};
+    let mut p = gateways(&["n2k"], &[ACTISENSE]);
+    let status = |bits| {
+        n2k(
+            127_489,
+            26,
+            &[
+                ("instance", 0),
+                ("discreteStatus1", bits),
+                ("discreteStatus2", 0),
+            ],
+        )
+    };
+    for t in 1..=20_u64 {
+        let bits = if (5..10).contains(&t) { 0b10 } else { 0 };
+        line(&mut p, 0, t * 1000, status(bits));
+        p.tick(ms(t * 1000));
+    }
+    assert_eq!(
+        warnings(&p),
+        [("engine.over-temperature".to_owned(), Ended)]
+    );
+    assert_eq!(p.statuses()[0].used, 20);
+
+    let gearbox = |bits| n2k(127_493, 8, &[("instance", 1), ("discreteStatus1", bits)]);
+    line(&mut p, 0, 21_000, gearbox(0b100));
+    p.tick(ms(21_000));
+    let pressure = "transmission.low-oil-pressure".to_owned();
+    assert_eq!(warnings(&p)[1], (pressure.clone(), Active));
+    // Criterion 6: a byte that is not given changes nothing.
+    line(&mut p, 0, 22_000, gearbox(0xff));
+    p.tick(ms(51_999));
+    assert_eq!(warnings(&p).len(), 2);
+    p.tick(ms(52_000));
+    assert_eq!(warnings(&p)[1], (pressure, Unknown));
+}
+
+// Criteria 6, 7 and 10: the values of a message with a status, a short one, and an address claim.
+#[test]
+fn a_status_message_fills_its_paths_and_an_address_claim_leaves_no_alarm_behind() {
+    use engine_api::Condition::{Active, Ended};
+    let mut p = gateways(&["n2k"], &[ACTISENSE]);
+    let status = |len: usize| {
+        let codes = [
+            ("instance", 0),
+            ("temperature", 35_500),
+            ("discreteStatus1", 2),
+        ];
+        let mut line = n2k(127_489, 26, &codes);
+        line.truncate(line.len() - 2 * (26 - len));
+        line
+    };
+    // Cut before the status words.
+    line(&mut p, 0, 500, status(18));
+    p.tick(ms(500));
+    assert_eq!(warnings(&p), []);
+    line(&mut p, 0, 1000, status(26));
+    p.tick(ms(1000));
+    let key = Key::own("propulsion.engine0.temperature").expect("a path");
+    assert!(
+        p.cell()
+            .load()
+            .get(&key, Monotonic::from_millis(1000))
+            .is_some()
+    );
+    let overheating = "engine.over-temperature".to_owned();
+    assert_eq!(warnings(&p), [(overheating.clone(), Active)]);
+
+    let claim = n2k(60_928, 8, &[("uniqueNumber", 7)]);
+    line(&mut p, 0, 1100, claim);
+    line(&mut p, 0, 1200, status(26));
+    p.tick(ms(1200));
+    assert_eq!(
+        warnings(&p),
+        [(overheating.clone(), Ended), (overheating, Active)]
+    );
+}
+
+// Criterion 7: the traffic that sentences of NMEA 0183 carry.
+#[test]
+fn a_wrapped_status_raises_too() {
+    let mut p = pipeline(&["a"]);
+    let body = "PCDIN,01F205,00000000,22,01FFFFFFFFFF04FF";
+    line(&mut p, 0, 10, sentence(body));
+    p.tick(ms(10));
+    assert_eq!(warnings(&p).len(), 1, "{:?}", p.statuses());
+}
