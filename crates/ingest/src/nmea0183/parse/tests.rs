@@ -1246,10 +1246,11 @@ fn unsupported_and_proprietary_sentences() {
     };
 
     // A standard sentence that is not in the table, whatever its fields hold.
-    // (GSV was the example until SPEC-0016 made it supported, then GRS until SPEC-0060; DTM stands in.)
+    // (GSV was the example until SPEC-0016 made it supported, then GRS until SPEC-0060, then DTM until
+    // SPEC-0118; ALM stands in.)
     assert_eq!(
-        parse_body("GPDTM,W84,,0.0,N,0.0,E,0.0,W84"),
-        unsupported("GP", "DTM")
+        parse_body("GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001"),
+        unsupported("GP", "ALM")
     );
     // (XDR was the example until SPEC-0017 made it supported; VPW stands in, Decision 7.)
     assert_eq!(parse_body("IIVPW,garbage,,,"), unsupported("II", "VPW"));
@@ -1272,8 +1273,8 @@ fn unsupported_and_proprietary_sentences() {
     assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
 
     // The accessors report the same for an unsupported sentence.
-    let s = parse_body("GPDTM,W84,,0.0,N,0.0,E,0.0,W84").expect("unsupported, not an error");
-    assert_eq!((s.talker(), s.sentence_type()), ("GP", "DTM"));
+    let s = parse_body("GPALM,1,1,15").expect("unsupported, not an error");
+    assert_eq!((s.talker(), s.sentence_type()), ("GP", "ALM"));
 }
 
 #[test]
@@ -9750,8 +9751,8 @@ fn tll_reads_the_target_position() {
     let t = tll(TLL);
     assert_eq!(t.number, Some(1));
     let position = t.position.expect("a position");
-    near(Some(position.latitude()), 36.0 + 46.54266 / 60.0);
-    near(Some(position.longitude()), -(2.0 + 35.37778 / 60.0));
+    near(Some(position.latitude_degrees()), 36.0 + 46.54266 / 60.0);
+    near(Some(position.longitude_degrees()), -(2.0 + 35.37778 / 60.0));
     assert_eq!(t.name.as_deref(), Some("test"));
     assert_eq!(t.time, clock(2, 9, 15.0));
     assert_eq!(t.status, Some(TargetStatus::Lost));
