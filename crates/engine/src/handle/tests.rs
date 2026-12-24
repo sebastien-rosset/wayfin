@@ -1,4 +1,4 @@
-//! Tests for SPEC-0086, criterion 12: an engine that stopped by itself.
+//! Tests for SPEC-0086: an engine that stopped by itself (criterion 12) and the notices.
 
 use navcore::store::Store;
 
@@ -34,4 +34,17 @@ fn an_engine_that_stopped_is_failed_not_finished_and_shows_no_connection_as_up()
     assert!(engine.has_failed());
     assert!(!engine.is_finished());
     assert!(engine.connections().is_empty());
+}
+
+#[test]
+fn the_oldest_notice_makes_room_for_a_new_one() {
+    let mut said = Said::default();
+    let problem = || Event::Problem(String::new());
+    for _ in 0..KEPT_NOTICES {
+        said.push(problem());
+    }
+    assert_eq!(said.kept.front().map(|n| n.number), Some(1));
+    said.push(problem());
+    assert_eq!(said.kept.len(), KEPT_NOTICES);
+    assert_eq!(said.kept.front().map(|n| n.number), Some(2));
 }
