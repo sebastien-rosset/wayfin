@@ -101,8 +101,21 @@ impl Track {
         if self.closed.is_none() {
             self.closed = Some(scan(&self.folder)?);
         }
-        let time = stamp(wall);
+        // Files are ordered by name, so none is named earlier than the newest there is: a clock
+        // that went back (no clock battery) would otherwise make the newest data the first to go.
+        let newest = self
+            .closed
+            .as_ref()
+            .and_then(|closed| order(&closed.last()?.0));
+        let mut time = stamp(wall);
         let mut number = 1u32;
+        if let Some((latest, taken)) = newest
+            && time < latest
+        {
+            time = latest;
+            number = taken.saturating_add(1);
+        }
+        let first = number;
         let (file, name) = loop {
             let name = match number {
                 1 => format!("{time}.{}", self.extension),
@@ -111,7 +124,7 @@ impl Track {
             let path = self.folder.join(&name);
             match OpenOptions::new().write(true).create_new(true).open(path) {
                 Ok(file) => break (file, name),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists && number < 1000 => {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists && number - first < 1000 => {
                     number += 1;
                 }
                 Err(error) => return Err(error),
