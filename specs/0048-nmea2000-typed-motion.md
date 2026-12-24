@@ -64,9 +64,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **Vessel acceleration (128001) is not typed, and no work is planned for it.** Its three fields are whole
    numbers in an unknown unit at an unknown scale. Checked on 2026-12-24: the vendored canboat 9.2.0 database and
    canboat 10.1.0 give none and mark the definition incomplete, the n2k-signalk converter and the
-   ttlappalainen/NMEA2000 library do not handle the PGN, and a web search found no manufacturer's manual that
-   gives them. Alternative: guess the usual m/s² at 0.01. Trade-off: a wrong guess shows a plausible value that
-   is off by a factor. The PGN stays in the catalogue and decodes to its raw numbers. Reopen with a manufacturer's
+   ttlappalainen/NMEA2000 library do not handle the PGN, and the manuals looked at (Furuno SC-33 and SCX-20
+   setting tool, Hemisphere technical reference, Garmin) do not list it. One library, fliuzzi02/nmealib (MIT),
+   gives m/s² at 0.01 and names no source for it. Alternative: take its figure into the supplement
+   (SPEC-0057). Trade-off: if it is a guess, the value looks plausible and is off by a factor. The PGN stays in the catalogue and decodes to its raw numbers. Reopen with a manufacturer's
    manual, or a captured log from a device whose motion is known: the unit and resolution then go in the
    supplement (SPEC-0057) and `Acceleration` gets a spec. Cost if wrong: one more PGN later.
 5. **Four PGNs in one pull request**, all of them motion values with no shared state. Cost if wrong: split the
