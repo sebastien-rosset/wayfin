@@ -9800,3 +9800,18 @@ fn target_numbers_stop_at_1023() {
         );
     }
 }
+
+#[test]
+fn ttm_rejects_negative_amounts() {
+    for (body, field) in [
+        ("RATTM,1,-2,,,,,,,,N,,,,,", Field::Distance),
+        ("RATTM,1,,,,-3,,,,,N,,,,,", Field::Speed),
+        ("RATTM,1,,,,,,,-4,,N,,,,,", Field::Range),
+    ] {
+        assert_eq!(
+            parse_body(body),
+            Err(ParseError::OutOfRange(field)),
+            "{body}"
+        );
+    }
+}

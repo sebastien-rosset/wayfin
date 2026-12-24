@@ -4051,7 +4051,7 @@ fn target_number(text: &str) -> Result<Option<u16>, ParseError> {
     if text.is_empty() {
         return Ok(None);
     }
-    // gpsd's and go-nmea's examples write it as `2.0` in a TLB.
+    // go-nmea's TLB examples write it as `2.0`.
     let text = text.strip_suffix(".0").unwrap_or(text);
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(ParseError::InvalidNumber(Field::TargetNumber));
