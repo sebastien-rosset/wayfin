@@ -5,8 +5,10 @@
 
 use std::fs::File;
 use std::path::Path;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
+use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 
 /// How long a writer waits for another one.
@@ -29,6 +31,8 @@ pub struct Store {
 pub enum Unusable {
     /// It is there and cannot be read; nothing was written to it.
     Unreadable(String),
+    /// Another process or thread holds it just now.
+    Busy(String),
     /// The database failed.
     Failed(String),
 }
@@ -38,6 +42,9 @@ impl From<rusqlite::Error> for Unusable {
         match error.sqlite_error_code() {
             Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => {
                 Self::Unreadable(error.to_string())
+            }
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+                Self::Busy(error.to_string())
             }
             _ => Self::Failed(error.to_string()),
         }
@@ -50,6 +57,19 @@ fn number(connection: &Connection, sql: &str) -> Result<i64, rusqlite::Error> {
 
 /// Opens the store of `data`, making an empty one when there is neither a file nor a copy.
 pub fn open(data: &Path, store: &Store) -> Result<Connection, Unusable> {
+    // Some steps of an opening do not wait for another one by themselves.
+    let started = Instant::now();
+    loop {
+        match open_once(data, store) {
+            Err(Unusable::Busy(_)) if started.elapsed() < BUSY => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn open_once(data: &Path, store: &Store) -> Result<Connection, Unusable> {
     let path = data.join(store.file);
     // An empty file is what a lost one can look like, and it would be taken for a new one.
     let lost = std::fs::metadata(&path).map_or(true, |file| file.len() == 0);
@@ -61,6 +81,8 @@ pub fn open(data: &Path, store: &Store) -> Result<Connection, Unusable> {
     }
     let mut connection = Connection::open(&path)?;
     connection.busy_timeout(BUSY)?;
+    // Closing a file that is refused must not move its log into it.
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     // Nothing is written before the file is known to be this store's, or empty.
     if number(&connection, "PRAGMA user_version")? != store.version {
         let making = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -83,6 +105,7 @@ pub fn open(data: &Path, store: &Store) -> Result<Connection, Unusable> {
     }
     connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     connection.execute_batch("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;")?;
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
     Ok(connection)
 }
 
@@ -115,7 +138,13 @@ pub fn copy(connection: &Connection, data: &Path, store: &Store) -> Result<(), U
         return Ok(());
     }
     remove_old_parts(data, store);
-    let part = data.join(format!("{}.{}.part", store.backup, std::process::id()));
+    static COPIES: AtomicU64 = AtomicU64::new(0);
+    let part = data.join(format!(
+        "{}.{}-{}.part",
+        store.backup,
+        std::process::id(),
+        COPIES.fetch_add(1, Ordering::Relaxed)
+    ));
     let failed = |error: std::io::Error| Unusable::Failed(format!("{}: {error}", store.backup));
     match std::fs::remove_file(&part) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(failed(error)),

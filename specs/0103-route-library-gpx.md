@@ -68,7 +68,9 @@ Another tool may drop the extensions; what is lost then is the ids, the links an
 5. **Given** a kill at any moment, **then** every change that was answered is there, and none is there in
    part.
 6. **Given** routes and waypoints, **when** they are exported and the file is imported into an empty
-   library, **then** every field above is the same, ids included.
+   library, **then** every field above is the same, ids included. **Given** a choice that would make a file that
+   cannot be imported (over 100 MB or 100 000 points), **then** the export is refused and says to choose
+   fewer.
 7. **Given** a GPX file from another tool (version 1.0 or 1.1, any namespace prefix), **then** its
    waypoints and routes are imported, and the report counts what was added, what was there already, and
    what was not kept, tracks among them.
@@ -77,7 +79,8 @@ Another tool may drop the extensions; what is lost then is the ids, the links an
    **then** it is added with a new id and reported, unless one with the same fields is saved already;
    the saved one does not change. A route whose points lead to such a new waypoint has other content too.
 9. **Given** a waypoint without a usable position, **then** it is skipped and reported. **Given** a route
-   with such a point, or with no point, or a field outside the table above, **then** the whole route is skipped and reported. A missing name
+   with such a point, or with no point, or a field outside the table above, **then** the whole route is skipped and reported; a leg setting that cannot be read counts as such
+   a field. A missing name
    of a waypoint or route becomes `Waypoint N` or `Route N`.
 10. **Given** a file that is not well-formed XML or not UTF-8, has a document type definition, is larger
     than 100 MB, holds more than 100 000 points, a tag over 64 KiB or elements more than 64 deep, **then** nothing of it is imported and the reason is given.
