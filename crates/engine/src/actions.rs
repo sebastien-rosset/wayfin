@@ -422,3 +422,6 @@ fn tone(beeps: u32, pitch: u32) -> Vec<u8> {
     }
     bytes
 }
+
+#[cfg(test)]
+mod tests;
