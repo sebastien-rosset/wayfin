@@ -20,3 +20,6 @@ pub use value::*;
 
 /// Version of the engine API contract, bumped according to semantic versioning.
 pub const API_VERSION: &str = "0.0.0";
+
+#[cfg(test)]
+mod tests;

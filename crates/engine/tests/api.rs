@@ -284,6 +284,96 @@ fn a_data_directory_that_is_not_there_does_not_start() {
     assert!(engine::start(&missing).is_err());
 }
 
+/// How many notices say this.
+fn said(engine: &engine::Handle, event: impl Fn(&Event) -> bool) -> usize {
+    engine
+        .notices(0)
+        .iter()
+        .filter(|notice| event(&notice.event))
+        .count()
+}
+
+fn problems(engine: &engine::Handle, part: &str) -> usize {
+    said(
+        engine,
+        |event| matches!(event, Event::Problem(text) if text.contains(part)),
+    )
+}
+
+// Criterion 6: what goes wrong while it runs is said once, however often it is looked at.
+#[test]
+fn a_wrong_or_unreadable_document_and_a_port_in_use_are_said_once() {
+    let taken = TcpListener::bind("0.0.0.0:0").expect("bind");
+    let port = taken.local_addr().expect("address").port();
+    let data = data("once");
+    connect(
+        &data,
+        "phone",
+        &format!("kind = \"listen\"\nport = {port}\nallow = [\"127.0.0.1\"]"),
+    );
+    for (folder, file) in [("actions", "horn"), ("recordings", "logbook")] {
+        std::fs::create_dir_all(data.join(folder)).expect("folder");
+        std::fs::write(
+            data.join(folder).join(format!("{file}.toml")),
+            "schema = 1\nx = 1\n",
+        )
+        .expect("document");
+    }
+    let engine = engine::start(&data).expect("it starts");
+    let expected = ["phone: ", "actions/horn.toml", "recordings/logbook.toml"];
+    for part in expected {
+        assert!(
+            problems(&engine, part) > 0,
+            "{part}: {:?}",
+            engine.notices(0)
+        );
+    }
+    let first = engine.notices(0).len();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(engine.notices(0).len(), first, "{:?}", engine.notices(0));
+
+    for folder in ["actions", "recordings"] {
+        std::fs::remove_dir_all(data.join(folder)).expect("remove");
+        std::fs::write(data.join(folder), "").expect("in the way");
+    }
+    wait("both folders", Duration::from_secs(5), || {
+        (problems(&engine, "actions: ") > 0 && problems(&engine, "recordings: ") > 0).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(problems(&engine, "actions: "), 1);
+    assert_eq!(problems(&engine, "recordings: "), 1);
+}
+
+// Criterion 6, and SPEC-0029.
+#[test]
+fn a_sender_of_long_sentences_is_said_once_and_counted() {
+    let data = data("long");
+    let long = format!("GPTXT,01,01,01,{}", "x".repeat(80));
+    let text = timed(1, &long) + &timed(2, &long) + &sentence('$', RMC);
+    log(&data, "trip", &text);
+    log(&data, "short", &sentence('$', RMC));
+    let engine = engine::start(&data).expect("it starts");
+    wait("the end", Duration::from_secs(10), || {
+        engine.is_finished().then_some(())
+    });
+    let long = |name: &'static str| {
+        said(
+            &engine,
+            move |event| matches!(event, Event::OverStandardLength { connection } if connection == name),
+        )
+    };
+    assert_eq!((long("trip"), long("short")), (1, 0));
+    let trip = engine.connections().into_iter().find(|c| c.name == "trip");
+    assert_eq!(trip.map(|c| c.over_standard), Some(2));
+}
+
+#[test]
+fn the_default_directory_is_the_users() {
+    let directory = engine::default_directory().expect("a test has a home");
+    let repository = env!("CARGO_PKG_REPOSITORY").rsplit('/').next();
+    assert_eq!(directory.file_name().and_then(|n| n.to_str()), repository);
+}
+
 // Criterion 7.
 #[test]
 fn reads_follow_a_document_that_is_added_changed_and_removed() {
