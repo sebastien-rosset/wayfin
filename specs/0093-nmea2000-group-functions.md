@@ -23,7 +23,9 @@ of that PGN's definition.
 2. **The proprietary fields** (manufacturer, reserved, industry) are read only when the named PGN is
    proprietary (61184, 65280 to 65535, 126720, 130816 to 131071).
 3. **A value** is read as the field its index names: of the one definition of the named PGN, and for a
-   proprietary PGN of the one with that manufacturer and industry. The result carries that field.
+   proprietary PGN of the one with that manufacturer and industry, which a read or write names in its header
+   and a request or command among its parameters (fields 1 and 3, laid out the same in every definition).
+   The result carries that field.
 4. **The width** of a value is that field's width rounded up to whole bytes, as canboat reads it; a string
    has its own length.
 5. **Pairs** of a field number and its value repeat as often as their count says: the selection pairs first,
@@ -50,3 +52,4 @@ The tests of SPEC-0027 and SPEC-0091 that say these definitions are left out cha
 ## Out of scope
 
 - Acting on a group function, and sending one: #74.
+- The name of a value whose names depend on another field (an indirect lookup): the number is given.
