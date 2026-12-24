@@ -37,6 +37,10 @@ Where waypoints, routes and tracks are kept:
    owner cannot edit it by hand, and damage to it can reach everything in it.
 3. **GPX files as the store.** Readable everywhere, but leg settings and ids go into extensions that
    other tools drop when they save the file again.
+4. **Another database.** `redb` is Rust only, but stores keys and values: indexes by name and place would
+   be ours to write, and fewer tools open it. `turso`, SQLite rewritten in Rust, is still a pre-release
+   (checked 2026-12-24). DuckDB is made for analysis, not for many small changes. A database server is
+   one more thing to run on a boat.
 
 What the active route is:
 
