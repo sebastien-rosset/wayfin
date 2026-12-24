@@ -12,6 +12,7 @@ use navcore::store::{Key, Monotonic, Report, SourceId};
 use navcore::received_course::Statement;
 
 use super::course;
+use super::course::memory::Memory;
 use super::{Entry, Origin, Read, angle, code, if_live, number, position, wind_angle};
 use crate::n2k::Message;
 use crate::n2k::typed::{
@@ -186,6 +187,8 @@ pub struct Mapper {
     names: BTreeMap<u8, u64>,
     seen: BTreeSet<u64>,
     not_live: BTreeMap<Device, Monotonic>,
+    /// What completes a course (SPEC-0085).
+    memory: Memory<Device>,
 }
 
 impl Mapper {
@@ -196,6 +199,7 @@ impl Mapper {
             names: BTreeMap::new(),
             seen: BTreeSet::new(),
             not_live: BTreeMap::new(),
+            memory: Memory::default(),
         }
     }
 
@@ -207,9 +211,22 @@ impl Mapper {
     }
 
     /// The sender of a message about the course, a device of this connection, and what it says
-    /// (SPEC-0085). `None` for a message that is not about a course.
-    pub fn course(&self, message: &Message) -> Option<(SourceId, Statement)> {
-        let says = course::says_n2k(&typed(message.pgn, &message.data)?)?;
+    /// (SPEC-0085). `None` for a message that is not about a course. The waypoint names and the time of
+    /// a fix that complete a later course are taken note of.
+    pub fn course(&mut self, message: &Message, at: Monotonic) -> Option<(SourceId, Statement)> {
+        let value = typed(message.pgn, &message.data)?;
+        let device = self.device(message.source);
+        match &value {
+            Typed::RouteInformation(_) => self.memory.list(device, &value),
+            Typed::GnssPosition(v) if fix_is_live(v.method) => {
+                self.memory.fix(v.utc.unix_seconds(), at);
+            }
+            _ => {}
+        }
+        let mut says = course::says_n2k(&value)?;
+        if let (Typed::NavigationData(d), Some(says)) = (&value, says.as_mut()) {
+            self.memory.complete(device, d, at, says);
+        }
         let prefix = source_prefix(&self.origin);
         let sender = SourceId::new(&format!("{prefix}{}", self.device(message.source)));
         let source = self.source(message);
@@ -236,6 +253,7 @@ impl Mapper {
         let after = self.device(address);
         let mut gone = Vec::new();
         if before != after {
+            self.memory.forget(before);
             self.hand_over(before, after);
             gone.push(before);
         }
@@ -243,6 +261,7 @@ impl Mapper {
         if address >= NO_ADDRESS {
             for (&other, &name) in &held {
                 if self.names.get(&other) != Some(&name) {
+                    self.memory.forget(Device::Name(name));
                     self.hand_over(Device::Name(name), Device::Address(other));
                     gone.push(Device::Name(name));
                 }

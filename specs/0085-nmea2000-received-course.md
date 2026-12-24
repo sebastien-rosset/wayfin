@@ -18,11 +18,10 @@ The record and its rules are those of SPEC-0069. A sender is a connection and a 
 | --- | --- | --- |
 | 129283 cross track error | the error and the side to steer (SPEC-0084) | as XTE: after RMB and APB, only since the leg began |
 | 129284 navigation data | the leg: destination position; distance, bearing to the destination and method; bearing of the track; closing speed; arrived at the circle, the perpendicular | as RMB: it can say which leg |
-| 129285 route and waypoints | nothing: it lists a plan, not what the boat does now (#257, #303) | none |
+| 129285 route and waypoints | nothing of its own: it lists a plan, not what the boat does now (#257). Its names are kept for 129284 (criterion 8) | none |
 
 A 129283 whose mode is estimated, manual or simulator, or that says navigation is terminated, is void. A
-bearing is kept with its reference, true or magnetic, and left out without one. The destination has no name
-and there is no time to go (#303).
+bearing is kept with its reference, true or magnetic, and left out without one.
 
 ## Acceptance criteria
 
@@ -37,6 +36,14 @@ and there is no time to go (#303).
 6. **Given** an address claim that renames a device, **then** its course is taken out at once (SPEC-0081).
 7. **Given** a gateway connection, **then** its place among the connections also decides for its AIS
    targets and for the own MMSI (SPEC-0066, SPEC-0072), and sending a course to it drops its courses.
+
+8. **Given** a 129285 from a device and then a 129284 from the same device, **then** the destination has the
+   name that the list gives the 129284's destination waypoint number, only when the listed position of that
+   waypoint is within 100 m of the position in the 129284. Otherwise it has no name. A name is kept up to
+   2048 waypoints a device, and forgotten when the device's address claim changes who it is.
+9. **Given** a live 129029 received in the last 5 s on the connection, **then** a 129284 with an estimated
+   time of arrival has a time to go: the arrival less the fix's time and the time since it was received.
+   There is none without such a fix, when the arrival is not available or is past.
 
 ## Design
 
@@ -55,8 +62,13 @@ None new.
    user gave now holds, and two transponders on one bus share one own MMSI, the last sent, where both were
    marked before. Alternative: rank only courses, which keeps the user's order broken for AIS.
    Recommendation: one rule. Cost if wrong: one function.
-2. **No name for the destination.** 129284 has a waypoint number only. Alternative: show the number as the
-   name, which reads as a name the crew never gave. Recommendation: none. Cost if wrong: #303.
+2. **A name for the destination only when number and place agree** (criterion 8). The database does not
+   say that the number of 129284 and the id of 129285 are the same numbering. Alternative: trust the
+   number, which could put a wrong name on the mark being steered to. Cost if wrong: a name is missing when
+   a plotter's two positions differ by more than 100 m.
+8. **The time to go uses the satellites' time on the same connection** (criterion 9), not the computer's
+   clock, which nothing on board sets. Alternative: wait for a UTC the engine trusts (#268). Cost if
+   wrong: no time to go on a bus without a GNSS that sends 129029.
 3. **A terminated navigation voids only the error.** 129284 does not say it, and a plotter that stops
    navigating stops sending it, so its leg ages out in 5 s. Alternative: drop the device's whole course.
    Recommendation: keep the messages independent. Cost if wrong: up to 5 s of an old leg.
@@ -75,8 +87,8 @@ None new.
 | 5 | `engine::inputs::tests::the_order_of_the_connections_picks_the_course_of_either_network`, `navcore::store::tests::a_device_on_an_addressed_connection_has_its_connections_place` | unit |
 | 6 | `engine::inputs::tests::an_address_claim_takes_the_course_of_the_old_name_out` | unit |
 | 7 | `engine::inputs::tests::a_gateway_*` | unit |
+| 8, 9 | `ingest::mapping::course::tests::a_destination_*`, `ingest::mapping::course::tests::a_time_to_go_*`, `ingest::receive::tests::a_gateway_names_the_destination_and_says_the_time_to_go` | unit |
 
 ## Out of scope
 
-- The destination's name and the time to go: #303.
-- Importing the route of 129285: #303, #257.
+- Importing the route of 129285: #257.

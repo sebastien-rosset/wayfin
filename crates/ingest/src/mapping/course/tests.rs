@@ -6,11 +6,13 @@ use geodesy::{Angle, Position};
 use navcore::received_course::{Destination, Part, ReceivedCourse};
 use navcore::store::{Config, Monotonic, Store};
 
+use super::memory::Memory;
 use super::*;
 use crate::n2k::typed::{
     BearingMode, CrossTrackError as N2kError, DataMode, DirectionReference, NavigationData, Typed,
     UtcStamp,
 };
+use crate::n2k::typed::{RouteInformation, RouteWaypoint};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::parse;
 
@@ -417,4 +419,119 @@ fn nmea2000_an_error_that_is_not_live_is_void() {
         says_n2k(&error(20.0, DataMode::Autonomous, true)),
         Some(None)
     );
+}
+
+// ---- what is remembered to complete a course (SPEC-0085 criteria 8 and 9)
+
+const SECOND: Duration = Duration::from_secs(1);
+
+fn list(id: u16, name: &str, place: Position) -> Typed {
+    Typed::RouteInformation(RouteInformation {
+        start_rps: None,
+        item_count: Some(1),
+        database_id: None,
+        route_id: None,
+        direction: None,
+        supplementary_data: None,
+        name: None,
+        waypoints: vec![RouteWaypoint {
+            id: Some(id),
+            name: Some(name.into()),
+            position: Some(place),
+        }],
+    })
+}
+
+fn completed(memory: &Memory<u8>, data: &NavigationData, at: Monotonic) -> Says {
+    let mut says = Says::default();
+    memory.complete(1, data, at, &mut says);
+    says
+}
+
+#[test]
+fn a_destination_is_named_by_its_number_when_the_place_agrees() {
+    let mut memory = Memory::default();
+    memory.list(1, &list(2, " Alki ", mark()));
+    let says = completed(&memory, &navigation(), Monotonic::ZERO);
+    assert!(says.names_destination);
+    assert_eq!(says.destination.as_deref(), Some("Alki"));
+}
+
+#[test]
+fn a_destination_has_no_name_when_the_list_may_not_be_about_it() {
+    let far = Position::from_degrees(48.01, -122.0).expect("a position");
+    for (device, id, place) in [(1, 2, far), (1, 3, mark()), (2, 2, mark())] {
+        let mut memory = Memory::default();
+        memory.list(device, &list(id, "Alki", place));
+        let says = completed(&memory, &navigation(), Monotonic::ZERO);
+        assert!(!says.names_destination, "{device} {id}");
+        assert_eq!(says.destination, None);
+    }
+    let mut memory = Memory::default();
+    memory.list(1, &list(2, "Alki", mark()));
+    memory.forget(1);
+    assert_eq!(
+        completed(&memory, &navigation(), Monotonic::ZERO).destination,
+        None
+    );
+    memory.list(1, &list(2, "Alki", mark()));
+    memory.list(1, &list(2, "", mark()));
+    assert_eq!(
+        completed(&memory, &navigation(), Monotonic::ZERO).destination,
+        None
+    );
+}
+
+/// A 129284 that arrives 100 s after the fix at noon on day 20 000.
+fn arriving() -> (NavigationData, f64) {
+    let mut data = navigation();
+    data.eta = UtcStamp {
+        days: Some(20_000),
+        seconds: Some(43_300.0),
+    };
+    (data, 20_000.0 * 86_400.0 + 43_200.0)
+}
+
+#[test]
+fn a_time_to_go_counts_from_the_fix_and_since_it_was_received() {
+    let (data, noon) = arriving();
+    let mut memory = Memory::default();
+    assert_eq!(completed(&memory, &data, Monotonic::ZERO).time_to_go, None);
+    memory.fix(Some(noon), Monotonic::ZERO);
+    let at = |after| completed(&memory, &data, Monotonic::ZERO.plus(after)).time_to_go;
+    assert_eq!(at(Duration::ZERO).map(|(_, s)| s), Some(100.0));
+    assert_eq!(at(SECOND * 2).map(|(_, s)| s), Some(98.0));
+    assert_eq!(at(SECOND * 5).map(|(_, s)| s), Some(95.0));
+    assert_eq!(at(SECOND * 6), None);
+}
+
+#[test]
+fn a_time_to_go_is_not_given_for_an_arrival_that_is_past_or_unknown() {
+    let (data, noon) = arriving();
+    let mut memory = Memory::default();
+    memory.fix(Some(noon + 100.0), Monotonic::ZERO);
+    assert_eq!(completed(&memory, &data, Monotonic::ZERO).time_to_go, None);
+    memory.fix(Some(noon), Monotonic::ZERO);
+    assert_eq!(
+        completed(&memory, &navigation(), Monotonic::ZERO).time_to_go,
+        None
+    );
+}
+
+#[test]
+fn a_device_keeps_no_more_than_2048_names_and_still_renames_one() {
+    let mut memory = Memory::default();
+    for id in 100..2148 {
+        memory.list(1, &list(id, "Buoy", mark()));
+    }
+    memory.list(1, &list(2, "One too many", mark()));
+    assert_eq!(
+        completed(&memory, &navigation(), Monotonic::ZERO).destination,
+        None
+    );
+    let mut data = navigation();
+    data.destination_waypoint = Some(100);
+    memory.list(1, &list(100, "Alki", mark()));
+    let says = completed(&memory, &data, Monotonic::ZERO);
+    assert_eq!(says.destination.as_deref(), Some("Alki"));
 }

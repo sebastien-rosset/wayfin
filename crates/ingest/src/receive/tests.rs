@@ -515,6 +515,50 @@ fn actisense(pgn: u32, len: usize, codes: &[(&str, u64)]) -> String {
 }
 
 #[test]
+fn a_gateway_names_the_destination_and_says_the_time_to_go() {
+    let mut gateway = Gateway::new(origin(), GatewayFormat::ActisenseAscii);
+    let mut read = |line: String| gateway.receive(Duration::from_secs(1), line.as_bytes());
+    // 48 degrees north, 122 west, in units of 1e-7 degrees.
+    let (latitude, longitude) = (480_000_000_u32, (-1_220_000_000_i32) as u32);
+    // The list: route name "R", then waypoint 2, "Alki", at that place.
+    let mut data = vec![0, 0, 1, 0, 0, 0, 0, 0, 0, 3, 1, b'R', 0xFF, 2, 0, 6, 1];
+    data.extend_from_slice(b"Alki");
+    data.extend_from_slice(&latitude.to_le_bytes());
+    data.extend_from_slice(&longitude.to_le_bytes());
+    let hex: String = data.iter().map(|b| format!("{b:02X}")).collect();
+    assert_eq!(
+        read(format!("A173321.107 23FF3 1F905 {hex}")),
+        Err(Rejection::Unsupported)
+    );
+    // A fix at noon, and an arrival 100 s after it.
+    assert!(
+        read(actisense(
+            129_029,
+            43,
+            &[("date", 20_000), ("time", 432_000_000), ("method", 1)],
+        ))
+        .is_ok()
+    );
+    let line = actisense(
+        129_284,
+        34,
+        &[
+            ("etaDate", 20_000),
+            ("etaTime", 433_000_000),
+            ("destinationWaypointNumber", 2),
+            ("destinationLatitude", u64::from(latitude)),
+            ("destinationLongitude", u64::from(longitude)),
+        ],
+    );
+    let Ok(Received::Course(_, statement)) = read(line) else {
+        panic!("a course");
+    };
+    let says = statement.says.expect("valid");
+    assert_eq!(says.destination.as_deref(), Some("Alki"));
+    assert_eq!(says.time_to_go.map(|(_, s)| s), Some(100.0));
+}
+
+#[test]
 fn a_gateway_gives_the_course_of_its_device() {
     let mut gateway = Gateway::new(origin(), GatewayFormat::ActisenseAscii);
     let mut read = |line: String| gateway.receive(Duration::from_secs(1), line.as_bytes());

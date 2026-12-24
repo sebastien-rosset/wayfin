@@ -873,3 +873,22 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_time_to_go_is_counted_from_a_live_fix_only() {
+    for (method, seconds) in [(2, Some(100.0)), (6, None)] {
+        let mut fix = gnss();
+        fix.raw("method", method)
+            .raw("date", 20_000)
+            .set("time", 43_200.0);
+        let mut navigation = Payload::new(129284);
+        navigation.raw("etaDate", 20_000).set("etaTime", 43_300.0);
+        let mut mapper = Mapper::new(Origin::new("can0"));
+        mapper.course(&fix.message(), Monotonic::ZERO);
+        let (_, statement) = mapper
+            .course(&navigation.message(), Monotonic::ZERO)
+            .expect("about the course");
+        let says = statement.says.expect("says");
+        assert_eq!(says.time_to_go.map(|(_, s)| s), seconds, "method {method}");
+    }
+}
