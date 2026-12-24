@@ -117,3 +117,10 @@ fn the_committed_connection_schema_is_what_the_fields_generate() {
     );
     assert!(committed.contains("\"transducer\""));
 }
+
+#[test]
+fn the_committed_recording_schema_is_what_the_fields_generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/recording.schema.json");
+    let committed = std::fs::read_to_string(path).expect("docs/recording.schema.json");
+    assert_eq!(recording_schema(), committed);
+}

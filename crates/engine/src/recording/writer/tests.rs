@@ -1,0 +1,169 @@
+//! Tests for SPEC-0095, criteria 7 to 10.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::*;
+use crate::recording::documents::{Detail, Recording};
+
+const WALL: Duration = Duration::from_secs(1_700_000_000);
+
+fn directory(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("writer-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("directory");
+    path
+}
+
+fn recording(id: &str, detail: Detail) -> Recording {
+    Recording {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        enabled: true,
+        connections: None,
+        segment: Duration::from_secs(60),
+        limit: 10_000_000,
+        detail,
+    }
+}
+
+fn files(data: &Path, id: &str) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = std::fs::read_dir(data.join("recorded").join(id))
+        .map(|entries| {
+            entries
+                .map(|entry| {
+                    let path = entry.expect("entry").path();
+                    let name = path
+                        .file_name()
+                        .expect("name")
+                        .to_string_lossy()
+                        .into_owned();
+                    (name, std::fs::read_to_string(path).expect("text"))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+fn secs(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
+}
+
+#[test]
+fn each_recording_has_its_own_files() {
+    let data = directory("own");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[
+        recording("a", Detail::Nmea0183),
+        recording("b", Detail::Candump),
+    ]);
+    writer.write("a", WALL, secs(0), b"one", None);
+    writer.write("b", WALL, secs(0), b"two", None);
+    writer.flush();
+    assert_eq!(
+        files(&data, "a"),
+        [("20231114T221320Z.nmea".to_owned(), "one\n".to_owned())]
+    );
+    assert_eq!(
+        files(&data, "b"),
+        [("20231114T221320Z.log".to_owned(), "two\n".to_owned())]
+    );
+}
+
+#[test]
+fn a_new_file_starts_after_the_segment_and_takes_the_header() {
+    let data = directory("segment");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    for (at, line) in [(0, "one"), (59, "two"), (60, "three")] {
+        writer.write(
+            "a",
+            WALL + secs(at),
+            secs(at),
+            line.as_bytes(),
+            Some("head"),
+        );
+    }
+    writer.flush();
+    let found = files(&data, "a");
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].1, "head\none\ntwo\n");
+    assert_eq!(found[1].1, "head\nthree\n");
+}
+
+#[test]
+fn two_files_of_one_second_do_not_overwrite_each_other() {
+    let data = directory("same");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one", None);
+    writer.write("a", WALL, secs(60), b"two", None);
+    writer.flush();
+    assert_eq!(files(&data, "a").len(), 2);
+}
+
+#[test]
+fn the_oldest_files_go_at_the_limit_and_other_files_stay() {
+    let data = directory("limit");
+    let folder = data.join("recorded").join("a");
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(folder.join("notes.txt"), "mine").expect("a file of the crew");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    let line = vec![b'x'; 100_000];
+    // 30 MB into a limit of 10 MB, all within one segment.
+    for n in 0..300 {
+        writer.write("a", WALL + secs(n / 10), secs(n / 10), &line, None);
+    }
+    writer.flush();
+    let found = files(&data, "a");
+    assert!(found.iter().any(|(name, _)| name == "notes.txt"));
+    let size: usize = found
+        .iter()
+        .filter(|(name, _)| name.ends_with(".nmea"))
+        .map(|(_, text)| text.len())
+        .sum();
+    assert!(size <= 10_000_000, "{size}");
+    assert!(size > 5_000_000, "{size}");
+    // The newest is kept.
+    assert!(
+        found
+            .iter()
+            .any(|(name, _)| name.starts_with("20231114T2213"))
+    );
+}
+
+#[test]
+fn a_disk_that_fails_is_counted_said_once_and_taken_up_again() {
+    let data = directory("fail");
+    // A file where the folder of the recordings should be.
+    std::fs::write(data.join("recorded"), "").expect("in the way");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one", None);
+    writer.write("a", WALL, secs(1), b"two", None);
+    assert_eq!(writer.lost(), 2);
+    assert_eq!(writer.take_problems().len(), 1);
+    std::fs::remove_file(data.join("recorded")).expect("out of the way");
+    writer.write("a", WALL, secs(10), b"three", None);
+    writer.flush();
+    assert_eq!(files(&data, "a")[0].1, "three\n");
+    assert_eq!(writer.lost(), 2);
+    assert!(writer.take_problems().is_empty());
+}
+
+#[test]
+fn a_disabled_or_removed_recording_writes_nothing() {
+    let data = directory("off");
+    let mut writer = Writer::new(&data);
+    let mut off = recording("a", Detail::Nmea0183);
+    off.enabled = false;
+    writer.configure(&[off]);
+    writer.write("a", WALL, secs(0), b"one", None);
+    writer.write("b", WALL, secs(0), b"one", None);
+    writer.flush();
+    assert!(files(&data, "a").is_empty());
+    assert!(!data.join("recorded").join("b").exists());
+}
