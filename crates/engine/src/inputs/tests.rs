@@ -174,6 +174,7 @@ fn lines_are_counted_by_connection_and_outcome() {
         unsupported: 1,
         no_values: 0,
         incomplete: 0,
+        crowded: 0,
     };
     let b = Status {
         lines: 1,
@@ -1030,7 +1031,7 @@ fn two_senders_of_a_connection_are_two_sources_and_both_go_with_it() {
         .load()
         .sources(&key, ms(1100))
         .into_iter()
-        .map(|s| s.id.as_str().to_owned())
+        .map(|s| s.source.as_str().to_owned())
         .collect();
     assert_eq!(
         names,
