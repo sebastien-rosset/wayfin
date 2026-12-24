@@ -3,6 +3,8 @@
 //! [`statement`] turns a sentence into a [`Statement`] for the store; the table of the spec is in the
 //! order numbers of its parts. Pure: nothing here reads a clock or keeps anything.
 
+pub(crate) mod memory;
+
 use std::sync::Arc;
 
 use geodesy::Angle;
