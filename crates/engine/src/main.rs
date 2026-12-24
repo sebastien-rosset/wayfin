@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 use engine::config;
 use engine::data_directory::{Platform, default_directory};
 use engine::inputs::Inputs;
-use engine::inputs::documents::{Files, read_directory};
+use engine::inputs::documents::{Files, read_directory, read_folder};
+use engine::recording::{Recorder, documents as recordings};
 use engine::report::{write_received_course, write_targets, write_values_with};
 use transport::{ConnectionId, State};
 
@@ -46,6 +47,10 @@ fn main() -> ExitCode {
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
+    match Recorder::start(&data) {
+        Ok(recorder) => inputs.record_with(recorder),
+        Err(error) => say(&format!("nothing is recorded: {error}")),
+    }
     let mut documents = Documents::new(data);
     documents.look(&mut inputs);
     // By id and name: a connection that is opened anew has another id, and is spoken of afresh.
@@ -113,6 +118,9 @@ fn users_directory() -> Result<PathBuf, String> {
 struct Documents {
     data: PathBuf,
     files: Files,
+    recordings: recordings::Files,
+    /// The ids of the connections, which recordings name.
+    connections: Vec<String>,
     /// What could not be read or opened the last time, so that it is said once.
     failed: BTreeSet<String>,
 }
@@ -122,6 +130,8 @@ impl Documents {
         Self {
             data,
             files: Files::default(),
+            recordings: recordings::Files::default(),
+            connections: Vec::new(),
             failed: BTreeSet::new(),
         }
     }
@@ -133,6 +143,7 @@ impl Documents {
             Ok(reading) => {
                 let update = self.files.update(reading);
                 update.problems.iter().for_each(|problem| say(problem));
+                self.connections = update.connections.iter().map(|c| c.id.clone()).collect();
                 inputs.apply(&update.connections)
             }
             Err(error) => vec![format!("{}: {error}", self.data.display())],
@@ -141,6 +152,24 @@ impl Documents {
             say(new);
         }
         self.failed = failed.into_iter().collect();
+        self.look_at_recordings(inputs);
+    }
+
+    /// Reads the recording documents and makes the recorder what they say. A folder that cannot be
+    /// read leaves it as it is.
+    fn look_at_recordings(&mut self, inputs: &mut Inputs) {
+        let Some(recorder) = inputs.recorder() else {
+            return;
+        };
+        if let Ok(reading) = read_folder(&self.data, recordings::DIRECTORY) {
+            let update = self.recordings.update(reading, &self.connections);
+            update.problems.iter().for_each(|problem| say(problem));
+            recorder.configure(&update.recordings);
+        }
+        recorder
+            .take_problems()
+            .iter()
+            .for_each(|problem| say(problem));
     }
 }
 
