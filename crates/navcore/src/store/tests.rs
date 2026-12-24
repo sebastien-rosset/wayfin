@@ -1706,3 +1706,57 @@ fn a_device_on_an_addressed_connection_has_its_connections_place() {
     assert_eq!(rank("many:b:35"), 1);
     assert_eq!(rank("many:c:35"), usize::MAX);
 }
+
+// SPEC-0099, criterion 11.
+#[test]
+fn a_lost_source_that_is_heard_again_and_not_selected_is_told_as_recovered_once() {
+    let config = |order: &[&str]| {
+        let path = PathConfig::new(Duration::from_secs(5))
+            .expect("a timeout")
+            .with_priority(order.iter().map(|&name| SourceId::new(name)).collect());
+        Config::new().with_path(Key::own("navigation.position").expect("a key"), path)
+    };
+    let key = Key::own("navigation.position").expect("a key");
+    let mut store = Store::new(config(&["a", "b"]));
+    let send = |store: &mut Store, source: &str, at: u64| {
+        let value = Report::good(Value::Number(1.0));
+        store.apply(
+            Monotonic::from_millis(at * 1000),
+            &Key::own("navigation.position").expect("a key"),
+            &SourceId::new(source),
+            value,
+        );
+    };
+    let tick = |store: &mut Store, at: u64| {
+        store.tick(Monotonic::from_millis(at * 1000));
+        store.drain_events()
+    };
+    send(&mut store, "a", 1);
+    send(&mut store, "b", 1);
+    tick(&mut store, 1);
+    send(&mut store, "b", 7);
+    assert_eq!(tick(&mut store, 7).len(), 1, "lost");
+    store.reconfigure(config(&["b", "a"]));
+    for at in 8..13 {
+        send(&mut store, "a", at);
+        send(&mut store, "b", at);
+        assert_eq!(tick(&mut store, at), [], "{at}");
+    }
+    send(&mut store, "a", 13);
+    send(&mut store, "b", 13);
+    assert_eq!(
+        tick(&mut store, 13),
+        [SourceChanged {
+            key,
+            from: Some(SourceId::new("a")),
+            to: Some(SourceId::new("b")),
+            reason: ChangeReason::Recovered,
+            at: Monotonic::from_millis(13_000),
+        }]
+    );
+    for at in 14..30 {
+        send(&mut store, "a", at);
+        send(&mut store, "b", at);
+        assert_eq!(tick(&mut store, at), [], "{at}");
+    }
+}
