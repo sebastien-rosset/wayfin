@@ -230,6 +230,16 @@ fn a_rule_does_not_run_for_its_own_failure() {
     assert_eq!(boat.actions.failed().count(), 0);
 }
 
+// Criterion 14: it stays a warning, which the warning rules go on delivering.
+#[test]
+fn the_alerts_about_actions_do_not_escalate() {
+    let mut boat = Boat::with(default_rules());
+    boat.alerts.raise(undelivered_alert(), secs(1));
+    assert_eq!(boat.due(1), [DEFAULT_WARNING]);
+    assert_eq!(boat.due(400), [DEFAULT_WARNING]);
+    assert_eq!(boat.alerts.cell().load()[0].priority, Priority::Warning);
+}
+
 // Criterion 8.
 #[test]
 fn an_alarm_that_no_rule_can_deliver_is_undelivered() {

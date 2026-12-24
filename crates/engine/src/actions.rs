@@ -3,15 +3,16 @@
 
 pub mod documents;
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use navcore::actions::{
-    ACTION_FAILED, Action, Actions, Due, Rule, UNDELIVERED, failure, undelivered_alert,
+    ACTION_FAILED, Action, Actions, Due, Rule, UNDELIVERED, asks, failure, undelivered_alert,
 };
-use navcore::alerts::{Alert, Change, Condition, Priority, Subject};
+use navcore::alerts::{Alert, AlertId, Change, Condition, Priority, Subject};
 use navcore::store::Monotonic;
 
 use crate::inputs::Pipeline;
@@ -37,6 +38,7 @@ const PLAYER: Option<(&str, &[&str])> = None;
 #[derive(Debug)]
 pub struct Service {
     actions: Actions,
+    rules: Vec<Rule>,
     runner: Runner,
     /// The rules whose failure was said.
     said: BTreeSet<String>,
@@ -59,11 +61,15 @@ impl Service {
             .collect();
         Self {
             actions: Actions::default(),
+            rules: Vec::new(),
             runner: Runner {
                 sounds,
                 limit,
                 slots: BTreeMap::new(),
                 ended: Vec::new(),
+                stopped: Vec::new(),
+                arrivals: 0,
+                skipped: 0,
             },
             said: BTreeSet::new(),
             problems,
@@ -72,7 +78,24 @@ impl Service {
 
     /// Takes the rules that are in force.
     pub fn configure(&mut self, rules: Vec<Rule>) {
+        // What an old form of a rule runs is stopped, and its failure is not the new one's.
+        let changed: Vec<String> = self
+            .rules
+            .iter()
+            .filter(|old| !rules.contains(old))
+            .map(|old| old.id.clone())
+            .collect();
+        self.runner.cancel(&changed);
+        for rule in &changed {
+            self.said.remove(rule);
+        }
+        self.rules.clone_from(&rules);
         self.actions.set_rules(rules);
+    }
+
+    /// Runs that were due and never started.
+    pub fn skipped(&self) -> u64 {
+        self.runner.skipped
     }
 
     /// Looks at what ended, raises and ends the alerts about actions, and starts what is due.
@@ -96,6 +119,8 @@ impl Service {
         for due in self.actions.observe(&transitions, &alerts, now) {
             self.runner.run(due);
         }
+        self.runner.forget(&alerts);
+        self.runner.start_waiting();
     }
 
     /// Makes the alerts about actions what is so.
@@ -125,13 +150,19 @@ impl Service {
     }
 }
 
-/// What one rule is running, and what waits for it.
+/// A run that goes on.
 #[derive(Debug)]
-struct Slot {
+struct Run {
     child: Child,
     started: Instant,
-    /// The newest run that was due meanwhile.
-    next: Option<Due>,
+}
+
+/// The runs of one rule: at most one goes on, and one waits for each alert.
+#[derive(Debug, Default)]
+struct Slot {
+    run: Option<Run>,
+    /// By alert, each with its place in the order of arrival.
+    waiting: BTreeMap<AlertId, (u64, Due)>,
 }
 
 /// Starts programs, one at a time for each rule.
@@ -142,24 +173,91 @@ struct Runner {
     slots: BTreeMap<String, Slot>,
     /// Runs that could not be started.
     ended: Vec<(String, Result<(), String>)>,
+    /// Programs that were stopped and have not ended yet.
+    stopped: Vec<Child>,
+    arrivals: u64,
+    /// Runs that were due and were never started, because a newer one took their place or because
+    /// their alert no longer asked.
+    skipped: u64,
 }
 
 impl Runner {
     fn run(&mut self, due: Due) {
-        if let Some(slot) = self.slots.get_mut(&due.rule) {
-            slot.next = Some(due);
-            return;
-        }
-        match self.start(&due) {
-            Ok(child) => {
-                let slot = Slot {
-                    child,
-                    started: Instant::now(),
-                    next: None,
-                };
-                self.slots.insert(due.rule, slot);
+        self.arrivals = self.arrivals.saturating_add(1);
+        let slot = self.slots.entry(due.rule.clone()).or_default();
+        match slot.waiting.entry(due.alert.id) {
+            Entry::Vacant(place) => {
+                place.insert((self.arrivals, due));
             }
-            Err(why) => self.ended.push((due.rule, Err(why))),
+            Entry::Occupied(mut place) => {
+                self.skipped = self.skipped.saturating_add(1);
+                // It keeps its place in the order. A repeat does not take the place of news.
+                if !due.repeat || place.get().1.repeat {
+                    place.get_mut().1 = due;
+                }
+            }
+        }
+    }
+
+    /// Drops the waiting runs that call for alerts that no longer ask.
+    fn forget(&mut self, alerts: &[Alert]) {
+        for slot in self.slots.values_mut() {
+            let before = slot.waiting.len();
+            slot.waiting.retain(|id, (_, due)| {
+                !due.calls() || alerts.iter().any(|a| a.id == *id && asks(a))
+            });
+            let dropped = u64::try_from(before - slot.waiting.len()).unwrap_or(u64::MAX);
+            self.skipped = self.skipped.saturating_add(dropped);
+        }
+    }
+
+    /// Stops what these rules run and drops what waits for them.
+    fn cancel(&mut self, rules: &[String]) {
+        for rule in rules {
+            if let Some(run) = self.slots.remove(rule).and_then(|slot| slot.run) {
+                self.stop(run.child);
+            }
+            self.ended.retain(|(ended, _)| ended != rule);
+        }
+    }
+
+    /// Stops a program and all that it started. It is reaped later, so that one that is slow to
+    /// die delays nothing.
+    fn stop(&mut self, mut child: Child) {
+        kill(&mut child);
+        self.stopped.push(child);
+    }
+
+    /// Starts the most urgent waiting run of each rule that runs nothing.
+    fn start_waiting(&mut self) {
+        let free: Vec<String> = self
+            .slots
+            .iter()
+            .filter(|(_, slot)| slot.run.is_none())
+            .map(|(rule, _)| rule.clone())
+            .collect();
+        for rule in free {
+            let next = self.slots.get_mut(&rule).and_then(|slot| {
+                let id = slot
+                    .waiting
+                    .iter()
+                    .min_by_key(|(_, (arrival, due))| (due.alert.priority, *arrival))
+                    .map(|(id, _)| *id)?;
+                slot.waiting.remove(&id)
+            });
+            let Some((_, due)) = next else {
+                self.slots.remove(&rule);
+                continue;
+            };
+            match self.start(&due) {
+                Ok(child) => {
+                    if let Some(slot) = self.slots.get_mut(&rule) {
+                        let started = Instant::now();
+                        slot.run = Some(Run { child, started });
+                    }
+                }
+                Err(why) => self.ended.push((rule, Err(why))),
+            }
         }
     }
 
@@ -177,10 +275,13 @@ impl Runner {
                 let (program, arguments) = words.split_first().ok_or("no program")?;
                 let mut command = Command::new(program);
                 command.args(arguments);
+                tell_program(&mut command, &due.alert, due.change);
                 command
             }
         };
-        tell_program(&mut command, &due.alert, due.change);
+        // A group of its own, so that what it starts can be stopped with it.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -191,32 +292,54 @@ impl Runner {
 
     /// The runs that ended since the last call, each by its rule.
     fn poll(&mut self) -> Vec<(String, Result<(), String>)> {
+        self.stopped
+            .retain_mut(|child| matches!(child.try_wait(), Ok(None)));
         let mut ended = std::mem::take(&mut self.ended);
-        let mut over = Vec::new();
+        let mut late = Vec::new();
         for (rule, slot) in &mut self.slots {
-            let result = match slot.child.try_wait() {
+            let Some(run) = &mut slot.run else { continue };
+            let result = match run.child.try_wait() {
                 Ok(Some(status)) if status.success() => Ok(()),
                 Ok(Some(status)) => Err(status.to_string()),
-                Ok(None) if slot.started.elapsed() < self.limit => continue,
+                Ok(None) if run.started.elapsed() < self.limit => continue,
                 Ok(None) => {
-                    // It may have ended just now, so that there is nothing to kill.
-                    let _ = slot.child.kill();
-                    let _ = slot.child.wait();
-                    Err("stopped: it took too long".to_owned())
+                    late.extend(slot.run.take().map(|run| run.child));
+                    ended.push((rule.clone(), Err("stopped: it took too long".to_owned())));
+                    continue;
                 }
                 Err(error) => Err(error.to_string()),
             };
-            over.push((rule.clone(), result));
+            slot.run = None;
+            ended.push((rule.clone(), result));
         }
-        for (rule, result) in over {
-            let next = self.slots.remove(&rule).and_then(|slot| slot.next);
-            ended.push((rule, result));
-            if let Some(due) = next {
-                self.run(due);
-            }
+        for child in late {
+            self.stop(child);
         }
         ended
     }
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        for run in self.slots.values_mut().filter_map(|slot| slot.run.as_mut()) {
+            kill(&mut run.child);
+        }
+    }
+}
+
+/// Kills a program and, where there are process groups, all that it started.
+fn kill(child: &mut Child) {
+    // The system's `kill` reaches a group without unsafe code.
+    #[cfg(unix)]
+    if matches!(child.try_wait(), Ok(None)) {
+        let group = format!("-{}", child.id());
+        let _ = Command::new("kill")
+            .args(["-s", "KILL", "--", &group])
+            .stderr(Stdio::null())
+            .status();
+    }
+    // It may have ended just now, so that there is nothing to kill.
+    let _ = child.kill();
 }
 
 /// The alert, in the environment of the program. A sender's text is never an argument.

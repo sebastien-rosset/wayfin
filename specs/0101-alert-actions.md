@@ -62,14 +62,19 @@ kind, subject, priority, condition and transition. A sender's text is never an a
 A caution makes no sound.
 
 **Isolation and failure.** An action never changes an alert. Runs are off the thread that reads the boat's
-data. A rule has one run at a time; a run that is due while one goes on is skipped and counted, except that
-the newest skipped transition runs after it. A run is stopped after 30 s. A run that fails (no program, a
+data. A rule has one run at a time. While one goes on, one run waits for each alert: a newer one takes the
+place of an older one, which is counted as skipped, but a repeat does not take the place of a transition.
+The most urgent waiting run starts first, then the one that has waited longest. A waiting run that asks for
+attention is dropped, and counted, once its alert is acknowledged, silenced, ended or gone. A run is stopped
+after 30 s, with every program that it started (its process group, where there is one); so is what a rule
+runs when the rule is changed or removed, and when the engine ends in the ordinary way. A run that fails (no program, a
 status other than zero, stopped) raises `action.failed`, a caution about the rule, which ends at its next
 successful run.
 
 **Nothing can deliver.** While an emergency or alarm is unacknowledged, not silenced and not ended, and no
 enabled rule that runs on `raised` matches it, or every such rule's last run failed, the engine raises `alert.undelivered`, a
-warning. It does not count for itself.
+warning. It does not count for itself. The two alerts about actions never escalate with time (SPEC-0100):
+as an alarm, `alert.undelivered` would leave the warning rules that still deliver it.
 
 **Parts.** `navcore::actions` decides what is due, from transitions, rules and a time that is passed in.
 `engine` reads the documents and runs them.
@@ -96,6 +101,10 @@ warning. It does not count for itself.
    property test).
 10. **Given** an alert already there when a repeating rule is added, or one whose priority is lowered into a
     repeating rule, **then** the rule runs for it at once.
+11. **Given** several alerts that are due while a rule is busy, **then** each runs after, the most urgent first.
+12. **Given** a waiting run whose alert is then acknowledged, **then** it does not start.
+13. **Given** a run that is too long, or whose rule is changed, **then** it and what it started are stopped.
+14. **Given** `alert.undelivered` left unacknowledged, **then** it stays a warning and goes on sounding.
 
 ## Budgets
 
@@ -106,8 +115,8 @@ No new entry.
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1, 4 | `engine::actions::documents::tests`, `engine::config::tests` | unit |
-| 2 to 4, 6, 8, 10 | `navcore::actions::tests` | unit, manual clock |
-| 5 to 8 | `crates/engine/tests/actions.rs` | integration, with small programs |
+| 2 to 4, 6, 8, 10, 14 | `navcore::actions::tests` | unit, manual clock |
+| 5 to 8, 11 to 13 | `crates/engine/tests/actions.rs` | integration, with small programs |
 | 9 | `navcore::actions::tests`, `crates/engine/fuzz` | property, fuzz |
 
 ## Out of scope
