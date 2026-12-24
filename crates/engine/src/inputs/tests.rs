@@ -1051,3 +1051,34 @@ fn a_ninth_sender_is_counted() {
     }
     assert_eq!(p.statuses()[0].crowded, 1);
 }
+
+/// SPEC-0115, criterion 9.
+#[test]
+fn the_values_of_a_sender_that_made_room_are_withdrawn() {
+    let mut p = pipeline(&["wifi"]);
+    for n in 1..=8 {
+        line_from(&mut p, n, 1_000, gll());
+    }
+    for n in [1, 3, 4, 5, 6, 7, 8] {
+        line_from(&mut p, n, 30_000, gll());
+    }
+    line_from(&mut p, 9, 62_000, gll());
+    p.tick(ms(62_100));
+    let key = Key::own(POSITION).expect("path");
+    let sources = p.cell().load().sources(&key, ms(62_100));
+    let health = |name: &str| {
+        sources
+            .iter()
+            .find(|s| s.source.as_str() == name)
+            .map(|s| s.health)
+    };
+    assert_eq!(
+        health("nmea0183:wifi:10-0-0-2/GPGLL"),
+        Some(SourceHealth::NoValidData)
+    );
+    assert_eq!(
+        health("nmea0183:wifi:10-0-0-9/GPGLL"),
+        Some(SourceHealth::Good)
+    );
+    assert_eq!(p.statuses()[0].crowded, 0);
+}

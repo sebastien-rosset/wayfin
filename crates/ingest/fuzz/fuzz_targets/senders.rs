@@ -7,12 +7,14 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use ingest::mapping::Origin;
-use ingest::receive::Sentences;
+use ingest::n2k::stream::GatewayFormat;
+use ingest::receive::{Gateway, Sentences};
 use ingest::receive::senders::{MAX_SENDERS, Senders};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
     let mut senders = Senders::new(Origin::new("fuzz"));
+    let mut gateways = Senders::new(Origin::new("fuzz"));
     let mut at = Duration::ZERO;
     for line in data.split(|&byte| byte == b'\n') {
         let [who, wait, rest @ ..] = line else {
@@ -24,5 +26,9 @@ fuzz_target!(|data: &[u8]| {
             let _ = turn.reader.receive(at, rest);
         }
         assert!(senders.len() <= MAX_SENDERS);
+        let gateway = |origin| Gateway::new(origin, GatewayFormat::YachtDevicesRaw);
+        if let Some(turn) = gateways.turn(at, Some(address), gateway) {
+            let _ = turn.reader.receive(at, rest);
+        }
     }
 });

@@ -63,7 +63,8 @@ NMEA 2000 gateways on one port are worse: their device addresses and fast-packet
 ## Design
 
 No UI. `transport` gives the address with each line; `ingest::receive` holds one reader for each sender,
-pure and bounded; `engine` passes the address through. No new dependency.
+pure and bounded; `engine` passes the address through, and the lines dropped for want of room are a count of
+the connection in `engine-api` (`crowded`). No new dependency.
 
 ## Budgets
 
@@ -98,10 +99,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 | `transport::udp::tests`, `transport::tcp::tests` | loopback sockets |
-| 2, 3, 7 | `ingest::receive::tests`, with the store | unit, integration |
-| 4 to 6, 8, 9 | `ingest::receive::tests` | unit |
+| 2, 3, 7 | `ingest::receive::senders::tests`, with the store | unit, integration |
+| 4 to 6, 8, 9 | `ingest::receive::senders::tests` | unit |
 | 10 | `engine::inputs::tests` | integration |
-| 11 | `ingest::receive::tests` and the fuzz target of the receiver | property, fuzz |
+| 11 | `ingest::receive::senders::tests` and the fuzz target `senders` | property, fuzz |
 
 ## Out of scope
 
