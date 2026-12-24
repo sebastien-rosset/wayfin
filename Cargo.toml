@@ -37,6 +37,10 @@ toml = { version = "0.9", default-features = false, features = ["parse", "serde"
 serialport = { version = "4", default-features = false }
 # ADR-0031: gzip for recorded files (engine writes, transport reads). Rust back end.
 flate2 = "1.1"
+# ADR-0032: the SQLite stores (database crate). The bundled SQLite, the same on every platform.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+# ADR-0033: reading and writing GPX (route crate). Default features off (no encodings, no serde).
+quick-xml = { version = "0.43", default-features = false }
 
 [workspace.lints.rust]
 # Denied everywhere; only crates listed in tools/unsafe-allowlist.txt may opt out.
