@@ -18,7 +18,7 @@ use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
-use navcore::alerts::{AlertId, AlertsCell, NotAcknowledged, Transition};
+use navcore::alerts::{AlertId, Alerts, AlertsCell, NotAcknowledged, Transition};
 use navcore::store::{Monotonic, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -126,6 +126,9 @@ pub struct Pipeline {
     store: Store,
     /// The true winds computed from what the store has (SPEC-0098).
     true_wind: TrueWind,
+    alerts: Alerts,
+    /// The sources that were taken away since the last tick: that they stop is no loss.
+    withdrawn: Vec<String>,
     slots: Vec<Option<Slot>>,
     statuses: Vec<Status>,
     /// The ids, the preferred one first.
@@ -167,6 +170,8 @@ impl Pipeline {
         Self {
             store: Store::new(config_of(&slots, &order)),
             true_wind: TrueWind::default(),
+            alerts: Alerts::default(),
+            withdrawn: Vec::new(),
             statuses: vec![Status::default(); slots.len()],
             slots,
             order,
@@ -207,7 +212,9 @@ impl Pipeline {
             return;
         };
         let origin = Origin::new(&slot.source.name);
-        self.store.withdraw(&source_prefixes(&origin));
+        let prefixes = source_prefixes(&origin);
+        self.store.withdraw(&prefixes);
+        self.withdrawn.extend(prefixes);
         if let Some(status) = self.statuses.get_mut(index) {
             *status = Status::default();
         }
@@ -347,7 +354,7 @@ impl Pipeline {
         }
     }
 
-    /// Ticks the store and takes its events.
+    /// Ticks the store and gives its events to the alerts.
     pub fn tick(&mut self, now: Monotonic) {
         for (slot, status) in self.slots.iter_mut().zip(&mut self.statuses) {
             if let Some(Slot {
@@ -361,30 +368,32 @@ impl Pipeline {
         }
         self.true_wind.update(&mut self.store, now);
         self.store.tick(now);
-        let changes = self.store.drain_events().len();
+        let changes = self.store.drain_events();
+        self.alerts.observe(&changes, &self.withdrawn, now);
+        self.withdrawn.clear();
         self.source_changes = self
             .source_changes
-            .saturating_add(u64::try_from(changes).unwrap_or(u64::MAX));
+            .saturating_add(u64::try_from(changes.len()).unwrap_or(u64::MAX));
     }
 
-    /// Where readers load the alerts.
+    /// Where readers load the alerts (SPEC-0099).
     pub fn alerts(&self) -> AlertsCell {
-        AlertsCell::new(std::sync::Arc::default())
+        self.alerts.cell()
     }
 
-    /// Acknowledges an alert for a person or a client.
+    /// Acknowledges an alert for a person or a client; nothing here does it by itself.
     pub fn acknowledge(
         &mut self,
-        _id: AlertId,
-        _actor: &str,
-        _at: Monotonic,
+        id: AlertId,
+        actor: &str,
+        at: Monotonic,
     ) -> Result<(), NotAcknowledged> {
-        Err(NotAcknowledged::NoSuchAlert)
+        self.alerts.acknowledge(id, actor, at)
     }
 
-    /// The alert transitions since the last call.
+    /// The alert transitions since the last call, in order.
     pub fn drain_alert_transitions(&mut self) -> Vec<Transition> {
-        Vec::new()
+        self.alerts.drain_transitions()
     }
 
     /// Where readers load snapshots.

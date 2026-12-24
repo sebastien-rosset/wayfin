@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use crate::store::{ChangeReason, Context, Key, Monotonic, SnapshotCell, SourceChanged, SourceId};
+use crate::targets::named;
 
 /// How many alerts there are at most.
 pub const MAX_ALERTS: usize = 256;
@@ -92,6 +93,9 @@ pub enum Condition {
     Unknown,
 }
 
+/// Values of the own vessel, each with the source that took over, if any.
+pub type Values = BTreeMap<Key, Option<SourceId>>;
+
 /// What a client needs to word an alert.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Details {
@@ -102,7 +106,7 @@ pub struct Details {
     /// The text that the sender sent.
     pub text: Option<String>,
     /// For a source caution: the values concerned, each with the source that took over, if any.
-    pub keys: BTreeMap<Key, Option<SourceId>>,
+    pub keys: Values,
 }
 
 /// Who acknowledged an alert, and when.
@@ -197,13 +201,29 @@ pub type AlertsCell = SnapshotCell<Vec<Alert>>;
 /// The alert manager.
 #[derive(Debug)]
 pub struct Alerts {
+    /// In the order they were raised.
+    list: Vec<Alert>,
+    last_id: u64,
+    sequence: u64,
+    transitions: VecDeque<Transition>,
+    refused: u64,
+    dropped_transitions: u64,
     cell: AlertsCell,
+    /// Whether the list changed since it was published.
+    dirty: bool,
 }
 
 impl Default for Alerts {
     fn default() -> Self {
         Self {
+            list: Vec::new(),
+            last_id: 0,
+            sequence: 0,
+            transitions: VecDeque::new(),
+            refused: 0,
+            dropped_transitions: 0,
             cell: SnapshotCell::new(Arc::new(Vec::new())),
+            dirty: false,
         }
     }
 }
@@ -214,44 +234,305 @@ impl Alerts {
         self.cell.clone()
     }
 
-    /// A producer says a condition is so. `None` when there is no room for a new alert.
-    pub fn raise(&mut self, _raise: Raise, _at: Monotonic) -> Option<AlertId> {
-        None
+    /// A producer says a condition is so: a new alert, or news of the live one with the same
+    /// identity. `None` when there is no room for a new alert.
+    pub fn raise(&mut self, raise: Raise, at: Monotonic) -> Option<AlertId> {
+        let id = self.put(raise, at);
+        self.publish();
+        id
     }
 
     /// A producer says a condition is over.
-    pub fn end(&mut self, _identity: &Identity, _at: Monotonic) {}
+    pub fn end(&mut self, identity: &Identity, at: Monotonic) {
+        if let Some(index) = self.find(identity) {
+            self.end_at(index, at);
+        }
+        self.publish();
+    }
 
-    /// A producer says it cannot tell.
-    pub fn unknown(&mut self, _identity: &Identity, _at: Monotonic) {}
+    /// A producer says it cannot tell. What has ended stays ended.
+    pub fn unknown(&mut self, identity: &Identity, at: Monotonic) {
+        if let Some(index) = self.find(identity)
+            && let Some(alert) = self.list.get_mut(index)
+            && alert.condition == Condition::Active
+        {
+            alert.condition = Condition::Unknown;
+            alert.changed = at;
+            self.record(Change::Unknown, index);
+        }
+        self.publish();
+    }
 
     /// Acknowledges an alert for a person or a client. Who may is not decided here (#317).
     pub fn acknowledge(
         &mut self,
-        _id: AlertId,
-        _actor: &str,
-        _at: Monotonic,
+        id: AlertId,
+        actor: &str,
+        at: Monotonic,
     ) -> Result<(), NotAcknowledged> {
-        Err(NotAcknowledged::NoSuchAlert)
+        let Some((index, alert)) = self.list.iter_mut().enumerate().find(|(_, a)| a.id == id)
+        else {
+            return Err(NotAcknowledged::NoSuchAlert);
+        };
+        if alert.acknowledged.is_some() {
+            return Err(NotAcknowledged::Already);
+        }
+        alert.acknowledged = Some(Acknowledgement {
+            actor: actor.to_owned(),
+            at,
+        });
+        alert.changed = at;
+        let ended = alert.condition == Condition::Ended;
+        self.record(Change::Acknowledged, index);
+        if ended {
+            self.remove(index);
+        }
+        self.publish();
+        Ok(())
     }
 
-    /// Takes what the store says changed in one tick. `withdrawn` names the sources, by the start of
-    /// their names, that a change of connections took away: that is no loss.
-    pub fn observe(&mut self, _events: &[SourceChanged], _withdrawn: &[String], _at: Monotonic) {}
+    /// Takes what the store says changed in one tick. `withdrawn` names, by the start of their
+    /// names, the sources that a change of connections took away: that is no loss.
+    ///
+    /// A source that the store moved away from because it had nothing to give gets one caution for
+    /// all its values of the tick. The values that only follow the position (`Followed`) raise
+    /// nothing, and are named in the caution of their source if the tick raises one.
+    pub fn observe(&mut self, events: &[SourceChanged], withdrawn: &[String], at: Monotonic) {
+        let own = || {
+            events
+                .iter()
+                .filter(|event| event.key.context == Context::SelfVessel)
+        };
+
+        // What came back, and what was taken away.
+        for event in own() {
+            if let Some(to) = &event.to {
+                self.end_where(at, |name, keys| {
+                    name == to.as_str() && keys.contains_key(&event.key)
+                });
+            }
+        }
+        if !withdrawn.is_empty() {
+            self.end_where(at, |name, _| named(&SourceId::new(name), withdrawn));
+        }
+
+        // What was lost, by kind and source, in the order of the events.
+        let mut losses: Vec<(Kind, &SourceId, Values)> = Vec::new();
+        for event in own() {
+            let Some(from) = &event.from else { continue };
+            let lost = matches!(
+                event.reason,
+                ChangeReason::Timeout | ChangeReason::NoValidData
+            );
+            if !lost || from.as_str().starts_with(DERIVED) || named(from, withdrawn) {
+                continue;
+            }
+            let kind = kind_of(event.to.as_ref());
+            let value = (event.key.clone(), event.to.clone());
+            match losses
+                .iter_mut()
+                .find(|(k, source, _)| *k == kind && *source == from)
+            {
+                Some((_, _, keys)) => keys.extend([value]),
+                None => losses.push((kind, from, BTreeMap::from([value]))),
+            }
+        }
+        for event in own().filter(|event| event.reason == ChangeReason::Followed) {
+            let Some(from) = &event.from else { continue };
+            // The caution of the same kind if there is one, else the other of the same source.
+            let kind = kind_of(event.to.as_ref());
+            let place = losses
+                .iter()
+                .position(|(k, source, _)| *k == kind && *source == from)
+                .or_else(|| losses.iter().position(|(_, source, _)| *source == from));
+            if let Some((_, _, keys)) = place.and_then(|place| losses.get_mut(place)) {
+                keys.insert(event.key.clone(), event.to.clone());
+            }
+        }
+
+        for (kind, source, mut keys) in losses {
+            let identity = Identity {
+                kind,
+                subject: Subject::Source(source.as_str().into()),
+                origin: STORE,
+            };
+            // A later loss adds to what is live. One that returns names only what is lost now.
+            let live = self
+                .find(&identity)
+                .and_then(|index| self.list.get(index))
+                .filter(|alert| alert.condition != Condition::Ended);
+            if let Some(alert) = live {
+                for (key, to) in &alert.details.keys {
+                    keys.entry(key.clone()).or_insert_with(|| to.clone());
+                }
+            }
+            self.put(
+                Raise {
+                    identity,
+                    priority: Priority::Caution,
+                    details: Details {
+                        keys,
+                        ..Details::default()
+                    },
+                },
+                at,
+            );
+        }
+        self.publish();
+    }
 
     /// The transitions since the last call, in order.
     pub fn drain_transitions(&mut self) -> Vec<Transition> {
-        Vec::new()
+        std::mem::take(&mut self.transitions).into()
     }
 
     /// Alerts that there was no room for.
     pub fn refused(&self) -> u64 {
-        0
+        self.refused
     }
 
     /// Transitions dropped because nobody took them.
     pub fn dropped_transitions(&self) -> u64 {
-        0
+        self.dropped_transitions
+    }
+
+    fn find(&self, identity: &Identity) -> Option<usize> {
+        self.list.iter().position(|a| a.identity == *identity)
+    }
+
+    /// [`Alerts::raise`], not yet published.
+    fn put(&mut self, raise: Raise, at: Monotonic) -> Option<AlertId> {
+        if let Some(index) = self.find(&raise.identity) {
+            let alert = self.list.get_mut(index)?;
+            let id = alert.id;
+            let same = alert.condition == Condition::Active
+                && alert.priority == raise.priority
+                && alert.details == raise.details;
+            if !same {
+                let change = if alert.condition == Condition::Ended {
+                    Change::Returned
+                } else {
+                    Change::Updated
+                };
+                alert.condition = Condition::Active;
+                alert.priority = raise.priority;
+                alert.details = raise.details;
+                alert.changed = at;
+                alert.ended = None;
+                self.record(change, index);
+            }
+            return Some(id);
+        }
+        if self.list.len() >= MAX_ALERTS && !self.make_room() {
+            self.refused = self.refused.saturating_add(1);
+            return None;
+        }
+        self.last_id = self.last_id.saturating_add(1);
+        let id = AlertId(self.last_id);
+        self.list.push(Alert {
+            id,
+            identity: raise.identity,
+            priority: raise.priority,
+            condition: Condition::Active,
+            details: raise.details,
+            raised: at,
+            changed: at,
+            ended: None,
+            acknowledged: None,
+        });
+        self.record(Change::Raised, self.list.len() - 1);
+        Some(id)
+    }
+
+    /// Removes the oldest ended alert, else the oldest acknowledged caution. Says whether it did.
+    fn make_room(&mut self) -> bool {
+        let goes = self
+            .list
+            .iter()
+            .position(|a| a.condition == Condition::Ended)
+            .or_else(|| {
+                self.list
+                    .iter()
+                    .position(|a| a.priority == Priority::Caution && a.acknowledged.is_some())
+            });
+        if let Some(index) = goes {
+            self.remove(index);
+        }
+        goes.is_some()
+    }
+
+    /// Ends the source cautions that `over` says are over.
+    fn end_where(&mut self, at: Monotonic, over: impl Fn(&str, &Values) -> bool) {
+        // From the last, so that a removal moves none that is still to be looked at.
+        for index in (0..self.list.len()).rev() {
+            let is_over = self.list.get(index).is_some_and(|alert| {
+                alert.identity.origin == STORE
+                    && matches!(&alert.identity.subject,
+                        Subject::Source(name) if over(name, &alert.details.keys))
+            });
+            if is_over {
+                self.end_at(index, at);
+            }
+        }
+    }
+
+    fn end_at(&mut self, index: usize, at: Monotonic) {
+        let Some(alert) = self.list.get_mut(index) else {
+            return;
+        };
+        if alert.condition == Condition::Ended {
+            return;
+        }
+        alert.condition = Condition::Ended;
+        alert.ended = Some(at);
+        alert.changed = at;
+        let acknowledged = alert.acknowledged.is_some();
+        self.record(Change::Ended, index);
+        if acknowledged {
+            self.remove(index);
+        }
+    }
+
+    fn remove(&mut self, index: usize) {
+        self.record(Change::Removed, index);
+        if index < self.list.len() {
+            self.list.remove(index);
+        }
+    }
+
+    /// Records what happened to the alert at `index`.
+    fn record(&mut self, change: Change, index: usize) {
+        let Some(alert) = self.list.get(index) else {
+            return;
+        };
+        self.sequence = self.sequence.saturating_add(1);
+        self.dirty = true;
+        if self.transitions.len() >= MAX_TRANSITIONS {
+            self.transitions.pop_front();
+            self.dropped_transitions = self.dropped_transitions.saturating_add(1);
+        }
+        self.transitions.push_back(Transition {
+            sequence: self.sequence,
+            change,
+            alert: alert.clone(),
+        });
+    }
+
+    fn publish(&mut self) {
+        if std::mem::take(&mut self.dirty) {
+            self.cell.store(Arc::new(self.list.clone()));
+        }
+    }
+}
+
+/// How the names of computed sources start: their inputs raise their own cautions.
+const DERIVED: &str = "derived:";
+
+fn kind_of(to: Option<&SourceId>) -> Kind {
+    if to.is_some() {
+        SOURCE_REPLACED
+    } else {
+        SOURCE_LOST
     }
 }
 

@@ -76,7 +76,7 @@ fn a_failover_of_the_position_raises_one_caution_that_is_acknowledged_once() {
     let mut store = Store::new(Config::new().with_path(key(POSITION), settings));
     let mut alerts = Alerts::default();
     let value = Report::good(Value::Number(1.0));
-    let mut tick = |store: &mut Store, alerts: &mut Alerts, at: u64| {
+    let tick = |store: &mut Store, alerts: &mut Alerts, at: u64| {
         store.tick(secs(at));
         alerts.observe(&store.drain_events(), &[], secs(at));
     };
@@ -246,6 +246,119 @@ fn a_connection_that_is_taken_away_is_no_loss_and_ends_its_alerts() {
         secs(2),
     );
     assert_eq!(only(&alerts).condition, Condition::Ended);
+}
+
+// Criterion 3 with a real store: speed and course follow the position (SPEC-0063).
+#[test]
+fn the_values_that_follow_the_position_are_named_in_its_caution() {
+    let settings = || PathConfig::new(Duration::from_secs(5)).expect("a timeout");
+    let mut config = Config::new();
+    for path in [POSITION, SPEED, COURSE] {
+        config = config.with_path(key(path), settings());
+    }
+    for path in [SPEED, COURSE] {
+        config = config
+            .with_following(key(path), key(POSITION))
+            .expect("follows");
+    }
+    let mut store = Store::new(config);
+    let mut alerts = Alerts::default();
+    for path in [POSITION, SPEED, COURSE] {
+        let value = Report::good(Value::Number(1.0));
+        store.apply(secs(1), &key(path), &SourceId::new("a"), value);
+    }
+    for at in [1, 7] {
+        store.tick(secs(at));
+        alerts.observe(&store.drain_events(), &[], secs(at));
+    }
+    let alert = only(&alerts);
+    assert_eq!(alert.identity.kind, SOURCE_LOST);
+    assert_eq!(alert.details.keys.len(), 3);
+}
+
+#[test]
+fn a_followed_value_is_named_in_the_caution_of_its_own_source_only() {
+    let mut alerts = Alerts::default();
+    let events = [
+        changed(POSITION, "a", Some("b"), ChangeReason::Timeout),
+        changed(SPEED, "a", None, ChangeReason::Followed),
+        changed(COURSE, "c", Some("b"), ChangeReason::Followed),
+    ];
+    alerts.observe(&events, &[], secs(1));
+    let alert = only(&alerts);
+    assert_eq!(alert.identity.kind, SOURCE_REPLACED);
+    assert_eq!(alert.details.keys.len(), 2);
+    assert_eq!(alert.details.keys.get(&key(SPEED)), Some(&None));
+}
+
+#[test]
+fn a_returned_alert_names_only_what_is_lost_now() {
+    let mut alerts = Alerts::default();
+    replaced(&mut alerts, 1);
+    returned(&mut alerts, 2);
+    let event = changed(SPEED, "a", Some("b"), ChangeReason::Timeout);
+    alerts.observe(&[event], &[], secs(3));
+    let keys = only(&alerts).details.keys;
+    assert_eq!(keys.keys().collect::<Vec<_>>(), [&key(SPEED)]);
+}
+
+#[test]
+fn another_value_of_the_source_does_not_end_the_caution() {
+    let mut alerts = Alerts::default();
+    replaced(&mut alerts, 1);
+    alerts.observe(&[back(SPEED, "a", ChangeReason::Selected)], &[], secs(2));
+    assert_eq!(only(&alerts).condition, Condition::Active);
+}
+
+#[test]
+fn an_unknown_that_ends_and_is_acknowledged_goes() {
+    let mut alerts = Alerts::default();
+    let identity = raise(1, Priority::Alarm).identity;
+    let id = alerts
+        .raise(raise(1, Priority::Alarm), secs(1))
+        .expect("room");
+    alerts
+        .acknowledge(id, "crew", secs(2))
+        .expect("acknowledged");
+    alerts.unknown(&identity, secs(3));
+    alerts.end(&identity, secs(4));
+    assert_eq!(list(&alerts), []);
+    // What has ended does not turn unknown.
+    alerts
+        .raise(raise(1, Priority::Alarm), secs(5))
+        .expect("room");
+    alerts.end(&identity, secs(6));
+    alerts.unknown(&identity, secs(7));
+    assert_eq!(only(&alerts).condition, Condition::Ended);
+}
+
+#[test]
+fn a_new_priority_is_an_update_that_keeps_the_acknowledgement() {
+    let mut alerts = Alerts::default();
+    let id = alerts
+        .raise(raise(1, Priority::Caution), secs(1))
+        .expect("room");
+    alerts
+        .acknowledge(id, "crew", secs(2))
+        .expect("acknowledged");
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Alarm), secs(3));
+    assert_eq!(changes(&mut alerts), [Change::Updated]);
+    assert!(only(&alerts).acknowledged.is_some());
+}
+
+#[test]
+fn an_acknowledged_alarm_makes_no_room() {
+    let mut alerts = Alerts::default();
+    for n in 0..u32::try_from(MAX_ALERTS).expect("small") {
+        let id = alerts
+            .raise(raise(n, Priority::Alarm), secs(1))
+            .expect("room");
+        alerts
+            .acknowledge(id, "crew", secs(1))
+            .expect("acknowledged");
+    }
+    assert_eq!(alerts.raise(raise(1000, Priority::Alarm), secs(2)), None);
 }
 
 fn raise(number: u32, priority: Priority) -> Raise {
