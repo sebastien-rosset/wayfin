@@ -781,7 +781,7 @@ fn marked(mut frame: Vec<u8>) -> Vec<u8> {
 }
 
 /// A `0x93` frame of no data at this many milliseconds.
-fn ngt(millis: u32) -> Vec<u8> {
+fn ngt_frame(millis: u32) -> Vec<u8> {
     let mut frame = vec![0x93, 11, 2, 1, 0xF8, 1, 255, 5];
     frame.extend(millis.to_le_bytes());
     frame.push(0);
@@ -789,7 +789,7 @@ fn ngt(millis: u32) -> Vec<u8> {
 }
 
 /// A `0x95` frame at this 16 bit time.
-fn raw(millis: u16) -> Vec<u8> {
+fn raw_frame(millis: u16) -> Vec<u8> {
     let mut frame = vec![0x95, 6];
     frame.extend(millis.to_le_bytes());
     frame.extend(0x09F8_0100u32.to_le_bytes());
@@ -797,7 +797,7 @@ fn raw(millis: u16) -> Vec<u8> {
 }
 
 /// The pieces of a log and the milliseconds they are due.
-fn placed(bytes: &[u8]) -> Vec<(Vec<u8>, u128)> {
+fn cut_and_placed(bytes: &[u8]) -> Vec<(Vec<u8>, u128)> {
     let mut log = BinaryLog::new();
     let mut timeline = Timeline::new(DEFAULT_GAP);
     let mut pieces = Vec::new();
@@ -818,8 +818,15 @@ fn placed(bytes: &[u8]) -> Vec<(Vec<u8>, u128)> {
 #[test]
 fn a_binary_log_is_cut_after_each_frame_and_placed_by_its_time() {
     let status = marked(vec![0xA0, 0]);
-    let log = [ngt(5_000), status, ngt(5_250), ngt(6_000), vec![1, 2, 3]].concat();
-    let pieces = placed(&log);
+    let log = [
+        ngt_frame(5_000),
+        status,
+        ngt_frame(5_250),
+        ngt_frame(6_000),
+        vec![1, 2, 3],
+    ]
+    .concat();
+    let pieces = cut_and_placed(&log);
     let bytes: Vec<u8> = pieces.iter().flat_map(|(bytes, _)| bytes.clone()).collect();
     assert_eq!(bytes, log, "nothing is changed or lost");
     let at: Vec<u128> = pieces.iter().map(|(_, at)| *at).collect();
@@ -829,8 +836,15 @@ fn a_binary_log_is_cut_after_each_frame_and_placed_by_its_time() {
 // Criterion 5.
 #[test]
 fn a_16_bit_time_that_wraps_goes_on() {
-    let log = [raw(65_000), raw(65_500), raw(400), raw(300), raw(900)].concat();
-    let at: Vec<u128> = placed(&log).iter().map(|(_, at)| *at).collect();
+    let log = [
+        raw_frame(65_000),
+        raw_frame(65_500),
+        raw_frame(400),
+        raw_frame(300),
+        raw_frame(900),
+    ]
+    .concat();
+    let at: Vec<u128> = cut_and_placed(&log).iter().map(|(_, at)| *at).collect();
     assert_eq!(at, [0, 500, 936, 936, 1_436]);
 }
 
@@ -844,7 +858,7 @@ fn ebl_records_are_placed_by_their_frames() {
         out.extend([0x1B, 0x0A]);
         out
     };
-    let pieces = placed(&[record(10), record(40)].concat());
+    let pieces = cut_and_placed(&[record(10), record(40)].concat());
     assert_eq!(pieces, [(record(10), 0), (record(40), 30)]);
 }
 
@@ -852,7 +866,7 @@ fn ebl_records_are_placed_by_their_frames() {
 #[test]
 fn bytes_without_a_frame_are_passed_on_in_bounded_pieces() {
     let noise = vec![0x55; 5_000];
-    let pieces = placed(&noise);
+    let pieces = cut_and_placed(&noise);
     assert!(pieces.iter().all(|(bytes, _)| bytes.len() <= 1_024));
     assert_eq!(pieces.iter().map(|(b, _)| b.len()).sum::<usize>(), 5_000);
 }

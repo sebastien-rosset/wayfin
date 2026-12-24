@@ -70,7 +70,7 @@ None of `goals/budgets.toml` applies.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 | `engine::inputs::documents::tests` | table |
+| 1 | `engine::inputs::documents::tests`, `crates/cli/tests/binary.rs` | table, integration |
 | 2, 3 | `ingest::stream::frame::tests` | unit |
 | 4, 5, 6 | `ingest::stream::replay::tests`, `transport::file::tests` | unit, integration |
 | 7 | `crates/ingest/fuzz` | fuzz |

@@ -42,6 +42,9 @@ pub enum Framing {
     /// The binary frames of an Actisense gateway: what lies between `DLE STX` and `DLE ETX`, with a
     /// doubled `DLE` undone (SPEC-0096).
     ActisenseBinary,
+    /// A file of an Actisense gateway: the binary frames, and the `.ebl` records between `ESC SOH`
+    /// and `ESC LF`, of which those holding a frame are handed over as that frame (SPEC-0108).
+    ActisenseLog,
 }
 
 /// Turns the bytes of a stream into lines, whatever the chunks and whatever noise lies between.
@@ -62,6 +65,10 @@ pub struct LineFramer {
     escaped: bool,
     /// A binary frame has started and not ended.
     in_frame: bool,
+    /// An `.ebl` record has started and not ended.
+    in_record: bool,
+    /// An `ESC` waits for the byte that says what it means.
+    record_mark: bool,
     /// Where in the buffer that `$` or `!` is (SPEC-0029).
     sentence_start: usize,
     stats: FramerStats,
@@ -92,7 +99,10 @@ impl LineFramer {
     /// binary frame is kept, as it may go on (SPEC-0096).
     pub fn finish(&mut self, mut line: impl FnMut(&[u8])) {
         // A binary frame ends at its end mark, not where a datagram does: what has come stays.
-        if self.framing == Framing::ActisenseBinary {
+        if matches!(
+            self.framing,
+            Framing::ActisenseBinary | Framing::ActisenseLog
+        ) {
             return;
         }
         if self.mode == Mode::Collecting {
@@ -118,6 +128,8 @@ impl LineFramer {
         self.sentence = false;
         self.in_frame = false;
         self.escaped = false;
+        self.in_record = false;
+        self.record_mark = false;
     }
 
     /// Hands over the collected line, if there is one, and empties the buffer.
@@ -147,6 +159,10 @@ impl LineFramer {
         }
         if self.framing == Framing::ActisenseBinary {
             self.binary_byte(byte, line);
+            return;
+        }
+        if self.framing == Framing::ActisenseLog {
+            self.log_byte(byte, line);
             return;
         }
         let end = matches!(byte, b'\r' | b'\n');
@@ -265,6 +281,59 @@ impl LineFramer {
                 self.reset();
             }
         }
+    }
+
+    /// One byte of an Actisense file: `.ebl` records around binary frames (SPEC-0108,
+    /// criterion 2). Inside a frame the record marks are data, and inside a record the frame's.
+    fn log_byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
+        const SOH: u8 = 0x01;
+        const LF: u8 = 0x0A;
+        const ESC: u8 = 0x1B;
+        if std::mem::take(&mut self.record_mark) {
+            match byte {
+                SOH => {
+                    if self.in_record {
+                        self.stats.cut += 1;
+                    }
+                    self.reset();
+                    self.in_record = true;
+                }
+                LF if self.in_record => self.record_end(line),
+                ESC if self.in_record => self.record_data(ESC),
+                _ if self.in_record => self.reset(),
+                // Not a mark: the `ESC` was noise and the byte is read by itself.
+                _ => {
+                    self.stats.garbage_bytes += 1;
+                    self.log_byte(byte, line);
+                }
+            }
+        } else if byte == ESC && !self.in_frame && !self.escaped {
+            self.record_mark = true;
+        } else if self.in_record {
+            self.record_data(byte);
+        } else {
+            self.binary_byte(byte, line);
+        }
+    }
+
+    fn record_data(&mut self, byte: u8) {
+        self.buf.push(byte);
+        if self.buf.len() >= MAX_LINE_LEN {
+            self.stats.overflowed += 1;
+            self.reset();
+        }
+    }
+
+    /// A record of type `0x07` is a frame without its checksum, which is added; others are dropped.
+    fn record_end(&mut self, line: &mut impl FnMut(&[u8])) {
+        const FRAME: u8 = 0x07;
+        if self.buf.len() > 1 && self.buf[0] == FRAME {
+            self.buf.remove(0);
+            let sum = self.buf.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+            self.buf.push(sum.wrapping_neg());
+            self.emit(line);
+        }
+        self.reset();
     }
 
     /// Starts a line with `byte`, which is a start character or a backslash.

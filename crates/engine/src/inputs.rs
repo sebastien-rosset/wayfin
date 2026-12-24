@@ -714,11 +714,15 @@ impl Inputs {
                 };
                 self.thread(id, Serial::new(path.as_str()), framed(Config::serial(mode)))
             }
-            Kind::Log(path) => self.thread(
-                id,
-                LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
-                framed(Config::log()),
-            ),
+            Kind::Log(path) => {
+                let replay = LogFile::new(path, Speed::Ratio(1.0), LOG_GAP);
+                if connection.format == Some(GatewayFormat::ActisenseBinary) {
+                    let framing = Config::log().with_framing(Framing::ActisenseLog);
+                    self.thread(id, replay.binary(), framing)
+                } else {
+                    self.thread(id, replay, framed(Config::log()))
+                }
+            }
             Kind::Listen(..) => {
                 let place = place.ok_or("the server has no place left")?;
                 self.thread(id, place, framed(Config::tcp()))

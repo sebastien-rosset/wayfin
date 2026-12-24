@@ -27,7 +27,7 @@ itself and gives nothing.
 Bytes outside a frame are skipped, so reading may start anywhere in a stream. A frame cut by the start of
 another is dropped, and so is one longer than the framer's limit.
 
-The kind `log` does not take this format: a recorded file is replayed line by line. The connection is only
+The kind `log` takes this format too, for a file of these frames (SPEC-0108). The connection is only
 read: the gateway is not told to pass every message, so it passes those of its own list.
 
 ## Acceptance criteria
@@ -38,8 +38,7 @@ read: the gateway is not told to pass every message, so it passes those of its o
    transmitted for `0x94`.
 3. A wrong checksum, length or field is invalid, and nothing panics (fuzz target `n2k_stream`).
 4. A recording of a real NGT-1's serial output gives positions.
-5. `format = "actisense-binary"` parses for `tcp`, `udp`, `serial` and `listen`, and is refused for `log` with a
-   message that names the field. The engine reads a connection of this format.
+5. `format = "actisense-binary"` parses for `tcp`, `udp`, `serial`, `listen` and, since SPEC-0108, `log`. The engine reads a connection of this format.
 
 ## Sources
 

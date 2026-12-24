@@ -271,10 +271,6 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     };
     let kind = kind(&document, format.is_some(), &mut problems);
     // A recorded file is replayed line by line (SPEC-0096).
-    if format == Some(GatewayFormat::ActisenseBinary) && matches!(kind, Some(Kind::Log(_))) {
-        problems
-            .push("format: a log is read as lines, and actisense-binary is not text".to_owned());
-    }
     let interface = fields.text("interface");
     if interface.is_some() && format != Some(GatewayFormat::Candump) {
         problems.push("interface: only for the candump format".to_owned());

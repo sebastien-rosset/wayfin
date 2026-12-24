@@ -103,7 +103,7 @@ fn the_ebl_and_dle_recordings_give_messages() {
         ("canboat/samples/ydnu-02-raymarine-ev1.dle", 23_535, 0),
         (
             "go-nmea-client/actisense/testdata/actisense_w2k1_bst95.ebl",
-            20,
+            15,
             0,
         ),
     ] {

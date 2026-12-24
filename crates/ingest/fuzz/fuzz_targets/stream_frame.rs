@@ -13,7 +13,7 @@ use std::time::Duration;
 use ingest::nmea0183::parse::parse;
 use ingest::nmea0183::validate;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
-use ingest::stream::frame::{LineFramer, MAX_LINE_LEN};
+use ingest::stream::frame::{Framing, LineFramer, MAX_LINE_LEN};
 use ingest::stream::link::{Action, Link, LinkPolicy};
 use libfuzzer_sys::fuzz_target;
 
@@ -22,6 +22,13 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let size = usize::from(size % 64) + 1;
+
+    // SPEC-0108 criterion 7: the framing of a binary log keeps the same bound.
+    let mut records = LineFramer::with_framing(Framing::ActisenseLog);
+    for chunk in stream.chunks(size) {
+        records.push(chunk, |frame| assert!(frame.len() <= MAX_LINE_LEN));
+        assert!(records.buffered() <= MAX_LINE_LEN);
+    }
 
     let mut framer = LineFramer::new();
     let mut detector = BaudDetector::new(BaudConfig::default(), None);
