@@ -1033,6 +1033,8 @@ fn a_replayed_notification_and_the_button_raise_emergencies() {
     line(&mut p, 0, 100, notification(2));
     p.tick(ms(100));
     assert_eq!(beacons(&p), [], "a test");
+    line(&mut p, 0, 150, ais_position(970_000_002, 15));
+    p.tick(ms(150));
     line(&mut p, 0, 200, notification(1));
     p.tick(ms(200));
     assert_eq!(beacons(&p), [("mob".to_owned(), Active)]);
@@ -1041,10 +1043,10 @@ fn a_replayed_notification_and_the_button_raise_emergencies() {
     assert_eq!(beacons(&p), [("mob".to_owned(), Ended)]);
     assert_eq!(p.statuses()[0].used, 3, "{:?}", p.statuses());
 
-    assert_eq!(p.raise_mob(ms(400)), Ok(()));
+    assert_eq!(p.raise_mob("deck", ms(400)), Ok(()));
     assert_eq!(beacons(&p)[1], ("mob".to_owned(), Active));
     let id = p.alerts().load()[1].id;
-    assert_eq!(p.end_alert(id, ms(500)), Ok(()));
+    assert_eq!(p.end_alert(id, "deck", ms(500)), Ok(()));
     assert_eq!(beacons(&p)[1], ("mob".to_owned(), Ended));
 }
 
@@ -1099,4 +1101,24 @@ fn a_heard_beacon_raises_and_is_unknown_after_ten_silent_minutes() {
     assert_eq!(beacons(&p), [("ais.sart".to_owned(), Active)]);
     p.tick(ms(601_000));
     assert_eq!(beacons(&p), [("ais.sart".to_owned(), Unknown)]);
+}
+
+// Criterion 6: the button takes the position that can be relied on, and no other.
+#[test]
+fn the_button_takes_a_fresh_position_and_no_stale_one() {
+    for (at, fixed) in [(1500, true), (60_000, false)] {
+        let mut p = pipeline(&["gps"]);
+        line(&mut p, 0, 1000, gll());
+        p.tick(ms(1000));
+        p.tick(ms(at));
+        p.raise_mob("deck", ms(at)).expect("raised");
+        let alert = p
+            .alerts()
+            .load()
+            .iter()
+            .find(|a| a.identity.kind == "mob")
+            .cloned();
+        let position = alert.expect("the alarm").details.position;
+        assert_eq!(position.is_some(), fixed, "at {at}");
+    }
 }

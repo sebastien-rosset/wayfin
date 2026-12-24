@@ -87,6 +87,8 @@ pub type Values = BTreeMap<Key, Option<SourceId>>;
 pub struct Details {
     /// Named values in SI units.
     pub values: Vec<(Cow<'static, str>, f64)>,
+    /// The client that raised or ended it by hand (SPEC-0114).
+    pub by: Option<String>,
     /// Where it is.
     pub position: Option<geodesy::Position>,
     /// The text that the sender sent.

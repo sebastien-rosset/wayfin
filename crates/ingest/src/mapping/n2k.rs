@@ -166,6 +166,9 @@ pub(crate) fn fills_paths(pgn: u32) -> bool {
 /// How long a GNSS device's "not live" method voids its other position messages.
 const NOT_LIVE_FOR: Duration = Duration::from_secs(10);
 
+/// The bytes of PGN 127233 up to the end of its status.
+const MOB_STATUS_END: usize = 6;
+
 /// ISO address claim, which says which device is at an address.
 pub const ADDRESS_CLAIM: u32 = 60_928;
 
@@ -224,6 +227,10 @@ impl Mapper {
 
     /// What a man overboard notification says (SPEC-0114); `None` for any other message.
     pub fn man_overboard(message: &Message) -> Option<MobReport> {
+        // A message too short to reach its status says nothing, and is no emergency.
+        if message.data.len() < MOB_STATUS_END {
+            return None;
+        }
         let Typed::ManOverboard(v) = typed(message.pgn, &message.data)? else {
             return None;
         };

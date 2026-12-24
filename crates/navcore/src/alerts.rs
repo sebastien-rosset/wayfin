@@ -122,6 +122,16 @@ impl Alerts {
         self.publish();
     }
 
+    /// A client says a condition is over, where only a person knows: the alert keeps who did.
+    pub fn end_by(&mut self, identity: &Identity, actor: &str, at: Monotonic) {
+        if let Some(index) = self.find(identity)
+            && let Some(alert) = self.list.get_mut(index)
+        {
+            alert.details.by = Some(actor.to_owned());
+        }
+        self.end(identity, at);
+    }
+
     /// A producer says it cannot tell. What has ended stays ended.
     pub fn unknown(&mut self, identity: &Identity, at: Monotonic) {
         if let Some(index) = self.find(identity)

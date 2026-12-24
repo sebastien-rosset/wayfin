@@ -19,7 +19,7 @@ use crate::alerts::{Alerts, Raise};
 pub const SILENT_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// Most beacons and emitters followed at once; the one heard longest ago makes room.
-pub const MAX_FOLLOWED: usize = 512;
+pub const MAX_FOLLOWED: usize = crate::targets::MAX_TARGETS + 64;
 
 /// What an emitter on the bus says (PGN 127233).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,8 +104,18 @@ fn raise(
     alerts: &mut Alerts,
     at: Monotonic,
 ) -> Option<AlertId> {
-    // A hearing with no place keeps the last one known.
-    let position = position.or_else(|| find(alerts, &identity).and_then(|a| a.details.position));
+    let before = find(alerts, &identity);
+    // Within one incident a hearing with no place keeps the last one; another one's is not this place.
+    let position = position.or_else(|| {
+        before
+            .as_ref()
+            .filter(|a| a.condition == Condition::Active)
+            .and_then(|a| a.details.position)
+    });
+    // Heard again after it was silent is a new alarm, to be taken anew.
+    if before.is_some_and(|a| a.condition == Condition::Unknown) {
+        alerts.end(&identity, at);
+    }
     let details = Details {
         values: value
             .into_iter()
@@ -222,6 +232,7 @@ impl Beacons {
     pub fn press(
         &mut self,
         position: Option<Position>,
+        actor: &str,
         alerts: &mut Alerts,
         at: Monotonic,
     ) -> Result<(), NotRaised> {
@@ -232,6 +243,7 @@ impl Beacons {
         }
         // A new press is a new place: that of an earlier one is not kept.
         let details = Details {
+            by: Some(actor.to_owned()),
             position,
             ..Details::default()
         };
@@ -248,7 +260,13 @@ impl Beacons {
     /// # Errors
     ///
     /// Why nothing was ended.
-    pub fn end(&mut self, id: AlertId, alerts: &mut Alerts, at: Monotonic) -> Result<(), NotEnded> {
+    pub fn end(
+        &mut self,
+        id: AlertId,
+        actor: &str,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) -> Result<(), NotEnded> {
         let alert = alerts
             .cell()
             .load()
@@ -262,7 +280,7 @@ impl Beacons {
         if alert.condition == Condition::Ended {
             return Err(NotEnded::Already);
         }
-        alerts.end(&alert.identity, at);
+        alerts.end_by(&alert.identity, actor, at);
         if let Some(followed) = self.followed.get_mut(&alert.identity) {
             followed.ended_by_hand = true;
         }

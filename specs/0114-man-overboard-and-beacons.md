@@ -33,11 +33,14 @@ the button, it has the fresh own position at the press and is never updated; wit
 alert is raised all the same, without one. The values are the MMSI or emitter number, where there is one.
 
 **Ending.** Losing the signal does not end it: after 10 minutes without one the condition is *unknown*.
+Heard again after that, it is a new alarm to be acknowledged, and the place of the earlier one is not
+shown for it.
 A person ends it with `end_alert`. Heard again, an ended alert returns, except after a person ended it:
 then the same beacon raises nothing until it has been silent for 10 minutes or has said *off* or
 *cancelled*.
 
-**Operations in `engine-api`.** `Safety` gains `raise_mob()` and `end_alert(id)`. `end_alert` is allowed
+**Operations in `engine-api`.** `Safety`, the safety group of ADR-0003, gains `raise_mob()` and
+`end_alert(id)`. The alert keeps which client pressed or ended. `end_alert` is allowed
 for the kinds of this table and is refused for others: an alert whose producer knows when it is over is not
 ended by hand. A second press while a button alert is live changes nothing and says so.
 
@@ -51,9 +54,9 @@ ended by hand. A second press while a button alert is live changes nothing and s
 3. **Given** a beacon alert, **when** it says off or cancelled, **then** the condition ends and it stays until
    acknowledged.
 4. **Given** a beacon alert, **when** nothing is heard for 10 minutes, **then** the condition is unknown, also
-   if acknowledged, and it is not removed.
+   if acknowledged, and it is not removed. Heard again, it is unacknowledged.
 5. **Given** PGN 127233 with each status, **then** it raises, ignores (test) or ends as above; a message
-   with no status raises.
+   with no status raises; one too short to hold a status does not.
 6. **Given** `raise_mob`, **then** an emergency with the fresh own position, or without one; a second press
    changes nothing.
 7. **Given** `end_alert` on one of these, **then** its condition ends; on another kind it is refused.
@@ -83,7 +86,8 @@ The decoders that feed this have their fuzz targets (SPEC-0049, SPEC-0066).
 - DSC distress calls: #287 (SPEC-0109).
 - Guiding the boat back to the place (a route or bearing to it), and screens: #418.
 - Sending the alarm to other devices: #368. Keeping it over a restart: #403.
-- A man overboard raised by a wearable that is not on AIS or NMEA 2000.
+- A man overboard raised by a wearable that is not on AIS or NMEA 2000: #443.
+- A full alert list refusing an emergency: #442.
 
 ## Decisions
 
