@@ -142,7 +142,7 @@ The names are the plan.
 - The native full recording with connection events, clock anchor and user inputs: #122.
 - Replay controls: #123.
 - Compression: #343.
-- GPX tracks of a summary: SPEC-0103 (#344).
+- GPX tracks of a summary: #344.
 - Signal K input and formats: #345.
 - AIS targets and alarms in a summary: #346.
 - Changing recordings through `engine-api`: #275.
