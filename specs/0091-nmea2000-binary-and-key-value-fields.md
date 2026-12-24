@@ -76,6 +76,6 @@ The tests of SPEC-0027 and SPEC-0042 that say which definitions are left out cha
 
 ## Out of scope
 
-- PGN 126208, group functions, with its field numbers, variable values and conditions: #329.
+- PGN 126208, group functions: read by SPEC-0093.
 - PGN 130820, SiriusXM presets: what its count counts: #332.
 - Turning any of these values into navigation data, and writing them.
