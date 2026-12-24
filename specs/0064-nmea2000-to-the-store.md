@@ -48,8 +48,9 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 | 128267 | depth | `environment.depth.belowTransducer` | 5 s | 1 |
 | 130306 | angle, apparent | `environment.wind.angleApparent` | 2 s | 1 |
 | 130306 | speed, apparent | `environment.wind.speedApparent` | 2 s | 1 |
-| 130306 | angle, true (water) | `environment.wind.angleTrueWater` | 2 s | 1 |
-| 130306 | speed, true | `environment.wind.speedTrue` | 2 s | 1 |
+| 130306 | angle, true (water or boat referenced) | `environment.wind.angleTrueWater` | 2 s | 1 |
+| 130306 | speed, true (water or boat referenced) | `environment.wind.speedTrue` | 2 s | 1 |
+| 130306 | speed, ground referenced (true or magnetic north) | `environment.wind.speedOverGround` | 2 s | 1 |
 | 130306 | direction, true north | `environment.wind.directionTrue` | 2 s | 1 |
 | 130306 | direction, magnetic north | `environment.wind.directionMagnetic` | 2 s | 1 |
 | 130316 | temperature, source sea | `environment.water.temperature` | 60 s | 1 |
@@ -73,8 +74,6 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 | 128267 | positive offset | `environment.depth.surfaceToTransducer` | 5 s | 1 |
 | 128267 | negative offset, without its sign | `environment.depth.transducerToKeel` | 5 s | 1 |
 | 128259 | speed over ground | `navigation.speedOverGround` | 5 s | 2 |
-| 130306 | angle, true (boat referenced) | `environment.wind.angleTrueGround` | 2 s | 1 |
-| 130306 | speed, true (boat referenced) | `environment.wind.speedOverGround` | 2 s | 1 |
 
 ### Rules
 
@@ -89,8 +88,11 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 - 127245 fills the rudder angle for rudder instance 0 only.
 - The offset of 128267 is treated as that of a DPT (SPEC-0068): zero or none gives only the depth below the
   transducer; an offset without a depth still gives its own row; a depth below the keel may be negative.
-- "True (boat referenced)" wind is read as wind relative to the ground, with its angle from the bow, since
-  "True (water referenced)" is a separate code. It never shares a path with wind over the water.
+- "True (boat referenced)" wind is wind over the water, with its angle from the bow, and wind referenced
+  to true or magnetic north is wind over the ground. This is what Signal K's `n2k-signalk` (4.7.0,
+  `pgns/130306.js`) does; canboat gives only the names. It maps nothing for "True (water referenced)",
+  which is read as its name says, and no speed for magnetic north, whose speed is a ground speed like
+  that of true north. Wind over the ground never shares a path with wind over the water.
 - Time is the receive time. Source ids follow SPEC-0006's priority patterns, so a connection name that
   starts another one is not mistaken for it.
 
