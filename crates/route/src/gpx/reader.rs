@@ -81,6 +81,23 @@ fn position(latitude: Option<&str>, longitude: Option<&str>) -> Option<Position>
         .flatten()
 }
 
+/// The settings of a leg from the attributes of its element, unless one of them cannot be read.
+fn settings(method: Option<&str>, radius: Option<&str>, limit: Option<&str>) -> Option<Leg> {
+    let metres = |text: Option<&str>| match text {
+        Some(text) => text.parse::<f64>().ok().map(Some),
+        None => Some(None),
+    };
+    Some(Leg {
+        method: match method {
+            None | Some("rhumb") => LegMethod::Rhumb,
+            Some("great-circle") => LegMethod::GreatCircle,
+            Some(_) => return None,
+        },
+        arrival_radius: metres(radius)?,
+        cross_track_limit: metres(limit)?,
+    })
+}
+
 /// The values of the named attributes; an error for a malformed or repeated one.
 fn attributes<const N: usize>(
     start: &BytesStart<'_>,
@@ -178,15 +195,10 @@ impl Walk {
             (Some(Tag::Extensions), "id") if own && !self.in_point() => Tag::OwnId,
             (Some(Tag::Extensions), "waypoint") if own && self.in_point() => Tag::OwnWaypoint,
             (Some(Tag::Extensions), "leg") if own && self.in_point() => {
-                let metres = |text: Option<String>| text.and_then(|t| t.parse::<f64>().ok());
-                self.point.leg = Leg {
-                    method: match method.as_deref() {
-                        Some("great-circle") => LegMethod::GreatCircle,
-                        _ => LegMethod::Rhumb,
-                    },
-                    arrival_radius: metres(radius),
-                    cross_track_limit: metres(limit),
-                };
+                match settings(method.as_deref(), radius.as_deref(), limit.as_deref()) {
+                    Some(leg) => self.point.leg = leg,
+                    None => self.broken = Some("a leg setting cannot be read"),
+                }
                 Tag::Other
             }
             (Some(Tag::Gpx | Tag::Wpt | Tag::Rte | Tag::Rtept | Tag::Extensions), _) => {

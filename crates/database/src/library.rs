@@ -1,6 +1,6 @@
 //! The route and waypoint library, `library.db` (SPEC-0103).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -144,7 +144,7 @@ impl From<Unusable> for Error {
     fn from(unusable: Unusable) -> Self {
         match unusable {
             Unusable::Unreadable(why) => Self::Unreadable(why),
-            Unusable::Failed(why) => Self::Failed(why),
+            Unusable::Busy(why) | Unusable::Failed(why) => Self::Failed(why),
         }
     }
 }
@@ -387,7 +387,7 @@ fn import_waypoints(
     for item in items {
         // With an id of its own that no saved one has, a waypoint is itself, whatever it looks like.
         let same = match &item.id {
-            Some(key) if !by_id.contains_key(key) => None,
+            Some(key) if !by_id.contains_key(key) && !taken(change, key)? => None,
             Some(key) if by_id.get(key) == Some(&item.data) => Some(key.clone()),
             _ => by_fields.get(&fields(&item.data)).cloned(),
         };
@@ -415,9 +415,14 @@ fn import_routes(
     waypoints: &HashMap<Id, Id>,
     report: &mut Report,
 ) -> Result<(), Error> {
-    let mut saved = Vec::new();
+    // By id, and by all that they hold written out, which is exact.
+    let mut by_id = HashMap::new();
+    let mut by_fields = HashSet::new();
     for key in route_ids(change)? {
-        saved.extend(find_route(change, &key)?);
+        if let Some(saved) = find_route(change, &key)? {
+            by_fields.insert(format!("{:?}", saved.data));
+            by_id.insert(saved.id, saved.data);
+        }
     }
     for item in items {
         let mut data = item.data.clone();
@@ -429,27 +434,21 @@ fn import_routes(
                 };
             }
         }
-        let same_id = item
-            .id
-            .as_ref()
-            .and_then(|key| saved.iter().find(|r| &r.id == key));
-        let same = match (&item.id, same_id) {
-            (Some(_), None) => None,
-            (_, Some(found)) if found.data == data => Some(found),
-            _ => saved.iter().find(|r| r.data == data),
+        // With an id of its own that nothing saved has, a route is itself, whatever it looks like.
+        let same = match &item.id {
+            Some(key) if !by_id.contains_key(key) && !taken(change, key)? => false,
+            Some(key) if by_id.get(key) == Some(&data) => true,
+            _ => by_fields.contains(&format!("{data:?}")),
         };
-        if same.is_some() {
+        if same {
             report.present += 1;
             continue;
         }
         let key = id_for(change, item.id.as_ref(), &data.name, report)?;
         insert_route(change, &key, &data)?;
         report.routes += 1;
-        saved.push(Saved {
-            id: key,
-            revision: 1,
-            data,
-        });
+        by_fields.insert(format!("{data:?}"));
+        by_id.insert(key, data);
     }
     Ok(())
 }
@@ -695,7 +694,12 @@ impl Library {
                 routes.push(find_route(&read, key)?.ok_or_else(|| Error::NotFound(key.clone()))?);
             }
         }
-        Ok(gpx::write(
+        // Whatever is exported can be imported again.
+        let points = waypoints.len() + routes.iter().map(|r| r.data.points.len()).sum::<usize>();
+        if points > gpx::MAX_FILE_POINTS {
+            return Err(Error::TooLarge);
+        }
+        let text = gpx::write(
             &waypoints
                 .into_iter()
                 .map(|w| Item {
@@ -710,7 +714,10 @@ impl Library {
                     data: r.data,
                 })
                 .collect::<Vec<_>>(),
-        ))
+        );
+        (text.len() <= gpx::MAX_BYTES)
+            .then_some(text)
+            .ok_or(Error::TooLarge)
     }
 
     /// Replaces the copy with the library as it is, if it changed since the last one.
