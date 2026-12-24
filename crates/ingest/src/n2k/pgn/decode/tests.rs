@@ -571,7 +571,7 @@ fn units_convert_to_si() {
 fn si_units_map_to_themselves() {
     for unit in [
         "m", "s", "rad", "rad/s", "V", "A", "K", "Pa", "m/s", "W", "Hz", "T", "dB", "VA", "VAR",
-        "Cos Phi", "ppm", "ppt", "m/m", "s/s", "sqrt(m)", "d",
+        "Cos Phi", "ppm", "ppt", "m/m", "s/s", "sqrt(m)", "d", "m/s2",
     ] {
         assert_eq!(to_si(unit), Some((1.0, unit)), "{unit}");
     }

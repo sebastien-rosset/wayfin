@@ -1,4 +1,4 @@
-//! Typed values of leeway, heave, set and drift, and the vessel speed components (SPEC-0048).
+//! Typed values of leeway, heave, set and drift, the vessel speed components and acceleration (SPEC-0048).
 //!
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Nothing here is a command: these are values read from the bus.
@@ -86,6 +86,31 @@ pub struct VesselSpeedComponents {
     pub stern_water: Option<f64>,
     /// Speed of the stern over the ground.
     pub stern_ground: Option<f64>,
+}
+
+/// PGN 128001: the vessel's acceleration in three axes, m/s², signed as sent.
+///
+/// The unit and the scale rest on one public library that names no source (SPEC-0048 Decision 4). The signs,
+/// and whether the vertical axis includes gravity, are not interpreted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Acceleration {
+    /// The sequence id, as sent.
+    pub sid: Option<u8>,
+    /// Along the vessel.
+    pub longitudinal: Option<f64>,
+    /// Across the vessel.
+    pub transverse: Option<f64>,
+    /// Up and down.
+    pub vertical: Option<f64>,
+}
+
+pub(super) fn acceleration(d: &Decoded<'_>) -> Acceleration {
+    Acceleration {
+        sid: byte(d, "sid"),
+        longitudinal: number(d, "longitudinalAcceleration"),
+        transverse: number(d, "transverseAcceleration"),
+        vertical: number(d, "verticalAcceleration"),
+    }
 }
 
 pub(super) fn leeway(d: &Decoded<'_>) -> Leeway {
