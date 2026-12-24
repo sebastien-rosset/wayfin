@@ -21,8 +21,8 @@ a few hundred sentences a second (4800 baud is 7 sentences a second, 38400 about
 
 1. **The `serialport` crate** (MPL-2.0, from the same project family as this one's licence, so no
    licence question). One API for Linux, macOS and Windows: open, baud rate, timeouts, `Read` and
-   `Write`, a pseudo-terminal pair for tests. With `default-features = false` it needs no `libudev` (no
-   port enumeration; the user types a path). Its own code uses `unsafe`; ours does not.
+   `Write`, a pseudo-terminal pair for tests. With `default-features = false` it needs no `libudev` (port
+   paths only, without USB product names on Linux). Its own code uses `unsafe`; ours does not.
 2. **Our own `termios` code through `libc`.** No new crate beyond `libc`, but per-platform `unsafe`
    code (Linux, macOS, Windows each different), which `tools/unsafe-allowlist.txt` would have to allow,
    to save one dependency.
@@ -59,8 +59,8 @@ Options 1, 4 and 6.
 
 - `crates/transport` is new; the crate map in `CLAUDE.md` lists it. `engine` is the only crate that
   may depend on it (`tools/check-deps.py`).
-- Serial ports cannot be listed by the engine. A head that wants a list of ports offers the user the
-  platform's own (a later issue).
+- The engine lists serial ports by path (SPEC-0090): without `libudev`, `serialport` 4 still reads the system's
+  own list on Linux, macOS and Windows. Names of USB products on Linux would need `libudev`, which stays off.
 - Reads on a socket or a port that never time out would stop the thread from stopping; every endpoint
   sets its timeout and a test checks that `stop` returns within a second.
 - Android and iOS: `serialport` does not cover them (iOS has no serial port; Android USB serial goes
