@@ -957,6 +957,22 @@ fn a_silent_gps_raises_a_caution_and_a_removed_connection_does_not() {
     assert!(p.alerts().load().is_empty());
 }
 
+// SPEC-0100: the pipeline passes a silence on, and its ticks end it.
+#[test]
+fn a_silenced_caution_sounds_again_after_thirty_seconds() {
+    let mut p = pipeline(&["a", "b"]);
+    line(&mut p, 0, 1000, gll());
+    line(&mut p, 1, 1000, gll());
+    p.tick(ms(1000));
+    line(&mut p, 1, 7000, gll());
+    p.tick(ms(7000));
+    let id = p.alerts().load()[0].id;
+    assert_eq!(p.silence(id, "crew", ms(7000)), Ok(()));
+    line(&mut p, 1, 37_000, gll());
+    p.tick(ms(37_000));
+    assert_eq!(p.alerts().load()[0].silence, None);
+}
+
 // SPEC-0099: a device that only gets its name is not lost.
 #[test]
 fn an_address_claim_raises_no_caution() {
