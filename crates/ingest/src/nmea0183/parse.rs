@@ -4,7 +4,8 @@
 //! `specs/0008-nmea0183-rmc-vtg-mode.md`, `specs/0009-nmea0183-wind-water.md`,
 //! `specs/0010-nmea0183-motion-depth.md`, `specs/0011-nmea0183-gnss-quality-osd.md` and
 //! `specs/0012-nmea0183-meteo-wind.md`, `specs/0013-nmea0183-navigation.md` and
-//! `specs/0015-nmea0183-waypoint-leg-and-current.md` and `specs/0016-nmea0183-gsv-and-routes.md`.
+//! `specs/0015-nmea0183-waypoint-leg-and-current.md` and `specs/0016-nmea0183-gsv-and-routes.md` and
+//! `specs/0118-nmea0183-datum-speed-targets.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -771,6 +772,153 @@ pub struct Osd {
     pub drift: Option<f64>,
 }
 
+/// Datum reference (SPEC-0118): the datum the sender's positions are in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dtm {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Local datum code, as sent (`W84`, `999` for a user datum); not interpreted.
+    pub local_datum: Option<String>,
+    /// Local datum subdivision code, as sent.
+    pub subdivision: Option<String>,
+    /// Latitude offset from the reference datum, north positive.
+    pub latitude_offset: Option<Angle>,
+    /// Longitude offset from the reference datum, east positive.
+    pub longitude_offset: Option<Angle>,
+    /// Altitude offset in metres.
+    pub altitude_offset: Option<f64>,
+    /// Reference datum code, as sent.
+    pub reference_datum: Option<String>,
+}
+
+/// Dual ground and water speed (SPEC-0118), in metres per second: ahead and starboard positive.
+/// A speed whose status is not `A` is absent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vbw {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Speed through the water along the hull.
+    pub water_longitudinal: Option<f64>,
+    /// Speed through the water across the hull.
+    pub water_transverse: Option<f64>,
+    /// Speed over the ground along the hull.
+    pub ground_longitudinal: Option<f64>,
+    /// Speed over the ground across the hull.
+    pub ground_transverse: Option<f64>,
+    /// Speed through the water across the stern.
+    pub stern_water_transverse: Option<f64>,
+    /// Speed over the ground across the stern.
+    pub stern_ground_transverse: Option<f64>,
+}
+
+/// What a target's bearing or course is measured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetReference {
+    /// True north.
+    True,
+    /// The bow of own ship.
+    Relative,
+}
+
+/// A target's bearing or course.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetAngle {
+    /// The angle, in [0, 2π).
+    pub angle: Angle,
+    /// What it is measured from.
+    pub reference: TargetReference,
+}
+
+/// How a radar is tracking a target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetStatus {
+    /// Lost from the tracking process.
+    Lost,
+    /// Being acquired.
+    Acquiring,
+    /// Tracked.
+    Tracking,
+}
+
+/// How a target was acquired.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acquisition {
+    /// By the radar itself.
+    Automatic,
+    /// By the operator.
+    Manual,
+    /// Reported.
+    Reported,
+}
+
+/// Tracked target message (SPEC-0118).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ttm {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Target number, 0 to 1023.
+    pub number: Option<u16>,
+    /// Distance from own ship in metres.
+    pub distance: Option<f64>,
+    /// Bearing from own ship.
+    pub bearing: Option<TargetAngle>,
+    /// Target speed in metres per second.
+    pub speed: Option<f64>,
+    /// Target course.
+    pub course: Option<TargetAngle>,
+    /// Distance at the closest point of approach in metres.
+    pub cpa: Option<f64>,
+    /// Seconds to the closest point of approach; negative once it has passed.
+    pub time_to_cpa: Option<f64>,
+    /// Target name.
+    pub name: Option<String>,
+    /// Tracking status.
+    pub status: Option<TargetStatus>,
+    /// The radar uses this target as its reference.
+    pub reference_target: bool,
+    /// UTC time of the data.
+    pub time: Option<UtcTime>,
+    /// How it was acquired.
+    pub acquisition: Option<Acquisition>,
+}
+
+/// Target latitude and longitude (SPEC-0118).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tll {
+    /// Who sent it.
+    pub talker: Talker,
+    /// Target number, 0 to 1023.
+    pub number: Option<u16>,
+    /// The target's position.
+    pub position: Option<Position>,
+    /// Target name.
+    pub name: Option<String>,
+    /// UTC time of the data.
+    pub time: Option<UtcTime>,
+    /// Tracking status.
+    pub status: Option<TargetStatus>,
+    /// The radar uses this target as its reference.
+    pub reference_target: bool,
+}
+
+/// One target and its label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetLabel {
+    /// Target number, 0 to 1023.
+    pub number: Option<u16>,
+    /// The label given to it.
+    pub label: Option<String>,
+}
+
+/// Target labels (SPEC-0118).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tlb {
+    /// Who sent it.
+    pub talker: Talker,
+    /// The labelled targets, in the order sent.
+    pub targets: Vec<TargetLabel>,
+}
+
 /// A valid sentence of a type this decoder does not (yet) decode.
 ///
 /// For a proprietary sentence (`$P...`) the talker is `"P"` and the sentence type is the rest of
@@ -1419,6 +1567,16 @@ pub enum Sentence {
     Alr(Alr),
     /// ACK (alarm acknowledged).
     Ack(Ack),
+    /// DTM (datum reference; SPEC-0118).
+    Dtm(Dtm),
+    /// VBW (dual ground and water speed; SPEC-0118).
+    Vbw(Vbw),
+    /// TTM (tracked target; SPEC-0118).
+    Ttm(Ttm),
+    /// TLL (target position; SPEC-0118).
+    Tll(Tll),
+    /// TLB (target labels; SPEC-0118).
+    Tlb(Tlb),
     /// DSC (digital selective calling information; SPEC-0034).
     Dsc(Dsc),
     /// DSE (expanded digital selective calling; SPEC-0034).
@@ -1467,6 +1625,11 @@ impl Sentence {
             Sentence::Grs(_) => "GRS",
             Sentence::Gst(_) => "GST",
             Sentence::Osd(_) => "OSD",
+            Sentence::Dtm(_) => "DTM",
+            Sentence::Vbw(_) => "VBW",
+            Sentence::Ttm(_) => "TTM",
+            Sentence::Tll(_) => "TLL",
+            Sentence::Tlb(_) => "TLB",
             Sentence::Apb(_) => "APB",
             Sentence::Bod(_) => "BOD",
             Sentence::Bwc(_) => "BWC",
@@ -1540,6 +1703,11 @@ impl Sentence {
             Sentence::Grs(x) => x.talker.as_str(),
             Sentence::Gst(x) => x.talker.as_str(),
             Sentence::Osd(x) => x.talker.as_str(),
+            Sentence::Dtm(x) => x.talker.as_str(),
+            Sentence::Vbw(x) => x.talker.as_str(),
+            Sentence::Ttm(x) => x.talker.as_str(),
+            Sentence::Tll(x) => x.talker.as_str(),
+            Sentence::Tlb(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
             Sentence::Bod(x) => x.talker.as_str(),
             Sentence::Bwc(x) => x.talker.as_str(),
@@ -1756,6 +1924,12 @@ pub enum Field {
     Bias,
     /// Range residual (GRS).
     Residual,
+    /// A datum code.
+    Datum,
+    /// A radar target number.
+    TargetNumber,
+    /// Time to the closest point of approach.
+    TimeToCpa,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -2397,6 +2571,68 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 4,
         max_fields: 20,
         decode: decode_dse,
+    },
+    // SPEC-0118.
+    SupportedSentence {
+        sentence_type: "DTM",
+        absent_cases: &[
+            "local_datum",
+            "subdivision",
+            "latitude_offset",
+            "longitude_offset",
+            "altitude_offset",
+            "reference_datum",
+        ],
+        min_fields: 2,
+        max_fields: 8,
+        decode: decode_dtm,
+    },
+    SupportedSentence {
+        sentence_type: "VBW",
+        absent_cases: &[
+            "water_longitudinal",
+            "water_transverse",
+            "ground_longitudinal",
+            "ground_transverse",
+            "stern_water_transverse",
+            "stern_ground_transverse",
+        ],
+        min_fields: 6,
+        max_fields: 10,
+        decode: decode_vbw,
+    },
+    SupportedSentence {
+        sentence_type: "TTM",
+        absent_cases: &[
+            "number",
+            "distance",
+            "bearing",
+            "speed",
+            "course",
+            "cpa",
+            "time_to_cpa",
+            "name",
+            "status",
+            "time",
+            "acquisition",
+        ],
+        min_fields: 13,
+        max_fields: 15,
+        decode: decode_ttm,
+    },
+    SupportedSentence {
+        sentence_type: "TLL",
+        absent_cases: &["number", "position", "name", "time", "status"],
+        min_fields: 9,
+        max_fields: 9,
+        decode: decode_tll,
+    },
+    SupportedSentence {
+        sentence_type: "TLB",
+        absent_cases: &["number", "label"],
+        min_fields: 2,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_tlb,
     },
 ];
 
@@ -3747,6 +3983,192 @@ fn decode_grs(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
         system_id: small_integer(at(f, 14), Field::System)?,
         signal_id: signal_id(at(f, 15))?,
     }))
+}
+
+/// The most a radar target number can be (SPEC-0118, Decision 5).
+const MAX_TARGET_NUMBER: u16 = 1023;
+
+/// DTM: local datum, subdivision, then the latitude and longitude offsets in minutes with their
+/// letters, the altitude offset and the reference datum. A Saab R4 sends the first two only.
+fn decode_dtm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !matches!(f.len(), 2 | 8) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    Ok(Sentence::Dtm(Dtm {
+        talker,
+        local_datum: plain_text(at(f, 0), Field::Datum)?,
+        subdivision: plain_text(at(f, 1), Field::Datum)?,
+        latitude_offset: datum_offset(at(f, 2), at(f, 3), &LATITUDE)?,
+        longitude_offset: datum_offset(at(f, 4), at(f, 5), &LONGITUDE)?,
+        altitude_offset: number(at(f, 6), Field::Altitude)?,
+        reference_datum: plain_text(at(f, 7), Field::Datum)?,
+    }))
+}
+
+/// An offset in minutes of arc and its hemisphere letter, as a signed angle.
+fn datum_offset(value: &str, letter: &str, axis: &Axis) -> Result<Option<Angle>, ParseError> {
+    let Some(minutes) = up_to(value, axis.field, axis.max_degrees * 60.0)? else {
+        return Ok(None);
+    };
+    let degrees = minutes / 60.0;
+    if letter == axis.positive {
+        Ok(Some(Angle::from_degrees(degrees)))
+    } else if letter == axis.negative {
+        // `+ 0.0` turns a negative zero into zero.
+        Ok(Some(Angle::from_degrees(-degrees + 0.0)))
+    } else {
+        Err(ParseError::InvalidHemisphere(axis.field))
+    }
+}
+
+/// A VBW speed in knots, present only when its status is `A`.
+fn vbw_speed(value: &str, status: &str) -> Result<Option<f64>, ParseError> {
+    match status {
+        "A" => Ok(number(value, Field::Speed)?.map(|knots| knots * KNOT)),
+        "V" | "" => Ok(None),
+        _ => Err(ParseError::InvalidIndicator(Field::Status)),
+    }
+}
+
+/// VBW: water speeds and status, ground speeds and status, then (NMEA 3) the stern transverse
+/// water and ground speeds, each with its status.
+fn decode_vbw(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !matches!(f.len(), 6 | 10) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    Ok(Sentence::Vbw(Vbw {
+        talker,
+        water_longitudinal: vbw_speed(at(f, 0), at(f, 2))?,
+        water_transverse: vbw_speed(at(f, 1), at(f, 2))?,
+        ground_longitudinal: vbw_speed(at(f, 3), at(f, 5))?,
+        ground_transverse: vbw_speed(at(f, 4), at(f, 5))?,
+        stern_water_transverse: vbw_speed(at(f, 6), at(f, 7))?,
+        stern_ground_transverse: vbw_speed(at(f, 8), at(f, 9))?,
+    }))
+}
+
+fn target_number(text: &str) -> Result<Option<u16>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    // gpsd's and go-nmea's examples write it as `2.0` in a TLB.
+    let text = text.strip_suffix(".0").unwrap_or(text);
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(Field::TargetNumber));
+    }
+    match text.parse::<u16>() {
+        Ok(number) if number <= MAX_TARGET_NUMBER => Ok(Some(number)),
+        _ => Err(ParseError::OutOfRange(Field::TargetNumber)),
+    }
+}
+
+/// A bearing or course with its `T` or `R`; without the letter it is absent.
+fn target_angle(
+    value: &str,
+    letter: &str,
+    field: Field,
+) -> Result<Option<TargetAngle>, ParseError> {
+    let angle = angle(value, field)?;
+    let reference = match letter {
+        "T" => TargetReference::True,
+        "R" => TargetReference::Relative,
+        "" => return Ok(None),
+        _ => return Err(ParseError::InvalidIndicator(Field::BearingReference)),
+    };
+    Ok(angle.map(|angle| TargetAngle { angle, reference }))
+}
+
+fn target_status(text: &str) -> Result<Option<TargetStatus>, ParseError> {
+    match text {
+        "" => Ok(None),
+        "L" => Ok(Some(TargetStatus::Lost)),
+        "Q" => Ok(Some(TargetStatus::Acquiring)),
+        "T" => Ok(Some(TargetStatus::Tracking)),
+        _ => Err(ParseError::InvalidIndicator(Field::Status)),
+    }
+}
+
+fn reference_target(text: &str) -> Result<bool, ParseError> {
+    match text {
+        "" => Ok(false),
+        "R" => Ok(true),
+        _ => Err(ParseError::InvalidIndicator(Field::Reference)),
+    }
+}
+
+/// TTM: number, distance, bearing and reference, speed, course and reference, CPA distance and
+/// time, unit, name, status, reference target, then (NMEA 3) time and acquisition.
+fn decode_ttm(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if !(13..=15).contains(&f.len()) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    // Metres in one unit of distance, and metres per second in one unit of speed.
+    let units = match at(f, 9) {
+        "" => None,
+        "K" => Some((1000.0, 1.0 / 3.6)),
+        "N" => Some((NAUTICAL_MILE, KNOT)),
+        "S" => Some((STATUTE_MILE, STATUTE_MILE / 3600.0)),
+        _ => return Err(ParseError::InvalidUnit(Field::Distance)),
+    };
+    let distance = non_negative(at(f, 1), Field::Distance)?;
+    let speed = non_negative(at(f, 4), Field::Speed)?;
+    let cpa = non_negative(at(f, 7), Field::Range)?;
+    let acquisition = match at(f, 14) {
+        "" => None,
+        "A" => Some(Acquisition::Automatic),
+        "M" => Some(Acquisition::Manual),
+        "R" => Some(Acquisition::Reported),
+        _ => return Err(ParseError::InvalidIndicator(Field::Mode)),
+    };
+    Ok(Sentence::Ttm(Ttm {
+        talker,
+        number: target_number(at(f, 0))?,
+        distance: units.and_then(|(metres, _)| distance.map(|d| d * metres)),
+        bearing: target_angle(at(f, 2), at(f, 3), Field::Bearing)?,
+        speed: units.and_then(|(_, per_second)| speed.map(|s| s * per_second)),
+        course: target_angle(at(f, 5), at(f, 6), Field::Course)?,
+        cpa: units.and_then(|(metres, _)| cpa.map(|d| d * metres)),
+        time_to_cpa: number(at(f, 8), Field::TimeToCpa)?.map(|minutes| minutes * 60.0),
+        name: plain_text(at(f, 10), Field::Name)?,
+        status: target_status(at(f, 11))?,
+        reference_target: reference_target(at(f, 12))?,
+        time: time(at(f, 13))?,
+        acquisition,
+    }))
+}
+
+/// TLL: number, position, name, time, status and reference target.
+fn decode_tll(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if f.len() != 9 {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    Ok(Sentence::Tll(Tll {
+        talker,
+        number: target_number(at(f, 0))?,
+        position: position(at(f, 1), at(f, 2), at(f, 3), at(f, 4))?,
+        name: plain_text(at(f, 5), Field::Name)?,
+        time: time(at(f, 6))?,
+        status: target_status(at(f, 7))?,
+        reference_target: reference_target(at(f, 8))?,
+    }))
+}
+
+/// TLB: pairs of target number and label.
+fn decode_tlb(talker: Talker, f: &[&str]) -> Result<Sentence, ParseError> {
+    if f.len() < 2 || !f.len().is_multiple_of(2) {
+        return Err(ParseError::FieldCount { found: f.len() });
+    }
+    let mut targets = Vec::with_capacity(f.len() / 2);
+    for pair in f.as_chunks::<2>().0 {
+        let target = TargetLabel {
+            number: target_number(at(pair, 0))?,
+            label: plain_text(at(pair, 1), Field::Name)?,
+        };
+        if target.number.is_some() || target.label.is_some() {
+            targets.push(target);
+        }
+    }
+    Ok(Sentence::Tlb(Tlb { talker, targets }))
 }
 
 /// An OSD reference letter: `B`, `M`, `W`, `R` or `P`; empty is absent.
