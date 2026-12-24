@@ -5,6 +5,11 @@
 
 use crate::{Angle, Position};
 
+/// The equatorial radius of WGS84, in metres.
+const RADIUS: f64 = 6_378_137.0;
+/// The square of the eccentricity of WGS84.
+const ECCENTRICITY_SQUARED: f64 = 0.006_694_379_990_14;
+
 /// A speed over ground with its course, as its parts to the east and to the north, in m/s.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Velocity {
@@ -30,7 +35,7 @@ impl Velocity {
 pub struct Approach {
     /// The distance between them now, in metres.
     pub range: f64,
-    /// The least distance, in metres, reached after `time`.
+    /// The least distance from now on, in metres: at `time`, or `range` when that has passed.
     pub distance: f64,
     /// Seconds until the least distance, negative if it has passed; `None` when neither moves
     /// relative to the other.
@@ -46,7 +51,36 @@ pub fn approach(
     other: Position,
     other_velocity: Velocity,
 ) -> Option<Approach> {
-    None
+    // The radii of the ellipsoid half way between, north-south and east-west.
+    let middle = (own.latitude_radians() + other.latitude_radians()) / 2.0;
+    let (sin, cos) = middle.sin_cos();
+    let under = 1.0 - ECCENTRICITY_SQUARED * sin * sin;
+    let meridian = RADIUS * (1.0 - ECCENTRICITY_SQUARED) / (under * under.sqrt());
+    let vertical = RADIUS / under.sqrt();
+    let mut across = other.longitude_radians() - own.longitude_radians();
+    across -= std::f64::consts::TAU * (across / std::f64::consts::TAU).round();
+    let east = across * cos * vertical;
+    let north = (other.latitude_radians() - own.latitude_radians()) * meridian;
+    let (u, v) = (
+        other_velocity.east - own_velocity.east,
+        other_velocity.north - own_velocity.north,
+    );
+    let relative_speed = u.hypot(v);
+    let range = east.hypot(north);
+    let time = (relative_speed > 0.0).then(|| -(east * u + north * v) / (u * u + v * v));
+    // From now, when it has passed or nothing changes.
+    let ahead = time.unwrap_or(0.0).max(0.0);
+    let distance = (east + u * ahead).hypot(north + v * ahead);
+    let finite = relative_speed.is_finite()
+        && range.is_finite()
+        && distance.is_finite()
+        && time.is_none_or(f64::is_finite);
+    finite.then_some(Approach {
+        range,
+        distance,
+        time,
+        relative_speed,
+    })
 }
 
 #[cfg(test)]

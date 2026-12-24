@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use config::{Layer, Value};
 
+use navcore::collision::Limits;
+
 use super::*;
 
 // Criterion 4.
@@ -142,4 +144,36 @@ fn the_committed_anchor_schema_is_what_the_fields_generate() {
         anchor_schema(),
         "write the generated schema to the file"
     );
+}
+
+// SPEC-0108, criterion 8.
+#[test]
+fn a_limit_of_an_alarm_under_its_floor_leaves_the_one_in_force() {
+    let registry = registry().expect("registry");
+    let data = std::env::temp_dir().join(format!("alarm-limits-{}", std::process::id()));
+    std::fs::create_dir_all(&data).expect("a directory");
+    let write = |text: &str| std::fs::write(data.join("alarm.toml"), text).expect("written");
+    let read = |held| alarm_limits(&registry, &data, held);
+
+    let (none, problems) = read(Limits::default());
+    assert_eq!((none, problems.len()), (Limits::default(), 0));
+    write("schema = 1\ncpa = 500\nguard_radius = 100.0\n");
+    let (held, problems) = read(Limits::default());
+    assert_eq!(
+        (held.cpa, held.guard_radius, problems.len()),
+        (500.0, Some(100.0), 0)
+    );
+    write("schema = 1\ncpa = 10\nguard_radius = 10\ntcpa = 600\n");
+    let (next, problems) = read(held);
+    assert_eq!(
+        (next.cpa, next.guard_radius, next.tcpa),
+        (500.0, Some(100.0), 600.0)
+    );
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    write("not toml [");
+    assert_eq!(read(next).0, next);
+    // Taken out of the file, the defaults are back.
+    write("schema = 1\n");
+    assert_eq!(read(next).0, Limits::default());
+    std::fs::remove_dir_all(&data).expect("removed");
 }
