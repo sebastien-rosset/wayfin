@@ -446,6 +446,11 @@ impl Pipeline {
         self.limits.set(limits, &mut self.alerts, now);
     }
 
+    /// The limits that cannot be read, and whether their folder can.
+    pub fn limits_unreadable(&mut self, names: &[String], folder: bool, now: Monotonic) {
+        self.limits.unreadable(names, folder, &mut self.alerts, now);
+    }
+
     /// What was found wrong with limits since the last call.
     pub fn take_limit_problems(&mut self) -> Vec<String> {
         std::mem::take(&mut self.limit_problems)
@@ -1015,6 +1020,12 @@ impl Inputs {
     pub fn set_limits(&mut self, limits: &[Limit]) {
         let now = self.now();
         self.pipeline.set_limits(limits, now);
+    }
+
+    /// The limits that cannot be read, and whether their folder can (SPEC-0110).
+    pub fn limits_unreadable(&mut self, names: &[String], folder: bool) {
+        let now = self.now();
+        self.pipeline.limits_unreadable(names, folder, now);
     }
 
     /// What was found wrong with limits since the last call.

@@ -119,6 +119,8 @@ pub fn read(name: &str, text: &str) -> Result<Limit, Vec<String>> {
 pub struct Update {
     /// The limits, by name.
     pub limits: Vec<Limit>,
+    /// The documents that no limit runs from, since none could be read.
+    pub unread: Vec<String>,
     /// What is wrong now and was not said after the reading before.
     pub problems: Vec<String>,
 }
@@ -156,6 +158,12 @@ impl Files {
                 Err(why) => problem(name, why),
             }
         }
+        let unread = settled
+            .keys()
+            .take(MAX_DOCUMENTS)
+            .filter(|name| !self.good.contains_key(*name))
+            .cloned()
+            .collect();
         let new = problems
             .iter()
             .filter(|p| !self.said.contains(*p))
@@ -164,6 +172,7 @@ impl Files {
         self.said = problems.into_iter().collect();
         Update {
             limits: self.good.values().cloned().collect(),
+            unread,
             problems: new,
         }
     }

@@ -616,6 +616,7 @@ impl Documents {
                     .iter()
                     .for_each(|problem| said.push(Event::Problem(problem.clone())));
                 inputs.set_limits(&update.limits);
+                inputs.limits_unreadable(&update.unread, false);
                 self.no_limits = false;
             }
             Err(error) => {
@@ -623,6 +624,7 @@ impl Documents {
                     said.push(Event::Problem(format!("{}: {error}", limits::DIRECTORY)));
                     self.no_limits = true;
                 }
+                inputs.limits_unreadable(&[], true);
             }
         }
         inputs

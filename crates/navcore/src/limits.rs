@@ -18,7 +18,7 @@ pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("limits"));
 /// How long a value is missing before that is told, and the longest gap that the delay goes through.
 pub const BLIND_AFTER: Duration = Duration::from_secs(30);
 /// How often the values of a live alert are told anew.
-pub const VALUES_EVERY: Duration = Duration::from_secs(10);
+pub const VALUES_EVERY: Duration = Duration::from_secs(1);
 
 /// Which side of the number is past it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,6 +82,8 @@ struct Watched {
 #[derive(Debug, Default)]
 pub struct Monitor {
     watched: BTreeMap<String, Watched>,
+    /// What was last told as not watched because it cannot be read.
+    unread: Vec<Subject>,
 }
 
 fn identity(kind: &'static str, name: &str) -> Identity {
@@ -164,6 +166,8 @@ impl Watched {
     }
 
     fn missing(&mut self, alerts: &mut Alerts, now: Monotonic) {
+        // Time with no value is no time back within the limit.
+        self.back = None;
         if self.raised {
             alerts.unknown(&identity(LIMIT, &self.limit.name), now);
             // When it can tell again, it says so at once.
@@ -229,10 +233,13 @@ impl Monitor {
                     *watched = Watched::new(limit.clone(), now);
                 }
                 Some(watched) => {
+                    // Only new numbers are assessed anew; the rest changes nothing of the count.
+                    if watched.limit.bound != limit.bound {
+                        watched.past = None;
+                        watched.back = None;
+                        watched.changed = true;
+                    }
                     watched.limit = limit.clone();
-                    watched.past = None;
-                    watched.back = None;
-                    watched.changed = true;
                     watched.told = None;
                 }
                 None => {
@@ -241,6 +248,41 @@ impl Monitor {
                 }
             }
         }
+    }
+
+    /// Takes what cannot be watched because it cannot be read: the names of documents that no limit
+    /// runs from, and whether the folder itself cannot be read.
+    pub fn unreadable(
+        &mut self,
+        names: &[String],
+        folder: bool,
+        alerts: &mut Alerts,
+        now: Monotonic,
+    ) {
+        let mut unread: Vec<Subject> = names
+            .iter()
+            .map(|name| Subject::Instance(name.as_str().into()))
+            .collect();
+        // No limit has the own vessel as its subject.
+        unread.extend(folder.then_some(Subject::OwnVessel));
+        let of = |subject: &Subject| Identity {
+            kind: BLIND.into(),
+            subject: subject.clone(),
+            origin: ORIGIN,
+        };
+        for gone in self.unread.iter().filter(|s| !unread.contains(s)) {
+            alerts.end(&of(gone), now);
+        }
+        for new in unread.iter().filter(|s| !self.unread.contains(s)) {
+            let raise = Raise {
+                identity: of(new),
+                priority: Priority::Warning,
+                details: Details::default(),
+            };
+            // What there is no room for is counted by the manager.
+            let _ = alerts.raise(raise, now);
+        }
+        self.unread = unread;
     }
 
     /// Raises and ends what is due. Returns the names of the limits that are now found to be on a
@@ -257,7 +299,10 @@ impl Monitor {
             if sample == Sample::NotANumber && !watched.not_a_number {
                 named.push(name.clone());
             }
-            watched.not_a_number = sample == Sample::NotANumber;
+            // A gap does not make it news again.
+            if sample != Sample::Nothing {
+                watched.not_a_number = sample == Sample::NotANumber;
+            }
             watched.step(sample, alerts, now);
         }
         named
