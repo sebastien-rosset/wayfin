@@ -364,9 +364,18 @@ fn files_written_after_the_clock_went_back_are_not_the_first_to_go() {
     write(WALL, 5);
     // Restart, and the clock says 1970. Seven more files, into a limit of ten of them.
     write(secs(5), 7);
-    let names: Vec<String> = files(&data, "a").into_iter().map(|(name, _)| name).collect();
+    let names: Vec<String> = files(&data, "a")
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
     // The oldest ones, from before the restart, went first.
-    assert!(!names.contains(&"20231114T221320Z.nmea".to_owned()), "{names:?}");
-    assert!(!names.iter().any(|name| name.starts_with("1970")), "{names:?}");
+    assert!(
+        !names.contains(&"20231114T221320Z.nmea".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.starts_with("1970")),
+        "{names:?}"
+    );
     assert_eq!(names.len(), 9, "{names:?}");
 }
