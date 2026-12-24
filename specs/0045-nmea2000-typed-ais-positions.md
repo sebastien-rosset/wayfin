@@ -27,9 +27,10 @@ Reading a report does not transmit anything: nothing here reaches an AIS transpo
 
 1. `n2k::typed::typed(pgn, payload)` returns the variant of the table above for each of the two numbers (when
    `pgn::decode` gives a message) and keeps returning what it did for every other number.
-2. **129038.** `AisClassAPosition { message_type, repeat, mmsi, position, high_accuracy, raim, time_stamp,
+2. **129038.** `AisClassAPosition { header, position, high_accuracy, raim, time_stamp,
    course, speed, heading, rate_of_turn, nav_status, maneuver, sequence_id }`, every field an `Option`:
-   - `message_type` and `repeat` the numbers as sent, `mmsi` an `ais::Mmsi`, `sequence_id` the number as sent;
+   - `header` an `AisHeader { message_type, repeat, mmsi, transceiver }` (SPEC-0047): `message_type` and `repeat`
+     the numbers as sent, `mmsi` an `ais::Mmsi`; `sequence_id` the number as sent;
    - `position` a `geodesy::Position` made of the latitude and the longitude together, `None` when either is
      unknown or out of range (as for 129025);
    - `course` and `heading` an `Angle` from 0 up to a full turn, `speed` in metres per second, `rate_of_turn` in
@@ -37,7 +38,7 @@ Reading a report does not transmit anything: nothing here reaches an AIS transpo
    - `high_accuracy` and `raim` a `bool`; `time_stamp` an `ais::TimeStamp` (a second from 0 to 59, then the four
      special values 60 to 63); `maneuver` an `ais::Maneuver`; `nav_status` an `ais::NavStatus`;
    - a code that is not in the database's table is `None` (Decision 2).
-3. **129039.** `AisClassBPosition { message_type, repeat, mmsi, position, high_accuracy, raim, time_stamp,
+3. **129039.** `AisClassBPosition { header, position, high_accuracy, raim, time_stamp,
    course, speed, heading, sequence_id, carrier_sense, has_display, has_dsc, whole_band, accepts_message_22,
    assigned }`: the shared fields as for 129038, and the six flags as `Option<bool>` with the meaning of
    `ais::ClassBPosition`: `carrier_sense` true for a carrier-sense unit and false for SOTDMA, `whole_band` true

@@ -74,8 +74,8 @@ fn full_sar() -> Vec<u8> {
 #[test]
 fn an_aircraft_report_has_every_field() {
     let v = sar(&full_sar());
-    assert_eq!((v.message_type, v.repeat), (Some(9), Some(1)));
-    assert_eq!(v.mmsi, Some(Mmsi(111_232_001)));
+    assert_eq!((v.header.message_type, v.header.repeat), (Some(9), Some(1)));
+    assert_eq!(v.header.mmsi, Some(Mmsi(111_232_001)));
     let p = v.position.expect("position");
     assert!(is(Some(p.latitude_degrees()), 41.25) && is(Some(p.longitude_degrees()), -70.5));
     assert_eq!((v.high_accuracy, v.raim), (Some(true), Some(false)));
@@ -85,7 +85,7 @@ fn an_aircraft_report_has_every_field() {
     assert!(is(v.altitude, 305.0));
     assert_eq!(v.dte_available, Some(true));
     assert_eq!(v.communication_state, Some(0x5_1234));
-    assert_eq!(v.transceiver, Some(AisTransceiver::ReceivedB));
+    assert_eq!(v.header.transceiver, Some(AisTransceiver::ReceivedB));
 }
 
 #[test]
@@ -101,9 +101,9 @@ fn what_an_aircraft_report_does_not_know_is_absent() {
     assert_eq!((v.course, v.speed, v.altitude), (None, None, None));
     assert_eq!(v.time_stamp, Some(TimeStamp::NotAvailable));
     let empty = sar(&[]);
-    assert_eq!(empty.mmsi, None);
+    assert_eq!(empty.header.mmsi, None);
     assert_eq!(empty.communication_state, None);
-    assert_eq!(empty.transceiver, None);
+    assert_eq!(empty.header.transceiver, None);
     assert_eq!(empty.dte_available, None);
     // The state is 19 bits from bit 144: 20 bytes do not hold them all.
     assert_eq!(sar(&full_sar()[..20]).communication_state, None);
@@ -126,7 +126,7 @@ fn the_transceiver_information_says_how_the_message_came() {
         let want = usize::try_from(raw)
             .ok()
             .and_then(|i| want.get(i).copied().flatten());
-        assert_eq!(sar(&p).transceiver, want, "{raw}");
+        assert_eq!(sar(&p).header.transceiver, want, "{raw}");
     }
 }
 
@@ -256,10 +256,10 @@ fn every_ais_value_says_its_transceiver_information_and_state() {
         let mut p = blank(80);
         code(&mut p, pgn, "aisTransceiverInformation", 3);
         let found = match typed(pgn, &p) {
-            Some(Typed::AisClassAPosition(v)) => v.transceiver,
-            Some(Typed::AisClassBPosition(v)) => v.transceiver,
-            Some(Typed::AisClassBExtended(v)) => v.transceiver,
-            Some(Typed::AisAtonReport(v)) => v.transceiver,
+            Some(Typed::AisClassAPosition(v)) => v.header.transceiver,
+            Some(Typed::AisClassBPosition(v)) => v.header.transceiver,
+            Some(Typed::AisClassBExtended(v)) => v.header.transceiver,
+            Some(Typed::AisAtonReport(v)) => v.header.transceiver,
             Some(Typed::AisUtcReport(v)) => v.header.transceiver,
             Some(Typed::AisClassAStatic(v)) => v.header.transceiver,
             Some(Typed::AisClassBStaticA(v)) => v.header.transceiver,

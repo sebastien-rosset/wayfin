@@ -5,6 +5,7 @@ use super::*;
 use crate::n2k::pgn::definitions;
 use crate::n2k::typed::tests::{blank, code, info, set, unknown, write};
 use crate::n2k::typed::{Typed, typed};
+use crate::nmea0183::ais::Mmsi;
 use core::f64::consts::TAU;
 
 const A: u32 = 129038;
@@ -223,9 +224,9 @@ fn the_four_manoeuvre_codes_have_names() {
 #[test]
 fn a_class_a_report_has_every_field() {
     let v = class_a(&full_a());
-    assert_eq!(v.message_type, Some(3));
-    assert_eq!(v.repeat, Some(2));
-    assert_eq!(v.mmsi, Some(Mmsi(366_123_456)));
+    assert_eq!(v.header.message_type, Some(3));
+    assert_eq!(v.header.repeat, Some(2));
+    assert_eq!(v.header.mmsi, Some(Mmsi(366_123_456)));
     assert!(close(degrees(v.position), (37.8, -122.4)));
     assert_eq!(v.high_accuracy, Some(true));
     assert_eq!(v.raim, Some(true));
@@ -273,8 +274,8 @@ fn a_zero_is_a_number_not_an_absence() {
     assert!(is(radians(v.heading), 0.0));
     assert!(is(v.rate_of_turn, 0.0));
     assert_eq!(v.sequence_id, Some(0));
-    assert_eq!(v.message_type, Some(0));
-    assert_eq!(v.repeat, Some(0));
+    assert_eq!(v.header.message_type, Some(0));
+    assert_eq!(v.header.repeat, Some(0));
 }
 
 #[test]
@@ -313,9 +314,9 @@ fn what_the_message_does_not_know_is_absent_in_class_a() {
             // The field itself is absent; every other field is what it was.
             let mut expected = rest.clone();
             match id {
-                "messageId" => expected.message_type = None,
-                "repeatIndicator" => expected.repeat = None,
-                "userId" => expected.mmsi = None,
+                "messageId" => expected.header.message_type = None,
+                "repeatIndicator" => expected.header.repeat = None,
+                "userId" => expected.header.mmsi = None,
                 "positionAccuracy" => expected.high_accuracy = None,
                 "raim" => expected.raim = None,
                 "timeStamp" => expected.time_stamp = None,
@@ -420,12 +421,12 @@ fn a_short_class_a_payload_has_what_it_holds_and_nothing_more() {
     let full = full_a();
     assert_eq!(class_a(&[]), class_a(&blank(0)));
     let v = class_a(&[]);
-    assert_eq!(v.mmsi, None);
+    assert_eq!(v.header.mmsi, None);
     assert_eq!(v.position, None);
     // Twelve bytes hold the MMSI and the longitude, but not the latitude.
     let v = class_a(&full[..12]);
-    assert_eq!(v.mmsi, Some(Mmsi(366_123_456)));
-    assert_eq!(v.message_type, Some(3));
+    assert_eq!(v.header.mmsi, Some(Mmsi(366_123_456)));
+    assert_eq!(v.header.message_type, Some(3));
     assert_eq!(v.position, None);
     assert_eq!(v.course, None);
     // Thirteen bytes hold the position and the flags; the course is cut.
@@ -448,9 +449,9 @@ fn a_short_class_a_payload_has_what_it_holds_and_nothing_more() {
 #[test]
 fn a_class_b_report_has_every_field() {
     let v = class_b(&full_b());
-    assert_eq!(v.message_type, Some(18));
-    assert_eq!(v.repeat, Some(1));
-    assert_eq!(v.mmsi, Some(Mmsi(338_000_001)));
+    assert_eq!(v.header.message_type, Some(18));
+    assert_eq!(v.header.repeat, Some(1));
+    assert_eq!(v.header.mmsi, Some(Mmsi(338_000_001)));
     assert!(close(degrees(v.position), (-33.5, 10.25)));
     assert_eq!(v.high_accuracy, Some(true));
     assert_eq!(v.raim, Some(true));
@@ -515,9 +516,9 @@ fn what_the_message_does_not_know_is_absent_in_class_b() {
             }
             let mut expected = class_b(&full_b());
             match id {
-                "messageId" => expected.message_type = None,
-                "repeatIndicator" => expected.repeat = None,
-                "userId" => expected.mmsi = None,
+                "messageId" => expected.header.message_type = None,
+                "repeatIndicator" => expected.header.repeat = None,
+                "userId" => expected.header.mmsi = None,
                 "positionAccuracy" => expected.high_accuracy = None,
                 "raim" => expected.raim = None,
                 "timeStamp" => expected.time_stamp = None,
@@ -576,8 +577,8 @@ fn a_payload_of_unknown_values_has_no_values_at_all() {
         }
     }
     let a = class_a(&p);
-    assert_eq!(a.message_type, None);
-    assert_eq!(a.mmsi, None);
+    assert_eq!(a.header.message_type, None);
+    assert_eq!(a.header.mmsi, None);
     assert_eq!(a.position, None);
     assert_eq!(a.course, None);
     assert_eq!(a.speed, None);
@@ -597,8 +598,8 @@ fn a_payload_of_unknown_values_has_no_values_at_all() {
         }
     }
     let b = class_b(&p);
-    assert_eq!(b.message_type, None);
-    assert_eq!(b.mmsi, None);
+    assert_eq!(b.header.message_type, None);
+    assert_eq!(b.header.mmsi, None);
     assert_eq!(b.position, None);
     assert_eq!(b.course, None);
     assert_eq!(b.speed, None);

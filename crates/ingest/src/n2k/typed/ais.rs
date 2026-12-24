@@ -5,8 +5,9 @@
 
 use geodesy::{Angle, Position};
 
-use crate::nmea0183::ais::{Maneuver, Mmsi, NavStatus, TimeStamp};
+use crate::nmea0183::ais::{Maneuver, NavStatus, TimeStamp};
 
+use super::ais_static::{AisHeader, header};
 use super::gnss::{byte, lookup};
 use super::steering::yes_no;
 use super::{Decoded, code, number, position_in_range, unsigned_angle};
@@ -29,12 +30,8 @@ pub enum AisTransceiver {
 /// PGN 129038: a class A position report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AisClassAPosition {
-    /// The AIS message type as sent (1, 2 or 3).
-    pub message_type: Option<u8>,
-    /// The repeat indicator as sent, 0 to 3.
-    pub repeat: Option<u8>,
-    /// Who sent it.
-    pub mmsi: Option<Mmsi>,
+    /// The header (message type 1, 2 or 3).
+    pub header: AisHeader,
     /// Where it is; `None` when either coordinate is unknown or out of range.
     pub position: Option<Position>,
     /// True when the position is accurate to 10 m or better.
@@ -59,19 +56,13 @@ pub struct AisClassAPosition {
     pub sequence_id: Option<u8>,
     /// The 19 bits of the communication state, as sent.
     pub communication_state: Option<u32>,
-    /// How the message came.
-    pub transceiver: Option<AisTransceiver>,
 }
 
 /// PGN 129039: a class B position report.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AisClassBPosition {
-    /// The AIS message type as sent (18).
-    pub message_type: Option<u8>,
-    /// The repeat indicator as sent, 0 to 3.
-    pub repeat: Option<u8>,
-    /// Who sent it.
-    pub mmsi: Option<Mmsi>,
+    /// The header (message type 18).
+    pub header: AisHeader,
     /// Where it is; `None` when either coordinate is unknown or out of range.
     pub position: Option<Position>,
     /// True when the position is accurate to 10 m or better.
@@ -102,15 +93,10 @@ pub struct AisClassBPosition {
     pub assigned: Option<bool>,
     /// The 19 bits of the communication state, as sent.
     pub communication_state: Option<u32>,
-    /// How the message came.
-    pub transceiver: Option<AisTransceiver>,
 }
 
 /// The fields of the two reports that are the same.
 pub(super) struct Common {
-    pub(super) message_type: Option<u8>,
-    pub(super) repeat: Option<u8>,
-    pub(super) mmsi: Option<Mmsi>,
     pub(super) position: Option<Position>,
     pub(super) high_accuracy: Option<bool>,
     pub(super) raim: Option<bool>,
@@ -162,11 +148,6 @@ pub(super) fn common(d: &Decoded<'_>) -> Common {
         _ => None,
     };
     Common {
-        message_type: lookup(d, "messageId", |c| u8::try_from(c).ok()),
-        repeat: lookup(d, "repeatIndicator", |c| u8::try_from(c).ok()),
-        mmsi: code(d, "userId")
-            .and_then(|c| u32::try_from(c).ok())
-            .map(Mmsi),
         position,
         high_accuracy: yes_no(d, "positionAccuracy"),
         raim: yes_no(d, "raim"),
@@ -225,9 +206,7 @@ fn maneuver(code: u64) -> Option<Maneuver> {
 pub(super) fn class_a(d: &Decoded<'_>) -> AisClassAPosition {
     let c = common(d);
     AisClassAPosition {
-        message_type: c.message_type,
-        repeat: c.repeat,
-        mmsi: c.mmsi,
+        header: header(d, "userId"),
         position: c.position,
         high_accuracy: c.high_accuracy,
         raim: c.raim,
@@ -240,16 +219,13 @@ pub(super) fn class_a(d: &Decoded<'_>) -> AisClassAPosition {
         maneuver: lookup(d, "specialManeuverIndicator", maneuver),
         sequence_id: c.sequence_id,
         communication_state: communication_state(d),
-        transceiver: transceiver(d),
     }
 }
 
 pub(super) fn class_b(d: &Decoded<'_>) -> AisClassBPosition {
     let c = common(d);
     AisClassBPosition {
-        message_type: c.message_type,
-        repeat: c.repeat,
-        mmsi: c.mmsi,
+        header: header(d, "userId"),
         position: c.position,
         high_accuracy: c.high_accuracy,
         raim: c.raim,
@@ -265,7 +241,6 @@ pub(super) fn class_b(d: &Decoded<'_>) -> AisClassBPosition {
         accepts_message_22: yes_no(d, "canHandleMsg22"),
         assigned: yes_no(d, "aisMode"),
         communication_state: communication_state(d),
-        transceiver: transceiver(d),
     }
 }
 

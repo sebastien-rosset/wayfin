@@ -31,7 +31,7 @@ does not transmit anything.
 
 1. `n2k::typed::typed(pgn, payload)` returns the variant of the table above for each of the four numbers (when
    `pgn::decode` gives a message) and keeps returning what it did for every other number.
-2. **Header.** Every value has `message_type`, `repeat` and `mmsi` as in SPEC-0045 criterion 2.
+2. **Header.** Every value has a `header` with `message_type`, `repeat` and `mmsi` as in SPEC-0045 criterion 2.
 3. **129793.** `AisUtcReport { header, position, high_accuracy, raim, time, epfd, sequence_id }`: `position`,
    `high_accuracy` and `raim` as in SPEC-0045; `time` a `UtcStamp` (SPEC-0037) from the position date and the
    position time (each part `None` when unknown or out of range); `epfd` an `ais::Epfd` for the codes 0 to 8 of the
@@ -62,11 +62,10 @@ does not transmit anything.
 
 Ordered by cost of changing later. Merging accepts them as written.
 
-1. **The header is a small struct (`AisHeader { message_type, repeat, mmsi }`) shared by the four new values, and
-   not repeated fields as in SPEC-0045 and SPEC-0046.** Alternative: keep the three fields flat everywhere. Trade-off:
-   consistency with the first two specs against four more copies of three fields. Recommendation: the struct for the
-   new values, because the store keys on the MMSI and reads the header as one. Cost if wrong: a rename in four types
-   (the first two values keep their flat fields; changing them is a separate, breaking change).
+1. **The header is a small struct (`AisHeader { message_type, repeat, mmsi, transceiver }`) shared by every typed AIS
+   value, not repeated fields.** Alternative: keep the fields flat everywhere. Trade-off: one level more to read a
+   field against the same four fields copied into every type. Recommendation: the struct, because the store keys on
+   the MMSI and reads the header as one. Cost if wrong: a rename.
 2. **The ETA is a `UtcStamp` (a date and a time of day), not the 0183 `Eta` (month, day, hour, minute).** The bus
    carries a full date; the 0183 message has no year. Alternative: reduce it to the four parts. Trade-off: the full
    date is the more precise value; the store can drop the year. Cost if wrong: one conversion function.
