@@ -693,7 +693,7 @@ fn text_framing_never_counts() {
 // --- SPEC-0096 criterion 1: binary framing -------------------------------------------------------
 
 fn binary_frames(chunks: &[&[u8]]) -> (Vec<Vec<u8>>, FramerStats) {
-    let mut framer = LineFramer::with_framing(Framing::Ngt1);
+    let mut framer = LineFramer::with_framing(Framing::ActisenseBinary);
     let mut frames = Vec::new();
     for chunk in chunks {
         framer.push(chunk, |l| frames.push(l.to_vec()));
@@ -732,7 +732,7 @@ fn a_broken_binary_frame_is_dropped_and_the_next_one_read() {
 
 #[test]
 fn a_binary_frame_without_an_end_is_not_given_at_the_end_of_the_stream() {
-    let mut framer = LineFramer::with_framing(Framing::Ngt1);
+    let mut framer = LineFramer::with_framing(Framing::ActisenseBinary);
     let mut frames = 0;
     framer.push(b"\x10\x02\x93\x01", |_| frames += 1);
     framer.finish(|_| frames += 1);
@@ -741,7 +741,7 @@ fn a_binary_frame_without_an_end_is_not_given_at_the_end_of_the_stream() {
 
 #[test]
 fn a_binary_frame_goes_on_after_the_end_of_a_datagram() {
-    let mut framer = LineFramer::with_framing(Framing::Ngt1);
+    let mut framer = LineFramer::with_framing(Framing::ActisenseBinary);
     let mut frames = Vec::new();
     // Cut after a lone 0x10 too.
     for datagram in [&b"\x10\x02\x01\x10"[..], b"\x10\x02\x10", b"\x03"] {
