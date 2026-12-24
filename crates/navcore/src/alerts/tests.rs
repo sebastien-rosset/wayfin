@@ -846,3 +846,42 @@ fn the_five_minutes_start_when_the_alert_becomes_a_warning() {
     alerts.tick(secs(1300));
     assert_eq!(only(&alerts).priority, Priority::Alarm);
 }
+
+// Criterion 11: an alarm that its producer lowers starts its 5 minutes as a warning.
+#[test]
+fn an_alarm_lowered_to_a_warning_gets_five_minutes_again() {
+    let mut alerts = Alerts::default();
+    raised(&mut alerts, Priority::Alarm, 1);
+    alerts.raise(raise(1, Priority::Warning), secs(1000));
+    alerts.tick(secs(1299));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.tick(secs(1300));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+}
+
+// Criterion 7: the producer's lower priority still lowers what time escalated.
+#[test]
+fn a_producer_lowers_an_alert_that_time_escalated() {
+    let mut alerts = Alerts::default();
+    raised(&mut alerts, Priority::Warning, 1);
+    alerts.tick(secs(301));
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Caution), secs(302));
+    assert_eq!(only(&alerts).priority, Priority::Caution);
+    assert_eq!(changes(&mut alerts), [Change::Updated]);
+}
+
+// Criterion 6, silenced.
+#[test]
+fn a_higher_priority_ends_a_silence() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Warning, 1);
+    alerts.silence(id, "crew", secs(2)).expect("silenced");
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Alarm), secs(3));
+    assert_eq!(only(&alerts).silence, None);
+    assert_eq!(
+        changes(&mut alerts),
+        [Change::SilenceEnded, Change::Escalated]
+    );
+}
