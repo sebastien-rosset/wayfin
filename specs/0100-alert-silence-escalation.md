@@ -98,15 +98,15 @@ Ordered by cost of changing later. Merging accepts them as written.
 2. **A device's alerts do not escalate in the engine.** Alternative: escalate them like the engine's own,
    which catches an ignored instrument warning but shows a priority that the device does not. Recommendation:
    show the device's (#367). Cost if wrong: a device warning that is never taken stays a warning.
-3. **30 s of silence, for every priority.** It is the time used by bridge alert management (IMO MSC.302(87)).
-   Alternative: minutes, which is kinder at anchor at night and lets a real alarm stay quiet that long.
+3. **30 s of silence, for every priority.** IMO MSC.302(87) 7.3.5 has an unacknowledged alarm sound again
+   after 30 s; using it for warnings and emergencies too is this spec's choice. Alternative: minutes, which is kinder at anchor at night and lets a real alarm stay quiet that long.
    Recommendation: 30 s until the times can be set. Cost if wrong: a crew that silences again and again.
-4. **5 minutes to escalate**, the same source's time for a repeated warning. Alternative: shorter for a short
+4. **5 minutes to escalate**, the longest that MSC.302(87) 7.6.2 allows. Alternative: shorter for a short
    crew. Cost if wrong: one constant.
 5. **A producer's higher priority always takes the acknowledgement away.** Alternative: keep it, which hides
    that things got worse. Cost if wrong: one more acknowledgement.
 
 ## Sources
 
-IMO MSC.302(87), bridge alert management; `docs/plan.md`, the section on alarms;
+IMO MSC.302(87), bridge alert management, 7.3.5 and 7.6.2; `docs/plan.md`, the section on alarms;
 `crates/navcore/CLAUDE.md`.
