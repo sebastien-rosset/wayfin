@@ -1,6 +1,6 @@
 //! Tests for SPEC-0114, criteria 1 to 8 and 10.
 
-use engine_api::{Alert, AlertId, Condition, Monotonic, Priority, Subject};
+use engine_api::{Alert, AlertId, Change, Condition, Monotonic, Priority, Subject};
 use geodesy::Position;
 
 use super::*;
@@ -48,7 +48,7 @@ impl Watch {
     }
 
     fn end(&mut self, id: AlertId, at: u64) -> Result<(), NotEnded> {
-        self.beacons.end(id, &mut self.alerts, secs(at))
+        self.beacons.end(id, "crew", &mut self.alerts, secs(at))
     }
 
     fn list(&self) -> Vec<Alert> {
@@ -157,7 +157,9 @@ fn the_button_raises_once_with_the_position_it_was_pressed_at() {
     for position in [Some(place(48.0)), None] {
         let mut watch = Watch::default();
         let press = |watch: &mut Watch, position, at| {
-            watch.beacons.press(position, &mut watch.alerts, secs(at))
+            watch
+                .beacons
+                .press(position, "crew", &mut watch.alerts, secs(at))
         };
         assert_eq!(press(&mut watch, position, 1), Ok(()));
         let alarm = watch.one();
@@ -231,7 +233,101 @@ fn more_beacons_than_there_is_room_for_do_no_harm() {
     }
     assert_eq!(watch.list().len(), MAX_ALERTS);
     assert_eq!(
-        watch.beacons.press(None, &mut watch.alerts, secs(2)),
+        watch
+            .beacons
+            .press(None, "crew", &mut watch.alerts, secs(2)),
         Err(NotRaised::NoRoom)
     );
+}
+
+// Criterion 4: a second activation is not the first one, already taken.
+#[test]
+fn heard_again_after_silence_it_is_to_be_taken_anew() {
+    for acknowledged in [true, false] {
+        let mut watch = Watch::default();
+        watch.says(Says::Overboard, 1);
+        let id = watch.one().id;
+        if acknowledged {
+            watch.alerts.acknowledge(id, "crew", secs(2)).expect("done");
+        }
+        watch.beacons.tick(&mut watch.alerts, secs(700));
+        watch.alerts.drain_transitions();
+        watch.says(Says::Overboard, 90_000);
+        let again = watch.one();
+        assert_eq!(again.condition, Condition::Active);
+        assert_eq!(again.acknowledged, None);
+        let changes: Vec<Change> = watch
+            .alerts
+            .drain_transitions()
+            .iter()
+            .map(|t| t.change)
+            .collect();
+        assert!(
+            changes.contains(&Change::Raised) || changes.contains(&Change::Returned),
+            "{changes:?}"
+        );
+    }
+}
+
+#[test]
+fn the_place_of_an_earlier_incident_is_not_shown_as_this_one() {
+    for end in [true, false] {
+        let mut watch = Watch::default();
+        watch.says(Says::Overboard, 1);
+        if end {
+            watch.says(Says::Over, 2);
+        } else {
+            watch.beacons.tick(&mut watch.alerts, secs(700));
+        }
+        let report = MobReport {
+            emitter: Some(7),
+            says: Says::Overboard,
+            position: None,
+        };
+        watch
+            .beacons
+            .notified(report, &mut watch.alerts, secs(90_000));
+        assert_eq!(watch.one().details.position, None, "ended: {end}");
+    }
+}
+
+#[test]
+fn who_pressed_and_who_ended_are_kept() {
+    let mut watch = Watch::default();
+    watch
+        .beacons
+        .press(None, "helm", &mut watch.alerts, secs(1))
+        .expect("raised");
+    let alarm = watch.one();
+    assert_eq!(alarm.details.by.as_deref(), Some("helm"));
+    watch.end(alarm.id, 2).expect("ended");
+    assert_eq!(watch.one().details.by.as_deref(), Some("crew"));
+    let ended = watch.alerts.drain_transitions().pop().expect("one");
+    assert_eq!(ended.alert.details.by.as_deref(), Some("crew"));
+}
+
+// The one dropped for room is the one heard longest ago that no person has ended.
+#[test]
+fn room_is_made_by_the_one_heard_longest_ago_that_nobody_ended() {
+    let mut watch = Watch::default();
+    watch.says(Says::Overboard, 1);
+    let ended = watch.one().id;
+    watch.end(ended, 2).expect("ended");
+    watch.hear(SART, None, 3);
+    for n in 0..u32::try_from(MAX_FOLLOWED - 1).expect("small") {
+        let report = MobReport {
+            emitter: Some(1000 + n),
+            says: Says::Test,
+            position: None,
+        };
+        let report = MobReport {
+            says: Says::Over,
+            ..report
+        };
+        watch.beacons.notified(report, &mut watch.alerts, secs(4));
+    }
+    assert_eq!(watch.list()[1].condition, Condition::Unknown);
+    // The ended one is still remembered, and so still quiet.
+    watch.says(Says::Overboard, 5);
+    assert_eq!(watch.list()[0].condition, Condition::Ended);
 }

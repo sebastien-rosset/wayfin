@@ -150,12 +150,12 @@ impl ClientSafety {
 
 impl Safety for ClientSafety {
     fn raise_mob(&self) -> Result<(), NotRaised> {
-        self.ask(Ask::RaiseMob)
+        self.ask(|to| Ask::RaiseMob(self.client.clone(), to))
             .unwrap_or(Err(NotRaised::EngineStopped))
     }
 
     fn end_alert(&self, id: AlertId) -> Result<(), NotEnded> {
-        self.ask(|to| Ask::EndAlert(id, to))
+        self.ask(|to| Ask::EndAlert(id, self.client.clone(), to))
             .unwrap_or(Err(NotEnded::EngineStopped))
     }
 
@@ -207,8 +207,8 @@ enum Ask {
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
-    RaiseMob(SyncSender<Result<(), NotRaised>>),
-    EndAlert(AlertId, SyncSender<Result<(), NotEnded>>),
+    RaiseMob(String, SyncSender<Result<(), NotRaised>>),
+    EndAlert(AlertId, String, SyncSender<Result<(), NotEnded>>),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -442,8 +442,8 @@ impl Running {
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
-                Ask::RaiseMob(to) => answer(to, self.inputs.raise_mob()),
-                Ask::EndAlert(id, to) => answer(to, self.inputs.end_alert(id)),
+                Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
+                Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
             });
         }
         answers

@@ -24,7 +24,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
-use navcore::beacons::{Beacons, Sighting};
+use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -476,7 +476,12 @@ impl Pipeline {
                 mmsi: target.mmsi(),
                 beacon,
                 state: target.beacon().map(|state| state.value),
-                position: target.last_position().map(|last| last.value.position),
+                // Not the place of an earlier day, which the store keeps.
+                position: target
+                    .motion
+                    .as_ref()
+                    .filter(|motion| now.since(motion.received) < SILENT_AFTER)
+                    .and_then(|motion| motion.value.position),
                 heard: target.last_heard(),
             };
             self.beacons.sighted(sighting, &mut self.alerts, now);
@@ -485,14 +490,14 @@ impl Pipeline {
     }
 
     /// The man overboard button, at the position that can be relied on, if there is one.
-    pub fn raise_mob(&mut self, at: Monotonic) -> Result<(), NotRaised> {
+    pub fn raise_mob(&mut self, actor: &str, at: Monotonic) -> Result<(), NotRaised> {
         let position = self.fresh_position(at);
-        self.beacons.press(position, &mut self.alerts, at)
+        self.beacons.press(position, actor, &mut self.alerts, at)
     }
 
     /// Ends an alert that only a person can close.
-    pub fn end_alert(&mut self, id: AlertId, at: Monotonic) -> Result<(), NotEnded> {
-        self.beacons.end(id, &mut self.alerts, at)
+    pub fn end_alert(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotEnded> {
+        self.beacons.end(id, actor, &mut self.alerts, at)
     }
 
     /// The anchor watch, for the document and the client that set it.
@@ -991,15 +996,15 @@ impl Inputs {
     }
 
     /// The man overboard button.
-    pub fn raise_mob(&mut self) -> Result<(), NotRaised> {
+    pub fn raise_mob(&mut self, client: &str) -> Result<(), NotRaised> {
         let now = self.now();
-        self.pipeline.raise_mob(now)
+        self.pipeline.raise_mob(client, now)
     }
 
     /// Ends an alert that only a person can close.
-    pub fn end_alert(&mut self, id: AlertId) -> Result<(), NotEnded> {
+    pub fn end_alert(&mut self, id: AlertId, client: &str) -> Result<(), NotEnded> {
         let now = self.now();
-        self.pipeline.end_alert(id, now)
+        self.pipeline.end_alert(id, client, now)
     }
 
     /// The position that can be relied on now.
