@@ -177,7 +177,7 @@ fn every_field_comes_back() {
     let text = write(&waypoints, &routes);
     assert!(text.contains(NAMESPACE));
     // GPX has longitudes below 180.
-    assert!(text.contains(r#"lon="-180""#), "{text}");
+    assert!(text.contains(r#"lon="-180""#));
     let d = read(text.as_bytes()).expect("read");
     assert_eq!(d.waypoints, waypoints);
     assert_eq!(d.routes, routes);
