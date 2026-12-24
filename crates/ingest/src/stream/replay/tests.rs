@@ -870,3 +870,26 @@ fn bytes_without_a_frame_are_passed_on_in_bounded_pieces() {
     assert!(pieces.iter().all(|(bytes, _)| bytes.len() <= 1_024));
     assert_eq!(pieces.iter().map(|(b, _)| b.len()).sum::<usize>(), 5_000);
 }
+
+// Criterion 4: the 32 bit millisecond counter goes on when it wraps.
+#[test]
+fn a_32_bit_time_that_wraps_goes_on() {
+    let log = [ngt_frame(u32::MAX - 99), ngt_frame(400)].concat();
+    let at: Vec<u128> = cut_and_placed(&log).iter().map(|(_, at)| *at).collect();
+    assert_eq!(at, [0, 500]);
+}
+
+// Criterion 4: timed frames and those that step back are counted.
+#[test]
+fn the_times_of_a_binary_log_are_counted() {
+    let log = [1_000, 900, 2_000, 1_900, 3_000].map(ngt_frame).concat();
+    let mut binary = BinaryLog::new();
+    let mut timeline = Timeline::new(DEFAULT_GAP);
+    for byte in log {
+        if let Some(piece) = binary.push(byte) {
+            timeline.place_frame(piece.time);
+        }
+    }
+    let stats = timeline.stats();
+    assert_eq!((stats.timed, stats.time_regressions), (5, 2));
+}

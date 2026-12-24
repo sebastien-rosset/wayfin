@@ -822,3 +822,44 @@ fn a_live_binary_stream_takes_ebl_marks_as_noise() {
     let frames = framed(Framing::ActisenseBinary, EBL, 4);
     assert_eq!(frames, [vec![0xA0, 0x01, 0x07, 0x58]]);
 }
+
+// Criterion 2: what the framer counts in a binary log.
+#[test]
+fn a_binary_log_counts_noise_cuts_and_long_records() {
+    let stats = |bytes: &[u8]| {
+        let mut framer = LineFramer::with_framing(Framing::ActisenseLog);
+        let mut frames = Vec::new();
+        framer.push(bytes, |frame| frames.push(frame.to_vec()));
+        (frames, framer.stats())
+    };
+    // Outside a record an `ESC` marks nothing but a start: it and what follows are noise.
+    for noise in [[0x1B, 0x0A], [0x1B, b'x']] {
+        let (frames, counted) = stats(&noise);
+        assert!(frames.is_empty());
+        assert_eq!(counted.garbage_bytes, 2, "{noise:?}");
+    }
+    let (_, counted) = stats(&[0x1B, 0x1B, 0x00]);
+    assert_eq!(counted.garbage_bytes, 3);
+    // A record cut by the start of the next, twice.
+    let (frames, counted) = stats(&[
+        0x1B, 0x01, 0x07, 0x1B, 0x01, 0x07, 0x1B, 0x01, 0x07, 0xA0, 0x00, 0x1B, 0x0A,
+    ]);
+    assert_eq!((frames.len(), counted.cut), (1, 2));
+    // A mark that means nothing inside a record ends it.
+    let (frames, _) = stats(&[0x1B, 0x01, 0x07, 0xA0, 0x1B, b'x', 0x00, 0x1B, 0x0A]);
+    assert!(frames.is_empty());
+    let mut long = Vec::new();
+    for _ in 0..2 {
+        long.extend([0x1B, 0x01]);
+        long.extend([0x55; MAX_LINE_LEN]);
+    }
+    let (_, counted) = stats(&long);
+    assert_eq!(counted.overflowed, 2);
+}
+
+// Criterion 2: a record with a type and nothing else holds no frame.
+#[test]
+fn an_empty_ebl_record_gives_nothing() {
+    let frames = framed(Framing::ActisenseLog, &[0x1B, 0x01, 0x07, 0x1B, 0x0A], 8);
+    assert!(frames.is_empty(), "{frames:?}");
+}
