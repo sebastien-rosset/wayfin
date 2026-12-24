@@ -23,8 +23,8 @@ itself (sockets, serial ports, threads) is SPEC-0021. Four independent pieces in
 4. **`replay`**: a reader for plain-text logs and a scheduler that releases recorded lines at a speed
    ratio.
 
-Not part of it, tracked in #148 (Out of scope): reading the ADR-0016 recording format, pause, seek and
-loop in replay, parity and stop-bit detection, and recording of live input.
+Not part of it (Out of scope): reading the ADR-0016 recording format, pause, seek and loop in replay, and
+recording of live input.
 
 ## Scope
 
@@ -83,6 +83,15 @@ Baud-rate detection (`stream::baud::BaudDetector`):
 17. **Given** a stream at 38400 and a port that gives noise at every other rate, **then** the detector
     locks on 38400 after trying 4800 and no other.
 18. **Given** `Locked`, **then** further input keeps the verdict, and `restart` begins again (with a hint).
+
+Parity and stop bits (serial ports whose speed is detected; criteria 33 and 34):
+
+33. **Given** a port that sends 7 data bits with even or odd parity, read with 8 data bits and no parity,
+    **when** `lock_after` sentences in a row pass `validate` with the top bit of each byte cleared, **then**
+    the detector locks and says that the top bit is parity (`BaudDetector::high_bit_is_parity`). A port
+    whose sentences pass as they are locks without that, also when both would pass.
+34. **Given** a connection that locked with the top bit as parity, **then** the lines it delivers have the
+    top bit cleared. A new detection starts without it.
 
 Connection policy (`stream::link::Link`):
 
@@ -195,12 +204,18 @@ See `stream/frame/tests.rs`, `stream/baud/tests.rs`, `stream/link/tests.rs` and 
 | 11 to 18 | `stream::baud::tests::*` | unit, property, simulation |
 | 19 to 23 | `stream::link::tests::*` | unit, property |
 | 24 to 30, 32 | `stream::replay::tests::*` | unit, property, golden |
+| 33 | `stream::baud::tests::*parity*` | unit |
+| 34 | `transport` `connection::tests::a_port_with_a_parity_bit_gives_its_text` | unit |
 | 9, 30 | `fuzz_targets/stream_frame.rs`, `replay_log.rs` | fuzz |
 
 ## Out of scope
 
-- Reading the ADR-0016 recording format, recording live input, pause, seek and loop in replay, and
-  detecting parity and stop bits: #148 (the recording itself belongs to the history store, #69).
+- Reading the ADR-0016 recording format and recording live input: #122 (the recording itself belongs to
+  the history store, #69).
+- Pause, seek and loop in replay: #123, with the review playback that would use them.
+- Two stop bits need no detection: a receiver set to one reads them, since a second stop bit is only a
+  longer idle line. 8 data bits with parity is not detected: its frames are a bit longer than the port
+  reads, and no source read for this spec names a NMEA 0183 talker that sends it.
 - The sockets, the serial port and the threads: SPEC-0021.
 
 ## Sources

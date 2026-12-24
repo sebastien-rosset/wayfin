@@ -98,6 +98,8 @@ impl Endpoint for Scripted {
 struct FakePort {
     target: u32,
     noisy: bool,
+    /// The sentences come with an even parity bit on top of 7 data bits.
+    parity: bool,
     /// Fail once, after this sentence has been given.
     fail_after: Option<u32>,
     counter: Arc<AtomicU32>,
@@ -111,6 +113,7 @@ impl FakePort {
         Self {
             target,
             noisy,
+            parity: false,
             fail_after,
             counter: Arc::default(),
             failed: Arc::default(),
@@ -136,7 +139,12 @@ impl Read for FakePortReader {
                 return Err(io::ErrorKind::Other.into());
             }
             let n = self.port.counter.fetch_add(1, Ordering::SeqCst) + 1;
-            let bytes = good(n);
+            let mut bytes = good(n);
+            if self.port.parity {
+                for byte in &mut bytes {
+                    *byte |= u8::from(byte.count_ones() % 2 == 1) << 7;
+                }
+            }
             buf[..bytes.len()].copy_from_slice(&bytes);
             Ok(bytes.len())
         } else if self.port.noisy {
@@ -455,6 +463,22 @@ fn a_fixed_speed_port_opens_at_that_speed_and_never_changes_it() {
             .iter()
             .any(|s| matches!(s, State::Locked(_)))
     );
+    handle.stop();
+}
+
+#[test]
+fn a_port_with_a_parity_bit_gives_its_text() {
+    let port = FakePort {
+        parity: true,
+        ..FakePort::new(4800, true, None)
+    };
+    let (handle, rx) = start(port, auto_config());
+    let events = collect_until(&rx, |e| count_lines(e) >= 2);
+    assert!(states(&events).contains(&State::Locked(4800)));
+    for line in &lines(&events)[..2] {
+        assert!(line.starts_with(b"$GPXXX,"), "{line:?}");
+        assert!(line.is_ascii(), "{line:?}");
+    }
     handle.stop();
 }
 
