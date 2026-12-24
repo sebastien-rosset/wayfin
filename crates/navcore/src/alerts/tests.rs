@@ -885,3 +885,100 @@ fn a_higher_priority_ends_a_silence() {
         [Change::SilenceEnded, Change::Escalated]
     );
 }
+
+/// A store with the position and speed from `a`, behind `b` in the order of preference once the
+/// crew says so, and the manager that watches it.
+fn two_sources() -> (Store, Alerts, impl Fn(&[&str]) -> Config) {
+    let config = |order: &[&str]| {
+        let mut config = Config::new();
+        for path in [POSITION, SPEED] {
+            let settings = PathConfig::new(Duration::from_secs(5))
+                .expect("a timeout")
+                .with_priority(order.iter().map(|&name| SourceId::new(name)).collect());
+            config = config.with_path(key(path), settings);
+        }
+        config
+    };
+    (Store::new(config(&["a", "b"])), Alerts::default(), config)
+}
+
+fn send(store: &mut Store, paths: &[&str], source: &str, at: u64) {
+    for path in paths {
+        let value = Report::good(Value::Number(1.0));
+        store.apply(secs(at), &key(path), &SourceId::new(source), value);
+    }
+}
+
+fn run(store: &mut Store, alerts: &mut Alerts, at: u64) {
+    store.tick(secs(at));
+    alerts.observe(&store.drain_events(), &[], secs(at));
+}
+
+// SPEC-0099, criterion 11.
+#[test]
+fn a_recovered_source_that_the_crew_no_longer_prefers_ends_its_caution() {
+    let (mut store, mut alerts, config) = two_sources();
+    let both = [POSITION, SPEED];
+    send(&mut store, &both, "a", 1);
+    send(&mut store, &both, "b", 1);
+    run(&mut store, &mut alerts, 1);
+    send(&mut store, &both, "b", 7);
+    run(&mut store, &mut alerts, 7);
+    let lost = only(&alerts);
+    assert_eq!(lost.details.keys.len(), 2);
+    store.reconfigure(config(&["b", "a"]));
+    // Only the position comes back: the source has not recovered.
+    for at in 8..=20 {
+        send(&mut store, &[POSITION], "a", at);
+        send(&mut store, &both, "b", at);
+        run(&mut store, &mut alerts, at);
+    }
+    assert_eq!(only(&alerts).condition, Condition::Active);
+    // Now the speed too, but with a gap before the failback time of 5 s is over.
+    for at in [21, 22, 23, 29, 30, 31, 32, 33] {
+        send(&mut store, &both, "a", at);
+        send(&mut store, &both, "b", at);
+        run(&mut store, &mut alerts, at);
+        assert_eq!(only(&alerts).condition, Condition::Active, "{at}");
+    }
+    send(&mut store, &both, "a", 34);
+    send(&mut store, &both, "b", 34);
+    run(&mut store, &mut alerts, 34);
+    let ended = only(&alerts);
+    assert_eq!(ended.condition, Condition::Ended);
+    // It still says what took over, and the recovery is told once.
+    assert_eq!(ended.details, lost.details);
+    for at in 35..=45 {
+        send(&mut store, &both, "a", at);
+        send(&mut store, &both, "b", at);
+        store.tick(secs(at));
+        assert_eq!(store.drain_events(), [], "{at}");
+    }
+}
+
+// Criterion 11: every value of the caution at once. One that recovered and stopped again counts no
+// longer.
+#[test]
+fn values_that_recover_at_different_times_do_not_end_the_caution() {
+    let (mut store, mut alerts, config) = two_sources();
+    let both = [POSITION, SPEED];
+    send(&mut store, &both, "a", 1);
+    send(&mut store, &both, "b", 1);
+    run(&mut store, &mut alerts, 1);
+    send(&mut store, &both, "b", 7);
+    run(&mut store, &mut alerts, 7);
+    store.reconfigure(config(&["b", "a"]));
+    let phases: [&[&str]; 3] = [&[POSITION], &[SPEED], &both];
+    for (phase, paths) in phases.into_iter().enumerate() {
+        for step in 0..12 {
+            let at = 8 + phase as u64 * 12 + step;
+            send(&mut store, paths, "a", at);
+            send(&mut store, &both, "b", at);
+            run(&mut store, &mut alerts, at);
+            let ended = only(&alerts).condition == Condition::Ended;
+            // Only once both have been back together for the failback time. The speed has
+            // been back since the second phase began.
+            assert_eq!(ended, phase == 2 && step >= 5, "{at}");
+        }
+    }
+}
