@@ -55,6 +55,8 @@ does. An input that is missing, stale, suspect or void gives no computed value: 
 6. **Given** an input that goes stale, void or suspect, **then** the computed value goes stale no later than
    that input would, and no new one is made from it.
 7. A property test: for any finite inputs the results are finite and in range.
+8. **Given** an input that moves to a source whose value is older than what the wind was last computed from, **then**
+   there is no computed value until that source speaks again.
 
 ## Budgets
 
@@ -67,6 +69,8 @@ The computation is a few operations for each apparent wind report; no new entry 
 | 1 to 4 | `navcore::wind::tests` | unit |
 | 5, 6 | `navcore::wind::tests` with the store | unit |
 | 7 | `navcore::wind::tests` | property |
+| 8 | `navcore::wind::tests` with the store | unit |
+| 1 to 5, end to end | `engine::inputs::tests` | unit |
 
 ## Out of scope
 

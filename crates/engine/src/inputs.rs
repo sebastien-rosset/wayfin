@@ -19,6 +19,7 @@ use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::store::{Monotonic, SnapshotCell, Store};
+use navcore::wind::TrueWind;
 use transport::file::LogFile;
 use transport::serial::Serial;
 use transport::tcp::Tcp;
@@ -122,6 +123,8 @@ impl Slot {
 #[derive(Debug)]
 pub struct Pipeline {
     store: Store,
+    /// The true winds computed from what the store has (SPEC-0098).
+    true_wind: TrueWind,
     slots: Vec<Option<Slot>>,
     statuses: Vec<Status>,
     /// The ids, the preferred one first.
@@ -162,6 +165,7 @@ impl Pipeline {
         let order: Vec<usize> = (0..slots.len()).collect();
         Self {
             store: Store::new(config_of(&slots, &order)),
+            true_wind: TrueWind::default(),
             statuses: vec![Status::default(); slots.len()],
             slots,
             order,
@@ -354,6 +358,7 @@ impl Pipeline {
                 status.incomplete = sentences.incomplete();
             }
         }
+        self.true_wind.update(&mut self.store, now);
         self.store.tick(now);
         let changes = self.store.drain_events().len();
         self.source_changes = self
