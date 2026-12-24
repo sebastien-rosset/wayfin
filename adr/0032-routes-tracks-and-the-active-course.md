@@ -8,7 +8,7 @@
 Plan and Navigate need routes; Review needs tracks; both need to move to and from other tools as
 files (#344, #257). ADR-0013 has Signal K paths for live data and serves Signal K Course and Resources,
 but nothing says what a route is here, how a planned route differs from the one being followed, where
-they are kept, or how they map to GPX. `docs/plan.md` expected them in SQLite as an operation log.
+they are kept, or how they map to GPX.
 
 ## The model
 
@@ -29,11 +29,12 @@ the active course, and a route received from a device is a route only after the 
 
 Where waypoints, routes and tracks are kept:
 
-1. **SQLite, as an operation log.** Undo and sync between devices come with it, and large tracks are
-   quick to query. It is a new dependency with C code, the owner cannot read or repair it, and sync is
-   not being built yet.
-2. **One file for each thing, in the data directory**, under the rules of ADR-0029 documents: stable id,
-   revision, checked, written so that a crash leaves the old file or the new one.
+1. **One file for each thing**, as ADR-0029 does for documents. The owner can read and repair them. A boat
+   with years of use has thousands of waypoints and tracks, so thousands of files to open at start and to
+   search, and a change of several things at once (an import, a renamed waypoint in ten routes) cannot
+   be made whole or not at all.
+2. **SQLite**, as for charts (ADR-0006): transactions, indexes by name and place, one file to copy. The
+   owner cannot edit it by hand, and damage to it can reach everything in it.
 3. **GPX files as the store.** Readable everywhere, but leg settings and ids go into extensions that
    other tools drop when they save the file again.
 
@@ -46,9 +47,14 @@ What the active route is:
 ## Decision
 
 - **The model is the table above.** SI units; a position is WGS84.
-- **Files (option 2)** for waypoints, routes and saved tracks. They are user data, not configuration:
-  they have their own folders, and the same file rules. Recorded files (ADR-0016) stay the record of the
-  boat's own passage; a track of it is made from a recording, not stored twice unless the user saves it.
+- **SQLite (option 2)** for waypoints, routes, saved tracks and the active course: one database in the
+  data directory, apart from the chart and environment stores, in WAL mode, a change being durable when
+  it is answered. `rusqlite` with the SQLite it bundles is added for it (MIT; SQLite is public domain).
+  The engine keeps a backup copy, and everything in it can be exported as GPX. A database that cannot be
+  read is reported and left as it is, never replaced by an empty one.
+- **Files stay where they are the better fit:** settings and documents (ADR-0029), which are few and are
+  edited by hand, and recordings (ADR-0016), which other tools read as they are. A track of the boat's
+  own passage is made from a recording, and is in the database only when the user saves it.
 - **The active route is a copy.** Editing the saved route leaves it as it is, and the difference is
   shown. Applying the edit to the active route is a **safety** operation, as activating is.
 - **The active course is saved** and restored after a restart, shown as restored. Outputs that the
@@ -67,10 +73,13 @@ What the active route is:
 
 - Specs, in this order: the route and waypoint library with GPX (#391), the active course (#392), then
   tracks with their GPX export, from a recording's summary among them (#344).
-- `docs/plan.md` "User data" changes with this record.
-- A whole-library sync between devices has to be designed on files with revisions, or this record changes.
+- The spec of the library gives the tables, the schema version, when the backup is made and how it is
+  brought back.
+- Undo and sync between devices, which `docs/plan.md` wants from an operation log, are not decided here.
+  Stable ids and revisions are what they can build on.
 - Nothing is exported by itself: a file is written only when asked for.
 
 ## Revisit when
 
-Sync between devices or undo across routes is designed, or saved tracks grow too large to read as files.
+Sync between devices or undo is designed, or the database is slow or too large on the smallest supported
+device.
