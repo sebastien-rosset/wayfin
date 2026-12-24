@@ -1202,3 +1202,36 @@ fn a_received_message_of_each_pgn_gives_values() {
         );
     }
 }
+
+// SPEC-0097 criterion 2.
+#[test]
+fn each_known_trim_tab_fills_its_path() {
+    let message = |data: Vec<u8>| Message {
+        pgn: 130_576,
+        priority: 2,
+        source: 35,
+        destination: None,
+        time: None,
+        data,
+    };
+    let filled = |data: Vec<u8>| -> Vec<(String, Report)> {
+        mapper()
+            .entries(&message(data), Monotonic::ZERO)
+            .into_iter()
+            .map(|e| (e.key.path.as_str().to_owned(), e.report))
+            .collect()
+    };
+    let both = filled(vec![100, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    let paths: Vec<&str> = both.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["steering.trimTab.port", "steering.trimTab.starboard"]
+    );
+    let one = filled(vec![127, 50, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    assert_eq!(one.len(), 1);
+    assert!(
+        matches!(&one[0], (path, Report::Value { value: Value::Number(n), .. })
+            if path == "steering.trimTab.starboard" && *n == 0.5),
+        "{one:?}"
+    );
+}

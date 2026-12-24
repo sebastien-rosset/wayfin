@@ -188,6 +188,10 @@ fuzz_target!(|data: &[u8]| {
                 assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
             }
         }
+        Typed::SmallCraftStatus(v) => {
+            check(v.port_trim_tab, -1.28, 1.27);
+            check(v.starboard_trim_tab, -1.28, 1.27);
+        }
         Typed::DirectionData(v) => {
             finite(v.sog);
             finite(v.speed_through_water);
