@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use geodesy::Position;
 
-use crate::{AnchorRefused, Key, Monotonic, Placed, SourceId};
+use crate::{AnchorRefused, Key, Monotonic, NotEnded, NotRaised, Placed, SourceId};
 
 /// The stable code of a condition.
 pub type AlertKind = Cow<'static, str>;
@@ -223,6 +223,20 @@ pub trait Safety {
     ///
     /// Why nothing was done.
     fn silence(&self, id: AlertId) -> Result<(), NotSilenced>;
+
+    /// The man overboard button (SPEC-0114): an emergency at where the boat is now.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was raised.
+    fn raise_mob(&self) -> Result<(), NotRaised>;
+
+    /// Ends an alert that only a person can close.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was ended.
+    fn end_alert(&self, id: AlertId) -> Result<(), NotEnded>;
 
     /// Sets the anchor watch (SPEC-0106): the anchor at `anchor`, or where the boat is now.
     ///

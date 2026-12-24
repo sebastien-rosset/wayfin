@@ -935,3 +935,31 @@ fn the_anchor_watch_is_set_printed_and_stopped_by_typed_commands() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// SPEC-0114, criterion 11.
+#[test]
+fn the_man_overboard_button_and_end_are_typed_commands() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let body = format!("kind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {port}");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .args(with("mob", &[("gps", body)]))
+        .arg("--interactive")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let mut peer = listener.accept().expect("a connection").0;
+    let printed = lines(child.stdout.take().expect("stdout"));
+    let errors = lines(child.stderr.take().expect("stderr"));
+    let mut input = child.stdin.take().expect("stdin");
+    until(&mut [&mut peer], &printed, "navigation.position");
+    writeln!(input, "mob").expect("typed");
+    until(&mut [&mut peer], &printed, "mob");
+    writeln!(input, "end 1").expect("typed");
+    writeln!(input, "end 1").expect("typed");
+    until(&mut [&mut peer], &errors, "it has ended");
+    let _ = child.kill();
+    let _ = child.wait();
+}

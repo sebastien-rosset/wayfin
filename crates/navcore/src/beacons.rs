@@ -3,10 +3,16 @@
 
 use std::time::Duration;
 
-use engine_api::{AlertId, BeaconState, DistressBeacon, Monotonic, NotEnded, NotRaised};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use engine_api::{
+    Alert, AlertId, BeaconState, Condition, Details, DistressBeacon, Identity, Monotonic, NotEnded,
+    NotRaised, Origin, Priority, Subject,
+};
 use geodesy::Position;
 
-use crate::alerts::Alerts;
+use crate::alerts::{Alerts, Raise};
 
 /// How long a beacon or an emitter goes unheard before what it raised is unknown, and before one
 /// that a person ended may raise again.
@@ -52,16 +58,161 @@ pub struct Sighting {
     pub heard: Monotonic,
 }
 
+const MOB: &str = "mob";
+const SART: &str = "ais.sart";
+const EPIRB: &str = "ais.epirb";
+
+/// The producer.
+pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("beacons"));
+
+/// Whether only a person knows when an alert of this identity is over.
+fn is_closed_by_hand(identity: &Identity) -> bool {
+    identity.origin == ORIGIN && [MOB, SART, EPIRB].iter().any(|kind| identity.kind == *kind)
+}
+
+fn identity(kind: &'static str, subject: Subject) -> Identity {
+    Identity {
+        kind: kind.into(),
+        subject,
+        origin: ORIGIN,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Followed {
+    heard: Monotonic,
+    /// A person ended what it raised.
+    ended_by_hand: bool,
+}
+
 /// What is remembered of the beacons and emitters.
 #[derive(Debug, Default)]
-pub struct Beacons {}
+pub struct Beacons {
+    followed: BTreeMap<Identity, Followed>,
+}
+
+/// The alert with this identity.
+fn find(alerts: &Alerts, identity: &Identity) -> Option<Alert> {
+    let list = alerts.cell().load();
+    list.iter().find(|a| a.identity == *identity).cloned()
+}
+
+fn raise(
+    identity: Identity,
+    value: Option<(&'static str, u32)>,
+    position: Option<Position>,
+    alerts: &mut Alerts,
+    at: Monotonic,
+) -> Option<AlertId> {
+    // A hearing with no place keeps the last one known.
+    let position = position.or_else(|| find(alerts, &identity).and_then(|a| a.details.position));
+    let details = Details {
+        values: value
+            .into_iter()
+            .map(|(name, value)| (name.into(), f64::from(value)))
+            .collect(),
+        position,
+        ..Details::default()
+    };
+    let raise = Raise {
+        identity,
+        priority: Priority::Emergency,
+        details,
+    };
+    alerts.raise(raise, at)
+}
+
+/// What a beacon or an emitter says about itself, as far as it matters here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Needs,
+    /// Said to be over; it may speak again.
+    Over,
+    /// A test: nothing is raised by it.
+    Test,
+}
 
 impl Beacons {
     /// Takes what an AIS beacon was last heard to say; the same hearing again changes nothing.
-    pub fn sighted(&mut self, _sighting: Sighting, _alerts: &mut Alerts, _now: Monotonic) {}
+    pub fn sighted(&mut self, sighting: Sighting, alerts: &mut Alerts, now: Monotonic) {
+        // The store holds a beacon long after it was heard.
+        if now.since(sighting.heard) >= SILENT_AFTER {
+            return;
+        }
+        let kind = match sighting.beacon {
+            DistressBeacon::Sart => SART,
+            DistressBeacon::ManOverboard => MOB,
+            DistressBeacon::Epirb => EPIRB,
+        };
+        let identity = identity(kind, Subject::Target(sighting.mmsi));
+        if self
+            .followed
+            .get(&identity)
+            .is_some_and(|followed| sighting.heard <= followed.heard)
+        {
+            return;
+        }
+        let state = match sighting.state {
+            Some(BeaconState::Off | BeaconState::Cancelled) => State::Over,
+            Some(BeaconState::Test) => State::Test,
+            Some(BeaconState::Active | BeaconState::Unknown) | None => State::Needs,
+        };
+        let value = Some(("mmsi", sighting.mmsi));
+        self.take(
+            identity,
+            state,
+            value,
+            sighting.position,
+            alerts,
+            sighting.heard,
+        );
+    }
 
     /// Takes a notification from the bus.
-    pub fn notified(&mut self, _report: MobReport, _alerts: &mut Alerts, _at: Monotonic) {}
+    pub fn notified(&mut self, report: MobReport, alerts: &mut Alerts, at: Monotonic) {
+        let subject = match report.emitter {
+            Some(emitter) => format!("emitter {emitter}"),
+            None => "emitter".to_owned(),
+        };
+        let identity = identity(MOB, Subject::Instance(subject.into()));
+        let state = match report.says {
+            Says::Overboard => State::Needs,
+            // A test says nothing about what is live, unlike a beacon's.
+            Says::Test => return,
+            Says::Over => State::Over,
+        };
+        let value = report.emitter.map(|emitter| ("emitter", emitter));
+        self.take(identity, state, value, report.position, alerts, at);
+    }
+
+    fn take(
+        &mut self,
+        identity: Identity,
+        state: State,
+        value: Option<(&'static str, u32)>,
+        position: Option<Position>,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) {
+        if !self.followed.contains_key(&identity) && self.followed.len() >= MAX_FOLLOWED {
+            self.make_room(alerts, at);
+        }
+        let followed = self.followed.entry(identity.clone()).or_insert(Followed {
+            heard: at,
+            ended_by_hand: false,
+        });
+        if at.since(followed.heard) >= SILENT_AFTER || state != State::Needs {
+            followed.ended_by_hand = false;
+        }
+        followed.heard = at;
+        let quiet = followed.ended_by_hand;
+        if state != State::Needs {
+            alerts.end(&identity, at);
+        } else if !quiet {
+            // What there is no room for is counted by the manager.
+            let _ = raise(identity, value, position, alerts, at);
+        }
+    }
 
     /// The crew's button.
     ///
@@ -70,11 +221,26 @@ impl Beacons {
     /// Why nothing was raised.
     pub fn press(
         &mut self,
-        _position: Option<Position>,
-        _alerts: &mut Alerts,
-        _at: Monotonic,
+        position: Option<Position>,
+        alerts: &mut Alerts,
+        at: Monotonic,
     ) -> Result<(), NotRaised> {
-        Err(NotRaised::NoRoom)
+        let identity = identity(MOB, Subject::OwnVessel);
+        let live = find(alerts, &identity).filter(|a| a.condition != Condition::Ended);
+        if live.is_some() {
+            return Err(NotRaised::Already);
+        }
+        // A new press is a new place: that of an earlier one is not kept.
+        let details = Details {
+            position,
+            ..Details::default()
+        };
+        let raise = Raise {
+            identity,
+            priority: Priority::Emergency,
+            details,
+        };
+        alerts.raise(raise, at).map(drop).ok_or(NotRaised::NoRoom)
     }
 
     /// Ends an alert that only a person can close.
@@ -82,17 +248,50 @@ impl Beacons {
     /// # Errors
     ///
     /// Why nothing was ended.
-    pub fn end(
-        &mut self,
-        _id: AlertId,
-        _alerts: &mut Alerts,
-        _at: Monotonic,
-    ) -> Result<(), NotEnded> {
-        Err(NotEnded::NoSuchAlert)
+    pub fn end(&mut self, id: AlertId, alerts: &mut Alerts, at: Monotonic) -> Result<(), NotEnded> {
+        let alert = alerts
+            .cell()
+            .load()
+            .iter()
+            .find(|a| a.id == id)
+            .cloned()
+            .ok_or(NotEnded::NoSuchAlert)?;
+        if !is_closed_by_hand(&alert.identity) {
+            return Err(NotEnded::NotByHand);
+        }
+        if alert.condition == Condition::Ended {
+            return Err(NotEnded::Already);
+        }
+        alerts.end(&alert.identity, at);
+        if let Some(followed) = self.followed.get_mut(&alert.identity) {
+            followed.ended_by_hand = true;
+        }
+        Ok(())
+    }
+
+    /// Drops the one heard longest ago, one that a person has not ended if there is such a one.
+    fn make_room(&mut self, alerts: &mut Alerts, at: Monotonic) {
+        let oldest = self
+            .followed
+            .iter()
+            .min_by_key(|(_, followed)| (followed.ended_by_hand, followed.heard))
+            .map(|(identity, _)| identity.clone());
+        if let Some(identity) = oldest {
+            self.followed.remove(&identity);
+            alerts.unknown(&identity, at);
+        }
     }
 
     /// Does what is due at `now`.
-    pub fn tick(&mut self, _alerts: &mut Alerts, _now: Monotonic) {}
+    pub fn tick(&mut self, alerts: &mut Alerts, now: Monotonic) {
+        self.followed.retain(|identity, followed| {
+            let silent = now.since(followed.heard) >= SILENT_AFTER;
+            if silent {
+                alerts.unknown(identity, now);
+            }
+            !silent
+        });
+    }
 }
 
 #[cfg(test)]

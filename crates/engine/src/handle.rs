@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     AlertId, AnchorRefused, AnchorWatch, Connection, DownReason, Engine, Event, KEPT_NOTICES,
-    KEPT_TRANSITIONS, LinkState, NotAcknowledged, NotSilenced, Notice, Placed, Safety, Transition,
-    View,
+    KEPT_TRANSITIONS, LinkState, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed,
+    Safety, Transition, View,
 };
 use geodesy::Position;
 use navcore::alerts::AlertsCell;
@@ -149,6 +149,16 @@ impl ClientSafety {
 }
 
 impl Safety for ClientSafety {
+    fn raise_mob(&self) -> Result<(), NotRaised> {
+        self.ask(Ask::RaiseMob)
+            .unwrap_or(Err(NotRaised::EngineStopped))
+    }
+
+    fn end_alert(&self, id: AlertId) -> Result<(), NotEnded> {
+        self.ask(|to| Ask::EndAlert(id, to))
+            .unwrap_or(Err(NotEnded::EngineStopped))
+    }
+
     fn set_anchor(&self, anchor: Option<Position>, radius: f64) -> Result<Placed, AnchorRefused> {
         self.ask(|to| Ask::SetAnchor(anchor, radius, self.client.clone(), to))
             .unwrap_or(Err(AnchorRefused::EngineStopped))
@@ -197,6 +207,8 @@ enum Ask {
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
+    RaiseMob(SyncSender<Result<(), NotRaised>>),
+    EndAlert(AlertId, SyncSender<Result<(), NotEnded>>),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -430,6 +442,8 @@ impl Running {
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
+                Ask::RaiseMob(to) => answer(to, self.inputs.raise_mob()),
+                Ask::EndAlert(id, to) => answer(to, self.inputs.end_alert(id)),
             });
         }
         answers
