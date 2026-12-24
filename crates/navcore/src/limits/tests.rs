@@ -220,3 +220,42 @@ fn a_path_with_no_number_is_named_once_and_is_blind() {
     assert_eq!(named, ["shallow"]);
     assert!(watch.of(BLIND).is_some());
 }
+
+#[test]
+fn a_change_that_leaves_the_numbers_alone_ends_nothing() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.0));
+    watch.at(7, Some(3.2));
+    let quieter = Limit {
+        priority: Priority::Warning,
+        margin: 1.0,
+        ..shallow()
+    };
+    watch.monitor.set(&[quieter], &mut watch.alerts, secs(8));
+    watch.at(8, Some(3.2));
+    assert_eq!(watch.live(), [active(LIMIT)]);
+}
+
+#[test]
+fn time_with_no_value_does_not_count_towards_the_end() {
+    let mut watch = Watch::new(shallow());
+    watch.during(1, 6, Some(2.0));
+    watch.at(7, Some(9.0));
+    watch.during(8, 30, None);
+    watch.at(31, Some(9.0));
+    assert_eq!(watch.live(), [active(LIMIT)]);
+}
+
+#[test]
+fn what_cannot_be_read_is_told_as_not_watched_until_it_can() {
+    let mut watch = Watch::new(shallow());
+    let broken = ["deep".to_owned()];
+    watch
+        .monitor
+        .unreadable(&broken, true, &mut watch.alerts, secs(1));
+    assert_eq!(watch.live(), [active(BLIND), active(BLIND)]);
+    watch
+        .monitor
+        .unreadable(&[], false, &mut watch.alerts, secs(2));
+    assert_eq!(watch.live(), []);
+}

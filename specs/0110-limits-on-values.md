@@ -38,6 +38,10 @@ cannot be read is a notice, and the limit that was running stays.
 A path that turns out to hold no number (a position, a time, a word) is named in a notice and is as one
 with no value. A changed limit is assessed against the new numbers with no delay.
 
+**What cannot be read.** A document that no limit runs from because it has never been read well, and a
+`limits/` folder that cannot be read, each raise a `limit.blind` warning at once, ended when it can be
+read. The values of a live `limit` are told anew at most once a second.
+
 ## Acceptance criteria
 
 1. **Given** a depth limit and a depth under it for the delay, **then** one alert with both values.
@@ -53,6 +57,11 @@ with no value. A changed limit is assessed against the new numbers with no delay
 9. **Given** any bytes as a limit document, **then** reading does not panic (fuzz target).
 10. **Given** more than 64 limit documents, **then** the first 64 by name run and a notice says so.
 
+11. **Given** a limit document that has never been good, or a folder that cannot be read, **then**
+    `limit.blind` until it can.
+12. **Given** a live alert, **then** a change that leaves the numbers alone ends nothing, and time with no
+    value does not count towards its end.
+
 ## Budgets
 
 No new entry. A tick reads one value for each limit, at most 64.
@@ -64,7 +73,7 @@ No new entry. A tick reads one value for each limit, at most 64.
 | 1 to 6, 8 | `navcore::limits::tests` | unit, manual clock |
 | 7, 10 | `engine::limits::tests` | unit |
 | 9 | `crates/engine/fuzz` (`limit_file`) | fuzz |
-| 1, 3 | `crates/engine/tests` | replay |
+| 1, 3 | `engine::inputs::tests` | from sentences |
 
 ## Out of scope
 

@@ -35,6 +35,7 @@ fn what_is_wrong_is_named() {
         let update = files.update(reading(&[("x", bad)]));
         assert_eq!(update.limits, [], "{bad}");
         assert!(update.problems[0].starts_with("limits/x.toml: "), "{bad}");
+        assert_eq!(update.unread, ["x"], "{bad}");
     }
 }
 
@@ -46,6 +47,7 @@ fn a_document_that_can_no_longer_be_read_leaves_the_limit_running() {
     files.update(broken.clone());
     let update = files.update(broken);
     assert_eq!(update.limits.len(), 1);
+    assert_eq!(update.unread, [] as [&str; 0]);
     assert!(update.problems.len() <= 1);
 }
 
