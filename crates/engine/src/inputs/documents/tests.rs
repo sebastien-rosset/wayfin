@@ -118,6 +118,16 @@ fn the_actisense_binary_format_reads_on_every_live_kind() {
     }
 }
 
+// SPEC-0116 criterion 1.
+#[test]
+fn a_log_of_actisense_binary_frames_parses() {
+    let connection = good(
+        "ebl",
+        "kind = \"log\"\nfile = \"a.ebl\"\nformat = \"actisense-binary\"",
+    );
+    assert_eq!(connection.format, Some(GatewayFormat::ActisenseBinary));
+}
+
 // SPEC-0117 criterion 1.
 #[test]
 fn a_socketcan_connection_parses_on_linux_and_is_refused_elsewhere() {
@@ -175,10 +185,6 @@ fn each_wrong_document_is_refused_with_its_field() {
         (format!("{serial}\nport = 1"), "port"),
         (format!("{serial}\nformat = \"ydraw\""), "speed"),
         ("kind = \"log\"".to_owned(), "file"),
-        (
-            "kind = \"log\"\nfile = \"a\"\nformat = \"actisense-binary\"".to_owned(),
-            "format",
-        ),
         (format!("{UDP}\nformat = \"ngt1\""), "format"),
         (format!("{UDP}\nfile = \"a\""), "file"),
         ("kind = \"listen\"\nport = 1".to_owned(), "allow"),
