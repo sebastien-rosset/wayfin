@@ -203,11 +203,13 @@ impl TrueWind {
                 received: oldest(&[magnetic, variation]),
             })
         });
-        let course = read("navigation.courseOverGroundTrue");
         let ground = apparent
             .zip(heading)
             .zip(read("navigation.speedOverGround"))
             .and_then(|(((angle, speed), heading), over)| {
+                // A receiver that has stopped sends no course: the old one is not this speed's.
+                let course = read("navigation.courseOverGroundTrue")
+                    .filter(|course| over.value.abs() >= STILL || course.received >= over.received);
                 let wind = over_ground(
                     angle.value,
                     speed.value,

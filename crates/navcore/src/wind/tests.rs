@@ -355,3 +355,17 @@ fn a_failover_to_an_older_input_computes_nothing_until_it_speaks() {
     boat.run(1700);
     assert!(boat.number(WATER_SPEED, 1750).is_some());
 }
+
+#[test]
+fn a_boat_that_stops_does_not_use_its_old_course() {
+    let mut boat = Boat::new();
+    boat.sails(1000);
+    boat.run(1000);
+    boat.says(2000, ANGLE, 0.0);
+    boat.says(2000, SPEED, 8.0);
+    boat.says(2000, HEADING, 0.0);
+    boat.says(2000, SOG, 0.1);
+    boat.run(2000);
+    near(boat.number(GROUND_SPEED, 2050).unwrap(), 8.0);
+    assert_eq!(boat.get(GROUND_SPEED, 2050).unwrap().received, ms(2000));
+}
