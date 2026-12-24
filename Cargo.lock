@@ -171,6 +171,7 @@ version = "0.0.0"
 dependencies = [
  "engine",
  "engine-api",
+ "flate2",
  "geodesy",
  "ingest",
  "navcore",
