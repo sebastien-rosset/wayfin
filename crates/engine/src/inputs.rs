@@ -18,7 +18,7 @@ use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
-use navcore::alerts::{AlertId, Alerts, AlertsCell, NotAcknowledged, Transition};
+use navcore::alerts::{AlertId, Alerts, AlertsCell, NotAcknowledged, NotSilenced, Transition};
 use navcore::store::{Monotonic, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -357,7 +357,7 @@ impl Pipeline {
         }
     }
 
-    /// Ticks the store and gives its events to the alerts.
+    /// Ticks the store, gives its events to the alerts and does what is due for them.
     pub fn tick(&mut self, now: Monotonic) {
         for (slot, status) in self.slots.iter_mut().zip(&mut self.statuses) {
             if let Some(Slot {
@@ -373,6 +373,7 @@ impl Pipeline {
         self.store.tick(now);
         let changes = self.store.drain_events();
         self.alerts.observe(&changes, &self.withdrawn, now);
+        self.alerts.tick(now);
         self.withdrawn.clear();
         self.source_changes = self
             .source_changes
@@ -392,6 +393,11 @@ impl Pipeline {
         at: Monotonic,
     ) -> Result<(), NotAcknowledged> {
         self.alerts.acknowledge(id, actor, at)
+    }
+
+    /// Quietens an alert for a person or a client (SPEC-0100).
+    pub fn silence(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotSilenced> {
+        self.alerts.silence(id, actor, at)
     }
 
     /// The alert transitions since the last call, in order.
