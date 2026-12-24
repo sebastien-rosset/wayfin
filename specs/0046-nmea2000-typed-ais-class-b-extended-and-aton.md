@@ -28,10 +28,10 @@ specs of #81. Reading a report does not transmit anything.
 
 1. `n2k::typed::typed(pgn, payload)` returns the variant of the table above for each of the two numbers (when
    `pgn::decode` gives a message) and keeps returning what it did for every other number.
-2. **129040.** `AisClassBExtended { message_type, repeat, mmsi, position, high_accuracy, raim, time_stamp, course,
+2. **129040.** `AisClassBExtended { header, position, high_accuracy, raim, time_stamp, course,
    speed, heading, ship_type, dimensions, epfd, name, dte_available, assigned }`, every field an `Option` (except
    the dimensions, whose own fields are):
-   - the first nine fields and `heading` as for SPEC-0045 criterion 2 (`heading` is the database's `trueHeading`);
+   - `header` to `speed`, and `heading` as for SPEC-0045 criterion 2 (`heading` is the database's `trueHeading`);
    - `ship_type` the number as sent (the 0183 decoder does the same; the 55 names of the database are for the
      issue about names, #161);
    - `dimensions` an `AisDimensions { length, beam, from_starboard, from_bow }`, each an `Option<f64>` in metres, not
@@ -41,9 +41,9 @@ specs of #81. Reading a report does not transmit anything.
      it ends at its first `@` and loses the spaces that pad it at its end;
    - `dte_available` true for the database's "Available" (0) and false for "Not available" (1);
    - `assigned` true for the assigned mode, false for the autonomous mode.
-3. **129041.** `AisAtonReport { message_type, repeat, mmsi, position, high_accuracy, raim, time_stamp, length, beam,
+3. **129041.** `AisAtonReport { header, position, high_accuracy, raim, time_stamp, length, beam,
    from_starboard_edge, from_north_edge, aton_type, off_position, virtual_aton, assigned, epfd, status, name }`:
-   - the first seven fields as for SPEC-0045;
+   - `header` to `time_stamp` as for SPEC-0045;
    - the four distances `Option<f64>` in metres, not negative; `aton_type` the number 0 to 31 as sent;
    - `off_position` the flag, but `None` when the time stamp is not a second from 0 to 59, because the flag is not
      valid then (as in the 0183 decoder, SPEC-0023);

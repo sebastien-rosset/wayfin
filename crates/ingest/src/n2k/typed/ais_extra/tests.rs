@@ -5,6 +5,7 @@ use super::*;
 use crate::n2k::pgn::definitions;
 use crate::n2k::typed::tests::{blank, code, info, set, write};
 use crate::n2k::typed::{Typed, typed};
+use crate::nmea0183::ais::Mmsi;
 
 const B: u32 = 129040;
 const T: u32 = 129041;
@@ -200,9 +201,9 @@ fn the_position_fixing_devices_are_those_of_0183_up_to_13() {
 #[test]
 fn a_class_b_extended_report_has_every_field() {
     let v = class_b(&full_b());
-    assert_eq!(v.message_type, Some(19));
-    assert_eq!(v.repeat, Some(1));
-    assert_eq!(v.mmsi, Some(Mmsi(338_123_456)));
+    assert_eq!(v.header.message_type, Some(19));
+    assert_eq!(v.header.repeat, Some(1));
+    assert_eq!(v.header.mmsi, Some(Mmsi(338_123_456)));
     assert!(close(degrees(v.position), (41.25, -70.5)));
     assert_eq!(v.high_accuracy, Some(true));
     assert_eq!(v.raim, Some(false));
@@ -285,9 +286,9 @@ fn what_the_message_does_not_know_is_absent_in_class_b() {
             written += 1;
             let mut expected = class_b(&full_b());
             match id {
-                "messageId" => expected.message_type = None,
-                "repeatIndicator" => expected.repeat = None,
-                "userId" => expected.mmsi = None,
+                "messageId" => expected.header.message_type = None,
+                "repeatIndicator" => expected.header.repeat = None,
+                "userId" => expected.header.mmsi = None,
                 "positionAccuracy" => expected.high_accuracy = None,
                 "raim" => expected.raim = None,
                 "timeStamp" => expected.time_stamp = None,
@@ -373,7 +374,7 @@ fn both_names_end_at_the_first_at_and_lose_their_spaces_as_from_nmea_0183() {
 fn a_short_class_b_payload_has_what_it_holds_and_nothing_more() {
     let full = full_b();
     let v = class_b(&[]);
-    assert_eq!(v.mmsi, None);
+    assert_eq!(v.header.mmsi, None);
     assert_eq!(v.name, None);
     assert_eq!(v.dimensions.length, None);
     // Up to the dimensions: no name, no flags.
@@ -397,9 +398,9 @@ fn a_short_class_b_payload_has_what_it_holds_and_nothing_more() {
 #[test]
 fn an_aton_report_has_every_field() {
     let v = aton(&full_t(b"Fl G 4s Buoy 7"));
-    assert_eq!(v.message_type, Some(21));
-    assert_eq!(v.repeat, Some(3));
-    assert_eq!(v.mmsi, Some(Mmsi(993_672_001)));
+    assert_eq!(v.header.message_type, Some(21));
+    assert_eq!(v.header.repeat, Some(3));
+    assert_eq!(v.header.mmsi, Some(Mmsi(993_672_001)));
     assert!(close(degrees(v.position), (-45.75, 12.5)));
     assert_eq!(v.high_accuracy, Some(false));
     assert_eq!(v.raim, Some(true));
@@ -481,9 +482,9 @@ fn what_the_message_does_not_know_is_absent_in_an_aton_report() {
             written += 1;
             let mut expected = aton(&full_t(b"Buoy"));
             match id {
-                "messageId" => expected.message_type = None,
-                "repeatIndicator" => expected.repeat = None,
-                "userId" => expected.mmsi = None,
+                "messageId" => expected.header.message_type = None,
+                "repeatIndicator" => expected.header.repeat = None,
+                "userId" => expected.header.mmsi = None,
                 "positionAccuracy" => expected.high_accuracy = None,
                 "raim" => expected.raim = None,
                 "timeStamp" => {
@@ -547,10 +548,10 @@ fn the_aid_name_follows_the_string_framing() {
 fn a_short_aton_payload_has_what_it_holds_and_nothing_more() {
     let full = full_t(b"Buoy");
     let v = aton(&[]);
-    assert_eq!(v.mmsi, None);
+    assert_eq!(v.header.mmsi, None);
     assert_eq!(v.status, None);
     let v = aton(&full[..12]);
-    assert_eq!(v.mmsi, Some(Mmsi(993_672_001)));
+    assert_eq!(v.header.mmsi, Some(Mmsi(993_672_001)));
     assert_eq!(v.position, None);
     let v = aton(&full[..24]);
     assert_eq!(v.status, None);
@@ -589,7 +590,7 @@ fn a_payload_of_unknown_values_has_no_values_at_all() {
     }
     put_name(&mut p, &[0xFF; 20]);
     let v = class_b(&p);
-    assert_eq!(v.mmsi, None);
+    assert_eq!(v.header.mmsi, None);
     assert_eq!(v.position, None);
     assert_eq!(v.course, None);
     assert_eq!(v.speed, None);
@@ -612,7 +613,7 @@ fn a_payload_of_unknown_values_has_no_values_at_all() {
         }
     }
     let v = aton(&p);
-    assert_eq!(v.mmsi, None);
+    assert_eq!(v.header.mmsi, None);
     assert_eq!(v.position, None);
     assert_eq!(v.length, None);
     assert_eq!(v.beam, None);

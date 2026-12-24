@@ -8,7 +8,7 @@ use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Mmsi, NavStatus, TimeStamp};
 
-use super::ais::{AisTransceiver, common, communication_state, nav_status, transceiver};
+use super::ais::{common, communication_state, nav_status};
 use super::ais_static::{AisHeader, header, mmsi};
 use super::gnss::{byte, lookup};
 use super::satellites::ais_text;
@@ -18,12 +18,8 @@ use super::{Decoded, number, position_in_range, unsigned_angle};
 /// PGN 129798: the position of a search-and-rescue aircraft.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AisSarPosition {
-    /// The AIS message type as sent (9).
-    pub message_type: Option<u8>,
-    /// The repeat indicator as sent, 0 to 3.
-    pub repeat: Option<u8>,
-    /// Who sent it.
-    pub mmsi: Option<Mmsi>,
+    /// The header (message type 9).
+    pub header: AisHeader,
     /// Where it is; `None` when either coordinate is unknown or out of range.
     pub position: Option<Position>,
     /// True when the position is accurate to 10 m or better.
@@ -42,8 +38,6 @@ pub struct AisSarPosition {
     pub dte_available: Option<bool>,
     /// The 19 bits of the communication state, as sent.
     pub communication_state: Option<u32>,
-    /// How the message came.
-    pub transceiver: Option<AisTransceiver>,
 }
 
 /// PGN 129801: a safety text for one station.
@@ -96,9 +90,7 @@ pub struct AisLongRange {
 pub(super) fn sar(d: &Decoded<'_>) -> AisSarPosition {
     let c = common(d);
     AisSarPosition {
-        message_type: c.message_type,
-        repeat: c.repeat,
-        mmsi: c.mmsi,
+        header: header(d, "userId"),
         position: c.position,
         high_accuracy: c.high_accuracy,
         raim: c.raim,
@@ -109,7 +101,6 @@ pub(super) fn sar(d: &Decoded<'_>) -> AisSarPosition {
         // The database's table is "Available" (0) and "Not available" (1).
         dte_available: yes_no(d, "dte").map(|not_available| !not_available),
         communication_state: communication_state(d),
-        transceiver: transceiver(d),
     }
 }
 
