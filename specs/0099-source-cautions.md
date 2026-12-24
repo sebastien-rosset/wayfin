@@ -60,7 +60,9 @@ acknowledgement away, so that the crew sees it. `Failback`, `Selected`, `Followe
 their own. A value that follows the position reports `Followed` even when its own source failed (SPEC-0063),
 so such an event raises nothing but is named in the caution of its source, if the same tick raises one. An alert
 that returns names only the values lost then. The condition **ends** when the lost source is selected again for one of its keys, or a connection
-change removes it. A source that an NMEA 2000 address claim renames (SPEC-0081) counts as removed: it raises
+change removes it, or when it has **recovered**: for every value of the caution, it has given good data with
+no gap longer than the value's timeout for the value's failback time, whether or not the store selects it. The
+store reports that as a source event of its own, once for each recovery. A source that an NMEA 2000 address claim renames (SPEC-0081) counts as removed: it raises
 nothing. The store never says unknown.
 
 **Limits.** At most 256 alerts. When full, the oldest ended one goes, else the oldest acknowledged caution,
@@ -89,6 +91,9 @@ immutable list published like the store's snapshot, and the transitions in order
 9. **Given** a producer that says unknown, **then** the condition is unknown, the alert is not removed even when
    acknowledged, and a later raise of the same three makes it active again.
 10. A property test: no sequence of producer calls and acknowledgements panics or exceeds a limit.
+11. **Given** a lost source that is heard again and is not selected, because the crew now prefers the
+    replacement, **when** it has given each of its values for the failback time, **then** the condition ends;
+    one value still missing, or a gap, and it does not.
 
 ## Budgets
 
@@ -101,12 +106,13 @@ No new entry. The manager does work only when there is an event or a request.
 | 1 to 9 | `navcore::alerts::tests` | unit, manual clock |
 | 1 end to end | `engine::inputs::tests` | unit |
 | 10 | `navcore::alerts::tests` | property |
+| 11 | `navcore::store::tests`, `navcore::alerts::tests` | unit, manual clock |
 
 ## Out of scope
 
 Silencing and escalation (#365); actions and delivery, with or without a screen (#314); `engine-api`
 operations (#366, #317); screens; alarms of other devices and of engines (#340), stale-value warnings and
-collision alarms (#252), and the other producers listed in #373; recording alerts (#346); ending a caution whose source recovers but is not selected (#374, Decision 9).
+collision alarms (#252), and the other producers listed in #373; recording alerts (#346).
 
 ## Decisions
 
@@ -136,9 +142,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    keep the plain rule; the details name the value. Cost if wrong: cautions that read as worse than they are.
 8. **A new value takes the acknowledgement away.** Alternative: keep it, which hides the loss of a position
    behind an earlier minor one. Recommendation: take it away. Cost if wrong: one more acknowledgement.
-9. **A caution whose lost source is never selected again stays active**, for example when the crew then prefers
-   the replacement. Alternative: end it when the source is merely heard again, which needs more than the store's
-   events. Recommendation: accept; it can be acknowledged. Cost if wrong: an alert that does not end.
+9. **A source that has recovered ends its caution even when it is not selected** (#374). It must pass the
+   failback time that selecting it again would need. Alternative: end it as soon as the source is heard once,
+   which a flapping source would end and raise over and over. Cost if wrong: a caution that stays a few
+   seconds longer than it need.
 10. **1024 transitions wait at most**, the store's limit for its events, and four for each possible alert. Older
    ones are dropped and counted; the list of alerts stays right.
 

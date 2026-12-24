@@ -207,3 +207,15 @@ fn recordings_of_two_gateways_replay_to_the_same_values() {
     }
     assert_eq!(replayed[0], replayed[1]);
 }
+
+// SPEC-0102, criterion 9, with the headless binary.
+#[test]
+fn a_compressed_recording_replays_to_the_same_values() {
+    let data = directory("gzip");
+    connect(&data, "", "nmea0183");
+    let mut packer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut packer, sentence("SDDPT,10.5,0.5").as_bytes()).expect("packed");
+    std::fs::write(data.join("input.log"), packer.finish().expect("packed")).expect("log");
+    let (out, _) = run(&data);
+    assert!(out.contains("environment.depth.belowTransducer"), "{out}");
+}
