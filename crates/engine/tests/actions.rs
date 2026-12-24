@@ -288,3 +288,69 @@ fn undelivered_ends_when_the_alarm_is_taken() {
     service.step(&mut pipeline, Monotonic::from_secs(3));
     assert_eq!(condition(&pipeline), Some(Condition::Ended));
 }
+
+// Criterion 6: the alert of one rule ends while another's stays.
+#[test]
+fn each_rule_has_its_own_failure() {
+    let data = directory("two-failures");
+    let ok = data.join("ok");
+    let mut flaky = shell("flaky", "test -e \"$1\"", &ok.display().to_string());
+    flaky.repeat = Some(Duration::from_secs(2));
+    let mut service = Service::new(&data);
+    service.configure(vec![flaky, shell("broken", "false", "")]);
+    assert_eq!(service.skipped(), 0);
+    let mut pipeline = Pipeline::new(&[]);
+    raise(&mut pipeline, Priority::Caution, 1);
+    let failure = |p: &Pipeline, rule: &str| {
+        let alerts = p.alerts().load();
+        let subject = Subject::Output(rule.into());
+        alerts
+            .iter()
+            .find(|a| a.identity.kind == ACTION_FAILED && a.identity.subject == subject)
+            .map(|a| a.condition)
+    };
+    until(&mut service, &mut pipeline, "both failed", |p| {
+        failure(p, "flaky").is_some() && failure(p, "broken").is_some()
+    });
+    std::fs::write(&ok, "").expect("written");
+    let started = Instant::now();
+    let mut at = 10;
+    while failure(&pipeline, "flaky") != Some(Condition::Ended) {
+        service.step(&mut pipeline, Monotonic::from_secs(at));
+        at += 1;
+        assert!(started.elapsed() < Duration::from_secs(20), "still failed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(failure(&pipeline, "broken"), Some(Condition::Active));
+    assert_eq!(alert(&pipeline, UNDELIVERED), None);
+}
+
+// Criterion 13: an engine that ends stops what it runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn dropping_the_service_stops_what_it_started() {
+    let data = directory("dropped");
+    let out = data.join("child");
+    let mut service = Service::new(&data);
+    let script = "sleep 60 & echo $! > \"$1.part\"; mv \"$1.part\" \"$1\"; wait";
+    service.configure(vec![shell("parent", script, &out.display().to_string())]);
+    let mut pipeline = Pipeline::new(&[]);
+    raise_about(&mut pipeline, 1, Priority::Alarm);
+    until(&mut service, &mut pipeline, "started", |_| out.exists());
+    let child = read(&out).trim().to_owned();
+    drop(service);
+    let started = Instant::now();
+    while running(&child) {
+        assert!(started.elapsed() < Duration::from_secs(20), "still running");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn inputs_act_with_the_service_they_are_given() {
+    let data = directory("inputs");
+    let mut inputs = engine::inputs::Inputs::start(&[]);
+    assert!(inputs.actions().is_none());
+    inputs.act_with(Service::new(&data));
+    assert!(inputs.actions().is_some());
+}

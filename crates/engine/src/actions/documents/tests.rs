@@ -62,6 +62,8 @@ fn what_is_wrong_is_reported() {
         ("action = \"sound\"\ncommand = [\"x\"]", "command"),
         ("action = \"command\"", "command"),
         ("action = \"command\"\ncommand = []", "command"),
+        ("action = \"sound\"\nkinds = [\"Source.\"]", "kinds"),
+        ("action = \"sound\"\nkinds = [\"\"]", "kinds"),
     ] {
         let found = read("r", &format!("schema = 1\n{text}\n")).expect_err(text);
         assert!(found.iter().any(|p| p.contains(field)), "{text}: {found:?}");
@@ -99,4 +101,15 @@ fn a_file_replaces_the_built_in_rule_of_its_id() {
     assert_eq!(ids(&update), [DEFAULT_URGENT, DEFAULT_WARNING]);
     assert!(update.rules[0].enabled);
     assert!(update.problems[0].starts_with("actions/default-urgent.toml: "));
+}
+
+#[test]
+fn a_file_name_that_is_no_id_is_refused() {
+    let text = "schema = 1\naction = \"sound\"\n";
+    for id in ["a-b_9", &"x".repeat(32)] {
+        assert!(read(id, text).is_ok(), "{id}");
+    }
+    for id in ["", "a b", "a.b", &"x".repeat(33)] {
+        assert!(read(id, text).is_err(), "{id}");
+    }
 }

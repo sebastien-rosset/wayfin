@@ -300,3 +300,80 @@ proptest! {
         }
     }
 }
+
+// Criterion 3: news that is not the end of a silence does not bring a repeat forward, and only a
+// rule that runs on `raised` takes up an alert that it was not told about.
+#[test]
+fn a_repeat_keeps_its_time_and_starts_only_as_the_rule_says() {
+    let mut boat = Boat::with(vec![repeating(600)]);
+    boat.raise(Priority::Alarm, 1);
+    boat.due(1);
+    boat.alerts.raise(
+        Raise {
+            details: Details {
+                text: Some("closer".to_owned()),
+                ..Details::default()
+            },
+            ..condition(1, Priority::Alarm)
+        },
+        secs(2),
+    );
+    assert_eq!(boat.due(3), NONE);
+    let mut over = repeating(5);
+    over.on = vec![Change::Ended];
+    let mut boat = Boat::with(vec![over]);
+    boat.raise(Priority::Alarm, 1);
+    assert_eq!(boat.due(1), NONE);
+    assert_eq!(boat.due(100), NONE);
+}
+
+// Criterion 12: which runs are pointless once nobody is asked any more.
+#[test]
+fn news_of_attention_and_repeats_call_and_the_rest_do_not() {
+    let mut boat = Boat::with(vec![repeating(5)]);
+    boat.raise(Priority::Alarm, 1);
+    let mut observe = |at| {
+        let transitions = boat.alerts.drain_transitions();
+        let list = boat.alerts.cell().load();
+        boat.actions.observe(&transitions, &list, secs(at))
+    };
+    let first = observe(1).remove(0);
+    assert!(!first.repeat && first.calls());
+    let again = observe(6).remove(0);
+    assert!(again.repeat && again.calls());
+    for (change, calls) in [
+        (Change::Returned, true),
+        (Change::Escalated, true),
+        (Change::SilenceEnded, true),
+        (Change::Updated, true),
+        (Change::Unknown, true),
+        (Change::Silenced, false),
+        (Change::Acknowledged, false),
+        (Change::Ended, false),
+        (Change::Removed, false),
+    ] {
+        let due = Due {
+            change,
+            ..first.clone()
+        };
+        assert_eq!(due.calls(), calls, "{change:?}");
+        assert!(
+            Due {
+                repeat: true,
+                ..due
+            }
+            .calls()
+        );
+    }
+}
+
+// Criterion 13: a rule that is changed starts afresh.
+#[test]
+fn a_changed_rule_forgets_its_failure() {
+    let mut boat = Boat::with(vec![rule("r")]);
+    boat.actions.result("r", false);
+    boat.actions.set_rules(vec![rule("r")]);
+    assert_eq!(boat.actions.failed().count(), 1);
+    boat.actions.set_rules(vec![repeating(5)]);
+    assert_eq!(boat.actions.failed().count(), 0);
+}
