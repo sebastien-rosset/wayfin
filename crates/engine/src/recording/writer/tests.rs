@@ -346,3 +346,78 @@ fn it_tries_again_as_soon_as_the_wait_is_over() {
     writer.flush();
     assert_eq!(files(&data, "a")[0].1, "three\n");
 }
+
+// Criterion 13: a computer with no clock battery starts in 1970 after a restart (#352).
+#[test]
+fn files_written_after_the_clock_went_back_are_not_the_first_to_go() {
+    let data = directory("clock");
+    let line = vec![b'x'; 1_000_000];
+    let write = |wall: Duration, count: u64| {
+        let mut writer = Writer::new(&data);
+        writer.configure(&[recording("a", Detail::Nmea0183)]);
+        for n in 0..count {
+            // One file each: a new segment.
+            writer.write("a", wall + secs(n * 60), secs(n * 60), &line, None);
+        }
+        writer.flush();
+    };
+    write(WALL, 5);
+    // Restart, and the clock says 1970. Seven more files, into a limit of ten of them.
+    write(secs(5), 7);
+    let names: Vec<String> = files(&data, "a")
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    // The oldest ones, from before the restart, went first.
+    assert!(
+        !names.contains(&"20231114T221320Z.nmea".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|name| name.starts_with("1970")),
+        "{names:?}"
+    );
+    assert_eq!(names.len(), 9, "{names:?}");
+}
+
+/// Takes the first `count` names of the second of `WALL`, with folders, which are no files of a
+/// recording.
+fn take_names(data: &Path, count: u32) {
+    let folder = data.join("recorded").join("a");
+    for number in 1..=count {
+        let name = match number {
+            1 => "20231114T221320Z.nmea".to_owned(),
+            n => format!("20231114T221320Z-{n}.nmea"),
+        };
+        std::fs::create_dir_all(folder.join(name)).expect("in the way");
+    }
+}
+
+#[test]
+fn a_thousand_taken_names_are_passed_over_and_one_more_is_given_up() {
+    for (taken, written) in [(1000, true), (1001, false)] {
+        let data = directory(&format!("taken-{taken}"));
+        take_names(&data, taken);
+        let mut writer = Writer::new(&data);
+        writer.configure(&[recording("a", Detail::Nmea0183)]);
+        writer.write("a", WALL, secs(0), b"one", None);
+        writer.flush();
+        assert_eq!(writer.lost() == 0, written, "{taken} taken");
+    }
+}
+
+// Criterion 13: the next number after a high one, when that name is taken too.
+#[test]
+fn a_taken_name_after_a_high_number_is_passed_over() {
+    let data = directory("high");
+    let folder = data.join("recorded").join("a");
+    std::fs::create_dir_all(folder.join("20231114T221320Z-1501.nmea")).expect("in the way");
+    std::fs::write(folder.join("20231114T221320Z-1500.nmea"), "old\n").expect("a file");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.write("a", secs(5), secs(0), b"one", None);
+    writer.flush();
+    assert_eq!(writer.lost(), 0);
+    let new = folder.join("20231114T221320Z-1502.nmea");
+    assert_eq!(std::fs::read_to_string(new).expect("the new file"), "one\n");
+}

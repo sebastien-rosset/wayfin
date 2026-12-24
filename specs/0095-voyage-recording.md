@@ -86,6 +86,9 @@ recording is applied, so that the connection can be added later.
 11. **Given** any bytes as input or document, **then** nothing panics (fuzz targets).
 12. **Given** no `recordings/default.toml`, **then** the default recording runs; **given** one, **then** it
     replaces the built-in one, and `enabled = false` records nothing under that id.
+13. **Given** a clock that is earlier than the newest file of a recording (a computer with no clock battery),
+    **then** a new file is named with that newest time and the next number, so it counts as newer and the
+    older files are deleted first.
 
 ## Decisions
 
@@ -102,10 +105,11 @@ Ordered by cost of changing later.
    gives under 2 MB a day. 1000 MB per recording holds roughly 6 to 11 days of full data at the 86 to
    173 MB a day that Yacht Devices states for its recorder. 5 s of loss keeps card writes rare.
 4. **No compression yet.** It needs a dependency and its own ADR. Text logs usually shrink several times.
-5. **Files are ordered by the time in their names.** A computer with no clock battery can start in 1970; after
-   a restart its new files then look oldest and are deleted first at the limit. Alternative: a sequence
-   number in the name, which makes names harder to read. Tracked in #352. Cost if wrong: the
-   newest data of such a boat.
+5. **Files are ordered by the time in their names, which never goes back.** When the clock is earlier than the
+   newest file, the new file takes that file's time and the next number (criterion 13). Alternative: a sequence
+   number in every name, which makes names harder to read. Trade-off: after a restart with no clock the name
+   says when the last good clock was, not when the file was made; the data inside has the clock's time. A clock
+   once set far in the future keeps the names there until the files are gone. Cost if wrong: a misleading name.
 6. **The other numbers.** 4096 lines may wait for the disk, a few seconds of a busy bus and under 2 MB. An
    end waits 2 s for the disk. A file is at most an eighth of the limit, so deleting the oldest keeps
    seven eighths.
@@ -142,4 +146,3 @@ The names are the plan.
 - Signal K input and formats: #345.
 - AIS targets and alarms in a summary: #346.
 - Changing recordings through `engine-api`: #275.
-- Ordering files when the clock is wrong: #352.
