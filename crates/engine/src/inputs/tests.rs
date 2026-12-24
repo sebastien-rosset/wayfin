@@ -1112,3 +1112,35 @@ fn a_wrapped_status_raises_too() {
     p.tick(ms(10));
     assert_eq!(warnings(&p).len(), 1, "{:?}", p.statuses());
 }
+
+// SPEC-0111, criteria 1, 6 and 10: both protocols from a log.
+#[test]
+fn alarms_of_other_devices_from_sentences_and_messages() {
+    use engine_api::Condition::{Active, Ended, Unknown};
+    let mut p = gateways(&["bus", "plain"], &[ACTISENSE, None]);
+    let state = |code| {
+        n2k(
+            126_983,
+            28,
+            &[("alertType", 2), ("alertId", 9), ("alertState", code)],
+        )
+    };
+    let devices = |p: &Pipeline| {
+        p.alerts()
+            .load()
+            .iter()
+            .filter(|a| a.identity.kind == "device.alert")
+            .map(|a| (a.condition, a.details.text.clone()))
+            .collect::<Vec<_>>()
+    };
+    line(&mut p, 0, 100, state(2));
+    line(&mut p, 1, 100, sentence("IIALR,123519,051,A,V,Bilge pump"));
+    p.tick(ms(100));
+    let text = Some("Bilge pump".to_owned());
+    assert_eq!(devices(&p), [(Active, None), (Active, text.clone())]);
+    line(&mut p, 1, 200, sentence("IIALR,123520,051,V,V,Bilge pump"));
+    p.tick(ms(200));
+    assert_eq!(devices(&p)[1], (Ended, text));
+    p.tick(ms(60_100));
+    assert_eq!(devices(&p)[0].0, Unknown);
+}

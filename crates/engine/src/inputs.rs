@@ -21,6 +21,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::device_alerts::DeviceAlerts;
 use navcore::engine_warnings::EngineWarnings;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
@@ -141,6 +142,11 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    device_alerts: DeviceAlerts,
+    /// The connections that dropped since the last tick, as the names of their sources start.
+    dropped: Vec<String>,
+    /// Devices with more alerts than are kept, to be said.
+    device_problems: Vec<String>,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
 }
@@ -188,6 +194,9 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            device_alerts: DeviceAlerts::default(),
+            dropped: Vec::new(),
+            device_problems: Vec::new(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
@@ -322,7 +331,13 @@ impl Pipeline {
                 if let Some(status) = self.statuses.get_mut(index) {
                     status.state = Some(*state);
                     match *state {
-                        State::Disconnected(reason) => status.down = Some(reason),
+                        State::Disconnected(reason) => {
+                            status.down = Some(reason);
+                            if let Some(Some(slot)) = self.slots.get(index) {
+                                let origin = Origin::new(&slot.source.name);
+                                self.dropped.extend(source_prefixes(&origin));
+                            }
+                        }
                         State::Connected => status.down = None,
                         _ => {}
                     }
@@ -367,6 +382,16 @@ impl Pipeline {
                     }
                     self.engine_warnings
                         .report(&device, report, &mut self.alerts, at);
+                }
+            }
+            Ok(Received::Alert(report)) => {
+                status.used += 1;
+                if let Some(at) = stamp
+                    && let Some(device) = self.device_alerts.report(*report, &mut self.alerts, at)
+                {
+                    self.device_problems.push(format!(
+                        "{device}: more alerts than are kept; the rest are left out"
+                    ));
                 }
             }
             Ok(Received::Ais(source, said)) => {
@@ -418,6 +443,11 @@ impl Pipeline {
         self.store.tick(now);
         let changes = self.store.drain_events();
         self.alerts.observe(&changes, &self.withdrawn, now);
+        self.device_alerts
+            .lost(&self.withdrawn, &mut self.alerts, now);
+        self.device_alerts
+            .lost(&std::mem::take(&mut self.dropped), &mut self.alerts, now);
+        self.device_alerts.tick(&mut self.alerts, now);
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
@@ -430,6 +460,11 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// The devices found with too many alerts since the last call.
+    pub fn take_device_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.device_problems)
     }
 
     /// The position that can be relied on at `now`: of the selected source, valid, fresh and not
@@ -990,6 +1025,11 @@ impl Inputs {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.pipeline.anchor_distance()
+    }
+
+    /// The devices found with too many alerts since the last call (SPEC-0111).
+    pub fn take_device_problems(&mut self) -> Vec<String> {
+        self.pipeline.take_device_problems()
     }
 
     /// Says whether the document of the watch can be read.
