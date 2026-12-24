@@ -750,3 +750,19 @@ fn a_binary_frame_goes_on_after_the_end_of_a_datagram() {
     }
     assert_eq!(frames, [vec![1, 0x10, 2]]);
 }
+
+#[test]
+fn what_a_binary_stream_loses_is_counted() {
+    // Two noise bytes, a stray 0x10, a frame cut by the next, and that one.
+    let (frames, stats) = binary_frames(&[b"ab\x10\x10\x02\x05\x10\x02\x01\x10\x03"]);
+    assert_eq!(frames, [vec![1]]);
+    assert_eq!(
+        (
+            stats.lines,
+            stats.cut,
+            stats.garbage_bytes,
+            stats.overflowed
+        ),
+        (1, 1, 3, 0)
+    );
+}

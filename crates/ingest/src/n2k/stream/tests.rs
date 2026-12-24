@@ -407,3 +407,24 @@ fn a_wrong_ngt1_frame_is_invalid() {
     }
     assert_eq!(reader.counters().invalid, count);
 }
+
+#[test]
+fn ngt1_messages_are_counted_and_the_limits_are_inclusive() {
+    let mut reader = ngt1_reader();
+    let with = |count: u8| {
+        let mut body = NGT1_BODY[..10].to_vec();
+        body[0] = 7;
+        body.push(count);
+        body.extend(std::iter::repeat_n(0, usize::from(count)));
+        ngt1(0x93, &body)
+    };
+    let longest = reader.line(Duration::ZERO, &with(223)).expect("a message");
+    assert_eq!((longest.priority, longest.data.len()), (7, 223));
+    assert!(reader.line(Duration::ZERO, &with(8)).is_some());
+    assert_eq!(reader.line(Duration::ZERO, &with(224)), None);
+    let counters = reader.counters();
+    assert_eq!(
+        (counters.lines, counters.messages, counters.invalid),
+        (3, 2, 1)
+    );
+}
