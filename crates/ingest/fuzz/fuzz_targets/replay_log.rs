@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use ingest::stream::replay::{Replay, Speed, read_log};
+use ingest::stream::replay::{BinaryLog, Replay, Speed, Timeline, read_log};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -16,6 +16,22 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let gap = Duration::from_millis(u64::from(*gap) * 10);
+    // SPEC-0116 criterion 7: the same bytes as a binary log, which loses none of them.
+    let mut binary = BinaryLog::new();
+    let mut timeline = Timeline::new(gap);
+    let mut pieces: Vec<_> = log.iter().filter_map(|&byte| binary.push(byte)).collect();
+    pieces.extend(binary.finish());
+    let mut before = Duration::ZERO;
+    let mut length = 0;
+    for piece in pieces {
+        assert!(piece.bytes.len() <= 1024);
+        length += piece.bytes.len();
+        let at = timeline.place_frame(piece.time);
+        assert!(at >= before);
+        before = at;
+    }
+    assert_eq!(length, log.len());
+
     let (records, stats) = read_log(log, gap);
     assert!(stats.time_regressions <= stats.timed);
     assert!(records.windows(2).all(|pair| pair[0].at <= pair[1].at));
