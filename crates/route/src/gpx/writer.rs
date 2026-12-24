@@ -9,7 +9,7 @@ use engine_api::{Leg, LegMethod, Route, Waypoint};
 
 /// Text as the content of an element. A carriage return is written as a reference, or a reader
 /// would take it for a line end.
-fn escaped(text: &str) -> String {
+pub(super) fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -30,7 +30,7 @@ fn element(out: &mut String, name: &str, text: &str) {
 }
 
 /// Opens an element at a position. GPX has longitudes from -180 up to, not including, 180.
-fn open(out: &mut String, name: &str, position: Position) {
+pub(super) fn open(out: &mut String, name: &str, position: Position) {
     let mut longitude = position.longitude_degrees();
     if longitude >= 180.0 {
         longitude -= 360.0;

@@ -3,6 +3,7 @@
 
 mod library;
 mod report;
+mod track;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -23,6 +24,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 const USAGE: &str = "usage: engine [--data-dir PATH] [COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
+          track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
 with no command, the engine runs and prints the live values";
 
 fn main() -> ExitCode {
@@ -35,7 +37,11 @@ fn main() -> ExitCode {
         Err(error) => return fail(&error),
     };
     if let Some(command) = command {
-        return match library::run(&data, &command) {
+        let done = match &command {
+            Command::Track(request) => track::run(&data, request),
+            command => library::run(&data, command),
+        };
+        return match done {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => fail(&error),
         };

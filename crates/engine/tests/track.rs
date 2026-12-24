@@ -28,7 +28,10 @@ fn a_recording_that_is_being_written_is_read() {
     std::fs::write(&file, log).expect("write");
     std::fs::write(
         data.join("connections/trip.toml"),
-        format!("schema = 1\nkind = \"log\"\nfile = {:?}\n", file.display().to_string()),
+        format!(
+            "schema = 1\nkind = \"log\"\nfile = {:?}\n",
+            file.display().to_string()
+        ),
     )
     .expect("document");
     std::fs::write(

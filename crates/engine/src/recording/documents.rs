@@ -42,6 +42,11 @@ const DEFAULT_PATHS: [&str; 14] = [
     "navigation.courseRhumbline.crossTrackError",
 ];
 
+/// The interval of a summary that says none.
+pub fn default_interval() -> Duration {
+    Duration::from_secs(INTERVAL.unsigned_abs())
+}
+
 /// [`DEFAULT_PATHS`].
 pub fn default_paths() -> Vec<String> {
     DEFAULT_PATHS.iter().map(|&path| path.to_owned()).collect()
@@ -101,7 +106,7 @@ pub fn default_recording() -> Recording {
     }
 }
 
-fn connection_id(text: &str) -> bool {
+pub fn connection_id(text: &str) -> bool {
     (1..=32).contains(&text.len())
         && text
             .bytes()

@@ -2,7 +2,6 @@
 
 #![allow(clippy::expect_used, clippy::panic)]
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -12,7 +11,8 @@ use proptest::prelude::*;
 
 use super::*;
 
-const HEADER: &str = "time,navigation.position.latitude,navigation.position.longitude,navigation.speedOverGround\n";
+const HEADER: &str =
+    "time,navigation.position.latitude,navigation.position.longitude,navigation.speedOverGround\n";
 
 fn directory(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!("track-{}-{name}", std::process::id()));
@@ -78,7 +78,10 @@ fn each_row_with_a_position_is_a_point_with_its_time() {
     let (gpx, report) = track(&data, &whole());
     assert_eq!((report.points, report.problems.len()), (3, 0));
     assert_eq!(segments(&gpx), [3]);
-    assert!(gpx.contains("<name>default 2026-12-24T12:00:00Z</name>"), "{gpx}");
+    assert!(
+        gpx.contains("<name>default 2026-12-24T12:00:00Z</name>"),
+        "{gpx}"
+    );
     assert!(
         gpx.contains(r#"<trkpt lat="48" lon="-4.5"><time>2026-12-24T12:00:10Z</time></trkpt>"#),
         "{gpx}"
@@ -142,7 +145,11 @@ fn files_that_follow_on_are_one_segment_in_the_order_of_their_names() {
 #[test]
 fn only_the_chosen_time_is_written_both_ends_included() {
     let data = directory("range");
-    file(&data, "20261224T120000Z.csv", &[row(0), row(10), row(20), row(30)]);
+    file(
+        &data,
+        "20261224T120000Z.csv",
+        &[row(0), row(10), row(20), row(30)],
+    );
     let at = |text| engine_api::utc_millis(text);
     let asked = TrackRequest {
         from: at("2026-12-24T12:00:10Z"),
@@ -151,7 +158,10 @@ fn only_the_chosen_time_is_written_both_ends_included() {
     };
     let (gpx, report) = track(&data, &asked);
     assert_eq!(report.points, 2);
-    assert!(gpx.contains("12:00:10Z</time>") && gpx.contains("12:00:20Z</time>"), "{gpx}");
+    assert!(
+        gpx.contains("12:00:10Z</time>") && gpx.contains("12:00:20Z</time>"),
+        "{gpx}"
+    );
     let later = TrackRequest {
         from: at("2027-01-01T00:00:00Z"),
         ..whole()
@@ -177,9 +187,17 @@ fn compressed_files_are_read_and_a_file_in_both_forms_once() {
 fn a_line_that_is_not_complete_is_left_out_without_a_complaint() {
     let data = directory("torn");
     let torn = "2026-12-24T12:00:20Z,48.0";
-    file(&data, "20261224T120000Z.csv", &[row(0), row(10), torn.to_owned()]);
+    file(
+        &data,
+        "20261224T120000Z.csv",
+        &[row(0), row(10), torn.to_owned()],
+    );
     // A file that has only begun.
-    std::fs::write(data.join("recorded/default/20261224T130000Z.csv"), "time,navi").expect("write");
+    std::fs::write(
+        data.join("recorded/default/20261224T130000Z.csv"),
+        "time,navi",
+    )
+    .expect("write");
     let (_, report) = track(&data, &whole());
     assert_eq!((report.points, report.problems.len()), (2, 0), "{report:?}");
 }
@@ -215,7 +233,11 @@ fn what_cannot_be_read_is_named_and_the_rest_is_written() {
             report.problems
         );
     }
-    assert!(report.problems.len() <= 3, "one for each file: {:?}", report.problems);
+    assert!(
+        report.problems.len() <= 3,
+        "one for each file: {:?}",
+        report.problems
+    );
 }
 
 #[test]
@@ -231,7 +253,11 @@ fn nothing_is_written_when_there_is_nothing_to_write() {
             recording: bad.to_owned(),
             ..whole()
         };
-        assert_eq!(refused(&data, &request), TrackError::UnknownRecording, "{bad}");
+        assert_eq!(
+            refused(&data, &request),
+            TrackError::UnknownRecording,
+            "{bad}"
+        );
     }
     assert_eq!(refused(&data, &whole()), TrackError::NoPosition(Vec::new()));
     std::fs::write(
@@ -278,7 +304,10 @@ fn points_are_written_as_they_are_read_and_a_file_that_goes_away_is_passed_over(
     let data = directory("streamed");
     file(&data, "20261224T120000Z.csv", &[row(0)]);
     file(&data, "20261224T120010Z.csv", &[row(10)]);
-    let mut out = Deleting(data.join("recorded/default/20261224T120010Z.csv"), Vec::new());
+    let mut out = Deleting(
+        data.join("recorded/default/20261224T120010Z.csv"),
+        Vec::new(),
+    );
     let report = export(&data, &whole(), &mut out).expect("a track");
     assert_eq!((report.points, report.problems.len()), (1, 0));
 }
