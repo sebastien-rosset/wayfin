@@ -32,12 +32,12 @@ With apparent speed `A` from angle `a` off the bow (positive to starboard):
   (-π, π].
 
 The true heading is `navigation.headingTrue`, or else magnetic heading plus variation. When `G` is under
-0.25 m/s and there is no COG, the boat counts as not moving.
+0.25 m/s and there is no COG, or only one heard before that `G`, the boat counts as not moving.
 
 **Which value wins.** A computed value is one more source of its path, `derived:true-wind-water` or
 `derived:true-wind-ground`, ranked after every instrument: what an instrument sends is shown when there is one.
 
-**Freshness.** A value is computed when an input is reported and every input is fresh, of good quality and not
+**Freshness.** A value is computed at the next tick of the store after an input changes, when every input is fresh, of good quality and not
 itself computed. It carries the time of its oldest input and a timeout of 2 s, so it goes stale when an input
 does. An input that is missing, stale, suspect or void gives no computed value: nothing stands in for it.
 
@@ -57,10 +57,12 @@ does. An input that is missing, stale, suspect or void gives no computed value: 
 7. A property test: for any finite inputs the results are finite and in range.
 8. **Given** an input that moves to a source whose value is older than what the wind was last computed from, **then**
    there is no computed value until that source speaks again.
+9. **Given** a boat that stops, so that SOG is under 0.25 m/s and the receiver sends no course, **then** the
+   wind over the ground is computed with the boat not moving at once, not from the old course.
 
 ## Budgets
 
-The computation is a few operations for each apparent wind report; no new entry in `goals/budgets.toml`.
+The computation is a few operations at each tick of the store; no new entry in `goals/budgets.toml`.
 
 ## Tests
 
@@ -69,13 +71,14 @@ The computation is a few operations for each apparent wind report; no new entry 
 | 1 to 4 | `navcore::wind::tests` | unit |
 | 5, 6 | `navcore::wind::tests` with the store | unit |
 | 7 | `navcore::wind::tests` | property |
-| 8 | `navcore::wind::tests` with the store | unit |
+| 8, 9 | `navcore::wind::tests` with the store | unit |
 | 1 to 5, end to end | `engine::inputs::tests` | unit |
 
 ## Out of scope
 
 Heel, mast rotation, upwash, leeway and sensor height (calibration, #15); other derived values (#128); sending
-computed wind to the boat's networks (#74); how a head labels the two winds (with the head's own spec, #357).
+computed wind to the boat's networks (#74); how a head labels the two winds (with the head's own spec, #357). MWD and MDA speeds on the over-water path (#359) and computed values
+in a recording of chosen connections (#360).
 
 ## Decisions
 
