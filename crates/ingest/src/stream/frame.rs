@@ -39,6 +39,9 @@ pub enum Framing {
     Nmea0183,
     /// Text lines (NMEA 2000 gateways): a line is the bytes between line ends, whatever they are.
     Text,
+    /// The binary frames of an Actisense NGT-1: what lies between `DLE STX` and `DLE ETX`, with a
+    /// doubled `DLE` undone (SPEC-0096).
+    Ngt1,
 }
 
 /// Turns the bytes of a stream into lines, whatever the chunks and whatever noise lies between.
@@ -55,6 +58,10 @@ pub struct LineFramer {
     in_tag: bool,
     /// A `$` or `!` has been collected outside a tag block.
     sentence: bool,
+    /// A `DLE` of a binary stream waits for the byte that says what it means.
+    escaped: bool,
+    /// A binary frame has started and not ended.
+    in_frame: bool,
     /// Where in the buffer that `$` or `!` is (SPEC-0029).
     sentence_start: usize,
     stats: FramerStats,
@@ -81,8 +88,13 @@ impl LineFramer {
         }
     }
 
-    /// Hands over what is collected and not yet ended; the framer is empty afterwards.
+    /// Hands over the line that is collected and not yet ended; the framer is empty afterwards. A
+    /// binary frame is kept, as it may go on (SPEC-0096).
     pub fn finish(&mut self, mut line: impl FnMut(&[u8])) {
+        // A binary frame ends at its end mark, not where a datagram does: what has come stays.
+        if self.framing == Framing::Ngt1 {
+            return;
+        }
         if self.mode == Mode::Collecting {
             self.emit(&mut line);
         }
@@ -104,6 +116,8 @@ impl LineFramer {
         self.mode = Mode::Collecting;
         self.in_tag = false;
         self.sentence = false;
+        self.in_frame = false;
+        self.escaped = false;
     }
 
     /// Hands over the collected line, if there is one, and empties the buffer.
@@ -129,6 +143,10 @@ impl LineFramer {
     fn byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
         if self.framing == Framing::Text {
             self.text_byte(byte, line);
+            return;
+        }
+        if self.framing == Framing::Ngt1 {
+            self.binary_byte(byte, line);
             return;
         }
         let end = matches!(byte, b'\r' | b'\n');
@@ -192,6 +210,60 @@ impl LineFramer {
         self.buf.push(byte);
         if self.buf.len() >= MAX_LINE_LEN {
             self.overflow();
+        }
+    }
+
+    /// One byte of a binary stream (SPEC-0096, criterion 1).
+    fn binary_byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
+        const STX: u8 = 0x02;
+        const ETX: u8 = 0x03;
+        const DLE: u8 = 0x10;
+        let data = if self.escaped {
+            self.escaped = false;
+            match byte {
+                STX => {
+                    if self.in_frame {
+                        self.stats.cut += 1;
+                    }
+                    self.reset();
+                    self.in_frame = true;
+                    return;
+                }
+                ETX => {
+                    if self.in_frame {
+                        self.emit(line);
+                    }
+                    self.reset();
+                    return;
+                }
+                // Outside a frame the second of two may start a mark.
+                DLE if !self.in_frame => {
+                    self.stats.garbage_bytes += 1;
+                    self.escaped = true;
+                    return;
+                }
+                DLE => Some(DLE),
+                _ => None,
+            }
+        } else if byte == DLE {
+            self.escaped = true;
+            return;
+        } else {
+            Some(byte)
+        };
+        match data {
+            Some(data) if self.in_frame => {
+                self.buf.push(data);
+                if self.buf.len() >= MAX_LINE_LEN {
+                    self.stats.overflowed += 1;
+                    self.reset();
+                }
+            }
+            // A bad escape ends the frame; anything outside a frame is noise.
+            _ => {
+                self.stats.garbage_bytes += 1;
+                self.reset();
+            }
         }
     }
 
