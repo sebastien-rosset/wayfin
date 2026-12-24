@@ -110,7 +110,7 @@ impl Track {
         let mut time = stamp(wall);
         let mut number = 1u32;
         if let Some((latest, taken)) = newest
-            && time <= latest
+            && time < latest
         {
             time = latest;
             number = taken.saturating_add(1);
