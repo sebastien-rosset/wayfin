@@ -290,7 +290,7 @@ fn a_named_interface_is_the_only_one_read() {
     let lines = [
         "(1.000000) can0 19F51323#AA",
         "(1.000000) can1 19F51323#BB",
-        "  19F51323   [1]  CC",
+        "<0x19f51323> [1] cc",
     ];
     let mut r = reader(GatewayFormat::Candump).with_interface("can1");
     let data: Vec<Vec<u8>> = lines
