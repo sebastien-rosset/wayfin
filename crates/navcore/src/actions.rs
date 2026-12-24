@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::alerts::{
-    Alert, AlertId, Change, Condition, Details, Identity, Origin, Priority, Raise, Subject,
+    self, Alert, AlertId, Change, Condition, Details, Identity, Origin, Priority, Raise, Subject,
     Transition,
 };
 use crate::store::Monotonic;
@@ -23,7 +23,7 @@ pub const DEFAULT_URGENT: &str = "default-urgent";
 pub const DEFAULT_WARNING: &str = "default-warning";
 
 /// The producer of the alerts about actions.
-const ACTIONS: Origin = Origin::Engine("actions");
+const ACTIONS: Origin = Origin::Engine(alerts::ACTIONS);
 
 /// What a rule does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,6 +175,24 @@ pub struct Due {
     pub change: Change,
     /// The alert as it was then.
     pub alert: Alert,
+    /// Whether this is a repeat, and not news.
+    pub repeat: bool,
+}
+
+impl Due {
+    /// Whether the run asks for attention, so that it is pointless once the alert no longer does.
+    pub fn calls(&self) -> bool {
+        self.repeat
+            || matches!(
+                self.change,
+                Change::Raised
+                    | Change::Returned
+                    | Change::Escalated
+                    | Change::SilenceEnded
+                    | Change::Updated
+                    | Change::Unknown
+            )
+    }
 }
 
 impl Due {
@@ -184,6 +202,7 @@ impl Due {
             action: rule.action.clone(),
             change,
             alert: alert.clone(),
+            repeat: false,
         }
     }
 }
@@ -196,7 +215,7 @@ struct Repeat {
 }
 
 /// Whether an alert asks for attention: nobody took it, nothing quietens it and it is not over.
-fn asks(alert: &Alert) -> bool {
+pub fn asks(alert: &Alert) -> bool {
     alert.acknowledged.is_none() && alert.silence.is_none() && alert.condition != Condition::Ended
 }
 
@@ -269,7 +288,10 @@ impl Actions {
                 match self.repeats.get_mut(&key) {
                     Some(repeat) if now >= repeat.next => {
                         repeat.next = next;
-                        due.push(Due::new(rule, repeat.change, alert));
+                        due.push(Due {
+                            repeat: true,
+                            ..Due::new(rule, repeat.change, alert)
+                        });
                     }
                     Some(_) => {}
                     None if rule.on.contains(&Change::Raised) => {

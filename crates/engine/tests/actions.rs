@@ -166,3 +166,125 @@ fn the_tones_are_written_for_the_player() {
         assert_eq!((&bytes[..4], &bytes[8..12]), (&b"RIFF"[..], &b"WAVE"[..]));
     }
 }
+
+/// Raises an alert about a station of its own.
+fn raise_about(pipeline: &mut Pipeline, station: u32, priority: Priority) {
+    let identity = Identity {
+        kind: "test.condition",
+        subject: Subject::Target(station),
+        origin: Origin::Engine("test"),
+    };
+    let raise = Raise {
+        identity,
+        priority,
+        details: Details::default(),
+    };
+    pipeline.raise(raise, Monotonic::from_secs(1));
+}
+
+/// A rule that writes down the alert it is given, and ends once `go` is there.
+fn blocking(log: &Path, go: &Path) -> Rule {
+    let script = "echo \"$ALERT_ID $ALERT_TRANSITION\" >> \"$1\"; while test ! -e \"$2\"; do sleep 0.02; done";
+    let mut rule = shell("slow", script, &log.display().to_string());
+    if let Action::Command(command) = &mut rule.action {
+        command.push(go.display().to_string());
+    }
+    rule
+}
+
+// Criterion 11.
+#[test]
+fn what_waits_for_a_busy_rule_runs_the_most_urgent_first() {
+    let data = directory("queue");
+    let (log, go) = (data.join("log"), data.join("go"));
+    let mut service = Service::new(&data);
+    service.configure(vec![blocking(&log, &go)]);
+    let mut pipeline = Pipeline::new(&[]);
+    raise_about(&mut pipeline, 1, Priority::Caution);
+    until(&mut service, &mut pipeline, "the first", |_| {
+        read(&log) == "1 raised\n"
+    });
+    raise_about(&mut pipeline, 2, Priority::Warning);
+    raise_about(&mut pipeline, 3, Priority::Emergency);
+    raise_about(&mut pipeline, 4, Priority::Alarm);
+    service.step(&mut pipeline, Monotonic::from_secs(2));
+    std::fs::write(&go, "").expect("written");
+    until(&mut service, &mut pipeline, "all four", |_| {
+        read(&log) == "1 raised\n3 raised\n4 raised\n2 raised\n"
+    });
+}
+
+// Criterion 12.
+#[test]
+fn what_waits_for_an_alert_that_was_taken_does_not_run() {
+    let data = directory("taken");
+    let (log, go) = (data.join("log"), data.join("go"));
+    let mut service = Service::new(&data);
+    service.configure(vec![blocking(&log, &go)]);
+    let mut pipeline = Pipeline::new(&[]);
+    raise_about(&mut pipeline, 1, Priority::Alarm);
+    until(&mut service, &mut pipeline, "the first", |_| {
+        read(&log) == "1 raised\n"
+    });
+    raise_about(&mut pipeline, 2, Priority::Alarm);
+    raise_about(&mut pipeline, 3, Priority::Alarm);
+    service.step(&mut pipeline, Monotonic::from_secs(2));
+    let second = pipeline.alerts().load()[1].id;
+    pipeline
+        .acknowledge(second, "crew", Monotonic::from_secs(2))
+        .expect("acknowledged");
+    std::fs::write(&go, "").expect("written");
+    until(&mut service, &mut pipeline, "the third", |_| {
+        read(&log) == "1 raised\n3 raised\n"
+    });
+    assert_eq!(service.skipped(), 1);
+}
+
+/// Whether a process is still running; one that waits to be reaped is not.
+#[cfg(target_os = "linux")]
+fn running(process: &str) -> bool {
+    let stat = read(Path::new(&format!("/proc/{process}/stat")));
+    stat.rsplit_once(") ")
+        .is_some_and(|(_, state)| !state.starts_with('Z'))
+}
+
+// Criterion 13.
+#[cfg(target_os = "linux")]
+#[test]
+fn stopping_a_run_stops_what_it_started() {
+    for (name, change) in [("late", false), ("changed", true)] {
+        let data = directory(name);
+        let out = data.join("child");
+        let limit = if change { 60_000 } else { 500 };
+        let mut service = Service::with_limit(&data, Duration::from_millis(limit));
+        let script = "sleep 60 & echo $! > \"$1.part\"; mv \"$1.part\" \"$1\"; wait";
+        service.configure(vec![shell("parent", script, &out.display().to_string())]);
+        let mut pipeline = Pipeline::new(&[]);
+        raise_about(&mut pipeline, 1, Priority::Alarm);
+        until(&mut service, &mut pipeline, "started", |_| out.exists());
+        let child = read(&out).trim().to_owned();
+        assert!(running(&child));
+        if change {
+            service.configure(Vec::new());
+        }
+        until(&mut service, &mut pipeline, "stopped", |_| !running(&child));
+    }
+}
+
+// Criterion 8.
+#[test]
+fn undelivered_ends_when_the_alarm_is_taken() {
+    let data = directory("undelivered");
+    let mut service = Service::new(&data);
+    let mut pipeline = Pipeline::new(&[]);
+    raise_about(&mut pipeline, 1, Priority::Alarm);
+    service.step(&mut pipeline, Monotonic::from_secs(2));
+    let condition = |p: &Pipeline| alert(p, UNDELIVERED).map(|a| a.condition);
+    assert_eq!(condition(&pipeline), Some(Condition::Active));
+    let first = pipeline.alerts().load()[0].id;
+    pipeline
+        .acknowledge(first, "crew", Monotonic::from_secs(3))
+        .expect("acknowledged");
+    service.step(&mut pipeline, Monotonic::from_secs(3));
+    assert_eq!(condition(&pipeline), Some(Condition::Ended));
+}
