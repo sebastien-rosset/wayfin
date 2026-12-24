@@ -851,6 +851,19 @@ impl Store {
         self.dropped_events
     }
 
+    /// The value of the source that the last tick selected for a key, as the writer has it now:
+    /// with what that source has said since. `None` if it has since said it has no valid data, or
+    /// its value is not fresh at `now`.
+    pub(crate) fn current(&self, key: &Key, now: Monotonic) -> Option<Reading> {
+        let path = &self.entries.get(key)?.shared;
+        let index = path.selected?;
+        if path.sources.get(index)?.health != SourceHealth::Good {
+            return None;
+        }
+        path.reading(index, now)
+            .filter(|reading| reading.freshness == Freshness::Fresh)
+    }
+
     /// Takes the source-change events raised since the last call.
     pub fn drain_events(&mut self) -> Vec<SourceChanged> {
         std::mem::take(&mut self.events)

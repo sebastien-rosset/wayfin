@@ -339,3 +339,19 @@ fn a_tick_with_nothing_new_reports_nothing() {
     boat.run(1200);
     assert!(std::sync::Arc::ptr_eq(&first, &boat.store.cell().load()));
 }
+
+#[test]
+fn a_failover_to_an_older_input_computes_nothing_until_it_speaks() {
+    let mut boat = Boat::new();
+    boat.sails(1000);
+    boat.from(500, STW, "second", Report::good(Value::Number(5.0)));
+    boat.run(1000);
+    boat.from(1500, STW, "sensor", Report::NoValidData);
+    boat.run(1500);
+    boat.run(1600);
+    // The second log's value is older than what the wind was last computed from.
+    assert!(boat.number(WATER_SPEED, 1650).is_none());
+    boat.from(1700, STW, "second", Report::good(Value::Number(5.0)));
+    boat.run(1700);
+    assert!(boat.number(WATER_SPEED, 1750).is_some());
+}
