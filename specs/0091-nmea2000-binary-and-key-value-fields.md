@@ -14,21 +14,20 @@ sends can be shown, logged and mapped instead of being kept as raw bytes.
 
 The second part of #160. SPEC-0042 left 26 definitions of canboat 9.2.0 and the supplement out. This spec
 reads 19 of them: binary fields whose length is in another field, the key/value family, and the one
-repeating set with a field after it. The six definitions of PGN 126208 (group functions) name a field of
-another PGN and take its type from there; they stay out and are tracked in #329. So does the Fusion
-SiriusXM presets list (130820), whose binary field is counted by a field that does not say what it counts
-(#332).
+repeating set with a field after it, and since #332 the Fusion SiriusXM presets list (130820). The six definitions of PGN 126208 (group functions) name a field of
+another PGN and take its type from there; they stay out and are tracked in #329.
 
 ## Acceptance criteria
 
 1. **The generator** includes a definition that has: a `BINARY` field whose `BitLengthField` is the field
-   just before it and counts bits by its name (any other is left out); `DYNAMIC_FIELD_KEY`, `DYNAMIC_FIELD_LENGTH` and
+   just before it and counts bits by its name, or is the SiriusXM presets list, whose count is of bytes (any other
+   is left out); `DYNAMIC_FIELD_KEY`, `DYNAMIC_FIELD_LENGTH` and
    `DYNAMIC_FIELD_VALUE` fields; or a repeating set followed by fields, when the definition has a string and a
    count field. A value field needs a key field or a length field before it,
    and a key field needs the database's table of types (`LookupFieldTypeEnumeration`); anything else is a
    generator error. `--check` passes and the header
    of `fields.rs` lists what is still left out.
-2. **A binary field with its length before it** holds that many **bits**, rounded up to whole bytes, and the
+2. **A binary field with its length before it** holds that many **bits** (for the SiriusXM presets, that many **bytes**), rounded up to whole bytes, and the
    cursor moves past them. A count that is not available, that does not fit in the payload, or that stands
    where the field does not start on a byte gives `Value::Unknown`, and so do the fields after it.
 3. **A key field** reads as `Value::Code` and `Decoded::name` gives the key's name from the database's table.
@@ -77,5 +76,7 @@ The tests of SPEC-0027 and SPEC-0042 that say which definitions are left out cha
 ## Out of scope
 
 - PGN 126208, group functions: read by SPEC-0093.
-- PGN 130820, SiriusXM presets: what its count counts: #332.
 - Turning any of these values into navigation data, and writing them.
+
+The SiriusXM count: canboat 10.1.0 describes the field as "Count / 4 presets stored", and its recording
+`fusion-tuner-presets.raw` has a count of 4 with four bytes, one preset, after it.
