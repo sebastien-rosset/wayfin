@@ -236,6 +236,10 @@ impl Mapper {
     /// What a message says of one of its sender's alerts (SPEC-0111). `None` for any other message
     /// and for one that names no alert.
     pub fn device_alert(&self, message: &Message) -> Option<DeviceReport> {
+        // Every message passes here: only these two are decoded for it.
+        if !matches!(message.pgn, 126_983 | 126_985) {
+            return None;
+        }
         let (about, number, says) = match typed(message.pgn, &message.data)? {
             Typed::Alert(v) => {
                 let id = v.id;
