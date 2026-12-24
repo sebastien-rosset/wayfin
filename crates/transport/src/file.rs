@@ -1,11 +1,13 @@
 //! A log file endpoint: replay at a speed ratio, read as it is replayed (SPEC-0021 criteria 9 and 16).
+//! A gzip log is read as its plain text (SPEC-0102).
 
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Chain, Cursor, Read};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use flate2::bufread::MultiGzDecoder;
 use ingest::stream::replay::{Speed, Timeline, due};
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
@@ -19,6 +21,48 @@ const BUFFER_LEN: usize = 8 * 1024;
 /// The bytes of a line held to place it, and so the most of it that is looked at for a time; the rest of
 /// a longer line is passed on as it is read (SPEC-0021, Decision 10).
 const HEAD_LEN: usize = 1024;
+
+/// The first two bytes of a gzip file.
+const GZIP: [u8; 2] = [0x1f, 0x8b];
+
+/// The bytes of a log: what was read to tell its form, then the rest.
+type Whole<R> = Chain<Cursor<Vec<u8>>, R>;
+
+/// The text of a log, which may be gzip.
+#[derive(Debug)]
+pub enum Text<R: Read> {
+    /// As it is.
+    Plain(Whole<R>),
+    /// Unpacked as it is read; several members are one text.
+    Gzip(Box<MultiGzDecoder<BufReader<Whole<R>>>>),
+}
+
+impl<R: Read> Text<R> {
+    /// The text in `input`, known to be gzip by its first two bytes.
+    fn of(mut input: R) -> io::Result<Self> {
+        let mut head = Vec::new();
+        input
+            .by_ref()
+            .take(GZIP.len() as u64)
+            .read_to_end(&mut head)?;
+        let gzip = head == GZIP;
+        let whole = Cursor::new(head).chain(input);
+        Ok(if gzip {
+            Self::Gzip(Box::new(MultiGzDecoder::new(BufReader::new(whole))))
+        } else {
+            Self::Plain(whole)
+        })
+    }
+}
+
+impl<R: Read> Read for Text<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Plain(input) => input.read(buf),
+            Self::Gzip(input) => input.read(buf),
+        }
+    }
+}
 
 /// Replays the log at `path`.
 #[derive(Debug, Clone)]
@@ -36,6 +80,20 @@ impl LogFile {
             speed,
             default_gap,
         }
+    }
+
+    /// The replay of `input`, which stands for the content of the file.
+    ///
+    /// # Errors
+    ///
+    /// When the speed is none, or the start of `input` cannot be read.
+    pub fn reader<R: Read>(&self, input: R) -> io::Result<LogReader<Text<R>>> {
+        let speed = self
+            .speed
+            .check()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
+        let text = Text::of(input)?;
+        Ok(LogReader::new(text, Timeline::new(self.default_gap), speed))
     }
 }
 
@@ -61,7 +119,7 @@ struct Held {
 
 /// The lines of a log, released when they are due. Only the buffer and the start of one line are held.
 #[derive(Debug)]
-pub struct LogReader<R: Read = File> {
+pub struct LogReader<R: Read = Text<File>> {
     input: BufReader<R>,
     timeline: Timeline,
     speed: Speed,
@@ -195,20 +253,16 @@ impl<R: Read> Read for LogReader<R> {
 }
 
 impl Endpoint for LogFile {
-    type Reader = LogReader<File>;
+    type Reader = LogReader;
 
-    fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader<File>> {
+    fn open(&mut self, baud: Option<u32>) -> io::Result<LogReader> {
         let _ = baud;
         let file = File::open(&self.path)?;
         // A directory opens on some systems and fails at the first read.
         if file.metadata()?.is_dir() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let speed = self
-            .speed
-            .check()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
-        Ok(LogReader::new(file, Timeline::new(self.default_gap), speed))
+        self.reader(file)
     }
 
     fn kind(&self) -> Kind {
