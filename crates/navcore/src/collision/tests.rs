@@ -1,0 +1,314 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use engine_api::{
+    Alert, Condition, Group, Kind, Motion, Priority, Quality, SourceId, Subject, TargetDetails,
+};
+
+use super::*;
+
+const SHIP: u32 = 244_000_001;
+/// Metres in a degree of latitude at 45 N.
+const NORTH: f64 = 111_132.0;
+
+fn secs(seconds: u64) -> Monotonic {
+    Monotonic::from_millis(seconds * 1000)
+}
+
+fn north(metres: f64) -> Position {
+    Position::from_degrees(45.0 + metres / NORTH, 7.0).unwrap()
+}
+
+/// Going north at `speed`, or south when it is negative.
+fn own(speed: f64) -> Option<Own> {
+    let course = if speed < 0.0 { 180.0 } else { 0.0 };
+    Some(Own {
+        position: north(0.0),
+        speed: Some(speed.abs()),
+        course: Some(Angle::from_degrees(course)),
+    })
+}
+
+/// A target `metres` north, going south at `speed`, heard at `at`.
+fn ship(metres: f64, speed: f64, at: u64) -> Target {
+    let mut motion = Motion::new(Duration::from_secs(60));
+    motion.position = Some(north(metres));
+    motion.speed = Some(speed);
+    motion.course = Some(Angle::from_degrees(180.0));
+    Target {
+        mmsi: SHIP,
+        kind: Kind::ClassA,
+        own: false,
+        first_heard: secs(0),
+        last_heard: secs(at),
+        max_future: Duration::from_secs(1),
+        motion: Some(Group {
+            value: motion,
+            source: SourceId::new("ais"),
+            received: secs(at),
+            quality: Quality::Good,
+        }),
+        last_position: None,
+        details: Arc::<TargetDetails>::default(),
+        beacon: None,
+    }
+}
+
+#[derive(Default)]
+struct Watch {
+    assessor: Assessor,
+    alerts: Alerts,
+}
+
+impl Watch {
+    fn at(&mut self, seconds: u64, own: Option<Own>, targets: &[Target]) {
+        self.assessor
+            .step(own, targets.iter(), &mut self.alerts, secs(seconds));
+    }
+
+    fn list(&self) -> Vec<Alert> {
+        self.alerts.cell().load().to_vec()
+    }
+
+    /// Kinds with their condition, the ones that are not over.
+    fn live(&self) -> Vec<(String, Condition)> {
+        self.list()
+            .iter()
+            .filter(|a| a.condition != Condition::Ended)
+            .map(|a| (a.identity.kind.to_string(), a.condition))
+            .collect()
+    }
+
+    fn of(&self, kind: &str) -> Option<Alert> {
+        self.list().into_iter().find(|a| a.identity.kind == kind)
+    }
+}
+
+fn value(alert: &Alert, name: &str) -> f64 {
+    let found = alert.details.values.iter().find(|(n, _)| n == name);
+    found.expect("a value").1
+}
+
+// Criterion 2.
+#[test]
+fn a_collision_course_is_one_alarm_that_follows_and_ends_after_it_passed() {
+    let mut watch = Watch::default();
+    watch.at(1, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    let alarm = watch.of(CPA).expect("an alarm");
+    assert_eq!(alarm.priority, Priority::Alarm);
+    assert_eq!(alarm.identity.subject, Subject::Target(SHIP));
+    assert_eq!(alarm.identity.origin, ORIGIN);
+    assert_eq!(alarm.details.position, Some(north(4000.0)));
+    assert!((value(&alarm, "distance") - 4000.0).abs() < 40.0);
+    assert!(value(&alarm, "cpa") < 10.0);
+    assert!((value(&alarm, "tcpa") - 400.0).abs() < 5.0);
+    watch.at(2, own(5.0), &[ship(2000.0, 5.0, 2)]);
+    assert_eq!(watch.list().len(), 1);
+    assert!((value(&watch.of(CPA).unwrap(), "tcpa") - 200.0).abs() < 5.0);
+    // Astern now.
+    for t in 3..32 {
+        watch.at(t, own(5.0), &[ship(-500.0, 5.0, t)]);
+    }
+    assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Active)]);
+    for t in 32..35 {
+        watch.at(t, own(5.0), &[ship(-500.0, 5.0, t)]);
+    }
+    assert_eq!(watch.live(), []);
+}
+
+#[test]
+fn too_far_ahead_in_time_or_too_wide_is_nothing() {
+    let mut watch = Watch::default();
+    // 20 km at 10 m/s is 2000 s.
+    watch.at(1, own(5.0), &[ship(20_000.0, 5.0, 1)]);
+    let mut wide = ship(4000.0, 5.0, 2);
+    let motion = wide.motion.as_mut().unwrap();
+    motion.value.position = Some(Position::from_degrees(45.036, 7.02).unwrap());
+    watch.at(2, own(5.0), &[wide]);
+    assert_eq!(watch.live(), []);
+}
+
+// Criterion 3.
+#[test]
+fn moored_in_a_marina_nothing_is_raised() {
+    let mut watch = Watch::default();
+    for t in 1..100 {
+        watch.at(t, own(0.1), &[ship(20.0, 0.1, t)]);
+    }
+    assert_eq!(watch.live(), []);
+}
+
+// Criterion 4.
+#[test]
+fn a_vessel_drifting_down_on_the_anchored_boat_is_an_alarm() {
+    let mut watch = Watch::default();
+    watch.at(1, own(0.0), &[ship(300.0, 0.5, 1)]);
+    assert!(watch.of(CPA).is_some());
+}
+
+#[test]
+fn still_needs_no_course_and_a_mover_without_one_is_not_assessed() {
+    let mut watch = Watch::default();
+    let anchored = Some(Own {
+        position: north(0.0),
+        speed: Some(0.1),
+        course: None,
+    });
+    watch.at(1, anchored, &[ship(300.0, 1.0, 1)]);
+    assert!(watch.of(CPA).is_some());
+    let mut watch = Watch::default();
+    let mut blind = ship(300.0, 1.0, 1);
+    blind.motion.as_mut().unwrap().value.course = None;
+    watch.at(1, own(5.0), &[blind]);
+    assert_eq!(watch.live(), []);
+}
+
+// Criterion 5.
+#[test]
+fn a_silent_or_unplaced_danger_is_unknown_and_not_ended() {
+    let mut watch = Watch::default();
+    watch.at(1, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    for t in 62..200 {
+        watch.at(t, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    }
+    assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Unknown)]);
+    // Dropped by the store, it stays.
+    for t in 200..300 {
+        watch.at(t, own(5.0), &[]);
+    }
+    assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Unknown)]);
+}
+
+#[test]
+fn without_an_own_position_the_danger_is_unknown_and_returns() {
+    let mut watch = Watch::default();
+    watch.at(1, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    watch.at(2, None, &[ship(4000.0, 5.0, 2)]);
+    assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Unknown)]);
+    watch.at(3, own(5.0), &[ship(3000.0, 5.0, 3)]);
+    assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Active)]);
+}
+
+#[test]
+fn an_acknowledged_danger_of_a_forgotten_target_ends() {
+    let mut watch = Watch::default();
+    watch.at(1, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    let id = watch.of(CPA).unwrap().id;
+    watch.alerts.acknowledge(id, "crew", secs(2)).unwrap();
+    watch.at(70, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Unknown)]);
+    watch.at(71, own(5.0), &[]);
+    assert_eq!(watch.list(), []);
+}
+
+// Criterion 6.
+#[test]
+fn a_moving_target_near_that_goes_silent_is_lost_until_heard_again() {
+    let mut watch = Watch::default();
+    // Passing well clear, so there is no collision alarm.
+    let near = ship(-2000.0, 5.0, 1);
+    watch.at(1, own(0.0), std::slice::from_ref(&near));
+    watch.at(360, own(0.0), std::slice::from_ref(&near));
+    assert_eq!(watch.live(), []);
+    watch.at(361, own(0.0), std::slice::from_ref(&near));
+    let lost = watch.of(LOST).expect("a warning");
+    assert_eq!(lost.priority, Priority::Warning);
+    assert_eq!(lost.details.position, Some(north(-2000.0)));
+    watch.at(400, own(0.0), &[ship(-2000.0, 5.0, 400)]);
+    assert_eq!(watch.live(), []);
+}
+
+#[test]
+fn a_moored_or_far_target_is_not_missed() {
+    for quiet in [ship(-2000.0, 0.5, 1), ship(-5000.0, 5.0, 1)] {
+        let mut watch = Watch::default();
+        watch.at(1, own(0.0), std::slice::from_ref(&quiet));
+        watch.at(400, own(0.0), std::slice::from_ref(&quiet));
+        assert_eq!(watch.live(), []);
+    }
+}
+
+// Criterion 7.
+#[test]
+fn a_target_in_the_ring_raises_and_leaving_it_ends() {
+    let mut watch = Watch::default();
+    let at = |metres, t| [ship(metres, 0.0, t)];
+    watch.at(1, own(0.0), &at(150.0, 1));
+    assert_eq!(watch.live(), [], "no radius");
+    watch.assessor.set_limits(Limits {
+        guard_radius: Some(200.0),
+        ..Limits::default()
+    });
+    watch.at(2, own(0.0), &at(150.0, 2));
+    assert_eq!(watch.of(GUARD).unwrap().priority, Priority::Warning);
+    for t in 3..32 {
+        watch.at(t, own(0.0), &at(300.0, t));
+    }
+    assert_eq!(watch.live(), [(GUARD.to_owned(), Condition::Active)]);
+    for t in 32..35 {
+        watch.at(t, own(0.0), &at(300.0, t));
+    }
+    assert_eq!(watch.live(), []);
+}
+
+#[test]
+fn turning_the_ring_off_ends_its_warnings() {
+    let mut watch = Watch::default();
+    watch.assessor.set_limits(Limits {
+        guard_radius: Some(200.0),
+        ..Limits::default()
+    });
+    watch.at(1, own(0.0), &[ship(150.0, 0.0, 1)]);
+    watch.assessor.set_limits(Limits::default());
+    watch.at(2, own(0.0), &[ship(150.0, 0.0, 2)]);
+    assert_eq!(watch.live(), []);
+}
+
+// Criterion 9, and the own way unknown.
+#[test]
+fn with_targets_and_no_own_position_or_way_it_says_it_is_not_watching() {
+    let no_way = Some(Own {
+        position: north(0.0),
+        speed: None,
+        course: None,
+    });
+    for blind in [None, no_way] {
+        let mut watch = Watch::default();
+        watch.at(1, blind, &[ship(4000.0, 5.0, 1)]);
+        watch.at(30, blind, &[ship(4000.0, 5.0, 30)]);
+        assert_eq!(watch.of(NOT_WATCHING), None);
+        watch.at(31, blind, &[ship(4000.0, 5.0, 31)]);
+        let caution = watch.of(NOT_WATCHING).expect("said");
+        assert_eq!(caution.priority, Priority::Caution);
+        assert_eq!(caution.identity.subject, Subject::OwnVessel);
+        watch.at(32, own(0.0), &[ship(4000.0, 0.0, 32)]);
+        assert_eq!(watch.live(), []);
+    }
+}
+
+#[test]
+fn with_no_targets_nothing_is_said() {
+    let mut watch = Watch::default();
+    watch.at(1, None, &[]);
+    watch.at(100, None, &[]);
+    assert_eq!(watch.list(), []);
+}
+
+#[test]
+fn own_vessel_aids_stations_and_beacons_are_no_collision() {
+    let mut own_ship = ship(300.0, 1.0, 1);
+    own_ship.own = true;
+    let mut watch = Watch::default();
+    watch.at(1, own(0.0), &[own_ship]);
+    for kind in [
+        Kind::AidToNavigation,
+        Kind::BaseStation,
+        Kind::Distress(engine_api::DistressBeacon::Sart),
+    ] {
+        let mut other = ship(300.0, 1.0, 1);
+        other.kind = kind;
+        watch.at(2, own(0.0), &[other]);
+    }
+    assert_eq!(watch.live(), []);
+}
