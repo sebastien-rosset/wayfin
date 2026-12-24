@@ -33,7 +33,7 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `navcore` | Live data store, navigation state, alert manager. |
 | `ingest` | NMEA 0183, NMEA 2000 and Signal K input and output. |
 | `chart` | Compiled chart store and S-52 / S-101 portrayal, output as drawing instructions. |
-| `chart-render` | wgpu renderer for those drawing instructions (used by `engine` and `head`). |
+| `chart-render` | wgpu renderer for those drawing instructions (used by `head`, and by the tests of `engine`). |
 | `envstore` | Environment store and timeline engine. |
 | `route` | Route check, look-ahead, coastal and weather routing. |
 | `engine` | Assembles the engine; headless engine binary. |

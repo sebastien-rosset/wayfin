@@ -17,7 +17,6 @@ engine-api.workspace = true
 navcore.workspace = true
 ingest.workspace = true
 chart.workspace = true
-chart-render.workspace = true
 envstore.workspace = true
 route.workspace = true
 transport.workspace = true
@@ -25,3 +24,5 @@ geodesy.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+# Only for the conformance tests of ADR-0014.
+chart-render.workspace = true

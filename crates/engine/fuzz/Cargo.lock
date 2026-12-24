@@ -47,14 +47,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chart-render"
-version = "0.0.0"
-dependencies = [
- "chart",
- "engine-api",
-]
-
-[[package]]
 name = "config"
 version = "0.0.0"
 dependencies = [
@@ -82,7 +74,6 @@ name = "engine"
 version = "0.0.0"
 dependencies = [
  "chart",
- "chart-render",
  "config",
  "engine-api",
  "envstore",

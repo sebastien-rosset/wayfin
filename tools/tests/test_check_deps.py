@@ -28,7 +28,7 @@ MEMBERS = {
     "envstore": ["engine-api", "navcore"],
     "route": ["engine-api", "navcore", "geodesy", "chart", "envstore"],
     "chart-render": ["engine-api", "chart"],
-    "engine": ["engine-api", "navcore", "chart", "chart-render", "route"],
+    "engine": ["engine-api", "navcore", "chart", "route"],
 }
 
 
@@ -146,7 +146,10 @@ class CheckDepsTests(unittest.TestCase):
         self.fx.allow |= {"lib2", "wgpu"}
         self.fx.add("chart", 'lib2 = { path = "../../../vendor/lib2" }\n')
         self.fx.add("engine", 'lib2 = { path = "../../../vendor/lib2", features = ["gpu"] }\n')
-        self.assertEqual(self.fx.errors(), [])
+        errors = self.fx.errors()
+        self.assertEqual([e for e in errors if e.startswith("core crate")], [])
+        # The engine does ship it, which it may not (ADR-0003).
+        self.assertTrue(errors and all(e.startswith("engine reaches wgpu ") for e in errors), errors)
 
     def test_external_crate_with_a_workspace_name_is_external(self):
         self.fx.fake("route", package="route")
@@ -158,8 +161,29 @@ class CheckDepsTests(unittest.TestCase):
     def test_renderer_reached_from_core_is_rejected(self):
         self.fx.add("route", 'chart-render = { path = "../chart-render" }\n')
         errors = self.fx.errors()
-        self.assertIn("route depends on chart-render; only ['engine', 'head'] may", errors)
+        self.assertIn("route depends on chart-render; only ['head'] may", errors)
         self.assertReaches(errors, "route", "chart-render")
+
+    def test_the_engine_may_use_the_renderer_in_its_tests_only(self):
+        self.fx.add("engine", '''
+            [dev-dependencies]
+            chart-render = { path = "../chart-render" }
+            ''')
+        self.assertEqual(self.fx.errors(), [])
+
+    def test_the_engine_may_not_depend_on_the_renderer(self):
+        self.fx.add("engine", 'chart-render = { path = "../chart-render" }\n')
+        self.assertIn("engine depends on chart-render; only ['head'] may", self.fx.errors())
+
+    def test_the_engine_reaches_no_gpu_or_windowing_crate(self):
+        self.fx.fake("winit")
+        self.fx.fake("wgpu")
+        self.fx.allow.update({"winit", "wgpu"})
+        self.fx.add("chart-render", 'wgpu = { path = "../../../vendor/wgpu" }\n')
+        self.fx.add("route", 'winit = { path = "../../../vendor/winit" }\n')
+        errors = self.fx.errors()
+        self.assertTrue(any(e.startswith("engine reaches winit ") for e in errors), errors)
+        self.assertFalse(any(e.startswith("engine reaches wgpu ") for e in errors), errors)
 
     def test_geodesy_depends_on_no_workspace_crate(self):
         self.fx.add("geodesy", 'engine-api = { path = "../engine-api" }\n')
