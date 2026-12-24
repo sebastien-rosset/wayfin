@@ -90,15 +90,24 @@ fn a_rule_is_due_once_for_what_it_matches() {
     assert_eq!(matching(|_| {}), 1);
     assert_eq!(matching(|r| r.enabled = false), 0);
     assert_eq!(matching(|r| r.priorities = Some(vec![Priority::Alarm])), 1);
-    assert_eq!(matching(|r| r.priorities = Some(vec![Priority::Warning])), 0);
+    assert_eq!(
+        matching(|r| r.priorities = Some(vec![Priority::Warning])),
+        0
+    );
     assert_eq!(matching(|r| r.kinds = Some(vec!["test.".to_owned()])), 1);
     assert_eq!(
         matching(|r| r.kinds = Some(vec!["test.condition".to_owned()])),
         1
     );
     assert_eq!(matching(|r| r.kinds = Some(vec!["test".to_owned()])), 0);
-    assert_eq!(matching(|r| r.subjects = Some(vec![SubjectKind::Target])), 1);
-    assert_eq!(matching(|r| r.subjects = Some(vec![SubjectKind::Source])), 0);
+    assert_eq!(
+        matching(|r| r.subjects = Some(vec![SubjectKind::Target])),
+        1
+    );
+    assert_eq!(
+        matching(|r| r.subjects = Some(vec![SubjectKind::Source])),
+        0
+    );
     assert_eq!(matching(|r| r.on = vec![Change::Ended]), 0);
 }
 
@@ -216,7 +225,8 @@ fn a_rule_does_not_run_for_its_own_failure() {
     assert_eq!(boat.actions.failed().collect::<Vec<_>>(), ["r", "s"]);
     boat.actions.result("r", true);
     assert_eq!(boat.actions.failed().collect::<Vec<_>>(), ["s"]);
-    boat.actions.set_rules(vec![rule("r")]);
+    // A rule that goes takes its failure with it.
+    boat.actions.set_rules(vec![rule("t")]);
     assert_eq!(boat.actions.failed().count(), 0);
 }
 

@@ -78,7 +78,13 @@ fn reading(files: &[(&str, &str)]) -> Reading {
 // Criterion 4.
 #[test]
 fn a_file_replaces_the_built_in_rule_of_its_id() {
-    let ids = |update: &Update| update.rules.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    let ids = |update: &Update| {
+        update
+            .rules
+            .iter()
+            .map(|r| r.id.clone())
+            .collect::<Vec<_>>()
+    };
     let mut files = Files::default();
     let update = files.update(Reading::new());
     assert_eq!(ids(&update), [DEFAULT_URGENT, DEFAULT_WARNING]);

@@ -18,7 +18,9 @@ use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
-use navcore::alerts::{AlertId, Alerts, AlertsCell, NotAcknowledged, NotSilenced, Transition};
+use navcore::alerts::{
+    AlertId, Alerts, AlertsCell, Identity, NotAcknowledged, NotSilenced, Raise, Transition,
+};
 use navcore::store::{Monotonic, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -30,6 +32,7 @@ use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason,
 
 use documents::{Baud, Connection, Kind, preference};
 
+use crate::actions::Service;
 use crate::recording::{Line, Recorder};
 
 /// The longest the loop waits before it ticks the store.
@@ -400,6 +403,17 @@ impl Pipeline {
         self.alerts.silence(id, actor, at)
     }
 
+    /// A producer outside the pipeline says a condition is so.
+    pub fn raise(&mut self, raise: Raise, at: Monotonic) {
+        // What there is no room for is counted by the manager.
+        let _ = self.alerts.raise(raise, at);
+    }
+
+    /// A producer outside the pipeline says a condition is over.
+    pub fn end(&mut self, identity: &Identity, at: Monotonic) {
+        self.alerts.end(identity, at);
+    }
+
     /// The alert transitions since the last call, in order.
     pub fn drain_alert_transitions(&mut self) -> Vec<Transition> {
         self.alerts.drain_transitions()
@@ -490,6 +504,7 @@ pub struct Inputs {
     origin: Instant,
     finished: bool,
     recorder: Option<Recorder>,
+    actions: Option<Service>,
 }
 
 impl Inputs {
@@ -508,6 +523,7 @@ impl Inputs {
             origin: Instant::now(),
             finished: false,
             recorder: None,
+            actions: None,
         };
         inputs.apply(connections);
         inputs
@@ -690,6 +706,16 @@ impl Inputs {
         self.recorder = Some(recorder);
     }
 
+    /// Acts on alert changes with this service (SPEC-0101).
+    pub fn act_with(&mut self, actions: Service) {
+        self.actions = Some(actions);
+    }
+
+    /// The actions, when there are any.
+    pub fn actions(&mut self) -> Option<&mut Service> {
+        self.actions.as_mut()
+    }
+
     /// The recorder, when there is one.
     pub fn recorder(&mut self) -> Option<&mut Recorder> {
         self.recorder.as_mut()
@@ -773,6 +799,9 @@ impl Inputs {
         self.retiring.retain(|_| !stopped.next().unwrap_or(false));
         let now = self.now();
         self.pipeline.tick(now);
+        if let Some(actions) = &mut self.actions {
+            actions.step(&mut self.pipeline, now);
+        }
         if let Some(recorder) = &mut self.recorder {
             let running = &self.running;
             let names = |id: &str| {

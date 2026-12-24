@@ -20,6 +20,11 @@ pub fn recording_schema() -> String {
     crate::recording::documents::DOCUMENT.schema()
 }
 
+/// The JSON Schema of an action document (SPEC-0101).
+pub fn action_schema() -> String {
+    crate::actions::documents::DOCUMENT.schema()
+}
+
 /// The values in force: the files of the data directory over the defaults.
 pub fn load(registry: &Registry, directory: &Path) -> Result<Settings, String> {
     // A mistyped path would otherwise read as a directory with nothing saved.
