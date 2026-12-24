@@ -367,25 +367,16 @@ class StringFieldTests(unittest.TestCase):
         self.assertIn("[Definition; 1]", out)
         self.assertIn("repeat: Some(Repeat { start_field: 2, size: 2, count_field: Some(1) })", out)
 
-    def test_a_string_with_a_condition_or_a_repeating_set_that_is_not_last_is_still_left_out(self):
+    def test_a_string_with_a_condition_is_still_left_out(self):
         out = gen.render_fields(database(fields_of(string_field(1, "s", BitOffset=0, Condition="x"))), SHA)
         self.assertIn("[Definition; 0]", out)
         self.assertIn("condition", out)
-        r = fields_of(
-            simple_field(1, "a", "NUMBER", 0, 8),
-            string_field(2, "s"),
-            simple_field(3, "b", "NUMBER", 0, 8),
-            RepeatingFieldSet1Size=2, RepeatingFieldSet1StartField=1,
-        )
-        out = gen.render_fields(database(r), SHA)
-        self.assertIn("[Definition; 0]", out)
-        self.assertIn("repeating set that is not last", out)
 
     def test_a_string_beside_another_unreadable_type_is_left_out_with_that_reason(self):
         out = gen.render_fields(database(fields_of(string_field(1, "s", BitOffset=0),
-                                                     simple_field(2, "k", "DYNAMIC_FIELD_KEY", 0, 8))), SHA)
+                                                     simple_field(2, "k", "VARIABLE", 0, 8))), SHA)
         self.assertIn("[Definition; 0]", out)
-        self.assertIn("DYNAMIC_FIELD_KEY", out)
+        self.assertIn("VARIABLE", out)
         self.assertNotIn("STRING_LAU,", out.split("static")[0].split("65000 someMessage")[-1])
 
     def test_the_output_is_the_same_each_time(self):
@@ -458,6 +449,95 @@ class LookupNameTests(unittest.TestCase):
                 gen.render_fields(self.db(self.field("function", "INDIRECT_LOOKUP", 0, **more)), SHA)
 
 
+def counted_binary(length_field: int) -> dict:
+    data = simple_field(2, "data", "BINARY", 16, 0, BitLengthVariable=True, BitLengthField=length_field)
+    del data["BitLength"]
+    return fields_of(simple_field(1, "numberOfBitsInBinaryDataField", "NUMBER", 0, 16), data)
+
+
+def key_value_database(*fields: dict, table=None) -> dict:
+    db = database(fields_of(*fields))
+    db["LookupFieldTypeEnumerations"] = [{"Name": "KEYS", "EnumFieldTypeValues": table or [
+        {"name": "Speed", "value": 7, "FieldType": "NUMBER", "Signed": False, "Bits": "16",
+         "Resolution": 0.01, "Unit": "m/s"},
+    ]}]
+    return db
+
+
+def key_field(order: int = 1) -> dict:
+    return simple_field(order, "key", "DYNAMIC_FIELD_KEY", 0, 16, LookupFieldTypeEnumeration="KEYS")
+
+
+def value_field(order: int = 2) -> dict:
+    f = simple_field(order, "value", "DYNAMIC_FIELD_VALUE", 16, 0, BitLengthVariable=True)
+    del f["BitLength"]
+    return f
+
+
+class VariableFieldTests(unittest.TestCase):
+    """SPEC-0091 criterion 1."""
+
+    def test_a_binary_field_counted_by_the_field_before_is_included(self):
+        out = gen.render_fields(database(counted_binary(1)), SHA)
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn('id: "data", name: "Data", kind: Binary, bit_offset: 16, bit_length: 0', out)
+
+    def test_a_binary_field_counted_by_another_field_is_left_out(self):
+        out = gen.render_fields(database(counted_binary(7)), SHA)
+        self.assertIn("[Definition; 0]", out)
+
+    def test_a_binary_field_counted_in_an_unstated_unit_is_left_out(self):
+        r = counted_binary(1)
+        r["Fields"][0]["Id"] = "count"
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 0]", out)
+        self.assertIn("unit that is not stated", out)
+
+    def test_bytes_between_a_length_and_its_value_must_be_the_ones_the_database_says(self):
+        length = simple_field(1, "length", "DYNAMIC_FIELD_LENGTH", 0, 8, DynamicFieldLengthOverhead=2)
+        kind = simple_field(2, "type", "NUMBER", 8, 8)
+        value = value_field(3)
+        with self.assertRaisesRegex(gen.GeneratorError, "between the length"):
+            gen.render_fields(key_value_database(length, kind, value), SHA)
+
+    def test_a_key_and_its_value_are_included_with_the_table_of_types(self):
+        out = gen.render_fields(key_value_database(key_field(), value_field()), SHA)
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn("kind: DynamicKey", out)
+        self.assertIn("kind: DynamicValue", out)
+        self.assertIn("names: Names::Keys(&", out)
+        self.assertIn('id: "value", name: "Speed", kind: Number', out)
+        self.assertIn('bit_length: 16, signed: false, resolution: 0.01, offset: 0.0, unit: "m/s"', out)
+
+    def test_a_value_with_neither_a_key_nor_a_length_before_it_fails(self):
+        with self.assertRaisesRegex(gen.GeneratorError, "key or a length"):
+            gen.render_fields(key_value_database(value_field(1)), SHA)
+
+    def test_a_value_with_a_length_and_no_key_is_included(self):
+        length = simple_field(1, "length", "DYNAMIC_FIELD_LENGTH", 0, 16)
+        out = gen.render_fields(key_value_database(length, value_field()), SHA)
+        self.assertIn("[Definition; 1]", out)
+
+    def test_a_key_without_a_table_fails(self):
+        key = key_field()
+        key["LookupFieldTypeEnumeration"] = "NONE"
+        with self.assertRaisesRegex(gen.GeneratorError, "NONE"):
+            gen.render_fields(key_value_database(key, value_field()), SHA)
+
+    def test_a_repeating_set_followed_by_a_field_needs_a_string_and_a_count(self):
+        r = fields_of(
+            simple_field(1, "count", "NUMBER", 0, 8),
+            string_field(2, "s", BitOffset=8),
+            simple_field(3, "b", "NUMBER", 0, 8),
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
+        )
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 1]", out)
+        del r["RepeatingFieldSet1CountField"]
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("repeating set that is not last", out)
+
+
 class LeftOutTests(unittest.TestCase):
     def left_out(self, r: dict) -> str:
         out = gen.render_fields(database(r), SHA)
@@ -469,7 +549,7 @@ class LeftOutTests(unittest.TestCase):
         self.assertIn("65001 noFields: no fields", out)
 
     def test_every_type_that_waits_for_160_is_left_out(self):
-        for kind in ("DYNAMIC_FIELD_KEY", "DYNAMIC_FIELD_LENGTH", "DYNAMIC_FIELD_VALUE", "FIELD_INDEX", "VARIABLE"):
+        for kind in ("FIELD_INDEX", "VARIABLE"):
             out = self.left_out(fields_of(simple_field(1, "x", kind, 0, 8)))
             self.assertIn(kind, out)
 
@@ -612,8 +692,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 606]", out)
-        self.assertEqual(out.count("    FieldInfo {"), 4891)
+        self.assertIn("[Definition; 625]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5099)
 
 
 class CheckedInTests(unittest.TestCase):
