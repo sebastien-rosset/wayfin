@@ -7,7 +7,8 @@ use std::time::Duration;
 use crate::n2k::candump::{CandumpLine, parse_candump, write_line};
 use crate::n2k::fast::split;
 use crate::n2k::gateway::{
-    Direction, IkonvertLine, parse_actisense_ascii, parse_ikonvert, parse_yacht_devices_raw,
+    Direction, IkonvertLine, Ngt1Frame, parse_actisense_ascii, parse_ikonvert, parse_ngt1,
+    parse_yacht_devices_raw,
 };
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::GatewayFormat;
@@ -50,10 +51,19 @@ impl Candump {
         name: &str,
         line: &[u8],
     ) -> Result<Vec<String>, Unrecorded> {
+        // The one binary input: its line is a frame of an NGT-1, not text.
+        if self.format == GatewayFormat::Ngt1 {
+            return match parse_ngt1(line) {
+                Ok(Ngt1Frame::Received(message)) => self.split(time, name, &message),
+                _ => Ok(Vec::new()),
+            };
+        }
         let Ok(text) = std::str::from_utf8(line) else {
             return Ok(Vec::new());
         };
         let (frame, direction) = match self.format {
+            // Read above.
+            GatewayFormat::Ngt1 => return Ok(Vec::new()),
             GatewayFormat::YachtDevicesRaw => match parse_yacht_devices_raw(text) {
                 Ok(raw) => (raw.frame, raw.direction),
                 Err(_) => return Ok(Vec::new()),

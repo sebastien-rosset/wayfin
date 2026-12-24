@@ -140,6 +140,23 @@ fn no_frames_carry_an_empty_or_too_long_fast_packet() {
 }
 
 #[test]
+fn a_binary_ngt1_frame_is_split_and_read_back() {
+    // Received, priority 3, PGN 129029, to every device from 5, a time, ten bytes and the checksum.
+    let mut frame = vec![0x93, 21, 3, 0x05, 0xF8, 0x01, 255, 5, 0, 0, 0, 0, 10];
+    frame.extend(0..10);
+    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    frame.push(0u8.wrapping_sub(sum));
+    let mut recorder = Candump::new(GatewayFormat::Ngt1, None);
+    let written = recorder.lines(AT, "gw", &frame).expect("frames");
+    assert_eq!(written.len(), 2);
+    let read = messages(GatewayFormat::Candump, &written);
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].pgn, 129029);
+    assert_eq!(read[0].source, 5);
+    assert_eq!(read[0].data, (0..10).collect::<Vec<u8>>());
+}
+
+#[test]
 fn a_message_too_long_for_its_group_is_counted_as_unrecorded() {
     let mut recorder = Candump::new(GatewayFormat::ActisenseAscii, None);
     // A single-frame group with more than 8 bytes cannot be read back.
@@ -183,6 +200,7 @@ proptest! {
             GatewayFormat::ActisenseAscii,
             GatewayFormat::Ikonvert,
             GatewayFormat::Candump,
+            GatewayFormat::Ngt1,
         ] {
             let _ = Candump::new(format, None).lines(AT, "x", &line);
         }
