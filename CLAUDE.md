@@ -158,7 +158,7 @@ ADR-0014):
 portrayal, drawing instructions) · `envstore` (environment, timeline) · `route` (checks, coastal
 and weather routing).
 
-Others: `chart-render` (wgpu; only `engine` and `head` may use it) · `engine` (assembly,
+Others: `chart-render` (wgpu; only `head` may use it, and `engine` in its tests) · `engine` (assembly,
 headless binary, end-to-end chart conformance) · `chart-compiler` · `plugin-host` · `head`
 (native UI) · `transport` (serial ports, sockets and log files as lines; threads and I/O; only `engine`
 may use it; ADR-0028).
