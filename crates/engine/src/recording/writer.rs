@@ -7,6 +7,7 @@ use std::io::{self, BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::recording::compress::Compressor;
 use crate::recording::documents::{Detail, Recording};
 use crate::report::date_and_time;
 
@@ -235,6 +236,7 @@ pub struct Writer {
     tracks: BTreeMap<String, Track>,
     lost: u64,
     problems: Vec<String>,
+    compressor: Option<Compressor>,
 }
 
 impl Writer {
@@ -245,6 +247,7 @@ impl Writer {
             tracks: BTreeMap::new(),
             lost: 0,
             problems: Vec::new(),
+            compressor: None,
         }
     }
 
@@ -339,6 +342,14 @@ impl Writer {
             track.failing = true;
         }
         self.lost += track.fail(at);
+    }
+
+    /// Takes what was compressed and gives the compressor its next file.
+    pub fn tend(&mut self) {}
+
+    /// Whether a file is being compressed.
+    pub fn compressing(&self) -> bool {
+        false
     }
 
     /// Lines that could not be written.

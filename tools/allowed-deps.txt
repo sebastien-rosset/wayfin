@@ -6,3 +6,4 @@ criterion          # ADR-0023: benchmarks, dev-dependency only
 libfuzzer-sys      # ADR-0023: fuzz targets, in separate fuzz packages outside the workspace
 serialport         # ADR-0028: serial ports (transport crate), default features off
 toml               # ADR-0029: saved settings files (config crate)
+flate2             # ADR-0031: gzip of recorded files (engine and transport crates)
