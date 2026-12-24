@@ -80,7 +80,7 @@ fn sentence(body: &str) -> String {
 }
 
 #[test]
-fn a_summary_is_recorded_with_nothing_set_up() {
+fn a_track_is_recorded_with_nothing_set_up() {
     let data = directory("default");
     connect(&data, &sentence("SDDPT,10.5,0.5"), "nmea0183");
     run(&data);
@@ -99,7 +99,7 @@ fn a_default_document_turns_it_off() {
     record(
         &data,
         "default",
-        "detail = \"summary\"\nformat = \"csv\"\nenabled = false",
+        "detail = \"track\"\nformat = \"csv\"\nenabled = false",
     );
     run(&data);
     assert!(!data.join("recorded").exists());

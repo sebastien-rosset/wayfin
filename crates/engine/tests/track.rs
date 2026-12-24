@@ -36,7 +36,7 @@ fn a_recording_that_is_being_written_is_read() {
     .expect("document");
     std::fs::write(
         data.join("recordings/default.toml"),
-        "schema = 1\ndetail = \"summary\"\nformat = \"csv\"\ninterval = 1\n",
+        "schema = 1\ndetail = \"track\"\nformat = \"csv\"\ninterval = 1\n",
     )
     .expect("document");
 
