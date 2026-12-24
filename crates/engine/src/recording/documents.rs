@@ -11,22 +11,25 @@ use engine_api::Path;
 pub use crate::inputs::documents::Reading;
 use crate::inputs::documents::{MAX_DOCUMENTS, Settled, field, label, or, required, text};
 
+/// The path that every track records.
+const POSITION: &str = "navigation.position";
+
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "recordings";
 
 /// The id of the recording that runs without a file.
 pub const DEFAULT_ID: &str = "default";
 
-/// The interval of a summary that says none.
+/// The interval of a track that says none.
 const INTERVAL: i64 = 10;
 /// The time in one file that says none.
 const SEGMENT: i64 = 3600;
 /// The bytes of a recording that says no limit.
 const LIMIT: i64 = 1_000_000_000;
 
-/// The paths of a summary that names none.
+/// The paths of a track that names none.
 const DEFAULT_PATHS: [&str; 14] = [
-    "navigation.position",
+    POSITION,
     "navigation.courseOverGroundTrue",
     "navigation.speedOverGround",
     "navigation.headingTrue",
@@ -42,7 +45,7 @@ const DEFAULT_PATHS: [&str; 14] = [
     "navigation.courseRhumbline.crossTrackError",
 ];
 
-/// The interval of a summary that says none.
+/// The interval of a track that says none.
 pub fn default_interval() -> Duration {
     Duration::from_secs(INTERVAL.unsigned_abs())
 }
@@ -59,8 +62,8 @@ pub enum Detail {
     Candump,
     /// Every sentence, behind a tag block.
     Nmea0183,
-    /// The values of these paths, at this interval, as CSV.
-    Summary {
+    /// The values of these paths, at this interval, as CSV; the position always among them.
+    Track {
         /// Between two rows.
         interval: Duration,
         /// The columns.
@@ -99,7 +102,7 @@ pub fn default_recording() -> Recording {
         segment: Duration::from_secs(SEGMENT.unsigned_abs()),
         limit: LIMIT.unsigned_abs(),
         compress: false,
-        detail: Detail::Summary {
+        detail: Detail::Track {
             interval: Duration::from_secs(INTERVAL.unsigned_abs()),
             paths: default_paths(),
         },
@@ -124,13 +127,13 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field("name", text("^.{1,64}$", label), "What the crew calls it."),
         required(
             "detail",
-            Holds::Choice(&["full", "summary"]),
+            Holds::Choice(&["full", "track"]),
             "Everything received, or values at an interval.",
         ),
         required(
             "format",
             Holds::Choice(&["candump", "nmea0183", "csv"]),
-            "full: candump or nmea0183; summary: csv.",
+            "full: candump or nmea0183; track: csv.",
         ),
         or(
             Literal::Bool(true),
@@ -148,7 +151,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "interval",
             Holds::Integer { min: 1, max: 3600 },
-            "summary: seconds between rows, 10 when absent.",
+            "track: seconds between rows, 10 when absent.",
         ),
         field(
             "paths",
@@ -157,7 +160,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: path,
                 max: 256,
             },
-            "summary: the Signal K paths of the columns; a navigation set when absent.",
+            "track: the Signal K paths recorded besides the position; a navigation set when absent.",
         ),
         or(
             Literal::Integer(SEGMENT),
@@ -184,7 +187,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "compress",
             Holds::Bool,
-            "Whether closed files are gzip; yes for full and no for a summary when absent.",
+            "Whether closed files are gzip; yes for full and no for a track when absent.",
         ),
     ],
     tables: &[],
@@ -204,25 +207,32 @@ pub fn read(id: &str, text: &str) -> Result<Recording, Vec<String>> {
     let seconds = |name: &str, or: i64| {
         Duration::from_secs(fields.integer(name).unwrap_or(or).unsigned_abs())
     };
-    let summary = fields.text("detail") == Some("summary");
-    let detail = match (summary, fields.text("format")) {
+    let track = fields.text("detail") == Some("track");
+    let detail = match (track, fields.text("format")) {
         (false, Some("candump")) => Some(Detail::Candump),
         (false, Some("nmea0183")) => Some(Detail::Nmea0183),
-        (true, Some("csv")) => Some(Detail::Summary {
-            interval: seconds("interval", INTERVAL),
-            paths: fields
+        (true, Some("csv")) => {
+            let mut paths = fields
                 .list("paths")
-                .map_or_else(default_paths, <[String]>::to_vec),
-        }),
+                .map_or_else(default_paths, <[String]>::to_vec);
+            // A track without the position would be none.
+            if !paths.iter().any(|p| p == POSITION) {
+                paths.insert(0, POSITION.to_owned());
+            }
+            Some(Detail::Track {
+                interval: seconds("interval", INTERVAL),
+                paths,
+            })
+        }
         _ => {
             problems.push("format: not a format of this detail".to_owned());
             None
         }
     };
-    if !summary {
+    if !track {
         for name in ["interval", "paths"] {
             if fields.given().contains(&name) {
-                problems.push(format!("{name}: only for a summary"));
+                problems.push(format!("{name}: only for a track"));
             }
         }
     }
@@ -234,7 +244,7 @@ pub fn read(id: &str, text: &str) -> Result<Recording, Vec<String>> {
             connections: fields.list("connections").map(<[String]>::to_vec),
             segment: seconds("segment", SEGMENT),
             limit: fields.integer("limit").unwrap_or(LIMIT).unsigned_abs(),
-            compress: fields.yes("compress").unwrap_or(!summary),
+            compress: fields.yes("compress").unwrap_or(!track),
             detail,
         }),
         _ => Err(problems),
