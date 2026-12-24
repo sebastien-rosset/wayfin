@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "anchor watch",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "latitude", "longitude", "radius"],
+  "properties": {
+    "schema": {"const": 1, "description": "The version of the layout."},
+    "latitude": {"type": "number", "minimum": -90, "maximum": 90, "x-unit": "deg", "description": "Of the anchor, north positive."},
+    "longitude": {"type": "number", "minimum": -180, "maximum": 180, "x-unit": "deg", "description": "Of the anchor, east positive."},
+    "radius": {"type": "number", "minimum": 10, "maximum": 500, "x-unit": "m", "description": "How far from the anchor the boat may be."},
+    "by": {"type": "string", "pattern": "^.{1,64}$", "description": "Who set it."}
+  }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "engine-fuzz"
-description = "Fuzz targets for connection documents (SPEC-0077, SPEC-0095, SPEC-0101) and recorded files. Not part of the workspace."
+description = "Fuzz targets for connection documents (SPEC-0077, SPEC-0095, SPEC-0101, SPEC-0106) and recorded files. Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -37,6 +37,14 @@ bench = false
 [[bin]]
 name = "track_file"
 path = "fuzz_targets/track_file.rs"
+test = false
+doc = false
+bench = false
+
+
+[[bin]]
+name = "anchor_file"
+path = "fuzz_targets/anchor_file.rs"
 test = false
 doc = false
 bench = false
