@@ -10,9 +10,11 @@ use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
 use crate::mapping::{Entry, Origin, course, source};
-use crate::n2k::fast::Limits;
+use crate::n2k::Message;
+use crate::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
+use crate::n2k::wrapped::{Wrapped, parse_wrapped};
 use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
@@ -86,6 +88,7 @@ pub struct Sentences {
     ais: AisAssembler,
     measuring: Measuring,
     assigned: Vec<Assignment>,
+    carried: Box<Carried>,
 }
 
 impl Sentences {
@@ -99,6 +102,7 @@ impl Sentences {
         Self {
             assigned,
             measuring: Measuring::new(),
+            carried: Box::new(Carried::new(origin.clone())),
             origin,
             ais: AisAssembler::new(assemble::Limits::default()),
         }
@@ -107,6 +111,14 @@ impl Sentences {
     /// What one line read at `at` gives. A sentence that no message was waiting for is invalid, and so
     /// is a message that does not decode.
     pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
+        if let Some(wrapped) = std::str::from_utf8(line)
+            .ok()
+            .and_then(|text| tag::split(text).ok())
+            .and_then(|split| parse_wrapped(split.sentence))
+        {
+            let wrapped = wrapped.map_err(|_| Rejection::Invalid)?;
+            return self.carried.receive(at, wrapped);
+        }
         let part = match sentence(line)? {
             Sentence::Vdm(part) => part,
             other => {
@@ -187,30 +199,63 @@ impl Gateway {
                 Ok(Received::Incomplete)
             };
         };
-        if message.pgn == ADDRESS_CLAIM {
-            let gone = self.mapper.claim(&message);
-            return Ok(if gone.is_empty() {
-                Received::Incomplete
-            } else {
-                Received::Withdraw(gone)
-            });
+        told(&mut self.mapper, at, message)
+    }
+}
+
+/// What a whole NMEA 2000 message read at `at` gives.
+fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received, Rejection> {
+    if message.pgn == ADDRESS_CLAIM {
+        let gone = mapper.claim(&message);
+        return Ok(if gone.is_empty() {
+            Received::Incomplete
+        } else {
+            Received::Withdraw(gone)
+        });
+    }
+    if is_ais(message.pgn) {
+        let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
+        return Ok(Received::Ais(mapper.source(&message), said));
+    }
+    let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
+    if let Some((sender, statement)) = mapper.course(&message, at) {
+        return Ok(Received::Course(sender, Box::new(statement)));
+    }
+    if !fills_paths(message.pgn) {
+        return Err(Rejection::Unsupported);
+    }
+    let entries = mapper.entries(&message, at);
+    if entries.is_empty() {
+        return Err(Rejection::NoValues);
+    }
+    Ok(Received::Values(entries))
+}
+
+/// The NMEA 2000 traffic that sentences of an NMEA 0183 connection carry (SPEC-0094).
+#[derive(Debug)]
+struct Carried {
+    assembler: FastPacketAssembler,
+    mapper: Mapper,
+}
+
+impl Carried {
+    fn new(origin: Origin) -> Self {
+        Self {
+            assembler: FastPacketAssembler::new(Limits::default(), is_fast),
+            mapper: Mapper::new(origin),
         }
-        if is_ais(message.pgn) {
-            let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
-            return Ok(Received::Ais(self.mapper.source(&message), said));
-        }
-        let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
-        if let Some((sender, statement)) = self.mapper.course(&message, at) {
-            return Ok(Received::Course(sender, Box::new(statement)));
-        }
-        if !fills_paths(message.pgn) {
-            return Err(Rejection::Unsupported);
-        }
-        let entries = self.mapper.entries(&message, at);
-        if entries.is_empty() {
-            return Err(Rejection::NoValues);
-        }
-        Ok(Received::Values(entries))
+    }
+
+    fn receive(&mut self, at: Duration, wrapped: Wrapped) -> Result<Received, Rejection> {
+        let message = match wrapped {
+            Wrapped::Message(message) => message,
+            Wrapped::Transmitted => return Ok(Received::Incomplete),
+            Wrapped::Frame(frame) => match self.assembler.push(at, frame) {
+                Reassembled::Message(message) => message,
+                Reassembled::Pending | Reassembled::Rejected(_) => return Ok(Received::Incomplete),
+            },
+        };
+        told(&mut self.mapper, at, message)
     }
 }
 

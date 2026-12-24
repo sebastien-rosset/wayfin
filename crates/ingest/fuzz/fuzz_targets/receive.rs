@@ -26,7 +26,11 @@ fuzz_target!(|data: &[u8]| {
         at += Duration::from_secs(line.len() as u64 % 41);
         if let Ok(Received::Values(entries)) = lines.receive(at, line) {
             for entry in entries {
-                assert!(entry.source.as_str().starts_with("nmea0183:fuzz:"));
+                let source = entry.source.as_str();
+                // A sentence may carry NMEA 2000 (SPEC-0094).
+                assert!(
+                    source.starts_with("nmea0183:fuzz:") || source.starts_with("nmea2000:fuzz:")
+                );
             }
         }
     }
