@@ -132,6 +132,27 @@ fn source_changes_are_taken_from_the_store_and_counted_once() {
     assert_eq!(p.source_changes(), 2);
 }
 
+// SPEC-0099, criterion 11: a recovery is told among the source changes and is not one of them.
+#[test]
+fn a_recovered_source_is_not_counted_as_a_source_change() {
+    let mut p = pipeline(&["a", "b"]);
+    line(&mut p, 1, 1000, gll());
+    p.tick(ms(1000));
+    p.tick(ms(7000));
+    line(&mut p, 0, 8000, gll());
+    p.tick(ms(8000));
+    assert_eq!(p.source_changes(), 3, "first, lost, first again");
+    for t in (9000..=16_000).step_by(1000) {
+        line(&mut p, 0, t, gll());
+        line(&mut p, 1, t, gll());
+        p.tick(ms(t));
+    }
+    assert_eq!(p.source_changes(), 3);
+    let alerts = p.alerts().load();
+    let caution = alerts.iter().next().expect("the caution");
+    assert_eq!(caution.condition, navcore::alerts::Condition::Ended);
+}
+
 #[test]
 fn lines_are_counted_by_connection_and_outcome() {
     let mut p = pipeline(&["a", "b"]);
