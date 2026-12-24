@@ -465,7 +465,7 @@ fn a_gzip_log_keeps_its_timing() {
     handle.stop();
 }
 
-// SPEC-0108 criterion 4.
+// SPEC-0116 criterion 4.
 #[test]
 fn a_binary_log_is_replayed_unchanged_at_the_times_of_its_frames() {
     // Two `0x93` frames 400 ms apart, at four times the speed.

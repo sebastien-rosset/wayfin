@@ -70,7 +70,7 @@ pub struct LogFile {
     path: PathBuf,
     speed: Speed,
     default_gap: Duration,
-    /// The file holds binary frames and not lines (SPEC-0108).
+    /// The file holds binary frames and not lines (SPEC-0116).
     binary: bool,
 }
 
@@ -86,7 +86,7 @@ impl LogFile {
     }
 
     /// The same replay of a file of Actisense binary frames or `.ebl` records: the bytes are handed
-    /// out unchanged, each frame when its time is due (SPEC-0108).
+    /// out unchanged, each frame when its time is due (SPEC-0116).
     #[must_use]
     pub fn binary(mut self) -> Self {
         self.binary = true;

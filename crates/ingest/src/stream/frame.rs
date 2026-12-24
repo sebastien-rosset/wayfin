@@ -43,7 +43,7 @@ pub enum Framing {
     /// doubled `DLE` undone (SPEC-0096).
     ActisenseBinary,
     /// A file of an Actisense gateway: the binary frames, and the `.ebl` records between `ESC SOH`
-    /// and `ESC LF`, of which those holding a frame are handed over as that frame (SPEC-0108).
+    /// and `ESC LF`, of which those holding a frame are handed over as that frame (SPEC-0116).
     ActisenseLog,
 }
 
@@ -283,7 +283,7 @@ impl LineFramer {
         }
     }
 
-    /// One byte of an Actisense file: `.ebl` records around binary frames (SPEC-0108,
+    /// One byte of an Actisense file: `.ebl` records around binary frames (SPEC-0116,
     /// criterion 2). Inside a frame the record marks are data, and inside a record the frame's.
     fn log_byte(&mut self, byte: u8, line: &mut impl FnMut(&[u8])) {
         const SOH: u8 = 0x01;

@@ -1,4 +1,4 @@
-# SPEC-0108: Replaying Actisense binary logs
+# SPEC-0116: Replaying Actisense binary logs
 
 - **Charter job:** review
 - **Owner:** product owner

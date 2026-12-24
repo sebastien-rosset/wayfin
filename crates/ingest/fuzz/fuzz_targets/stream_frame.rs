@@ -23,7 +23,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let size = usize::from(size % 64) + 1;
 
-    // SPEC-0108 criterion 7: the framing of a binary log keeps the same bound.
+    // SPEC-0116 criterion 7: the framing of a binary log keeps the same bound.
     let mut records = LineFramer::with_framing(Framing::ActisenseLog);
     for chunk in stream.chunks(size) {
         records.push(chunk, |frame| assert!(frame.len() <= MAX_LINE_LEN));

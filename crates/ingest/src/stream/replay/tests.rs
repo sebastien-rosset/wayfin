@@ -763,7 +763,7 @@ fn a_candump_frame_of_another_protocol_is_placed_by_its_time_too() {
     assert_eq!(placed(&lines).0, [ms(0), ms(10), ms(20), ms(30)]);
 }
 
-// --- SPEC-0108: binary logs ---------------------------------------------------------------------
+// --- SPEC-0116: binary logs ---------------------------------------------------------------------
 
 /// A binary frame with its marks and its checksum.
 fn marked(mut frame: Vec<u8>) -> Vec<u8> {
