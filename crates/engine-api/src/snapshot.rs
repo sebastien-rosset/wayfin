@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{
-    ExtentPart, Group, Key, Monotonic, MotionReading, Reading, ReceivedCourse, SafetyMessage,
-    SourceReading, Target,
+    Alert, ExtentPart, Group, Key, Monotonic, MotionReading, Reading, ReceivedCourse,
+    SafetyMessage, SourceReading, Target,
 };
 
 /// An immutable view of everything known at one publish. The engine's store implements it in its own
@@ -53,12 +53,29 @@ pub trait Snapshot: Debug + Send + Sync {
 pub struct View {
     data: Arc<dyn Snapshot>,
     now: Monotonic,
+    alerts: Arc<Vec<Alert>>,
 }
 
 impl View {
     /// What a handle gives: `data` as read at `now`, on the clock that stamped it.
     pub fn new(data: Arc<dyn Snapshot>, now: Monotonic) -> Self {
-        Self { data, now }
+        Self {
+            data,
+            now,
+            alerts: Arc::default(),
+        }
+    }
+
+    /// The same view with these alerts, which the engine publishes beside the snapshot.
+    #[must_use]
+    pub fn with_alerts(mut self, alerts: Arc<Vec<Alert>>) -> Self {
+        self.alerts = alerts;
+        self
+    }
+
+    /// The alerts, in the order they were raised (SPEC-0099).
+    pub fn alerts(&self) -> &[Alert] {
+        &self.alerts
     }
 
     /// The snapshot itself. Two views with no publish between them share it.

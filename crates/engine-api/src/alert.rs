@@ -1,0 +1,224 @@
+//! Alerts (SPEC-0099, SPEC-0100): what a client reads of one, and how it takes one (SPEC-0104).
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::{Key, Monotonic, SourceId};
+
+/// The stable code of a condition.
+pub type AlertKind = Cow<'static, str>;
+
+/// The most transitions that are kept for a client to ask for; the oldest goes first. The manager
+/// makes at most a few for each of its 256 alerts at once, so this is several times that.
+pub const KEPT_TRANSITIONS: usize = 1024;
+
+/// What an alert is about.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Subject {
+    /// This vessel.
+    OwnVessel,
+    /// A source of data, by name.
+    Source(Arc<str>),
+    /// Another station, by MMSI.
+    Target(u32),
+    /// A device or an engine instance.
+    Instance(Arc<str>),
+    /// An output of the engine.
+    Output(Arc<str>),
+}
+
+/// Who raised it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    /// A producer in the engine.
+    Engine(Cow<'static, str>),
+    /// A device, with its own identifier for the alert.
+    Device {
+        /// The device.
+        source: Arc<str>,
+        /// Its identifier.
+        id: u32,
+    },
+}
+
+/// What makes two reports the same alert.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Identity {
+    /// The condition.
+    pub kind: AlertKind,
+    /// What it is about.
+    pub subject: Subject,
+    /// Who raised it.
+    pub origin: Origin,
+}
+
+/// How urgent an alert is, the most urgent first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Priority {
+    /// Danger to life or the vessel now.
+    Emergency,
+    /// Needs action at once.
+    Alarm,
+    /// Needs attention soon.
+    Warning,
+    /// To be aware of.
+    Caution,
+}
+
+/// Whether what the alert is about is still so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Condition {
+    /// It is.
+    Active,
+    /// It is not any more.
+    Ended,
+    /// The producer cannot tell: its input is stale or lost.
+    Unknown,
+}
+
+/// Values of the own vessel, each with the source that took over, if any.
+pub type Values = BTreeMap<Key, Option<SourceId>>;
+
+/// What a client needs to word an alert.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Details {
+    /// Named values in SI units.
+    pub values: Vec<(Cow<'static, str>, f64)>,
+    /// Where it is.
+    pub position: Option<geodesy::Position>,
+    /// The text that the sender sent.
+    pub text: Option<String>,
+    /// For a source caution: the values concerned, each with the source that took over, if any.
+    pub keys: Values,
+}
+
+/// Who acknowledged an alert, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Acknowledgement {
+    /// The person or client.
+    pub actor: String,
+    /// When.
+    pub at: Monotonic,
+}
+
+/// Who quietened an alert, when, and until when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Silence {
+    /// The person or client.
+    pub actor: String,
+    /// When.
+    pub at: Monotonic,
+    /// When it sounds again.
+    pub until: Monotonic,
+}
+
+/// The name of an alert for as long as it lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AlertId(pub u64);
+
+/// One alert.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alert {
+    /// Its name.
+    pub id: AlertId,
+    /// Kind, subject and origin.
+    pub identity: Identity,
+    /// How urgent.
+    pub priority: Priority,
+    /// Whether it is still so.
+    pub condition: Condition,
+    /// What a client words it from.
+    pub details: Details,
+    /// When it was raised.
+    pub raised: Monotonic,
+    /// When anything about it last changed.
+    pub changed: Monotonic,
+    /// When its condition ended.
+    pub ended: Option<Monotonic>,
+    /// By whom and when, if it was.
+    pub acknowledged: Option<Acknowledgement>,
+    /// While it is quietened.
+    pub silence: Option<Silence>,
+    /// When its priority last went up while it was live.
+    pub escalated: Option<Monotonic>,
+}
+
+/// What happened to an alert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    /// It is new.
+    Raised,
+    /// Its details, priority or condition changed.
+    Updated,
+    /// Someone quietened it.
+    Silenced,
+    /// It sounds again: the time was up, or something new happened.
+    SilenceEnded,
+    /// Its priority went up, and it is to be acknowledged again.
+    Escalated,
+    /// Someone acknowledged it.
+    Acknowledged,
+    /// Its producer cannot tell any more.
+    Unknown,
+    /// Its condition ended.
+    Ended,
+    /// Its condition came back before anyone acknowledged it.
+    Returned,
+    /// It is gone.
+    Removed,
+}
+
+/// One change, with the alert as it then was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transition {
+    /// Larger for every transition.
+    pub sequence: u64,
+    /// What happened.
+    pub change: Change,
+    /// The alert after it.
+    pub alert: Alert,
+}
+
+/// Why an acknowledgement did nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotAcknowledged {
+    /// There is no such alert.
+    NoSuchAlert,
+    /// It was acknowledged before.
+    Already,
+    /// The engine no longer runs.
+    EngineStopped,
+}
+
+/// Why a silence did nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSilenced {
+    /// There is no such alert.
+    NoSuchAlert,
+    /// It is acknowledged, so it makes no noise.
+    Acknowledged,
+    /// Its condition ended.
+    Ended,
+    /// The engine no longer runs.
+    EngineStopped,
+}
+
+/// Acknowledging and silencing, which are of the *safety* group of operations (ADR-0003). It is
+/// not part of [`crate::Engine`]: whoever starts an engine gives one to a client that it names, and
+/// that name is recorded as who took the alert. A client without it cannot.
+pub trait Safety {
+    /// Acknowledges an alert. Returns when the engine has done it or refused.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn acknowledge(&self, id: AlertId) -> Result<(), NotAcknowledged>;
+
+    /// Quietens an alert for a short time. Returns when the engine has done it or refused.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn silence(&self, id: AlertId) -> Result<(), NotSilenced>;
+}
