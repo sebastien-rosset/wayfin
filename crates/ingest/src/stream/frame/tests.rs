@@ -721,6 +721,9 @@ fn a_broken_binary_frame_is_dropped_and_the_next_one_read() {
         let stream = [broken, good].concat();
         assert_eq!(binary_frames(&[&stream]).0, [vec![1, 2]], "{broken:?}");
     }
+    // A stray 0x10 before the start mark.
+    let stray = [&b"\x10"[..], good].concat();
+    assert_eq!(binary_frames(&[&stray]).0, [vec![1, 2]]);
     let long = [&b"\x10\x02"[..], &[5; 2 * MAX_LINE_LEN], b"\x10\x03", good].concat();
     let (frames, stats) = binary_frames(&[&long]);
     assert_eq!(frames, [vec![1, 2]]);
@@ -734,4 +737,16 @@ fn a_binary_frame_without_an_end_is_not_given_at_the_end_of_the_stream() {
     framer.push(b"\x10\x02\x93\x01", |_| frames += 1);
     framer.finish(|_| frames += 1);
     assert_eq!(frames, 0);
+}
+
+#[test]
+fn a_binary_frame_goes_on_after_the_end_of_a_datagram() {
+    let mut framer = LineFramer::with_framing(Framing::Ngt1);
+    let mut frames = Vec::new();
+    // Cut after a lone 0x10 too.
+    for datagram in [&b"\x10\x02\x01\x10"[..], b"\x10\x02\x10", b"\x03"] {
+        framer.push(datagram, |l| frames.push(l.to_vec()));
+        framer.finish(|l| frames.push(l.to_vec()));
+    }
+    assert_eq!(frames, [vec![1, 0x10, 2]]);
 }
