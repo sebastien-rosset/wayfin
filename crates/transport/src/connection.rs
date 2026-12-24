@@ -586,7 +586,16 @@ impl<E: Endpoint> Worker<E> {
                         Err(end) => break end,
                     }
                 }
-                _ => {
+                detected => {
+                    let mut cleared = [0u8; READ_BUFFER];
+                    let chunk = if detected.is_some_and(|(d, _)| d.high_bit_is_parity()) {
+                        for (to, from) in cleared.iter_mut().zip(chunk) {
+                            *to = from & 0x7F;
+                        }
+                        &cleared[..chunk.len()]
+                    } else {
+                        chunk
+                    };
                     if !self.frame(&mut framer, chunk, at, kind == Kind::Datagram) {
                         return End::Done;
                     }
