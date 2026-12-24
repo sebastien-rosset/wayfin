@@ -12,8 +12,12 @@ sent. A message with no instance fills nothing. The source is
 
 The paths are those of Signal K, as `n2k-signalk` uses them, except for the name of an engine (Decisions).
 Values are SI: revolutions in Hz, pressures in Pa, temperatures in K, fuel rate in m^3/s, times in s,
-capacity in m^3, and level, load, torque, trim and charge as ratios. They have the store's default timeout
-and no priority between devices: the first to speak is used until it stops.
+capacity in m^3, and level, load, torque, trim and charge as ratios. Only instances 0 to 15 fill a path.
+
+A path that only NMEA 2000 fills has the store's default timeout and no priority between devices: the first
+to speak is used until it stops. A path under `propulsion`, `tanks` or `electrical.batteries` that sentences
+or an assigned transducer (SPEC-0075) fill too keeps their timeout, and ranks NMEA 2000 after the sentences
+and before the assigned transducer.
 
 | PGN | Field | Path |
 |---|---|---|
@@ -44,6 +48,9 @@ it says it is about a battery.
    battery give no entry.
 3. Two instances from one device have their own paths and sources.
 4. A received message of each of these PGNs reaches the caller as values, not as unsupported.
+5. On a path that a sentence or an assigned transducer fills too, the store selects an NMEA 2000 value when
+   nothing that ranks before it speaks.
+6. An instance of 16 or more gives no entry.
 
 ## Out of scope
 
@@ -53,6 +60,14 @@ it says it is about a battery.
 ## Decisions
 
 1. **Engine names.** `engine0`, `engine1`, as the RPM of NMEA 0183 is named (SPEC-0068), where 0 is a
-   single engine and 1 the starboard one, as here. Signal K's converter says `port` and `starboard` for 0
-   and 1, which calls a single engine `port`. A twin's port engine is 0 here and 2 from an RPM. Cost if
-   wrong: the paths are renamed.
+   single or centre engine and 1 the starboard one. Signal K's converter says `port` and `starboard` for 0
+   and 1, which calls a single engine `port`. On a twin, the NMEA 2000 port engine (0) shares a path with an
+   RPM's single or centre engine (0), and an RPM's port engine is 2. Recommendation: the numbers, since most
+   cruising boats have one engine. Cost if wrong: the paths are renamed.
+2. **Instances 0 to 15.** The instance comes from the bus and a store holds 1024 keys (SPEC-0082), which
+   other values need. 16 engines, tanks of each kind and batteries make at most 544 keys. Alternative: accept
+   all 253 and reserve keys for the fixed paths, a change to the store. Cost if wrong: a battery numbered 16
+   or more is not shown.
+3. **No priority between devices and the default timeout of 5 s** on paths that only NMEA 2000 fills.
+   Listing every possible path to rank them would add hundreds of entries. The slowest of these messages
+   comes every 2.5 s. Cost if wrong: of two devices reporting one tank, the user cannot choose which.
