@@ -956,3 +956,16 @@ fn a_silent_gps_raises_a_caution_and_a_removed_connection_does_not() {
     p.tick(ms(7300));
     assert!(p.alerts().load().is_empty());
 }
+
+// SPEC-0099: a device that only gets its name is not lost.
+#[test]
+fn an_address_claim_raises_no_caution() {
+    let rapid = b"17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA".to_vec();
+    let claim = b"17:33:21.108 R 18EEFF23 01 00 60 22 00 8C 50 C0".to_vec();
+    let mut p = gateways(&["n2k"], &[RAW]);
+    line(&mut p, 0, 1000, rapid);
+    p.tick(ms(1000));
+    line(&mut p, 0, 1500, claim);
+    p.tick(ms(1500));
+    assert!(p.alerts().load().is_empty());
+}

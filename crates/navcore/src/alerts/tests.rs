@@ -286,7 +286,8 @@ fn a_followed_value_is_named_in_the_caution_of_its_own_source_only() {
     ];
     alerts.observe(&events, &[], secs(1));
     let alert = only(&alerts);
-    assert_eq!(alert.identity.kind, SOURCE_REPLACED);
+    // The followed speed has nothing in its place, so the source counts as lost.
+    assert_eq!(alert.identity.kind, SOURCE_LOST);
     assert_eq!(alert.details.keys.len(), 2);
     assert_eq!(alert.details.keys.get(&key(SPEED)), Some(&None));
 }
@@ -359,6 +360,69 @@ fn an_acknowledged_alarm_makes_no_room() {
             .expect("acknowledged");
     }
     assert_eq!(alerts.raise(raise(1000, Priority::Alarm), secs(2)), None);
+}
+
+#[test]
+fn a_new_loss_shows_again_on_an_acknowledged_caution() {
+    let mut alerts = Alerts::default();
+    replaced(&mut alerts, 1);
+    let id = only(&alerts).id;
+    alerts
+        .acknowledge(id, "crew", secs(2))
+        .expect("acknowledged");
+    alerts.drain_transitions();
+    // The same value again is nothing new.
+    replaced(&mut alerts, 3);
+    assert!(only(&alerts).acknowledged.is_some());
+    let event = changed(SPEED, "a", Some("b"), ChangeReason::Timeout);
+    alerts.observe(&[event], &[], secs(4));
+    let alert = only(&alerts);
+    assert_eq!((alert.id, alert.acknowledged), (id, None));
+    assert_eq!(alert.details.keys.len(), 2);
+    assert_eq!(changes(&mut alerts), [Change::Updated]);
+}
+
+#[test]
+fn a_source_replaced_for_one_value_and_lost_for_another_is_one_alert() {
+    let mut alerts = Alerts::default();
+    let events = [
+        changed(POSITION, "a", Some("b"), ChangeReason::Timeout),
+        changed(SPEED, "a", None, ChangeReason::Timeout),
+    ];
+    alerts.observe(&events, &[], secs(1));
+    let alert = only(&alerts);
+    assert_eq!(alert.identity.kind, SOURCE_LOST);
+    assert_eq!(alert.details.keys.len(), 2);
+}
+
+#[test]
+fn the_source_that_took_over_is_kept_current() {
+    let mut alerts = Alerts::default();
+    replaced(&mut alerts, 1);
+    alerts.drain_transitions();
+    let now = |alerts: &Alerts| list(alerts)[0].details.keys.get(&key(POSITION)).cloned();
+    // b fails in turn, first to c, then to nothing.
+    let event = changed(POSITION, "b", Some("c"), ChangeReason::Timeout);
+    alerts.observe(&[event], &[], secs(2));
+    assert_eq!(now(&alerts), Some(Some(SourceId::new("c"))));
+    let event = changed(POSITION, "c", None, ChangeReason::Timeout);
+    alerts.observe(&[event], &[], secs(3));
+    assert_eq!(now(&alerts), Some(None));
+    // Another source turns up.
+    alerts.observe(&[back(POSITION, "d", ChangeReason::Selected)], &[], secs(4));
+    assert_eq!(now(&alerts), Some(Some(SourceId::new("d"))));
+    assert_eq!(list(&alerts)[0].changed, secs(4));
+}
+
+#[test]
+fn an_ended_caution_is_left_as_it_was() {
+    let mut alerts = Alerts::default();
+    replaced(&mut alerts, 1);
+    returned(&mut alerts, 2);
+    let before = only(&alerts);
+    let event = changed(POSITION, "a", Some("c"), ChangeReason::Failback);
+    alerts.observe(&[event], &[], secs(3));
+    assert_eq!(only(&alerts), before);
 }
 
 fn raise(number: u32, priority: Priority) -> Raise {
