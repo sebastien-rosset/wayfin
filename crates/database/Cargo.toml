@@ -15,3 +15,6 @@ workspace = true
 geodesy.workspace = true
 route.workspace = true
 rusqlite.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

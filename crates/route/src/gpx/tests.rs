@@ -214,3 +214,18 @@ fn a_hostile_file_is_bounded() {
     let wide = format!("<gpx><wpt{attributes}/></gpx>");
     assert!(matches!(read(wide.as_bytes()), Err(Refused::NotGpx(_))));
 }
+
+#[test]
+fn a_leg_setting_that_cannot_be_read_skips_the_route() {
+    for leg in [
+        r#"method="greatcircle""#,
+        r#"arrivalRadius="50m""#,
+        r#"crossTrackLimit="""#,
+    ] {
+        let d = read_body(&format!(
+            r#"<rte xmlns:x="urn:x-marine:gpx:1"><rtept lat="1" lon="2"/><rtept lat="1" lon="3"><extensions><x:leg {leg}/></extensions></rtept></rte>"#
+        ));
+        assert!(d.routes.is_empty(), "{leg}");
+        assert_eq!(d.skipped.len(), 1, "{leg}");
+    }
+}

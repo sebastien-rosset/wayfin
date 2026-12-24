@@ -270,3 +270,76 @@ fn an_empty_file_where_a_copy_exists_is_not_taken_for_a_new_library() {
     std::fs::write(data.join(FILE), []).expect("empty it");
     assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
 }
+
+#[test]
+fn another_version_with_changes_not_yet_in_the_file_is_left_as_it_is() {
+    let data = directory("version-wal");
+    let other = rusqlite::Connection::open(data.join(FILE)).expect("open");
+    other
+        .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+        .expect("wal");
+    other
+        .execute_batch(
+            "PRAGMA wal_autocheckpoint = 0; CREATE TABLE t(a); PRAGMA user_version = 99;",
+        )
+        .expect("write");
+    // As a killed engine leaves it: copied while the writer still has it open.
+    let left = directory("version-wal-left");
+    for name in [FILE.to_owned(), format!("{FILE}-wal")] {
+        std::fs::copy(data.join(&name), left.join(&name)).expect("copy");
+    }
+    let before = std::fs::read(left.join(FILE)).expect("read");
+    let log = std::fs::read(left.join(format!("{FILE}-wal"))).expect("read");
+    assert!(matches!(Library::open(&left), Err(Error::Unreadable(_))));
+    assert_eq!(std::fs::read(left.join(FILE)).expect("read"), before);
+    assert_eq!(
+        std::fs::read(left.join(format!("{FILE}-wal"))).expect("read"),
+        log
+    );
+}
+
+#[test]
+fn a_new_library_opened_by_many_at_once_opens_for_all() {
+    for round in 0..40 {
+        let data = directory(&format!("at-once-{round}"));
+        std::thread::scope(|scope| {
+            let opened: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| Library::open(&data).map(|_| ())))
+                .collect();
+            for one in opened {
+                assert_eq!(one.join().expect("thread"), Ok(()));
+            }
+        });
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}
+
+#[test]
+fn copies_made_at_the_same_time_do_not_spoil_one_another() {
+    let data = directory("copies");
+    let mut library = Library::open(&data).expect("open");
+    let mut large = waypoint("M", 1.0, 2.0);
+    large.note = "a".repeat(10_000);
+    for _ in 0..200 {
+        library.add_waypoint(&large).expect("waypoint");
+    }
+    for _ in 0..10 {
+        library.add_waypoint(&large).expect("waypoint");
+        let handles: Vec<Library> = (0..4)
+            .map(|_| {
+                // Opening copies too; take the copy away so that each has one to make.
+                Library::open(&data).expect("open")
+            })
+            .collect();
+        std::fs::remove_file(data.join(BACKUP)).expect("remove");
+        std::thread::scope(|scope| {
+            let made: Vec<_> = handles
+                .into_iter()
+                .map(|handle| scope.spawn(move || handle.backup()))
+                .collect();
+            for one in made {
+                assert_eq!(one.join().expect("thread"), Ok(()));
+            }
+        });
+    }
+}
