@@ -1,10 +1,13 @@
 //! Tests for SPEC-0051, criterion 12: the values as text.
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use engine_api::{Acknowledgement, Alert, AlertId, Change, Condition, Details, Identity, Origin};
 use engine_api::{CrossTrackError, Method, Range, SteerTo};
 use engine_api::{Extent, Motion};
 use engine_api::{Key, Monotonic, Quality, SourceId, Value};
+use engine_api::{Priority, Silence, Subject, Transition};
 use geodesy::{Angle, Position};
 use ingest::mapping::ROWS;
 use navcore::received_course::Says;
@@ -507,5 +510,110 @@ fn safety_messages_and_parts_are_printed() {
         "part 992111001 polygon corner 2 of 4 lines at 53.500000 -9.250000 deg",
     ] {
         assert!(printed.lines().any(|l| l == line), "{line} in {printed}");
+    }
+}
+
+fn alert(id: u64, subject: Subject, priority: Priority, condition: Condition) -> Alert {
+    Alert {
+        id: AlertId(id),
+        identity: Identity {
+            kind: "source.lost".into(),
+            subject,
+            origin: Origin::Engine("store".into()),
+        },
+        priority,
+        condition,
+        details: Details::default(),
+        raised: ms(0),
+        changed: ms(0),
+        ended: None,
+        acknowledged: None,
+        silence: None,
+        escalated: None,
+    }
+}
+
+// SPEC-0104, criterion 8.
+#[test]
+fn the_alerts_are_listed_with_who_took_them() {
+    let mut taken = alert(
+        2,
+        Subject::Target(2_275_000),
+        Priority::Alarm,
+        Condition::Ended,
+    );
+    taken.acknowledged = Some(Acknowledgement {
+        actor: "cli".to_owned(),
+        at: ms(1),
+    });
+    taken.silence = Some(Silence {
+        actor: "deck".to_owned(),
+        at: ms(1),
+        until: ms(2),
+    });
+    let list = vec![
+        alert(
+            1,
+            Subject::OwnVessel,
+            Priority::Emergency,
+            Condition::Active,
+        ),
+        taken,
+        alert(
+            3,
+            Subject::Instance("port".into()),
+            Priority::Warning,
+            Condition::Unknown,
+        ),
+        alert(
+            4,
+            Subject::Output("horn".into()),
+            Priority::Caution,
+            Condition::Active,
+        ),
+    ];
+    let store = Store::new(Config::new());
+    let view = View::new(store.cell().load(), ms(5)).with_alerts(Arc::new(list));
+    let mut out = Vec::new();
+    write_alerts(&mut out, &view).expect("a vector takes it");
+    assert_eq!(
+        String::from_utf8(out).expect("text"),
+        "alert 1: emergency source.lost own vessel, active\n\
+         alert 2: alarm source.lost target 002275000, ended, acknowledged by cli, silenced by deck\n\
+         alert 3: warning source.lost device port, unknown\n\
+         alert 4: caution source.lost output horn, active\n"
+    );
+}
+
+// SPEC-0104: a line for each transition.
+#[test]
+fn every_change_of_an_alert_has_its_words() {
+    let changes = [
+        (Change::Raised, "raised"),
+        (Change::Updated, "updated"),
+        (Change::Silenced, "silenced"),
+        (Change::SilenceEnded, "silence ended"),
+        (Change::Escalated, "escalated"),
+        (Change::Acknowledged, "acknowledged"),
+        (Change::Unknown, "condition unknown"),
+        (Change::Ended, "condition ended"),
+        (Change::Returned, "returned"),
+        (Change::Removed, "removed"),
+    ];
+    for (change, words) in changes {
+        let transition = Transition {
+            sequence: 1,
+            change,
+            alert: alert(
+                7,
+                Subject::Source("gps".into()),
+                Priority::Caution,
+                Condition::Active,
+            ),
+        };
+        assert_eq!(
+            transition_words(&transition),
+            format!("alert 7 {words}: caution source.lost source gps")
+        );
     }
 }
