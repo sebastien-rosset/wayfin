@@ -93,6 +93,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "n2k_wrapped"
+path = "fuzz_targets/n2k_wrapped.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "receive"
 path = "fuzz_targets/receive.rs"
 test = false
