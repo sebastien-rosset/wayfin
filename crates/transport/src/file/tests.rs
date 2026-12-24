@@ -495,3 +495,49 @@ fn a_binary_log_is_replayed_unchanged_at_the_times_of_its_frames() {
     assert!(at[1] - at[0] >= Duration::from_millis(90), "{at:?}");
     handle.stop();
 }
+
+/// A file that fails after its first bytes, once or for good, and then gives the rest.
+struct Failing {
+    bytes: std::io::Cursor<Vec<u8>>,
+    error: Option<std::io::ErrorKind>,
+}
+
+impl Read for Failing {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.bytes.position() >= 2
+            && let Some(kind) = self.error.take()
+        {
+            return Err(kind.into());
+        }
+        self.bytes.read(buf)
+    }
+}
+
+// SPEC-0116 criterion 4: an interrupted read is tried again and another error is passed on.
+#[test]
+fn a_binary_log_survives_an_interrupted_read() {
+    let bytes = vec![0x10, 0x02, 0xA0, 0x00, 0x60, 0x10, 0x03];
+    let replay = LogFile::new("unused", Speed::Unpaced, DEFAULT_GAP).binary();
+    let read = |error| {
+        let mut reader = replay
+            .reader(Failing {
+                bytes: std::io::Cursor::new(bytes.clone()),
+                error: Some(error),
+            })
+            .unwrap();
+        let mut out = Vec::new();
+        let mut buffer = [0; 64];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => return Ok(out),
+                Ok(n) => out.extend_from_slice(&buffer[..n]),
+                Err(error) => return Err(error.kind()),
+            }
+        }
+    };
+    assert_eq!(read(std::io::ErrorKind::Interrupted), Ok(bytes.clone()));
+    assert_eq!(
+        read(std::io::ErrorKind::BrokenPipe),
+        Err(std::io::ErrorKind::BrokenPipe)
+    );
+}
