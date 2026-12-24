@@ -58,7 +58,7 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
         // It says nothing about its sender, except that it is there.
         Typed::AisBinary(m) => m.header.mmsi?,
         Typed::AisClassAPosition(m) => {
-            let mmsi = m.mmsi?;
+            let mmsi = m.header.mmsi?;
             let status_sent = m.nav_status.unwrap_or(NavStatus::Undefined);
             report.kind = Some(KindReport::Is(Kind::ClassA));
             report.motion = Some(motion(Motion {
@@ -75,7 +75,7 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
             mmsi
         }
         Typed::AisClassBPosition(m) => {
-            let mmsi = m.mmsi?;
+            let mmsi = m.header.mmsi?;
             let carrier_sense = m.carrier_sense == Some(true);
             report.kind = Some(KindReport::Is(Kind::ClassB));
             report.motion = Some(motion(Motion {
@@ -90,7 +90,7 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
             mmsi
         }
         Typed::AisClassBExtended(m) => {
-            let mmsi = m.mmsi?;
+            let mmsi = m.header.mmsi?;
             report.kind = Some(KindReport::Is(Kind::ClassB));
             report.motion = Some(motion(Motion {
                 position: m.position,
@@ -113,7 +113,7 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
             mmsi
         }
         Typed::AisAtonReport(m) => {
-            let mmsi = m.mmsi?;
+            let mmsi = m.header.mmsi?;
             report.kind = Some(KindReport::Is(Kind::AidToNavigation));
             report.motion = Some(motion(Motion {
                 position: m.position,
@@ -202,7 +202,7 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
             mmsi
         }
         Typed::AisSarPosition(m) => {
-            let mmsi = m.mmsi?;
+            let mmsi = m.header.mmsi?;
             report.kind = Some(KindReport::Is(Kind::Aircraft));
             report.motion = Some(motion(Motion {
                 position: m.position,
