@@ -6,8 +6,20 @@ use std::f64::consts::TAU;
 use crate::mapping::{Read, code, number};
 use crate::n2k::typed::{DcType, FluidType, Gear, Typed};
 
+/// Instances from this one on fill nothing: they come from the bus, and the store's keys are limited
+/// (SPEC-0092, Decision 2).
+const INSTANCES: u8 = 16;
+
+/// Whether these messages can fill a path that begins like this one.
+pub(in crate::mapping) fn may_fill(path: &str) -> bool {
+    ["propulsion.", "tanks.", "electrical.batteries."]
+        .iter()
+        .any(|start| path.starts_with(start))
+}
+
 /// The PGNs that fill these paths.
-pub(super) const PGNS: [u32; 6] = [127_488, 127_489, 127_493, 127_505, 127_506, 127_508];
+pub(in crate::mapping) const PGNS: [u32; 6] =
+    [127_488, 127_489, 127_493, 127_505, 127_506, 127_508];
 
 /// The instance a message of these PGNs names, when it is one of them.
 pub(super) fn instance(message: &Typed) -> Option<u8> {
@@ -24,7 +36,7 @@ pub(super) fn instance(message: &Typed) -> Option<u8> {
 
 /// Each path of the message and what it finds there. None without an instance.
 pub(super) fn values(message: &Typed) -> Vec<(String, Read)> {
-    let Some(n) = instance(message) else {
+    let Some(n) = instance(message).filter(|n| *n < INSTANCES) else {
         return Vec::new();
     };
     let engine = format!("propulsion.engine{n}");

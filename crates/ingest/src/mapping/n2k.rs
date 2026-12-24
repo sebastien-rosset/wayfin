@@ -12,7 +12,7 @@ use navcore::store::{Key, Monotonic, Report, SourceId};
 
 use navcore::received_course::Statement;
 
-mod power;
+pub(super) mod power;
 
 use super::course;
 use super::course::memory::Memory;

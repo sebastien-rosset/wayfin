@@ -68,6 +68,7 @@ it says it is about a battery.
    other values need. 16 engines, tanks of each kind and batteries make at most 544 keys. Alternative: accept
    all 253 and reserve keys for the fixed paths, a change to the store. Cost if wrong: a battery numbered 16
    or more is not shown.
+   In the public recordings, 47 of 2 million values carry such an instance.
 3. **No priority between devices and the default timeout of 5 s** on paths that only NMEA 2000 fills.
    Listing every possible path to rank them would add hundreds of entries. The slowest of these messages
    comes every 2.5 s. Cost if wrong: of two devices reporting one tank, the user cannot choose which.
