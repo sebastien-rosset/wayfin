@@ -40,6 +40,9 @@ target with no fresh position, or any of them while the own position is not fres
 
 **The limits** go up to 18 520 m (CPA and guard radius), 3600 s (TCPA) and 100 000 m (lost range).
 
+**How old a report is.** A fresh report's position is carried on along its course at its speed to the
+time of the assessment. The values of a live alert are told anew every 10 s, also while it clears.
+
 **A forgotten target.** When the store drops a silent target, an alert of it that a person has
 acknowledged is removed; one that nobody has acknowledged stays.
 
@@ -48,7 +51,7 @@ under 0.25 m/s needs no course) for 30 s, one `ais.not-watching`
 caution says that collision is not being assessed.
 
 Own vessel, aids to navigation and base stations are not assessed for CPA or lost. Distress beacons are
-SPEC-0107's.
+SPEC-0114's, the ring included.
 
 ## Acceptance criteria
 

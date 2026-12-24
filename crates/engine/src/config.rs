@@ -65,6 +65,8 @@ pub fn alarm_limits(
 ) -> (Limits, Vec<String>) {
     let path = directory.join("alarm.toml");
     let found = match std::fs::read_to_string(&path) {
+        // A file caught while it is being written: it says nothing yet.
+        Ok(text) if text.trim().is_empty() => return (in_force, Vec::new()),
         Ok(text) => config::parse_section("alarm", &text),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(config::Section::default()),
         Err(error) => Err(error.to_string()),
@@ -77,11 +79,15 @@ pub fn alarm_limits(
     let settings = registry.resolve(found.values);
     let mut problems = found.problems;
     problems.extend(settings.problems.iter().cloned());
-    let number = |key: &str, held: Option<f64>| match settings.get(key) {
+    let number = |key: &str, held: Option<f64>| {
         // Written and not taken: the default is not what the skipper meant.
-        Some((_, Layer::Default)) | None if written.iter().any(|k| k == key) => held,
-        Some((Value::Number(number), _)) => Some(*number),
-        _ => None,
+        let refused = |problem: &String| problem.split(':').next() == Some(key);
+        match settings.get(key) {
+            Some((Value::Number(number), Layer::Saved)) => Some(*number),
+            _ if written.iter().any(|k| k == key) || problems.iter().any(refused) => held,
+            Some((Value::Number(number), _)) => Some(*number),
+            _ => None,
+        }
     };
     let kept = |key, held: f64| number(key, Some(held)).unwrap_or(held);
     let limits = Limits {

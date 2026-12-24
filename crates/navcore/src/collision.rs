@@ -35,6 +35,8 @@ pub const LOST_AFTER: Duration = Duration::from_secs(6 * 60);
 pub const CLEAR_AFTER: Duration = Duration::from_secs(30);
 /// How long there is no own vessel to assess from before that is said.
 pub const BLIND_AFTER: Duration = Duration::from_secs(30);
+/// How often the values of a live alert are told anew.
+pub const VALUES_EVERY: Duration = Duration::from_secs(10);
 /// How often the targets are assessed.
 pub const EVERY: Duration = Duration::from_secs(1);
 
@@ -80,9 +82,13 @@ struct Followed {
     cpa_clear: Option<Monotonic>,
     /// Since when it has been outside the ring.
     guard_clear: Option<Monotonic>,
-    /// When it was last heard, and where if its silence would then be told.
+    /// When it was last heard.
     heard: Option<Monotonic>,
+    /// The motion that was last judged, and where it was if its silence would then be told.
+    judged: Option<Monotonic>,
     missed: Option<Position>,
+    /// When the values of each alert were last told; nothing when they are to be told at once.
+    told: [Option<Monotonic>; 3],
     /// The alerts that may be live, by their place in [`KINDS`].
     raised: [bool; 3],
 }
@@ -133,6 +139,14 @@ fn fresh(target: &Target, now: Monotonic) -> Option<&Motion> {
         .then_some(&motion.value)
 }
 
+/// Seconds since the motion of a target was received.
+fn age(target: &Target, now: Monotonic) -> f64 {
+    target
+        .motion
+        .as_ref()
+        .map_or(0.0, |motion| now.since(motion.received).as_secs_f64())
+}
+
 /// Vessels, and what does not say what it is: they can collide and be missed.
 fn is_vessel(kind: Kind) -> bool {
     matches!(
@@ -161,36 +175,36 @@ impl Assessor {
         self.last = Some(now);
         let way = own.and_then(|own| velocity(own.speed, own.course));
         let mut unheard: BTreeSet<u32> = self.followed.keys().copied().collect();
-        let mut any = false;
+        let mut others = Vec::new();
         for target in targets {
+            unheard.remove(&target.mmsi);
             // Distress beacons have alerts of their own (SPEC-0114).
             if target.own || matches!(target.kind, Kind::Distress(_)) {
+                // What was raised before it was known for that is over.
+                if let Some(mut followed) = self.followed.remove(&target.mmsi) {
+                    for at in 0..KINDS.len() {
+                        end(&mut followed, at, target.mmsi, alerts, now);
+                    }
+                }
                 continue;
             }
-            any = true;
-            unheard.remove(&target.mmsi);
+            others.push(target);
+        }
+        let any = !others.is_empty();
+        // Every collision first: where there is room for few alerts, they are the ones that count.
+        for target in &others {
             let mut followed = self.followed.remove(&target.mmsi).unwrap_or_default();
-            self.assess(target, &mut followed, own, way, alerts, now);
+            self.cpa(target, &mut followed, own.zip(way), alerts, now);
+            self.followed.insert(target.mmsi, followed);
+        }
+        for target in others {
+            let mut followed = self.followed.remove(&target.mmsi).unwrap_or_default();
+            self.guard(target, &mut followed, own, alerts, now);
+            self.lost(target, &mut followed, own, alerts, now);
             self.followed.insert(target.mmsi, followed);
         }
         self.forget(unheard, alerts, now);
         self.watching(any && way.is_none(), any, alerts, now);
-    }
-
-    fn assess(
-        &self,
-        target: &Target,
-        followed: &mut Followed,
-        own: Option<Own>,
-        way: Option<Velocity>,
-        alerts: &mut Alerts,
-        now: Monotonic,
-    ) {
-        let motion = fresh(target, now);
-        let position = motion.and_then(|motion| motion.position);
-        self.cpa(target, followed, own.zip(way), motion, alerts, now);
-        self.guard(target.mmsi, followed, own, position, alerts, now);
-        self.lost(target, followed, own, alerts, now);
     }
 
     fn cpa(
@@ -198,18 +212,16 @@ impl Assessor {
         target: &Target,
         followed: &mut Followed,
         own: Option<(Own, Velocity)>,
-        motion: Option<&Motion>,
         alerts: &mut Alerts,
         now: Monotonic,
     ) {
-        let other = motion
-            .and_then(|m| m.position.zip(velocity(m.speed, m.course)))
-            .filter(|_| is_vessel(target.kind));
+        let other = fresh(target, now)
+            .filter(|_| is_vessel(target.kind))
+            .and_then(|m| m.position.zip(velocity(m.speed, m.course)));
         let found = own.zip(other).and_then(|((own, way), (position, theirs))| {
-            Some((
-                cpa::approach(own.position, way, position, theirs)?,
-                position,
-            ))
+            let old = age(target, now);
+            let approach = cpa::approach(own.position, way, position, theirs, old)?;
+            Some((approach, position))
         });
         let Some((approach, position)) = found else {
             followed.cpa_clear = None;
@@ -219,62 +231,73 @@ impl Assessor {
         let time = approach.time.filter(|_| approach.relative_speed >= STILL);
         let danger = approach.distance < self.limits.cpa
             && time.is_some_and(|time| (0.0..=self.limits.tcpa).contains(&time));
+        let mut values = vec![
+            ("distance".into(), approach.range.round()),
+            ("cpa".into(), approach.distance.round()),
+        ];
+        values.extend(time.map(|time| ("tcpa".into(), time.round())));
+        let details = Details {
+            values,
+            position: Some(position),
+            ..Details::default()
+        };
         if danger {
             followed.cpa_clear = None;
-            let mut values = vec![
-                ("distance".into(), approach.range.round()),
-                ("cpa".into(), approach.distance.round()),
-            ];
-            values.extend(time.map(|time| ("tcpa".into(), time.round())));
-            let details = Details {
-                values,
-                position: Some(position),
-                ..Details::default()
-            };
             raise(followed, AT_CPA, target.mmsi, details, alerts, now);
         } else {
             let since = *followed.cpa_clear.get_or_insert(now);
             if now.since(since) >= CLEAR_AFTER {
                 end(followed, AT_CPA, target.mmsi, alerts, now);
+            } else {
+                follow(followed, AT_CPA, target.mmsi, details, alerts, now);
             }
         }
     }
 
     fn guard(
         &self,
-        mmsi: u32,
+        target: &Target,
         followed: &mut Followed,
         own: Option<Own>,
-        position: Option<Position>,
         alerts: &mut Alerts,
         now: Monotonic,
     ) {
+        let mmsi = target.mmsi;
         let Some(radius) = self.limits.guard_radius else {
             followed.guard_clear = None;
             end(followed, AT_GUARD, mmsi, alerts, now);
             return;
         };
+        let motion = fresh(target, now);
+        let position = motion.and_then(|motion| motion.position);
+        // Where it is by now, when its way is known.
+        let theirs = motion
+            .and_then(|motion| velocity(motion.speed, motion.course))
+            .unwrap_or_default();
         let range = own.zip(position).and_then(|(own, position)| {
             let still = Velocity::default();
-            Some(cpa::approach(own.position, still, position, still)?.range)
+            let old = age(target, now);
+            Some(cpa::approach(own.position, still, position, theirs, old)?.range)
         });
         let Some(range) = range else {
             followed.guard_clear = None;
             cannot_tell(followed, AT_GUARD, mmsi, alerts, now);
             return;
         };
+        let details = Details {
+            values: vec![("distance".into(), range.round())],
+            position,
+            ..Details::default()
+        };
         if range <= radius {
             followed.guard_clear = None;
-            let details = Details {
-                values: vec![("distance".into(), range.round())],
-                position,
-                ..Details::default()
-            };
             raise(followed, AT_GUARD, mmsi, details, alerts, now);
         } else {
             let since = *followed.guard_clear.get_or_insert(now);
             if now.since(since) >= CLEAR_AFTER {
                 end(followed, AT_GUARD, mmsi, alerts, now);
+            } else {
+                follow(followed, AT_GUARD, mmsi, details, alerts, now);
             }
         }
     }
@@ -287,33 +310,39 @@ impl Assessor {
         alerts: &mut Alerts,
         now: Monotonic,
     ) {
-        let again = followed.heard != Some(target.last_heard);
-        if again {
+        if followed.heard != Some(target.last_heard) {
             if followed.heard.is_some() {
                 end(followed, AT_LOST, target.mmsi, alerts, now);
             }
             followed.heard = Some(target.last_heard);
-            followed.missed = None;
         }
         if now.since(target.last_heard) < LOST_AFTER {
-            // Judged while it is heard: where it was and how fast, from where we were.
-            let motion = fresh(target, now);
-            let judged = own.zip(motion).and_then(|(own, motion)| {
+            // Each motion is judged once, while it is fresh: where it was and how fast, from where
+            // we then were. What says nothing of its motion changes nothing.
+            let received = target.motion.as_ref().map(|motion| motion.received);
+            if followed.judged == received {
+                return;
+            }
+            let judged = own.zip(fresh(target, now)).and_then(|(own, motion)| {
                 let position = motion.position?;
                 let under_way = motion.speed? >= UNDER_WAY && is_vessel(target.kind);
                 let still = Velocity::default();
-                let range = cpa::approach(own.position, still, position, still)?.range;
+                let range = cpa::approach(own.position, still, position, still, 0.0)?.range;
                 Some((under_way && range <= self.limits.lost_range).then_some(position))
             });
             if let Some(judged) = judged {
+                followed.judged = received;
                 followed.missed = judged;
             }
-        } else if let Some(position) = followed.missed.take() {
+        } else if let Some(position) = followed.missed {
             let details = Details {
                 position: Some(position),
                 ..Details::default()
             };
-            raise(followed, AT_LOST, target.mmsi, details, alerts, now);
+            // Refused for lack of room, it is tried again.
+            if raise(followed, AT_LOST, target.mmsi, details, alerts, now) {
+                followed.missed = None;
+            }
         }
     }
 
@@ -332,6 +361,10 @@ impl Assessor {
                 if !followed.raised.get(at).copied().unwrap_or(false) {
                     continue;
                 }
+                if at == AT_GUARD && self.limits.guard_radius.is_none() {
+                    end(followed, at, mmsi, alerts, now);
+                    continue;
+                }
                 let wanted = of_target(at, mmsi);
                 let live = listed
                     .iter()
@@ -339,7 +372,7 @@ impl Assessor {
                 match live {
                     Some(alert) if alert.acknowledged.is_none() => {
                         if at != AT_LOST {
-                            alerts.unknown(&wanted, now);
+                            cannot_tell(followed, at, mmsi, alerts, now);
                         }
                     }
                     _ => end(followed, at, mmsi, alerts, now),
@@ -375,6 +408,7 @@ impl Assessor {
     }
 }
 
+/// Raises an alert, or tells a live one's values anew when that is due. Whether it is there.
 fn raise(
     followed: &mut Followed,
     at: usize,
@@ -382,7 +416,11 @@ fn raise(
     details: Details,
     alerts: &mut Alerts,
     now: Monotonic,
-) {
+) -> bool {
+    let told = followed.told.get(at).copied().flatten();
+    if told.is_some_and(|told| now.since(told) < VALUES_EVERY) {
+        return true;
+    }
     let priority = if at == AT_CPA {
         Priority::Alarm
     } else {
@@ -398,9 +436,30 @@ fn raise(
     if let Some(flag) = followed.raised.get_mut(at) {
         *flag |= raised;
     }
+    if raised && let Some(told) = followed.told.get_mut(at) {
+        *told = Some(now);
+    }
+    raised
+}
+
+/// The values of an alert that stays for a while after its danger.
+fn follow(
+    followed: &mut Followed,
+    at: usize,
+    mmsi: u32,
+    details: Details,
+    alerts: &mut Alerts,
+    now: Monotonic,
+) {
+    if followed.raised.get(at).copied().unwrap_or(false) {
+        raise(followed, at, mmsi, details, alerts, now);
+    }
 }
 
 fn end(followed: &mut Followed, at: usize, mmsi: u32, alerts: &mut Alerts, now: Monotonic) {
+    if let Some(told) = followed.told.get_mut(at) {
+        *told = None;
+    }
     if let Some(flag) = followed.raised.get_mut(at)
         && std::mem::take(flag)
     {
@@ -408,8 +467,12 @@ fn end(followed: &mut Followed, at: usize, mmsi: u32, alerts: &mut Alerts, now: 
     }
 }
 
-fn cannot_tell(followed: &Followed, at: usize, mmsi: u32, alerts: &mut Alerts, now: Monotonic) {
+fn cannot_tell(followed: &mut Followed, at: usize, mmsi: u32, alerts: &mut Alerts, now: Monotonic) {
     if followed.raised.get(at).copied().unwrap_or(false) {
+        // When it can tell again, it says so at once.
+        if let Some(told) = followed.told.get_mut(at) {
+            *told = None;
+        }
         alerts.unknown(&of_target(at, mmsi), now);
     }
 }

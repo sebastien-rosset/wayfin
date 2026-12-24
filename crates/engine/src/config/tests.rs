@@ -172,6 +172,10 @@ fn a_limit_of_an_alarm_under_its_floor_leaves_the_one_in_force() {
     assert_eq!(problems.len(), 2, "{problems:?}");
     write("not toml [");
     assert_eq!(read(next).0, next);
+    write("");
+    assert_eq!(read(next).0, next);
+    write("schema = 1\ncpa = [500]\nguard_radius = [500]\ntcpa = 600\n");
+    assert_eq!(read(next).0, next);
     // Taken out of the file, the defaults are back.
     write("schema = 1\n");
     assert_eq!(read(next).0, Limits::default());

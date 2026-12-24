@@ -103,15 +103,15 @@ fn a_collision_course_is_one_alarm_that_follows_and_ends_after_it_passed() {
     assert!((value(&alarm, "distance") - 4000.0).abs() < 40.0);
     assert!(value(&alarm, "cpa") < 10.0);
     assert!((value(&alarm, "tcpa") - 400.0).abs() < 5.0);
-    watch.at(2, own(5.0), &[ship(2000.0, 5.0, 2)]);
+    watch.at(12, own(5.0), &[ship(2000.0, 5.0, 12)]);
     assert_eq!(watch.list().len(), 1);
     assert!((value(&watch.of(CPA).unwrap(), "tcpa") - 200.0).abs() < 5.0);
     // Astern now.
-    for t in 3..32 {
+    for t in 13..42 {
         watch.at(t, own(5.0), &[ship(-500.0, 5.0, t)]);
     }
     assert_eq!(watch.live(), [(CPA.to_owned(), Condition::Active)]);
-    for t in 32..35 {
+    for t in 42..45 {
         watch.at(t, own(5.0), &[ship(-500.0, 5.0, t)]);
     }
     assert_eq!(watch.live(), []);
@@ -311,4 +311,62 @@ fn own_vessel_aids_stations_and_beacons_are_no_collision() {
         watch.at(2, own(0.0), &[other]);
     }
     assert_eq!(watch.live(), []);
+}
+
+// A report is some time old: where the target is by now is what counts.
+#[test]
+fn an_old_report_is_carried_on_to_now() {
+    let mut watch = Watch::default();
+    watch.at(31, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    let alarm = watch.of(CPA).expect("an alarm");
+    assert!((value(&alarm, "distance") - 3850.0).abs() < 40.0);
+}
+
+#[test]
+fn a_target_that_turns_out_to_be_own_takes_its_alerts_with_it() {
+    let mut watch = Watch::default();
+    watch.at(1, own(5.0), &[ship(4000.0, 5.0, 1)]);
+    let mut mine = ship(4000.0, 5.0, 2);
+    mine.own = true;
+    watch.at(2, own(5.0), &[mine]);
+    assert_eq!(watch.live(), []);
+}
+
+#[test]
+fn what_says_nothing_of_its_motion_does_not_stop_it_being_missed() {
+    let mut watch = Watch::default();
+    watch.at(1, own(0.0), &[ship(-2000.0, 5.0, 1)]);
+    // Static data, when the motion is old.
+    let mut later = ship(-2000.0, 5.0, 1);
+    later.last_heard = secs(200);
+    watch.at(200, own(0.0), std::slice::from_ref(&later));
+    watch.at(560, own(0.0), std::slice::from_ref(&later));
+    assert!(watch.of(LOST).is_some());
+}
+
+#[test]
+fn turning_the_ring_off_ends_the_warnings_of_forgotten_targets() {
+    let mut watch = Watch::default();
+    watch.assessor.set_limits(Limits {
+        guard_radius: Some(200.0),
+        ..Limits::default()
+    });
+    watch.at(1, own(0.0), &[ship(150.0, 0.0, 1)]);
+    watch.at(2, own(0.0), &[]);
+    assert!(watch.of(GUARD).is_some());
+    watch.assessor.set_limits(Limits::default());
+    watch.at(3, own(0.0), &[]);
+    assert_eq!(watch.live(), []);
+}
+
+#[test]
+fn values_follow_every_ten_seconds_also_while_it_clears() {
+    let mut watch = Watch::default();
+    watch.at(1, own(0.0), &[ship(2000.0, 5.0, 1)]);
+    let first = value(&watch.of(CPA).unwrap(), "distance");
+    watch.at(2, own(0.0), &[ship(1900.0, 5.0, 2)]);
+    assert_eq!(value(&watch.of(CPA).unwrap(), "distance"), first);
+    // Past, and going away: still within the 30 s.
+    watch.at(12, own(0.0), &[ship(-500.0, 5.0, 12)]);
+    assert!((value(&watch.of(CPA).unwrap(), "distance") - 500.0).abs() < 10.0);
 }
