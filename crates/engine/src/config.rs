@@ -10,16 +10,19 @@ pub fn registry() -> Result<Registry, DefinitionError> {
     Registry::new(navcore::settings::DEFINITIONS.iter().copied())
 }
 
+#[cfg(test)]
 /// The JSON Schema of a connection document (SPEC-0077).
 pub fn connection_schema() -> String {
     crate::inputs::documents::DOCUMENT.schema()
 }
 
+#[cfg(test)]
 /// The JSON Schema of a recording document (SPEC-0095).
 pub fn recording_schema() -> String {
     crate::recording::documents::DOCUMENT.schema()
 }
 
+#[cfg(test)]
 /// The JSON Schema of an action document (SPEC-0101).
 pub fn action_schema() -> String {
     crate::actions::documents::DOCUMENT.schema()

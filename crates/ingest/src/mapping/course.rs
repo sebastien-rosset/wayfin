@@ -7,11 +7,11 @@ pub(crate) mod memory;
 
 use std::sync::Arc;
 
+use engine_api::SourceId;
+use engine_api::{Arrived, CrossTrackError, Direction, Method, Range, SteerTo};
 use geodesy::Angle;
-use navcore::received_course::{
-    Arrived, CrossTrackError, Direction, Method, Range, Says, Statement, SteerTo,
-};
-use navcore::store::SourceId;
+use navcore::received_course::Says;
+use navcore::received_course::Statement;
 
 use super::{Origin, source};
 use crate::n2k::typed::{BearingMode, DataMode, DirectionReference, NavigationData, Typed};

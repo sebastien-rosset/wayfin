@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use navcore::store::{ManualClock, Monotonic, Path, Report, SourceId, Store, Value};
+use engine_api::{Monotonic, Path, SourceId, Value};
+use navcore::store::ManualClock;
+use navcore::store::Report;
+use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
@@ -14,7 +17,7 @@ use crate::mapping::{ROWS as ROWS_0183, store_config};
 use crate::n2k::pgn::definitions;
 use crate::n2k::stream::GatewayFormat;
 use crate::receive::{Gateway, Received};
-use navcore::store::Key;
+use engine_api::Key;
 
 /// A payload that starts with every field "unknown" (all ones), so only what a case sets is present.
 struct Payload {
@@ -106,7 +109,7 @@ fn number(reports: &BTreeMap<String, Report>, path: &str) -> f64 {
     }
 }
 
-fn word(reports: &BTreeMap<String, Report>, path: &str) -> &'static str {
+fn word<'a>(reports: &'a BTreeMap<String, Report>, path: &str) -> &'a str {
     match reports.get(path) {
         Some(Report::Value {
             value: Value::Code(c),

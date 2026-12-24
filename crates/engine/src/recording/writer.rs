@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use crate::recording::compress::{Compressor, GZ, Job, tidy};
 use crate::recording::documents::{Detail, Recording};
-use crate::report::date_and_time;
+use engine_api::utc_text;
 
 /// The folder of what was recorded, in the data directory.
 pub const RECORDED: &str = "recorded";
@@ -89,7 +89,7 @@ fn stamp(wall: Duration) -> String {
         .ok()
         .and_then(|s| s.checked_mul(1000))
         .unwrap_or_default();
-    let text = date_and_time(millis).replace(['-', ':'], "");
+    let text = utc_text(millis).replace(['-', ':'], "");
     let whole = text.split('.').next().unwrap_or_default();
     format!("{whole}Z")
 }

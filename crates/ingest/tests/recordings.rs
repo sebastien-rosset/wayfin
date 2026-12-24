@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use engine_api::Monotonic;
+use engine_api::Target;
 use ingest::mapping::ais::Said;
 use ingest::mapping::{Origin, store_config};
 use ingest::nmea0183::ais;
@@ -16,8 +18,7 @@ use ingest::nmea0183::message::{AisAssembler, Assembled};
 use ingest::nmea0183::parse::{Sentence, Validity, parse};
 use ingest::nmea0183::{tag, validate};
 use ingest::receive::{Received, Sentences};
-use navcore::store::{Monotonic, Store};
-use navcore::targets::Target;
+use navcore::store::Store;
 
 /// What is rejected on purpose: the sentence type, the error, how many, and why.
 const REJECTED: &[(&str, &str, u64, &str)] = &[

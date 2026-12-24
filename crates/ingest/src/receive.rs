@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use engine_api::{Monotonic, SourceId};
 use navcore::received_course::Statement;
-use navcore::store::{Monotonic, SourceId};
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};

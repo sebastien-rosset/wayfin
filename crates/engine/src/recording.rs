@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use engine_api::Monotonic;
 use ingest::n2k::candump::MAX_INTERFACE_LEN;
 use ingest::n2k::stream::GatewayFormat;
 use ingest::record::{Candump, tagged};
-use navcore::store::{Monotonic, Snapshot};
+use navcore::store::Snapshot;
 
 use documents::{Detail, Recording};
 use writer::Writer;

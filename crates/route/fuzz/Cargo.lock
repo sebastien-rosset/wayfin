@@ -44,6 +44,9 @@ dependencies = [
 [[package]]
 name = "engine-api"
 version = "0.0.0"
+dependencies = [
+ "geodesy",
+]
 
 [[package]]
 name = "envstore"

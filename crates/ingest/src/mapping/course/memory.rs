@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_api::Monotonic;
 use geodesy::{Position, geodesic};
 use navcore::received_course::Says;
-use navcore::store::Monotonic;
 
 use crate::n2k::typed::{NavigationData, Typed};
 

@@ -153,13 +153,13 @@ python3 tools/fetch_third_party_data.py verify
 
 Core crates (pure logic; no UI, windowing, GPU or browser dependency, even transitively;
 ADR-0014):
-`config` (setting definitions, registry, layers) · `engine-api` (public API, no internal deps) · `geodesy` (WGS84, legs, XTE, projections) ·
+`config` (setting definitions, registry, layers) · `engine-api` (public API; depends only on `geodesy` and `config`) · `geodesy` (WGS84, legs, XTE, projections) ·
 `navcore` (data store, nav state, alerts) · `ingest` (NMEA, Signal K) · `chart` (store,
 portrayal, drawing instructions) · `envstore` (environment, timeline) · `route` (checks, coastal
 and weather routing).
 
 Others: `chart-render` (wgpu; only `head` may use it, and `engine` in its tests) · `engine` (assembly,
-headless binary, end-to-end chart conformance) · `chart-compiler` · `plugin-host` · `head`
+end-to-end chart conformance) · `cli` (the headless binary, a client of `engine-api`) · `chart-compiler` · `plugin-host` · `head`
 (native UI) · `transport` (serial ports, sockets and log files as lines; threads and I/O; only `engine`
 may use it; ADR-0028) · `database` (the SQLite stores; only `engine` may use it; ADR-0032).
 

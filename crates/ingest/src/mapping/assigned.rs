@@ -2,7 +2,8 @@
 
 use std::time::Duration;
 
-use navcore::store::{Key, Report, Value};
+use engine_api::{Key, Value};
+use navcore::store::Report;
 
 use super::{Entry, Origin, source};
 use crate::nmea0183::parse::{Sentence, Transducer, Xdr};

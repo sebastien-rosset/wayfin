@@ -2,7 +2,7 @@
 
 use config::{Applies, Definition, Kind};
 
-use crate::targets::DistressBeacon;
+use engine_api::DistressBeacon;
 
 /// The key of the own MMSI.
 pub const OWN_MMSI: &str = "vessel.mmsi";
