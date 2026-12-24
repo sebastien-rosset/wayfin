@@ -175,7 +175,7 @@ impl Recorder {
     ) {
         let mut rows = Vec::new();
         for recording in self.recordings.iter().filter(|r| r.enabled) {
-            let Detail::Summary { interval, paths } = &recording.detail else {
+            let Detail::Track { interval, paths } = &recording.detail else {
                 continue;
             };
             if self.due.get(&recording.id).is_some_and(|&due| now < due)
@@ -604,14 +604,14 @@ mod tests {
     }
 
     #[test]
-    fn a_summary_writes_a_row_at_each_interval() {
+    fn a_track_writes_a_row_at_each_interval() {
         let (mut recorder, receiver) = {
             let (sender, receiver) = mpsc::sync_channel(8);
             let (mut recorder, _) = hung();
             recorder.sender = sender;
             (recorder, receiver)
         };
-        recorder.recordings = vec![full(Detail::Summary {
+        recorder.recordings = vec![full(Detail::Track {
             interval: Duration::from_secs(2),
             paths: documents::default_paths(),
         })];
