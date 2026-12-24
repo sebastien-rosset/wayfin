@@ -95,6 +95,10 @@ impl Engine for Handle {
     }
 
     fn connections(&self) -> Vec<Connection> {
+        // What an engine that stopped last saw is not how things are.
+        if self.has_failed() {
+            return Vec::new();
+        }
         lock(&self.shared).connections.clone()
     }
 
@@ -109,8 +113,12 @@ impl Engine for Handle {
     }
 
     fn is_finished(&self) -> bool {
-        // A thread that is gone reads nothing more.
-        lock(&self.shared).finished || self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+        lock(&self.shared).finished
+    }
+
+    fn has_failed(&self) -> bool {
+        // The thread ends only when the handle is dropped, so one that has ended has panicked.
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 }
 
@@ -403,3 +411,6 @@ impl Documents {
             .for_each(|problem| said.push(Event::Problem(problem.clone())));
     }
 }
+
+#[cfg(test)]
+mod tests;

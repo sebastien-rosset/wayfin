@@ -13,7 +13,7 @@ and without knowing how it works inside.
 ## Scope
 
 What the headless engine does today (SPEC-0051, SPEC-0077), behind `engine-api`, with no change of
-behaviour. It is the **read** kind of ADR-0003 only.
+behaviour except what criterion 11 adds. It is the **read** kind of ADR-0003 only.
 
 - `engine-api` defines the types a client reads: keys and paths, values, readings with source, age,
   freshness and quality, the readings of each source of a key, AIS targets, safety messages, the
@@ -64,12 +64,14 @@ behaviour. It is the **read** kind of ADR-0003 only.
     if the normal dependency tree of `engine` has a GPU, windowing or UI crate. The tests of `cli` may
     also use `geodesy`, `ingest` and `navcore`, to make the data that they print.
 11. **Given** an NMEA 2000 value that no NMEA 0183 sentence gives (a trim tab, say), **then** the
-    tool prints it too.
+    tool prints it too, with its SI unit.
+12. **Given** an engine that stopped by itself, **then** the handle says it failed and not that it
+    finished, shows no connection, and the tool exits with a failure.
 
 ## Design
 
 No screen. Every line the binary printed before is the same. It now also prints the values of paths
-that only NMEA 2000 fills (attitude yaw, trim tabs, power), which it left out.
+that only NMEA 2000 fills (attitude yaw, trim tabs, engines, tanks, batteries), which it left out.
 
 ## Budgets
 
@@ -83,6 +85,7 @@ reports both.
 | --- | --- | --- |
 | 1, 6, 7 | `crates/engine/tests/api.rs` | integration (replay) |
 | 2 to 5, 8 | `crates/engine/tests/api.rs` | integration (criterion 2 sets a short timeout or uses a test clock) |
+| 12 | `engine::handle::tests` | unit |
 | 9 | `crates/cli/tests/binary.rs`, `crates/cli/tests/recording.rs`, `crates/cli/src/report/tests.rs` | integration, unit |
 | 11 | `crates/cli/src/report/tests.rs::a_path_that_only_nmea2000_fills_is_printed` | unit |
 | 10 | `tools/tests/` | unit |

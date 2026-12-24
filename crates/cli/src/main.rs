@@ -35,6 +35,9 @@ fn main() -> ExitCode {
     let mut said = 0;
     let mut printed = Instant::now();
     loop {
+        if engine.has_failed() {
+            return fail("the engine stopped");
+        }
         // Looked at before the notices: a finished engine has said all it will.
         let finished = engine.is_finished();
         for notice in engine.notices(said) {
