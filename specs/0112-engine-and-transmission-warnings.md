@@ -25,7 +25,7 @@ not give changes nothing.
 | none | preheat indicator, maintenance needed, sub throttle, neutral start protect | |
 
 The priority is the device's and does not change with time. The typed decoder of 127493 gives the
-status (SPEC-0041).
+status (SPEC-0038).
 
 ## Acceptance criteria
 
