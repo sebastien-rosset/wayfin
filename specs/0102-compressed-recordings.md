@@ -49,7 +49,8 @@ only then is the plain file deleted.
 7. **Given** a slow compression, **then** recording goes on and no line is lost or delayed because of it.
    A stop of the engine does not wait for it beyond what SPEC-0095 allows.
 8. **Given** a disk that is full or fails during compression, **then** the plain file is kept, the
-   `.gz.part` is removed, the crew is told once, and it is tried again when the next file closes.
+   `.gz.part` is removed, the crew is told once, and it is tried again when the next file closes. A file
+   that cannot be compressed holds up no other, and a closed file that someone removed is forgotten.
 9. **Given** a connection that replays a log that is gzip (known by its first two bytes, whatever its
    name), **then** the lines and their timing are those of the plain log, at every speed, with memory
    that does not grow with the file.
@@ -96,7 +97,7 @@ The store budgets of `goals/budgets.toml` apply unchanged while files are compre
 | 1 | `engine::recording::documents::tests` | unit |
 | 2, 3, 4, 6, 8 | `engine::recording::writer::tests`, `engine::recording::compress::tests` | unit (temporary directory) |
 | 5 | `engine::recording::compress::tests` (each state a kill can leave) | unit |
-| 7 | `engine::recording::tests` (a compressor that hangs) | unit |
+| 7 | `engine::recording::writer::tests` (a compressor that hangs) | unit |
 | 9, 10 | `transport::file::tests`, `crates/engine/tests/recording.rs` | unit, replay |
 | 11 | `crates/transport/fuzz` (`log_file`) | fuzz |
 

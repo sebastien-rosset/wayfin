@@ -57,8 +57,9 @@ struct Track {
     packing: Option<String>,
     /// A compression failed; until the next file closes.
     stopped: bool,
-    /// Whether that was said; until one succeeds.
-    said: bool,
+    /// The last file that could not be compressed; those after it go first, so that it holds up
+    /// none. The failure is said once, until this file succeeds or is gone.
+    bad: Option<String>,
 }
 
 /// The time of a file's name and its number among those of the same second; `None` for a file that
@@ -235,6 +236,16 @@ impl Track {
         let mut total = closed.iter().map(|(_, size)| size).sum::<u64>() + current;
         while total > self.limit && !closed.is_empty() {
             let (name, size) = closed.remove(0);
+            // Compressed already, and the result not yet taken: it counts at its new size.
+            let packed = format!("{name}{GZ}");
+            if !name.ends_with(GZ)
+                && let Ok(found) = std::fs::metadata(self.folder.join(&packed))
+                && found.is_file()
+            {
+                total = total - size + found.len();
+                closed.insert(0, (packed, found.len()));
+                continue;
+            }
             match std::fs::remove_file(self.folder.join(name)) {
                 Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
                 _ => total -= size,
@@ -318,7 +329,7 @@ impl Writer {
                     compress: recording.compress,
                     packing: None,
                     stopped: false,
-                    said: false,
+                    bad: None,
                 });
             if track.extension != extension {
                 let _ = track.close();
@@ -396,7 +407,19 @@ impl Writer {
                 return None;
             }
             let closed = track.closed.as_ref()?;
-            let (name, _) = closed.iter().find(|(name, _)| !name.ends_with(GZ))?;
+            if track
+                .bad
+                .as_ref()
+                .is_some_and(|bad| !closed.iter().any(|(name, _)| name == bad))
+            {
+                track.bad = None;
+            }
+            let after = track.bad.as_deref().and_then(order);
+            let mut plain = closed.iter().filter(|(name, _)| !name.ends_with(GZ));
+            let (name, _) = plain
+                .clone()
+                .find(|(name, _)| order(name) > after)
+                .or_else(|| plain.next())?;
             Some(Job {
                 id: id.clone(),
                 folder: track.folder.clone(),
@@ -443,7 +466,9 @@ impl Writer {
         track.packing = None;
         match done.result {
             Ok(size) => {
-                track.said = false;
+                if track.bad.as_ref() == Some(&done.job.name) {
+                    track.bad = None;
+                }
                 // Not read yet: the next reading finds it.
                 let Some(closed) = &mut track.closed else {
                     return;
@@ -456,17 +481,21 @@ impl Writer {
                     let _ = std::fs::remove_file(done.job.folder.join(packed));
                 }
             }
-            // The limit took it before it was read.
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            // Gone before it was read: the crew or the limit took it.
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                if let Some(closed) = &mut track.closed {
+                    closed.retain(|(name, _)| *name != done.job.name);
+                }
+            }
             Err(error) => {
                 track.stopped = true;
-                if !track.said {
+                if track.bad.is_none() {
                     self.problems.push(format!(
                         "recording {}: not compressed: {error}",
                         done.job.id
                     ));
-                    track.said = true;
                 }
+                track.bad = Some(done.job.name);
             }
         }
     }

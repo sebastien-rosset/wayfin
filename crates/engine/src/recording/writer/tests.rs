@@ -656,3 +656,180 @@ fn a_compressed_file_keeps_its_name_and_its_rank() {
         ]
     );
 }
+
+/// One file a minute, from the minute `from` to before `to`.
+fn minutes(writer: &mut Writer, from: u64, to: u64) {
+    for n in from..to {
+        writer.write("a", WALL + secs(n * 60), secs(n * 60), b"line", None);
+    }
+    writer.flush();
+}
+
+const THIRD: &str = "20231114T221520Z.nmea";
+
+#[test]
+fn a_closed_file_that_is_gone_is_forgotten() {
+    let data = directory("forgotten");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[packing("a")]);
+    minutes(&mut writer, 0, 3);
+    let folder = data.join("recorded").join("a");
+    // The crew moved the oldest off the card.
+    std::fs::remove_file(folder.join(FIRST)).expect("removed");
+    settle(&mut writer);
+    assert_eq!(
+        names(&data, "a"),
+        [format!("{SECOND}.gz"), THIRD.to_owned()]
+    );
+    assert!(writer.take_problems().is_empty());
+}
+
+#[test]
+fn a_file_that_cannot_be_compressed_does_not_hold_up_the_others() {
+    let data = directory("bad-file");
+    let folder = data.join("recorded").join("a");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[packing("a")]);
+    minutes(&mut writer, 0, 1);
+    std::fs::create_dir(folder.join(format!("{FIRST}.gz.part"))).expect("in the way");
+    for n in 1..5 {
+        minutes(&mut writer, n, n + 1);
+        settle(&mut writer);
+    }
+    let found = names(&data, "a");
+    assert!(found.contains(&FIRST.to_owned()), "{found:?}");
+    assert!(found.contains(&format!("{SECOND}.gz")), "{found:?}");
+    assert!(found.contains(&format!("{THIRD}.gz")), "{found:?}");
+    // Still the same failure: said once.
+    assert_eq!(writer.take_problems().len(), 1);
+}
+
+#[test]
+fn a_failure_after_the_earlier_one_was_overcome_is_said_again() {
+    let data = directory("again");
+    let folder = data.join("recorded").join("a");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[packing("a")]);
+    minutes(&mut writer, 0, 1);
+    let first = folder.join(format!("{FIRST}.gz.part"));
+    std::fs::create_dir(&first).expect("in the way");
+    minutes(&mut writer, 1, 2);
+    settle(&mut writer);
+    assert_eq!(writer.take_problems().len(), 1);
+    std::fs::remove_dir(&first).expect("out of the way");
+    minutes(&mut writer, 2, 3);
+    settle(&mut writer);
+    assert!(folder.join(format!("{FIRST}.gz")).exists());
+    std::fs::create_dir(folder.join(format!("{THIRD}.gz.part"))).expect("in the way");
+    minutes(&mut writer, 3, 4);
+    settle(&mut writer);
+    assert_eq!(writer.take_problems().len(), 1);
+}
+
+#[test]
+fn a_compressed_file_that_fits_is_kept_before_its_result_is_taken() {
+    let data = directory("fits");
+    let folder = data.join("recorded").join("a");
+    let mut writer = Writer::new(&data);
+    let (taken, finish) = held(&mut writer);
+    let mut small = packing("a");
+    small.limit = 40;
+    writer.configure(&[small]);
+    writer.write("a", WALL, secs(0), b"123456789012345", None);
+    writer.write("a", WALL + secs(60), secs(60), b"123456789012345", None);
+    writer.tend();
+    let job = taken.try_recv().expect("a job");
+    // The thread has finished; its result still waits.
+    std::fs::write(folder.join(format!("{FIRST}.gz")), "packed").expect("packed");
+    std::fs::remove_file(folder.join(FIRST)).expect("removed");
+    writer.write("a", WALL + secs(120), secs(120), b"123456789012345", None);
+    writer.flush();
+    finish.send(Done { job, result: Ok(6) }).expect("sent");
+    writer.tend();
+    assert!(folder.join(format!("{FIRST}.gz")).exists());
+    assert_eq!(names(&data, "a").len(), 3);
+}
+
+#[test]
+fn what_a_kill_left_is_tidied_when_the_recording_runs_again() {
+    let data = directory("killed");
+    let folder = data.join("recorded").join("a");
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(folder.join(FIRST), "one\n").expect("left");
+    std::fs::write(folder.join(format!("{FIRST}.gz")), "whole").expect("left");
+    std::fs::write(folder.join(format!("{SECOND}.gz.part")), "half").expect("left");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.tend();
+    assert_eq!(names(&data, "a"), [format!("{FIRST}.gz")]);
+}
+
+#[test]
+fn a_folder_read_again_leaves_what_is_being_compressed() {
+    let data = directory("reread");
+    let folder = data.join("recorded").join("a");
+    let mut writer = Writer::new(&data);
+    let (taken, finish) = held(&mut writer);
+    writer.configure(&[packing("a")]);
+    minutes(&mut writer, 0, 2);
+    writer.tend();
+    let job = taken.try_recv().expect("a job");
+    let part = folder.join(format!("{FIRST}.gz.part"));
+    std::fs::write(&part, "half").expect("being written");
+    break_disk(&mut writer, &data, "a");
+    writer.write("a", WALL + secs(61), secs(61), b"lost", None);
+    writer.flush();
+    // After the wait the folder is read again.
+    writer.write("a", WALL + secs(70), secs(70), b"line", None);
+    assert!(part.exists());
+    // It finished while the folder was not yet known to hold it.
+    std::fs::rename(&part, folder.join(format!("{FIRST}.gz"))).expect("renamed");
+    std::fs::remove_file(folder.join(FIRST)).expect("removed");
+    writer.tracks.get_mut("a").expect("track").closed = None;
+    writer
+        .tracks
+        .get_mut("a")
+        .expect("track")
+        .load()
+        .expect("read");
+    finish.send(Done { job, result: Ok(4) }).expect("sent");
+    writer.tend();
+    assert!(folder.join(format!("{FIRST}.gz")).exists());
+}
+
+#[test]
+fn compression_turned_on_or_off_applies_to_a_running_recording() {
+    let data = directory("turned");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    minutes(&mut writer, 0, 2);
+    writer.configure(&[packing("a")]);
+    settle(&mut writer);
+    assert_eq!(
+        names(&data, "a"),
+        [format!("{FIRST}.gz"), SECOND.to_owned()]
+    );
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    minutes(&mut writer, 2, 3);
+    settle(&mut writer);
+    assert_eq!(
+        names(&data, "a"),
+        [format!("{FIRST}.gz"), SECOND.to_owned(), THIRD.to_owned()]
+    );
+}
+
+#[test]
+fn a_compressor_that_ended_is_started_again() {
+    let data = directory("ended");
+    let mut writer = Writer::new(&data);
+    let (taken, finish) = held(&mut writer);
+    writer.configure(&[packing("a")]);
+    minutes(&mut writer, 0, 2);
+    writer.tend();
+    drop((taken, finish));
+    settle(&mut writer);
+    assert_eq!(
+        names(&data, "a"),
+        [format!("{FIRST}.gz"), SECOND.to_owned()]
+    );
+}
