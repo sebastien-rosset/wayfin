@@ -23,6 +23,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
+// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 2caf432a763d305905cc51fd488beb255a34acbdc932b85fbad76352ae48b6b2.
+// Its entries are under the project's licence, and each is marked with its source.
+//
 // Left out because their layout is not fixed or not readable yet (SPEC-0027): 0 definitions.
 
 #[rustfmt::skip]
@@ -4421,9 +4424,15 @@ static F284: [FieldInfo; 3] = [
 #[rustfmt::skip]
 static F285: [FieldInfo; 5] = [
     FieldInfo { id: "sid", name: "SID", kind: Number, bit_offset: 0, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(253), names: Names::Unnamed },
-    FieldInfo { id: "longitudinalAcceleration", name: "Longitudinal Acceleration", kind: Number, bit_offset: 8, bit_length: 16, signed: true, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(32767), out_of_range: Some(32766), reserved: Some(32765), names: Names::Unnamed },
-    FieldInfo { id: "transverseAcceleration", name: "Transverse Acceleration", kind: Number, bit_offset: 24, bit_length: 16, signed: true, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(32767), out_of_range: Some(32766), reserved: Some(32765), names: Names::Unnamed },
-    FieldInfo { id: "verticalAcceleration", name: "Vertical Acceleration", kind: Number, bit_offset: 40, bit_length: 16, signed: true, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(32767), out_of_range: Some(32766), reserved: Some(32765), names: Names::Unnamed },
+    // supplement: public-reference, https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md (2026-12-24)
+    // supplement: public-reference, https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md (2026-12-24)
+    FieldInfo { id: "longitudinalAcceleration", name: "Longitudinal Acceleration", kind: Number, bit_offset: 8, bit_length: 16, signed: true, resolution: 0.01, offset: 0.0, unit: "m/s2", match_value: None, unknown: Some(32767), out_of_range: Some(32766), reserved: Some(32765), names: Names::Unnamed },
+    // supplement: public-reference, https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md (2026-12-24)
+    // supplement: public-reference, https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md (2026-12-24)
+    FieldInfo { id: "transverseAcceleration", name: "Transverse Acceleration", kind: Number, bit_offset: 24, bit_length: 16, signed: true, resolution: 0.01, offset: 0.0, unit: "m/s2", match_value: None, unknown: Some(32767), out_of_range: Some(32766), reserved: Some(32765), names: Names::Unnamed },
+    // supplement: public-reference, https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md (2026-12-24)
+    // supplement: public-reference, https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md (2026-12-24)
+    FieldInfo { id: "verticalAcceleration", name: "Vertical Acceleration", kind: Number, bit_offset: 40, bit_length: 16, signed: true, resolution: 0.01, offset: 0.0, unit: "m/s2", match_value: None, unknown: Some(32767), out_of_range: Some(32766), reserved: Some(32765), names: Names::Unnamed },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 56, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
 ];
 

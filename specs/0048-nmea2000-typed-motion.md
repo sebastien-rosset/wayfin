@@ -100,6 +100,7 @@ in its place (spec change).
 
 ## Out of scope
 
+- Confirming the acceleration's unit, scale and signs against a manual or a captured log: #380.
 - A store path or a head's use of the acceleration.
 - A head's use of these values, and the meaning of their signs: a captured log first (#184 is the same question).
 

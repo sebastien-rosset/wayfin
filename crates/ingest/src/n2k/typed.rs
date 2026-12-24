@@ -68,7 +68,7 @@ pub use gnss::{
     GnssDops, GnssIntegrity, GnssMethod, GnssMode, GnssPosition, GnssType, ReferenceStation,
     SystemTime, TimeDate, TimeSource, UtcStamp,
 };
-pub use motion::{DelaySource, Heave, Leeway, SetAndDrift, VesselSpeedComponents};
+pub use motion::{Acceleration, DelaySource, Heave, Leeway, SetAndDrift, VesselSpeedComponents};
 pub use navigation::{
     AltitudeDelta, BearingAndDistance, ManOverboard, MarkType, MobPositionSource, MobStatus,
     PositionDelta, TimeToMark,
@@ -356,6 +356,8 @@ pub enum Typed {
     SetAndDrift(SetAndDrift),
     /// PGN 130578.
     VesselSpeedComponents(VesselSpeedComponents),
+    /// PGN 128001.
+    Acceleration(Acceleration),
     /// PGN 127233.
     ManOverboard(ManOverboard),
     /// PGN 129301.
@@ -461,12 +463,12 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129284 | 130576 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996
         | 127237 | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041
         | 129793 | 129794 | 129809 | 129810 | 129798 | 129801 | 129802 | 129813 | 128000
-        | 127252 | 129291 | 130578 | 127233 | 129301 | 129302 | 129027 | 129028 | 126983
-        | 126984 | 126986 | 126987 | 126988 | 127503 | 127504 | 127744 | 127745 | 127746
-        | 127747 | 127748 | 127749 | 127750 | 127751 | 127507 | 127509 | 127510 | 127511
-        | 127512 | 127513 | 127514 | 127500 | 127501 | 127502 | 127490 | 127491 | 127494
-        | 127495 | 127496 | 127497 | 128776 | 128777 | 128778 | 130320 | 130321 | 130322
-        | 130323 | 130324 => decode(pgn, payload)?,
+        | 128001 | 127252 | 129291 | 130578 | 127233 | 129301 | 129302 | 129027 | 129028
+        | 126983 | 126984 | 126986 | 126987 | 126988 | 127503 | 127504 | 127744 | 127745
+        | 127746 | 127747 | 127748 | 127749 | 127750 | 127751 | 127507 | 127509 | 127510
+        | 127511 | 127512 | 127513 | 127514 | 127500 | 127501 | 127502 | 127490 | 127491
+        | 127494 | 127495 | 127496 | 127497 | 128776 | 128777 | 128778 | 130320 | 130321
+        | 130322 | 130323 | 130324 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -534,6 +536,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129802 => Typed::AisSafetyBroadcast(ais_other::safety_broadcast(&d)),
         129813 => Typed::AisLongRange(ais_other::long_range(&d)),
         128000 => Typed::Leeway(motion::leeway(&d)),
+        128001 => Typed::Acceleration(motion::acceleration(&d)),
         127252 => Typed::Heave(motion::heave(&d)),
         129291 => Typed::SetAndDrift(motion::set_and_drift(&d)),
         130578 => Typed::VesselSpeedComponents(motion::vessel_speed_components(&d)),
