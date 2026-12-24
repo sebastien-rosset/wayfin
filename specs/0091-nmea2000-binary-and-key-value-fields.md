@@ -13,14 +13,16 @@ sends can be shown, logged and mapped instead of being kept as raw bytes.
 ## Coverage goal
 
 The second part of #160. SPEC-0042 left 26 definitions of canboat 9.2.0 and the supplement out. This spec
-reads 20 of them: binary fields whose length is in another field, the key/value family, and the one
+reads 19 of them: binary fields whose length is in another field, the key/value family, and the one
 repeating set with a field after it. The six definitions of PGN 126208 (group functions) name a field of
-another PGN and take its type from there; they stay out and are tracked in #329.
+another PGN and take its type from there; they stay out and are tracked in #329. So does the Fusion
+SiriusXM presets list (130820), whose binary field is counted by a field that does not say what it counts
+(#332).
 
 ## Acceptance criteria
 
 1. **The generator** includes a definition that has: a `BINARY` field whose `BitLengthField` is the field
-   just before it (any other is left out); `DYNAMIC_FIELD_KEY`, `DYNAMIC_FIELD_LENGTH` and
+   just before it and counts bits by its name (any other is left out); `DYNAMIC_FIELD_KEY`, `DYNAMIC_FIELD_LENGTH` and
    `DYNAMIC_FIELD_VALUE` fields; or a repeating set followed by fields, when the definition has a string and a
    count field. A value field needs a key field or a length field before it,
    and a key field needs the database's table of types (`LookupFieldTypeEnumeration`); anything else is a
@@ -64,6 +66,9 @@ None.
 | 6 | `n2k::pgn::decode::tests::a_value_at_the_top_of_its_width_is_not_a_reading` | unit |
 | 7 | `n2k::pgn::decode::tests::an_unknown_key_keeps_the_bytes` | unit |
 | 8 | `n2k::pgn::decode::tests::a_record_that_is_cut_is_not_returned` | unit |
+| 5 | `n2k::pgn::decode::tests::a_record_is_read_at_the_width_its_length_says`, `a_record_length_covers_the_fields_between_it_and_the_value` | unit |
+| 6 | `n2k::pgn::decode::tests::a_value_at_the_top_of_64_bits_is_not_a_reading` | unit |
+| 7 | `n2k::pgn::decode::tests::a_value_too_wide_for_a_number_is_bytes_and_an_empty_one_is_unknown` | unit |
 | 9 | `n2k::pgn::decode::tests::fields_after_a_repeating_set_follow_the_counted_repetitions` | unit |
 | 10 | `crates/ingest/fuzz/fuzz_targets/n2k_decode.rs` | fuzz |
 
@@ -72,4 +77,5 @@ The tests of SPEC-0027 and SPEC-0042 that say which definitions are left out cha
 ## Out of scope
 
 - PGN 126208, group functions, with its field numbers, variable values and conditions: #329.
+- PGN 130820, SiriusXM presets: what its count counts: #332.
 - Turning any of these values into navigation data, and writing them.

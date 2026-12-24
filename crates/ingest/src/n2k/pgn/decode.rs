@@ -409,11 +409,12 @@ fn value_of_key<'a>(
     let width = match mine().find(|f| f.info.kind == FieldKind::DynamicLength) {
         Some(length) => {
             // The length counts the fields between it and the value.
-            let between: usize = definition
+            let at = definition
                 .fields
                 .iter()
-                .take_while(|f| !core::ptr::eq(*f, info))
-                .collect::<Vec<_>>()
+                .position(|f| core::ptr::eq(f, info))
+                .unwrap_or(0);
+            let between: usize = definition.fields[..at]
                 .iter()
                 .rev()
                 .take_while(|f| f.kind != FieldKind::DynamicLength)
@@ -445,11 +446,32 @@ fn value_of_key<'a>(
         Some(entry) if width <= 64 => {
             // `width` is at most 64.
             let read = sized(entry, width as u16);
-            value_of(&read, payload, start)
+            match top_of_64_bits(&read, payload, start) {
+                Some(none) => (none, described.unit),
+                None => value_of(&read, payload, start),
+            }
         }
         _ => (as_bytes(), described.unit),
     };
     (described, value)
+}
+
+/// An unsigned value of 64 bits has its no-value numbers past what the specials of a field can hold.
+fn top_of_64_bits<'a>(read: &FieldInfo, payload: &[u8], start: usize) -> Option<Value<'a>> {
+    let counted = matches!(
+        read.kind,
+        FieldKind::Number | FieldKind::Duration | FieldKind::Lookup
+    );
+    if !counted || read.signed || read.bit_length != 64 {
+        return None;
+    }
+    let raw = read_bits(payload, start, 64, false)?;
+    match i128::from(u64::MAX) - raw {
+        0 => Some(Value::Unknown),
+        1 => Some(Value::OutOfRange),
+        2 => Some(Value::Reserved),
+        _ => None,
+    }
 }
 
 /// A key's description at the width that is read, with the values at the top of that width that mean
