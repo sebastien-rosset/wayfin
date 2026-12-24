@@ -1,4 +1,4 @@
-# SPEC-0110: Alerts for limits the crew sets on live values
+# SPEC-0115: Alerts for limits the crew sets on live values
 
 - **Charter job:** Navigate, Anchor, Monitor
 - **Owner:** maintainer
