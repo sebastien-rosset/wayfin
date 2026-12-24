@@ -146,7 +146,7 @@ fn a_binary_ngt1_frame_is_split_and_read_back() {
     frame.extend(0..10);
     let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
     frame.push(0u8.wrapping_sub(sum));
-    let mut recorder = Candump::new(GatewayFormat::Ngt1, None);
+    let mut recorder = Candump::new(GatewayFormat::ActisenseBinary, None);
     let written = recorder.lines(AT, "gw", &frame).expect("frames");
     assert_eq!(written.len(), 2);
     let read = messages(GatewayFormat::Candump, &written);
@@ -200,7 +200,7 @@ proptest! {
             GatewayFormat::ActisenseAscii,
             GatewayFormat::Ikonvert,
             GatewayFormat::Candump,
-            GatewayFormat::Ngt1,
+            GatewayFormat::ActisenseBinary,
         ] {
             let _ = Candump::new(format, None).lines(AT, "x", &line);
         }
@@ -222,4 +222,21 @@ proptest! {
         prop_assert_eq!(read[0].source, source);
         let _ = CanId::new(0);
     }
+}
+
+// SPEC-0107 criterion 6.
+#[test]
+fn a_raw_binary_frame_is_written_as_it_is_and_a_sent_one_is_not() {
+    let frame = |command: u8| {
+        let mut bytes = vec![command, 8, 0, 0, 0x09, 0x1A, 0xF1, 0x19, 0xAB, 0xCD];
+        let sum = bytes.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+        bytes.push(sum.wrapping_neg());
+        bytes
+    };
+    let mut recorder = Candump::new(GatewayFormat::ActisenseBinary, None);
+    assert_eq!(
+        recorder.lines(AT, "gw", &frame(0x95)),
+        Ok(vec!["(1700000000.250000) gw 19F11A09#ABCD".to_owned()])
+    );
+    assert_eq!(recorder.lines(AT, "gw", &frame(0x96)), Ok(Vec::new()));
 }

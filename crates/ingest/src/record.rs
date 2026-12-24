@@ -7,8 +7,8 @@ use std::time::Duration;
 use crate::n2k::candump::{CandumpLine, parse_candump, write_line};
 use crate::n2k::fast::split;
 use crate::n2k::gateway::{
-    Direction, IkonvertLine, Ngt1Frame, parse_actisense_ascii, parse_ikonvert, parse_ngt1,
-    parse_yacht_devices_raw,
+    ActisenseFrame, Direction, IkonvertLine, parse_actisense_ascii, parse_actisense_binary,
+    parse_ikonvert, parse_yacht_devices_raw,
 };
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::GatewayFormat;
@@ -51,10 +51,13 @@ impl Candump {
         name: &str,
         line: &[u8],
     ) -> Result<Vec<String>, Unrecorded> {
-        // The one binary input: its line is a frame of an NGT-1, not text.
-        if self.format == GatewayFormat::Ngt1 {
-            return match parse_ngt1(line) {
-                Ok(Ngt1Frame::Received(message)) => self.split(time, name, &message),
+        // The one binary input: its line is a frame of an Actisense gateway, not text.
+        if self.format == GatewayFormat::ActisenseBinary {
+            return match parse_actisense_binary(line) {
+                Ok(ActisenseFrame::Received(message)) => self.split(time, name, &message),
+                Ok(ActisenseFrame::Raw(frame)) => {
+                    written(time, name, &frame, Direction::Received).map(|line| vec![line])
+                }
                 _ => Ok(Vec::new()),
             };
         }
@@ -63,7 +66,7 @@ impl Candump {
         };
         let (frame, direction) = match self.format {
             // Read above.
-            GatewayFormat::Ngt1 => return Ok(Vec::new()),
+            GatewayFormat::ActisenseBinary => return Ok(Vec::new()),
             GatewayFormat::YachtDevicesRaw => match parse_yacht_devices_raw(text) {
                 Ok(raw) => (raw.frame, raw.direction),
                 Err(_) => return Ok(Vec::new()),

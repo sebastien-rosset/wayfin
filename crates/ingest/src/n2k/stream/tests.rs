@@ -339,7 +339,7 @@ const NGT1_BODY: [u8; 19] = [
 ];
 
 fn ngt1_reader() -> GatewayReader {
-    GatewayReader::new(GatewayFormat::Ngt1, Limits::default(), |_| false)
+    GatewayReader::new(GatewayFormat::ActisenseBinary, Limits::default(), |_| false)
 }
 
 #[test]
@@ -426,5 +426,168 @@ fn ngt1_messages_are_counted_and_the_limits_are_inclusive() {
     assert_eq!(
         (counters.lines, counters.messages, counters.invalid),
         (3, 2, 1)
+    );
+}
+
+// --- SPEC-0107: Actisense's other binary frames -------------------------------------------------
+
+/// The bytes with the checksum that makes them add up to zero.
+fn summed(mut frame: Vec<u8>) -> Vec<u8> {
+    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    frame.push(sum.wrapping_neg());
+    frame
+}
+
+/// A `0xD0` frame: `dppr` is the byte with the data page and the priority.
+fn n2k(command: u8, [destination, source, ps, pf, dppr]: [u8; 5], data: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(13 + data.len()).expect("short").to_le_bytes();
+    let mut frame = vec![
+        command,
+        length[0],
+        length[1],
+        destination,
+        source,
+        ps,
+        pf,
+        dppr,
+    ];
+    // Control, then the time.
+    frame.extend([0xE1, 0x18, 0xE4, 0x19, 0x00]);
+    frame.extend_from_slice(data);
+    summed(frame)
+}
+
+/// A `0x95` frame.
+fn raw(command: u8, id: u32, data: &[u8]) -> Vec<u8> {
+    let mut frame = vec![
+        command,
+        u8::try_from(6 + data.len()).expect("short"),
+        0xC7,
+        0xB0,
+    ];
+    frame.extend(id.to_le_bytes());
+    frame.extend_from_slice(data);
+    summed(frame)
+}
+
+fn binary_reader(is_fast: fn(u32) -> bool) -> GatewayReader {
+    GatewayReader::new(GatewayFormat::ActisenseBinary, Limits::default(), is_fast)
+}
+
+// Criterion 1.
+#[test]
+fn an_n2k_frame_is_its_message() {
+    let mut reader = binary_reader(|_| false);
+    // PGN 129025 (0x1F801): data page 1, PF 0xF8, PS 0x01; priority 2.
+    let broadcast = n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let message = reader.line(Duration::ZERO, &broadcast).expect("a message");
+    assert_eq!(
+        (
+            message.pgn,
+            message.priority,
+            message.source,
+            message.destination
+        ),
+        (129_025, 2, 11, None)
+    );
+    assert_eq!(message.data, [1, 2, 3, 4, 5, 6, 7, 8]);
+    // PGN 59904, a PDU1 group: the PGN's low byte is zero whatever the PS byte says.
+    let addressed = n2k(0xD0, [35, 11, 35, 0xEA, 0x18], &[0, 0xEE, 0]);
+    let message = reader.line(Duration::ZERO, &addressed).expect("a message");
+    assert_eq!(
+        (message.pgn, message.priority, message.destination),
+        (59_904, 6, Some(35))
+    );
+}
+
+// Criterion 2.
+#[test]
+fn raw_frames_are_assembled() {
+    let mut reader = binary_reader(|pgn| pgn == 129_029);
+    let single = raw(0x95, 0x19F1_1A09, &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let message = reader.line(Duration::ZERO, &single).expect("a message");
+    assert_eq!(
+        (message.pgn, message.priority, message.source),
+        (127_258, 6, 9)
+    );
+    assert_eq!(message.data, [1, 2, 3, 4, 5, 6, 7, 8]);
+    let first = raw(0x95, 0x0DF8_0523, &[0x20, 10, 0, 1, 2, 3, 4, 5]);
+    let second = raw(0x95, 0x0DF8_0523, &[0x21, 6, 7, 8, 9]);
+    assert_eq!(reader.line(Duration::ZERO, &first), None);
+    let message = reader.line(Duration::ZERO, &second).expect("a message");
+    assert_eq!((message.pgn, message.source), (129_029, 0x23));
+    assert_eq!(message.data, (0..10).collect::<Vec<u8>>());
+}
+
+// Criterion 3.
+#[test]
+fn the_binary_frames_mix_on_one_connection() {
+    let mut reader = binary_reader(|_| false);
+    for frame in [
+        ngt1(0x93, &NGT1_BODY),
+        raw(0x95, 0x19F1_1A09, &[1; 8]),
+        n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[1; 8]),
+    ] {
+        assert!(reader.line(Duration::ZERO, &frame).is_some(), "{frame:?}");
+    }
+    assert_eq!(reader.counters().messages, 3);
+}
+
+// Criterion 4.
+#[test]
+fn sent_binary_frames_are_counted_and_not_delivered() {
+    let mut reader = binary_reader(|_| false);
+    for frame in [
+        raw(0x96, 0x19F1_1A09, &[1; 8]),
+        n2k(0xD1, [255, 11, 0x01, 0xF8, 0x09], &[1; 8]),
+        summed(vec![0xA1, 1, 0]),
+    ] {
+        assert_eq!(reader.line(Duration::ZERO, &frame), None, "{frame:?}");
+    }
+    let counters = reader.counters();
+    assert_eq!(
+        (counters.transmitted, counters.status, counters.invalid),
+        (2, 1, 0)
+    );
+}
+
+// Criterion 5.
+#[test]
+fn wrong_binary_frames_are_invalid() {
+    let good_n2k = n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[1; 8]);
+    let good_raw = raw(0x95, 0x19F1_1A09, &[1; 8]);
+    let mut wrong_sum = good_raw.clone();
+    *wrong_sum.last_mut().expect("a checksum") ^= 1;
+    let relength = |frame: &[u8], at: usize, by: u8| {
+        let mut body = frame[..frame.len() - 1].to_vec();
+        body[at] = body[at].wrapping_add(by);
+        summed(body)
+    };
+    let bad = [
+        good_n2k[..good_n2k.len() - 1].to_vec(),
+        wrong_sum,
+        relength(&good_n2k, 1, 1),
+        relength(&good_raw, 1, 1),
+        // A header cut short.
+        summed(vec![0xD0, 7, 0, 255, 11, 1, 0xF8]),
+        summed(vec![0x95, 5, 0, 0, 0x09, 0x1A, 0xF1]),
+        // An identifier of 30 bits, nine data bytes, 224 data bytes.
+        raw(0x95, 0x2000_0000, &[1; 8]),
+        raw(0x95, 0x19F1_1A09, &[1; 9]),
+        n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[0; 224]),
+    ];
+    let count = bad.len() as u64;
+    let mut reader = binary_reader(|_| false);
+    for frame in bad {
+        assert_eq!(reader.line(Duration::ZERO, &frame), None, "{frame:?}");
+    }
+    assert_eq!(reader.counters().invalid, count);
+    // The limits are inclusive.
+    let longest = n2k(0xD0, [255, 11, 0x01, 0xF8, 0x09], &[0; 223]);
+    assert!(reader.line(Duration::ZERO, &longest).is_some());
+    assert!(
+        reader
+            .line(Duration::ZERO, &raw(0x95, 0x1FFF_FFFF, &[]))
+            .is_some()
     );
 }

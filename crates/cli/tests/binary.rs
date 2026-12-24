@@ -488,7 +488,7 @@ fn an_ngt1_connection_is_read_across_datagrams() {
             "binary",
             &[(
                 "ngt",
-                format!("kind = \"udp\"\nhost = \"127.0.0.1\"\nport = {port}\nformat = \"ngt1\""),
+                format!("kind = \"udp\"\nhost = \"127.0.0.1\"\nport = {port}\nformat = \"actisense-binary\""),
             )],
         ))
         .stdout(Stdio::piped())

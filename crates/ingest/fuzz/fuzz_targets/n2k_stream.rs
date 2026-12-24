@@ -29,10 +29,10 @@ fuzz_target!(|data: &[u8]| {
         GatewayFormat::ActisenseAscii,
         GatewayFormat::Ikonvert,
         GatewayFormat::Candump,
-        GatewayFormat::Ngt1,
+        GatewayFormat::ActisenseBinary,
     ] {
-        let framing = if format == GatewayFormat::Ngt1 {
-            Framing::Ngt1
+        let framing = if format == GatewayFormat::ActisenseBinary {
+            Framing::ActisenseBinary
         } else {
             Framing::Text
         };

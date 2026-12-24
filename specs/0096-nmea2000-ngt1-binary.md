@@ -11,7 +11,8 @@ boat computer, I want the engine to read it as it comes, without a converter pro
 
 ## Behaviour
 
-A connection may say `format = "ngt1"`. Its stream is binary frames:
+A connection may say `format = "actisense-binary"` (named `ngt1` until SPEC-0107, which also reads the
+newer binary frames). Its stream is binary frames:
 
 `DLE STX <command> <length> <body> <checksum> DLE ETX`
 
@@ -37,7 +38,7 @@ read: the gateway is not told to pass every message, so it passes those of its o
    transmitted for `0x94`.
 3. A wrong checksum, length or field is invalid, and nothing panics (fuzz target `n2k_stream`).
 4. A recording of a real NGT-1's serial output gives positions.
-5. `format = "ngt1"` parses for `tcp`, `udp`, `serial` and `listen`, and is refused for `log` with a
+5. `format = "actisense-binary"` parses for `tcp`, `udp`, `serial` and `listen`, and is refused for `log` with a
    message that names the field. The engine reads a connection of this format.
 
 ## Sources
