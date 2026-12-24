@@ -65,7 +65,7 @@ No new entry.
 ## Out of scope
 
 - Printing engine and tank values in the command-line report: #439.
-- Engine values past a limit the crew sets: SPEC-0115.
+- Engine values past a limit the crew sets: SPEC-0110.
 - NMEA 0183 has no engine status words.
 
 ## Decisions
