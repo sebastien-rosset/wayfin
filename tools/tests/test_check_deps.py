@@ -20,7 +20,9 @@ SPEC.loader.exec_module(check_deps)
 
 # Internal dependencies of the minimal fixture workspace (mirrors the real one).
 MEMBERS = {
+    "config": [],
     "engine-api": [],
+    "transport": [],
     "geodesy": [],
     "navcore": ["engine-api", "geodesy"],
     "ingest": ["engine-api", "navcore"],
@@ -29,6 +31,7 @@ MEMBERS = {
     "route": ["engine-api", "navcore", "geodesy", "chart", "envstore"],
     "chart-render": ["engine-api", "chart"],
     "engine": ["engine-api", "navcore", "chart", "route"],
+    "cli": ["engine-api", "engine"],
 }
 
 
@@ -188,6 +191,27 @@ class CheckDepsTests(unittest.TestCase):
     def test_geodesy_depends_on_no_workspace_crate(self):
         self.fx.add("geodesy", 'engine-api = { path = "../engine-api" }\n')
         self.assertIn("geodesy may not depend on ['engine-api']", self.fx.errors())
+
+    def test_engine_api_may_use_geodesy_and_config_only(self):
+        self.fx.add("engine-api", 'geodesy = { path = "../geodesy" }\n'
+                                  'config = { path = "../config" }\n')
+        self.assertEqual(self.fx.errors(), [])
+
+    def test_engine_api_may_not_depend_on_another_workspace_crate(self):
+        self.fx.add("engine-api", 'transport = { path = "../transport" }\n')
+        self.assertIn("engine-api may not depend on ['transport']", self.fx.errors())
+
+    def test_the_cli_may_use_only_the_api_and_the_engine(self):
+        self.fx.add("cli", 'navcore = { path = "../navcore" }\n')
+        self.assertIn("cli may not depend on ['navcore']", self.fx.errors())
+
+    def test_the_cli_may_build_test_data_with_other_crates(self):
+        self.fx.add("cli", '[dev-dependencies]\nnavcore = { path = "../navcore" }\n')
+        self.assertEqual(self.fx.errors(), [])
+
+    def test_nothing_may_depend_on_the_cli(self):
+        self.fx.add("transport", 'cli = { path = "../cli" }\n')
+        self.assertIn("transport depends on cli, which nothing may depend on", self.fx.errors())
 
     def test_similar_names_are_not_forbidden(self):
         for name in ("iced-x86", "metal-io", "glam", "gltf"):
