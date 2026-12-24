@@ -3,7 +3,8 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::alerts::{Alerts, Details, Identity, Origin, Raise, Subject};
+use crate::alerts::{Alerts, Raise};
+use engine_api::{Details, Identity, Origin, Subject};
 
 fn secs(seconds: u64) -> Monotonic {
     Monotonic::from_secs(seconds)
@@ -12,9 +13,9 @@ fn secs(seconds: u64) -> Monotonic {
 fn condition(number: u32, priority: Priority) -> Raise {
     Raise {
         identity: Identity {
-            kind: "test.condition",
+            kind: "test.condition".into(),
             subject: Subject::Target(number),
-            origin: Origin::Engine("test"),
+            origin: Origin::Engine("test".into()),
         },
         priority,
         details: Details::default(),

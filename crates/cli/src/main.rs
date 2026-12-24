@@ -4,14 +4,15 @@
 mod report;
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use engine_api::{Engine, Event};
+use engine_api::{AlertId, Engine, Event, NotAcknowledged, NotSilenced, Safety};
 
-use report::{write_received_course, write_targets, write_values};
+use report::{transition_words, write_alerts, write_received_course, write_targets, write_values};
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
@@ -20,6 +21,9 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 const USAGE: &str = "usage: engine [--data-dir PATH]";
+
+/// What the tool is called as the one who took an alert. Whoever runs it grants it that.
+const CLIENT: &str = "cli";
 
 fn main() -> ExitCode {
     let data = match given_directory(std::env::args_os().skip(1))
@@ -32,7 +36,10 @@ fn main() -> ExitCode {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
     };
+    let safety = engine.safety(CLIENT);
+    let typed = typed_lines();
     let mut said = 0;
+    let mut told = 0;
     let mut printed = Instant::now();
     loop {
         if engine.has_failed() {
@@ -43,6 +50,14 @@ fn main() -> ExitCode {
         for notice in engine.notices(said) {
             say(&words(&notice.event));
             said = notice.number;
+        }
+        for line in typed.try_iter() {
+            if let Err(why) = take(&safety, &line) {
+                say(&why);
+            }
+        }
+        if tell(&engine, &mut told).is_err() {
+            return ExitCode::SUCCESS;
         }
         if finished {
             break;
@@ -59,6 +74,62 @@ fn main() -> ExitCode {
     // A closed output at the very end is no failure either.
     let _ = print(&engine);
     ExitCode::SUCCESS
+}
+
+/// The lines that are typed, until the input ends; then there are no more, and nothing else changes.
+fn typed_lines() -> Receiver<String> {
+    let (sender, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            let Ok(line) = line else {
+                break;
+            };
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+/// Does what a typed line says, or says why not.
+fn take(safety: &impl Safety, line: &str) -> Result<(), String> {
+    let mut words = line.split_whitespace();
+    let command = (
+        words.next(),
+        words.next().and_then(|n| n.parse().ok()).map(AlertId),
+        words.next(),
+    );
+    let refused = match command {
+        (None, _, _) => return Ok(()),
+        (Some("ack"), Some(id), None) => safety.acknowledge(id).err().map(|why| match why {
+            NotAcknowledged::NoSuchAlert => "no such alert",
+            NotAcknowledged::Already => "already acknowledged",
+            NotAcknowledged::EngineStopped => "the engine stopped",
+        }),
+        (Some("silence"), Some(id), None) => safety.silence(id).err().map(|why| match why {
+            NotSilenced::NoSuchAlert => "no such alert",
+            NotSilenced::Acknowledged => "already acknowledged",
+            NotSilenced::Ended => "it has ended",
+            NotSilenced::EngineStopped => "the engine stopped",
+        }),
+        _ => {
+            return Err(format!(
+                "not a command: {line}; the commands are ack N and silence N"
+            ));
+        }
+    };
+    refused.map_or(Ok(()), |why| Err(format!("{line}: {why}")))
+}
+
+/// Prints what happened to the alerts since the transition `told`.
+fn tell(engine: &impl Engine, told: &mut u64) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for transition in engine.alert_transitions(*told) {
+        *told = transition.sequence;
+        writeln!(out, "{}", transition_words(&transition))?;
+    }
+    out.flush()
 }
 
 /// A notice as the line that is printed for it.
@@ -116,7 +187,8 @@ fn print(engine: &impl Engine) -> io::Result<()> {
     let mut out = io::stdout().lock();
     write_values(&mut out, &view)?;
     write_received_course(&mut out, &view)?;
-    write_targets(&mut out, &view)
+    write_targets(&mut out, &view)?;
+    write_alerts(&mut out, &view)
 }
 
 /// Says why on the error output.

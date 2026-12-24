@@ -3,8 +3,9 @@
 use std::io::{self, Write};
 
 use engine_api::{
-    AidCourse, AidLine, BeaconState, Context, DistressBeacon, Extent, Freshness, Kind, Quality,
-    SourceHealth, SteerTo, Value, View, utc_text,
+    AidCourse, AidLine, Alert, BeaconState, Change, Condition, Context, DistressBeacon, Extent,
+    Freshness, Kind, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View,
+    utc_text,
 };
 
 /// One line for each path of the own vessel that has a value: the selected one, or else the newest,
@@ -323,3 +324,68 @@ fn unit(path: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests;
+
+/// One line for each alert, with who took it (SPEC-0104). Nothing when there is none.
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_alerts(out: &mut impl Write, view: &View) -> io::Result<()> {
+    for alert in view.alerts() {
+        let condition = match alert.condition {
+            Condition::Active => "active",
+            Condition::Ended => "ended",
+            Condition::Unknown => "unknown",
+        };
+        write!(
+            out,
+            "alert {}: {}, {condition}",
+            alert.id.0,
+            described(alert)
+        )?;
+        if let Some(acknowledged) = &alert.acknowledged {
+            write!(out, ", acknowledged by {}", acknowledged.actor)?;
+        }
+        if let Some(silence) = &alert.silence {
+            write!(out, ", silenced by {}", silence.actor)?;
+        }
+        writeln!(out)?;
+    }
+    out.flush()
+}
+
+/// The line that is printed when something happens to an alert.
+pub fn transition_words(transition: &Transition) -> String {
+    let change = match transition.change {
+        Change::Raised => "raised",
+        Change::Updated => "updated",
+        Change::Silenced => "silenced",
+        Change::SilenceEnded => "silence ended",
+        Change::Escalated => "escalated",
+        Change::Acknowledged => "acknowledged",
+        Change::Unknown => "condition unknown",
+        Change::Ended => "condition ended",
+        Change::Returned => "returned",
+        Change::Removed => "removed",
+    };
+    let alert = &transition.alert;
+    format!("alert {} {change}: {}", alert.id.0, described(alert))
+}
+
+/// The priority, kind and subject of an alert.
+fn described(alert: &Alert) -> String {
+    let priority = match alert.priority {
+        Priority::Emergency => "emergency",
+        Priority::Alarm => "alarm",
+        Priority::Warning => "warning",
+        Priority::Caution => "caution",
+    };
+    let subject = match &alert.identity.subject {
+        Subject::OwnVessel => "own vessel".to_owned(),
+        Subject::Source(name) => format!("source {name}"),
+        Subject::Target(mmsi) => format!("target {mmsi:09}"),
+        Subject::Instance(name) => format!("device {name}"),
+        Subject::Output(name) => format!("output {name}"),
+    };
+    format!("{priority} {} {subject}", alert.identity.kind)
+}

@@ -2,6 +2,25 @@
 //!
 //! [`start`] gives a [`Handle`] that implements [`engine_api::Engine`]; everything a client reads goes
 //! through `engine-api`. Heads may depend on this crate only to start an in-process engine.
+//!
+//! Acknowledging and silencing alerts are [`engine_api::Safety`], which [`Handle::safety`] gives. A
+//! client that holds only the [`engine_api::Engine`] cannot (SPEC-0104):
+//!
+//! ```compile_fail,E0599
+//! use engine_api::{AlertId, Engine, Safety};
+//!
+//! fn take(engine: &dyn Engine) {
+//!     let _ = engine.acknowledge(AlertId(1));
+//! }
+//! ```
+//!
+//! ```compile_fail,E0599
+//! use engine_api::{AlertId, Engine, Safety};
+//!
+//! fn quieten(engine: &dyn Engine) {
+//!     let _ = engine.silence(AlertId(1));
+//! }
+//! ```
 
 mod actions;
 mod config;
@@ -12,7 +31,7 @@ mod recording;
 
 use std::path::PathBuf;
 
-pub use handle::{Handle, start};
+pub use handle::{ClientSafety, Handle, start};
 
 /// The serial ports of this computer, for a settings page (SPEC-0090).
 pub use transport::serial::ports as serial_ports;

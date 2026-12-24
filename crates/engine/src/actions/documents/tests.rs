@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use engine_api::{Change, Priority};
 use navcore::actions::{Action, DEFAULT_URGENT, DEFAULT_WARNING, SubjectKind, default_on};
-use navcore::alerts::{Change, Priority};
 
 use super::*;
 
