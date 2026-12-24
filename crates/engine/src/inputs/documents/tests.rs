@@ -100,17 +100,21 @@ fn a_document_of_each_kind_reads_to_its_settings() {
     );
 }
 
-// SPEC-0096 criterion 5.
+// SPEC-0096 criterion 5, SPEC-0107 criterion 7.
 #[test]
-fn the_ngt1_format_reads_on_every_live_kind() {
+fn the_actisense_binary_format_reads_on_every_live_kind() {
     for body in [
         "kind = \"tcp\"\nhost = \"a\"\nport = 1",
         "kind = \"udp\"\nhost = \"0.0.0.0\"\nport = 1",
         "kind = \"serial\"\npath = \"/dev/x\"\nspeed = 115200",
         "kind = \"listen\"\nport = 1\nallow = [\"10.0.0.1\"]",
     ] {
-        let connection = good("ngt", &format!("{body}\nformat = \"ngt1\""));
-        assert_eq!(connection.format, Some(GatewayFormat::Ngt1), "{body}");
+        let connection = good("ngt", &format!("{body}\nformat = \"actisense-binary\""));
+        assert_eq!(
+            connection.format,
+            Some(GatewayFormat::ActisenseBinary),
+            "{body}"
+        );
     }
 }
 
@@ -144,9 +148,10 @@ fn each_wrong_document_is_refused_with_its_field() {
         (format!("{serial}\nformat = \"ydraw\""), "speed"),
         ("kind = \"log\"".to_owned(), "file"),
         (
-            "kind = \"log\"\nfile = \"a\"\nformat = \"ngt1\"".to_owned(),
+            "kind = \"log\"\nfile = \"a\"\nformat = \"actisense-binary\"".to_owned(),
             "format",
         ),
+        (format!("{UDP}\nformat = \"ngt1\""), "format"),
         (format!("{UDP}\nfile = \"a\""), "file"),
         ("kind = \"listen\"\nport = 1".to_owned(), "allow"),
         (
