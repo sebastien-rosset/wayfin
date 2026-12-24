@@ -439,7 +439,7 @@ One alert manager modelled on bridge alert management. Every alert has a priorit
 
 ### User data
 
-Routes, waypoints and tracks are files in the data directory, one for each, as settings are (ADR-0032, ADR-0029). Undo, and sync between a helm display and a nav-station laptop over the local network, are still to be designed. A one-step importer reads routes, waypoints and tracks from GPX files, which other navigation software can export.
+Routes, waypoints, tracks, settings and boat profiles live in SQLite as an operation log with hybrid logical clocks. That gives undo and redo, crash safety, and conflict-free sync between a helm display and a nav-station laptop over the local network. A one-step importer reads routes, waypoints and tracks from GPX files, which other navigation software can export.
 
 ## Integration with chartplotters
 
