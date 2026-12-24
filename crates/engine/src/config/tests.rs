@@ -124,3 +124,11 @@ fn the_committed_recording_schema_is_what_the_fields_generate() {
     let committed = std::fs::read_to_string(path).expect("docs/recording.schema.json");
     assert_eq!(recording_schema(), committed);
 }
+
+// SPEC-0101, criterion 1.
+#[test]
+fn the_committed_action_schema_is_what_the_fields_generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/action.schema.json");
+    let committed = std::fs::read_to_string(path).expect("docs/action.schema.json");
+    assert_eq!(action_schema(), committed);
+}

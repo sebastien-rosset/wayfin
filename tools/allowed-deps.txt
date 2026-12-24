@@ -7,3 +7,4 @@ libfuzzer-sys      # ADR-0023: fuzz targets, in separate fuzz packages outside t
 serialport         # ADR-0028: serial ports (transport crate), default features off
 toml               # ADR-0029: saved settings files (config crate)
 flate2             # ADR-0031: gzip of recorded files (engine and transport crates)
+rusqlite           # ADR-0032: the database of waypoints, routes and tracks

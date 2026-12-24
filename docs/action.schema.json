@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "action",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "action"],
+  "properties": {
+    "schema": {"const": 1, "description": "The version of the layout."},
+    "name": {"type": "string", "pattern": "^.{1,64}$", "description": "What the crew calls it."},
+    "enabled": {"type": "boolean", "default": true, "description": "Whether it runs."},
+    "priorities": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^(emergency|alarm|warning|caution)$"}, "description": "The priorities it takes; all when absent."},
+    "kinds": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[a-z0-9._-]+$"}, "description": "The kinds it takes, or their start up to a dot; all when absent."},
+    "subjects": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^(own-vessel|source|target|instance|output)$"}, "description": "What the alerts it takes are about; all when absent."},
+    "on": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^(raised|updated|silenced|silence ended|escalated|acknowledged|unknown|ended|returned|removed)$"}, "description": "The transitions it runs on; raised, returned, escalated and silence ended when absent."},
+    "action": {"enum": ["sound", "command"], "description": "What it does."},
+    "command": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[^\\u0000]*$"}, "description": "command: the program and its arguments."},
+    "repeat": {"type": "integer", "minimum": 2, "maximum": 3600, "description": "Seconds between runs while the alert asks for attention; once when absent."}
+  }
+}
