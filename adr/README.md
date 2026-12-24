@@ -42,6 +42,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0031](0031-compressed-recording-files.md) | Recorded files are compressed with gzip, through `flate2` |
 | [0032](0032-routes-tracks-and-the-active-course.md) | Routes, waypoints, tracks and the active course |
 | [0033](0033-xml-through-quick-xml.md) | XML is read and written with `quick-xml` |
+| [0034](0034-socketcan-through-the-socketcan-crate.md) | SocketCAN is read through the `socketcan` crate |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
