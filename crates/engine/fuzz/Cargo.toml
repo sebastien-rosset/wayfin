@@ -1,6 +1,6 @@
 [package]
 name = "engine-fuzz"
-description = "Fuzz target for connection documents (SPEC-0077). Not part of the workspace."
+description = "Fuzz targets for connection documents (SPEC-0077, SPEC-0095). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -16,6 +16,13 @@ engine = { path = ".." }
 [[bin]]
 name = "connection_file"
 path = "fuzz_targets/connection_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recording_file"
+path = "fuzz_targets/recording_file.rs"
 test = false
 doc = false
 bench = false

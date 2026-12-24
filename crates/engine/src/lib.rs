@@ -6,4 +6,5 @@
 pub mod config;
 pub mod data_directory;
 pub mod inputs;
+pub mod recording;
 pub mod report;
