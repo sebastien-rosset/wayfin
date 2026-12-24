@@ -214,8 +214,8 @@ impl<W: Write> Track<'_, W> {
         Ok(())
     }
 
-    /// Takes the rows of one file and gives the number of lines that could not be read, and whether
-    /// it has the columns of a position. `Err` of the outer kind is the output's.
+    /// Takes the rows of one file and says what else it found. An error is the output's; the file's
+    /// own is in what was found.
     fn file(&mut self, lines: &mut dyn BufRead) -> io::Result<FileRead> {
         let mut found = FileRead::default();
         let header = match line(lines) {
@@ -231,13 +231,19 @@ impl<W: Write> Track<'_, W> {
                 return Ok(found);
             }
         };
+        found.header = true;
         let Some(columns) = columns(&header) else {
             found.bad = 1;
             return Ok(found);
         };
         found.position = columns.position.is_some();
-        while found.position {
+        loop {
             match line(lines) {
+                // A row of a file without the columns is a row without a position.
+                Ok(Line::Text(_) | Line::Bad) if !found.position => {
+                    self.broken = true;
+                    break;
+                }
                 Ok(Line::Text(text)) => match row(&columns, &text) {
                     Some((time, position)) => self.take(time, position)?,
                     None => found.bad += 1,
@@ -257,6 +263,8 @@ impl<W: Write> Track<'_, W> {
 /// What reading one file gave besides its points.
 #[derive(Default)]
 struct FileRead {
+    /// It has a complete first line.
+    header: bool,
     position: bool,
     bad: u64,
     failed: Option<io::Error>,
@@ -312,11 +320,12 @@ fn export(
         broken: false,
     };
     let mut problems = Vec::new();
-    let mut columns = false;
+    let (mut headers, mut columns) = (false, false);
     for name in names {
         match open(&folder, &name) {
             Ok(Some((name, mut lines))) => {
                 let found = track.file(&mut *lines).map_err(output)?;
+                headers |= found.header;
                 columns |= found.position;
                 problems.extend(found.problem(&name));
             }
@@ -327,7 +336,7 @@ fn export(
     }
     let points = track.writer.finish().map_err(output)?;
     match points {
-        0 if !columns && problems.is_empty() => Err(TrackError::NoPositionColumns),
+        0 if headers && !columns && problems.is_empty() => Err(TrackError::NoPositionColumns),
         0 => Err(TrackError::NoPosition(problems)),
         _ => Ok(TrackReport { points, problems }),
     }
@@ -343,8 +352,10 @@ pub(crate) fn fuzz(bytes: &[u8]) {
         last: None,
         broken: false,
     };
+    let header = format!("time,{LATITUDE},{LONGITUDE}\n");
     // Writing to nowhere does not fail.
     let _ = track.file(&mut &bytes[..]);
+    let _ = track.file(&mut header.as_bytes().chain(bytes));
 }
 
 #[cfg(test)]

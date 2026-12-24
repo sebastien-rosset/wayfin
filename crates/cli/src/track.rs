@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use engine_api::{TrackError, TrackRequest, Tracks, utc_millis};
 
+use crate::library::shown;
 use crate::say;
 
 /// The request of the arguments after `track`; `None` when they are not ones it takes.
@@ -54,15 +55,22 @@ pub fn run(data: &Path, request: &TrackRequest) -> Result<(), String> {
         // Nobody reads the output any more, which is no failure.
         Err(TrackError::Output(ErrorKind::BrokenPipe)) => return Ok(()),
         Err(TrackError::NoPosition(problems)) => {
-            problems.iter().for_each(|problem| say(problem));
+            problems.iter().for_each(|problem| say(&shown(problem)));
             return Err(TrackError::NoPosition(problems).to_string());
         }
         Err(TrackError::UnknownRecording) => {
             return Err(format!("there is no recording {}", request.recording));
         }
-        Err(error) => return Err(error.to_string()),
+        // The words of a document are its writer's: nothing in them may act on a terminal.
+        Err(TrackError::Document(why)) => {
+            return Err(format!(
+                "{}\n--gap SECONDS reads the track anyway",
+                shown(&why)
+            ));
+        }
+        Err(error) => return Err(shown(&error.to_string())),
     };
-    problems.iter().for_each(|problem| say(problem));
+    problems.iter().for_each(|problem| say(&shown(problem)));
     if problems.is_empty() {
         Ok(())
     } else {
