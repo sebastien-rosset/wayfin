@@ -25,10 +25,10 @@ struct Watch {
 }
 
 impl Watch {
-    fn from(&mut self, device: &str, number: u32, says: Says, at: u64) -> Option<String> {
+    fn from(&mut self, device: &str, number: u32, says: Says, at: u64) -> Option<Refused> {
         let report = DeviceReport {
             device: device.to_owned(),
-            about: "1/2".to_owned(),
+            about: "1/2/0/0/abc".to_owned(),
             number,
             says,
         };
@@ -58,7 +58,10 @@ fn an_active_alert_is_one_with_device_number_priority_and_text() {
     watch.says(active(Some("Shallow water")), 2);
     let alert = watch.one();
     assert_eq!(alert.identity.kind, KIND);
-    assert_eq!(alert.identity.subject, Subject::Instance("1/2".into()));
+    assert_eq!(
+        alert.identity.subject,
+        Subject::Instance("1/2/0/0/abc".into())
+    );
     assert_eq!(
         alert.identity.origin,
         Origin::Device {
@@ -162,7 +165,7 @@ fn one_device_holds_32_live_alerts_and_is_named_once() {
         named.extend(watch.from(SOUNDER, number, active(None), 1));
     }
     assert_eq!(watch.list().len(), MAX_LIVE);
-    assert_eq!(named, [SOUNDER]);
+    assert_eq!(named, [Refused::Device(SOUNDER.to_owned())]);
     watch.from("nmea0183:x:II", 1, active(None), 1);
     assert_eq!(watch.list().len(), MAX_LIVE + 1);
 }
@@ -184,7 +187,7 @@ fn a_renamed_device_leaves_no_second_alert_once_it_speaks_again() {
     watch.from("nmea2000:bus:12", 7, active(None), 1);
     watch
         .devices
-        .lost(&["nmea2000:bus:12:".to_owned()], &mut watch.alerts, secs(2));
+        .renamed(&["nmea2000:bus:12:".to_owned()], &mut watch.alerts, secs(2));
     watch.from("nmea2000:bus:abc", 7, active(None), 3);
     let live: Vec<_> = watch
         .list()
@@ -192,4 +195,39 @@ fn a_renamed_device_leaves_no_second_alert_once_it_speaks_again() {
         .filter(|a| a.condition != Condition::Ended)
         .collect();
     assert_eq!(live.len(), 1);
+}
+
+// A connection that dropped is no rename: another device ends nothing of this one.
+#[test]
+fn after_a_drop_no_other_device_ends_an_alarm() {
+    let mut watch = Watch::default();
+    watch.from("nmea0183:x:II", 1, active(None), 1);
+    watch
+        .devices
+        .lost(&["nmea0183:x:".to_owned()], &mut watch.alerts, secs(2));
+    watch.from("nmea0183:x:SD", 1, Says::Over, 3);
+    assert_eq!(watch.one().condition, Condition::Unknown);
+}
+
+#[test]
+fn words_alone_do_not_make_an_unknown_alert_live() {
+    let mut watch = Watch::default();
+    watch.says(active(None), 1);
+    watch.devices.tick(&mut watch.alerts, secs(100));
+    watch.says(Says::Text("Fire".to_owned()), 101);
+    assert_eq!(watch.one().condition, Condition::Unknown);
+}
+
+#[test]
+fn an_acknowledged_unknown_alert_makes_room_for_a_new_one() {
+    let mut watch = Watch::default();
+    for number in 0..32 {
+        watch.from(SOUNDER, number, active(None), 1);
+    }
+    watch.devices.tick(&mut watch.alerts, secs(100));
+    let id = watch.list()[0].id;
+    watch.alerts.acknowledge(id, "crew", secs(100)).unwrap();
+    assert_eq!(watch.from(SOUNDER, 99, active(None), 101), None);
+    assert!(watch.list().iter().any(|a| a.details.values[0].1 == 99.0));
+    assert_eq!(watch.list().len(), MAX_LIVE);
 }

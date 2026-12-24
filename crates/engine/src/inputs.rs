@@ -21,7 +21,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
-use navcore::device_alerts::DeviceAlerts;
+use navcore::device_alerts::{DeviceAlerts, Refused};
 use navcore::engine_warnings::EngineWarnings;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
@@ -387,11 +387,20 @@ impl Pipeline {
             Ok(Received::Alert(report)) => {
                 status.used += 1;
                 if let Some(at) = stamp
-                    && let Some(device) = self.device_alerts.report(*report, &mut self.alerts, at)
+                    && let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at)
                 {
-                    self.device_problems.push(format!(
-                        "{device}: more alerts than are kept; the rest are left out"
-                    ));
+                    let problem = match refused {
+                        Refused::Device(device) => {
+                            format!("{device}: more alerts than are kept; the rest are left out")
+                        }
+                        Refused::List(device) => {
+                            format!("{device}: the list of alerts is full; an alert is left out")
+                        }
+                    };
+                    // Said once while it waits, however often the device repeats.
+                    if !self.device_problems.contains(&problem) {
+                        self.device_problems.push(problem);
+                    }
                 }
             }
             Ok(Received::Ais(source, said)) => {
@@ -418,6 +427,9 @@ impl Pipeline {
                 self.store.withdraw(&prefixes);
                 self.engine_warnings
                     .withdraw(&prefixes, &mut self.alerts, at);
+                if let Some(at) = stamp {
+                    self.device_alerts.renamed(&prefixes, &mut self.alerts, at);
+                }
                 self.withdrawn.extend(prefixes);
             }
             Err(Rejection::NotText) => status.not_text += 1,

@@ -1321,3 +1321,40 @@ fn an_alert_message_says_active_over_or_nothing() {
     assert_eq!(mapper.device_alert(&Payload::new(126983).message()), None);
     assert_eq!(mapper.device_alert(&Payload::new(127488).message()), None);
 }
+
+// SPEC-0111, criterion 6: the words name the same alert as its state.
+#[test]
+fn the_words_of_an_alert_name_the_same_alert() {
+    let mapper = Mapper::new(Origin::new("bus"));
+    let about = |p: &mut Payload| {
+        p.raw("alertSystem", 1)
+            .raw("alertSubSystem", 2)
+            .raw("alertId", 9)
+            .raw("dataSourceNetworkIdName", 0xabc)
+            .raw("dataSourceInstance", 3)
+            .raw("dataSourceIndexSource", 4);
+    };
+    let mut state = Payload::new(126983);
+    about(&mut state);
+    state.raw("alertState", 2);
+    let state = mapper.device_alert(&state.message()).expect("state");
+    let mut message = Payload::new(126985).message();
+    let mut words = Payload::new(126985);
+    about(&mut words);
+    let definition = definitions(126985)[0];
+    let fixed = definition
+        .fields
+        .iter()
+        .find(|f| f.id == "alertTextDescription")
+        .expect("a text");
+    message.data = words.data[..usize::from(fixed.bit_offset) / 8].to_vec();
+    message.data.extend([6, 1]);
+    message.data.extend(b"Fire");
+    message.data.extend([2, 1]);
+    let words = mapper.device_alert(&message).expect("words");
+    assert_eq!(words.says, Says::Text("Fire".to_owned()));
+    assert_eq!(
+        (words.device, words.about, words.number),
+        (state.device, state.about, state.number)
+    );
+}

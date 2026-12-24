@@ -62,10 +62,21 @@ struct Followed {
     acknowledged: bool,
     /// Whether it is raised and not ended.
     live: bool,
+    /// Whether it cannot be told since the device was last heard about it.
+    unknown: bool,
 }
 
 /// A device, what of it, and its number.
 type Named = (String, String, u32);
+
+/// One thing too many, to be said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The device has as many live alerts as one may; said once until it has room again.
+    Device(String),
+    /// The list of alerts is full.
+    List(String),
+}
 
 /// What is remembered of the alerts of devices.
 #[derive(Debug, Default)]
@@ -96,6 +107,14 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
+/// Whether a device is one of a connection, or is the device, that a prefix names.
+fn is_under(device: &str, prefixes: &[String]) -> bool {
+    prefixes.iter().any(|prefix| {
+        // A prefix is that of a connection, or the whole name of a device and a separator.
+        device.starts_with(prefix.as_str()) || prefix.strip_suffix([':', '.']) == Some(device)
+    })
+}
+
 /// The connection of a device, `nmea2000:<connection>` of `nmea2000:<connection>:<device>`.
 fn connection(device: &str) -> &str {
     device
@@ -104,13 +123,13 @@ fn connection(device: &str) -> &str {
 }
 
 impl DeviceAlerts {
-    /// Takes one message. Returns the device when it has one alert too many, the first time.
+    /// Takes one message. Returns what there was no room for.
     pub fn report(
         &mut self,
         report: DeviceReport,
         alerts: &mut Alerts,
         at: Monotonic,
-    ) -> Option<String> {
+    ) -> Option<Refused> {
         let DeviceReport {
             device,
             about,
@@ -133,14 +152,14 @@ impl DeviceAlerts {
                     followed.live = false;
                 }
                 alerts.end(&identity(&key), at);
-                self.end_orphans(&key, alerts, at);
                 return None;
             }
             Says::Text(text) => {
                 let text = clean(&text);
                 let followed = self.follow(&key, at)?;
                 followed.text = Some(text);
-                if followed.live {
+                // Words say nothing of the state: what cannot be told stays so.
+                if followed.live && !followed.unknown {
                     Self::raise(&key, followed, alerts, at);
                 }
                 return None;
@@ -158,9 +177,13 @@ impl DeviceAlerts {
                 .iter()
                 .filter(|(named, f)| named.0 == key.0 && f.live)
                 .count();
-            if held >= MAX_LIVE {
-                return self.full.insert(key.0.clone()).then_some(key.0);
+            if held >= MAX_LIVE && !self.give_up_one(&key.0, alerts, at) {
+                return self
+                    .full
+                    .insert(key.0.clone())
+                    .then_some(Refused::Device(key.0));
             }
+            self.full.remove(&key.0);
         }
         self.end_orphans(&key, alerts, at);
         let followed = self.follow(&key, at)?;
@@ -169,8 +192,35 @@ impl DeviceAlerts {
         if let Some(text) = text {
             followed.text = Some(clean(&text));
         }
-        followed.live = Self::raise(&key, followed, alerts, at) || followed.live;
-        None
+        followed.unknown = false;
+        let raised = Self::raise(&key, followed, alerts, at);
+        followed.live |= raised;
+        (!raised).then_some(Refused::List(key.0))
+    }
+
+    /// Makes room for another alert of a device: one that cannot be told and that a person has
+    /// acknowledged goes.
+    fn give_up_one(&mut self, device: &str, alerts: &mut Alerts, at: Monotonic) -> bool {
+        let listed = alerts.cell().load();
+        let goes = self
+            .followed
+            .iter()
+            .filter(|(key, f)| key.0 == device && f.live && f.unknown)
+            .filter(|(key, _)| {
+                let wanted = identity(key);
+                listed
+                    .iter()
+                    .any(|a| a.identity == wanted && a.acknowledged.is_some())
+            })
+            .min_by_key(|(_, f)| f.heard)
+            .map(|(key, _)| key.clone());
+        let Some(goes) = goes else {
+            return false;
+        };
+        self.followed.remove(&goes);
+        // Acknowledged, an end removes it from the list.
+        alerts.end(&identity(&goes), at);
+        true
     }
 
     /// The entry for an alert, made if there is room.
@@ -190,6 +240,7 @@ impl DeviceAlerts {
             text: None,
             acknowledged: false,
             live: false,
+            unknown: false,
         }))
     }
 
@@ -213,12 +264,18 @@ impl DeviceAlerts {
         alerts.raise(raise, at).is_some()
     }
 
-    /// Whoever speaks for this alert now has it; what the old name raised is over.
+    /// What a device that lost its name raised is its successor's to say. The data source in `about`
+    /// is what tells that it is the same alert: with none, nothing is taken as the same.
     fn end_orphans(&mut self, key: &Named, alerts: &mut Alerts, at: Monotonic) {
+        if key.1.ends_with("/-") {
+            return;
+        }
         let here = connection(&key.0);
+        let followed = &mut self.followed;
         self.orphans.retain(|old| {
             let same = connection(&old.0) == here && old.1 == key.1 && old.2 == key.2;
             if same && old.0 != key.0 {
+                followed.remove(old);
                 alerts.end(&identity(old), at);
             }
             !same
@@ -226,27 +283,31 @@ impl DeviceAlerts {
     }
 
     /// Takes note that the devices whose names start like these cannot be heard: their connection
-    /// dropped or was taken away, or an address claim renamed them.
+    /// dropped or was taken away.
     pub fn lost(&mut self, prefixes: &[String], alerts: &mut Alerts, at: Monotonic) {
-        for (key, followed) in &self.followed {
-            // A prefix is that of a connection, or the whole name of a device and a separator.
-            let gone = prefixes.iter().any(|prefix| {
-                key.0.starts_with(prefix.as_str())
-                    || prefix.strip_suffix([':', '.']) == Some(key.0.as_str())
-            });
-            if gone && followed.live {
+        for (key, followed) in &mut self.followed {
+            if followed.live && is_under(&key.0, prefixes) {
+                followed.unknown = true;
                 alerts.unknown(&identity(key), at);
-                if self.orphans.len() < MAX_FOLLOWED {
-                    self.orphans.insert(key.clone());
-                }
+            }
+        }
+    }
+
+    /// Takes note that an address claim renamed these devices.
+    pub fn renamed(&mut self, prefixes: &[String], alerts: &mut Alerts, at: Monotonic) {
+        self.lost(prefixes, alerts, at);
+        for (key, followed) in &self.followed {
+            if followed.live && is_under(&key.0, prefixes) && self.orphans.len() < MAX_FOLLOWED {
+                self.orphans.insert(key.clone());
             }
         }
     }
 
     /// Does what is due at `now`.
     pub fn tick(&mut self, alerts: &mut Alerts, now: Monotonic) {
-        for (key, followed) in &self.followed {
+        for (key, followed) in &mut self.followed {
             if followed.live && now.since(followed.heard) >= SILENT_AFTER {
+                followed.unknown = true;
                 alerts.unknown(&identity(key), now);
             }
         }
