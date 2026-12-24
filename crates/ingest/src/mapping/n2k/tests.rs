@@ -385,10 +385,10 @@ fn motion_depth_log_and_rudder() {
 fn the_wind_reference_picks_the_paths() {
     const W: &str = "environment.wind.";
     let expected: [(u64, &[&str]); 7] = [
-        (0, &["directionTrue", "speedTrue"]),
-        (1, &["directionMagnetic", "speedTrue"]),
+        (0, &["directionTrue", "speedOverGround"]),
+        (1, &["directionMagnetic", "speedOverGround"]),
         (2, &["angleApparent", "speedApparent"]),
-        (3, &["angleTrueGround", "speedOverGround"]),
+        (3, &["angleTrueWater", "speedTrue"]),
         (4, &["angleTrueWater", "speedTrue"]),
         (5, &[]),
         (7, &[]),
