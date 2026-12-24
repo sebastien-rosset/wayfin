@@ -227,8 +227,8 @@ fn cases() -> Vec<Case> {
         case(MDA, "environment.wind.directionTrue", 2, 2, &[12], Num(270.0 * DEG)),
         case(MWD, "environment.wind.directionMagnetic", 2, 1, &[2], Num(262.5 * DEG)),
         case(MDA, "environment.wind.directionMagnetic", 2, 2, &[14], Num(265.0 * DEG)),
-        case(MWD, "environment.wind.speedTrue", 2, 3, &[4, 6], Num(12.5 * KN)),
-        case(MDA, "environment.wind.speedTrue", 2, 4, &[16, 18], Num(12.0 * KN)),
+        case(MWD, "environment.wind.speedOverGround", 2, 1, &[4, 6], Num(12.5 * KN)),
+        case(MDA, "environment.wind.speedOverGround", 2, 2, &[16, 18], Num(12.0 * KN)),
         // Water, air and pressure.
         case(MTW, "environment.water.temperature", 60, 1, &[0], Num(18.5 + ZERO_C)),
         case(MDA, "environment.water.temperature", 60, 2, &[6], Num(18.2 + ZERO_C)),
