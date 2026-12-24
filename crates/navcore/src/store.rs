@@ -598,6 +598,10 @@ pub enum ChangeReason {
     Followed,
     /// The order of preference was changed (SPEC-0077).
     Reconfigured,
+    /// Not a change of selection: a source that was lost has given good data for the failback time
+    /// again (SPEC-0099). `from` is that source and `to` the one selected, which stays. It is told
+    /// for every value the source has recovered, when one more joins them.
+    Recovered,
 }
 
 /// The selected source of a key changed (ADR-0013: failover raises a caution; the alert manager
