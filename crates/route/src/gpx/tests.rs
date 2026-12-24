@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::library::{Leg, LegMethod, RoutePoint};
+use engine_api::{Leg, LegMethod, RoutePoint};
 use geodesy::Position;
 
 fn at(latitude: f64, longitude: f64) -> Position {

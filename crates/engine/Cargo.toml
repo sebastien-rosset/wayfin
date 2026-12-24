@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 config.workspace = true
+database.workspace = true
 engine-api.workspace = true
 navcore.workspace = true
 ingest.workspace = true

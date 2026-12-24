@@ -18,6 +18,7 @@ use transport::{ConnectionId, Reason, State};
 
 use crate::actions::{self, Service};
 use crate::config;
+use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
 use crate::inputs::documents::{Files, read_directory, read_folder};
 use crate::recording::{self, Recorder};
@@ -62,6 +63,12 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         finished: false,
         transitions: VecDeque::new(),
     }));
+    // Before the engine's thread: a start that fails leaves nothing running.
+    let problems = Arc::clone(&shared);
+    let copies = Copies::start(data.to_owned(), copies::EVERY, move |problem| {
+        lock(&problems).said.push(Event::Problem(problem));
+    })
+    .map_err(|error| format!("the engine could not start: {error}"))?;
     let stop = Arc::new(AtomicBool::new(false));
     let mut running = Running {
         inputs,
@@ -78,6 +85,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         .spawn(move || running.run(&stopped))
         .map_err(|error| format!("the engine could not start: {error}"))?;
     Ok(Handle {
+        copies: Some(copies),
         cell,
         alerts,
         asks,
@@ -98,6 +106,7 @@ pub struct Handle {
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    copies: Option<Copies>,
 }
 
 impl Handle {
@@ -222,6 +231,8 @@ impl Drop for Handle {
             // A panic of the engine's thread has been printed where it happened.
             let _ = thread.join();
         }
+        // After the connections are closed: a copy that is being made is waited for.
+        self.copies.take();
     }
 }
 

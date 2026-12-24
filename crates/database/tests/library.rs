@@ -8,8 +8,8 @@ use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 
 use common::{directory, route, waypoint};
-use database::library::{BACKUP, Error, FILE, Library, Points};
-use route::library::{Id, Invalid, LegMethod};
+use database::library::{BACKUP, FILE, Library};
+use engine_api::{Id, Invalid, LegMethod, LibraryChange, LibraryError, LibraryRead, Points};
 
 #[test]
 fn what_is_saved_is_there_when_opened_again() {
@@ -45,17 +45,17 @@ fn a_value_outside_the_limits_is_refused_and_named() {
     let mut library = Library::open(&data).expect("open");
     assert_eq!(
         library.add_waypoint(&waypoint("", 1.0, 2.0)),
-        Err(Error::Invalid(Invalid("name")))
+        Err(LibraryError::Invalid(Invalid("name")))
     );
     assert_eq!(
         library.add_route(&route("R", &[])),
-        Err(Error::Invalid(Invalid("points")))
+        Err(LibraryError::Invalid(Invalid("points")))
     );
     let mut linked = route("R", &[(1.0, 2.0)]);
     linked.points[0].waypoint = Id::parse(&"a".repeat(32));
     assert_eq!(
         library.add_route(&linked),
-        Err(Error::Invalid(Invalid("waypoint")))
+        Err(LibraryError::Invalid(Invalid("waypoint")))
     );
     assert!(library.waypoints().expect("list").is_empty());
     assert!(library.routes().expect("list").is_empty());
@@ -74,7 +74,7 @@ fn a_replace_of_another_revision_changes_nothing() {
     assert_eq!(next.revision, 2);
     assert_eq!(
         library.replace_route(&saved.id, 1, &route("T", &[(5.0, 6.0)])),
-        Err(Error::Changed { revision: 2 })
+        Err(LibraryError::Changed { revision: 2 })
     );
     assert_eq!(library.route(&saved.id).expect("get"), next);
     let mark = library
@@ -82,8 +82,13 @@ fn a_replace_of_another_revision_changes_nothing() {
         .expect("waypoint");
     assert_eq!(
         library.replace_waypoint(&mark.id, 7, &waypoint("N", 1.0, 2.0), Points::Keep),
-        Err(Error::Changed { revision: 1 })
+        Err(LibraryError::Changed { revision: 1 })
     );
+    let moved = library
+        .replace_waypoint(&mark.id, 1, &waypoint("M", 3.0, 4.0), Points::Keep)
+        .expect("replace");
+    assert_eq!(library.waypoint(&mark.id).expect("get"), moved);
+    assert_eq!(moved.revision, 2);
 }
 
 #[test]
@@ -123,7 +128,7 @@ fn route_points_follow_a_waypoint_only_when_asked() {
     assert_eq!(unlinked.data.points[0].name, "Moved");
     assert_eq!(
         library.delete(&mark.id),
-        Err(Error::NotFound(mark.id.clone()))
+        Err(LibraryError::NotFound(mark.id.clone()))
     );
     library.delete(&plan.id).expect("delete");
     assert_eq!(library.routes().expect("list").len(), 1);
@@ -187,7 +192,10 @@ fn every_change_that_was_answered_survives_a_kill_and_none_is_there_in_part() {
 fn a_file_that_is_not_a_library_is_left_as_it_is() {
     let data = directory("unreadable");
     std::fs::write(data.join(FILE), vec![7u8; 4096]).expect("garbage");
-    assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
+    assert!(matches!(
+        Library::open(&data),
+        Err(LibraryError::Unreadable(_))
+    ));
     assert_eq!(
         std::fs::read(data.join(FILE)).expect("read"),
         vec![7u8; 4096]
@@ -207,7 +215,10 @@ fn another_schema_version_is_unreadable() {
     let mut bytes = std::fs::read(data.join(FILE)).expect("read");
     bytes[60..64].copy_from_slice(&99u32.to_be_bytes());
     std::fs::write(data.join(FILE), &bytes).expect("write");
-    assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
+    assert!(matches!(
+        Library::open(&data),
+        Err(LibraryError::Unreadable(_))
+    ));
     assert_eq!(std::fs::read(data.join(FILE)).expect("read"), bytes);
 }
 
@@ -253,7 +264,10 @@ fn a_damaged_or_missing_library_does_not_replace_the_copy() {
     assert_eq!(std::fs::read(data.join(BACKUP)).expect("copy"), copy);
 
     std::fs::remove_file(data.join(FILE)).expect("lose it");
-    assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
+    assert!(matches!(
+        Library::open(&data),
+        Err(LibraryError::Unreadable(_))
+    ));
     assert!(!data.join(FILE).exists());
     assert_eq!(std::fs::read(data.join(BACKUP)).expect("copy"), copy);
 }
@@ -268,7 +282,10 @@ fn an_empty_file_where_a_copy_exists_is_not_taken_for_a_new_library() {
     library.backup().expect("copy");
     drop(library);
     std::fs::write(data.join(FILE), []).expect("empty it");
-    assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
+    assert!(matches!(
+        Library::open(&data),
+        Err(LibraryError::Unreadable(_))
+    ));
 }
 
 #[test]
@@ -290,7 +307,10 @@ fn another_version_with_changes_not_yet_in_the_file_is_left_as_it_is() {
     }
     let before = std::fs::read(left.join(FILE)).expect("read");
     let log = std::fs::read(left.join(format!("{FILE}-wal"))).expect("read");
-    assert!(matches!(Library::open(&left), Err(Error::Unreadable(_))));
+    assert!(matches!(
+        Library::open(&left),
+        Err(LibraryError::Unreadable(_))
+    ));
     assert_eq!(std::fs::read(left.join(FILE)).expect("read"), before);
     assert_eq!(
         std::fs::read(left.join(format!("{FILE}-wal"))).expect("read"),

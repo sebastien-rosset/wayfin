@@ -322,3 +322,20 @@ fn a_view_reads_its_snapshot_at_its_own_time() {
     assert_eq!(view.received_course(), Some(course(later)));
     assert_eq!(view.received_courses(), [course(later)]);
 }
+
+#[test]
+fn an_id_is_32_lower_case_hexadecimal_digits() {
+    let digits = "09af".repeat(8);
+    let id = crate::Id::parse(&digits).expect("an id");
+    assert_eq!(id.as_str(), digits);
+    assert_eq!(id.to_string(), digits);
+    for bad in [
+        "",
+        "0f",
+        &"0F".repeat(16),
+        &"0g".repeat(16),
+        &"0".repeat(33),
+    ] {
+        assert_eq!(crate::Id::parse(bad), None, "{bad}");
+    }
+}
