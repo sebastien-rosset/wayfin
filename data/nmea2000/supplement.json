@@ -1,4 +1,83 @@
 {
   "definitions": [],
-  "corrections": []
+  "corrections": [
+    {
+      "pgn": 128001,
+      "definition": "vesselAcceleration",
+      "field": "longitudinalAcceleration",
+      "key": "Unit",
+      "was": null,
+      "now": "m/s2",
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
+        "date": "2026-12-24"
+      }
+    },
+    {
+      "pgn": 128001,
+      "definition": "vesselAcceleration",
+      "field": "longitudinalAcceleration",
+      "key": "Resolution",
+      "was": 1,
+      "now": 0.01,
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
+        "date": "2026-12-24"
+      }
+    },
+    {
+      "pgn": 128001,
+      "definition": "vesselAcceleration",
+      "field": "transverseAcceleration",
+      "key": "Unit",
+      "was": null,
+      "now": "m/s2",
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
+        "date": "2026-12-24"
+      }
+    },
+    {
+      "pgn": 128001,
+      "definition": "vesselAcceleration",
+      "field": "transverseAcceleration",
+      "key": "Resolution",
+      "was": 1,
+      "now": 0.01,
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
+        "date": "2026-12-24"
+      }
+    },
+    {
+      "pgn": 128001,
+      "definition": "vesselAcceleration",
+      "field": "verticalAcceleration",
+      "key": "Unit",
+      "was": null,
+      "now": "m/s2",
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
+        "date": "2026-12-24"
+      }
+    },
+    {
+      "pgn": 128001,
+      "definition": "vesselAcceleration",
+      "field": "verticalAcceleration",
+      "key": "Resolution",
+      "was": 1,
+      "now": 0.01,
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
+        "date": "2026-12-24"
+      }
+    }
+  ]
 }

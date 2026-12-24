@@ -177,8 +177,12 @@ def source_note(what: str, source) -> str:
     return f"// supplement: {source['kind']}, {source['reference']} ({source['date']})"
 
 
+# SI units the database uses nowhere that a supplement may give (SPEC-0057). `pgn::to_si` knows each.
+ADDED_UNITS = {"m/s2"}
+
+
 def check_unit(what: str, unit, units: set) -> None:
-    if unit is not None and unit not in units:
+    if unit is not None and unit not in units and unit not in ADDED_UNITS:
         raise GeneratorError(f"{what}: the database uses the unit {unit!r} nowhere, so it would not be converted")
 
 

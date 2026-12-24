@@ -183,6 +183,8 @@ pub fn to_si(unit: &str) -> Option<(f64, &'static str)> {
         "K" => (1.0, "K"),
         "Pa" => (1.0, "Pa"),
         "m/s" => (1.0, "m/s"),
+        // Not in the database: the project's supplement gives it (SPEC-0057).
+        "m/s2" => (1.0, "m/s2"),
         "W" => (1.0, "W"),
         "Hz" => (1.0, "Hz"),
         "T" => (1.0, "T"),

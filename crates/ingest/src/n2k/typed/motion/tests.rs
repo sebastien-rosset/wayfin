@@ -151,7 +151,7 @@ fn the_four_numbers_give_their_own_variants() {
 
 #[test]
 fn the_neighbours_are_not_typed() {
-    for pgn in [127251, 128001, 129290, 129292, 130577, 130579] {
+    for pgn in [127251, 128002, 129290, 129292, 130577, 130579] {
         // 127251 (rate of turn) and 130577 (direction data) are typed by earlier specs.
         let typed_before = matches!(pgn, 127251 | 130577);
         assert_eq!(typed(pgn, &[0; 20]).is_some(), typed_before, "{pgn}");
@@ -412,6 +412,88 @@ fn what_the_speed_message_does_not_know_is_absent() {
     assert!(v[..3].iter().all(Option::is_some));
 }
 
+// ---- 128001
+
+const ACCELERATION: u32 = 128001;
+const AXES: [(&str, f64); 3] = [
+    ("longitudinalAcceleration", 1.25),
+    ("transverseAcceleration", -0.5),
+    ("verticalAcceleration", 9.81),
+];
+
+fn acceleration(p: &[u8]) -> Acceleration {
+    match typed(ACCELERATION, p) {
+        Some(Typed::Acceleration(v)) => v,
+        other => panic!("expected 128001, got {other:?}"),
+    }
+}
+
+fn axes(v: &Acceleration) -> [Option<f64>; 3] {
+    [v.longitudinal, v.transverse, v.vertical]
+}
+
+fn full_acceleration() -> Vec<u8> {
+    let mut p = blank(8);
+    code(&mut p, ACCELERATION, "sid", 5);
+    for (id, v) in AXES {
+        set(&mut p, ACCELERATION, id, v);
+    }
+    p
+}
+
+#[test]
+fn one_raw_step_of_an_acceleration_is_a_hundredth_of_a_metre_per_second_squared() {
+    // Written by hand, so that a change of the supplement's scale is seen: 100, -250 and 981.
+    let v = acceleration(&[5, 0x64, 0x00, 0x06, 0xFF, 0xD5, 0x03, 0xFF]);
+    assert_eq!(v.sid, Some(5));
+    assert!(is(v.longitudinal, 1.0));
+    assert!(is(v.transverse, -2.5));
+    assert!(is(v.vertical, 9.81));
+}
+
+#[test]
+fn the_three_axes_are_in_their_own_fields_with_their_signs() {
+    let v = axes(&acceleration(&full_acceleration()));
+    for (n, (_, value)) in AXES.into_iter().enumerate() {
+        assert!(is(v[n], value), "{n}");
+    }
+    let mut p = full_acceleration();
+    for (id, _) in AXES {
+        set(&mut p, ACCELERATION, id, 0.0);
+    }
+    assert_eq!(axes(&acceleration(&p)), [Some(0.0); 3]);
+}
+
+#[test]
+fn what_the_acceleration_message_does_not_know_is_absent() {
+    let mut written = 0;
+    for (n, (id, _)) in AXES.into_iter().enumerate() {
+        for which in SPECIALS {
+            let mut p = full_acceleration();
+            if !special(&mut p, ACCELERATION, id, which) {
+                continue;
+            }
+            written += 1;
+            let mut expected = axes(&acceleration(&full_acceleration()));
+            expected[n] = None;
+            assert_eq!(axes(&acceleration(&p)), expected, "{id} {which:?}");
+        }
+    }
+    for which in SPECIALS {
+        let mut p = full_acceleration();
+        if special(&mut p, ACCELERATION, "sid", which) {
+            written += 1;
+            assert_eq!(acceleration(&p).sid, None, "{which:?}");
+        }
+    }
+    assert!(written >= 12, "{written}");
+    assert_eq!(acceleration(&[]).sid, None);
+    assert_eq!(axes(&acceleration(&[])), [None; 3]);
+    // A payload cut after the first axis holds one.
+    let v = axes(&acceleration(&full_acceleration()[..3]));
+    assert!(v[0].is_some() && v[1].is_none() && v[2].is_none());
+}
+
 // ---- no panics
 
 #[test]
@@ -419,7 +501,7 @@ fn every_prefix_and_every_fill_decodes_without_a_panic() {
     for len in 0..=20 {
         for fill in [0x00, 0x01, 0x7F, 0x80, 0xAA, 0xFF] {
             let p = vec![fill; len];
-            for pgn in [LEEWAY, HEAVE, SET_DRIFT, SPEEDS] {
+            for pgn in [LEEWAY, HEAVE, SET_DRIFT, SPEEDS, ACCELERATION] {
                 let _ = typed(pgn, &p);
             }
         }
