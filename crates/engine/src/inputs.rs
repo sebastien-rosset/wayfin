@@ -18,6 +18,7 @@ use ingest::n2k::stream::GatewayFormat;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
+use navcore::alerts::{AlertId, AlertsCell, NotAcknowledged, Transition};
 use navcore::store::{Monotonic, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -364,6 +365,26 @@ impl Pipeline {
         self.source_changes = self
             .source_changes
             .saturating_add(u64::try_from(changes).unwrap_or(u64::MAX));
+    }
+
+    /// Where readers load the alerts.
+    pub fn alerts(&self) -> AlertsCell {
+        AlertsCell::new(std::sync::Arc::default())
+    }
+
+    /// Acknowledges an alert for a person or a client.
+    pub fn acknowledge(
+        &mut self,
+        _id: AlertId,
+        _actor: &str,
+        _at: Monotonic,
+    ) -> Result<(), NotAcknowledged> {
+        Err(NotAcknowledged::NoSuchAlert)
+    }
+
+    /// The alert transitions since the last call.
+    pub fn drain_alert_transitions(&mut self) -> Vec<Transition> {
+        Vec::new()
     }
 
     /// Where readers load snapshots.
