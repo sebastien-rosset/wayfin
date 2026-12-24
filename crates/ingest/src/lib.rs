@@ -7,4 +7,5 @@ pub mod n2k;
 pub mod nmea0183;
 pub mod output;
 pub mod receive;
+pub mod record;
 pub mod stream;
