@@ -25,6 +25,7 @@ use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
 use transport::serial::Serial;
+use transport::socketcan::SocketCan;
 use transport::tcp::Tcp;
 use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpServer};
 use transport::udp::Udp;
@@ -779,6 +780,11 @@ impl Inputs {
                 id,
                 LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
                 framed(Config::log()),
+            ),
+            Kind::SocketCan(interface) => self.thread(
+                id,
+                SocketCan::new(interface.as_str()),
+                framed(Config::can()),
             ),
             Kind::Listen(..) => {
                 let place = place.ok_or("the server has no place left")?;
