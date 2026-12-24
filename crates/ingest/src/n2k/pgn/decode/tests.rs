@@ -416,7 +416,7 @@ fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
 #[test]
 fn a_number_without_a_definition_does_not_decode() {
     assert!(decode(1, &[0u8; 8]).is_none());
-    // A group function other than the acknowledgement has no layout (#329).
+    // A group function of an unknown code has no layout.
     assert!(decode(126208, &[7u8; 20]).is_none());
 }
 
@@ -1946,7 +1946,7 @@ mod group {
         assert_eq!(got[7].2, Value::Code(1));
     }
 
-    /// Read fields of a proprietary PGN: the manufacturer picks the definition (65280 has several).
+    /// Read fields of a proprietary PGN: the manufacturer picks the definition (65345 is one of many).
     #[test]
     fn a_proprietary_pgn_has_a_manufacturer_and_another_has_none() {
         // 65345 (Raymarine seatalk pilot wind datum), manufacturer 1851, industry 4.
@@ -2005,6 +2005,85 @@ mod group {
             let got = read_group(payload);
             assert_eq!(got.last().map(|g| &g.2), Some(&Value::Unknown), "{got:?}");
             assert_eq!(got.len(), 6, "{got:?}");
+        }
+    }
+
+    /// The id and value of the last field read.
+    fn last(payload: &[u8]) -> (&'static str, Value<'_>) {
+        let (id, _, value) = read_group(payload).pop().expect("a field");
+        (id, value)
+    }
+
+    #[test]
+    fn a_proprietary_value_is_read_from_the_definition_of_its_manufacturer() {
+        // A command names the manufacturer (field 1) and industry (field 3) among its parameters, then
+        // field 4 of 65345 (Raymarine), 16 bits.
+        let payload = [
+            1, 0x41, 0xFF, 0x00, 0xF8, 3, 1, 0x3B, 0x07, 3, 4, 4, 0x10, 0x27,
+        ];
+        let (id, value) = last(&payload);
+        assert_eq!(id, definitions(65345)[0].fields[3].id);
+        assert!(!matches!(value, Value::Unknown), "{value:?}");
+        // The same number of another manufacturer is nothing we know.
+        let other = [
+            1, 0x41, 0xFF, 0x00, 0xF8, 3, 1, 0x41, 0x07, 3, 4, 4, 0x10, 0x27,
+        ];
+        // A read names them in its header.
+        let write = [5, 0x41, 0xFF, 0x00, 0x3B, 0x9F, 7, 0, 1, 4, 0x10, 0x27];
+        assert_eq!(last(&write).0, definitions(65345)[0].fields[3].id);
+        assert_eq!(last(&other), ("value", Value::Unknown));
+    }
+
+    #[test]
+    fn a_string_value_has_its_own_length() {
+        // Command field 1 of 126998, a description, then field 2.
+        let payload = [
+            1, 0x16, 0xF0, 0x01, 0xF8, 2, 1, 4, 1, b'a', b'b', 2, 3, 1, b'c',
+        ];
+        let got = read_group(&payload);
+        assert_eq!(got[got.len() - 3].2, Value::Text("ab".into()));
+        assert_eq!(got[got.len() - 1].2, Value::Text("c".into()));
+    }
+
+    #[test]
+    fn a_width_that_cannot_be_known_ends_the_message() {
+        // More than one definition: 126208 itself. A field without a width of its own: the data of
+        // 129797. A payload that ends right after the number of the field.
+        let binary = definitions(129_797)[0]
+            .fields
+            .iter()
+            .position(|f| f.kind == FieldKind::Binary && f.bit_length == 0)
+            .expect("a counted field");
+        let binary = u8::try_from(binary + 1).expect("a number");
+        for payload in [
+            &[1, 0x00, 0xED, 0x01, 0xF8, 1, 1, 0, 0][..],
+            &[1, 0x05, 0xFB, 0x01, 0xF8, 1, binary, 0, 0],
+            &[1, 0x12, 0xF1, 0x01, 0xF8, 1, 2],
+        ] {
+            assert!(
+                matches!(last(payload).1, Value::Unknown),
+                "{:?}",
+                read_group(payload)
+            );
+        }
+    }
+
+    #[test]
+    fn the_proprietary_numbers_are_the_ranges_of_the_standard() {
+        for (pgn, expected) in [
+            (61_183, false),
+            (61_184, true),
+            (61_185, false),
+            (65_279, false),
+            (65_280, true),
+            (65_535, true),
+            (65_536, false),
+            (126_720, true),
+            (130_815, false),
+            (130_816, true),
+            (131_071, true),
+        ] {
+            assert_eq!(super::super::is_proprietary(pgn), expected, "{pgn}");
         }
     }
 }
