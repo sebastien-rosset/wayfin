@@ -55,7 +55,9 @@ The details are the keys, and for a replacement the new source of each. The even
 tick make one alert, so that a GPS that stops gives one caution and not one for its position, speed and
 course. A later event of the same kind and source adds its keys. `Failback`, `Selected`, `Followed` and
 `Reconfigured` raise nothing. A source whose name starts with `derived:` raises nothing: its inputs raise
-their own. The condition **ends** when the lost source is selected again for one of its keys, or a connection
+their own. A value that follows the position reports `Followed` even when its own source failed (SPEC-0063),
+so such an event raises nothing but is named in the caution of its source, if the same tick raises one. An alert
+that returns names only the values lost then. The condition **ends** when the lost source is selected again for one of its keys, or a connection
 change removes it. The store never says unknown.
 
 **Limits.** At most 256 alerts. When full, the oldest ended one goes, else the oldest acknowledged caution,
@@ -72,7 +74,7 @@ immutable list published like the store's snapshot, and the transitions in order
    nothing and says so.
 2. **Given** the only source of a key sends no valid data, **then** one caution says that it is lost.
 3. **Given** one source of position, speed and course that goes silent, **then** there is one alert with the
-   three keys.
+   three keys, also when speed and course follow the position.
 4. **Given** the source is selected again, **then** the condition ends: an acknowledged alert is removed, an
    unacknowledged one stays marked as ended, and is the same alert if the source is lost again.
 5. **Given** a failback, a first selection, a followed or reconfigured change, or a lost derived source,
