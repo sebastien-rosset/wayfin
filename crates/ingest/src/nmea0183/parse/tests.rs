@@ -9574,7 +9574,7 @@ fn tll(body: &str) -> Tll {
 
 fn near(actual: Option<f64>, expected: f64) {
     let value = actual.unwrap_or_else(|| panic!("absent, expected {expected}"));
-    assert!((value - expected).abs() < 1e-9, "{value} != {expected}");
+    assert!((value - expected).abs() < 1e-9, "not {expected}");
 }
 
 fn degrees(angle: Option<Angle>) -> Option<f64> {
