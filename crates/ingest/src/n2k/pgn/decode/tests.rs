@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 625);
+    assert_eq!(all.len(), 631);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 346);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5099);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5160);
 }
 
 #[test]
@@ -126,8 +126,7 @@ fn definitions_are_sorted_and_each_has_a_catalogue_row_of_the_same_id() {
 fn a_number_without_a_fixed_layout_has_no_definition() {
     assert!(definitions(1).is_empty());
     assert!(definitions(0x3FFFF).is_empty());
-    // Every definition of 126208 but the acknowledgement waits for #329.
-    assert_eq!(definitions(126208).len(), 1);
+    assert_eq!(definitions(126208).len(), 7);
 }
 
 #[test]
@@ -157,11 +156,14 @@ fn position_rapid_update_has_two_signed_32_bit_fields_in_degrees() {
 
 #[test]
 fn only_the_acknowledge_group_function_has_a_fixed_layout() {
-    // The request, command, read and write group functions name fields of another PGN (#329).
-    let defs = definitions(126208);
-    assert_eq!(defs.len(), 1);
-    assert_eq!(defs[0].id, "nmeaAcknowledgeGroupFunction");
-    assert_eq!(defs[0].fields[0].match_value, Some(2));
+    // The request, command, read and write group functions name fields of another PGN (SPEC-0093).
+    let fixed: Vec<_> = definitions(126208)
+        .iter()
+        .filter(|d| !d.is_variable())
+        .collect();
+    assert_eq!(fixed.len(), 1);
+    assert_eq!(fixed[0].id, "nmeaAcknowledgeGroupFunction");
+    assert_eq!(fixed[0].fields[0].match_value, Some(2));
 }
 
 #[test]
@@ -191,7 +193,14 @@ fn a_repeating_set_is_the_last_fields_or_counted_and_followed_by_fields() {
 fn fields_follow_each_other_without_a_gap_or_an_overlap() {
     for d in all_definitions() {
         let mut next = 0;
-        for f in d.fields {
+        for (at, f) in d.fields.iter().enumerate() {
+            // So do they up to the first field after those of a proprietary PGN (SPEC-0093).
+            if at > 0
+                && d.fields[at - 1].id == "manufacturerCode"
+                && d.id.ends_with("GroupFunction")
+            {
+                break;
+            }
             // The offsets of a variable definition mean something up to the first field that has no
             // width of its own (SPEC-0042 criterion 1, SPEC-0091).
             if has_no_width(f) {
@@ -212,7 +221,7 @@ fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_ha
         .iter()
         .filter(|d| d.is_variable())
         .collect();
-    assert_eq!(variable.len(), 88);
+    assert_eq!(variable.len(), 94);
     for d in &variable {
         let first = d
             .fields
@@ -235,7 +244,7 @@ fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_ha
 fn has_no_width(f: &FieldInfo) -> bool {
     matches!(
         f.kind,
-        FieldKind::StringLau | FieldKind::StringLz | FieldKind::DynamicValue
+        FieldKind::StringLau | FieldKind::StringLz | FieldKind::DynamicValue | FieldKind::Variable
     ) || (f.kind == FieldKind::Binary && f.bit_length == 0)
 }
 
@@ -398,7 +407,7 @@ fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
         decode(126208, &p).unwrap().definition.id,
         "nmeaAcknowledgeGroupFunction"
     );
-    for code in [0, 1, 3, 7, 255] {
+    for code in [7, 255] {
         p[0] = code;
         assert!(decode(126208, &p).is_none(), "code {code}");
     }
@@ -408,7 +417,7 @@ fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
 fn a_number_without_a_definition_does_not_decode() {
     assert!(decode(1, &[0u8; 8]).is_none());
     // A group function other than the acknowledgement has no layout (#329).
-    assert!(decode(126208, &[0u8; 20]).is_none());
+    assert!(decode(126208, &[7u8; 20]).is_none());
 }
 
 #[test]
@@ -1892,5 +1901,110 @@ fn a_value_at_the_top_of_64_bits_is_not_a_reading() {
         p.extend(bandg_record(65, &value));
         let d = decode(130824, &p).expect("decodes");
         assert_eq!(values(&d)[0].value, wanted, "{low:#x}");
+    }
+}
+
+// ---- group functions (SPEC-0093)
+
+mod group {
+    use super::*;
+
+    /// The ids and values of a 126208 payload.
+    fn read_group(payload: &[u8]) -> Vec<(&'static str, usize, Value<'_>)> {
+        decode(126208, payload)
+            .expect("a group function")
+            .fields
+            .into_iter()
+            .map(|f| (f.info.id, f.repetition, f.value))
+            .collect()
+    }
+
+    /// A command of the heading in 127250: field 2 is the heading, 16 bits, and field 5 the reference,
+    /// 2 bits, which is padded to a byte.
+    #[test]
+    fn a_command_reads_each_value_as_the_field_it_names() {
+        let payload = [1, 0x12, 0xF1, 0x01, 0xF8, 2, 2, 0x10, 0x27, 5, 0x01];
+        let got = read_group(&payload);
+        let ids: Vec<_> = got.iter().map(|(id, rep, _)| (*id, *rep)).collect();
+        assert_eq!(
+            ids,
+            [
+                ("functionCode", 0),
+                ("pgn", 0),
+                ("priority", 0),
+                ("numberOfParameters", 0),
+                ("parameter", 0),
+                ("heading", 0),
+                ("parameter", 1),
+                ("reference", 1),
+            ]
+        );
+        let Value::Number(heading) = got[5].2 else {
+            panic!("{got:?}");
+        };
+        assert!((heading - 1.0).abs() < 1e-9);
+        assert_eq!(got[7].2, Value::Code(1));
+    }
+
+    /// Read fields of a proprietary PGN: the manufacturer picks the definition (65280 has several).
+    #[test]
+    fn a_proprietary_pgn_has_a_manufacturer_and_another_has_none() {
+        // 65345 (Raymarine seatalk pilot wind datum), manufacturer 1851, industry 4.
+        let raymarine = [3, 0x41, 0xFF, 0x00, 0x3B, 0x9F, 7, 0, 1, 4];
+        let got = read_group(&raymarine);
+        let ids: Vec<_> = got.iter().map(|(id, _, _)| *id).collect();
+        assert_eq!(
+            ids,
+            [
+                "functionCode",
+                "pgn",
+                "manufacturerCode",
+                "industryCode",
+                "uniqueId",
+                "numberOfSelectionPairs",
+                "numberOfParameters",
+                "parameter",
+            ]
+        );
+        assert_eq!(got[2].2, Value::Code(1851));
+        let standard = [3, 0x12, 0xF1, 0x01, 7, 0, 1, 2];
+        let got = read_group(&standard);
+        assert!(got.iter().all(|(id, _, _)| *id != "manufacturerCode"));
+        assert_eq!(got.last().map(|g| &g.2), Some(&Value::Code(2)));
+    }
+
+    #[test]
+    fn selection_pairs_come_before_the_parameters() {
+        // Write 127250: select where the sequence id (field 1) is 7, write the reference (field 5).
+        let payload = [5, 0x12, 0xF1, 0x01, 9, 1, 1, 1, 7, 5, 0x00];
+        let got = read_group(&payload);
+        let tail: Vec<_> = got
+            .iter()
+            .skip(5)
+            .map(|(id, _, value)| (*id, value.clone()))
+            .collect();
+        assert_eq!(
+            tail,
+            [
+                ("selectionParameter", Value::Code(1)),
+                ("sid", Value::Number(7.0)),
+                ("parameter", Value::Code(5)),
+                ("reference", Value::Code(0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_that_cannot_be_read_ends_the_message() {
+        // An unknown PGN, a field number past the definition, and a value that is cut.
+        for payload in [
+            &[1, 0x01, 0x00, 0x00, 0xF8, 1, 2, 0x10, 0x27][..],
+            &[1, 0x12, 0xF1, 0x01, 0xF8, 1, 99, 0x10, 0x27],
+            &[1, 0x12, 0xF1, 0x01, 0xF8, 1, 2, 0x10],
+        ] {
+            let got = read_group(payload);
+            assert_eq!(got.last().map(|g| &g.2), Some(&Value::Unknown), "{got:?}");
+            assert_eq!(got.len(), 6, "{got:?}");
+        }
     }
 }

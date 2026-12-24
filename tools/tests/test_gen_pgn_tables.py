@@ -692,8 +692,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 625]", out)
-        self.assertEqual(out.count("\n    FieldInfo {"), 5099)
+        self.assertIn("[Definition; 631]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5160)
 
 
 class CheckedInTests(unittest.TestCase):
@@ -707,6 +707,35 @@ class CheckedInTests(unittest.TestCase):
         entry = next(e for e in manifest["sources"] if e["id"] == "canboat-pgn-database")
         self.assertIn("/v9.2.0/", entry["files"][0]["url"])
         self.assertEqual(gen.SOURCE.parent.as_posix(), (ROOT / entry["dest"]).as_posix())
+
+
+class GroupFunctionTests(unittest.TestCase):
+    """SPEC-0093 criterion 1."""
+
+    def group(self, **extra):
+        return fields_of(
+            simple_field(1, "pgn", "PGN", 0, 24),
+            simple_field(2, "manufacturerCode", "NUMBER", 24, 11, Condition="PGNIsProprietary"),
+            simple_field(3, "parameter", "FIELD_INDEX", 35, 8),
+            {"Order": 4, "Id": "value", "Name": "Value", "FieldType": "VARIABLE", "BitLengthVariable": True},
+            **extra,
+        )
+
+    def test_a_definition_that_names_a_pgn_is_included_with_two_sets_and_a_condition(self):
+        out = gen.render_fields(database(self.group(
+            RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=3, RepeatingFieldSet1CountField=1,
+            RepeatingFieldSet2Size=1, RepeatingFieldSet2StartField=4, RepeatingFieldSet2CountField=1,
+        )), SHA)
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn("kind: FieldIndex", out)
+        self.assertIn("kind: Variable", out)
+        self.assertIn("repeat: None", out)
+
+    def test_another_condition_is_still_left_out(self):
+        row = self.group()
+        row["Fields"][1]["Condition"] = "other"
+        out = gen.render_fields(database(row), SHA)
+        self.assertIn("[Definition; 0]", out)
 
 
 if __name__ == "__main__":
