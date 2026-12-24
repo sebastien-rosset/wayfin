@@ -583,7 +583,7 @@ fn an_anchor_watch_is_set_changed_kept_over_a_restart_and_stopped() {
     // 12 m north of the antenna.
     let latitude = 48.0 + 7.038 / 60.0;
     let north = (watch.anchor.latitude_degrees() - latitude) * 111_200.0;
-    assert!((north - 12.0).abs() < 0.2, "{north}");
+    assert!((north - 12.0).abs() < 0.2);
 
     assert_eq!(safety.set_anchor_radius(600.0), Err(AnchorRefused::Radius));
     assert_eq!(safety.set_anchor_radius(60.0), Ok(()));
