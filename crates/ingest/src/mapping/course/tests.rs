@@ -501,6 +501,7 @@ fn a_time_to_go_counts_from_the_fix_and_since_it_was_received() {
     let at = |after| completed(&memory, &data, Monotonic::ZERO.plus(after)).time_to_go;
     assert_eq!(at(Duration::ZERO).map(|(_, s)| s), Some(100.0));
     assert_eq!(at(SECOND * 2).map(|(_, s)| s), Some(98.0));
+    assert_eq!(at(SECOND * 5).map(|(_, s)| s), Some(95.0));
     assert_eq!(at(SECOND * 6), None);
 }
 
@@ -515,4 +516,22 @@ fn a_time_to_go_is_not_given_for_an_arrival_that_is_past_or_unknown() {
         completed(&memory, &navigation(), Monotonic::ZERO).time_to_go,
         None
     );
+}
+
+#[test]
+fn a_device_keeps_no_more_than_2048_names_and_still_renames_one() {
+    let mut memory = Memory::default();
+    for id in 100..2148 {
+        memory.list(1, &list(id, "Buoy", mark()));
+    }
+    memory.list(1, &list(2, "One too many", mark()));
+    assert_eq!(
+        completed(&memory, &navigation(), Monotonic::ZERO).destination,
+        None
+    );
+    let mut data = navigation();
+    data.destination_waypoint = Some(100);
+    memory.list(1, &list(100, "Alki", mark()));
+    let says = completed(&memory, &data, Monotonic::ZERO);
+    assert_eq!(says.destination.as_deref(), Some("Alki"));
 }
