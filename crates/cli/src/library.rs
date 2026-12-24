@@ -5,12 +5,13 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use engine_api::{Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Report};
+use engine_api::{Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Report, TrackRequest};
 
 use crate::{USAGE, say};
 
-/// What to do with the library.
+/// What to do with the data directory instead of running the engine.
 pub enum Command {
+    Track(TrackRequest),
     Waypoints,
     Routes,
     Import(PathBuf),
@@ -28,6 +29,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
         _ => Err(wrong()),
     };
     match name.to_str() {
+        Some("track") => crate::track::request(&rest)
+            .map(Command::Track)
+            .ok_or_else(wrong),
         Some("waypoints") => none(Command::Waypoints),
         Some("routes") => none(Command::Routes),
         Some("import") => Ok(Command::Import(one()?.into())),
@@ -100,6 +104,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
             let file = library.export(ids).map_err(failed)?;
             out.write_all(file.as_bytes())
         }
+        Command::Track(_) => return Err("not a command of the library".to_owned()),
         Command::Delete(id) => {
             library.delete(id).map_err(failed)?;
             Ok(())
@@ -151,7 +156,7 @@ fn count(number: usize, thing: &str) -> String {
 }
 
 /// A text from a file as one line that only says, and does nothing to a terminal.
-fn shown(text: &str) -> String {
+pub fn shown(text: &str) -> String {
     text.chars()
         .map(|c| {
             // Line and paragraph separators, and the marks that turn the direction of text, can
