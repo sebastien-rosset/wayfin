@@ -95,19 +95,34 @@ const NOT_GIVEN: u16 = u16::MAX;
 
 #[derive(Debug)]
 struct Heard {
+    /// When the device last said anything.
     at: Monotonic,
-    /// The alerts that this device's words have raised and not ended.
-    live: BTreeSet<Identity>,
+    /// When each word was last given.
+    words: [Monotonic; 2],
+    /// The alerts that each word has raised and not ended.
+    live: [BTreeSet<Identity>; 2],
 }
+
+type Sender = (Arc<str>, Part, u8);
 
 /// What is remembered of the devices that send a status.
 #[derive(Debug, Default)]
 pub struct EngineWarnings {
-    heard: BTreeMap<(Arc<str>, Part, u8), Heard>,
+    heard: BTreeMap<Sender, Heard>,
+    /// What devices that lost their name had raised, until one of the same connection speaks for the
+    /// same part.
+    orphans: BTreeMap<Sender, [BTreeSet<Identity>; 2]>,
 }
 
-fn unknown(heard: &Heard, alerts: &mut Alerts, now: Monotonic) {
-    for identity in &heard.live {
+/// The connection of a device `nmea2000:<connection>:<device>`.
+fn connection(device: &str) -> &str {
+    device
+        .rsplit_once(':')
+        .map_or(device, |(connection, _)| connection)
+}
+
+fn unknown(live: &[BTreeSet<Identity>; 2], alerts: &mut Alerts, now: Monotonic) {
+    for identity in live.iter().flatten() {
         alerts.unknown(identity, now);
     }
 }
@@ -123,18 +138,12 @@ impl EngineWarnings {
     ) {
         let key = (Arc::<str>::from(device), report.part, report.instance);
         if !self.heard.contains_key(&key) && self.heard.len() >= MAX_FOLLOWED {
-            let oldest = self
-                .heard
-                .iter()
-                .min_by_key(|(_, heard)| heard.at)
-                .map(|(key, _)| key.clone());
-            if let Some(dropped) = oldest.and_then(|key| self.heard.remove(&key)) {
-                unknown(&dropped, alerts, at);
-            }
+            self.make_room(alerts, at);
         }
-        let heard = self.heard.entry(key).or_insert(Heard {
+        let heard = self.heard.entry(key).or_insert_with(|| Heard {
             at,
-            live: BTreeSet::new(),
+            words: [at; 2],
+            live: Default::default(),
         });
         heard.at = at;
         let table = match report.part {
@@ -142,10 +151,17 @@ impl EngineWarnings {
             Part::Transmission => TRANSMISSION,
         };
         let subject = Subject::Instance(format!("engine{}", report.instance).into());
-        for ((word, bits), first) in report.words.into_iter().zip(table).zip([0_u32, 16]) {
-            let Some(word) = word.filter(|&word| word != NOT_GIVEN) else {
+        let given = report
+            .words
+            .map(|word| word.filter(|&word| word != NOT_GIVEN));
+        let words = heard.words.iter_mut().zip(&mut heard.live);
+        for (((word, bits), (when, live)), first) in
+            given.into_iter().zip(table).zip(words).zip([0_u32, 16])
+        {
+            let Some(word) = word else {
                 continue;
             };
+            *when = at;
             for (meaning, bit) in bits.iter().zip(0_u32..) {
                 let Some((kind, priority)) = *meaning else {
                     continue;
@@ -159,7 +175,7 @@ impl EngineWarnings {
                     },
                 };
                 if u32::from(word) & (1 << bit) != 0 {
-                    heard.live.insert(identity.clone());
+                    live.insert(identity.clone());
                     let raise = Raise {
                         identity,
                         priority,
@@ -167,18 +183,81 @@ impl EngineWarnings {
                     };
                     // What there is no room for is counted by the manager.
                     let _ = alerts.raise(raise, at);
-                } else if heard.live.remove(&identity) {
+                } else {
+                    // Also one that is no longer remembered here.
+                    live.remove(&identity);
                     alerts.end(&identity, at);
                 }
             }
+        }
+        // Whoever speaks for this part now has said what is so, word by word.
+        let here = connection(device);
+        self.orphans.retain(|(old, part, instance), live| {
+            if connection(old) != here || (*part, *instance) != (report.part, report.instance) {
+                return true;
+            }
+            for (identities, word) in live.iter_mut().zip(given) {
+                if word.is_some() {
+                    for identity in std::mem::take(identities) {
+                        alerts.end(&identity, at);
+                    }
+                }
+            }
+            live.iter().any(|identities| !identities.is_empty())
+        });
+    }
+
+    /// Takes note that the devices whose names start like `prefixes` are nobody's now: an address
+    /// claim renamed them. What they raised is unknown until their successor speaks.
+    pub fn withdraw(&mut self, prefixes: &[String], alerts: &mut Alerts, at: Monotonic) {
+        let gone: Vec<Sender> = self
+            .heard
+            .keys()
+            .filter(|(device, ..)| {
+                prefixes.iter().any(|prefix| {
+                    prefix
+                        .strip_suffix([':', '.'])
+                        .is_some_and(|name| name == &**device)
+                })
+            })
+            .cloned()
+            .collect();
+        for key in gone {
+            if let Some(heard) = self.heard.remove(&key)
+                && heard.live.iter().any(|identities| !identities.is_empty())
+            {
+                unknown(&heard.live, alerts, at);
+                if self.orphans.len() < MAX_FOLLOWED {
+                    self.orphans.insert(key, heard.live);
+                }
+            }
+        }
+    }
+
+    /// Drops the device heard longest ago, one with nothing raised if there is such a one.
+    fn make_room(&mut self, alerts: &mut Alerts, at: Monotonic) {
+        let oldest = self
+            .heard
+            .iter()
+            .min_by_key(|(_, heard)| {
+                let raised = heard.live.iter().any(|identities| !identities.is_empty());
+                (raised, heard.at)
+            })
+            .map(|(key, _)| key.clone());
+        if let Some(dropped) = oldest.and_then(|key| self.heard.remove(&key)) {
+            unknown(&dropped.live, alerts, at);
         }
     }
 
     /// Does what is due at `now`.
     pub fn tick(&mut self, alerts: &mut Alerts, now: Monotonic) {
         for heard in self.heard.values() {
-            if now.since(heard.at) >= SILENT_AFTER {
-                unknown(heard, alerts, now);
+            for (when, live) in heard.words.iter().zip(&heard.live) {
+                if now.since(*when) >= SILENT_AFTER {
+                    for identity in live {
+                        alerts.unknown(identity, now);
+                    }
+                }
             }
         }
     }

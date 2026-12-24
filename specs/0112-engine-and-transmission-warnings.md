@@ -15,8 +15,15 @@ raise an alarm, so that I stop the engine in time.
 
 Each status bit that is set is one alert: kind `engine.<condition>` or `transmission.<condition>`, subject the
 instance (`engine0`, `engine1`), origin the sending device and the bit. It ends when that device clears the
-bit. A device that sends nothing for 30 s makes it *unknown*, never ended. A status word that the message does
-not give changes nothing.
+bit. A device that does not give a status word for 30 s makes the alerts of that word *unknown*, never ended.
+A status word that the message does not give changes nothing.
+
+**A renamed device.** An address claim that gives a device another name makes its alerts unknown. When a
+device of the same connection then speaks for the same part and instance, the old alerts end: what is still
+so is raised again under the new name.
+
+At most 64 devices, parts and instances are followed; the one heard longest ago makes room, one with nothing
+raised first. Its alerts become unknown, and a later clear bit from it still ends them.
 
 | Priority | Engine (127489) | Transmission (127493) |
 | --- | --- | --- |
@@ -38,6 +45,9 @@ status (SPEC-0038).
 7. **Given** 127493 with each bit, **then** its alert; the decoder is checked against the vendored definitions.
 8. **Given** any payload as 127493, **then** no panic (the `n2k_typed` fuzz target).
 9. **Given** a replayed log of an engine overheating and recovering, **then** one alarm that ends.
+10. **Given** a live alarm and an address claim that renames its device, **then** it is unknown, and ended once
+    the same connection speaks for that part again.
+11. **Given** more than 64 senders, **then** the rule above.
 
 ## Budgets
 
@@ -47,14 +57,14 @@ No new entry.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 6 | `navcore::engine_warnings::tests` | unit, manual clock |
+| 1 to 6, 10, 11 | `navcore::engine_warnings::tests` | unit, manual clock |
 | 7 | `ingest::n2k` typed tests | unit |
 | 8 | `crates/ingest/fuzz` (`n2k_typed`, `receive_n2k`) | fuzz |
 | 9 | `engine` pipeline tests | replay |
 
 ## Out of scope
 
-- Printing engine and tank values in the command-line report, the last item of #340: stays on #340.
+- Printing engine and tank values in the command-line report: #439.
 - Engine values past a limit the crew sets: SPEC-0115.
 - NMEA 0183 has no engine status words.
 
