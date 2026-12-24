@@ -21,6 +21,9 @@ now, which needs a fresh position. The setting `vessel.gnss_from_bow` (metres fr
 antenna, 0 to 100) then moves it that far ahead along the true heading, since the anchor went down at the
 bow. With no setting or no fresh heading it is not moved, and the answer says so.
 
+**Changing the radius** of a watch that is on keeps the anchor where it is: the boat has swung since it
+was dropped, so setting the watch again would move it. The 10 s start again against the new radius.
+
 **It is saved** as `anchor.toml` in the data directory (position, radius, who set it). The engine
 follows the file as it follows the other documents, so a watch survives a restart and can be written
 by hand. Stopping the watch removes the file.
@@ -44,12 +47,12 @@ not end.
 it was when acknowledged is raised afresh, unacknowledged.
 
 **Operations in `engine-api`.** A read gives the watch, if there is one, with the distance now.
-`Safety` (SPEC-0104) gains `set_anchor` and `stop_anchor`: they change a safety setting (ADR-0003).
+`Safety` (SPEC-0104) gains `set_anchor`, `set_anchor_radius` and `stop_anchor`: they change a safety setting (ADR-0003).
 Refusals: radius out of range, position out of range, no fresh position to drop at, the file cannot
 be written, the engine has stopped.
 
 **Command-line tool.** `--take-alerts` is renamed `--interactive`, and also reads `anchor RADIUS`,
-`anchor RADIUS LATITUDE LONGITUDE` (decimal degrees) and `anchor off`. While there is a watch, each
+`anchor RADIUS LATITUDE LONGITUDE` (decimal degrees), `anchor radius METRES` and `anchor off`. While there is a watch, each
 print has a line with the anchor, the radius and the distance now.
 
 ## Acceptance criteria
@@ -75,7 +78,9 @@ print has a line with the anchor, the radius and the distance now.
 11. **Given** any bytes as `anchor.toml`, **then** reading does not panic (fuzz target).
 12. **Given** a recorded log of a drag, one of swinging with the tide and one with a lost GNSS,
     replayed, **then** the alerts are those above.
-13. **Given** the tool started with `--interactive`, **then** `anchor 40` sets the watch and the print
+13. **Given** a watch, **when** its radius is changed, **then** the anchor stays where it was, and with
+    no watch the change is refused.
+14. **Given** the tool started with `--interactive`, **then** `anchor 40` sets the watch and the print
     shows it, `anchor off` stops it, and a wrong line is answered.
 
 ## Budgets
@@ -87,10 +92,10 @@ No new entry. A tick does one distance calculation when there is a watch.
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1 to 6 | `navcore::anchor::tests` | unit, manual clock |
-| 7 to 10 | `engine` tests | unit, integration |
+| 7 to 10, 13 | `engine` tests | unit, integration |
 | 11 | `crates/engine/fuzz` (`anchor_file`) | fuzz |
 | 12 | `crates/engine/tests/anchor.rs` | replay |
-| 13 | `crates/cli/tests/binary.rs`, `cli::typed::tests` | integration, unit |
+| 14 | `crates/cli/tests/binary.rs`, `cli::typed::tests` | integration, unit |
 
 ## Out of scope
 
