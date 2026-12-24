@@ -46,7 +46,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    selection would jump. Cost if wrong: on a key without a priority list, a 33rd sender is refused while 32
    others keep sending values, even if theirs are wrong.
 2. **Keys are never evicted.** The paths the engine fills are a fixed table of about a hundred, plus those the
-   user assigns. Alternative: drop keys silent for a day. Cost if wrong: after 1024 different paths, a new one is
+   user assigns and those of engines, tanks and batteries, at most 544 (SPEC-0092). Alternative: drop keys silent for a day. Cost if wrong: after 1024 different paths, a new one is
    refused until restart.
 3. **The numbers.** 1024 keys is about ten times the paths filled today. 32 sources is far more than the devices
    that measure one thing on one boat, and keeps the scan of a key's sources, done on every report, short. 1024

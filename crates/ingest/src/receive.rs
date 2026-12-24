@@ -8,7 +8,7 @@ use navcore::store::{Monotonic, SourceId};
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
-use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, ROWS};
+use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
 use crate::mapping::{Entry, Origin, course, source};
 use crate::n2k::fast::Limits;
 use crate::n2k::pgn::is_fast;
@@ -203,7 +203,7 @@ impl Gateway {
         if let Some((sender, statement)) = self.mapper.course(&message, at) {
             return Ok(Received::Course(sender, Box::new(statement)));
         }
-        if !ROWS.iter().any(|row| row.pgn == message.pgn) {
+        if !fills_paths(message.pgn) {
             return Err(Rejection::Unsupported);
         }
         let entries = self.mapper.entries(&message, at);
