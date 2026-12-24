@@ -16,7 +16,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let gap = Duration::from_millis(u64::from(*gap) * 10);
-    // SPEC-0108 criterion 7: the same bytes as a binary log, which loses none of them.
+    // SPEC-0116 criterion 7: the same bytes as a binary log, which loses none of them.
     let mut binary = BinaryLog::new();
     let mut timeline = Timeline::new(gap);
     let mut pieces: Vec<_> = log.iter().filter_map(|&byte| binary.push(byte)).collect();

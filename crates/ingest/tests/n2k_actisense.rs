@@ -74,7 +74,7 @@ fn a_recording_of_n2k_frames_has_positions() {
     assert!(positions > 50, "{positions}");
 }
 
-/// SPEC-0108 criterion 8: the messages and the invalid frames of a file.
+/// SPEC-0116 criterion 8: the messages and the invalid frames of a file.
 fn read_log(path: &str) -> (usize, usize) {
     let root = concat!(
         env!("CARGO_MANIFEST_DIR"),

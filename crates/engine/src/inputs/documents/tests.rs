@@ -118,7 +118,7 @@ fn the_actisense_binary_format_reads_on_every_live_kind() {
     }
 }
 
-// SPEC-0108 criterion 1.
+// SPEC-0116 criterion 1.
 #[test]
 fn a_log_of_actisense_binary_frames_parses() {
     let connection = good(

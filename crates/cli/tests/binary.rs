@@ -522,7 +522,7 @@ fn an_ngt1_connection_is_read_across_datagrams() {
     assert!(line.contains("58.2"), "{line}");
 }
 
-// SPEC-0108, criteria 1 and 4: a binary log is replayed through the engine.
+// SPEC-0116, criteria 1 and 4: a binary log is replayed through the engine.
 #[test]
 fn an_actisense_binary_log_is_read() {
     // A 129025 position from address 127.

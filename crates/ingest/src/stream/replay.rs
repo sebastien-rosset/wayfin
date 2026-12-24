@@ -166,7 +166,7 @@ impl Timeline {
     }
 
     /// The offset of the next piece of a binary log, whose frame has this time. A piece without one
-    /// follows the one before at once (SPEC-0108, criterion 6).
+    /// follows the one before at once (SPEC-0116, criterion 6).
     pub fn place_frame(&mut self, time: Option<FrameTime>) -> Duration {
         let at = match time {
             None => self.previous.unwrap_or_default(),
@@ -209,7 +209,7 @@ pub struct LogPiece {
     pub time: Option<FrameTime>,
 }
 
-/// Cuts the bytes of an Actisense binary log after each frame (SPEC-0108).
+/// Cuts the bytes of an Actisense binary log after each frame (SPEC-0116).
 #[derive(Debug, Clone)]
 pub struct BinaryLog {
     framer: LineFramer,

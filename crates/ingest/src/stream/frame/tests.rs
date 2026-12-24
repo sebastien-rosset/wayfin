@@ -767,7 +767,7 @@ fn what_a_binary_stream_loses_is_counted() {
     );
 }
 
-// --- SPEC-0108: `.ebl` records ------------------------------------------------------------------
+// --- SPEC-0116: `.ebl` records ------------------------------------------------------------------
 
 fn framed(framing: Framing, bytes: &[u8], size: usize) -> Vec<Vec<u8>> {
     let mut framer = LineFramer::with_framing(framing);
