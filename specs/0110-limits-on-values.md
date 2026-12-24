@@ -35,6 +35,9 @@ Subject the limit's name, origin `limits`; values: the value and the limit. **A 
 ends `limit`:** it becomes *unknown*. A gap shorter than 30 s does not restart the delay. A document that
 cannot be read is a notice, and the limit that was running stays.
 
+A path that turns out to hold no number (a position, a time, a word) is named in a notice and is as one
+with no value. A changed limit is assessed against the new numbers with no delay.
+
 ## Acceptance criteria
 
 1. **Given** a depth limit and a depth under it for the delay, **then** one alert with both values.

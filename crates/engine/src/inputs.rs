@@ -21,6 +21,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::limits::{Limit, Monitor, Sample};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -139,6 +140,9 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    limits: Monitor,
+    /// What was found wrong with limits while they were watched, to be said.
+    limit_problems: Vec<String>,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
 }
@@ -185,6 +189,8 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            limits: Monitor::default(),
+            limit_problems: Vec::new(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
@@ -400,6 +406,7 @@ impl Pipeline {
         self.alerts.observe(&changes, &self.withdrawn, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.watch_limits(now);
         self.alerts.tick(now);
         self.withdrawn.clear();
         self.source_changes = self.source_changes.saturating_add(
@@ -409,6 +416,39 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// Watches the crew's limits (SPEC-0110).
+    fn watch_limits(&mut self, now: Monotonic) {
+        let data = self.store.cell().load();
+        let sample = |path: &str| {
+            let fresh = Key::own(path).ok().and_then(|key| {
+                data.sources(&key, now)
+                    .into_iter()
+                    .find(|source| source.selected && source.health == SourceHealth::Good)?
+                    .reading
+                    .filter(|r| r.freshness == Freshness::Fresh && r.quality == Quality::Good)
+            });
+            match fresh.map(|reading| reading.value) {
+                Some(Value::Number(number)) if number.is_finite() => Sample::Fresh(number),
+                Some(Value::Number(_)) | None => Sample::Nothing,
+                Some(_) => Sample::NotANumber,
+            }
+        };
+        for name in self.limits.step(sample, &mut self.alerts, now) {
+            self.limit_problems
+                .push(format!("limits/{name}.toml: path: holds no number"));
+        }
+    }
+
+    /// The limits there are now.
+    pub fn set_limits(&mut self, limits: &[Limit], now: Monotonic) {
+        self.limits.set(limits, &mut self.alerts, now);
+    }
+
+    /// What was found wrong with limits since the last call.
+    pub fn take_limit_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.limit_problems)
     }
 
     /// The position that can be relied on at `now`: of the selected source, valid, fresh and not
@@ -969,6 +1009,17 @@ impl Inputs {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.pipeline.anchor_distance()
+    }
+
+    /// The limits there are now (SPEC-0110).
+    pub fn set_limits(&mut self, limits: &[Limit]) {
+        let now = self.now();
+        self.pipeline.set_limits(limits, now);
+    }
+
+    /// What was found wrong with limits since the last call.
+    pub fn take_limit_problems(&mut self) -> Vec<String> {
+        self.pipeline.take_limit_problems()
     }
 
     /// Says whether the document of the watch can be read.

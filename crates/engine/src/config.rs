@@ -29,6 +29,12 @@ pub fn action_schema() -> String {
 }
 
 #[cfg(test)]
+/// The JSON Schema of a limit document (SPEC-0110).
+pub fn limit_schema() -> String {
+    crate::limits::DOCUMENT.schema()
+}
+
+#[cfg(test)]
 /// The JSON Schema of the document of the anchor watch (SPEC-0106).
 pub fn anchor_schema() -> String {
     crate::anchor::DOCUMENT.schema()
