@@ -56,8 +56,31 @@ pub struct BaudDetector {
     index: usize,
     locked: bool,
     started: Option<Duration>,
+    /// The bytes as they are, and with the top bit cleared (SPEC-0020 criterion 33).
+    readings: [Reading; 2],
+    high_bit_is_parity: bool,
+}
+
+/// One way of reading the bytes: its lines, and how many in a row were sentences.
+#[derive(Debug, Clone, Default)]
+struct Reading {
     framer: LineFramer,
     run: u32,
+}
+
+impl Reading {
+    /// Whether these bytes complete `wanted` sentences in a row.
+    fn push(&mut self, chunk: &[u8], wanted: u32) -> bool {
+        let mut run = self.run;
+        let mut locked = false;
+        self.framer.push(chunk, |line| {
+            let valid = std::str::from_utf8(line).is_ok_and(|text| validate(text).is_ok());
+            run = if valid { run + 1 } else { 0 };
+            locked |= run >= wanted;
+        });
+        self.run = run;
+        locked
+    }
 }
 
 impl BaudDetector {
@@ -75,8 +98,8 @@ impl BaudDetector {
             index: 0,
             locked: false,
             started: None,
-            framer: LineFramer::new(),
-            run: 0,
+            readings: Default::default(),
+            high_bit_is_parity: false,
         };
         detector.restart(hint);
         detector
@@ -93,23 +116,31 @@ impl BaudDetector {
             return Verdict::Locked(self.current());
         }
         let started = *self.started.get_or_insert(now);
-        let mut run = self.run;
-        let lock_after = self.lock_after;
-        let mut locked = false;
-        self.framer.push(chunk, |line| {
-            let valid = std::str::from_utf8(line).is_ok_and(|text| validate(text).is_ok());
-            run = if valid { run + 1 } else { 0 };
-            locked |= run >= lock_after;
-        });
-        self.run = run;
-        if locked {
+        let [plain, masked] = &mut self.readings;
+        let as_sent = plain.push(chunk, self.lock_after);
+        let mut without_parity = false;
+        for part in chunk.chunks(64) {
+            let mut cleared = [0u8; 64];
+            for (to, from) in cleared.iter_mut().zip(part) {
+                *to = from & 0x7F;
+            }
+            without_parity |= masked.push(&cleared[..part.len()], self.lock_after);
+        }
+        if as_sent || without_parity {
             self.locked = true;
+            self.high_bit_is_parity = !as_sent;
             return Verdict::Locked(self.current());
         }
         if now.saturating_sub(started) >= self.window {
             return self.next_rate(now);
         }
         Verdict::Probing(self.current())
+    }
+
+    /// Whether the port that was locked on sends 7 data bits and a parity bit, which the caller clears
+    /// from each byte (SPEC-0020 criterion 33).
+    pub fn high_bit_is_parity(&self) -> bool {
+        self.high_bit_is_parity
     }
 
     /// Time passes with no bytes.
@@ -127,16 +158,15 @@ impl BaudDetector {
         self.index = 0;
         self.locked = false;
         self.started = None;
-        self.framer = LineFramer::new();
-        self.run = 0;
+        self.readings = Default::default();
+        self.high_bit_is_parity = false;
     }
 
     /// Moves to the next rate, or wraps round and says there was no signal.
     fn next_rate(&mut self, now: Duration) -> Verdict {
         self.index += 1;
         self.started = Some(now);
-        self.framer = LineFramer::new();
-        self.run = 0;
+        self.readings = Default::default();
         if self.index >= self.order.len() {
             self.index = 0;
             return Verdict::NoSignal;
