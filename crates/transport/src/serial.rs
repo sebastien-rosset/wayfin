@@ -9,6 +9,23 @@ use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 /// The speed a port is opened at when the caller gives none: the standard one (SPEC-0020, Decision 5).
 const DEFAULT_BAUD: u32 = 4800;
 
+/// The paths of the serial ports of this computer, sorted (SPEC-0090). Empty when it has none, or
+/// no list of them.
+pub fn ports() -> Vec<String> {
+    // `serialport` panics where Linux has no list, as in some containers.
+    if cfg!(target_os = "linux") && !std::path::Path::new("/sys/class/tty").is_dir() {
+        return Vec::new();
+    }
+    let mut paths: Vec<String> = serialport::available_ports()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|port| port.port_name)
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
 /// Opens the serial port at `path` (`/dev/ttyUSB0`, `COM3`): 8 data bits, no parity, one stop bit.
 #[derive(Debug, Clone)]
 pub struct Serial {

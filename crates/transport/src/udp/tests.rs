@@ -165,7 +165,12 @@ fn lines_sent_to_a_multicast_group_arrive() {
 fn only_multicast_addresses_are_joined() {
     assert!(multicast("239.1.2.3:10110").is_some());
     assert!(multicast("[ff02::1]:10110").is_some());
-    for other in ["127.0.0.1:10110", "0.0.0.0:10110", "localhost:10110", "nonsense"] {
+    for other in [
+        "127.0.0.1:10110",
+        "0.0.0.0:10110",
+        "localhost:10110",
+        "nonsense",
+    ] {
         assert!(multicast(other).is_none(), "{other}");
     }
 }
