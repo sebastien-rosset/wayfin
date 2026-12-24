@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod alerts;
 pub mod anchor;
+pub mod collision;
 pub mod received_course;
 pub mod settings;
 pub mod store;
