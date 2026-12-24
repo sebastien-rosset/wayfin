@@ -889,3 +889,47 @@ fn a_gateway_listed_first_keeps_a_ship_from_a_later_connection() {
     let motion = target.motion(ms(1000)).expect("a motion");
     assert_eq!(motion.group.source.as_str(), "nmea2000:bus:35:129038");
 }
+
+// SPEC-0098: the pipeline computes both true winds from sentences.
+#[test]
+fn true_wind_is_computed_from_sentences_and_an_instrument_wins() {
+    let mut p = pipeline(&["a"]);
+    let send = |p: &mut Pipeline, at: u64, body: &str| line(p, 0, at, sentence(body));
+    let speed = |p: &Pipeline, path: &str, at: u64| {
+        let key = Key::own(path).expect("path");
+        let reading = p.cell().load().get(&key, ms(at))?;
+        Some(reading.source.as_str().to_owned())
+    };
+    send(&mut p, 1000, "IIMWV,045.0,R,8.0,M,A");
+    send(&mut p, 1000, "IIVHW,000.0,T,,M,9.7,N,,K");
+    send(&mut p, 1000, "IIHDT,000.0,T");
+    send(&mut p, 1000, "GPVTG,030.0,T,,M,11.7,N,,K,A");
+    p.tick(ms(1000));
+    p.tick(ms(1100));
+    for (path, source) in [
+        ("environment.wind.speedTrue", "derived:true-wind-water"),
+        ("environment.wind.angleTrueWater", "derived:true-wind-water"),
+        ("environment.wind.directionTrue", "derived:true-wind-ground"),
+        (
+            "environment.wind.speedOverGround",
+            "derived:true-wind-ground",
+        ),
+        (
+            "environment.wind.angleTrueGround",
+            "derived:true-wind-ground",
+        ),
+    ] {
+        assert_eq!(speed(&p, path, 1100).as_deref(), Some(source), "{path}");
+    }
+    // The instrument's own true wind is preferred, from its first failback on.
+    for at in (2000..=8000).step_by(1000) {
+        send(&mut p, at, "IIMWV,045.0,R,8.0,M,A");
+        send(&mut p, at, "IIMWV,080.0,T,6.0,M,A");
+        send(&mut p, at, "IIVHW,000.0,T,,M,9.7,N,,K");
+        p.tick(ms(at));
+    }
+    assert_eq!(
+        speed(&p, "environment.wind.speedTrue", 8000).as_deref(),
+        Some("nmea0183:a:IIMWV")
+    );
+}
