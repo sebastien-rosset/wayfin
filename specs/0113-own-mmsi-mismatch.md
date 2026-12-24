@@ -40,8 +40,8 @@ No new entry.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1, 3 to 7 | `navcore::targets` and alert producer tests | unit, manual clock |
-| 1, 2 | `engine` pipeline tests | replay |
+| 1, 3 to 9 | `navcore::own_mmsi::tests` | unit, manual clock |
+| 1, 2, 9 | `engine::inputs::tests` | from sentences and messages |
 
 ## Out of scope
 
