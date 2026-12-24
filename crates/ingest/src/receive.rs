@@ -192,13 +192,13 @@ impl Gateway {
             let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
             return Ok(Received::Ais(self.mapper.source(&message), said));
         }
-        if let Some((sender, statement)) = self.mapper.course(&message) {
+        let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
+        if let Some((sender, statement)) = self.mapper.course(&message, at) {
             return Ok(Received::Course(sender, Box::new(statement)));
         }
         if !ROWS.iter().any(|row| row.pgn == message.pgn) {
             return Err(Rejection::Unsupported);
         }
-        let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
         let entries = self.mapper.entries(&message, at);
         if entries.is_empty() {
             return Err(Rejection::NoValues);
