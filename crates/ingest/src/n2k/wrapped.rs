@@ -53,7 +53,8 @@ fn hex(text: &str, digits: usize) -> Option<u32> {
 
 /// One to `most` bytes of two hexadecimal digits each.
 fn bytes(text: &str, most: usize) -> Option<Vec<u8>> {
-    if text.is_empty() || !text.len().is_multiple_of(2) || text.len() > most * 2 || !text.is_ascii() {
+    if text.is_empty() || !text.len().is_multiple_of(2) || text.len() > most * 2 || !text.is_ascii()
+    {
         return None;
     }
     text.as_bytes()
