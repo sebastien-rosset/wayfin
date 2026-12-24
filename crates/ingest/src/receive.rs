@@ -20,6 +20,8 @@ use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
 
+pub mod senders;
+
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejection {

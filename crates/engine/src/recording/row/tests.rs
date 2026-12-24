@@ -17,6 +17,7 @@ fn pipeline(lines: &[(u16, &str)]) -> Pipeline {
         pipeline.handle(&Event::Line {
             connection,
             at: Duration::from_secs(1),
+            sender: None,
             bytes: format!("${body}*{:02X}", checksum(body)).into_bytes(),
         });
     }

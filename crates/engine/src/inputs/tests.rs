@@ -27,6 +27,7 @@ fn line(pipeline: &mut Pipeline, connection: u16, millis: u64, bytes: Vec<u8>) {
     pipeline.handle(&Event::Line {
         connection,
         at: Duration::from_millis(millis),
+        sender: None,
         bytes,
     });
 }
@@ -1005,4 +1006,47 @@ fn an_address_claim_raises_no_caution() {
     line(&mut p, 0, 1500, claim);
     p.tick(ms(1500));
     assert!(p.alerts().load().is_empty());
+}
+
+fn line_from(pipeline: &mut Pipeline, last: u8, millis: u64, bytes: Vec<u8>) {
+    pipeline.handle(&Event::Line {
+        connection: 0,
+        at: Duration::from_millis(millis),
+        sender: Some(std::net::IpAddr::from([10, 0, 0, last])),
+        bytes,
+    });
+}
+
+/// SPEC-0115, criteria 3 and 10.
+#[test]
+fn two_senders_of_a_connection_are_two_sources_and_both_go_with_it() {
+    let mut p = pipeline(&["wifi"]);
+    line_from(&mut p, 5, 1000, gll());
+    line_from(&mut p, 7, 1001, gll());
+    p.tick(ms(1100));
+    let key = Key::own(POSITION).expect("path");
+    let names: Vec<String> = p
+        .cell()
+        .load()
+        .sources(&key, ms(1100))
+        .into_iter()
+        .map(|s| s.id.as_str().to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        ["nmea0183:wifi:GPGLL", "nmea0183:wifi:10-0-0-7/GPGLL"]
+    );
+    p.remove(0);
+    p.tick(ms(1200));
+    assert_eq!(selected(&p), None);
+}
+
+/// SPEC-0115, criterion 9.
+#[test]
+fn a_ninth_sender_is_counted() {
+    let mut p = pipeline(&["wifi"]);
+    for n in 1..=9 {
+        line_from(&mut p, n, 1000, gll());
+    }
+    assert_eq!(p.statuses()[0].crowded, 1);
 }

@@ -620,6 +620,7 @@ mod tests {
         pipeline.handle(&transport::Event::Line {
             connection: 0,
             at: Duration::from_secs(1),
+            sender: None,
             bytes: format!("${body}*{:02X}", ingest::nmea0183::checksum(body)).into_bytes(),
         });
         pipeline.tick(Monotonic::from_millis(1000));

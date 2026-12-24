@@ -99,6 +99,7 @@ fn line(pipeline: &mut Pipeline, seconds: u64, north: f64) {
     pipeline.handle(&Event::Line {
         connection: 0,
         at: Duration::from_secs(seconds),
+        sender: None,
         bytes,
     });
 }
@@ -209,6 +210,7 @@ fn feed(pipeline: &mut Pipeline, seconds: u64, body: &str) {
     pipeline.handle(&Event::Line {
         connection: 0,
         at: Duration::from_secs(seconds),
+        sender: None,
         bytes,
     });
     pipeline.tick(Monotonic::from_secs(seconds));
