@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    DownReason, Engine, Event, Freshness, Key, LinkState, Quality, SourceHealth, Value, View,
+    Alert, AlertId, Change, DownReason, Engine, Event, Freshness, Key, LinkState, NotAcknowledged,
+    NotSilenced, Priority, Quality, Safety, SourceHealth, Subject, Value, View,
 };
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
@@ -422,4 +423,123 @@ fn dropping_the_handle_stops_every_connection() {
     drop(engine);
     assert_eq!(peer.read(&mut [0]).expect("closed"), 0);
     assert!(dropped.elapsed() < Duration::from_secs(2));
+}
+
+/// Two receivers of the position, `a` preferred, each a TCP peer that the test writes to.
+struct Receivers {
+    a: TcpStream,
+    b: TcpStream,
+}
+
+impl Receivers {
+    fn start(name: &str) -> (engine::Handle, Self) {
+        let data = data(name);
+        let (server_a, address_a) = listener();
+        let (server_b, address_b) = listener();
+        connect(&data, "a", &tcp(&address_a));
+        connect(&data, "b", &tcp(&address_b));
+        let engine = engine::start(&data).expect("it starts");
+        let receivers = Self {
+            a: accept(&server_a),
+            b: accept(&server_b),
+        };
+        (engine, receivers)
+    }
+
+    /// Writes a position from each receiver named until something is found.
+    fn until<T>(&mut self, what: &str, from: &str, mut found: impl FnMut() -> Option<T>) -> T {
+        wait(what, Duration::from_secs(20), || {
+            let line = sentence('$', RMC);
+            if from.contains('a') {
+                self.a.write_all(line.as_bytes()).expect("written");
+            }
+            if from.contains('b') {
+                self.b.write_all(line.as_bytes()).expect("written");
+            }
+            found().or_else(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                None
+            })
+        })
+    }
+
+    /// `a` goes silent once it serves the position, which raises the caution.
+    fn lose_a(&mut self, engine: &engine::Handle) -> Alert {
+        self.until("a position from a", "ab", || {
+            let reading = engine.read().get(&position())?;
+            reading.source.as_str().contains(":a:").then_some(())
+        });
+        self.until("a caution", "b", || engine.read().alerts().first().cloned())
+    }
+}
+
+// SPEC-0104, criteria 1 and 2.
+#[test]
+fn a_lost_source_is_an_alert_that_is_read_and_followed() {
+    let (engine, mut receivers) = Receivers::start("alerts-follow");
+    let caution = receivers.lose_a(&engine);
+    assert_eq!(caution.priority, Priority::Caution);
+    assert_eq!(caution.identity.kind, "source.replaced");
+    assert_eq!(
+        caution.identity.subject,
+        Subject::Source("nmea0183:a:GPRMC".into())
+    );
+    assert!(caution.details.keys.contains_key(&position()));
+    assert!(engine.read().age(caution.raised) < Duration::from_secs(5));
+
+    let transitions = receivers.until("the end", "ab", || {
+        let all = engine.alert_transitions(0);
+        all.iter().any(|t| t.change == Change::Ended).then_some(all)
+    });
+    assert_eq!(transitions.first().map(|t| t.change), Some(Change::Raised));
+    assert!(
+        transitions
+            .windows(2)
+            .all(|w| w[0].sequence < w[1].sequence)
+    );
+    let last = transitions.last().expect("a transition").sequence;
+    assert!(engine.alert_transitions(last).is_empty());
+
+    let safety = engine.safety("a");
+    assert_eq!(safety.silence(caution.id), Err(NotSilenced::Ended));
+}
+
+// SPEC-0104, criteria 4 and 5.
+#[test]
+fn a_client_with_safety_silences_and_acknowledges_under_its_name() {
+    let (engine, mut receivers) = Receivers::start("alerts-take");
+    let id = receivers.lose_a(&engine).id;
+    let safety = engine.safety("deck");
+    let unknown = AlertId(id.0 + 100);
+    assert_eq!(
+        safety.acknowledge(unknown),
+        Err(NotAcknowledged::NoSuchAlert)
+    );
+    assert_eq!(safety.silence(unknown), Err(NotSilenced::NoSuchAlert));
+
+    assert_eq!(safety.silence(id), Ok(()));
+    let view = engine.read();
+    let silence = view.alerts()[0].silence.clone().expect("silenced");
+    assert_eq!(silence.actor, "deck");
+    assert!(view.age(silence.at) < Duration::from_secs(5));
+    assert_eq!(silence.until, silence.at.plus(Duration::from_secs(30)));
+
+    assert_eq!(safety.acknowledge(id), Ok(()));
+    let acknowledged = engine.read().alerts()[0].acknowledged.clone();
+    assert_eq!(acknowledged.expect("acknowledged").actor, "deck");
+    assert_eq!(safety.acknowledge(id), Err(NotAcknowledged::Already));
+    assert_eq!(safety.silence(id), Err(NotSilenced::Acknowledged));
+    let changes: Vec<Change> = engine
+        .alert_transitions(0)
+        .iter()
+        .map(|t| t.change)
+        .collect();
+    assert_eq!(
+        changes,
+        [Change::Raised, Change::Silenced, Change::Acknowledged]
+    );
+
+    drop(engine);
+    assert_eq!(safety.acknowledge(id), Err(NotAcknowledged::EngineStopped));
+    assert_eq!(safety.silence(id), Err(NotSilenced::EngineStopped));
 }

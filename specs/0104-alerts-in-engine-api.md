@@ -39,10 +39,12 @@ acknowledged, ended, or the engine has stopped.
 - While there are alerts, each print of the values ends with a section that lists them: number,
   priority, kind, subject, condition, and whether it is acknowledged or silenced and by whom. With no
   alert the output is what it is today.
-- It reads commands from its input, one a line: `ack N` and `silence N`, where N is the number in the
-  list. It prints why one was refused. Anything else is answered with the two commands. The end of the
-  input changes nothing: the tool runs on.
-- The user who runs it is who grants it, so it asks for `Safety` under the name `cli`.
+- Started with `--take-alerts`, it reads commands from its input, one a line: `ack N` and `silence N`,
+  where N is the number in the list. It prints why one was refused. Anything else is answered with the
+  two commands, whatever its bytes or length. The end of the input changes nothing: the tool runs on.
+  Without the option it reads nothing: a program that reads its terminal is stopped when it is put in
+  the background, and this one watches the boat.
+- The user who starts it so is who grants it, and it takes `Safety` under the name `cli`.
 
 ## Acceptance criteria
 
@@ -61,6 +63,7 @@ acknowledged, ended, or the engine has stopped.
 8. **Given** the tool and an alert, **when** `ack N` is typed, **then** the next list says `cli`
    acknowledged it; `ack 999` and `hello` are answered and nothing changes.
 9. **Given** the tool with its input closed, **then** it keeps printing.
+10. **Given** the tool started without `--take-alerts`, **then** it reads nothing from its input.
 
 ## Budgets
 
@@ -74,7 +77,7 @@ nothing.
 | 1, 2, 4, 5 | `crates/engine/tests/api.rs` | integration (short timeout) |
 | 3, 7 | `engine::handle::tests` | unit |
 | 6 | `engine` doc test, `compile_fail` | doc test |
-| 8, 9 | `crates/cli/tests/binary.rs`, `cli::report::tests` | integration, unit |
+| 8 to 10 | `crates/cli/tests/binary.rs`, `cli::report::tests`, `cli::typed::tests` | integration, unit |
 
 ## Out of scope
 

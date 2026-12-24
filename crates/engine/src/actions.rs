@@ -10,10 +10,10 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use engine_api::Monotonic;
+use engine_api::{Alert, AlertId, Change, Condition, Priority, Subject, Transition};
 use navcore::actions::{
     ACTION_FAILED, Action, Actions, Due, Rule, UNDELIVERED, asks, failure, undelivered_alert,
 };
-use navcore::alerts::{Alert, AlertId, Change, Condition, Priority, Subject};
 
 use crate::inputs::Pipeline;
 
@@ -103,7 +103,7 @@ impl Service {
     }
 
     /// Looks at what ended, raises and ends the alerts about actions, and starts what is due.
-    pub fn step(&mut self, pipeline: &mut Pipeline, now: Monotonic) {
+    pub fn step(&mut self, pipeline: &mut Pipeline, now: Monotonic) -> Vec<Transition> {
         for (rule, result) in self.runner.poll() {
             self.actions.result(&rule, result.is_ok());
             match result {
@@ -125,6 +125,7 @@ impl Service {
         }
         self.runner.forget(&alerts);
         self.runner.start_waiting();
+        transitions
     }
 
     /// Makes the alerts about actions what is so.
@@ -362,7 +363,7 @@ fn tell_program(command: &mut Command, alert: &Alert, change: Change) {
     };
     command
         .env("ALERT_ID", alert.id.0.to_string())
-        .env("ALERT_KIND", alert.identity.kind)
+        .env("ALERT_KIND", &*alert.identity.kind)
         // A name that holds a NUL cannot be in an environment; the run then fails and is told.
         .env("ALERT_SUBJECT", subject)
         .env("ALERT_PRIORITY", priority_name(alert.priority))

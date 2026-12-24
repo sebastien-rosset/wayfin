@@ -1,0 +1,107 @@
+//! Tests for SPEC-0104, criterion 8: the typed commands.
+
+#![allow(clippy::expect_used)]
+
+use std::cell::RefCell;
+use std::io::Cursor;
+
+use super::*;
+
+/// Refuses every number but 1, and keeps what it was asked.
+#[derive(Default)]
+struct Taker {
+    asked: RefCell<Vec<(&'static str, u64)>>,
+    refuses: Option<(NotAcknowledged, NotSilenced)>,
+}
+
+impl Safety for Taker {
+    fn acknowledge(&self, id: AlertId) -> Result<(), NotAcknowledged> {
+        self.asked.borrow_mut().push(("ack", id.0));
+        self.refuses.map_or(Ok(()), |(why, _)| Err(why))
+    }
+
+    fn silence(&self, id: AlertId) -> Result<(), NotSilenced> {
+        self.asked.borrow_mut().push(("silence", id.0));
+        self.refuses.map_or(Ok(()), |(_, why)| Err(why))
+    }
+}
+
+#[test]
+fn the_two_commands_are_done_and_nothing_else() {
+    let taker = Taker::default();
+    assert_eq!(take(&taker, "ack 3"), Ok(()));
+    assert_eq!(take(&taker, "  silence   4 "), Ok(()));
+    assert_eq!(*taker.asked.borrow(), [("ack", 3), ("silence", 4)]);
+    for line in ["", "ack", "ack x", "ack 1 2", "silence", "quit 1", "1"] {
+        assert_eq!(
+            take(&taker, line),
+            Err(format!(
+                "not a command: {line}; the commands are ack N and silence N"
+            ))
+        );
+    }
+    assert_eq!(taker.asked.borrow().len(), 2);
+}
+
+#[test]
+fn a_refusal_says_why() {
+    use NotAcknowledged as A;
+    use NotSilenced as S;
+    let cases = [
+        (
+            A::NoSuchAlert,
+            S::NoSuchAlert,
+            "no such alert",
+            "no such alert",
+        ),
+        (
+            A::Already,
+            S::Acknowledged,
+            "already acknowledged",
+            "already acknowledged",
+        ),
+        (
+            A::EngineStopped,
+            S::Ended,
+            "the engine stopped",
+            "it has ended",
+        ),
+        (
+            A::EngineStopped,
+            S::EngineStopped,
+            "the engine stopped",
+            "the engine stopped",
+        ),
+    ];
+    for (acknowledged, silenced, ack, silence) in cases {
+        let taker = Taker {
+            refuses: Some((acknowledged, silenced)),
+            ..Taker::default()
+        };
+        assert_eq!(take(&taker, "ack 9"), Err(format!("ack 9: {ack}")));
+        assert_eq!(
+            take(&taker, "silence 9"),
+            Err(format!("silence 9: {silence}"))
+        );
+    }
+}
+
+#[test]
+fn a_line_is_read_whatever_its_bytes_and_a_long_one_is_no_command() {
+    let mut bytes = b"ack 1\r\n\xe9\n".to_vec();
+    bytes.extend(std::iter::repeat_n(b'x', 80));
+    bytes.push(b'\n');
+    bytes.extend(b"ack 2");
+    bytes.extend(std::iter::repeat_n(b' ', 500));
+    bytes.extend(b"\nlast");
+    let mut input = Cursor::new(bytes);
+    let mut line = || next_line(&mut input).expect("read");
+    assert_eq!(line().as_deref(), Some("ack 1"));
+    assert_eq!(line().as_deref(), Some("\u{fffd}"));
+    assert_eq!(line(), Some("x".repeat(80)));
+    let long = line().expect("a line");
+    assert_eq!(long, format!("ack 2{}...", " ".repeat(76)));
+    assert!(take(&Taker::default(), &long).is_err());
+    assert_eq!(line().as_deref(), Some("last"));
+    assert_eq!(line(), None);
+}
