@@ -38,7 +38,13 @@ One alert for each target and kind, subject the MMSI, origin `collision`. Values
 position is the target's. **A silent target never ends its danger:** `ais.cpa` and `ais.guard-zone` of a
 target with no fresh position, or any of them while the own position is not fresh, are *unknown*.
 
-**Own vessel unknown.** While there are targets and no fresh own position for 30 s, one `ais.not-watching`
+**The limits** go up to 18 520 m (CPA and guard radius), 3600 s (TCPA) and 100 000 m (lost range).
+
+**A forgotten target.** When the store drops a silent target, an alert of it that a person has
+acknowledged is removed; one that nobody has acknowledged stays.
+
+**Own vessel unknown.** While there are targets and no fresh own position, speed and course (a speed
+under 0.25 m/s needs no course) for 30 s, one `ais.not-watching`
 caution says that collision is not being assessed.
 
 Own vessel, aids to navigation and base stations are not assessed for CPA or lost. Distress beacons are
@@ -59,6 +65,8 @@ SPEC-0107's.
 9. **Given** no own position and targets present, **then** `ais.not-watching` after 30 s, ended by a fix.
 10. **Given** 2000 targets, **then** one assessment fits the budget below.
 11. A property test: no target values make the calculation panic or give a NaN.
+12. **Given** an own position and no own speed or course, **then** `ais.not-watching` as with no position.
+13. **Given** an acknowledged alert of a target that the store drops, **then** it is removed.
 
 ## Budgets
 
