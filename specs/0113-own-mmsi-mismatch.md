@@ -29,6 +29,8 @@ alert.
 5. **Given** 20 minutes of silence, **then** unknown.
 6. **Given** two transponders, one agreeing and one not, **then** the alert stays.
 7. **Given** 0 or a beacon number, **then** nothing.
+8. **Given** a disagreeing transponder that falls silent while another agrees, **then** unknown, not ended.
+9. **Given** the connection of a disagreeing transponder taken away, **then** the condition ends.
 
 ## Budgets
 

@@ -21,6 +21,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::own_mmsi::Check;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -139,6 +140,7 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    own_mmsi: Check,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
 }
@@ -185,6 +187,7 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            own_mmsi: Check::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
@@ -265,6 +268,7 @@ impl Pipeline {
     /// The own MMSI as the skipper set it (SPEC-0076).
     pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
         self.store.set_own_mmsi(mmsi);
+        self.own_mmsi.set(mmsi);
     }
 
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
@@ -358,7 +362,10 @@ impl Pipeline {
                     Said::Target { mmsi, report } => {
                         self.store.apply_target(at, mmsi, &source, *report);
                     }
-                    Said::OwnMmsi(mmsi) => self.store.apply_own_mmsi(at, &source, mmsi),
+                    Said::OwnMmsi(mmsi) => {
+                        self.store.apply_own_mmsi(at, &source, mmsi);
+                        self.own_mmsi.said(&source, mmsi, at);
+                    }
                     Said::Nothing => {}
                 }
             }
@@ -400,6 +407,8 @@ impl Pipeline {
         self.alerts.observe(&changes, &self.withdrawn, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.own_mmsi.withdraw(&self.withdrawn);
+        self.own_mmsi.step(&mut self.alerts, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
         self.source_changes = self.source_changes.saturating_add(
