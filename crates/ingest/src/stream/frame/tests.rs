@@ -795,18 +795,12 @@ fn ebl_records_give_their_frames_with_a_checksum() {
     let mut raw = vec![
         0x95, 0x08, 0x28, 0x9A, 0x00, 0x01, 0xF8, 0x09, 0x1B, 0x10, 0x02,
     ];
-    raw.truncate(10);
     let sum = raw.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
     raw.push(sum.wrapping_neg());
     for size in [1, 2, 3, 7, EBL.len()] {
         let frames = framed(Framing::ActisenseLog, EBL, size);
         assert_eq!(frames.len(), 2, "{size}: {frames:?}");
-        assert_eq!(frames[0][..3], [0x95, 0x08, 0x28]);
-        assert_eq!(
-            frames[0].iter().fold(0u8, |sum, b| sum.wrapping_add(*b)),
-            0,
-            "the checksum is added"
-        );
+        assert_eq!(frames[0], raw, "{size}");
         assert_eq!(frames[1], [0xA0, 0x01, 0x07, 0x58]);
     }
 }
