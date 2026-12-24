@@ -25,6 +25,7 @@ fn stopped() -> Handle {
         shared: Arc::new(Mutex::new(shared)),
         stop: Arc::default(),
         thread: Some(thread),
+        copies: None,
     }
 }
 

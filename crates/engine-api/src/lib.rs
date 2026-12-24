@@ -6,6 +6,7 @@
 
 mod course;
 mod engine;
+mod library;
 mod snapshot;
 mod target;
 mod time;
@@ -13,6 +14,7 @@ mod value;
 
 pub use course::*;
 pub use engine::*;
+pub use library::*;
 pub use snapshot::*;
 pub use target::*;
 pub use time::*;

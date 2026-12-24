@@ -35,7 +35,8 @@ specs, CI and Claude Code configuration) and one worked example of the test-firs
 | `chart` | Compiled chart store and S-52 / S-101 portrayal, output as drawing instructions. |
 | `chart-render` | wgpu renderer for those drawing instructions (used by `head`, and by the tests of `engine`). |
 | `envstore` | Environment store and timeline engine. |
-| `route` | Route check, look-ahead, coastal and weather routing. |
+| `route` | Route check, look-ahead, coastal and weather routing; GPX. |
+| `database` | The SQLite stores (waypoints and routes), used by `engine` only. |
 | `engine` | Assembles the engine and runs it behind `engine-api`. |
 | `cli` | The headless engine as a command-line tool, a client of `engine-api`. |
 | `chart-compiler` | Chart compiler (the only crate allowed to use GDAL). |
@@ -58,6 +59,17 @@ mise tasks          # all tasks: bench, fuzz, aarch64, ...
 
 The plain `cargo` commands still work. The Rust version is pinned in `rust-toolchain.toml`; the other
 tools in `mise.toml`. Claude Code hooks need `jq` installed.
+
+## Routes and waypoints from the command line
+
+```sh
+cargo run -p cli -- import plans.gpx     # keep the waypoints and routes of a GPX file
+cargo run -p cli -- routes               # list them with their ids (also: waypoints)
+cargo run -p cli -- export > all.gpx     # all as GPX, or name the ids to export
+cargo run -p cli -- delete ID
+```
+
+Each takes `--data-dir PATH` first; without it they use your data directory.
 
 ## Licence
 

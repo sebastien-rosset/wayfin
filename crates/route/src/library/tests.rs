@@ -1,3 +1,6 @@
+use engine_api::{Invalid, Leg, LegMethod, Route, RoutePoint, Waypoint};
+use geodesy::Position;
+
 use super::*;
 
 fn at(latitude: f64, longitude: f64) -> Position {
@@ -30,26 +33,12 @@ fn route() -> Route {
 }
 
 #[test]
-fn an_id_is_32_lower_case_hexadecimal_digits() {
-    assert!(Id::parse(&"0f".repeat(16)).is_some());
-    for bad in [
-        "",
-        "0f",
-        &"0F".repeat(16),
-        &"0g".repeat(16),
-        &"0".repeat(33),
-    ] {
-        assert_eq!(Id::parse(bad), None, "{bad}");
-    }
-}
-
-#[test]
 fn the_limits_of_a_waypoint_name_the_field() {
-    assert_eq!(waypoint().check(), Ok(()));
+    assert_eq!(check_waypoint(&waypoint()), Ok(()));
     let with = |change: fn(&mut Waypoint)| {
         let mut w = waypoint();
         change(&mut w);
-        w.check()
+        check_waypoint(&w)
     };
     assert_eq!(with(|w| w.name = "é".repeat(MAX_NAME)), Ok(()));
     assert_eq!(
@@ -72,14 +61,18 @@ fn the_limits_of_a_waypoint_name_the_field() {
 
 #[test]
 fn the_limits_of_a_route_name_the_field() {
-    assert_eq!(route().check(), Ok(()));
+    assert_eq!(check_route(&route()), Ok(()));
     let with = |change: fn(&mut Route)| {
         let mut r = route();
         change(&mut r);
-        r.check()
+        check_route(&r)
     };
     assert_eq!(with(|r| r.name = String::new()), Err(Invalid("name")));
     assert_eq!(with(|r| r.points.clear()), Err(Invalid("points")));
+    assert_eq!(
+        with(|r| r.points = vec![point(0.0, 0.0); MAX_POINTS]),
+        Ok(())
+    );
     assert_eq!(
         with(|r| r.points = vec![point(0.0, 0.0); MAX_POINTS + 1]),
         Err(Invalid("points"))
@@ -91,10 +84,10 @@ fn the_limits_of_a_route_name_the_field() {
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let mut r = route();
         r.points[1].leg.arrival_radius = Some(bad);
-        assert_eq!(r.check(), Err(Invalid("arrival radius")), "{bad}");
+        assert_eq!(check_route(&r), Err(Invalid("arrival radius")), "{bad}");
         let mut r = route();
         r.points[1].leg.cross_track_limit = Some(bad);
-        assert_eq!(r.check(), Err(Invalid("cross-track limit")), "{bad}");
+        assert_eq!(check_route(&r), Err(Invalid("cross-track limit")), "{bad}");
     }
     assert_eq!(
         with(|r| r.points[0].leg.method = LegMethod::GreatCircle),
@@ -108,12 +101,12 @@ fn the_length_follows_the_method_of_each_leg() {
         points: vec![point(60.0, 0.0), point(60.0, 90.0)],
         ..route()
     };
-    let rhumb = r.length();
+    let rhumb = length(&r);
     r.points[1].leg.method = LegMethod::GreatCircle;
-    let great = r.length();
+    let great = length(&r);
     // Along the parallel of 60 degrees it is half the length along the equator.
     assert!((rhumb - 5_021_000.0).abs() < 10_000.0, "{rhumb}");
     assert!(great < rhumb - 100_000.0, "{great}");
     r.points.truncate(1);
-    assert!(r.length().abs() < 1e-9);
+    assert!(length(&r).abs() < 1e-9);
 }
