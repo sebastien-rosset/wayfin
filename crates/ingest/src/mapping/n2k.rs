@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use engine_api::{Key, Monotonic, SourceId};
 use geodesy::Angle;
+use navcore::engine_warnings::{Part, StatusReport};
 use navcore::store::Report;
 
 use navcore::beacons::{MobReport, Says};
@@ -245,6 +246,48 @@ impl Mapper {
             says,
             position: v.position,
         })
+    }
+
+    /// The device of a message that gives the status words of an engine or its transmission, and
+    /// what they say (SPEC-0112). `None` for any other message, without an instance and when it gives
+    /// no status word.
+    pub fn status(&self, message: &Message) -> Option<(String, StatusReport)> {
+        let (part, instance, words) = match typed(message.pgn, &message.data)? {
+            Typed::EngineDynamic(v) => (
+                Part::Engine,
+                v.instance,
+                [v.status1.map(|s| s.bits()), v.status2.map(|s| s.bits())],
+            ),
+            Typed::Transmission(v) => (
+                Part::Transmission,
+                v.instance,
+                // A byte with every bit set is one that is not given.
+                [
+                    v.status
+                        .map(|s| s.bits())
+                        .filter(|&bits| bits != u8::MAX)
+                        .map(u16::from),
+                    None,
+                ],
+            ),
+            _ => return None,
+        };
+        // A word with every bit set is one that is not given.
+        let words = words.map(|word| word.filter(|&word| word != u16::MAX));
+        if words == [None, None] {
+            return None;
+        }
+        let device = format!(
+            "{}{}",
+            source_prefix(&self.origin),
+            self.device(message.source)
+        );
+        let report = StatusReport {
+            part,
+            instance: instance?,
+            words,
+        };
+        Some((device, report))
     }
 
     /// The sender of a message about the course, a device of this connection, and what it says
