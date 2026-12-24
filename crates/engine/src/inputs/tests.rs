@@ -1006,3 +1006,55 @@ fn an_address_claim_raises_no_caution() {
     p.tick(ms(1500));
     assert!(p.alerts().load().is_empty());
 }
+
+// SPEC-0113, criterion 1, from a sentence.
+#[test]
+fn an_own_transmission_with_another_number_is_a_warning() {
+    let mut p = pipeline(&["ais"]);
+    p.set_own_mmsi(Some(211_000_001));
+    let vdo = ais_own(244_000_002);
+    line(&mut p, 0, 1000, vdo);
+    p.tick(ms(1100));
+    let alerts = p.alerts().load();
+    let found = alerts
+        .iter()
+        .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
+    let values = &found.expect("a warning").details.values;
+    assert_eq!(values[1], ("sent".into(), 244_000_002.0));
+}
+
+/// A position report of class A of the own transponder, as `!AIVDO`.
+fn ais_own(mmsi: u32) -> Vec<u8> {
+    let mut bits = vec![0_u8, 0, 0, 0, 0, 1, 0, 0];
+    bits.extend((0..30).rev().map(|bit| u8::from((mmsi >> bit) & 1 == 1)));
+    bits.resize(168, 0);
+    let payload: String = bits
+        .chunks(6)
+        .map(|six| {
+            let value = six.iter().fold(0_u8, |v, bit| (v << 1) | bit);
+            char::from(if value < 40 { value + 48 } else { value + 56 })
+        })
+        .collect();
+    let body = format!("AIVDO,1,1,,,{payload},0");
+    let sum = body.bytes().fold(0_u8, |sum, byte| sum ^ byte);
+    format!("!{body}*{sum:02X}").into_bytes()
+}
+
+// SPEC-0113, criterion 2: the same from NMEA 2000.
+#[test]
+fn an_own_transmission_on_the_bus_with_another_number_is_a_warning() {
+    let mut p = gateways(&["bus"], &[ACTISENSE]);
+    p.set_own_mmsi(Some(211_000_001));
+    let own = n2k(
+        129_038,
+        28,
+        &[("userId", 244_000_002), ("aisTransceiverInformation", 2)],
+    );
+    line(&mut p, 0, 1000, own);
+    p.tick(ms(1100));
+    let alerts = p.alerts().load();
+    let found = alerts
+        .iter()
+        .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
+    assert!(found.is_some(), "{alerts:?}");
+}
