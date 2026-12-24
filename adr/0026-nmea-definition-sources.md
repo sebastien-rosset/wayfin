@@ -87,6 +87,9 @@ For NMEA 2000:
    documents. A correction states the value it replaces and an addition states a definition canboat does not
    have, so a canboat upgrade that changes either fails the generator and someone decides again. The
    supplement is merged when the code is generated; the running app does not load definitions from files.
+   Loading them would make the file untrusted input to the decoder, would need the crew to be able to tell a value
+   decoded from a file they added from one the project vouches for, and no owner has asked: a device that is
+   missing is added to the supplement, where it is reviewed and tested for everybody (#227).
 
 ## Consequences
 
@@ -105,4 +108,6 @@ For NMEA 2000:
 
 A legal view on the canboat database arrives; canboat's licence or its stated origin changes; the
 NMEA standards become available under terms that allow open-source use; or a hand-written sentence
-turns out to be wrong in a way that a vendored table would have prevented.
+turns out to be wrong in a way that a vendored table would have prevented. Loading definition files at run
+time is reconsidered when an owner has a device that cannot wait for a release, or whose definition may not be
+published.
