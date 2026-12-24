@@ -23,7 +23,7 @@ use ingest::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
 use ingest::n2k::gateway::parse_actisense_ascii;
 use ingest::n2k::pgn::{decode, is_fast};
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
-use ingest::n2k::typed::typed;
+use ingest::n2k::typed::{Typed, typed};
 use ingest::n2k::{CanId, Frame, Message};
 use navcore::store::Monotonic;
 
@@ -412,4 +412,52 @@ fn the_start_of_every_recording_is_read() {
 #[ignore = "reads more than two million messages; the nightly workflow runs it in release"]
 fn every_line_of_every_recording_is_read() {
     check(&run(usize::MAX), &EVERY, 17);
+}
+
+/// SPEC-0084: the side of a cross track error, checked against where the boat was. In a long
+/// recording under way, the position (129025), the leg being steered (129284: the destination and
+/// the bearing of the track to it) and the error (129283) are on the bus together, so the side of the
+/// track follows from geometry. Recordings of the OpenSkipper project, http://www.openskipper.com.
+#[test]
+fn a_positive_cross_track_error_is_right_of_the_track() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../third-party-data/nmea2000/openskipper/Kees NMEA2000 Sample.log");
+    let bytes = std::fs::read(path).expect("a readable file");
+    let (messages, _) = messages(&String::from_utf8_lossy(&bytes));
+
+    let (mut boat, mut leg) = (None, None);
+    let (mut agree, mut disagree) = (0, 0);
+    for message in messages {
+        match typed(message.pgn, &message.data) {
+            Some(Typed::PositionRapid(p)) => boat = p.position.or(boat),
+            Some(Typed::NavigationData(n)) => {
+                leg = n.destination.zip(n.bearing_origin_to_destination);
+            }
+            Some(Typed::CrossTrackError(e)) => {
+                let (Some(boat), Some((destination, track)), Some(error)) = (boat, leg, e.xte)
+                else {
+                    continue;
+                };
+                // Metres north and east of the destination: flat is close enough for a side.
+                let north = (boat.latitude_degrees() - destination.latitude_degrees()) * 111_195.0;
+                let east = (boat.longitude_degrees() - destination.longitude_degrees())
+                    * 111_195.0
+                    * destination.latitude_degrees().to_radians().cos();
+                let right = east * track.radians().cos() - north * track.radians().sin();
+                // Where the two sizes agree they are about the same track, and far enough from
+                // it for the side to be certain.
+                let ratio = (error / right).abs();
+                if right.abs() > 10.0 && error.abs() > 10.0 && (0.7..1.4).contains(&ratio) {
+                    if (error > 0.0) == (right > 0.0) {
+                        agree += 1;
+                    } else {
+                        disagree += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(agree > 1_000, "{agree}");
+    assert_eq!(disagree, 0);
 }
