@@ -98,7 +98,11 @@ fn ten_seconds_outside_raise_one_drag_alarm() {
         .collect();
     assert_eq!(values, [("distance", 41.0), ("radius", 40.0)]);
     assert_eq!(alarm.details.position, Some(at(41.0, 90.0)));
-    let changes: Vec<Change> = alerts.drain_transitions().iter().map(|t| t.change).collect();
+    let changes: Vec<Change> = alerts
+        .drain_transitions()
+        .iter()
+        .map(|t| t.change)
+        .collect();
     assert_eq!(changes, [Change::Raised]);
 }
 
@@ -165,7 +169,9 @@ fn an_acknowledged_drag_alarm_is_raised_afresh_twenty_metres_farther() {
     assert_eq!(second.acknowledged, None);
     assert_eq!(list(&alerts).len(), 1);
     // And again from where that one is acknowledged.
-    alerts.acknowledge(second.id, "crew", secs(41)).expect("done");
+    alerts
+        .acknowledge(second.id, "crew", secs(41))
+        .expect("done");
     stay(&mut watcher, &mut alerts, 42, 50, Some(89.0));
     assert_eq!(drag(&alerts).expect("the same").id, second.id);
     stay(&mut watcher, &mut alerts, 51, 51, Some(91.0));

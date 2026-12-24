@@ -19,6 +19,7 @@ fn stopped() -> Handle {
         }],
         finished: false,
         transitions: VecDeque::new(),
+        anchor: None,
     };
     let thread = std::thread::spawn(|| {});
     while !thread.is_finished() {

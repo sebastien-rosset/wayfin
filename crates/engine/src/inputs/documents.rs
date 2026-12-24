@@ -438,6 +438,16 @@ impl Settled {
     pub(crate) fn files(&self) -> &Reading {
         &self.settled
     }
+
+    /// Takes what the engine itself wrote or removed, which need not be read twice.
+    pub(crate) fn put(&mut self, id: &str, file: Option<Result<String, String>>) {
+        for reading in [&mut self.settled].into_iter().chain(&mut self.last) {
+            match &file {
+                Some(file) => reading.insert(id.to_owned(), file.clone()),
+                None => reading.remove(id),
+            };
+        }
+    }
 }
 
 /// The documents as the readings of the directory show them. A file counts once two readings in a row
@@ -547,7 +557,7 @@ pub fn read_folder(data: &Path, folder: &str) -> io::Result<Reading> {
 }
 
 /// The text of a file of a reasonable size.
-fn read_file(path: &Path) -> Result<String, String> {
+pub(crate) fn read_file(path: &Path) -> Result<String, String> {
     let say = |error: io::Error| error.to_string();
     // Looked at first: opening a pipe would wait for its writer.
     if !std::fs::metadata(path).map_err(say)?.is_file() {

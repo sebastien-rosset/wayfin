@@ -94,7 +94,7 @@ No new entry. A tick does one distance calculation when there is a watch.
 | 1 to 6 | `navcore::anchor::tests` | unit, manual clock |
 | 7 to 10, 13 | `engine` tests | unit, integration |
 | 11 | `crates/engine/fuzz` (`anchor_file`) | fuzz |
-| 12 | `crates/engine/tests/anchor.rs` | replay |
+| 12 | `engine::anchor::tests` (the pipeline on a manual clock) | replay |
 | 14 | `crates/cli/tests/binary.rs`, `cli::typed::tests` | integration, unit |
 
 ## Out of scope

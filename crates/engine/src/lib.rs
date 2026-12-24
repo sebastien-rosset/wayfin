@@ -24,6 +24,7 @@
 //! ```
 
 mod actions;
+mod anchor;
 mod config;
 mod copies;
 mod data_directory;
@@ -82,6 +83,11 @@ pub mod fuzz {
     /// Reads a file of a summary recording.
     pub fn summary_file(bytes: &[u8]) {
         crate::recording::track::fuzz(bytes);
+    }
+
+    /// Reads the document of the anchor watch.
+    pub fn anchor_file(text: &str) {
+        let _ = crate::anchor::read(text);
     }
 
     /// Reads a rule document of the actions.
