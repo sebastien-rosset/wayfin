@@ -402,6 +402,220 @@ mod tests {
         assert!(recorder.take_problems().is_empty());
     }
 
+    fn full(detail: Detail) -> Recording {
+        Recording {
+            detail,
+            ..documents::default_recording()
+        }
+    }
+
+    fn directory(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("recorder-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("directory");
+        path
+    }
+
+    fn recorded(data: &Path) -> String {
+        std::fs::read_dir(data.join("recorded/default"))
+            .map(|entries| {
+                entries
+                    .map(|e| std::fs::read_to_string(e.expect("entry").path()).expect("text"))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn line<'a>(format: Option<GatewayFormat>, bytes: &'a [u8]) -> Line<'a> {
+        Line {
+            connection: "gps",
+            name: "gps",
+            format,
+            interface: None,
+            bytes,
+        }
+    }
+
+    /// Waits for the thread, which has 5 s.
+    fn until(mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "not in time");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_recording_takes_its_connections_while_it_is_enabled() {
+        let mut recording = full(Detail::Nmea0183);
+        assert!(takes(&recording, "gps"));
+        recording.connections = Some(vec!["gps".to_owned()]);
+        assert!(takes(&recording, "gps"));
+        assert!(!takes(&recording, "ais"));
+        recording.enabled = false;
+        assert!(!takes(&recording, "gps"));
+    }
+
+    #[test]
+    fn only_a_line_that_a_recording_keeps_is_queued() {
+        let (mut recorder, receiver) = hung();
+        recorder.recordings = vec![full(Detail::Candump)];
+        recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
+        assert!(receiver.try_recv().is_err());
+        recorder.line(&line(Some(GatewayFormat::Candump), b"x"), Duration::ZERO);
+        assert!(receiver.try_recv().is_ok());
+        assert_eq!(recorder.lost(), 0);
+    }
+
+    #[test]
+    fn unchanged_recordings_are_not_sent_again_and_a_change_is() {
+        let (mut recorder, receiver) = hung();
+        let first = [full(Detail::Nmea0183)];
+        recorder.configure(&first);
+        assert!(recorder.is_configured());
+        assert!(receiver.try_recv().is_ok());
+        recorder.configure(&first);
+        assert!(receiver.try_recv().is_err());
+        recorder
+            .due
+            .insert("default".to_owned(), Monotonic::from_millis(1));
+        recorder.configure(&[full(Detail::Candump)]);
+        assert!(receiver.try_recv().is_ok());
+        assert_eq!(recorder.due.len(), 1);
+        let off = Recording {
+            enabled: false,
+            ..full(Detail::Candump)
+        };
+        recorder.configure(&[off]);
+        assert!(recorder.due.is_empty());
+    }
+
+    #[test]
+    fn what_the_queue_and_the_thread_lose_is_added_up() {
+        let (mut recorder, _receiver) = hung();
+        recorder.recordings = vec![full(Detail::Nmea0183)];
+        for _ in 0..3 {
+            recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
+        }
+        recorder.told.lost.store(3, Ordering::Relaxed);
+        assert_eq!(recorder.lost(), 5);
+    }
+
+    #[test]
+    fn an_end_waits_two_seconds_for_a_hung_disk() {
+        let (mut recorder, _receiver) = hung();
+        recorder.recordings = vec![full(Detail::Nmea0183)];
+        recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
+        let started = Instant::now();
+        drop(recorder);
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(1900), "{waited:?}");
+        assert!(waited < Duration::from_secs(10), "{waited:?}");
+    }
+
+    #[test]
+    fn what_waits_is_written_at_the_end() {
+        let data = directory("end");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[full(Detail::Nmea0183)]);
+        for _ in 0..1000 {
+            recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
+        }
+        drop(recorder);
+        assert_eq!(recorded(&data).lines().count(), 1000);
+    }
+
+    #[test]
+    fn what_is_written_reaches_the_file_while_it_runs() {
+        let data = directory("flush");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[full(Detail::Nmea0183)]);
+        recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
+        until(|| recorded(&data).contains("$GPGLL"));
+    }
+
+    #[test]
+    fn a_connection_that_changes_its_format_is_read_anew() {
+        let data = directory("format");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[full(Detail::Candump)]);
+        let raw = line(
+            Some(GatewayFormat::YachtDevicesRaw),
+            b"00:00:01.000 R 09F80102 01",
+        );
+        recorder.line(&raw, Duration::ZERO);
+        let ascii = line(
+            Some(GatewayFormat::ActisenseAscii),
+            b"A000001.000 02FF2 1F801 0102",
+        );
+        recorder.line(&ascii, Duration::ZERO);
+        drop(recorder);
+        assert_eq!(recorded(&data).lines().count(), 2);
+    }
+
+    #[test]
+    fn a_message_that_cannot_be_written_and_a_disk_that_fails_are_told() {
+        let data = directory("told");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[full(Detail::Candump)]);
+        // Twelve bytes in a group of one frame.
+        let long = line(
+            Some(GatewayFormat::ActisenseAscii),
+            b"A000001.000 02FF2 1F801 000102030405060708090A0B",
+        );
+        recorder.line(&long, Duration::ZERO);
+        recorder.line(&long, Duration::ZERO);
+        until(|| recorder.lost() == 2);
+        drop(recorder);
+
+        std::fs::write(data.join("recorded"), "").expect("in the way");
+        let mut recorder = Recorder::start(&data).expect("a recorder");
+        recorder.configure(&[full(Detail::Nmea0183)]);
+        recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
+        let mut problems = Vec::new();
+        until(|| {
+            problems.extend(recorder.take_problems());
+            problems.len() == 2
+        });
+        assert_eq!(recorder.lost(), 1);
+    }
+
+    #[test]
+    fn a_summary_writes_a_row_at_each_interval() {
+        let (mut recorder, receiver) = {
+            let (sender, receiver) = mpsc::sync_channel(8);
+            let (mut recorder, _) = hung();
+            recorder.sender = sender;
+            (recorder, receiver)
+        };
+        recorder.recordings = vec![full(Detail::Summary {
+            interval: Duration::from_secs(2),
+            paths: documents::default_paths(),
+        })];
+        let mut pipeline = crate::inputs::Pipeline::new(&["a".to_owned()]);
+        let body = "SDDPT,10.5,0.5";
+        pipeline.handle(&transport::Event::Line {
+            connection: 0,
+            at: Duration::from_secs(1),
+            bytes: format!("${body}*{:02X}", ingest::nmea0183::checksum(body)).into_bytes(),
+        });
+        pipeline.tick(Monotonic::from_millis(1000));
+        let snapshot = pipeline.cell().load();
+        let names = |_: &str| Vec::new();
+        let mut rows = |millis: u64| {
+            recorder.sample(
+                &snapshot,
+                Monotonic::from_millis(millis),
+                Duration::ZERO,
+                &names,
+            );
+            receiver.try_iter().count()
+        };
+        assert_eq!(rows(1000), 1);
+        assert_eq!(rows(2999), 0);
+        assert_eq!(rows(3000), 1);
+    }
+
     #[test]
     fn a_long_name_keeps_its_end_so_that_places_of_a_server_stay_apart() {
         assert_eq!(interface_name("gps"), "gps");

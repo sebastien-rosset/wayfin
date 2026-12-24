@@ -162,3 +162,14 @@ fn a_connection_that_does_not_exist_is_reported_once() {
     let update = files.update(reading(&[("all", body)]), &["gps".to_owned()]);
     assert!(update.problems.is_empty());
 }
+
+#[test]
+fn an_id_is_1_to_32_letters_digits_dashes_or_underscores() {
+    let body = "schema = 1\ndetail = \"full\"\nformat = \"candump\"";
+    for id in ["a", "A-b_2", "abcdefghijklmnopqrstuvwxyz012345"] {
+        assert!(read(id, body).is_ok(), "{id}");
+    }
+    for id in ["", "a b", "a.b", "abcdefghijklmnopqrstuvwxyz0123456"] {
+        assert!(read(id, body).is_err(), "{id}");
+    }
+}

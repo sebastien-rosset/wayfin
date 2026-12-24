@@ -201,3 +201,148 @@ fn a_disabled_or_removed_recording_writes_nothing() {
     assert!(files(&data, "a").is_empty());
     assert!(!data.join("recorded").join("b").exists());
 }
+
+#[test]
+fn only_names_that_the_writer_makes_are_its_files() {
+    assert_eq!(
+        order("20231114T221320Z.csv"),
+        Some(("20231114T221320Z".to_owned(), 1))
+    );
+    assert_eq!(
+        order("20231114T221320Z-12.log"),
+        Some(("20231114T221320Z".to_owned(), 12))
+    );
+    for name in [
+        "20231114T221320Z.txt",
+        "20231114T221320Z",
+        "20231114X221320Z.nmea",
+        "20231114T221320X.nmea",
+        "2023111aT221320Z.nmea",
+        "20231114T22132Z.nmea",
+        "20231114T2213200Z.nmea",
+        "20231114T221320Z-x.nmea",
+        "notes.nmea",
+    ] {
+        assert_eq!(order(name), None, "{name}");
+    }
+}
+
+#[test]
+fn files_of_one_second_are_numbered_and_their_sizes_are_counted() {
+    let data = directory("numbers");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    for at in [0, 60, 120] {
+        writer.write("a", WALL, secs(at), b"four", Some("head"));
+        writer.write("a", WALL, secs(at), b"four", Some("head"));
+    }
+    writer.flush();
+    let names: Vec<String> = files(&data, "a").into_iter().map(|f| f.0).collect();
+    assert_eq!(
+        names,
+        [
+            "20231114T221320Z-2.nmea",
+            "20231114T221320Z-3.nmea",
+            "20231114T221320Z.nmea"
+        ]
+    );
+    let track = &writer.tracks["a"];
+    assert_eq!(track.open.as_ref().map(|o| o.size), Some(15));
+    let closed: Vec<u64> = track.closed.iter().flatten().map(|c| c.1).collect();
+    assert_eq!(closed, [15, 15]);
+}
+
+#[test]
+fn a_file_takes_less_than_an_eighth_of_the_limit() {
+    let data = directory("part");
+    let mut writer = Writer::new(&data);
+    let mut small = recording("a", Detail::Nmea0183);
+    small.limit = 800;
+    writer.configure(&[small]);
+    // 10 bytes, then 89 more make 99, one under the part of 100.
+    writer.write("a", WALL, secs(0), &[b'x'; 9], None);
+    writer.write("a", WALL, secs(0), &[b'x'; 89], None);
+    writer.flush();
+    assert_eq!(files(&data, "a").len(), 1);
+    writer.write("a", WALL, secs(0), &[b'x'; 99], None);
+    writer.write("a", WALL, secs(0), &[b'x'; 98], None);
+    writer.flush();
+    assert_eq!(files(&data, "a").len(), 3);
+}
+
+/// Eight files of 10 bytes in a recording limited to 80.
+fn eight_files(name: &str) -> (PathBuf, Writer, Recording) {
+    let data = directory(name);
+    let mut writer = Writer::new(&data);
+    let mut small = recording("a", Detail::Nmea0183);
+    small.limit = 80;
+    writer.configure(std::slice::from_ref(&small));
+    for n in 0..8 {
+        writer.write("a", WALL + secs(n), secs(n), b"123456789", None);
+    }
+    writer.flush();
+    (data, writer, small)
+}
+
+#[test]
+fn files_that_fill_the_limit_exactly_are_kept_and_no_more() {
+    let (data, mut writer, mut small) = eight_files("exact");
+    assert_eq!(files(&data, "a").len(), 8);
+    writer.write("a", WALL + secs(8), secs(8), b"123456789", None);
+    writer.flush();
+    assert_eq!(files(&data, "a").len(), 8);
+    // A lower limit deletes as many as it takes.
+    small.limit = 50;
+    writer.configure(&[small]);
+    writer.write("a", WALL + secs(9), secs(9), b"123456789", None);
+    writer.flush();
+    assert_eq!(files(&data, "a").len(), 5);
+}
+
+#[test]
+fn a_file_the_crew_removed_is_no_failure_and_one_that_cannot_be_removed_is() {
+    let (data, mut writer, _) = eight_files("removed");
+    let folder = data.join("recorded").join("a");
+    let oldest = folder.join(&files(&data, "a")[0].0);
+    std::fs::remove_file(&oldest).expect("removed");
+    writer.write("a", WALL + secs(8), secs(8), b"123456789", None);
+    assert_eq!(writer.lost(), 0);
+    assert!(writer.take_problems().is_empty());
+    let next = folder.join(&files(&data, "a")[0].0);
+    std::fs::remove_file(&next).expect("removed");
+    std::fs::create_dir(&next).expect("in the way");
+    writer.write("a", WALL + secs(9), secs(9), b"123456789", None);
+    assert_eq!(writer.take_problems().len(), 1);
+}
+
+#[test]
+fn a_recording_keeps_its_file_until_its_form_changes() {
+    let data = directory("form");
+    let mut writer = Writer::new(&data);
+    let nmea = recording("a", Detail::Nmea0183);
+    writer.configure(std::slice::from_ref(&nmea));
+    writer.write("a", WALL, secs(0), b"one", None);
+    writer.configure(std::slice::from_ref(&nmea));
+    writer.write("a", WALL, secs(1), b"two", None);
+    writer.configure(&[recording("a", Detail::Candump)]);
+    writer.write("a", WALL, secs(2), b"three", None);
+    writer.flush();
+    let found: Vec<(String, String)> = files(&data, "a");
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0].0, "20231114T221320Z.log");
+    assert_eq!(found[1].1, "one\ntwo\n");
+}
+
+#[test]
+fn it_tries_again_as_soon_as_the_wait_is_over() {
+    let data = directory("wait");
+    std::fs::write(data.join("recorded"), "").expect("in the way");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one", None);
+    std::fs::remove_file(data.join("recorded")).expect("out of the way");
+    writer.write("a", WALL, secs(4), b"two", None);
+    writer.write("a", WALL, secs(5), b"three", None);
+    writer.flush();
+    assert_eq!(files(&data, "a")[0].1, "three\n");
+}
