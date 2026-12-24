@@ -4,6 +4,7 @@
 //! engine through the types in this crate. It depends on no other crate of this workspace but
 //! `geodesy` and `config`. Nothing here is kept backward compatible before pre-release (ADR-0030).
 
+mod alert;
 mod course;
 mod engine;
 mod library;
@@ -13,6 +14,7 @@ mod time;
 mod track;
 mod value;
 
+pub use alert::*;
 pub use course::*;
 pub use engine::*;
 pub use library::*;

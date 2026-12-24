@@ -1,8 +1,27 @@
 //! Engine: assembles the engine services behind the engine API.
 //!
 //! [`start`] gives a [`Handle`] that implements [`engine_api::Engine`]; everything a client reads goes
-//! through `engine-api`. Heads may depend on this crate only to start an in-process engine or to open the library of a
-//! data directory.
+//! through `engine-api`. Heads may depend on this crate only to start an in-process engine or to
+//! open the library of a data directory.
+//!
+//! Acknowledging and silencing alerts are [`engine_api::Safety`], which [`Handle::safety`] gives. A
+//! client that holds only the [`engine_api::Engine`] cannot (SPEC-0104):
+//!
+//! ```compile_fail,E0599
+//! use engine_api::{AlertId, Engine, Safety};
+//!
+//! fn take(engine: &dyn Engine) {
+//!     let _ = engine.acknowledge(AlertId(1));
+//! }
+//! ```
+//!
+//! ```compile_fail,E0599
+//! use engine_api::{AlertId, Engine, Safety};
+//!
+//! fn quieten(engine: &dyn Engine) {
+//!     let _ = engine.silence(AlertId(1));
+//! }
+//! ```
 
 mod actions;
 mod config;
@@ -16,7 +35,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{LibraryChange, LibraryError, LibraryRead, Tracks};
 
-pub use handle::{Handle, start};
+pub use handle::{ClientSafety, Handle, start};
 
 /// The waypoints and routes of a data directory (SPEC-0103), made when there are none. It starts no
 /// connection, and works beside an engine that runs on the same directory.

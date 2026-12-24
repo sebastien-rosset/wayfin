@@ -4,6 +4,7 @@
 mod library;
 mod report;
 mod track;
+mod typed;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -14,7 +15,7 @@ use std::time::{Duration, Instant};
 use engine_api::{Engine, Event};
 
 use library::Command;
-use report::{write_received_course, write_targets, write_values};
+use report::{transition_words, write_alerts, write_received_course, write_targets, write_values};
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
@@ -22,13 +23,17 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 /// How often the engine is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-const USAGE: &str = "usage: engine [--data-dir PATH] [COMMAND]
+const USAGE: &str = "usage: engine [--data-dir PATH] [--take-alerts | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
-with no command, the engine runs and prints the live values";
+with no command, the engine runs and prints the live values
+with --take-alerts, it also reads `ack N` and `silence N` from the input";
+
+/// What the tool is called as the one who took an alert. Whoever runs it grants it that.
+const CLIENT: &str = "cli";
 
 fn main() -> ExitCode {
-    let (given, command) = match arguments(std::env::args_os().skip(1)) {
+    let (given, run) = match arguments(std::env::args_os().skip(1)) {
         Ok(arguments) => arguments,
         Err(error) => return fail(&error),
     };
@@ -36,21 +41,28 @@ fn main() -> ExitCode {
         Ok(data) => data,
         Err(error) => return fail(&error),
     };
-    if let Some(command) = command {
-        let done = match &command {
-            Command::Track(request) => track::run(&data, request),
-            command => library::run(&data, command),
-        };
-        return match done {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => fail(&error),
-        };
-    }
+    let take_alerts = match run {
+        Run::Command(command) => {
+            let done = match &command {
+                Command::Track(request) => track::run(&data, request),
+                command => library::run(&data, command),
+            };
+            return match done {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => fail(&error),
+            };
+        }
+        Run::Engine { take_alerts } => take_alerts,
+    };
     let engine = match engine::start(&data) {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
     };
+    // Only when asked for: a program that reads its terminal is stopped when it is put in the
+    // background, and this one watches the boat.
+    let typed = take_alerts.then(|| (engine.safety(CLIENT), typed::lines()));
     let mut said = 0;
+    let mut told = 0;
     let mut printed = Instant::now();
     loop {
         if engine.has_failed() {
@@ -61,6 +73,16 @@ fn main() -> ExitCode {
         for notice in engine.notices(said) {
             say(&words(&notice.event));
             said = notice.number;
+        }
+        if let Some((safety, lines)) = &typed {
+            for line in lines.try_iter().take(typed::AT_ONCE) {
+                if let Err(why) = typed::take(safety, &line) {
+                    say(&why);
+                }
+            }
+        }
+        if tell(&engine, &mut told).is_err() {
+            return ExitCode::SUCCESS;
         }
         if finished {
             break;
@@ -79,6 +101,16 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Prints what happened to the alerts since the transition `told`.
+fn tell(engine: &impl Engine, told: &mut u64) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for transition in engine.alert_transitions(*told) {
+        *told = transition.sequence;
+        writeln!(out, "{}", transition_words(&transition))?;
+    }
+    out.flush()
+}
+
 /// A notice as the line that is printed for it.
 fn words(event: &Event) -> String {
     match event {
@@ -93,10 +125,18 @@ fn words(event: &Event) -> String {
     }
 }
 
-/// The data directory, `None` when it is not given, and the command, `None` to run the engine.
+/// What the arguments ask for.
+enum Run {
+    /// Run the engine, taking typed commands about alerts or not.
+    Engine { take_alerts: bool },
+    /// One command on the library.
+    Command(Command),
+}
+
+/// The data directory, `None` when it is not given, and what to do.
 fn arguments(
     mut arguments: impl Iterator<Item = OsString>,
-) -> Result<(Option<PathBuf>, Option<Command>), String> {
+) -> Result<(Option<PathBuf>, Run), String> {
     let mut data = None;
     let mut next = arguments.next();
     if next.as_ref().is_some_and(|name| name == "--data-dir") {
@@ -104,11 +144,14 @@ fn arguments(
         data = Some(path.into());
         next = arguments.next();
     }
-    let command = match next {
-        Some(name) => Some(library::command(&name, arguments.collect())?),
-        None => None,
+    let run = match next {
+        None => Run::Engine { take_alerts: false },
+        Some(name) if name == "--take-alerts" && arguments.next().is_none() => {
+            Run::Engine { take_alerts: true }
+        }
+        Some(name) => Run::Command(library::command(&name, arguments.collect())?),
     };
-    Ok((data, command))
+    Ok((data, run))
 }
 
 /// The platform's directory for this user, made if it is not there.
@@ -127,7 +170,8 @@ fn print(engine: &impl Engine) -> io::Result<()> {
     let mut out = io::stdout().lock();
     write_values(&mut out, &view)?;
     write_received_course(&mut out, &view)?;
-    write_targets(&mut out, &view)
+    write_targets(&mut out, &view)?;
+    write_alerts(&mut out, &view)
 }
 
 /// Says why on the error output.

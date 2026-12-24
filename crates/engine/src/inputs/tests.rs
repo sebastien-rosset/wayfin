@@ -150,7 +150,7 @@ fn a_recovered_source_is_not_counted_as_a_source_change() {
     assert_eq!(p.source_changes(), 3);
     let alerts = p.alerts().load();
     let caution = alerts.iter().next().expect("the caution");
-    assert_eq!(caution.condition, navcore::alerts::Condition::Ended);
+    assert_eq!(caution.condition, engine_api::Condition::Ended);
 }
 
 #[test]

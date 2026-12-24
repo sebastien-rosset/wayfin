@@ -3,9 +3,11 @@
 
 #![allow(clippy::expect_used, clippy::panic)]
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use ingest::nmea0183::checksum;
@@ -782,4 +784,129 @@ fn the_data_directory_is_given_once_and_with_its_path() {
         assert!(errors.contains(said), "{errors}");
         assert!(output.is_empty(), "{output}");
     }
+}
+
+/// The lines that a running binary writes to one of its outputs.
+fn lines(pipe: impl Read + Send + 'static) -> Receiver<String> {
+    let (sender, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+            let _ = sender.send(line);
+        }
+    });
+    lines
+}
+
+/// Writes a position to each of these until a line that holds `wanted` is printed.
+fn until(peers: &mut [&mut TcpStream], printed: &Receiver<String>, wanted: &str) -> String {
+    let line = format!("${RMC}*{:02X}\r\n", checksum(RMC));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        for peer in peers.iter_mut() {
+            peer.write_all(line.as_bytes()).expect("written");
+        }
+        while let Ok(said) = printed.try_recv() {
+            if said.contains(wanted) {
+                return said;
+            }
+        }
+        assert!(Instant::now() < deadline, "not printed: {wanted}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+// SPEC-0104, criteria 8 and 9.
+#[test]
+fn an_alert_is_printed_and_acknowledged_by_a_typed_command() {
+    for typed in [true, false] {
+        let listeners = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").expect("bind"));
+        let documents: Vec<(&str, String)> = ["a", "b"]
+            .into_iter()
+            .zip(&listeners)
+            .map(|(id, listener)| {
+                let port = listener.local_addr().expect("address").port();
+                let body = format!("kind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {port}");
+                (id, body)
+            })
+            .collect();
+        let name = if typed { "typed" } else { "closed" };
+        let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+            .args(with(name, &documents))
+            .arg("--take-alerts")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the binary starts");
+        let [mut a, mut b] = listeners.map(|l| l.accept().expect("a connection").0);
+        let printed = lines(child.stdout.take().expect("stdout"));
+        let errors = lines(child.stderr.take().expect("stderr"));
+        let mut input = child.stdin.take().expect("stdin");
+        if !typed {
+            drop(input);
+            until(&mut [&mut a, &mut b], &printed, "from nmea0183:a:GPRMC");
+            until(
+                &mut [&mut b],
+                &printed,
+                "alert 1 raised: caution source.replaced",
+            );
+            // It goes on printing with its input closed.
+            until(&mut [&mut b], &printed, "navigation.position");
+            until(&mut [&mut b], &printed, "navigation.position");
+        } else {
+            until(&mut [&mut a, &mut b], &printed, "from nmea0183:a:GPRMC");
+            until(
+                &mut [&mut b],
+                &printed,
+                "alert 1: caution source.replaced source nmea0183:a:GPRMC, active",
+            );
+            writeln!(input, "ack 999").expect("typed");
+            until(&mut [&mut b], &errors, "ack 999: no such alert");
+            writeln!(input, "hello").expect("typed");
+            until(
+                &mut [&mut b],
+                &errors,
+                "the commands are ack N and silence N",
+            );
+            writeln!(input, "silence 1").expect("typed");
+            until(&mut [&mut b], &printed, "active, silenced by cli");
+            writeln!(input, "ack 1").expect("typed");
+            until(&mut [&mut b], &printed, "active, acknowledged by cli");
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+// SPEC-0104: without the option the tool leaves its input alone, so that it can run in the
+// background of a terminal.
+#[test]
+fn without_the_option_nothing_typed_is_read() {
+    let text = timed(1_700_000_000, RMC) + &timed(1_700_000_002, RMC);
+    let log = temp_log("untyped", &text);
+    let mut arguments = replaying("untyped", &log);
+    arguments.push("--take-alerts".to_owned());
+    for (arguments, answered) in [(&arguments[..2], false), (&arguments[..], true)] {
+        // At the speed of the recording, so that it runs long enough to look at its input.
+        let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the binary starts");
+        let errors = lines(child.stderr.take().expect("stderr"));
+        let _printed = lines(child.stdout.take().expect("stdout"));
+        let mut input = child.stdin.take().expect("stdin");
+        let _ = writeln!(input, "hello");
+        let status = wait_within(&mut child, Duration::from_secs(10));
+        assert!(status.success());
+        let said: Vec<String> = errors.iter().collect();
+        assert_eq!(
+            said.iter().any(|line| line.contains("not a command")),
+            answered,
+            "{said:?}"
+        );
+    }
+    let _ = std::fs::remove_file(log);
 }
