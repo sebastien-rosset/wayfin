@@ -158,6 +158,10 @@ class RefusalTests(unittest.TestCase):
         self.refused(supplement(corrections=[correction(now="furlong")]), "furlong")
         self.refused(supplement([definition(Fields=[field("a", 0, 8, Unit="furlong")])]), "furlong")
 
+    def test_a_unit_the_project_adds_is_accepted(self):
+        _, fields = merged(supplement(corrections=[correction("Unit", "V", "m/s2")]))
+        self.assertIn('unit: "m/s2"', fields)
+
     def test_a_correction_to_a_definition_that_is_left_out(self):
         self.refused(supplement(corrections=[correction("Name", "V", "W", pgn=127001, definition="unread", field="v")]), "left out")
 
