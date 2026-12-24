@@ -311,7 +311,7 @@ impl Writer {
             let extension = match recording.detail {
                 Detail::Candump => "log",
                 Detail::Nmea0183 => "nmea",
-                Detail::Summary { .. } => "csv",
+                Detail::Track { .. } => "csv",
             };
             let track = self
                 .tracks

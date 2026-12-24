@@ -1,4 +1,4 @@
-//! The GPX track of a summary recording (SPEC-0105): its files read a line at a time, so that a
+//! The GPX track of a track recording (SPEC-0105): its files read a line at a time, so that a
 //! season takes no more memory than a day. Nothing is changed.
 
 use std::fs::File;
@@ -49,8 +49,8 @@ impl Tracks for Recorded {
 
 /// What the document of a recording says about its rows.
 enum Said {
-    /// A summary at this interval.
-    Summary(Duration),
+    /// A track at this interval.
+    Track(Duration),
     /// A recording of everything.
     Full,
     /// There is no document.
@@ -60,8 +60,8 @@ enum Said {
 }
 
 fn said(data: &Path, id: &str) -> Said {
-    let summary = |recording: documents::Recording| match recording.detail {
-        Detail::Summary { interval, .. } => Said::Summary(interval),
+    let kept = |recording: documents::Recording| match recording.detail {
+        Detail::Track { interval, .. } => Said::Track(interval),
         Detail::Candump | Detail::Nmea0183 => Said::Full,
     };
     let wrong = |why: String| Said::Wrong(format!("{}/{id}.toml: {why}", documents::DIRECTORY));
@@ -70,17 +70,17 @@ fn said(data: &Path, id: &str) -> Said {
         Err(error) => return wrong(error.to_string()),
     };
     match files.get(id) {
-        None if id == DEFAULT_ID => summary(documents::default_recording()),
+        None if id == DEFAULT_ID => kept(documents::default_recording()),
         None => Said::Nothing,
         Some(Err(why)) => wrong(why.clone()),
         Some(Ok(text)) => match documents::read(id, text) {
-            Ok(recording) => summary(recording),
+            Ok(recording) => kept(recording),
             Err(problems) => wrong(problems.join(", ")),
         },
     }
 }
 
-/// The summary files of a folder, oldest first, each once and without its `.gz`.
+/// The track files of a folder, oldest first, each once and without its `.gz`.
 fn files(folder: &Path) -> io::Result<Vec<String>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder)? {
@@ -299,16 +299,16 @@ fn export(
     };
     if names.is_empty() {
         return Err(match said {
-            Said::Full => TrackError::NotSummary,
+            Said::Full => TrackError::NotATrack,
             Said::Nothing if !folder.is_dir() => TrackError::UnknownRecording,
             _ => TrackError::NoPosition(Vec::new()),
         });
     }
     let gap = match (request.gap, said) {
         (Some(gap), _) => gap,
-        (None, Said::Summary(interval)) => interval * 2,
+        (None, Said::Track(interval)) => interval * 2,
         (None, Said::Wrong(why)) => return Err(TrackError::Document(why)),
-        // The files are of a summary that the document no longer describes.
+        // The files are of a track that the document no longer describes.
         (None, Said::Full | Said::Nothing) => documents::default_interval() * 2,
     };
     let output = |error: io::Error| TrackError::Output(error.kind());

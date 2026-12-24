@@ -22,15 +22,15 @@ fn reading(files: &[(&str, &str)]) -> Reading {
 }
 
 #[test]
-fn the_defaults_of_a_summary() {
-    let recording = good("s", "detail = \"summary\"\nformat = \"csv\"");
+fn the_defaults_of_a_track() {
+    let recording = good("s", "detail = \"track\"\nformat = \"csv\"");
     assert_eq!(recording.label, "s");
     assert!(recording.enabled);
     assert_eq!(recording.connections, None);
     assert_eq!(recording.segment, Duration::from_secs(3600));
     assert_eq!(recording.limit, 1_000_000_000);
-    let Detail::Summary { interval, paths } = recording.detail else {
-        panic!("a summary");
+    let Detail::Track { interval, paths } = recording.detail else {
+        panic!("a track");
     };
     assert_eq!(interval, Duration::from_secs(10));
     assert_eq!(paths, default_paths());
@@ -63,8 +63,8 @@ fn every_field_of_a_full_recording() {
 fn what_is_wrong_is_named() {
     for (body, field) in [
         ("format = \"csv\"", "detail"),
-        ("detail = \"summary\"", "format"),
-        ("detail = \"summary\"\nformat = \"candump\"", "format"),
+        ("detail = \"track\"", "format"),
+        ("detail = \"track\"\nformat = \"candump\"", "format"),
         ("detail = \"full\"\nformat = \"csv\"", "format"),
         (
             "detail = \"full\"\nformat = \"candump\"\ninterval = 5",
@@ -75,25 +75,22 @@ fn what_is_wrong_is_named() {
             "paths",
         ),
         (
-            "detail = \"summary\"\nformat = \"csv\"\ninterval = 0",
+            "detail = \"track\"\nformat = \"csv\"\ninterval = 0",
             "interval",
         ),
         (
-            "detail = \"summary\"\nformat = \"csv\"\npaths = [\"a b\"]",
+            "detail = \"track\"\nformat = \"csv\"\npaths = [\"a b\"]",
             "paths",
         ),
         (
-            "detail = \"summary\"\nformat = \"csv\"\nsegment = 59",
+            "detail = \"track\"\nformat = \"csv\"\nsegment = 59",
             "segment",
         ),
         (
-            "detail = \"summary\"\nformat = \"csv\"\nlimit = 9_999_999",
+            "detail = \"track\"\nformat = \"csv\"\nlimit = 9_999_999",
             "limit",
         ),
-        (
-            "detail = \"summary\"\nformat = \"csv\"\ncolour = 1",
-            "colour",
-        ),
+        ("detail = \"track\"\nformat = \"csv\"\ncolour = 1", "colour"),
     ] {
         let found = problems(body);
         assert!(found.contains(field), "{body}: {found}");
@@ -107,7 +104,7 @@ fn with_no_file_the_default_recording_runs() {
     let default = default_recording();
     assert_eq!(default.id, "default");
     assert!(default.enabled);
-    assert!(matches!(default.detail, Detail::Summary { interval, .. } if interval.as_secs() == 10));
+    assert!(matches!(default.detail, Detail::Track { interval, .. } if interval.as_secs() == 10));
 }
 
 #[test]
@@ -115,7 +112,7 @@ fn a_file_named_default_replaces_the_built_in_one() {
     let update = Files::default().update(
         reading(&[(
             "default",
-            "detail = \"summary\"\nformat = \"csv\"\nenabled = false",
+            "detail = \"track\"\nformat = \"csv\"\nenabled = false",
         )]),
         &[],
     );
@@ -176,12 +173,37 @@ fn an_id_is_1_to_32_letters_digits_dashes_or_underscores() {
 
 // SPEC-0102, criterion 1.
 #[test]
-fn full_recordings_are_compressed_and_summaries_are_not_unless_said() {
+fn full_recordings_are_compressed_and_tracks_are_not_unless_said() {
     let full = "detail = \"full\"\nformat = \"candump\"";
-    let summary = "detail = \"summary\"\nformat = \"csv\"";
+    let track = "detail = \"track\"\nformat = \"csv\"";
     assert!(good("a", full).compress);
-    assert!(!good("a", summary).compress);
+    assert!(!good("a", track).compress);
     assert!(!good("a", &format!("{full}\ncompress = false")).compress);
-    assert!(good("a", &format!("{summary}\ncompress = true")).compress);
+    assert!(good("a", &format!("{track}\ncompress = true")).compress);
     assert!(!default_recording().compress);
+}
+
+#[test]
+fn a_track_always_records_the_position() {
+    let paths = |body: &str| {
+        let recording = good(
+            "t",
+            &format!("detail = \"track\"\nformat = \"csv\"\n{body}"),
+        );
+        let Detail::Track { paths, .. } = recording.detail else {
+            panic!("a track");
+        };
+        paths
+    };
+    assert_eq!(
+        paths("paths = [\"environment.depth.belowTransducer\"]"),
+        ["navigation.position", "environment.depth.belowTransducer"]
+    );
+    assert_eq!(
+        paths("paths = [\"navigation.speedOverGround\", \"navigation.position\"]"),
+        ["navigation.speedOverGround", "navigation.position"]
+    );
+    assert_eq!(paths("paths = []"), ["navigation.position"]);
+    let found = problems("detail = \"summary\"\nformat = \"csv\"");
+    assert!(found.contains("detail"), "{found}");
 }

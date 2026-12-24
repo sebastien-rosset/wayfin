@@ -1,4 +1,4 @@
-//! The track of a summary recording, as GPX (SPEC-0105).
+//! The track of a track recording, as GPX (SPEC-0105).
 
 use std::fmt;
 use std::io;
@@ -44,8 +44,8 @@ pub struct TrackReport {
 pub enum TrackError {
     /// There is no recording with this id.
     UnknownRecording,
-    /// The recording keeps everything, not a summary.
-    NotSummary,
+    /// The recording keeps everything, not a track.
+    NotATrack,
     /// No file has columns for the position.
     NoPositionColumns,
     /// No position in the chosen time; with what could not be read.
@@ -62,7 +62,7 @@ impl fmt::Display for TrackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownRecording => f.write_str("there is no such recording"),
-            Self::NotSummary => f.write_str("the recording is not a summary"),
+            Self::NotATrack => f.write_str("the recording is not a track"),
             Self::NoPositionColumns => f.write_str("the files have no columns for the position"),
             Self::NoPosition(_) => f.write_str("there is no position in this time"),
             Self::Document(why) | Self::Failed(why) => f.write_str(why),

@@ -1,4 +1,4 @@
-//! One row of a summary (SPEC-0095, criterion 6): the live values of the own boat at one moment. Pure.
+//! One row of a track recording (SPEC-0095, criterion 6): the live values of the own boat at one moment. Pure.
 
 use std::time::Duration;
 
