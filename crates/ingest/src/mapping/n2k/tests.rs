@@ -6,8 +6,14 @@ use navcore::store::{ManualClock, Monotonic, Path, Report, SourceId, Store, Valu
 use proptest::prelude::*;
 
 use super::*;
+use std::time::Duration;
+
+use crate::mapping::assigned::Assignment;
+use crate::mapping::store_config_with;
 use crate::mapping::{ROWS as ROWS_0183, store_config};
 use crate::n2k::pgn::definitions;
+use crate::n2k::stream::GatewayFormat;
+use crate::receive::{Gateway, Received};
 use navcore::store::Key;
 
 /// A payload that starts with every field "unknown" (all ones), so only what a case sets is present.
@@ -1059,6 +1065,140 @@ fn an_instance_that_is_not_said_fills_nothing_and_each_has_its_own_source() {
         assert_eq!(
             entries[0].source,
             SourceId::new(&format!("nmea2000:can0:35.{instance}:127488"))
+        );
+    }
+}
+
+/// The source that the store of `config` selects for a path after one 127488 of engine 0.
+fn selected_of_engine_0(config: navcore::store::Config, path: &str) -> Option<SourceId> {
+    let mut p = Payload::new(127488);
+    p.raw("instance", 0).set("speed", 600.0);
+    p.set("boostPressure", 100_000.0);
+    let mut store = Store::new(config);
+    for e in entries(&p.message(), &Origin::new("can0")) {
+        store.apply(Monotonic::ZERO, &e.key, &e.source, e.report);
+    }
+    store.tick(Monotonic::ZERO);
+    let key = Key::own(path).unwrap();
+    store
+        .cell()
+        .load()
+        .get(&key, Monotonic::ZERO)
+        .map(|r| r.source)
+}
+
+// SPEC-0092 criterion 5: a path that sentences or an assigned transducer fill too.
+#[test]
+fn a_path_that_others_fill_too_still_takes_an_nmea2000_value() {
+    let can = SourceId::new("nmea2000:can0:35.0:127488");
+    let origins = [Origin::new("can0")];
+    for path in [
+        "propulsion.engine0.revolutions",
+        "propulsion.engine0.boostPressure",
+    ] {
+        let assigned = Assignment::new('P', "boost", "propulsion.engine0.boostPressure").unwrap();
+        for config in [
+            store_config(&origins),
+            store_config_with(&origins, &[assigned]),
+        ] {
+            assert_eq!(
+                selected_of_engine_0(config, path),
+                Some(can.clone()),
+                "{path}"
+            );
+        }
+    }
+}
+
+// SPEC-0092 criterion 6.
+#[test]
+fn an_instance_of_16_or_more_fills_nothing() {
+    for (instance, filled) in [(15, true), (16, false), (252, false)] {
+        let mut p = Payload::new(127508);
+        p.raw("instance", instance).set("voltage", 12.0);
+        assert_eq!(!reports(&p).is_empty(), filled, "{instance}");
+    }
+}
+
+#[test]
+fn every_engine_tank_and_battery_message_needs_its_instance() {
+    for (pgn, field, value) in [
+        (127_489, "temperature", 350.0),
+        (127_493, "oilPressure", 500_000.0),
+        (127_506, "stateOfCharge", 50.0),
+    ] {
+        let mut p = Payload::new(pgn);
+        if pgn == 127_506 {
+            p.raw("dcType", 0);
+        }
+        p.set(field, value);
+        assert!(reports(&p).is_empty(), "{pgn}");
+    }
+}
+
+#[test]
+fn each_gear_has_its_word_and_an_unknown_one_none() {
+    for (gear, expected) in [(0, Some("Forward")), (1, Some("Neutral")), (3, None)] {
+        let mut p = Payload::new(127493);
+        p.raw("instance", 0).raw("transmissionGear", gear);
+        let r = reports(&p);
+        assert_eq!(r.len(), usize::from(expected.is_some()), "{gear}");
+        if let Some(expected) = expected {
+            assert_eq!(word(&r, "propulsion.engine0.transmission.gear"), expected);
+        }
+    }
+}
+
+#[test]
+fn an_address_that_changes_hands_withdraws_its_instances() {
+    let mut mapper = Mapper::new(Origin::new("can0"));
+    let mut p = Payload::new(127508);
+    p.raw("instance", 1).set("voltage", 12.0);
+    let source = mapper.entries(&p.message(), Monotonic::ZERO)[0]
+        .source
+        .clone();
+    let mut claim = p.message();
+    claim.pgn = ADDRESS_CLAIM;
+    claim.data = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    let gone = mapper.claim(&claim);
+    assert!(
+        gone.iter()
+            .any(|prefix| source.as_str().starts_with(prefix)),
+        "{gone:?}"
+    );
+}
+
+// SPEC-0092 criterion 4.
+#[test]
+fn a_received_message_of_each_pgn_gives_values() {
+    let mut messages = Vec::new();
+    for (pgn, field, value) in [
+        (127_488, "speed", 600.0),
+        (127_489, "temperature", 350.0),
+        (127_493, "oilPressure", 500_000.0),
+        (127_505, "level", 50.0),
+        (127_506, "stateOfCharge", 50.0),
+        (127_508, "voltage", 12.0),
+    ] {
+        let mut p = Payload::new(pgn);
+        p.raw("instance", 0).set(field, value);
+        match pgn {
+            127_505 => p.raw("type", 0),
+            127_506 => p.raw("dcType", 0),
+            _ => &mut p,
+        };
+        messages.push(p);
+    }
+    let format = GatewayFormat::ActisenseAscii;
+    let mut gateway = Gateway::new(Origin::new("can0"), format);
+    for p in messages {
+        let data: String = p.data.iter().map(|b| format!("{b:02X}")).collect();
+        let line = format!("A173321.107 23FF2 {:05X} {data}", p.pgn);
+        let received = gateway.receive(Duration::from_secs(1), line.as_bytes());
+        assert!(
+            matches!(received, Ok(Received::Values(_))),
+            "{}: {received:?}",
+            p.pgn
         );
     }
 }
