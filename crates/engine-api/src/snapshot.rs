@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{
-    Alert, ExtentPart, Group, Key, Monotonic, MotionReading, Reading, ReceivedCourse,
+    Alert, AnchorWatch, ExtentPart, Group, Key, Monotonic, MotionReading, Reading, ReceivedCourse,
     SafetyMessage, SourceReading, Target,
 };
 
@@ -54,6 +54,7 @@ pub struct View {
     data: Arc<dyn Snapshot>,
     now: Monotonic,
     alerts: Arc<Vec<Alert>>,
+    anchor: Option<AnchorWatch>,
 }
 
 impl View {
@@ -63,6 +64,7 @@ impl View {
             data,
             now,
             alerts: Arc::default(),
+            anchor: None,
         }
     }
 
@@ -71,6 +73,18 @@ impl View {
     pub fn with_alerts(mut self, alerts: Arc<Vec<Alert>>) -> Self {
         self.alerts = alerts;
         self
+    }
+
+    /// The same view with this anchor watch.
+    #[must_use]
+    pub fn with_anchor(mut self, anchor: Option<AnchorWatch>) -> Self {
+        self.anchor = anchor;
+        self
+    }
+
+    /// The anchor watch, if there is one (SPEC-0106).
+    pub fn anchor(&self) -> Option<&AnchorWatch> {
+        self.anchor.as_ref()
     }
 
     /// The alerts, in the order they were raised (SPEC-0099).

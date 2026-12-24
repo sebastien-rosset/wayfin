@@ -12,6 +12,8 @@ use super::*;
 struct Taker {
     asked: RefCell<Vec<(&'static str, u64)>>,
     refuses: Option<(NotAcknowledged, NotSilenced)>,
+    anchored: RefCell<Vec<String>>,
+    anchor_refuses: Option<AnchorRefused>,
 }
 
 impl Safety for Taker {
@@ -24,19 +26,41 @@ impl Safety for Taker {
         self.asked.borrow_mut().push(("silence", id.0));
         self.refuses.map_or(Ok(()), |(_, why)| Err(why))
     }
+
+    fn set_anchor(&self, anchor: Option<Position>, radius: f64) -> Result<Placed, AnchorRefused> {
+        self.anchored
+            .borrow_mut()
+            .push(format!("set {radius} {}", anchor.is_some()));
+        match &self.anchor_refuses {
+            Some(why) => Err(why.clone()),
+            None if anchor.is_some() => Ok(Placed::Given),
+            None => Ok(Placed::AtAntenna),
+        }
+    }
+
+    fn set_anchor_radius(&self, radius: f64) -> Result<(), AnchorRefused> {
+        self.anchored.borrow_mut().push(format!("radius {radius}"));
+        self.anchor_refuses.clone().map_or(Ok(()), Err)
+    }
+
+    fn stop_anchor(&self) -> Result<(), AnchorRefused> {
+        self.anchored.borrow_mut().push("off".to_owned());
+        self.anchor_refuses.clone().map_or(Ok(()), Err)
+    }
 }
 
 #[test]
 fn the_two_commands_are_done_and_nothing_else() {
     let taker = Taker::default();
-    assert_eq!(take(&taker, "ack 3"), Ok(()));
-    assert_eq!(take(&taker, "  silence   4 "), Ok(()));
+    assert_eq!(take(&taker, "ack 3"), Ok(None));
+    assert_eq!(take(&taker, "  silence   4 "), Ok(None));
     assert_eq!(*taker.asked.borrow(), [("ack", 3), ("silence", 4)]);
     for line in ["", "ack", "ack x", "ack 1 2", "silence", "quit 1", "1"] {
         assert_eq!(
             take(&taker, line),
             Err(format!(
-                "not a command: {line}; the commands are ack N and silence N"
+                "not a command: {line}; the commands are ack N, silence N, \
+                 anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off"
             ))
         );
     }
@@ -104,4 +128,61 @@ fn a_line_is_read_whatever_its_bytes_and_a_long_one_is_no_command() {
     assert!(take(&Taker::default(), &long).is_err());
     assert_eq!(line().as_deref(), Some("last"));
     assert_eq!(line(), None);
+}
+
+// SPEC-0106, criteria 8 and 14.
+#[test]
+fn the_anchor_commands_are_done_and_a_wrong_one_is_answered() {
+    let taker = Taker::default();
+    let note = take(&taker, "anchor 40").expect("done").expect("a note");
+    assert!(note.contains("at the antenna"), "{note}");
+    assert_eq!(take(&taker, "anchor 40 48.5 -4.5"), Ok(None));
+    assert_eq!(take(&taker, "anchor radius 60"), Ok(None));
+    assert_eq!(take(&taker, "anchor off"), Ok(None));
+    assert_eq!(
+        *taker.anchored.borrow(),
+        ["set 40 false", "set 40 true", "radius 60", "off"]
+    );
+    for line in [
+        "anchor",
+        "anchor x",
+        "anchor 40 48",
+        "anchor 40 48 x",
+        "anchor 40 1 2 3",
+        "anchor radius",
+    ] {
+        let why = take(&taker, line).expect_err("refused");
+        assert!(why.starts_with("not a command: "), "{why}");
+    }
+    assert_eq!(
+        take(&taker, "anchor 40 95 0"),
+        Err("anchor 40 95 0: not a position".to_owned())
+    );
+    assert_eq!(taker.anchored.borrow().len(), 4);
+}
+
+#[test]
+fn a_refused_watch_says_why() {
+    let cases = [
+        (AnchorRefused::Radius, "the radius is from 10 to 500 m"),
+        (
+            AnchorRefused::NoPosition,
+            "there is no position to drop the anchor at",
+        ),
+        (AnchorRefused::NotWatching, "there is no anchor watch"),
+        (
+            AnchorRefused::NotSaved("full".to_owned()),
+            "the watch could not be saved: full",
+        ),
+        (AnchorRefused::EngineStopped, "the engine stopped"),
+    ];
+    for (refused, words) in cases {
+        let taker = Taker {
+            anchor_refuses: Some(refused),
+            ..Taker::default()
+        };
+        for line in ["anchor 40", "anchor radius 40", "anchor off"] {
+            assert_eq!(take(&taker, line), Err(format!("{line}: {words}")));
+        }
+    }
 }
