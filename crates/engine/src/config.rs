@@ -28,6 +28,12 @@ pub fn action_schema() -> String {
     crate::actions::documents::DOCUMENT.schema()
 }
 
+#[cfg(test)]
+/// The JSON Schema of the document of the anchor watch (SPEC-0106).
+pub fn anchor_schema() -> String {
+    crate::anchor::DOCUMENT.schema()
+}
+
 /// The values in force: the files of the data directory over the defaults.
 pub fn load(registry: &Registry, directory: &Path) -> Result<Settings, String> {
     // A mistyped path would otherwise read as a directory with nothing saved.
