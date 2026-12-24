@@ -17,3 +17,7 @@ geodesy.workspace = true
 navcore.workspace = true
 chart.workspace = true
 envstore.workspace = true
+quick-xml.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

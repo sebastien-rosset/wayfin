@@ -1,0 +1,113 @@
+//! The GPX 1.1 that the library writes.
+
+use std::fmt::Write as _;
+
+use geodesy::Position;
+
+use super::{Item, NAMESPACE};
+use crate::library::{Leg, LegMethod, Route, Waypoint};
+
+/// Text as the content of an element. A carriage return is written as a reference, or a reader
+/// would take it for a line end.
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\r' => out.push_str("&#13;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn element(out: &mut String, name: &str, text: &str) {
+    if !text.is_empty() {
+        let _ = write!(out, "<{name}>{}</{name}>", escaped(text));
+    }
+}
+
+/// Opens an element at a position. GPX has longitudes from -180 up to, not including, 180.
+fn open(out: &mut String, name: &str, position: Position) {
+    let mut longitude = position.longitude_degrees();
+    if longitude >= 180.0 {
+        longitude -= 360.0;
+    }
+    let _ = write!(
+        out,
+        r#"<{name} lat="{}" lon="{longitude}">"#,
+        position.latitude_degrees()
+    );
+}
+
+fn extensions(out: &mut String, inside: &str) {
+    if !inside.is_empty() {
+        let _ = write!(out, "<extensions>{inside}</extensions>");
+    }
+}
+
+fn leg(leg: Leg) -> String {
+    if leg == Leg::default() {
+        return String::new();
+    }
+    let mut out = "<x:leg".to_owned();
+    if leg.method == LegMethod::GreatCircle {
+        out.push_str(r#" method="great-circle""#);
+    }
+    if let Some(metres) = leg.arrival_radius {
+        let _ = write!(out, r#" arrivalRadius="{metres}""#);
+    }
+    if let Some(metres) = leg.cross_track_limit {
+        let _ = write!(out, r#" crossTrackLimit="{metres}""#);
+    }
+    out.push_str("/>");
+    out
+}
+
+/// The GPX 1.1 document of these.
+pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
+    let mut out = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+            "\n",
+            r#"<gpx version="1.1" creator="engine" xmlns="http://www.topografix.com/GPX/1/1" xmlns:x="{}">"#,
+            "\n"
+        ),
+        NAMESPACE
+    );
+    let own_id = |id: &Option<crate::library::Id>| {
+        id.as_ref()
+            .map(|id| format!("<x:id>{id}</x:id>"))
+            .unwrap_or_default()
+    };
+    for item in waypoints {
+        open(&mut out, "wpt", item.data.position);
+        element(&mut out, "name", &item.data.name);
+        element(&mut out, "desc", &item.data.note);
+        extensions(&mut out, &own_id(&item.id));
+        out.push_str("</wpt>\n");
+    }
+    for item in routes {
+        out.push_str("<rte>");
+        element(&mut out, "name", &item.data.name);
+        element(&mut out, "desc", &item.data.note);
+        extensions(&mut out, &own_id(&item.id));
+        out.push('\n');
+        for point in &item.data.points {
+            open(&mut out, "rtept", point.position);
+            element(&mut out, "name", &point.name);
+            let mut inside = String::new();
+            if let Some(waypoint) = &point.waypoint {
+                let _ = write!(inside, "<x:waypoint>{waypoint}</x:waypoint>");
+            }
+            inside.push_str(&leg(point.leg));
+            extensions(&mut out, &inside);
+            out.push_str("</rtept>\n");
+        }
+        out.push_str("</rte>\n");
+    }
+    out.push_str("</gpx>\n");
+    out
+}

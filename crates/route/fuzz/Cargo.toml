@@ -1,0 +1,23 @@
+[package]
+name = "route-fuzz"
+description = "Fuzz target for the GPX reader (SPEC-0103). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+route = { path = ".." }
+
+[[bin]]
+name = "gpx"
+path = "fuzz_targets/gpx.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
