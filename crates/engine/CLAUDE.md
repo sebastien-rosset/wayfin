@@ -1,6 +1,7 @@
 # engine
 
-Assembles services behind `engine-api` and provides the headless engine binary.
+Assembles services behind `engine-api` and runs them on its own thread. The command-line tool is `cli`.
 
 - No business logic here; it belongs in the service crates.
-- Heads may depend on this crate only to start an in-process engine.
+- Heads and tools may depend on this crate only to start an in-process engine. Its modules are
+  private: what a client needs goes into `engine-api`.

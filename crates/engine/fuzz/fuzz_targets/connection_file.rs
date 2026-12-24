@@ -2,11 +2,10 @@
 
 #![no_main]
 
-use engine::inputs::documents::read;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|input: (&str, &str)| {
     let (id, text) = input;
-    let _ = read(id, text);
-    let _ = read("a", text);
+    engine::fuzz::connection_file(id, text);
+    engine::fuzz::connection_file("a", text);
 });

@@ -8,7 +8,7 @@ use crate::alerts::{
     self, Alert, AlertId, Change, Condition, Details, Identity, Origin, Priority, Raise, Subject,
     Transition,
 };
-use crate::store::Monotonic;
+use engine_api::Monotonic;
 
 /// The kind of the caution for a rule whose last run failed.
 pub const ACTION_FAILED: &str = "action.failed";

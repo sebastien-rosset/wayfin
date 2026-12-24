@@ -5,15 +5,15 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine::actions::Service;
-use engine::inputs::Pipeline;
+use crate::actions::Service;
+use crate::inputs::Pipeline;
+use engine_api::Monotonic;
 use navcore::actions::{ACTION_FAILED, Action, Rule, UNDELIVERED, default_on};
 use navcore::alerts::{Alert, Condition, Details, Identity, Origin, Priority, Raise, Subject};
-use navcore::store::Monotonic;
 
 /// A directory of this test's own, empty.
 fn directory(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("actions-{name}"));
+    let path = std::env::temp_dir().join(format!("actions-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     assert!(std::fs::create_dir_all(&path).is_ok());
     path
@@ -349,7 +349,7 @@ fn dropping_the_service_stops_what_it_started() {
 #[test]
 fn inputs_act_with_the_service_they_are_given() {
     let data = directory("inputs");
-    let mut inputs = engine::inputs::Inputs::start(&[]);
+    let mut inputs = crate::inputs::Inputs::start(&[]);
     assert!(inputs.actions().is_none());
     inputs.act_with(Service::new(&data));
     assert!(inputs.actions().is_some());

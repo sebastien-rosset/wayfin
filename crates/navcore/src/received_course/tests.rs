@@ -2,6 +2,8 @@
 //! for the sentences that the spec names; which field of which sentence goes where is tested in
 //! `ingest::mapping::course`.
 
+use engine_api::{Method, SteerTo};
+use geodesy::Angle;
 use proptest::prelude::*;
 
 use super::*;
@@ -245,7 +247,7 @@ fn a_message_about_another_waypoint_adds_nothing() {
         }
         tell(&mut store, 20, PLOTTER, "RMB", rmb("WPT1"));
         let found = course(&mut store, 20).expect("a course");
-        let mut expected = ReceivedCourse::empty(SourceId::new(PLOTTER), true);
+        let mut expected = empty_course(SourceId::new(PLOTTER), true);
         expected.destination = Some(Part {
             value: Destination {
                 name: Some("WPT1".into()),

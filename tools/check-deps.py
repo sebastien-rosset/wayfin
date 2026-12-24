@@ -18,16 +18,19 @@ import sys
 from dataclasses import dataclass
 
 # Crates nothing may depend on.
-LEAVES = {"head", "plugin-host", "chart-compiler"}
+LEAVES = {"cli", "head", "plugin-host", "chart-compiler"}
 # Crates whose internal dependencies are restricted to an explicit set.
 ALLOWED_INTERNAL = {
     "config": set(),
-    "engine-api": set(),
+    "engine-api": {"config", "geodesy"},
     "geodesy": set(),
+    "cli": {"engine-api", "engine"},
     "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render"},
     "plugin-host": {"engine-api"},
 }
+# What a crate of the list above may also use in its tests: the tool's tests make the data it prints.
+ALLOWED_INTERNAL_DEV = {"cli": {"geodesy", "ingest", "navcore"}}
 # External crates restricted to one workspace crate.
 RESTRICTED_EXTERNAL = {"gdal": "chart-compiler", "gdal-sys": "chart-compiler"}
 # Workspace crates only the listed crates may depend on (ADR-0014).
@@ -217,7 +220,8 @@ def check_members(ws: Workspace, allowlist: set[str], errors: list[str]) -> None
         for leaf in sorted(internal & LEAVES):
             errors.append(f"{name} depends on {leaf}, which nothing may depend on")
         if name in ALLOWED_INTERNAL:
-            extra = internal - ALLOWED_INTERNAL[name]
+            extra = (internal - ALLOWED_INTERNAL[name]
+                     - (ALLOWED_INTERNAL_DEV.get(name, set()) - shipped))
             if extra:
                 errors.append(f"{name} may not depend on {sorted(extra)}")
         for ext in sorted(external):

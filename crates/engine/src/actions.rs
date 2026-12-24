@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use engine_api::Monotonic;
 use navcore::actions::{
     ACTION_FAILED, Action, Actions, Due, Rule, UNDELIVERED, asks, failure, undelivered_alert,
 };
 use navcore::alerts::{Alert, AlertId, Change, Condition, Priority, Subject};
-use navcore::store::Monotonic;
 
 use crate::inputs::Pipeline;
 
@@ -94,6 +94,10 @@ impl Service {
     }
 
     /// Runs that were due and never started.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no client operation yet")
+    )]
     pub fn skipped(&self) -> u64 {
         self.runner.skipped
     }
@@ -423,5 +427,7 @@ fn tone(beeps: u32, pitch: u32) -> Vec<u8> {
     bytes
 }
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests;

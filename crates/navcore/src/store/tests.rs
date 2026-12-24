@@ -1,6 +1,7 @@
 //! Tests for SPEC-0006 (the live data store). Times come from `Monotonic` values; a test never
 //! sleeps. Every expected value is written out, not computed with the code under test.
 
+use engine_api::{Context, InvalidPath, Path};
 use proptest::prelude::*;
 
 use super::*;
@@ -966,7 +967,7 @@ fn priority_by_pattern() {
 // --- SPEC-0053: codes -----------------------------------------------------------------------------
 
 fn code(word: &'static str) -> Report {
-    Report::good(Value::Code(word))
+    Report::good(Value::Code(word.into()))
 }
 
 fn method() -> Key {
@@ -979,14 +980,14 @@ fn a_code_has_its_source_time_and_quality_in_the_snapshot() {
     let mut store = Store::new(Config::new());
     store.apply(secs(10), &method(), &source("A"), code("GNSS Fix"));
     let doubted = Report::Value {
-        value: Value::Code("DGNSS fix"),
+        value: Value::Code("DGNSS fix".into()),
         quality: Quality::Suspect,
     };
     store.apply(secs(10), &method(), &source("B"), doubted);
     store.tick(secs(10));
     let held = snapshot(&store);
     let reading = held.get(&method(), secs(12)).expect("a value");
-    assert_eq!(reading.value, Value::Code("GNSS Fix"));
+    assert_eq!(reading.value, Value::Code("GNSS Fix".into()));
     assert_eq!(reading.source, source("A"));
     assert_eq!(reading.received, secs(10));
     assert_eq!(reading.age, Duration::from_secs(2));
@@ -995,8 +996,8 @@ fn a_code_has_its_source_time_and_quality_in_the_snapshot() {
     let all = held.sources(&method(), secs(12));
     let b = all[1].reading.as_ref().expect("B's reading");
     assert_eq!(
-        (b.value, b.quality),
-        (Value::Code("DGNSS fix"), Quality::Suspect)
+        (b.value.clone(), b.quality),
+        (Value::Code("DGNSS fix".into()), Quality::Suspect)
     );
 }
 
@@ -1037,7 +1038,7 @@ fn a_code_fails_over_and_back_like_a_number() {
             .expect("a value");
         assert_eq!(
             (reading.source, reading.value),
-            (source(expected.0), Value::Code(expected.1)),
+            (source(expected.0), Value::Code(expected.1.into())),
             "at {second} s"
         );
     }
@@ -1074,7 +1075,7 @@ fn follow(
     reports: &[(Key, &str, Report)],
 ) -> (Option<String>, Option<String>, Vec<SourceChanged>) {
     for (key, name, report) in reports {
-        store.apply(at, key, &source(name), *report);
+        store.apply(at, key, &source(name), report.clone());
     }
     store.tick(at);
     let held = snapshot(store);
@@ -1680,7 +1681,7 @@ proptest! {
         for (wait, from, void) in steps {
             at += wait * 100;
             let report = if void { Report::NoValidData } else { number(1.0) };
-            store.apply(ms(at), &numbered_key(from % 3), &numbered_source(from), report);
+            store.apply(ms(at), &numbered_key(from % 3), &numbered_source(from), report.clone());
             store.apply(ms(at), &sog(), &numbered_source(from), report);
             store.tick(ms(at));
         }

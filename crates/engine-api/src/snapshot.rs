@@ -1,0 +1,123 @@
+//! The live state at one instant: what holds it, and how it is read.
+
+use std::fmt::Debug;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::{
+    ExtentPart, Group, Key, Monotonic, MotionReading, Reading, ReceivedCourse, SafetyMessage,
+    SourceReading, Target,
+};
+
+/// An immutable view of everything known at one publish. The engine's store implements it in its own
+/// layout; a client over a network implements it on what it received.
+///
+/// The methods that depend on the time take it as `now`. A client does not call them: it reads through
+/// a [`View`], which carries the time.
+pub trait Snapshot: Debug + Send + Sync {
+    /// Larger for every snapshot that is published.
+    fn sequence(&self) -> u64;
+
+    /// When it was published.
+    fn published_at(&self) -> Monotonic;
+
+    /// Every key that a source has reported, in order. A key can be listed and have no selected value.
+    fn keys(&self) -> Vec<Key>;
+
+    /// The selected source's last value of a key, fresh or stale by its age at `now`; `None` when no
+    /// source is selected.
+    fn get(&self, key: &Key, now: Monotonic) -> Option<Reading>;
+
+    /// Every source's last word on a key, in the order they first reported.
+    fn sources(&self, key: &Key, now: Monotonic) -> Vec<SourceReading>;
+
+    /// Every AIS target, in order of MMSI. The one with the own MMSI is marked, not left out.
+    fn targets(&self) -> Box<dyn Iterator<Item = &Target> + '_>;
+
+    /// The AIS target with this MMSI.
+    fn target(&self, mmsi: u32) -> Option<&Target>;
+
+    /// The AIS safety messages, the one heard longest ago first.
+    fn safety_messages(&self) -> Box<dyn Iterator<Item = &SafetyMessage> + '_>;
+
+    /// The course of every sender that says one at `now`, the preferred sender first.
+    fn received_courses(&self, now: Monotonic) -> Vec<ReceivedCourse>;
+
+    /// The course that another device says it is steering at `now`, from the preferred sender that
+    /// has one. It is for showing only, and never the engine's own course.
+    fn received_course(&self, now: Monotonic) -> Option<ReceivedCourse>;
+}
+
+/// A [`Snapshot`] read at one time on the engine's clock: ages and freshness are as of then.
+#[derive(Debug, Clone)]
+pub struct View {
+    data: Arc<dyn Snapshot>,
+    now: Monotonic,
+}
+
+impl View {
+    /// What a handle gives: `data` as read at `now`, on the clock that stamped it.
+    pub fn new(data: Arc<dyn Snapshot>, now: Monotonic) -> Self {
+        Self { data, now }
+    }
+
+    /// The snapshot itself. Two views with no publish between them share it.
+    pub fn data(&self) -> &Arc<dyn Snapshot> {
+        &self.data
+    }
+
+    /// How long before this view `instant` was.
+    pub fn age(&self, instant: Monotonic) -> Duration {
+        self.now.since(instant)
+    }
+
+    /// Every key that a source has reported, in order.
+    pub fn keys(&self) -> Vec<Key> {
+        self.data.keys()
+    }
+
+    /// The selected value of a key: see [`Snapshot::get`].
+    pub fn get(&self, key: &Key) -> Option<Reading> {
+        self.data.get(key, self.now)
+    }
+
+    /// Every source's last word on a key.
+    pub fn sources(&self, key: &Key) -> Vec<SourceReading> {
+        self.data.sources(key, self.now)
+    }
+
+    /// Every AIS target, in order of MMSI.
+    pub fn targets(&self) -> impl Iterator<Item = &Target> {
+        self.data.targets()
+    }
+
+    /// The AIS target with this MMSI.
+    pub fn target(&self, mmsi: u32) -> Option<&Target> {
+        self.data.target(mmsi)
+    }
+
+    /// Where a target is and how it moves.
+    pub fn motion<'a>(&self, target: &'a Target) -> Option<MotionReading<'a>> {
+        target.motion(self.now)
+    }
+
+    /// The parts of a target's size and area that were heard lately.
+    pub fn extents<'a>(&self, target: &'a Target) -> impl Iterator<Item = &'a Group<ExtentPart>> {
+        target.extents(self.now)
+    }
+
+    /// The AIS safety messages, the one heard longest ago first.
+    pub fn safety_messages(&self) -> impl Iterator<Item = &SafetyMessage> {
+        self.data.safety_messages()
+    }
+
+    /// The course that another device says it is steering.
+    pub fn received_course(&self) -> Option<ReceivedCourse> {
+        self.data.received_course(self.now)
+    }
+
+    /// The course of every sender that says one, the preferred sender first.
+    pub fn received_courses(&self) -> Vec<ReceivedCourse> {
+        self.data.received_courses(self.now)
+    }
+}

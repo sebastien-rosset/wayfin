@@ -1,6 +1,7 @@
 //! Tests for SPEC-0075, criteria 1 (the table), 2 to 6 and 9.
 
-use navcore::store::{Key, Report, Value};
+use engine_api::{Key, Value};
+use navcore::store::Report;
 use proptest::prelude::*;
 
 use super::*;

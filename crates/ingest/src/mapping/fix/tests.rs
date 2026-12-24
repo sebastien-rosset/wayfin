@@ -1,6 +1,8 @@
 //! Tests for SPEC-0073.
 
-use navcore::store::{Key, Monotonic, Report, Store};
+use engine_api::{Key, Monotonic};
+use navcore::store::Report;
+use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;

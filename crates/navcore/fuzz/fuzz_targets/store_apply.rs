@@ -7,9 +7,11 @@
 use std::time::Duration;
 
 use libfuzzer_sys::fuzz_target;
-use navcore::store::{
-    Config, Context, Freshness, Key, Monotonic, Path, PathConfig, Report, SourceId, Store, Value,
-};
+use engine_api::{Context, Freshness, Key, Monotonic, Path, SourceId, Value};
+use navcore::store::Config;
+use navcore::store::PathConfig;
+use navcore::store::Report;
+use navcore::store::Store;
 
 fuzz_target!(|data: &[u8]| {
     let keys: Vec<Key> = (0..3)

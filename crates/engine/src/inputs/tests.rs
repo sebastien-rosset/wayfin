@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use engine_api::{Freshness, Key, Monotonic};
 use ingest::nmea0183::checksum;
-use navcore::store::{Freshness, Key, Monotonic};
 use transport::{Event, Reason, State};
 
 use super::*;

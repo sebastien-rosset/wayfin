@@ -9,8 +9,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_api::{Key, SourceId, Value};
 use geodesy::{Angle, Position};
-use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
+use navcore::store::Config;
+use navcore::store::PathConfig;
+use navcore::store::Report;
+use navcore::store::SourcePattern;
 use navcore::wind;
 
 pub mod ais;
@@ -53,7 +57,7 @@ pub struct Entry {
 }
 
 /// What a row finds in a sentence.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Read {
     /// The field is empty, or the sentence does not speak of this path: nothing to say.
     Absent,
@@ -331,7 +335,7 @@ fn revolutions(sentence: &Sentence, wanted: (RpmSource, u8)) -> Read {
 }
 
 fn code(word: &'static str) -> Read {
-    Read::Value(Value::Code(word))
+    Read::Value(Value::Code(word.into()))
 }
 
 /// The word for a GGA's fix quality. It says what the receiver says, so it is a value also when the

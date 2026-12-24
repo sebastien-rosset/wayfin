@@ -10,7 +10,9 @@ use crate::nmea0183::ais::{
     Header, LongRange, Maneuver, Mmsi, PositionReport, SafetyBroadcast, SarAircraft,
     SlotAidToNavigation, StaticAndVoyage, UtcDateTime,
 };
-use navcore::targets::{AidCourse as Course, AidLine, Extent, ExtentReport, SafetyText};
+use engine_api::{AidCourse as Course, AidLine, Extent};
+use navcore::targets::ExtentReport;
+use navcore::targets::SafetyText;
 
 const SHIP: u32 = 211_000_001;
 const MOB: u32 = 972_000_001;

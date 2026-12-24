@@ -5,7 +5,11 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use super::*;
-use crate::store::{Config, PathConfig, Report, Store, Value};
+use crate::store::Config;
+use crate::store::PathConfig;
+use crate::store::Report;
+use crate::store::Store;
+use engine_api::Value;
 
 const POSITION: &str = "navigation.position";
 const SPEED: &str = "navigation.speedOverGround";
@@ -80,8 +84,8 @@ fn a_failover_of_the_position_raises_one_caution_that_is_acknowledged_once() {
         store.tick(secs(at));
         alerts.observe(&store.drain_events(), &[], secs(at));
     };
-    store.apply(secs(1), &key(POSITION), &SourceId::new("a"), value);
-    store.apply(secs(1), &key(POSITION), &SourceId::new("b"), value);
+    store.apply(secs(1), &key(POSITION), &SourceId::new("a"), value.clone());
+    store.apply(secs(1), &key(POSITION), &SourceId::new("b"), value.clone());
     tick(&mut store, &mut alerts, 1);
     assert_eq!(list(&alerts), []);
     store.apply(secs(7), &key(POSITION), &SourceId::new("b"), value);

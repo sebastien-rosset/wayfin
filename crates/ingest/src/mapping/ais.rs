@@ -10,12 +10,18 @@ pub use n2k::{is_ais, said_n2k};
 
 use std::time::Duration;
 
-use navcore::targets::{
-    Aid, AidStation, AidStatus, Arrival, BeaconState, DistressBeacon, Fix, Kind, KindReport,
-    Motion, MotionReport, NavigationStatus, Replaces, Size, Static, StaticReport, TargetReport,
-    TurnRate, Voyage,
+use engine_api::{
+    Aid, AidStation, AidStatus, Arrival, BeaconState, DistressBeacon, Fix, Kind, Motion,
+    NavigationStatus, Size, Static, TurnRate, Voyage,
 };
-use navcore::targets::{AidCourse as Course, AidLine, Extent, ExtentReport, SafetyText};
+use engine_api::{AidCourse as Course, AidLine, Extent};
+use navcore::targets::ExtentReport;
+use navcore::targets::KindReport;
+use navcore::targets::MotionReport;
+use navcore::targets::Replaces;
+use navcore::targets::SafetyText;
+use navcore::targets::StaticReport;
+use navcore::targets::TargetReport;
 
 use crate::nmea0183::ais::{
     self, AidCourse, AidExtent, AidLineKind, AisMessage, ClassBStaticPart, Dimensions, Mmsi,
