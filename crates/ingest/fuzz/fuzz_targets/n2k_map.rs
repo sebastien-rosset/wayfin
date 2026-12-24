@@ -22,12 +22,18 @@ fuzz_target!(|data: &[u8]| {
             129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810, 129_798,
             129_801, 129_802, 129_813,
         ];
-        // One past the AIS messages is an address claim (SPEC-0081).
-        let pick = usize::from(*row) % (ROWS.len() + AIS.len() + 1);
+        // Then those of engines, tanks and batteries (SPEC-0092).
+        const POWER: [u32; 6] = [127_488, 127_489, 127_493, 127_505, 127_506, 127_508];
+        // One past all of them is an address claim (SPEC-0081).
+        let pick = usize::from(*row) % (ROWS.len() + AIS.len() + POWER.len() + 1);
         let pgn = ROWS
             .get(pick)
             .map_or_else(
-                || AIS.get(pick - ROWS.len()).copied().unwrap_or(60_928),
+                || {
+                    let rest = pick - ROWS.len();
+                    let extra = AIS.iter().chain(&POWER).nth(rest);
+                    extra.copied().unwrap_or(60_928)
+                },
                 |row| row.pgn,
             );
         let message = Message {

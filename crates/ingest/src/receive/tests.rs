@@ -222,15 +222,30 @@ fn a_gateway_line_gives_the_entries_of_its_message() {
     assert_eq!(feed(&mut actisense, line).expect("entries").len(), 1);
 }
 
+// SPEC-0092 criterion 4.
+#[test]
+fn a_gateway_line_about_an_engine_gives_its_values() {
+    let engine = b"17:33:21.108 R 09F20023 00 10 27 FF FF 00 FF FF";
+    let entries = feed(&mut gateway(), engine).expect("entries");
+    let paths: Vec<&str> = entries.iter().map(|e| e.key.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "propulsion.engine0.revolutions",
+            "propulsion.engine0.drive.trimState"
+        ]
+    );
+}
+
 #[test]
 fn a_gateway_line_that_gives_nothing_says_why() {
     let mut g = gateway();
     assert_eq!(feed(&mut g, &[0xff, 0xfe]), Err(Rejection::NotText));
     assert_eq!(feed(&mut g, b"$GPGLL,nonsense"), Err(Rejection::Invalid));
     assert_eq!(feed(&mut g, &[b'0'; 600]), Err(Rejection::Invalid));
-    // PGN 127488 (engine, rapid) has no row.
-    let engine = b"17:33:21.108 R 09F20023 00 10 27 FF FF FF FF FF";
-    assert_eq!(feed(&mut g, engine), Err(Rejection::Unsupported));
+    // PGN 126992 (system time) has no row.
+    let time = b"17:33:21.108 R 0DF01023 00 F0 20 4E 00 00 00 00";
+    assert_eq!(feed(&mut g, time), Err(Rejection::Unsupported));
     // A 129025 whose fields are all unknown.
     let unknown = b"17:33:21.108 R 09F80123 FF FF FF 7F FF FF FF 7F";
     assert_eq!(feed(&mut g, unknown), Err(Rejection::NoValues));
