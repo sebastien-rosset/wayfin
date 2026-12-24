@@ -15,7 +15,7 @@ use navcore::store::Monotonic;
 fn directory(name: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("actions-{name}"));
     let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("a directory");
+    assert!(std::fs::create_dir_all(&path).is_ok());
     path
 }
 
