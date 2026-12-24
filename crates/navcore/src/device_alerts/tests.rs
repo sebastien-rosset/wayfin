@@ -1,0 +1,195 @@
+#![allow(clippy::unwrap_used)]
+
+use engine_api::{Alert, Condition, Origin, Subject};
+
+use super::*;
+
+const SOUNDER: &str = "nmea2000:bus:abc";
+
+fn secs(seconds: u64) -> Monotonic {
+    Monotonic::from_millis(seconds * 1000)
+}
+
+fn active(text: Option<&str>) -> Says {
+    Says::Active {
+        priority: Priority::Alarm,
+        text: text.map(str::to_owned),
+        acknowledged: false,
+    }
+}
+
+#[derive(Default)]
+struct Watch {
+    devices: DeviceAlerts,
+    alerts: Alerts,
+}
+
+impl Watch {
+    fn from(&mut self, device: &str, number: u32, says: Says, at: u64) -> Option<String> {
+        let report = DeviceReport {
+            device: device.to_owned(),
+            about: "1/2".to_owned(),
+            number,
+            says,
+        };
+        self.devices.report(report, &mut self.alerts, secs(at))
+    }
+
+    fn says(&mut self, says: Says, at: u64) {
+        self.from(SOUNDER, 7, says, at);
+    }
+
+    fn list(&self) -> Vec<Alert> {
+        self.alerts.cell().load().to_vec()
+    }
+
+    fn one(&self) -> Alert {
+        let list = self.list();
+        assert_eq!(list.len(), 1, "{list:?}");
+        list[0].clone()
+    }
+}
+
+// Criteria 1 and 2.
+#[test]
+fn an_active_alert_is_one_with_device_number_priority_and_text() {
+    let mut watch = Watch::default();
+    watch.says(active(Some("Shallow water")), 1);
+    watch.says(active(Some("Shallow water")), 2);
+    let alert = watch.one();
+    assert_eq!(alert.identity.kind, KIND);
+    assert_eq!(alert.identity.subject, Subject::Instance("1/2".into()));
+    assert_eq!(
+        alert.identity.origin,
+        Origin::Device {
+            source: SOUNDER.into(),
+            id: 7
+        }
+    );
+    assert_eq!(alert.priority, Priority::Alarm);
+    assert_eq!(alert.details.text.as_deref(), Some("Shallow water"));
+    assert_eq!(alert.details.values[0], ("number".into(), 7.0));
+    assert_eq!(watch.alerts.drain_transitions().len(), 1);
+    watch.says(active(Some("Very shallow")), 3);
+    assert_eq!(watch.one().details.text.as_deref(), Some("Very shallow"));
+    // A message without words keeps them.
+    watch.says(active(None), 4);
+    assert_eq!(watch.one().details.text.as_deref(), Some("Very shallow"));
+}
+
+// Criterion 3.
+#[test]
+fn its_end_ends_it_and_it_stays_until_acknowledged() {
+    let mut watch = Watch::default();
+    watch.says(active(None), 1);
+    watch.says(Says::Over, 2);
+    assert_eq!(watch.one().condition, Condition::Ended);
+    watch.says(Says::Over, 3);
+    assert_eq!(watch.list().len(), 1);
+}
+
+// Criterion 4.
+#[test]
+fn a_silent_or_lost_device_is_unknown_until_heard() {
+    let mut watch = Watch::default();
+    watch.says(active(None), 1);
+    watch.devices.tick(&mut watch.alerts, secs(60));
+    assert_eq!(watch.one().condition, Condition::Active);
+    watch.devices.tick(&mut watch.alerts, secs(61));
+    assert_eq!(watch.one().condition, Condition::Unknown);
+    watch.says(active(None), 62);
+    assert_eq!(watch.one().condition, Condition::Active);
+    watch
+        .devices
+        .lost(&["nmea2000:bus:".to_owned()], &mut watch.alerts, secs(63));
+    assert_eq!(watch.one().condition, Condition::Unknown);
+}
+
+#[test]
+fn another_message_of_the_device_keeps_its_alerts_heard() {
+    let mut watch = Watch::default();
+    watch.says(active(None), 1);
+    watch.from(SOUNDER, 9, Says::Nothing, 50);
+    watch.devices.tick(&mut watch.alerts, secs(70));
+    assert_eq!(watch.one().condition, Condition::Active);
+}
+
+// Criterion 5.
+#[test]
+fn a_repeat_does_not_undo_an_acknowledgement_and_the_device_one_is_a_value() {
+    let mut watch = Watch::default();
+    watch.says(active(None), 1);
+    let id = watch.one().id;
+    watch.alerts.acknowledge(id, "crew", secs(2)).unwrap();
+    watch.says(active(None), 3);
+    assert!(watch.one().acknowledged.is_some());
+    let mut theirs = Watch::default();
+    theirs.says(
+        Says::Active {
+            priority: Priority::Warning,
+            text: None,
+            acknowledged: true,
+        },
+        1,
+    );
+    assert_eq!(theirs.one().acknowledged, None);
+    assert_eq!(
+        theirs.one().details.values[1],
+        ("device_acknowledged".into(), 1.0)
+    );
+}
+
+// Criterion 6.
+#[test]
+fn the_words_may_come_before_or_after() {
+    let mut before = Watch::default();
+    before.says(Says::Text("Fire".to_owned()), 1);
+    assert_eq!(before.list().len(), 0);
+    before.says(active(None), 2);
+    assert_eq!(before.one().details.text.as_deref(), Some("Fire"));
+    let mut after = Watch::default();
+    after.says(active(None), 1);
+    after.says(Says::Text("Fire".to_owned()), 2);
+    assert_eq!(after.one().details.text.as_deref(), Some("Fire"));
+}
+
+// Criterion 8.
+#[test]
+fn one_device_holds_32_live_alerts_and_is_named_once() {
+    let mut watch = Watch::default();
+    let mut named = Vec::new();
+    for number in 0..40 {
+        named.extend(watch.from(SOUNDER, number, active(None), 1));
+    }
+    assert_eq!(watch.list().len(), MAX_LIVE);
+    assert_eq!(named, [SOUNDER]);
+    watch.from("nmea0183:x:II", 1, active(None), 1);
+    assert_eq!(watch.list().len(), MAX_LIVE + 1);
+}
+
+// Criterion 9.
+#[test]
+fn a_text_is_cut_and_has_no_control_characters() {
+    let mut watch = Watch::default();
+    let long = format!("a\u{7}b\n{}", "é".repeat(300));
+    watch.says(active(Some(&long)), 1);
+    let kept = watch.one().details.text.unwrap();
+    assert_eq!(kept.chars().count(), MAX_TEXT);
+    assert!(kept.starts_with("abé"), "{kept}");
+}
+
+#[test]
+fn a_renamed_device_leaves_no_second_alert_once_it_speaks_again() {
+    let mut watch = Watch::default();
+    watch.from("nmea2000:bus:12", 7, active(None), 1);
+    watch
+        .devices
+        .lost(&["nmea2000:bus:12:".to_owned()], &mut watch.alerts, secs(2));
+    watch.from("nmea2000:bus:abc", 7, active(None), 3);
+    let live: Vec<_> = watch
+        .list()
+        .into_iter()
+        .filter(|a| a.condition != Condition::Ended)
+        .collect();
+    assert_eq!(live.len(), 1);
+}
