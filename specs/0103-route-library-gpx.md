@@ -1,0 +1,143 @@
+# SPEC-0103: Route and waypoint library, with GPX import and export
+
+- **Charter job:** Plan
+- **Owner:** product owner
+- **Decision records:** ADR-0032, ADR-0033, ADR-0003, ADR-0014, ADR-0023, ADR-0030
+- **Issues:** #391
+- **Builds on:** SPEC-0086 (engine-api and the `cli` client)
+
+## User story
+
+As a skipper, I want to keep my waypoints and routes, bring in the ones I have from other tools and save
+them as GPX, so that my plans are not locked in one place.
+
+## What is kept
+
+SI units, WGS84. An id is 32 random hexadecimal digits and never changes.
+
+| Thing | Fields |
+| --- | --- |
+| Waypoint | id, revision, name (1 to 200 characters), position, note (to 10 000) |
+| Route | id, revision, name, note, 1 to 10 000 points in order |
+| Route point | position, name (may be empty), waypoint id (may be absent); the leg that ends here: `rhumb` (when not said) or `great-circle`, arrival radius (m, may be absent), cross-track limit (m, may be absent) |
+
+The first point has no leg. A route point has its own position and name, also when it came from a
+waypoint.
+
+## Operations
+
+In `engine-api`, a **library** handle, opened on a data directory without starting a connection. It
+works while an engine runs on the same directory.
+
+| Operation | Group (ADR-0003) |
+| --- | --- |
+| list waypoints; list routes (id, name, revision, points, length); get one | read |
+| export the chosen things, or all, as GPX | read |
+| save a new one; replace one, naming the revision it replaces; delete one; import GPX | change |
+
+Replacing a waypoint says whether the route points that came from it move with it or stay.
+
+The `cli` client gets `waypoints`, `routes`, `import FILE`, `export [ID...]` (GPX to its output; all
+when no id is given) and `delete ID`.
+
+## GPX
+
+| GPX 1.1 | Here |
+| --- | --- |
+| `wpt` with `lat`, `lon`, `name`, `desc` (else `cmt`) | waypoint: position, name, note |
+| `rte` with `name`, `desc` | route: name, note |
+| `rtept` with `lat`, `lon`, `name` | route point |
+| `extensions`, namespace `urn:x-marine:gpx:1` | the ids, the link of a point to its waypoint, the leg settings |
+
+Another tool may drop the extensions; what is lost then is the ids, the links and the leg settings.
+`desc` of a route point is not kept. A file written has positions with 7 decimals (about 1 cm) and
+`creator="engine"`.
+
+## Acceptance criteria
+
+1. **Given** a saved waypoint or route, **when** the library is opened again, **then** every field is as
+   saved.
+2. **Given** a value outside the table above, or a position that is not within ±90 and ±180 degrees,
+   **then** saving is refused and says which field.
+3. **Given** a replace that names another revision than the saved one, **then** it is refused and nothing
+   changes.
+4. **Given** a waypoint that route points came from, **when** it is replaced, **then** those points and
+   their routes' revisions change only if asked to, all in one change. **When** it is deleted, **then**
+   they keep their position and name and lose the link.
+5. **Given** a kill at any moment, **then** every change that was answered is there, and none is there in
+   part.
+6. **Given** routes and waypoints, **when** they are exported and the file is imported into an empty
+   library, **then** every field above is the same, ids included.
+7. **Given** a GPX file from another tool (version 1.0 or 1.1, any namespace prefix), **then** its
+   waypoints and routes are imported, and the report counts what was added, what was there already, and
+   what was not kept, tracks among them.
+8. **Given** an item with the id of a saved one and the same content, or without an id and the same
+   fields as a saved one, **then** it is not added again. **Given** the same id and other content,
+   **then** it is added with a new id and reported; the saved one does not change.
+9. **Given** a waypoint without a usable position, **then** it is skipped and reported. **Given** a route
+   with such a point, or with no point, **then** the whole route is skipped and reported. A missing name
+   of a waypoint or route becomes `Waypoint N` or `Route N`.
+10. **Given** a file that is not well-formed XML, has a document type definition, is larger than 100 MB
+    or holds more than 100 000 points, **then** nothing of it is imported and the reason is given.
+11. **Given** any bytes as a GPX file, **then** nothing panics (fuzz target).
+12. **Given** a database that cannot be read, or of another schema version, **then** every operation of
+    the library says so, the file is left as it is, and the rest of the engine runs.
+13. **Given** a library that changed since its last copy, **when** it is opened and passes its check, and
+    once a day while an engine runs, **then** `library.backup.db` is replaced by a whole copy; a library
+    that fails its check replaces no copy.
+14. **Given** the `cli` commands, **then** import, the two lists, export and delete do what the
+    operations do, and a failure ends the command with a failure.
+
+## Storage
+
+`<data directory>/library.db`: SQLite in WAL mode with `synchronous=FULL` and foreign keys on. The schema
+version is `PRAGMA user_version`. Tables `waypoint`, `route` and `route_point`; a change is one
+transaction.
+
+## Design
+
+No UI. The model, its checks and the GPX reader and writer are in `route` (pure, ADR-0014). The database
+is in a new crate, `database`, which only `engine` may use (`check-deps.py` enforces it). It holds what
+any SQLite store of the engine needs (open, settings, schema version, check, backup), and the library's
+tables in a module of their own. Each later store has its own file, so damage to one does not reach the
+others. `rusqlite` (bundled) is its dependency; `route` gets `quick-xml`.
+
+## Budgets
+
+None of `goals/budgets.toml` applies.
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **A route point keeps its own position.** Moving a waypoint moves route points only when the caller
+   says so. Alternative: a live link, where a route that was checked changes without being looked at.
+   Cost if wrong: one rule, and points that differ from their waypoint have to be settled.
+2. **Import never overwrites (criterion 8).** Alternative: the file replaces the item with its id, which
+   keeps a round trip through another tool tidy but lets an old file undo newer work. Cost if wrong: an
+   option on import.
+3. **The leg is a rhumb line when not said.** It is a constant course, what a helm steers, and on coastal
+   legs differs little from the great circle. Cost if wrong: one default.
+4. **The extension namespace is `urn:x-marine:gpx:1`.** The project's name stays out of files. Files
+   written keep it, so changing it later means reading both.
+5. **No migration before pre-release (ADR-0030).** A new schema version makes an old library unreadable
+   to the engine: export before updating. Alternative: migrate from the start, against that record.
+   Cost if wrong: routes a tester has to import again.
+6. **The limits** (names 200, notes 10 000, 10 000 points a route, files 100 MB and 100 000 points) are
+   far above any passage and keep a hostile file from filling the card.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 to 5, 12, 13 | `crates/database/tests/library.rs` | integration (temporary directory) |
+| 6 to 10 | `route::gpx::tests`, `crates/database/tests/import.rs` | unit, property |
+| 11 | `crates/route/fuzz` (`gpx`) | fuzz |
+| 14 | `crates/cli/tests/library.rs` | integration |
+
+## Out of scope
+
+- Tracks: #344. The active route and *go to*: #392. Routes received from devices: #257.
+- IEC 61174 RTZ: #395. Other GPX fields, such as symbols: #396. A route's routing profile: #397.
+- Undo and sync: #398. The library over the network and what a remote client may do: #311, #317.
+- Route check against the chart and a route editor on screen: they come with charts and a head.
