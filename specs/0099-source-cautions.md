@@ -106,7 +106,7 @@ No new entry. The manager does work only when there is an event or a request.
 
 Silencing and escalation (#365); actions and delivery, with or without a screen (#314); `engine-api`
 operations (#366, #317); screens; alarms of other devices and of engines (#340), stale-value warnings and
-collision alarms (#252), and the other producers listed in #373; recording alerts (#346).
+collision alarms (#252), and the other producers listed in #373; recording alerts (#346); ending a caution whose source recovers but is not selected (#374, Decision 9).
 
 ## Decisions
 
