@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::{Frame, MAX_FRAME_LEN, MAX_PAYLOAD_LEN, Message};
+use super::{CanId, Frame, MAX_FRAME_LEN, MAX_PAYLOAD_LEN, Message};
 
 /// Bounds of an assembler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,6 +221,38 @@ impl FastPacketAssembler {
             self.counters.evicted += 1;
         }
     }
+}
+
+/// The frames that carry this message, as [`FastPacketAssembler`] reads them back: what a gateway that
+/// gives whole messages did not pass on. `sequence` tells one message of a group from the next. `None`
+/// when no frames can carry it: too long, or a priority, group or destination that no identifier has.
+pub fn split(message: &Message, is_fast: fn(u32) -> bool, sequence: u8) -> Option<Vec<Frame>> {
+    let id = CanId::from_parts(
+        message.priority,
+        message.pgn,
+        message.source,
+        message.destination,
+    )?;
+    let data = &message.data;
+    if !is_fast(message.pgn) {
+        return Some(vec![Frame::new(id, data)?]);
+    }
+    if data.is_empty() || data.len() > MAX_PAYLOAD_LEN {
+        return None;
+    }
+    let (first, rest) = data.split_at(data.len().min(6));
+    let mut payloads = vec![[&[data.len() as u8][..], first].concat()];
+    payloads.extend(rest.chunks(7).map(<[u8]>::to_vec));
+    (0u8..)
+        .zip(payloads)
+        .map(|(counter, payload)| {
+            let mut bytes = vec![(sequence & 7) << 5 | counter];
+            bytes.extend(payload);
+            // Unused bytes of a frame are all ones.
+            bytes.resize(MAX_FRAME_LEN, 0xFF);
+            Frame::new(id, &bytes)
+        })
+        .collect()
 }
 
 #[cfg(test)]

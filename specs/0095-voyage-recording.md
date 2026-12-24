@@ -47,8 +47,14 @@ Other recordings run beside it. The engine does not write that file itself.
 
 Recorded files are not configuration and are kept apart from it: `<data directory>/recorded/<id>/<UTC start>.<log|nmea|csv>`.
 
-Default paths: position, course and speed over ground, heading, speed through water, depth, apparent and
-true wind angle and speed (both true winds once #331 is done), cross-track error.
+Default paths: position, course and speed over ground, true and magnetic heading, speed through water,
+depth below the transducer, apparent wind, true wind over the water and over the ground, and the signed
+cross-track error of the received course (`navigation.courseRhumbline.crossTrackError`). A position is
+written in degrees of latitude and longitude, every other value in SI units.
+
+With `connections`, a summary takes values from those connections only: the selected source if it is one
+of theirs, else the newest of theirs that is live. A connection that does not exist is reported and the
+recording is applied, so that the connection can be added later.
 
 ## Acceptance criteria
 
@@ -56,7 +62,9 @@ true wind angle and speed (both true winds once #331 is done), cross-track error
    detail, a format that does not fit the detail or a connection that does not exist is reported with the
    file and the field. **Given** the app's registry, **then** the committed schema is what it generates.
 2. **Given** `candump`, **then** every NMEA 2000 frame of the chosen connections is written as
-   `write_line` gives it, with the connection's id as interface name; other input is not written.
+   `write_line` gives it, with the connection's id as interface name; other input is not written. A name
+   longer than 15 bytes keeps its first 8 and last 6 around `~`, so that the places of a server stay
+   apart. A frame marked transmitted is written with ` T`.
 3. **Given** a gateway that gives whole messages (Actisense, iKonvert), **then** each is split into fast-packet
    frames, and reading the file back gives the same messages.
 4. **Given** `nmea0183`, **then** every received line of the chosen connections is written byte for byte after
@@ -68,7 +76,8 @@ true wind angle and speed (both true winds once #331 is done), cross-track error
    units. A value that is not live, or not of good quality, is an empty cell. An interval at which no value
    is live gives no row, so an engine with no instruments writes nothing.
 7. **Given** several recordings, **then** each is written by its own rules.
-8. **Given** the segment time, **then** a new file starts; **given** the limit, **then** the oldest file of that
+8. **Given** the segment time, or a file of an eighth of the limit, **then** a new file starts; **given**
+   the limit, **then** the oldest file of that
    recording is deleted first. Files the recording did not make are never deleted.
 9. **Given** a slow or full disk, **then** no input line is delayed or lost to the store; what is not recorded is
    counted and the crew is told once; recording resumes when the disk allows.
@@ -110,11 +119,11 @@ The names are the plan.
 | --- | --- | --- |
 | 1 | `config::document::tests`, `engine::recording::documents::tests` | unit |
 | 2, 4 | `ingest::record::tests` | unit, property |
-| 3 | `ingest::n2k::candump::tests` (split and read back) | property |
-| 5 | `crates/engine/tests/recording.rs` | replay |
-| 6 | `navcore::sample::tests` | unit, manual clock |
-| 7, 8, 9, 10, 12 | `engine::recording::tests` | unit (fake disk), integration |
-| 11 | `crates/engine/fuzz`, `crates/ingest/fuzz` | fuzz |
+| 3 | `ingest::record::tests` (split and read back) | property |
+| 5, 12 | `crates/engine/tests/recording.rs` | replay, integration |
+| 6 | `engine::recording::summary::tests` | unit, manual clock |
+| 7, 8, 9, 10, 12 | `engine::recording::writer::tests` | unit (temporary directory), integration |
+| 11 | `crates/engine/fuzz` (`recording_file`), `crates/ingest/fuzz` (`record`) | fuzz |
 
 ## Out of scope
 
