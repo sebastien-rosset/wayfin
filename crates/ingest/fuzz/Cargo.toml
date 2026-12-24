@@ -144,3 +144,10 @@ path = "fuzz_targets/record.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "senders"
+path = "fuzz_targets/senders.rs"
+test = false
+doc = false
+bench = false

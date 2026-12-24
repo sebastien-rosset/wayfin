@@ -35,8 +35,9 @@ NMEA 2000 gateways on one port are worse: their device addresses and fast-packet
   tie are taken in order of first arrival, and the store fails over between them as between any two sources.
 - A connection remembers at most **8** senders. A further one takes the place of the sender that has been
   silent longest, if that is 60 s or more; otherwise its lines are dropped and counted.
-- A sender's place being taken, or the connection being removed, takes its values out as no longer live
-  (SPEC-0077).
+- A further sender whose place is taken, and every sender of a removed connection, have their values taken
+  out as no longer live (SPEC-0077). The plain name is not taken out when it is handed on: its sender has been
+  silent for 60 s, so its values are stale already, and the name goes on.
 
 ## Acceptance criteria
 

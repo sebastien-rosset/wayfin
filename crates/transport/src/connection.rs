@@ -1,6 +1,7 @@
 //! The loop that drives an endpoint with the pure logic of `ingest::stream` (SPEC-0021).
 
 use std::io::{self, Read};
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -60,6 +61,12 @@ pub trait Endpoint: Send + 'static {
 
     /// The kind of stream.
     fn kind(&self) -> Kind;
+
+    /// Who sent what was read last; `None` where the input has one other end (SPEC-0115).
+    fn sender(&self, reader: &Self::Reader) -> Option<IpAddr> {
+        let _ = reader;
+        None
+    }
 }
 
 /// How the speed of a serial port is chosen.
@@ -176,6 +183,8 @@ pub enum Event {
         connection: ConnectionId,
         /// When it was read, since the origin passed to [`spawn`].
         at: Duration,
+        /// Who sent it, where a connection can have several senders (SPEC-0115).
+        sender: Option<IpAddr>,
         /// The bytes.
         bytes: Vec<u8>,
     },
@@ -439,10 +448,11 @@ impl<E: Endpoint> Worker<E> {
     }
 
     /// Sends a line, or counts it as dropped when the channel is full; false when the receiver is gone.
-    fn deliver(&self, line: &[u8], at: Duration) -> bool {
+    fn deliver(&self, line: &[u8], at: Duration, sender: Option<IpAddr>) -> bool {
         let event = Event::Line {
             connection: self.connection,
             at,
+            sender,
             bytes: line.to_vec(),
         };
         match self.events.try_send(event) {
@@ -455,11 +465,18 @@ impl<E: Endpoint> Worker<E> {
 
     /// Frames `chunk` and delivers its lines; a datagram is flushed at its end. False when the receiver
     /// is gone.
-    fn frame(&self, framer: &mut LineFramer, chunk: &[u8], at: Duration, flush: bool) -> bool {
+    fn frame(
+        &self,
+        framer: &mut LineFramer,
+        chunk: &[u8],
+        at: Duration,
+        sender: Option<IpAddr>,
+        flush: bool,
+    ) -> bool {
         let mut open = true;
-        framer.push(chunk, |line| open &= self.deliver(line, at));
+        framer.push(chunk, |line| open &= self.deliver(line, at, sender));
         if flush {
-            framer.finish(|line| open &= self.deliver(line, at));
+            framer.finish(|line| open &= self.deliver(line, at, sender));
         }
         self.publish(framer);
         open
@@ -558,7 +575,7 @@ impl<E: Endpoint> Worker<E> {
                     Kind::Datagram => (&buffer[..0], self.now()),
                     Kind::Finite => {
                         let at = self.now();
-                        let open = self.frame(&mut framer, &[], at, true);
+                        let open = self.frame(&mut framer, &[], at, None, true);
                         self.framer_total = add(self.framer_total, framer.stats());
                         if open {
                             self.send_state(State::Ended);
@@ -596,7 +613,8 @@ impl<E: Endpoint> Worker<E> {
                     } else {
                         chunk
                     };
-                    if !self.frame(&mut framer, chunk, at, kind == Kind::Datagram) {
+                    let sender = self.endpoint.sender(&reader);
+                    if !self.frame(&mut framer, chunk, at, sender, kind == Kind::Datagram) {
                         return End::Done;
                     }
                 }
