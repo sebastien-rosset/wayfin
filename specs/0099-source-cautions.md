@@ -48,15 +48,20 @@ Silencing and escalation add theirs (#365).
 
 | Event of a key of the own vessel | Kind |
 | --- | --- |
-| reason `Timeout` or `NoValidData`, to another source | `source.replaced` |
-| reason `Timeout` or `NoValidData`, to none | `source.lost` |
+| reason `Timeout` or `NoValidData`, every such value of the source to another | `source.replaced` |
+| reason `Timeout` or `NoValidData`, any of them to none | `source.lost` |
 
-The details are the keys, and for a replacement the new source of each. The events of one source in the same
+The details are the keys, each with the source that serves it now, if any; this is kept current while the
+condition is active. The events of one source in the same
 tick make one alert, so that a GPS that stops gives one caution and not one for its position, speed and
-course. A later event of the same kind and source adds its keys. `Failback`, `Selected`, `Followed` and
+course. A later event of the same kind and source adds its keys; a key that is new to an acknowledged alert takes the
+acknowledgement away, so that the crew sees it. `Failback`, `Selected`, `Followed` and
 `Reconfigured` raise nothing. A source whose name starts with `derived:` raises nothing: its inputs raise
-their own. The condition **ends** when the lost source is selected again for one of its keys, or a connection
-change removes it. The store never says unknown.
+their own. A value that follows the position reports `Followed` even when its own source failed (SPEC-0063),
+so such an event raises nothing but is named in the caution of its source, if the same tick raises one. An alert
+that returns names only the values lost then. The condition **ends** when the lost source is selected again for one of its keys, or a connection
+change removes it. A source that an NMEA 2000 address claim renames (SPEC-0081) counts as removed: it raises
+nothing. The store never says unknown.
 
 **Limits.** At most 256 alerts. When full, the oldest ended one goes, else the oldest acknowledged caution,
 else the new one is refused and counted. An alert that goes is reported as removed. At most 1024 transitions
@@ -72,10 +77,10 @@ immutable list published like the store's snapshot, and the transitions in order
    nothing and says so.
 2. **Given** the only source of a key sends no valid data, **then** one caution says that it is lost.
 3. **Given** one source of position, speed and course that goes silent, **then** there is one alert with the
-   three keys.
+   three keys, also when speed and course follow the position.
 4. **Given** the source is selected again, **then** the condition ends: an acknowledged alert is removed, an
    unacknowledged one stays marked as ended, and is the same alert if the source is lost again.
-5. **Given** a failback, a first selection, a followed or reconfigured change, or a lost derived source,
+5. **Given** an address claim that renames a source, or a failback, a first selection, a followed or reconfigured change, or a lost derived source,
    **then** nothing is raised.
 6. **Given** more conditions than the limit, **then** the rule above holds and refusals are counted.
 7. **Given** a replay with the same events and times, **then** the same alerts with the same ids.
@@ -101,7 +106,7 @@ No new entry. The manager does work only when there is an event or a request.
 
 Silencing and escalation (#365); actions and delivery, with or without a screen (#314); `engine-api`
 operations (#366, #317); screens; alarms of other devices and of engines (#340), stale-value warnings and
-collision alarms (#252), and the other producers listed in #373; recording alerts (#346).
+collision alarms (#252), and the other producers listed in #373; recording alerts (#346); ending a caution whose source recovers but is not selected (#374, Decision 9).
 
 ## Decisions
 
@@ -121,6 +126,21 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **256 alerts.** Well above what one boat raises, and small. Cost if wrong: one constant.
 5. **Acknowledgement is not authorised here.** The manager records who; #317 decides who may. Cost if wrong: a
    client that can reach the manager can acknowledge. No client can today.
+
+6. **A received course is treated like any value.** A plotter that cancels a route, or a pilot sender that
+   stops saying a course, gives "lost" (`navigation.courseRhumbline`, SPEC-0069). Alternative: leave the course
+   out, which spares a caution in normal use and also says nothing when the plotter dies on a leg.
+   Recommendation: keep it until a screen shows how often it happens. Cost if wrong: a needless caution.
+7. **A value that stops while its sentence goes on** (the differential age, say) is also "lost" for that source.
+   Alternative: raise only for chosen quantities, which needs a list that this spec does not have. Recommendation:
+   keep the plain rule; the details name the value. Cost if wrong: cautions that read as worse than they are.
+8. **A new value takes the acknowledgement away.** Alternative: keep it, which hides the loss of a position
+   behind an earlier minor one. Recommendation: take it away. Cost if wrong: one more acknowledgement.
+9. **A caution whose lost source is never selected again stays active**, for example when the crew then prefers
+   the replacement. Alternative: end it when the source is merely heard again, which needs more than the store's
+   events. Recommendation: accept; it can be acknowledged. Cost if wrong: an alert that does not end.
+10. **1024 transitions wait at most**, the store's limit for its events, and four for each possible alert. Older
+   ones are dropped and counted; the list of alerts stays right.
 
 ## Sources
 
