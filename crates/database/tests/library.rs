@@ -1,5 +1,7 @@
 //! SPEC-0103, criteria 1 to 5, 12 and 13.
 
+#![allow(clippy::expect_used, clippy::print_stdout)]
+
 mod common;
 
 use std::io::{BufRead, BufReader, Read};
@@ -254,4 +256,17 @@ fn a_damaged_or_missing_library_does_not_replace_the_copy() {
     assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
     assert!(!data.join(FILE).exists());
     assert_eq!(std::fs::read(data.join(BACKUP)).expect("copy"), copy);
+}
+
+#[test]
+fn an_empty_file_where_a_copy_exists_is_not_taken_for_a_new_library() {
+    let data = directory("emptied");
+    let mut library = Library::open(&data).expect("open");
+    library
+        .add_waypoint(&waypoint("one", 1.0, 2.0))
+        .expect("waypoint");
+    library.backup().expect("copy");
+    drop(library);
+    std::fs::write(data.join(FILE), []).expect("empty it");
+    assert!(matches!(Library::open(&data), Err(Error::Unreadable(_))));
 }

@@ -2,6 +2,12 @@
 
 use crate::library::{Id, Route, Waypoint};
 
+mod reader;
+mod writer;
+
+pub use reader::read;
+pub use writer::write;
+
 /// The largest file that is read, in bytes.
 pub const MAX_BYTES: usize = 100_000_000;
 /// The most points, of waypoints and routes together, that one file may hold.
@@ -61,20 +67,6 @@ impl std::fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
-
-/// Reads a GPX file.
-///
-/// # Errors
-///
-/// When nothing of it can be taken.
-pub fn read(_bytes: &[u8]) -> Result<Document, Refused> {
-    Err(Refused::NotGpx("not built yet".to_owned()))
-}
-
-/// The GPX 1.1 document of these.
-pub fn write(_waypoints: &[Item<Waypoint>], _routes: &[Item<Route>]) -> String {
-    String::new()
-}
 
 #[cfg(test)]
 mod tests;
