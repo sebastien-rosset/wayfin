@@ -62,6 +62,12 @@ fn name_in<K: Ord + Copy>(table: &[(K, &'static str)], key: K) -> Option<&'stati
     table.get(at).map(|(_, name)| *name)
 }
 
+/// The description a key table has for a number.
+fn key_in(table: &'static [(u64, FieldInfo)], key: u64) -> Option<&'static FieldInfo> {
+    let at = table.binary_search_by_key(&key, |(k, _)| *k).ok()?;
+    table.get(at).map(|(_, entry)| entry)
+}
+
 impl DecodedField<'_> {
     /// The set bits of a bit lookup, lowest first, each with its name when the database has one.
     /// Empty for every other field and for a value that is not known.
@@ -103,6 +109,7 @@ impl Decoded<'_> {
                 };
                 name_in(names, (first, code))
             }
+            Names::Keys(table) => key_in(table, code).map(|entry| entry.name),
             Names::Unnamed | Names::Bits(_) => None,
         }
     }
@@ -195,7 +202,7 @@ pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> De
         return read_variable(definition, payload);
     }
     let mut fields = Vec::new();
-    let (plain, set) = split(definition);
+    let (plain, set, _) = split(definition);
     for info in plain {
         push(&mut fields, info, payload, 0, 0);
     }
@@ -225,34 +232,45 @@ pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> De
     Decoded { definition, fields }
 }
 
-/// The fields outside the repeating set, and the fields of the set.
-fn split(definition: &'static Definition) -> (&'static [FieldInfo], &'static [FieldInfo]) {
+/// The fields before the repeating set, the fields of the set and the fields after it.
+type Parts = (
+    &'static [FieldInfo],
+    &'static [FieldInfo],
+    &'static [FieldInfo],
+);
+
+fn split(definition: &'static Definition) -> Parts {
+    let all = definition.fields;
     match definition.repeat {
-        Some(repeat) => definition.fields.split_at(
-            usize::from(repeat.start_field)
+        Some(repeat) => {
+            let start = usize::from(repeat.start_field)
                 .saturating_sub(1)
-                .min(definition.fields.len()),
-        ),
-        None => (definition.fields, &definition.fields[..0]),
+                .min(all.len());
+            let (plain, rest) = all.split_at(start);
+            let (set, after) = rest.split_at(usize::from(repeat.size).min(rest.len()));
+            (plain, set, after)
+        }
+        None => (all, &all[..0], &all[..0]),
     }
 }
 
 /// Where the reader of a variable definition is (SPEC-0042): a position in bits that only moves
-/// forward, and whether it was lost (a string that cannot be read leaves no way to find the next field).
+/// forward, and whether it was lost (a field that cannot be read leaves no way to find the next one).
 #[derive(Default)]
 struct Cursor {
     bit: usize,
     lost: bool,
 }
 
-/// Reads a payload with a definition that has strings: the fields in order from a cursor, and a repeating
-/// set repetition by repetition. A repetition that is cut by the end of the payload is not returned.
+/// Reads a payload with a definition that has fields of variable length: the fields in order from a
+/// cursor, and a repeating set repetition by repetition. A repetition that is cut by the end of the
+/// payload is not returned.
 fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded<'a> {
     let mut fields = Vec::new();
-    let (plain, set) = split(definition);
+    let (plain, set, after) = split(definition);
     let mut cursor = Cursor::default();
     for info in plain {
-        step(&mut fields, info, payload, &mut cursor, 0);
+        step(&mut fields, definition, info, payload, &mut cursor, 0);
     }
     if let (Some(repeat), false) = (definition.repeat, set.is_empty()) {
         let counted = repeat
@@ -264,13 +282,31 @@ fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Deco
                 Value::Number(n) => Some(n as usize),
                 _ => None,
             });
-        for repetition in 0..counted.unwrap_or(MAX_REPEATS).min(MAX_REPEATS) {
+        // The fields after a set are found only when every repetition before them is (SPEC-0091
+        // criterion 9).
+        let wanted = match counted {
+            Some(n) if after.is_empty() || n <= MAX_REPEATS => n.min(MAX_REPEATS),
+            None if after.is_empty() => MAX_REPEATS,
+            _ => {
+                cursor.lost = true;
+                0
+            }
+        };
+        for repetition in 0..wanted {
             let (kept, from) = (fields.len(), cursor.bit);
             for info in set {
-                step(&mut fields, info, payload, &mut cursor, repetition);
+                step(
+                    &mut fields,
+                    definition,
+                    info,
+                    payload,
+                    &mut cursor,
+                    repetition,
+                );
             }
             if cursor.lost || cursor.bit > payload.len().saturating_mul(8) {
                 fields.truncate(kept);
+                cursor.lost = true;
                 break;
             }
             if cursor.bit == from {
@@ -278,18 +314,23 @@ fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Deco
             }
         }
     }
+    for info in after {
+        step(&mut fields, definition, info, payload, &mut cursor, 0);
+    }
     Decoded { definition, fields }
 }
 
 /// Reads one field of a variable definition at the cursor and moves the cursor past it.
 fn step<'a>(
     out: &mut Vec<DecodedField<'a>>,
+    definition: &'static Definition,
     info: &'static FieldInfo,
     payload: &'a [u8],
     cursor: &mut Cursor,
     repetition: usize,
 ) {
     let hidden = matches!(info.kind, FieldKind::Reserved | FieldKind::Spare);
+    let mut described = info;
     let (value, unit) = if cursor.lost {
         (Value::Unknown, info.unit)
     } else if matches!(info.kind, FieldKind::StringLau | FieldKind::StringLz) {
@@ -298,25 +339,162 @@ fn step<'a>(
                 cursor.bit = next;
                 (value, info.unit)
             }
-            None => {
-                cursor.lost = true;
-                (Value::Unknown, info.unit)
-            }
+            None => lose(cursor, info),
         }
+    } else if info.kind == FieldKind::Binary && info.bit_length == 0 {
+        // The count of bits is the field just before.
+        let bits = match out.last().map(|f| &f.value) {
+            Some(Value::Number(n)) => Some(*n as usize),
+            _ => None,
+        };
+        match bits.and_then(|bits| bytes_at(payload, cursor.bit, bits.div_ceil(8))) {
+            Some(bytes) => {
+                cursor.bit += bytes.len() * 8;
+                (Value::Bytes(bytes), info.unit)
+            }
+            None => lose(cursor, info),
+        }
+    } else if info.kind == FieldKind::DynamicValue {
+        let (entry, value) = value_of_key(out, definition, info, payload, cursor, repetition);
+        described = entry;
+        value
     } else {
-        // Before the first string the cursor is where the table says; after it the table has no offset.
+        // Before the first variable field the cursor is where the table says; after it the table has
+        // no offset.
         let shift = cursor.bit.saturating_sub(usize::from(info.bit_offset));
         cursor.bit = cursor.bit.saturating_add(usize::from(info.bit_length));
         value_of(info, payload, shift)
     };
     if !hidden {
         out.push(DecodedField {
-            info,
+            info: described,
             repetition,
             value,
             unit,
         });
     }
+}
+
+/// The field cannot be read, so the fields after it cannot be found.
+fn lose<'a>(cursor: &mut Cursor, info: &FieldInfo) -> (Value<'a>, &'static str) {
+    cursor.lost = true;
+    (Value::Unknown, info.unit)
+}
+
+/// Whole bytes that start at a bit position, which has to be a byte boundary.
+fn bytes_at(payload: &[u8], bit: usize, length: usize) -> Option<&[u8]> {
+    if !bit.is_multiple_of(8) {
+        return None;
+    }
+    payload.get(bit / 8..(bit / 8).checked_add(length)?)
+}
+
+/// The value of a key (SPEC-0091 criteria 4 to 8): the description it is read with, which is the key's
+/// when the table has it and the definition's otherwise, and what it holds.
+fn value_of_key<'a>(
+    out: &[DecodedField<'a>],
+    definition: &'static Definition,
+    info: &'static FieldInfo,
+    payload: &'a [u8],
+    cursor: &mut Cursor,
+    repetition: usize,
+) -> (&'static FieldInfo, (Value<'a>, &'static str)) {
+    let mine = || out.iter().rev().filter(|f| f.repetition == repetition);
+    let entry = mine().find_map(|f| match (f.info.names, &f.value) {
+        (Names::Keys(table), Value::Code(key)) => key_in(table, *key),
+        _ => None,
+    });
+    let described = entry.unwrap_or(info);
+    let rest = payload.len().saturating_mul(8).saturating_sub(cursor.bit);
+    let width = match mine().find(|f| f.info.kind == FieldKind::DynamicLength) {
+        Some(length) => {
+            // The length counts the fields between it and the value.
+            let at = definition
+                .fields
+                .iter()
+                .position(|f| core::ptr::eq(f, info))
+                .unwrap_or(0);
+            let between: usize = definition.fields[..at]
+                .iter()
+                .rev()
+                .take_while(|f| f.kind != FieldKind::DynamicLength)
+                .map(|f| usize::from(f.bit_length) / 8)
+                .sum();
+            match length.value {
+                Value::Code(n) => usize::try_from(n)
+                    .ok()
+                    .and_then(|n| n.checked_sub(between))
+                    .map(|bytes| bytes.saturating_mul(8)),
+                _ => None,
+            }
+        }
+        None => Some(entry.map_or(rest, |e| usize::from(e.bit_length))),
+    };
+    let Some(width) = width.filter(|width| *width <= rest) else {
+        return (described, lose(cursor, described));
+    };
+    let start = cursor.bit;
+    cursor.bit += width;
+    if width == 0 {
+        return (described, (Value::Unknown, described.unit));
+    }
+    let as_bytes = || match bytes_at(payload, start, width / 8) {
+        Some(bytes) if width.is_multiple_of(8) => Value::Bytes(bytes),
+        _ => Value::Unknown,
+    };
+    let value = match entry {
+        Some(entry) if width <= 64 => {
+            // `width` is at most 64.
+            let read = sized(entry, width as u16);
+            match top_of_64_bits(&read, payload, start) {
+                Some(none) => (none, described.unit),
+                None => value_of(&read, payload, start),
+            }
+        }
+        _ => (as_bytes(), described.unit),
+    };
+    (described, value)
+}
+
+/// An unsigned value of 64 bits has its no-value numbers past what the specials of a field can hold.
+fn top_of_64_bits<'a>(read: &FieldInfo, payload: &[u8], start: usize) -> Option<Value<'a>> {
+    let counted = matches!(
+        read.kind,
+        FieldKind::Number | FieldKind::Duration | FieldKind::Lookup
+    );
+    if !counted || read.signed || read.bit_length != 64 {
+        return None;
+    }
+    let raw = read_bits(payload, start, 64, false)?;
+    match i128::from(u64::MAX) - raw {
+        0 => Some(Value::Unknown),
+        1 => Some(Value::OutOfRange),
+        2 => Some(Value::Reserved),
+        _ => None,
+    }
+}
+
+/// A key's description at the width that is read, with the values at the top of that width that mean
+/// there is none (SPEC-0091 criterion 6, canboat's rule).
+fn sized(entry: &FieldInfo, bits: u16) -> FieldInfo {
+    let mut read = *entry;
+    read.bit_length = bits;
+    let special = matches!(
+        entry.kind,
+        FieldKind::Number | FieldKind::Duration | FieldKind::Lookup
+    );
+    if special && (2..=64).contains(&bits) {
+        let top = (1u128 << (bits - u16::from(entry.signed))) - 1;
+        let below = |n: u128, least: u16| {
+            (bits >= least)
+                .then(|| i64::try_from(top - n).ok())
+                .flatten()
+        };
+        read.unknown = below(0, 2);
+        read.out_of_range = below(1, 4);
+        read.reserved = below(2, 8);
+    }
+    read
 }
 
 /// A string whose length is in the payload, read at a bit position, and the position after it. `None`
@@ -412,11 +590,7 @@ fn raw_value(info: &FieldInfo, payload: &[u8], shift: usize) -> Raw {
     }
 }
 
-fn value_of<'a>(
-    info: &'static FieldInfo,
-    payload: &'a [u8],
-    shift: usize,
-) -> (Value<'a>, &'static str) {
+fn value_of<'a>(info: &FieldInfo, payload: &'a [u8], shift: usize) -> (Value<'a>, &'static str) {
     let offset = usize::from(info.bit_offset).saturating_add(shift);
     let length = usize::from(info.bit_length);
     let aligned = offset % 8 == 0 && length % 8 == 0;

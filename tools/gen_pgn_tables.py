@@ -89,16 +89,22 @@ FIELD_KINDS = {
     "DECIMAL": "Decimal",
     "STRING_LAU": "StringLau",
     "STRING_LZ": "StringLz",
+    "DYNAMIC_FIELD_KEY": "DynamicKey",
+    "DYNAMIC_FIELD_LENGTH": "DynamicLength",
+    "DYNAMIC_FIELD_VALUE": "DynamicValue",
 }
 
 # Strings that start with their own length (SPEC-0042): a definition with one is read with a cursor.
 STRING_TYPES = {"STRING_LAU", "STRING_LZ"}
 
-# Types the generator knows it cannot read yet (#160): a definition with one is left out.
+# The types a key can give its value (SPEC-0091).
+KEY_VALUE_TYPES = {"NUMBER", "DURATION", "LOOKUP", "BITLOOKUP", "ISO_NAME"}
+
+# The field that counts the bits of a binary field, as the database names it.
+COUNT_OF_BITS = "numberOfBitsInBinaryDataField"
+
+# Types the generator knows it cannot read yet (#329): a definition with one is left out.
 UNREADABLE_FIELD_TYPES = {
-    "DYNAMIC_FIELD_KEY",
-    "DYNAMIC_FIELD_LENGTH",
-    "DYNAMIC_FIELD_VALUE",
     "FIELD_INDEX",
     "VARIABLE",
 }
@@ -336,6 +342,39 @@ def float_literal(value) -> str:
     return repr(float(value))
 
 
+def is_counted_binary(field: dict) -> bool:
+    """A binary field whose length in bits is in the field just before it, which says that it counts bits
+    (SPEC-0091). A count whose unit the database does not state is not one."""
+    return (
+        field.get("FieldType") == "BINARY"
+        and bool(field.get("BitLengthVariable"))
+        and field.get("BitLengthField") == field.get("Order", 0) - 1
+    )
+
+
+def check_counts(entry: dict) -> None:
+    """The bytes the database says stand between a record's length and its value are those the fields add up
+    to, which is what the decoder subtracts."""
+    between = None
+    overhead = 0
+    for field in entry["Fields"]:
+        if field["FieldType"] == "DYNAMIC_FIELD_LENGTH":
+            between, overhead = 0, field.get("DynamicFieldLengthOverhead", 0)
+        elif field["FieldType"] == "DYNAMIC_FIELD_VALUE":
+            if between is not None and between != overhead * 8:
+                raise GeneratorError(
+                    f"PGN {entry['PGN']} {entry.get('Id')}: {between} bits stand between the length and the value, "
+                    f"the database says {overhead} bytes"
+                )
+        elif between is not None:
+            between += field.get("BitLength", 0)
+
+
+def has_no_width(field: dict) -> bool:
+    """Whether the length of a field is only known from the payload."""
+    return field.get("FieldType") in STRING_TYPES | {"DYNAMIC_FIELD_VALUE"} or is_counted_binary(field)
+
+
 def left_out_reason(entry: dict):
     """Why a definition cannot be read generically, or None when it can. Fails on a type never seen."""
     fields = entry.get("Fields") or []
@@ -348,8 +387,11 @@ def left_out_reason(entry: dict):
             raise GeneratorError(f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')} has the unknown type {kind!r}")
         if kind in UNREADABLE_FIELD_TYPES:
             reasons.append(kind)
-        # A string has no bit length of its own: it starts with its length (SPEC-0042).
-        if kind not in STRING_TYPES:
+        # A string starts with its length (SPEC-0042); a counted binary field and a value of a key
+        # have it in another field (SPEC-0091).
+        if is_counted_binary(field) and entry["Fields"][field["Order"] - 2].get("Id") != COUNT_OF_BITS:
+            reasons.append("length in a unit that is not stated")
+        if not has_no_width(field):
             if "BitLength" not in field:
                 reasons.append("no bit length")
             if field.get("BitLengthVariable"):
@@ -362,7 +404,15 @@ def left_out_reason(entry: dict):
         reasons.append("second repeating set")
     elif size:
         count = entry.get("RepeatingFieldSet1CountField")
-        if first is None or first - 1 + size != len(fields) or (count is not None and count >= first):
+        last = first is not None and first - 1 + size == len(fields)
+        # Fields after the set are found only by walking the payload, repetition by counted repetition.
+        followed = (
+            first is not None
+            and first - 1 + size < len(fields)
+            and count is not None
+            and any(has_no_width(f) for f in fields)
+        )
+        if not (last or followed) or (count is not None and count >= first):
             reasons.append("repeating set that is not last")
     if not reasons:
         return None
@@ -382,8 +432,10 @@ class NameTables:
             variant: {e["Name"]: e[values] for e in database.get(section, [])}
             for variant, (section, values, _, _) in self.sources.items()
         }
+        self.types = {e["Name"]: e["EnumFieldTypeValues"] for e in database.get("LookupFieldTypeEnumerations", [])}
         self.statics = {}
         self.tables = []
+        self.kinds = set()
 
     def static(self, where: str, variant: str, name: str) -> str:
         if (variant, name) not in self.statics:
@@ -408,10 +460,47 @@ class NameTables:
             self.statics[(variant, name)] = ident
         return self.statics[(variant, name)]
 
+    def keys(self, where: str, name: str) -> str:
+        """The table of a key: for each number, the description of the value it announces."""
+        if ("Keys", name) not in self.statics:
+            values = self.types.get(name)
+            if values is None:
+                raise GeneratorError(f"{where}: the database has no LookupFieldTypeEnumerations table {name!r}")
+            rows = sorted(values, key=lambda v: v["value"])
+            if len({v["value"] for v in rows}) != len(rows):
+                raise GeneratorError(f"{where}: the table {name!r} names a number twice")
+            lines = []
+            for value in rows:
+                kind = value.get("FieldType")
+                if kind not in KEY_VALUE_TYPES:
+                    raise GeneratorError(f"{where}: {value.get('name')!r} has the unknown type {kind!r}")
+                names = "Names::Unnamed"
+                if kind == "LOOKUP":
+                    names = f"Names::Values(&{self.static(where, 'Values', value['LookupEnumeration'])})"
+                elif kind == "BITLOOKUP":
+                    names = f"Names::Bits(&{self.static(where, 'Bits', value['LookupBitEnumeration'])})"
+                self.kinds.add(FIELD_KINDS[kind])
+                lines.append(
+                    f"    ({value['value']}, FieldInfo {{ id: \"value\", name: {rust_string(value['name'])}, "
+                    f"kind: {FIELD_KINDS[kind]}, bit_offset: 0, bit_length: {int(value['Bits'])}, "
+                    f"signed: {'true' if value.get('Signed') else 'false'}, "
+                    f"resolution: {float_literal(value.get('Resolution', 1.0))}, offset: 0.0, "
+                    f"unit: {rust_string(value.get('Unit') or '')}, match_value: None, unknown: None, "
+                    f"out_of_range: None, reserved: None, names: {names} }}),"
+                )
+            ident = f"K{len(self.tables)}"
+            self.tables.append(
+                f"#[rustfmt::skip]\nstatic {ident}: [(u64, FieldInfo); {len(rows)}] = [\n" + "\n".join(lines) + "\n];\n"
+            )
+            self.statics[("Keys", name)] = ident
+        return self.statics[("Keys", name)]
+
     def of(self, entry: dict, field: dict) -> str:
         """The `Names` of a field."""
         where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
         kind = field["FieldType"]
+        if kind == "DYNAMIC_FIELD_KEY":
+            return f"Names::Keys(&{self.keys(where, field.get('LookupFieldTypeEnumeration'))})"
         if kind == "LOOKUP" and "LookupEnumeration" in field:
             return f"Names::Values(&{self.static(where, 'Values', field['LookupEnumeration'])})"
         if kind == "BITLOOKUP" and "LookupBitEnumeration" in field:
@@ -430,7 +519,7 @@ def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_
     first string it is not known, the row says 0, and the database's offset is not checked (SPEC-0042)."""
     where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
     kind = field["FieldType"]
-    if kind in STRING_TYPES:
+    if has_no_width(field):
         bits = 0
     else:
         bits = field["BitLength"]
@@ -475,14 +564,21 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
     kinds, tables, definitions = set(), [], []
     names = NameTables(database)
     for index, entry in enumerate(included):
-        lines, position, after_string = [], 0, False
+        check_counts(entry)
+        lines, position, after_string, described = [], 0, False, False
         for field in entry["Fields"]:
+            # Without a key the value is bytes, and then something has to say how many.
+            described = described or field["FieldType"] in ("DYNAMIC_FIELD_KEY", "DYNAMIC_FIELD_LENGTH")
+            if field["FieldType"] == "DYNAMIC_FIELD_VALUE" and (not described or field.get("Id") != "value"):
+                raise GeneratorError(
+                    f"PGN {entry['PGN']} {entry.get('Id')}: a value field needs a key or a length before it and the id 'value'"
+                )
             text, kind, bits = field_row(entry, field, names.of(entry, field), position, after_string)
             kinds.add(kind)
             lines += ["    " + note for note in field.get(MARK, [])]
             lines.append(text)
             position += bits
-            if field["FieldType"] in STRING_TYPES:
+            if has_no_width(field):
                 after_string = True
         length = entry.get("Length")
         if length is not None and position > length * 8:
@@ -506,10 +602,11 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
             f"    Definition {{ pgn: {entry['PGN']}, id: {rust_string(entry['Id'])}, fields: &F{index}, repeat: {repeat} }},"
         )
     lines = header(database, sha256, "SPEC-0027", supplement_sha)
-    lines += ["//", f"// Left out because their layout is not fixed or not readable yet (SPEC-0027, #160): {len(left_out)} definitions."]
+    lines += ["//", f"// Left out because their layout is not fixed or not readable yet (SPEC-0027, #329): {len(left_out)} definitions."]
     lines += left_out
     lines.append("")
     lines.append("#[rustfmt::skip]")
+    kinds |= names.kinds
     if kinds:
         lines.append("use super::FieldKind::{" + ", ".join(sorted(kinds)) + "};")
     lines += ["use super::{Definition, FieldInfo, Names, Repeat};", ""]

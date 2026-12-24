@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 606);
+    assert_eq!(all.len(), 625);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), 337);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 4891);
+    assert_eq!(numbers.len(), 346);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5099);
 }
 
 #[test]
@@ -126,8 +126,8 @@ fn definitions_are_sorted_and_each_has_a_catalogue_row_of_the_same_id() {
 fn a_number_without_a_fixed_layout_has_no_definition() {
     assert!(definitions(1).is_empty());
     assert!(definitions(0x3FFFF).is_empty());
-    // 129792 has a field with no bit length that waits for #160.
-    assert!(definitions(129792).is_empty());
+    // Every definition of 126208 but the acknowledgement waits for #329.
+    assert_eq!(definitions(126208).len(), 1);
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn position_rapid_update_has_two_signed_32_bit_fields_in_degrees() {
 
 #[test]
 fn only_the_acknowledge_group_function_has_a_fixed_layout() {
-    // The request, command, read and write group functions have key/value fields (#160).
+    // The request, command, read and write group functions name fields of another PGN (#329).
     let defs = definitions(126208);
     assert_eq!(defs.len(), 1);
     assert_eq!(defs[0].id, "nmeaAcknowledgeGroupFunction");
@@ -165,15 +165,17 @@ fn only_the_acknowledge_group_function_has_a_fixed_layout() {
 }
 
 #[test]
-fn a_repeating_set_is_the_last_fields_and_a_count_field_comes_before_it() {
+fn a_repeating_set_is_the_last_fields_or_counted_and_followed_by_fields() {
     let mut repeating = 0;
     for d in all_definitions() {
         if let Some(r) = d.repeat {
             repeating += 1;
             assert!(r.start_field >= 1 && r.size >= 1, "{}", d.id);
-            assert_eq!(
-                r.start_field as usize - 1 + r.size as usize,
-                d.fields.len(),
+            let end = r.start_field as usize - 1 + r.size as usize;
+            // Fields after a set are only found by a count and a walk (SPEC-0091 criterion 9).
+            assert!(
+                end == d.fields.len()
+                    || end < d.fields.len() && r.count_field.is_some() && d.is_variable(),
                 "{}",
                 d.id
             );
@@ -182,7 +184,7 @@ fn a_repeating_set_is_the_last_fields_and_a_count_field_comes_before_it() {
             }
         }
     }
-    assert_eq!(repeating, 39);
+    assert_eq!(repeating, 47);
 }
 
 #[test]
@@ -190,9 +192,9 @@ fn fields_follow_each_other_without_a_gap_or_an_overlap() {
     for d in all_definitions() {
         let mut next = 0;
         for f in d.fields {
-            // The offsets of a definition with a string mean something up to the first string, which
-            // has no width of its own (SPEC-0042 criterion 1).
-            if matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz) {
+            // The offsets of a variable definition mean something up to the first field that has no
+            // width of its own (SPEC-0042 criterion 1, SPEC-0091).
+            if has_no_width(f) {
                 assert_eq!(f.bit_offset, next, "{} {}", d.id, f.id);
                 assert_eq!(f.bit_length, 0, "{} {}", d.id, f.id);
                 break;
@@ -205,18 +207,18 @@ fn fields_follow_each_other_without_a_gap_or_an_overlap() {
 }
 
 #[test]
-fn a_definition_is_variable_when_it_has_a_string_and_the_fields_after_it_have_no_offset() {
+fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_have_no_offset() {
     let variable: Vec<_> = all_definitions()
         .iter()
         .filter(|d| d.is_variable())
         .collect();
-    assert_eq!(variable.len(), 70);
+    assert_eq!(variable.len(), 88);
     for d in &variable {
         let first = d
             .fields
             .iter()
-            .position(|f| matches!(f.kind, FieldKind::StringLau | FieldKind::StringLz))
-            .expect("a string");
+            .position(has_no_width)
+            .expect("a field of variable length");
         for f in &d.fields[first + 1..] {
             assert_eq!(f.bit_offset, 0, "{} {}", d.id, f.id);
         }
@@ -227,8 +229,14 @@ fn a_definition_is_variable_when_it_has_a_string_and_the_fields_after_it_have_no
             .filter(|d| !d.is_variable())
             .all(|d| d.fields.iter().all(|f| f.bit_length > 0))
     );
-    // The one string definition left out: its repeating set is not last.
-    assert!(definitions(130571).is_empty());
+}
+
+/// Whether the length of a field is only in the payload.
+fn has_no_width(f: &FieldInfo) -> bool {
+    matches!(
+        f.kind,
+        FieldKind::StringLau | FieldKind::StringLz | FieldKind::DynamicValue
+    ) || (f.kind == FieldKind::Binary && f.bit_length == 0)
 }
 
 // ---- decoding (criteria 7 to 12 and 15)
@@ -399,8 +407,8 @@ fn the_group_function_code_picks_the_definition_and_others_do_not_decode() {
 #[test]
 fn a_number_without_a_definition_does_not_decode() {
     assert!(decode(1, &[0u8; 8]).is_none());
-    // 129792 has a field with no bit length: no layout.
-    assert!(decode(129792, &[0u8; 20]).is_none());
+    // A group function other than the acknowledgement has no layout (#329).
+    assert!(decode(126208, &[0u8; 20]).is_none());
 }
 
 #[test]
@@ -1635,6 +1643,10 @@ fn every_lookup_field_of_the_database_has_a_sorted_table() {
                     assert_eq!(f.kind, FieldKind::BitLookup);
                     table.windows(2).all(|w| w[0].0 < w[1].0)
                 }
+                Names::Keys(table) => {
+                    assert_eq!(f.kind, FieldKind::DynamicKey);
+                    table.windows(2).all(|w| w[0].0 < w[1].0)
+                }
                 Names::Indirect { by, names } => {
                     assert_eq!(f.kind, FieldKind::IndirectLookup);
                     assert!(definition.fields.get(usize::from(by) - 1).is_some());
@@ -1646,4 +1658,239 @@ fn every_lookup_field_of_the_database_has_a_sorted_table() {
         }
     }
     assert!(seen > 1000, "{seen}");
+}
+
+// ---- binary fields of variable length and key/value fields (SPEC-0091)
+
+/// The first two bytes of a proprietary message: the manufacturer, reserved bits set and the marine
+/// industry.
+fn proprietary(manufacturer: u16) -> Vec<u8> {
+    (manufacturer | 3 << 11 | 4 << 13).to_le_bytes().to_vec()
+}
+
+const BANDG: u16 = 381;
+const SIMRAD: u16 = 1857;
+const VICTRON: u16 = 358;
+const NAVICO: u16 = 275;
+
+/// A B&G record: a 12-bit key, a 4-bit length in bytes and the value.
+fn bandg_record(key: u16, value: &[u8]) -> Vec<u8> {
+    let mut v = (key | (value.len() as u16) << 12).to_le_bytes().to_vec();
+    v.extend_from_slice(value);
+    v
+}
+
+fn values<'a, 'b>(d: &'b Decoded<'a>) -> Vec<&'b DecodedField<'a>> {
+    d.fields.iter().filter(|f| f.info.id == "value").collect()
+}
+
+fn assert_number(value: &Value<'_>, wanted: f64) {
+    match value {
+        Value::Number(n) => assert!((n - wanted).abs() < 1e-9, "{n} is not {wanted}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_binary_field_takes_its_length_in_bits_from_the_field_before() {
+    // 129792: the count of bits is at byte 15 and the data starts at byte 17.
+    let mut p = vec![0u8; 17];
+    put(&mut p, 120, 16, 20);
+    p.extend_from_slice(&[0xAA, 0xBB, 0x0C, 0xEE]);
+    let d = decode(129792, &p).expect("decodes");
+    assert_eq!(
+        field(&d, "binaryData").value,
+        Value::Bytes(&[0xAA, 0xBB, 0x0C])
+    );
+    // More bits than the payload holds, and a count that is not available.
+    for count in [33u64, 0xFFFF] {
+        put(&mut p, 120, 16, count);
+        let d = decode(129792, &p).expect("decodes");
+        assert_eq!(field(&d, "binaryData").value, Value::Unknown, "{count}");
+    }
+}
+
+#[test]
+fn a_key_value_record_is_read_as_its_key_says() {
+    let mut p = proprietary(BANDG);
+    p.extend(bandg_record(11, &(-1234i16).to_le_bytes()));
+    p.extend(bandg_record(65, &512u16.to_le_bytes()));
+    let d = decode(130824, &p).expect("decodes");
+    let keys: Vec<_> = d
+        .fields
+        .iter()
+        .filter(|f| f.info.id == "key")
+        .map(|f| d.name(f))
+        .collect();
+    assert_eq!(keys, [Some("Rudder Angle"), Some("Water Speed")]);
+    let v = values(&d);
+    assert_eq!(v.len(), 2);
+    assert_eq!((v[0].info.name, v[0].unit), ("Rudder Angle", "rad"));
+    assert_number(&v[0].value, -0.1234);
+    assert_eq!((v[1].info.name, v[1].unit), ("Water Speed", "m/s"));
+    assert_number(&v[1].value, 5.12);
+}
+
+#[test]
+fn a_value_without_a_length_field_takes_the_width_of_its_key() {
+    // 130845: a signed duration of 16 bits in steps of a minute, sent in four bytes.
+    let mut p = proprietary(SIMRAD);
+    p.extend_from_slice(&[1, 0, 0, 1]); // address, instance, group, source
+    p.extend_from_slice(&[41, 0, 0, 0]); // key 41 and the operation
+    p.extend_from_slice(&(-360i16).to_le_bytes());
+    p.extend_from_slice(&[0, 0]);
+    let d = decode(130845, &p).expect("decodes");
+    let v = values(&d);
+    assert_eq!((v[0].info.name, v[0].unit), ("Timezone offset", "s"));
+    assert_number(&v[0].value, -21_600.0);
+
+    // Night mode is a lookup.
+    p[6..9].copy_from_slice(&9983u32.to_le_bytes()[..3]);
+    p[10] = 4;
+    let d = decode(130845, &p).expect("decodes");
+    let v = values(&d);
+    assert_eq!(v[0].value, Value::Code(4));
+    assert_eq!(d.name(v[0]), Some("Night"));
+}
+
+#[test]
+fn a_value_at_the_top_of_its_width_is_not_a_reading() {
+    // Water Speed is unsigned and 16 bits wide, Rudder Angle signed.
+    for (key, raw, wanted) in [
+        (65, 0xFFFF, Value::Unknown),
+        (65, 0xFFFE, Value::OutOfRange),
+        (65, 0xFFFD, Value::Reserved),
+        (11, 0x7FFF, Value::Unknown),
+        (11, 0x7FFE, Value::OutOfRange),
+        (11, 0x7FFD, Value::Reserved),
+    ] {
+        let mut p = proprietary(BANDG);
+        p.extend(bandg_record(key, &u16::to_le_bytes(raw)));
+        let d = decode(130824, &p).expect("decodes");
+        assert_eq!(values(&d)[0].value, wanted, "key {key} raw {raw:#x}");
+    }
+}
+
+#[test]
+fn an_unknown_key_keeps_the_bytes() {
+    // 4000 is not in the B&G table.
+    let mut p = proprietary(BANDG);
+    p.extend(bandg_record(4000, &[1, 2, 3]));
+    p.extend(bandg_record(65, &100u16.to_le_bytes()));
+    let d = decode(130824, &p).expect("decodes");
+    let v = values(&d);
+    assert_eq!(v[0].value, Value::Bytes(&[1, 2, 3]));
+    assert_eq!(v[0].info.id, "value");
+    assert_number(&v[1].value, 1.0);
+
+    // Without a length the value is the rest of the payload.
+    let mut p = proprietary(VICTRON);
+    p.extend_from_slice(&[0xFE, 0xFF, 9, 8, 7, 6]);
+    let d = decode(61184, &p).expect("decodes");
+    assert_eq!(values(&d)[0].value, Value::Bytes(&[9, 8, 7, 6]));
+}
+
+#[test]
+fn a_record_that_is_cut_is_not_returned() {
+    let mut p = proprietary(BANDG);
+    p.extend(bandg_record(65, &100u16.to_le_bytes()));
+    let mut cut = bandg_record(11, &[0, 0]);
+    cut.truncate(3);
+    p.extend(cut);
+    let d = decode(130824, &p).expect("decodes");
+    assert_eq!(values(&d).len(), 1);
+    // The padding of a frame reads as a record that does not fit.
+    let mut p = proprietary(BANDG);
+    p.extend(bandg_record(65, &100u16.to_le_bytes()));
+    p.extend_from_slice(&[0xFF, 0xFF]);
+    let d = decode(130824, &p).expect("decodes");
+    assert_eq!(values(&d).len(), 1);
+}
+
+#[test]
+fn a_record_is_read_at_the_width_its_length_says() {
+    // 130852: instance, then records of a field id, a length and a value.
+    let mut p = proprietary(NAVICO);
+    p.push(0);
+    p.extend_from_slice(&[4, 4]);
+    p.extend_from_slice(&7u32.to_le_bytes());
+    p.extend_from_slice(&[5, 1, 9]);
+    let d = decode(130852, &p).expect("decodes");
+    let v = values(&d);
+    assert_eq!(v[0].info.name, "Rx Messages");
+    assert_eq!(v[0].value, Value::Number(7.0));
+    // A record narrower than its key's width is read at the width it has.
+    assert_eq!(v[1].info.name, "Tx Messages");
+    assert_eq!(v[1].value, Value::Number(9.0));
+}
+
+#[test]
+fn fields_after_a_repeating_set_follow_the_counted_repetitions() {
+    // 130571: the count is at bytes 10 and 11; each repetition is an id type, an id and a name.
+    let mut p = vec![0u8; 14];
+    put(&mut p, 80, 16, 2);
+    for (id, name) in [(1u32, b"One"), (2, b"Two")] {
+        p.push(0);
+        p.extend_from_slice(&id.to_le_bytes());
+        p.extend(lau(name));
+    }
+    p.extend(lau(b"Artist"));
+    let d = decode(130571, &p).expect("decodes");
+    let names: Vec<_> = d
+        .fields
+        .iter()
+        .filter(|f| f.info.id == "name")
+        .map(|f| f.value.clone())
+        .collect();
+    assert_eq!(
+        names,
+        [Value::Text("One".into()), Value::Text("Two".into())]
+    );
+    assert_eq!(field(&d, "artist").value, Value::Text("Artist".into()));
+
+    // More repetitions announced than there are, or a count that is not available.
+    for count in [3u64, 0xFFFF] {
+        put(&mut p, 80, 16, count);
+        let d = decode(130571, &p).expect("decodes");
+        assert_eq!(field(&d, "artist").value, Value::Unknown, "{count}");
+    }
+}
+
+#[test]
+fn a_record_length_covers_the_fields_between_it_and_the_value() {
+    // 130823: report type 5, then records of a length, a type, a data type and a value. The length
+    // counts the type and the data type, and these data types have no table: the value is bytes.
+    let mut p = proprietary(NAVICO);
+    p.extend_from_slice(&[0, 0, 5, 1, 0]);
+    p.extend_from_slice(&[4, 2, 1, 0, 0xAB]);
+    p.extend_from_slice(&[5, 2, 2, 0, 0xCD, 0xEF]);
+    let d = decode(130823, &p).expect("decodes");
+    let v: Vec<_> = values(&d).iter().map(|f| f.value.clone()).collect();
+    assert_eq!(v, [Value::Bytes(&[0xAB]), Value::Bytes(&[0xCD, 0xEF])]);
+}
+
+#[test]
+fn a_value_too_wide_for_a_number_is_bytes_and_an_empty_one_is_unknown() {
+    let mut p = proprietary(BANDG);
+    p.extend(bandg_record(65, &[1; 9]));
+    p.extend(bandg_record(65, &[]));
+    let d = decode(130824, &p).expect("decodes");
+    let v: Vec<_> = values(&d).iter().map(|f| f.value.clone()).collect();
+    assert_eq!(v, [Value::Bytes(&[1; 9]), Value::Unknown]);
+}
+
+#[test]
+fn a_value_at_the_top_of_64_bits_is_not_a_reading() {
+    for (low, wanted) in [
+        (0xFF, Value::Unknown),
+        (0xFE, Value::OutOfRange),
+        (0xFD, Value::Reserved),
+    ] {
+        let mut value = [0xFF; 8];
+        value[0] = low;
+        let mut p = proprietary(BANDG);
+        p.extend(bandg_record(65, &value));
+        let d = decode(130824, &p).expect("decodes");
+        assert_eq!(values(&d)[0].value, wanted, "{low:#x}");
+    }
 }
