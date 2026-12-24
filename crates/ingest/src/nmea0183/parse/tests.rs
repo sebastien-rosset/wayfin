@@ -32,6 +32,13 @@ const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
 const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 const GSA_SYSTEM: &str = "GNGSA,A,3,65,66,67,81,,,,,,,,,1.5,0.9,1.2,2";
 const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
+const DTM: &str = "GPDTM,999,CH95,0.08,N,0.07,E,-47.7,W84";
+const DTM_SHORT: &str = "GPDTM,W84,C";
+const VBW: &str = "VMVBW,5.1,-0.2,A,5.4,0.3,A";
+const VBW_FULL: &str = "VMVBW,5.1,-0.2,A,5.4,0.3,A,-0.1,A,0.2,A";
+const TTM: &str = "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,M";
+const TLL: &str = "RATLL,1,3646.54266,N,00235.37778,W,test,020915,L,R";
+const TLB: &str = "RATLB,1,XXX,2,YYY";
 const GBS: &str = "GPGBS,131529.00,0.7,0.5,1.0,26,,37.2,20.5";
 const GBS_SYSTEM: &str = "GPGBS,235458.00,1.4,1.3,3.1,03,0.2,-21.4,3.8,1,0";
 const GRS: &str = "GPGRS,150119.000,1,-0.33,-2.59,3.03,-0.09,-2.98,7.12,-15.6,17.0,,,,";
@@ -142,6 +149,26 @@ const GST_FIELDS: [&str; 8] = [
     "1.7",
     "3.9",
 ];
+const DTM_FIELDS: [&str; 8] = ["999", "CH95", "0.08", "N", "0.07", "E", "-47.7", "W84"];
+const VBW_FIELDS: [&str; 10] = [
+    "5.1", "-0.2", "A", "5.4", "0.3", "A", "-0.1", "A", "0.2", "A",
+];
+const TTM_FIELDS: [&str; 15] = [
+    "02", "1.43", "170.5", "T", "0.16", "264.4", "T", "1.42", "36.9", "N", "test", "T", "R",
+    "020915", "M",
+];
+const TLL_FIELDS: [&str; 9] = [
+    "1",
+    "3646.54266",
+    "N",
+    "00235.37778",
+    "W",
+    "test",
+    "020915",
+    "L",
+    "R",
+];
+const TLB_FIELDS: [&str; 4] = ["1", "XXX", "2", "YYY"];
 const GBS_FIELDS: [&str; 10] = [
     "131529.00",
     "0.7",
@@ -1311,6 +1338,11 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Gbs(x) => x.talker = talker,
         Sentence::Grs(x) => x.talker = talker,
         Sentence::Osd(x) => x.talker = talker,
+        Sentence::Dtm(x) => x.talker = talker,
+        Sentence::Vbw(x) => x.talker = talker,
+        Sentence::Ttm(x) => x.talker = talker,
+        Sentence::Tll(x) => x.talker = talker,
+        Sentence::Tlb(x) => x.talker = talker,
         Sentence::Apb(x) => x.talker = talker,
         Sentence::Bod(x) => x.talker = talker,
         Sentence::Bwc(x) => x.talker = talker,
@@ -1354,8 +1386,8 @@ fn talker_independent() {
         RMC, RMC_FULL, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
         VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS,
         GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC,
-        VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM,
-        VDO,
+        DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, VDR, WDC, WDR, WFM, GSV, GSV_LAST, RTE, R00,
+        XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, VDM, VDO,
     ];
     for sample in samples {
         let reference = parse_body(sample).expect("the reference sentence decodes");
@@ -1417,6 +1449,14 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("GPGBS", GBS_FIELDS.to_vec(), 8, 10),
         ("GNGRS", GRS_FIELDS.to_vec(), 14, 16),
         ("IIOSD", OSD_FIELDS.to_vec(), 9, 9),
+        // Two fields, or eight; the others are rejected by `dtm_field_count`.
+        ("GPDTM", DTM_FIELDS.to_vec(), 2, 8),
+        // Six fields, or ten; seven to nine are rejected by `vbw_field_count`.
+        ("VMVBW", VBW_FIELDS.to_vec(), 6, 10),
+        ("RATTM", TTM_FIELDS.to_vec(), 13, 15),
+        ("RATLL", TLL_FIELDS.to_vec(), 9, 9),
+        // Pairs; an odd count is rejected by `tlb_reads_every_pair`.
+        ("RATLB", TLB_FIELDS.to_vec(), 2, MAX_LIST_FIELDS),
         ("ECAPB", APB_FIELDS.to_vec(), 14, 15),
         ("ECBOD", BOD_FIELDS.to_vec(), 5, 6),
         ("GPBWC", BWC_FIELDS.to_vec(), 12, 13),
@@ -1578,8 +1618,8 @@ fn assert_all_examples_decode() {
         RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM,
         OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC,
-        WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ,
-        PASHR, VDM, VDO,
+        DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT,
+        ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1797,6 +1837,179 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("DTM", Valid, DTM),
+    ex("VBW", Valid, VBW_FULL),
+    ex("TTM", Valid, TTM),
+    ex("TLL", Valid, TLL),
+    ex("TLB", Valid, TLB),
+    ex("DTM", Valid, DTM_SHORT),
+    ex(
+        "DTM",
+        Absent("local_datum"),
+        "GPDTM,,CH95,0.08,N,0.07,E,-47.7,W84",
+    ),
+    ex(
+        "DTM",
+        Absent("subdivision"),
+        "GPDTM,999,,0.08,N,0.07,E,-47.7,W84",
+    ),
+    ex(
+        "DTM",
+        Absent("latitude_offset"),
+        "GPDTM,999,CH95,,N,0.07,E,-47.7,W84",
+    ),
+    ex(
+        "DTM",
+        Absent("longitude_offset"),
+        "GPDTM,999,CH95,0.08,N,,E,-47.7,W84",
+    ),
+    ex(
+        "DTM",
+        Absent("altitude_offset"),
+        "GPDTM,999,CH95,0.08,N,0.07,E,,W84",
+    ),
+    ex(
+        "DTM",
+        Absent("reference_datum"),
+        "GPDTM,999,CH95,0.08,N,0.07,E,-47.7,",
+    ),
+    ex(
+        "VBW",
+        Absent("water_longitudinal"),
+        "VMVBW,,-0.2,A,5.4,0.3,A,-0.1,A,0.2,A",
+    ),
+    ex(
+        "VBW",
+        Absent("water_transverse"),
+        "VMVBW,5.1,,A,5.4,0.3,A,-0.1,A,0.2,A",
+    ),
+    ex(
+        "VBW",
+        Absent("ground_longitudinal"),
+        "VMVBW,5.1,-0.2,A,,0.3,A,-0.1,A,0.2,A",
+    ),
+    ex(
+        "VBW",
+        Absent("ground_transverse"),
+        "VMVBW,5.1,-0.2,A,5.4,,A,-0.1,A,0.2,A",
+    ),
+    ex(
+        "VBW",
+        Absent("stern_water_transverse"),
+        "VMVBW,5.1,-0.2,A,5.4,0.3,A,,A,0.2,A",
+    ),
+    ex(
+        "VBW",
+        Absent("stern_ground_transverse"),
+        "VMVBW,5.1,-0.2,A,5.4,0.3,A,-0.1,A,,A",
+    ),
+    ex(
+        "TTM",
+        Absent("number"),
+        "RATTM,,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("distance"),
+        "RATTM,02,,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("bearing"),
+        "RATTM,02,1.43,,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("speed"),
+        "RATTM,02,1.43,170.5,T,,264.4,T,1.42,36.9,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("course"),
+        "RATTM,02,1.43,170.5,T,0.16,,T,1.42,36.9,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("cpa"),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,,36.9,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("time_to_cpa"),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,,N,test,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("name"),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,,T,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("status"),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,,R,020915,M",
+    ),
+    ex(
+        "TTM",
+        Absent("time"),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,,M",
+    ),
+    ex(
+        "TTM",
+        Absent("acquisition"),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,",
+    ),
+    ex(
+        "TLL",
+        Absent("number"),
+        "RATLL,,3646.54266,N,00235.37778,W,test,020915,L,R",
+    ),
+    ex(
+        "TLL",
+        Absent("position"),
+        "RATLL,1,,N,00235.37778,W,test,020915,L,R",
+    ),
+    ex(
+        "TLL",
+        Absent("name"),
+        "RATLL,1,3646.54266,N,00235.37778,W,,020915,L,R",
+    ),
+    ex(
+        "TLL",
+        Absent("time"),
+        "RATLL,1,3646.54266,N,00235.37778,W,test,,L,R",
+    ),
+    ex(
+        "TLL",
+        Absent("status"),
+        "RATLL,1,3646.54266,N,00235.37778,W,test,020915,,R",
+    ),
+    ex("TLB", Absent("number"), "RATLB,,XXX"),
+    ex("TLB", Absent("label"), "RATLB,1,"),
+    ex(
+        "DTM",
+        Rejected(ParseError::OutOfRange(Field::Latitude)),
+        "GPDTM,999,,-1,N,0.0,E,0,W84",
+    ),
+    ex(
+        "VBW",
+        Rejected(ParseError::InvalidIndicator(Field::Status)),
+        "VMVBW,5.1,0.1,X,5.4,0.3,A",
+    ),
+    ex(
+        "TTM",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,X,,T,,,M",
+    ),
+    ex(
+        "TLL",
+        Rejected(ParseError::OutOfRange(Field::TargetNumber)),
+        "RATLL,1024,3646.5,N,00235.3,W,,,,",
+    ),
+    ex(
+        "TLB",
+        Rejected(ParseError::OutOfRange(Field::TargetNumber)),
+        "RATLB,1024,XXX",
+    ),
     ex("APB", Absent("mode"), APB),
     ex(
         "MDA",
@@ -2938,6 +3151,36 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Gsa(g), "hdop") => g.hdop.is_none(),
         (Sentence::Gsa(g), "vdop") => g.vdop.is_none(),
         (Sentence::Gsa(g), "system_id") => g.system_id.is_none(),
+        (Sentence::Dtm(d), "local_datum") => d.local_datum.is_none(),
+        (Sentence::Dtm(d), "subdivision") => d.subdivision.is_none(),
+        (Sentence::Dtm(d), "latitude_offset") => d.latitude_offset.is_none(),
+        (Sentence::Dtm(d), "longitude_offset") => d.longitude_offset.is_none(),
+        (Sentence::Dtm(d), "altitude_offset") => d.altitude_offset.is_none(),
+        (Sentence::Dtm(d), "reference_datum") => d.reference_datum.is_none(),
+        (Sentence::Vbw(v), "water_longitudinal") => v.water_longitudinal.is_none(),
+        (Sentence::Vbw(v), "water_transverse") => v.water_transverse.is_none(),
+        (Sentence::Vbw(v), "ground_longitudinal") => v.ground_longitudinal.is_none(),
+        (Sentence::Vbw(v), "ground_transverse") => v.ground_transverse.is_none(),
+        (Sentence::Vbw(v), "stern_water_transverse") => v.stern_water_transverse.is_none(),
+        (Sentence::Vbw(v), "stern_ground_transverse") => v.stern_ground_transverse.is_none(),
+        (Sentence::Ttm(t), "number") => t.number.is_none(),
+        (Sentence::Ttm(t), "distance") => t.distance.is_none(),
+        (Sentence::Ttm(t), "bearing") => t.bearing.is_none(),
+        (Sentence::Ttm(t), "speed") => t.speed.is_none(),
+        (Sentence::Ttm(t), "course") => t.course.is_none(),
+        (Sentence::Ttm(t), "cpa") => t.cpa.is_none(),
+        (Sentence::Ttm(t), "time_to_cpa") => t.time_to_cpa.is_none(),
+        (Sentence::Ttm(t), "name") => t.name.is_none(),
+        (Sentence::Ttm(t), "status") => t.status.is_none(),
+        (Sentence::Ttm(t), "time") => t.time.is_none(),
+        (Sentence::Ttm(t), "acquisition") => t.acquisition.is_none(),
+        (Sentence::Tll(t), "number") => t.number.is_none(),
+        (Sentence::Tll(t), "position") => t.position.is_none(),
+        (Sentence::Tll(t), "name") => t.name.is_none(),
+        (Sentence::Tll(t), "time") => t.time.is_none(),
+        (Sentence::Tll(t), "status") => t.status.is_none(),
+        (Sentence::Tlb(t), "number") => t.targets.iter().all(|x| x.number.is_none()),
+        (Sentence::Tlb(t), "label") => t.targets.iter().all(|x| x.label.is_none()),
         (Sentence::Gbs(g), "time") => g.time.is_none(),
         (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
         (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
@@ -9296,4 +9539,263 @@ fn a_gga_has_a_differential_age_and_station_that_never_reject_it() {
         (short.differential_age, short.differential_station),
         (None, None)
     );
+}
+
+// --- SPEC-0118 (DTM, VBW, TTM, TLL, TLB) --------------------------------------------------------
+
+fn dtm(body: &str) -> Dtm {
+    match parse_body(body) {
+        Ok(Sentence::Dtm(d)) => d,
+        other => panic!("expected a DTM from {body}, got {other:?}"),
+    }
+}
+
+fn vbw(body: &str) -> Vbw {
+    match parse_body(body) {
+        Ok(Sentence::Vbw(v)) => v,
+        other => panic!("expected a VBW from {body}, got {other:?}"),
+    }
+}
+
+fn ttm(body: &str) -> Ttm {
+    match parse_body(body) {
+        Ok(Sentence::Ttm(t)) => t,
+        other => panic!("expected a TTM from {body}, got {other:?}"),
+    }
+}
+
+fn tll(body: &str) -> Tll {
+    match parse_body(body) {
+        Ok(Sentence::Tll(t)) => t,
+        other => panic!("expected a TLL from {body}, got {other:?}"),
+    }
+}
+
+fn near(actual: Option<f64>, expected: f64) {
+    let value = actual.unwrap_or_else(|| panic!("absent, expected {expected}"));
+    assert!((value - expected).abs() < 1e-9, "{value} != {expected}");
+}
+
+fn degrees(angle: Option<Angle>) -> Option<f64> {
+    angle.map(Angle::degrees)
+}
+
+#[test]
+fn dtm_reads_the_datum_and_its_offsets() {
+    let d = dtm(DTM);
+    assert_eq!(d.talker.as_str(), "GP");
+    assert_eq!(d.local_datum.as_deref(), Some("999"));
+    assert_eq!(d.subdivision.as_deref(), Some("CH95"));
+    // Minutes of arc.
+    near(degrees(d.latitude_offset), 0.08 / 60.0);
+    near(degrees(d.longitude_offset), 0.07 / 60.0);
+    near(d.altitude_offset, -47.7);
+    assert_eq!(d.reference_datum.as_deref(), Some("W84"));
+
+    let south_west = dtm("GPDTM,W84,,00.1200,S,12.0000,W,100,W84");
+    near(degrees(south_west.latitude_offset), -0.12 / 60.0);
+    near(degrees(south_west.longitude_offset), -12.0 / 60.0);
+    assert_eq!(south_west.subdivision, None);
+}
+
+#[test]
+fn dtm_of_two_fields_names_the_datum() {
+    let d = dtm(DTM_SHORT);
+    assert_eq!(d.local_datum.as_deref(), Some("W84"));
+    assert_eq!(d.subdivision.as_deref(), Some("C"));
+    assert_eq!(d.latitude_offset, None);
+    assert_eq!(d.reference_datum, None);
+    for body in ["GPDTM,W84", "GPDTM,W84,,0,N", "GPDTM,W84,,0,N,0,E,0"] {
+        assert!(
+            matches!(parse_body(body), Err(ParseError::FieldCount { .. })),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn dtm_rejects_an_offset_it_cannot_trust() {
+    let cases = [
+        (
+            "GPDTM,999,,-1,N,0,E,0,W84",
+            ParseError::OutOfRange(Field::Latitude),
+        ),
+        (
+            "GPDTM,999,,5401,N,0,E,0,W84",
+            ParseError::OutOfRange(Field::Latitude),
+        ),
+        (
+            "GPDTM,999,,0,N,10801,E,0,W84",
+            ParseError::OutOfRange(Field::Longitude),
+        ),
+        (
+            "GPDTM,999,,1,,0,E,0,W84",
+            ParseError::InvalidHemisphere(Field::Latitude),
+        ),
+        (
+            "GPDTM,999,,0,N,1,N,0,W84",
+            ParseError::InvalidHemisphere(Field::Longitude),
+        ),
+    ];
+    for (body, error) in cases {
+        assert_eq!(parse_body(body), Err(error), "{body}");
+    }
+}
+
+#[test]
+fn vbw_speeds_are_metres_per_second_and_signed() {
+    let v = vbw(VBW_FULL);
+    near(v.water_longitudinal, 5.1 * KNOT);
+    near(v.water_transverse, -0.2 * KNOT);
+    near(v.ground_longitudinal, 5.4 * KNOT);
+    near(v.ground_transverse, 0.3 * KNOT);
+    near(v.stern_water_transverse, -0.1 * KNOT);
+    near(v.stern_ground_transverse, 0.2 * KNOT);
+    let short = vbw(VBW);
+    assert_eq!(short.stern_water_transverse, None);
+    assert_eq!(short.stern_ground_transverse, None);
+}
+
+#[test]
+fn vbw_speed_without_a_valid_status_is_absent() {
+    let v = vbw("VMVBW,-7.1,0.1,A,1.0,1.0,V,2.0,,3.0,V");
+    near(v.water_longitudinal, -7.1 * KNOT);
+    assert_eq!((v.ground_longitudinal, v.ground_transverse), (None, None));
+    assert_eq!(v.stern_water_transverse, None);
+    assert_eq!(v.stern_ground_transverse, None);
+}
+
+#[test]
+fn vbw_field_count() {
+    for count in [7, 8, 9] {
+        let body = format!("VMVBW,{}", VBW_FIELDS[..count].join(","));
+        assert_eq!(
+            parse_body(&body),
+            Err(ParseError::FieldCount { found: count }),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn ttm_reads_a_tracked_target() {
+    let t = ttm(TTM);
+    assert_eq!(t.number, Some(2));
+    near(t.distance, 1.43 * 1852.0);
+    let bearing = t.bearing.expect("a bearing");
+    assert_eq!(bearing.reference, TargetReference::True);
+    near(Some(bearing.angle.degrees()), 170.5);
+    near(t.speed, 0.16 * KNOT);
+    near(t.course.map(|c| c.angle.degrees()), 264.4);
+    near(t.cpa, 1.42 * 1852.0);
+    near(t.time_to_cpa, 36.9 * 60.0);
+    assert_eq!(t.name.as_deref(), Some("test"));
+    assert_eq!(t.status, Some(TargetStatus::Tracking));
+    assert!(t.reference_target);
+    assert_eq!(t.time, clock(2, 9, 15.0));
+    assert_eq!(t.acquisition, Some(Acquisition::Manual));
+
+    // go-nmea's example: a relative bearing, a CPA already passed, no time.
+    let t = ttm("RATTM,02,1.43,170.5,R,0.16,264.4,T,1.42,-3,N,,L,,,A");
+    assert_eq!(
+        t.bearing.map(|b| b.reference),
+        Some(TargetReference::Relative)
+    );
+    near(t.time_to_cpa, -180.0);
+    assert_eq!(t.status, Some(TargetStatus::Lost));
+    assert!(!t.reference_target);
+    // Before NMEA 3 there is neither time nor acquisition.
+    let old = ttm("RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,,Q,");
+    assert_eq!(old.status, Some(TargetStatus::Acquiring));
+    assert_eq!((old.time, old.acquisition), (None, None));
+    assert_eq!(
+        ttm("RATTM,,,,,,,,,,,,,,,R").acquisition,
+        Some(Acquisition::Reported)
+    );
+}
+
+#[test]
+fn ttm_units_convert_distances_and_speed() {
+    let with = |unit: &str| ttm(&format!("RATTM,1,2,,,3,,,4,,{unit},,,,,"));
+    for (unit, metres, speed) in [
+        ("K", 1000.0, 1.0 / 3.6),
+        ("N", 1852.0, KNOT),
+        ("S", 1609.344, 1609.344 / 3600.0),
+    ] {
+        let t = with(unit);
+        near(t.distance, 2.0 * metres);
+        near(t.speed, 3.0 * speed);
+        near(t.cpa, 4.0 * metres);
+    }
+    let t = with("");
+    assert_eq!((t.distance, t.speed, t.cpa), (None, None, None));
+    assert_eq!(
+        parse_body("RATTM,1,2,,,3,,,4,,M,,,,,"),
+        Err(ParseError::InvalidUnit(Field::Distance))
+    );
+}
+
+#[test]
+fn ttm_angle_without_a_reference_is_absent() {
+    let t = ttm("RATTM,1,2,90,,3,180,,4,,N,,,,,");
+    assert_eq!((t.bearing, t.course), (None, None));
+    assert_eq!(
+        parse_body("RATTM,1,2,90,M,3,180,T,4,,N,,,,,"),
+        Err(ParseError::InvalidIndicator(Field::BearingReference))
+    );
+}
+
+#[test]
+fn tll_reads_the_target_position() {
+    let t = tll(TLL);
+    assert_eq!(t.number, Some(1));
+    let position = t.position.expect("a position");
+    near(Some(position.latitude()), 36.0 + 46.54266 / 60.0);
+    near(Some(position.longitude()), -(2.0 + 35.37778 / 60.0));
+    assert_eq!(t.name.as_deref(), Some("test"));
+    assert_eq!(t.time, clock(2, 9, 15.0));
+    assert_eq!(t.status, Some(TargetStatus::Lost));
+    assert!(t.reference_target);
+    let half = tll("RATLL,,3647.422,N,,,,,,");
+    assert_eq!((half.number, half.position), (None, None));
+}
+
+#[test]
+fn tlb_reads_every_pair() {
+    let targets = |body: &str| match parse_body(body) {
+        Ok(Sentence::Tlb(t)) => t
+            .targets
+            .into_iter()
+            .map(|x| (x.number, x.label))
+            .collect::<Vec<_>>(),
+        other => panic!("expected a TLB from {body}, got {other:?}"),
+    };
+    assert_eq!(
+        targets("RATLB,1,XXX,,,2.0,YYY,,"),
+        [
+            (Some(1), Some("XXX".to_string())),
+            (Some(2), Some("YYY".to_string()))
+        ]
+    );
+    assert_eq!(
+        parse_body("RATLB,1,XXX,2"),
+        Err(ParseError::FieldCount { found: 3 })
+    );
+}
+
+#[test]
+fn target_numbers_stop_at_1023() {
+    assert_eq!(tll("RATLL,1023,,,,,,,,").number, Some(1023));
+    assert_eq!(ttm("RATTM,1023,,,,,,,,,,,,,,").number, Some(1023));
+    for body in [
+        "RATTM,1024,,,,,,,,,,,,,,",
+        "RATLB,1024,A",
+        "RATLL,70000,,,,,,,,",
+    ] {
+        assert_eq!(
+            parse_body(body),
+            Err(ParseError::OutOfRange(Field::TargetNumber)),
+            "{body}"
+        );
+    }
 }
