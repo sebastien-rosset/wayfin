@@ -388,3 +388,79 @@ fn a_read_error_that_is_not_an_interruption_is_given_not_retried() {
         std::io::ErrorKind::PermissionDenied
     );
 }
+
+// SPEC-0102, criteria 9 and 10.
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut packer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    std::io::Write::write_all(&mut packer, bytes).unwrap();
+    packer.finish().unwrap()
+}
+
+/// The events of an unpaced replay of this file, up to the first that says it is over.
+fn replay(name: &str, content: &[u8]) -> Vec<crate::connection::Event> {
+    let file = TempLog::new(name, content);
+    let (tx, rx) = channel(4096);
+    let endpoint = LogFile::new(&file.0, Speed::Unpaced, DEFAULT_GAP);
+    let handle = spawn(9, endpoint, config(), Instant::now(), tx).unwrap();
+    let events = collect_until(&rx, |e| {
+        states(e)
+            .iter()
+            .any(|s| matches!(s, State::Ended | State::Disconnected(Reason::ReadFailed(_))))
+    });
+    handle.stop();
+    events
+}
+
+#[test]
+fn a_gzip_log_is_replayed_as_the_plain_one_whatever_its_name() {
+    let log = bad_log();
+    let events = replay("packed.log", &gzip(&log));
+    assert_eq!(lines(&events), lines(&replay("plain.log", &log)));
+    assert_eq!(states(&events).last(), Some(&State::Ended));
+}
+
+#[test]
+fn several_gzip_members_are_one_log() {
+    let one = format!("{}\r\n", sentence(1));
+    let two = format!("{}\r\n", sentence(2));
+    let mut packed = gzip(one.as_bytes());
+    packed.extend(gzip(two.as_bytes()));
+    let events = replay("members.gz", &packed);
+    assert_eq!(
+        lines(&events),
+        [sentence(1).into_bytes(), sentence(2).into_bytes()]
+    );
+}
+
+#[test]
+fn a_gzip_log_cut_short_gives_what_is_whole_and_says_the_read_failed() {
+    let log: String = (0..2000)
+        .map(|n| format!("{}\r\n", sentence(n % 100)))
+        .collect();
+    let mut packed = gzip(log.as_bytes());
+    packed.truncate(packed.len() / 2);
+    let events = replay("cut.gz", &packed);
+    let read = lines(&events);
+    assert!(!read.is_empty());
+    assert!(read.len() < 2000);
+    assert_eq!(read[0], sentence(0).into_bytes());
+    assert!(matches!(
+        states(&events).last(),
+        Some(State::Disconnected(Reason::ReadFailed(_)))
+    ));
+}
+
+#[test]
+fn a_gzip_log_keeps_its_timing() {
+    let log = format!("{}\r\n{}\r\n{}\r\n", sentence(1), sentence(2), sentence(3));
+    let file = TempLog::new("paced.gz", &gzip(log.as_bytes()));
+    let (tx, rx) = channel(64);
+    let endpoint = LogFile::new(&file.0, Speed::Ratio(4.0), Duration::from_millis(400));
+    let started = Instant::now();
+    let handle = spawn(9, endpoint, config(), started, tx).unwrap();
+    let events = collect_until(&rx, |e| states(e).contains(&State::Ended));
+    assert_eq!(lines(&events).len(), 3);
+    assert!(started.elapsed() >= Duration::from_millis(200));
+    handle.stop();
+}

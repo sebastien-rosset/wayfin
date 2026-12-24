@@ -35,6 +35,8 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 # ADR-0028: serial ports (transport crate). Default features off (no libudev, no port enumeration).
 serialport = { version = "4", default-features = false }
+# ADR-0031: gzip for recorded files (engine writes, transport reads). Rust back end.
+flate2 = "1.1"
 
 [workspace.lints.rust]
 # Denied everywhere; only crates listed in tools/unsafe-allowlist.txt may opt out.

@@ -173,3 +173,15 @@ fn an_id_is_1_to_32_letters_digits_dashes_or_underscores() {
         assert!(read(id, body).is_err(), "{id}");
     }
 }
+
+// SPEC-0102, criterion 1.
+#[test]
+fn full_recordings_are_compressed_and_summaries_are_not_unless_said() {
+    let full = "detail = \"full\"\nformat = \"candump\"";
+    let summary = "detail = \"summary\"\nformat = \"csv\"";
+    assert!(good("a", full).compress);
+    assert!(!good("a", summary).compress);
+    assert!(!good("a", &format!("{full}\ncompress = false")).compress);
+    assert!(good("a", &format!("{summary}\ncompress = true")).compress);
+    assert!(!default_recording().compress);
+}

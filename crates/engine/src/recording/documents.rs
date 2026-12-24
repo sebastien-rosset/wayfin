@@ -78,6 +78,8 @@ pub struct Recording {
     pub segment: Duration,
     /// The most bytes its files take.
     pub limit: u64,
+    /// Whether its closed files are compressed.
+    pub compress: bool,
     /// What it keeps.
     pub detail: Detail,
 }
@@ -91,6 +93,7 @@ pub fn default_recording() -> Recording {
         connections: None,
         segment: Duration::from_secs(SEGMENT.unsigned_abs()),
         limit: LIMIT.unsigned_abs(),
+        compress: false,
         detail: Detail::Summary {
             interval: Duration::from_secs(INTERVAL.unsigned_abs()),
             paths: default_paths(),
@@ -221,6 +224,7 @@ pub fn read(id: &str, text: &str) -> Result<Recording, Vec<String>> {
             connections: fields.list("connections").map(<[String]>::to_vec),
             segment: seconds("segment", SEGMENT),
             limit: fields.integer("limit").unwrap_or(LIMIT).unsigned_abs(),
+            compress: false,
             detail,
         }),
         _ => Err(problems),
