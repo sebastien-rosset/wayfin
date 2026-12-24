@@ -590,3 +590,42 @@ fn a_gateway_gives_the_course_of_its_device() {
         Err(Rejection::Unsupported)
     );
 }
+
+// ---- NMEA 2000 inside NMEA 0183 sentences (SPEC-0094 criterion 4)
+
+fn wrapped(body: &str) -> String {
+    format!("${body}*{:02X}", crate::nmea0183::checksum(body))
+}
+
+#[test]
+fn an_nmea0183_connection_reads_the_nmea2000_it_carries() {
+    let mut lines = sentences();
+    for line in [
+        wrapped("MXPGN,01F801,280B,0307A7B51F33F9E0"),
+        format!(
+            "\\s:mux*1D\\{}",
+            wrapped("PCDIN,01F801,00000000,0B,E0F9331FB5A70703")
+        ),
+    ] {
+        let received = lines.receive(Duration::from_secs(1), line.as_bytes());
+        let Ok(Received::Values(entries)) = received else {
+            panic!("{line}: {received:?}");
+        };
+        assert_eq!(entries[0].key.path.as_str(), "navigation.position");
+        let source = entries[0].source.as_str();
+        assert!(
+            source.starts_with("nmea2000:") && source.ends_with(":11:129025"),
+            "{source}"
+        );
+    }
+    // A sent frame is nothing, and a broken sentence is refused.
+    let sent = wrapped("MXPGN,01F801,A80B,0307A7B51F33F9E0");
+    assert_eq!(
+        lines.receive(Duration::ZERO, sent.as_bytes()),
+        Ok(Received::Incomplete)
+    );
+    assert_eq!(
+        lines.receive(Duration::ZERO, b"$PCDIN,01F801*00"),
+        Err(Rejection::Invalid)
+    );
+}

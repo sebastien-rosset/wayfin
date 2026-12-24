@@ -11,6 +11,7 @@ pub mod gateway;
 pub mod pgn;
 pub mod stream;
 pub mod typed;
+pub mod wrapped;
 
 /// The most data bytes a CAN frame carries.
 pub const MAX_FRAME_LEN: usize = 8;
