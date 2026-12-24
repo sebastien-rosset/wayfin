@@ -137,3 +137,25 @@ fn no_number_and_a_beacon_are_ignored() {
     watch.hear("ais", 970_000_001, 2);
     assert_eq!(watch.list().len(), 0);
 }
+
+#[test]
+fn a_full_memory_forgets_one_that_agrees_before_one_that_does_not() {
+    let mut watch = Watch::set();
+    watch.hear("odd", OTHER, 1);
+    for n in 0..MAX_HEARD {
+        watch.hear(&format!("s{n}"), SET, 2);
+    }
+    assert_eq!(watch.condition(), Some(Condition::Active));
+}
+
+#[test]
+fn when_none_agrees_the_one_heard_longest_ago_is_forgotten() {
+    let mut watch = Watch::set();
+    watch.hear("oldest", OTHER, 1);
+    for n in 0..MAX_HEARD {
+        watch.hear(&format!("s{n}"), OTHER, 2);
+    }
+    watch.check.withdraw(&["s".to_owned()]);
+    watch.tick(3);
+    assert_eq!(watch.condition(), Some(Condition::Ended));
+}

@@ -6,6 +6,8 @@ use engine_api::{Freshness, Key, Monotonic};
 use ingest::nmea0183::checksum;
 use transport::{Event, Reason, State};
 
+use engine_api::Condition;
+
 use super::*;
 
 const POSITION: &str = "navigation.position";
@@ -1057,4 +1059,20 @@ fn an_own_transmission_on_the_bus_with_another_number_is_a_warning() {
         .iter()
         .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
     assert!(found.is_some(), "{alerts:?}");
+}
+
+// SPEC-0113, criterion 9.
+#[test]
+fn taking_the_connection_away_ends_the_own_mmsi_warning() {
+    let mut p = pipeline(&["ais"]);
+    p.set_own_mmsi(Some(211_000_001));
+    line(&mut p, 0, 1000, ais_own(244_000_002));
+    p.tick(ms(1100));
+    p.remove(0);
+    p.tick(ms(1200));
+    let alerts = p.alerts().load();
+    let found = alerts
+        .iter()
+        .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
+    assert_eq!(found.map(|a| a.condition), Some(Condition::Ended));
 }
