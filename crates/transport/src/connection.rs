@@ -126,6 +126,11 @@ impl Config {
         config
     }
 
+    /// A CAN interface: its frames come as text lines, and a quiet bus is normal.
+    pub fn can() -> Self {
+        Self::quiet_is_normal(Self::tcp()).with_framing(Framing::Text)
+    }
+
     /// A log file: it is not live, so it is never silent.
     pub fn log() -> Self {
         Self::quiet_is_normal(Self::tcp())
