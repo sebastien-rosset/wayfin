@@ -1,4 +1,4 @@
-//! Tests for SPEC-0099.
+//! Tests for SPEC-0099 and SPEC-0100.
 
 use std::time::Duration;
 
@@ -334,16 +334,16 @@ fn an_unknown_that_ends_and_is_acknowledged_goes() {
 }
 
 #[test]
-fn a_new_priority_is_an_update_that_keeps_the_acknowledgement() {
+fn a_lower_priority_is_an_update_that_keeps_the_acknowledgement() {
     let mut alerts = Alerts::default();
     let id = alerts
-        .raise(raise(1, Priority::Caution), secs(1))
+        .raise(raise(1, Priority::Alarm), secs(1))
         .expect("room");
     alerts
         .acknowledge(id, "crew", secs(2))
         .expect("acknowledged");
     alerts.drain_transitions();
-    alerts.raise(raise(1, Priority::Alarm), secs(3));
+    alerts.raise(raise(1, Priority::Caution), secs(3));
     assert_eq!(changes(&mut alerts), [Change::Updated]);
     assert!(only(&alerts).acknowledged.is_some());
 }
@@ -566,7 +566,7 @@ proptest! {
     // Criterion 10.
     #[test]
     fn no_sequence_of_calls_exceeds_a_limit(
-        calls in proptest::collection::vec((0u8..4, 0u32..400, any::<u64>()), 0..900),
+        calls in proptest::collection::vec((0u8..6, 0u32..400, any::<u64>()), 0..900),
     ) {
         let mut alerts = Alerts::default();
         for (call, number, at) in calls {
@@ -576,10 +576,312 @@ proptest! {
                 0 => { alerts.raise(raise(number, Priority::Warning), at); }
                 1 => alerts.end(&identity, at),
                 2 => alerts.unknown(&identity, at),
-                _ => { let _ = alerts.acknowledge(AlertId(u64::from(number)), "x", at); }
+                3 => { let _ = alerts.acknowledge(AlertId(u64::from(number)), "x", at); }
+                4 => { let _ = alerts.silence(AlertId(u64::from(number)), "x", at); }
+                _ => alerts.tick(at),
             }
             prop_assert!(list(&alerts).len() <= MAX_ALERTS);
         }
         prop_assert!(alerts.drain_transitions().len() <= MAX_TRANSITIONS);
     }
+}
+
+fn raised(alerts: &mut Alerts, priority: Priority, at: u64) -> AlertId {
+    let id = alerts.raise(raise(1, priority), secs(at)).expect("room");
+    alerts.drain_transitions();
+    id
+}
+
+// SPEC-0100, criterion 1.
+#[test]
+fn a_silence_lasts_thirty_seconds_and_is_no_acknowledgement() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Alarm, 1);
+    assert_eq!(alerts.silence(id, "crew", secs(2)), Ok(()));
+    let silence = Silence {
+        actor: "crew".to_owned(),
+        at: secs(2),
+        until: secs(32),
+    };
+    assert_eq!(only(&alerts).silence, Some(silence));
+    alerts.tick(Monotonic::from_millis(31_999));
+    assert!(only(&alerts).silence.is_some());
+    alerts.tick(secs(32));
+    let alert = only(&alerts);
+    assert_eq!(alert.silence, None);
+    assert_eq!(alert.condition, Condition::Active);
+    assert_eq!(alert.acknowledged, None);
+    assert_eq!(
+        changes(&mut alerts),
+        [Change::Silenced, Change::SilenceEnded]
+    );
+}
+
+#[test]
+fn silencing_again_starts_the_time_again() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Emergency, 1);
+    alerts.silence(id, "crew", secs(2)).expect("silenced");
+    alerts.silence(id, "crew", secs(20)).expect("silenced");
+    alerts.tick(secs(40));
+    assert_eq!(only(&alerts).silence.map(|s| s.until), Some(secs(50)));
+    assert_eq!(changes(&mut alerts), [Change::Silenced, Change::Silenced]);
+}
+
+// Criterion 2.
+#[test]
+fn what_cannot_be_silenced_says_why() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Alarm, 1);
+    assert_eq!(
+        alerts.silence(AlertId(99), "crew", secs(2)),
+        Err(NotSilenced::NoSuchAlert)
+    );
+    alerts
+        .acknowledge(id, "crew", secs(2))
+        .expect("acknowledged");
+    alerts.drain_transitions();
+    assert_eq!(
+        alerts.silence(id, "crew", secs(3)),
+        Err(NotSilenced::Acknowledged)
+    );
+    let other = alerts
+        .raise(raise(2, Priority::Alarm), secs(4))
+        .expect("room");
+    alerts.end(&raise(2, Priority::Alarm).identity, secs(5));
+    alerts.drain_transitions();
+    assert_eq!(
+        alerts.silence(other, "crew", secs(6)),
+        Err(NotSilenced::Ended)
+    );
+    assert_eq!(changes(&mut alerts), []);
+}
+
+// Criterion 3.
+#[test]
+fn acknowledging_or_ending_takes_the_silence_without_a_transition_of_its_own() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Alarm, 1);
+    alerts.silence(id, "crew", secs(2)).expect("silenced");
+    alerts
+        .acknowledge(id, "crew", secs(3))
+        .expect("acknowledged");
+    assert_eq!(only(&alerts).silence, None);
+    let other = alerts
+        .raise(raise(2, Priority::Alarm), secs(4))
+        .expect("room");
+    alerts.silence(other, "crew", secs(5)).expect("silenced");
+    alerts.end(&raise(2, Priority::Alarm).identity, secs(6));
+    alerts.tick(secs(100));
+    assert!(list(&alerts).iter().all(|a| a.silence.is_none()));
+    assert_eq!(
+        changes(&mut alerts),
+        [
+            Change::Silenced,
+            Change::Acknowledged,
+            Change::Raised,
+            Change::Silenced,
+            Change::Ended
+        ]
+    );
+}
+
+// Criterion 4.
+#[test]
+fn an_unacknowledged_warning_becomes_an_alarm_after_five_minutes() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Warning, 1);
+    alerts.tick(secs(300));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.silence(id, "crew", secs(290)).expect("silenced");
+    alerts.tick(secs(301));
+    let alert = only(&alerts);
+    assert_eq!(alert.priority, Priority::Alarm);
+    assert_eq!(alert.escalated, Some(secs(301)));
+    assert_eq!(alert.changed, secs(301));
+    assert_eq!(alert.silence, None);
+    alerts.tick(secs(10_000));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+    assert_eq!(
+        changes(&mut alerts),
+        [Change::Silenced, Change::SilenceEnded, Change::Escalated]
+    );
+}
+
+#[test]
+fn a_warning_whose_producer_cannot_tell_still_escalates() {
+    let mut alerts = Alerts::default();
+    raised(&mut alerts, Priority::Warning, 1);
+    alerts.unknown(&raise(1, Priority::Warning).identity, secs(2));
+    alerts.tick(secs(301));
+    let alert = only(&alerts);
+    assert_eq!(
+        (alert.priority, alert.condition),
+        (Priority::Alarm, Condition::Unknown)
+    );
+}
+
+// Criterion 5.
+#[test]
+fn what_is_taken_in_time_a_caution_and_a_device_warning_do_not_escalate() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Warning, 1);
+    alerts
+        .acknowledge(id, "crew", secs(2))
+        .expect("acknowledged");
+    alerts.raise(raise(2, Priority::Caution), secs(1));
+    let mut device = raise(3, Priority::Warning);
+    device.identity.origin = Origin::Device {
+        source: "engine".into(),
+        id: 7,
+    };
+    alerts.raise(device, secs(1));
+    alerts.drain_transitions();
+    alerts.tick(secs(3600));
+    let priorities: Vec<Priority> = list(&alerts).iter().map(|a| a.priority).collect();
+    assert_eq!(
+        priorities,
+        [Priority::Warning, Priority::Caution, Priority::Warning]
+    );
+    assert_eq!(changes(&mut alerts), []);
+}
+
+// Criterion 6.
+#[test]
+fn a_higher_priority_from_the_producer_takes_the_acknowledgement_away() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Warning, 1);
+    alerts
+        .acknowledge(id, "crew", secs(2))
+        .expect("acknowledged");
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Alarm), secs(3));
+    let alert = only(&alerts);
+    assert_eq!(
+        (alert.priority, alert.acknowledged),
+        (Priority::Alarm, None)
+    );
+    assert_eq!(alert.escalated, Some(secs(3)));
+    assert_eq!(changes(&mut alerts), [Change::Escalated]);
+    alerts
+        .acknowledge(id, "crew", secs(4))
+        .expect("acknowledged");
+    alerts.raise(raise(1, Priority::Warning), secs(5));
+    let alert = only(&alerts);
+    assert_eq!(alert.priority, Priority::Warning);
+    assert!(alert.acknowledged.is_some());
+    assert_eq!(
+        changes(&mut alerts),
+        [Change::Acknowledged, Change::Updated]
+    );
+}
+
+// Criterion 7.
+#[test]
+fn an_escalation_by_time_holds_until_the_alert_ends() {
+    let mut alerts = Alerts::default();
+    let identity = raise(1, Priority::Warning).identity;
+    let id = raised(&mut alerts, Priority::Warning, 1);
+    alerts.tick(secs(301));
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Warning), secs(302));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+    assert_eq!(changes(&mut alerts), []);
+    alerts.end(&identity, secs(303));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+    alerts.raise(raise(1, Priority::Warning), secs(400));
+    let alert = only(&alerts);
+    assert_eq!((alert.id, alert.priority), (id, Priority::Warning));
+    assert_eq!(alert.escalated, None);
+    alerts.tick(secs(699));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.tick(secs(700));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+}
+
+// Criterion 8.
+#[test]
+fn a_new_value_ends_the_silence_of_a_source_caution() {
+    let mut alerts = Alerts::default();
+    replaced(&mut alerts, 1);
+    let id = only(&alerts).id;
+    alerts.silence(id, "crew", secs(2)).expect("silenced");
+    alerts.drain_transitions();
+    // The same value again changes nothing.
+    replaced(&mut alerts, 3);
+    assert!(only(&alerts).silence.is_some());
+    let event = changed(SPEED, "a", Some("b"), ChangeReason::Timeout);
+    alerts.observe(&[event], &[], secs(4));
+    assert_eq!(only(&alerts).silence, None);
+    assert_eq!(
+        changes(&mut alerts),
+        [Change::SilenceEnded, Change::Updated]
+    );
+}
+
+// Criterion 9.
+#[test]
+fn the_same_calls_and_ticks_give_the_same_transitions() {
+    let run = || {
+        let mut alerts = Alerts::default();
+        let id = alerts
+            .raise(raise(1, Priority::Warning), secs(1))
+            .expect("room");
+        alerts.silence(id, "crew", secs(2)).expect("silenced");
+        alerts.tick(secs(40));
+        alerts.tick(secs(400));
+        (list(&alerts), alerts.drain_transitions())
+    };
+    assert_eq!(run(), run());
+}
+
+// Criterion 11.
+#[test]
+fn the_five_minutes_start_when_the_alert_becomes_a_warning() {
+    let mut alerts = Alerts::default();
+    raised(&mut alerts, Priority::Caution, 1);
+    alerts.raise(raise(1, Priority::Warning), secs(1000));
+    alerts.tick(secs(1299));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.tick(secs(1300));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+}
+
+// Criterion 11: an alarm that its producer lowers starts its 5 minutes as a warning.
+#[test]
+fn an_alarm_lowered_to_a_warning_gets_five_minutes_again() {
+    let mut alerts = Alerts::default();
+    raised(&mut alerts, Priority::Alarm, 1);
+    alerts.raise(raise(1, Priority::Warning), secs(1000));
+    alerts.tick(secs(1299));
+    assert_eq!(only(&alerts).priority, Priority::Warning);
+    alerts.tick(secs(1300));
+    assert_eq!(only(&alerts).priority, Priority::Alarm);
+}
+
+// Criterion 7: the producer's lower priority still lowers what time escalated.
+#[test]
+fn a_producer_lowers_an_alert_that_time_escalated() {
+    let mut alerts = Alerts::default();
+    raised(&mut alerts, Priority::Warning, 1);
+    alerts.tick(secs(301));
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Caution), secs(302));
+    assert_eq!(only(&alerts).priority, Priority::Caution);
+    assert_eq!(changes(&mut alerts), [Change::Updated]);
+}
+
+// Criterion 6, silenced.
+#[test]
+fn a_higher_priority_ends_a_silence() {
+    let mut alerts = Alerts::default();
+    let id = raised(&mut alerts, Priority::Warning, 1);
+    alerts.silence(id, "crew", secs(2)).expect("silenced");
+    alerts.drain_transitions();
+    alerts.raise(raise(1, Priority::Alarm), secs(3));
+    assert_eq!(only(&alerts).silence, None);
+    assert_eq!(
+        changes(&mut alerts),
+        [Change::SilenceEnded, Change::Escalated]
+    );
 }
