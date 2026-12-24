@@ -83,7 +83,7 @@ None of `goals/budgets.toml` applies.
 | 5 | `crates/ingest/fuzz` | fuzz |
 | 6 | `ingest::record::tests` | unit |
 | 7 | `engine::inputs::documents::tests` | table |
-| 8 | `crates/ingest/tests/n2k_actisense.rs` | integration |
+| 8 | `crates/ingest/tests/n2k_actisense.rs` (which takes over `n2k_ngt1.rs`) | integration |
 
 ## Out of scope
 

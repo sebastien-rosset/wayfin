@@ -5,8 +5,8 @@ use std::time::Duration;
 use super::candump::{CandumpLine, parse_candump};
 use super::fast::{Counters, FastPacketAssembler, Limits, Reassembled};
 use super::gateway::{
-    Direction, IkonvertLine, LineError, Ngt1Frame, parse_actisense_ascii, parse_ikonvert,
-    parse_ngt1, parse_yacht_devices_raw,
+    ActisenseFrame, Direction, IkonvertLine, LineError, parse_actisense_ascii,
+    parse_actisense_binary, parse_ikonvert, parse_yacht_devices_raw,
 };
 use super::{Frame, Message};
 
@@ -21,8 +21,9 @@ pub enum GatewayFormat {
     Ikonvert,
     /// A `candump` recording: one CAN frame per line (SPEC-0087).
     Candump,
-    /// Actisense NGT-1: one binary frame per message, given without its marks (SPEC-0096).
-    Ngt1,
+    /// Actisense binary: one frame per message or CAN frame, given without its marks (SPEC-0096,
+    /// SPEC-0107).
+    ActisenseBinary,
 }
 
 /// What the reader did with the lines it was given.
@@ -77,8 +78,8 @@ impl GatewayReader {
     /// Takes one line read at `at`; the message it completes, if any.
     pub fn line(&mut self, at: Duration, bytes: &[u8]) -> Option<Message> {
         self.counters.lines += 1;
-        if self.format == GatewayFormat::Ngt1 {
-            return self.binary(bytes);
+        if self.format == GatewayFormat::ActisenseBinary {
+            return self.binary(at, bytes);
         }
         let Ok(text) = std::str::from_utf8(bytes) else {
             self.counters.not_text += 1;
@@ -86,7 +87,7 @@ impl GatewayReader {
         };
         let message = match self.format {
             // Read above, as it is not text.
-            GatewayFormat::Ngt1 => None,
+            GatewayFormat::ActisenseBinary => None,
             GatewayFormat::YachtDevicesRaw => self.raw_frame(at, text),
             GatewayFormat::Candump => self.candump_frame(at, text),
             GatewayFormat::ActisenseAscii => {
@@ -111,18 +112,16 @@ impl GatewayReader {
         message
     }
 
-    /// A binary frame of an NGT-1.
-    fn binary(&mut self, frame: &[u8]) -> Option<Message> {
-        match parse_ngt1(frame) {
-            Ok(Ngt1Frame::Received(message)) => {
-                self.counters.messages += 1;
-                Some(message)
-            }
-            Ok(Ngt1Frame::Sent) => {
+    /// A binary frame of an Actisense gateway; `at` is the clock of the assembler.
+    fn binary(&mut self, at: Duration, bytes: &[u8]) -> Option<Message> {
+        let message = match parse_actisense_binary(bytes) {
+            Ok(ActisenseFrame::Received(message)) => Some(message),
+            Ok(ActisenseFrame::Raw(frame)) => self.frame(at, Direction::Received, None, frame),
+            Ok(ActisenseFrame::Sent) => {
                 self.counters.transmitted += 1;
                 None
             }
-            Ok(Ngt1Frame::Other) => {
+            Ok(ActisenseFrame::Other) => {
                 self.counters.status += 1;
                 None
             }
@@ -130,7 +129,11 @@ impl GatewayReader {
                 self.refused(error);
                 None
             }
+        };
+        if message.is_some() {
+            self.counters.messages += 1;
         }
+        message
     }
 
     /// A Yacht Devices line: a received frame goes to the assembler, whose clock is `at`.

@@ -39,9 +39,9 @@ pub enum Framing {
     Nmea0183,
     /// Text lines (NMEA 2000 gateways): a line is the bytes between line ends, whatever they are.
     Text,
-    /// The binary frames of an Actisense NGT-1: what lies between `DLE STX` and `DLE ETX`, with a
+    /// The binary frames of an Actisense gateway: what lies between `DLE STX` and `DLE ETX`, with a
     /// doubled `DLE` undone (SPEC-0096).
-    Ngt1,
+    ActisenseBinary,
 }
 
 /// Turns the bytes of a stream into lines, whatever the chunks and whatever noise lies between.
@@ -92,7 +92,7 @@ impl LineFramer {
     /// binary frame is kept, as it may go on (SPEC-0096).
     pub fn finish(&mut self, mut line: impl FnMut(&[u8])) {
         // A binary frame ends at its end mark, not where a datagram does: what has come stays.
-        if self.framing == Framing::Ngt1 {
+        if self.framing == Framing::ActisenseBinary {
             return;
         }
         if self.mode == Mode::Collecting {
@@ -145,7 +145,7 @@ impl LineFramer {
             self.text_byte(byte, line);
             return;
         }
-        if self.framing == Framing::Ngt1 {
+        if self.framing == Framing::ActisenseBinary {
             self.binary_byte(byte, line);
             return;
         }

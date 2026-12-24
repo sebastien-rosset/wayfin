@@ -154,35 +154,66 @@ fn raw_time(token: &str) -> Option<Duration> {
     )
 }
 
-/// What a binary frame of an Actisense NGT-1 is.
+/// What a binary frame of an Actisense gateway is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ngt1Frame {
+pub enum ActisenseFrame {
     /// A message from the bus.
     Received(Message),
-    /// A message that was sent to the bus.
+    /// A CAN frame from the bus, which may be a part of a fast packet.
+    Raw(Frame),
+    /// A message or a frame that was sent to the bus.
     Sent,
     /// The gateway talking about itself.
     Other,
 }
 
-/// Reads a frame of an Actisense NGT-1: command, length, body and checksum, without the marks
-/// around them (SPEC-0096, criteria 2 and 3).
-pub fn parse_ngt1(frame: &[u8]) -> Result<Ngt1Frame, LineError> {
-    const RECEIVED: u8 = 0x93;
-    const SENT: u8 = 0x94;
-    let [command, length, rest @ ..] = frame else {
+/// Reads a frame of an Actisense binary stream: command, length, body and checksum, without the
+/// marks around them (SPEC-0096 criteria 2 and 3, SPEC-0107 criteria 1 to 5).
+pub fn parse_actisense_binary(frame: &[u8]) -> Result<ActisenseFrame, LineError> {
+    const NGT_RECEIVED: u8 = 0x93;
+    const NGT_SENT: u8 = 0x94;
+    const RAW_RECEIVED: u8 = 0x95;
+    const RAW_SENT: u8 = 0x96;
+    const N2K_RECEIVED: u8 = 0xD0;
+    const N2K_SENT: u8 = 0xD1;
+    // Every frame ends in a checksum, and all of it adds up to zero.
+    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    let [command, rest @ .., _] = frame else {
         return Err(LineError::Invalid);
     };
-    let sum = frame.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
-    if rest.len() != usize::from(*length) + 1 || sum != 0 {
+    if sum != 0 {
+        return Err(LineError::Invalid);
+    }
+    if matches!(*command, N2K_RECEIVED | N2K_SENT) {
+        // Two bytes of length, which counts everything but the checksum.
+        let [low, high, body @ ..] = rest else {
+            return Err(LineError::Invalid);
+        };
+        if usize::from(u16::from_le_bytes([*low, *high])) != frame.len() - 1 {
+            return Err(LineError::Invalid);
+        }
+        return match *command {
+            N2K_RECEIVED => n2k_message(body).map(ActisenseFrame::Received),
+            _ => Ok(ActisenseFrame::Sent),
+        };
+    }
+    // One byte of length, which counts what is between it and the checksum.
+    let [length, body @ ..] = rest else {
+        return Err(LineError::Invalid);
+    };
+    if body.len() != usize::from(*length) {
         return Err(LineError::Invalid);
     }
     match *command {
-        RECEIVED => {}
-        SENT => return Ok(Ngt1Frame::Sent),
-        _ => return Ok(Ngt1Frame::Other),
+        NGT_RECEIVED => ngt_message(body).map(ActisenseFrame::Received),
+        RAW_RECEIVED => raw_can_frame(body).map(ActisenseFrame::Raw),
+        NGT_SENT | RAW_SENT => Ok(ActisenseFrame::Sent),
+        _ => Ok(ActisenseFrame::Other),
     }
-    let body = &rest[..usize::from(*length)];
+}
+
+/// The body of a `0x93` frame.
+fn ngt_message(body: &[u8]) -> Result<Message, LineError> {
     let [
         priority,
         low,
@@ -201,21 +232,64 @@ pub fn parse_ngt1(frame: &[u8]) -> Result<Ngt1Frame, LineError> {
         return Err(LineError::Invalid);
     };
     let pgn = u32::from_le_bytes([*low, *middle, *high, 0]);
-    if *priority > 7
-        || pgn > 0x3FFFF
-        || data.len() != usize::from(*count)
-        || data.len() > MAX_MESSAGE_LEN
-    {
+    if *priority > 7 || pgn > 0x3FFFF || data.len() != usize::from(*count) {
         return Err(LineError::Invalid);
     }
-    Ok(Ngt1Frame::Received(Message {
+    binary_message(pgn, *priority, *source, *destination, data)
+}
+
+/// The body of a `0xD0` frame: the identifier's parts, a control byte, a time and the data.
+fn n2k_message(body: &[u8]) -> Result<Message, LineError> {
+    let [
+        destination,
+        source,
+        specific,
+        format,
+        page_and_priority,
+        _,
+        _,
+        _,
+        _,
+        _,
+        data @ ..,
+    ] = body
+    else {
+        return Err(LineError::Invalid);
+    };
+    // Below 240 the specific byte is an address, which is not a part of the PGN.
+    let extension = if *format >= 240 { *specific } else { 0 };
+    let pgn = u32::from_le_bytes([extension, *format, page_and_priority & 3, 0]);
+    let priority = page_and_priority >> 2 & 7;
+    binary_message(pgn, priority, *source, *destination, data)
+}
+
+/// The body of a `0x95` frame: a time, the identifier and the data.
+fn raw_can_frame(body: &[u8]) -> Result<Frame, LineError> {
+    let [_, _, a, b, c, d, data @ ..] = body else {
+        return Err(LineError::Invalid);
+    };
+    let id = CanId::new(u32::from_le_bytes([*a, *b, *c, *d])).ok_or(LineError::Invalid)?;
+    Frame::new(id, data).ok_or(LineError::Invalid)
+}
+
+fn binary_message(
+    pgn: u32,
+    priority: u8,
+    source: u8,
+    destination: u8,
+    data: &[u8],
+) -> Result<Message, LineError> {
+    if data.len() > MAX_MESSAGE_LEN {
+        return Err(LineError::Invalid);
+    }
+    Ok(Message {
         pgn,
-        priority: *priority,
-        source: *source,
-        destination: (*destination != 255).then_some(*destination),
+        priority,
+        source,
+        destination: (destination != 255).then_some(destination),
         time: None,
         data: data.to_vec(),
-    }))
+    })
 }
 
 /// Reads an Actisense N2K ASCII line (criterion 14).

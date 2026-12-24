@@ -175,9 +175,9 @@ pub const DOCUMENT: DocumentType = DocumentType {
                     "actisense",
                     "ikonvert",
                     "candump",
-                    "ngt1",
+                    "actisense-binary",
                 ]),
-                "What its lines are: sentences, the NMEA 2000 lines of a gateway, a candump log, or ngt1's binary frames.",
+                "What its lines are: sentences, the NMEA 2000 lines of a gateway, a candump log, or Actisense's binary frames.",
             ),
         ),
         field(
@@ -266,13 +266,14 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
         Some("actisense") => Some(GatewayFormat::ActisenseAscii),
         Some("ikonvert") => Some(GatewayFormat::Ikonvert),
         Some("candump") => Some(GatewayFormat::Candump),
-        Some("ngt1") => Some(GatewayFormat::Ngt1),
+        Some("actisense-binary") => Some(GatewayFormat::ActisenseBinary),
         _ => None,
     };
     let kind = kind(&document, format.is_some(), &mut problems);
     // A recorded file is replayed line by line (SPEC-0096).
-    if format == Some(GatewayFormat::Ngt1) && matches!(kind, Some(Kind::Log(_))) {
-        problems.push("format: a log is read as lines, and ngt1 is binary".to_owned());
+    if format == Some(GatewayFormat::ActisenseBinary) && matches!(kind, Some(Kind::Log(_))) {
+        problems
+            .push("format: a log is read as lines, and actisense-binary is not text".to_owned());
     }
     let interface = fields.text("interface");
     if interface.is_some() && format != Some(GatewayFormat::Candump) {

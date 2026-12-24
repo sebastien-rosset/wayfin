@@ -696,7 +696,7 @@ impl Inputs {
         place: Option<ServerEndpoint>,
     ) -> Result<Handle, String> {
         let framed = |config: Config| match connection.format {
-            Some(GatewayFormat::Ngt1) => config.with_framing(Framing::Ngt1),
+            Some(GatewayFormat::ActisenseBinary) => config.with_framing(Framing::ActisenseBinary),
             Some(_) => config.with_framing(Framing::Text),
             None => config,
         };
