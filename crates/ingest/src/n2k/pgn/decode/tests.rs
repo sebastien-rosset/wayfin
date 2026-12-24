@@ -105,7 +105,7 @@ fn the_table_has_the_definitions_the_generator_reported() {
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 346);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5160);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5167);
 }
 
 #[test]
