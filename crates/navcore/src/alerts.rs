@@ -424,6 +424,20 @@ impl Alerts {
                 });
             }
         }
+        // A source that has recovered every value of its caution, whether or not it is selected.
+        let recovered = |name: &str, key: &Key| {
+            own().any(|event| {
+                event.reason == ChangeReason::Recovered
+                    && event.key == *key
+                    && event
+                        .from
+                        .as_ref()
+                        .is_some_and(|from| from.as_str() == name)
+            })
+        };
+        self.end_where(at, |name, keys| {
+            !keys.is_empty() && keys.keys().all(|key| recovered(name, key))
+        });
         if !withdrawn.is_empty() {
             self.end_where(at, |name, _| named(&SourceId::new(name), withdrawn));
         }

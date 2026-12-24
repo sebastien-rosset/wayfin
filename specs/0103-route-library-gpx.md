@@ -13,7 +13,8 @@ them as GPX, so that my plans are not locked in one place.
 
 ## What is kept
 
-SI units, WGS84. An id is 32 random hexadecimal digits and never changes.
+SI units, WGS84. An id is 32 random hexadecimal digits, never changes and names one thing, waypoint or route. A name is not
+blank, and names and notes hold only characters that XML allows.
 
 | Thing | Fields |
 | --- | --- |
@@ -50,8 +51,8 @@ when no id is given) and `delete ID`.
 | `extensions`, namespace `urn:x-marine:gpx:1` | the ids, the link of a point to its waypoint, the leg settings |
 
 Another tool may drop the extensions; what is lost then is the ids, the links and the leg settings.
-`desc` of a route point is not kept. A file written has positions with 7 decimals (about 1 cm) and
-`creator="engine"`.
+`desc` of a route point is not kept. A file written has positions as they are kept, not rounded, longitudes from
+-180 up to 180, and `creator="engine"`.
 
 ## Acceptance criteria
 
@@ -67,24 +68,30 @@ Another tool may drop the extensions; what is lost then is the ids, the links an
 5. **Given** a kill at any moment, **then** every change that was answered is there, and none is there in
    part.
 6. **Given** routes and waypoints, **when** they are exported and the file is imported into an empty
-   library, **then** every field above is the same, ids included.
+   library, **then** every field above is the same, ids included. **Given** a choice that would make a file that
+   cannot be imported (over 100 MB or 100 000 points), **then** the export is refused and says to choose
+   fewer.
 7. **Given** a GPX file from another tool (version 1.0 or 1.1, any namespace prefix), **then** its
    waypoints and routes are imported, and the report counts what was added, what was there already, and
    what was not kept, tracks among them.
 8. **Given** an item with the id of a saved one and the same content, or without an id and the same
    fields as a saved one, **then** it is not added again. **Given** the same id and other content,
-   **then** it is added with a new id and reported; the saved one does not change.
+   **then** it is added with a new id and reported, unless one with the same fields is saved already;
+   the saved one does not change. A route whose points lead to such a new waypoint has other content too.
 9. **Given** a waypoint without a usable position, **then** it is skipped and reported. **Given** a route
-   with such a point, or with no point, **then** the whole route is skipped and reported. A missing name
+   with such a point, or with no point, or a field outside the table above, **then** the whole route is skipped and reported; a leg setting that cannot be read counts as such
+   a field. A missing name
    of a waypoint or route becomes `Waypoint N` or `Route N`.
-10. **Given** a file that is not well-formed XML, has a document type definition, is larger than 100 MB
-    or holds more than 100 000 points, **then** nothing of it is imported and the reason is given.
+10. **Given** a file that is not well-formed XML or not UTF-8, has a document type definition, is larger
+    than 100 MB, holds more than 100 000 points, a tag over 64 KiB or elements more than 64 deep, **then** nothing of it is imported and the reason is given.
 11. **Given** any bytes as a GPX file, **then** nothing panics (fuzz target).
 12. **Given** a database that cannot be read, or of another schema version, **then** every operation of
     the library says so, the file is left as it is, and the rest of the engine runs.
 13. **Given** a library that changed since its last copy, **when** it is opened and passes its check, and
     once a day while an engine runs, **then** `library.backup.db` is replaced by a whole copy; a library
-    that fails its check replaces no copy.
+    that fails its check replaces no copy. **Given** a copy and a library file that is missing or empty,
+    **then** no empty library is made. To go back to the copy, it is renamed to `library.db`, and
+    `library.db-wal` and `library.db-shm` are removed.
 14. **Given** the `cli` commands, **then** import, the two lists, export and delete do what the
     operations do, and a failure ends the command with a failure.
 

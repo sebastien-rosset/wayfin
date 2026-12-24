@@ -284,6 +284,9 @@ pub(crate) struct CourseWriter {
     /// In order of preference: by connection, then by first arrival.
     entries: Vec<Entry>,
     selected: Option<SourceId>,
+    /// Senders that stopped being the one to show and have not been it since, and whether their
+    /// recovery has been told (SPEC-0099). Kept after the sender itself is dropped.
+    lost: Vec<(SourceId, bool)>,
     count: u64,
     published: Option<Arc<Courses>>,
     /// The order of the senders was changed since the one to show was last chosen.
@@ -296,6 +299,7 @@ impl CourseWriter {
             max_future,
             entries: Vec::new(),
             selected: None,
+            lost: Vec::new(),
             count: 0,
             published: Some(Arc::default()),
             reordered: false,
@@ -414,10 +418,74 @@ impl CourseWriter {
         let change = self.choose(now);
         self.reordered = false;
         if let Some(change) = &change {
+            self.remember(change);
             self.selected.clone_from(&change.to);
             self.published = None;
         }
         (self.published.is_none(), change)
+    }
+
+    fn remember(&mut self, change: &Change) {
+        self.lost
+            .retain(|(id, _)| Some(id) != change.from.as_ref() && Some(id) != change.to.as_ref());
+        let stopped = matches!(
+            change.reason,
+            ChangeReason::Timeout | ChangeReason::NoValidData
+        );
+        if stopped && let Some(from) = &change.from {
+            if self.lost.len() >= MAX_SENDERS {
+                // The one lost first.
+                self.lost.remove(0);
+            }
+            self.lost.push((from.clone(), false));
+        }
+    }
+
+    /// Whether this sender has had a course without a break for the failback time.
+    fn steady(&self, id: &SourceId, now: Monotonic) -> bool {
+        self.entries
+            .iter()
+            .find(|entry| entry.shared.id == *id)
+            .and_then(|entry| entry.usable_since)
+            .is_some_and(|since| now.since(since) >= FAILBACK)
+    }
+
+    /// Adds the lost senders that have recovered since this was last told.
+    pub(crate) fn recovery_news(&mut self, now: Monotonic, news: &mut Vec<SourceId>) {
+        for index in 0..self.lost.len() {
+            let Some((id, told)) = self.lost.get(index) else {
+                continue;
+            };
+            let (steady, told) = (self.steady(id, now), *told);
+            if steady && !told && !news.contains(id) {
+                news.push(id.clone());
+            }
+            if let Some((_, told)) = self.lost.get_mut(index) {
+                *told &= steady;
+            }
+        }
+    }
+
+    /// The senders among `news` that have recovered, now told, each with the one shown instead.
+    pub(crate) fn tell_recovered(
+        &mut self,
+        now: Monotonic,
+        news: &[SourceId],
+    ) -> Vec<(SourceId, Option<SourceId>)> {
+        let mut recovered = Vec::new();
+        for index in 0..self.lost.len() {
+            let Some((id, _)) = self.lost.get(index) else {
+                continue;
+            };
+            if !news.contains(id) || !self.steady(id, now) {
+                continue;
+            }
+            recovered.push((id.clone(), self.selected.clone()));
+            if let Some((_, told)) = self.lost.get_mut(index) {
+                *told = true;
+            }
+        }
+        recovered
     }
 
     fn choose(&self, now: Monotonic) -> Option<Change> {

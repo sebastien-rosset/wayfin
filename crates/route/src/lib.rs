@@ -2,3 +2,6 @@
 //!
 //! Every route shown as valid has passed the vector route check at the user's safety settings.
 //! The CPU implementation is the reference; any GPU path must agree with it in CI.
+
+pub mod gpx;
+pub mod library;
