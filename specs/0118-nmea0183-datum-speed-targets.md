@@ -42,7 +42,8 @@ separate work (Out of scope).
    reference-target flag are read. Half a position is no position.
 10. **Given** a TLB, **then** each pair of target number and label is read in order. A pair with both
     fields empty is left out. An odd number of fields is `FieldCount`.
-11. **Given** a target number above 1023, **then** the sentence is `OutOfRange`.
+11. **Given** a target number written `2.0`, **then** it is 2. A number above 1023 is `OutOfRange`. A negative
+    TTM distance, speed or CPA distance is `OutOfRange` too.
 12. **Given** any input, **then** nothing panics, and the fuzz target `nmea0183_parse` covers all five.
 13. **Given** the recordings of `third-party-data/gpsd`, **then** every DTM in them decodes.
 
@@ -58,6 +59,8 @@ separate work (Out of scope).
 5. **Target numbers go to 1023.** The FURUNO manual cited by go-nmea gives 1 to 1023 for TLB; older
    references give two digits.
 6. **Nothing fills the store.** See Out of scope.
+7. **A trailing `.0` on a target number is accepted.** go-nmea's TLB examples write `2.0`. Another fraction
+   is rejected.
 
 ## Design
 
@@ -78,7 +81,7 @@ None. The mutation and coverage floors of `ingest` apply.
 | 8 | `ttm_angle_without_a_reference_is_absent` | unit |
 | 9 | `tll_reads_the_target_position` | unit |
 | 10 | `tlb_reads_every_pair` | unit |
-| 11 | `target_numbers_stop_at_1023` | unit |
+| 11 | `target_numbers_stop_at_1023`, `tlb_reads_every_pair`, `ttm_rejects_negative_amounts` | unit |
 | 12 | the existing table tests over `SUPPORTED` | unit |
 | 13 | `tests/recordings.rs::recorded_sentences_decode_or_are_rejected_for_a_known_reason` | integration |
 
