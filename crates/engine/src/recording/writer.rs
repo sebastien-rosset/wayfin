@@ -28,6 +28,8 @@ struct Open {
     started: Duration,
     size: u64,
     header: Option<String>,
+    /// Lines written that the operating system does not have yet.
+    held: u64,
 }
 
 /// The state of one recording.
@@ -42,8 +44,10 @@ struct Track {
     closed: Option<Vec<(String, u64)>>,
     /// Not before this, after a failure.
     retry: Option<Duration>,
-    /// Whether the failure was said.
+    /// Whether the failure was said; until a flush succeeds.
     failing: bool,
+    /// The time of the last line, on the clock that never steps.
+    last: Duration,
 }
 
 /// The time of a file's name and its number among those of the same second; `None` for a file that
@@ -119,6 +123,7 @@ impl Track {
             started: at,
             size: 0,
             header: header.map(str::to_owned),
+            held: 0,
         };
         if let Some(header) = header {
             writeln!(open.file, "{header}")?;
@@ -128,13 +133,27 @@ impl Track {
     }
 
     fn close(&mut self) -> io::Result<()> {
-        let Some(mut open) = self.open.take() else {
+        self.flush()?;
+        let Some(open) = self.open.take() else {
             return Ok(());
         };
         if let Some(closed) = &mut self.closed {
             closed.push((open.name, open.size));
         }
-        open.file.flush()
+        Ok(())
+    }
+
+    /// Hands what is held to the operating system.
+    fn flush(&mut self) -> io::Result<()> {
+        if let Some(open) = &mut self.open
+            && open.held > 0
+        {
+            open.file.flush()?;
+            open.held = 0;
+            self.failing = false;
+            self.retry = None;
+        }
+        Ok(())
     }
 
     fn write(
@@ -160,6 +179,7 @@ impl Track {
         open.file.write_all(line)?;
         open.file.write_all(b"\n")?;
         open.size += line.len() as u64 + 1;
+        open.held += 1;
         let size = open.size;
         self.open = Some(open);
         self.trim(size)
@@ -181,11 +201,17 @@ impl Track {
         Ok(())
     }
 
-    /// Forgets the file after a failure; the next is a new one.
-    fn fail(&mut self, at: Duration) {
-        self.open = None;
+    /// Forgets the file after a failure; the next is a new one. Says how many held lines are lost.
+    fn fail(&mut self, at: Duration) -> u64 {
+        let held = self.open.take().map_or(0, |open| {
+            // Without what it still holds, which would be written when it is dropped.
+            let (file, _) = open.file.into_parts();
+            drop(file);
+            open.held
+        });
         self.closed = None;
         self.retry = Some(at + RETRY);
+        held
     }
 }
 
@@ -241,6 +267,7 @@ impl Writer {
                     closed: None,
                     retry: None,
                     failing: false,
+                    last: Duration::ZERO,
                 });
             if track.extension != extension {
                 let _ = track.close();
@@ -264,43 +291,41 @@ impl Writer {
         let Some(track) = self.tracks.get_mut(id) else {
             return;
         };
+        track.last = at;
         if track.retry.is_some_and(|retry| at < retry) {
             self.lost += 1;
             return;
         }
-        match track.write(wall, at, line, header) {
-            Ok(()) => {
-                track.retry = None;
-                track.failing = false;
-            }
-            Err(error) => {
-                self.lost += 1;
-                if !track.failing {
-                    self.problems
-                        .push(format!("recording {id}: not written: {error}"));
-                    track.failing = true;
-                }
-                track.fail(at);
-            }
+        if let Err(error) = track.write(wall, at, line, header) {
+            // The line itself, unless it is among those held.
+            let held = track.open.as_ref().map_or(0, |open| open.held);
+            self.lost += u64::from(held == 0);
+            self.failed(id, &error, at);
         }
     }
 
     /// Hands what is held to the operating system.
     pub fn flush(&mut self) {
-        for (id, track) in &mut self.tracks {
-            let Some(open) = &mut track.open else {
-                continue;
-            };
-            if let Err(error) = open.file.flush() {
-                if !track.failing {
-                    self.problems
-                        .push(format!("recording {id}: not written: {error}"));
-                    track.failing = true;
-                }
-                let at = open.started;
-                track.fail(at);
-            }
+        let failed: Vec<(String, io::Error, Duration)> = self
+            .tracks
+            .iter_mut()
+            .filter_map(|(id, track)| Some((id.clone(), track.flush().err()?, track.last)))
+            .collect();
+        for (id, error, at) in failed {
+            self.failed(&id, &error, at);
         }
+    }
+
+    fn failed(&mut self, id: &str, error: &io::Error, at: Duration) {
+        let Some(track) = self.tracks.get_mut(id) else {
+            return;
+        };
+        if !track.failing {
+            self.problems
+                .push(format!("recording {id}: not written: {error}"));
+            track.failing = true;
+        }
+        self.lost += track.fail(at);
     }
 
     /// Lines that could not be written.

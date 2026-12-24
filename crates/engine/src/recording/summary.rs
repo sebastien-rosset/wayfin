@@ -51,11 +51,13 @@ pub fn row(
     for path in paths {
         let width = if path == POSITION { 2 } else { 1 };
         let found = if path == CROSS_TRACK {
+            // The preferred sender first: the first of a chosen connection that says one.
             snapshot
-                .received_course(now)
-                .and_then(|course| course.cross_track_error)
+                .received_courses(now)
+                .into_iter()
+                .filter_map(|course| course.cross_track_error)
                 .filter(|part| chosen(&part.source))
-                .and_then(|part| part.value.signed())
+                .find_map(|part| part.value.signed())
                 .map(|metres| vec![format!("{metres:.4}")])
         } else {
             value(snapshot, now, path, &chosen).and_then(written)

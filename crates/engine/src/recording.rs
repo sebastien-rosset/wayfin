@@ -17,7 +17,6 @@ use ingest::n2k::candump::MAX_INTERFACE_LEN;
 use ingest::n2k::stream::GatewayFormat;
 use ingest::record::{Candump, tagged};
 use navcore::store::{Monotonic, Snapshot};
-use transport::tcp::server::DEFAULT_LIMIT;
 
 use documents::{Detail, Recording};
 use writer::Writer;
@@ -84,6 +83,8 @@ pub struct Recorder {
     recordings: Vec<Recording>,
     /// When the next row of each summary is due.
     due: BTreeMap<String, Monotonic>,
+    /// The snapshot in which a due summary found nothing live: it is not looked at again.
+    empty: BTreeMap<String, u64>,
     dropped: u64,
     said_lost: bool,
     origin: Instant,
@@ -109,6 +110,7 @@ impl Recorder {
             told,
             recordings: Vec::new(),
             due: BTreeMap::new(),
+            empty: BTreeMap::new(),
             dropped: 0,
             said_lost: false,
             origin: Instant::now(),
@@ -128,6 +130,12 @@ impl Recorder {
         self.recordings = recordings.to_vec();
         self.due
             .retain(|id, _| recordings.iter().any(|r| &r.id == id && r.enabled));
+        self.empty.clear();
+    }
+
+    /// Whether any recordings are in force.
+    pub fn is_configured(&self) -> bool {
+        !self.recordings.is_empty()
     }
 
     /// Takes one received line, read at `wall` since 1970. Never waits.
@@ -153,26 +161,31 @@ impl Recorder {
     }
 
     /// Writes the row of each summary that is due. An interval with nothing live stays due, so that
-    /// the first value is written when it comes.
-    pub fn sample(&mut self, snapshot: &Snapshot, now: Monotonic, wall: Duration) {
+    /// the first value is written when it comes. `names` are what the sources of a connection are
+    /// called by.
+    pub fn sample(
+        &mut self,
+        snapshot: &Snapshot,
+        now: Monotonic,
+        wall: Duration,
+        names: &dyn Fn(&str) -> Vec<String>,
+    ) {
         let mut rows = Vec::new();
         for recording in self.recordings.iter().filter(|r| r.enabled) {
             let Detail::Summary { interval, paths } = &recording.detail else {
                 continue;
             };
-            if self.due.get(&recording.id).is_some_and(|&due| now < due) {
+            if self.due.get(&recording.id).is_some_and(|&due| now < due)
+                || self.empty.get(&recording.id) == Some(&snapshot.sequence())
+            {
                 continue;
             }
-            // A server's sources are called by its places.
-            let from: Option<Vec<String>> = recording.connections.as_ref().map(|ids| {
-                ids.iter()
-                    .flat_map(|id| {
-                        std::iter::once(id.clone())
-                            .chain((1..=DEFAULT_LIMIT).map(move |place| format!("{id}-{place}")))
-                    })
-                    .collect()
-            });
+            let from: Option<Vec<String>> = recording
+                .connections
+                .as_ref()
+                .map(|ids| ids.iter().flat_map(|id| names(id)).collect());
             let Some(row) = summary::row(snapshot, now, wall, paths, from.as_deref()) else {
+                self.empty.insert(recording.id.clone(), snapshot.sequence());
                 continue;
             };
             self.due.insert(recording.id.clone(), now.plus(*interval));
@@ -346,7 +359,48 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
 
 #[cfg(test)]
 mod tests {
-    use super::interface_name;
+    use super::*;
+
+    /// A recorder whose thread is not reading: the disk hangs.
+    fn hung() -> (Recorder, Receiver<Message>) {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let recorder = Recorder {
+            sender,
+            thread: None,
+            told: Arc::default(),
+            recordings: Vec::new(),
+            due: BTreeMap::new(),
+            empty: BTreeMap::new(),
+            dropped: 0,
+            said_lost: false,
+            origin: Instant::now(),
+        };
+        (recorder, receiver)
+    }
+
+    #[test]
+    fn a_hung_disk_never_holds_up_a_line_and_the_loss_is_said_once() {
+        let (mut recorder, _receiver) = hung();
+        recorder.recordings = vec![Recording {
+            detail: Detail::Nmea0183,
+            ..documents::default_recording()
+        }];
+        let line = Line {
+            connection: "gps",
+            name: "gps",
+            format: None,
+            interface: None,
+            bytes: b"$GPGLL",
+        };
+        // The first fills the queue; the others cannot wait.
+        for _ in 0..3 {
+            recorder.line(&line, Duration::ZERO);
+        }
+        assert_eq!(recorder.lost(), 2);
+        assert_eq!(recorder.take_problems().len(), 1);
+        recorder.line(&line, Duration::ZERO);
+        assert!(recorder.take_problems().is_empty());
+    }
 
     #[test]
     fn a_long_name_keeps_its_end_so_that_places_of_a_server_stay_apart() {

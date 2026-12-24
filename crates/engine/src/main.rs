@@ -121,6 +121,8 @@ struct Documents {
     recordings: recordings::Files,
     /// The ids of the connections, which recordings name.
     connections: Vec<String>,
+    /// Whether the recording documents could not be read, which was said.
+    unreadable: bool,
     /// What could not be read or opened the last time, so that it is said once.
     failed: BTreeSet<String>,
 }
@@ -132,6 +134,7 @@ impl Documents {
             files: Files::default(),
             recordings: recordings::Files::default(),
             connections: Vec::new(),
+            unreadable: false,
             failed: BTreeSet::new(),
         }
     }
@@ -156,15 +159,27 @@ impl Documents {
     }
 
     /// Reads the recording documents and makes the recorder what they say. A folder that cannot be
-    /// read leaves it as it is.
+    /// read leaves it as it is; at the start that is the default recording.
     fn look_at_recordings(&mut self, inputs: &mut Inputs) {
         let Some(recorder) = inputs.recorder() else {
             return;
         };
-        if let Ok(reading) = read_folder(&self.data, recordings::DIRECTORY) {
-            let update = self.recordings.update(reading, &self.connections);
-            update.problems.iter().for_each(|problem| say(problem));
-            recorder.configure(&update.recordings);
+        match read_folder(&self.data, recordings::DIRECTORY) {
+            Ok(reading) => {
+                let update = self.recordings.update(reading, &self.connections);
+                update.problems.iter().for_each(|problem| say(problem));
+                recorder.configure(&update.recordings);
+                self.unreadable = false;
+            }
+            Err(error) => {
+                if !self.unreadable {
+                    say(&format!("{}: {error}", recordings::DIRECTORY));
+                    self.unreadable = true;
+                }
+                if !recorder.is_configured() {
+                    recorder.configure(&[recordings::default_recording()]);
+                }
+            }
         }
         recorder
             .take_problems()

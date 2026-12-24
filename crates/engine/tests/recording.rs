@@ -132,6 +132,48 @@ fn a_wrong_recording_document_is_said() {
     assert!(errors.contains("recordings/bad.toml: format"), "{errors}");
 }
 
+#[test]
+fn with_an_unreadable_recordings_folder_the_default_still_records_and_it_is_said() {
+    let data = directory("folder");
+    std::fs::remove_dir(data.join("recordings")).expect("folder");
+    std::fs::write(data.join("recordings"), "").expect("in the way");
+    connect(&data, &sentence("SDDPT,10.5,0.5"), "nmea0183");
+    let (_, errors) = run(&data);
+    assert!(errors.contains("recordings: "), "{errors}");
+    assert!(recorded(&data, "default").contains(",10.5000,"));
+}
+
+#[test]
+fn what_was_recorded_is_there_after_a_kill() {
+    let data = directory("kill");
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .and_then(|socket| socket.local_addr())
+        .expect("a port")
+        .port();
+    let document = format!("schema = 1\nkind = \"udp\"\nhost = \"127.0.0.1\"\nport = {port}\n");
+    std::fs::write(data.join("connections/gps.toml"), document).expect("document");
+    record(&data, "all", "detail = \"full\"\nformat = \"nmea0183\"");
+    let mut engine = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .arg("--data-dir")
+        .arg(&data)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary starts");
+    let sender = std::net::UdpSocket::bind("127.0.0.1:0").expect("a socket");
+    let line = sentence("SDDPT,10.5,0.5");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    // Sent until it is in the file, which is flushed while the engine runs.
+    while !recorded(&data, "all").contains("SDDPT") && std::time::Instant::now() < deadline {
+        let _ = sender.send_to(line.as_bytes(), ("127.0.0.1", port));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    engine.kill().expect("kill");
+    let _ = engine.wait();
+    assert!(recorded(&data, "all").contains(line.trim_end()));
+}
+
 /// Position (fast packet, 129029 is not needed: 129025 is one frame) and depth.
 fn yacht_devices() -> String {
     "00:00:01.000 R 09F80102 00 C6 AE 1C 00 3A DF 06\r\n\

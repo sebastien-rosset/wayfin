@@ -72,6 +72,17 @@ fn a_value_that_is_not_live_is_an_empty_cell() {
 }
 
 #[test]
+fn the_cross_track_error_comes_from_a_named_connection() {
+    let xte = |metres: &str| format!("GPXTE,A,A,{metres},L,N,A");
+    let (a, b) = (xte("1.0"), xte("2.0"));
+    let pipeline = pipeline(&[(0, &a), (1, &b)]);
+    let path = "navigation.courseRhumbline.crossTrackError";
+    let only_b = at(&pipeline, 1, &[path], Some(&["b"])).expect("a row");
+    // 2 nautical miles, steer left: the boat is to starboard of the track.
+    assert!(only_b.ends_with(",3704.0000"), "{only_b}");
+}
+
+#[test]
 fn only_the_named_connections_give_values() {
     let pipeline = pipeline(&[(0, "SDDPT,10.5,0.5"), (1, "SDDPT,20.0,0.5")]);
     let only_b = at(&pipeline, 1, &[DEPTH], Some(&["b"])).expect("a row");

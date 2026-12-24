@@ -729,7 +729,15 @@ impl Inputs {
         let now = self.now();
         self.pipeline.tick(now);
         if let Some(recorder) = &mut self.recorder {
-            recorder.sample(&self.pipeline.cell().load(), now, wall_clock());
+            let running = &self.running;
+            let names = |id: &str| {
+                running
+                    .iter()
+                    .filter(|r| r.connection.id == id)
+                    .flat_map(|r| r.connection.names())
+                    .collect()
+            };
+            recorder.sample(&self.pipeline.cell().load(), now, wall_clock(), &names);
         }
         self.finished = ended && idle;
     }

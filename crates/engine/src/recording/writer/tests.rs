@@ -154,6 +154,40 @@ fn a_disk_that_fails_is_counted_said_once_and_taken_up_again() {
     assert!(writer.take_problems().is_empty());
 }
 
+/// Makes the open file of a recording refuse what is written, as a full disk does.
+fn break_disk(writer: &mut Writer, data: &Path, id: &str) {
+    let open = writer
+        .tracks
+        .get_mut(id)
+        .and_then(|t| t.open.as_mut())
+        .expect("open");
+    let path = data.join("recorded").join(id).join(&open.name);
+    let read_only = std::fs::File::open(path).expect("the file");
+    let (_, _) = std::mem::replace(&mut open.file, std::io::BufWriter::new(read_only)).into_parts();
+}
+
+#[test]
+fn lines_held_when_a_flush_fails_are_counted_and_it_waits_before_trying_again() {
+    let data = directory("flush");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one", None);
+    writer.flush();
+    break_disk(&mut writer, &data, "a");
+    writer.write("a", WALL, secs(1), b"two", None);
+    writer.write("a", WALL, secs(2), b"three", None);
+    writer.flush();
+    assert_eq!(writer.lost(), 2);
+    assert_eq!(writer.take_problems().len(), 1);
+    writer.write("a", WALL, secs(3), b"four", None);
+    assert_eq!(writer.lost(), 3);
+    assert_eq!(files(&data, "a").len(), 1);
+    writer.write("a", WALL + secs(10), secs(10), b"five", None);
+    writer.flush();
+    assert_eq!(files(&data, "a")[1].1, "five\n");
+    assert!(writer.take_problems().is_empty());
+}
+
 #[test]
 fn a_disabled_or_removed_recording_writes_nothing() {
     let data = directory("off");
