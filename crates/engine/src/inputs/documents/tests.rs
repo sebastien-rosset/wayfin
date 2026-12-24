@@ -118,6 +118,33 @@ fn the_actisense_binary_format_reads_on_every_live_kind() {
     }
 }
 
+// SPEC-0117 criterion 1.
+#[test]
+fn a_socketcan_connection_parses_on_linux_and_is_refused_elsewhere() {
+    let text = "kind = \"socketcan\"\ninterface = \"can0\"";
+    if cfg!(target_os = "linux") {
+        let connection = good("bus", text);
+        assert_eq!(connection.kind, Kind::SocketCan("can0".to_owned()));
+        assert_eq!(connection.format, Some(GatewayFormat::Candump));
+        assert_eq!(connection.interface, None);
+    } else {
+        let problems = read("bus", text).expect_err("refused");
+        assert!(problems.iter().any(|p| p.contains("Linux")), "{problems:?}");
+    }
+    for (more, field) in [
+        ("", "interface"),
+        ("\ninterface = \"can0\"\nformat = \"candump\"", "format"),
+        ("\ninterface = \"can0\"\nport = 1", "port"),
+        ("\ninterface = \"a name\"", "interface"),
+    ] {
+        let problems = read("bus", &format!("kind = \"socketcan\"{more}")).expect_err("refused");
+        assert!(
+            problems.iter().any(|p| p.starts_with(field)),
+            "{more}: {problems:?}"
+        );
+    }
+}
+
 #[test]
 fn each_wrong_document_is_refused_with_its_field() {
     let serial = "kind = \"serial\"\npath = \"/dev/x\"";
