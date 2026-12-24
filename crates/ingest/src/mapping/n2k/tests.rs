@@ -892,3 +892,173 @@ fn a_time_to_go_is_counted_from_a_live_fix_only() {
         assert_eq!(says.time_to_go.map(|(_, s)| s), seconds, "method {method}");
     }
 }
+
+// ---- engines, tanks and batteries (SPEC-0092)
+
+/// The values of a payload by path, as numbers.
+fn numbers(p: &Payload) -> BTreeMap<String, f64> {
+    reports(p)
+        .into_iter()
+        .filter_map(|(path, report)| match report {
+            Report::Value {
+                value: Value::Number(n),
+                ..
+            } => Some((path, n)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn expect(p: &Payload, expected: &[(&str, f64)]) {
+    let got = numbers(p);
+    assert_eq!(got.len(), expected.len(), "{got:?}");
+    for (path, value) in expected {
+        assert!(close(got[*path], *value), "{path}: {got:?}");
+    }
+}
+
+#[test]
+fn an_engine_fills_its_paths_by_instance() {
+    let mut p = Payload::new(127488);
+    p.raw("instance", 1)
+        .set("speed", 1800.0)
+        .set("boostPressure", 120_000.0)
+        .set("tiltTrim", 12.0);
+    expect(
+        &p,
+        &[
+            ("propulsion.engine1.revolutions", 30.0),
+            ("propulsion.engine1.boostPressure", 120_000.0),
+            ("propulsion.engine1.drive.trimState", 0.12),
+        ],
+    );
+    let mut p = Payload::new(127489);
+    p.raw("instance", 0)
+        .set("oilPressure", 300_000.0)
+        .set("oilTemperature", 350.0)
+        .set("temperature", 355.0)
+        .set("alternatorPotential", 14.2)
+        .set("fuelRate", 3.6)
+        .set("totalEngineHours", 7200.0)
+        .set("coolantPressure", 90_000.0)
+        .set("fuelPressure", 400_000.0)
+        .set("engineLoad", 40.0)
+        .set("engineTorque", 30.0);
+    expect(
+        &p,
+        &[
+            ("propulsion.engine0.oilPressure", 300_000.0),
+            ("propulsion.engine0.oilTemperature", 350.0),
+            ("propulsion.engine0.temperature", 355.0),
+            ("propulsion.engine0.alternatorVoltage", 14.2),
+            ("propulsion.engine0.fuel.rate", 1e-6),
+            ("propulsion.engine0.runTime", 7200.0),
+            ("propulsion.engine0.coolantPressure", 90_000.0),
+            ("propulsion.engine0.fuel.pressure", 400_000.0),
+            ("propulsion.engine0.engineLoad", 0.4),
+            ("propulsion.engine0.engineTorque", 0.3),
+        ],
+    );
+}
+
+#[test]
+fn a_transmission_says_its_gear_and_oil() {
+    let mut p = Payload::new(127493);
+    p.raw("instance", 1)
+        .raw("transmissionGear", 2)
+        .set("oilPressure", 500_000.0)
+        .set("oilTemperature", 330.0);
+    let r = reports(&p);
+    assert_eq!(word(&r, "propulsion.engine1.transmission.gear"), "Reverse");
+    assert!(close(
+        number(&r, "propulsion.engine1.transmission.oilPressure"),
+        500_000.0
+    ));
+    assert!(close(
+        number(&r, "propulsion.engine1.transmission.oilTemperature"),
+        330.0
+    ));
+    assert_eq!(r.len(), 3);
+}
+
+#[test]
+fn a_tank_is_named_by_what_it_holds() {
+    let kinds = [
+        (0, "fuel"),
+        (1, "freshWater"),
+        (2, "wasteWater"),
+        (3, "liveWell"),
+        (4, "lubrication"),
+        (5, "blackWater"),
+    ];
+    for (code, kind) in kinds {
+        let mut p = Payload::new(127505);
+        p.raw("instance", 2)
+            .raw("type", code)
+            .set("level", 75.0)
+            .set("capacity", 200.0);
+        let level = format!("tanks.{kind}.2.currentLevel");
+        let capacity = format!("tanks.{kind}.2.capacity");
+        expect(&p, &[(&level, 0.75), (&capacity, 0.2)]);
+    }
+    let mut p = Payload::new(127505);
+    p.raw("instance", 2).raw("type", 6).set("level", 75.0);
+    assert!(reports(&p).is_empty());
+}
+
+#[test]
+fn a_battery_fills_its_paths() {
+    let mut p = Payload::new(127508);
+    p.raw("instance", 1)
+        .set("voltage", 12.6)
+        .set("current", -4.5)
+        .set("temperature", 298.0);
+    expect(
+        &p,
+        &[
+            ("electrical.batteries.1.voltage", 12.6),
+            ("electrical.batteries.1.current", -4.5),
+            ("electrical.batteries.1.temperature", 298.0),
+        ],
+    );
+    let mut p = Payload::new(127506);
+    p.raw("instance", 1)
+        .raw("dcType", 0)
+        .set("stateOfCharge", 80.0)
+        .set("stateOfHealth", 95.0)
+        .set("timeRemaining", 3600.0);
+    expect(
+        &p,
+        &[
+            ("electrical.batteries.1.capacity.stateOfCharge", 0.8),
+            ("electrical.batteries.1.capacity.stateOfHealth", 0.95),
+            ("electrical.batteries.1.capacity.timeRemaining", 3600.0),
+        ],
+    );
+    // A solar panel is not a battery.
+    p.raw("dcType", 3);
+    assert!(reports(&p).is_empty());
+}
+
+#[test]
+fn an_instance_that_is_not_said_fills_nothing_and_each_has_its_own_source() {
+    for pgn in [127_488, 127_505, 127_508] {
+        let mut p = Payload::new(pgn);
+        match pgn {
+            127_488 => p.set("speed", 600.0),
+            127_505 => p.raw("type", 0).set("level", 10.0),
+            _ => p.set("voltage", 12.0),
+        };
+        assert!(reports(&p).is_empty(), "{pgn}");
+    }
+    let mut mapper = Mapper::new(Origin::new("can0"));
+    for instance in [0, 1] {
+        let mut p = Payload::new(127488);
+        p.raw("instance", instance).set("speed", 600.0);
+        let entries = mapper.entries(&p.message(), Monotonic::ZERO);
+        assert_eq!(
+            entries[0].source,
+            SourceId::new(&format!("nmea2000:can0:35.{instance}:127488"))
+        );
+    }
+}
