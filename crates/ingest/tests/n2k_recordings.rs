@@ -327,7 +327,7 @@ fn run(lines: usize) -> Found {
 /// Files in a form that nothing here reads, each for one of these reasons:
 /// - a product's own format, not read by the engine (#82): Actisense binary logs and command dumps
 ///   (`.ebl`, `.in`, `.dle`, `.bin`, `actisense-ngt1-*`, `actisense_rawactisense_*`, the W2K-1
-///   payloads; a connection reads an NGT-1 stream, see `n2k_ngt1.rs`), and NMEA 2000 wrapped in other sentences
+///   payloads; a connection reads Actisense's binary streams, see `n2k_actisense.rs`), and NMEA 2000 wrapped in other sentences
 ///   (`$MXPGN`, `$PCDIN`, which an NMEA 0183 connection reads, see `n2k_in_sentences.rs`, and `$PSMD`);
 /// - the decoded output of another tool, which would test its decoder, not ours: canboat's analysed and
 ///   JSON text (`merrimac-ydwg-2020.txt`, the `analyzed` log, the `ubsan` inputs);
