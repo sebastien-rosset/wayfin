@@ -493,6 +493,14 @@ class VariableFieldTests(unittest.TestCase):
         self.assertIn("[Definition; 0]", out)
         self.assertIn("unit that is not stated", out)
 
+    def test_the_one_count_known_to_count_bytes_says_so(self):
+        r = counted_binary(1)
+        r["PGN"], r["Id"] = 130820, "fusionSiriusxmPresets"
+        r["Fields"][0]["Id"] = "count"
+        out = gen.render_fields(database(r), SHA)
+        self.assertIn("[Definition; 1]", out)
+        self.assertIn('kind: Binary, bit_offset: 16, bit_length: 0, signed: false, resolution: 8.0', out)
+
     def test_bytes_between_a_length_and_its_value_must_be_the_ones_the_database_says(self):
         length = simple_field(1, "length", "DYNAMIC_FIELD_LENGTH", 0, 8, DynamicFieldLengthOverhead=2)
         kind = simple_field(2, "type", "NUMBER", 8, 8)

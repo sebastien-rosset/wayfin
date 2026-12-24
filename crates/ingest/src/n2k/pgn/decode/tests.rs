@@ -1719,6 +1719,20 @@ fn a_binary_field_takes_its_length_in_bits_from_the_field_before() {
     }
 }
 
+// SPEC-0091 criterion 2: the SiriusXM presets count bytes, four for each preset. The payload is the one in
+// canboat's recording `fusion-tuner-presets.raw`.
+#[test]
+fn the_siriusxm_presets_are_counted_in_bytes() {
+    let mut p = vec![0xA3, 0x99, 0x2C, 0x80, 0x04, 0x04, 0x64, 0x00, 0x00, 0x00];
+    let d = decode(130820, &p).expect("decodes");
+    assert_eq!(d.id, "fusionSiriusxmPresets");
+    assert_eq!(field(&d, "values").value, Value::Bytes(&[0x64, 0, 0, 0]));
+    // More bytes than the payload holds.
+    p[5] = 5;
+    let d = decode(130820, &p).expect("decodes");
+    assert_eq!(field(&d, "values").value, Value::Unknown);
+}
+
 #[test]
 fn a_key_value_record_is_read_as_its_key_says() {
     let mut p = proprietary(BANDG);
