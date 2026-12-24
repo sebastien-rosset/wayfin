@@ -52,6 +52,7 @@ fn instants_count_and_never_go_below_zero() {
 fn a_path_is_its_text() {
     let path = Path::new("navigation.log").expect("a path");
     assert_eq!(path.as_str(), "navigation.log");
+    assert_eq!(SourceId::new("gps").as_str(), "gps");
 }
 
 #[test]
@@ -144,6 +145,31 @@ fn a_target_gives_what_it_holds() {
     assert_eq!(target.last_heard(), Monotonic::from_secs(2));
     assert!(target.name().is_some() && target.data().is_some());
     assert!(target.voyage().is_none() && target.aid().is_none());
+    let details = TargetDetails {
+        voyage: Some(group(Voyage {
+            destination: None,
+            arrival: Arrival {
+                month: None,
+                day: None,
+                hour: None,
+                minute: None,
+            },
+            draught: None,
+        })),
+        aid: Some(group(Aid {
+            aid_type: 1,
+            off_position: None,
+            virtual_aid: None,
+            station: None,
+            status: None,
+        })),
+        ..(*target.details).clone()
+    };
+    let full = Target {
+        details: Arc::new(details),
+        ..target.clone()
+    };
+    assert!(full.voyage().is_some() && full.aid().is_some());
     assert_eq!(target.beacon().map(|b| b.value), Some(BeaconState::Test));
     assert!(target.last_position().is_none());
     let last = LastPosition {
