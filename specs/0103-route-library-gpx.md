@@ -27,8 +27,9 @@ waypoint.
 
 ## Operations
 
-In `engine-api`, a **library** handle, opened on a data directory without starting a connection. It
-works while an engine runs on the same directory.
+A **library** handle, which `engine` opens on a data directory without starting a connection. It
+works while an engine runs on the same directory. `engine-api` defines what it does, as one trait
+for each group, so that a policy can grant reading without changing (#317).
 
 | Operation | Group (ADR-0003) |
 | --- | --- |
@@ -39,7 +40,8 @@ works while an engine runs on the same directory.
 Replacing a waypoint says whether the route points that came from it move with it or stay.
 
 The `cli` client gets `waypoints`, `routes`, `import FILE`, `export [ID...]` (GPX to its output; all
-when no id is given) and `delete ID`.
+when no id is given) and `delete ID`, each after the optional `--data-dir`. Names from a file are printed
+on one line, without control characters.
 
 ## GPX
 
@@ -88,7 +90,7 @@ Another tool may drop the extensions; what is lost then is the ids, the links an
 12. **Given** a database that cannot be read, or of another schema version, **then** every operation of
     the library says so, the file is left as it is, and the rest of the engine runs.
 13. **Given** a library that changed since its last copy, **when** it is opened and passes its check, and
-    once a day while an engine runs, **then** `library.backup.db` is replaced by a whole copy; a library
+    when an engine starts and once a day while it runs, **then** `library.backup.db` is replaced by a whole copy; a library
     that fails its check replaces no copy. **Given** a copy and a library file that is missing or empty,
     **then** no empty library is made. To go back to the copy, it is renamed to `library.db`, and
     `library.db-wal` and `library.db-shm` are removed.
@@ -103,7 +105,8 @@ transaction.
 
 ## Design
 
-No UI. The model, its checks and the GPX reader and writer are in `route` (pure, ADR-0014). The database
+No UI. The types that a client reads and changes are in `engine-api`; their checks, what is computed
+from them and the GPX reader and writer are in `route` (pure, ADR-0014). The database
 is in a new crate, `database`, which only `engine` may use (`check-deps.py` enforces it). It holds what
 any SQLite store of the engine needs (open, settings, schema version, check, backup), and the library's
 tables in a module of their own. Each later store has its own file, so damage to one does not reach the
@@ -140,7 +143,8 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 1 to 5, 12, 13 | `crates/database/tests/library.rs` | integration (temporary directory) |
 | 6 to 10 | `route::gpx::tests`, `crates/database/tests/import.rs` | unit, property |
 | 11 | `crates/route/fuzz` (`gpx`) | fuzz |
-| 14 | `crates/cli/tests/library.rs` | integration |
+| 14 | `crates/cli/tests/library.rs`, `crates/engine/tests/library.rs` | integration |
+| 13, the daily copy | `engine::copies::tests` | unit |
 
 ## Out of scope
 

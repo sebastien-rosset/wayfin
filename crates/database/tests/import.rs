@@ -5,9 +5,9 @@
 mod common;
 
 use common::{directory, route, waypoint};
-use database::library::{Error, Library};
+use database::library::Library;
+use engine_api::{Id, LegMethod, LibraryChange, LibraryError, LibraryRead};
 use route::gpx;
-use route::library::{Id, LegMethod};
 
 fn library(name: &str) -> Library {
     Library::open(&directory(name)).expect("open")
@@ -30,10 +30,8 @@ fn all(library: &Library) -> String {
     library.export(&[]).expect("export")
 }
 
-fn import(library: &mut Library, text: &str) -> database::library::Report {
-    library
-        .import(&gpx::read(text.as_bytes()).expect("read"))
-        .expect("import")
+fn import(library: &mut Library, text: &str) -> engine_api::Report {
+    library.import(&mut text.as_bytes()).expect("import")
 }
 
 #[test]
@@ -115,7 +113,7 @@ fn an_export_of_an_unknown_id_fails() {
     let id = Id::parse(&"a".repeat(32)).expect("id");
     assert_eq!(
         library.export(std::slice::from_ref(&id)),
-        Err(Error::NotFound(id))
+        Err(LibraryError::NotFound(id))
     );
 }
 
@@ -157,7 +155,7 @@ fn what_is_exported_can_always_be_imported() {
             .add_route(&route(&n.to_string(), &points))
             .expect("route");
     }
-    assert_eq!(library.export(&[]), Err(Error::TooLarge));
+    assert_eq!(library.export(&[]), Err(LibraryError::TooLarge));
     let one = library.routes().expect("list")[0].id.clone();
     assert!(gpx::read(library.export(&[one]).expect("one").as_bytes()).is_ok());
 
@@ -168,7 +166,7 @@ fn what_is_exported_can_always_be_imported() {
         mark.name = n.to_string();
         library.add_waypoint(&mark).expect("waypoint");
     }
-    assert_eq!(library.export(&[]), Err(Error::TooLarge));
+    assert_eq!(library.export(&[]), Err(LibraryError::TooLarge));
 }
 
 #[test]

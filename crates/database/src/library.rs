@@ -1,12 +1,16 @@
 //! The route and waypoint library, `library.db` (SPEC-0103).
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use engine_api::{
+    Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, Points, Report, Route,
+    RoutePoint, Saved, Summary, Waypoint,
+};
 use geodesy::Position;
 use route::gpx::{self, Item};
-use route::library::{Id, Invalid, Leg, LegMethod, Route, RoutePoint, Saved, Waypoint};
+use route::library::{check_route, check_waypoint, length};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
@@ -49,84 +53,6 @@ const STORE: Store = Store {
         CREATE INDEX route_point_waypoint ON route_point(waypoint);",
 };
 
-/// Why an operation was not done.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Error {
-    /// A field is outside what may be saved.
-    Invalid(Invalid),
-    /// The saved revision is another one.
-    Changed {
-        /// The saved one.
-        revision: u64,
-    },
-    /// There is nothing with this id.
-    NotFound(Id),
-    /// The export would be larger than a file that can be imported.
-    TooLarge,
-    /// The library cannot be read; it is left as it is.
-    Unreadable(String),
-    /// The database failed.
-    Failed(String),
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid(invalid) => invalid.fmt(f),
-            Self::Changed { revision } => write!(f, "changed since: it is now revision {revision}"),
-            Self::NotFound(id) => write!(f, "nothing has the id {id}"),
-            Self::TooLarge => f.write_str("too much for one file: export fewer at a time"),
-            Self::Unreadable(why) => write!(f, "the library cannot be read: {why}"),
-            Self::Failed(why) => write!(f, "the library failed: {why}"),
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-/// What happens to the route points that came from a waypoint that is replaced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Points {
-    /// They take its position and name.
-    Move,
-    /// They stay as they are.
-    Keep,
-}
-
-/// A route in a list.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Summary {
-    /// Its id.
-    pub id: Id,
-    /// Its revision.
-    pub revision: u64,
-    /// Its name.
-    pub name: String,
-    /// How many points it has.
-    pub points: usize,
-    /// The length of its legs, in metres.
-    pub length: f64,
-}
-
-/// What an import did.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Report {
-    /// Waypoints added.
-    pub waypoints: usize,
-    /// Routes added.
-    pub routes: usize,
-    /// Things that were there already.
-    pub present: usize,
-    /// Names of things added with a new id because the saved one with their id differs.
-    pub renumbered: Vec<String>,
-    /// Why each thing was left out.
-    pub skipped: Vec<String>,
-    /// Tracks, which are not taken.
-    pub tracks: usize,
-    /// Other elements that are not kept.
-    pub dropped: usize,
-}
-
 /// The library of one data directory.
 #[derive(Debug)]
 pub struct Library {
@@ -134,35 +60,52 @@ pub struct Library {
     data: PathBuf,
 }
 
-impl From<rusqlite::Error> for Error {
+/// A [`LibraryError`] that the errors of the database turn into by themselves.
+struct Failure(LibraryError);
+
+impl From<rusqlite::Error> for Failure {
     fn from(error: rusqlite::Error) -> Self {
         Unusable::from(error).into()
     }
 }
 
-impl From<Unusable> for Error {
+impl From<Unusable> for Failure {
     fn from(unusable: Unusable) -> Self {
-        match unusable {
-            Unusable::Unreadable(why) => Self::Unreadable(why),
-            Unusable::Busy(why) | Unusable::Failed(why) => Self::Failed(why),
-        }
+        Self(match unusable {
+            Unusable::Unreadable(why) => LibraryError::Unreadable(why),
+            Unusable::Busy(why) | Unusable::Failed(why) => LibraryError::Failed(why),
+        })
+    }
+}
+
+impl From<LibraryError> for Failure {
+    fn from(error: LibraryError) -> Self {
+        Self(error)
+    }
+}
+
+impl From<Failure> for LibraryError {
+    fn from(failure: Failure) -> Self {
+        failure.0
     }
 }
 
 /// A saved value that is not what the library writes.
-fn damaged(what: &str) -> Error {
-    Error::Unreadable(format!("a saved {what} is not valid"))
+fn damaged(what: &str) -> Failure {
+    Failure(LibraryError::Unreadable(format!(
+        "a saved {what} is not valid"
+    )))
 }
 
-fn position(latitude: f64, longitude: f64) -> Result<Position, Error> {
+fn position(latitude: f64, longitude: f64) -> Result<Position, Failure> {
     Position::from_degrees(latitude, longitude).map_err(|_| damaged("position"))
 }
 
-fn id(text: &str) -> Result<Id, Error> {
+fn id(text: &str) -> Result<Id, Failure> {
     Id::parse(text).ok_or_else(|| damaged("id"))
 }
 
-fn new_id(connection: &Connection) -> Result<Id, Error> {
+fn new_id(connection: &Connection) -> Result<Id, Failure> {
     let text: String =
         connection.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?;
     id(&text)
@@ -183,7 +126,7 @@ fn waypoint_row(row: &Row<'_>) -> rusqlite::Result<WaypointRow> {
     ))
 }
 
-fn saved_waypoint(row: WaypointRow) -> Result<Saved<Waypoint>, Error> {
+fn saved_waypoint(row: WaypointRow) -> Result<Saved<Waypoint>, Failure> {
     let (key, revision, name, latitude, longitude, note) = row;
     Ok(Saved {
         id: id(&key)?,
@@ -196,7 +139,7 @@ fn saved_waypoint(row: WaypointRow) -> Result<Saved<Waypoint>, Error> {
     })
 }
 
-fn find_waypoint(connection: &Connection, key: &Id) -> Result<Option<Saved<Waypoint>>, Error> {
+fn find_waypoint(connection: &Connection, key: &Id) -> Result<Option<Saved<Waypoint>>, Failure> {
     connection
         .query_row(
             &format!("{WAYPOINT} WHERE id = ?1"),
@@ -208,13 +151,13 @@ fn find_waypoint(connection: &Connection, key: &Id) -> Result<Option<Saved<Waypo
         .transpose()
 }
 
-fn all_waypoints(connection: &Connection) -> Result<Vec<Saved<Waypoint>>, Error> {
+fn all_waypoints(connection: &Connection) -> Result<Vec<Saved<Waypoint>>, Failure> {
     let mut statement = connection.prepare(&format!("{WAYPOINT} ORDER BY rowid"))?;
     let rows = statement.query_map([], waypoint_row)?;
     rows.map(|row| saved_waypoint(row?)).collect()
 }
 
-fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Error> {
+fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Failure> {
     let mut statement = connection.prepare(
         "SELECT latitude, longitude, name, waypoint, great_circle, arrival_radius, cross_track_limit
          FROM route_point WHERE route = ?1 ORDER BY seq",
@@ -241,7 +184,7 @@ fn points(connection: &Connection, route: &Id) -> Result<Vec<RoutePoint>, Error>
     Ok(found)
 }
 
-fn find_route(connection: &Connection, key: &Id) -> Result<Option<Saved<Route>>, Error> {
+fn find_route(connection: &Connection, key: &Id) -> Result<Option<Saved<Route>>, Failure> {
     let found: Option<(i64, String, String)> = connection
         .query_row(
             "SELECT revision, name, note FROM route WHERE id = ?1",
@@ -264,13 +207,13 @@ fn find_route(connection: &Connection, key: &Id) -> Result<Option<Saved<Route>>,
 }
 
 /// The ids of the routes, in the order they were added.
-fn route_ids(connection: &Connection) -> Result<Vec<Id>, Error> {
+fn route_ids(connection: &Connection) -> Result<Vec<Id>, Failure> {
     let mut statement = connection.prepare("SELECT id FROM route ORDER BY rowid")?;
     let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
     rows.map(|row| id(&row?)).collect()
 }
 
-fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Result<(), Error> {
+fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Result<(), Failure> {
     change.execute(
         "INSERT INTO waypoint VALUES (?1, 1, ?2, ?3, ?4, ?5)",
         params![
@@ -284,7 +227,7 @@ fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Resul
     Ok(())
 }
 
-fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(), Error> {
+fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(), Failure> {
     let mut insert =
         change.prepare("INSERT INTO route_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
     let mut known = change.prepare("SELECT 1 FROM waypoint WHERE id = ?1")?;
@@ -292,7 +235,7 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
         if let Some(waypoint) = &point.waypoint
             && !known.exists([waypoint.as_str()])?
         {
-            return Err(Error::Invalid(Invalid("waypoint")));
+            return Err(LibraryError::Invalid(Invalid("waypoint")).into());
         }
         insert.execute(params![
             route.as_str(),
@@ -309,7 +252,7 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
     Ok(())
 }
 
-fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), Error> {
+fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), Failure> {
     change.execute(
         "INSERT INTO route VALUES (?1, 1, ?2, ?3)",
         params![key.as_str(), data.name, data.note],
@@ -318,14 +261,14 @@ fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), 
 }
 
 /// That the saved revision is the one the caller saw.
-fn seen(revision: u64, saved: u64) -> Result<(), Error> {
+fn seen(revision: u64, saved: u64) -> Result<(), Failure> {
     (revision == saved)
         .then_some(())
-        .ok_or(Error::Changed { revision: saved })
+        .ok_or(Failure(LibraryError::Changed { revision: saved }))
 }
 
 /// Raises the revision of every route with a point that came from the waypoint.
-fn touch_routes(change: &Transaction<'_>, waypoint: &Id) -> Result<(), Error> {
+fn touch_routes(change: &Transaction<'_>, waypoint: &Id) -> Result<(), Failure> {
     change.execute(
         "UPDATE route SET revision = revision + 1
          WHERE id IN (SELECT route FROM route_point WHERE waypoint = ?1)",
@@ -335,7 +278,7 @@ fn touch_routes(change: &Transaction<'_>, waypoint: &Id) -> Result<(), Error> {
 }
 
 /// Whether a waypoint or a route has the id: they share the ids, so that one names one thing.
-fn taken(connection: &Connection, key: &Id) -> Result<bool, Error> {
+fn taken(connection: &Connection, key: &Id) -> Result<bool, Failure> {
     Ok(connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM waypoint WHERE id = ?1)
              OR EXISTS(SELECT 1 FROM route WHERE id = ?1)",
@@ -360,7 +303,7 @@ fn id_for(
     of_file: Option<&Id>,
     name: &str,
     report: &mut Report,
-) -> Result<Id, Error> {
+) -> Result<Id, Failure> {
     let Some(key) = of_file else {
         return new_id(change);
     };
@@ -376,7 +319,7 @@ fn import_waypoints(
     change: &Transaction<'_>,
     items: &[Item<Waypoint>],
     report: &mut Report,
-) -> Result<HashMap<Id, Id>, Error> {
+) -> Result<HashMap<Id, Id>, Failure> {
     let mut by_id = HashMap::new();
     let mut by_fields = HashMap::new();
     for saved in all_waypoints(change)? {
@@ -414,7 +357,7 @@ fn import_routes(
     items: &[Item<Route>],
     waypoints: &HashMap<Id, Id>,
     report: &mut Report,
-) -> Result<(), Error> {
+) -> Result<(), Failure> {
     // By id, and by all that they hold written out, which is exact.
     let mut by_id = HashMap::new();
     let mut by_fields = HashSet::new();
@@ -460,32 +403,36 @@ impl Library {
     /// # Errors
     ///
     /// When it cannot be read.
-    pub fn open(data: &Path) -> Result<Self, Error> {
+    pub fn open(data: &Path) -> Result<Self, LibraryError> {
         let library = Self {
-            connection: store::open(data, &STORE)?,
+            connection: store::open(data, &STORE).map_err(Failure::from)?,
             data: data.to_owned(),
         };
         let _ = library.backup();
         Ok(library)
     }
 
-    /// The waypoints, in the order they were added.
+    /// Replaces the copy with the library as it is, if it changed since the last one.
     ///
     /// # Errors
     ///
-    /// When the database fails.
-    pub fn waypoints(&self) -> Result<Vec<Saved<Waypoint>>, Error> {
-        all_waypoints(&self.connection)
+    /// When the copy cannot be made; the older one stays.
+    pub fn backup(&self) -> Result<(), LibraryError> {
+        Ok(store::copy(&self.connection, &self.data, &STORE).map_err(Failure::from)?)
+    }
+}
+
+impl LibraryRead for Library {
+    fn waypoints(&self) -> Result<Vec<Saved<Waypoint>>, LibraryError> {
+        Ok(all_waypoints(&self.connection)?)
     }
 
-    /// The routes, in the order they were added.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub fn routes(&self) -> Result<Vec<Summary>, Error> {
+    fn routes(&self) -> Result<Vec<Summary>, LibraryError> {
         // One view of the database, whatever another process writes meanwhile.
-        let read = self.connection.unchecked_transaction()?;
+        let read = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Failure::from)?;
         let mut found = Vec::new();
         for key in route_ids(&read)? {
             if let Some(route) = find_route(&read, &key)? {
@@ -493,7 +440,7 @@ impl Library {
                     id: route.id,
                     revision: route.revision,
                     points: route.data.points.len(),
-                    length: route.data.length(),
+                    length: length(&route.data),
                     name: route.data.name,
                 });
             }
@@ -501,185 +448,23 @@ impl Library {
         Ok(found)
     }
 
-    /// One waypoint.
-    ///
-    /// # Errors
-    ///
-    /// When there is none with this id.
-    pub fn waypoint(&self, id: &Id) -> Result<Saved<Waypoint>, Error> {
-        find_waypoint(&self.connection, id)?.ok_or_else(|| Error::NotFound(id.clone()))
+    fn waypoint(&self, id: &Id) -> Result<Saved<Waypoint>, LibraryError> {
+        find_waypoint(&self.connection, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
     }
 
-    /// One route.
-    ///
-    /// # Errors
-    ///
-    /// When there is none with this id.
-    pub fn route(&self, id: &Id) -> Result<Saved<Route>, Error> {
-        let read = self.connection.unchecked_transaction()?;
-        find_route(&read, id)?.ok_or_else(|| Error::NotFound(id.clone()))
+    fn route(&self, id: &Id) -> Result<Saved<Route>, LibraryError> {
+        let read = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Failure::from)?;
+        find_route(&read, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
     }
 
-    /// Saves a new waypoint.
-    ///
-    /// # Errors
-    ///
-    /// When a field is not valid.
-    pub fn add_waypoint(&mut self, data: &Waypoint) -> Result<Saved<Waypoint>, Error> {
-        data.check().map_err(Error::Invalid)?;
-        store::change(&mut self.connection, |change| {
-            let id = new_id(change)?;
-            insert_waypoint(change, &id, data)?;
-            Ok(Saved {
-                id,
-                revision: 1,
-                data: data.clone(),
-            })
-        })
-    }
-
-    /// Saves a new route.
-    ///
-    /// # Errors
-    ///
-    /// When a field is not valid, or a point names a waypoint that is not saved.
-    pub fn add_route(&mut self, data: &Route) -> Result<Saved<Route>, Error> {
-        data.check().map_err(Error::Invalid)?;
-        store::change(&mut self.connection, |change| {
-            let id = new_id(change)?;
-            insert_route(change, &id, data)?;
-            Ok(Saved {
-                id,
-                revision: 1,
-                data: data.clone(),
-            })
-        })
-    }
-
-    /// Replaces a waypoint.
-    ///
-    /// # Errors
-    ///
-    /// When `revision` is not the saved one, or a field is not valid.
-    pub fn replace_waypoint(
-        &mut self,
-        id: &Id,
-        revision: u64,
-        data: &Waypoint,
-        points: Points,
-    ) -> Result<Saved<Waypoint>, Error> {
-        data.check().map_err(Error::Invalid)?;
-        store::change(&mut self.connection, |change| {
-            let saved = find_waypoint(change, id)?.ok_or_else(|| Error::NotFound(id.clone()))?;
-            seen(revision, saved.revision)?;
-            let (latitude, longitude) = (
-                data.position.latitude_degrees(),
-                data.position.longitude_degrees(),
-            );
-            change.execute(
-                "UPDATE waypoint SET revision = revision + 1, name = ?2, latitude = ?3,
-                 longitude = ?4, note = ?5 WHERE id = ?1",
-                params![id.as_str(), data.name, latitude, longitude, data.note],
-            )?;
-            if points == Points::Move {
-                // Only the routes of which a point changes.
-                change.execute(
-                    "UPDATE route SET revision = revision + 1 WHERE id IN (
-                     SELECT route FROM route_point WHERE waypoint = ?1
-                     AND (name != ?2 OR latitude != ?3 OR longitude != ?4))",
-                    params![id.as_str(), data.name, latitude, longitude],
-                )?;
-                change.execute(
-                    "UPDATE route_point SET name = ?2, latitude = ?3, longitude = ?4
-                     WHERE waypoint = ?1",
-                    params![id.as_str(), data.name, latitude, longitude],
-                )?;
-            }
-            Ok(Saved {
-                id: id.clone(),
-                revision: revision + 1,
-                data: data.clone(),
-            })
-        })
-    }
-
-    /// Replaces a route.
-    ///
-    /// # Errors
-    ///
-    /// When `revision` is not the saved one, or a field is not valid.
-    pub fn replace_route(
-        &mut self,
-        id: &Id,
-        revision: u64,
-        data: &Route,
-    ) -> Result<Saved<Route>, Error> {
-        data.check().map_err(Error::Invalid)?;
-        store::change(&mut self.connection, |change| {
-            let saved = find_route(change, id)?.ok_or_else(|| Error::NotFound(id.clone()))?;
-            seen(revision, saved.revision)?;
-            change.execute(
-                "UPDATE route SET revision = revision + 1, name = ?2, note = ?3 WHERE id = ?1",
-                params![id.as_str(), data.name, data.note],
-            )?;
-            change.execute("DELETE FROM route_point WHERE route = ?1", [id.as_str()])?;
-            insert_points(change, id, data)?;
-            Ok(Saved {
-                id: id.clone(),
-                revision: revision + 1,
-                data: data.clone(),
-            })
-        })
-    }
-
-    /// Deletes a waypoint or a route. Route points that came from a waypoint stay, without the link.
-    ///
-    /// # Errors
-    ///
-    /// When there is nothing with this id.
-    pub fn delete(&mut self, id: &Id) -> Result<(), Error> {
-        store::change(&mut self.connection, |change| {
-            if change.execute("DELETE FROM route WHERE id = ?1", [id.as_str()])? > 0 {
-                return Ok(());
-            }
-            touch_routes(change, id)?;
-            change.execute(
-                "UPDATE route_point SET waypoint = NULL WHERE waypoint = ?1",
-                [id.as_str()],
-            )?;
-            if change.execute("DELETE FROM waypoint WHERE id = ?1", [id.as_str()])? == 0 {
-                return Err(Error::NotFound(id.clone()));
-            }
-            Ok(())
-        })
-    }
-
-    /// Adds what a GPX file holds, all of it in one change.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub fn import(&mut self, file: &gpx::Document) -> Result<Report, Error> {
-        store::change(&mut self.connection, |change| {
-            let mut report = Report {
-                skipped: file.skipped.clone(),
-                tracks: file.tracks,
-                dropped: file.dropped,
-                ..Report::default()
-            };
-            let waypoints = import_waypoints(change, &file.waypoints, &mut report)?;
-            import_routes(change, &file.routes, &waypoints, &mut report)?;
-            Ok(report)
-        })
-    }
-
-    /// The GPX document of the chosen things, or of all when none is chosen.
-    ///
-    /// # Errors
-    ///
-    /// When there is nothing with one of the ids.
-    pub fn export(&self, ids: &[Id]) -> Result<String, Error> {
-        let read = self.connection.unchecked_transaction()?;
+    fn export(&self, ids: &[Id]) -> Result<String, LibraryError> {
+        let read = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Failure::from)?;
         let (mut waypoints, mut routes) = (Vec::new(), Vec::new());
         if ids.is_empty() {
             waypoints = all_waypoints(&read)?;
@@ -691,13 +476,15 @@ impl Library {
             if let Some(waypoint) = find_waypoint(&read, key)? {
                 waypoints.push(waypoint);
             } else {
-                routes.push(find_route(&read, key)?.ok_or_else(|| Error::NotFound(key.clone()))?);
+                routes.push(
+                    find_route(&read, key)?.ok_or_else(|| LibraryError::NotFound(key.clone()))?,
+                );
             }
         }
         // Whatever is exported can be imported again.
         let points = waypoints.len() + routes.iter().map(|r| r.data.points.len()).sum::<usize>();
         if points > gpx::MAX_FILE_POINTS {
-            return Err(Error::TooLarge);
+            return Err(LibraryError::TooLarge);
         }
         let text = gpx::write(
             &waypoints
@@ -717,15 +504,159 @@ impl Library {
         );
         (text.len() <= gpx::MAX_BYTES)
             .then_some(text)
-            .ok_or(Error::TooLarge)
+            .ok_or(LibraryError::TooLarge)
+    }
+}
+
+impl LibraryChange for Library {
+    fn add_waypoint(&mut self, data: &Waypoint) -> Result<Saved<Waypoint>, LibraryError> {
+        check_waypoint(data).map_err(LibraryError::Invalid)?;
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let id = new_id(change)?;
+                insert_waypoint(change, &id, data)?;
+                Ok(Saved {
+                    id,
+                    revision: 1,
+                    data: data.clone(),
+                })
+            },
+        )?)
     }
 
-    /// Replaces the copy with the library as it is, if it changed since the last one.
-    ///
-    /// # Errors
-    ///
-    /// When the copy cannot be made; the older one stays.
-    pub fn backup(&self) -> Result<(), Error> {
-        Ok(store::copy(&self.connection, &self.data, &STORE)?)
+    fn add_route(&mut self, data: &Route) -> Result<Saved<Route>, LibraryError> {
+        check_route(data).map_err(LibraryError::Invalid)?;
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let id = new_id(change)?;
+                insert_route(change, &id, data)?;
+                Ok(Saved {
+                    id,
+                    revision: 1,
+                    data: data.clone(),
+                })
+            },
+        )?)
+    }
+
+    fn replace_waypoint(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        data: &Waypoint,
+        points: Points,
+    ) -> Result<Saved<Waypoint>, LibraryError> {
+        check_waypoint(data).map_err(LibraryError::Invalid)?;
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let saved =
+                    find_waypoint(change, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+                seen(revision, saved.revision)?;
+                let (latitude, longitude) = (
+                    data.position.latitude_degrees(),
+                    data.position.longitude_degrees(),
+                );
+                change.execute(
+                    "UPDATE waypoint SET revision = revision + 1, name = ?2, latitude = ?3,
+                 longitude = ?4, note = ?5 WHERE id = ?1",
+                    params![id.as_str(), data.name, latitude, longitude, data.note],
+                )?;
+                if points == Points::Move {
+                    // Only the routes of which a point changes.
+                    change.execute(
+                        "UPDATE route SET revision = revision + 1 WHERE id IN (
+                     SELECT route FROM route_point WHERE waypoint = ?1
+                     AND (name != ?2 OR latitude != ?3 OR longitude != ?4))",
+                        params![id.as_str(), data.name, latitude, longitude],
+                    )?;
+                    change.execute(
+                        "UPDATE route_point SET name = ?2, latitude = ?3, longitude = ?4
+                     WHERE waypoint = ?1",
+                        params![id.as_str(), data.name, latitude, longitude],
+                    )?;
+                }
+                Ok(Saved {
+                    id: id.clone(),
+                    revision: revision + 1,
+                    data: data.clone(),
+                })
+            },
+        )?)
+    }
+
+    fn replace_route(
+        &mut self,
+        id: &Id,
+        revision: u64,
+        data: &Route,
+    ) -> Result<Saved<Route>, LibraryError> {
+        check_route(data).map_err(LibraryError::Invalid)?;
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let saved =
+                    find_route(change, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+                seen(revision, saved.revision)?;
+                change.execute(
+                    "UPDATE route SET revision = revision + 1, name = ?2, note = ?3 WHERE id = ?1",
+                    params![id.as_str(), data.name, data.note],
+                )?;
+                change.execute("DELETE FROM route_point WHERE route = ?1", [id.as_str()])?;
+                insert_points(change, id, data)?;
+                Ok(Saved {
+                    id: id.clone(),
+                    revision: revision + 1,
+                    data: data.clone(),
+                })
+            },
+        )?)
+    }
+
+    fn delete(&mut self, id: &Id) -> Result<(), LibraryError> {
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                if change.execute("DELETE FROM route WHERE id = ?1", [id.as_str()])? > 0 {
+                    return Ok(());
+                }
+                touch_routes(change, id)?;
+                change.execute(
+                    "UPDATE route_point SET waypoint = NULL WHERE waypoint = ?1",
+                    [id.as_str()],
+                )?;
+                if change.execute("DELETE FROM waypoint WHERE id = ?1", [id.as_str()])? == 0 {
+                    return Err(LibraryError::NotFound(id.clone()).into());
+                }
+                Ok(())
+            },
+        )?)
+    }
+
+    fn import(&mut self, file: &mut dyn io::Read) -> Result<Report, LibraryError> {
+        // One byte more than a file may have says that it has more.
+        let most = u64::try_from(gpx::MAX_BYTES).map_or(u64::MAX, |most| most.saturating_add(1));
+        let mut bytes = Vec::new();
+        file.take(most)
+            .read_to_end(&mut bytes)
+            .map_err(|error| LibraryError::Refused(error.to_string()))?;
+        let file = gpx::read(&bytes).map_err(|why| LibraryError::Refused(why.to_string()))?;
+        drop(bytes);
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let mut report = Report {
+                    skipped: file.skipped.clone(),
+                    tracks: file.tracks,
+                    dropped: file.dropped,
+                    ..Report::default()
+                };
+                let waypoints = import_waypoints(change, &file.waypoints, &mut report)?;
+                import_routes(change, &file.routes, &waypoints, &mut report)?;
+                Ok(report)
+            },
+        )?)
     }
 }

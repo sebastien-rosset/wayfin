@@ -1,6 +1,7 @@
 //! The headless engine as a command-line tool: the connections saved in the data directory, and their
 //! live values printed (SPEC-0051, SPEC-0077). A client of the engine like any other (SPEC-0086).
 
+mod library;
 mod report;
 
 use std::ffi::OsString;
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use engine_api::{Engine, Event};
 
+use library::Command;
 use report::{write_received_course, write_targets, write_values};
 
 /// How often the values are printed.
@@ -19,15 +21,25 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 /// How often the engine is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-const USAGE: &str = "usage: engine [--data-dir PATH]";
+const USAGE: &str = "usage: engine [--data-dir PATH] [COMMAND]
+commands: waypoints | routes | import FILE | export [ID...] | delete ID
+with no command, the engine runs and prints the live values";
 
 fn main() -> ExitCode {
-    let data = match given_directory(std::env::args_os().skip(1))
-        .and_then(|given| given.map_or_else(users_directory, Ok))
-    {
+    let (given, command) = match arguments(std::env::args_os().skip(1)) {
+        Ok(arguments) => arguments,
+        Err(error) => return fail(&error),
+    };
+    let data = match given.map_or_else(users_directory, Ok) {
         Ok(data) => data,
         Err(error) => return fail(&error),
     };
+    if let Some(command) = command {
+        return match library::run(&data, &command) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        };
+    }
     let engine = match engine::start(&data) {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
@@ -75,29 +87,22 @@ fn words(event: &Event) -> String {
     }
 }
 
-/// The data directory of the one argument, `None` when it is not given. Everything that configures
-/// the engine is in its files.
-fn given_directory(
+/// The data directory, `None` when it is not given, and the command, `None` to run the engine.
+fn arguments(
     mut arguments: impl Iterator<Item = OsString>,
-) -> Result<Option<PathBuf>, String> {
-    match arguments.next() {
-        None => return Ok(None),
-        Some(name) if name != "--data-dir" => {
-            return Err(format!(
-                "not an argument: {}\n{USAGE}",
-                name.to_string_lossy()
-            ));
-        }
-        Some(_) => {}
+) -> Result<(Option<PathBuf>, Option<Command>), String> {
+    let mut data = None;
+    let mut next = arguments.next();
+    if next.as_ref().is_some_and(|name| name == "--data-dir") {
+        let path = arguments.next().ok_or("--data-dir needs a directory")?;
+        data = Some(path.into());
+        next = arguments.next();
     }
-    let path = arguments.next().ok_or("--data-dir needs a directory")?;
-    if let Some(other) = arguments.next() {
-        return Err(format!(
-            "not an argument: {}\n{USAGE}",
-            other.to_string_lossy()
-        ));
-    }
-    Ok(Some(path.into()))
+    let command = match next {
+        Some(name) => Some(library::command(&name, arguments.collect())?),
+        None => None,
+    };
+    Ok((data, command))
 }
 
 /// The platform's directory for this user, made if it is not there.

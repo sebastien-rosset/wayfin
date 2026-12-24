@@ -1,6 +1,6 @@
 //! GPX 1.1, written and read (SPEC-0103). Pure; reading takes any bytes without panicking.
 
-use crate::library::{Id, Route, Waypoint};
+use engine_api::{Id, Route, Waypoint};
 
 mod reader;
 mod writer;

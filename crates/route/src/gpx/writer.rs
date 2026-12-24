@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use geodesy::Position;
 
 use super::{Item, NAMESPACE};
-use crate::library::{Leg, LegMethod, Route, Waypoint};
+use engine_api::{Leg, LegMethod, Route, Waypoint};
 
 /// Text as the content of an element. A carriage return is written as a reference, or a reader
 /// would take it for a line end.
@@ -77,7 +77,7 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
         ),
         NAMESPACE
     );
-    let own_id = |id: &Option<crate::library::Id>| {
+    let own_id = |id: &Option<engine_api::Id>| {
         id.as_ref()
             .map(|id| format!("<x:id>{id}</x:id>"))
             .unwrap_or_default()

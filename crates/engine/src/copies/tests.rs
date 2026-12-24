@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used)]
 
 use std::sync::mpsc;
+use std::time::Instant;
 
 use engine_api::{LibraryChange, LibraryRead, Waypoint};
 use geodesy::Position;

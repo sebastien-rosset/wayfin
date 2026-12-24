@@ -1,0 +1,157 @@
+//! The commands on the waypoints and routes of a data directory (SPEC-0103, criterion 14).
+
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use engine_api::{Id, LibraryChange, LibraryRead, Report};
+
+use crate::{USAGE, say};
+
+/// What to do with the library.
+pub enum Command {
+    Waypoints,
+    Routes,
+    Import(PathBuf),
+    /// The chosen things, or all when none is.
+    Export(Vec<Id>),
+    Delete(Id),
+}
+
+/// The command of a name and the arguments after it.
+pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
+    let wrong = || format!("wrong arguments for {}\n{USAGE}", name.to_string_lossy());
+    let none = |command| rest.is_empty().then_some(command).ok_or_else(wrong);
+    let one = || match rest.as_slice() {
+        [one] => Ok(one),
+        _ => Err(wrong()),
+    };
+    match name.to_str() {
+        Some("waypoints") => none(Command::Waypoints),
+        Some("routes") => none(Command::Routes),
+        Some("import") => Ok(Command::Import(one()?.into())),
+        Some("export") => rest
+            .iter()
+            .map(|text| id(text))
+            .collect::<Result<_, _>>()
+            .map(Command::Export),
+        Some("delete") => Ok(Command::Delete(id(one()?)?)),
+        _ => Err(format!(
+            "not an argument: {}\n{USAGE}",
+            name.to_string_lossy()
+        )),
+    }
+}
+
+fn id(text: &OsStr) -> Result<Id, String> {
+    text.to_str()
+        .and_then(Id::parse)
+        .ok_or_else(|| format!("not an id: {}", text.to_string_lossy()))
+}
+
+pub fn run(data: &Path, command: &Command) -> Result<(), String> {
+    let mut library = engine::library(data).map_err(|error| error.to_string())?;
+    let failed = |error: engine_api::LibraryError| error.to_string();
+    let mut out = io::stdout().lock();
+    let written = match command {
+        Command::Waypoints => {
+            library
+                .waypoints()
+                .map_err(failed)?
+                .iter()
+                .try_for_each(|waypoint| {
+                    writeln!(
+                        out,
+                        "{} {:.6} {:.6} deg {}",
+                        waypoint.id,
+                        waypoint.data.position.latitude_degrees(),
+                        waypoint.data.position.longitude_degrees(),
+                        shown(&waypoint.data.name)
+                    )
+                })
+        }
+        Command::Routes => library
+            .routes()
+            .map_err(failed)?
+            .iter()
+            .try_for_each(|route| {
+                writeln!(
+                    out,
+                    "{} {} {:.0} m {}",
+                    route.id,
+                    count(route.points, "point"),
+                    route.length,
+                    shown(&route.name)
+                )
+            }),
+        Command::Import(path) => {
+            let at = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+            let mut file = File::open(path).map_err(|error| at(&error))?;
+            let report = library.import(&mut file).map_err(|error| at(&error))?;
+            write_report(&mut out, &report)
+        }
+        Command::Export(ids) => {
+            let file = library.export(ids).map_err(failed)?;
+            out.write_all(file.as_bytes())
+        }
+        Command::Delete(id) => {
+            library.delete(id).map_err(failed)?;
+            Ok(())
+        }
+    };
+    match written.and_then(|()| out.flush()) {
+        // Nobody reads the output any more, which is no failure.
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+            say(&format!("the output could not be written: {error}"));
+            Err("not done".to_owned())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What an import did, then what it left out or changed, a line each.
+fn write_report(out: &mut impl Write, report: &Report) -> io::Result<()> {
+    writeln!(
+        out,
+        "added: {}, {}",
+        count(report.waypoints, "waypoint"),
+        count(report.routes, "route")
+    )?;
+    if report.present > 0 {
+        writeln!(out, "there already: {}", report.present)?;
+    }
+    for name in &report.renumbered {
+        writeln!(
+            out,
+            "added with a new id, as the saved one differs: {}",
+            shown(name)
+        )?;
+    }
+    for why in &report.skipped {
+        writeln!(out, "left out: {}", shown(why))?;
+    }
+    if report.tracks > 0 {
+        writeln!(out, "not kept: {}", count(report.tracks, "track"))?;
+    }
+    if report.dropped > 0 {
+        writeln!(out, "not kept: {}", count(report.dropped, "other element"))?;
+    }
+    Ok(())
+}
+
+fn count(number: usize, thing: &str) -> String {
+    let more = if number == 1 { "" } else { "s" };
+    format!("{number} {thing}{more}")
+}
+
+/// A text from a file as one line that only says, and does nothing to a terminal.
+fn shown(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            // The marks that turn the direction of text can make a line read as another.
+            let turns = matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+            if c.is_control() || turns { ' ' } else { c }
+        })
+        .collect()
+}
