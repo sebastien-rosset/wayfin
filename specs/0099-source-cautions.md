@@ -62,7 +62,8 @@ so such an event raises nothing but is named in the caution of its source, if th
 that returns names only the values lost then. The condition **ends** when the lost source is selected again for one of its keys, or a connection
 change removes it, or when it has **recovered**: for every value of the caution, it has given good data with
 no gap longer than the value's timeout for the value's failback time, whether or not the store selects it. The
-store reports that as a source event of its own, once for each recovery. A source that an NMEA 2000 address claim renames (SPEC-0081) counts as removed: it raises
+store reports that as a source event of its own, when the source recovers a value, and it names every value
+recovered so far, so that all of a caution's values can be seen to be back at once. A source that an NMEA 2000 address claim renames (SPEC-0081) counts as removed: it raises
 nothing. The store never says unknown.
 
 **Limits.** At most 256 alerts. When full, the oldest ended one goes, else the oldest acknowledged caution,

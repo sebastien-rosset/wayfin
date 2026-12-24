@@ -1149,7 +1149,6 @@ impl Store {
             };
             update(key, entry, now, leader, &mut self.events);
         }
-        recoveries(&mut self.entries, now, &mut self.events);
         let (courses_changed, change) = self.courses.tick(now);
         if let Some((change, key)) = change.zip(received_course_key()) {
             self.events.push(SourceChanged {
@@ -1161,6 +1160,7 @@ impl Store {
             });
         }
         self.dirty |= courses_changed || self.events.len() > before;
+        recoveries(&mut self.entries, &mut self.courses, now, &mut self.events);
         if let Some(excess) = self.events.len().checked_sub(MAX_EVENTS).filter(|&n| n > 0) {
             self.events.drain(..excess);
             self.dropped_events = self.dropped_events.saturating_add(excess as u64);
@@ -1267,7 +1267,12 @@ struct Change {
 /// Tells which lost sources have been usable for the failback time again. Recovery belongs to a
 /// source and not to one key, so each time one more of its values joins, every value it has
 /// recovered is told: who listens can see whether all it needs are back at once.
-fn recoveries(entries: &mut BTreeMap<Key, Entry>, now: Monotonic, events: &mut Vec<SourceChanged>) {
+fn recoveries(
+    entries: &mut BTreeMap<Key, Entry>,
+    courses: &mut CourseWriter,
+    now: Monotonic,
+    events: &mut Vec<SourceChanged>,
+) {
     // Empty, and so not allocated, on every tick but the one that finds a recovery.
     let mut news: Vec<SourceId> = Vec::new();
     for entry in entries.values_mut() {
@@ -1279,6 +1284,7 @@ fn recoveries(entries: &mut BTreeMap<Key, Entry>, now: Monotonic, events: &mut V
             }
         }
     }
+    courses.recovery_news(now, &mut news);
     if news.is_empty() {
         return;
     }
@@ -1296,6 +1302,17 @@ fn recoveries(entries: &mut BTreeMap<Key, Entry>, now: Monotonic, events: &mut V
                     at: now,
                 });
             }
+        }
+    }
+    if let Some(key) = received_course_key() {
+        for (from, to) in courses.tell_recovered(now, &news) {
+            events.push(SourceChanged {
+                key: key.clone(),
+                from: Some(from),
+                to,
+                reason: ChangeReason::Recovered,
+                at: now,
+            });
         }
     }
 }
