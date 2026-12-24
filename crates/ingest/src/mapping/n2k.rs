@@ -3,6 +3,7 @@
 //! The same shape as the NMEA 0183 table of the parent module: [`ROWS`] is the data, [`entries`] runs the
 //! rows of a message. Nothing here reads a clock or does I/O, and nothing panics on any payload.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -10,6 +11,8 @@ use geodesy::Angle;
 use navcore::store::{Key, Monotonic, Report, SourceId};
 
 use navcore::received_course::Statement;
+
+pub(super) mod power;
 
 use super::course;
 use super::course::memory::Memory;
@@ -146,8 +149,13 @@ fn instance(message: &Typed) -> Option<u8> {
         Typed::TemperatureExtended(v) => v.instance,
         Typed::Humidity(v) => v.instance,
         Typed::Pressure(v) => v.instance,
-        _ => None,
+        _ => power::instance(message),
     }
+}
+
+/// Whether messages of this PGN can fill a path of the store.
+pub(crate) fn fills_paths(pgn: u32) -> bool {
+    power::PGNS.contains(&pgn) || ROWS.iter().any(|row| row.pgn == pgn)
 }
 
 /// How long a GNSS device's "not live" method voids its other position messages.
@@ -310,7 +318,7 @@ impl Mapper {
     }
 
     /// What the store is told for one message received at `at`: one entry for each row of its PGN whose
-    /// field is present.
+    /// field is present, and one for each path of an engine, tank or battery (SPEC-0092).
     pub fn entries(&mut self, message: &Message, at: Monotonic) -> Vec<Entry> {
         let Some(value) = typed(message.pgn, &message.data) else {
             return Vec::new();
@@ -337,16 +345,22 @@ impl Mapper {
         };
         let prefix = source_prefix(&self.origin);
         let source = SourceId::new(&format!("{prefix}{device}:{}", message.pgn));
-        ROWS.iter()
+        let rows = ROWS
+            .iter()
             .filter(|row| row.pgn == message.pgn)
-            .filter_map(|row| {
-                let report = match (row.read)(&value) {
+            .map(|row| (Cow::Borrowed(row.path), (row.read)(&value)));
+        let power = power::values(&value)
+            .into_iter()
+            .map(|(path, read)| (Cow::Owned(path), read));
+        rows.chain(power)
+            .filter_map(|(path, read)| {
+                let report = match read {
                     Read::Absent => return None,
                     Read::Value(value) if !voided => Report::good(value),
                     Read::Value(_) | Read::NotLive => Report::NoValidData,
                 };
                 Some(Entry {
-                    key: Key::own(row.path).ok()?,
+                    key: Key::own(&path).ok()?,
                     source: source.clone(),
                     report,
                 })

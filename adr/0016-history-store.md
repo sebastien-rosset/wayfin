@@ -1,6 +1,6 @@
 # ADR-0016: History store, raw recording and high-rate data
 
-- **Date:** 2026-12-20
+- **Date:** 2026-12-20; recordings made configurable (format and detail) 2026-12-24
 - **Decider:** product owner
 
 ## Context
@@ -22,7 +22,22 @@ normal data path or blow the memory budget on a Raspberry Pi.
 
 Option 2.
 
-- **Recording.** A recording is an append-only, compressed, segmented file holding everything
+- **Voyage data recorder.** What is recorded is the user's choice (ADR-0029): which connections, in
+  what detail and format, and how much disk it may use. Several recordings can run at once, for
+  example everything for the last week and a summary for the whole season.
+  - **Lossless** keeps every input as received.
+    - The **full recording** (below) is the project's own form and the only one that promises a
+      deterministic replay.
+    - **Exchange forms** (a `candump` log for NMEA 2000, timed sentences for NMEA 0183) are what
+      other tools read. They hold one kind of input and only its data and time. Where a gateway gives
+      whole NMEA 2000 messages and no frames, the frames written are rebuilt: the message is the one
+      received, the frames are not.
+  - **Summarized** keeps values from the store at a chosen interval, not the inputs. It is far
+    smaller and cannot be replayed through the parsers. A value that was not live at that moment is
+    left empty, never repeated.
+  - Recording never delays the input path: what cannot be written in time is dropped, counted and
+    shown to the crew, as is a recording that stops.
+- **Full recording.** A recording is an append-only, compressed, segmented file holding everything
   needed to replay a session deterministically:
   - every input (NMEA 0183 sentence, NMEA 2000 frame, Signal K delta) as received, with a
     monotonic receive timestamp and its connection id;
@@ -52,8 +67,10 @@ Option 2.
 ## Consequences
 
 - Integration tests use recordings; recordings from real boats become regression fixtures.
+- A user who keeps only summaries or exchange forms cannot replay the session exactly.
 - High-rate processing (wave estimation) is testable offline on recorded data.
-- Storage format and segment size need a spec before the dock alpha gate.
+- Storage format and segment size need a spec before the dock alpha gate. Exchange forms and
+  summaries are specified first and do not wait for it.
 
 ## Open
 
