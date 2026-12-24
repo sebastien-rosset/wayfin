@@ -13,8 +13,8 @@ sends can be shown, logged and mapped instead of being kept as raw bytes.
 ## Coverage goal
 
 The second part of #160. SPEC-0042 left 26 definitions of canboat 9.2.0 and the supplement out. This spec
-reads 19 of them: binary fields whose length is in another field, the key/value family, and the one
-repeating set with a field after it. The seven definitions of PGN 126208 (group functions) name a field of
+reads 20 of them: binary fields whose length is in another field, the key/value family, and the one
+repeating set with a field after it. The six definitions of PGN 126208 (group functions) name a field of
 another PGN and take its type from there; they stay out and are tracked in #329.
 
 ## Acceptance criteria
@@ -22,8 +22,9 @@ another PGN and take its type from there; they stay out and are tracked in #329.
 1. **The generator** includes a definition that has: a `BINARY` field whose `BitLengthField` is the field
    just before it (any other is left out); `DYNAMIC_FIELD_KEY`, `DYNAMIC_FIELD_LENGTH` and
    `DYNAMIC_FIELD_VALUE` fields; or a repeating set followed by fields, when the definition has a string and a
-   count field. A value field needs a key field before it, and a key field needs the database's table of
-   types (`LookupFieldTypeEnumeration`); anything else is a generator error. `--check` passes and the header
+   count field. A value field needs a key field or a length field before it,
+   and a key field needs the database's table of types (`LookupFieldTypeEnumeration`); anything else is a
+   generator error. `--check` passes and the header
    of `fields.rs` lists what is still left out.
 2. **A binary field with its length before it** holds that many **bits**, rounded up to whole bytes, and the
    cursor moves past them. A count that is not available, that does not fit in the payload, or that stands
@@ -39,8 +40,9 @@ another PGN and take its type from there; they stay out and are tracked in #329.
    none: for a number, duration or lookup of 2 bits or more the largest value is not available; of 4 bits or
    more the next one down is out of range; of 8 bits or more the one below that is reserved. A signed number
    counts from its largest positive value.
-7. **What cannot be typed is kept as bytes**: a key that the table does not have, or a number wider than 64
-   bits, gives `Value::Bytes` of the value's width. A width of zero gives `Value::Unknown`.
+7. **What cannot be typed is kept as bytes**: a key that the table does not have, a record without a key
+   field (the Navico object dump and data-type directory, whose data types have no table), or a number wider
+   than 64 bits, gives `Value::Bytes` of the value's width. A width of zero gives `Value::Unknown`.
 8. **A record that is cut** by the end of the payload is not returned when it repeats; outside a repeating
    set its value is `Value::Unknown`.
 9. **Fields after a repeating set** are read after the repetitions that the count field announces. When the
