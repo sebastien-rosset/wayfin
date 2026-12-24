@@ -22,10 +22,12 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::engine_warnings::EngineWarnings;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
 use transport::serial::Serial;
+use transport::socketcan::SocketCan;
 use transport::tcp::Tcp;
 use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpServer};
 use transport::udp::Udp;
@@ -143,6 +145,7 @@ pub struct Pipeline {
     /// The true winds computed from what the store has (SPEC-0098).
     true_wind: TrueWind,
     alerts: Alerts,
+    engine_warnings: EngineWarnings,
     /// The sources that were taken away since the last tick: that they stop is no loss.
     withdrawn: Vec<String>,
     slots: Vec<Option<Slot>>,
@@ -192,6 +195,7 @@ impl Pipeline {
             store: Store::new(config_of(&slots, &order)),
             true_wind: TrueWind::default(),
             alerts: Alerts::default(),
+            engine_warnings: EngineWarnings::default(),
             withdrawn: Vec::new(),
             statuses: vec![Status::default(); slots.len()],
             slots,
@@ -378,6 +382,21 @@ impl Pipeline {
                     }
                 }
             }
+            Ok(Received::Status {
+                device,
+                report,
+                entries,
+            }) => {
+                status.used += 1;
+                if let Some(at) = stamp {
+                    for entry in entries {
+                        self.store
+                            .apply(at, &entry.key, &entry.source, entry.report);
+                    }
+                    self.engine_warnings
+                        .report(&device, report, &mut self.alerts, at);
+                }
+            }
             Ok(Received::Ais(source, said)) => {
                 status.used += 1;
                 let Some(at) = stamp else { return };
@@ -400,6 +419,8 @@ impl Pipeline {
             Ok(Received::Incomplete) => {}
             Ok(Received::Withdraw(prefixes)) => {
                 self.store.withdraw(&prefixes);
+                self.engine_warnings
+                    .withdraw(&prefixes, &mut self.alerts, at);
                 self.withdrawn.extend(prefixes);
             }
             Err(Rejection::NotText) => status.not_text += 1,
@@ -427,6 +448,7 @@ impl Pipeline {
         self.store.tick(now);
         let changes = self.store.drain_events();
         self.alerts.observe(&changes, &self.withdrawn, now);
+        self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
         self.alerts.tick(now);
@@ -809,6 +831,11 @@ impl Inputs {
                 id,
                 LogFile::new(path, Speed::Ratio(1.0), LOG_GAP),
                 framed(Config::log()),
+            ),
+            Kind::SocketCan(interface) => self.thread(
+                id,
+                SocketCan::new(interface.as_str()),
+                framed(Config::can()),
             ),
             Kind::Listen(..) => {
                 let place = place.ok_or("the server has no place left")?;
