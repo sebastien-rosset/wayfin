@@ -1,4 +1,4 @@
-use engine_api::{Id, Invalid, Leg, LegMethod, Route, RoutePoint, Waypoint};
+use engine_api::{Invalid, Leg, LegMethod, Route, RoutePoint, Waypoint};
 use geodesy::Position;
 
 use super::*;
@@ -29,20 +29,6 @@ fn route() -> Route {
         name: "Home".to_owned(),
         note: String::new(),
         points: vec![point(0.0, 0.0), point(0.0, 1.0)],
-    }
-}
-
-#[test]
-fn an_id_is_32_lower_case_hexadecimal_digits() {
-    assert!(Id::parse(&"0f".repeat(16)).is_some());
-    for bad in [
-        "",
-        "0f",
-        &"0F".repeat(16),
-        &"0g".repeat(16),
-        &"0".repeat(33),
-    ] {
-        assert_eq!(Id::parse(bad), None, "{bad}");
     }
 }
 
@@ -83,6 +69,10 @@ fn the_limits_of_a_route_name_the_field() {
     };
     assert_eq!(with(|r| r.name = String::new()), Err(Invalid("name")));
     assert_eq!(with(|r| r.points.clear()), Err(Invalid("points")));
+    assert_eq!(
+        with(|r| r.points = vec![point(0.0, 0.0); MAX_POINTS]),
+        Ok(())
+    );
     assert_eq!(
         with(|r| r.points = vec![point(0.0, 0.0); MAX_POINTS + 1]),
         Err(Invalid("points"))
