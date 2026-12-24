@@ -551,7 +551,14 @@ pub fn store_config_with(origins: &[Origin], assigned: &[assigned::Assignment]) 
     }
     let mut config = Config::new();
     for (path, (timeout, mut sources)) in by_path {
-        sources.sort_by_key(|&(second, rank, _)| (second, rank));
+        // A path that engines, tanks or batteries can fill too (SPEC-0092) takes them after the
+        // sentences and before an assigned transducer, which has the last rank there is.
+        if n2k::power::may_fill(path) {
+            sources.extend(n2k::power::PGNS.map(|pgn| (true, 1, format!(":{pgn}"))));
+            sources.sort_by_key(|&(second, rank, _)| (rank == u8::MAX, second, rank));
+        } else {
+            sources.sort_by_key(|&(second, rank, _)| (second, rank));
+        }
         // The paths and timeouts of the tables are valid (tested), so nothing is dropped here.
         let (Ok(key), Ok(settings)) = (Key::own(path), PathConfig::new(timeout)) else {
             continue;

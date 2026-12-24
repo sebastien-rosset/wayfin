@@ -47,8 +47,14 @@ Other recordings run beside it. The engine does not write that file itself.
 
 Recorded files are not configuration and are kept apart from it: `<data directory>/recorded/<id>/<UTC start>.<log|nmea|csv>`.
 
-Default paths: position, course and speed over ground, heading, speed through water, depth, apparent and
-true wind angle and speed (both true winds once #331 is done), cross-track error.
+Default paths: position, course and speed over ground, true and magnetic heading, speed through water,
+depth below the transducer, apparent wind, true wind over the water and over the ground, and the signed
+cross-track error of the received course (`navigation.courseRhumbline.crossTrackError`). A position is
+written in degrees of latitude and longitude, every other value in SI units.
+
+With `connections`, a summary takes values from those connections only: the selected source if it is one
+of theirs, else the newest of theirs that is live. A connection that does not exist is reported and the
+recording is applied, so that the connection can be added later.
 
 ## Acceptance criteria
 
@@ -56,19 +62,23 @@ true wind angle and speed (both true winds once #331 is done), cross-track error
    detail, a format that does not fit the detail or a connection that does not exist is reported with the
    file and the field. **Given** the app's registry, **then** the committed schema is what it generates.
 2. **Given** `candump`, **then** every NMEA 2000 frame of the chosen connections is written as
-   `write_line` gives it, with the connection's id as interface name; other input is not written.
-3. **Given** a gateway that gives whole messages (Actisense, iKonvert), **then** each is split into fast-packet
+   `write_line` gives it, with the connection's id as interface name; other input is not written. A name
+   longer than 15 bytes keeps its first 8 and last 6 around `~`, so that the places of a server stay
+   apart. A frame marked transmitted is written with ` T`.
+3. **Given** a gateway that gives whole messages (Actisense text or binary, iKonvert), **then** each is split into fast-packet
    frames, and reading the file back gives the same messages.
 4. **Given** `nmea0183`, **then** every received line of the chosen connections is written byte for byte after
    a tag block with the receive time (`c:`) and the connection (`s:`), bad checksums included. A line that
-   already has a tag block keeps it and gets no second one.
+   already has a tag block keeps it and gets no second one. Nothing of a gateway
+   connection is written in this form, so a binary input never reaches a text file.
 5. **Given** a recording made from a Yacht Devices connection and one from an Actisense connection, **when**
    each is replayed, **then** the store has the same values (#318).
 6. **Given** `csv`, **then** there is one row at each interval: UTC time and one column for each path, in SI
    units. A value that is not live, or not of good quality, is an empty cell. An interval at which no value
    is live gives no row, so an engine with no instruments writes nothing.
 7. **Given** several recordings, **then** each is written by its own rules.
-8. **Given** the segment time, **then** a new file starts; **given** the limit, **then** the oldest file of that
+8. **Given** the segment time, or a file of an eighth of the limit, **then** a new file starts; **given**
+   the limit, **then** the oldest file of that
    recording is deleted first. Files the recording did not make are never deleted.
 9. **Given** a slow or full disk, **then** no input line is delayed or lost to the store; what is not recorded is
    counted and the crew is told once; recording resumes when the disk allows.
@@ -92,6 +102,13 @@ Ordered by cost of changing later.
    gives under 2 MB a day. 1000 MB per recording holds roughly 6 to 11 days of full data at the 86 to
    173 MB a day that Yacht Devices states for its recorder. 5 s of loss keeps card writes rare.
 4. **No compression yet.** It needs a dependency and its own ADR. Text logs usually shrink several times.
+5. **Files are ordered by the time in their names.** A computer with no clock battery can start in 1970; after
+   a restart its new files then look oldest and are deleted first at the limit. Alternative: a sequence
+   number in the name, which makes names harder to read. Tracked in #352. Cost if wrong: the
+   newest data of such a boat.
+6. **The other numbers.** 4096 lines may wait for the disk, a few seconds of a busy bus and under 2 MB. An
+   end waits 2 s for the disk. A file is at most an eighth of the limit, so deleting the oldest keeps
+   seven eighths.
 
 ## Design
 
@@ -110,11 +127,11 @@ The names are the plan.
 | --- | --- | --- |
 | 1 | `config::document::tests`, `engine::recording::documents::tests` | unit |
 | 2, 4 | `ingest::record::tests` | unit, property |
-| 3 | `ingest::n2k::candump::tests` (split and read back) | property |
-| 5 | `crates/engine/tests/recording.rs` | replay |
-| 6 | `navcore::sample::tests` | unit, manual clock |
-| 7, 8, 9, 10, 12 | `engine::recording::tests` | unit (fake disk), integration |
-| 11 | `crates/engine/fuzz`, `crates/ingest/fuzz` | fuzz |
+| 3 | `ingest::record::tests` (split and read back) | property |
+| 5, 12 | `crates/engine/tests/recording.rs` | replay, integration |
+| 6 | `engine::recording::summary::tests` | unit, manual clock |
+| 7, 8, 9, 10, 12 | `engine::recording::writer::tests` | unit (temporary directory), integration |
+| 11 | `crates/engine/fuzz` (`recording_file`), `crates/ingest/fuzz` (`record`) | fuzz |
 
 ## Out of scope
 
@@ -125,3 +142,4 @@ The names are the plan.
 - Signal K input and formats: #345.
 - AIS targets and alarms in a summary: #346.
 - Changing recordings through `engine-api`: #275.
+- Ordering files when the clock is wrong: #352.

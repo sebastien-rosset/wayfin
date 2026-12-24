@@ -91,6 +91,10 @@ pub enum FieldKind {
     /// A value whose type the key gives (SPEC-0091). A decoded value of a known key carries the key's
     /// field instead, so this is the kind of a value that no table describes.
     DynamicValue,
+    /// The number of a field of the PGN that a group function names (SPEC-0093).
+    FieldIndex,
+    /// A value of the field that the number beside it names.
+    Variable,
 }
 
 /// One field of a fixed-layout definition.
@@ -179,7 +183,10 @@ impl Definition {
         self.fields.iter().any(|f| {
             matches!(
                 f.kind,
-                FieldKind::StringLau | FieldKind::StringLz | FieldKind::DynamicValue
+                FieldKind::StringLau
+                    | FieldKind::StringLz
+                    | FieldKind::DynamicValue
+                    | FieldKind::Variable
             ) || (f.kind == FieldKind::Binary && f.bit_length == 0)
         })
     }

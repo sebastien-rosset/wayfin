@@ -90,7 +90,7 @@ fn interface(text: &str) -> bool {
     (1..=15).contains(&text.len()) && !text.chars().any(char::is_whitespace)
 }
 
-fn label(text: &str) -> bool {
+pub(crate) fn label(text: &str) -> bool {
     (1..=64).contains(&text.chars().count())
 }
 
@@ -115,7 +115,7 @@ fn address(text: &str) -> bool {
 }
 
 /// A field that need not be there and has no default.
-const fn field(name: &'static str, kind: Holds, description: &'static str) -> Field {
+pub(crate) const fn field(name: &'static str, kind: Holds, description: &'static str) -> Field {
     Field {
         name,
         kind,
@@ -125,21 +125,21 @@ const fn field(name: &'static str, kind: Holds, description: &'static str) -> Fi
     }
 }
 
-const fn required(name: &'static str, kind: Holds, description: &'static str) -> Field {
+pub(crate) const fn required(name: &'static str, kind: Holds, description: &'static str) -> Field {
     Field {
         required: true,
         ..field(name, kind, description)
     }
 }
 
-const fn or(default: Literal, field: Field) -> Field {
+pub(crate) const fn or(default: Literal, field: Field) -> Field {
     Field {
         default: Some(default),
         ..field
     }
 }
 
-const fn text(pattern: &'static str, check: fn(&str) -> bool) -> Holds {
+pub(crate) const fn text(pattern: &'static str, check: fn(&str) -> bool) -> Holds {
     Holds::Text { pattern, check }
 }
 
@@ -169,8 +169,15 @@ pub const DOCUMENT: DocumentType = DocumentType {
             Literal::Text("nmea0183"),
             field(
                 "format",
-                Holds::Choice(&["nmea0183", "ydraw", "actisense", "ikonvert", "candump"]),
-                "What its lines are: sentences, the NMEA 2000 lines of a gateway, or a candump log.",
+                Holds::Choice(&[
+                    "nmea0183",
+                    "ydraw",
+                    "actisense",
+                    "ikonvert",
+                    "candump",
+                    "ngt1",
+                ]),
+                "What its lines are: sentences, the NMEA 2000 lines of a gateway, a candump log, or ngt1's binary frames.",
             ),
         ),
         field(
@@ -259,9 +266,14 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
         Some("actisense") => Some(GatewayFormat::ActisenseAscii),
         Some("ikonvert") => Some(GatewayFormat::Ikonvert),
         Some("candump") => Some(GatewayFormat::Candump),
+        Some("ngt1") => Some(GatewayFormat::Ngt1),
         _ => None,
     };
     let kind = kind(&document, format.is_some(), &mut problems);
+    // A recorded file is replayed line by line (SPEC-0096).
+    if format == Some(GatewayFormat::Ngt1) && matches!(kind, Some(Kind::Log(_))) {
+        problems.push("format: a log is read as lines, and ngt1 is binary".to_owned());
+    }
     let interface = fields.text("interface");
     if interface.is_some() && format != Some(GatewayFormat::Candump) {
         problems.push("interface: only for the candump format".to_owned());
@@ -400,20 +412,16 @@ pub struct Update {
     pub problems: Vec<String>,
 }
 
-/// The documents as the readings of the directory show them. A file counts once two readings in a row
-/// show it the same, so that one half written is not taken; the first reading counts at once.
+/// The files that count: each once two readings in a row show it the same, so that one half written is
+/// not taken; the first reading counts at once.
 #[derive(Debug, Default)]
-pub struct Files {
+pub(crate) struct Settled {
     last: Option<Reading>,
     settled: Reading,
-    /// The last good form of each connection.
-    good: BTreeMap<String, Connection>,
-    said: BTreeSet<String>,
 }
 
-impl Files {
-    /// Takes the next reading.
-    pub fn update(&mut self, reading: Reading) -> Update {
+impl Settled {
+    pub(crate) fn update(&mut self, reading: Reading) {
         let last = self.last.as_ref();
         for (id, file) in &reading {
             if last.is_none_or(|last| last.get(id) == Some(file)) {
@@ -424,14 +432,36 @@ impl Files {
         self.settled.retain(|id, _| {
             reading.contains_key(id) || last.is_some_and(|last| last.contains_key(id))
         });
-        self.good.retain(|id, _| self.settled.contains_key(id));
         self.last = Some(reading);
+    }
+
+    pub(crate) fn files(&self) -> &Reading {
+        &self.settled
+    }
+}
+
+/// The documents as the readings of the directory show them. A file counts once two readings in a row
+/// show it the same, so that one half written is not taken; the first reading counts at once.
+#[derive(Debug, Default)]
+pub struct Files {
+    settled: Settled,
+    /// The last good form of each connection.
+    good: BTreeMap<String, Connection>,
+    said: BTreeSet<String>,
+}
+
+impl Files {
+    /// Takes the next reading.
+    pub fn update(&mut self, reading: Reading) -> Update {
+        self.settled.update(reading);
+        let settled = self.settled.files();
+        self.good.retain(|id, _| settled.contains_key(id));
 
         let mut problems = Vec::new();
         let mut problem = |id: &str, why: &str| {
             problems.push(format!("{DIRECTORY}/{id}.toml: {why}"));
         };
-        for (number, (id, file)) in self.settled.iter().enumerate() {
+        for (number, (id, file)) in settled.iter().enumerate() {
             if number >= MAX_DOCUMENTS {
                 problem(id, "not applied: there are more than 64 connections");
                 self.good.remove(id);
@@ -477,7 +507,12 @@ impl Files {
 /// directory with no folder has none; one that cannot be listed is an error, so that nothing is taken
 /// for removed.
 pub fn read_directory(data: &Path) -> io::Result<Reading> {
-    let entries = match std::fs::read_dir(data.join(DIRECTORY)) {
+    read_folder(data, DIRECTORY)
+}
+
+/// [`read_directory`] for the documents of another folder.
+pub fn read_folder(data: &Path, folder: &str) -> io::Result<Reading> {
+    let entries = match std::fs::read_dir(data.join(folder)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound && data.is_dir() => {
             return Ok(Reading::new());

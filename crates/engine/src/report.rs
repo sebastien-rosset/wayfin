@@ -308,7 +308,7 @@ fn beacon_name(state: BeaconState) -> &'static str {
 }
 
 /// Milliseconds since 1970 as `2024-02-29T23:59:59.250Z`.
-fn date_and_time(milliseconds: i64) -> String {
+pub(crate) fn date_and_time(milliseconds: i64) -> String {
     const DAY: i64 = 24 * 60 * 60 * 1000;
     let (days, rest) = (milliseconds.div_euclid(DAY), milliseconds.rem_euclid(DAY));
     // Days since 1 March of year 0, in eras of 400 years: a leap day is the last of its year.
