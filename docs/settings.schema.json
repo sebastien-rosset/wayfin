@@ -3,6 +3,7 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "vessel.gnss_from_bow": {"type": "number", "minimum": 0, "maximum": 100, "x-unit": "m", "description": "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.", "x-applies": "at-once"},
     "vessel.mmsi": {"type": "string", "pattern": "^(?!000000000)(?!97[024])[0-9]{9}$", "description": "The MMSI of the own vessel. Without it, what the transponder says is used.", "x-applies": "at-once"}
   }
 }
