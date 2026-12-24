@@ -81,6 +81,11 @@ fn a_document_of_each_kind_reads_to_its_settings() {
             expected
         );
     }
+    let bus = good(
+        "a",
+        &format!("{UDP}\nformat = \"candump\"\ninterface = \"can1\""),
+    );
+    assert_eq!(bus.interface.as_deref(), Some("can1"));
     let named = good(
         "eng",
         &format!(
@@ -101,6 +106,14 @@ fn each_wrong_document_is_refused_with_its_field() {
     let fridge =
         "[[transducer]]\ntype = \"C\"\nname = \"T\"\npath = \"environment.inside.temperature\"";
     let cases = [
+        (
+            format!("{UDP}\nformat = \"ydraw\"\ninterface = \"can0\""),
+            "interface",
+        ),
+        (
+            format!("{UDP}\nformat = \"candump\"\ninterface = \"a name\""),
+            "interface",
+        ),
         ("host = \"a\"\nport = 1".to_owned(), "kind"),
         ("kind = \"ftp\"".to_owned(), "kind"),
         ("kind = \"tcp\"\nport = 1".to_owned(), "host"),

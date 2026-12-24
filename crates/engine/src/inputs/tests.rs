@@ -604,6 +604,7 @@ fn added(pipeline: &mut Pipeline, name: &str) -> u16 {
         .add(&Source {
             name: name.to_owned(),
             format: None,
+            interface: None,
             late: Duration::ZERO,
             transducers: Vec::new(),
         })
