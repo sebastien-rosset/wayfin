@@ -346,7 +346,10 @@ impl Pipeline {
             }
             Ok(Received::Waiting) => status.used += 1,
             Ok(Received::Incomplete) => {}
-            Ok(Received::Withdraw(prefixes)) => self.store.withdraw(&prefixes),
+            Ok(Received::Withdraw(prefixes)) => {
+                self.store.withdraw(&prefixes);
+                self.withdrawn.extend(prefixes);
+            }
             Err(Rejection::NotText) => status.not_text += 1,
             Err(Rejection::Invalid) => status.invalid += 1,
             Err(Rejection::Unsupported) => status.unsupported += 1,

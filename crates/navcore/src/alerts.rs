@@ -316,8 +316,10 @@ impl Alerts {
             self.end_where(at, |name, _| named(&SourceId::new(name), withdrawn));
         }
 
-        // What was lost, by kind and source, in the order of the events.
-        let mut losses: Vec<(Kind, &SourceId, Values)> = Vec::new();
+        self.follow(events, at);
+
+        // What was lost, by source, in the order of the events.
+        let mut losses: Vec<(&SourceId, Values)> = Vec::new();
         for event in own() {
             let Some(from) = &event.from else { continue };
             let lost = matches!(
@@ -327,56 +329,21 @@ impl Alerts {
             if !lost || from.as_str().starts_with(DERIVED) || named(from, withdrawn) {
                 continue;
             }
-            let kind = kind_of(event.to.as_ref());
             let value = (event.key.clone(), event.to.clone());
-            match losses
-                .iter_mut()
-                .find(|(k, source, _)| *k == kind && *source == from)
-            {
-                Some((_, _, keys)) => keys.extend([value]),
-                None => losses.push((kind, from, BTreeMap::from([value]))),
+            match losses.iter_mut().find(|(source, _)| *source == from) {
+                Some((_, keys)) => keys.extend([value]),
+                None => losses.push((from, BTreeMap::from([value]))),
             }
         }
         for event in own().filter(|event| event.reason == ChangeReason::Followed) {
             let Some(from) = &event.from else { continue };
-            // The caution of the same kind if there is one, else the other of the same source.
-            let kind = kind_of(event.to.as_ref());
-            let place = losses
-                .iter()
-                .position(|(k, source, _)| *k == kind && *source == from)
-                .or_else(|| losses.iter().position(|(_, source, _)| *source == from));
-            if let Some((_, _, keys)) = place.and_then(|place| losses.get_mut(place)) {
+            if let Some((_, keys)) = losses.iter_mut().find(|(source, _)| *source == from) {
                 keys.insert(event.key.clone(), event.to.clone());
             }
         }
 
-        for (kind, source, mut keys) in losses {
-            let identity = Identity {
-                kind,
-                subject: Subject::Source(source.as_str().into()),
-                origin: STORE,
-            };
-            // A later loss adds to what is live. One that returns names only what is lost now.
-            let live = self
-                .find(&identity)
-                .and_then(|index| self.list.get(index))
-                .filter(|alert| alert.condition != Condition::Ended);
-            if let Some(alert) = live {
-                for (key, to) in &alert.details.keys {
-                    keys.entry(key.clone()).or_insert_with(|| to.clone());
-                }
-            }
-            self.put(
-                Raise {
-                    identity,
-                    priority: Priority::Caution,
-                    details: Details {
-                        keys,
-                        ..Details::default()
-                    },
-                },
-                at,
-            );
+        for (source, keys) in losses {
+            self.lose(source, keys, at);
         }
         self.publish();
     }
@@ -394,6 +361,69 @@ impl Alerts {
     /// Transitions dropped because nobody took them.
     pub fn dropped_transitions(&self) -> u64 {
         self.dropped_transitions
+    }
+
+    /// Keeps the source that serves each value of a live source caution current.
+    fn follow(&mut self, events: &[SourceChanged], at: Monotonic) {
+        for index in 0..self.list.len() {
+            let Some(alert) = self.list.get_mut(index) else {
+                continue;
+            };
+            if alert.identity.origin != STORE || alert.condition == Condition::Ended {
+                continue;
+            }
+            let mut moved = false;
+            for event in events {
+                if let Some(to) = alert.details.keys.get_mut(&event.key)
+                    && *to != event.to
+                {
+                    to.clone_from(&event.to);
+                    moved = true;
+                }
+            }
+            if moved {
+                alert.changed = at;
+                self.record(Change::Updated, index);
+            }
+        }
+    }
+
+    /// Raises the caution for what one source stopped giving in one tick, or adds to it. It is
+    /// `source.lost` if any of those values has nothing in its place.
+    fn lose(&mut self, source: &SourceId, mut keys: Values, at: Monotonic) {
+        let identity = Identity {
+            kind: if keys.values().any(Option::is_none) {
+                SOURCE_LOST
+            } else {
+                SOURCE_REPLACED
+            },
+            subject: Subject::Source(source.as_str().into()),
+            origin: STORE,
+        };
+        // A later loss adds to what is live. One that returns names only what is lost now.
+        if let Some(index) = self.find(&identity)
+            && let Some(alert) = self.list.get_mut(index)
+            && alert.condition != Condition::Ended
+        {
+            // What was acknowledged did not include a value that is new here.
+            if keys.keys().any(|key| !alert.details.keys.contains_key(key)) {
+                alert.acknowledged = None;
+            }
+            for (key, to) in &alert.details.keys {
+                keys.entry(key.clone()).or_insert_with(|| to.clone());
+            }
+        }
+        self.put(
+            Raise {
+                identity,
+                priority: Priority::Caution,
+                details: Details {
+                    keys,
+                    ..Details::default()
+                },
+            },
+            at,
+        );
     }
 
     fn find(&self, identity: &Identity) -> Option<usize> {
@@ -527,14 +557,6 @@ impl Alerts {
 
 /// How the names of computed sources start: their inputs raise their own cautions.
 const DERIVED: &str = "derived:";
-
-fn kind_of(to: Option<&SourceId>) -> Kind {
-    if to.is_some() {
-        SOURCE_REPLACED
-    } else {
-        SOURCE_LOST
-    }
-}
 
 #[cfg(test)]
 mod tests;
