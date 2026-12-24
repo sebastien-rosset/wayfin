@@ -14,6 +14,7 @@ fuzz_target!(|data: &[u8]| {
         GatewayFormat::ActisenseAscii,
         GatewayFormat::Ikonvert,
         GatewayFormat::Candump,
+        GatewayFormat::Ngt1,
     ] {
         let mut recorder = Candump::new(format, None);
         for line in data.split(|&b| b == b'\n') {
