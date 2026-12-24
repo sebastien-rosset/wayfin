@@ -9,6 +9,7 @@ use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
+use navcore::engine_warnings::Part;
 use std::time::Duration;
 
 use crate::mapping::assigned::Assignment;
@@ -1237,4 +1238,38 @@ fn each_known_trim_tab_fills_its_path() {
             if path == "steering.trimTab.starboard" && *n == 0.5),
         "{one:?}"
     );
+}
+
+// SPEC-0112, criteria 1, 6 and 7: the status words of an engine and its transmission.
+#[test]
+fn the_status_words_are_told_with_their_device_and_instance() {
+    let mut engine = Payload::new(127489);
+    engine
+        .raw("instance", 1)
+        .raw("discreteStatus1", 0b10)
+        .raw("discreteStatus2", 0xffff);
+    let (device, report) = mapper().status(&engine.message()).expect("a status");
+    assert!(device.starts_with("nmea2000:"), "{device}");
+    assert!(!device.ends_with("127489"), "{device}");
+    assert_eq!(
+        (report.part, report.instance, report.words),
+        (Part::Engine, 1, [Some(2), None])
+    );
+
+    let mut gearbox = Payload::new(127493);
+    gearbox.raw("instance", 0).raw("discreteStatus1", 0b100);
+    let (_, report) = mapper().status(&gearbox.message()).expect("a status");
+    assert_eq!(
+        (report.part, report.instance, report.words),
+        (Part::Transmission, 0, [Some(4), None])
+    );
+
+    // Nothing is given: no status.
+    engine.raw("discreteStatus1", 0xffff);
+    assert_eq!(mapper().status(&engine.message()), None);
+    gearbox.raw("discreteStatus1", 0xff);
+    assert_eq!(mapper().status(&gearbox.message()), None);
+    gearbox.raw("discreteStatus1", 1).raw("instance", 0xff);
+    assert_eq!(mapper().status(&gearbox.message()), None);
+    assert_eq!(mapper().status(&Payload::new(127488).message()), None);
 }
