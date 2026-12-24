@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+engine-api.workspace = true
 geodesy.workspace = true
 route.workspace = true
 rusqlite.workspace = true

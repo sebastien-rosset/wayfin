@@ -7,7 +7,8 @@ use quick_xml::name::{Namespace, ResolveResult};
 use quick_xml::reader::NsReader;
 
 use super::{Document, Item, MAX_BYTES, MAX_FILE_POINTS, NAMESPACE, Refused};
-use crate::library::{Id, Leg, LegMethod, MAX_POINTS, Route, RoutePoint, Waypoint};
+use crate::library::{MAX_POINTS, check_route, check_waypoint};
+use engine_api::{Id, Leg, LegMethod, Route, RoutePoint, Waypoint};
 
 /// The most elements inside one another.
 const MAX_DEPTH: usize = 64;
@@ -283,7 +284,7 @@ impl Walk {
             position,
             note: fields.desc.or(fields.cmt).unwrap_or_default(),
         };
-        match data.check() {
+        match check_waypoint(&data) {
             Ok(()) => self.document.waypoints.push(Item {
                 id: fields.id,
                 data,
@@ -325,7 +326,7 @@ impl Walk {
         };
         let checked = match self.broken.take() {
             Some(why) => Err(why.to_owned()),
-            None => data.check().map_err(|invalid| invalid.to_string()),
+            None => check_route(&data).map_err(|invalid| invalid.to_string()),
         };
         match checked {
             Ok(()) => self.document.routes.push(Item {
