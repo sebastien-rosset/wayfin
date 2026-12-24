@@ -69,6 +69,10 @@ pub struct Watcher {
     /// The drag alarm that was seen acknowledged, and how far the boat was then.
     acknowledged: Option<(AlertId, f64)>,
     distance: Option<f64>,
+    /// The distance at the last position, kept through a gap.
+    last: Option<f64>,
+    /// Why the watch could not tell at the last step: no position, an unreadable document.
+    causes: (bool, bool),
 }
 
 fn identity(kind: &'static str) -> Identity {
@@ -116,6 +120,7 @@ impl Watcher {
         self.inside_since = None;
         self.distance = None;
         if moved {
+            self.last = None;
             self.acknowledged = None;
             self.no_position_since = None;
             alerts.end(&identity(DRAG), at);
@@ -132,20 +137,19 @@ impl Watcher {
 
     /// Does what is due now. `position` is one that is fresh, valid and not doubted, or `None`.
     pub fn step(&mut self, position: Option<Position>, alerts: &mut Alerts, now: Monotonic) {
-        let blind = self.blind(position.is_some(), now);
-        if blind {
-            if live(alerts, BLIND).is_none() {
-                self.raise(BLIND, Details::default(), alerts, now);
-            }
-        } else if live(alerts, BLIND).is_some() {
-            alerts.end(&identity(BLIND), now);
-        }
+        self.blind(position.is_some(), alerts, now);
         let Some(watch) = self.watch else {
             return;
         };
         let Some(position) = position else {
-            self.outside_since = None;
-            self.inside_since = None;
+            // A gap does not start the 10 s outside again: reports that come and go would never
+            // add up to them. A long one is too long to count as time within.
+            if self
+                .no_position_since
+                .is_some_and(|since| now.since(since) >= BLIND_DELAY)
+            {
+                self.inside_since = None;
+            }
             self.distance = None;
             if live(alerts, DRAG).is_some() {
                 alerts.unknown(&identity(DRAG), now);
@@ -155,18 +159,40 @@ impl Watcher {
         let distance = geodesy::geodesic::inverse(watch.anchor, position)
             .distance
             .metres();
-        // Where the boat was when anyone who has acknowledged since the last step did so.
-        let before = self.distance.replace(distance).unwrap_or(distance);
+        // Where the boat was when anyone who has acknowledged since the last position did so.
+        let before = self.last.replace(distance).unwrap_or(distance);
+        self.distance = Some(distance);
         self.drag(watch, position, (before, distance), alerts, now);
     }
 
-    fn blind(&mut self, position: bool, now: Monotonic) -> bool {
-        if self.watch.is_none() || position {
+    /// Raises or ends the alarm for a watch that cannot tell.
+    fn blind(&mut self, position: bool, alerts: &mut Alerts, now: Monotonic) {
+        let lost = if self.watch.is_none() || position {
             self.no_position_since = None;
-            return self.unreadable;
+            false
+        } else {
+            let since = *self.no_position_since.get_or_insert(now);
+            now.since(since) >= BLIND_DELAY
+        };
+        let before = std::mem::replace(&mut self.causes, (lost, self.unreadable));
+        // What was acknowledged was another reason.
+        let another = (lost && !before.0) || (self.unreadable && !before.1);
+        let alarm = live(alerts, BLIND);
+        if !lost && !self.unreadable {
+            if alarm.is_some() {
+                alerts.end(&identity(BLIND), now);
+            }
+            return;
         }
-        let since = *self.no_position_since.get_or_insert(now);
-        self.unreadable || now.since(since) >= BLIND_DELAY
+        match alarm {
+            Some((_, _, acknowledged)) if !(acknowledged && another) => {}
+            found => {
+                if found.is_some() {
+                    alerts.end(&identity(BLIND), now);
+                }
+                self.raise(BLIND, Details::default(), alerts, now);
+            }
+        }
     }
 
     fn drag(

@@ -228,3 +228,80 @@ fn a_document_that_cannot_be_read_is_blindness_at_once_and_the_watch_goes_on() {
     stay(&mut watcher, &mut alerts, 21, 21, Some(50.0));
     assert_eq!(blind(&alerts).expect("kept").condition, Condition::Ended);
 }
+
+// Criterion 2: reports that are slower than a value stays fresh.
+#[test]
+fn a_gap_does_not_start_the_ten_seconds_outside_again() {
+    let (mut watcher, mut alerts) = watching();
+    for t in (0..100).step_by(8) {
+        stay(&mut watcher, &mut alerts, t, t + 4, Some(300.0));
+        stay(&mut watcher, &mut alerts, t + 5, t + 7, None);
+        assert_eq!(drag(&alerts).is_some(), t >= 8, "at {t}");
+    }
+    assert_eq!(blind(&alerts), None);
+}
+
+#[test]
+fn a_position_inside_between_gaps_starts_them_again() {
+    let (mut watcher, mut alerts) = watching();
+    for t in (0..200).step_by(20) {
+        stay(&mut watcher, &mut alerts, t, t, Some(50.0));
+        stay(&mut watcher, &mut alerts, t + 1, t + 7, None);
+        stay(&mut watcher, &mut alerts, t + 8, t + 8, Some(10.0));
+        stay(&mut watcher, &mut alerts, t + 9, t + 19, None);
+    }
+    assert_eq!(list(&alerts), []);
+}
+
+#[test]
+fn a_long_gap_is_not_time_within() {
+    let (mut watcher, mut alerts) = watching();
+    stay(&mut watcher, &mut alerts, 1, 20, Some(50.0));
+    stay(&mut watcher, &mut alerts, 21, 21, Some(10.0));
+    stay(&mut watcher, &mut alerts, 22, 80, None);
+    stay(&mut watcher, &mut alerts, 81, 90, Some(10.0));
+    assert_ne!(drag(&alerts).expect("live").condition, Condition::Ended);
+    stay(&mut watcher, &mut alerts, 91, 91, Some(10.0));
+    assert_eq!(drag(&alerts).expect("kept").condition, Condition::Ended);
+}
+
+// Criterion 5.
+#[test]
+fn an_acknowledgement_with_no_position_counts_from_the_last_one() {
+    let (mut watcher, mut alerts) = watching();
+    stay(&mut watcher, &mut alerts, 1, 20, Some(50.0));
+    stay(&mut watcher, &mut alerts, 21, 60, None);
+    let first = drag(&alerts).expect("the alarm").id;
+    alerts.acknowledge(first, "crew", secs(60)).expect("done");
+    stay(&mut watcher, &mut alerts, 61, 61, Some(300.0));
+    let second = drag(&alerts).expect("a new one");
+    assert_ne!(second.id, first);
+    assert_eq!(second.acknowledged, None);
+}
+
+// Criteria 4 and 10: the two reasons for blindness.
+#[test]
+fn another_reason_for_blindness_raises_an_acknowledged_alarm_afresh() {
+    let (mut watcher, mut alerts) = watching();
+    watcher.unreadable(true);
+    stay(&mut watcher, &mut alerts, 1, 1, Some(10.0));
+    let first = blind(&alerts).expect("blind").id;
+    alerts.acknowledge(first, "crew", secs(1)).expect("done");
+    stay(&mut watcher, &mut alerts, 2, 31, None);
+    assert_eq!(blind(&alerts).expect("the same").id, first);
+    stay(&mut watcher, &mut alerts, 32, 32, None);
+    let second = blind(&alerts).expect("a new one");
+    assert_ne!(second.id, first);
+    assert_eq!(second.acknowledged, None);
+    // And it stays quiet once taken, while nothing new happens.
+    alerts
+        .acknowledge(second.id, "crew", secs(32))
+        .expect("done");
+    stay(&mut watcher, &mut alerts, 33, 100, None);
+    assert_eq!(blind(&alerts).expect("the same").id, second.id);
+    watcher.unreadable(false);
+    stay(&mut watcher, &mut alerts, 101, 101, None);
+    watcher.unreadable(true);
+    stay(&mut watcher, &mut alerts, 102, 102, None);
+    assert_ne!(blind(&alerts).expect("a third").id, second.id);
+}

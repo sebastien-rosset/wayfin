@@ -79,6 +79,11 @@ fn written(saved: &Saved) -> String {
         .filter(|c| !c.is_control() && !matches!(c, '"' | '\\'))
         .take(64)
         .collect();
+    let by = if by.is_empty() {
+        "unknown".to_owned()
+    } else {
+        by
+    };
     format!(
         "schema = 1\nlatitude = {}\nlongitude = {}\nradius = {}\nby = \"{by}\"\n",
         saved.watch.anchor.latitude_degrees(),
@@ -128,8 +133,15 @@ impl Document {
     pub fn look(&mut self) -> Update {
         let mut reading = Reading::new();
         let path = self.data.join(FILE);
+        if !self.data.is_dir() {
+            return Update {
+                saved: self.good.clone(),
+                unreadable: self.said.is_some(),
+                problem: None,
+            };
+        }
         match std::fs::symlink_metadata(&path) {
-            Err(error) if error.kind() == ErrorKind::NotFound && self.data.is_dir() => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             _ => {
                 reading.insert(FILE.to_owned(), read_file(&path));
             }

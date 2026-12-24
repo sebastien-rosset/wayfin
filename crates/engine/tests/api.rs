@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    Alert, AlertId, AnchorRefused, Change, DownReason, Engine, Event, Freshness, Key, LinkState,
-    NotAcknowledged, NotSilenced, Placed, Priority, Quality, Safety, SourceHealth, Subject, Value,
-    View,
+    Alert, AlertId, AnchorRefused, Change, Condition, DownReason, Engine, Event, Freshness, Key,
+    LinkState, NotAcknowledged, NotSilenced, Placed, Priority, Quality, Safety, SourceHealth,
+    Subject, Value, View,
 };
 use geodesy::Position;
 
@@ -607,4 +607,58 @@ fn an_anchor_watch_is_set_changed_kept_over_a_restart_and_stopped() {
     assert_eq!(safety.stop_anchor(), Ok(()));
     assert!(engine.read().anchor().is_none());
     assert!(!data.join("anchor.toml").exists());
+}
+
+fn alarm(engine: &impl Engine, kind: &str) -> Option<Condition> {
+    let view = engine.read();
+    view.alerts()
+        .iter()
+        .find(|a| a.identity.kind == kind && a.condition != Condition::Ended)
+        .map(|a| a.condition)
+}
+
+// SPEC-0106, criteria 9 and 10: a watch from the file alarms, and a file that breaks is said.
+#[test]
+fn a_watch_written_by_hand_alarms_and_a_broken_file_is_blindness() {
+    let data = data("anchor-file");
+    let document = data.join("anchor.toml");
+    std::fs::write(
+        &document,
+        "schema = 1\nlatitude = 47.0\nlongitude = 11.0\nradius = 40\n",
+    )
+    .expect("written");
+    let (server, address) = listener();
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut peer = accept(&server);
+    let line = sentence('$', RMC);
+    wait("the drag alarm", Duration::from_secs(30), || {
+        peer.write_all(line.as_bytes()).expect("written");
+        std::thread::sleep(Duration::from_millis(200));
+        alarm(&engine, "anchor.drag")
+    });
+    assert_eq!(alarm(&engine, "anchor.blind"), None);
+
+    std::fs::write(&document, "schema = 1\nradius = 5\n").expect("written");
+    wait("blindness", Duration::from_secs(10), || {
+        alarm(&engine, "anchor.blind")
+    });
+    assert!(
+        engine
+            .notices(0)
+            .iter()
+            .any(|n| format!("{n:?}").contains("anchor.toml")),
+        "{:?}",
+        engine.notices(0)
+    );
+    assert!(engine.read().anchor().is_some());
+
+    std::fs::remove_file(&document).expect("removed");
+    wait("the watch to stop", Duration::from_secs(10), || {
+        engine.read().anchor().is_none().then_some(())
+    });
+    wait("the alarms to end", Duration::from_secs(10), || {
+        (alarm(&engine, "anchor.drag").is_none() && alarm(&engine, "anchor.blind").is_none())
+            .then_some(())
+    });
 }

@@ -41,7 +41,10 @@ radius, in metres, and the position.
 
 **Never silently blind.** A stale position, one without valid data or one that the store marks
 suspect is no position. Without one, a drag alarm that is live has the condition *unknown* and does
-not end.
+not end. A gap does not start the 10 s outside again, so that reports which are slow or come and go
+still raise the alarm; only a position within the radius does. A gap of 30 s or more starts the 10 s
+within again. An acknowledged `anchor.blind` that gets a second reason (the position lost while the
+file cannot be read, or the other way round) is raised afresh.
 
 **Still dragging.** An acknowledged drag alarm whose boat then gets 20 m farther from the anchor than
 it was when acknowledged is raised afresh, unacknowledged.
@@ -60,12 +63,14 @@ print has a line with the anchor, the radius and the distance now.
 1. **Given** a watch and positions within the radius, also swinging all round it, **then** nothing is
    raised.
 2. **Given** positions that leave the circle and stay out, **then** one `anchor.drag` alarm is raised
-   10 s after the first outside; one position back inside before that starts the 10 s again.
+   10 s after the first outside; one position back inside before that starts the 10 s again, a gap
+   with no position does not.
 3. **Given** a drag alarm, **when** the positions are inside for 10 s, **then** its condition ends.
 4. **Given** a watch, **when** there is no fresh position for 30 s, also from the start, **then**
    `anchor.blind` is raised; a live drag alarm becomes unknown; a fresh position ends `anchor.blind`.
 5. **Given** an acknowledged drag alarm, **when** the boat gets 20 m farther, **then** a new
-   unacknowledged one is raised; 19 m farther raises none.
+   unacknowledged one is raised; 19 m farther raises none. Acknowledged with no position, the 20 m
+   count from the last one.
 6. **Given** a watch stopped, **then** both alerts end.
 7. **Given** a set without a position, a known antenna distance and a heading, **then** the anchor is
    that far ahead of the position; with either missing it is at the position and the answer says so.
@@ -74,7 +79,8 @@ print has a line with the anchor, the radius and the distance now.
 9. **Given** a watch, **when** the engine restarts, **then** the watch is on with the same anchor and
    radius.
 10. **Given** an `anchor.toml` that cannot be read, **then** a notice names it, `anchor.blind` is raised
-    and a watch that is running stays.
+    and a watch that is running stays. If that alarm is acknowledged and the position is then lost, a
+    new one is raised.
 11. **Given** any bytes as `anchor.toml`, **then** reading does not panic (fuzz target).
 12. **Given** a recorded log of a drag, one of swinging with the tide and one with a lost GNSS,
     replayed, **then** the alerts are those above.
