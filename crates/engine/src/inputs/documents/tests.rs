@@ -128,7 +128,7 @@ fn a_socketcan_connection_parses_on_linux_and_is_refused_elsewhere() {
         assert_eq!(connection.format, Some(GatewayFormat::Candump));
         assert_eq!(connection.interface, None);
     } else {
-        let problems = read("bus", text).expect_err("refused");
+        let problems = read("bus", &document(text)).expect_err("refused");
         assert!(problems.iter().any(|p| p.contains("Linux")), "{problems:?}");
     }
     for (more, field) in [
@@ -137,7 +137,8 @@ fn a_socketcan_connection_parses_on_linux_and_is_refused_elsewhere() {
         ("\ninterface = \"can0\"\nport = 1", "port"),
         ("\ninterface = \"a name\"", "interface"),
     ] {
-        let problems = read("bus", &format!("kind = \"socketcan\"{more}")).expect_err("refused");
+        let problems =
+            read("bus", &document(&format!("kind = \"socketcan\"{more}"))).expect_err("refused");
         assert!(
             problems.iter().any(|p| p.starts_with(field)),
             "{more}: {problems:?}"

@@ -81,11 +81,7 @@ fn each_frame_is_one_candump_line_and_the_rest_are_left_out() {
     assert_eq!(
         read,
         [
-            (
-                0x19F8_0105,
-                vec![1, 2, 3, 4, 5, 6, 7, 8],
-                "can0".to_owned()
-            ),
+            (0x19F8_0105, vec![1, 2, 3, 4, 5, 6, 7, 8], "can0".to_owned()),
             (0x09F1_0D23, vec![], "can0".to_owned()),
         ]
     );
@@ -138,7 +134,14 @@ fn a_frame_sent_on_a_virtual_interface_is_read() {
     use socketcan::{CanFrame, CanSocket, EmbeddedFrame, ExtendedId, Socket};
 
     let (tx, rx) = channel(64);
-    let handle = spawn(4, SocketCan::new("vcan0"), Config::can(), Instant::now(), tx).unwrap();
+    let handle = spawn(
+        4,
+        SocketCan::new("vcan0"),
+        Config::can(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
     collect_until(&rx, |e| states(e).contains(&State::Connected));
     let out = CanSocket::open("vcan0").unwrap();
     let id = ExtendedId::new(0x19F8_0105).unwrap();

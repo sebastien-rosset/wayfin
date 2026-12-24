@@ -47,6 +47,8 @@ pub enum Kind {
     Log(PathBuf),
     /// A TCP server of its own: its port and who may connect.
     Listen(u16, Allowlist),
+    /// A Linux CAN interface (SPEC-0117).
+    SocketCan(String),
 }
 
 /// One connection.
@@ -150,7 +152,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field("name", text("^.{1,64}$", label), "What the crew calls it."),
         required(
             "kind",
-            Holds::Choice(&["tcp", "udp", "serial", "log", "listen"]),
+            Holds::Choice(&["tcp", "udp", "serial", "log", "listen", "socketcan"]),
             "How it is reached.",
         ),
         or(
@@ -183,7 +185,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "interface",
             text("^\\S{1,15}$", interface),
-            "candump: the one interface of the log to read; all of them when absent.",
+            "candump: the one interface of the log to read; all of them when absent. socketcan: the CAN interface.",
         ),
         or(
             Literal::Integer(0),
@@ -246,6 +248,9 @@ pub const DOCUMENT: DocumentType = DocumentType {
 /// The fields of one kind of connection or another.
 const OF_A_KIND: [&str; 6] = ["host", "port", "path", "speed", "file", "allow"];
 
+/// What a CAN interface is called where one is opened.
+const SOCKETCAN: &str = "socketcan";
+
 // --- One document -------------------------------------------------------------------------------
 
 /// The connection that the document with this id describes, or everything that is wrong with it, each
@@ -269,6 +274,16 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
         Some("actisense-binary") => Some(GatewayFormat::ActisenseBinary),
         _ => None,
     };
+    // The frames of a CAN interface are read as the lines of a `candump` log (SPEC-0117).
+    let socket = fields.text("kind") == Some(SOCKETCAN);
+    if socket && fields.given().contains(&"format") {
+        problems.push("format: a CAN interface has only its frames".to_owned());
+    }
+    let format = if socket {
+        Some(GatewayFormat::Candump)
+    } else {
+        format
+    };
     let kind = kind(&document, format.is_some(), &mut problems);
     // A recorded file is replayed line by line (SPEC-0096).
     if format == Some(GatewayFormat::ActisenseBinary) && matches!(kind, Some(Kind::Log(_))) {
@@ -279,6 +294,8 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     if interface.is_some() && format != Some(GatewayFormat::Candump) {
         problems.push("interface: only for the candump format".to_owned());
     }
+    // The interface of a socket is where it is opened, not a filter on what it reads.
+    let interface = interface.filter(|_| !socket);
     let transducers = transducers(&document, format.is_some(), &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
@@ -310,6 +327,7 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
         "tcp" | "udp" => &["host", "port"],
         "serial" => &["path", "speed"],
         "log" => &["file"],
+        SOCKETCAN => &[],
         _ => &["port", "allow"],
     };
     for name in fields.given() {
@@ -345,6 +363,16 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
             Some(Kind::Serial(fields.text("path")?.to_owned(), speed))
         }
         "log" => Some(Kind::Log(PathBuf::from(fields.text("file")?))),
+        SOCKETCAN => {
+            if !cfg!(target_os = "linux") {
+                problems.push("kind: SocketCAN needs Linux".to_owned());
+            }
+            let Some(interface) = fields.text("interface") else {
+                problems.push("interface: missing".to_owned());
+                return None;
+            };
+            Some(Kind::SocketCan(interface.to_owned()))
+        }
         _ => {
             let entries = fields.list("allow")?;
             let list = parse_allowlist(&entries.join(",")).ok();
