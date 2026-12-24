@@ -4,7 +4,7 @@
 - **Owner:** maintainer
 - **Decision records:** ADR-0003 (the engine decides what a call raises), ADR-0027
 - **Issue:** #287
-- **Builds on:** SPEC-0034, 0078 (DSC, DSE and pairing), SPEC-0099 to 0101, SPEC-0104, SPEC-0107 (`end_alert`)
+- **Builds on:** SPEC-0034, 0078 (DSC, DSE and pairing), SPEC-0099 to 0101, SPEC-0104, SPEC-0114 (`end_alert`)
 
 ## User story
 
