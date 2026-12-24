@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use geodesy::{Angle, Position};
 use navcore::store::{Config, Key, PathConfig, Report, SourceId, SourcePattern, Value};
+use navcore::wind;
 
 pub mod ais;
 pub mod assigned;
@@ -575,8 +576,29 @@ pub fn store_config_with(origins: &[Origin], assigned: &[assigned::Assignment]) 
                     suffix: suffix.as_str().into(),
                 })
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // A computed wind comes after every instrument (SPEC-0098). With no origins there is no
+        // list, and a list of the computed source alone would shut every instrument out.
+        let derived = match path {
+            _ if origins.is_empty() => None,
+            "environment.wind.angleTrueWater" | "environment.wind.speedTrue" => {
+                Some(wind::WATER_SOURCE)
+            }
+            "environment.wind.directionTrue" | "environment.wind.speedOverGround" => {
+                Some(wind::GROUND_SOURCE)
+            }
+            _ => None,
+        };
+        let mut priority = priority;
+        priority.extend(derived.map(|name| SourcePattern::Exact(SourceId::new(name))));
         config = config.with_path(key, settings.with_pattern_priority(priority));
+    }
+    // No instrument sends this one yet, so it has no row and no order.
+    if let (Ok(key), Ok(settings)) = (
+        Key::own("environment.wind.angleTrueGround"),
+        PathConfig::new(Duration::from_secs(2)),
+    ) {
+        config = config.with_path(key, settings);
     }
     if origins.is_empty() {
         return config;

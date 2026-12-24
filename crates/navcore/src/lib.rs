@@ -7,3 +7,4 @@ pub mod received_course;
 pub mod settings;
 pub mod store;
 pub mod targets;
+pub mod wind;
