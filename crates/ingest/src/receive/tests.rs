@@ -9,6 +9,7 @@ use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
 use engine_api::Key;
+use navcore::device_alerts::Says;
 use navcore::store::Store;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
@@ -743,4 +744,39 @@ fn a_position_in_nmea0183_ranks_before_the_one_carried() {
         reading.source.as_str().starts_with("nmea0183:"),
         "{reading:?}"
     );
+}
+
+// SPEC-0111, criterion 7: an ALR with no alarm number or condition says nothing.
+#[test]
+fn an_alr_says_its_alarm_or_nothing() {
+    let mut sentences = Sentences::new(Origin::new("gps"));
+    let mut receive = |body: &str| {
+        let sum = body.bytes().fold(0_u8, |sum, byte| sum ^ byte);
+        let line = format!("${body}*{sum:02X}");
+        sentences.receive(Duration::ZERO, line.as_bytes())
+    };
+    let Ok(Received::Alert(report)) = receive("IIALR,123519,051,A,A,Bilge") else {
+        panic!("an alert");
+    };
+    assert_eq!(
+        (report.device.as_str(), report.number),
+        ("nmea0183:gps:II", 51)
+    );
+    let acknowledged = |says: &Says| {
+        matches!(
+            says,
+            Says::Active {
+                acknowledged: true,
+                ..
+            }
+        )
+    };
+    assert!(acknowledged(&report.says));
+    let Ok(Received::Alert(report)) = receive("IIALR,123519,051,A,V,Bilge") else {
+        panic!("an alert");
+    };
+    assert!(!acknowledged(&report.says));
+    for body in ["IIALR,123519,,A,V,Bilge", "IIALR,123519,051,,V,Bilge"] {
+        assert_eq!(receive(body), Err(Rejection::NoValues), "{body}");
+    }
 }

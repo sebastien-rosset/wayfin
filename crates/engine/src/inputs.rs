@@ -27,6 +27,7 @@ use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
+use navcore::device_alerts::{DeviceAlerts, Refused};
 use navcore::engine_warnings::EngineWarnings;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
@@ -161,6 +162,11 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    device_alerts: DeviceAlerts,
+    /// The connections that dropped since the last tick, as the names of their sources start.
+    dropped: Vec<String>,
+    /// Devices with more alerts than are kept, to be said.
+    device_problems: Vec<String>,
     own_mmsi: Check,
     limits: Monitor,
     /// What was found wrong with limits while they were watched, to be said.
@@ -214,6 +220,9 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            device_alerts: DeviceAlerts::default(),
+            dropped: Vec::new(),
+            device_problems: Vec::new(),
             own_mmsi: Check::default(),
             limits: Monitor::default(),
             limit_problems: Vec::new(),
@@ -355,7 +364,13 @@ impl Pipeline {
                 if let Some(status) = self.statuses.get_mut(index) {
                     status.state = Some(*state);
                     match *state {
-                        State::Disconnected(reason) => status.down = Some(reason),
+                        State::Disconnected(reason) => {
+                            status.down = Some(reason);
+                            if let Some(Some(slot)) = self.slots.get(index) {
+                                let origin = Origin::new(&slot.source.name);
+                                self.dropped.extend(source_prefixes(&origin));
+                            }
+                        }
                         State::Connected => status.down = None,
                         _ => {}
                     }
@@ -423,6 +438,25 @@ impl Pipeline {
                         .report(&device, report, &mut self.alerts, at);
                 }
             }
+            Ok(Received::Alert(report)) => {
+                status.used += 1;
+                if let Some(at) = stamp
+                    && let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at)
+                {
+                    let problem = match refused {
+                        Refused::Device(device) => {
+                            format!("{device}: more alerts than are kept; the rest are left out")
+                        }
+                        Refused::List(device) => {
+                            format!("{device}: the list of alerts is full; an alert is left out")
+                        }
+                    };
+                    // Said once while it waits, however often the device repeats.
+                    if !self.device_problems.contains(&problem) {
+                        self.device_problems.push(problem);
+                    }
+                }
+            }
             Ok(Received::Ais(source, said)) => {
                 status.used += 1;
                 let Some(at) = stamp else { return };
@@ -450,6 +484,9 @@ impl Pipeline {
                 self.store.withdraw(&prefixes);
                 self.engine_warnings
                     .withdraw(&prefixes, &mut self.alerts, at);
+                if let Some(at) = stamp {
+                    self.device_alerts.renamed(&prefixes, &mut self.alerts, at);
+                }
                 self.withdrawn.extend(prefixes);
             }
             Err(Rejection::NotText) => status.not_text += 1,
@@ -477,6 +514,11 @@ impl Pipeline {
         self.store.tick(now);
         let changes = self.store.drain_events();
         self.alerts.observe(&changes, &self.withdrawn, now);
+        self.device_alerts
+            .lost(&self.withdrawn, &mut self.alerts, now);
+        self.device_alerts
+            .lost(&std::mem::take(&mut self.dropped), &mut self.alerts, now);
+        self.device_alerts.tick(&mut self.alerts, now);
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
@@ -494,6 +536,11 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// The devices found with too many alerts since the last call.
+    pub fn take_device_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.device_problems)
     }
 
     /// Watches the crew's limits (SPEC-0110).
@@ -1173,6 +1220,11 @@ impl Inputs {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.pipeline.anchor_distance()
+    }
+
+    /// The devices found with too many alerts since the last call (SPEC-0111).
+    pub fn take_device_problems(&mut self) -> Vec<String> {
+        self.pipeline.take_device_problems()
     }
 
     /// The limits there are now (SPEC-0110).

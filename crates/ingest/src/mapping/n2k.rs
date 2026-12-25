@@ -7,12 +7,15 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use engine_api::{Key, Monotonic, SourceId};
+use engine_api::{Key, Monotonic, Priority, SourceId};
+
+use crate::n2k::typed::{AlertState, AlertTrigger, AlertType};
 use geodesy::Angle;
+use navcore::device_alerts::{DeviceReport, Says};
 use navcore::engine_warnings::{Part, StatusReport};
 use navcore::store::Report;
 
-use navcore::beacons::{MobReport, Says};
+use navcore::beacons::{MobReport, Says as MobSays};
 use navcore::received_course::Statement;
 
 pub(super) mod power;
@@ -153,6 +156,15 @@ pub(super) fn own_prefix(origin: &Origin) -> String {
     format!("{}{}", source_prefix(origin), origin.sender_part())
 }
 
+/// What of a device an alert is about: its system, sub-system, instance, index and data source.
+fn about(system: [Option<u8>; 2], source: [Option<u8>; 2], name: Option<u64>) -> String {
+    let number = |n: Option<u8>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let [system, sub_system] = system.map(number);
+    let [instance, index] = source.map(number);
+    let name = name.map_or_else(|| "-".to_owned(), |name| format!("{name:x}"));
+    format!("{system}/{sub_system}/{instance}/{index}/{name}")
+}
+
 /// The instance of a message that can come from several sensors of one device.
 fn instance(message: &Typed) -> Option<u8> {
     match message {
@@ -231,6 +243,71 @@ impl Mapper {
         SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
     }
 
+    /// What a message says of one of its sender's alerts (SPEC-0111). `None` for any other message
+    /// and for one that names no alert.
+    pub fn device_alert(&self, message: &Message) -> Option<DeviceReport> {
+        // Every message passes here: only these two are decoded for it.
+        if !matches!(message.pgn, 126_983 | 126_985) {
+            return None;
+        }
+        let (about, number, says) = match typed(message.pgn, &message.data)? {
+            Typed::Alert(v) => {
+                let id = v.id;
+                let about = about(
+                    [id.system, id.sub_system],
+                    [id.data_source_instance, id.data_source_index],
+                    id.data_source,
+                );
+                let says = match v.state {
+                    _ if v.trigger == Some(AlertTrigger::Test) => Says::Nothing,
+                    Some(
+                        state @ (AlertState::Active
+                        | AlertState::Silenced
+                        | AlertState::Acknowledged
+                        | AlertState::AwaitingAcknowledge),
+                    ) => Says::Active {
+                        priority: match id.alert_type {
+                            Some(AlertType::EmergencyAlarm) => Priority::Emergency,
+                            Some(AlertType::Alarm) => Priority::Alarm,
+                            Some(AlertType::Caution) => Priority::Caution,
+                            Some(AlertType::Warning) | None => Priority::Warning,
+                        },
+                        text: None,
+                        acknowledged: state == AlertState::Acknowledged
+                            || v.acknowledged == Some(true),
+                    },
+                    Some(AlertState::Normal | AlertState::Disabled) => Says::Over,
+                    None => Says::Nothing,
+                };
+                (about, id.alert_id?, says)
+            }
+            Typed::AlertText(v) => {
+                let about = about(
+                    [v.system, v.sub_system],
+                    [v.data_source_instance, v.data_source_index],
+                    v.data_source,
+                );
+                let says = v
+                    .description
+                    .filter(|text| !text.is_empty())
+                    .map_or(Says::Nothing, Says::Text);
+                (about, v.alert_id?, says)
+            }
+            _ => return None,
+        };
+        let device = format!(
+            "{}{}",
+            own_prefix(&self.origin),
+            self.device(message.source)
+        );
+        Some(DeviceReport {
+            device,
+            about,
+            number: u32::from(number),
+            says,
+        })
+    }
+
     /// What a man overboard notification says (SPEC-0114); `None` for any other message.
     pub fn man_overboard(message: &Message) -> Option<MobReport> {
         // A message too short to reach its status says nothing, and is no emergency.
@@ -241,10 +318,12 @@ impl Mapper {
             return None;
         };
         let says = match v.status {
-            Some(MobStatus::TestMode) => Says::Test,
-            Some(MobStatus::NotActive) => Says::Over,
+            Some(MobStatus::TestMode) => MobSays::Test,
+            Some(MobStatus::NotActive) => MobSays::Over,
             // Also with no state: somebody may be in the water.
-            Some(MobStatus::EmitterActivated | MobStatus::ManualButton) | None => Says::Overboard,
+            Some(MobStatus::EmitterActivated | MobStatus::ManualButton) | None => {
+                MobSays::Overboard
+            }
         };
         Some(MobReport {
             emitter: v.emitter_id,
