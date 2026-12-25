@@ -6,6 +6,7 @@
 //! clock: the caller applies the entries at the time it received the line.
 
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,17 +33,47 @@ use crate::nmea0183::transducer::{Measurement, Quantity, Role, measure};
 
 /// The connection a sentence came from, by the name the settings give it (`gps1`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Origin(Arc<str>);
+pub struct Origin {
+    name: Arc<str>,
+    /// Which further sender of the connection this is, as it is written in a source's name
+    /// (SPEC-0115); `None` for the sender that has the plain name.
+    sender: Option<Arc<str>>,
+}
 
 impl Origin {
     /// An origin from the connection's name.
     pub fn new(name: &str) -> Self {
-        Self(Arc::from(name))
+        Self {
+            name: Arc::from(name),
+            sender: None,
+        }
     }
 
     /// The name.
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.name
+    }
+
+    /// The same connection, for a further sender at `address`. The characters that end a part of a
+    /// source's name are written as `-`.
+    #[must_use]
+    pub fn from_sender(&self, address: IpAddr) -> Self {
+        let tag: String = address
+            .to_string()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        Self {
+            name: Arc::clone(&self.name),
+            sender: Some(tag.into()),
+        }
+    }
+
+    /// What the names of this sender's sources have before their last part: nothing, or `tag/`.
+    fn sender_part(&self) -> String {
+        self.sender
+            .as_ref()
+            .map_or_else(String::new, |sender| format!("{sender}/"))
     }
 }
 
@@ -482,9 +513,23 @@ fn source_prefix(origin: &Origin) -> String {
     format!("nmea0183:{}:", origin.as_str())
 }
 
+/// How the names of the sources of this sender start.
+fn own_prefix(origin: &Origin) -> String {
+    format!("{}{}", source_prefix(origin), origin.sender_part())
+}
+
+/// How the names of the sources of one further sender start: of its sentences, and of its
+/// gateway's messages. Empty for the sender with the plain name, whose names have no part of their own.
+pub(crate) fn sender_prefixes(origin: &Origin) -> Vec<String> {
+    if origin.sender.is_none() {
+        return Vec::new();
+    }
+    vec![own_prefix(origin), n2k::own_prefix(origin)]
+}
+
 /// The source of a sentence that arrived on `origin`: `nmea0183:gps1:GPGGA`.
 pub(crate) fn source(origin: &Origin, talker: &str, sentence_type: &str) -> SourceId {
-    SourceId::new(&format!("{}{talker}{sentence_type}", source_prefix(origin)))
+    SourceId::new(&format!("{}{talker}{sentence_type}", own_prefix(origin)))
 }
 
 /// What the store is told for one sentence that arrived on `origin`: one entry per row of its type

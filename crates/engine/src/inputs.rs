@@ -19,6 +19,7 @@ use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_with};
 use ingest::n2k::stream::GatewayFormat;
+use ingest::receive::senders::Senders;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
@@ -76,6 +77,8 @@ pub struct Status {
     pub no_values: u64,
     /// AIS messages given up because a sentence was missing (SPEC-0066).
     pub incomplete: u64,
+    /// Lines of a sender there was no room for (SPEC-0115).
+    pub crowded: u64,
 }
 
 /// What turns the lines of one connection into something for the store.
@@ -109,27 +112,37 @@ pub struct Source {
     pub transducers: Vec<Assignment>,
 }
 
-/// A connection with what reads its lines.
+/// A connection with what reads the lines of each of its senders (SPEC-0115).
 #[derive(Debug)]
 struct Slot {
     source: Source,
-    reader: Reader,
+    senders: Senders<Reader>,
+    /// What the readers of senders that have left gave up (SPEC-0066).
+    incomplete_of_gone: u64,
 }
 
 impl Slot {
     fn new(source: Source) -> Self {
-        let origin = Origin::new(&source.name);
-        let reader = match source.format {
-            Some(format) => {
-                let gateway = Gateway::new(origin, format);
-                Reader::Gateway(match &source.interface {
-                    Some(interface) => gateway.with_interface(interface),
-                    None => gateway,
-                })
-            }
-            None => Reader::Sentences(Sentences::with_assigned(origin, source.transducers.clone())),
-        };
-        Self { source, reader }
+        let senders = Senders::new(Origin::new(&source.name));
+        Self {
+            source,
+            senders,
+            incomplete_of_gone: 0,
+        }
+    }
+}
+
+/// What reads the lines of one sender of `source`, whose sources are named after `origin`.
+fn reader_of(source: &Source, origin: Origin) -> Reader {
+    match source.format {
+        Some(format) => {
+            let gateway = Gateway::new(origin, format);
+            Reader::Gateway(match &source.interface {
+                Some(interface) => gateway.with_interface(interface),
+                None => gateway,
+            })
+        }
+        None => Reader::Sentences(Sentences::with_assigned(origin, source.transducers.clone())),
     }
 }
 
@@ -341,8 +354,9 @@ impl Pipeline {
             Event::Line {
                 connection,
                 at,
+                sender,
                 bytes,
-            } => self.line(usize::from(*connection), monotonic(*at), bytes),
+            } => self.line(usize::from(*connection), monotonic(*at), *sender, bytes),
             Event::State {
                 connection, state, ..
             } => {
@@ -368,7 +382,7 @@ impl Pipeline {
         }
     }
 
-    fn line(&mut self, index: usize, at: Monotonic, bytes: &[u8]) {
+    fn line(&mut self, index: usize, at: Monotonic, sender: Option<IpAddr>, bytes: &[u8]) {
         let (Some(Some(slot)), Some(status)) =
             (self.slots.get_mut(index), self.statuses.get_mut(index))
         else {
@@ -379,9 +393,27 @@ impl Pipeline {
         // What the line says is as old as the connection is late. `None`: from before the engine
         // started, which the store has no time for.
         let late = slot.source.late;
-        let reader = &mut slot.reader;
         let stamp = read.checked_sub(late).map(monotonic);
-        match reader.receive(read, bytes) {
+        let source = &slot.source;
+        let Some(mut turn) = slot
+            .senders
+            .turn(read, sender, |origin| reader_of(source, origin))
+        else {
+            status.crowded += 1;
+            return;
+        };
+        if let Some(Reader::Sentences(gone)) = &mut turn.retired {
+            // A call that was waiting for its expansion will not get it now.
+            for news in gone.expire(Duration::MAX) {
+                self.dsc_calls.take(news, &mut self.alerts, at);
+            }
+            slot.incomplete_of_gone = slot.incomplete_of_gone.saturating_add(gone.incomplete());
+        }
+        if !turn.withdraw.is_empty() {
+            self.store.withdraw(&turn.withdraw);
+            self.withdrawn.extend(turn.withdraw);
+        }
+        match turn.reader.receive(read, bytes) {
             Ok(Received::Values(entries)) => {
                 status.used += u64::from(!entries.is_empty());
                 if let Some(at) = stamp {
@@ -482,15 +514,17 @@ impl Pipeline {
     /// Ticks the store, gives its events to the alerts and does what is due for them.
     pub fn tick(&mut self, now: Monotonic) {
         for (slot, status) in self.slots.iter_mut().zip(&mut self.statuses) {
-            if let Some(Slot {
-                reader: Reader::Sentences(sentences),
-                ..
-            }) = slot
-            {
-                for news in sentences.expire(Duration::from_nanos(now.as_nanos())) {
-                    self.dsc_calls.take(news, &mut self.alerts, now);
+            if let Some(slot) = slot {
+                let mut incomplete = slot.incomplete_of_gone;
+                for reader in slot.senders.readers_mut() {
+                    if let Reader::Sentences(sentences) = reader {
+                        for news in sentences.expire(Duration::from_nanos(now.as_nanos())) {
+                            self.dsc_calls.take(news, &mut self.alerts, now);
+                        }
+                        incomplete = incomplete.saturating_add(sentences.incomplete());
+                    }
                 }
-                status.incomplete = sentences.incomplete();
+                status.incomplete = incomplete;
             }
         }
         self.true_wind.update(&mut self.store, now);
@@ -1060,6 +1094,7 @@ impl Inputs {
                 connection,
                 at,
                 bytes,
+                ..
             },
         ) = (&mut self.recorder, event)
         {
