@@ -26,6 +26,7 @@ use crate::config;
 use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
 use crate::inputs::documents::{Files, read_directory, read_folder};
+use crate::limits;
 use crate::recording::{self, Recorder};
 
 /// How often the documents are read.
@@ -569,6 +570,9 @@ struct Documents {
     unreadable: bool,
     /// What could not be read or opened the last time, so that it is said once.
     failed: BTreeSet<String>,
+    limits: limits::Files,
+    /// Whether the limit documents could not be read, which was said.
+    no_limits: bool,
     registry: ::config::Registry,
     /// The limits of the alarms in force, and what was wrong with their file the last time.
     alarm_limits: Limits,
@@ -584,6 +588,8 @@ impl Documents {
             recordings: recording::documents::Files::default(),
             actions: actions::documents::Files::default(),
             anchor,
+            limits: limits::Files::default(),
+            no_limits: false,
             registry,
             alarm_limits: Limits::default(),
             alarm_problems: BTreeSet::new(),
@@ -615,6 +621,7 @@ impl Documents {
         self.failed = failed.into_iter().collect();
         self.look_at_recordings(inputs, said);
         self.look_at_actions(inputs, said);
+        self.look_at_limits(inputs, said);
         self.look_at_alarm_limits(inputs, said);
         let update = self.anchor.look();
         if let Some(problem) = update.problem {
@@ -622,6 +629,36 @@ impl Documents {
         }
         inputs.watch_unreadable(update.unreadable);
         inputs.watch(update.saved.map(|saved| saved.watch));
+        for problem in inputs.take_device_problems() {
+            said.push(Event::Problem(problem));
+        }
+    }
+
+    /// Reads the limit documents (SPEC-0110). A folder that cannot be read leaves them as they are.
+    fn look_at_limits(&mut self, inputs: &mut Inputs, said: &mut Said) {
+        match read_folder(&self.data, limits::DIRECTORY) {
+            Ok(reading) => {
+                let update = self.limits.update(reading);
+                update
+                    .problems
+                    .iter()
+                    .for_each(|problem| said.push(Event::Problem(problem.clone())));
+                inputs.set_limits(&update.limits);
+                inputs.limits_unreadable(&update.unread, false);
+                self.no_limits = false;
+            }
+            Err(error) => {
+                if !self.no_limits {
+                    said.push(Event::Problem(format!("{}: {error}", limits::DIRECTORY)));
+                    self.no_limits = true;
+                }
+                inputs.limits_unreadable(&[], true);
+            }
+        }
+        inputs
+            .take_limit_problems()
+            .iter()
+            .for_each(|problem| said.push(Event::Problem(problem.clone())));
     }
 
     /// Follows the limits of the alarms as their file changes (SPEC-0108).

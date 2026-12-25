@@ -31,6 +31,11 @@ origin the device and its own number.
 - Acknowledging in the engine does not acknowledge the device's alert, and nothing is sent. That the device
   says it is acknowledged is shown as a value, and takes no alert out of our list.
 - Text is kept to 200 characters, without control characters.
+- **A renamed device** (an address claim): what it raised is *unknown*, and ends when a device of the
+  same connection says the same alert of the same data source. A dropped connection ends nothing.
+- Only alert messages count towards the 60 s. A text alone does not make an unknown alert active.
+- At the limit, the oldest alert that is unknown and acknowledged gives way. A full alert list is a
+  notice too.
 - One device holds at most 32 live alerts; more are counted and reported in a notice, so that one faulty
   device cannot fill the list.
 
@@ -53,6 +58,9 @@ And:
 8. **Given** 40 alerts from one device, **then** 32 and a notice.
 9. **Given** any text, **then** what is kept has no control character and at most 200 characters.
 10. **Given** a replayed log with both protocols, **then** the alerts above.
+
+11. **Given** a connection that dropped, **then** nothing another device says ends its alerts.
+12. **Given** a renamed device that says its alert again, **then** one live alert.
 
 ## Budgets
 
