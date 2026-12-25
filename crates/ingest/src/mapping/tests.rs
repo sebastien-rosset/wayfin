@@ -1659,6 +1659,12 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Hsc(_)
         | Sentence::Vpw(_)
         | Sentence::Rsd(_)
+        | Sentence::Msk(_)
+        | Sentence::Mss(_)
+        | Sentence::Alm(_)
+        | Sentence::Stn(_)
+        | Sentence::Fsi(_)
+        | Sentence::Sfi(_)
         | Sentence::Tlb(_) => false,
         // Waypoints, legs and routes: SPEC-0069.
         Sentence::Apb(_)
