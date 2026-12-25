@@ -65,7 +65,7 @@ def carried(entry: dict) -> list:
 
 def has_layout(entry: dict) -> bool:
     """Whether the database says what something in the message is, beyond unnamed data."""
-    return any(f["Id"] not in ("data", "proprietaryId", "command") for f in carried(entry))
+    return any(f["Id"] != "data" for f in carried(entry))
 
 
 def chosen(database: dict, group: dict) -> list:
@@ -140,6 +140,12 @@ def split(entry: dict) -> tuple:
     start = entry.get("RepeatingFieldSet1StartField")
     size = entry.get("RepeatingFieldSet1Size") or 0
     everything = entry.get("Fields", [])
+    if entry.get("RepeatingFieldSet2Size"):
+        raise tables.GeneratorError(f"{entry['Id']}: a second repeating set has no typed form")
+    variable = any(f["FieldType"].startswith(("STRING_L", "DYNAMIC", "VARIABLE")) or f.get("BitLengthVariable")
+                   for f in everything)
+    if start and not variable and start - 1 + size < len(everything):
+        raise tables.GeneratorError(f"{entry['Id']}: fields after a repeating set of fixed layout are not read")
     in_set = {f["Id"] for f in everything[start - 1 : start - 1 + size]} if start else set()
     fields = carried(entry)
     return [f for f in fields if f["Id"] not in in_set], [f for f in fields if f["Id"] in in_set]
@@ -314,6 +320,11 @@ def main(argv: list) -> int:
         print(f"gen_n2k_reports: {error}", file=sys.stderr)
         return 1
     status = 0
+    expected = {path for path, _ in files}
+    for path in sorted((OUTPUT / "reports").glob("*.rs")):
+        if path not in expected and path.name not in ("read.rs", "tests.rs"):
+            print(f"{path} belongs to no group of {CHOICE.name}: delete it", file=sys.stderr)
+            status = 1
     for path, text in files:
         if "--check" in argv:
             current = path.read_text(encoding="utf-8") if path.is_file() else None

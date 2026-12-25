@@ -114,6 +114,51 @@ fn no_payload_panics_and_a_missing_field_is_absent() {
 }
 
 #[test]
+fn a_payload_that_ends_at_the_header_holds_no_later_field() {
+    for &(pgn, id, matched) in REPORTS {
+        let len = matched
+            .iter()
+            .map(|&(offset, bits, _)| usize::from(offset + bits).div_ceil(8))
+            .max()
+            .unwrap_or(0);
+        let d = definition(pgn, id);
+        // Offsets after a field of variable length mean nothing, so this counts too many there.
+        let within = plain(d)
+            .filter(|f| usize::from(f.bit_offset) < len * 8)
+            .count();
+        let Some(Typed::Report(r)) = typed(pgn, &payload(matched, len)) else {
+            continue;
+        };
+        assert!(
+            format!("{r:?}").matches("Some(").count() <= within * 2,
+            "{pgn} {id}: {r:?}"
+        );
+    }
+}
+
+#[test]
+fn a_lookup_number_without_a_name_is_kept_and_all_ones_is_absent() {
+    const PGN: u32 = 128006;
+    let mut p = vec![0; 8];
+    code(&mut p, PGN, "directionControl", 9);
+    let Report::ThrusterControlStatus(v) = report(PGN, &p) else {
+        panic!();
+    };
+    assert_eq!(
+        v.direction_control,
+        Some(Named {
+            code: 9,
+            name: None
+        })
+    );
+    code(&mut p, PGN, "directionControl", 15);
+    let Report::ThrusterControlStatus(v) = report(PGN, &p) else {
+        panic!();
+    };
+    assert_eq!(v.direction_control, None);
+}
+
+#[test]
 fn a_thruster_reports_in_si_units() {
     const PGN: u32 = 128006;
     let mut p = vec![0; 8];
@@ -123,7 +168,7 @@ fn a_thruster_reports_in_si_units() {
     let Report::ThrusterControlStatus(v) = report(PGN, &p) else {
         panic!();
     };
-    assert_eq!(v.direction_control.map(|n| n.name), Some("To Port"));
+    assert_eq!(v.direction_control.and_then(|n| n.name), Some("To Port"));
     assert_eq!(v.power_enabled, Some(true));
     assert_eq!(v.speed_control, Some(0.4));
 }

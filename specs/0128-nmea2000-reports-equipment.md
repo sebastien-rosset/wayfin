@@ -24,8 +24,9 @@ Reports are values read from the bus: nothing is switched and nothing raises an 
 
 1. Each chosen definition gives its own report, with its fields in SI units.
 2. **Absent stays absent.** A field that is unknown, out of range or reserved, or missing from a short payload,
-   is `None`. A lookup whose number the database does not name is `None`.
-3. Off/on and no/yes lookups are booleans; any other lookup is its number and its name.
+   is `None`. A lookup of all ones that the database does not name is `None`.
+3. Off/on and no/yes lookups are booleans; any other lookup is its number, and its name when the database
+   lists it.
 4. `--check` fails when a generated file is not what the generator writes.
 5. The `n2k_reports` fuzz target covers every report: no payload panics.
 
@@ -41,7 +42,7 @@ Ordered by cost of changing later.
    so a sender's ratio above 100 % is shown as sent. A hand-written decoder would add the limit where a
    display needs it.
 3. **A lookup is a number and its name**, not a Rust enum. Cost if wrong: an API break in types with no users.
-4. **A definition that only carries unnamed data has no report**, and neither does one that names no
+4. **A definition that only carries a field of unnamed data has no report**, and neither does one that names no
    manufacturer on a number each manufacturer lays out for itself: any sender's message would match it.
 
 ## Changes to existing tests
