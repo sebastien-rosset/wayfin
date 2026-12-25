@@ -62,6 +62,7 @@ At most 64 senders of another datum are remembered; a further one is left out un
     before.
 11. **Given** more than 64 senders of other datums, **then** 64 are remembered and nothing panics.
 12. **Given** the alert, **then** the command-line tool's line names the datum.
+13. **Given** a datum name with control characters, **then** that line leaves them out.
 
 ## Budgets
 
@@ -74,7 +75,7 @@ No new entry. Work is done only when a datum message arrives, and once per tick 
 | 1 to 3 | `ingest::receive::tests`, `engine::inputs::tests::datum` | unit, from sentences and messages |
 | 4 to 8, 11 | `navcore::datum::tests` | unit, manual clock |
 | 9, 10 | `engine::inputs::tests::datum` | unit |
-| 12 | `cli::report::tests` | unit |
+| 12, 13 | `cli::report::tests` | unit |
 
 No new parser is added; `nmea0183_parse` and the NMEA 2000 targets already cover the three messages.
 
