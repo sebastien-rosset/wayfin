@@ -78,3 +78,22 @@ fn rsd_reads_markers_and_cursor() {
         Err(ParseError::OutOfRange(Field::Bearing))
     );
 }
+
+#[test]
+fn rsd_converts_kilometres_and_statute_miles() {
+    for (unit, metres) in [("K", 1000.0), ("S", 1609.344)] {
+        let body = format!("RARSD,,,,,,,,,,,2,{unit},N");
+        let Ok(Sentence::Rsd(x)) = parse_body(&body) else {
+            panic!("expected an RSD from {body}");
+        };
+        assert_close(x.range_scale.expect("scale"), 2.0 * metres, 1e-9, unit);
+    }
+}
+
+#[test]
+fn vpw_has_no_negative_zero() {
+    let Ok(Sentence::Vpw(x)) = parse_body("IIVPW,-0.0,N,,") else {
+        panic!("expected a VPW");
+    };
+    assert!(x.speed.expect("speed").is_sign_positive());
+}

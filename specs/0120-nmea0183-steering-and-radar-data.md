@@ -45,8 +45,8 @@ None. The mutation and coverage floors of `ingest` apply.
 | Criterion | Test (`nmea0183::parse::tests::steering::`) | Kind |
 | --- | --- | --- |
 | 1 | `hsc_reads_both_headings` | unit |
-| 2 | `vpw_is_signed_metres_per_second` | unit |
-| 3, 4 | `rsd_reads_markers_and_cursor` | unit |
+| 2 | `vpw_is_signed_metres_per_second`, `vpw_has_no_negative_zero` | unit |
+| 3, 4 | `rsd_reads_markers_and_cursor`, `rsd_converts_kilometres_and_statute_miles` | unit |
 | 5 | the existing table tests over `SUPPORTED` | unit |
 
 ## Out of scope
