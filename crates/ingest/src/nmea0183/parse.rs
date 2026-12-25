@@ -2021,6 +2021,8 @@ pub enum Field {
     Entries,
     /// A radio frequency.
     Frequency,
+    /// An interval between reports.
+    Interval,
     /// A beacon bit rate.
     BitRate,
     /// A signal strength or ratio.
