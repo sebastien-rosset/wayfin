@@ -95,6 +95,8 @@ pub struct Details {
     pub text: Option<String>,
     /// For a source caution: the values concerned, each with the source that took over, if any.
     pub keys: Values,
+    /// The received DSC call (SPEC-0109).
+    pub call: Option<Box<crate::Call>>,
 }
 
 /// Who acknowledged an alert, and when.
