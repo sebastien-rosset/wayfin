@@ -60,7 +60,7 @@ GLC sentences (one receiver that sends only its repetition interval) move from n
 
 ## Out of scope
 
-- Storing or showing any of it: #460.
+- Storing or showing any of it: #469.
 
 ## Sources
 
