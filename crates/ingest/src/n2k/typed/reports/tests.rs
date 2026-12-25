@@ -68,7 +68,13 @@ fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_b
         }
         let zero = payload(matched, LONGEST);
         let base = nones(&report(pgn, &zero));
-        for f in plain(d) {
+        // Without its count a set is read as far as the payload goes (SPEC-0027), which changes more
+        // than the one field.
+        let count = d
+            .repeat
+            .and_then(|r| r.count_field)
+            .map(|order| d.fields[usize::from(order) - 1].id);
+        for f in plain(d).filter(|f| Some(f.id) != count) {
             for special in [f.unknown, f.out_of_range, f.reserved]
                 .into_iter()
                 .flatten()
