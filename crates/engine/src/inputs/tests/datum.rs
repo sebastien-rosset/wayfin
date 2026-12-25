@@ -78,3 +78,15 @@ fn taking_the_connection_away_ends_the_datum_caution() {
     p.tick(ms(1200));
     assert_eq!(alerts(&p)[0].condition, Condition::Ended);
 }
+
+// Criterion 9: an address claim renames the device.
+#[test]
+fn an_address_claim_that_renames_the_sender_ends_the_datum_caution() {
+    let mut p = gateways(&["bus"], &[ACTISENSE]);
+    let message = b"A173321.107 23FF6 1F814 5039302010270000000000000000000057383420";
+    line(&mut p, 0, 1000, message.to_vec());
+    p.tick(ms(1100));
+    line(&mut p, 0, 1200, n2k(60_928, 8, &[("uniqueNumber", 7)]));
+    p.tick(ms(1300));
+    assert_eq!(alerts(&p)[0].condition, Condition::Ended);
+}

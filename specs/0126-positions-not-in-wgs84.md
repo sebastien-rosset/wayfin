@@ -57,12 +57,14 @@ At most 64 senders of another datum are remembered; a further one is left out un
    two that name other datums give two cautions.
 8. **Given** the alert, **when** the sender names no datum for 5 minutes, **then** the condition is
    unknown, and the other datum heard again makes it active.
-9. **Given** the sender's connection removed, **then** the condition ends.
+9. **Given** the sender's connection removed, or an NMEA 2000 address claim that renames it, **then** the
+   condition ends.
 10. **Given** a position from a sender that named another datum, **then** the store has and selects it as
     before.
 11. **Given** more than 64 senders of other datums, **then** 64 are remembered and nothing panics.
 12. **Given** the alert, **then** the command-line tool's line names the datum.
-13. **Given** a datum name with control characters, **then** that line leaves them out.
+13. **Given** a datum name with control or direction-changing characters, **then** that line leaves them
+    out.
 
 ## Budgets
 
