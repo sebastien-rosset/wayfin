@@ -629,6 +629,9 @@ impl Documents {
         }
         inputs.watch_unreadable(update.unreadable);
         inputs.watch(update.saved.map(|saved| saved.watch));
+        for problem in inputs.take_device_problems() {
+            said.push(Event::Problem(problem));
+        }
     }
 
     /// Reads the limit documents (SPEC-0110). A folder that cannot be read leaves them as they are.
