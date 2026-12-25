@@ -21,7 +21,8 @@ A field has at most one rule, chosen in this order. Rules judge quantities and t
 
 Checks that cross fields are named functions of the same module: a position needs both halves; a direction
 reference of "error" voids the angles that depend on it; a heading reference of "error" also voids deviation
-and variation; a wind angle needs a known reference.
+and variation; a wind angle needs a known reference. The values of a group function (126208)
+are judged by the database's range only.
 
 ## Behaviour
 
