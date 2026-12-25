@@ -1541,7 +1541,7 @@ static F21: [FieldInfo; 2] = [
 
 #[rustfmt::skip]
 static F22: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1549,8 +1549,8 @@ static F22: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F23: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1563,7 +1563,7 @@ static F24: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F25: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1571,8 +1571,8 @@ static F25: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F26: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1585,7 +1585,7 @@ static F27: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F28: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1593,8 +1593,8 @@ static F28: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F29: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1607,7 +1607,7 @@ static F30: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F31: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1615,8 +1615,8 @@ static F31: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F32: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1635,7 +1635,7 @@ static F34: [FieldInfo; 2] = [
 
 #[rustfmt::skip]
 static F35: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1643,8 +1643,8 @@ static F35: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F36: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1657,7 +1657,7 @@ static F37: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F38: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1665,8 +1665,8 @@ static F38: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F39: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1679,7 +1679,7 @@ static F40: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F41: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1687,8 +1687,8 @@ static F41: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F42: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
@@ -1701,7 +1701,7 @@ static F43: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F44: [FieldInfo; 4] = [
-    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "reactivePower", name: "Reactive Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VAR", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
     FieldInfo { id: "powerFactor", name: "Power factor", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 6.103515625e-05, offset: -1.0, unit: "Cos Phi", match_value: None, unknown: Some(65535), out_of_range: Some(65534), reserved: Some(65533), names: Names::Unnamed },
     FieldInfo { id: "powerFactorLagging", name: "Power Factor Lagging", kind: Lookup, bit_offset: 48, bit_length: 2, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: Some(3), out_of_range: None, reserved: None, names: Names::Values(&N8) },
     FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 50, bit_length: 14, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, names: Names::Unnamed },
@@ -1709,8 +1709,8 @@ static F44: [FieldInfo; 4] = [
 
 #[rustfmt::skip]
 static F45: [FieldInfo; 2] = [
-    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
-    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: true, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "realPower", name: "Real Power", kind: Number, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "W", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
+    FieldInfo { id: "apparentPower", name: "Apparent Power", kind: Number, bit_offset: 32, bit_length: 32, signed: false, resolution: 1.0, offset: -2000000000.0, unit: "VA", match_value: None, unknown: Some(4294967295), out_of_range: Some(4294967294), reserved: Some(4294967293), names: Names::Unnamed },
 ];
 
 #[rustfmt::skip]
