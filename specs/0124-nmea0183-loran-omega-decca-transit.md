@@ -53,6 +53,11 @@ None. The mutation and coverage floors of `ingest` apply.
 | 5 | `gxa_reads_a_transit_position` | unit |
 | 6 | the existing table tests over `SUPPORTED` | unit |
 
+## Existing test changes
+
+`recorded_sentences_decode_or_are_rejected_for_a_known_reason` counts what the public recordings hold: 146
+GLC sentences (one receiver that sends only its repetition interval) move from not decoded to decoded.
+
 ## Out of scope
 
 - Storing or showing any of it: #460.
