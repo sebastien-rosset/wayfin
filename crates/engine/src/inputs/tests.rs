@@ -1043,6 +1043,28 @@ fn ais_own(mmsi: u32) -> Vec<u8> {
     format!("!{body}*{sum:02X}").into_bytes()
 }
 
+// SPEC-0110, criteria 1 and 3, end to end.
+#[test]
+fn a_shallow_depth_from_a_sentence_is_an_alarm_that_goes_unknown() {
+    let mut p = pipeline(&["gps"]);
+    let limit = crate::limits::read(
+        "shallow",
+        "schema = 1\npath = \"environment.depth.belowTransducer\"\nbelow = 3\ndelay = 0\n",
+    )
+    .expect("a limit");
+    p.set_limits(&[limit], ms(0));
+    line(&mut p, 0, 1000, sentence("SDDBT,6.6,f,2.0,M,1.1,F"));
+    p.tick(ms(1100));
+    let live = |p: &Pipeline| {
+        let list = p.alerts().load();
+        let found = list.iter().find(|a| a.identity.kind == "limit");
+        found.map(|a| a.condition)
+    };
+    assert_eq!(live(&p), Some(Condition::Active));
+    p.tick(ms(60_000));
+    assert_eq!(live(&p), Some(Condition::Unknown));
+}
+
 // --- SPEC-0114: man overboard and distress beacons ------------------------------------------------
 
 fn beacons(p: &Pipeline) -> Vec<(String, engine_api::Condition)> {

@@ -9,6 +9,7 @@ pub mod anchor;
 pub mod beacons;
 pub mod collision;
 pub mod engine_warnings;
+pub mod limits;
 pub mod own_mmsi;
 pub mod received_course;
 pub mod settings;
