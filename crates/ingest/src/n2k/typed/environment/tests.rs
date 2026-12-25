@@ -89,7 +89,7 @@ fn each_pgn_gives_its_own_variant() {
         Some(Typed::TemperatureExtended(_))
     ));
     // The neighbours are not in the table.
-    for pgn in [130309, 130315, 130317, 130319] {
+    for pgn in [130309, 130317, 130319] {
         assert_eq!(typed(pgn, &[0; 8]), None, "{pgn}");
     }
 }
