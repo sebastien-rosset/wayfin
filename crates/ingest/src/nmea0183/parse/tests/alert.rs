@@ -149,3 +149,38 @@ fn alert_letters_and_numbers_are_checked() {
         ParseError::OutOfRange(Field::AlertIdentifier),
     );
 }
+
+#[test]
+fn alf_reads_every_category_priority_and_state() {
+    let read = |category: &str, priority: &str, state: &str| {
+        let a = alf(&format!(
+            "VDALF,1,1,0,,{category},{priority},{state},SAL,1,2,3,0,t"
+        ));
+        (a.category, a.priority, a.state)
+    };
+    for (letter, category) in [
+        ("A", AlertCategory::A),
+        ("B", AlertCategory::B),
+        ("C", AlertCategory::C),
+    ] {
+        assert_eq!(read(letter, "", "").0, Some(category), "{letter}");
+    }
+    for (letter, priority) in [
+        ("E", AlertPriority::Emergency),
+        ("A", AlertPriority::Alarm),
+        ("W", AlertPriority::Warning),
+        ("C", AlertPriority::Caution),
+    ] {
+        assert_eq!(read("", letter, "").1, Some(priority), "{letter}");
+    }
+    for (letter, state) in [
+        ("A", AlertState::Acknowledged),
+        ("S", AlertState::Silenced),
+        ("O", AlertState::Transferred),
+        ("U", AlertState::RectifiedUnacknowledged),
+        ("V", AlertState::Unacknowledged),
+        ("N", AlertState::Normal),
+    ] {
+        assert_eq!(read("", "", letter).2, Some(state), "{letter}");
+    }
+}
