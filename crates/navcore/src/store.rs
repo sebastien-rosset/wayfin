@@ -24,6 +24,8 @@ use engine_api::{
     SourceHealth, SourceId, SourceReading, Statement, Target, Valid, Value,
 };
 
+use crate::contract;
+use crate::contract::Contract;
 use crate::received_course::CourseWriter;
 use crate::received_course::Courses;
 use crate::received_course::Statement as CourseStatement;
@@ -159,6 +161,8 @@ pub struct Config {
     addressed: Vec<Arc<str>>,
     /// The key that each following key follows. No leader follows.
     following: BTreeMap<Key, Key>,
+    /// Whether a report must keep the contract of its path.
+    contracts: bool,
 }
 
 impl Config {
@@ -173,7 +177,14 @@ impl Config {
             devices: Vec::new(),
             addressed: Vec::new(),
             following: BTreeMap::new(),
+            contracts: false,
         }
+    }
+
+    /// Takes a report only when its path has a contract and its value keeps it (SPEC-0138, rule R6).
+    pub fn with_contracts(mut self) -> Self {
+        self.contracts = true;
+        self
     }
 
     /// The least time between two snapshots (not zero).
@@ -282,6 +293,14 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Whether the value, if there is one, keeps the contract of its path.
+fn keeps(contract: Contract, report: &Report) -> bool {
+    match report {
+        Report::Value { value, .. } => contract.admits(value),
+        Report::NoValidData => true,
     }
 }
 
@@ -595,6 +614,8 @@ struct Entry {
     role: Role,
     /// The order of preference of its sources changed since it was last looked at.
     reordered: bool,
+    /// The contract of its path, when the store holds reports to them.
+    contract: Option<Contract>,
 }
 
 impl Entry {
@@ -707,6 +728,7 @@ pub struct Store {
     events: Vec<SourceChanged>,
     ignored: u64,
     refused: u64,
+    outside_contract: u64,
     evicted: u64,
     dropped_events: u64,
     targets: Targets,
@@ -748,6 +770,7 @@ impl Store {
             events: Vec::new(),
             ignored: 0,
             refused: 0,
+            outside_contract: 0,
             evicted: 0,
             dropped_events: 0,
         }
@@ -766,6 +789,12 @@ impl Store {
     /// Reports refused because the store, or their key, was full (SPEC-0082).
     pub fn refused(&self) -> u64 {
         self.refused
+    }
+
+    /// Reports refused because their path has no contract or their value does not keep it
+    /// (SPEC-0138).
+    pub fn outside_contract(&self) -> u64 {
+        self.outside_contract
     }
 
     /// Sources that made room for new ones.
@@ -978,29 +1007,51 @@ impl Store {
             self.ignored = self.ignored.saturating_add(1);
             return;
         }
-        // The length first: the look-up is made only once the store is full.
-        if self.entries.len() >= MAX_KEYS && !self.entries.contains_key(key) {
-            self.refused = self.refused.saturating_add(1);
-            return;
-        }
-        let entry = self.entries.entry(key.clone()).or_insert_with(|| {
-            let path_config = self.config.paths.get(key);
-            Entry {
-                shared: Arc::new(PathState {
-                    timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
-                    max_future: self.config.max_future,
-                    sources: Vec::new(),
-                    selected: None,
-                }),
-                tracks: Vec::new(),
-                priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
-                failback: path_config
-                    .and_then(|c| c.failback)
-                    .unwrap_or(self.config.default_failback),
-                role: role(&self.config, &self.leaders, key),
-                reordered: false,
+        let contracts = self.config.contracts;
+        // Looked up once: a key that is here has its path's contract with it.
+        let entry = match self.entries.get_mut(key) {
+            Some(entry) => {
+                if contracts
+                    && !entry
+                        .contract
+                        .is_some_and(|contract| keeps(contract, &report))
+                {
+                    self.outside_contract = self.outside_contract.saturating_add(1);
+                    return;
+                }
+                entry
             }
-        });
+            None => {
+                let contract = contracts.then(|| contract::of(key.path.as_str())).flatten();
+                if contracts && !contract.is_some_and(|contract| keeps(contract, &report)) {
+                    self.outside_contract = self.outside_contract.saturating_add(1);
+                    return;
+                }
+                if self.entries.len() >= MAX_KEYS {
+                    self.refused = self.refused.saturating_add(1);
+                    return;
+                }
+                self.entries.entry(key.clone()).or_insert_with(|| {
+                    let path_config = self.config.paths.get(key);
+                    Entry {
+                        shared: Arc::new(PathState {
+                            timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
+                            max_future: self.config.max_future,
+                            sources: Vec::new(),
+                            selected: None,
+                        }),
+                        tracks: Vec::new(),
+                        priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
+                        failback: path_config
+                            .and_then(|c| c.failback)
+                            .unwrap_or(self.config.default_failback),
+                        role: role(&self.config, &self.leaders, key),
+                        reordered: false,
+                        contract,
+                    }
+                })
+            }
+        };
         let position = entry
             .shared
             .sources

@@ -382,3 +382,17 @@ fn the_wind_the_engine_works_out_is_computed() {
     let read = boat.get(WATER_SPEED, 1050).expect("a reading");
     assert_eq!(read.basis, engine_api::Basis::Computed);
 }
+
+/// SPEC-0138, criterion 7.
+#[test]
+fn every_path_the_wind_is_published_on_has_a_contract() {
+    for path in [
+        WATER_ANGLE,
+        WATER_SPEED,
+        DIRECTION,
+        GROUND_SPEED,
+        GROUND_ANGLE,
+    ] {
+        assert!(crate::contract::of(path).is_some(), "{path}");
+    }
+}
