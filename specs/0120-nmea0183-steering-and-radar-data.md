@@ -51,7 +51,8 @@ None. The mutation and coverage floors of `ingest` apply.
 
 ## Out of scope
 
-- Storing or showing any of it, and steering from HSC: #445 covers radar data in the store.
+- Storing or showing the radar data: #445.
+- Storing or showing HSC and VPW, and steering from HSC: #460.
 
 ## Sources
 
