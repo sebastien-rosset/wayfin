@@ -99,9 +99,13 @@ What Live takes depends on the subject:
   still on the chart and in the collision assessment, marked as such (as today).
 - **Places** (buoys, shore stations): not Live. They are observations in the environment store (ADR-0007).
 
-- **What we extrapolate is computed when asked, not stored.** A predicted position comes from the last
-  motion, the time asked and the method, so it cannot outlive its input. It is marked predicted and is
-  never shown as live (ADR-0013, sparse targets). Collision assessment uses the same function.
+- **What another device or station predicts is stored**, in Future, with its source: an intended route (AIS
+  1/27 and 1/28), a destination and arrival time, a radar's closest approach, a forecast.
+- **What we extrapolate is derived, never a record.** A predicted position comes from the last motion, the
+  time asked and the method. The engine may keep the result (a path ahead of a target, say) and reuse it
+  for every redraw, but it belongs to the report it came from: a new report replaces it, a stale one ends
+  it, and it never enters History. It is marked predicted and is never shown as live (ADR-0013, sparse
+  targets). Collision assessment uses the same function. How it is kept is chosen by measurement.
 - History never fills a gap, and a prediction is never written into it.
 - History of other vessels survives a restart and is bounded per target and in all, by the device profile
   (ADR-0009). The lengths are settings.
@@ -113,7 +117,8 @@ What Live takes depends on the subject:
 | Case | How it goes |
 | --- | --- |
 | Recent track of an AIS target | motion records in History |
-| Predicted position and CPA | computed from the last motion; nothing stored |
+| Predicted position and CPA | derived from the last motion, kept until the next report |
+| A ship's intended route (AIS 1/27) | a record with basis planned, in Future |
 | Forecast wind along a route | Future: the environment store, asked by place and time |
 | ETA to a waypoint | computed, basis predicted, with the passage plan |
 | Destination and ETA a ship announces | a declared record of that station |
