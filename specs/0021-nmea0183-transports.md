@@ -127,7 +127,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    connect (a boat's network is not trusted, ADR-0013) and a port to open; that is its own spec (#149).
 7. **Sender addresses are not recorded.** `Line` has the connection id and no address. Alternative: add
    `from: Option<SocketAddr>` for UDP. Trade-off: one more field everywhere against telling two talkers on one
-   broadcast port apart; nothing needs it yet. Cost if wrong: one field.
+   broadcast port apart; nothing needs it yet. Cost if wrong: one field. SPEC-0115 adds it.
 8. **Thread per connection, not a pool.** At ten connections the cost is a few megabytes of stack
    (ten threads of 2 MiB virtual, a few kilobytes resident); the simplicity is the point (ADR-0028).
 9. **A gone receiver is noticed at the next event, not before.** The standard library's channel has no way

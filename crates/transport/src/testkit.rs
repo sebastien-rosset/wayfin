@@ -143,3 +143,13 @@ pub fn stats_when(
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+pub fn senders(events: &[Event]) -> Vec<Option<std::net::IpAddr>> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Line { sender, .. } => Some(*sender),
+            Event::State { .. } => None,
+        })
+        .collect()
+}

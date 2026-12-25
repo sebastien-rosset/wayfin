@@ -151,6 +151,11 @@ pub(super) fn source_prefix(origin: &Origin) -> String {
     format!("nmea2000:{}:", origin.as_str())
 }
 
+/// How the names of the sources of this sender start.
+pub(super) fn own_prefix(origin: &Origin) -> String {
+    format!("{}{}", source_prefix(origin), origin.sender_part())
+}
+
 /// What of a device an alert is about: its system, sub-system, instance, index and data source.
 fn about(system: [Option<u8>; 2], source: [Option<u8>; 2], name: Option<u64>) -> String {
     let number = |n: Option<u8>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
@@ -233,7 +238,7 @@ impl Mapper {
 
     /// The source of a message that stands for its device as a whole.
     pub(crate) fn source(&self, message: &Message) -> SourceId {
-        let prefix = source_prefix(&self.origin);
+        let prefix = own_prefix(&self.origin);
         let device = self.device(message.source);
         SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
     }
@@ -292,7 +297,7 @@ impl Mapper {
         };
         let device = format!(
             "{}{}",
-            source_prefix(&self.origin),
+            own_prefix(&self.origin),
             self.device(message.source)
         );
         Some(DeviceReport {
@@ -358,7 +363,7 @@ impl Mapper {
         }
         let device = format!(
             "{}{}",
-            source_prefix(&self.origin),
+            own_prefix(&self.origin),
             self.device(message.source)
         );
         let report = StatusReport {
@@ -386,7 +391,7 @@ impl Mapper {
         if let (Typed::NavigationData(d), Some(says)) = (&value, says.as_mut()) {
             self.memory.complete(device, d, at, says);
         }
-        let prefix = source_prefix(&self.origin);
+        let prefix = own_prefix(&self.origin);
         let sender = SourceId::new(&format!("{prefix}{}", self.device(message.source)));
         let source = self.source(message);
         Some((sender, Statement { source, says }))
@@ -431,7 +436,7 @@ impl Mapper {
             Device::Name(name) => !self.names.values().any(|held| held == name),
             Device::Address(_) => true,
         });
-        let prefix = source_prefix(&self.origin);
+        let prefix = own_prefix(&self.origin);
         gone.iter()
             .flat_map(|device| [format!("{prefix}{device}:"), format!("{prefix}{device}.")])
             .collect()
@@ -495,7 +500,7 @@ impl Mapper {
             Some(instance) => format!("{sender}.{instance}"),
             None => sender.to_string(),
         };
-        let prefix = source_prefix(&self.origin);
+        let prefix = own_prefix(&self.origin);
         let source = SourceId::new(&format!("{prefix}{device}:{}", message.pgn));
         let rows = ROWS
             .iter()

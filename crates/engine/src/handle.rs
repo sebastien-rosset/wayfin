@@ -494,6 +494,7 @@ impl Running {
                     incomplete: status.incomplete,
                     dropped: self.inputs.dropped(index),
                     over_standard: self.inputs.over_standard(index),
+                    crowded: status.crowded,
                 }
             })
             .collect()

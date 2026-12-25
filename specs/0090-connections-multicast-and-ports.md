@@ -39,7 +39,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    also picks the network interface. The system picks the interface here. Cost if wrong: a boat computer with
    two networks may listen on the wrong one; a field is added then.
 2. **A line does not carry the sender's address.** Nothing reads it: sources are named by connection and
-   talker. It matters when two devices with one talker send to the same port and become one source.
+   talker. It matters when two devices with one talker send to the same port and become one source
+   (SPEC-0115 keeps them apart).
    Recommendation: add it with the source naming that uses it. Cost if wrong: such a boat sees one source.
 3. **No Android USB serial or Bluetooth endpoint yet.** Both need the platform's API, and there is no Android
    app to hold it (ADR-0028). The `Endpoint` trait is where they go. A Bluetooth port that the system gives as

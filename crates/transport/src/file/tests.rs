@@ -65,6 +65,7 @@ fn an_unpaced_replay_gives_every_line_exactly_and_ends() {
     LineFramer::new().push(&log, |l| expected.push(l.to_vec()));
     assert_eq!(lines(&events), expected);
     assert_eq!(expected.len(), 3);
+    assert_eq!(senders(&events), vec![None; 3]);
     assert_eq!(
         states(&events),
         vec![State::Connecting, State::Connected, State::Ended]

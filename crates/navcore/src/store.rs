@@ -257,11 +257,13 @@ impl Config {
     fn device(&self, source: &SourceId) -> Device {
         let name = source.as_str();
         // Each start that names the source: its length, and the part of the name that is the device.
-        let listed = self
-            .devices
-            .iter()
-            .filter(|prefix| name.starts_with(&***prefix))
-            .map(|prefix| (prefix.len(), &**prefix));
+        // A further sender of a connection, written `sender/` after the start, is a device of its own
+        // (SPEC-0115).
+        let listed = self.devices.iter().filter_map(|prefix| {
+            let rest = name.strip_prefix(&**prefix)?;
+            let sender = rest.find('/').map_or(0, |end| end + 1);
+            Some((prefix.len(), name.get(..prefix.len() + sender)?))
+        });
         let addressed = self.addressed.iter().filter_map(|prefix| {
             let rest = name.strip_prefix(&**prefix)?;
             let address = rest.find(['.', ':']).unwrap_or(rest.len());
