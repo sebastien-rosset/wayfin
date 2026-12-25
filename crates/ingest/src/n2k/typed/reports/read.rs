@@ -7,13 +7,13 @@
 use crate::n2k::pgn::{DecodedField, Value};
 use crate::n2k::typed::Decoded;
 
-/// A code and the name the database gives it.
+/// A code and, when the database has one, its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Named {
     /// The number as sent.
     pub code: u64,
-    /// The database's name for it.
-    pub name: &'static str,
+    /// The database's name for it; `None` for a number it does not list.
+    pub name: Option<&'static str>,
 }
 
 /// A value whose type another field of the message decides.
@@ -71,13 +71,16 @@ pub(super) fn flag(d: &Decoded<'_>, id: &str, n: usize) -> Option<bool> {
     }
 }
 
-/// A lookup: absent when the database has no name for the number.
+/// A lookup. A number the database does not list is kept without a name, except all ones, which is how
+/// "not available" is sent.
 pub(super) fn named(d: &Decoded<'_>, id: &str, n: usize) -> Option<Named> {
     let found = field(d, id, n)?;
     let Value::Code(code) = found.value else {
         return None;
     };
-    d.name(found).map(|name| Named { code, name })
+    let name = d.name(found);
+    let all_ones = u64::MAX >> (64 - found.info.bit_length.clamp(1, 64));
+    (name.is_some() || code != all_ones).then_some(Named { code, name })
 }
 
 pub(super) fn text(d: &Decoded<'_>, id: &str, n: usize) -> Option<String> {

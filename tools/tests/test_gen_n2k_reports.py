@@ -36,6 +36,20 @@ class ChoiceTests(unittest.TestCase):
             reports.chosen({"PGNs": []}, {"pgns": [128006]})
 
 
+class LayoutTests(unittest.TestCase):
+    def test_a_named_field_called_command_is_a_layout(self) -> None:
+        self.assertTrue(reports.has_layout(entry(61184, "a", [MAKER, number("command")])))
+
+    def test_a_layout_that_would_lose_fields_is_refused(self) -> None:
+        two = entry(130000, "a", [number("x")], RepeatingFieldSet1StartField=1, RepeatingFieldSet1Size=1,
+                    RepeatingFieldSet2Size=1)
+        after = entry(130000, "b", [number("x"), number("y")], RepeatingFieldSet1StartField=1,
+                      RepeatingFieldSet1Size=1)
+        for refused in (two, after):
+            with self.assertRaises(tables.GeneratorError):
+                reports.split(refused)
+
+
 class FieldTests(unittest.TestCase):
     def test_each_form(self) -> None:
         self.assertEqual(reports.form(number("a")), "count")
