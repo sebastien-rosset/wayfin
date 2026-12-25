@@ -14,6 +14,7 @@ struct Taker {
     refuses: Option<(NotAcknowledged, NotSilenced)>,
     anchored: RefCell<Vec<String>>,
     anchor_refuses: Option<AnchorRefused>,
+    mob_refuses: Option<(NotRaised, NotEnded)>,
 }
 
 impl Safety for Taker {
@@ -25,6 +26,16 @@ impl Safety for Taker {
     fn silence(&self, id: AlertId) -> Result<(), NotSilenced> {
         self.asked.borrow_mut().push(("silence", id.0));
         self.refuses.map_or(Ok(()), |(_, why)| Err(why))
+    }
+
+    fn raise_mob(&self) -> Result<(), NotRaised> {
+        self.anchored.borrow_mut().push("mob".to_owned());
+        self.mob_refuses.map_or(Ok(()), |(why, _)| Err(why))
+    }
+
+    fn end_alert(&self, id: AlertId) -> Result<(), NotEnded> {
+        self.anchored.borrow_mut().push(format!("end {}", id.0));
+        self.mob_refuses.map_or(Ok(()), |(_, why)| Err(why))
     }
 
     fn set_anchor(&self, anchor: Option<Position>, radius: f64) -> Result<Placed, AnchorRefused> {
@@ -59,7 +70,7 @@ fn the_two_commands_are_done_and_nothing_else() {
         assert_eq!(
             take(&taker, line),
             Err(format!(
-                "not a command: {line}; the commands are ack N, silence N, \
+                "not a command: {line}; the commands are ack N, silence N, mob, end N, \
                  anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off"
             ))
         );
@@ -184,5 +195,40 @@ fn a_refused_watch_says_why() {
         for line in ["anchor 40", "anchor radius 40", "anchor off"] {
             assert_eq!(take(&taker, line), Err(format!("{line}: {words}")));
         }
+    }
+}
+
+// SPEC-0114, criterion 11.
+#[test]
+fn the_man_overboard_commands_are_done_or_say_why_not() {
+    let taker = Taker::default();
+    assert_eq!(take(&taker, "mob"), Ok(None));
+    assert_eq!(take(&taker, "end 3"), Ok(None));
+    assert_eq!(*taker.anchored.borrow(), ["mob", "end 3"]);
+    let cases = [
+        (
+            (NotRaised::Already, NotEnded::NoSuchAlert),
+            ("the man overboard alarm is already on", "no such alert"),
+        ),
+        (
+            (NotRaised::NoRoom, NotEnded::NotByHand),
+            ("there is no room for another alert", "it ends by itself"),
+        ),
+        (
+            (NotRaised::EngineStopped, NotEnded::Already),
+            ("the engine stopped", "it has ended"),
+        ),
+        (
+            (NotRaised::EngineStopped, NotEnded::EngineStopped),
+            ("the engine stopped", "the engine stopped"),
+        ),
+    ];
+    for (refuses, (mob, end)) in cases {
+        let taker = Taker {
+            mob_refuses: Some(refuses),
+            ..Taker::default()
+        };
+        assert_eq!(take(&taker, "mob"), Err(format!("mob: {mob}")));
+        assert_eq!(take(&taker, "end 3"), Err(format!("end 3: {end}")));
     }
 }

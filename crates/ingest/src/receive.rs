@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::nmea0183::parse::Alr;
 use engine_api::Priority;
 use engine_api::{Monotonic, SourceId};
+use navcore::beacons::MobReport;
 use navcore::device_alerts::{DeviceReport, Says};
 use navcore::received_course::Statement;
 
@@ -75,6 +76,8 @@ pub enum Received {
     Ais(SourceId, Said),
     /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
     Course(SourceId, Box<Statement>),
+    /// A man overboard notification (SPEC-0114).
+    Mob(MobReport),
     /// The status words of an engine or its transmission (SPEC-0112), with what the same message
     /// gives the store, which may be nothing.
     Status {
@@ -265,6 +268,10 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     if let Some(report) = mapper.device_alert(&message) {
         return Ok(Received::Alert(Box::new(report)));
     }
+    if let Some(report) = Mapper::man_overboard(&message) {
+        return Ok(Received::Mob(report));
+    }
+
     if let Some((device, report)) = mapper.status(&message) {
         let entries = mapper.entries(&message, at);
         return Ok(Received::Status {

@@ -15,6 +15,7 @@ use navcore::device_alerts::{DeviceReport, Says};
 use navcore::engine_warnings::{Part, StatusReport};
 use navcore::store::Report;
 
+use navcore::beacons::{MobReport, Says as MobSays};
 use navcore::received_course::Statement;
 
 pub(super) mod power;
@@ -23,6 +24,7 @@ use super::course;
 use super::course::memory::Memory;
 use super::{Entry, Origin, Read, angle, code, if_live, number, position, wind_angle};
 use crate::n2k::Message;
+use crate::n2k::typed::MobStatus;
 use crate::n2k::typed::{
     DirectionReference, GnssIntegrity, GnssMethod, HumiditySource, PressureSource,
     TemperatureSource, Typed, WindReference, typed,
@@ -177,6 +179,9 @@ pub(crate) fn fills_paths(pgn: u32) -> bool {
 /// How long a GNSS device's "not live" method voids its other position messages.
 const NOT_LIVE_FOR: Duration = Duration::from_secs(10);
 
+/// The bytes of PGN 127233 up to the end of its status.
+const MOB_STATUS_END: usize = 6;
+
 /// ISO address claim, which says which device is at an address.
 pub const ADDRESS_CLAIM: u32 = 60_928;
 
@@ -295,6 +300,30 @@ impl Mapper {
             about,
             number: u32::from(number),
             says,
+        })
+    }
+
+    /// What a man overboard notification says (SPEC-0114); `None` for any other message.
+    pub fn man_overboard(message: &Message) -> Option<MobReport> {
+        // A message too short to reach its status says nothing, and is no emergency.
+        if message.data.len() < MOB_STATUS_END {
+            return None;
+        }
+        let Typed::ManOverboard(v) = typed(message.pgn, &message.data)? else {
+            return None;
+        };
+        let says = match v.status {
+            Some(MobStatus::TestMode) => MobSays::Test,
+            Some(MobStatus::NotActive) => MobSays::Over,
+            // Also with no state: somebody may be in the water.
+            Some(MobStatus::EmitterActivated | MobStatus::ManualButton) | None => {
+                MobSays::Overboard
+            }
+        };
+        Some(MobReport {
+            emitter: v.emitter_id,
+            says,
+            position: v.position,
         })
     }
 

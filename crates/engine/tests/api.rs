@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     Alert, AlertId, AnchorRefused, Change, Condition, DownReason, Engine, Event, Freshness, Key,
-    LinkState, NotAcknowledged, NotSilenced, Placed, Priority, Quality, Safety, SourceHealth,
-    Subject, Value, View,
+    LinkState, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Priority, Quality,
+    Safety, SourceHealth, Subject, Value, View,
 };
 use geodesy::Position;
 
@@ -661,4 +661,22 @@ fn a_watch_written_by_hand_alarms_and_a_broken_file_is_blindness() {
         (alarm(&engine, "anchor.drag").is_none() && alarm(&engine, "anchor.blind").is_none())
             .then_some(())
     });
+}
+
+// SPEC-0114, criteria 6 and 7.
+#[test]
+fn a_client_presses_the_button_and_ends_the_alarm() {
+    let data = data("mob");
+    let engine = engine::start(&data).expect("it starts");
+    let safety = engine.safety("deck");
+    assert_eq!(safety.raise_mob(), Ok(()));
+    let alarm = engine.read().alerts()[0].clone();
+    assert_eq!(alarm.identity.kind, "mob");
+    assert_eq!(safety.raise_mob(), Err(NotRaised::Already));
+    assert_eq!(safety.end_alert(AlertId(999)), Err(NotEnded::NoSuchAlert));
+    assert_eq!(safety.end_alert(alarm.id), Ok(()));
+    assert_eq!(engine.read().alerts()[0].condition, Condition::Ended);
+    drop(engine);
+    assert_eq!(safety.raise_mob(), Err(NotRaised::EngineStopped));
+    assert_eq!(safety.end_alert(alarm.id), Err(NotEnded::EngineStopped));
 }
