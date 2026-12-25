@@ -27,6 +27,7 @@ use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
+use navcore::datum::Datums;
 use navcore::device_alerts::{DeviceAlerts, Refused};
 use navcore::dsc_calls::DscCalls;
 use navcore::engine_warnings::EngineWarnings;
@@ -169,6 +170,7 @@ pub struct Pipeline {
     /// Devices with more alerts than are kept, to be said.
     device_problems: Vec<String>,
     own_mmsi: Check,
+    datums: Datums,
     limits: Monitor,
     /// What was found wrong with limits while they were watched, to be said.
     limit_problems: Vec<String>,
@@ -226,6 +228,7 @@ impl Pipeline {
             dropped: Vec::new(),
             device_problems: Vec::new(),
             own_mmsi: Check::default(),
+            datums: Datums::default(),
             limits: Monitor::default(),
             limit_problems: Vec::new(),
             beacons: Beacons::default(),
@@ -438,6 +441,12 @@ impl Pipeline {
                 }
             }
 
+            Ok(Received::Datum(report)) => {
+                status.used += 1;
+                if let Some(at) = stamp {
+                    self.datums.take(report, &mut self.alerts, at);
+                }
+            }
             Ok(Received::Status {
                 device,
                 report,
@@ -541,6 +550,8 @@ impl Pipeline {
         self.anchor.step(position, &mut self.alerts, now);
         self.own_mmsi.withdraw(&self.withdrawn);
         self.own_mmsi.step(&mut self.alerts, now);
+        self.datums.withdraw(&self.withdrawn, &mut self.alerts, now);
+        self.datums.tick(&mut self.alerts, now);
         self.watch_limits(now);
         self.watch_beacons(now);
         self.dsc_calls.tick(&mut self.alerts, now);

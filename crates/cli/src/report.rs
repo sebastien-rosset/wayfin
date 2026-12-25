@@ -388,9 +388,14 @@ fn described(alert: &Alert) -> String {
         Subject::Output(name) => format!("output {name}"),
     };
     let line = format!("{priority} {} {subject}", alert.identity.kind);
-    match &alert.details.call {
-        Some(call) => format!("{line} ({})", call_words(call)),
-        None => line,
+    match (&alert.details.call, &alert.details.text) {
+        (Some(call), _) => format!("{line} ({})", call_words(call)),
+        // The sender's text: nothing in it may steer the terminal (SPEC-0126).
+        (None, Some(datum)) if alert.identity.kind == "gnss.datum-not-wgs84" => {
+            let datum: String = datum.chars().filter(|c| !c.is_control()).collect();
+            format!("{line} (datum {datum})")
+        }
+        _ => line,
     }
 }
 
