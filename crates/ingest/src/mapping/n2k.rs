@@ -12,6 +12,7 @@ use geodesy::Angle;
 use navcore::engine_warnings::{Part, StatusReport};
 use navcore::store::Report;
 
+use navcore::beacons::{MobReport, Says};
 use navcore::received_course::Statement;
 
 pub(super) mod power;
@@ -20,6 +21,7 @@ use super::course;
 use super::course::memory::Memory;
 use super::{Entry, Origin, Read, angle, code, if_live, number, position, wind_angle};
 use crate::n2k::Message;
+use crate::n2k::typed::MobStatus;
 use crate::n2k::typed::{
     DirectionReference, GnssIntegrity, GnssMethod, HumiditySource, PressureSource,
     TemperatureSource, Typed, WindReference, typed,
@@ -165,6 +167,9 @@ pub(crate) fn fills_paths(pgn: u32) -> bool {
 /// How long a GNSS device's "not live" method voids its other position messages.
 const NOT_LIVE_FOR: Duration = Duration::from_secs(10);
 
+/// The bytes of PGN 127233 up to the end of its status.
+const MOB_STATUS_END: usize = 6;
+
 /// ISO address claim, which says which device is at an address.
 pub const ADDRESS_CLAIM: u32 = 60_928;
 
@@ -219,6 +224,28 @@ impl Mapper {
         let prefix = source_prefix(&self.origin);
         let device = self.device(message.source);
         SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
+    }
+
+    /// What a man overboard notification says (SPEC-0114); `None` for any other message.
+    pub fn man_overboard(message: &Message) -> Option<MobReport> {
+        // A message too short to reach its status says nothing, and is no emergency.
+        if message.data.len() < MOB_STATUS_END {
+            return None;
+        }
+        let Typed::ManOverboard(v) = typed(message.pgn, &message.data)? else {
+            return None;
+        };
+        let says = match v.status {
+            Some(MobStatus::TestMode) => Says::Test,
+            Some(MobStatus::NotActive) => Says::Over,
+            // Also with no state: somebody may be in the water.
+            Some(MobStatus::EmitterActivated | MobStatus::ManualButton) | None => Says::Overboard,
+        };
+        Some(MobReport {
+            emitter: v.emitter_id,
+            says,
+            position: v.position,
+        })
     }
 
     /// The device of a message that gives the status words of an engine or its transmission, and
