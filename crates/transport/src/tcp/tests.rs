@@ -278,3 +278,24 @@ fn a_tcp_connection_counts_the_sentences_over_the_standard_length() {
     assert_eq!((stats.framer.lines, stats.framer.over_standard), (2, 2));
     handle.stop();
 }
+
+/// SPEC-0115, criterion 1.
+#[test]
+fn a_line_of_a_stream_carries_no_sender() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        1,
+        Tcp::new(address),
+        quick_config(),
+        std::time::Instant::now(),
+        tx,
+    )
+    .unwrap();
+    let mut peer = accept(&listener);
+    std::io::Write::write_all(&mut peer, &good(1)).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(senders(&events), vec![None]);
+    handle.stop();
+}

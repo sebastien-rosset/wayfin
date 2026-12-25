@@ -1,7 +1,7 @@
 //! A UDP listener endpoint (SPEC-0021 criterion 5), which joins a multicast group (SPEC-0090).
 
 use std::io::{self, Read};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
@@ -22,11 +22,17 @@ impl Udp {
 
 /// A bound socket as a reader: one `read` is one datagram.
 #[derive(Debug)]
-pub struct UdpReader(UdpSocket);
+pub struct UdpReader {
+    socket: UdpSocket,
+    /// Who sent the last datagram.
+    sender: Option<IpAddr>,
+}
 
 impl Read for UdpReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.recv(buf)
+        let (read, from) = self.socket.recv_from(buf)?;
+        self.sender = Some(from.ip().to_canonical());
+        Ok(read)
     }
 }
 
@@ -40,11 +46,18 @@ impl Endpoint for Udp {
             None => UdpSocket::bind(&self.address)?,
         };
         socket.set_read_timeout(Some(READ_TIMEOUT))?;
-        Ok(UdpReader(socket))
+        Ok(UdpReader {
+            socket,
+            sender: None,
+        })
     }
 
     fn kind(&self) -> Kind {
         Kind::Datagram
+    }
+
+    fn sender(&self, reader: &UdpReader) -> Option<IpAddr> {
+        reader.sender
     }
 }
 

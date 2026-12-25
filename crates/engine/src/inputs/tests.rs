@@ -11,6 +11,8 @@ use engine_api::Subject;
 
 use super::*;
 
+mod senders;
+
 const POSITION: &str = "navigation.position";
 
 fn sentence(body: &str) -> Vec<u8> {
@@ -30,6 +32,7 @@ fn line(pipeline: &mut Pipeline, connection: u16, millis: u64, bytes: Vec<u8>) {
     pipeline.handle(&Event::Line {
         connection,
         at: Duration::from_millis(millis),
+        sender: None,
         bytes,
     });
 }
@@ -176,6 +179,7 @@ fn lines_are_counted_by_connection_and_outcome() {
         unsupported: 1,
         no_values: 0,
         incomplete: 0,
+        crowded: 0,
     };
     let b = Status {
         lines: 1,

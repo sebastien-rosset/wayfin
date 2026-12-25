@@ -1,6 +1,6 @@
 //! Tests for SPEC-0021 criterion 5 (UDP listener), on the loopback interface.
 
-use std::net::UdpSocket;
+use std::net::{IpAddr, UdpSocket};
 use std::time::Instant;
 
 use ingest::stream::frame::Framing;
@@ -173,4 +173,25 @@ fn only_multicast_addresses_are_joined() {
     ] {
         assert!(multicast(other).is_none(), "{other}");
     }
+}
+
+/// SPEC-0115, criterion 1.
+#[test]
+fn a_line_carries_the_address_of_its_sender() {
+    let address = free_port();
+    let (tx, rx) = channel(64);
+    let handle = spawn(
+        3,
+        Udp::new(address.clone()),
+        quick_config(),
+        Instant::now(),
+        tx,
+    )
+    .unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    sender.send_to(&good(1), &address).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(senders(&events), vec![Some(IpAddr::from([127, 0, 0, 1]))]);
+    handle.stop();
 }

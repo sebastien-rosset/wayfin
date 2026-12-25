@@ -25,6 +25,8 @@ use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
 use navcore::engine_warnings::StatusReport;
 
+pub mod senders;
+
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejection {

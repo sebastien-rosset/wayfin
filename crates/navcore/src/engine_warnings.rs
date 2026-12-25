@@ -114,10 +114,13 @@ pub struct EngineWarnings {
     orphans: BTreeMap<Sender, [BTreeSet<Identity>; 2]>,
 }
 
-/// The connection of a device `nmea2000:<connection>:<device>`.
+/// The connection of a device `nmea2000:<connection>:<device>`. A further sender of a connection,
+/// `nmea2000:<connection>:<sender>/<device>`, counts as its own (SPEC-0115): another gateway's
+/// engine does not speak for this one's.
 fn connection(device: &str) -> &str {
     device
-        .rsplit_once(':')
+        .rsplit_once('/')
+        .or_else(|| device.rsplit_once(':'))
         .map_or(device, |(connection, _)| connection)
 }
 
