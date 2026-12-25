@@ -617,3 +617,24 @@ fn every_change_of_an_alert_has_its_words() {
         );
     }
 }
+
+// SPEC-0126, criteria 12 and 13.
+#[test]
+fn a_datum_caution_names_the_datum_without_what_would_steer_the_terminal() {
+    let mut warned = alert(
+        1,
+        Subject::Source("nmea0183:gps:GPDTM".into()),
+        Priority::Caution,
+        Condition::Active,
+    );
+    warned.identity.kind = "gnss.datum-not-wgs84".into();
+    warned.details.text = Some("P9\u{1b}[2J\u{202e}0\u{2066}".to_owned());
+    let store = Store::new(Config::new());
+    let view = View::new(store.cell().load(), ms(5)).with_alerts(Arc::new(vec![warned]));
+    let mut out = Vec::new();
+    write_alerts(&mut out, &view).expect("a vector takes it");
+    assert_eq!(
+        String::from_utf8(out).expect("text"),
+        "alert 1: caution gnss.datum-not-wgs84 source nmea0183:gps:GPDTM (datum P9[2J0), active\n"
+    );
+}

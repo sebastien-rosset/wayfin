@@ -57,11 +57,14 @@ At most 64 senders of another datum are remembered; a further one is left out un
    two that name other datums give two cautions.
 8. **Given** the alert, **when** the sender names no datum for 5 minutes, **then** the condition is
    unknown, and the other datum heard again makes it active.
-9. **Given** the sender's connection removed, **then** the condition ends.
+9. **Given** the sender's connection removed, or an NMEA 2000 address claim that renames it, **then** the
+   condition ends.
 10. **Given** a position from a sender that named another datum, **then** the store has and selects it as
     before.
 11. **Given** more than 64 senders of other datums, **then** 64 are remembered and nothing panics.
 12. **Given** the alert, **then** the command-line tool's line names the datum.
+13. **Given** a datum name with control or direction-changing characters, **then** that line leaves them
+    out.
 
 ## Budgets
 
@@ -74,7 +77,7 @@ No new entry. Work is done only when a datum message arrives, and once per tick 
 | 1 to 3 | `ingest::receive::tests`, `engine::inputs::tests::datum` | unit, from sentences and messages |
 | 4 to 8, 11 | `navcore::datum::tests` | unit, manual clock |
 | 9, 10 | `engine::inputs::tests::datum` | unit |
-| 12 | `cli::report::tests` | unit |
+| 12, 13 | `cli::report::tests` | unit |
 
 No new parser is added; `nmea0183_parse` and the NMEA 2000 targets already cover the three messages.
 
