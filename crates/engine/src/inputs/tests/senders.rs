@@ -117,3 +117,54 @@ fn a_renamed_devices_warning_is_not_ended_by_another_gateway() {
         [("engine.over-temperature".to_owned(), Unknown)]
     );
 }
+
+// --- SPEC-0115 with SPEC-0111: the alerts of one gateway's devices are not another's ------------------
+
+fn device_alert(state: u64) -> Vec<u8> {
+    n2k(
+        126_983,
+        28,
+        &[
+            ("alertType", 2),
+            ("alertId", 9),
+            ("alertState", state),
+            ("dataSourceNetworkIdName", 7),
+        ],
+    )
+}
+
+fn device_conditions(p: &Pipeline) -> Vec<engine_api::Condition> {
+    p.alerts()
+        .load()
+        .iter()
+        .filter(|a| a.identity.kind == "device.alert")
+        .map(|a| a.condition)
+        .collect()
+}
+
+#[test]
+fn two_gateways_on_one_port_keep_their_device_alerts_apart() {
+    use engine_api::Condition::{Active, Ended};
+    let mut p = gateways(&["n2k"], &[ACTISENSE]);
+    line_from(&mut p, 5, 1000, device_alert(2));
+    line_from(&mut p, 7, 1001, device_alert(2));
+    line_from(&mut p, 7, 1100, device_alert(1));
+    p.tick(ms(1100));
+    let mut conditions = device_conditions(&p);
+    conditions.sort_by_key(|&c| c == Ended);
+    assert_eq!(conditions, [Active, Ended]);
+}
+
+#[test]
+fn a_renamed_devices_alert_is_not_ended_by_another_gateway() {
+    use engine_api::Condition::{Active, Unknown};
+    let mut p = gateways(&["n2k"], &[ACTISENSE]);
+    line_from(&mut p, 5, 900, device_alert(1));
+    line_from(&mut p, 7, 1000, device_alert(2));
+    line_from(&mut p, 7, 1100, n2k(60_928, 8, &[("uniqueNumber", 7)]));
+    line_from(&mut p, 5, 1200, device_alert(2));
+    p.tick(ms(1200));
+    let mut conditions = device_conditions(&p);
+    conditions.sort_by_key(|&c| c == Active);
+    assert_eq!(conditions, [Unknown, Active]);
+}

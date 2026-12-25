@@ -30,8 +30,8 @@ NMEA 2000 gateways on one port are worse: their device addresses and fast-packet
 - A sender keeps its name while it is remembered. A new address takes the plain name when the sender that had
   it has been silent for **60 s**, so one device whose address changed goes on under the same name.
 - Each sender is a device of its own: the figures about a fix follow the position to the same sender
-  (SPEC-0063). So are the engine and transmission warnings (SPEC-0112): one sender's status neither ends nor
-  takes over another's.
+  (SPEC-0063). So are the engine and transmission warnings (SPEC-0112) and the alerts of other devices
+  (SPEC-0111): what one sender says neither ends nor takes over what another raised.
 - The order of sources does not change: by rank, then connection (SPEC-0031). Senders of one connection that
   tie are taken in order of first arrival, and the store fails over between them as between any two sources.
 - A connection remembers at most **8** senders. A further one takes the place of the sender that has been
@@ -58,8 +58,8 @@ NMEA 2000 gateways on one port are worse: their device addresses and fast-packet
 9. **Given** 8 remembered senders, **when** a ninth speaks, **then** its line is dropped and counted if all 8
    spoke within 60 s, and otherwise it replaces the longest silent one, whose values are withdrawn.
 10. **Given** a removed connection, **then** the values of all its senders are withdrawn.
-11. **Given** two gateways on one port with an engine each at one bus address, **when** one says its warning
-    is over, or a device of one is renamed and the other speaks, **then** the other's warning is unchanged.
+11. **Given** two gateways on one port with an engine, or an alerting device, each at one bus address, **when** one
+    says its warning or alert is over, or a device of one is renamed and the other speaks, **then** the other's warning is unchanged.
 12. **Given** any addresses, lines and times, **then** nothing panics and no more than 8 senders are kept
     (property test).
 
