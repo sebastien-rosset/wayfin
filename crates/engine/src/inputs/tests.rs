@@ -1468,3 +1468,16 @@ fn a_device_with_too_many_alarms_is_named_once() {
     assert_eq!(p.take_device_problems().len(), 1);
     assert!(p.take_device_problems().is_empty());
 }
+
+// SPEC-0109: a person ends a distress through the engine.
+#[test]
+fn a_distress_call_is_ended_by_hand() {
+    use engine_api::Condition;
+    let mut p = pipeline(&["vhf"]);
+    let call = "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,";
+    line(&mut p, 0, 1000, sentence(call));
+    p.tick(ms(1000));
+    let id = p.alerts().load()[0].id;
+    assert_eq!(p.end_alert(id, "crew", ms(2000)), Ok(()));
+    assert_eq!(p.alerts().load()[0].condition, Condition::Ended);
+}
