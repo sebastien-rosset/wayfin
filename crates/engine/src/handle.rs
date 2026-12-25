@@ -16,6 +16,7 @@ use engine_api::{
 use geodesy::Position;
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
+use navcore::collision::Limits;
 use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
@@ -58,7 +59,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         Err(error) => said.push(Event::NotRecording(error.to_string())),
     }
     inputs.act_with(Service::new(data));
-    let mut documents = Documents::new(data.to_owned());
+    let mut documents = Documents::new(data.to_owned(), registry);
+    // What is wrong with the settings has been said.
+    documents.alarm_problems = saved.problems.iter().cloned().collect();
     documents.look(&mut inputs, &mut said);
 
     let cell = inputs.pipeline().cell();
@@ -553,10 +556,14 @@ struct Documents {
     unreadable: bool,
     /// What could not be read or opened the last time, so that it is said once.
     failed: BTreeSet<String>,
+    registry: ::config::Registry,
+    /// The limits of the alarms in force, and what was wrong with their file the last time.
+    alarm_limits: Limits,
+    alarm_problems: BTreeSet<String>,
 }
 
 impl Documents {
-    fn new(data: PathBuf) -> Self {
+    fn new(data: PathBuf, registry: ::config::Registry) -> Self {
         let anchor = anchor::Document::new(data.clone());
         Self {
             data,
@@ -564,6 +571,9 @@ impl Documents {
             recordings: recording::documents::Files::default(),
             actions: actions::documents::Files::default(),
             anchor,
+            registry,
+            alarm_limits: Limits::default(),
+            alarm_problems: BTreeSet::new(),
             no_actions: false,
             connections: Vec::new(),
             unreadable: false,
@@ -592,12 +602,28 @@ impl Documents {
         self.failed = failed.into_iter().collect();
         self.look_at_recordings(inputs, said);
         self.look_at_actions(inputs, said);
+        self.look_at_alarm_limits(inputs, said);
         let update = self.anchor.look();
         if let Some(problem) = update.problem {
             said.push(Event::Problem(problem));
         }
         inputs.watch_unreadable(update.unreadable);
         inputs.watch(update.saved.map(|saved| saved.watch));
+    }
+
+    /// Follows the limits of the alarms as their file changes (SPEC-0108).
+    fn look_at_alarm_limits(&mut self, inputs: &mut Inputs, said: &mut Said) {
+        let (limits, problems) =
+            config::alarm_limits(&self.registry, &self.data, self.alarm_limits);
+        for new in problems
+            .iter()
+            .filter(|p| !self.alarm_problems.contains(*p))
+        {
+            said.push(Event::Problem(new.clone()));
+        }
+        self.alarm_problems = problems.into_iter().collect();
+        self.alarm_limits = limits;
+        inputs.set_alarm_limits(limits);
     }
 
     /// Reads the rule documents and makes the actions what they say. A folder that cannot be read
