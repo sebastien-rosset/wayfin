@@ -80,24 +80,30 @@ Four layers, each with one job. A layer only reads the one below it.
 - **Extensions.** A device canboat does not know is added to the supplement. It then has fields, a message,
   a place for rules and, later, an encoder, with no other code. Loading definitions at run time stays ruled
   out (ADR-0026 decision 5).
-- **Conversion** goes through the store for measured values (ADR-0013 rule 6), never from one wire format
-  to another, so the live, age and loop rules hold once. NMEA 0183 and Signal K keep their own readers and
-  writers. AIS, routes and DSC need a decision first (#496).
+- **Conversion** goes through statements (ADR-0035), never from one protocol to another, so the live, age
+  and loop rules hold once. Relaying AIS, routes and DSC needs a decision first (#496).
 
 ## The plan
 
 Each step is its own spec and pull request, and ships on its own.
 
+Decoding and encoding for NMEA 0183, NMEA 2000 and Signal K, and time, follow ADR-0035. The steps are in
+the order that builds each seam once.
+
 | Step | What | Gate before it merges |
 | --- | --- | --- |
 | 1 (this spec) | Rename reports to messages, a message for every definition, lock the value checks | the lock recorded before the change is unchanged |
 | 2 (#499, #502, SPEC-0138) | Lock the store checks: payload sweeps through the mapper, then the course and AIS sequences; state the rules for every protocol | recorded before any check moves; loosening a rule by hand makes it fail |
-| 2b (#501, SPEC-0138) | One gate at the store with a contract for every path | every path a mapping fills has a contract; refused values counted over the recordings |
-| 3 (#493) | Declared rules, applied to every message | every row of the first table has a rule or a named function; a test shows each rule gives the same result as the hand-written check over the lock's payloads |
-| 4 (#494) | Hand-written decoders read messages and rules, one family per pull request | both locks unchanged; no test in `n2k/typed/*/tests.rs` or `mapping/` weakened; old code deleted in the same pull request |
-| 5 (#492) | One table maps message values to store paths | the lock of step 2 unchanged; AIS, alerts, man overboard, status and course stay as code unless its spec says how a table holds them |
-| 6 (#495) | Encode NMEA 2000 | decode(encode(m)) equals m for every definition; fuzz |
-| 7 (#206, #496) | Convert between NMEA 2000, NMEA 0183 and Signal K | each condition of ADR-0013 rule 6 has a test |
+| 3 (#504) | Statements: the one thing a codec gives the store, with subject, valid time and basis, for NMEA 0183 and 2000 | both locks and the NMEA 0183 tests unchanged; store budgets hold |
+| 4 (#501, SPEC-0138) | One gate at the store with a contract for every path | every path a mapping fills has a contract; refused values counted over the recordings |
+| 5 (#493) | Declared rules, applied to every message | every row of the first table has a rule or a named function; a test shows each rule gives the same result as the hand-written check |
+| 6 (#494) | Hand-written decoders read messages and rules, one family per pull request | both locks unchanged; no test weakened; old code deleted in the same pull request |
+| 7 (#492) | NMEA 2000 meaning layer: one table from message values to statements | the lock of step 2 unchanged |
+| 8 (#505) | History: tracks of other vessels and own values, asked by subject and time; predictions computed on demand | a prediction is never stored or shown as live; budgets for size |
+| 9 (#495, #150, #312) | Writing: NMEA 2000, NMEA 0183 and Signal K, each as its codec's two layers; the SPEC-0022 encoders and guard move onto statements | reading what was written gives the statement back; each codec lists what it cannot write; fuzz |
+| 10 (#206, #496) | Relaying between the three | each condition of ADR-0013 rule 6 has a test |
+
+Signal K input (#70) can be built any time after step 3, as a codec.
 
 Cross-sample checks (jumps, impossible speeds: #120) and calibration and derived values (#128) stay in the
 store, where they cover every protocol at once.
@@ -140,7 +146,7 @@ The generator's tests follow the new choice of definitions.
 
 ## Out of scope
 
-Steps 2 to 7, tracked in #497.
+Steps 2 to 10, tracked in #497.
 
 ## Sources
 
