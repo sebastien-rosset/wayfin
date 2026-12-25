@@ -10,6 +10,7 @@
 //! SPEC-0120: `specs/0120-nmea0183-steering-and-radar-data.md`.
 //! SPEC-0121: `specs/0121-nmea0183-beacon-almanac-radio.md`.
 //! SPEC-0122: `specs/0122-nmea0183-older-navigation.md`.
+//! SPEC-0123: `specs/0123-nmea0183-trawl-sentences.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -37,6 +38,10 @@ use radio::{decode_alm, decode_fsi, decode_msk, decode_mss, decode_sfi, decode_s
 mod older;
 pub use older::*;
 use older::{decode_apa, decode_bec, decode_gtd, decode_rma, decode_trf, decode_xtr, decode_zfo};
+
+mod trawl;
+pub use trawl::*;
+use trawl::{decode_hfb, decode_its, decode_tds, decode_tfi, decode_tpc, decode_tpr, decode_tpt};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1639,6 +1644,20 @@ pub enum Sentence {
     Rma(Rma),
     /// TRF (TRANSIT fix; SPEC-0122).
     Trf(Trf),
+    /// HFB (trawl headrope to footrope and bottom; SPEC-0123).
+    Hfb(Hfb),
+    /// ITS (second trawl door spread; SPEC-0123).
+    Its(Its),
+    /// TDS (trawl door spread; SPEC-0123).
+    Tds(Tds),
+    /// TFI (trawl filling indicator; SPEC-0123).
+    Tfi(Tfi),
+    /// TPC (trawl position, cartesian; SPEC-0123).
+    Tpc(Tpc),
+    /// TPR (trawl position relative to the vessel; SPEC-0123).
+    Tpr(Tpr),
+    /// TPT (trawl position, true; SPEC-0123).
+    Tpt(Tpt),
     /// DSC (digital selective calling information; SPEC-0034).
     Dsc(Dsc),
     /// DSE (expanded digital selective calling; SPEC-0034).
@@ -1713,6 +1732,13 @@ impl Sentence {
             Sentence::Gtd(_) => "GTD",
             Sentence::Rma(_) => "RMA",
             Sentence::Trf(_) => "TRF",
+            Sentence::Hfb(_) => "HFB",
+            Sentence::Its(_) => "ITS",
+            Sentence::Tds(_) => "TDS",
+            Sentence::Tfi(_) => "TFI",
+            Sentence::Tpc(_) => "TPC",
+            Sentence::Tpr(_) => "TPR",
+            Sentence::Tpt(_) => "TPT",
             Sentence::Apb(_) => "APB",
             Sentence::Bod(_) => "BOD",
             Sentence::Bwc(_) => "BWC",
@@ -1812,6 +1838,13 @@ impl Sentence {
             Sentence::Gtd(x) => x.talker.as_str(),
             Sentence::Rma(x) => x.talker.as_str(),
             Sentence::Trf(x) => x.talker.as_str(),
+            Sentence::Hfb(x) => x.talker.as_str(),
+            Sentence::Its(x) => x.talker.as_str(),
+            Sentence::Tds(x) => x.talker.as_str(),
+            Sentence::Tfi(x) => x.talker.as_str(),
+            Sentence::Tpc(x) => x.talker.as_str(),
+            Sentence::Tpr(x) => x.talker.as_str(),
+            Sentence::Tpt(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
             Sentence::Bod(x) => x.talker.as_str(),
             Sentence::Bwc(x) => x.talker.as_str(),
@@ -2068,6 +2101,8 @@ pub enum Field {
     TimeDifference,
     /// A count of iterations or intervals.
     Count,
+    /// A trawl catch sensor state.
+    CatchSensor,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -3020,6 +3055,55 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 12,
         max_fields: 12,
         decode: decode_trf,
+    },
+    SupportedSentence {
+        sentence_type: "HFB",
+        absent_cases: &["footrope", "bottom"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_hfb,
+    },
+    SupportedSentence {
+        sentence_type: "ITS",
+        absent_cases: &["distance"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_its,
+    },
+    SupportedSentence {
+        sentence_type: "TDS",
+        absent_cases: &["distance"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_tds,
+    },
+    SupportedSentence {
+        sentence_type: "TFI",
+        absent_cases: &["first", "second", "third"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_tfi,
+    },
+    SupportedSentence {
+        sentence_type: "TPC",
+        absent_cases: &["across", "along", "depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_tpc,
+    },
+    SupportedSentence {
+        sentence_type: "TPR",
+        absent_cases: &["range", "bearing", "depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_tpr,
+    },
+    SupportedSentence {
+        sentence_type: "TPT",
+        absent_cases: &["range", "bearing", "depth"],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_tpt,
     },
 ];
 
