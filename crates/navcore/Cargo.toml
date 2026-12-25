@@ -23,3 +23,7 @@ proptest.workspace = true
 [[bench]]
 name = "store"
 harness = false
+
+[[bench]]
+name = "collision"
+harness = false
