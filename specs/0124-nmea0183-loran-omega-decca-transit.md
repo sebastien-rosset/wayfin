@@ -68,4 +68,5 @@ Public references only (ADR-0026). No GPL code was read.
 
 - gpsd's NMEA reference (`NMEA.adoc`, BSD-2-Clause): all five. Its field list for GXA swaps the hemisphere
   descriptions; the usual order is read. Its LCD layout names signal status fields that it shows as numbers;
-  they are read as numbers.
+  they are read as numbers. It calls the first of each pair a time
+  difference in microseconds, which three digits do not fit, so no unit is assumed.
