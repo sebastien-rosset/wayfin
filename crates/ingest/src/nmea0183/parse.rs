@@ -7,6 +7,7 @@
 //! `specs/0015-nmea0183-waypoint-leg-and-current.md` and `specs/0016-nmea0183-gsv-and-routes.md` and
 //! `specs/0118-nmea0183-datum-speed-targets.md` and
 //! `specs/0119-nmea0183-alert-sentences.md`.
+//! SPEC-0120: `specs/0120-nmea0183-steering-and-radar-data.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -22,6 +23,10 @@ use super::{MAX_SENTENCE_LEN, SentenceError};
 mod alert;
 pub use alert::*;
 use alert::{decode_acn, decode_ala, decode_alc, decode_alf, decode_arc};
+
+mod steering;
+pub use steering::*;
+use steering::{decode_hsc, decode_rsd, decode_vpw};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1592,6 +1597,12 @@ pub enum Sentence {
     Acn(Acn),
     /// ALA (system alarm; SPEC-0119).
     Ala(Ala),
+    /// HSC (heading steering command; SPEC-0120).
+    Hsc(Hsc),
+    /// VPW (speed parallel to wind; SPEC-0120).
+    Vpw(Vpw),
+    /// RSD (radar system data; SPEC-0120).
+    Rsd(Rsd),
     /// DSC (digital selective calling information; SPEC-0034).
     Dsc(Dsc),
     /// DSE (expanded digital selective calling; SPEC-0034).
@@ -1650,6 +1661,9 @@ impl Sentence {
             Sentence::Arc(_) => "ARC",
             Sentence::Acn(_) => "ACN",
             Sentence::Ala(_) => "ALA",
+            Sentence::Hsc(_) => "HSC",
+            Sentence::Vpw(_) => "VPW",
+            Sentence::Rsd(_) => "RSD",
             Sentence::Apb(_) => "APB",
             Sentence::Bod(_) => "BOD",
             Sentence::Bwc(_) => "BWC",
@@ -1733,6 +1747,9 @@ impl Sentence {
             Sentence::Arc(x) => x.talker.as_str(),
             Sentence::Acn(x) => x.talker.as_str(),
             Sentence::Ala(x) => x.talker.as_str(),
+            Sentence::Hsc(x) => x.talker.as_str(),
+            Sentence::Vpw(x) => x.talker.as_str(),
+            Sentence::Rsd(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
             Sentence::Bod(x) => x.talker.as_str(),
             Sentence::Bwc(x) => x.talker.as_str(),
@@ -2749,6 +2766,40 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 8,
         max_fields: MAX_LIST_FIELDS,
         decode: decode_ala,
+    },
+    SupportedSentence {
+        sentence_type: "HSC",
+        absent_cases: &["heading_true", "heading_magnetic"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_hsc,
+    },
+    SupportedSentence {
+        sentence_type: "VPW",
+        absent_cases: &["speed"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_vpw,
+    },
+    SupportedSentence {
+        sentence_type: "RSD",
+        absent_cases: &[
+            "origin1_range",
+            "origin1_bearing",
+            "marker1",
+            "line1",
+            "origin2_range",
+            "origin2_bearing",
+            "marker2",
+            "line2",
+            "cursor_range",
+            "cursor_bearing",
+            "range_scale",
+            "orientation",
+        ],
+        min_fields: 13,
+        max_fields: 13,
+        decode: decode_rsd,
     },
 ];
 
