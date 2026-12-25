@@ -39,6 +39,11 @@ const VBW_FULL: &str = "VMVBW,5.1,-0.2,A,5.4,0.3,A,-0.1,A,0.2,A";
 const TTM: &str = "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,M";
 const TLL: &str = "RATLL,1,3646.54266,N,00235.37778,W,test,020915,L,R";
 const TLB: &str = "RATLB,1,XXX,2,YYY";
+const ALF: &str = "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,Bilge high";
+const ALC: &str = "RAALC,01,01,05,01,SAL,1,2,3";
+const ARC: &str = "RAARC,220516,TCK,002,1,A";
+const ACN: &str = "RAACN,220516,TCK,002,1,A,C";
+const ALA: &str = "FRALA,143955,FR,OT,00,901,N,V,Comm lost";
 const GBS: &str = "GPGBS,131529.00,0.7,0.5,1.0,26,,37.2,20.5";
 const GBS_SYSTEM: &str = "GPGBS,235458.00,1.4,1.3,3.1,03,0.2,-21.4,3.8,1,0";
 const GRS: &str = "GPGRS,150119.000,1,-0.33,-2.59,3.03,-0.09,-2.98,7.12,-15.6,17.0,,,,";
@@ -169,6 +174,13 @@ const TLL_FIELDS: [&str; 9] = [
     "R",
 ];
 const TLB_FIELDS: [&str; 4] = ["1", "XXX", "2", "YYY"];
+const ALF_FIELDS: [&str; 13] = [
+    "1", "1", "0", "081000", "B", "A", "V", "SAL", "001", "2", "3", "0", "t",
+];
+const ALC_FIELDS: [&str; 4] = ["01", "01", "05", "00"];
+const ARC_FIELDS: [&str; 5] = ["220516", "TCK", "002", "1", "A"];
+const ACN_FIELDS: [&str; 6] = ["220516", "TCK", "002", "1", "A", "C"];
+const ALA_FIELDS: [&str; 8] = ["143955", "FR", "OT", "00", "901", "N", "V", "t"];
 const GBS_FIELDS: [&str; 10] = [
     "131529.00",
     "0.7",
@@ -1344,6 +1356,11 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Ttm(x) => x.talker = talker,
         Sentence::Tll(x) => x.talker = talker,
         Sentence::Tlb(x) => x.talker = talker,
+        Sentence::Alf(x) => x.talker = talker,
+        Sentence::Alc(x) => x.talker = talker,
+        Sentence::Arc(x) => x.talker = talker,
+        Sentence::Acn(x) => x.talker = talker,
+        Sentence::Ala(x) => x.talker = talker,
         Sentence::Apb(x) => x.talker = talker,
         Sentence::Bod(x) => x.talker = talker,
         Sentence::Bwc(x) => x.talker = talker,
@@ -1458,6 +1475,12 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("RATLL", TLL_FIELDS.to_vec(), 9, 9),
         // Pairs; an odd count is rejected by `tlb_reads_every_pair`.
         ("RATLB", TLB_FIELDS.to_vec(), 2, MAX_LIST_FIELDS),
+        ("VDALF", ALF_FIELDS.to_vec(), 13, MAX_LIST_FIELDS),
+        // Four fields per entry; other counts are rejected by `alc_count_must_match_its_entries`.
+        ("RAALC", ALC_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
+        ("RAARC", ARC_FIELDS.to_vec(), 5, 5),
+        ("RAACN", ACN_FIELDS.to_vec(), 6, 6),
+        ("FRALA", ALA_FIELDS.to_vec(), 8, MAX_LIST_FIELDS),
         ("ECAPB", APB_FIELDS.to_vec(), 14, 15),
         ("ECBOD", BOD_FIELDS.to_vec(), 5, 6),
         ("GPBWC", BWC_FIELDS.to_vec(), 12, 13),
@@ -1620,7 +1643,7 @@ fn assert_all_examples_decode() {
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM,
         OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC,
         DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT,
-        ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
+        ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, ALF, ALC, ARC, ACN, ALA,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1838,6 +1861,127 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("ALF", Valid, ALF),
+    ex("ALC", Valid, ALC),
+    ex("ARC", Valid, ARC),
+    ex("ACN", Valid, ACN),
+    ex("ALA", Valid, ALA),
+    ex(
+        "ALF",
+        Absent("total"),
+        "VDALF,,1,0,081000,B,A,V,SAL,001,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("number"),
+        "VDALF,1,,0,081000,B,A,V,SAL,001,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("message_id"),
+        "VDALF,1,1,,081000,B,A,V,SAL,001,2,3,0,t",
+    ),
+    ex("ALF", Absent("time"), "VDALF,1,1,0,,B,A,V,SAL,001,2,3,0,t"),
+    ex(
+        "ALF",
+        Absent("category"),
+        "VDALF,1,1,0,081000,,A,V,SAL,001,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("priority"),
+        "VDALF,1,1,0,081000,B,,V,SAL,001,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("state"),
+        "VDALF,1,1,0,081000,B,A,,SAL,001,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("manufacturer"),
+        "VDALF,1,1,0,081000,B,A,V,,001,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("identifier"),
+        "VDALF,1,1,0,081000,B,A,V,SAL,,2,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("instance"),
+        "VDALF,1,1,0,081000,B,A,V,SAL,001,,3,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("revision"),
+        "VDALF,1,1,0,081000,B,A,V,SAL,001,2,,0,t",
+    ),
+    ex(
+        "ALF",
+        Absent("escalation"),
+        "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,,t",
+    ),
+    ex(
+        "ALF",
+        Absent("text"),
+        "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,",
+    ),
+    ex(
+        "ALF",
+        Rejected(ParseError::OutOfRange(Field::Total)),
+        "VDALF,3,1,0,,B,A,V,SAL,1,2,3,0,t",
+    ),
+    ex("ALC", Absent("total"), "RAALC,,01,05,01,SAL,1,2,3"),
+    ex("ALC", Absent("number"), "RAALC,01,,05,01,SAL,1,2,3"),
+    ex("ALC", Absent("message_id"), "RAALC,01,01,,01,SAL,1,2,3"),
+    ex("ALC", Absent("manufacturer"), "RAALC,01,01,05,01,,1,2,3"),
+    ex("ALC", Absent("identifier"), "RAALC,01,01,05,01,SAL,,2,3"),
+    ex("ALC", Absent("instance"), "RAALC,01,01,05,01,SAL,1,,3"),
+    ex("ALC", Absent("revision"), "RAALC,01,01,05,01,SAL,1,2,"),
+    ex(
+        "ALC",
+        Rejected(ParseError::OutOfRange(Field::AlertIdentifier)),
+        "RAALC,01,01,05,01,SAL,100000,2,3",
+    ),
+    ex("ARC", Absent("time"), "RAARC,,TCK,002,1,A"),
+    ex("ARC", Absent("manufacturer"), "RAARC,220516,,002,1,A"),
+    ex("ARC", Absent("identifier"), "RAARC,220516,TCK,,1,A"),
+    ex("ARC", Absent("instance"), "RAARC,220516,TCK,002,,A"),
+    ex("ARC", Absent("command"), "RAARC,220516,TCK,002,1,"),
+    ex(
+        "ARC",
+        Rejected(ParseError::InvalidTime),
+        "RAARC,2x0516,TCK,002,1,A",
+    ),
+    ex("ACN", Absent("time"), "RAACN,,TCK,002,1,A,C"),
+    ex("ACN", Absent("manufacturer"), "RAACN,220516,,002,1,A,C"),
+    ex("ACN", Absent("identifier"), "RAACN,220516,TCK,,1,A,C"),
+    ex("ACN", Absent("instance"), "RAACN,220516,TCK,002,,A,C"),
+    ex("ACN", Absent("command"), "RAACN,220516,TCK,002,1,,C"),
+    ex("ACN", Absent("status_flag"), "RAACN,220516,TCK,002,1,A,"),
+    ex(
+        "ACN",
+        Rejected(ParseError::InvalidTime),
+        "RAACN,2x0516,TCK,002,1,A,C",
+    ),
+    ex("ALA", Absent("time"), "FRALA,,FR,OT,00,901,N,V,t"),
+    ex("ALA", Absent("system"), "FRALA,143955,,OT,00,901,N,V,t"),
+    ex("ALA", Absent("subsystem"), "FRALA,143955,FR,,00,901,N,V,t"),
+    ex("ALA", Absent("instance"), "FRALA,143955,FR,OT,,901,N,V,t"),
+    ex("ALA", Absent("type"), "FRALA,143955,FR,OT,00,,N,V,t"),
+    ex("ALA", Absent("condition"), "FRALA,143955,FR,OT,00,901,,V,t"),
+    ex(
+        "ALA",
+        Absent("acknowledge_state"),
+        "FRALA,143955,FR,OT,00,901,N,,t",
+    ),
+    ex("ALA", Absent("message"), "FRALA,143955,FR,OT,00,901,N,V,"),
+    ex(
+        "ALA",
+        Rejected(ParseError::InvalidTime),
+        "FRALA,2x0516,FR,OT,00,901,N,V,t",
+    ),
     ex("DTM", Valid, DTM),
     ex("VBW", Valid, VBW_FULL),
     ex("TTM", Valid, TTM),
@@ -3182,6 +3326,54 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Tll(t), "status") => t.status.is_none(),
         (Sentence::Tlb(t), "number") => t.targets.iter().all(|x| x.number.is_none()),
         (Sentence::Tlb(t), "label") => t.targets.iter().all(|x| x.label.is_none()),
+        (Sentence::Alf(x), "total") => x.total_sentences.is_none(),
+        (Sentence::Alf(x), "number") => x.number.is_none(),
+        (Sentence::Alf(x), "message_id") => x.message_id.is_none(),
+        (Sentence::Alf(x), "time") => x.time.is_none(),
+        (Sentence::Alf(x), "category") => x.category.is_none(),
+        (Sentence::Alf(x), "priority") => x.priority.is_none(),
+        (Sentence::Alf(x), "state") => x.state.is_none(),
+        (Sentence::Alf(x), "manufacturer") => x.alert.manufacturer.is_none(),
+        (Sentence::Alf(x), "identifier") => x.alert.identifier.is_none(),
+        (Sentence::Alf(x), "instance") => x.alert.instance.is_none(),
+        (Sentence::Alf(x), "revision") => x.revision.is_none(),
+        (Sentence::Alf(x), "escalation") => x.escalation.is_none(),
+        (Sentence::Alf(x), "text") => x.text.is_none(),
+        (Sentence::Alc(x), "total") => x.total_sentences.is_none(),
+        (Sentence::Alc(x), "number") => x.number.is_none(),
+        (Sentence::Alc(x), "message_id") => x.message_id.is_none(),
+        (Sentence::Alc(x), "manufacturer") => x
+            .entries
+            .first()
+            .is_some_and(|e| e.alert.manufacturer.is_none()),
+        (Sentence::Alc(x), "identifier") => x
+            .entries
+            .first()
+            .is_some_and(|e| e.alert.identifier.is_none()),
+        (Sentence::Alc(x), "instance") => x
+            .entries
+            .first()
+            .is_some_and(|e| e.alert.instance.is_none()),
+        (Sentence::Alc(x), "revision") => x.entries.first().is_some_and(|e| e.revision.is_none()),
+        (Sentence::Arc(x), "time") => x.time.is_none(),
+        (Sentence::Arc(x), "manufacturer") => x.alert.manufacturer.is_none(),
+        (Sentence::Arc(x), "identifier") => x.alert.identifier.is_none(),
+        (Sentence::Arc(x), "instance") => x.alert.instance.is_none(),
+        (Sentence::Arc(x), "command") => x.command.is_none(),
+        (Sentence::Acn(x), "time") => x.time.is_none(),
+        (Sentence::Acn(x), "manufacturer") => x.alert.manufacturer.is_none(),
+        (Sentence::Acn(x), "identifier") => x.alert.identifier.is_none(),
+        (Sentence::Acn(x), "instance") => x.alert.instance.is_none(),
+        (Sentence::Acn(x), "command") => x.command.is_none(),
+        (Sentence::Acn(x), "status_flag") => x.status_flag.is_none(),
+        (Sentence::Ala(x), "time") => x.time.is_none(),
+        (Sentence::Ala(x), "system") => x.system.is_none(),
+        (Sentence::Ala(x), "subsystem") => x.subsystem.is_none(),
+        (Sentence::Ala(x), "instance") => x.instance.is_none(),
+        (Sentence::Ala(x), "type") => x.alarm_type.is_none(),
+        (Sentence::Ala(x), "condition") => x.condition.is_none(),
+        (Sentence::Ala(x), "acknowledge_state") => x.acknowledge_state.is_none(),
+        (Sentence::Ala(x), "message") => x.message.is_none(),
         (Sentence::Gbs(g), "time") => g.time.is_none(),
         (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
         (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
@@ -3341,7 +3533,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 53,
+        SUPPORTED.len() >= 58,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -9815,3 +10007,5 @@ fn ttm_rejects_negative_amounts() {
         );
     }
 }
+
+mod alert;
