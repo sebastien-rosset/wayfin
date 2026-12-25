@@ -988,3 +988,33 @@ fn the_man_overboard_button_and_end_are_typed_commands() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+// SPEC-0109, criterion 11: the tool prints the call with its alert.
+#[test]
+fn a_replayed_distress_call_is_printed_with_its_alert() {
+    let lines = [
+        "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E",
+        "CDDSE,1,1,A,3380400790,00,45894494",
+        "CDDSC,12,3380400790,12,06,00,1423108312,2021,3380400790,,S,",
+    ];
+    let text: String = lines
+        .iter()
+        .zip(0..)
+        .map(|(body, n)| timed(1_700_000_000 + n, body))
+        .collect();
+    let log = temp_log("dsc", &text);
+    let (status, output, errors) = run(&replaying("dsc", &log), Duration::from_secs(10));
+    assert!(status.success(), "{errors}");
+    let alert = last(&output, "dsc.distress");
+    for word in [
+        "emergency",
+        "338040079",
+        "disabled and adrift",
+        "cancelled",
+        "expansion added",
+        "ended",
+    ] {
+        assert!(alert.contains(word), "{word}");
+    }
+    let _ = std::fs::remove_file(log);
+}
