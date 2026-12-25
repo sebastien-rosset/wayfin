@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "limit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "path"],
+  "properties": {
+    "schema": {"const": 1, "description": "The version of the layout."},
+    "path": {"type": "string", "pattern": "^[a-zA-Z0-9.]+$", "description": "A number of the own vessel, such as environment.depth.belowKeel."},
+    "below": {"type": "number", "minimum": -1000000000000000, "maximum": 1000000000000000, "x-unit": "SI", "description": "Less than this is past the limit, in SI units."},
+    "above": {"type": "number", "minimum": -1000000000000000, "maximum": 1000000000000000, "x-unit": "SI", "description": "More than this is past the limit, in SI units."},
+    "priority": {"enum": ["alarm", "warning", "caution"], "default": "alarm", "description": "How urgent the alert is."},
+    "delay": {"type": "integer", "minimum": 0, "maximum": 600, "default": 5, "description": "Seconds past the limit before the alert."},
+    "margin": {"type": "number", "minimum": 0, "maximum": 1000000000000000, "x-unit": "SI", "default": 0, "description": "How far back over the limit ends the alert."},
+    "magnitude": {"type": "boolean", "default": false, "description": "Whether the absolute value is compared."}
+  }
+}

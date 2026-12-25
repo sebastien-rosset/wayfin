@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     AlertId, AnchorRefused, AnchorWatch, Connection, DownReason, Engine, Event, KEPT_NOTICES,
-    KEPT_TRANSITIONS, LinkState, NotAcknowledged, NotSilenced, Notice, Placed, Safety, Transition,
-    View,
+    KEPT_TRANSITIONS, LinkState, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed,
+    Safety, Transition, View,
 };
 use geodesy::Position;
 use navcore::alerts::AlertsCell;
@@ -26,6 +26,7 @@ use crate::config;
 use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
 use crate::inputs::documents::{Files, read_directory, read_folder};
+use crate::limits;
 use crate::recording::{self, Recorder};
 
 /// How often the documents are read.
@@ -152,6 +153,16 @@ impl ClientSafety {
 }
 
 impl Safety for ClientSafety {
+    fn raise_mob(&self) -> Result<(), NotRaised> {
+        self.ask(|to| Ask::RaiseMob(self.client.clone(), to))
+            .unwrap_or(Err(NotRaised::EngineStopped))
+    }
+
+    fn end_alert(&self, id: AlertId) -> Result<(), NotEnded> {
+        self.ask(|to| Ask::EndAlert(id, self.client.clone(), to))
+            .unwrap_or(Err(NotEnded::EngineStopped))
+    }
+
     fn set_anchor(&self, anchor: Option<Position>, radius: f64) -> Result<Placed, AnchorRefused> {
         self.ask(|to| Ask::SetAnchor(anchor, radius, self.client.clone(), to))
             .unwrap_or(Err(AnchorRefused::EngineStopped))
@@ -200,6 +211,8 @@ enum Ask {
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
+    RaiseMob(String, SyncSender<Result<(), NotRaised>>),
+    EndAlert(AlertId, String, SyncSender<Result<(), NotEnded>>),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -433,6 +446,8 @@ impl Running {
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
+                Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
+                Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
             });
         }
         answers
@@ -556,6 +571,9 @@ struct Documents {
     unreadable: bool,
     /// What could not be read or opened the last time, so that it is said once.
     failed: BTreeSet<String>,
+    limits: limits::Files,
+    /// Whether the limit documents could not be read, which was said.
+    no_limits: bool,
     registry: ::config::Registry,
     /// The limits of the alarms in force, and what was wrong with their file the last time.
     alarm_limits: Limits,
@@ -571,6 +589,8 @@ impl Documents {
             recordings: recording::documents::Files::default(),
             actions: actions::documents::Files::default(),
             anchor,
+            limits: limits::Files::default(),
+            no_limits: false,
             registry,
             alarm_limits: Limits::default(),
             alarm_problems: BTreeSet::new(),
@@ -602,6 +622,7 @@ impl Documents {
         self.failed = failed.into_iter().collect();
         self.look_at_recordings(inputs, said);
         self.look_at_actions(inputs, said);
+        self.look_at_limits(inputs, said);
         self.look_at_alarm_limits(inputs, said);
         let update = self.anchor.look();
         if let Some(problem) = update.problem {
@@ -609,6 +630,33 @@ impl Documents {
         }
         inputs.watch_unreadable(update.unreadable);
         inputs.watch(update.saved.map(|saved| saved.watch));
+    }
+
+    /// Reads the limit documents (SPEC-0110). A folder that cannot be read leaves them as they are.
+    fn look_at_limits(&mut self, inputs: &mut Inputs, said: &mut Said) {
+        match read_folder(&self.data, limits::DIRECTORY) {
+            Ok(reading) => {
+                let update = self.limits.update(reading);
+                update
+                    .problems
+                    .iter()
+                    .for_each(|problem| said.push(Event::Problem(problem.clone())));
+                inputs.set_limits(&update.limits);
+                inputs.limits_unreadable(&update.unread, false);
+                self.no_limits = false;
+            }
+            Err(error) => {
+                if !self.no_limits {
+                    said.push(Event::Problem(format!("{}: {error}", limits::DIRECTORY)));
+                    self.no_limits = true;
+                }
+                inputs.limits_unreadable(&[], true);
+            }
+        }
+        inputs
+            .take_limit_problems()
+            .iter()
+            .for_each(|problem| said.push(Event::Problem(problem.clone())));
     }
 
     /// Follows the limits of the alarms as their file changes (SPEC-0108).
