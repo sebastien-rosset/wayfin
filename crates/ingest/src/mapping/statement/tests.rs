@@ -7,7 +7,7 @@ use engine_api::{Basis, Content, Context, Statement, Valid};
 use crate::mapping::{Origin, ROWS, n2k};
 use crate::n2k::stream::GatewayFormat;
 use crate::nmea0183::checksum;
-use crate::receive::{Gateway, Received, receive};
+use crate::receive::{Gateway, Received, Sentences, receive};
 
 fn said(body: &str) -> Vec<Statement> {
     let line = format!("${body}*{:02X}", checksum(body));
@@ -76,12 +76,83 @@ fn what_an_instrument_works_out_is_computed_and_the_rest_is_measured() {
     assert!(apparent.iter().all(|s| s.basis == Basis::Measured));
 }
 
-/// A path that is computed must be one that a row fills, or the list has a spelling mistake.
 #[test]
-fn every_computed_path_is_a_path_of_a_row() {
-    for path in super::COMPUTED {
-        let filled =
-            ROWS.iter().any(|row| row.path == path) || n2k::ROWS.iter().any(|row| row.path == path);
-        assert!(filled, "{path}");
+fn an_offset_or_a_deviation_that_the_mapping_adds_is_computed() {
+    let basis = |body: &str, path: &str| {
+        said(body)
+            .into_iter()
+            .find(|s| s.content.path().as_str() == path)
+            .map(|s| s.basis)
+    };
+    let surface = "environment.depth.belowSurface";
+    assert_eq!(basis("SDDPT,3.0,0.5", surface), Some(Basis::Computed));
+    assert_eq!(basis("SDDBS,,f,3.0,M,,F", surface), Some(Basis::Measured));
+    let heading = "navigation.headingMagnetic";
+    assert_eq!(basis("HCHDG,101.5,1.0,E,,", heading), Some(Basis::Computed));
+    assert_eq!(basis("HCHDG,101.5,,,,", heading), Some(Basis::Measured));
+    assert_eq!(basis("HCHDM,101.5,M", heading), Some(Basis::Measured));
+}
+
+/// Every path of the two tables, so that a new one is a choice made here.
+#[test]
+fn the_computed_paths_of_the_tables_are_these_and_the_rest_are_measured() {
+    let paths: std::collections::BTreeSet<&str> = ROWS
+        .iter()
+        .map(|row| row.path)
+        .chain(n2k::ROWS.iter().map(|row| row.path))
+        .collect();
+    let computed: Vec<&str> = paths
+        .into_iter()
+        .filter(|path| super::computed(path, &super::Carried::default()))
+        .collect();
+    let mut expected = super::COMPUTED.to_vec();
+    expected.sort_unstable();
+    assert_eq!(computed, expected);
+}
+
+/// The paths with an instance are filled outside the tables.
+#[test]
+fn what_an_engine_or_a_battery_monitor_estimates_is_computed() {
+    let computed = |path| super::computed(path, &super::Carried::default());
+    assert!(computed("propulsion.0.engineLoad"));
+    assert!(computed("propulsion.1.fuel.rate"));
+    assert!(computed("electrical.batteries.0.capacity.stateOfCharge"));
+    assert!(computed("electrical.batteries.0.capacity.timeRemaining"));
+    assert!(!computed("propulsion.0.revolutions"));
+    assert!(!computed("electrical.batteries.0.voltage"));
+}
+
+/// Words and values that are taken back from another sentence did not come with this one's time.
+#[test]
+fn what_is_taken_back_from_another_sentence_has_no_time() {
+    let mut lines = Sentences::new(Origin::new("gps1"));
+    let mut say = |body: &str| {
+        let line = format!("${body}*{:02X}", checksum(body));
+        match lines.receive(Duration::ZERO, line.as_bytes()) {
+            Ok(Received::Values(said)) => said,
+            other => panic!("{line}: {other:?}"),
+        }
+    };
+    say("GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A");
+    let got = say("GPGGA,123520,4807.038,N,01131.000,E,6,08,0.9,545.4,M,46.9,M,,");
+    let (own, other): (Vec<_>, Vec<_>) = got
+        .into_iter()
+        .partition(|s| s.source.as_str().ends_with("GGA"));
+    assert!(!other.is_empty());
+    assert!(other.iter().all(|s| s.valid.is_none()), "{other:?}");
+    assert!(own.iter().all(|s| s.valid.is_some()), "{own:?}");
+}
+
+#[test]
+fn a_distance_log_gives_the_time_it_carries() {
+    let mut gateway = Gateway::new(Origin::new("bus"), GatewayFormat::ActisenseAscii);
+    // Number 128275: day 20 000 at noon, then the two distances.
+    let line = b"A173321.107 23FF6 1F513 204E00CCBF19A086010010270000";
+    let Ok(Received::Values(got)) = gateway.receive(Duration::ZERO, line) else {
+        panic!("values");
+    };
+    assert!(!got.is_empty());
+    for statement in got {
+        assert_eq!(statement.valid, Valid::new(Some(20_000), Some(43_200.0)));
     }
 }
