@@ -182,10 +182,8 @@ fn urgency_and_safety_are_gone_once_acknowledged() {
         assert_eq!(watch.one().priority, priority);
         watch.acknowledge(2);
         assert!(watch.list().is_empty());
-        // The same call heard again is not news; one heard long after is.
+        // Heard again, it is said again: nothing tells a repeat from a new call.
         watch.call(general(category), 100);
-        assert!(watch.list().is_empty());
-        watch.call(general(category), 100 + 601);
         assert_eq!(watch.list().len(), 1);
     }
 }
@@ -239,4 +237,129 @@ fn only_a_distress_is_ended_by_hand() {
     let mut watch = Watch::default();
     watch.call(general(CallCategory::Urgency), 1);
     assert_eq!(watch.end(2), Some(Err(NotEnded::NotByHand)));
+}
+
+fn bare_relay() -> Call {
+    Call {
+        format: CallFormat::AllShips,
+        relay: true,
+        caller: Some(2_320_000),
+        position: None,
+        time: None,
+        expansion: Expansion::None,
+        ..distress()
+    }
+}
+
+#[test]
+fn what_a_person_ended_speaks_again_after_ten_minutes_however_often_it_is_heard() {
+    let mut watch = Watch::default();
+    watch.call(distress(), 1);
+    assert_eq!(watch.end(2), Some(Ok(())));
+    watch.acknowledge(2);
+    watch.call(distress(), 300);
+    watch.call(distress(), 601);
+    assert!(watch.list().is_empty());
+    watch.call(distress(), 603);
+    assert_eq!(watch.one().condition, Condition::Active);
+}
+
+#[test]
+fn a_call_with_no_mmsi_is_never_quiet() {
+    let bare = Call {
+        format: CallFormat::Distress,
+        ..Call::default()
+    };
+    let mut watch = Watch::default();
+    watch.call(bare.clone(), 1);
+    assert_eq!(watch.end(2), Some(Ok(())));
+    watch.acknowledge(2);
+    watch.call(bare, 3);
+    assert_eq!(watch.one().condition, Condition::Active);
+}
+
+#[test]
+fn a_relay_of_what_was_ended_says_nothing_new() {
+    let mut watch = Watch::default();
+    watch.call(distress(), 1);
+    assert_eq!(watch.end(2), Some(Ok(())));
+    watch.acknowledge(2);
+    watch.call(bare_relay(), 100);
+    watch.call(distress(), 200);
+    assert!(watch.list().is_empty());
+    // Returning later, it still knows where.
+    watch.call(bare_relay(), 700);
+    assert!(watch.one().details.position == place(31.0));
+}
+
+#[test]
+fn a_worse_distress_sounds_again_after_it_was_acknowledged() {
+    let mut watch = Watch::default();
+    watch.call(distress(), 1);
+    watch.acknowledge(2);
+    watch.call(distress(), 100);
+    assert!(watch.one().acknowledged.is_some());
+    let worse = Call {
+        nature: Some(DistressNature::AbandoningShip),
+        ..distress()
+    };
+    watch.call(worse, 200);
+    assert!(watch.one().acknowledged.is_none());
+    assert_eq!(
+        call_of(&watch.one()).nature,
+        Some(DistressNature::AbandoningShip)
+    );
+}
+
+#[test]
+fn a_position_keeps_its_own_time() {
+    let mut watch = Watch::default();
+    watch.call(distress(), 1);
+    let timed_only = Call {
+        position: None,
+        time: Some((23, 59)),
+        ..distress()
+    };
+    watch.call(timed_only, 100);
+    assert_eq!(call_of(&watch.one()).time, Some((20, 19)));
+    // After the expansion, a position that has moved replaces the finer one.
+    let finer = Call {
+        position: place(31.4),
+        expansion: Expansion::Added,
+        ..distress()
+    };
+    watch.hears(CallNews::Expanded(finer), 101);
+    let moved = Call {
+        position: place(35.0),
+        time: None,
+        ..distress()
+    };
+    watch.call(moved, 200);
+    assert!(watch.one().details.position == place(35.0));
+    assert_eq!(call_of(&watch.one()).time, None);
+}
+
+#[test]
+fn a_relay_that_names_nobody_does_not_name_the_relayer_in_distress() {
+    let relay = Call {
+        in_distress: None,
+        ..bare_relay()
+    };
+    let mut watch = Watch::default();
+    watch.call(relay, 1);
+    assert_eq!(
+        watch.one().identity.subject,
+        Subject::Instance("unknown, relayed by 002320000".into())
+    );
+}
+
+#[test]
+fn what_was_learnt_of_a_relay_stays() {
+    let mut watch = Watch::default();
+    watch.call(distress(), 1);
+    watch.call(bare_relay(), 100);
+    watch.call(distress(), 200);
+    let call = call_of(&watch.one());
+    assert!(call.relay);
+    assert_eq!(call.caller, Some(MMSI));
 }
