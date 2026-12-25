@@ -10,6 +10,7 @@ use proptest::prelude::*;
 
 use super::*;
 use engine_api::Priority;
+use navcore::beacons::Says as MobSays;
 use navcore::device_alerts::Says;
 use navcore::engine_warnings::Part;
 use std::time::Duration;
@@ -1240,6 +1241,31 @@ fn each_known_trim_tab_fills_its_path() {
             if path == "steering.trimTab.starboard" && *n == 0.5),
         "{one:?}"
     );
+}
+
+// SPEC-0114, criterion 5.
+#[test]
+fn a_man_overboard_notification_says_overboard_test_or_over() {
+    for (status, says) in [
+        (0, MobSays::Overboard),
+        (1, MobSays::Overboard),
+        (2, MobSays::Test),
+        (3, MobSays::Over),
+        (7, MobSays::Overboard),
+    ] {
+        let mut p = Payload::new(127233);
+        p.raw("mobEmitterId", 9).raw("manOverboardStatus", status);
+        let report = Mapper::man_overboard(&p.message()).expect("a notification");
+        assert_eq!((report.emitter, report.says), (Some(9), says), "{status}");
+    }
+    let mut short = Payload::new(127233).message();
+    for len in 0..6 {
+        short.data = vec![0; len];
+        assert_eq!(Mapper::man_overboard(&short), None, "{len}");
+    }
+    short.data = vec![0; 6];
+    assert!(Mapper::man_overboard(&short).is_some());
+    assert_eq!(Mapper::man_overboard(&Payload::new(127488).message()), None);
 }
 
 // SPEC-0112, criteria 1, 6 and 7: the status words of an engine and its transmission.

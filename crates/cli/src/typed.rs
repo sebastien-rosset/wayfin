@@ -4,7 +4,10 @@
 use std::io::{self, BufRead, Read};
 use std::sync::mpsc::{self, Receiver};
 
-use engine_api::{AlertId, AnchorRefused, NotAcknowledged, NotSilenced, Placed, Position, Safety};
+use engine_api::{
+    AlertId, AnchorRefused, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Position,
+    Safety,
+};
 
 /// The longest line that is looked at; a command is a word and a number.
 const MAX_LINE: u64 = 80;
@@ -47,8 +50,7 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
     Ok(Some(line))
 }
 
-const COMMANDS: &str =
-    "ack N, silence N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off";
+const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off";
 
 /// Does what a typed line says, or says why not. What is to be said of what was done is returned.
 ///
@@ -75,6 +77,21 @@ pub fn take(safety: &impl Safety, line: &str) -> Result<Option<String>, String> 
                 NotSilenced::Acknowledged => "already acknowledged",
                 NotSilenced::Ended => "it has ended",
                 NotSilenced::EngineStopped => "the engine stopped",
+            })
+        }),
+        ["mob"] => safety.raise_mob().map_err(|why| {
+            refused(match why {
+                NotRaised::Already => "the man overboard alarm is already on",
+                NotRaised::NoRoom => "there is no room for another alert",
+                NotRaised::EngineStopped => "the engine stopped",
+            })
+        }),
+        ["end", id] => safety.end_alert(alert(id)?).map_err(|why| {
+            refused(match why {
+                NotEnded::NoSuchAlert => "no such alert",
+                NotEnded::NotByHand => "it ends by itself",
+                NotEnded::Already => "it has ended",
+                NotEnded::EngineStopped => "the engine stopped",
             })
         }),
         ["anchor", "off"] => safety
