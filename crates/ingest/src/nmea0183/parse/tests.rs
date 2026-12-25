@@ -42,6 +42,12 @@ const TLB: &str = "RATLB,1,XXX,2,YYY";
 const HSC: &str = "AGHSC,40.1,T,39.0,M";
 const VPW: &str = "IIVPW,4.5,N,2.3,M";
 const RSD: &str = "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,3.5,50,6,N,H";
+const MSK: &str = "GPMSK,293.0,M,100,M,10";
+const MSS: &str = "GPMSS,55,27,318.0,100,2";
+const ALM: &str = "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001";
+const STN: &str = "IISTN,07";
+const FSI: &str = "CDFSI,020230,026140,m,5";
+const SFI: &str = "CDSFI,1,1,156800,m";
 const ALF: &str = "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,Bilge high";
 const ALC: &str = "RAALC,01,01,05,01,SAL,1,2,3";
 const ARC: &str = "RAARC,220516,TCK,002,1,A";
@@ -182,6 +188,15 @@ const VPW_FIELDS: [&str; 4] = ["4.5", "N", "2.3", "M"];
 const RSD_FIELDS: [&str; 13] = [
     "1.5", "10", "2.5", "20", "0.5", "30", "4.5", "40", "3.5", "50", "6", "N", "H",
 ];
+const MSK_FIELDS: [&str; 5] = ["293.0", "M", "100", "M", "10"];
+const MSS_FIELDS: [&str; 5] = ["55", "27", "318.0", "100", "2"];
+const ALM_FIELDS: [&str; 15] = [
+    "1", "1", "15", "1159", "00", "441D", "4E", "16BE", "FD5E", "A10C9F", "4A2DA4", "686E81",
+    "58CBE1", "0A4", "001",
+];
+const STN_FIELDS: [&str; 1] = ["07"];
+const FSI_FIELDS: [&str; 4] = ["020230", "026140", "m", "5"];
+const SFI_FIELDS: [&str; 4] = ["1", "1", "156800", "m"];
 const ALF_FIELDS: [&str; 13] = [
     "1", "1", "0", "081000", "B", "A", "V", "SAL", "001", "2", "3", "0", "t",
 ];
@@ -1267,11 +1282,8 @@ fn unsupported_and_proprietary_sentences() {
 
     // A standard sentence that is not in the table, whatever its fields hold.
     // (GSV was the example until SPEC-0016 made it supported, then GRS until SPEC-0060, then DTM until
-    // SPEC-0118; ALM stands in.)
-    assert_eq!(
-        parse_body("GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001"),
-        unsupported("GP", "ALM")
-    );
+    // SPEC-0118 and ALM until SPEC-0121; ASD stands in: no public source for it has been read.)
+    assert_eq!(parse_body("GPASD,1,2,3"), unsupported("GP", "ASD"));
     // (XDR was the example until SPEC-0017 made it supported, then VPW until SPEC-0120; AKD stands
     // in: no public source for it has been read.)
     assert_eq!(parse_body("IIAKD,garbage,,,"), unsupported("II", "AKD"));
@@ -1294,8 +1306,8 @@ fn unsupported_and_proprietary_sentences() {
     assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
 
     // The accessors report the same for an unsupported sentence.
-    let s = parse_body("GPALM,1,1,15").expect("unsupported, not an error");
-    assert_eq!((s.talker(), s.sentence_type()), ("GP", "ALM"));
+    let s = parse_body("GPASD,1,1,15").expect("unsupported, not an error");
+    assert_eq!((s.talker(), s.sentence_type()), ("GP", "ASD"));
 }
 
 #[test]
@@ -1368,6 +1380,12 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Hsc(x) => x.talker = talker,
         Sentence::Vpw(x) => x.talker = talker,
         Sentence::Rsd(x) => x.talker = talker,
+        Sentence::Msk(x) => x.talker = talker,
+        Sentence::Mss(x) => x.talker = talker,
+        Sentence::Alm(x) => x.talker = talker,
+        Sentence::Stn(x) => x.talker = talker,
+        Sentence::Fsi(x) => x.talker = talker,
+        Sentence::Sfi(x) => x.talker = talker,
         Sentence::Alf(x) => x.talker = talker,
         Sentence::Alc(x) => x.talker = talker,
         Sentence::Arc(x) => x.talker = talker,
@@ -1490,6 +1508,12 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("AGHSC", HSC_FIELDS.to_vec(), 4, 4),
         ("IIVPW", VPW_FIELDS.to_vec(), 4, 4),
         ("RARSD", RSD_FIELDS.to_vec(), 13, 13),
+        ("GPMSK", MSK_FIELDS.to_vec(), 5, 5),
+        ("GPMSS", MSS_FIELDS.to_vec(), 4, 5),
+        ("GPALM", ALM_FIELDS.to_vec(), 15, 15),
+        ("IISTN", STN_FIELDS.to_vec(), 1, 1),
+        ("CDFSI", FSI_FIELDS.to_vec(), 4, 4),
+        ("CDSFI", SFI_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
         ("VDALF", ALF_FIELDS.to_vec(), 13, MAX_LIST_FIELDS),
         // Four fields per entry; other counts are rejected by `alc_count_must_match_its_entries`.
         ("RAALC", ALC_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
@@ -1654,12 +1678,12 @@ fn field_probes_cover_every_supported_sentence() {
 /// that rejects everything cannot pass them.
 fn assert_all_examples_decode() {
     for sample in [
-        RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT,
-        RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM,
-        OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC,
-        DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT,
-        ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, HSC, VPW, RSD, ALF, ALC, ARC,
-        ACN, ALA,
+        MSK, MSS, ALM, STN, FSI, SFI, RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS,
+        MWV, MWD, VWR, MTW, VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS,
+        GBS_SYSTEM, GRS, GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA,
+        MTA, VWT, BWW, WNC, VDR, WDC, DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV,
+        GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
+        HSC, VPW, RSD, ALF, ALC, ARC, ACN, ALA,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1877,6 +1901,136 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("MSK", Valid, MSK),
+    ex("MSK", Absent("frequency"), "GPMSK,,M,100,M,10"),
+    ex("MSK", Absent("frequency_mode"), "GPMSK,293.0,,100,M,10"),
+    ex("MSK", Absent("bit_rate"), "GPMSK,293.0,M,,M,10"),
+    ex("MSK", Absent("bit_rate_mode"), "GPMSK,293.0,M,100,,10"),
+    ex("MSK", Absent("status_interval"), "GPMSK,293.0,M,100,M,"),
+    ex(
+        "MSK",
+        Rejected(ParseError::InvalidIndicator(Field::Mode)),
+        "GPMSK,293.0,X,100,M,10",
+    ),
+    ex("MSS", Valid, MSS),
+    ex("MSS", Absent("signal_strength"), "GPMSS,,27,318.0,100,2"),
+    ex("MSS", Absent("snr"), "GPMSS,55,,318.0,100,2"),
+    ex("MSS", Absent("frequency"), "GPMSS,55,27,,100,2"),
+    ex("MSS", Absent("bit_rate"), "GPMSS,55,27,318.0,,2"),
+    ex("MSS", Absent("channel"), "GPMSS,55,27,318.0,100,"),
+    ex(
+        "MSS",
+        Rejected(ParseError::OutOfRange(Field::Frequency)),
+        "GPMSS,55,27,-1,100,2",
+    ),
+    ex("ALM", Valid, ALM),
+    ex(
+        "ALM",
+        Absent("total"),
+        "GPALM,,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("number"),
+        "GPALM,1,,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("satellite"),
+        "GPALM,1,1,,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("week"),
+        "GPALM,1,1,15,,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("health"),
+        "GPALM,1,1,15,1159,,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("eccentricity"),
+        "GPALM,1,1,15,1159,00,,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("reference_time"),
+        "GPALM,1,1,15,1159,00,441D,,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("inclination"),
+        "GPALM,1,1,15,1159,00,441D,4E,,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("ascension_rate"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("sqrt_semi_major_axis"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("argument_of_perigee"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,,686E81,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("ascension_node"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,,58CBE1,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("mean_anomaly"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,,0A4,001",
+    ),
+    ex(
+        "ALM",
+        Absent("clock_f0"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,,001",
+    ),
+    ex(
+        "ALM",
+        Absent("clock_f1"),
+        "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,",
+    ),
+    ex(
+        "ALM",
+        Rejected(ParseError::InvalidNumber(Field::Almanac)),
+        "GPALM,1,1,15,1159,00,44G1,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001",
+    ),
+    ex("STN", Valid, STN),
+    ex("STN", Absent("number"), "IISTN,"),
+    ex(
+        "STN",
+        Rejected(ParseError::OutOfRange(Field::Number)),
+        "IISTN,100",
+    ),
+    ex("FSI", Valid, FSI),
+    ex("FSI", Absent("transmit"), "CDFSI,,026140,m,5"),
+    ex("FSI", Absent("receive"), "CDFSI,020230,,m,5"),
+    ex("FSI", Absent("mode"), "CDFSI,020230,026140,,5"),
+    ex("FSI", Absent("power"), "CDFSI,020230,026140,m,"),
+    ex(
+        "FSI",
+        Rejected(ParseError::OutOfRange(Field::Power)),
+        "CDFSI,020230,026140,m,10",
+    ),
+    ex("SFI", Valid, SFI),
+    ex("SFI", Absent("total"), "CDSFI,,1,156800,m"),
+    ex("SFI", Absent("number"), "CDSFI,1,,156800,m"),
+    ex("SFI", Absent("frequency"), "CDSFI,1,1,,m"),
+    ex("SFI", Absent("mode"), "CDSFI,1,1,156800,"),
+    ex(
+        "SFI",
+        Rejected(ParseError::OutOfRange(Field::Number)),
+        "CDSFI,1,2,156800,m",
+    ),
     ex("HSC", Valid, HSC),
     ex("HSC", Absent("heading_true"), "AGHSC,,,39.0,M"),
     ex("HSC", Absent("heading_magnetic"), "AGHSC,40.1,T,,"),
@@ -3486,6 +3640,42 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Rsd(x), "cursor_bearing") => x.cursor_bearing.is_none(),
         (Sentence::Rsd(x), "range_scale") => x.range_scale.is_none(),
         (Sentence::Rsd(x), "orientation") => x.orientation.is_none(),
+        (Sentence::Msk(x), "frequency") => x.frequency.is_none(),
+        (Sentence::Msk(x), "frequency_mode") => x.frequency_mode.is_none(),
+        (Sentence::Msk(x), "bit_rate") => x.bit_rate.is_none(),
+        (Sentence::Msk(x), "bit_rate_mode") => x.bit_rate_mode.is_none(),
+        (Sentence::Msk(x), "status_interval") => x.status_interval.is_none(),
+        (Sentence::Mss(x), "signal_strength") => x.signal_strength.is_none(),
+        (Sentence::Mss(x), "snr") => x.snr.is_none(),
+        (Sentence::Mss(x), "frequency") => x.frequency.is_none(),
+        (Sentence::Mss(x), "bit_rate") => x.bit_rate.is_none(),
+        (Sentence::Mss(x), "channel") => x.channel.is_none(),
+        (Sentence::Alm(x), "total") => x.total.is_none(),
+        (Sentence::Alm(x), "number") => x.number.is_none(),
+        (Sentence::Alm(x), "satellite") => x.satellite.is_none(),
+        (Sentence::Alm(x), "week") => x.week.is_none(),
+        (Sentence::Alm(x), "health") => x.health.is_none(),
+        (Sentence::Alm(x), "eccentricity") => x.eccentricity.is_none(),
+        (Sentence::Alm(x), "reference_time") => x.reference_time.is_none(),
+        (Sentence::Alm(x), "inclination") => x.inclination.is_none(),
+        (Sentence::Alm(x), "ascension_rate") => x.ascension_rate.is_none(),
+        (Sentence::Alm(x), "sqrt_semi_major_axis") => x.sqrt_semi_major_axis.is_none(),
+        (Sentence::Alm(x), "argument_of_perigee") => x.argument_of_perigee.is_none(),
+        (Sentence::Alm(x), "ascension_node") => x.ascension_node.is_none(),
+        (Sentence::Alm(x), "mean_anomaly") => x.mean_anomaly.is_none(),
+        (Sentence::Alm(x), "clock_f0") => x.clock_f0.is_none(),
+        (Sentence::Alm(x), "clock_f1") => x.clock_f1.is_none(),
+        (Sentence::Stn(x), "number") => x.number.is_none(),
+        (Sentence::Fsi(x), "transmit") => x.transmit.is_none(),
+        (Sentence::Fsi(x), "receive") => x.receive.is_none(),
+        (Sentence::Fsi(x), "mode") => x.mode.is_none(),
+        (Sentence::Fsi(x), "power") => x.power.is_none(),
+        (Sentence::Sfi(x), "total") => x.total.is_none(),
+        (Sentence::Sfi(x), "number") => x.number.is_none(),
+        (Sentence::Sfi(x), "frequency") => {
+            x.channels.first().is_some_and(|c| c.frequency.is_none())
+        }
+        (Sentence::Sfi(x), "mode") => x.channels.first().is_some_and(|c| c.mode.is_none()),
         (Sentence::Gbs(g), "time") => g.time.is_none(),
         (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
         (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
@@ -3645,7 +3835,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 61,
+        SUPPORTED.len() >= 67,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -10121,4 +10311,5 @@ fn ttm_rejects_negative_amounts() {
 }
 
 mod alert;
+mod radio;
 mod steering;
