@@ -12,6 +12,7 @@
 //! SPEC-0122: `specs/0122-nmea0183-older-navigation.md`.
 //! SPEC-0123: `specs/0123-nmea0183-trawl-sentences.md`.
 //! SPEC-0124: `specs/0124-nmea0183-loran-omega-decca-transit.md`.
+//! SPEC-0125: `specs/0125-nmea0183-vendor-sentences.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -47,6 +48,13 @@ use trawl::{decode_hfb, decode_its, decode_tds, decode_tfi, decode_tpc, decode_t
 mod loran;
 pub use loran::*;
 use loran::{decode_dcn, decode_glc, decode_gxa, decode_lcd, decode_oln};
+
+mod vendor;
+pub use vendor::*;
+use vendor::{
+    decode_pfecatt, decode_pfechve, decode_pgrmm, decode_phtro, decode_pnkep01, decode_pnkep02,
+    decode_pnkep03, decode_prdid, decode_pskpdpt, decode_psxn20, decode_psxn23, decode_ptnlavr,
+};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1679,6 +1687,30 @@ pub enum Sentence {
     Dse(Dse),
     /// PGRME (Garmin, estimated position error).
     Pgrme(Pgrme),
+    /// PGRMM (Garmin, map datum; SPEC-0125).
+    Pgrmm(Pgrmm),
+    /// PNKEP,01 (NKE, target speed; SPEC-0125).
+    Pnkep01(Pnkep01),
+    /// PNKEP,02 (NKE, course on the next tack; SPEC-0125).
+    Pnkep02(Pnkep02),
+    /// PNKEP,03 (NKE, optimum angle and performance; SPEC-0125).
+    Pnkep03(Pnkep03),
+    /// PRDID (RD Instruments, attitude; SPEC-0125).
+    Prdid(Prdid),
+    /// PHTRO (attitude with direction letters; SPEC-0125).
+    Phtro(Phtro),
+    /// PSKPDPT (Skipper, depth; SPEC-0125).
+    Pskpdpt(Pskpdpt),
+    /// PSXN,20 (Seapath, quality; SPEC-0125).
+    Psxn20(Psxn20),
+    /// PSXN,23 (Seapath, attitude and heave; SPEC-0125).
+    Psxn23(Psxn23),
+    /// PTNL,AVR (Trimble, moving baseline attitude; SPEC-0125).
+    Ptnlavr(Ptnlavr),
+    /// PFEC,GPatt (Furuno, attitude; SPEC-0125).
+    Pfecatt(Pfecatt),
+    /// PFEC,GPhve (Furuno, heave; SPEC-0125).
+    Pfechve(Pfechve),
     /// PGRMZ (Garmin, altitude).
     Pgrmz(Pgrmz),
     /// PASHR (Ashtech, attitude).
@@ -1788,6 +1820,18 @@ impl Sentence {
             Sentence::Dsc(_) => "DSC",
             Sentence::Dse(_) => "DSE",
             Sentence::Pgrme(_) => "GRME",
+            Sentence::Pgrmm(_) => "GRMM",
+            Sentence::Pnkep01(_) => "NKEP,01",
+            Sentence::Pnkep02(_) => "NKEP,02",
+            Sentence::Pnkep03(_) => "NKEP,03",
+            Sentence::Prdid(_) => "RDID",
+            Sentence::Phtro(_) => "HTRO",
+            Sentence::Pskpdpt(_) => "SKPDPT",
+            Sentence::Psxn20(_) => "SXN,20",
+            Sentence::Psxn23(_) => "SXN,23",
+            Sentence::Ptnlavr(_) => "TNL,AVR",
+            Sentence::Pfecatt(_) => "FEC,GPatt",
+            Sentence::Pfechve(_) => "FEC,GPhve",
             Sentence::Pgrmz(_) => "GRMZ",
             Sentence::Vdm(x) => {
                 if x.own {
@@ -1898,7 +1942,21 @@ impl Sentence {
             Sentence::Ack(x) => x.talker.as_str(),
             Sentence::Dsc(x) => x.talker.as_str(),
             Sentence::Dse(x) => x.talker.as_str(),
-            Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => "P",
+            Sentence::Pgrme(_)
+            | Sentence::Pgrmz(_)
+            | Sentence::Pashr(_)
+            | Sentence::Pgrmm(_)
+            | Sentence::Pnkep01(_)
+            | Sentence::Pnkep02(_)
+            | Sentence::Pnkep03(_)
+            | Sentence::Prdid(_)
+            | Sentence::Phtro(_)
+            | Sentence::Pskpdpt(_)
+            | Sentence::Psxn20(_)
+            | Sentence::Psxn23(_)
+            | Sentence::Ptnlavr(_)
+            | Sentence::Pfecatt(_)
+            | Sentence::Pfechve(_) => "P",
             Sentence::Vdm(x) => x.talker.as_str(),
             Sentence::Unsupported(u) => &u.talker,
         }
@@ -2130,6 +2188,8 @@ pub enum Field {
     CatchSensor,
     /// A Loran-C or Omega signal number.
     SignalValue,
+    /// A sailing performance figure.
+    Performance,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -3183,7 +3243,7 @@ pub const SUPPORTED: &[SupportedSentence] = &[
 /// letters and its own type, as the part of the address after the `P`.
 #[derive(Debug, Clone, Copy)]
 pub struct SupportedProprietary {
-    /// `GRMZ` for `PGRMZ`.
+    /// `GRMZ` for `PGRMZ`, and `FEC,GPatt` where the first field names the message.
     pub sentence_type: &'static str,
     /// The fields that may be empty, each by name (as for [`SupportedSentence`]).
     pub absent_cases: &'static [&'static str],
@@ -3228,6 +3288,115 @@ pub const PROPRIETARY: &[SupportedProprietary] = &[
         max_fields: 11,
         decode: decode_pashr,
     },
+    SupportedProprietary {
+        sentence_type: "GRMM",
+        absent_cases: &["datum"],
+        min_fields: 1,
+        max_fields: 1,
+        decode: decode_pgrmm,
+    },
+    SupportedProprietary {
+        sentence_type: "NKEP,01",
+        absent_cases: &["target_speed"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_pnkep01,
+    },
+    SupportedProprietary {
+        sentence_type: "NKEP,02",
+        absent_cases: &["next_tack_course"],
+        min_fields: 2,
+        max_fields: 2,
+        decode: decode_pnkep02,
+    },
+    SupportedProprietary {
+        sentence_type: "NKEP,03",
+        absent_cases: &[
+            "optimum_angle",
+            "upwind_performance",
+            "downwind_performance",
+        ],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_pnkep03,
+    },
+    SupportedProprietary {
+        sentence_type: "RDID",
+        absent_cases: &["pitch", "roll", "heading"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_prdid,
+    },
+    SupportedProprietary {
+        sentence_type: "HTRO",
+        absent_cases: &["pitch", "roll"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_phtro,
+    },
+    SupportedProprietary {
+        sentence_type: "SKPDPT",
+        absent_cases: &[
+            "depth",
+            "offset",
+            "range",
+            "echo_strength",
+            "channel",
+            "location",
+        ],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_pskpdpt,
+    },
+    SupportedProprietary {
+        sentence_type: "SXN,20",
+        absent_cases: &[
+            "position_quality",
+            "height_quality",
+            "heading_quality",
+            "attitude_quality",
+        ],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_psxn20,
+    },
+    SupportedProprietary {
+        sentence_type: "SXN,23",
+        absent_cases: &["roll", "pitch", "heading", "heave"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_psxn23,
+    },
+    SupportedProprietary {
+        sentence_type: "TNL,AVR",
+        absent_cases: &[
+            "time",
+            "yaw",
+            "tilt",
+            "roll",
+            "baseline",
+            "quality",
+            "pdop",
+            "satellites",
+        ],
+        min_fields: 12,
+        max_fields: 12,
+        decode: decode_ptnlavr,
+    },
+    SupportedProprietary {
+        sentence_type: "FEC,GPatt",
+        absent_cases: &["heading", "pitch", "roll"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_pfecatt,
+    },
+    SupportedProprietary {
+        sentence_type: "FEC,GPhve",
+        absent_cases: &["heave"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_pfechve,
+    },
 ];
 
 /// Most fields of an XDR: what a sentence of `MAX_SENTENCE_LEN` characters holds with every group
@@ -3265,7 +3434,14 @@ pub fn parse(sentence: &str) -> Result<Sentence, ParseError> {
         if rest.len() < 3 {
             return Err(ParseError::InvalidAddress);
         }
-        let Some(entry) = PROPRIETARY.iter().find(|entry| entry.sentence_type == rest) else {
+        let found = PROPRIETARY.iter().find(|entry| {
+            // Some entries also name the first field (SPEC-0125).
+            match entry.sentence_type.split_once(',') {
+                Some((maker, message)) => maker == rest && fields.first() == Some(&message),
+                None => entry.sentence_type == rest,
+            }
+        });
+        let Some(entry) = found else {
             return Ok(Sentence::Unsupported(Unsupported {
                 talker: "P".to_string(),
                 sentence_type: rest.to_string(),

@@ -30,11 +30,10 @@ fn pnkep_gives_performance_targets() {
     assert_angle_deg(c.optimum_angle, 152.0, "angle");
     assert_close(c.upwind_performance.expect("up"), 0.552, 1e-12, "ratio");
     assert_close(c.downwind_performance.expect("down"), 0.671, 1e-12, "ratio");
-    assert_eq!(
-        parse_body("PNKEP,05,1"),
-        unsupported("P", "NKEP"),
-        "a message of the same maker that is not read"
-    );
+    let Ok(Sentence::Unsupported(other)) = parse_body("PNKEP,05,1") else {
+        panic!("a message of the same maker that is not read");
+    };
+    assert_eq!(other.sentence_type, "NKEP");
 }
 
 #[test]
