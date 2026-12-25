@@ -1645,7 +1645,13 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Pgrme(_)
         | Sentence::Pgrmz(_)
         | Sentence::Pashr(_)
-        | Sentence::Osd(_) => false,
+        | Sentence::Osd(_)
+        // Datum, dual speeds and radar targets fill nothing yet (#444, #445).
+        | Sentence::Dtm(_)
+        | Sentence::Vbw(_)
+        | Sentence::Ttm(_)
+        | Sentence::Tll(_)
+        | Sentence::Tlb(_) => false,
         // Waypoints, legs and routes: SPEC-0069.
         Sentence::Apb(_)
         | Sentence::Bod(_)

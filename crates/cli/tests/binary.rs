@@ -522,6 +522,31 @@ fn an_ngt1_connection_is_read_across_datagrams() {
     assert!(line.contains("58.2"), "{line}");
 }
 
+// SPEC-0116, criteria 1 and 4: a binary log is replayed through the engine.
+#[test]
+fn an_actisense_binary_log_is_read() {
+    // A 129025 position from address 127.
+    let mut frame = vec![
+        0x93, 19, 2, 0x01, 0xF8, 0x01, 0xFF, 0x7F, 0xAF, 0x3A, 0x0A, 0x09, 8, 0xE7, 0x15, 0xB3,
+        0x22, 0xC3, 0x18, 0x59, 0x0D,
+    ];
+    frame.push(
+        frame
+            .iter()
+            .fold(0u8, |sum, b| sum.wrapping_add(*b))
+            .wrapping_neg(),
+    );
+    let log = std::env::temp_dir().join(format!("binary-{}-actisense.ebl", std::process::id()));
+    std::fs::write(&log, [&[0x10, 0x02][..], &frame, &[0x10, 0x03]].concat()).expect("a log");
+    let document = format!("{}\nformat = \"actisense-binary\"", log_document(&log));
+    let arguments = with("ebl", &[("ebl", document)]);
+    let (status, output, errors) = run(&arguments, Duration::from_secs(10));
+    let _ = std::fs::remove_file(&log);
+    assert!(status.success(), "{errors}");
+    let position = last(&output, "navigation.position");
+    assert!(position.contains("nmea2000:ebl:127:129025"), "{position}");
+}
+
 // --- SPEC-0066, criterion 14: AIS targets ----------------------------------------------------------
 
 /// The payload of an AIS message made of fields: each a value and its length in bits.

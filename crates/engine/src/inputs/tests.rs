@@ -6,6 +6,8 @@ use engine_api::{Freshness, Key, Monotonic};
 use ingest::nmea0183::checksum;
 use transport::{Event, Reason, State};
 
+use engine_api::Subject;
+
 use super::*;
 
 const POSITION: &str = "navigation.position";
@@ -1005,6 +1007,59 @@ fn an_address_claim_raises_no_caution() {
     line(&mut p, 0, 1500, claim);
     p.tick(ms(1500));
     assert!(p.alerts().load().is_empty());
+}
+
+/// A position report of class A, as `!AIVDM`.
+fn ais_moving(mmsi: u32, latitude: f64, longitude: f64, knots: f64, course: f64) -> Vec<u8> {
+    let mut bits = Vec::new();
+    let mut put = |value: i64, width: u32| {
+        for bit in (0..width).rev() {
+            bits.push((value >> bit) & 1);
+        }
+    };
+    let tenth_of = |value: f64| (value * 10.0).round() as i64;
+    let angle = |degrees: f64| (degrees * 600_000.0).round() as i64;
+    put(1, 6);
+    put(0, 2);
+    put(i64::from(mmsi), 30);
+    put(0, 4);
+    put(-128, 8);
+    put(tenth_of(knots), 10);
+    put(0, 1);
+    put(angle(longitude), 28);
+    put(angle(latitude), 27);
+    put(tenth_of(course), 12);
+    put(511, 9);
+    put(60, 6);
+    put(0, 25);
+    let payload: String = bits
+        .chunks(6)
+        .map(|six| {
+            let value = six
+                .iter()
+                .fold(0_u8, |v, bit| (v << 1) | u8::from(*bit == 1));
+            char::from(if value < 40 { value + 48 } else { value + 56 })
+        })
+        .collect();
+    let body = format!("AIVDM,1,1,,A,{payload},0");
+    let sum = body.bytes().fold(0_u8, |sum, byte| sum ^ byte);
+    format!("!{body}*{sum:02X}").into_bytes()
+}
+
+// SPEC-0108, criterion 2, end to end.
+#[test]
+fn a_vessel_coming_head_on_is_an_alarm_from_its_sentences() {
+    let mut p = pipeline(&["gps"]);
+    // At 48°07.038'N 011°31.000'E, going north at 5 knots.
+    let rmc = sentence("GPRMC,123519,A,4807.038,N,01131.000,E,005.0,000.0,230394,,,A");
+    line(&mut p, 0, 1000, rmc);
+    let other = ais_moving(244_000_001, 48.1473, 11.0 + 31.0 / 60.0, 5.0, 180.0);
+    line(&mut p, 0, 1000, other);
+    p.tick(ms(1100));
+    let alerts = p.alerts().load();
+    let alarm = alerts.iter().find(|a| a.identity.kind == "ais.cpa");
+    let alarm = alarm.expect("an alarm");
+    assert_eq!(alarm.identity.subject, Subject::Target(244_000_001));
 }
 
 // --- SPEC-0112: engine and transmission warnings --------------------------------------------------
