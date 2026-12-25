@@ -63,8 +63,7 @@ fn gxa_reads_a_transit_position() {
     let Ok(Sentence::Gxa(g)) = parse_body(GXA) else {
         panic!("expected a GXA");
     };
-    let position = g.position.expect("position");
-    assert_close(position.latitude_degrees(), 48.117_333, 1e-5, "latitude");
+    assert_position(g.position, 48.0 + 7.04 / 60.0, 11.0 + 31.0 / 60.0);
     assert_eq!(g.waypoint.expect("waypoint").as_str(), "DEST");
     assert_eq!(g.satellite, Some(11));
 }
