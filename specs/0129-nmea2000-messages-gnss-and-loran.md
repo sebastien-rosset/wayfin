@@ -1,8 +1,8 @@
-# SPEC-0129: NMEA 2000 reports: GNSS status, almanacs and Loran
+# SPEC-0129: NMEA 2000 messages: GNSS status, almanacs and Loran
 
 - **Charter job:** Navigate
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,7 +10,7 @@ As a navigator, I want to see what my satellite receiver says about its own fix,
 
 ## Behaviour
 
-14 definitions get a report, by the rules of SPEC-0128.
+14 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
@@ -31,7 +31,7 @@ As a navigator, I want to see what my satellite receiver says about its own fix,
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions

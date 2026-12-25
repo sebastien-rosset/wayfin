@@ -45,7 +45,7 @@ fn close(a: Option<(f64, f64)>, b: (f64, f64)) -> bool {
     a.is_some_and(|a| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9)
 }
 
-/// Writes the name of a class B report into its fixed field.
+/// Writes the name of a class B message into its fixed field.
 fn put_name(p: &mut [u8], name: &[u8]) {
     let start = usize::from(info(B, "name").bit_offset) / 8;
     assert_eq!(usize::from(info(B, "name").bit_length), 160);
@@ -54,7 +54,7 @@ fn put_name(p: &mut [u8], name: &[u8]) {
     }
 }
 
-/// A class B extended report with every field set to a distinct, valid value.
+/// A class B extended message with every field set to a distinct, valid value.
 fn full_b() -> Vec<u8> {
     let mut p = blank(54);
     code(&mut p, B, "messageId", 19);
@@ -87,7 +87,7 @@ fn lau(text: &[u8]) -> Vec<u8> {
     v
 }
 
-/// An AtoN report with every field set to a distinct, valid value and the given name framing.
+/// An AtoN message with every field set to a distinct, valid value and the given name framing.
 fn full_t(name: &[u8]) -> Vec<u8> {
     let mut p = blank(26);
     code(&mut p, T, "messageId", 21);

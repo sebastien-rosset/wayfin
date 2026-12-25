@@ -22,11 +22,11 @@ mod drive;
 mod electrical;
 mod environment;
 mod gnss;
+pub mod messages;
 mod motion;
 mod navigation;
 mod network;
 mod power;
-pub mod reports;
 mod route;
 mod satellites;
 mod stations;
@@ -444,8 +444,8 @@ pub enum Typed {
     VesselTripParameters(VesselTripParameters),
     /// PGN 127497.
     EngineTripParameters(EngineTripParameters),
-    /// A definition with a report generated from the database (SPEC-0128).
-    Report(Box<reports::Report>),
+    /// A definition with a message generated from the database (SPEC-0128).
+    Message(messages::Message),
     /// PGNs 65001 to 65030: volts, hertz and amperes.
     AcBasicQuantities(AcBasicQuantities),
     /// PGNs 65001 to 65030: watts and volt-amperes.
@@ -579,8 +579,8 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 130324
         | 65001..=65030 => decode(pgn, payload)?,
         _ => {
-            let report = decode(pgn, payload).and_then(|d| reports::report(&d))?;
-            return Some(Typed::Report(Box::new(report)));
+            let message = decode(pgn, payload).and_then(|d| messages::from_decoded(&d))?;
+            return Some(Typed::Message(message));
         }
     };
     Some(match pgn {

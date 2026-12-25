@@ -153,8 +153,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "n2k_reports"
-path = "fuzz_targets/n2k_reports.rs"
+name = "n2k_messages"
+path = "fuzz_targets/n2k_messages.rs"
 test = false
 doc = false
 bench = false

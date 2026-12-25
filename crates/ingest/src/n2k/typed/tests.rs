@@ -81,9 +81,9 @@ fn radians(a: Option<Angle>) -> Option<f64> {
     a.map(|a| a.radians())
 }
 
-/// What a hand-written decoder makes of a payload; a generated report (SPEC-0128) is none of theirs.
+/// What a hand-written decoder makes of a payload; a generated message (SPEC-0128) is none of theirs.
 pub(super) fn hand_written(pgn: u32, payload: &[u8]) -> Option<Typed> {
-    typed(pgn, payload).filter(|t| !matches!(t, Typed::Report(_)))
+    typed(pgn, payload).filter(|t| !matches!(t, Typed::Message(_)))
 }
 
 // ---- criterion 1

@@ -1,8 +1,8 @@
-# SPEC-0134: NMEA 2000 reports: manufacturer messages of sensors and monitoring
+# SPEC-0134: NMEA 2000 messages: manufacturer messages of sensors and monitoring
 
 - **Charter job:** Monitor
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,7 +10,7 @@ As the crew of a boat with Maretron, Airmar, Chetco, Lumishore or Diverse Yacht 
 
 ## Behaviour
 
-56 definitions get a report, by the rules of SPEC-0128.
+56 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
@@ -56,12 +56,12 @@ As the crew of a boat with Maretron, Airmar, Chetco, Lumishore or Diverse Yacht 
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions
 
-1. **Calibration and command messages are reported and never sent.**
+1. **Calibration and command messages are read and never sent.**
 
 ## Out of scope
 
