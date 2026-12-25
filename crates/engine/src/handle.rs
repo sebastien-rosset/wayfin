@@ -16,6 +16,7 @@ use engine_api::{
 use geodesy::Position;
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
+use navcore::collision::Limits;
 use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
@@ -59,7 +60,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         Err(error) => said.push(Event::NotRecording(error.to_string())),
     }
     inputs.act_with(Service::new(data));
-    let mut documents = Documents::new(data.to_owned());
+    let mut documents = Documents::new(data.to_owned(), registry);
+    // What is wrong with the settings has been said.
+    documents.alarm_problems = saved.problems.iter().cloned().collect();
     documents.look(&mut inputs, &mut said);
 
     let cell = inputs.pipeline().cell();
@@ -556,10 +559,14 @@ struct Documents {
     limits: limits::Files,
     /// Whether the limit documents could not be read, which was said.
     no_limits: bool,
+    registry: ::config::Registry,
+    /// The limits of the alarms in force, and what was wrong with their file the last time.
+    alarm_limits: Limits,
+    alarm_problems: BTreeSet<String>,
 }
 
 impl Documents {
-    fn new(data: PathBuf) -> Self {
+    fn new(data: PathBuf, registry: ::config::Registry) -> Self {
         let anchor = anchor::Document::new(data.clone());
         Self {
             data,
@@ -569,6 +576,9 @@ impl Documents {
             anchor,
             limits: limits::Files::default(),
             no_limits: false,
+            registry,
+            alarm_limits: Limits::default(),
+            alarm_problems: BTreeSet::new(),
             no_actions: false,
             connections: Vec::new(),
             unreadable: false,
@@ -598,6 +608,7 @@ impl Documents {
         self.look_at_recordings(inputs, said);
         self.look_at_actions(inputs, said);
         self.look_at_limits(inputs, said);
+        self.look_at_alarm_limits(inputs, said);
         let update = self.anchor.look();
         if let Some(problem) = update.problem {
             said.push(Event::Problem(problem));
@@ -631,6 +642,21 @@ impl Documents {
             .take_limit_problems()
             .iter()
             .for_each(|problem| said.push(Event::Problem(problem.clone())));
+    }
+
+    /// Follows the limits of the alarms as their file changes (SPEC-0108).
+    fn look_at_alarm_limits(&mut self, inputs: &mut Inputs, said: &mut Said) {
+        let (limits, problems) =
+            config::alarm_limits(&self.registry, &self.data, self.alarm_limits);
+        for new in problems
+            .iter()
+            .filter(|p| !self.alarm_problems.contains(*p))
+        {
+            said.push(Event::Problem(new.clone()));
+        }
+        self.alarm_problems = problems.into_iter().collect();
+        self.alarm_limits = limits;
+        inputs.set_alarm_limits(limits);
     }
 
     /// Reads the rule documents and makes the actions what they say. A folder that cannot be read
