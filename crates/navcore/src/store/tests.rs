@@ -1761,3 +1761,46 @@ fn a_lost_source_that_is_heard_again_and_not_selected_is_told_as_recovered_once(
         assert_eq!(tick(&mut store, at), [], "{at}");
     }
 }
+
+// --- SPEC-0139, criterion 4: basis and the sender's time -------------------------------------------
+
+fn statement(name: &str, value: f64, basis: Basis, valid: Option<Valid>) -> Statement {
+    Statement {
+        subject: Context::SelfVessel,
+        content: Content::Value {
+            path: sog().path,
+            value: Value::Number(value),
+            quality: Quality::Good,
+        },
+        source: source(name),
+        basis,
+        valid,
+    }
+}
+
+#[test]
+fn a_reading_has_the_basis_and_time_of_its_sample_and_both_follow_failover() {
+    let mut store = store_with_priority(&sog(), &["first", "second"]);
+    let cell = store.cell();
+    let when = Valid::new(Some(20_000), Some(43_200.0));
+    store.apply_statement(secs(0), statement("first", 1.0, Basis::Computed, when));
+    store.apply_statement(secs(0), statement("second", 2.0, Basis::Measured, None));
+    store.tick(secs(1));
+    let read = cell.load().get(&sog(), secs(1)).expect("a reading");
+    assert_eq!((read.basis, read.valid), (Basis::Computed, when));
+    store.apply_statement(secs(8), statement("second", 2.0, Basis::Measured, None));
+    store.tick(secs(9));
+    let read = cell.load().get(&sog(), secs(9)).expect("a reading");
+    assert_eq!(read.source, source("second"));
+    assert_eq!((read.basis, read.valid), (Basis::Measured, None));
+}
+
+#[test]
+fn a_report_applied_without_them_is_measured_and_has_no_time() {
+    let mut store = Store::new(Config::new());
+    let cell = store.cell();
+    store.apply(secs(0), &sog(), &source("first"), number(1.0));
+    store.tick(secs(1));
+    let read = cell.load().get(&sog(), secs(1)).expect("a reading");
+    assert_eq!((read.basis, read.valid), (Basis::Measured, None));
+}

@@ -20,13 +20,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Freshness, Key, Monotonic, Quality, Reading, ReceivedCourse, SafetyMessage, SourceHealth,
-    SourceId, SourceReading, Target, Value,
+    Basis, Content, Freshness, Key, Monotonic, Quality, Reading, ReceivedCourse, SafetyMessage,
+    SourceHealth, SourceId, SourceReading, Statement, Target, Valid, Value,
 };
 
 use crate::received_course::CourseWriter;
 use crate::received_course::Courses;
-use crate::received_course::Statement;
+use crate::received_course::Statement as CourseStatement;
 use crate::targets::Held;
 use crate::targets::Messages;
 use crate::targets::TargetReport;
@@ -291,6 +291,8 @@ impl Default for Config {
 struct Sample {
     value: Value,
     quality: Quality,
+    basis: Basis,
+    valid: Option<Valid>,
     received: Monotonic,
 }
 
@@ -335,6 +337,8 @@ impl PathState {
                 Freshness::Stale
             },
             quality: sample.quality,
+            basis: sample.basis,
+            valid: sample.valid,
         })
     }
 }
@@ -844,7 +848,7 @@ impl Store {
 
     /// Applies one message about the course that `sender`, a connection and a device, says it is steering
     /// (SPEC-0069). One that is older than the last of its type, or too far ahead, is ignored and counted.
-    pub fn apply_course(&mut self, at: Monotonic, sender: &SourceId, statement: Statement) {
+    pub fn apply_course(&mut self, at: Monotonic, sender: &SourceId, statement: CourseStatement) {
         let taken = !self.is_too_far_ahead(at) && {
             let rank = self.config.device_rank(sender);
             self.courses.apply(at, sender, rank, statement)
@@ -928,10 +932,48 @@ impl Store {
         self.dirty = true;
     }
 
-    /// Applies one report that arrived at `at`. A report older than the source's previous one, or
+    /// Applies one statement that arrived at `at`, as [`Store::apply`] does, keeping its basis and the
+    /// sender's time with the sample.
+    pub fn apply_statement(&mut self, at: Monotonic, statement: Statement) {
+        let Statement {
+            subject,
+            content,
+            source,
+            basis,
+            valid,
+        } = statement;
+        let (path, report) = match content {
+            Content::Value {
+                path,
+                value,
+                quality,
+            } => (path, Report::Value { value, quality }),
+            Content::NoValidData { path } => (path, Report::NoValidData),
+        };
+        self.put(
+            at,
+            &Key::new(subject, path),
+            &source,
+            report,
+            (basis, valid),
+        );
+    }
+
+    /// Applies one report of a measured value without a time of its sender's. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].
     pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
+        self.put(at, key, source, report, (Basis::Measured, None));
+    }
+
+    fn put(
+        &mut self,
+        at: Monotonic,
+        key: &Key,
+        source: &SourceId,
+        report: Report,
+        (basis, valid): (Basis, Option<Valid>),
+    ) {
         if self.is_too_far_ahead(at) {
             self.ignored = self.ignored.saturating_add(1);
             return;
@@ -1013,6 +1055,8 @@ impl Store {
                 state.sample = Some(Sample {
                     value,
                     quality,
+                    basis,
+                    valid,
                     received: at,
                 });
                 state.health = SourceHealth::Good;
