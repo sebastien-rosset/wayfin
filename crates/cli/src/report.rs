@@ -3,9 +3,9 @@
 use std::io::{self, Write};
 
 use engine_api::{
-    AidCourse, AidLine, Alert, BeaconState, Change, Condition, Context, DistressBeacon, Extent,
-    Freshness, Kind, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View,
-    utc_text,
+    AidCourse, AidLine, Alert, BeaconState, Call, CallCategory, CallFormat, Change, Condition,
+    Context, DistressBeacon, DistressNature, Expansion, Extent, Freshness, Kind, Priority, Quality,
+    SourceHealth, SteerTo, Subject, Transition, Value, View, utc_text,
 };
 
 /// One line for each path of the own vessel that has a value: the selected one, or else the newest,
@@ -387,7 +387,81 @@ fn described(alert: &Alert) -> String {
         Subject::Instance(name) => format!("device {name}"),
         Subject::Output(name) => format!("output {name}"),
     };
-    format!("{priority} {} {subject}", alert.identity.kind)
+    let line = format!("{priority} {} {subject}", alert.identity.kind);
+    match &alert.details.call {
+        Some(call) => format!("{line} ({})", call_words(call)),
+        None => line,
+    }
+}
+
+/// What a received DSC call says (SPEC-0109).
+fn call_words(call: &Call) -> String {
+    let format = match call.format {
+        CallFormat::Distress => "distress alert",
+        CallFormat::AllShips => "all ships call",
+        CallFormat::Individual => "individual call",
+        CallFormat::Group => "group call",
+        CallFormat::Area => "area call",
+        CallFormat::Other => "call",
+    };
+    let mut words = vec![format.to_owned()];
+    words.extend(call.category.map(|category| {
+        match category {
+            CallCategory::Routine => "routine",
+            CallCategory::Safety => "safety",
+            CallCategory::Urgency => "urgency",
+            CallCategory::Distress => "distress",
+            CallCategory::Other => "other category",
+        }
+        .to_owned()
+    }));
+    words.extend(call.nature.map(|nature| {
+        match nature {
+            DistressNature::FireOrExplosion => "fire or explosion",
+            DistressNature::Flooding => "flooding",
+            DistressNature::Collision => "collision",
+            DistressNature::Grounding => "grounding",
+            DistressNature::Listing => "listing",
+            DistressNature::Sinking => "sinking",
+            DistressNature::DisabledAdrift => "disabled and adrift",
+            DistressNature::Undesignated => "undesignated distress",
+            DistressNature::AbandoningShip => "abandoning ship",
+            DistressNature::Piracy => "piracy",
+            DistressNature::ManOverboard => "man overboard",
+            DistressNature::Other => "other distress",
+        }
+        .to_owned()
+    }));
+    let flags = [
+        (call.relay, "relay"),
+        (call.acknowledgement, "acknowledgement"),
+        (call.cancelled, "cancelled"),
+    ];
+    words.extend(flags.iter().filter(|f| f.0).map(|f| f.1.to_owned()));
+    words.extend(call.caller.map(|mmsi| format!("from {mmsi:09}")));
+    words.extend(
+        call.in_distress
+            .map(|mmsi| format!("in distress {mmsi:09}")),
+    );
+    words.push(match call.position {
+        Some(position) => format!(
+            "at {:.5} {:.5}",
+            position.latitude_degrees(),
+            position.longitude_degrees()
+        ),
+        None => "no position".to_owned(),
+    });
+    words.extend(
+        call.time
+            .map(|(hour, minute)| format!("{hour:02}:{minute:02} UTC")),
+    );
+    words.extend(match call.expansion {
+        Expansion::None => None,
+        Expansion::Waiting => Some("expansion waiting".to_owned()),
+        Expansion::Added => Some("expansion added".to_owned()),
+        Expansion::Missing => Some("expansion missing".to_owned()),
+    });
+    words.join(", ")
 }
 
 /// The anchor watch, if there is one (SPEC-0106).
