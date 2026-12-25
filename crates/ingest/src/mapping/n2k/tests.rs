@@ -9,7 +9,9 @@ use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
-use navcore::beacons::Says;
+use engine_api::Priority;
+use navcore::beacons::Says as MobSays;
+use navcore::device_alerts::Says;
 use navcore::engine_warnings::Part;
 use std::time::Duration;
 
@@ -1245,11 +1247,11 @@ fn each_known_trim_tab_fills_its_path() {
 #[test]
 fn a_man_overboard_notification_says_overboard_test_or_over() {
     for (status, says) in [
-        (0, Says::Overboard),
-        (1, Says::Overboard),
-        (2, Says::Test),
-        (3, Says::Over),
-        (7, Says::Overboard),
+        (0, MobSays::Overboard),
+        (1, MobSays::Overboard),
+        (2, MobSays::Test),
+        (3, MobSays::Over),
+        (7, MobSays::Overboard),
     ] {
         let mut p = Payload::new(127233);
         p.raw("mobEmitterId", 9).raw("manOverboardStatus", status);
@@ -1298,4 +1300,87 @@ fn the_status_words_are_told_with_their_device_and_instance() {
     gearbox.raw("discreteStatus1", 1).raw("instance", 0xff);
     assert_eq!(mapper().status(&gearbox.message()), None);
     assert_eq!(mapper().status(&Payload::new(127488).message()), None);
+}
+
+// SPEC-0111: what 126983 says by its state, type and trigger.
+#[test]
+fn an_alert_message_says_active_over_or_nothing() {
+    let mapper = Mapper::new(Origin::new("bus"));
+    let said = |alert_type: u64, state: u64, trigger: u64| {
+        let mut p = Payload::new(126983);
+        p.raw("alertType", alert_type)
+            .raw("alertId", 9)
+            .raw("alertState", state)
+            .raw("triggerCondition", trigger)
+            .raw("acknowledgeStatus", 0);
+        mapper.device_alert(&p.message()).expect("an alert").says
+    };
+    for (code, priority) in [
+        (1, Priority::Emergency),
+        (2, Priority::Alarm),
+        (5, Priority::Warning),
+        (8, Priority::Caution),
+        (9, Priority::Warning),
+    ] {
+        let Says::Active {
+            priority: found, ..
+        } = said(code, 2, 1)
+        else {
+            panic!("active");
+        };
+        assert_eq!(found, priority, "{code}");
+    }
+    for (state, acknowledged) in [(3, false), (4, true), (5, false)] {
+        let Says::Active {
+            acknowledged: found,
+            ..
+        } = said(2, state, 1)
+        else {
+            panic!("active {state}");
+        };
+        assert_eq!(found, acknowledged, "{state}");
+    }
+    assert_eq!(said(2, 0, 1), Says::Over);
+    assert_eq!(said(2, 1, 1), Says::Over);
+    assert_eq!(said(2, 2, 2), Says::Nothing);
+    // With no number it names no alert, and another PGN is none.
+    assert_eq!(mapper.device_alert(&Payload::new(126983).message()), None);
+    assert_eq!(mapper.device_alert(&Payload::new(127488).message()), None);
+}
+
+// SPEC-0111, criterion 6: the words name the same alert as its state.
+#[test]
+fn the_words_of_an_alert_name_the_same_alert() {
+    let mapper = Mapper::new(Origin::new("bus"));
+    let about = |p: &mut Payload| {
+        p.raw("alertSystem", 1)
+            .raw("alertSubSystem", 2)
+            .raw("alertId", 9)
+            .raw("dataSourceNetworkIdName", 0xabc)
+            .raw("dataSourceInstance", 3)
+            .raw("dataSourceIndexSource", 4);
+    };
+    let mut state = Payload::new(126983);
+    about(&mut state);
+    state.raw("alertState", 2);
+    let state = mapper.device_alert(&state.message()).expect("state");
+    let mut message = Payload::new(126985).message();
+    let mut words = Payload::new(126985);
+    about(&mut words);
+    let definition = definitions(126985)[0];
+    let fixed = definition
+        .fields
+        .iter()
+        .find(|f| f.id == "alertTextDescription")
+        .expect("a text");
+    message.data = words.data[..usize::from(fixed.bit_offset) / 8].to_vec();
+    message.data.extend([6, 1]);
+    message.data.extend(b"Fire");
+    message.data.extend([2, 1]);
+    let words = mapper.device_alert(&message).expect("words");
+    assert_eq!(words.says, Says::Text("Fire".to_owned()));
+    assert_eq!(
+        (words.device, words.about, words.number),
+        (state.device, state.about, state.number)
+    );
 }

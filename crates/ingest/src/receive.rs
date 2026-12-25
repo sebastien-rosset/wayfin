@@ -2,8 +2,11 @@
 
 use std::time::Duration;
 
+use crate::nmea0183::parse::Alr;
+use engine_api::Priority;
 use engine_api::{Monotonic, SourceId};
 use navcore::beacons::MobReport;
+use navcore::device_alerts::{DeviceReport, Says};
 use navcore::dsc_calls::CallNews;
 use navcore::received_course::Statement;
 
@@ -89,6 +92,8 @@ pub enum Received {
         /// Values for the store.
         entries: Vec<Entry>,
     },
+    /// What a device says of one of its alerts (SPEC-0111).
+    Alert(Box<DeviceReport>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -145,6 +150,7 @@ impl Sentences {
             Sentence::Dse(expansion) => {
                 return Ok(told_of(self.calls.push_expansion(at, expansion)));
             }
+            Sentence::Alr(alr) => return device_alert(&alr, &self.origin),
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
@@ -194,6 +200,30 @@ fn told_of(events: Vec<CallEvent>) -> Received {
     } else {
         Received::Calls(news)
     }
+}
+
+/// What an ALR says of an alarm (SPEC-0111). One with no number or condition says nothing.
+fn device_alert(alr: &Alr, origin: &Origin) -> Result<Received, Rejection> {
+    let (Some(number), Some(exceeded)) = (alr.alarm, alr.threshold_exceeded) else {
+        return Err(Rejection::NoValues);
+    };
+    let says = if exceeded {
+        Says::Active {
+            // It states no priority.
+            priority: Priority::Alarm,
+            text: alr.text.clone(),
+            acknowledged: alr.acknowledged == Some(true),
+        }
+    } else {
+        Says::Over
+    };
+    let device = source(origin, alr.talker.as_str(), "").as_str().to_owned();
+    Ok(Received::Alert(Box::new(DeviceReport {
+        device,
+        about: "alr".to_owned(),
+        number: u32::from(number),
+        says,
+    })))
 }
 
 /// The lines of one NMEA 2000 gateway connection (SPEC-0065).
@@ -255,6 +285,9 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
     if let Some((sender, statement)) = mapper.course(&message, at) {
         return Ok(Received::Course(sender, Box::new(statement)));
+    }
+    if let Some(report) = mapper.device_alert(&message) {
+        return Ok(Received::Alert(Box::new(report)));
     }
     if let Some(report) = Mapper::man_overboard(&message) {
         return Ok(Received::Mob(report));

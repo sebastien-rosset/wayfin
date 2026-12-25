@@ -26,8 +26,11 @@ use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
+use navcore::device_alerts::{DeviceAlerts, Refused};
 use navcore::dsc_calls::DscCalls;
 use navcore::engine_warnings::EngineWarnings;
+use navcore::limits::{Limit, Monitor, Sample};
+use navcore::own_mmsi::Check;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -147,6 +150,15 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    device_alerts: DeviceAlerts,
+    /// The connections that dropped since the last tick, as the names of their sources start.
+    dropped: Vec<String>,
+    /// Devices with more alerts than are kept, to be said.
+    device_problems: Vec<String>,
+    own_mmsi: Check,
+    limits: Monitor,
+    /// What was found wrong with limits while they were watched, to be said.
+    limit_problems: Vec<String>,
     beacons: Beacons,
     dsc_calls: DscCalls,
     collision: Assessor,
@@ -197,6 +209,12 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            device_alerts: DeviceAlerts::default(),
+            dropped: Vec::new(),
+            device_problems: Vec::new(),
+            own_mmsi: Check::default(),
+            limits: Monitor::default(),
+            limit_problems: Vec::new(),
             beacons: Beacons::default(),
             dsc_calls: DscCalls::default(),
             collision: Assessor::default(),
@@ -280,6 +298,7 @@ impl Pipeline {
     /// The own MMSI as the skipper set it (SPEC-0076).
     pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
         self.store.set_own_mmsi(mmsi);
+        self.own_mmsi.set(mmsi);
     }
 
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
@@ -334,7 +353,13 @@ impl Pipeline {
                 if let Some(status) = self.statuses.get_mut(index) {
                     status.state = Some(*state);
                     match *state {
-                        State::Disconnected(reason) => status.down = Some(reason),
+                        State::Disconnected(reason) => {
+                            status.down = Some(reason);
+                            if let Some(Some(slot)) = self.slots.get(index) {
+                                let origin = Origin::new(&slot.source.name);
+                                self.dropped.extend(source_prefixes(&origin));
+                            }
+                        }
                         State::Connected => status.down = None,
                         _ => {}
                     }
@@ -396,6 +421,25 @@ impl Pipeline {
                         .report(&device, report, &mut self.alerts, at);
                 }
             }
+            Ok(Received::Alert(report)) => {
+                status.used += 1;
+                if let Some(at) = stamp
+                    && let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at)
+                {
+                    let problem = match refused {
+                        Refused::Device(device) => {
+                            format!("{device}: more alerts than are kept; the rest are left out")
+                        }
+                        Refused::List(device) => {
+                            format!("{device}: the list of alerts is full; an alert is left out")
+                        }
+                    };
+                    // Said once while it waits, however often the device repeats.
+                    if !self.device_problems.contains(&problem) {
+                        self.device_problems.push(problem);
+                    }
+                }
+            }
             Ok(Received::Ais(source, said)) => {
                 status.used += 1;
                 let Some(at) = stamp else { return };
@@ -403,7 +447,10 @@ impl Pipeline {
                     Said::Target { mmsi, report } => {
                         self.store.apply_target(at, mmsi, &source, *report);
                     }
-                    Said::OwnMmsi(mmsi) => self.store.apply_own_mmsi(at, &source, mmsi),
+                    Said::OwnMmsi(mmsi) => {
+                        self.store.apply_own_mmsi(at, &source, mmsi);
+                        self.own_mmsi.said(&source, mmsi, at);
+                    }
                     Said::Nothing => {}
                 }
             }
@@ -420,6 +467,9 @@ impl Pipeline {
                 self.store.withdraw(&prefixes);
                 self.engine_warnings
                     .withdraw(&prefixes, &mut self.alerts, at);
+                if let Some(at) = stamp {
+                    self.device_alerts.renamed(&prefixes, &mut self.alerts, at);
+                }
                 self.withdrawn.extend(prefixes);
             }
             Err(Rejection::NotText) => status.not_text += 1,
@@ -447,9 +497,17 @@ impl Pipeline {
         self.store.tick(now);
         let changes = self.store.drain_events();
         self.alerts.observe(&changes, &self.withdrawn, now);
+        self.device_alerts
+            .lost(&self.withdrawn, &mut self.alerts, now);
+        self.device_alerts
+            .lost(&std::mem::take(&mut self.dropped), &mut self.alerts, now);
+        self.device_alerts.tick(&mut self.alerts, now);
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.own_mmsi.withdraw(&self.withdrawn);
+        self.own_mmsi.step(&mut self.alerts, now);
+        self.watch_limits(now);
         self.watch_beacons(now);
         self.dsc_calls.tick(&mut self.alerts, now);
         self.assess(position, now);
@@ -462,6 +520,49 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// The devices found with too many alerts since the last call.
+    pub fn take_device_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.device_problems)
+    }
+
+    /// Watches the crew's limits (SPEC-0110).
+    fn watch_limits(&mut self, now: Monotonic) {
+        let data = self.store.cell().load();
+        let sample = |path: &str| {
+            let fresh = Key::own(path).ok().and_then(|key| {
+                data.sources(&key, now)
+                    .into_iter()
+                    .find(|source| source.selected && source.health == SourceHealth::Good)?
+                    .reading
+                    .filter(|r| r.freshness == Freshness::Fresh && r.quality == Quality::Good)
+            });
+            match fresh.map(|reading| reading.value) {
+                Some(Value::Number(number)) if number.is_finite() => Sample::Fresh(number),
+                Some(Value::Number(_)) | None => Sample::Nothing,
+                Some(_) => Sample::NotANumber,
+            }
+        };
+        for name in self.limits.step(sample, &mut self.alerts, now) {
+            self.limit_problems
+                .push(format!("limits/{name}.toml: path: holds no number"));
+        }
+    }
+
+    /// The limits there are now.
+    pub fn set_limits(&mut self, limits: &[Limit], now: Monotonic) {
+        self.limits.set(limits, &mut self.alerts, now);
+    }
+
+    /// The limits that cannot be read, and whether their folder can.
+    pub fn limits_unreadable(&mut self, names: &[String], folder: bool, now: Monotonic) {
+        self.limits.unreadable(names, folder, &mut self.alerts, now);
+    }
+
+    /// What was found wrong with limits since the last call.
+    pub fn take_limit_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.limit_problems)
     }
 
     /// Assesses the targets for collision and the like (SPEC-0108).
@@ -1104,6 +1205,28 @@ impl Inputs {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.pipeline.anchor_distance()
+    }
+
+    /// The devices found with too many alerts since the last call (SPEC-0111).
+    pub fn take_device_problems(&mut self) -> Vec<String> {
+        self.pipeline.take_device_problems()
+    }
+
+    /// The limits there are now (SPEC-0110).
+    pub fn set_limits(&mut self, limits: &[Limit]) {
+        let now = self.now();
+        self.pipeline.set_limits(limits, now);
+    }
+
+    /// The limits that cannot be read, and whether their folder can (SPEC-0110).
+    pub fn limits_unreadable(&mut self, names: &[String], folder: bool) {
+        let now = self.now();
+        self.pipeline.limits_unreadable(names, folder, now);
+    }
+
+    /// What was found wrong with limits since the last call.
+    pub fn take_limit_problems(&mut self) -> Vec<String> {
+        self.pipeline.take_limit_problems()
     }
 
     /// Says whether the document of the watch can be read.

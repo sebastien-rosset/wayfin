@@ -30,6 +30,7 @@ mod copies;
 mod data_directory;
 mod handle;
 mod inputs;
+mod limits;
 mod recording;
 
 use std::path::{Path, PathBuf};
@@ -88,6 +89,11 @@ pub mod fuzz {
     /// Reads the document of the anchor watch.
     pub fn anchor_file(text: &str) {
         let _ = crate::anchor::read(text);
+    }
+
+    /// Reads a limit document.
+    pub fn limit_file(name: &str, text: &str) {
+        let _ = crate::limits::read(name, text);
     }
 
     /// Reads a rule document of the actions.
