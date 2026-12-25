@@ -11,6 +11,7 @@
 //! SPEC-0121: `specs/0121-nmea0183-beacon-almanac-radio.md`.
 //! SPEC-0122: `specs/0122-nmea0183-older-navigation.md`.
 //! SPEC-0123: `specs/0123-nmea0183-trawl-sentences.md`.
+//! SPEC-0124: `specs/0124-nmea0183-loran-omega-decca-transit.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -42,6 +43,10 @@ use older::{decode_apa, decode_bec, decode_gtd, decode_rma, decode_trf, decode_x
 mod trawl;
 pub use trawl::*;
 use trawl::{decode_hfb, decode_its, decode_tds, decode_tfi, decode_tpc, decode_tpr, decode_tpt};
+
+mod loran;
+pub use loran::*;
+use loran::{decode_dcn, decode_glc, decode_gxa, decode_lcd, decode_oln};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1644,6 +1649,16 @@ pub enum Sentence {
     Rma(Rma),
     /// TRF (TRANSIT fix; SPEC-0122).
     Trf(Trf),
+    /// GLC (Loran-C time differences; SPEC-0124).
+    Glc(Glc),
+    /// LCD (Loran-C signal data; SPEC-0124).
+    Lcd(Lcd),
+    /// OLN (Omega lane numbers; SPEC-0124).
+    Oln(Oln),
+    /// DCN (Decca position; SPEC-0124).
+    Dcn(Dcn),
+    /// GXA (TRANSIT position; SPEC-0124).
+    Gxa(Gxa),
     /// HFB (trawl headrope to footrope and bottom; SPEC-0123).
     Hfb(Hfb),
     /// ITS (second trawl door spread; SPEC-0123).
@@ -1732,6 +1747,11 @@ impl Sentence {
             Sentence::Gtd(_) => "GTD",
             Sentence::Rma(_) => "RMA",
             Sentence::Trf(_) => "TRF",
+            Sentence::Glc(_) => "GLC",
+            Sentence::Lcd(_) => "LCD",
+            Sentence::Oln(_) => "OLN",
+            Sentence::Dcn(_) => "DCN",
+            Sentence::Gxa(_) => "GXA",
             Sentence::Hfb(_) => "HFB",
             Sentence::Its(_) => "ITS",
             Sentence::Tds(_) => "TDS",
@@ -1838,6 +1858,11 @@ impl Sentence {
             Sentence::Gtd(x) => x.talker.as_str(),
             Sentence::Rma(x) => x.talker.as_str(),
             Sentence::Trf(x) => x.talker.as_str(),
+            Sentence::Glc(x) => x.talker.as_str(),
+            Sentence::Lcd(x) => x.talker.as_str(),
+            Sentence::Oln(x) => x.talker.as_str(),
+            Sentence::Dcn(x) => x.talker.as_str(),
+            Sentence::Gxa(x) => x.talker.as_str(),
             Sentence::Hfb(x) => x.talker.as_str(),
             Sentence::Its(x) => x.talker.as_str(),
             Sentence::Tds(x) => x.talker.as_str(),
@@ -2103,6 +2128,8 @@ pub enum Field {
     Count,
     /// A trawl catch sensor state.
     CatchSensor,
+    /// A Loran-C or Omega signal number.
+    SignalValue,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -3104,6 +3131,51 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 6,
         max_fields: 6,
         decode: decode_tpt,
+    },
+    SupportedSentence {
+        sentence_type: "GLC",
+        absent_cases: &[
+            "repetition_interval",
+            "master_arrival",
+            "master_status",
+            "differences",
+        ],
+        min_fields: 13,
+        max_fields: 13,
+        decode: decode_glc,
+    },
+    SupportedSentence {
+        sentence_type: "LCD",
+        absent_cases: &[
+            "repetition_interval",
+            "master_snr",
+            "master_ecd",
+            "stations",
+        ],
+        min_fields: 13,
+        max_fields: 13,
+        decode: decode_lcd,
+    },
+    SupportedSentence {
+        sentence_type: "OLN",
+        absent_cases: &["pairs"],
+        min_fields: 9,
+        max_fields: 9,
+        decode: decode_oln,
+    },
+    SupportedSentence {
+        sentence_type: "DCN",
+        absent_cases: &["chain", "lines", "uncertainty", "basis"],
+        min_fields: 16,
+        max_fields: 16,
+        decode: decode_dcn,
+    },
+    SupportedSentence {
+        sentence_type: "GXA",
+        absent_cases: &["time", "position", "waypoint", "satellite"],
+        min_fields: 7,
+        max_fields: 7,
+        decode: decode_gxa,
     },
 ];
 

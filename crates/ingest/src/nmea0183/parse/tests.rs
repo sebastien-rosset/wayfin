@@ -62,6 +62,11 @@ const TFI: &str = "IITFI,1,0,2";
 const TPC: &str = "IITPC,-10,M,250,M,60.5,M";
 const TPR: &str = "IITPR,300,M,185,P,60.5,M";
 const TPT: &str = "IITPT,300,M,185,P,60.5,M";
+const GLC: &str = "LCGLC,7980,11000.0,A,14123.4,A,26101.2,A,43222.1,B,61321.0,A,79876.5,A";
+const LCD: &str = "LCLCD,7980,012,003,021,004,022,005,023,006,024,007,025,008";
+const OLN: &str = "OMOLN,AC,123,045,AD,456,046,BD,789,047";
+const DCN: &str = "DEDCN,05,I,16.5,A,C,32.1,A,E,54.9,V,A,A,V,0.2,N,1";
+const GXA: &str = "TRGXA,142536.00,4807.04,N,01131.00,E,DEST,11";
 const ALF: &str = "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,Bilge high";
 const ALC: &str = "RAALC,01,01,05,01,SAL,1,2,3";
 const ARC: &str = "RAARC,220516,TCK,002,1,A";
@@ -231,6 +236,18 @@ const TFI_FIELDS: [&str; 3] = ["1", "0", "2"];
 const TPC_FIELDS: [&str; 6] = ["-10", "M", "250", "M", "60.5", "M"];
 const TPR_FIELDS: [&str; 6] = ["300", "M", "185", "P", "60.5", "M"];
 const TPT_FIELDS: [&str; 6] = ["300", "M", "185", "P", "60.5", "M"];
+const GLC_FIELDS: [&str; 13] = [
+    "7980", "11000.0", "A", "14123.4", "A", "26101.2", "A", "43222.1", "B", "61321.0", "A",
+    "79876.5", "A",
+];
+const LCD_FIELDS: [&str; 13] = [
+    "7980", "012", "003", "021", "004", "022", "005", "023", "006", "024", "007", "025", "008",
+];
+const OLN_FIELDS: [&str; 9] = ["AC", "123", "045", "AD", "456", "046", "BD", "789", "047"];
+const DCN_FIELDS: [&str; 16] = [
+    "05", "I", "16.5", "A", "C", "32.1", "A", "E", "54.9", "V", "A", "A", "V", "0.2", "N", "1",
+];
+const GXA_FIELDS: [&str; 7] = ["142536.00", "4807.04", "N", "01131.00", "E", "DEST", "11"];
 const ALF_FIELDS: [&str; 13] = [
     "1", "1", "0", "081000", "B", "A", "V", "SAL", "001", "2", "3", "0", "t",
 ];
@@ -1434,6 +1451,11 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Tpc(x) => x.talker = talker,
         Sentence::Tpr(x) => x.talker = talker,
         Sentence::Tpt(x) => x.talker = talker,
+        Sentence::Glc(x) => x.talker = talker,
+        Sentence::Lcd(x) => x.talker = talker,
+        Sentence::Oln(x) => x.talker = talker,
+        Sentence::Dcn(x) => x.talker = talker,
+        Sentence::Gxa(x) => x.talker = talker,
         Sentence::Alf(x) => x.talker = talker,
         Sentence::Alc(x) => x.talker = talker,
         Sentence::Arc(x) => x.talker = talker,
@@ -1576,6 +1598,11 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("IITPC", TPC_FIELDS.to_vec(), 6, 6),
         ("IITPR", TPR_FIELDS.to_vec(), 6, 6),
         ("IITPT", TPT_FIELDS.to_vec(), 6, 6),
+        ("LCGLC", GLC_FIELDS.to_vec(), 13, 13),
+        ("LCLCD", LCD_FIELDS.to_vec(), 13, 13),
+        ("OMOLN", OLN_FIELDS.to_vec(), 9, 9),
+        ("DEDCN", DCN_FIELDS.to_vec(), 16, 16),
+        ("TRGXA", GXA_FIELDS.to_vec(), 7, 7),
         ("VDALF", ALF_FIELDS.to_vec(), 13, MAX_LIST_FIELDS),
         // Four fields per entry; other counts are rejected by `alc_count_must_match_its_entries`.
         ("RAALC", ALC_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
@@ -1740,13 +1767,13 @@ fn field_probes_cover_every_supported_sentence() {
 /// that rejects everything cannot pass them.
 fn assert_all_examples_decode() {
     for sample in [
-        HFB, ITS, TDS, TFI, TPC, TPR, TPT, APA, BEC, XTR, ZFO, GTD, RMA, TRF, MSK, MSS, ALM, STN,
-        FSI, SFI, RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
-        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS,
-        GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC,
-        VDR, WDC, DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00,
-        XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, HSC, VPW, RSD, ALF,
-        ALC, ARC, ACN, ALA,
+        GLC, LCD, OLN, DCN, GXA, HFB, ITS, TDS, TFI, TPC, TPR, TPT, APA, BEC, XTR, ZFO, GTD, RMA,
+        TRF, MSK, MSS, ALM, STN, FSI, SFI, RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM,
+        THS, MWV, MWD, VWR, MTW, VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST,
+        GBS, GBS_SYSTEM, GRS, GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM,
+        MDA, MTA, VWT, BWW, WNC, VDR, WDC, DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM,
+        GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM,
+        VDO, HSC, VPW, RSD, ALF, ALC, ARC, ACN, ALA,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -2021,6 +2048,117 @@ static CORPUS: &[Example] = &[
         "TPT",
         Rejected(ParseError::InvalidUnit(Field::Distance)),
         "IITPT,300,F,185,P,60.5,M",
+    ),
+    ex(
+        "GLC",
+        Valid,
+        "LCGLC,7980,11000.0,A,14123.4,A,26101.2,A,43222.1,B,61321.0,A,79876.5,A",
+    ),
+    ex(
+        "GLC",
+        Absent("repetition_interval"),
+        "LCGLC,,11000.0,A,14123.4,A,26101.2,A,43222.1,B,61321.0,A,79876.5,A",
+    ),
+    ex(
+        "GLC",
+        Absent("master_arrival"),
+        "LCGLC,7980,,A,14123.4,A,26101.2,A,43222.1,B,61321.0,A,79876.5,A",
+    ),
+    ex(
+        "GLC",
+        Absent("master_status"),
+        "LCGLC,7980,11000.0,,14123.4,A,26101.2,A,43222.1,B,61321.0,A,79876.5,A",
+    ),
+    ex(
+        "GLC",
+        Absent("differences"),
+        "LCGLC,7980,11000.0,A,,A,,A,,B,,A,,A",
+    ),
+    ex(
+        "GLC",
+        Rejected(ParseError::OutOfRange(Field::TimeDifference)),
+        "LCGLC,7980,11000.0,A,-1,A,26101.2,A,43222.1,B,61321.0,A,79876.5,A",
+    ),
+    ex(
+        "LCD",
+        Valid,
+        "LCLCD,7980,012,003,021,004,022,005,023,006,024,007,025,008",
+    ),
+    ex(
+        "LCD",
+        Absent("repetition_interval"),
+        "LCLCD,,012,003,021,004,022,005,023,006,024,007,025,008",
+    ),
+    ex(
+        "LCD",
+        Absent("master_snr"),
+        "LCLCD,7980,,003,021,004,022,005,023,006,024,007,025,008",
+    ),
+    ex(
+        "LCD",
+        Absent("master_ecd"),
+        "LCLCD,7980,012,,021,004,022,005,023,006,024,007,025,008",
+    ),
+    ex("LCD", Absent("stations"), "LCLCD,7980,012,003,,,,,,,,,,"),
+    ex(
+        "LCD",
+        Rejected(ParseError::InvalidNumber(Field::SignalValue)),
+        "LCLCD,7980,012,003,x,004,022,005,023,006,024,007,025,008",
+    ),
+    ex("OLN", Valid, "OMOLN,AC,123,045,AD,456,046,BD,789,047"),
+    ex("OLN", Absent("pairs"), "OMOLN,,,,,,,,,"),
+    ex(
+        "OLN",
+        Rejected(ParseError::InvalidNumber(Field::SignalValue)),
+        "OMOLN,AC,x,045,AD,456,046,BD,789,047",
+    ),
+    ex(
+        "DCN",
+        Valid,
+        "DEDCN,05,I,16.5,A,C,32.1,A,E,54.9,V,A,A,V,0.2,N,1",
+    ),
+    ex(
+        "DCN",
+        Absent("chain"),
+        "DEDCN,,I,16.5,A,C,32.1,A,E,54.9,V,A,A,V,0.2,N,1",
+    ),
+    ex(
+        "DCN",
+        Absent("lines"),
+        "DEDCN,05,I,,A,C,,A,E,,V,A,A,V,0.2,N,1",
+    ),
+    ex(
+        "DCN",
+        Absent("uncertainty"),
+        "DEDCN,05,I,16.5,A,C,32.1,A,E,54.9,V,A,A,V,,,1",
+    ),
+    ex(
+        "DCN",
+        Absent("basis"),
+        "DEDCN,05,I,16.5,A,C,32.1,A,E,54.9,V,A,A,V,0.2,N,",
+    ),
+    ex(
+        "DCN",
+        Rejected(ParseError::InvalidIndicator(Field::Status)),
+        "DEDCN,05,I,16.5,X,C,32.1,A,E,54.9,V,A,A,V,0.2,N,1",
+    ),
+    ex("GXA", Valid, "TRGXA,142536.00,4807.04,N,01131.00,E,DEST,11"),
+    ex("GXA", Absent("time"), "TRGXA,,4807.04,N,01131.00,E,DEST,11"),
+    ex("GXA", Absent("position"), "TRGXA,142536.00,,,,,DEST,11"),
+    ex(
+        "GXA",
+        Absent("waypoint"),
+        "TRGXA,142536.00,4807.04,N,01131.00,E,,11",
+    ),
+    ex(
+        "GXA",
+        Absent("satellite"),
+        "TRGXA,142536.00,4807.04,N,01131.00,E,DEST,",
+    ),
+    ex(
+        "GXA",
+        Rejected(ParseError::InvalidTime),
+        "TRGXA,25,4807.04,N,01131.00,E,DEST,11",
     ),
     ex("APA", Valid, APA),
     ex(
@@ -4043,6 +4181,30 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Trf(x), "satellite") => {
             matches!(&x.status, Validity::Valid(d) if d.satellite.is_none())
         }
+        (Sentence::Glc(x), "repetition_interval") => x.repetition_interval.is_none(),
+        (Sentence::Glc(x), "master_arrival") => x.master_arrival.is_none(),
+        (Sentence::Glc(x), "master_status") => x.master_status.is_none(),
+        (Sentence::Glc(x), "differences") => {
+            x.differences.iter().all(|d| d.time_difference.is_none())
+        }
+        (Sentence::Lcd(x), "repetition_interval") => x.repetition_interval.is_none(),
+        (Sentence::Lcd(x), "master_snr") => x.master_snr.is_none(),
+        (Sentence::Lcd(x), "master_ecd") => x.master_ecd.is_none(),
+        (Sentence::Lcd(x), "stations") => x.stations.iter().flatten().all(Option::is_none),
+        (Sentence::Oln(x), "pairs") => x
+            .pairs
+            .iter()
+            .all(|p| p.pair.is_none() && p.values.iter().all(Option::is_none)),
+        (Sentence::Dcn(x), "chain") => x.chain.is_none(),
+        (Sentence::Dcn(x), "lines") => [&x.red, &x.green, &x.purple]
+            .iter()
+            .all(|l| l.position_line.is_none()),
+        (Sentence::Dcn(x), "uncertainty") => x.uncertainty.is_none(),
+        (Sentence::Dcn(x), "basis") => x.basis.is_none(),
+        (Sentence::Gxa(x), "time") => x.time.is_none(),
+        (Sentence::Gxa(x), "position") => x.position.is_none(),
+        (Sentence::Gxa(x), "waypoint") => x.waypoint.is_none(),
+        (Sentence::Gxa(x), "satellite") => x.satellite.is_none(),
         (Sentence::Hfb(x), "footrope") => x.footrope.is_none(),
         (Sentence::Hfb(x), "bottom") => x.bottom.is_none(),
         (Sentence::Its(x), "distance") => x.distance.is_none(),
@@ -4218,7 +4380,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 81,
+        SUPPORTED.len() >= 86,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -10694,6 +10856,7 @@ fn ttm_rejects_negative_amounts() {
 }
 
 mod alert;
+mod loran;
 mod older;
 mod radio;
 mod steering;
