@@ -3,7 +3,9 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use config::{DefinitionError, Registry, Settings, Value};
+use config::{DefinitionError, Layer, Registry, Settings, Value};
+use navcore::collision::Limits;
+use navcore::settings::{ALARM_CPA, ALARM_GUARD_RADIUS, ALARM_LOST_RANGE, ALARM_TCPA};
 
 /// Every definition of the app.
 pub fn registry() -> Result<Registry, DefinitionError> {
@@ -58,6 +60,49 @@ pub fn load(registry: &Registry, directory: &Path) -> Result<Settings, String> {
     let mut settings = registry.resolve(saved);
     settings.problems.splice(0..0, problems);
     Ok(settings)
+}
+
+/// The limits of the alarms as `alarm.toml` says now (SPEC-0108), and what is wrong with it. A
+/// value that cannot be taken, or a file that cannot be read, leaves the one in force.
+pub fn alarm_limits(
+    registry: &Registry,
+    directory: &Path,
+    in_force: Limits,
+) -> (Limits, Vec<String>) {
+    let path = directory.join("alarm.toml");
+    let found = match std::fs::read_to_string(&path) {
+        // A file caught while it is being written: it says nothing yet.
+        Ok(text) if text.trim().is_empty() => return (in_force, Vec::new()),
+        Ok(text) => config::parse_section("alarm", &text),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(config::Section::default()),
+        Err(error) => Err(error.to_string()),
+    };
+    let found = match found {
+        Ok(found) => found,
+        Err(why) => return (in_force, vec![format!("{}: {why}", path.display())]),
+    };
+    let written: Vec<String> = found.values.iter().map(|(key, _)| key.clone()).collect();
+    let settings = registry.resolve(found.values);
+    let mut problems = found.problems;
+    problems.extend(settings.problems.iter().cloned());
+    let number = |key: &str, held: Option<f64>| {
+        // Written and not taken: the default is not what the skipper meant.
+        let refused = |problem: &String| problem.split(':').next() == Some(key);
+        match settings.get(key) {
+            Some((Value::Number(number), Layer::Saved)) => Some(*number),
+            _ if written.iter().any(|k| k == key) || problems.iter().any(refused) => held,
+            Some((Value::Number(number), _)) => Some(*number),
+            _ => None,
+        }
+    };
+    let kept = |key, held: f64| number(key, Some(held)).unwrap_or(held);
+    let limits = Limits {
+        cpa: kept(ALARM_CPA, in_force.cpa),
+        tcpa: kept(ALARM_TCPA, in_force.tcpa),
+        lost_range: kept(ALARM_LOST_RANGE, in_force.lost_range),
+        guard_radius: number(ALARM_GUARD_RADIUS, in_force.guard_radius),
+    };
+    (limits, problems)
 }
 
 /// The values of one file. A file that is not there has none.
