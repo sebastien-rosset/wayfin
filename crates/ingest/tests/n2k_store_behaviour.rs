@@ -50,14 +50,15 @@ fn say(text: &mut String, mapper: &mut Mapper, message: &Message, at: Monotonic)
 fn behaviour(pgn: u32) -> u64 {
     let mut digest = 0xcbf2_9ce4_8422_2325;
     let mut random = Random(u64::from(pgn) * 0x9e37_79b9 + 1);
-    let mut aside = Vec::new();
-    for other in [ADDRESS_CLAIM, GNSS_POSITION] {
+    let aside = [ADDRESS_CLAIM, GNSS_POSITION].map(|other| {
+        let mut all = Vec::new();
         for definition in definitions(other) {
             payloads(Some(definition), &mut random, |p| {
-                aside.push((other, p.to_vec()))
+                all.push((other, p.to_vec()))
             });
         }
-    }
+        all
+    });
     let mut mapper = Mapper::new(Origin::new("bus"));
     let mut text = String::new();
     let mut step = 0_u32;
@@ -66,7 +67,10 @@ fn behaviour(pgn: u32) -> u64 {
         let at = Monotonic::from_millis(u64::from(step) * 500);
         let source = if step.is_multiple_of(5) { 7 } else { 8 };
         if step.is_multiple_of(37) {
-            let (other, data) = &aside[step as usize % aside.len()];
+            // A claim and a fix by turns.
+            let turn = step as usize / 37;
+            let list = &aside[turn % 2];
+            let (other, data) = &list[turn / 2 % list.len()];
             say(&mut text, &mut mapper, &message(*other, source, data), at);
             hash(&mut digest, &text);
         }
@@ -171,12 +175,17 @@ fn a_fix_that_is_not_live_voids_the_devices_positions_for_ten_seconds() {
     let mut rapid = [0_u8; 8];
     let (offset, bits) = field(129_025, "latitude");
     set(&mut rapid, offset, bits, 100_000);
+    let mut over_ground = [0_u8; 8];
+    let (offset, bits) = field(129_026, "sog");
+    set(&mut over_ground, offset, bits, 500);
     let mut mapper = Mapper::new(Origin::new("bus"));
     let _ = mapper.entries(&message(GNSS_POSITION, 8, &fix), Monotonic::ZERO);
-    let mut said = |secs| {
-        let entries = mapper.entries(&message(129_025, 8, &rapid), Monotonic::from_secs(secs));
+    let mut said = |pgn, payload: &[u8], secs| {
+        let entries = mapper.entries(&message(pgn, 8, payload), Monotonic::from_secs(secs));
         format!("{:?}", entries.first().map(|e| &e.report))
     };
-    assert_eq!(said(10), "Some(NoValidData)");
-    assert!(said(11).starts_with("Some(Value"));
+    for (pgn, payload) in [(129_025, &rapid), (129_026, &over_ground)] {
+        assert_eq!(said(pgn, payload, 10), "Some(NoValidData)", "{pgn}");
+        assert!(said(pgn, payload, 11).starts_with("Some(Value"), "{pgn}");
+    }
 }
