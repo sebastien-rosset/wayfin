@@ -9,7 +9,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
-use engine_api::{AlertId, Identity, NotAcknowledged, NotSilenced, Transition};
+use engine_api::{
+    AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
+    Transition,
+};
 use engine_api::{Freshness, Key, Quality, SourceHealth, Value};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
@@ -22,8 +25,10 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
 use navcore::engine_warnings::EngineWarnings;
+use navcore::limits::{Limit, Monitor, Sample};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -155,6 +160,10 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    limits: Monitor,
+    /// What was found wrong with limits while they were watched, to be said.
+    limit_problems: Vec<String>,
+    beacons: Beacons,
     collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
@@ -203,6 +212,9 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            limits: Monitor::default(),
+            limit_problems: Vec::new(),
+            beacons: Beacons::default(),
             collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
@@ -385,6 +397,13 @@ impl Pipeline {
                     }
                 }
             }
+            Ok(Received::Mob(report)) => {
+                status.used += 1;
+                if let Some(at) = stamp {
+                    self.beacons.notified(report, &mut self.alerts, at);
+                }
+            }
+
             Ok(Received::Status {
                 device,
                 report,
@@ -454,6 +473,8 @@ impl Pipeline {
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.watch_limits(now);
+        self.watch_beacons(now);
         self.assess(position, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
@@ -464,6 +485,44 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// Watches the crew's limits (SPEC-0110).
+    fn watch_limits(&mut self, now: Monotonic) {
+        let data = self.store.cell().load();
+        let sample = |path: &str| {
+            let fresh = Key::own(path).ok().and_then(|key| {
+                data.sources(&key, now)
+                    .into_iter()
+                    .find(|source| source.selected && source.health == SourceHealth::Good)?
+                    .reading
+                    .filter(|r| r.freshness == Freshness::Fresh && r.quality == Quality::Good)
+            });
+            match fresh.map(|reading| reading.value) {
+                Some(Value::Number(number)) if number.is_finite() => Sample::Fresh(number),
+                Some(Value::Number(_)) | None => Sample::Nothing,
+                Some(_) => Sample::NotANumber,
+            }
+        };
+        for name in self.limits.step(sample, &mut self.alerts, now) {
+            self.limit_problems
+                .push(format!("limits/{name}.toml: path: holds no number"));
+        }
+    }
+
+    /// The limits there are now.
+    pub fn set_limits(&mut self, limits: &[Limit], now: Monotonic) {
+        self.limits.set(limits, &mut self.alerts, now);
+    }
+
+    /// The limits that cannot be read, and whether their folder can.
+    pub fn limits_unreadable(&mut self, names: &[String], folder: bool, now: Monotonic) {
+        self.limits.unreadable(names, folder, &mut self.alerts, now);
+    }
+
+    /// What was found wrong with limits since the last call.
+    pub fn take_limit_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.limit_problems)
     }
 
     /// Assesses the targets for collision and the like (SPEC-0108).
@@ -524,6 +583,44 @@ impl Pipeline {
                 reading.freshness == Freshness::Fresh && reading.quality == Quality::Good
             })
             .map(|reading| reading.value)
+    }
+
+    /// Gives what the store holds of the distress beacons to their alerts (SPEC-0114).
+    fn watch_beacons(&mut self, now: Monotonic) {
+        let snapshot = self.store.cell().load();
+        for target in snapshot.targets() {
+            let Station::Distress(beacon) = target.kind() else {
+                continue;
+            };
+            if target.is_own() {
+                continue;
+            }
+            let sighting = Sighting {
+                mmsi: target.mmsi(),
+                beacon,
+                state: target.beacon().map(|state| state.value),
+                // Not the place of an earlier day, which the store keeps.
+                position: target
+                    .motion
+                    .as_ref()
+                    .filter(|motion| now.since(motion.received) < SILENT_AFTER)
+                    .and_then(|motion| motion.value.position),
+                heard: target.last_heard(),
+            };
+            self.beacons.sighted(sighting, &mut self.alerts, now);
+        }
+        self.beacons.tick(&mut self.alerts, now);
+    }
+
+    /// The man overboard button, at the position that can be relied on, if there is one.
+    pub fn raise_mob(&mut self, actor: &str, at: Monotonic) -> Result<(), NotRaised> {
+        let position = self.fresh_position(at);
+        self.beacons.press(position, actor, &mut self.alerts, at)
+    }
+
+    /// Ends an alert that only a person can close.
+    pub fn end_alert(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotEnded> {
+        self.beacons.end(id, actor, &mut self.alerts, at)
     }
 
     /// The anchor watch, for the document and the client that set it.
@@ -1036,6 +1133,18 @@ impl Inputs {
         self.pipeline.silence(id, client, now)
     }
 
+    /// The man overboard button.
+    pub fn raise_mob(&mut self, client: &str) -> Result<(), NotRaised> {
+        let now = self.now();
+        self.pipeline.raise_mob(client, now)
+    }
+
+    /// Ends an alert that only a person can close.
+    pub fn end_alert(&mut self, id: AlertId, client: &str) -> Result<(), NotEnded> {
+        let now = self.now();
+        self.pipeline.end_alert(id, client, now)
+    }
+
     /// The position that can be relied on now.
     pub fn fresh_position(&self) -> Option<Position> {
         self.pipeline.fresh_position(self.now())
@@ -1055,6 +1164,23 @@ impl Inputs {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.pipeline.anchor_distance()
+    }
+
+    /// The limits there are now (SPEC-0110).
+    pub fn set_limits(&mut self, limits: &[Limit]) {
+        let now = self.now();
+        self.pipeline.set_limits(limits, now);
+    }
+
+    /// The limits that cannot be read, and whether their folder can (SPEC-0110).
+    pub fn limits_unreadable(&mut self, names: &[String], folder: bool) {
+        let now = self.now();
+        self.pipeline.limits_unreadable(names, folder, now);
+    }
+
+    /// What was found wrong with limits since the last call.
+    pub fn take_limit_problems(&mut self) -> Vec<String> {
+        self.pipeline.take_limit_problems()
     }
 
     /// Says whether the document of the watch can be read.
