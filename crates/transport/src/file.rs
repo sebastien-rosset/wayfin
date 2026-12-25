@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use flate2::bufread::MultiGzDecoder;
-use ingest::stream::replay::{Speed, Timeline, due};
+use ingest::stream::replay::{BinaryLog, Speed, Timeline, due};
 
 use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
 
@@ -70,6 +70,8 @@ pub struct LogFile {
     path: PathBuf,
     speed: Speed,
     default_gap: Duration,
+    /// The file holds binary frames and not lines (SPEC-0116).
+    binary: bool,
 }
 
 impl LogFile {
@@ -79,7 +81,16 @@ impl LogFile {
             path: path.into(),
             speed,
             default_gap,
+            binary: false,
         }
+    }
+
+    /// The same replay of a file of Actisense binary frames or `.ebl` records: the bytes are handed
+    /// out unchanged, each frame when its time is due (SPEC-0116).
+    #[must_use]
+    pub fn binary(mut self) -> Self {
+        self.binary = true;
+        self
     }
 
     /// The replay of `input`, which stands for the content of the file.
@@ -93,7 +104,9 @@ impl LogFile {
             .check()
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
         let text = Text::of(input)?;
-        Ok(LogReader::new(text, Timeline::new(self.default_gap), speed))
+        let mut reader = LogReader::new(text, Timeline::new(self.default_gap), speed);
+        reader.binary = self.binary.then(BinaryLog::new);
+        Ok(reader)
     }
 }
 
@@ -111,6 +124,8 @@ enum Piece {
 #[derive(Debug)]
 struct Held {
     bytes: Vec<u8>,
+    /// These are a line, which gets its end back; a piece of a binary log is passed on as it is.
+    line: bool,
     /// The line ended within these bytes (or at the end of the file).
     ended: bool,
     /// When it is due, counted from the start of the replay.
@@ -132,6 +147,8 @@ pub struct LogReader<R: Read = Text<File>> {
     inside_line: bool,
     /// The end of the file was reached.
     done: bool,
+    /// Cuts a binary log after each frame; a log of lines has none.
+    binary: Option<BinaryLog>,
 }
 
 impl<R: Read> LogReader<R> {
@@ -146,6 +163,7 @@ impl<R: Read> LogReader<R> {
             pending: VecDeque::new(),
             inside_line: false,
             done: false,
+            binary: None,
         }
     }
 
@@ -191,6 +209,35 @@ impl<R: Read> LogReader<R> {
         }
     }
 
+    /// The next piece of a binary log, placed; `None` at the end.
+    fn next_piece(&mut self, log: &mut BinaryLog) -> io::Result<Option<Held>> {
+        let piece = loop {
+            let buf = match self.input.fill_buf() {
+                Ok(buf) => buf,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            if buf.is_empty() {
+                break log.finish();
+            }
+            let mut taken = 0;
+            let piece = buf.iter().find_map(|&byte| {
+                taken += 1;
+                log.push(byte)
+            });
+            self.input.consume(taken);
+            if piece.is_some() {
+                break piece;
+            }
+        };
+        Ok(piece.map(|piece| Held {
+            due: due(self.speed, self.timeline.place_frame(piece.time)),
+            bytes: piece.bytes,
+            line: false,
+            ended: true,
+        }))
+    }
+
     /// Moves what is due into `pending`; says when the next line is due if it is not yet.
     fn fill(&mut self) -> io::Result<Option<Duration>> {
         if self.inside_line {
@@ -207,24 +254,34 @@ impl<R: Read> LogReader<R> {
             return Ok(None);
         }
         if self.held.is_none() {
-            let Some((bytes, ended)) = self.next_head()? else {
+            let next = match self.binary.take() {
+                Some(mut log) => {
+                    let next = self.next_piece(&mut log);
+                    self.binary = Some(log);
+                    next?
+                }
+                None => self.next_head()?.map(|(bytes, ended)| Held {
+                    due: due(self.speed, self.timeline.place(&bytes)),
+                    bytes,
+                    line: true,
+                    ended,
+                }),
+            };
+            let Some(next) = next else {
                 self.done = true;
                 return Ok(None);
             };
-            let at = self.timeline.place(&bytes);
-            self.held = Some(Held {
-                bytes,
-                ended,
-                due: due(self.speed, at),
-            });
+            self.held = Some(next);
         }
         let elapsed = self.started.elapsed();
         if let Some(held) = self.held.take_if(|held| held.due <= elapsed) {
             self.pending.extend(held.bytes);
-            if held.ended {
-                self.pending.extend(LINE_END);
-            } else {
-                self.inside_line = true;
+            if held.line {
+                if held.ended {
+                    self.pending.extend(LINE_END);
+                } else {
+                    self.inside_line = true;
+                }
             }
             return Ok(None);
         }
