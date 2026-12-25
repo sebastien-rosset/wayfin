@@ -146,6 +146,13 @@ fn the_committed_anchor_schema_is_what_the_fields_generate() {
     );
 }
 
+#[test]
+fn the_committed_limit_schema_is_what_the_fields_generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/limit.schema.json");
+    let committed = std::fs::read_to_string(path).expect("docs/limit.schema.json");
+    assert_eq!(limit_schema(), committed);
+}
+
 // SPEC-0108, criterion 8.
 #[test]
 fn a_limit_of_an_alarm_under_its_floor_leaves_the_one_in_force() {
