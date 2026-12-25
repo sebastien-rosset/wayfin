@@ -100,6 +100,15 @@ fn metres(f: &[&str], index: usize, field: Field) -> Result<Option<f64>, ParseEr
     number(at(f, index), field)
 }
 
+/// The TPC distance along the centre line. The reference's layout shows `P` after it and its field
+/// list says metres, so both are taken (SPEC-0123, Decision 2).
+fn along(f: &[&str]) -> Result<Option<f64>, ParseError> {
+    if at(f, 3) != "P" {
+        unit(at(f, 2), at(f, 3), "M", Field::Distance)?;
+    }
+    number(at(f, 2), Field::Distance)
+}
+
 /// [`metres`] that cannot be negative.
 fn length(f: &[&str], index: usize, field: Field) -> Result<Option<f64>, ParseError> {
     unit(at(f, index), at(f, index + 1), "M", field)?;
@@ -151,7 +160,7 @@ pub(super) fn decode_tpc(talker: Talker, f: &[&str]) -> Result<Sentence, ParseEr
     Ok(Sentence::Tpc(Tpc {
         talker,
         across: metres(f, 0, Field::Distance)?,
-        along: metres(f, 2, Field::Distance)?,
+        along: along(f)?,
         depth: length(f, 4, Field::Depth)?,
     }))
 }
