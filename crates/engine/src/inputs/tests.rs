@@ -11,6 +11,8 @@ use engine_api::Subject;
 
 use super::*;
 
+mod senders;
+
 const POSITION: &str = "navigation.position";
 
 fn sentence(body: &str) -> Vec<u8> {
@@ -1012,78 +1014,37 @@ fn an_address_claim_raises_no_caution() {
     assert!(p.alerts().load().is_empty());
 }
 
-fn line_from(pipeline: &mut Pipeline, last: u8, millis: u64, bytes: Vec<u8>) {
-    pipeline.handle(&Event::Line {
-        connection: 0,
-        at: Duration::from_millis(millis),
-        sender: Some(std::net::IpAddr::from([10, 0, 0, last])),
-        bytes,
-    });
-}
-
-/// SPEC-0115, criteria 3 and 10.
+// SPEC-0113, criterion 1, from a sentence.
 #[test]
-fn two_senders_of_a_connection_are_two_sources_and_both_go_with_it() {
-    let mut p = pipeline(&["wifi"]);
-    line_from(&mut p, 5, 1000, gll());
-    line_from(&mut p, 7, 1001, gll());
+fn an_own_transmission_with_another_number_is_a_warning() {
+    let mut p = pipeline(&["ais"]);
+    p.set_own_mmsi(Some(211_000_001));
+    let vdo = ais_own(244_000_002);
+    line(&mut p, 0, 1000, vdo);
     p.tick(ms(1100));
-    let key = Key::own(POSITION).expect("path");
-    let names: Vec<String> = p
-        .cell()
-        .load()
-        .sources(&key, ms(1100))
-        .into_iter()
-        .map(|s| s.source.as_str().to_owned())
+    let alerts = p.alerts().load();
+    let found = alerts
+        .iter()
+        .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
+    let values = &found.expect("a warning").details.values;
+    assert_eq!(values[1], ("sent".into(), 244_000_002.0));
+}
+
+/// A position report of class A of the own transponder, as `!AIVDO`.
+fn ais_own(mmsi: u32) -> Vec<u8> {
+    let mut bits = vec![0_u8, 0, 0, 0, 0, 1, 0, 0];
+    bits.extend((0..30).rev().map(|bit| u8::from((mmsi >> bit) & 1 == 1)));
+    bits.resize(168, 0);
+    let payload: String = bits
+        .chunks(6)
+        .map(|six| {
+            let value = six.iter().fold(0_u8, |v, bit| (v << 1) | bit);
+            char::from(if value < 40 { value + 48 } else { value + 56 })
+        })
         .collect();
-    assert_eq!(
-        names,
-        ["nmea0183:wifi:GPGLL", "nmea0183:wifi:10-0-0-7/GPGLL"]
-    );
-    p.remove(0);
-    p.tick(ms(1200));
-    assert_eq!(selected(&p), None);
-}
-
-/// SPEC-0115, criterion 9.
-#[test]
-fn a_ninth_sender_is_counted() {
-    let mut p = pipeline(&["wifi"]);
-    for n in 1..=9 {
-        line_from(&mut p, n, 1000, gll());
-    }
-    assert_eq!(p.statuses()[0].crowded, 1);
-}
-
-/// SPEC-0115, criterion 9.
-#[test]
-fn the_values_of_a_sender_that_made_room_are_withdrawn() {
-    let mut p = pipeline(&["wifi"]);
-    for n in 1..=8 {
-        line_from(&mut p, n, 1_000, gll());
-    }
-    for n in [1, 3, 4, 5, 6, 7, 8] {
-        line_from(&mut p, n, 30_000, gll());
-    }
-    line_from(&mut p, 9, 62_000, gll());
-    p.tick(ms(62_100));
-    let key = Key::own(POSITION).expect("path");
-    let sources = p.cell().load().sources(&key, ms(62_100));
-    let health = |name: &str| {
-        sources
-            .iter()
-            .find(|s| s.source.as_str() == name)
-            .map(|s| s.health)
-    };
-    assert_eq!(
-        health("nmea0183:wifi:10-0-0-2/GPGLL"),
-        Some(SourceHealth::NoValidData)
-    );
-    assert_eq!(
-        health("nmea0183:wifi:10-0-0-9/GPGLL"),
-        Some(SourceHealth::Good)
-    );
-    assert_eq!(p.statuses()[0].crowded, 0);
+    let body = format!("AIVDO,1,1,,,{payload},0");
+    let sum = body.bytes().fold(0_u8, |sum, byte| sum ^ byte);
+    format!("!{body}*{sum:02X}").into_bytes()
 }
 
 // SPEC-0110, criteria 1 and 3, end to end.
@@ -1154,6 +1115,41 @@ fn ais_moving(mmsi: u32, latitude: f64, longitude: f64, knots: f64, course: f64)
     let body = format!("AIVDM,1,1,,A,{payload},0");
     let sum = body.bytes().fold(0_u8, |sum, byte| sum ^ byte);
     format!("!{body}*{sum:02X}").into_bytes()
+}
+
+// SPEC-0113, criterion 2: the same from NMEA 2000.
+#[test]
+fn an_own_transmission_on_the_bus_with_another_number_is_a_warning() {
+    let mut p = gateways(&["bus"], &[ACTISENSE]);
+    p.set_own_mmsi(Some(211_000_001));
+    let own = n2k(
+        129_038,
+        28,
+        &[("userId", 244_000_002), ("aisTransceiverInformation", 2)],
+    );
+    line(&mut p, 0, 1000, own);
+    p.tick(ms(1100));
+    let alerts = p.alerts().load();
+    let found = alerts
+        .iter()
+        .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
+    assert!(found.is_some(), "{alerts:?}");
+}
+
+// SPEC-0113, criterion 9.
+#[test]
+fn taking_the_connection_away_ends_the_own_mmsi_warning() {
+    let mut p = pipeline(&["ais"]);
+    p.set_own_mmsi(Some(211_000_001));
+    line(&mut p, 0, 1000, ais_own(244_000_002));
+    p.tick(ms(1100));
+    p.remove(0);
+    p.tick(ms(1200));
+    let alerts = p.alerts().load();
+    let found = alerts
+        .iter()
+        .find(|a| a.identity.kind == "ais.own-mmsi-mismatch");
+    assert_eq!(found.map(|a| a.condition), Some(Condition::Ended));
 }
 
 // SPEC-0108, criterion 2, end to end.
@@ -1381,46 +1377,4 @@ fn a_wrapped_status_raises_too() {
     line(&mut p, 0, 10, sentence(body));
     p.tick(ms(10));
     assert_eq!(warnings(&p).len(), 1, "{:?}", p.statuses());
-}
-
-// --- SPEC-0115 with SPEC-0112: the warnings of one gateway are not another's ------------------------
-
-fn engine_status(bits: u64) -> Vec<u8> {
-    n2k(
-        127_489,
-        26,
-        &[
-            ("instance", 0),
-            ("discreteStatus1", bits),
-            ("discreteStatus2", 0),
-        ],
-    )
-}
-
-#[test]
-fn two_gateways_on_one_port_keep_their_engine_warnings_apart() {
-    use engine_api::Condition::{Active, Ended};
-    let mut p = gateways(&["n2k"], &[ACTISENSE]);
-    line_from(&mut p, 5, 1000, engine_status(0b10));
-    line_from(&mut p, 7, 1001, engine_status(0b10));
-    line_from(&mut p, 7, 1100, engine_status(0));
-    p.tick(ms(1100));
-    let mut conditions: Vec<_> = warnings(&p).into_iter().map(|w| w.1).collect();
-    conditions.sort_by_key(|&c| c == Ended);
-    assert_eq!(conditions, [Active, Ended]);
-}
-
-#[test]
-fn a_renamed_devices_warning_is_not_ended_by_another_gateway() {
-    use engine_api::Condition::Unknown;
-    let mut p = gateways(&["n2k"], &[ACTISENSE]);
-    line_from(&mut p, 5, 900, engine_status(0));
-    line_from(&mut p, 7, 1000, engine_status(0b10));
-    line_from(&mut p, 7, 1100, n2k(60_928, 8, &[("uniqueNumber", 7)]));
-    line_from(&mut p, 5, 1200, engine_status(0));
-    p.tick(ms(1200));
-    assert_eq!(
-        warnings(&p),
-        [("engine.over-temperature".to_owned(), Unknown)]
-    );
 }
