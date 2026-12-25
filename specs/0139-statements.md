@@ -31,12 +31,22 @@ courses, alerts, calls, beacons, datum, engine status) keep their own types unti
 - **Valid** is the sender's claim and never a clock: freshness, order and failover stay on the receive time.
   A sentence gives its time and date fields; an NMEA 2000 message gives its date and time where the engine
   decodes them. Without either there is none.
-- **Basis** is computed for what an instrument works out from other measurements: true wind (angle, speed,
-  directions, speed over ground), current set and drift, dew point and magnetic variation; and for what the
-  engine derives itself. Everything else is measured. What is estimated, simulated or typed in is still
-  "no valid data" (SPEC-0138, R2).
-- What the engine adds (origin, receive time, which statements are one observation) is not in the type: a
-  codec cannot set it, and adding it changes no mapping. It comes with the store gate (#501).
+- **Basis** is computed for:
+  - what instruments work out from other measurements or a model: true wind (angle, speed, directions,
+    speed over ground), current set and drift, dew point, magnetic variation, magnetic course over
+    ground and geoidal separation;
+  - what an engine or a battery monitor estimates: load, torque, fuel rate, state of charge and of
+    health, time remaining;
+  - what a mapping works out: a depth below the surface or the keel from a depth and an offset, and a
+    magnetic heading with a deviation added;
+  - what the engine derives itself, such as true wind.
+
+  Everything else is measured. What is estimated, simulated or typed in is still "no valid data"
+  (SPEC-0138, R2).
+- A value taken back from another sentence (SPEC-0063) has no time: its source did not send one.
+- Origin and receive time are not in the type: a codec cannot set them. Which statements came from one
+  message is kept by handing them on together. Origin, and a number for each such group, come with the
+  store gate (#501) and change no mapping.
 
 The store keeps basis and valid with each sample, and a reading returns them. A reading of a value applied
 without them says measured, with no time.
@@ -47,8 +57,7 @@ without them says measured, with no time.
    valid data" and quality that the mapping said before: both store locks are unchanged.
 2. A statement from a message with a date and time carries them, and from one with only a time of day, only
    that. A message with neither gives none.
-3. The computed paths above are computed, and every other path is measured. True wind that the engine works
-   out is computed.
+3. What is listed above as computed is computed, and everything else is measured.
 4. A reading returns the basis and valid of the sample it comes from, and both follow failover.
 5. The store benchmark stays within `goals/budgets.toml`.
 

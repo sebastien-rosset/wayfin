@@ -16,7 +16,7 @@ use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
-use crate::mapping::statement::{statements, valid_of, valid_of_n2k};
+use crate::mapping::statement::{carried, carried_n2k, statements};
 use crate::mapping::{Entry, Origin, course, dsc, source};
 use crate::n2k::Message;
 use crate::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
@@ -53,7 +53,7 @@ pub enum Rejection {
 /// message of several sentences is not read: see [`Sentences`].
 pub fn receive(line: &[u8], origin: &Origin) -> Result<Vec<Statement>, Rejection> {
     let sentence = sentence(line)?;
-    values(&sentence, origin, &[]).map(|entries| statements(entries, valid_of(&sentence)))
+    values(&sentence, origin, &[]).map(|entries| statements(entries, carried(&sentence)))
 }
 
 /// The sentence of one line, if it is of a type that is decoded.
@@ -170,8 +170,14 @@ impl Sentences {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
                     None => values(&other, &self.origin, &self.assigned).map(|entries| {
+                        let own: Vec<SourceId> = entries.iter().map(|e| e.source.clone()).collect();
                         let entries = self.measuring.apply(at, &other, entries);
-                        Received::Values(statements(entries, valid_of(&other)))
+                        let mut said = statements(entries, carried(&other));
+                        // What is taken back from another source did not come with this time.
+                        for statement in said.iter_mut().filter(|s| !own.contains(&s.source)) {
+                            statement.valid = None;
+                        }
+                        Received::Values(said)
                     }),
                 };
             }
@@ -337,7 +343,7 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
 
     if let Some((device, report)) = mapper.status(&message) {
         let entries = mapper.entries(&message, at);
-        let entries = statements(entries, valid_of_n2k(message.pgn, &message.data));
+        let entries = statements(entries, carried_n2k(message.pgn, &message.data));
         return Ok(Received::Status {
             device,
             report,
@@ -351,8 +357,8 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     if entries.is_empty() {
         return Err(Rejection::NoValues);
     }
-    let valid = valid_of_n2k(message.pgn, &message.data);
-    Ok(Received::Values(statements(entries, valid)))
+    let carried = carried_n2k(message.pgn, &message.data);
+    Ok(Received::Values(statements(entries, carried)))
 }
 
 /// The datum a 129044 names (SPEC-0126). One that names none says nothing.
