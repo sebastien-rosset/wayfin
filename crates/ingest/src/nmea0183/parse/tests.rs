@@ -355,6 +355,30 @@ const TXT_FIELDS: [&str; 4] = ["01", "01", "02", "hello"];
 const ALR_FIELDS: [&str; 5] = ["123045.00", "015", "A", "V", "Depth alarm"];
 const ACK_FIELDS: [&str; 1] = ["015"];
 const PGRME_FIELDS: [&str; 6] = ["15.0", "M", "45.0", "M", "25.0", "M"];
+const PGRMM: &str = "PGRMM,WGS 84";
+const PNKEP01: &str = "PNKEP,01,8.3,N,15.4,K";
+const PNKEP02: &str = "PNKEP,02,344.4";
+const PNKEP03: &str = "PNKEP,03,152.0,55.2,67.1";
+const PRDID: &str = "PRDID,-10.37,2.34,230.34";
+const PHTRO: &str = "PHTRO,10.37,P,2.50,T";
+const PSKPDPT: &str = "PSKPDPT,0002.5,+00.0,0010,9,03,FWD";
+const PSXN20: &str = "PSXN,20,0,1,2,0";
+const PSXN23: &str = "PSXN,23,0.30,-0.97,298.57,0.13";
+const PTNLAVR: &str = "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16";
+const PFECATT: &str = "PFEC,GPatt,298.5,+01.2,-03.4";
+const PFECHVE: &str = "PFEC,GPhve,00.125,A";
+const PGRMM_FIELDS: [&str; 1] = ["WGS 84"];
+const PNKEP01_FIELDS: [&str; 5] = ["01", "8.3", "N", "15.4", "K"];
+const PNKEP02_FIELDS: [&str; 2] = ["02", "344.4"];
+const PNKEP03_FIELDS: [&str; 4] = ["03", "152.0", "55.2", "67.1"];
+const PRDID_FIELDS: [&str; 3] = ["-10.37", "2.34", "230.34"];
+const PHTRO_FIELDS: [&str; 4] = ["10.37", "P", "2.50", "T"];
+const PSKPDPT_FIELDS: [&str; 6] = ["0002.5", "+00.0", "0010", "9", "03", "FWD"];
+const PSXN20_FIELDS: [&str; 5] = ["20", "0", "1", "2", "0"];
+const PSXN23_FIELDS: [&str; 5] = ["23", "0.30", "-0.97", "298.57", "0.13"];
+const PTNLAVR_FIELDS: [&str; 12] = ["AVR", "212405.20", "+52.1531", "Yaw", "-0.0806", "Tilt", "1.5", "Roll", "12.575", "3", "1.4", "16"];
+const PFECATT_FIELDS: [&str; 4] = ["GPatt", "298.5", "+01.2", "-03.4"];
+const PFECHVE_FIELDS: [&str; 3] = ["GPhve", "00.125", "A"];
 const PGRMZ_FIELDS: [&str; 3] = ["2282", "f", "3"];
 const PASHR_FIELDS: [&str; 11] = [
     "085335.000",
@@ -1353,8 +1377,8 @@ fn unsupported_and_proprietary_sentences() {
     );
 
     // A proprietary sentence: the talker is `P`, the type is the rest of the address. (PGRMZ was
-    // the example until SPEC-0018 made it supported; PGRMM stands in, Decision 7.)
-    assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
+    // the example until SPEC-0018 made it supported; PGRMM stood in, then PGRMF (SPEC-0125), Decision 7.)
+    assert_eq!(parse_body("PGRMF,1"), unsupported("P", "GRMF"));
 
     // The accessors report the same for an unsupported sentence.
     let s = parse_body("GPASD,1,1,15").expect("unsupported, not an error");
@@ -4354,6 +4378,43 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Pgrme(p), "horizontal") => p.horizontal.is_none(),
         (Sentence::Pgrme(p), "vertical") => p.vertical.is_none(),
         (Sentence::Pgrme(p), "spherical") => p.spherical.is_none(),
+        (Sentence::Pgrmm(x), "datum") => x.datum.is_none(),
+        (Sentence::Pnkep01(x), "target_speed") => x.target_speed.is_none(),
+        (Sentence::Pnkep02(x), "next_tack_course") => x.next_tack_course.is_none(),
+        (Sentence::Pnkep03(x), "optimum_angle") => x.optimum_angle.is_none(),
+        (Sentence::Pnkep03(x), "upwind_performance") => x.upwind_performance.is_none(),
+        (Sentence::Pnkep03(x), "downwind_performance") => x.downwind_performance.is_none(),
+        (Sentence::Prdid(x), "pitch") => x.pitch.is_none(),
+        (Sentence::Prdid(x), "roll") => x.roll.is_none(),
+        (Sentence::Prdid(x), "heading") => x.heading.is_none(),
+        (Sentence::Phtro(x), "pitch") => x.pitch.is_none(),
+        (Sentence::Phtro(x), "roll") => x.roll.is_none(),
+        (Sentence::Pskpdpt(x), "depth") => x.depth.is_none(),
+        (Sentence::Pskpdpt(x), "offset") => x.offset.is_none(),
+        (Sentence::Pskpdpt(x), "range") => x.range.is_none(),
+        (Sentence::Pskpdpt(x), "echo_strength") => x.echo_strength.is_none(),
+        (Sentence::Pskpdpt(x), "channel") => x.channel.is_none(),
+        (Sentence::Pskpdpt(x), "location") => x.location.is_none(),
+        (Sentence::Psxn20(x), "position_quality") => x.position_quality.is_none(),
+        (Sentence::Psxn20(x), "height_quality") => x.height_quality.is_none(),
+        (Sentence::Psxn20(x), "heading_quality") => x.heading_quality.is_none(),
+        (Sentence::Psxn20(x), "attitude_quality") => x.attitude_quality.is_none(),
+        (Sentence::Psxn23(x), "roll") => x.roll.is_none(),
+        (Sentence::Psxn23(x), "pitch") => x.pitch.is_none(),
+        (Sentence::Psxn23(x), "heading") => x.heading.is_none(),
+        (Sentence::Psxn23(x), "heave") => x.heave.is_none(),
+        (Sentence::Ptnlavr(x), "time") => x.time.is_none(),
+        (Sentence::Ptnlavr(x), "yaw") => x.yaw.is_none(),
+        (Sentence::Ptnlavr(x), "tilt") => x.tilt.is_none(),
+        (Sentence::Ptnlavr(x), "roll") => x.roll.is_none(),
+        (Sentence::Ptnlavr(x), "baseline") => x.baseline.is_none(),
+        (Sentence::Ptnlavr(x), "quality") => x.quality.is_none(),
+        (Sentence::Ptnlavr(x), "pdop") => x.pdop.is_none(),
+        (Sentence::Ptnlavr(x), "satellites") => x.satellites.is_none(),
+        (Sentence::Pfecatt(x), "heading") => x.heading.is_none(),
+        (Sentence::Pfecatt(x), "pitch") => x.pitch.is_none(),
+        (Sentence::Pfecatt(x), "roll") => x.roll.is_none(),
+        (Sentence::Pfechve(x), "heave") => matches!(&x.heave, Validity::Valid(None)),
         (Sentence::Pgrmz(p), "altitude") => p.altitude.is_none(),
         (Sentence::Pgrmz(p), "fix") => p.fix.is_none(),
         (Sentence::Pashr(p), "time") => p.time.is_none(),
@@ -9570,6 +9631,115 @@ const PROPRIETARY_CORPUS: &[Example] = &[
         Rejected(ParseError::InvalidIndicator(Field::Mode)),
         "PGRMZ,2282,f,4",
     ),
+    ex("GRMM", Valid, PGRMM),
+    ex("GRMM", Absent("datum"), "PGRMM,"),
+    ex(
+        "GRMM",
+        Rejected(ParseError::FieldCount { found: 2 }),
+        "PGRMM,WGS 84,x",
+    ),
+    ex("NKEP,01", Valid, PNKEP01),
+    ex("NKEP,01", Absent("target_speed"), "PNKEP,01,,,,"),
+    ex(
+        "NKEP,01",
+        Rejected(ParseError::InvalidUnit(Field::Speed)),
+        "PNKEP,01,8.3,F,15.4,K",
+    ),
+    ex("NKEP,02", Valid, PNKEP02),
+    ex("NKEP,02", Absent("next_tack_course"), "PNKEP,02,"),
+    ex(
+        "NKEP,02",
+        Rejected(ParseError::OutOfRange(Field::Course)),
+        "PNKEP,02,361",
+    ),
+    ex("NKEP,03", Valid, PNKEP03),
+    ex("NKEP,03", Absent("optimum_angle"), "PNKEP,03,,55.2,67.1"),
+    ex("NKEP,03", Absent("upwind_performance"), "PNKEP,03,152.0,,67.1"),
+    ex("NKEP,03", Absent("downwind_performance"), "PNKEP,03,152.0,55.2,"),
+    ex(
+        "NKEP,03",
+        Rejected(ParseError::OutOfRange(Field::Performance)),
+        "PNKEP,03,152.0,-1,67.1",
+    ),
+    ex("RDID", Valid, PRDID),
+    ex("RDID", Absent("pitch"), "PRDID,,2.34,230.34"),
+    ex("RDID", Absent("roll"), "PRDID,-10.37,,230.34"),
+    ex("RDID", Absent("heading"), "PRDID,-10.37,2.34,"),
+    ex(
+        "RDID",
+        Rejected(ParseError::OutOfRange(Field::Heading)),
+        "PRDID,-10.37,2.34,361",
+    ),
+    ex("HTRO", Valid, PHTRO),
+    ex("HTRO", Absent("pitch"), "PHTRO,,,2.50,T"),
+    ex("HTRO", Absent("roll"), "PHTRO,10.37,P,,"),
+    ex(
+        "HTRO",
+        Rejected(ParseError::InvalidIndicator(Field::Pitch)),
+        "PHTRO,10.37,X,2.50,T",
+    ),
+    ex("SKPDPT", Valid, PSKPDPT),
+    ex("SKPDPT", Absent("depth"), "PSKPDPT,,+00.0,0010,9,03,FWD"),
+    ex("SKPDPT", Absent("offset"), "PSKPDPT,0002.5,,0010,9,03,FWD"),
+    ex("SKPDPT", Absent("range"), "PSKPDPT,0002.5,+00.0,,9,03,FWD"),
+    ex("SKPDPT", Absent("echo_strength"), "PSKPDPT,0002.5,+00.0,0010,,03,FWD"),
+    ex("SKPDPT", Absent("channel"), "PSKPDPT,0002.5,+00.0,0010,9,,FWD"),
+    ex("SKPDPT", Absent("location"), "PSKPDPT,0002.5,+00.0,0010,9,03,"),
+    ex(
+        "SKPDPT",
+        Rejected(ParseError::OutOfRange(Field::Depth)),
+        "PSKPDPT,-1,+00.0,0010,9,03,FWD",
+    ),
+    ex("SXN,20", Valid, PSXN20),
+    ex("SXN,20", Absent("position_quality"), "PSXN,20,,1,2,0"),
+    ex("SXN,20", Absent("height_quality"), "PSXN,20,0,,2,0"),
+    ex("SXN,20", Absent("heading_quality"), "PSXN,20,0,1,,0"),
+    ex("SXN,20", Absent("attitude_quality"), "PSXN,20,0,1,2,"),
+    ex(
+        "SXN,20",
+        Rejected(ParseError::OutOfRange(Field::Quality)),
+        "PSXN,20,3,1,2,0",
+    ),
+    ex("SXN,23", Valid, PSXN23),
+    ex("SXN,23", Absent("roll"), "PSXN,23,,-0.97,298.57,0.13"),
+    ex("SXN,23", Absent("pitch"), "PSXN,23,0.30,,298.57,0.13"),
+    ex("SXN,23", Absent("heading"), "PSXN,23,0.30,-0.97,,0.13"),
+    ex("SXN,23", Absent("heave"), "PSXN,23,0.30,-0.97,298.57,"),
+    ex(
+        "SXN,23",
+        Rejected(ParseError::OutOfRange(Field::Heading)),
+        "PSXN,23,0.30,-0.97,361,0.13",
+    ),
+    ex("TNL,AVR", Valid, PTNLAVR),
+    ex("TNL,AVR", Absent("time"), "PTNL,AVR,,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16"),
+    ex("TNL,AVR", Absent("yaw"), "PTNL,AVR,212405.20,,,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16"),
+    ex("TNL,AVR", Absent("tilt"), "PTNL,AVR,212405.20,+52.1531,Yaw,,,1.5,Roll,12.575,3,1.4,16"),
+    ex("TNL,AVR", Absent("roll"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,,,12.575,3,1.4,16"),
+    ex("TNL,AVR", Absent("baseline"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,,3,1.4,16"),
+    ex("TNL,AVR", Absent("quality"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,,1.4,16"),
+    ex("TNL,AVR", Absent("pdop"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,,16"),
+    ex("TNL,AVR", Absent("satellites"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,"),
+    ex(
+        "TNL,AVR",
+        Rejected(ParseError::InvalidUnit(Field::Heading)),
+        "PTNL,AVR,212405.20,+52.1531,Tilt,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16",
+    ),
+    ex("FEC,GPatt", Valid, PFECATT),
+    ex("FEC,GPatt", Absent("heading"), "PFEC,GPatt,,+01.2,-03.4"),
+    ex("FEC,GPatt", Absent("pitch"), "PFEC,GPatt,298.5,,-03.4"),
+    ex("FEC,GPatt", Absent("roll"), "PFEC,GPatt,298.5,+01.2,"),
+    ex(
+        "FEC,GPatt",
+        Rejected(ParseError::OutOfRange(Field::Heading)),
+        "PFEC,GPatt,361,+01.2,-03.4",
+    ),
+    ex("FEC,GPhve", Valid, PFECHVE),
+    ex("FEC,GPhve", Absent("heave"), "PFEC,GPhve,,A"),
+    ex(
+        "FEC,GPhve",
+        Rejected(ParseError::InvalidNumber(Field::Heave)),
+        "PFEC,GPhve,x,A",
+    ),
     ex("ASHR", Valid, PASHR),
     ex(
         "ASHR",
@@ -9630,7 +9800,7 @@ const PROPRIETARY_CORPUS: &[Example] = &[
 
 #[test]
 fn proprietary_sentences_have_examples() {
-    assert_eq!(PROPRIETARY.len(), 3, "the table of proprietary sentences");
+    assert_eq!(PROPRIETARY.len(), 15, "the table of proprietary sentences");
     for entry in PROPRIETARY {
         let own: Vec<&Example> = PROPRIETARY_CORPUS
             .iter()
@@ -9688,6 +9858,18 @@ fn proprietary_field_counts() {
         ("PGRME", PGRME_FIELDS.to_vec(), 6, 6),
         ("PGRMZ", PGRMZ_FIELDS.to_vec(), 3, 3),
         ("PASHR", PASHR_FIELDS.to_vec(), 11, 11),
+        ("PGRMM", PGRMM_FIELDS.to_vec(), 1, 1),
+        ("PNKEP", PNKEP01_FIELDS.to_vec(), 5, 5),
+        ("PNKEP", PNKEP02_FIELDS.to_vec(), 2, 2),
+        ("PNKEP", PNKEP03_FIELDS.to_vec(), 4, 4),
+        ("PRDID", PRDID_FIELDS.to_vec(), 3, 3),
+        ("PHTRO", PHTRO_FIELDS.to_vec(), 4, 4),
+        ("PSKPDPT", PSKPDPT_FIELDS.to_vec(), 6, 6),
+        ("PSXN", PSXN20_FIELDS.to_vec(), 5, 5),
+        ("PSXN", PSXN23_FIELDS.to_vec(), 5, 5),
+        ("PTNL", PTNLAVR_FIELDS.to_vec(), 12, 12),
+        ("PFEC", PFECATT_FIELDS.to_vec(), 4, 4),
+        ("PFEC", PFECHVE_FIELDS.to_vec(), 3, 3),
     ] {
         let few = format!("{address},{}", base[..min - 1].join(","));
         assert_eq!(
@@ -9720,7 +9902,7 @@ fn only_three_proprietary_sentences_are_decoded() {
             sentence_type: sentence_type.to_string(),
         }))
     };
-    assert_eq!(parse_body("PGRMM,WGS 84"), unsupported("P", "GRMM"));
+    assert_eq!(parse_body("PGRMF,1"), unsupported("P", "GRMF"));
     assert_eq!(parse_body("PGRMO,,3"), unsupported("P", "GRMO"));
     assert_eq!(parse_body("PASHS,RST"), unsupported("P", "ASHS"));
     // A standard sentence whose type happens to be a vendor's is not the vendor's.
@@ -10861,3 +11043,4 @@ mod older;
 mod radio;
 mod steering;
 mod trawl;
+mod vendor;
