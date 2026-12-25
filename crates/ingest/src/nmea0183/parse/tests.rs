@@ -55,6 +55,13 @@ const ZFO: &str = "GPZFO,145832,042359,ORIG";
 const GTD: &str = "LCGTD,14123.4,26101.2,43222.1,61321.0,79876.5";
 const RMA: &str = "LCRMA,A,4917.24,N,12309.57,W,10.5,20.5,5.5,54.7,20.3,E";
 const TRF: &str = "GPTRF,123519,230394,4807.04,N,01131.00,E,45,3,120,0.5,11,A";
+const HFB: &str = "IIHFB,4.5,M,12.0,M";
+const ITS: &str = "IIITS,45.5,M";
+const TDS: &str = "IITDS,80,M";
+const TFI: &str = "IITFI,1,0,2";
+const TPC: &str = "IITPC,-10,M,250,M,60.5,M";
+const TPR: &str = "IITPR,300,M,185,P,60.5,M";
+const TPT: &str = "IITPT,300,M,185,P,60.5,M";
 const ALF: &str = "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,Bilge high";
 const ALC: &str = "RAALC,01,01,05,01,SAL,1,2,3";
 const ARC: &str = "RAARC,220516,TCK,002,1,A";
@@ -217,6 +224,13 @@ const RMA_FIELDS: [&str; 11] = [
 const TRF_FIELDS: [&str; 12] = [
     "123519", "230394", "4807.04", "N", "01131.00", "E", "45", "3", "120", "0.5", "11", "A",
 ];
+const HFB_FIELDS: [&str; 4] = ["4.5", "M", "12.0", "M"];
+const ITS_FIELDS: [&str; 2] = ["45.5", "M"];
+const TDS_FIELDS: [&str; 2] = ["80", "M"];
+const TFI_FIELDS: [&str; 3] = ["1", "0", "2"];
+const TPC_FIELDS: [&str; 6] = ["-10", "M", "250", "M", "60.5", "M"];
+const TPR_FIELDS: [&str; 6] = ["300", "M", "185", "P", "60.5", "M"];
+const TPT_FIELDS: [&str; 6] = ["300", "M", "185", "P", "60.5", "M"];
 const ALF_FIELDS: [&str; 13] = [
     "1", "1", "0", "081000", "B", "A", "V", "SAL", "001", "2", "3", "0", "t",
 ];
@@ -1413,6 +1427,13 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Gtd(x) => x.talker = talker,
         Sentence::Rma(x) => x.talker = talker,
         Sentence::Trf(x) => x.talker = talker,
+        Sentence::Hfb(x) => x.talker = talker,
+        Sentence::Its(x) => x.talker = talker,
+        Sentence::Tds(x) => x.talker = talker,
+        Sentence::Tfi(x) => x.talker = talker,
+        Sentence::Tpc(x) => x.talker = talker,
+        Sentence::Tpr(x) => x.talker = talker,
+        Sentence::Tpt(x) => x.talker = talker,
         Sentence::Alf(x) => x.talker = talker,
         Sentence::Alc(x) => x.talker = talker,
         Sentence::Arc(x) => x.talker = talker,
@@ -1548,6 +1569,13 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("LCGTD", GTD_FIELDS.to_vec(), 5, 5),
         ("LCRMA", RMA_FIELDS.to_vec(), 11, 12),
         ("GPTRF", TRF_FIELDS.to_vec(), 12, 12),
+        ("IIHFB", HFB_FIELDS.to_vec(), 4, 4),
+        ("IIITS", ITS_FIELDS.to_vec(), 2, 2),
+        ("IITDS", TDS_FIELDS.to_vec(), 2, 2),
+        ("IITFI", TFI_FIELDS.to_vec(), 3, 3),
+        ("IITPC", TPC_FIELDS.to_vec(), 6, 6),
+        ("IITPR", TPR_FIELDS.to_vec(), 6, 6),
+        ("IITPT", TPT_FIELDS.to_vec(), 6, 6),
         ("VDALF", ALF_FIELDS.to_vec(), 13, MAX_LIST_FIELDS),
         // Four fields per entry; other counts are rejected by `alc_count_must_match_its_entries`.
         ("RAALC", ALC_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
@@ -1712,12 +1740,13 @@ fn field_probes_cover_every_supported_sentence() {
 /// that rejects everything cannot pass them.
 fn assert_all_examples_decode() {
     for sample in [
-        APA, BEC, XTR, ZFO, GTD, RMA, TRF, MSK, MSS, ALM, STN, FSI, SFI, RMC, GGA, VTG, HDT, DPT,
-        DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT, RSA, RPM, VLW, VLW_FULL,
-        DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM, OSD, APB, BOD, BWC, BWR,
-        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, DTM, DTM_SHORT, VBW,
-        VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC,
-        DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, HSC, VPW, RSD, ALF, ALC, ARC, ACN, ALA,
+        HFB, ITS, TDS, TFI, TPC, TPR, TPT, APA, BEC, XTR, ZFO, GTD, RMA, TRF, MSK, MSS, ALM, STN,
+        FSI, SFI, RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW,
+        VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS,
+        GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC,
+        VDR, WDC, DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00,
+        XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, HSC, VPW, RSD, ALF,
+        ALC, ARC, ACN, ALA,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1935,6 +1964,64 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("HFB", Valid, HFB),
+    ex("HFB", Absent("footrope"), "IIHFB,,,12.0,M"),
+    ex("HFB", Absent("bottom"), "IIHFB,4.5,M,,"),
+    ex(
+        "HFB",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "IIHFB,4.5,F,12.0,M",
+    ),
+    ex("ITS", Valid, ITS),
+    ex("ITS", Absent("distance"), "IIITS,,"),
+    ex(
+        "ITS",
+        Rejected(ParseError::OutOfRange(Field::Distance)),
+        "IIITS,-1,M",
+    ),
+    ex("TDS", Valid, TDS),
+    ex("TDS", Absent("distance"), "IITDS,,"),
+    ex(
+        "TDS",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "IITDS,80,F",
+    ),
+    ex("TFI", Valid, TFI),
+    ex("TFI", Absent("first"), "IITFI,,0,2"),
+    ex("TFI", Absent("second"), "IITFI,1,,2"),
+    ex("TFI", Absent("third"), "IITFI,1,0,"),
+    ex(
+        "TFI",
+        Rejected(ParseError::InvalidIndicator(Field::CatchSensor)),
+        "IITFI,3,0,0",
+    ),
+    ex("TPC", Valid, TPC),
+    ex("TPC", Absent("across"), "IITPC,,,250,M,60.5,M"),
+    ex("TPC", Absent("along"), "IITPC,-10,M,,,60.5,M"),
+    ex("TPC", Absent("depth"), "IITPC,-10,M,250,M,,"),
+    ex(
+        "TPC",
+        Rejected(ParseError::OutOfRange(Field::Depth)),
+        "IITPC,-10,M,250,M,-1,M",
+    ),
+    ex("TPR", Valid, TPR),
+    ex("TPR", Absent("range"), "IITPR,,,185,P,60.5,M"),
+    ex("TPR", Absent("bearing"), "IITPR,300,M,,P,60.5,M"),
+    ex("TPR", Absent("depth"), "IITPR,300,M,185,P,,"),
+    ex(
+        "TPR",
+        Rejected(ParseError::OutOfRange(Field::Bearing)),
+        "IITPR,300,M,361,P,60.5,M",
+    ),
+    ex("TPT", Valid, TPT),
+    ex("TPT", Absent("range"), "IITPT,,,185,P,60.5,M"),
+    ex("TPT", Absent("bearing"), "IITPT,300,M,,P,60.5,M"),
+    ex("TPT", Absent("depth"), "IITPT,300,M,185,P,,"),
+    ex(
+        "TPT",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "IITPT,300,F,185,P,60.5,M",
+    ),
     ex("APA", Valid, APA),
     ex(
         "APA",
@@ -3956,6 +4043,22 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Trf(x), "satellite") => {
             matches!(&x.status, Validity::Valid(d) if d.satellite.is_none())
         }
+        (Sentence::Hfb(x), "footrope") => x.footrope.is_none(),
+        (Sentence::Hfb(x), "bottom") => x.bottom.is_none(),
+        (Sentence::Its(x), "distance") => x.distance.is_none(),
+        (Sentence::Tds(x), "distance") => x.distance.is_none(),
+        (Sentence::Tfi(x), "first") => x.first.is_none(),
+        (Sentence::Tfi(x), "second") => x.second.is_none(),
+        (Sentence::Tfi(x), "third") => x.third.is_none(),
+        (Sentence::Tpc(x), "across") => x.across.is_none(),
+        (Sentence::Tpc(x), "along") => x.along.is_none(),
+        (Sentence::Tpc(x), "depth") => x.depth.is_none(),
+        (Sentence::Tpr(x), "range") => x.range.is_none(),
+        (Sentence::Tpr(x), "bearing") => x.bearing.is_none(),
+        (Sentence::Tpr(x), "depth") => x.depth.is_none(),
+        (Sentence::Tpt(x), "range") => x.range.is_none(),
+        (Sentence::Tpt(x), "bearing") => x.bearing.is_none(),
+        (Sentence::Tpt(x), "depth") => x.depth.is_none(),
         (Sentence::Gbs(g), "time") => g.time.is_none(),
         (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
         (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
@@ -4115,7 +4218,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 74,
+        SUPPORTED.len() >= 81,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -10594,3 +10697,4 @@ mod alert;
 mod older;
 mod radio;
 mod steering;
+mod trawl;
