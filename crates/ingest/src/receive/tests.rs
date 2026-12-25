@@ -4,6 +4,9 @@
 use proptest::prelude::*;
 
 use super::*;
+
+mod datum;
+
 use crate::mapping::source_prefixes;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;

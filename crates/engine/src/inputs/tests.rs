@@ -11,6 +11,7 @@ use engine_api::Subject;
 
 use super::*;
 
+mod datum;
 mod senders;
 
 const POSITION: &str = "navigation.position";
