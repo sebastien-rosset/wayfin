@@ -5,7 +5,8 @@
 //! `specs/0010-nmea0183-motion-depth.md`, `specs/0011-nmea0183-gnss-quality-osd.md` and
 //! `specs/0012-nmea0183-meteo-wind.md`, `specs/0013-nmea0183-navigation.md` and
 //! `specs/0015-nmea0183-waypoint-leg-and-current.md` and `specs/0016-nmea0183-gsv-and-routes.md` and
-//! `specs/0118-nmea0183-datum-speed-targets.md`.
+//! `specs/0118-nmea0183-datum-speed-targets.md` and
+//! `specs/0119-nmea0183-alert-sentences.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -17,6 +18,10 @@ use geodesy::{Angle, Position};
 use super::dsc::{DataSet, Dsc, Dse, EndOfSequence};
 
 use super::{MAX_SENTENCE_LEN, SentenceError};
+
+mod alert;
+pub use alert::*;
+use alert::{decode_acn, decode_ala, decode_alc, decode_alf, decode_arc};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1577,6 +1582,16 @@ pub enum Sentence {
     Tll(Tll),
     /// TLB (target labels; SPEC-0118).
     Tlb(Tlb),
+    /// ALF (alert; SPEC-0119).
+    Alf(Alf),
+    /// ALC (alert list; SPEC-0119).
+    Alc(Alc),
+    /// ARC (alert command refused; SPEC-0119).
+    Arc(Arc),
+    /// ACN (alert command; SPEC-0119).
+    Acn(Acn),
+    /// ALA (system alarm; SPEC-0119).
+    Ala(Ala),
     /// DSC (digital selective calling information; SPEC-0034).
     Dsc(Dsc),
     /// DSE (expanded digital selective calling; SPEC-0034).
@@ -1630,6 +1645,11 @@ impl Sentence {
             Sentence::Ttm(_) => "TTM",
             Sentence::Tll(_) => "TLL",
             Sentence::Tlb(_) => "TLB",
+            Sentence::Alf(_) => "ALF",
+            Sentence::Alc(_) => "ALC",
+            Sentence::Arc(_) => "ARC",
+            Sentence::Acn(_) => "ACN",
+            Sentence::Ala(_) => "ALA",
             Sentence::Apb(_) => "APB",
             Sentence::Bod(_) => "BOD",
             Sentence::Bwc(_) => "BWC",
@@ -1708,6 +1728,11 @@ impl Sentence {
             Sentence::Ttm(x) => x.talker.as_str(),
             Sentence::Tll(x) => x.talker.as_str(),
             Sentence::Tlb(x) => x.talker.as_str(),
+            Sentence::Alf(x) => x.talker.as_str(),
+            Sentence::Alc(x) => x.talker.as_str(),
+            Sentence::Arc(x) => x.talker.as_str(),
+            Sentence::Acn(x) => x.talker.as_str(),
+            Sentence::Ala(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
             Sentence::Bod(x) => x.talker.as_str(),
             Sentence::Bwc(x) => x.talker.as_str(),
@@ -1930,6 +1955,24 @@ pub enum Field {
     TargetNumber,
     /// Time to the closest point of approach.
     TimeToCpa,
+    /// Alert category letter.
+    AlertCategory,
+    /// Alert priority letter.
+    AlertPriority,
+    /// Alert state letter.
+    AlertState,
+    /// Alert command letter.
+    AlertCommand,
+    /// Alert identifier or alarm type.
+    AlertIdentifier,
+    /// Equipment or alert instance.
+    Instance,
+    /// Alert revision counter.
+    Revision,
+    /// Alert escalation counter.
+    Escalation,
+    /// Count of entries.
+    Entries,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -2634,6 +2677,79 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         max_fields: MAX_LIST_FIELDS,
         decode: decode_tlb,
     },
+    SupportedSentence {
+        sentence_type: "ALF",
+        absent_cases: &[
+            "total",
+            "number",
+            "message_id",
+            "time",
+            "category",
+            "priority",
+            "state",
+            "manufacturer",
+            "identifier",
+            "instance",
+            "revision",
+            "escalation",
+            "text",
+        ],
+        min_fields: 13,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_alf,
+    },
+    SupportedSentence {
+        sentence_type: "ALC",
+        absent_cases: &[
+            "total",
+            "number",
+            "message_id",
+            "manufacturer",
+            "identifier",
+            "instance",
+            "revision",
+        ],
+        min_fields: 4,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_alc,
+    },
+    SupportedSentence {
+        sentence_type: "ARC",
+        absent_cases: &["time", "manufacturer", "identifier", "instance", "command"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_arc,
+    },
+    SupportedSentence {
+        sentence_type: "ACN",
+        absent_cases: &[
+            "time",
+            "manufacturer",
+            "identifier",
+            "instance",
+            "command",
+            "status_flag",
+        ],
+        min_fields: 6,
+        max_fields: 6,
+        decode: decode_acn,
+    },
+    SupportedSentence {
+        sentence_type: "ALA",
+        absent_cases: &[
+            "time",
+            "system",
+            "subsystem",
+            "instance",
+            "type",
+            "condition",
+            "acknowledge_state",
+            "message",
+        ],
+        min_fields: 8,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_ala,
+    },
 ];
 
 /// A proprietary sentence the decoder knows (SPEC-0018, Decision 1): `P`, the manufacturer's three
@@ -2828,6 +2944,27 @@ fn up_to(text: &str, field: Field, max: f64) -> Result<Option<f64>, ParseError> 
         Some(value) if value > max || value < 0.0 => Err(ParseError::OutOfRange(field)),
         other => Ok(other),
     }
+}
+
+/// A whole number from `min` to `max`; empty is absent.
+fn whole(text: &str, field: Field, min: u32, max: u32) -> Result<Option<u32>, ParseError> {
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ParseError::InvalidNumber(field));
+    }
+    match text.parse::<u32>() {
+        Ok(value) if (min..=max).contains(&value) => Ok(Some(value)),
+        _ => Err(ParseError::OutOfRange(field)),
+    }
+}
+
+/// [`whole`] for a range that fits a byte.
+fn whole_u8(text: &str, field: Field, min: u8, max: u8) -> Result<Option<u8>, ParseError> {
+    let value = whole(text, field, u32::from(min), u32::from(max))?;
+    // In range, so the conversion cannot fail.
+    Ok(value.and_then(|v| u8::try_from(v).ok()))
 }
 
 /// A non-negative whole number that fits a byte (fix quality, satellite count).
