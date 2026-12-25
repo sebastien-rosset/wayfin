@@ -57,7 +57,11 @@ fn another_datum_is_one_caution_however_often_it_is_named() {
             ("altitudeOffset".into(), 3.5),
         ]
     );
-    let changes: Vec<Change> = alerts.drain_transitions().iter().map(|t| t.change).collect();
+    let changes: Vec<Change> = alerts
+        .drain_transitions()
+        .iter()
+        .map(|t| t.change)
+        .collect();
     assert_eq!(changes, [Change::Raised]);
 }
 
