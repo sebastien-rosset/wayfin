@@ -8,6 +8,7 @@ pub mod alerts;
 pub mod anchor;
 pub mod beacons;
 pub mod collision;
+pub mod dsc_calls;
 pub mod engine_warnings;
 pub mod received_course;
 pub mod settings;
