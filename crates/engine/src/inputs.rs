@@ -28,6 +28,7 @@ use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
 use navcore::device_alerts::{DeviceAlerts, Refused};
+use navcore::dsc_calls::DscCalls;
 use navcore::engine_warnings::EngineWarnings;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
@@ -172,6 +173,7 @@ pub struct Pipeline {
     /// What was found wrong with limits while they were watched, to be said.
     limit_problems: Vec<String>,
     beacons: Beacons,
+    dsc_calls: DscCalls,
     collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
@@ -227,6 +229,7 @@ impl Pipeline {
             limits: Monitor::default(),
             limit_problems: Vec::new(),
             beacons: Beacons::default(),
+            dsc_calls: DscCalls::default(),
             collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
@@ -392,14 +395,18 @@ impl Pipeline {
         let late = slot.source.late;
         let stamp = read.checked_sub(late).map(monotonic);
         let source = &slot.source;
-        let Some(turn) = slot
+        let Some(mut turn) = slot
             .senders
             .turn(read, sender, |origin| reader_of(source, origin))
         else {
             status.crowded += 1;
             return;
         };
-        if let Some(Reader::Sentences(gone)) = &turn.retired {
+        if let Some(Reader::Sentences(gone)) = &mut turn.retired {
+            // A call that was waiting for its expansion will not get it now.
+            for news in gone.expire(Duration::MAX) {
+                self.dsc_calls.take(news, &mut self.alerts, at);
+            }
             slot.incomplete_of_gone = slot.incomplete_of_gone.saturating_add(gone.incomplete());
         }
         if !turn.withdraw.is_empty() {
@@ -413,6 +420,14 @@ impl Pipeline {
                     for entry in entries {
                         self.store
                             .apply(at, &entry.key, &entry.source, entry.report);
+                    }
+                }
+            }
+            Ok(Received::Calls(news)) => {
+                status.used += 1;
+                if let Some(at) = stamp {
+                    for news in news {
+                        self.dsc_calls.take(news, &mut self.alerts, at);
                     }
                 }
             }
@@ -503,7 +518,9 @@ impl Pipeline {
                 let mut incomplete = slot.incomplete_of_gone;
                 for reader in slot.senders.readers_mut() {
                     if let Reader::Sentences(sentences) = reader {
-                        sentences.expire(Duration::from_nanos(now.as_nanos()));
+                        for news in sentences.expire(Duration::from_nanos(now.as_nanos())) {
+                            self.dsc_calls.take(news, &mut self.alerts, now);
+                        }
                         incomplete = incomplete.saturating_add(sentences.incomplete());
                     }
                 }
@@ -526,6 +543,7 @@ impl Pipeline {
         self.own_mmsi.step(&mut self.alerts, now);
         self.watch_limits(now);
         self.watch_beacons(now);
+        self.dsc_calls.tick(&mut self.alerts, now);
         self.assess(position, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
@@ -676,7 +694,9 @@ impl Pipeline {
 
     /// Ends an alert that only a person can close.
     pub fn end_alert(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotEnded> {
-        self.beacons.end(id, actor, &mut self.alerts, at)
+        self.dsc_calls
+            .end(id, actor, &mut self.alerts, at)
+            .unwrap_or_else(|| self.beacons.end(id, actor, &mut self.alerts, at))
     }
 
     /// The anchor watch, for the document and the client that set it.
