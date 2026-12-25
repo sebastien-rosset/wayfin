@@ -141,3 +141,46 @@ fn an_ais_text_is_cut_and_trimmed() {
         Value::Text("ARGO".to_owned())
     );
 }
+
+#[test]
+fn an_altitude_past_100_km_is_refused() {
+    let p = payload(129029, &[("altitude", i64::MAX as u64)]);
+    assert_eq!(
+        value(&judged(129029, &p), "altitude"),
+        Value::Refused(Refusal::Range)
+    );
+}
+
+/// Numbers without a hand-written decoder, or whose pair has other names.
+#[test]
+fn every_pair_of_coordinates_is_one_position() {
+    for (pgn, latitude, longitude) in [
+        (
+            129806,
+            "northEastLatitudeCorner1",
+            "northEastLongitudeCorner1",
+        ),
+        (
+            129807,
+            "southWestLatitudeCorner2",
+            "southWestLongitudeCorner2",
+        ),
+        (130320, "stationLatitude", "stationLongitude"),
+    ] {
+        let p = payload(pgn, &[(latitude, 0x7FFF_FFFF), (longitude, 100)]);
+        let d = judged(pgn, &p);
+        assert_eq!(value(&d, longitude), Value::Refused(Refusal::Pair), "{pgn}");
+    }
+}
+
+#[test]
+fn a_tracked_target_has_no_bearing_from_a_reference_in_error() {
+    let p = payload(
+        128520,
+        &[("bearingReference", 2), ("bearing", 100), ("course", 100)],
+    );
+    let d = judged(128520, &p);
+    for id in ["bearing", "course"] {
+        assert_eq!(value(&d, id), Value::Refused(Refusal::Reference), "{id}");
+    }
+}

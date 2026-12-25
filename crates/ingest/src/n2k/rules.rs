@@ -81,6 +81,8 @@ const RULES: &[(u32, &[&str], Rule)] = &[
     (129026, &["cog"], Rule::Turn),
     (129028, &["cog"], Rule::Turn),
     (129029, &["time"], DAY_TIME),
+    // The database's range is that of the 64-bit number; no vessel is 100 km from the ellipsoid.
+    (129029, &["altitude"], Rule::Exact(-100_000.0, 100_000.0)),
     (129029, &["hdop", "pdop"], NOT_NEGATIVE),
     (129033, &["time"], DAY_TIME),
     (129033, &["localOffset"], Rule::Exact(-86_400.0, 86_400.0)),
@@ -141,9 +143,14 @@ const PAIRS: &[(&str, &str)] = &[
     ("latitude", "longitude"),
     ("wpLatitude", "wpLongitude"),
     ("destinationLatitude", "destinationLongitude"),
+    ("stationLatitude", "stationLongitude"),
+    ("latitudeOfVesselReported", "longitudeOfVesselReported"),
+    ("northEastLatitudeCorner1", "northEastLongitudeCorner1"),
+    ("southWestLatitudeCorner2", "southWestLongitudeCorner2"),
 ];
 
-/// Refuses the values that a rule does not take.
+/// Refuses the values that a rule does not take. The values of a group function (126208) are judged by
+/// the database's range only: the other rules are those of the number the payload came on.
 pub fn apply(decoded: &mut Decoded<'_>) {
     let pgn = decoded.definition.pgn;
     for field in &mut decoded.fields {
@@ -224,6 +231,7 @@ fn references(decoded: &mut Decoded<'_>) {
             &["headingToSteerCourse", "track", "vesselHeading"],
         ),
         127250 => ("reference", &["heading", "deviation", "variation"]),
+        128520 => ("bearingReference", &["bearing", "course"]),
         129028 => ("direction", &["cog"]),
         129284 => (
             "courseBearingReference",
