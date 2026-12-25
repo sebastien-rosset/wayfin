@@ -236,10 +236,18 @@ class FieldsRenderTests(unittest.TestCase):
         self.assertIn(
             'FieldInfo { id: "latitude", name: "Latitude", kind: Number, bit_offset: 0, bit_length: 32, '
             'signed: true, resolution: 1e-07, offset: 0.0, unit: "deg", match_value: None, '
-            "unknown: Some(2147483647), out_of_range: Some(2147483646), reserved: Some(2147483645), names: Names::Unnamed },",
+            "unknown: Some(2147483647), out_of_range: Some(2147483646), reserved: Some(2147483645), range: None, names: Names::Unnamed },",
             self.out,
         )
         self.assertIn("bit_offset: 32, bit_length: 32", self.out)
+
+    def test_a_field_with_a_stated_range_has_it(self):
+        r = fields_of(simple_field(1, "a", "NUMBER", 0, 8, RangeMin=-90, RangeMax=90))
+        self.assertIn("range: Some((-90.0, 90.0)),", gen.render_fields(database(r), SHA))
+
+    def test_a_range_stated_at_one_end_only_is_open_at_the_other(self):
+        r = fields_of(simple_field(1, "a", "NUMBER", 0, 8, RangeMax=1.5))
+        self.assertIn("range: Some((f64::NEG_INFINITY, 1.5)),", gen.render_fields(database(r), SHA))
 
     def test_the_definition_points_at_its_fields(self):
         self.assertIn("static F0: [FieldInfo; 2] = [", self.out)

@@ -6,7 +6,7 @@ mod catalogue;
 mod decode;
 mod fields;
 
-pub use decode::{Decoded, DecodedField, MAX_REPEATS, Value, decode, read_bits, to_si};
+pub use decode::{Decoded, DecodedField, MAX_REPEATS, Refusal, Value, decode, read_bits, to_si};
 
 /// The version of the database the catalogue was generated from.
 pub const DATABASE_VERSION: &str = "9.2.0";
