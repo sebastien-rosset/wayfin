@@ -44,6 +44,11 @@ Ordered by cost of changing later.
 4. **A definition that only carries unnamed data has no report**, and neither does one that names no
    manufacturer on a number each manufacturer lays out for itself: any sender's message would match it.
 
+## Changes to existing tests
+
+The tests that say a neighbouring number is not typed now say that no hand-written decoder reads it
+(`hand_written`), since a report is typed too. The count of typed messages in `n2k_recordings.rs` rises.
+
 ## Out of scope
 
 Putting these values in the store, showing them, and commanding any device.

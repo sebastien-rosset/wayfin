@@ -2,6 +2,7 @@
 //! framing of SPEC-0042, never from a second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, near, set, unknown};
 use crate::n2k::typed::{Typed, typed};
 use core::f64::consts::PI;
@@ -388,7 +389,7 @@ fn each_number_gives_its_own_variant_and_the_others_are_not_changed() {
     assert!(matches!(typed(ALERT, &[]), Some(Typed::AlertText(_))));
     // Other numbers near these are not typed here (the alert PGNs are typed by SPEC-0050).
     for pgn in [130060, 130061] {
-        assert_eq!(typed(pgn, &[0; 40]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 40]), None, "{pgn}");
     }
 }
 

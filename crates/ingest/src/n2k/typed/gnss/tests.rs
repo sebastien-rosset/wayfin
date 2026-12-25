@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, near, set, write};
 use crate::n2k::typed::{Typed, typed};
 
@@ -119,7 +120,7 @@ fn each_pgn_gives_its_own_variant() {
     for pgn in [
         126991, 126994, 129030, 129032, 129034, 129538, 129541, 129545,
     ] {
-        assert_eq!(typed(pgn, &[0; GNSS_FIXED]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; GNSS_FIXED]), None, "{pgn}");
     }
 }
 

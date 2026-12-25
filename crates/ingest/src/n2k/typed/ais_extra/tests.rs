@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::n2k::pgn::definitions;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, set, write};
 use crate::n2k::typed::{Typed, typed};
 use crate::nmea0183::ais::Mmsi;
@@ -160,7 +161,7 @@ fn the_two_numbers_give_their_own_variants() {
 #[test]
 fn the_remaining_ais_numbers_are_not_typed_here() {
     for pgn in [129796, 129800] {
-        assert!(typed(pgn, &[0; 40]).is_none(), "{pgn}");
+        assert!(hand_written(pgn, &[0; 40]).is_none(), "{pgn}");
     }
 }
 

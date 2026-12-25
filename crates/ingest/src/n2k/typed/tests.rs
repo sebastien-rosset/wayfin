@@ -81,13 +81,18 @@ fn radians(a: Option<Angle>) -> Option<f64> {
     a.map(|a| a.radians())
 }
 
+/// What a hand-written decoder makes of a payload; a generated report (SPEC-0128) is none of theirs.
+pub(super) fn hand_written(pgn: u32, payload: &[u8]) -> Option<Typed> {
+    typed(pgn, payload).filter(|t| !matches!(t, Typed::Report(_)))
+}
+
 // ---- criterion 1
 
 #[test]
 fn a_number_outside_the_table_is_not_typed() {
-    assert_eq!(typed(1, &[0; 8]), None);
-    assert_eq!(typed(129045, &[0; 8]), None);
-    assert_eq!(typed(129541, &[0; 43]), None);
+    assert_eq!(hand_written(1, &[0; 8]), None);
+    assert_eq!(hand_written(129045, &[0; 8]), None);
+    assert_eq!(hand_written(129541, &[0; 43]), None);
     assert_eq!(typed(u32::MAX, &[]), None);
 }
 
