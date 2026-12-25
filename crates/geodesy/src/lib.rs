@@ -12,6 +12,7 @@
 //! types (ADR-0022). Rhumb lines, cross-track and along-track distance and the distance to a leg
 //! segment are implemented here.
 
+pub mod cpa;
 pub mod geodesic;
 mod leg;
 mod position;
