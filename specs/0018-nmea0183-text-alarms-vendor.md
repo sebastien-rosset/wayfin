@@ -162,7 +162,7 @@ In `crates/ingest/src/nmea0183/parse/tests.rs` and `message/tests.rs`. The names
 | 10 | `parse::tests::pgrmz_example_and_mode` | unit |
 | 11 | `parse::tests::pashr_example` | unit |
 | 12 | `parse::tests::pashr_fields` | unit |
-| 13 | `parse::tests::only_three_proprietary_sentences_are_decoded` | unit |
+| 13 | `parse::tests::only_listed_proprietary_sentences_are_decoded` | unit |
 | 14 | `parse::tests::parse_never_panics` (extended), `message::tests::assemblers_never_panic`, `crates/ingest/fuzz` | property / fuzz |
 
 ## Out of scope
