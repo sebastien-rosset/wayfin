@@ -5,7 +5,9 @@ use std::time::Duration;
 use crate::nmea0183::parse::Alr;
 use engine_api::Priority;
 use engine_api::{Monotonic, SourceId};
+use geodesy::Angle;
 use navcore::beacons::MobReport;
+use navcore::datum::DatumReport;
 use navcore::device_alerts::{DeviceReport, Says};
 use navcore::dsc_calls::CallNews;
 use navcore::received_course::Statement;
@@ -19,6 +21,7 @@ use crate::n2k::Message;
 use crate::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
+use crate::n2k::typed::{Typed, typed};
 use crate::n2k::wrapped::{Wrapped, parse_wrapped};
 use crate::nmea0183::dsc::{CallEvent, DscAssembler};
 use crate::nmea0183::message::{AisAssembler, Assembled};
@@ -28,6 +31,9 @@ use crate::nmea0183::{ais, assemble};
 use navcore::engine_warnings::StatusReport;
 
 pub mod senders;
+
+/// The NMEA 2000 datum message.
+const DATUM: u32 = 129_044;
 
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +90,8 @@ pub enum Received {
     Calls(Vec<CallNews>),
     /// A man overboard notification (SPEC-0114).
     Mob(MobReport),
+    /// The datum a sender says its positions are in (SPEC-0126).
+    Datum(DatumReport),
     /// The status words of an engine or its transmission (SPEC-0112), with what the same message
     /// gives the store, which may be nothing.
     Status {
@@ -153,6 +161,9 @@ impl Sentences {
                 return Ok(told_of(self.calls.push_expansion(at, expansion)));
             }
             Sentence::Alr(alr) => return device_alert(&alr, &self.origin),
+            other @ (Sentence::Dtm(_) | Sentence::Pgrmm(_)) => {
+                return sentence_datum(&other, &self.origin);
+            }
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
@@ -228,6 +239,28 @@ fn device_alert(alr: &Alr, origin: &Origin) -> Result<Received, Rejection> {
     })))
 }
 
+/// The datum a DTM or a PGRMM names (SPEC-0126). One that names none says nothing.
+fn sentence_datum(sentence: &Sentence, origin: &Origin) -> Result<Received, Rejection> {
+    let (name, latitude, longitude, altitude) = match sentence {
+        Sentence::Dtm(dtm) => (
+            &dtm.local_datum,
+            dtm.latitude_offset,
+            dtm.longitude_offset,
+            dtm.altitude_offset,
+        ),
+        Sentence::Pgrmm(pgrmm) => (&pgrmm.datum, None, None, None),
+        _ => return Err(Rejection::NoValues),
+    };
+    let name = name.clone().ok_or(Rejection::NoValues)?;
+    Ok(Received::Datum(DatumReport {
+        source: source(origin, sentence.talker(), sentence.sentence_type()),
+        name,
+        latitude_offset: latitude.map(Angle::radians),
+        longitude_offset: longitude.map(Angle::radians),
+        altitude_offset: altitude,
+    }))
+}
+
 /// The lines of one NMEA 2000 gateway connection (SPEC-0065).
 #[derive(Debug)]
 pub struct Gateway {
@@ -284,6 +317,9 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
         let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
         return Ok(Received::Ais(mapper.source(&message), said));
     }
+    if message.pgn == DATUM {
+        return message_datum(mapper, &message);
+    }
     let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap_or(u64::MAX));
     if let Some((sender, statement)) = mapper.course(&message, at) {
         return Ok(Received::Course(sender, Box::new(statement)));
@@ -311,6 +347,25 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
         return Err(Rejection::NoValues);
     }
     Ok(Received::Values(entries))
+}
+
+/// The datum a 129044 names (SPEC-0126). One that names none says nothing.
+fn message_datum(mapper: &Mapper, message: &Message) -> Result<Received, Rejection> {
+    let Some(Typed::Datum(datum)) = typed(message.pgn, &message.data) else {
+        return Err(Rejection::NoValues);
+    };
+    // Without the padding of the field, which may be spaces; nothing but padding names nothing.
+    let name = datum.local_datum.as_deref().map(str::trim);
+    let name = name
+        .filter(|name| !name.is_empty())
+        .ok_or(Rejection::NoValues)?;
+    Ok(Received::Datum(DatumReport {
+        source: mapper.source(message),
+        name: name.to_owned(),
+        latitude_offset: datum.delta_latitude.map(Angle::radians),
+        longitude_offset: datum.delta_longitude.map(Angle::radians),
+        altitude_offset: datum.delta_altitude,
+    }))
 }
 
 /// The NMEA 2000 traffic that sentences of an NMEA 0183 connection carry (SPEC-0094).

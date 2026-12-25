@@ -388,10 +388,21 @@ fn described(alert: &Alert) -> String {
         Subject::Output(name) => format!("output {name}"),
     };
     let line = format!("{priority} {} {subject}", alert.identity.kind);
-    match &alert.details.call {
-        Some(call) => format!("{line} ({})", call_words(call)),
-        None => line,
+    match (&alert.details.call, &alert.details.text) {
+        (Some(call), _) => format!("{line} ({})", call_words(call)),
+        // The sender's text: nothing in it may steer the terminal (SPEC-0126).
+        (None, Some(datum)) if alert.identity.kind == "gnss.datum-not-wgs84" => {
+            let datum: String = datum.chars().filter(|&c| !steers(c)).collect();
+            format!("{line} (datum {datum})")
+        }
+        _ => line,
     }
+}
+
+/// Whether a character can move a terminal's cursor or change the direction of its text.
+fn steers(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 /// What a received DSC call says (SPEC-0109).
