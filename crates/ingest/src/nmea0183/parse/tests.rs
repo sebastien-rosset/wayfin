@@ -48,6 +48,13 @@ const ALM: &str = "GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,5
 const STN: &str = "IISTN,07";
 const FSI: &str = "CDFSI,020230,026140,m,5";
 const SFI: &str = "CDSFI,1,1,156800,m";
+const APA: &str = "GPAPA,A,A,0.10,R,N,V,V,011,M,DEST";
+const BEC: &str = "GPBEC,220516,5130.02,N,00046.34,W,213.8,T,218.0,M,4.6,N,EGLM";
+const XTR: &str = "GPXTR,0.3,L,N";
+const ZFO: &str = "GPZFO,145832,042359,ORIG";
+const GTD: &str = "LCGTD,14123.4,26101.2,43222.1,61321.0,79876.5";
+const RMA: &str = "LCRMA,A,4917.24,N,12309.57,W,10.5,20.5,5.5,54.7,20.3,E";
+const TRF: &str = "GPTRF,123519,230394,4807.04,N,01131.00,E,45,3,120,0.5,11,A";
 const ALF: &str = "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,Bilge high";
 const ALC: &str = "RAALC,01,01,05,01,SAL,1,2,3";
 const ARC: &str = "RAARC,220516,TCK,002,1,A";
@@ -197,6 +204,19 @@ const ALM_FIELDS: [&str; 15] = [
 const STN_FIELDS: [&str; 1] = ["07"];
 const FSI_FIELDS: [&str; 4] = ["020230", "026140", "m", "5"];
 const SFI_FIELDS: [&str; 4] = ["1", "1", "156800", "m"];
+const APA_FIELDS: [&str; 10] = ["A", "A", "0.10", "R", "N", "V", "V", "011", "M", "DEST"];
+const BEC_FIELDS: [&str; 12] = [
+    "220516", "5130.02", "N", "00046.34", "W", "213.8", "T", "218.0", "M", "4.6", "N", "EGLM",
+];
+const XTR_FIELDS: [&str; 3] = ["0.3", "L", "N"];
+const ZFO_FIELDS: [&str; 3] = ["145832", "042359", "ORIG"];
+const GTD_FIELDS: [&str; 5] = ["14123.4", "26101.2", "43222.1", "61321.0", "79876.5"];
+const RMA_FIELDS: [&str; 11] = [
+    "A", "4917.24", "N", "12309.57", "W", "10.5", "20.5", "5.5", "54.7", "20.3", "E",
+];
+const TRF_FIELDS: [&str; 12] = [
+    "123519", "230394", "4807.04", "N", "01131.00", "E", "45", "3", "120", "0.5", "11", "A",
+];
 const ALF_FIELDS: [&str; 13] = [
     "1", "1", "0", "081000", "B", "A", "V", "SAL", "001", "2", "3", "0", "t",
 ];
@@ -1386,6 +1406,13 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Stn(x) => x.talker = talker,
         Sentence::Fsi(x) => x.talker = talker,
         Sentence::Sfi(x) => x.talker = talker,
+        Sentence::Apa(x) => x.talker = talker,
+        Sentence::Bec(x) => x.talker = talker,
+        Sentence::Xtr(x) => x.talker = talker,
+        Sentence::Zfo(x) => x.talker = talker,
+        Sentence::Gtd(x) => x.talker = talker,
+        Sentence::Rma(x) => x.talker = talker,
+        Sentence::Trf(x) => x.talker = talker,
         Sentence::Alf(x) => x.talker = talker,
         Sentence::Alc(x) => x.talker = talker,
         Sentence::Arc(x) => x.talker = talker,
@@ -1514,6 +1541,13 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("IISTN", STN_FIELDS.to_vec(), 1, 1),
         ("CDFSI", FSI_FIELDS.to_vec(), 4, 4),
         ("CDSFI", SFI_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
+        ("GPAPA", APA_FIELDS.to_vec(), 10, 12),
+        ("GPBEC", BEC_FIELDS.to_vec(), 12, 13),
+        ("GPXTR", XTR_FIELDS.to_vec(), 3, 3),
+        ("GPZFO", ZFO_FIELDS.to_vec(), 3, 3),
+        ("LCGTD", GTD_FIELDS.to_vec(), 5, 5),
+        ("LCRMA", RMA_FIELDS.to_vec(), 11, 12),
+        ("GPTRF", TRF_FIELDS.to_vec(), 12, 12),
         ("VDALF", ALF_FIELDS.to_vec(), 13, MAX_LIST_FIELDS),
         // Four fields per entry; other counts are rejected by `alc_count_must_match_its_entries`.
         ("RAALC", ALC_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
@@ -1678,12 +1712,12 @@ fn field_probes_cover_every_supported_sentence() {
 /// that rejects everything cannot pass them.
 fn assert_all_examples_decode() {
     for sample in [
-        MSK, MSS, ALM, STN, FSI, SFI, RMC, GGA, VTG, HDT, DPT, DBT, GLL, GNS, ZDA, HDG, HDM, THS,
-        MWV, MWD, VWR, MTW, VHW, ROT, RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS,
-        GBS_SYSTEM, GRS, GRS_SYSTEM, OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA,
-        MTA, VWT, BWW, WNC, VDR, WDC, DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV,
-        GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO,
-        HSC, VPW, RSD, ALF, ALC, ARC, ACN, ALA,
+        APA, BEC, XTR, ZFO, GTD, RMA, TRF, MSK, MSS, ALM, STN, FSI, SFI, RMC, GGA, VTG, HDT, DPT,
+        DBT, GLL, GNS, ZDA, HDG, HDM, THS, MWV, MWD, VWR, MTW, VHW, ROT, RSA, RPM, VLW, VLW_FULL,
+        DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM, OSD, APB, BOD, BWC, BWR,
+        RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC, DTM, DTM_SHORT, VBW,
+        VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT, ALR, ACK, DSC,
+        DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, HSC, VPW, RSD, ALF, ALC, ARC, ACN, ALA,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1901,6 +1935,178 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("APA", Valid, APA),
+    ex(
+        "APA",
+        Absent("cross_track"),
+        "GPAPA,A,A,,R,N,V,V,011,M,DEST",
+    ),
+    ex(
+        "APA",
+        Absent("arrival_circle_entered"),
+        "GPAPA,A,A,0.10,R,N,,V,011,M,DEST",
+    ),
+    ex(
+        "APA",
+        Absent("perpendicular_passed"),
+        "GPAPA,A,A,0.10,R,N,V,,011,M,DEST",
+    ),
+    ex(
+        "APA",
+        Absent("bearing_origin_to_destination"),
+        "GPAPA,A,A,0.10,R,N,V,V,,,DEST",
+    ),
+    ex(
+        "APA",
+        Absent("destination"),
+        "GPAPA,A,A,0.10,R,N,V,V,011,M,",
+    ),
+    ex(
+        "APA",
+        Rejected(ParseError::InvalidUnit(Field::CrossTrack)),
+        "GPAPA,A,A,0.10,R,X,V,V,011,M,DEST",
+    ),
+    ex("BEC", Valid, BEC),
+    ex(
+        "BEC",
+        Absent("time"),
+        "GPBEC,,5130.02,N,00046.34,W,213.8,T,218.0,M,4.6,N,EGLM",
+    ),
+    ex(
+        "BEC",
+        Absent("position"),
+        "GPBEC,220516,,N,,W,213.8,T,218.0,M,4.6,N,EGLM",
+    ),
+    ex(
+        "BEC",
+        Absent("bearing_true"),
+        "GPBEC,220516,5130.02,N,00046.34,W,,,218.0,M,4.6,N,EGLM",
+    ),
+    ex(
+        "BEC",
+        Absent("bearing_magnetic"),
+        "GPBEC,220516,5130.02,N,00046.34,W,213.8,T,,,4.6,N,EGLM",
+    ),
+    ex(
+        "BEC",
+        Absent("distance"),
+        "GPBEC,220516,5130.02,N,00046.34,W,213.8,T,218.0,M,,,EGLM",
+    ),
+    ex(
+        "BEC",
+        Absent("waypoint"),
+        "GPBEC,220516,5130.02,N,00046.34,W,213.8,T,218.0,M,4.6,N,",
+    ),
+    ex(
+        "BEC",
+        Rejected(ParseError::InvalidTime),
+        "GPBEC,2x0516,5130.02,N,00046.34,W,213.8,T,218.0,M,4.6,N,EGLM",
+    ),
+    ex("XTR", Valid, XTR),
+    ex("XTR", Absent("cross_track"), "GPXTR,,L,N"),
+    ex(
+        "XTR",
+        Rejected(ParseError::InvalidIndicator(Field::Steer)),
+        "GPXTR,0.3,X,N",
+    ),
+    ex("ZFO", Valid, ZFO),
+    ex("ZFO", Absent("time"), "GPZFO,,042359,ORIG"),
+    ex("ZFO", Absent("elapsed"), "GPZFO,145832,,ORIG"),
+    ex("ZFO", Absent("origin"), "GPZFO,145832,042359,"),
+    ex(
+        "ZFO",
+        Rejected(ParseError::InvalidDuration),
+        "GPZFO,145832,046000,ORIG",
+    ),
+    ex("GTD", Valid, GTD),
+    ex("GTD", Absent("time_differences"), "LCGTD,,,,,"),
+    ex(
+        "GTD",
+        Rejected(ParseError::OutOfRange(Field::TimeDifference)),
+        "LCGTD,-1,,,,",
+    ),
+    ex("RMA", Valid, RMA),
+    ex(
+        "RMA",
+        Absent("position"),
+        "LCRMA,A,,N,,W,10.5,20.5,5.5,54.7,20.3,E",
+    ),
+    ex(
+        "RMA",
+        Absent("time_difference_a"),
+        "LCRMA,A,4917.24,N,12309.57,W,,20.5,5.5,54.7,20.3,E",
+    ),
+    ex(
+        "RMA",
+        Absent("time_difference_b"),
+        "LCRMA,A,4917.24,N,12309.57,W,10.5,,5.5,54.7,20.3,E",
+    ),
+    ex(
+        "RMA",
+        Absent("speed_over_ground"),
+        "LCRMA,A,4917.24,N,12309.57,W,10.5,20.5,,54.7,20.3,E",
+    ),
+    ex(
+        "RMA",
+        Absent("course_over_ground"),
+        "LCRMA,A,4917.24,N,12309.57,W,10.5,20.5,5.5,,20.3,E",
+    ),
+    ex(
+        "RMA",
+        Absent("magnetic_variation"),
+        "LCRMA,A,4917.24,N,12309.57,W,10.5,20.5,5.5,54.7,,E",
+    ),
+    ex(
+        "RMA",
+        Rejected(ParseError::OutOfRange(Field::Course)),
+        "LCRMA,A,4917.24,N,12309.57,W,10.5,20.5,5.5,361,20.3,E",
+    ),
+    ex("TRF", Valid, TRF),
+    ex(
+        "TRF",
+        Absent("time"),
+        "GPTRF,,230394,4807.04,N,01131.00,E,45,3,120,0.5,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("date"),
+        "GPTRF,123519,,4807.04,N,01131.00,E,45,3,120,0.5,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("position"),
+        "GPTRF,123519,230394,,N,,E,45,3,120,0.5,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("elevation"),
+        "GPTRF,123519,230394,4807.04,N,01131.00,E,,3,120,0.5,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("iterations"),
+        "GPTRF,123519,230394,4807.04,N,01131.00,E,45,,120,0.5,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("doppler_intervals"),
+        "GPTRF,123519,230394,4807.04,N,01131.00,E,45,3,,0.5,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("update_distance"),
+        "GPTRF,123519,230394,4807.04,N,01131.00,E,45,3,120,,11,A",
+    ),
+    ex(
+        "TRF",
+        Absent("satellite"),
+        "GPTRF,123519,230394,4807.04,N,01131.00,E,45,3,120,0.5,,A",
+    ),
+    ex(
+        "TRF",
+        Rejected(ParseError::OutOfRange(Field::Elevation)),
+        "GPTRF,123519,230394,4807.04,N,01131.00,E,91,3,120,0.5,11,A",
+    ),
     ex("MSK", Valid, MSK),
     ex("MSK", Absent("frequency"), "GPMSK,,M,100,M,10"),
     ex("MSK", Absent("frequency_mode"), "GPMSK,293.0,,100,M,10"),
@@ -3676,6 +3882,80 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
             x.channels.first().is_some_and(|c| c.frequency.is_none())
         }
         (Sentence::Sfi(x), "mode") => x.channels.first().is_some_and(|c| c.mode.is_none()),
+        (Sentence::Apa(x), "cross_track") => {
+            matches!(&x.status, Validity::Valid(d) if d.cross_track.is_none())
+        }
+        (Sentence::Apa(x), "arrival_circle_entered") => {
+            matches!(&x.status, Validity::Valid(d) if d.arrival_circle_entered.is_none())
+        }
+        (Sentence::Apa(x), "perpendicular_passed") => {
+            matches!(&x.status, Validity::Valid(d) if d.perpendicular_passed.is_none())
+        }
+        (Sentence::Apa(x), "bearing_origin_to_destination") => {
+            matches!(&x.status, Validity::Valid(d) if d.bearing_origin_to_destination.is_none())
+        }
+        (Sentence::Apa(x), "destination") => {
+            matches!(&x.status, Validity::Valid(d) if d.destination.is_none())
+        }
+        (Sentence::Bec(x), "time") => matches!(&x.status, Validity::Valid(d) if d.time.is_none()),
+        (Sentence::Bec(x), "position") => {
+            matches!(&x.status, Validity::Valid(d) if d.position.is_none())
+        }
+        (Sentence::Bec(x), "bearing_true") => {
+            matches!(&x.status, Validity::Valid(d) if d.bearing_true.is_none())
+        }
+        (Sentence::Bec(x), "bearing_magnetic") => {
+            matches!(&x.status, Validity::Valid(d) if d.bearing_magnetic.is_none())
+        }
+        (Sentence::Bec(x), "distance") => {
+            matches!(&x.status, Validity::Valid(d) if d.distance.is_none())
+        }
+        (Sentence::Bec(x), "waypoint") => {
+            matches!(&x.status, Validity::Valid(d) if d.waypoint.is_none())
+        }
+        (Sentence::Xtr(x), "cross_track") => x.cross_track.is_none(),
+        (Sentence::Zfo(x), "time") => x.time.is_none(),
+        (Sentence::Zfo(x), "elapsed") => x.elapsed.is_none(),
+        (Sentence::Zfo(x), "origin") => x.origin.is_none(),
+        (Sentence::Gtd(x), "time_differences") => x.time_differences.iter().all(Option::is_none),
+        (Sentence::Rma(x), "position") => {
+            matches!(&x.status, Validity::Valid(d) if d.position.is_none())
+        }
+        (Sentence::Rma(x), "time_difference_a") => {
+            matches!(&x.status, Validity::Valid(d) if d.time_difference_a.is_none())
+        }
+        (Sentence::Rma(x), "time_difference_b") => {
+            matches!(&x.status, Validity::Valid(d) if d.time_difference_b.is_none())
+        }
+        (Sentence::Rma(x), "speed_over_ground") => {
+            matches!(&x.status, Validity::Valid(d) if d.speed_over_ground.is_none())
+        }
+        (Sentence::Rma(x), "course_over_ground") => {
+            matches!(&x.status, Validity::Valid(d) if d.course_over_ground.is_none())
+        }
+        (Sentence::Rma(x), "magnetic_variation") => {
+            matches!(&x.status, Validity::Valid(d) if d.magnetic_variation.is_none())
+        }
+        (Sentence::Trf(x), "time") => matches!(&x.status, Validity::Valid(d) if d.time.is_none()),
+        (Sentence::Trf(x), "date") => matches!(&x.status, Validity::Valid(d) if d.date.is_none()),
+        (Sentence::Trf(x), "position") => {
+            matches!(&x.status, Validity::Valid(d) if d.position.is_none())
+        }
+        (Sentence::Trf(x), "elevation") => {
+            matches!(&x.status, Validity::Valid(d) if d.elevation.is_none())
+        }
+        (Sentence::Trf(x), "iterations") => {
+            matches!(&x.status, Validity::Valid(d) if d.iterations.is_none())
+        }
+        (Sentence::Trf(x), "doppler_intervals") => {
+            matches!(&x.status, Validity::Valid(d) if d.doppler_intervals.is_none())
+        }
+        (Sentence::Trf(x), "update_distance") => {
+            matches!(&x.status, Validity::Valid(d) if d.update_distance.is_none())
+        }
+        (Sentence::Trf(x), "satellite") => {
+            matches!(&x.status, Validity::Valid(d) if d.satellite.is_none())
+        }
         (Sentence::Gbs(g), "time") => g.time.is_none(),
         (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
         (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
@@ -3835,7 +4115,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 67,
+        SUPPORTED.len() >= 74,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -10311,5 +10591,6 @@ fn ttm_rejects_negative_amounts() {
 }
 
 mod alert;
+mod older;
 mod radio;
 mod steering;
