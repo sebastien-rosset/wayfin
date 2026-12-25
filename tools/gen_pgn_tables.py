@@ -538,6 +538,14 @@ class NameTables:
         return "Names::Unnamed"
 
 
+def is_signed(field: dict, bits: int) -> bool:
+    """Whether the raw number is two's complement. The database also marks "signed" the fields that are an
+    unsigned number less an offset: their "not available" value does not fit a signed number of their width
+    (SPEC-0127 Decision 1)."""
+    unknown = field.get("UnknownValue")
+    return bool(field.get("Signed")) and not (isinstance(unknown, int) and unknown >= 1 << max(bits - 1, 0))
+
+
 def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_string: bool = False) -> tuple:
     """The row of a field. `expected_offset` is where it starts when the layout is still fixed; after the
     first string it is not known, the row says 0, and the database's offset is not checked (SPEC-0042)."""
@@ -568,7 +576,7 @@ def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_
     text = (
         f"    FieldInfo {{ id: {rust_string(field.get('Id') or '')}, name: {rust_string(field.get('Name') or '')}, "
         f"kind: {FIELD_KINDS[kind]}, bit_offset: {expected_offset}, bit_length: {bits}, "
-        f"signed: {'true' if field.get('Signed') else 'false'}, resolution: {float_literal(resolution)}, "
+        f"signed: {'true' if is_signed(field, bits) else 'false'}, resolution: {float_literal(resolution)}, "
         f"offset: {float_literal(offset)}, unit: {rust_string(field.get('Unit') or '')}, "
         f"match_value: {option(match)}, "
         + ", ".join(f"{name}: {special(entry, field, key)}" for key, name in SPECIAL_VALUES)
