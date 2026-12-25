@@ -8,6 +8,7 @@
 //! `specs/0118-nmea0183-datum-speed-targets.md` and
 //! `specs/0119-nmea0183-alert-sentences.md`.
 //! SPEC-0120: `specs/0120-nmea0183-steering-and-radar-data.md`.
+//! SPEC-0121: `specs/0121-nmea0183-beacon-almanac-radio.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -27,6 +28,10 @@ use alert::{decode_acn, decode_ala, decode_alc, decode_alf, decode_arc};
 mod steering;
 pub use steering::*;
 use steering::{decode_hsc, decode_rsd, decode_vpw};
+
+mod radio;
+pub use radio::*;
+use radio::{decode_alm, decode_fsi, decode_msk, decode_mss, decode_sfi, decode_stn};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1603,6 +1608,18 @@ pub enum Sentence {
     Vpw(Vpw),
     /// RSD (radar system data; SPEC-0120).
     Rsd(Rsd),
+    /// MSK (beacon receiver control; SPEC-0121).
+    Msk(Msk),
+    /// MSS (beacon receiver status; SPEC-0121).
+    Mss(Mss),
+    /// ALM (GPS almanac; SPEC-0121).
+    Alm(Alm),
+    /// STN (talker number; SPEC-0121).
+    Stn(Stn),
+    /// FSI (radiotelephone frequencies; SPEC-0121).
+    Fsi(Fsi),
+    /// SFI (scanning frequencies; SPEC-0121).
+    Sfi(Sfi),
     /// DSC (digital selective calling information; SPEC-0034).
     Dsc(Dsc),
     /// DSE (expanded digital selective calling; SPEC-0034).
@@ -1664,6 +1681,12 @@ impl Sentence {
             Sentence::Hsc(_) => "HSC",
             Sentence::Vpw(_) => "VPW",
             Sentence::Rsd(_) => "RSD",
+            Sentence::Msk(_) => "MSK",
+            Sentence::Mss(_) => "MSS",
+            Sentence::Alm(_) => "ALM",
+            Sentence::Stn(_) => "STN",
+            Sentence::Fsi(_) => "FSI",
+            Sentence::Sfi(_) => "SFI",
             Sentence::Apb(_) => "APB",
             Sentence::Bod(_) => "BOD",
             Sentence::Bwc(_) => "BWC",
@@ -1750,6 +1773,12 @@ impl Sentence {
             Sentence::Hsc(x) => x.talker.as_str(),
             Sentence::Vpw(x) => x.talker.as_str(),
             Sentence::Rsd(x) => x.talker.as_str(),
+            Sentence::Msk(x) => x.talker.as_str(),
+            Sentence::Mss(x) => x.talker.as_str(),
+            Sentence::Alm(x) => x.talker.as_str(),
+            Sentence::Stn(x) => x.talker.as_str(),
+            Sentence::Fsi(x) => x.talker.as_str(),
+            Sentence::Sfi(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
             Sentence::Bod(x) => x.talker.as_str(),
             Sentence::Bwc(x) => x.talker.as_str(),
@@ -1990,6 +2019,18 @@ pub enum Field {
     Escalation,
     /// Count of entries.
     Entries,
+    /// A radio frequency.
+    Frequency,
+    /// An interval between reports.
+    Interval,
+    /// A beacon bit rate.
+    BitRate,
+    /// A signal strength or ratio.
+    Signal,
+    /// An almanac value.
+    Almanac,
+    /// A transmitter power level.
+    Power,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -2800,6 +2841,70 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 13,
         max_fields: 13,
         decode: decode_rsd,
+    },
+    SupportedSentence {
+        sentence_type: "MSK",
+        absent_cases: &[
+            "frequency",
+            "frequency_mode",
+            "bit_rate",
+            "bit_rate_mode",
+            "status_interval",
+        ],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_msk,
+    },
+    SupportedSentence {
+        sentence_type: "MSS",
+        absent_cases: &["signal_strength", "snr", "frequency", "bit_rate", "channel"],
+        min_fields: 4,
+        max_fields: 5,
+        decode: decode_mss,
+    },
+    SupportedSentence {
+        sentence_type: "ALM",
+        absent_cases: &[
+            "total",
+            "number",
+            "satellite",
+            "week",
+            "health",
+            "eccentricity",
+            "reference_time",
+            "inclination",
+            "ascension_rate",
+            "sqrt_semi_major_axis",
+            "argument_of_perigee",
+            "ascension_node",
+            "mean_anomaly",
+            "clock_f0",
+            "clock_f1",
+        ],
+        min_fields: 15,
+        max_fields: 15,
+        decode: decode_alm,
+    },
+    SupportedSentence {
+        sentence_type: "STN",
+        absent_cases: &["number"],
+        min_fields: 1,
+        max_fields: 1,
+        decode: decode_stn,
+    },
+    SupportedSentence {
+        sentence_type: "FSI",
+        absent_cases: &["transmit", "receive", "mode", "power"],
+        min_fields: 4,
+        max_fields: 4,
+        decode: decode_fsi,
+    },
+    SupportedSentence {
+        sentence_type: "SFI",
+        absent_cases: &["total", "number", "frequency", "mode"],
+        min_fields: 4,
+        max_fields: MAX_LIST_FIELDS,
+        decode: decode_sfi,
     },
 ];
 
