@@ -1,0 +1,96 @@
+# SPEC-0138: What reaches the data store
+
+- **Charter job:** Navigate
+- **Issue:** #499, #501 (part of #497)
+- **Decision records:** ADR-0013
+- **Builds on:** SPEC-0006 (store), SPEC-0064 (NMEA 2000 to the store), SPEC-0137
+
+## User story
+
+As the crew, I want one set of rules for what may become a value on my screen or my autopilot, whichever
+protocol or device it came from, so that a new device or a new mapping cannot slip past them.
+
+## The rules
+
+They hold for NMEA 0183, NMEA 2000, Signal K and anything the supplement adds.
+
+| | Rule | Held today by |
+| --- | --- | --- |
+| R1 | What a message does not say is not reported. No default, no zero, no last value. | decoders and mappings |
+| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. | mappings; not for an unknown cross track mode (#500) |
+| R3 | A value is filed only when its meaning is known: the reference of an angle, the source of a temperature, the instance of a tank. Without it, it fills nothing. | mappings |
+| R4 | Every value keeps its source. An AI model or a plugin is never a source (ADR-0003, ADR-0013). | store |
+| R5 | A value older than its path's timeout is not shown as live, and one from the future is not taken (SPEC-0006). | store |
+| R6 | Every path has a contract: its type, unit and range. A value outside it, or not finite, does not enter. | **nothing: each decoder checks what it checks** |
+
+R1 to R4 need the message, so they stay in the mappings. R5 and R6 need only the report, so they belong to
+the store, where no mapping can forget them.
+
+## The contract (R6)
+
+Only limits that physics or the unit sets. Whether a believable number is wrong for this boat is
+plausibility, which compares samples and marks values suspect (#120).
+
+| Paths | Range (SI) |
+| --- | --- |
+| headings, courses over ground, wind directions, current set | 0 up to 2π rad |
+| apparent and true wind angle, attitude, rudder, deviation, variation | -π to π rad |
+| speed over ground, wind speeds, current drift | 0 or more |
+| speed through water, rate of turn | finite (going astern is negative) |
+| depth below the transducer and below the surface | 0 or more |
+| depth below the keel, altitude | finite (aground, or below the ellipsoid) |
+| humidity, tank level, state of charge, state of health, engine load | 0 to 1 |
+| engine torque, trim state | -1 to 1 |
+| temperatures (K), pressures, dilutions, satellite count, logs, capacities | 0 or more |
+| positions | held by the type |
+| anything else | finite |
+
+A path that has no contract is refused, so a new mapping or a supplement device states one first.
+
+## Acceptance criteria
+
+Step 2 of SPEC-0137, this pull request (#499), changes nothing that reaches the store:
+
+1. For every number with a hand-written decoder, what the mapper says over fixed payloads, with time passing,
+   is the same as recorded in `tests/n2k_store_behaviour.txt`.
+2. The paths, timeouts and ranks of the NMEA 2000 table are held by a test.
+3. A not-live GNSS method voids that device's position messages for 10 s.
+4. A number without a hand-written decoder tells the store nothing.
+
+The store gate (#501), after this spec is merged:
+
+5. A report outside its path's contract is not applied and is counted; the source's earlier value ages out by
+   its timeout.
+6. A report for a path without a contract is not applied and is counted.
+7. Every path that a mapping can fill has a contract (a test walks the tables).
+8. The recordings are replayed and the number of refused values per path is listed in the pull request.
+
+## Tests
+
+| Criterion | Test | Kind |
+| --- | --- | --- |
+| 1 to 4 | `crates/ingest/tests/n2k_store_behaviour.rs` | characterisation |
+| 5 to 8 | written with #501 | unit, recorded logs |
+
+The lock of criterion 1 does not build the sequences that course completion and AIS freshness depend on
+(#502). Their unit tests stay.
+
+## Decisions
+
+Ordered by cost of changing later.
+
+1. **The contract is checked by the store, not by each mapping.** The alternative is a check in every mapping,
+   which a new protocol can leave out. Cost if wrong: the store knows the path list, so adding a path is two
+   edits.
+2. **A refused value is dropped and counted; it does not void the source.** The alternative is "no valid
+   data", which fails over at once but lets one bad frame switch sources. Cost if wrong: an older good value
+   is shown until its timeout, at most as long as if the frame had been lost.
+3. **A path without a contract is refused.** The alternative is to admit any finite value, which is friendlier
+   to extensions and Signal K vendor paths but unchecked. Cost if wrong: a user's vendor path is missing until
+   a contract is added. Signal K input (#70) may need a looser class for unknown paths.
+4. **The ranges are physical only.** Tighter limits (a 100 kn boat speed) would catch more and could hide a
+   real value. Those belong to #120.
+
+## Out of scope
+
+Plausibility across samples (#120), raw and calibrated values (#128), outputs (ADR-0013 rules 1 to 6).

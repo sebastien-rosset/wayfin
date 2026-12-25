@@ -91,7 +91,8 @@ Each step is its own spec and pull request, and ships on its own.
 | Step | What | Gate before it merges |
 | --- | --- | --- |
 | 1 (this spec) | Rename reports to messages, a message for every definition, lock the value checks | the lock recorded before the change is unchanged |
-| 2 (#499) | Lock the store checks: replay sequences with their times through the mapper (values, AIS, alerts, man overboard, status, course, identity), with a case for every row of the second table | recorded on `main` before any check moves; loosening any row by hand makes it fail |
+| 2 (#499, #502, SPEC-0138) | Lock the store checks: payload sweeps through the mapper, then the course and AIS sequences; state the rules for every protocol | recorded before any check moves; loosening a rule by hand makes it fail |
+| 2b (#501, SPEC-0138) | One gate at the store with a contract for every path | every path a mapping fills has a contract; refused values counted over the recordings |
 | 3 (#493) | Declared rules, applied to every message | every row of the first table has a rule or a named function; a test shows each rule gives the same result as the hand-written check over the lock's payloads |
 | 4 (#494) | Hand-written decoders read messages and rules, one family per pull request | both locks unchanged; no test in `n2k/typed/*/tests.rs` or `mapping/` weakened; old code deleted in the same pull request |
 | 5 (#492) | One table maps message values to store paths | the lock of step 2 unchanged; AIS, alerts, man overboard, status and course stay as code unless its spec says how a table holds them |
