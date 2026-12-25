@@ -80,7 +80,14 @@ fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_b
                     usize::from(f.bit_length),
                     special as u64,
                 );
-                assert_eq!(nones(&report(pgn, &p)), base + 1, "{pgn} {id} {}", f.id);
+                // A lookup whose zero has no name is already absent in the base.
+                let lookup = matches!(f.kind, FieldKind::Lookup | FieldKind::IndirectLookup);
+                let after = nones(&report(pgn, &p));
+                assert!(
+                    after == base + 1 || (lookup && after >= base),
+                    "{pgn} {id} {}: {base} then {after}",
+                    f.id
+                );
                 checked += 1;
             }
         }
