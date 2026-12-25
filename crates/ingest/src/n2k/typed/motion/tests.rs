@@ -151,7 +151,7 @@ fn the_four_numbers_give_their_own_variants() {
 
 #[test]
 fn the_neighbours_are_not_typed() {
-    for pgn in [127251, 128002, 129290, 129292, 130577, 130579] {
+    for pgn in [127251, 128004, 129290, 129292, 130577, 130599] {
         // 127251 (rate of turn) and 130577 (direction data) are typed by earlier specs.
         let typed_before = matches!(pgn, 127251 | 130577);
         assert_eq!(typed(pgn, &[0; 20]).is_some(), typed_before, "{pgn}");
