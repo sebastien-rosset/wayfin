@@ -25,8 +25,8 @@ Part of #80.
 6. **Given** an RMA with status `A` and a live or missing mode, **then** position, both time differences, speed
    (metres per second), course and variation are read. Otherwise it is void.
 7. **Given** a TRF, **then** time, date, position, elevation angle (0 to 90 degrees), iterations, Doppler
-   intervals, update distance (metres) and satellite number are read. With a last field that is not `A` it keeps
-   time and date only.
+   intervals, update distance (metres) and satellite number are read. With a last field that is not `A` it is
+   void, after checking its time and date.
 8. **Given** any input, **then** nothing panics, and the fuzz target `nmea0183_parse` covers all seven.
 
 ## Decisions

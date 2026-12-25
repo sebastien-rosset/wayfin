@@ -9,6 +9,7 @@
 //! `specs/0119-nmea0183-alert-sentences.md`.
 //! SPEC-0120: `specs/0120-nmea0183-steering-and-radar-data.md`.
 //! SPEC-0121: `specs/0121-nmea0183-beacon-almanac-radio.md`.
+//! SPEC-0122: `specs/0122-nmea0183-older-navigation.md`.
 //! [`parse`] applies the SPEC-0002 framing and checksum check, looks the sentence type up in
 //! [`SUPPORTED`] and decodes its fields. Adding a sentence is one table entry, a decoder built from
 //! the shared field decoders below, and its tests.
@@ -32,6 +33,10 @@ use steering::{decode_hsc, decode_rsd, decode_vpw};
 mod radio;
 pub use radio::*;
 use radio::{decode_alm, decode_fsi, decode_msk, decode_mss, decode_sfi, decode_stn};
+
+mod older;
+pub use older::*;
+use older::{decode_apa, decode_bec, decode_gtd, decode_rma, decode_trf, decode_xtr, decode_zfo};
 
 /// A two-letter talker identifier (`GP`, `GN`, `HE`, `II`, `SD`...), upper-case ASCII.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1620,6 +1625,20 @@ pub enum Sentence {
     Fsi(Fsi),
     /// SFI (scanning frequencies; SPEC-0121).
     Sfi(Sfi),
+    /// APA (autopilot sentence A; SPEC-0122).
+    Apa(Apa),
+    /// BEC (bearing and distance to a waypoint by dead reckoning; SPEC-0122).
+    Bec(Bec),
+    /// XTR (cross-track error by dead reckoning; SPEC-0122).
+    Xtr(Xtr),
+    /// ZFO (UTC and time from the origin waypoint; SPEC-0122).
+    Zfo(Zfo),
+    /// GTD (position as time differences; SPEC-0122).
+    Gtd(Gtd),
+    /// RMA (recommended minimum from Loran-C; SPEC-0122).
+    Rma(Rma),
+    /// TRF (TRANSIT fix; SPEC-0122).
+    Trf(Trf),
     /// DSC (digital selective calling information; SPEC-0034).
     Dsc(Dsc),
     /// DSE (expanded digital selective calling; SPEC-0034).
@@ -1687,6 +1706,13 @@ impl Sentence {
             Sentence::Stn(_) => "STN",
             Sentence::Fsi(_) => "FSI",
             Sentence::Sfi(_) => "SFI",
+            Sentence::Apa(_) => "APA",
+            Sentence::Bec(_) => "BEC",
+            Sentence::Xtr(_) => "XTR",
+            Sentence::Zfo(_) => "ZFO",
+            Sentence::Gtd(_) => "GTD",
+            Sentence::Rma(_) => "RMA",
+            Sentence::Trf(_) => "TRF",
             Sentence::Apb(_) => "APB",
             Sentence::Bod(_) => "BOD",
             Sentence::Bwc(_) => "BWC",
@@ -1779,6 +1805,13 @@ impl Sentence {
             Sentence::Stn(x) => x.talker.as_str(),
             Sentence::Fsi(x) => x.talker.as_str(),
             Sentence::Sfi(x) => x.talker.as_str(),
+            Sentence::Apa(x) => x.talker.as_str(),
+            Sentence::Bec(x) => x.talker.as_str(),
+            Sentence::Xtr(x) => x.talker.as_str(),
+            Sentence::Zfo(x) => x.talker.as_str(),
+            Sentence::Gtd(x) => x.talker.as_str(),
+            Sentence::Rma(x) => x.talker.as_str(),
+            Sentence::Trf(x) => x.talker.as_str(),
             Sentence::Apb(x) => x.talker.as_str(),
             Sentence::Bod(x) => x.talker.as_str(),
             Sentence::Bwc(x) => x.talker.as_str(),
@@ -2029,6 +2062,10 @@ pub enum Field {
     Almanac,
     /// A transmitter power level.
     Power,
+    /// A Loran-C time difference.
+    TimeDifference,
+    /// A count of iterations or intervals.
+    Count,
 }
 
 /// Why a sentence was rejected. A valid sentence that is merely not supported is not an error.
@@ -2903,6 +2940,84 @@ pub const SUPPORTED: &[SupportedSentence] = &[
         min_fields: 4,
         max_fields: MAX_LIST_FIELDS,
         decode: decode_sfi,
+    },
+    SupportedSentence {
+        sentence_type: "APA",
+        absent_cases: &[
+            "cross_track",
+            "arrival_circle_entered",
+            "perpendicular_passed",
+            "bearing_origin_to_destination",
+            "destination",
+        ],
+        min_fields: 10,
+        max_fields: 12,
+        decode: decode_apa,
+    },
+    SupportedSentence {
+        sentence_type: "BEC",
+        absent_cases: &[
+            "time",
+            "position",
+            "bearing_true",
+            "bearing_magnetic",
+            "distance",
+            "waypoint",
+        ],
+        min_fields: 12,
+        max_fields: 13,
+        decode: decode_bec,
+    },
+    SupportedSentence {
+        sentence_type: "XTR",
+        absent_cases: &["cross_track"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_xtr,
+    },
+    SupportedSentence {
+        sentence_type: "ZFO",
+        absent_cases: &["time", "elapsed", "origin"],
+        min_fields: 3,
+        max_fields: 3,
+        decode: decode_zfo,
+    },
+    SupportedSentence {
+        sentence_type: "GTD",
+        absent_cases: &["time_differences"],
+        min_fields: 5,
+        max_fields: 5,
+        decode: decode_gtd,
+    },
+    SupportedSentence {
+        sentence_type: "RMA",
+        absent_cases: &[
+            "position",
+            "time_difference_a",
+            "time_difference_b",
+            "speed_over_ground",
+            "course_over_ground",
+            "magnetic_variation",
+        ],
+        min_fields: 11,
+        max_fields: 12,
+        decode: decode_rma,
+    },
+    SupportedSentence {
+        sentence_type: "TRF",
+        absent_cases: &[
+            "time",
+            "date",
+            "position",
+            "elevation",
+            "iterations",
+            "doppler_intervals",
+            "update_distance",
+            "satellite",
+        ],
+        min_fields: 12,
+        max_fields: 12,
+        decode: decode_trf,
     },
 ];
 
