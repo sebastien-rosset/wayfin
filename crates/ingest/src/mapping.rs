@@ -20,6 +20,7 @@ use navcore::wind;
 pub mod ais;
 pub mod assigned;
 pub mod course;
+pub mod dsc;
 pub mod fix;
 pub mod n2k;
 
