@@ -39,6 +39,9 @@ const VBW_FULL: &str = "VMVBW,5.1,-0.2,A,5.4,0.3,A,-0.1,A,0.2,A";
 const TTM: &str = "RATTM,02,1.43,170.5,T,0.16,264.4,T,1.42,36.9,N,test,T,R,020915,M";
 const TLL: &str = "RATLL,1,3646.54266,N,00235.37778,W,test,020915,L,R";
 const TLB: &str = "RATLB,1,XXX,2,YYY";
+const HSC: &str = "AGHSC,40.1,T,39.0,M";
+const VPW: &str = "IIVPW,4.5,N,2.3,M";
+const RSD: &str = "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,3.5,50,6,N,H";
 const ALF: &str = "VDALF,1,1,0,081000,B,A,V,SAL,001,2,3,0,Bilge high";
 const ALC: &str = "RAALC,01,01,05,01,SAL,1,2,3";
 const ARC: &str = "RAARC,220516,TCK,002,1,A";
@@ -174,6 +177,11 @@ const TLL_FIELDS: [&str; 9] = [
     "R",
 ];
 const TLB_FIELDS: [&str; 4] = ["1", "XXX", "2", "YYY"];
+const HSC_FIELDS: [&str; 4] = ["40.1", "T", "39.0", "M"];
+const VPW_FIELDS: [&str; 4] = ["4.5", "N", "2.3", "M"];
+const RSD_FIELDS: [&str; 13] = [
+    "1.5", "10", "2.5", "20", "0.5", "30", "4.5", "40", "3.5", "50", "6", "N", "H",
+];
 const ALF_FIELDS: [&str; 13] = [
     "1", "1", "0", "081000", "B", "A", "V", "SAL", "001", "2", "3", "0", "t",
 ];
@@ -1356,6 +1364,9 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Ttm(x) => x.talker = talker,
         Sentence::Tll(x) => x.talker = talker,
         Sentence::Tlb(x) => x.talker = talker,
+        Sentence::Hsc(x) => x.talker = talker,
+        Sentence::Vpw(x) => x.talker = talker,
+        Sentence::Rsd(x) => x.talker = talker,
         Sentence::Alf(x) => x.talker = talker,
         Sentence::Alc(x) => x.talker = talker,
         Sentence::Arc(x) => x.talker = talker,
@@ -1475,6 +1486,9 @@ fn field_count_cases() -> Vec<(&'static str, Vec<&'static str>, usize, usize)> {
         ("RATLL", TLL_FIELDS.to_vec(), 9, 9),
         // Pairs; an odd count is rejected by `tlb_reads_every_pair`.
         ("RATLB", TLB_FIELDS.to_vec(), 2, MAX_LIST_FIELDS),
+        ("AGHSC", HSC_FIELDS.to_vec(), 4, 4),
+        ("IIVPW", VPW_FIELDS.to_vec(), 4, 4),
+        ("RARSD", RSD_FIELDS.to_vec(), 13, 13),
         ("VDALF", ALF_FIELDS.to_vec(), 13, MAX_LIST_FIELDS),
         // Four fields per entry; other counts are rejected by `alc_count_must_match_its_entries`.
         ("RAALC", ALC_FIELDS.to_vec(), 4, MAX_LIST_FIELDS),
@@ -1643,7 +1657,8 @@ fn assert_all_examples_decode() {
         RSA, RPM, VLW, VLW_FULL, DBK, DBS, GSA, GSA_SYSTEM, GST, GBS, GBS_SYSTEM, GRS, GRS_SYSTEM,
         OSD, APB, BOD, BWC, BWR, RMB, WPL, XTE, WCV, ZTG, AAM, MDA, MTA, VWT, BWW, WNC, VDR, WDC,
         DTM, DTM_SHORT, VBW, VBW_FULL, TTM, TLL, TLB, WDR, WFM, GSV, GSV_LAST, RTE, R00, XDR, TXT,
-        ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, ALF, ALC, ARC, ACN, ALA,
+        ALR, ACK, DSC, DSC_ACK, DSE, PGRME, PGRMZ, PASHR, VDM, VDO, HSC, VPW, RSD, ALF, ALC, ARC,
+        ACN, ALA,
     ] {
         assert!(
             parse_body(sample).is_ok(),
@@ -1861,6 +1876,87 @@ const fn ex(sentence_type: &'static str, kind: Kind, body: &'static str) -> Exam
 /// Every supported sentence type needs entries here. Adding a type to `SUPPORTED` without
 /// adding its examples fails `every_supported_sentence_has_examples`.
 static CORPUS: &[Example] = &[
+    ex("HSC", Valid, HSC),
+    ex("HSC", Absent("heading_true"), "AGHSC,,,39.0,M"),
+    ex("HSC", Absent("heading_magnetic"), "AGHSC,40.1,T,,"),
+    ex(
+        "HSC",
+        Rejected(ParseError::InvalidUnit(Field::Heading)),
+        "AGHSC,40.1,M,39.0,M",
+    ),
+    ex("VPW", Valid, VPW),
+    ex("VPW", Absent("speed"), "IIVPW,,,,"),
+    ex(
+        "VPW",
+        Rejected(ParseError::InconsistentSpeed),
+        "IIVPW,4.5,N,6.7,M",
+    ),
+    ex("RSD", Valid, RSD),
+    ex(
+        "RSD",
+        Absent("origin1_range"),
+        "RARSD,,10,2.5,20,0.5,30,4.5,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("origin1_bearing"),
+        "RARSD,1.5,,2.5,20,0.5,30,4.5,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("marker1"),
+        "RARSD,1.5,10,,20,0.5,30,4.5,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("line1"),
+        "RARSD,1.5,10,2.5,,0.5,30,4.5,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("origin2_range"),
+        "RARSD,1.5,10,2.5,20,,30,4.5,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("origin2_bearing"),
+        "RARSD,1.5,10,2.5,20,0.5,,4.5,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("marker2"),
+        "RARSD,1.5,10,2.5,20,0.5,30,,40,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("line2"),
+        "RARSD,1.5,10,2.5,20,0.5,30,4.5,,3.5,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("cursor_range"),
+        "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,,50,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("cursor_bearing"),
+        "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,3.5,,6,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("range_scale"),
+        "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,3.5,50,,N,H",
+    ),
+    ex(
+        "RSD",
+        Absent("orientation"),
+        "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,3.5,50,6,N,",
+    ),
+    ex(
+        "RSD",
+        Rejected(ParseError::InvalidUnit(Field::Distance)),
+        "RARSD,1.5,10,2.5,20,0.5,30,4.5,40,3.5,50,6,X,H",
+    ),
     ex("ALF", Valid, ALF),
     ex("ALC", Valid, ALC),
     ex("ARC", Valid, ARC),
@@ -3374,6 +3470,21 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
         (Sentence::Ala(x), "condition") => x.condition.is_none(),
         (Sentence::Ala(x), "acknowledge_state") => x.acknowledge_state.is_none(),
         (Sentence::Ala(x), "message") => x.message.is_none(),
+        (Sentence::Hsc(x), "heading_true") => x.heading_true.is_none(),
+        (Sentence::Hsc(x), "heading_magnetic") => x.heading_magnetic.is_none(),
+        (Sentence::Vpw(x), "speed") => x.speed.is_none(),
+        (Sentence::Rsd(x), "origin1_range") => x.origins[0].range.is_none(),
+        (Sentence::Rsd(x), "origin1_bearing") => x.origins[0].bearing.is_none(),
+        (Sentence::Rsd(x), "marker1") => x.origins[0].marker_range.is_none(),
+        (Sentence::Rsd(x), "line1") => x.origins[0].marker_bearing.is_none(),
+        (Sentence::Rsd(x), "origin2_range") => x.origins[1].range.is_none(),
+        (Sentence::Rsd(x), "origin2_bearing") => x.origins[1].bearing.is_none(),
+        (Sentence::Rsd(x), "marker2") => x.origins[1].marker_range.is_none(),
+        (Sentence::Rsd(x), "line2") => x.origins[1].marker_bearing.is_none(),
+        (Sentence::Rsd(x), "cursor_range") => x.cursor_range.is_none(),
+        (Sentence::Rsd(x), "cursor_bearing") => x.cursor_bearing.is_none(),
+        (Sentence::Rsd(x), "range_scale") => x.range_scale.is_none(),
+        (Sentence::Rsd(x), "orientation") => x.orientation.is_none(),
         (Sentence::Gbs(g), "time") => g.time.is_none(),
         (Sentence::Gbs(g), "latitude_error") => g.latitude_error.is_none(),
         (Sentence::Gbs(g), "longitude_error") => g.longitude_error.is_none(),
@@ -3533,7 +3644,7 @@ fn is_absent(sentence: &Sentence, case: &str) -> bool {
 #[test]
 fn every_supported_sentence_has_examples() {
     assert!(
-        SUPPORTED.len() >= 58,
+        SUPPORTED.len() >= 61,
         "the table lost entries: {}",
         SUPPORTED.len()
     );
@@ -10009,3 +10120,4 @@ fn ttm_rejects_negative_amounts() {
 }
 
 mod alert;
+mod steering;
