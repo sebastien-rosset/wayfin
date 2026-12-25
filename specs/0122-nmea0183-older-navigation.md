@@ -55,7 +55,7 @@ None. The mutation and coverage floors of `ingest` apply.
 
 ## Out of scope
 
-- Storing or showing any of it.
+- Storing or showing any of it: #460.
 
 ## Sources
 
