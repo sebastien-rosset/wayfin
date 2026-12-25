@@ -27,7 +27,8 @@ pub struct Glc {
     pub differences: [LoranDifference; 5],
 }
 
-/// LCD: Loran-C signal quality. The numbers are as sent; no public reference gives their scale.
+/// LCD: Loran-C signal quality. The numbers are as sent. The one public layout labels each pair a time
+/// difference and a status, but shows both as three-digit numbers, so no unit is assumed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lcd {
     /// Who sent it.
