@@ -66,3 +66,12 @@ fn radio_values_are_checked() {
         Err(ParseError::OutOfRange(Field::Almanac))
     );
 }
+
+#[test]
+fn msk_reads_automatic_selection() {
+    let Ok(Sentence::Msk(k)) = parse_body("GPMSK,,A,,A,") else {
+        panic!("expected an MSK");
+    };
+    assert_eq!(k.frequency_mode, Some(SelectionMode::Automatic));
+    assert_eq!(k.bit_rate_mode, Some(SelectionMode::Automatic));
+}
