@@ -1272,8 +1272,9 @@ fn unsupported_and_proprietary_sentences() {
         parse_body("GPALM,1,1,15,1159,00,441D,4E,16BE,FD5E,A10C9F,4A2DA4,686E81,58CBE1,0A4,001"),
         unsupported("GP", "ALM")
     );
-    // (XDR was the example until SPEC-0017 made it supported; VPW stands in, Decision 7.)
-    assert_eq!(parse_body("IIVPW,garbage,,,"), unsupported("II", "VPW"));
+    // (XDR was the example until SPEC-0017 made it supported, then VPW until SPEC-0120; AKD stands
+    // in: no public source for it has been read.)
+    assert_eq!(parse_body("IIAKD,garbage,,,"), unsupported("II", "AKD"));
     // A sentence whose type only starts like a supported one (RMB became supported in SPEC-0013,
     // so the example moves to RMX).
     assert_eq!(
