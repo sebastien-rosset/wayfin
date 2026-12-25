@@ -77,7 +77,7 @@ What the active route is:
 ## Consequences
 
 - Specs, in this order: the route and waypoint library with GPX (#391), the active course (#392), then
-  tracks with their GPX export, from a recording's summary among them (#344).
+  tracks with their GPX export, from a track recording among them (#344).
 - The spec of the library gives the tables, the schema version, when the backup is made and how it is
   brought back.
 - Undo and sync between devices, which `docs/plan.md` wants from an operation log, are not decided here.

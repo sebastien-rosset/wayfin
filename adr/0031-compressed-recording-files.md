@@ -10,7 +10,7 @@ size limit per recording, so their size decides how far back a boat can look. AD
 recording compressed, and a new dependency needs a record (#343).
 
 The exchange forms (`candump` and timed NMEA 0183) exist so that other tools can read them, and a
-summary is opened in a spreadsheet. A compressed file has to stay easy to open.
+track is opened in a spreadsheet. A compressed file has to stay easy to open.
 
 Measured on 2026-12-24 on five public sample logs (19 kB to 3 MB, from the canboat and Signal K server
 repositories), one core of a 4-core x86 machine:
