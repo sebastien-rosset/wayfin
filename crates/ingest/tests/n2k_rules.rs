@@ -4,8 +4,9 @@
 #![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeMap;
+use std::f64::consts::PI;
 
-use ingest::n2k::pgn::{Definition, FieldInfo, FieldKind, Value, decode, definitions};
+use ingest::n2k::pgn::{Definition, FieldInfo, FieldKind, Value, decode, definitions, to_si};
 use ingest::n2k::rules;
 use ingest::n2k::typed::typed;
 
@@ -15,13 +16,61 @@ mod n2k_payloads;
 use n2k_payloads::{NUMBERS, edges, set};
 
 /// Where the rules and a hand-written decoder differ on purpose: (PGN, field, reason).
-const DIFFERENT: &[(u32, &str, &str)] = &[];
+const DIFFERENT: &[(u32, &str, &str)] = &[
+    (
+        129029,
+        "referenceStations",
+        "a count of repetitions: the decoder lists the stations the payload holds",
+    ),
+    (
+        129795,
+        "numberOfBitsInBinaryDataField",
+        "a length past the payload is judged where the data is cut out, not on the field",
+    ),
+    (
+        129797,
+        "numberOfBitsInBinaryDataField",
+        "a length past the payload is judged where the data is cut out, not on the field",
+    ),
+];
+
+/// Whether the field is a quantity at a fixed place: after a string the table does not say where a field
+/// is, so the test cannot set it. `n2k::rules::tests` covers the rules of those.
+fn settable(definition: &Definition, f: &FieldInfo) -> bool {
+    quantity(f) && (f.bit_offset > 0 || core::ptr::eq(f, &definition.fields[0]))
+}
 
 fn quantity(f: &FieldInfo) -> bool {
     matches!(
         f.kind,
         FieldKind::Number | FieldKind::Duration | FieldKind::Time | FieldKind::Date
     ) && f.match_value.is_none()
+}
+
+/// The raw values beside each limit a rule may have, where the edges of the width do not reach.
+fn beside_limits(f: &FieldInfo) -> Vec<u64> {
+    let step = f.resolution * to_si(f.unit).map_or(1.0, |(factor, _)| factor);
+    let offset = f.offset * to_si(f.unit).map_or(1.0, |(factor, _)| factor);
+    let mut limits = vec![
+        0.0, 1.0, -1.0, 16.0, 251.0, 86_400.0, 86_401.0, 100_000.0, -100_000.0,
+    ];
+    limits.extend([PI / 2.0, -PI / 2.0, PI, -PI, 2.0 * PI]);
+    if let Some((low, high)) = f.range {
+        let factor = to_si(f.unit).map_or(1.0, |(factor, _)| factor);
+        limits.extend([low * factor, high * factor]);
+    }
+    let width = u32::from(f.bit_length).min(64);
+    let mask = u64::MAX >> (64 - width.max(1));
+    limits
+        .into_iter()
+        .filter(|limit| limit.is_finite())
+        .flat_map(|limit| {
+            let at = ((limit - offset) / step).round() as i64;
+            (-2..=2).map(move |near| at.saturating_add(near))
+        })
+        .filter(|raw| f.signed || *raw >= 0)
+        .map(|raw| raw as u64 & mask)
+        .collect()
 }
 
 /// Whether the hand-written decoder gives the same for `raw` as for "not available", and whether the
@@ -63,7 +112,7 @@ fn the_rules_refuse_what_the_hand_written_decoders_drop() {
     let mut differences: BTreeMap<(u32, &str), Vec<(u64, bool)>> = BTreeMap::new();
     for &pgn in NUMBERS {
         for definition in definitions(pgn) {
-            for f in definition.fields.iter().filter(|f| quantity(f)) {
+            for f in definition.fields.iter().filter(|f| settable(definition, f)) {
                 let Some(unknown) = f.unknown else { continue };
                 for fill in [0x00, 0x11] {
                     let mut base = vec![fill; 223];
@@ -79,6 +128,7 @@ fn the_rules_refuse_what_the_hand_written_decoders_drop() {
                     }
                     let judged: Vec<(u64, bool, bool)> = edges(f.bit_length.into())
                         .into_iter()
+                        .chain(beside_limits(f))
                         .filter_map(|raw| {
                             judged(pgn, definition, f, &base, unknown as u64, raw)
                                 .map(|(dropped, refused)| (raw, dropped, refused))
@@ -114,4 +164,57 @@ fn the_rules_refuse_what_the_hand_written_decoders_drop() {
             "{pgn} {field} no longer differs: take it off the list"
         );
     }
+}
+
+/// Criterion 3: under every value of a reference, the rules void what the decoder voids.
+#[test]
+fn the_rules_void_what_a_reference_voids() {
+    let mut unexplained = Vec::new();
+    for &pgn in NUMBERS {
+        for definition in definitions(pgn) {
+            let references = definition
+                .fields
+                .iter()
+                .filter(|f| f.id.to_lowercase().ends_with("reference"));
+            for reference in references {
+                for f in definition.fields.iter().filter(|f| settable(definition, f)) {
+                    let Some(unknown) = f.unknown else { continue };
+                    let mut base = vec![0x00; 223];
+                    for m in definition.fields {
+                        if let Some(value) = m.match_value {
+                            set(
+                                &mut base,
+                                m.bit_offset.into(),
+                                m.bit_length.into(),
+                                value as u64,
+                            );
+                        }
+                    }
+                    // One step: a value within every limit, told apart from none.
+                    set(&mut base, f.bit_offset.into(), f.bit_length.into(), 1);
+                    let width = u32::from(reference.bit_length).min(4);
+                    let read = |code: u64| {
+                        let mut with = base.clone();
+                        let offset = usize::from(reference.bit_offset);
+                        set(&mut with, offset, reference.bit_length.into(), code);
+                        judged(pgn, definition, f, &with, unknown as u64, 1)
+                    };
+                    if !(0..1 << width).any(|code| matches!(read(code), Some((false, _)))) {
+                        continue;
+                    }
+                    for code in 0..1u64 << width {
+                        if let Some((dropped, refused)) = read(code)
+                            && dropped != refused
+                        {
+                            unexplained.push(format!(
+                                "{pgn} {} under {} {code}: dropped {dropped}",
+                                f.id, reference.id
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(unexplained.is_empty(), "{unexplained:#?}");
 }

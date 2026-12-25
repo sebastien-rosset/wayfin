@@ -4,6 +4,8 @@
 
 mod catalogue;
 mod decode;
+// The database states limits of angles as rounded decimals; they are kept as it states them.
+#[allow(clippy::approx_constant)]
 mod fields;
 
 pub use decode::{Decoded, DecodedField, MAX_REPEATS, Refusal, Value, decode, read_bits, to_si};
@@ -126,6 +128,8 @@ pub struct FieldInfo {
     pub out_of_range: Option<i64>,
     /// The raw value that is reserved.
     pub reserved: Option<i64>,
+    /// The limits the database states, in `unit`; an end that is not stated is infinite (SPEC-0140).
+    pub range: Option<(f64, f64)>,
     /// The names of the field's numbers, when it is a lookup.
     pub names: Names,
 }

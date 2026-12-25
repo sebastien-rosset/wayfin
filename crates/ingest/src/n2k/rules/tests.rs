@@ -1,5 +1,6 @@
 use super::apply;
 use crate::n2k::pgn::{Decoded, Refusal, Value, decode, definitions};
+use crate::n2k::typed::messages::Message;
 
 /// A payload of one definition of `pgn` with the given raw values, everything else zero.
 fn payload(pgn: u32, values: &[(&str, u64)]) -> Vec<u8> {
@@ -98,4 +99,45 @@ fn a_wind_angle_without_a_known_reference_is_refused() {
     let d = judged(130306, &p);
     assert_eq!(value(&d, "windAngle"), Value::Refused(Refusal::Reference));
     assert_eq!(value(&d, "windSpeed"), Value::Number(1.0));
+}
+
+/// 129285 puts its waypoints after the route's name, so the differential test cannot set them.
+#[test]
+fn a_waypoint_keeps_both_halves_or_neither() {
+    let p = [
+        0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 1, 0xff, // header with an empty name
+        7, 0, 2, 1, // waypoint 7 with an empty name
+        0x00, 0xf4, 0x3e, 0x3c, // latitude of 101 degrees
+        0x00, 0xe1, 0xf5, 0x05, // longitude of 10 degrees
+    ];
+    let d = judged(129285, &p);
+    assert_eq!(value(&d, "wpLatitude"), Value::Refused(Refusal::Range));
+    assert_eq!(value(&d, "wpLongitude"), Value::Refused(Refusal::Pair));
+}
+
+#[test]
+fn a_message_has_no_value_for_what_a_rule_refuses() {
+    let p = payload(130313, &[("actualHumidity", 30_000), ("setHumidity", 100)]);
+    let Some(Message::Humidity(m)) = crate::n2k::typed::messages::decode(130313, &p) else {
+        panic!("not a humidity message")
+    };
+    assert_eq!(m.actual_humidity, None);
+    assert!(m.set_humidity.is_some());
+}
+
+#[test]
+fn an_ais_text_is_cut_and_trimmed() {
+    let mut p = payload(129809, &[("userId", 1)]);
+    let at = definitions(129809)[0]
+        .fields
+        .iter()
+        .find(|f| f.id == "name")
+        .unwrap()
+        .bit_offset;
+    let at = usize::from(at) / 8;
+    p[at..at + 8].copy_from_slice(b"ARGO  @x");
+    assert_eq!(
+        value(&judged(129809, &p), "name"),
+        Value::Text("ARGO".to_owned())
+    );
 }

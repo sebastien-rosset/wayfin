@@ -55,6 +55,11 @@ fn each_definition_gives_its_own_message() {
     }
 }
 
+/// The numbers whose latitude and longitude are one position.
+const PAIRED: &[u32] = &[
+    127233, 129025, 129029, 129038, 129039, 129040, 129041, 129284, 129793, 129798, 129813,
+];
+
 #[test]
 fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_bits() {
     let mut checked = 0;
@@ -86,8 +91,19 @@ fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_b
                 // A lookup whose zero has no name is already absent in the base.
                 let lookup = matches!(f.kind, FieldKind::Lookup | FieldKind::IndirectLookup);
                 let after = nones(&message(pgn, &p));
+                // Half a position is no position (SPEC-0140): the other half goes with it.
+                let paired = ["latitude", "longitude", "Latitude", "Longitude"]
+                    .iter()
+                    .any(|end| f.id.ends_with(end))
+                    && !f.id.ends_with("Delta")
+                    && !f.id.starts_with("delta");
+                let gone = if paired && PAIRED.contains(&pgn) {
+                    2
+                } else {
+                    1
+                };
                 assert!(
-                    after == base + 1 || (lookup && after >= base),
+                    after == base + gone || (lookup && after >= base),
                     "{pgn} {id} {}: {base} then {after}",
                     f.id
                 );
