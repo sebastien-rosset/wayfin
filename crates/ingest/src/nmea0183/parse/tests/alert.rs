@@ -31,6 +31,14 @@ fn alf_reads_an_alert() {
 }
 
 #[test]
+fn alf_accepts_sentence_number_zero() {
+    assert_eq!(
+        alf("VDALF,1,0,1,220516,B,A,S,SAL,001,1,2,0,t").number,
+        Some(0)
+    );
+}
+
+#[test]
 fn alf_keeps_commas_in_the_text() {
     let a = alf("VDALF,1,1,0,081000,B,A,V,SAL,1,2,3,0,Fire, deck 2");
     assert_eq!(a.text.as_deref(), Some("Fire, deck 2"));

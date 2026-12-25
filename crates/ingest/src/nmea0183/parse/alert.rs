@@ -77,7 +77,7 @@ pub struct Alf {
     pub talker: Talker,
     /// Sentences in this message, 1 or 2.
     pub total_sentences: Option<u8>,
-    /// This sentence's place.
+    /// This sentence's place; 0 is accepted (SPEC-0119, Decision 4).
     pub number: Option<u8>,
     /// Ties the sentences of one message together, 0 to 9.
     pub message_id: Option<u8>,
@@ -222,7 +222,7 @@ pub(super) fn decode_alf(talker: Talker, f: &[&str]) -> Result<Sentence, ParseEr
     Ok(Sentence::Alf(Alf {
         talker,
         total_sentences: whole_u8(at(f, 0), Field::Total, 1, 2)?,
-        number: whole_u8(at(f, 1), Field::Number, 1, 2)?,
+        number: whole_u8(at(f, 1), Field::Number, 0, 2)?,
         message_id: whole_u8(at(f, 2), Field::TextId, 0, 9)?,
         time: time(at(f, 3))?,
         category,

@@ -162,7 +162,7 @@ pub(super) fn decode_msk(talker: Talker, f: &[&str]) -> Result<Sentence, ParseEr
         frequency_mode: selection(at(f, 1))?,
         bit_rate: whole(at(f, 2), Field::BitRate, 0, u32::MAX)?,
         bit_rate_mode: selection(at(f, 3))?,
-        status_interval: whole(at(f, 4), Field::BitRate, 0, u32::MAX)?,
+        status_interval: whole(at(f, 4), Field::Interval, 0, u32::MAX)?,
     }))
 }
 

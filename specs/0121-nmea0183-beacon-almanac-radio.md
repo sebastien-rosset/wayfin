@@ -34,6 +34,9 @@ Part of #80.
 1. **ALM words are not scaled.** The reference gives no scale factors, and nothing computes orbits.
 2. **FSI and SFI frequencies stay as sent.** Their digits encode either a frequency or a channel number, and
    the reference does not say how to tell them apart.
+3. **Limits the reference does not give:** message counts 1 to 999 (three digits, far above what 32 satellites
+   or a scan list need), the GPS week 0 to 9999, and orbit words of at most 24 bits (six digits, the widest
+   the reference shows).
 
 ## Design
 
@@ -55,7 +58,7 @@ None. The mutation and coverage floors of `ingest` apply.
 
 ## Out of scope
 
-- Storing or showing any of it, and tuning a radio or a beacon receiver.
+- Storing or showing any of it, and tuning a radio or a beacon receiver: #460.
 
 ## Sources
 
