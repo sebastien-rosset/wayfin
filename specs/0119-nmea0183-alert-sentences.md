@@ -53,7 +53,7 @@ None. The mutation and coverage floors of `ingest` apply.
 
 | Criterion | Test (`nmea0183::parse::tests::alert::`) | Kind |
 | --- | --- | --- |
-| 1 | `alf_reads_an_alert`, `alf_keeps_commas_in_the_text`, `alf_accepts_sentence_number_zero` | unit |
+| 1 | `alf_reads_an_alert`, `alf_keeps_commas_in_the_text`, `alf_accepts_sentence_number_zero`, `alf_reads_every_category_priority_and_state` | unit |
 | 2 | `alc_reads_every_entry`, `alc_count_must_match_its_entries` | unit |
 | 3, 4 | `arc_and_acn_read_the_command` | unit |
 | 5 | `ala_reads_a_system_alarm` | unit |
