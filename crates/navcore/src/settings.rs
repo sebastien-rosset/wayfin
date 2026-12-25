@@ -1,6 +1,6 @@
 //! The settings that the store and the targets use (SPEC-0076).
 
-use config::{Applies, Definition, Kind};
+use config::{Applies, Definition, Kind, Literal};
 
 use engine_api::DistressBeacon;
 
@@ -10,8 +10,64 @@ pub const OWN_MMSI: &str = "vessel.mmsi";
 /// The key of the distance from the bow to the GNSS antenna.
 pub const GNSS_FROM_BOW: &str = "vessel.gnss_from_bow";
 
+/// The key of the closest pass that is no danger.
+pub const ALARM_CPA: &str = "alarm.cpa";
+
+/// The key of how far ahead in time a close pass matters.
+pub const ALARM_TCPA: &str = "alarm.tcpa";
+
+/// The key of the range within which a silent target is told.
+pub const ALARM_LOST_RANGE: &str = "alarm.lost_range";
+
+/// The key of the radius of the guard zone.
+pub const ALARM_GUARD_RADIUS: &str = "alarm.guard_radius";
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
+    Definition {
+        key: ALARM_CPA,
+        kind: Kind::Number {
+            unit: "m",
+            min: 50.0,
+            max: 18_520.0,
+        },
+        default: Some(Literal::Number(926.0)),
+        applies: Applies::AtOnce,
+        description: "A vessel that will pass closer than this is an alarm.",
+    },
+    Definition {
+        key: ALARM_GUARD_RADIUS,
+        kind: Kind::Number {
+            unit: "m",
+            min: 50.0,
+            max: 18_520.0,
+        },
+        default: None,
+        applies: Applies::AtOnce,
+        description: "A target closer than this is a warning. With no value there is no guard zone.",
+    },
+    Definition {
+        key: ALARM_LOST_RANGE,
+        kind: Kind::Number {
+            unit: "m",
+            min: 500.0,
+            max: 100_000.0,
+        },
+        default: Some(Literal::Number(3704.0)),
+        applies: Applies::AtOnce,
+        description: "A vessel under way closer than this is missed when it is no longer heard.",
+    },
+    Definition {
+        key: ALARM_TCPA,
+        kind: Kind::Number {
+            unit: "s",
+            min: 60.0,
+            max: 3600.0,
+        },
+        default: Some(Literal::Number(900.0)),
+        applies: Applies::AtOnce,
+        description: "How far ahead a close pass is an alarm.",
+    },
     Definition {
         key: GNSS_FROM_BOW,
         kind: Kind::Number {

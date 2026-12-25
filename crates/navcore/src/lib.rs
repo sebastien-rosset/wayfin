@@ -6,6 +6,7 @@
 pub mod actions;
 pub mod alerts;
 pub mod anchor;
+pub mod collision;
 pub mod engine_warnings;
 pub mod own_mmsi;
 pub mod received_course;
