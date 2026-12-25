@@ -606,7 +606,7 @@ pub fn store_config_with(origins: &[Origin], assigned: &[assigned::Assignment]) 
         entry.0 = entry.0.min(timeout);
         entry.1.push(source);
     }
-    let mut config = Config::new();
+    let mut config = Config::new().with_contracts();
     for (path, (timeout, mut sources)) in by_path {
         // A path that engines, tanks or batteries can fill too (SPEC-0092) takes them after the
         // sentences and before an assigned transducer, which has the last rank there is.

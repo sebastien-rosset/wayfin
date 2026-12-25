@@ -26,6 +26,8 @@ use ingest::n2k::pgn::{decode, is_fast};
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
 use ingest::n2k::typed::{Typed, typed};
 use ingest::n2k::{CanId, Frame, Message};
+use navcore::contract;
+use navcore::store::Report;
 
 fn hex(text: &str) -> Option<u8> {
     u8::from_str_radix(text, 16).ok()
@@ -272,6 +274,8 @@ struct Found {
     tallies: BTreeMap<String, Tally>,
     unread: BTreeSet<String>,
     refused: u64,
+    /// Values that their path's contract does not take, by path (SPEC-0138, criterion 8).
+    outside: BTreeMap<String, u64>,
 }
 
 /// Reads at most `lines` lines of each file.
@@ -319,6 +323,16 @@ fn run(lines: usize) -> Found {
             tally.typed += u64::from(typed(message.pgn, &message.data).is_some());
             let entries = mapper.entries(&message, Monotonic::ZERO);
             tally.entries += u64::try_from(entries.len()).expect("a small number");
+            for entry in &entries {
+                let path = entry.key.path.as_str();
+                let admitted = contract::of(path).is_some_and(|contract| match &entry.report {
+                    Report::Value { value, .. } => contract.admits(value),
+                    Report::NoValidData => true,
+                });
+                if !admitted {
+                    *found.outside.entry(path.to_owned()).or_default() += 1;
+                }
+            }
         }
     }
     found
@@ -369,6 +383,11 @@ const UNREAD: &[&str] = &[
 type Expected = [(&'static str, [u64; 5])];
 
 fn check(found: &Found, expected: &Expected, refused: u64) {
+    assert_eq!(
+        found.outside,
+        BTreeMap::new(),
+        "values outside their contract"
+    );
     let tallies: Vec<(&str, [u64; 5])> = found
         .tallies
         .iter()

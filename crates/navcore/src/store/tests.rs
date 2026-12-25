@@ -1804,3 +1804,35 @@ fn a_report_applied_without_them_is_measured_and_has_no_time() {
     let read = cell.load().get(&sog(), secs(1)).expect("a reading");
     assert_eq!((read.basis, read.valid), (Basis::Measured, None));
 }
+
+// --- SPEC-0138, criteria 5 and 6: the contract of a path --------------------------------------------
+
+#[test]
+fn a_value_outside_its_contract_is_counted_and_the_earlier_one_ages_out() {
+    let mut store = Store::new(Config::new().with_contracts());
+    let cell = store.cell();
+    store.apply(secs(0), &sog(), &source("a"), number(3.0));
+    store.apply(secs(4), &sog(), &source("a"), number(-1.0));
+    store.apply(secs(4), &sog(), &source("a"), number(f64::NAN));
+    store.tick(secs(4));
+    let read = cell.load().get(&sog(), secs(4)).expect("a reading");
+    assert_eq!(read.value, Value::Number(3.0));
+    assert_eq!(read.received, secs(0));
+    assert_eq!(store.outside_contract(), 2);
+    let later = cell.load().get(&sog(), secs(6)).expect("a reading");
+    assert_eq!(later.freshness, Freshness::Stale);
+}
+
+#[test]
+fn a_report_for_a_path_without_a_contract_is_counted_and_not_kept() {
+    let mut store = Store::new(Config::new().with_contracts());
+    let cell = store.cell();
+    let unknown = key("test.unknown");
+    store.apply(secs(0), &unknown, &source("a"), number(1.0));
+    store.apply(secs(0), &unknown, &source("a"), Report::NoValidData);
+    store.apply(secs(0), &sog(), &source("a"), Report::NoValidData);
+    store.tick(secs(1));
+    assert_eq!(store.outside_contract(), 2);
+    assert!(cell.load().sources(&unknown, secs(1)).is_empty());
+    assert_eq!(cell.load().sources(&sog(), secs(1)).len(), 1);
+}
