@@ -4,9 +4,11 @@ use std::time::Duration;
 
 use crate::n2k::candump::{self, CandumpLine, parse_candump};
 use crate::n2k::gateway::{
-    IkonvertLine, parse_actisense_ascii, parse_ikonvert, parse_yacht_devices_raw,
+    ActisenseFrame, IkonvertLine, parse_actisense_ascii, parse_actisense_binary, parse_ikonvert,
+    parse_yacht_devices_raw,
 };
 use crate::nmea0183::tag::{self, TagTime};
+use crate::stream::frame::{Framing, LineFramer};
 
 /// The gap between lines that carry no time (SPEC-0020, Decision 8).
 pub const DEFAULT_GAP: Duration = Duration::from_millis(100);
@@ -21,6 +23,13 @@ const TIMER_PERIOD: Duration = Duration::from_secs(100_000);
 /// A `candump` time does not wrap, but the clock that wrote it may be set, so it is placed by the same
 /// rule as a gateway's (SPEC-0087, Decision 4). Longer than any time that is read.
 const NEVER_WRAPS: Duration = Duration::from_secs(1 << 40);
+
+/// After how long the millisecond counters of Actisense's binary frames start again: 32 bits of
+/// them, and 16 bits for a raw CAN frame.
+const MILLIS_32: Duration = Duration::from_millis(1 << 32);
+const MILLIS_16: Duration = Duration::from_millis(1 << 16);
+/// The most of a binary log that is held while no frame ends in it.
+const MAX_PIECE_LEN: usize = 1024;
 
 /// What the times of the lines are being measured from.
 #[derive(Debug, Clone, Copy)]
@@ -156,9 +165,118 @@ impl Timeline {
         }
     }
 
+    /// The offset of the next piece of a binary log, whose frame has this time. A piece without one
+    /// follows the one before at once (SPEC-0116, criterion 6).
+    pub fn place_frame(&mut self, time: Option<FrameTime>) -> Duration {
+        let at = match time {
+            None => self.previous.unwrap_or_default(),
+            Some(FrameTime { time, period }) => {
+                self.stats.timed += 1;
+                let base = self
+                    .previous
+                    .map_or(Duration::ZERO, |p| p.saturating_add(self.default_gap));
+                let (computed, backwards) = self.measure(LineTime::Cycle { time, period }, base);
+                if backwards {
+                    self.stats.time_regressions += 1;
+                }
+                self.previous.map_or(computed, |p| computed.max(p))
+            }
+        };
+        self.previous = Some(at);
+        at
+    }
+
     /// What has been found so far.
     pub fn stats(&self) -> LogStats {
         self.stats
+    }
+}
+
+/// The time a binary frame carries: a counter of the gateway, which starts again after a period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameTime {
+    time: Duration,
+    period: Duration,
+}
+
+/// A part of a binary log: the bytes up to the end of a frame, as they are in the file, and that
+/// frame's time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogPiece {
+    /// The bytes, unchanged.
+    pub bytes: Vec<u8>,
+    /// The time of the frame they end with, if it has one.
+    pub time: Option<FrameTime>,
+}
+
+/// Cuts the bytes of an Actisense binary log after each frame (SPEC-0116).
+#[derive(Debug, Clone)]
+pub struct BinaryLog {
+    framer: LineFramer,
+    held: Vec<u8>,
+}
+
+impl Default for BinaryLog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BinaryLog {
+    /// At the start of a file.
+    pub fn new() -> Self {
+        Self {
+            framer: LineFramer::with_framing(Framing::ActisenseLog),
+            held: Vec::new(),
+        }
+    }
+
+    /// Takes the next byte; the piece it ends, if it ends one.
+    pub fn push(&mut self, byte: u8) -> Option<LogPiece> {
+        self.held.push(byte);
+        let mut ended = None;
+        self.framer
+            .push(&[byte], |frame| ended = Some(frame_time(frame)));
+        let time = match ended {
+            Some(time) => time,
+            None if self.held.len() >= MAX_PIECE_LEN => None,
+            None => return None,
+        };
+        Some(LogPiece {
+            bytes: std::mem::take(&mut self.held),
+            time,
+        })
+    }
+
+    /// What is left at the end of the file.
+    pub fn finish(&mut self) -> Option<LogPiece> {
+        (!self.held.is_empty()).then(|| LogPiece {
+            bytes: std::mem::take(&mut self.held),
+            time: None,
+        })
+    }
+}
+
+/// The time of a received binary frame (SPEC-0107 has the layouts).
+fn frame_time(frame: &[u8]) -> Option<FrameTime> {
+    let millis_32 = |at: usize| {
+        let bytes: [u8; 4] = frame.get(at..at + 4)?.try_into().ok()?;
+        Some(FrameTime {
+            time: Duration::from_millis(u32::from_le_bytes(bytes).into()),
+            period: MILLIS_32,
+        })
+    };
+    match (parse_actisense_binary(frame).ok()?, frame.first()?) {
+        (ActisenseFrame::Received(_), 0x93) => millis_32(8),
+        (ActisenseFrame::Received(_), _) => millis_32(9),
+        (ActisenseFrame::Raw(_), _) => {
+            let bytes: [u8; 2] = frame.get(2..4)?.try_into().ok()?;
+            Some(FrameTime {
+                time: Duration::from_millis(u16::from_le_bytes(bytes).into()),
+                period: MILLIS_16,
+            })
+        }
+        (ActisenseFrame::Sent | ActisenseFrame::Other, _) => None,
     }
 }
 

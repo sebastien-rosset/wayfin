@@ -465,3 +465,80 @@ fn a_gzip_log_keeps_its_timing() {
     assert!(started.elapsed() >= Duration::from_millis(200));
     handle.stop();
 }
+
+// SPEC-0116 criterion 4.
+#[test]
+fn a_binary_log_is_replayed_unchanged_at_the_times_of_its_frames() {
+    // Two `0x93` frames 400 ms apart, at four times the speed.
+    let frame = |millis: u32| {
+        let mut body = vec![0x93, 11, 2, 1, 0xF8, 1, 255, 5];
+        body.extend(millis.to_le_bytes());
+        body.push(0);
+        let sum = body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+        body.push(sum.wrapping_neg());
+        [&[0x10, 0x02][..], &body, &[0x10, 0x03]].concat()
+    };
+    let log = [frame(1_000), frame(1_400)].concat();
+    let file = TempLog::new("binary.ebl", &log);
+    let (tx, rx) = channel(64);
+    let endpoint = LogFile::new(&file.0, Speed::Ratio(4.0), DEFAULT_GAP).binary();
+    let framing = config().with_framing(ingest::stream::frame::Framing::ActisenseLog);
+    let handle = spawn(9, endpoint, framing, Instant::now(), tx).unwrap();
+    let events = collect_until(&rx, |e| states(e).contains(&State::Ended));
+    let at: Vec<Duration> = events
+        .iter()
+        .filter_map(|e| match e {
+            crate::connection::Event::Line { at, .. } => Some(*at),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(at.len(), 2);
+    assert!(at[1] - at[0] >= Duration::from_millis(90), "{at:?}");
+    handle.stop();
+}
+
+/// A file that fails after its first bytes, once or for good, and then gives the rest.
+struct Failing {
+    bytes: std::io::Cursor<Vec<u8>>,
+    error: Option<std::io::ErrorKind>,
+}
+
+impl Read for Failing {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.bytes.position() >= 2
+            && let Some(kind) = self.error.take()
+        {
+            return Err(kind.into());
+        }
+        self.bytes.read(buf)
+    }
+}
+
+// SPEC-0116 criterion 4: an interrupted read is tried again and another error is passed on.
+#[test]
+fn a_binary_log_survives_an_interrupted_read() {
+    let bytes = vec![0x10, 0x02, 0xA0, 0x00, 0x60, 0x10, 0x03];
+    let replay = LogFile::new("unused", Speed::Unpaced, DEFAULT_GAP).binary();
+    let read = |error| {
+        let mut reader = replay
+            .reader(Failing {
+                bytes: std::io::Cursor::new(bytes.clone()),
+                error: Some(error),
+            })
+            .unwrap();
+        let mut out = Vec::new();
+        let mut buffer = [0; 64];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => return Ok(out),
+                Ok(n) => out.extend_from_slice(&buffer[..n]),
+                Err(error) => return Err(error.kind()),
+            }
+        }
+    };
+    assert_eq!(read(std::io::ErrorKind::Interrupted), Ok(bytes.clone()));
+    assert_eq!(
+        read(std::io::ErrorKind::BrokenPipe),
+        Err(std::io::ErrorKind::BrokenPipe)
+    );
+}
