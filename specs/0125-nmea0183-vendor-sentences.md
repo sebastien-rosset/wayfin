@@ -41,7 +41,7 @@ heading, attitude, heave, depth, performance targets) and have a public definiti
      time they repeat come in the standard sentences.
    - Land radios (PKL, PKN, PKW), a single maker's engine gauge (PBVE) and raw sensor data (PSONCMS).
    - PTNTHTM: no public definition under a permissive licence was found.
-   - Multiplexer wrappers (PSMD, PCDIN): #455. SeaTalk (PSMDST, STALK): its own issue.
+   - Multiplexer wrappers (PSMD, PCDIN): #455. SeaTalk (PSMDST, STALK): #468.
 4. **Existing test changes.** PGRMM was the example of an unsupported Garmin sentence; PGRMF is now. The
    table size asserted by `proprietary_sentences_have_examples` grows from 3 to 15, and the counts over the
    public recordings move by the 18 PGRMM sentences now read. `proprietary_field_counts` gives a
@@ -70,8 +70,9 @@ None. The mutation and coverage floors of `ingest` apply.
 
 ## Out of scope
 
-- Storing or showing any of it: #460.
+- Storing or showing any of it: #469.
 - Acting on a datum other than WGS84: #444.
+- AKD and ASD: #467.
 
 ## Sources
 
