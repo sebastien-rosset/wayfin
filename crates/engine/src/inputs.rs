@@ -28,6 +28,7 @@ use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
 use navcore::engine_warnings::EngineWarnings;
 use navcore::limits::{Limit, Monitor, Sample};
+use navcore::own_mmsi::Check;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -147,6 +148,7 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    own_mmsi: Check,
     limits: Monitor,
     /// What was found wrong with limits while they were watched, to be said.
     limit_problems: Vec<String>,
@@ -199,6 +201,7 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            own_mmsi: Check::default(),
             limits: Monitor::default(),
             limit_problems: Vec::new(),
             beacons: Beacons::default(),
@@ -283,6 +286,7 @@ impl Pipeline {
     /// The own MMSI as the skipper set it (SPEC-0076).
     pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
         self.store.set_own_mmsi(mmsi);
+        self.own_mmsi.set(mmsi);
     }
 
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
@@ -398,7 +402,10 @@ impl Pipeline {
                     Said::Target { mmsi, report } => {
                         self.store.apply_target(at, mmsi, &source, *report);
                     }
-                    Said::OwnMmsi(mmsi) => self.store.apply_own_mmsi(at, &source, mmsi),
+                    Said::OwnMmsi(mmsi) => {
+                        self.store.apply_own_mmsi(at, &source, mmsi);
+                        self.own_mmsi.said(&source, mmsi, at);
+                    }
                     Said::Nothing => {}
                 }
             }
@@ -443,6 +450,8 @@ impl Pipeline {
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.own_mmsi.withdraw(&self.withdrawn);
+        self.own_mmsi.step(&mut self.alerts, now);
         self.watch_limits(now);
         self.watch_beacons(now);
         self.assess(position, now);
