@@ -11,7 +11,12 @@ fn glc_gives_seconds_and_keeps_the_status_letters() {
     assert_close(g.master_arrival.expect("arrival"), 0.011, 1e-12, "s");
     assert_eq!(g.master_status.as_deref(), Some("A"));
     let third = &g.differences[2];
-    assert_close(third.time_difference.expect("third"), 0.043_222_1, 1e-12, "s");
+    assert_close(
+        third.time_difference.expect("third"),
+        0.043_222_1,
+        1e-12,
+        "s",
+    );
     assert_eq!(third.status.as_deref(), Some("B"));
 }
 
@@ -59,7 +64,7 @@ fn gxa_reads_a_transit_position() {
         panic!("expected a GXA");
     };
     let position = g.position.expect("position");
-    assert_close(position.latitude().degrees(), 48.117_333, 1e-5, "latitude");
+    assert_close(position.latitude_degrees(), 48.117_333, 1e-5, "latitude");
     assert_eq!(g.waypoint.expect("waypoint").as_str(), "DEST");
     assert_eq!(g.satellite, Some(11));
 }
