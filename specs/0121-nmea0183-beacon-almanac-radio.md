@@ -24,7 +24,7 @@ Part of #80.
 4. **Given** an STN, **then** the talker number (0 to 99) is read.
 5. **Given** an FSI, **then** the transmit and receive frequency and mode are read as sent, and the power level
    (0 to 9). **Given** an SFI, **then** the message counts and every frequency and mode pair are read, in order.
-6. **Given** a value that is negative where it cannot be, out of range, or not hexadecimal, **then** the
+6. **Given** a value that is negative where it cannot be, out of range (including a sentence number above the total), or not hexadecimal, **then** the
    sentence is rejected.
 7. **Given** any input, **then** nothing panics, and the fuzz target `nmea0183_parse` covers all six.
 8. **Given** the recordings of `third-party-data/gpsd`, **then** every MSS in them decodes.
