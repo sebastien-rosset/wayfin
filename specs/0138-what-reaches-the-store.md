@@ -17,9 +17,9 @@ They hold for NMEA 0183, NMEA 2000, Signal K and anything the supplement adds.
 | | Rule | Held today by |
 | --- | --- | --- |
 | R1 | What a message does not say is not reported. No default, no zero, no last value. | decoders and mappings |
-| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. | mappings; not for an unknown cross track mode (#500) |
+| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. A receiver's own quality figures (satellites, dilution, separation, age of corrections) are reported beside its method and are not voided. | mappings; not for an unknown cross track mode, or for the positions that follow an unknown GNSS method (#500) |
 | R3 | A value is filed only when its meaning is known: the reference of an angle, the source of a temperature, the instance of a tank. Without it, it fills nothing. | mappings |
-| R4 | Every value keeps its source. An AI model or a plugin is never a source (ADR-0003, ADR-0013). | store |
+| R4 | Every value keeps its source. An AI model or a plugin is never a source (ADR-0003, ADR-0013). | the store keeps the source; only inputs write to it, which the store does not check |
 | R5 | A value older than its path's timeout is not shown as live, and one from the future is not taken (SPEC-0006). | store |
 | R6 | Every path has a contract: its type, unit and range. A value outside it, or not finite, does not enter. | **nothing: each decoder checks what it checks** |
 
@@ -34,16 +34,18 @@ plausibility, which compares samples and marks values suspect (#120).
 | Paths | Range (SI) |
 | --- | --- |
 | headings, courses over ground, wind directions, current set | 0 up to 2π rad |
-| apparent and true wind angle, attitude, rudder, deviation, variation | -π to π rad |
+| apparent and true wind angle, rudder, deviation, variation | -π to π rad |
+| attitude (roll, pitch, yaw) | -2π to 2π rad (transducers may count 0 to 360°) |
 | speed over ground, wind speeds, current drift | 0 or more |
 | speed through water, rate of turn | finite (going astern is negative) |
-| depth below the transducer and below the surface | 0 or more |
-| depth below the keel, altitude | finite (aground, or below the ellipsoid) |
+| depth below the transducer and below the surface, the two transducer offsets | 0 or more |
+| depth below the keel, altitude, geoidal separation | finite (aground, or below the ellipsoid) |
 | humidity, tank level, state of charge, state of health, engine load | 0 to 1 |
 | engine torque, trim state | -1 to 1 |
-| temperatures (K), pressures, dilutions, satellite count, logs, capacities | 0 or more |
+| temperatures (K), atmospheric pressure, dilutions, satellite count, logs, capacities, salinity, run time, time remaining, age of corrections | 0 or more |
+| other pressures (a boost gauge reads vacuum), voltage, current, revolutions, fuel rate, trim tabs, date and time, station number | finite |
+| method and integrity words, gear | one of the path's words |
 | positions | held by the type |
-| anything else | finite |
 
 A path that has no contract is refused, so a new mapping or a supplement device states one first.
 
@@ -88,7 +90,10 @@ Ordered by cost of changing later.
 3. **A path without a contract is refused.** The alternative is to admit any finite value, which is friendlier
    to extensions and Signal K vendor paths but unchecked. Cost if wrong: a user's vendor path is missing until
    a contract is added. Signal K input (#70) may need a looser class for unknown paths.
-4. **The ranges are physical only.** Tighter limits (a 100 kn boat speed) would catch more and could hide a
+4. **A receiver's quality figures stay when its fix is not live.** They describe the receiver, and the method
+   beside them says what the fix is. The alternative is to void them too. Cost if wrong: a dilution is shown
+   for an estimated position.
+5. **The ranges are physical only.** Tighter limits (a 100 kn boat speed) would catch more and could hide a
    real value. Those belong to #120.
 
 ## Out of scope
