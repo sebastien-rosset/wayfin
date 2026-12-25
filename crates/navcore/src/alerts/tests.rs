@@ -1113,3 +1113,34 @@ fn a_distress_call_finds_room_among_ended_alerts_and_taken_cautions() {
         assert!(raised.is_some(), "{mmsi}");
     }
 }
+
+#[test]
+fn an_emergency_takes_the_room_of_a_caution_nobody_has_taken() {
+    let mut alerts = Alerts::default();
+    let call = |mmsi: u32, priority| Raise {
+        identity: Identity {
+            kind: "dsc.safety".into(),
+            subject: Subject::Target(mmsi),
+            origin: Origin::Engine("dsc".into()),
+        },
+        priority,
+        details: Details::default(),
+    };
+    for mmsi in 0..MAX_ALERTS as u32 {
+        alerts
+            .raise(call(mmsi, Priority::Caution), secs(1))
+            .unwrap();
+    }
+    assert!(
+        alerts
+            .raise(call(1000, Priority::Warning), secs(2))
+            .is_none()
+    );
+    assert!(
+        alerts
+            .raise(call(1001, Priority::Emergency), secs(3))
+            .is_some()
+    );
+    let gone = Subject::Target(0);
+    assert!(!list(&alerts).iter().any(|a| a.identity.subject == gone));
+}
