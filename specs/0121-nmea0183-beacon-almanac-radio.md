@@ -50,7 +50,7 @@ None. The mutation and coverage floors of `ingest` apply.
 
 | Criterion | Test (`nmea0183::parse::tests::radio::` unless a path is given) | Kind |
 | --- | --- | --- |
-| 1, 2 | `msk_and_mss_read_the_beacon` | unit |
+| 1, 2 | `msk_and_mss_read_the_beacon`, `msk_reads_automatic_selection` | unit |
 | 3 | `alm_reads_the_orbit_words` | unit |
 | 4, 5 | `stn_fsi_and_sfi_are_read` | unit |
 | 6, 7 | `radio_values_are_checked`, the existing table tests over `SUPPORTED` | unit |
