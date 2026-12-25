@@ -1379,6 +1379,55 @@ fn a_wrapped_status_raises_too() {
     assert_eq!(warnings(&p).len(), 1, "{:?}", p.statuses());
 }
 
+// SPEC-0109, criteria 1 to 3 and 11: a distress call, its expansion and its cancel.
+#[test]
+fn a_distress_call_from_sentences_is_an_emergency_with_the_finer_position() {
+    use engine_api::{Condition, Expansion};
+    let mut p = pipeline(&["vhf"]);
+    let alert = |p: &Pipeline| {
+        let list = p.alerts().load();
+        let found = list.iter().find(|a| a.identity.kind == "dsc.distress");
+        let call = found.and_then(|a| a.details.call.as_ref());
+        found.map(|a| {
+            (
+                a.condition,
+                call.expect("a call").expansion,
+                a.details.position,
+            )
+        })
+    };
+    let call = "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E";
+    line(&mut p, 0, 1000, sentence(call));
+    p.tick(ms(1000));
+    let (condition, expansion, coarse) = alert(&p).expect("raised");
+    assert_eq!(
+        (condition, expansion),
+        (Condition::Active, Expansion::Waiting)
+    );
+    let extra = "CDDSE,1,1,A,3380400790,00,45894494";
+    line(&mut p, 0, 2000, sentence(extra));
+    p.tick(ms(2000));
+    let (_, expansion, finer) = alert(&p).expect("still");
+    assert_eq!(expansion, Expansion::Added);
+    assert!(finer != coarse);
+    let cancel = "CDDSC,12,3380400790,12,06,00,1423108312,2021,3380400790,,S,";
+    line(&mut p, 0, 3000, sentence(cancel));
+    p.tick(ms(3000));
+    assert_eq!(alert(&p).expect("stays").0, Condition::Ended);
+}
+
+#[test]
+fn an_expansion_that_does_not_come_is_said_missing() {
+    use engine_api::Expansion;
+    let mut p = pipeline(&["vhf"]);
+    let call = "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,E";
+    line(&mut p, 0, 1000, sentence(call));
+    p.tick(ms(4100));
+    let list = p.alerts().load();
+    let found = list.iter().find_map(|a| a.details.call.as_ref());
+    assert_eq!(found.expect("a call").expansion, Expansion::Missing);
+}
+
 // SPEC-0111, criteria 1, 6 and 10: both protocols from a log.
 #[test]
 fn alarms_of_other_devices_from_sentences_and_messages() {
@@ -1422,4 +1471,17 @@ fn a_device_with_too_many_alarms_is_named_once() {
     assert_eq!(p.statuses()[0].used, 40);
     assert_eq!(p.take_device_problems().len(), 1);
     assert!(p.take_device_problems().is_empty());
+}
+
+// SPEC-0109: a person ends a distress through the engine.
+#[test]
+fn a_distress_call_is_ended_by_hand() {
+    use engine_api::Condition;
+    let mut p = pipeline(&["vhf"]);
+    let call = "CDDSC,12,3380400790,12,06,00,1423108312,2019,,,S,";
+    line(&mut p, 0, 1000, sentence(call));
+    p.tick(ms(1000));
+    let id = p.alerts().load()[0].id;
+    assert_eq!(p.end_alert(id, "crew", ms(2000)), Ok(()));
+    assert_eq!(p.alerts().load()[0].condition, Condition::Ended);
 }

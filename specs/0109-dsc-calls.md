@@ -14,7 +14,8 @@ and to keep telling me until I deal with it.
 ## Behaviour
 
 The engine runs one `DscAssembler` for each connection and gives its events to the alerts. Origin `dsc`,
-subject the MMSI in distress (for a distress call or relay), else the caller.
+subject the MMSI in distress (for a distress call or relay), else the caller. A relay or
+acknowledgement that names nobody in distress is *unknown, relayed by* its sender.
 
 | Call | Kind | Priority | Ends when |
 | --- | --- | --- | --- |
@@ -23,8 +24,13 @@ subject the MMSI in distress (for a distress call or relay), else the caller.
 | category safety | `dsc.safety` | caution | it is acknowledged |
 | routine and others | none | | |
 
-A **repeat** updates the alert and raises nothing more. A **self-cancel** (or a relayed cancel for the same
-MMSI) ends the condition; an unacknowledged alert stays. A distress **relay or acknowledgement** with no
+A **repeat** updates the alert and raises nothing more. A **cancel** by the vessel in distress itself (its
+distress alert naming itself, or its own distress acknowledgement) ends the condition; an unacknowledged
+alert stays. Another station's call cancels nothing, as no field of the sentence says so.
+
+After a person **ends** a distress, repeats that add nothing (nature, time, position) stay quiet for 10
+minutes from that end; then it is raised again. A call that names no vessel is never quiet. A distress
+call with **another nature** sounds again although acknowledged. A distress **relay or acknowledgement** with no
 alert yet raises one: we may have missed the first call.
 
 The call is raised at once. The **expansion** updates the position when it arrives, and the alert says when
@@ -51,6 +57,12 @@ tool prints it, so a client with no screen gets call and alert.
     refused while a caution or an ended alert can make room.
 11. **Given** a replayed log of a distress call, its expansion and its cancel, **then** the above, and the tool
     prints it.
+
+12. **Given** a distress a person ended, **then** repeats and bare relays are quiet for 10 minutes, and
+    after that it is active again with the position known before.
+13. **Given** an acknowledged distress and a call of the same vessel with another nature, **then** it is
+    unacknowledged again.
+14. **Given** a list full of cautions, **then** an emergency takes the oldest one's place.
 
 ## Budgets
 
@@ -82,5 +94,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    a time, which can remove one nobody saw. Cost if wrong: one rule.
 3. **A relay or acknowledgement alone raises an emergency.** Alternative: only the original alert. Cost if
    wrong: an emergency for a distress already handled by others.
-4. **A distress acknowledgement does not end ours.** A shore station answering does not mean the casualty is
+4. **An ended distress is heard again after 10 minutes.** Alternative: quiet for as long as it repeats;
+   that can silence a casualty that still calls. Cost if wrong: the crew ends it more than once.
+5. **An emergency takes the place of a caution nobody has seen** when the list is full. Alternative:
+   refuse the distress. Cost if wrong: a source caution is lost.
+6. **A distress acknowledgement does not end ours.** A shore station answering does not mean the casualty is
    safe or that we have no duty. Cost if wrong: the crew ends it by hand.
