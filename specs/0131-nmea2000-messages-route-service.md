@@ -1,8 +1,8 @@
-# SPEC-0131: NMEA 2000 reports: route and waypoint service, labels and the PGN list
+# SPEC-0131: NMEA 2000 messages: route and waypoint service, labels and the PGN list
 
 - **Charter job:** Plan
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,7 +10,7 @@ As a navigator with a plotter on the bus, I want the routes and waypoints it off
 
 ## Behaviour
 
-15 definitions get a report, by the rules of SPEC-0128.
+15 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
@@ -32,7 +32,7 @@ As a navigator with a plotter on the bus, I want the routes and waypoints it off
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions

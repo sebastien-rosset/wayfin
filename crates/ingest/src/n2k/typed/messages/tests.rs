@@ -1,4 +1,4 @@
-//! Tests for SPEC-0128, over every report. Payloads are built from the vendored layouts.
+//! Tests for SPEC-0128 and SPEC-0137, over every message. Payloads are built from the vendored layouts.
 
 use super::*;
 use crate::n2k::pgn::{Definition, FieldInfo, FieldKind, definitions};
@@ -26,18 +26,15 @@ fn payload(matched: &[(u16, u16, u64)], len: usize) -> Vec<u8> {
     p
 }
 
-fn report(pgn: u32, p: &[u8]) -> Report {
-    match typed(pgn, p) {
-        Some(Typed::Report(r)) => *r,
-        other => panic!("{pgn}: {other:?}"),
-    }
+fn message(pgn: u32, p: &[u8]) -> Message {
+    decode(pgn, p).unwrap_or_else(|| panic!("{pgn} has no message"))
 }
 
-fn nones(r: &Report) -> usize {
+fn nones(r: &Message) -> usize {
     format!("{r:?}").matches(": None").count()
 }
 
-/// The fields of a definition that a report holds once, at a fixed place.
+/// The fields of a definition that a message holds once, at a fixed place.
 fn plain(d: &'static Definition) -> impl Iterator<Item = &'static FieldInfo> {
     let end = d
         .repeat
@@ -50,9 +47,9 @@ fn plain(d: &'static Definition) -> impl Iterator<Item = &'static FieldInfo> {
 }
 
 #[test]
-fn each_definition_gives_its_own_report() {
-    for &(pgn, id, matched) in REPORTS {
-        let text = format!("{:?}", report(pgn, &payload(matched, LONGEST)));
+fn each_definition_gives_its_own_message() {
+    for &(pgn, id, matched) in MESSAGES {
+        let text = format!("{:?}", message(pgn, &payload(matched, LONGEST)));
         let name: String = text.chars().take_while(|c| *c != '(').collect();
         assert_eq!(name.to_lowercase(), id.to_lowercase(), "{pgn}");
     }
@@ -61,13 +58,13 @@ fn each_definition_gives_its_own_report() {
 #[test]
 fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_bits() {
     let mut checked = 0;
-    for &(pgn, id, matched) in REPORTS {
+    for &(pgn, id, matched) in MESSAGES {
         let d = definition(pgn, id);
         if d.is_variable() {
             continue;
         }
         let zero = payload(matched, LONGEST);
-        let base = nones(&report(pgn, &zero));
+        let base = nones(&message(pgn, &zero));
         // Without its count a set is read as far as the payload goes (SPEC-0027), which changes more
         // than the one field.
         let count = d
@@ -88,7 +85,7 @@ fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_b
                 );
                 // A lookup whose zero has no name is already absent in the base.
                 let lookup = matches!(f.kind, FieldKind::Lookup | FieldKind::IndirectLookup);
-                let after = nones(&report(pgn, &p));
+                let after = nones(&message(pgn, &p));
                 assert!(
                     after == base + 1 || (lookup && after >= base),
                     "{pgn} {id} {}: {base} then {after}",
@@ -103,10 +100,11 @@ fn a_value_that_is_not_available_is_absent_and_each_field_is_read_from_its_own_b
 
 #[test]
 fn no_payload_panics_and_a_missing_field_is_absent() {
-    for &(pgn, _, matched) in REPORTS {
+    for &(pgn, _, matched) in MESSAGES {
         for len in 0..=LONGEST {
             let p = payload(matched, len);
             typed(pgn, &p);
+            decode(pgn, &p);
             typed(pgn, &vec![0xff; len]);
             typed(pgn, &vec![0x55; len]);
         }
@@ -115,7 +113,7 @@ fn no_payload_panics_and_a_missing_field_is_absent() {
 
 #[test]
 fn a_payload_that_ends_at_the_header_holds_no_later_field() {
-    for &(pgn, id, matched) in REPORTS {
+    for &(pgn, id, matched) in MESSAGES {
         let len = matched
             .iter()
             .map(|&(offset, bits, _)| usize::from(offset + bits).div_ceil(8))
@@ -126,7 +124,7 @@ fn a_payload_that_ends_at_the_header_holds_no_later_field() {
         let within = plain(d)
             .filter(|f| usize::from(f.bit_offset) < len * 8)
             .count();
-        let Some(Typed::Report(r)) = typed(pgn, &payload(matched, len)) else {
+        let Some(Typed::Message(r)) = typed(pgn, &payload(matched, len)) else {
             continue;
         };
         assert!(
@@ -141,7 +139,7 @@ fn a_lookup_number_without_a_name_is_kept_and_all_ones_is_absent() {
     const PGN: u32 = 128006;
     let mut p = vec![0; 8];
     code(&mut p, PGN, "directionControl", 9);
-    let Report::ThrusterControlStatus(v) = report(PGN, &p) else {
+    let Message::ThrusterControlStatus(v) = message(PGN, &p) else {
         panic!();
     };
     assert_eq!(
@@ -152,7 +150,7 @@ fn a_lookup_number_without_a_name_is_kept_and_all_ones_is_absent() {
         })
     );
     code(&mut p, PGN, "directionControl", 15);
-    let Report::ThrusterControlStatus(v) = report(PGN, &p) else {
+    let Message::ThrusterControlStatus(v) = message(PGN, &p) else {
         panic!();
     };
     assert_eq!(v.direction_control, None);
@@ -165,7 +163,7 @@ fn a_thruster_reports_in_si_units() {
     code(&mut p, PGN, "directionControl", 2);
     code(&mut p, PGN, "powerEnabled", 1);
     set(&mut p, PGN, "speedControl", 40.0);
-    let Report::ThrusterControlStatus(v) = report(PGN, &p) else {
+    let Message::ThrusterControlStatus(v) = message(PGN, &p) else {
         panic!();
     };
     assert_eq!(v.direction_control.and_then(|n| n.name), Some("To Port"));

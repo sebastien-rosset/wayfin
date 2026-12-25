@@ -1,8 +1,8 @@
-# SPEC-0136: NMEA 2000 reports: Fusion audio
+# SPEC-0136: NMEA 2000 messages: Fusion audio
 
 - **Charter job:** Monitor
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,7 +10,7 @@ As the crew of a boat with a Fusion stereo on NMEA 2000, I want its state readab
 
 ## Behaviour
 
-74 definitions get a report, by the rules of SPEC-0128.
+74 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
@@ -19,19 +19,19 @@ As the crew of a boat with a Fusion stereo on NMEA 2000, I want its state readab
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions
 
-1. **Audio commands are reported and never sent.**
+1. **Audio commands are read and never sent.**
 
 ## Out of scope
 
 Putting these values in the store, showing them, and sending any message or command.
 
 With this group #81 is finished. What it leaves: messages the database does not define (#490, #491), joining the
-transport protocol (#454), and using the values (#492). Without a report by rule: definitions that carry only a
+transport protocol (#454), and using the values (#492). Without a message by rule: definitions that carry only a
 field of unnamed data (all of Honda and Suzuki, most of Yamaha, some others), and Simnet's magnetic field
 (65350), which names no manufacturer.
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generates the typed reports of `ingest::n2k::typed::reports` from the vendored canboat database (SPEC-0128).
+"""Generates the typed messages of `ingest::n2k::typed::messages` from the vendored canboat database (SPEC-0128).
 
-    python3 tools/gen_n2k_reports.py            # write the files
-    python3 tools/gen_n2k_reports.py --check    # fail if a file is not what would be written
+    python3 tools/gen_n2k_messages.py            # write the files
+    python3 tools/gen_n2k_messages.py --check    # fail if a file is not what would be written
 
-`data/nmea2000/reports.json` chooses the definitions, in groups: by number (`pgns`) or, for the numbers
+`data/nmea2000/messages.json` chooses the definitions, in groups: by number (`pgns`) or, for the numbers
 each manufacturer lays out for itself, by manufacturer code (`manufacturers`). A chosen definition becomes a
 struct with one field per field of the database, under the database's identifier. The database is read and
 merged with the supplement exactly as `gen_pgn_tables.py` does, so both agree.
@@ -19,7 +19,7 @@ import sys
 import gen_pgn_tables as tables
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CHOICE = ROOT / "data" / "nmea2000" / "reports.json"
+CHOICE = ROOT / "data" / "nmea2000" / "messages.json"
 OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "typed"
 
 # Fields that say which definition it is, or carry nothing.
@@ -55,7 +55,7 @@ def manufacturer_of(entry: dict):
 
 
 def carried(entry: dict) -> list:
-    """The fields of a definition that a report holds."""
+    """The fields of a definition that a message holds."""
     return [
         f
         for f in entry.get("Fields", [])
@@ -63,32 +63,50 @@ def carried(entry: dict) -> list:
     ]
 
 
-def has_layout(entry: dict) -> bool:
-    """Whether the database says what something in the message is, beyond unnamed data."""
-    return any(f["Id"] != "data" for f in carried(entry))
+def eligible(entry: dict) -> bool:
+    """Whether a definition gets a message. Not the fallback rows, which describe ranges; not one that only
+    carries a field of unnamed data; not a number each
+    manufacturer lays out for itself without a manufacturer to match, since any sender's message would be read
+    as this one; and not a group function, whose values are fields of another definition (SPEC-0093)."""
+    if entry.get("Fallback") or all(f["Id"] == "data" for f in carried(entry)):
+        return False
+    if is_proprietary(entry["PGN"]) and manufacturer_of(entry) is None:
+        return False
+    return not any(f["FieldType"] == "VARIABLE" for f in entry["Fields"])
 
 
 def chosen(database: dict, group: dict) -> list:
-    """The definitions of a group, sorted by number and in the database's order within one."""
+    """The definitions of a group that names them, sorted by number and in the database's order within one."""
     numbers = set(group.get("pgns", []))
     makers = set(group.get("manufacturers", []))
     out = []
     for entry in database["PGNs"]:
+        if not eligible(entry):
+            continue
         pgn = entry["PGN"]
-        if entry.get("Fallback") or not has_layout(entry):
-            continue
-        maker = manufacturer_of(entry)
         if is_proprietary(pgn):
-            # Without a manufacturer to match, any sender's message would be read as this one.
-            if maker is None or int(maker) not in makers:
-                continue
-        elif pgn not in numbers:
-            continue
-        out.append(entry)
+            if int(manufacturer_of(entry)) in makers:
+                out.append(entry)
+        elif pgn in numbers:
+            out.append(entry)
     missing = numbers - {e["PGN"] for e in out}
     if missing:
-        raise tables.GeneratorError(f"no definition with a layout for PGN {sorted(missing)}")
+        raise tables.GeneratorError(f"no definition with a message for PGN {sorted(missing)}")
     return sorted(out, key=lambda e: e["PGN"])
+
+
+def grouped(database: dict, choice: dict) -> list:
+    """(name, definitions) of every group. The group with `rest` takes what no other group names, so a
+    definition the database or the supplement gains has a message without anyone listing it."""
+    groups = {name: chosen(database, group) for name, group in choice.items() if not group.get("rest")}
+    named = {e["Id"] for entries in groups.values() for e in entries}
+    rest = [name for name, group in choice.items() if group.get("rest")]
+    if len(rest) != 1:
+        raise tables.GeneratorError("exactly one group takes the rest")
+    groups[rest[0]] = sorted(
+        (e for e in database["PGNs"] if eligible(e) and e["Id"] not in named), key=lambda e: e["PGN"]
+    )
+    return sorted(groups.items())
 
 
 def pascal(text: str) -> str:
@@ -184,7 +202,7 @@ def render_struct(name: str, what: str, fields: list, item: str) -> list:
 
 def render_group(group: str, entries: list, sha256: str) -> str:
     lines = [
-        "// GENERATED by tools/gen_n2k_reports.py. DO NOT EDIT: change data/nmea2000/reports.json or the",
+        "// GENERATED by tools/gen_n2k_messages.py. DO NOT EDIT: change data/nmea2000/messages.json or the",
         "// generator and run it again (SPEC-0128).",
         "//",
         f"// Source: the canboat database, SHA-256 {sha256}, Apache License 2.0;",
@@ -225,28 +243,28 @@ def render_index(groups: list) -> str:
     if len(ids) != len(set(ids)):
         raise tables.GeneratorError("a definition is in two groups")
     lines = [
-        "// GENERATED by tools/gen_n2k_reports.py. DO NOT EDIT (SPEC-0128).",
+        "// GENERATED by tools/gen_n2k_messages.py. DO NOT EDIT (SPEC-0128).",
         "",
-        "//! Typed reports: one struct for each definition that `data/nmea2000/reports.json` chooses,",
-        "//! written from the database (SPEC-0128). A value that is not known is `None`, as in `typed`.",
+        "//! Typed messages: one struct for each definition of the database and the",
+        "//! supplement, grouped as `data/nmea2000/messages.json` says (SPEC-0137). A value that is not known is `None`, as in `typed`.",
         "",
         "mod read;",
     ]
     lines += [f"mod {name};" for name, _ in groups]
     lines += ["", "use super::Decoded;", "pub use read::{AnyValue, Named};"]
     lines += [f"pub use {name}::*;" for name, _ in groups]
-    lines += ["", "/// A typed report of one definition.", "#[derive(Debug, Clone, PartialEq)]", "pub enum Report {"]
+    lines += ["", "/// A typed message of one definition.", "#[derive(Debug, Clone, PartialEq)]", "pub enum Message {"]
     for entry in every:
         name = pascal(entry["Id"])
-        lines += [f"    /// PGN {entry['PGN']}.", f"    {name}({name}),"]
+        lines += [f"    /// PGN {entry['PGN']}.", f"    {name}(Box<{name}>),"]
     lines += ["}", ""]
     lines += [
-        "/// Each definition that has a report: its number, its identifier and the values its first fields",
+        "/// Each definition that has a message: its number, its identifier and the values its first fields",
         "/// must have, as (bit offset, bit length, value).",
         "pub type Entry = (u32, &'static str, &'static [(u16, u16, u64)]);",
         "",
-        "/// Every report.",
-        "pub const REPORTS: &[Entry] = &[",
+        "/// Every message.",
+        "pub const MESSAGES: &[Entry] = &[",
     ]
     for entry in every:
         matched = ", ".join(
@@ -257,15 +275,21 @@ def render_index(groups: list) -> str:
         lines.append(f"    ({entry['PGN']}, \"{entry['Id']}\", &[{matched}]),")
     lines += ["];", ""]
     lines += [
-        "/// The report of a decoded message, when its definition has one.",
-        "pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {",
+        "/// The message a payload holds: the one way to read any definition. `None` when the number has no",
+        "/// definition that the payload matches, or that definition has no message.",
+        "pub fn decode(pgn: u32, payload: &[u8]) -> Option<Message> {",
+        "    from_decoded(&crate::n2k::pgn::decode(pgn, payload)?)",
+        "}",
+        "",
+        "/// The message of fields already read.",
+        "pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {",
         "    Some(match (d.definition.pgn, d.definition.id) {",
     ]
     for name, entries in groups:
         for entry in entries:
             struct = pascal(entry["Id"])
             lines.append(
-                f"        ({entry['PGN']}, \"{entry['Id']}\") => Report::{struct}({name}::{snake(entry['Id'])}(d)),"
+                f"        ({entry['PGN']}, \"{entry['Id']}\") => Message::{struct}(Box::new({name}::{snake(entry['Id'])}(d))),"
             )
     lines += ["        _ => return None,", "    })", "}", ""]
     return "\n".join(lines)
@@ -301,27 +325,26 @@ def outputs() -> list:
     database = tables.merge(json.loads(data), json.loads(tables.SUPPLEMENT.read_bytes()))
     choice = json.loads(CHOICE.read_text(encoding="utf-8"))
     groups, out = [], []
-    for name, group in sorted(choice.items()):
-        entries = chosen(database, group)
+    for name, entries in grouped(database, choice):
         groups.append((name, entries))
-        out.append((OUTPUT / "reports" / f"{name}.rs", rustfmt(render_group(name, entries, sha256))))
-    out.append((OUTPUT / "reports.rs", format_one(render_index(groups)) + "\n#[cfg(test)]\nmod tests;\n"))
+        out.append((OUTPUT / "messages" / f"{name}.rs", rustfmt(render_group(name, entries, sha256))))
+    out.append((OUTPUT / "messages.rs", format_one(render_index(groups)) + "\n#[cfg(test)]\nmod tests;\n"))
     return out
 
 
 def main(argv: list) -> int:
     unknown = [a for a in argv if a != "--check"]
     if unknown:
-        print(f"unknown option {unknown[0]!r}; usage: gen_n2k_reports.py [--check]", file=sys.stderr)
+        print(f"unknown option {unknown[0]!r}; usage: gen_n2k_messages.py [--check]", file=sys.stderr)
         return 2
     try:
         files = outputs()
     except tables.GeneratorError as error:
-        print(f"gen_n2k_reports: {error}", file=sys.stderr)
+        print(f"gen_n2k_messages: {error}", file=sys.stderr)
         return 1
     status = 0
     expected = {path for path, _ in files}
-    for path in sorted((OUTPUT / "reports").glob("*.rs")):
+    for path in sorted((OUTPUT / "messages").glob("*.rs")):
         if path not in expected and path.name not in ("read.rs", "tests.rs"):
             print(f"{path} belongs to no group of {CHOICE.name}: delete it", file=sys.stderr)
             status = 1
@@ -329,7 +352,7 @@ def main(argv: list) -> int:
         if "--check" in argv:
             current = path.read_text(encoding="utf-8") if path.is_file() else None
             if current != text:
-                print(f"{path} is not what the generator writes: run python3 tools/gen_n2k_reports.py", file=sys.stderr)
+                print(f"{path} is not what the generator writes: run python3 tools/gen_n2k_messages.py", file=sys.stderr)
                 status = 1
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
