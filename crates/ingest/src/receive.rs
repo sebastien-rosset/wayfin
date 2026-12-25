@@ -4,18 +4,20 @@ use std::time::Duration;
 
 use engine_api::{Monotonic, SourceId};
 use navcore::beacons::MobReport;
+use navcore::dsc_calls::CallNews;
 use navcore::received_course::Statement;
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
-use crate::mapping::{Entry, Origin, course, source};
+use crate::mapping::{Entry, Origin, course, dsc, source};
 use crate::n2k::Message;
 use crate::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
 use crate::n2k::pgn::is_fast;
 use crate::n2k::stream::{GatewayFormat, GatewayReader};
 use crate::n2k::wrapped::{Wrapped, parse_wrapped};
+use crate::nmea0183::dsc::{CallEvent, DscAssembler};
 use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
@@ -73,6 +75,8 @@ pub enum Received {
     Ais(SourceId, Said),
     /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
     Course(SourceId, Box<Statement>),
+    /// What came of a DSC or DSE sentence (SPEC-0109), never none.
+    Calls(Vec<CallNews>),
     /// A man overboard notification (SPEC-0114).
     Mob(MobReport),
     /// The status words of an engine or its transmission (SPEC-0112), with what the same message
@@ -103,6 +107,7 @@ pub struct Sentences {
     measuring: Measuring,
     assigned: Vec<Assignment>,
     carried: Box<Carried>,
+    calls: DscAssembler,
 }
 
 impl Sentences {
@@ -119,6 +124,7 @@ impl Sentences {
             carried: Box::new(Carried::new(origin.clone())),
             origin,
             ais: AisAssembler::new(assemble::Limits::default()),
+            calls: DscAssembler::new(assemble::Limits::default()),
         }
     }
 
@@ -135,6 +141,10 @@ impl Sentences {
         }
         let part = match sentence(line)? {
             Sentence::Vdm(part) => part,
+            Sentence::Dsc(call) => return Ok(told_of(self.calls.push_call(at, call))),
+            Sentence::Dse(expansion) => {
+                return Ok(told_of(self.calls.push_expansion(at, expansion)));
+            }
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
@@ -156,9 +166,11 @@ impl Sentences {
         ))
     }
 
-    /// Gives up the messages that have waited too long for their next sentence.
-    pub fn expire(&mut self, at: Duration) {
+    /// Gives up the messages that have waited too long for their next sentence. Returns the calls
+    /// whose expansion did not come.
+    pub fn expire(&mut self, at: Duration) -> Vec<CallNews> {
         self.ais.expire(at);
+        dsc::news(self.calls.expire(at))
     }
 
     /// Messages given up because a sentence was missing.
@@ -172,6 +184,15 @@ impl Sentences {
         ]
         .into_iter()
         .fold(0, u64::saturating_add)
+    }
+}
+
+fn told_of(events: Vec<CallEvent>) -> Received {
+    let news = dsc::news(events);
+    if news.is_empty() {
+        Received::Incomplete
+    } else {
+        Received::Calls(news)
     }
 }
 

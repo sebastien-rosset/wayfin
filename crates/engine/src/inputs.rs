@@ -26,6 +26,7 @@ use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
+use navcore::dsc_calls::DscCalls;
 use navcore::engine_warnings::EngineWarnings;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
@@ -147,6 +148,7 @@ pub struct Pipeline {
     source_changes: u64,
     anchor: Watcher,
     beacons: Beacons,
+    dsc_calls: DscCalls,
     collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
@@ -196,6 +198,7 @@ impl Pipeline {
             order,
             anchor: Watcher::default(),
             beacons: Beacons::default(),
+            dsc_calls: DscCalls::default(),
             collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
@@ -363,6 +366,14 @@ impl Pipeline {
                     }
                 }
             }
+            Ok(Received::Calls(news)) => {
+                status.used += 1;
+                if let Some(at) = stamp {
+                    for news in news {
+                        self.dsc_calls.take(news, &mut self.alerts, at);
+                    }
+                }
+            }
             Ok(Received::Mob(report)) => {
                 status.used += 1;
                 if let Some(at) = stamp {
@@ -426,7 +437,9 @@ impl Pipeline {
                 ..
             }) = slot
             {
-                sentences.expire(Duration::from_nanos(now.as_nanos()));
+                for news in sentences.expire(Duration::from_nanos(now.as_nanos())) {
+                    self.dsc_calls.take(news, &mut self.alerts, now);
+                }
                 status.incomplete = sentences.incomplete();
             }
         }
@@ -438,6 +451,7 @@ impl Pipeline {
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
         self.watch_beacons(now);
+        self.dsc_calls.tick(&mut self.alerts, now);
         self.assess(position, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
@@ -545,7 +559,9 @@ impl Pipeline {
 
     /// Ends an alert that only a person can close.
     pub fn end_alert(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotEnded> {
-        self.beacons.end(id, actor, &mut self.alerts, at)
+        self.dsc_calls
+            .end(id, actor, &mut self.alerts, at)
+            .unwrap_or_else(|| self.beacons.end(id, actor, &mut self.alerts, at))
     }
 
     /// The anchor watch, for the document and the client that set it.
