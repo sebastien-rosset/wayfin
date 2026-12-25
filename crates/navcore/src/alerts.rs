@@ -388,7 +388,7 @@ impl Alerts {
         if let Some(index) = self.find(&raise.identity) {
             return Some(self.put_again(index, raise, at));
         }
-        if self.list.len() >= MAX_ALERTS && !self.make_room() {
+        if self.list.len() >= MAX_ALERTS && !self.make_room(raise.priority) {
             self.refused = self.refused.saturating_add(1);
             return None;
         }
@@ -494,8 +494,9 @@ impl Alerts {
         }
     }
 
-    /// Removes the oldest ended alert, else the oldest acknowledged caution. Says whether it did.
-    fn make_room(&mut self) -> bool {
+    /// Removes the oldest ended alert, else the oldest acknowledged caution, else, for an emergency,
+    /// the oldest caution. Says whether it did.
+    fn make_room(&mut self, wanted: Priority) -> bool {
         let goes = self
             .list
             .iter()
@@ -504,6 +505,11 @@ impl Alerts {
                 self.list
                     .iter()
                     .position(|a| a.priority == Priority::Caution && a.acknowledged.is_some())
+            })
+            .or_else(|| {
+                self.list
+                    .iter()
+                    .position(|a| wanted == Priority::Emergency && a.priority == Priority::Caution)
             });
         if let Some(index) = goes {
             self.remove(index);
