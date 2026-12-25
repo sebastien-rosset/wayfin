@@ -1085,3 +1085,62 @@ fn a_caution_with_the_received_course_waits_for_the_course_too() {
         assert_eq!(ended, at >= 96, "{at}");
     }
 }
+
+// SPEC-0109, criterion 10: a flood of calls does not refuse a distress while something can make room.
+#[test]
+fn a_distress_call_finds_room_among_ended_alerts_and_taken_cautions() {
+    let mut alerts = Alerts::default();
+    let call = |mmsi: u32, priority| Raise {
+        identity: Identity {
+            kind: "dsc.safety".into(),
+            subject: Subject::Target(mmsi),
+            origin: Origin::Engine("dsc".into()),
+        },
+        priority,
+        details: Details::default(),
+    };
+    for mmsi in 0..MAX_ALERTS as u32 {
+        let id = alerts
+            .raise(call(mmsi, Priority::Caution), secs(1))
+            .unwrap();
+        if mmsi == 0 {
+            alerts.acknowledge(id, "crew", secs(1)).unwrap();
+        }
+    }
+    alerts.end(&call(1, Priority::Caution).identity, secs(2));
+    for mmsi in [1000, 1001] {
+        let raised = alerts.raise(call(mmsi, Priority::Emergency), secs(3));
+        assert!(raised.is_some(), "{mmsi}");
+    }
+}
+
+#[test]
+fn an_emergency_takes_the_room_of_a_caution_nobody_has_taken() {
+    let mut alerts = Alerts::default();
+    let call = |mmsi: u32, priority| Raise {
+        identity: Identity {
+            kind: "dsc.safety".into(),
+            subject: Subject::Target(mmsi),
+            origin: Origin::Engine("dsc".into()),
+        },
+        priority,
+        details: Details::default(),
+    };
+    for mmsi in 0..MAX_ALERTS as u32 {
+        alerts
+            .raise(call(mmsi, Priority::Caution), secs(1))
+            .unwrap();
+    }
+    assert!(
+        alerts
+            .raise(call(1000, Priority::Warning), secs(2))
+            .is_none()
+    );
+    assert!(
+        alerts
+            .raise(call(1001, Priority::Emergency), secs(3))
+            .is_some()
+    );
+    let gone = Subject::Target(0);
+    assert!(!list(&alerts).iter().any(|a| a.identity.subject == gone));
+}
