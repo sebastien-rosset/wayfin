@@ -40,6 +40,12 @@ fn settable(definition: &Definition, f: &FieldInfo) -> bool {
     quantity(f) && (f.bit_offset > 0 || core::ptr::eq(f, &definition.fields[0]))
 }
 
+/// What stands for "not available" where the database names no such value of a wide field: the largest
+/// signed number (129029 latitude, longitude and altitude). A narrow field without one sends every value.
+fn largest(f: &FieldInfo) -> Option<i64> {
+    (f.signed && f.bit_length == 64).then_some(i64::MAX)
+}
+
 fn quantity(f: &FieldInfo) -> bool {
     matches!(
         f.kind,
@@ -113,7 +119,9 @@ fn the_rules_refuse_what_the_hand_written_decoders_drop() {
     for &pgn in NUMBERS {
         for definition in definitions(pgn) {
             for f in definition.fields.iter().filter(|f| settable(definition, f)) {
-                let Some(unknown) = f.unknown else { continue };
+                let Some(unknown) = f.unknown.or_else(|| largest(f)) else {
+                    continue;
+                };
                 for fill in [0x00, 0x11] {
                     let mut base = vec![fill; 223];
                     for m in definition.fields {
@@ -178,7 +186,9 @@ fn the_rules_void_what_a_reference_voids() {
                 .filter(|f| f.id.to_lowercase().ends_with("reference"));
             for reference in references {
                 for f in definition.fields.iter().filter(|f| settable(definition, f)) {
-                    let Some(unknown) = f.unknown else { continue };
+                    let Some(unknown) = f.unknown.or_else(|| largest(f)) else {
+                        continue;
+                    };
                     let mut base = vec![0x00; 223];
                     for m in definition.fields {
                         if let Some(value) = m.match_value {
