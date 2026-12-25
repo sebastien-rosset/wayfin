@@ -44,7 +44,9 @@ heading, attitude, heave, depth, performance targets) and have a public definiti
    - Multiplexer wrappers (PSMD, PCDIN): #455. SeaTalk (PSMDST, STALK): its own issue.
 4. **Existing test changes.** PGRMM was the example of an unsupported Garmin sentence; PGRMF is now. The
    table size asserted by `proprietary_sentences_have_examples` grows from 3 to 15, and the counts over the
-   public recordings move by the sentences now read.
+   public recordings move by the 18 PGRMM sentences now read. `proprietary_field_counts` gives a
+   one-field sentence its bare address as too few, and skips the bare-address check where the first field
+   names the message.
 
 ## Design
 

@@ -376,7 +376,20 @@ const PHTRO_FIELDS: [&str; 4] = ["10.37", "P", "2.50", "T"];
 const PSKPDPT_FIELDS: [&str; 6] = ["0002.5", "+00.0", "0010", "9", "03", "FWD"];
 const PSXN20_FIELDS: [&str; 5] = ["20", "0", "1", "2", "0"];
 const PSXN23_FIELDS: [&str; 5] = ["23", "0.30", "-0.97", "298.57", "0.13"];
-const PTNLAVR_FIELDS: [&str; 12] = ["AVR", "212405.20", "+52.1531", "Yaw", "-0.0806", "Tilt", "1.5", "Roll", "12.575", "3", "1.4", "16"];
+const PTNLAVR_FIELDS: [&str; 12] = [
+    "AVR",
+    "212405.20",
+    "+52.1531",
+    "Yaw",
+    "-0.0806",
+    "Tilt",
+    "1.5",
+    "Roll",
+    "12.575",
+    "3",
+    "1.4",
+    "16",
+];
 const PFECATT_FIELDS: [&str; 4] = ["GPatt", "298.5", "+01.2", "-03.4"];
 const PFECHVE_FIELDS: [&str; 3] = ["GPhve", "00.125", "A"];
 const PGRMZ_FIELDS: [&str; 3] = ["2282", "f", "3"];
@@ -1514,7 +1527,21 @@ fn with_talker(sentence: &Sentence, talker: Talker) -> Sentence {
         Sentence::Dsc(x) => x.talker = talker,
         Sentence::Dse(x) => x.talker = talker,
         Sentence::Vdm(x) => x.talker = talker,
-        Sentence::Pgrme(_) | Sentence::Pgrmz(_) | Sentence::Pashr(_) => {
+        Sentence::Pgrme(_)
+        | Sentence::Pgrmz(_)
+        | Sentence::Pashr(_)
+        | Sentence::Pgrmm(_)
+        | Sentence::Pnkep01(_)
+        | Sentence::Pnkep02(_)
+        | Sentence::Pnkep03(_)
+        | Sentence::Prdid(_)
+        | Sentence::Phtro(_)
+        | Sentence::Pskpdpt(_)
+        | Sentence::Psxn20(_)
+        | Sentence::Psxn23(_)
+        | Sentence::Ptnlavr(_)
+        | Sentence::Pfecatt(_)
+        | Sentence::Pfechve(_) => {
             panic!("proprietary sentences have no Talker")
         }
         Sentence::Unsupported(_) => panic!("only supported sentences have a Talker"),
@@ -9654,8 +9681,16 @@ const PROPRIETARY_CORPUS: &[Example] = &[
     ),
     ex("NKEP,03", Valid, PNKEP03),
     ex("NKEP,03", Absent("optimum_angle"), "PNKEP,03,,55.2,67.1"),
-    ex("NKEP,03", Absent("upwind_performance"), "PNKEP,03,152.0,,67.1"),
-    ex("NKEP,03", Absent("downwind_performance"), "PNKEP,03,152.0,55.2,"),
+    ex(
+        "NKEP,03",
+        Absent("upwind_performance"),
+        "PNKEP,03,152.0,,67.1",
+    ),
+    ex(
+        "NKEP,03",
+        Absent("downwind_performance"),
+        "PNKEP,03,152.0,55.2,",
+    ),
     ex(
         "NKEP,03",
         Rejected(ParseError::OutOfRange(Field::Performance)),
@@ -9682,9 +9717,21 @@ const PROPRIETARY_CORPUS: &[Example] = &[
     ex("SKPDPT", Absent("depth"), "PSKPDPT,,+00.0,0010,9,03,FWD"),
     ex("SKPDPT", Absent("offset"), "PSKPDPT,0002.5,,0010,9,03,FWD"),
     ex("SKPDPT", Absent("range"), "PSKPDPT,0002.5,+00.0,,9,03,FWD"),
-    ex("SKPDPT", Absent("echo_strength"), "PSKPDPT,0002.5,+00.0,0010,,03,FWD"),
-    ex("SKPDPT", Absent("channel"), "PSKPDPT,0002.5,+00.0,0010,9,,FWD"),
-    ex("SKPDPT", Absent("location"), "PSKPDPT,0002.5,+00.0,0010,9,03,"),
+    ex(
+        "SKPDPT",
+        Absent("echo_strength"),
+        "PSKPDPT,0002.5,+00.0,0010,,03,FWD",
+    ),
+    ex(
+        "SKPDPT",
+        Absent("channel"),
+        "PSKPDPT,0002.5,+00.0,0010,9,,FWD",
+    ),
+    ex(
+        "SKPDPT",
+        Absent("location"),
+        "PSKPDPT,0002.5,+00.0,0010,9,03,",
+    ),
     ex(
         "SKPDPT",
         Rejected(ParseError::OutOfRange(Field::Depth)),
@@ -9711,14 +9758,46 @@ const PROPRIETARY_CORPUS: &[Example] = &[
         "PSXN,23,0.30,-0.97,361,0.13",
     ),
     ex("TNL,AVR", Valid, PTNLAVR),
-    ex("TNL,AVR", Absent("time"), "PTNL,AVR,,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16"),
-    ex("TNL,AVR", Absent("yaw"), "PTNL,AVR,212405.20,,,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16"),
-    ex("TNL,AVR", Absent("tilt"), "PTNL,AVR,212405.20,+52.1531,Yaw,,,1.5,Roll,12.575,3,1.4,16"),
-    ex("TNL,AVR", Absent("roll"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,,,12.575,3,1.4,16"),
-    ex("TNL,AVR", Absent("baseline"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,,3,1.4,16"),
-    ex("TNL,AVR", Absent("quality"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,,1.4,16"),
-    ex("TNL,AVR", Absent("pdop"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,,16"),
-    ex("TNL,AVR", Absent("satellites"), "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,"),
+    ex(
+        "TNL,AVR",
+        Absent("time"),
+        "PTNL,AVR,,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("yaw"),
+        "PTNL,AVR,212405.20,,,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("tilt"),
+        "PTNL,AVR,212405.20,+52.1531,Yaw,,,1.5,Roll,12.575,3,1.4,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("roll"),
+        "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,,,12.575,3,1.4,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("baseline"),
+        "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,,3,1.4,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("quality"),
+        "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,,1.4,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("pdop"),
+        "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,,16",
+    ),
+    ex(
+        "TNL,AVR",
+        Absent("satellites"),
+        "PTNL,AVR,212405.20,+52.1531,Yaw,-0.0806,Tilt,1.5,Roll,12.575,3,1.4,",
+    ),
     ex(
         "TNL,AVR",
         Rejected(ParseError::InvalidUnit(Field::Heading)),
@@ -9871,7 +9950,12 @@ fn proprietary_field_counts() {
         ("PFEC", PFECATT_FIELDS.to_vec(), 4, 4),
         ("PFEC", PFECHVE_FIELDS.to_vec(), 3, 3),
     ] {
-        let few = format!("{address},{}", base[..min - 1].join(","));
+        // With one field at least, too few is no comma at all.
+        let few = if min == 1 {
+            address.to_string()
+        } else {
+            format!("{address},{}", base[..min - 1].join(","))
+        };
         assert_eq!(
             parse_body(&few),
             Err(ParseError::FieldCount { found: min - 1 }),
@@ -9884,10 +9968,13 @@ fn proprietary_field_counts() {
             Err(ParseError::FieldCount { found: max + 1 }),
             "{address}"
         );
-        assert_eq!(
-            parse_body(address),
-            Err(ParseError::FieldCount { found: 0 })
-        );
+        // Where the first field names the message, the bare address names none (SPEC-0125).
+        if !["PNKEP", "PSXN", "PTNL", "PFEC"].contains(&address) {
+            assert_eq!(
+                parse_body(address),
+                Err(ParseError::FieldCount { found: 0 })
+            );
+        }
     }
 }
 
