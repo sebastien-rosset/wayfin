@@ -21,6 +21,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::collision::{Assessor, Limits, Own};
 use navcore::engine_warnings::EngineWarnings;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::wind::TrueWind;
@@ -141,6 +142,7 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
 }
@@ -188,6 +190,7 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
         }
@@ -421,6 +424,7 @@ impl Pipeline {
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.assess(position, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
         self.source_changes = self.source_changes.saturating_add(
@@ -430,6 +434,27 @@ impl Pipeline {
                 .filter(|change| change.reason != ChangeReason::Recovered)
                 .fold(0_u64, |count, _| count.saturating_add(1)),
         );
+    }
+
+    /// Assesses the targets for collision and the like (SPEC-0108).
+    fn assess(&mut self, position: Option<Position>, now: Monotonic) {
+        let number = |path| match self.fresh(path, now)? {
+            Value::Number(number) => Some(number),
+            _ => None,
+        };
+        let own = position.map(|position| Own {
+            position,
+            speed: number("navigation.speedOverGround"),
+            course: number("navigation.courseOverGroundTrue").map(Angle::from_radians),
+        });
+        let data = self.store.cell().load();
+        self.collision
+            .step(own, data.targets(), &mut self.alerts, now);
+    }
+
+    /// The limits of the collision alarms in force.
+    pub fn set_alarm_limits(&mut self, limits: Limits) {
+        self.collision.set_limits(limits);
     }
 
     /// The position that can be relied on at `now`: of the selected source, valid, fresh and not
@@ -826,6 +851,11 @@ impl Inputs {
     ) -> Result<Handle, String> {
         spawn(id, endpoint, config, self.origin, self.sender.clone())
             .map_err(|error| error.to_string())
+    }
+
+    /// The limits of the collision alarms in force (SPEC-0108).
+    pub fn set_alarm_limits(&mut self, limits: Limits) {
+        self.pipeline.set_alarm_limits(limits);
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).
