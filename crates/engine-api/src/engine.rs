@@ -63,6 +63,8 @@ pub struct Connection {
     pub dropped: u64,
     /// Lines whose sentence was longer than the standard allows.
     pub over_standard: u64,
+    /// Lines of a sender there was no room for on a shared connection.
+    pub crowded: u64,
 }
 
 /// What a connection is doing.

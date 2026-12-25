@@ -115,10 +115,13 @@ fn is_under(device: &str, prefixes: &[String]) -> bool {
     })
 }
 
-/// The connection of a device, `nmea2000:<connection>` of `nmea2000:<connection>:<device>`.
+/// The connection of a device, `nmea2000:<connection>` of `nmea2000:<connection>:<device>`. A
+/// further sender of a connection, `nmea2000:<connection>:<sender>/<device>`, counts as its own
+/// (SPEC-0115): another gateway's device is not this one's successor.
 fn connection(device: &str) -> &str {
     device
-        .rsplit_once(':')
+        .rsplit_once('/')
+        .or_else(|| device.rsplit_once(':'))
         .map_or(device, |(connection, _)| connection)
 }
 
