@@ -170,3 +170,42 @@ fn a_thruster_reports_in_si_units() {
     assert_eq!(v.power_enabled, Some(true));
     assert_eq!(v.speed_control, Some(0.4));
 }
+
+#[test]
+fn typed_gives_a_message_where_no_hand_written_decoder_reads_the_number() {
+    // SPEC-0137 criterion 4: thrusters.
+    assert!(matches!(
+        typed(128_006, &[0xff; 8]),
+        Some(Typed::Message(_))
+    ));
+}
+
+#[test]
+fn every_definition_with_a_named_value_has_a_message() {
+    // SPEC-0137 criterion 1. A group function's values are fields of another definition (SPEC-0093).
+    let header = |f: &FieldInfo| {
+        matches!(f.kind, FieldKind::Reserved | FieldKind::Spare)
+            || f.match_value.is_some()
+            || matches!(f.id, "manufacturerCode" | "industryCode")
+    };
+    let proprietary =
+        |pgn: u32| matches!(pgn, 61_184 | 65_280..=65_535 | 126_720 | 130_816..=131_071);
+    let missing: Vec<_> = crate::n2k::pgn::all_definitions()
+        .iter()
+        .filter(|d| d.fields.iter().any(|f| !header(f) && f.id != "data"))
+        .filter(|d| !d.fields.iter().any(|f| f.kind == FieldKind::Variable))
+        .filter(|d| {
+            !proprietary(d.pgn)
+                || d.fields
+                    .iter()
+                    .any(|f| f.id == "manufacturerCode" && f.match_value.is_some())
+        })
+        .filter(|d| {
+            !MESSAGES
+                .iter()
+                .any(|&(pgn, id, _)| (pgn, id) == (d.pgn, d.id))
+        })
+        .map(|d| (d.pgn, d.id))
+        .collect();
+    assert!(missing.is_empty(), "{missing:?}");
+}
