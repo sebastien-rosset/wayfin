@@ -37,16 +37,20 @@ heading, attitude, heave, depth, performance targets) and have a public definiti
    references do not say what a positive angle means; the sign is kept as sent.
 3. **Not read, with the reason:**
    - GNSS chip setup and diagnostics (PMTK, PSRF, PSTM, PSTI, PQ, PGLOR, PERC, PERD, PAIR, PUBX, PMGN,
-     PORZD, PTNL messages other than AVR, PGRMB, PGRMF, PGRMT, PGRMV, PJLT, PTFT, PDGY): the position and
-     time they repeat come in the standard sentences.
+     PORZD, PGRMF, PGRMV, PJLT, PTFT, PDGY): the position, time and velocity they carry come in the standard
+     sentences.
+   - Status of a receiver rather than a measurement of the boat: PGRMB (beacon receiver), PGRMT (sensor
+     tests) and the PTNL receiver messages.
+   - PTNL,VHD: it describes the same line between two antennas that AVR does.
    - Land radios (PKL, PKN, PKW), a single maker's engine gauge (PBVE) and raw sensor data (PSONCMS).
    - PTNTHTM: no public definition under a permissive licence was found.
    - Multiplexer wrappers (PSMD, PCDIN): #455. SeaTalk (PSMDST, STALK): #468.
 4. **Existing test changes.** PGRMM was the example of an unsupported Garmin sentence; PGRMF is now. The
    table size asserted by `proprietary_sentences_have_examples` grows from 3 to 15, and the counts over the
    public recordings move by the 18 PGRMM sentences now read. `proprietary_field_counts` gives a
-   one-field sentence its bare address as too few, and skips the bare-address check where the first field
-   names the message.
+   one-field sentence its bare address as too few; where the first field
+   names the message, it asserts that the bare address is not decoded. `only_three_proprietary_sentences_are_decoded`
+   is renamed to `only_listed_proprietary_sentences_are_decoded`.
 
 ## Design
 

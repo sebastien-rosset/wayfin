@@ -33,7 +33,10 @@ fn pnkep_gives_performance_targets() {
     let Ok(Sentence::Unsupported(other)) = parse_body("PNKEP,05,1") else {
         panic!("a message of the same maker that is not read");
     };
-    assert_eq!(other.sentence_type, "NKEP");
+    assert_eq!(
+        (other.talker.as_str(), other.sentence_type.as_str()),
+        ("P", "NKEP")
+    );
 }
 
 #[test]
@@ -42,6 +45,7 @@ fn attitude_sentences_give_signed_angles() {
         panic!("expected a PRDID");
     };
     assert_close(r.pitch.expect("pitch").degrees(), -10.37, 1e-9, "pitch");
+    assert_close(r.roll.expect("roll").degrees(), 2.34, 1e-9, "roll");
     assert_angle_deg(r.heading, 230.34, "heading");
     let Ok(Sentence::Phtro(h)) = parse_body(PHTRO) else {
         panic!("expected a PHTRO");
@@ -58,6 +62,8 @@ fn attitude_sentences_give_signed_angles() {
     };
     assert_close(s.heave.expect("heave"), 0.13, 1e-12, "m");
     assert_angle_deg(s.heading, 298.57, "heading");
+    assert_close(s.roll.expect("roll").degrees(), 0.30, 1e-9, "roll");
+    assert_close(s.pitch.expect("pitch").degrees(), -0.97, 1e-9, "pitch");
     let Ok(Sentence::Ptnlavr(t)) = parse_body(PTNLAVR) else {
         panic!("expected a PTNL,AVR");
     };
@@ -69,6 +75,7 @@ fn attitude_sentences_give_signed_angles() {
         panic!("expected a PFEC,GPatt");
     };
     assert_angle_deg(f.heading, 298.5, "heading");
+    assert_close(f.pitch.expect("pitch").degrees(), 1.2, 1e-9, "pitch");
     assert_close(f.roll.expect("roll").degrees(), -3.4, 1e-9, "roll");
 }
 
@@ -90,6 +97,9 @@ fn depth_and_quality_are_read() {
         panic!("expected a PSKPDPT");
     };
     assert_close(d.depth.expect("depth"), 2.5, 1e-12, "m");
+    assert_eq!(d.offset, Some(0.0));
+    assert_close(d.range.expect("range"), 10.0, 1e-12, "m");
+    assert_eq!(d.echo_strength, Some(9));
     assert_eq!(d.channel, Some(3));
     assert_eq!(d.location.as_deref(), Some("FWD"));
     let Ok(Sentence::Psxn20(q)) = parse_body(PSXN20) else {

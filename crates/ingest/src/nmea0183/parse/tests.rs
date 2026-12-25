@@ -9969,18 +9969,21 @@ fn proprietary_field_counts() {
             "{address}"
         );
         // Where the first field names the message, the bare address names none (SPEC-0125).
-        if !["PNKEP", "PSXN", "PTNL", "PFEC"].contains(&address) {
-            assert_eq!(
-                parse_body(address),
-                Err(ParseError::FieldCount { found: 0 })
+        let bare = parse_body(address);
+        if ["PNKEP", "PSXN", "PTNL", "PFEC"].contains(&address) {
+            assert!(
+                matches!(bare, Ok(Sentence::Unsupported(_))),
+                "{address}: {bare:?}"
             );
+        } else {
+            assert_eq!(bare, Err(ParseError::FieldCount { found: 0 }), "{address}");
         }
     }
 }
 
-// Criterion 13: only the three.
+// SPEC-0018, criterion 13: only the listed ones.
 #[test]
-fn only_three_proprietary_sentences_are_decoded() {
+fn only_listed_proprietary_sentences_are_decoded() {
     // A decoder that rejects everything must not pass.
     assert!(parse_body(PGRMZ).is_ok());
     let unsupported = |talker: &str, sentence_type: &str| {
