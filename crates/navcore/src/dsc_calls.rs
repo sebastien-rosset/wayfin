@@ -12,7 +12,8 @@ use engine_api::{
 
 use crate::alerts::{Alerts, Raise};
 
-/// How long after a call was last heard the same one stays quiet once a person has closed it.
+/// How long after a person ends a distress its repeats stay quiet. It counts from that end, however
+/// often the call is heard: a casualty that still calls is news again.
 pub const QUIET: Duration = Duration::from_secs(10 * 60);
 
 /// Most calls remembered; the one heard longest ago makes room.
@@ -40,10 +41,12 @@ pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("dsc"));
 struct Followed {
     /// When a call of it was last heard.
     heard: Monotonic,
-    /// What tells one call from another: nature, time and position as first sent.
+    /// What tells one call from another, as sent: all that any call of it has said.
     said: Said,
-    /// A person ended or acknowledged it, so the same call is no news.
-    closed: bool,
+    /// All that is known of it.
+    call: Call,
+    /// When a person ended it.
+    ended: Option<Monotonic>,
 }
 
 /// What tells one call from another.
@@ -63,9 +66,20 @@ impl Said {
         }
     }
 
-    /// Whether this adds nothing to `known`: what it says is what was said, or it says nothing.
+    /// Whether this adds nothing to `known`: each thing it says was said.
     fn nothing_new(self, known: Self) -> bool {
-        self == Self::default() || self == known
+        (self.nature.is_none() || self.nature == known.nature)
+            && (self.time.is_none() || self.time == known.time)
+            && (self.position.is_none() || self.position == known.position)
+    }
+
+    /// What has been said, with this and `before`.
+    fn after(self, before: Self) -> Self {
+        Self {
+            nature: self.nature.or(before.nature),
+            time: self.time.or(before.time),
+            position: self.position.or(before.position),
+        }
     }
 }
 
@@ -93,14 +107,20 @@ fn rank(call: &Call) -> Option<(&'static str, Priority)> {
 }
 
 fn identity(kind: &'static str, call: &Call) -> Identity {
-    let mmsi = if kind == DISTRESS {
-        call.in_distress.or(call.caller)
-    } else {
-        call.caller
+    let unknown = || Subject::Instance("unknown".into());
+    let subject = match (kind, call.in_distress) {
+        (DISTRESS, Some(mmsi)) => Subject::Target(mmsi),
+        // Whoever relays or acknowledges is not the one in distress.
+        (DISTRESS, None) if call.relay || call.acknowledgement => {
+            call.caller.map_or_else(unknown, |mmsi| {
+                Subject::Instance(format!("unknown, relayed by {mmsi:09}").into())
+            })
+        }
+        _ => call.caller.map_or_else(unknown, Subject::Target),
     };
     Identity {
         kind: kind.into(),
-        subject: mmsi.map_or_else(|| Subject::Instance("unknown".into()), Subject::Target),
+        subject,
         origin: ORIGIN,
     }
 }
@@ -110,22 +130,40 @@ fn find(alerts: &Alerts, identity: &Identity) -> Option<Alert> {
     list.iter().find(|a| a.identity == *identity).cloned()
 }
 
+/// Whether two positions can be one, to the minute that a call without an expansion gives.
+fn within_a_minute(a: Position, b: Position) -> bool {
+    const MINUTE: f64 = 1.0 / 60.0;
+    (a.latitude_degrees() - b.latitude_degrees()).abs() <= MINUTE
+        && (a.longitude_degrees() - b.longitude_degrees()).abs() <= MINUTE
+}
+
 /// A later call of the same matter: what it does not say stays as it was known.
 fn merge(new: Call, old: Option<&Call>) -> Call {
     let Some(old) = old else { return new };
     // A repeat does not take the finer position of the expansion away.
     let refined = old.expansion == Expansion::Added
         && new.expansion != Expansion::Added
-        && (new.time.is_none() || new.time == old.time);
+        && match (new.position, old.position) {
+            (Some(new), Some(old)) => within_a_minute(new, old),
+            _ => true,
+        };
+    // A position goes with its time.
+    let (position, time) = if refined || new.position.is_none() {
+        (
+            old.position,
+            old.time.or(new.time.filter(|_| old.position.is_none())),
+        )
+    } else {
+        (new.position, new.time)
+    };
     Call {
         nature: new.nature.or(old.nature),
+        caller: old.caller.or(new.caller),
         in_distress: new.in_distress.or(old.in_distress),
-        position: if refined {
-            old.position
-        } else {
-            new.position.or(old.position)
-        },
-        time: new.time.or(old.time),
+        relay: new.relay || old.relay,
+        acknowledgement: new.acknowledgement || old.acknowledgement,
+        position,
+        time,
         expansion: if refined || new.expansion == Expansion::None {
             old.expansion
         } else {
@@ -133,6 +171,13 @@ fn merge(new: Call, old: Option<&Call>) -> Call {
         },
         ..new
     }
+}
+
+/// Whether the call says something worse than was known: another nature of distress.
+fn worse(new: &Call, old: &Call) -> bool {
+    new.nature.is_some_and(|nature| {
+        nature != DistressNature::Undesignated && old.nature.is_some_and(|old| old != nature)
+    })
 }
 
 fn raise(identity: Identity, priority: Priority, call: Call, alerts: &mut Alerts, at: Monotonic) {
@@ -162,12 +207,16 @@ impl DscCalls {
         };
         let identity = identity(kind, &call);
         let alert = find(alerts, &identity).filter(|a| a.condition != Condition::Ended);
-        let known = alert.as_ref().and_then(|a| a.details.call.as_deref());
+        let followed = self.followed.get(&identity).cloned();
+        let known = alert
+            .as_ref()
+            .and_then(|a| a.details.call.as_deref())
+            .cloned();
         if call.cancelled {
             // A cancel of what was not heard is nothing.
             self.followed.remove(&identity);
             if alert.is_some() {
-                let call = merge(call, known);
+                let call = merge(call, known.as_ref());
                 raise(identity.clone(), priority, call, alerts, at);
                 alerts.end(&identity, at);
             }
@@ -176,30 +225,43 @@ impl DscCalls {
         // An expansion adds to an alert that is there; it raises none.
         if !received {
             if alert.is_some() {
-                raise(identity, priority, merge(call, known), alerts, at);
+                let call = merge(call, known.as_ref());
+                if let Some(followed) = self.followed.get_mut(&identity) {
+                    followed.call = call.clone();
+                }
+                raise(identity, priority, call, alerts, at);
             }
             return;
         }
         let said = Said::of(&call);
-        let followed = self.followed.get(&identity);
+        // Only a distress that names a vessel is quietened: anything else cannot be told apart.
         let quiet = alert.is_none()
-            && followed
-                .is_some_and(|f| f.closed && at.since(f.heard) < QUIET && said.nothing_new(f.said));
-        let said = match followed {
-            Some(f) if said.nothing_new(f.said) => f.said,
-            _ => said,
-        };
+            && kind == DISTRESS
+            && matches!(identity.subject, Subject::Target(_))
+            && followed.as_ref().is_some_and(|f| {
+                f.ended.is_some_and(|ended| at.since(ended) < QUIET) && said.nothing_new(f.said)
+            });
+        let same = followed.as_ref().filter(|f| said.nothing_new(f.said));
+        let known = known.or_else(|| followed.as_ref().map(|f| f.call.clone()));
+        let worsened = known.as_ref().is_some_and(|old| worse(&call, old));
+        let call = merge(call, known.as_ref());
         self.remember(
             identity.clone(),
             Followed {
                 heard: at,
-                said,
-                closed: quiet,
+                said: same.map_or(said, |f| said.after(f.said)),
+                call: call.clone(),
+                ended: followed.as_ref().filter(|_| quiet).and_then(|f| f.ended),
             },
         );
-        if !quiet {
-            raise(identity, priority, merge(call, known), alerts, at);
+        if quiet {
+            return;
         }
+        // What was acknowledged was another danger: this one sounds anew.
+        if worsened && alert.is_some_and(|a| a.acknowledged.is_some()) {
+            alerts.end(&identity, at);
+        }
+        raise(identity, priority, call, alerts, at);
     }
 
     fn remember(&mut self, identity: Identity, followed: Followed) {
@@ -210,12 +272,6 @@ impl DscCalls {
             }
         }
         self.followed.insert(identity, followed);
-    }
-
-    fn close(&mut self, identity: &Identity) {
-        if let Some(followed) = self.followed.get_mut(identity) {
-            followed.closed = true;
-        }
     }
 
     /// Ends a distress for a person. `None` when the alert is not one of this producer's.
@@ -238,7 +294,9 @@ impl DscCalls {
             return Some(Err(NotEnded::Already));
         }
         alerts.end_by(&alert.identity, actor, at);
-        self.close(&alert.identity);
+        if let Some(followed) = self.followed.get_mut(&alert.identity) {
+            followed.ended = Some(at);
+        }
         Some(Ok(()))
     }
 
@@ -250,7 +308,6 @@ impl DscCalls {
         });
         for alert in taken {
             alerts.end(&alert.identity, now);
-            self.close(&alert.identity);
         }
     }
 }

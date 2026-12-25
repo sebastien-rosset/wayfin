@@ -107,3 +107,6 @@ pub fn news(events: Vec<CallEvent>) -> Vec<CallNews> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;
