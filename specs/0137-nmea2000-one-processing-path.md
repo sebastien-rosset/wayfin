@@ -94,7 +94,7 @@ the order that builds each seam once.
 | --- | --- | --- |
 | 1 (this spec) | Rename reports to messages, a message for every definition, lock the value checks | the lock recorded before the change is unchanged |
 | 2 (#499, #502, SPEC-0138) | Lock the store checks: payload sweeps through the mapper, then the course and AIS sequences; state the rules for every protocol | recorded before any check moves; loosening a rule by hand makes it fail |
-| 3 (#504) | Statements: the one thing a codec gives the store, with subject, valid time and basis, for NMEA 0183 and 2000 | both locks and the NMEA 0183 tests unchanged; store budgets hold |
+| 3 (#504, then #507) | Statements: the one thing a codec gives the engine, with subject, valid time and basis, for NMEA 0183 and 2000; values first (SPEC-0139), then records | both locks and what the NMEA 0183 tests assert unchanged; store budgets hold |
 | 4 (#501, SPEC-0138) | One gate at the store with a contract for every path | every path a mapping fills has a contract; refused values counted over the recordings |
 | 5 (#493) | Declared rules, applied to every message | every row of the first table has a rule or a named function; a test shows each rule gives the same result as the hand-written check |
 | 6 (#494) | Hand-written decoders read messages and rules, one family per pull request | both locks unchanged; no test weakened; old code deleted in the same pull request |

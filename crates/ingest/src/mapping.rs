@@ -24,6 +24,7 @@ pub mod course;
 pub mod dsc;
 pub mod fix;
 pub mod n2k;
+pub(crate) mod statement;
 
 use crate::nmea0183::parse::{
     Date, Dpt, FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, RpmSource,
@@ -303,16 +304,21 @@ fn station(station: Option<u16>, age: Option<f64>) -> Read {
     number(age.and(station))
 }
 
+/// Days since 1970-01-01.
+fn days(date: Date) -> i64 {
+    // The proleptic Gregorian calendar in years that start in March, so that a leap day is the last.
+    let shifted = (i64::from(date.month) + 9) % 12;
+    let year = i64::from(date.year) - i64::from(date.month <= 2);
+    let day_of_year = (153 * shifted + 2) / 5 + i64::from(date.day) - 1;
+    365 * year + year / 4 - year / 100 + year / 400 + day_of_year - 719_468
+}
+
 /// Milliseconds since 1970, without what is less than one.
 fn time(date: Option<Date>, time: Option<UtcTime>) -> Read {
     let (Some(date), Some(time)) = (date, time) else {
         return Read::Absent;
     };
-    // The proleptic Gregorian calendar in years that start in March, so that a leap day is the last.
-    let shifted = (i64::from(date.month) + 9) % 12;
-    let year = i64::from(date.year) - i64::from(date.month <= 2);
-    let day_of_year = (153 * shifted + 2) / 5 + i64::from(date.day) - 1;
-    let days = 365 * year + year / 4 - year / 100 + year / 400 + day_of_year - 719_468;
+    let days = days(date);
     let minutes = (days * 24 + i64::from(time.hour)) * 60 + i64::from(time.minute);
     // 0.29 s is a little less than 290 ms in binary.
     let milliseconds = (time.second * 1000.0 + 1e-6).floor();
