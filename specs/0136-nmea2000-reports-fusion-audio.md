@@ -30,6 +30,11 @@ As the crew of a boat with a Fusion stereo on NMEA 2000, I want its state readab
 
 Putting these values in the store, showing them, and sending any message or command.
 
+With this group #81 is finished. What it leaves: messages the database does not define (#490, #491), joining the
+transport protocol (#454), and using the values (#492). Without a report by rule: definitions that carry only a
+field of unnamed data (all of Honda and Suzuki, most of Yamaha, some others), and Simnet's magnetic field
+(65350), which names no manufacturer.
+
 ## Sources
 
 The vendored canboat 9.2.0 database, whose layouts of manufacturer messages were worked out from observed devices. No NMEA standard or manufacturer's confidential document was read.
