@@ -5,11 +5,13 @@
 
 mod equipment;
 mod gnss;
+mod radio;
 mod read;
 
 use super::Decoded;
 pub use equipment::*;
 pub use gnss::*;
+pub use radio::*;
 pub use read::{AnyValue, Named};
 
 /// A typed report of one definition.
@@ -63,6 +65,42 @@ pub enum Report {
     LoranCRangeData(LoranCRangeData),
     /// PGN 130054.
     LoranCSignalData(LoranCSignalData),
+    /// PGN 128520.
+    TrackedTargetData(TrackedTargetData),
+    /// PGN 129792.
+    AisDgnssBroadcastBinaryMessage(AisDgnssBroadcastBinaryMessage),
+    /// PGN 129796.
+    AisAcknowledge(AisAcknowledge),
+    /// PGN 129799.
+    RadioFrequencyModePower(RadioFrequencyModePower),
+    /// PGN 129800.
+    AisUtcDateInquiry(AisUtcDateInquiry),
+    /// PGN 129803.
+    AisInterrogation(AisInterrogation),
+    /// PGN 129804.
+    AisAssignmentModeCommand(AisAssignmentModeCommand),
+    /// PGN 129805.
+    AisDataLinkManagementMessage(AisDataLinkManagementMessage),
+    /// PGN 129806.
+    AisChannelManagement(AisChannelManagement),
+    /// PGN 129807.
+    AisClassBGroupAssignment(AisClassBGroupAssignment),
+    /// PGN 129808.
+    DscDistressCallInformation(DscDistressCallInformation),
+    /// PGN 129808.
+    DscDistressAcknowledgementOrRelay(DscDistressAcknowledgementOrRelay),
+    /// PGN 129808.
+    DscCallInformation(DscCallInformation),
+    /// PGN 129811.
+    AisSingleSlotBinaryMessageDeprecated(AisSingleSlotBinaryMessageDeprecated),
+    /// PGN 129812.
+    AisMultiSlotBinaryMessageDeprecated(AisMultiSlotBinaryMessageDeprecated),
+    /// PGN 129814.
+    AisSingleSlotBinaryMessage(AisSingleSlotBinaryMessage),
+    /// PGN 129815.
+    AisMultiSlotBinaryMessage(AisMultiSlotBinaryMessage),
+    /// PGN 129816.
+    AisAcknowledgeBinary(AisAcknowledgeBinary),
 }
 
 /// Each definition that has a report: its number, its identifier and the values its first fields
@@ -95,6 +133,24 @@ pub const REPORTS: &[Entry] = &[
     (130052, "loranCTdData", &[]),
     (130053, "loranCRangeData", &[]),
     (130054, "loranCSignalData", &[]),
+    (128520, "trackedTargetData", &[]),
+    (129792, "aisDgnssBroadcastBinaryMessage", &[]),
+    (129796, "aisAcknowledge", &[]),
+    (129799, "radioFrequencyModePower", &[]),
+    (129800, "aisUtcDateInquiry", &[]),
+    (129803, "aisInterrogation", &[]),
+    (129804, "aisAssignmentModeCommand", &[]),
+    (129805, "aisDataLinkManagementMessage", &[]),
+    (129806, "aisChannelManagement", &[]),
+    (129807, "aisClassBGroupAssignment", &[]),
+    (129808, "dscDistressCallInformation", &[(0, 8, 112)]),
+    (129808, "dscDistressAcknowledgementOrRelay", &[(8, 8, 112)]),
+    (129808, "dscCallInformation", &[]),
+    (129811, "aisSingleSlotBinaryMessageDeprecated", &[]),
+    (129812, "aisMultiSlotBinaryMessageDeprecated", &[]),
+    (129814, "aisSingleSlotBinaryMessage", &[]),
+    (129815, "aisMultiSlotBinaryMessage", &[]),
+    (129816, "aisAcknowledgeBinary", &[]),
 ];
 
 /// The report of a decoded message, when its definition has one.
@@ -152,6 +208,56 @@ pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
         (130052, "loranCTdData") => Report::LoranCTdData(gnss::loran_c_td_data(d)),
         (130053, "loranCRangeData") => Report::LoranCRangeData(gnss::loran_c_range_data(d)),
         (130054, "loranCSignalData") => Report::LoranCSignalData(gnss::loran_c_signal_data(d)),
+        (128520, "trackedTargetData") => Report::TrackedTargetData(radio::tracked_target_data(d)),
+        (129792, "aisDgnssBroadcastBinaryMessage") => {
+            Report::AisDgnssBroadcastBinaryMessage(radio::ais_dgnss_broadcast_binary_message(d))
+        }
+        (129796, "aisAcknowledge") => Report::AisAcknowledge(radio::ais_acknowledge(d)),
+        (129799, "radioFrequencyModePower") => {
+            Report::RadioFrequencyModePower(radio::radio_frequency_mode_power(d))
+        }
+        (129800, "aisUtcDateInquiry") => Report::AisUtcDateInquiry(radio::ais_utc_date_inquiry(d)),
+        (129803, "aisInterrogation") => Report::AisInterrogation(radio::ais_interrogation(d)),
+        (129804, "aisAssignmentModeCommand") => {
+            Report::AisAssignmentModeCommand(radio::ais_assignment_mode_command(d))
+        }
+        (129805, "aisDataLinkManagementMessage") => {
+            Report::AisDataLinkManagementMessage(radio::ais_data_link_management_message(d))
+        }
+        (129806, "aisChannelManagement") => {
+            Report::AisChannelManagement(radio::ais_channel_management(d))
+        }
+        (129807, "aisClassBGroupAssignment") => {
+            Report::AisClassBGroupAssignment(radio::ais_class_b_group_assignment(d))
+        }
+        (129808, "dscDistressCallInformation") => {
+            Report::DscDistressCallInformation(radio::dsc_distress_call_information(d))
+        }
+        (129808, "dscDistressAcknowledgementOrRelay") => Report::DscDistressAcknowledgementOrRelay(
+            radio::dsc_distress_acknowledgement_or_relay(d),
+        ),
+        (129808, "dscCallInformation") => {
+            Report::DscCallInformation(radio::dsc_call_information(d))
+        }
+        (129811, "aisSingleSlotBinaryMessageDeprecated") => {
+            Report::AisSingleSlotBinaryMessageDeprecated(
+                radio::ais_single_slot_binary_message_deprecated(d),
+            )
+        }
+        (129812, "aisMultiSlotBinaryMessageDeprecated") => {
+            Report::AisMultiSlotBinaryMessageDeprecated(
+                radio::ais_multi_slot_binary_message_deprecated(d),
+            )
+        }
+        (129814, "aisSingleSlotBinaryMessage") => {
+            Report::AisSingleSlotBinaryMessage(radio::ais_single_slot_binary_message(d))
+        }
+        (129815, "aisMultiSlotBinaryMessage") => {
+            Report::AisMultiSlotBinaryMessage(radio::ais_multi_slot_binary_message(d))
+        }
+        (129816, "aisAcknowledgeBinary") => {
+            Report::AisAcknowledgeBinary(radio::ais_acknowledge_binary(d))
+        }
         _ => return None,
     })
 }

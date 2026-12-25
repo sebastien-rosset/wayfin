@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::{AisTransceiver, Typed, typed};
 use crate::nmea0183::ais::application::Application;
 
@@ -167,7 +168,7 @@ fn the_recorded_inland_ship_is_read() {
 #[test]
 fn the_slot_binary_messages_are_not_typed() {
     for pgn in [129_814, 129_815] {
-        assert_eq!(typed(pgn, &broadcast(128, &INLAND)), None);
+        assert_eq!(hand_written(pgn, &broadcast(128, &INLAND)), None);
     }
 }
 
