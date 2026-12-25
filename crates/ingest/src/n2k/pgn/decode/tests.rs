@@ -637,6 +637,7 @@ const BASE: FieldInfo = FieldInfo {
     unknown: None,
     out_of_range: None,
     reserved: None,
+    range: None,
     names: crate::n2k::pgn::Names::Unnamed,
 };
 
@@ -851,6 +852,7 @@ fn special_values_are_checked_in_the_order_unknown_range_reserved() {
         unknown: Some(255),
         out_of_range: Some(254),
         reserved: Some(253),
+        range: None,
         bit_length: 8,
         ..BASE
     };
@@ -866,6 +868,7 @@ fn special_values_are_checked_in_the_order_unknown_range_reserved() {
     assert_eq!(one(&ONLY_RANGE, &[255]).0, Value::Number(255.0));
     static ONLY_RESERVED: FieldInfo = FieldInfo {
         reserved: Some(253),
+        range: None,
         bit_length: 8,
         ..BASE
     };
