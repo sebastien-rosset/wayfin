@@ -47,3 +47,15 @@ fn trawl_positions() {
         Err(ParseError::OutOfRange(Field::Distance))
     );
 }
+
+#[test]
+fn tpc_takes_p_or_m_after_the_distance_along() {
+    let Ok(Sentence::Tpc(c)) = parse_body("IITPC,-10,M,250,P,60.5,M") else {
+        panic!("expected a TPC");
+    };
+    assert_eq!(c.along, Some(250.0));
+    assert_eq!(
+        parse_body("IITPC,-10,M,250,F,60.5,M"),
+        Err(ParseError::InvalidUnit(Field::Distance))
+    );
+}
