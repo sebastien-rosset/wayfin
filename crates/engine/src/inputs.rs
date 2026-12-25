@@ -9,7 +9,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
-use engine_api::{AlertId, Identity, NotAcknowledged, NotSilenced, Transition};
+use engine_api::{
+    AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
+    Transition,
+};
 use engine_api::{Freshness, Key, Quality, SourceHealth, Value};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
@@ -21,6 +24,7 @@ use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
+use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
 use navcore::engine_warnings::EngineWarnings;
 use navcore::own_mmsi::Check;
@@ -144,6 +148,7 @@ pub struct Pipeline {
     source_changes: u64,
     anchor: Watcher,
     own_mmsi: Check,
+    beacons: Beacons,
     collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
@@ -193,6 +198,7 @@ impl Pipeline {
             order,
             anchor: Watcher::default(),
             own_mmsi: Check::default(),
+            beacons: Beacons::default(),
             collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
@@ -361,6 +367,13 @@ impl Pipeline {
                     }
                 }
             }
+            Ok(Received::Mob(report)) => {
+                status.used += 1;
+                if let Some(at) = stamp {
+                    self.beacons.notified(report, &mut self.alerts, at);
+                }
+            }
+
             Ok(Received::Status {
                 device,
                 report,
@@ -433,6 +446,7 @@ impl Pipeline {
         self.anchor.step(position, &mut self.alerts, now);
         self.own_mmsi.withdraw(&self.withdrawn);
         self.own_mmsi.step(&mut self.alerts, now);
+        self.watch_beacons(now);
         self.assess(position, now);
         self.alerts.tick(now);
         self.withdrawn.clear();
@@ -503,6 +517,44 @@ impl Pipeline {
                 reading.freshness == Freshness::Fresh && reading.quality == Quality::Good
             })
             .map(|reading| reading.value)
+    }
+
+    /// Gives what the store holds of the distress beacons to their alerts (SPEC-0114).
+    fn watch_beacons(&mut self, now: Monotonic) {
+        let snapshot = self.store.cell().load();
+        for target in snapshot.targets() {
+            let Station::Distress(beacon) = target.kind() else {
+                continue;
+            };
+            if target.is_own() {
+                continue;
+            }
+            let sighting = Sighting {
+                mmsi: target.mmsi(),
+                beacon,
+                state: target.beacon().map(|state| state.value),
+                // Not the place of an earlier day, which the store keeps.
+                position: target
+                    .motion
+                    .as_ref()
+                    .filter(|motion| now.since(motion.received) < SILENT_AFTER)
+                    .and_then(|motion| motion.value.position),
+                heard: target.last_heard(),
+            };
+            self.beacons.sighted(sighting, &mut self.alerts, now);
+        }
+        self.beacons.tick(&mut self.alerts, now);
+    }
+
+    /// The man overboard button, at the position that can be relied on, if there is one.
+    pub fn raise_mob(&mut self, actor: &str, at: Monotonic) -> Result<(), NotRaised> {
+        let position = self.fresh_position(at);
+        self.beacons.press(position, actor, &mut self.alerts, at)
+    }
+
+    /// Ends an alert that only a person can close.
+    pub fn end_alert(&mut self, id: AlertId, actor: &str, at: Monotonic) -> Result<(), NotEnded> {
+        self.beacons.end(id, actor, &mut self.alerts, at)
     }
 
     /// The anchor watch, for the document and the client that set it.
@@ -1012,6 +1064,18 @@ impl Inputs {
     pub fn silence(&mut self, id: AlertId, client: &str) -> Result<(), NotSilenced> {
         let now = self.now();
         self.pipeline.silence(id, client, now)
+    }
+
+    /// The man overboard button.
+    pub fn raise_mob(&mut self, client: &str) -> Result<(), NotRaised> {
+        let now = self.now();
+        self.pipeline.raise_mob(client, now)
+    }
+
+    /// Ends an alert that only a person can close.
+    pub fn end_alert(&mut self, id: AlertId, client: &str) -> Result<(), NotEnded> {
+        let now = self.now();
+        self.pipeline.end_alert(id, client, now)
     }
 
     /// The position that can be relied on now.
