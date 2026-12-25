@@ -79,13 +79,12 @@ fn signed_reading(text: &str, unit_size: f64) -> Result<Option<Reading>, ParseEr
         Some(rest) => (-1.0, rest),
         None => (1.0, text),
     };
-    // A lone or second sign is not a number.
-    if !text.is_empty() && number(text, Field::Speed)?.is_none() {
-        return Ok(None);
-    }
+    // Checks the whole text: a second sign is not a number.
+    number(text, Field::Speed)?;
     Ok(
         reading(magnitude, unit_size, Field::Speed)?.map(|r| Reading {
-            value: sign * r.value,
+            // `+ 0.0` turns a negative zero into zero.
+            value: sign * r.value + 0.0,
             ..r
         }),
     )
