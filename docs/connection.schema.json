@@ -19,7 +19,7 @@
     "speed": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "serial: bits per second; detected when absent."},
     "file": {"type": "string", "pattern": "^.+$", "description": "log: the file to replay."},
     "allow": {"type": "array", "maxItems": 64, "items": {"type": "string", "pattern": "^[^,]+$"}, "description": "listen: the addresses and ranges that may connect."},
-    "course_output": {"type": "array", "maxItems": 16, "items": {"type": "string", "pattern": "^(apb|rmb|xte|bod|bearing|waypoint)$"}, "description": "tcp, serial: the sentences of the active course to write to it; none when absent."},
+    "course_output": {"type": "array", "maxItems": 16, "items": {"type": "string", "pattern": "^(apb|rmb|xte|bod|bearing|waypoint|navigation|route)$"}, "description": "tcp, serial: what of the active course to write to it (sentences, or with format actisense-binary: xte, navigation, route); none when absent."},
     "transducer": {"type": "array", "maxItems": 64, "description": "What the transducers of XDR sentences measure.", "items": {"type": "object", "additionalProperties": false, "required": ["type", "name", "path"], "properties": {"type": {"type": "string", "pattern": "^.$", "description": "The type letter of the group."}, "name": {"type": "string", "pattern": "^.*$", "description": "Its name exactly; it may be empty."}, "path": {"type": "string", "pattern": "^.+$", "description": "The path of what it measures."}}}}
   }
 }

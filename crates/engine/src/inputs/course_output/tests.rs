@@ -14,6 +14,8 @@ use transport::Event;
 use super::*;
 use crate::inputs::Pipeline;
 
+mod gateway;
+
 const ALL: [CourseSentence; 6] = [
     CourseSentence::Apb,
     CourseSentence::Rmb,
@@ -22,6 +24,13 @@ const ALL: [CourseSentence; 6] = [
     CourseSentence::Bearing,
     CourseSentence::Waypoint,
 ];
+
+fn text(outgoing: &ingest::output::Outgoing) -> String {
+    match outgoing {
+        ingest::output::Outgoing::Sentence(sentence) => sentence.as_str().to_owned(),
+        ingest::output::Outgoing::Message(message) => panic!("not a sentence: {message:?}"),
+    }
+}
 
 fn ms(millis: u64) -> Monotonic {
     Monotonic::from_millis(millis)
@@ -79,7 +88,7 @@ fn tick(p: &mut Pipeline, millis: u64) -> Vec<String> {
         .into_iter()
         .map(|ready| {
             assert_eq!(ready.connection, 0);
-            ready.sentence.as_str().to_owned()
+            text(&ready.outgoing)
         })
         .collect()
 }
@@ -294,7 +303,7 @@ impl Alone {
         self.output
             .take()
             .into_iter()
-            .map(|ready| parse(ready.sentence.as_str()).expect("our own sentence"))
+            .map(|ready| parse(&text(&ready.outgoing)).expect("our own sentence"))
             .collect()
     }
 

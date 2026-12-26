@@ -5,13 +5,16 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use engine_api::{Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Report, TrackRequest};
+use engine_api::{
+    Date, Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, TrackRequest,
+};
 
 use crate::{USAGE, say};
 
 /// What to do with the data directory instead of running the engine.
 pub enum Command {
     Track(TrackRequest),
+    Variation(Position, Option<Date>),
     Waypoints,
     Routes,
     Import(PathBuf),
@@ -31,6 +34,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
     match name.to_str() {
         Some("track") => crate::track::request(&rest)
             .map(Command::Track)
+            .ok_or_else(wrong),
+        Some("variation") => crate::variation::request(&rest)
+            .map(|(position, date)| Command::Variation(position, date))
             .ok_or_else(wrong),
         Some("waypoints") => none(Command::Waypoints),
         Some("routes") => none(Command::Routes),
@@ -104,7 +110,9 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
             let file = library.export(ids).map_err(failed)?;
             out.write_all(file.as_bytes())
         }
-        Command::Track(_) => return Err("not a command of the library".to_owned()),
+        Command::Track(_) | Command::Variation(..) => {
+            return Err("not a command of the library".to_owned());
+        }
         Command::Delete(id) => {
             library.delete(id).map_err(failed)?;
             Ok(())

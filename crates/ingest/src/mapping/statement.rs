@@ -114,7 +114,10 @@ pub(crate) fn carried(sentence: &Sentence) -> Carried {
 pub(crate) fn carried_n2k(pgn: u32, data: &[u8]) -> Carried {
     let mut carried = Carried::default();
     // The numbers whose values reach the store and need a look.
-    if !matches!(pgn, 127_250 | 128_267 | 128_275 | 129_029) {
+    if !matches!(
+        pgn,
+        126_992 | 127_250 | 128_267 | 128_275 | 129_029 | 129_033
+    ) {
         return carried;
     }
     let utc = match typed(pgn, data) {
@@ -130,6 +133,8 @@ pub(crate) fn carried_n2k(pgn: u32, data: &[u8]) -> Carried {
         }
         Some(Typed::DistanceLog(v)) => Some(v.utc),
         Some(Typed::GnssPosition(v)) => Some(v.utc),
+        Some(Typed::SystemTime(v)) => Some(v.utc),
+        Some(Typed::TimeDate(v)) => Some(v.utc),
         _ => None,
     };
     carried.valid = utc.and_then(|UtcStamp { days, seconds }| Valid::new(days, seconds));
