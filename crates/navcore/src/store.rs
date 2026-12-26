@@ -587,6 +587,16 @@ struct Leader {
     moved: bool,
 }
 
+/// The selected value of a key while it is fresh and its source still stands by it.
+fn current_reading(path: &PathState, now: Monotonic) -> Option<Reading> {
+    let index = path.selected?;
+    if path.sources.get(index)?.health != SourceHealth::Good {
+        return None;
+    }
+    path.reading(index, now)
+        .filter(|reading| reading.freshness == Freshness::Fresh)
+}
+
 /// Whether a key follows or is followed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -949,11 +959,7 @@ impl Store {
         }
         self.remembered = Some(now);
         let entries = &self.entries;
-        let fresh = |key: &Key| {
-            let path = &entries.get(key)?.shared;
-            path.reading(path.selected?, now)
-                .filter(|reading| reading.freshness == Freshness::Fresh)
-        };
+        let fresh = |key: &Key| current_reading(&entries.get(key)?.shared, now);
         let number = |name: &str| match fresh(&Key::own(name).ok()?)?.value {
             Value::Number(number) => Some(number),
             _ => None,
@@ -978,17 +984,12 @@ impl Store {
                 until: reading.received.plus(timeout),
             })
         });
-        self.history.own(position);
+        self.history.own(now, position);
         for (key, entry) in entries {
             if key.context != Context::SelfVessel {
                 continue;
             }
-            let path = &entry.shared;
-            let Some(reading) = path
-                .selected
-                .and_then(|index| path.reading(index, now))
-                .filter(|reading| reading.freshness == Freshness::Fresh)
-            else {
+            let Some(reading) = current_reading(&entry.shared, now) else {
                 continue;
             };
             let sample = Recorded {
