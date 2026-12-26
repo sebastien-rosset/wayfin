@@ -7,8 +7,8 @@ use core::f64::consts::PI;
 
 use geodesy::Angle;
 
-use super::gnss::{at, byte, lookup};
-use super::{Decoded, RANGE_SLACK, Value, number, signed_angle, unsigned_angle};
+use super::messages::{Message, Named};
+use super::{Decoded, RANGE_SLACK, Typed, Value, signed_angle, small, unsigned_angle};
 
 /// When the range residuals were calculated (the database's `RANGE_RESIDUAL_MODE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +146,11 @@ fn quarter_turn(radians: Option<f64>) -> Option<Angle> {
 }
 
 /// The text of a field, when it is not empty.
+/// A text that says something.
+pub(super) fn non_empty(sent: Option<&String>) -> Option<String> {
+    sent.filter(|t| !t.is_empty()).cloned()
+}
+
 pub(super) fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
     match &d.fields.iter().find(|f| f.info.id == id)?.value {
         Value::Text(t) if !t.is_empty() => Some(t.clone()),
@@ -167,44 +172,40 @@ pub(crate) fn ais_cut(sent: &str) -> &str {
     sent[..end].trim_end_matches(' ')
 }
 
-fn satellite(d: &Decoded<'_>, n: usize) -> Satellite {
-    let number_at = |id: &str| match at(d, id, n) {
-        Some(Value::Number(v)) => Some(*v),
-        _ => None,
-    };
-    let code_at = |id: &str| match at(d, id, n) {
-        Some(Value::Code(c)) => Some(*c),
-        _ => None,
-    };
-    Satellite {
-        prn: number_at("prn").and_then(|v| u8::try_from(v as u64).ok()),
-        elevation: quarter_turn(number_at("elevation")),
-        azimuth: unsigned_angle(number_at("azimuth")),
-        snr: number_at("snr"),
-        range_residual: number_at("rangeResiduals"),
-        status: code_at("status").and_then(SatelliteStatus::from_code),
-        system: code_at("gnssSystem").and_then(GnssSystem::from_code),
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn satellites_in_view(d: &Decoded<'_>) -> SatellitesInView {
-    let count = d.fields.iter().filter(|f| f.info.id == "prn").count();
-    SatellitesInView {
-        sid: byte(d, "sid"),
-        range_residual_mode: lookup(d, "rangeResidualMode", RangeResidualMode::from_code),
-        announced: byte(d, "satsInView"),
-        satellites: (0..count).map(|n| satellite(d, n)).collect(),
-    }
-}
-
-pub(super) fn datum(d: &Decoded<'_>) -> Datum {
-    Datum {
-        local_datum: text(d, "localDatum"),
-        delta_latitude: quarter_turn(number(d, "deltaLatitude")),
-        delta_longitude: signed_angle(number(d, "deltaLongitude")),
-        delta_altitude: number(d, "deltaAltitude"),
-        reference_datum: text(d, "referenceDatum"),
-    }
+/// The typed value of a satellite or datum message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::GnssSatsInView(m) => Typed::SatellitesInView(SatellitesInView {
+            sid: small(m.sid),
+            range_residual_mode: lookup(m.range_residual_mode, RangeResidualMode::from_code),
+            announced: small(m.sats_in_view),
+            satellites: m
+                .items
+                .iter()
+                .map(|i| Satellite {
+                    prn: small(i.prn),
+                    elevation: quarter_turn(i.elevation),
+                    azimuth: unsigned_angle(i.azimuth),
+                    snr: i.snr,
+                    range_residual: i.range_residuals,
+                    status: lookup(i.status, SatelliteStatus::from_code),
+                    system: lookup(i.gnss_system, GnssSystem::from_code),
+                })
+                .collect(),
+        }),
+        Message::Datum(m) => Typed::Datum(Datum {
+            local_datum: non_empty(m.local_datum.as_ref()),
+            delta_latitude: quarter_turn(m.delta_latitude),
+            delta_longitude: signed_angle(m.delta_longitude),
+            delta_altitude: m.delta_altitude,
+            reference_datum: non_empty(m.reference_datum.as_ref()),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

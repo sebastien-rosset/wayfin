@@ -3,12 +3,13 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
+use super::gnss::{UtcStamp, utc_from};
+use super::messages::{Message, Named};
+use super::satellites::non_empty as text;
+use super::{Typed, WindReference, position_in_range, unsigned_angle};
 use geodesy::{Angle, Position};
 
-use super::gnss::{UtcStamp, lookup, utc_of};
-use super::satellites::text;
 use super::steering::DataMode;
-use super::{Decoded, WindReference, code, number, position_in_range, unsigned_angle};
 
 /// Which way the tide is going.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,15 +179,16 @@ pub struct MooredBuoyStation {
     pub water_temperature: Option<f64>,
 }
 
-fn position(d: &Decoded<'_>) -> Option<Position> {
-    position_in_range(
-        number(d, "stationLatitude")?,
-        number(d, "stationLongitude")?,
-    )
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-fn wind_reference(d: &Decoded<'_>) -> Option<WindReference> {
-    Some(match code(d, "windReference")? {
+fn position(latitude: Option<f64>, longitude: Option<f64>) -> Option<Position> {
+    position_in_range(latitude?, longitude?)
+}
+
+fn wind_reference(sent: Option<Named>) -> Option<WindReference> {
+    Some(match sent?.code {
         0 => WindReference::TrueNorth,
         1 => WindReference::MagneticNorth,
         2 => WindReference::Apparent,
@@ -196,79 +198,75 @@ fn wind_reference(d: &Decoded<'_>) -> Option<WindReference> {
     })
 }
 
-pub(super) fn tide(d: &Decoded<'_>) -> TideStation {
-    TideStation {
-        mode: lookup(d, "mode", DataMode::from_code),
-        measured: utc_of(d, "measurementDate", "measurementTime"),
-        position: position(d),
-        station_id: text(d, "stationId"),
-        station_name: text(d, "stationName"),
-        tendency: lookup(d, "tideTendency", TideTendency::from_code),
-        level: number(d, "tideLevel"),
-        level_deviation: number(d, "tideLevelStandardDeviation"),
-    }
-}
-
-pub(super) fn salinity(d: &Decoded<'_>) -> SalinityStation {
-    SalinityStation {
-        mode: lookup(d, "mode", DataMode::from_code),
-        measured: utc_of(d, "measurementDate", "measurementTime"),
-        position: position(d),
-        station_id: text(d, "stationId"),
-        station_name: text(d, "stationName"),
-        salinity: number(d, "salinity").map(|v| v * 0.001),
-        water_temperature: number(d, "waterTemperature"),
-    }
-}
-
-pub(super) fn current(d: &Decoded<'_>) -> CurrentStation {
-    CurrentStation {
-        mode: lookup(d, "mode", DataMode::from_code),
-        measured: utc_of(d, "measurementDate", "measurementTime"),
-        position: position(d),
-        station_id: text(d, "stationId"),
-        station_name: text(d, "stationName"),
-        flow: lookup(d, "state", FloodState::from_code),
-        depth: number(d, "measurementDepth"),
-        speed: number(d, "currentSpeed"),
-        direction: unsigned_angle(number(d, "currentFlowDirection")),
-        water_temperature: number(d, "waterTemperature"),
-    }
-}
-
-pub(super) fn meteorological(d: &Decoded<'_>) -> MeteorologicalStation {
-    MeteorologicalStation {
-        mode: lookup(d, "mode", DataMode::from_code),
-        measured: utc_of(d, "measurementDate", "measurementTime"),
-        position: position(d),
-        station_id: text(d, "stationId"),
-        station_name: text(d, "stationName"),
-        wind_speed: number(d, "windSpeed"),
-        wind_reference: wind_reference(d),
-        wind_direction: wind_reference(d).and_then(|_| unsigned_angle(number(d, "windDirection"))),
-        wind_gusts: number(d, "windGusts"),
-        pressure: number(d, "atmosphericPressure"),
-        air_temperature: number(d, "ambientTemperature"),
-    }
-}
-
-pub(super) fn moored_buoy(d: &Decoded<'_>) -> MooredBuoyStation {
-    MooredBuoyStation {
-        mode: lookup(d, "mode", DataMode::from_code),
-        measured: utc_of(d, "measurementDate", "measurementTime"),
-        position: position(d),
-        station_id: text(d, "stationId"),
-        wind_speed: number(d, "windSpeed"),
-        wind_reference: wind_reference(d),
-        wind_direction: wind_reference(d).and_then(|_| unsigned_angle(number(d, "windDirection"))),
-        wind_gusts: number(d, "windGusts"),
-        wave_height: number(d, "waveHeight"),
-        wave_period: number(d, "dominantWavePeriod"),
-        pressure: number(d, "atmosphericPressure"),
-        pressure_tendency: number(d, "pressureTendencyRate"),
-        air_temperature: number(d, "airTemperature"),
-        water_temperature: number(d, "waterTemperature"),
-    }
+/// The typed value of a station report message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::TideStationData(m) => Typed::TideStation(TideStation {
+            mode: lookup(m.mode, DataMode::from_code),
+            measured: utc_from(m.measurement_date, m.measurement_time),
+            position: position(m.station_latitude, m.station_longitude),
+            station_id: text(m.station_id.as_ref()),
+            station_name: text(m.station_name.as_ref()),
+            tendency: lookup(m.tide_tendency, TideTendency::from_code),
+            level: m.tide_level,
+            level_deviation: m.tide_level_standard_deviation,
+        }),
+        Message::SalinityStationData(m) => Typed::SalinityStation(SalinityStation {
+            mode: lookup(m.mode, DataMode::from_code),
+            measured: utc_from(m.measurement_date, m.measurement_time),
+            position: position(m.station_latitude, m.station_longitude),
+            station_id: text(m.station_id.as_ref()),
+            station_name: text(m.station_name.as_ref()),
+            salinity: m.salinity.map(|v| v * 0.001),
+            water_temperature: m.water_temperature,
+        }),
+        Message::CurrentStationData(m) => Typed::CurrentStation(CurrentStation {
+            mode: lookup(m.mode, DataMode::from_code),
+            measured: utc_from(m.measurement_date, m.measurement_time),
+            position: position(m.station_latitude, m.station_longitude),
+            station_id: text(m.station_id.as_ref()),
+            station_name: text(m.station_name.as_ref()),
+            flow: lookup(m.state, FloodState::from_code),
+            depth: m.measurement_depth,
+            speed: m.current_speed,
+            direction: unsigned_angle(m.current_flow_direction),
+            water_temperature: m.water_temperature,
+        }),
+        Message::MeteorologicalStationData(m) => {
+            Typed::MeteorologicalStation(MeteorologicalStation {
+                mode: lookup(m.mode, DataMode::from_code),
+                measured: utc_from(m.measurement_date, m.measurement_time),
+                position: position(m.station_latitude, m.station_longitude),
+                station_id: text(m.station_id.as_ref()),
+                station_name: text(m.station_name.as_ref()),
+                wind_speed: m.wind_speed,
+                wind_reference: wind_reference(m.wind_reference),
+                wind_direction: wind_reference(m.wind_reference)
+                    .and_then(|_| unsigned_angle(m.wind_direction)),
+                wind_gusts: m.wind_gusts,
+                pressure: m.atmospheric_pressure,
+                air_temperature: m.ambient_temperature,
+            })
+        }
+        Message::MooredBuoyStationData(m) => Typed::MooredBuoyStation(MooredBuoyStation {
+            mode: lookup(m.mode, DataMode::from_code),
+            measured: utc_from(m.measurement_date, m.measurement_time),
+            position: position(m.station_latitude, m.station_longitude),
+            station_id: text(m.station_id.as_ref()),
+            wind_speed: m.wind_speed,
+            wind_reference: wind_reference(m.wind_reference),
+            wind_direction: wind_reference(m.wind_reference)
+                .and_then(|_| unsigned_angle(m.wind_direction)),
+            wind_gusts: m.wind_gusts,
+            wave_height: m.wave_height,
+            wave_period: m.dominant_wave_period,
+            pressure: m.atmospheric_pressure,
+            pressure_tendency: m.pressure_tendency_rate,
+            air_temperature: m.air_temperature,
+            water_temperature: m.water_temperature,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

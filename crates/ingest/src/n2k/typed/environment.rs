@@ -205,20 +205,6 @@ pub struct TemperatureExtended {
     pub set: Option<f64>,
 }
 
-/// What the rounding of the product of a step and a count may add to a ratio at its limit.
-const RATIO_SLACK: f64 = 1e-9;
-
-/// A ratio from `low` to `high`, else absent; the rounding of the product of a step and a count at a
-/// limit is pulled back to the limit (Decision 2 of SPEC-0035 and SPEC-0036).
-pub(super) fn bounded(value: Option<f64>, low: f64, high: f64) -> Option<f64> {
-    let v = value?;
-    if (low - RATIO_SLACK..=high + RATIO_SLACK).contains(&v) {
-        Some(v.clamp(low, high))
-    } else {
-        None
-    }
-}
-
 fn source<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
     sent.and_then(|s| from(s.code))
 }
