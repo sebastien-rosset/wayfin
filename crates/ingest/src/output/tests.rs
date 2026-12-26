@@ -347,7 +347,7 @@ fn an_enabled_autopilot_output_that_sends_nothing_raises_a_caution_after_five_se
         })
         .collect();
     assert_eq!(notices, expected);
-    assert_eq!(notices.len(), 6);
+    assert_eq!(notices.len(), 8);
     // Once.
     assert!(g.tick(secs(16.0)).is_empty());
     assert!(g.tick(secs(100.0)).is_empty());
@@ -538,9 +538,10 @@ fn the_default_policy_has_the_numbers_of_the_spec() {
 }
 
 #[test]
-fn only_a_waypoint_is_not_an_autopilot_output() {
+fn only_waypoint_names_are_not_autopilot_outputs() {
     for kind in OutputKind::ALL {
-        assert_eq!(kind.autopilot(), kind != OutputKind::Wpl, "{kind:?}");
+        let names = matches!(kind, OutputKind::Wpl | OutputKind::RoutePgn);
+        assert_eq!(kind.autopilot(), !names, "{kind:?}");
     }
 }
 
