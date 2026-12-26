@@ -38,4 +38,4 @@ them with the connection that the source belongs to.
 | Criterion | Test | Data |
 | --- | --- | --- |
 | 1, 2 | `navcore` `store/tests.rs` | built values |
-| 3 | `engine` `tests/api.rs` | a log with a negative depth |
+| 3 | `engine` `tests/api.rs` | a log with a roll of more than a full turn |

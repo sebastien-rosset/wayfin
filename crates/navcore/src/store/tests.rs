@@ -1856,10 +1856,7 @@ fn a_refused_value_is_listed_with_its_path_and_source() {
     let path = sog().path.as_str().to_owned();
     assert_eq!(
         refused(&store),
-        [
-            (path.clone(), "a".to_owned(), 2),
-            (path, "b".to_owned(), 1)
-        ]
+        [(path.clone(), "a".to_owned(), 2), (path, "b".to_owned(), 1)]
     );
 }
 

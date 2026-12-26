@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Basis, Content, Freshness, Key, Monotonic, Quality, Reading, ReceivedCourse, SafetyMessage,
-    SourceHealth, SourceId, SourceReading, Statement, Target, Valid, Value,
+    Basis, Content, Freshness, Key, Monotonic, Path, Quality, Reading, ReceivedCourse,
+    SafetyMessage, SourceHealth, SourceId, SourceReading, Statement, Target, Valid, Value,
 };
 
 use crate::contract;
@@ -704,6 +704,9 @@ impl Entry {
 /// How many keys a store holds (SPEC-0082).
 pub const MAX_KEYS: usize = 1024;
 
+/// The most pairs of path and source that are listed as refused.
+const MAX_REFUSED: usize = 256;
+
 /// How many sources a key holds (SPEC-0082).
 pub const MAX_SOURCES_PER_KEY: usize = 32;
 
@@ -729,6 +732,8 @@ pub struct Store {
     ignored: u64,
     refused: u64,
     outside_contract: u64,
+    /// Which paths and sources those refused reports were of (SPEC-0141); at most [`MAX_REFUSED`].
+    refused_values: BTreeMap<(Path, SourceId), u64>,
     evicted: u64,
     dropped_events: u64,
     targets: Targets,
@@ -771,6 +776,7 @@ impl Store {
             ignored: 0,
             refused: 0,
             outside_contract: 0,
+            refused_values: BTreeMap::new(),
             evicted: 0,
             dropped_events: 0,
         }
@@ -795,6 +801,14 @@ impl Store {
     /// (SPEC-0138).
     pub fn outside_contract(&self) -> u64 {
         self.outside_contract
+    }
+
+    /// The paths and sources whose reports a contract refused, with how many, in order of path then
+    /// source (SPEC-0141).
+    pub fn refused_values(&self) -> impl Iterator<Item = (&Path, &SourceId, u64)> {
+        self.refused_values
+            .iter()
+            .map(|((path, source), count)| (path, source, *count))
     }
 
     /// Sources that made room for new ones.
@@ -956,6 +970,11 @@ impl Store {
                 }
             }
         }
+        self.refused_values.retain(|(_, source), _| {
+            !prefixes
+                .iter()
+                .any(|prefix| source.as_str().starts_with(prefix.as_str()))
+        });
         self.targets.withdraw(prefixes);
         self.courses.withdraw(prefixes);
         self.dirty = true;
@@ -995,6 +1014,16 @@ impl Store {
         self.put(at, key, source, report, (Basis::Measured, None));
     }
 
+    /// Counts a report that its path's contract refused.
+    fn refuse(&mut self, key: &Key, source: &SourceId) {
+        self.outside_contract = self.outside_contract.saturating_add(1);
+        let pair = (key.path.clone(), source.clone());
+        if self.refused_values.len() < MAX_REFUSED || self.refused_values.contains_key(&pair) {
+            let count = self.refused_values.entry(pair).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+
     fn put(
         &mut self,
         at: Monotonic,
@@ -1016,7 +1045,7 @@ impl Store {
                         .contract
                         .is_some_and(|contract| keeps(contract, &report))
                 {
-                    self.outside_contract = self.outside_contract.saturating_add(1);
+                    self.refuse(key, source);
                     return;
                 }
                 entry
@@ -1024,7 +1053,7 @@ impl Store {
             None => {
                 let contract = contracts.then(|| contract::of(key.path.as_str())).flatten();
                 if contracts && !contract.is_some_and(|contract| keeps(contract, &report)) {
-                    self.outside_contract = self.outside_contract.saturating_add(1);
+                    self.refuse(key, source);
                     return;
                 }
                 if self.entries.len() >= MAX_KEYS {
