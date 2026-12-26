@@ -26,6 +26,11 @@ They hold for NMEA 0183, NMEA 2000, Signal K and anything the supplement adds.
 R1 to R4 need the message, so they stay in the mappings. R5 and R6 need only the report, so they belong to
 the store, where no mapping can forget them.
 
+## Time
+
+A report reaches the live value only if it is measured or computed and true now. A late one, a predicted one
+or a planned one never does; ADR-0035 says where those go. R2 and R5 are the live cases of that.
+
 ## The contract (R6)
 
 Only limits that physics or the unit sets. Whether a believable number is wrong for this boat is
