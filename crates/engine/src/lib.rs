@@ -32,6 +32,7 @@ mod data_directory;
 mod handle;
 mod inputs;
 mod limits;
+mod magnetic;
 mod recording;
 
 use std::path::{Path, PathBuf};
@@ -56,6 +57,15 @@ pub fn library(
 /// changes nothing, and works beside an engine that records.
 pub fn tracks(data: &Path) -> impl Tracks + std::fmt::Debug + use<> {
     recording::track::Recorded::new(data)
+}
+
+/// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It
+/// starts no connection. A model file there that is not used is in [`engine_api::Magnetic::problem`].
+pub fn magnetic(data: &Path) -> impl engine_api::Magnetic + std::fmt::Debug + use<> {
+    magnetic::InForce::new(magnetic::load(
+        data,
+        geodesy::magnetic::Model::built_in().ok(),
+    ))
 }
 
 /// The serial ports of this computer, for a settings page (SPEC-0090).

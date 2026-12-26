@@ -13,6 +13,9 @@ pub const GNSS_FROM_BOW: &str = "vessel.gnss_from_bow";
 /// The key of how near a point counts as arrived, where the leg says none.
 pub const ARRIVAL_RADIUS: &str = "navigation.arrival_radius";
 
+/// The key of whether the variation is taken from the model or from an instrument first.
+pub const VARIATION_SOURCE: &str = "navigation.variation_source";
+
 /// The key of the closest pass that is no danger.
 pub const ALARM_CPA: &str = "alarm.cpa";
 
@@ -94,6 +97,13 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.",
+    },
+    Definition {
+        key: VARIATION_SOURCE,
+        kind: Kind::Choice(&["model", "instruments"]),
+        default: Some(Literal::Text("model")),
+        applies: Applies::AfterRestart,
+        description: "Whether the magnetic variation of the built-in model or of an instrument is used when there are both.",
     },
     Definition {
         key: OWN_MMSI,

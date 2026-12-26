@@ -38,7 +38,7 @@ The true heading is `navigation.headingTrue`, or else magnetic heading plus vari
 `derived:true-wind-ground`, ranked after every instrument: what an instrument sends is shown when there is one.
 
 **Freshness.** A value is computed at the next tick of the store after an input changes, when every input is fresh, of good quality and not
-itself computed. It carries the time of its oldest input and a timeout of 2 s, so it goes stale when an input
+itself computed (but for the variation from the magnetic model, SPEC-0148). It carries the time of its oldest input and a timeout of 2 s, so it goes stale when an input
 does. An input that is missing, stale, suspect or void gives no computed value: nothing stands in for it.
 
 ## Acceptance criteria

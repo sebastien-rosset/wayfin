@@ -412,3 +412,29 @@ fn a_course_output_is_refused_where_it_cannot_be_written_or_is_not_a_sentence() 
         );
     }
 }
+
+#[test]
+fn a_gateway_of_actisense_binary_frames_takes_the_messages() {
+    use crate::inputs::course_output::CourseSentence::{Navigation, Route, Xte};
+
+    let gateway =
+        "kind = \"serial\"\npath = \"COM3\"\nspeed = 115200\nformat = \"actisense-binary\"";
+    let chosen = good(
+        "ngt",
+        &format!("{gateway}\ncourse_output = [\"xte\", \"navigation\", \"route\"]"),
+    );
+    assert_eq!(chosen.course_output, [Xte, Navigation, Route]);
+    let tcp = "kind = \"tcp\"\nhost = \"h\"\nport = 1";
+    for body in [
+        format!("{gateway}\ncourse_output = [\"apb\"]"),
+        format!("{tcp}\ncourse_output = [\"navigation\"]"),
+        format!("{tcp}\ncourse_output = [\"route\"]"),
+        format!("{tcp}\nformat = \"actisense\"\ncourse_output = [\"xte\"]"),
+    ] {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert!(
+            problems.iter().any(|p| p.starts_with("course_output")),
+            "{body}: {problems:?}"
+        );
+    }
+}
