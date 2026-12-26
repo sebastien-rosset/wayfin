@@ -2,6 +2,7 @@
 //! (SPEC-0153). It has no clock of its own: every time is passed in.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use engine_api::{DateSource, EngineDate, Monotonic};
 
@@ -9,6 +10,8 @@ use engine_api::{DateSource, EngineDate, Monotonic};
 const AGREE: u64 = 2000;
 /// The computer's clock is kept while it is this close to satellite time.
 const CLOSE: u64 = 2000;
+/// How long the source of the date is silent before another may give it.
+const SILENT: Duration = Duration::from_secs(10);
 
 /// A satellite time, and when it was said.
 #[derive(Debug, Clone, Copy)]
@@ -33,8 +36,10 @@ impl Said {
 #[derive(Debug, Default)]
 pub struct DateKeeper {
     built: i64,
-    /// The last report of each connection, the two kinds apart.
-    last: BTreeMap<(usize, bool), Said>,
+    /// The last report of each source of each connection.
+    last: BTreeMap<(usize, String), Said>,
+    /// Which of them gave the accepted time.
+    from: Option<(usize, String)>,
     /// The latest accepted time, and whether the computer's clock agreed with it.
     accepted: Option<(Said, bool)>,
     /// A time that can say the receiver has no fix was accepted.
@@ -56,6 +61,7 @@ impl DateKeeper {
     pub fn report(
         &mut self,
         connection: usize,
+        source: &str,
         zda: bool,
         satellite: i64,
         at: Monotonic,
@@ -68,15 +74,41 @@ impl DateKeeper {
             millis: satellite,
             at,
         };
-        let Some(before) = self.last.insert((connection, zda), said) else {
+        let key = (connection, source.to_owned());
+        let Some(before) = self.last.get(&key).copied() else {
+            self.last.insert(key, said);
             return;
         };
-        if satellite <= before.millis || before.at(at).abs_diff(satellite) > AGREE {
+        // The same instant said again, by a duplicate or a stuck receiver.
+        if satellite == before.millis {
             return;
         }
+        self.last.insert(key.clone(), said);
+        if satellite < before.millis || before.at(at).abs_diff(satellite) > AGREE {
+            return;
+        }
+        // The date stays with its source while that is heard, so that two that differ do not
+        // take turns. A fix takes over from a ZDA at once.
+        let held = self.from.as_ref().is_some_and(|from| {
+            *from != key
+                && (zda || self.fix_heard)
+                && self
+                    .last
+                    .get(from)
+                    .is_some_and(|heard| at.since(heard.at) <= SILENT)
+        });
+        if held {
+            return;
+        }
+        self.from = Some(key);
         let close = computer.is_some_and(|computer| computer.abs_diff(satellite) <= CLOSE);
         self.accepted = Some((said, close));
         self.fix_heard |= !zda;
+    }
+
+    /// Forgets what the sources of a connection last said: its place is free for another.
+    pub fn forget(&mut self, connection: usize) {
+        self.last.retain(|(of, _), _| *of != connection);
     }
 
     /// The date at `now`, when the computer's clock shows `computer`.
