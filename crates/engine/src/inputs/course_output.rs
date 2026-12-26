@@ -13,7 +13,7 @@ use ingest::nmea0183::parse::{
     Apb, ApbData, Bearing, BearingReference, Bod, Bwc, Bwr, CrossTrack, PositionMode, Rmb, RmbData,
     Steer, Talker, Validity, WaypointBearingData, WaypointId, Wpl, Xte, XteData,
 };
-use ingest::output::{Decision, Notice, Origin, OutputGuard, OutputKind, OutputPolicy, Sentence};
+use ingest::output::{Decision, Notice, Origin, Outgoing, OutputGuard, OutputKind, OutputPolicy};
 use navcore::alerts::{Alerts, Raise};
 use transport::ConnectionId;
 
@@ -31,13 +31,17 @@ pub enum CourseSentence {
     Bearing,
     /// WPL.
     Waypoint,
+    /// Navigation data, a message only.
+    Navigation,
+    /// Route and waypoint information, a message only.
+    Route,
 }
 
 /// A sentence to be written, and where.
 #[derive(Debug)]
 pub struct Ready {
     pub connection: ConnectionId,
-    pub sentence: Sentence,
+    pub outgoing: Outgoing,
 }
 
 /// The longest waypoint name sent: the longest with which every sentence fits (Decision 5).
@@ -60,6 +64,8 @@ impl CourseSentence {
             "bod" => CourseSentence::Bod,
             "bearing" => CourseSentence::Bearing,
             "waypoint" => CourseSentence::Waypoint,
+            "navigation" => CourseSentence::Navigation,
+            "route" => CourseSentence::Route,
             _ => return None,
         })
     }
@@ -76,6 +82,8 @@ impl CourseSentence {
                 LegMethod::GreatCircle => OutputKind::Bwc,
             },
             CourseSentence::Waypoint => OutputKind::Wpl,
+            CourseSentence::Navigation => OutputKind::NavigationPgn,
+            CourseSentence::Route => OutputKind::RoutePgn,
         }
     }
 }
@@ -239,7 +247,7 @@ impl CourseOutput {
             if let Decision::Send(sentence) = outcome.decision {
                 self.ready.push(Ready {
                     connection: *connection,
-                    sentence,
+                    outgoing: sentence.into(),
                 });
             }
         }

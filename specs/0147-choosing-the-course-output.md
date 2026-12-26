@@ -30,8 +30,9 @@ course_output = ["apb", "rmb", "xte"]
    changed or taken away.
 3. **Given** the field is taken away, or the connection is disabled or its file removed, **then** sending
    ends and no caution is raised.
-4. **Given** `course_output` on another kind of connection or on one with a gateway format, or a name
-   that is not in the list, **then** the document is refused with a message naming the field.
+4. **Given** `course_output` on another kind of connection or on one with a gateway format other than
+   `actisense-binary` (SPEC-0152), or a name that is not in the list, **then** the document is refused with
+   a message naming the field.
 5. **Given** two connections with `course_output`, **then** only the preferred one is written to, and the
    other is named in a message.
 6. **Given** the chosen connection is opened anew (its address or speed changed), **then** sending goes on

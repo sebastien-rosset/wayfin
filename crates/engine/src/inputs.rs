@@ -1529,7 +1529,7 @@ impl Inputs {
         for ready in self.pipeline.take_output() {
             let taken = self
                 .handle_of(ready.connection)
-                .is_some_and(|handle| handle.send(ready.sentence).is_ok());
+                .is_some_and(|handle| handle.send(ready.outgoing).is_ok());
             unsent |= !taken;
         }
         if unsent {
