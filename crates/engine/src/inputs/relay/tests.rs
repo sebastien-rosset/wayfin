@@ -260,3 +260,91 @@ fn an_echoed_position_brings_no_fix_quality() {
     let sources = p.cell().load().sources(&key, ms(250));
     assert_eq!(sources.len(), 1, "{sources:?}");
 }
+
+fn texts(said: &[(ConnectionId, String)]) -> Vec<&str> {
+    said.iter().map(|(_, text)| text.as_str()).collect()
+}
+
+// Criterion 3: each kind is written with its own values.
+#[test]
+fn each_kind_is_written_with_its_values() {
+    for (kind, heard, written) in [
+        (
+            RelayKind::Speed,
+            "VWVHW,,T,,M,6.5,N,,K",
+            "$ECVHW,,T,,M,6.5,N,",
+        ),
+        (RelayKind::Wind, "WIMWV,045.0,R,12.0,N,A", "$ECMWV,45.0,R,"),
+        (
+            RelayKind::WaterTemperature,
+            "YXMTW,18.5,C",
+            "$ECMTW,18.5,C*",
+        ),
+        (RelayKind::Rudder, "IIRSA,-5.0,A,,", "$ECRSA,-5.0,A,"),
+        // A negative offset is the distance to the keel.
+        (RelayKind::Depth, "SDDPT,4.2,-0.7", "$ECDPT,4.20,-0.70*"),
+    ] {
+        let mut p = relaying(&[kind]);
+        line(&mut p, 0, 100, heard);
+        let said = tick(&mut p, 150);
+        assert_eq!(said.len(), 1, "{kind:?}: {said:?}");
+        assert!(texts(&said)[0].starts_with(written), "{kind:?}: {said:?}");
+    }
+}
+
+// Criterion 4: what comes from NMEA 2000 is written to NMEA 0183, and never to NMEA 2000.
+#[test]
+fn what_nmea_2000_says_goes_to_nmea_0183_only() {
+    let names = ["bus".to_owned(), "helm".to_owned(), "n2k".to_owned()];
+    let formats = [
+        Some(GatewayFormat::YachtDevicesRaw),
+        None,
+        Some(GatewayFormat::ActisenseBinary),
+    ];
+    let mut p = Pipeline::with_formats(&names, &formats);
+    let depth_only = vec![RelayKind::Depth];
+    p.set_relay(&[(1, depth_only.clone()), (2, depth_only)], false)
+        .unwrap();
+    raw(
+        &mut p,
+        0,
+        100,
+        "17:33:21.141 R 0DF50B23 00 A4 01 00 00 00 00 FF",
+    );
+    let said = tick(&mut p, 150);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, 1);
+    assert!(said[0].1.starts_with("$ECDPT,"), "{said:?}");
+}
+
+// Criterion 8: a write that fails raises the caution, which holds for a while.
+#[test]
+fn an_unsent_value_is_said_for_a_while() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    assert_eq!(
+        p.relayed_to(),
+        std::collections::BTreeSet::from([1 as ConnectionId])
+    );
+    depth(&mut p, 0, 100, "4.2");
+    tick(&mut p, 150);
+    assert!(!cautioned(&p));
+    p.relay_unsent(ms(200));
+    tick(&mut p, 250);
+    assert!(cautioned(&p));
+    // Depths that keep coming, so that nothing else is wrong.
+    for second in 1..=11 {
+        let at = second * 1000;
+        depth(&mut p, 0, at, &format!("4.{second}"));
+        assert_eq!(depths(&tick(&mut p, at)).len(), 1);
+    }
+    tick(&mut p, 11_199);
+    assert!(cautioned(&p));
+    tick(&mut p, 11_200);
+    assert!(!cautioned(&p));
+
+    // With nowhere to write, there is nothing to say.
+    let mut p = pipeline();
+    p.relay_unsent(ms(100));
+    tick(&mut p, 150);
+    assert!(!cautioned(&p));
+}
