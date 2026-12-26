@@ -1,9 +1,15 @@
 //! The time zone file (SPEC-0155): the rules of each zone and the map from a position to a zone.
 //!
 //! The file is read from bytes. There is no clock, network or file access here: the caller gives
-//! the bytes, the position and the instant.
+//! the bytes, the position and the instant. The format is written by `tools/build_zone_file.py`.
+
+mod read;
+
+use std::collections::BTreeMap;
 
 use geodesy::Position;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 /// The file built into the program.
 pub const BUILT_IN: &[u8] = include_bytes!("../data/zones.tzf");
@@ -40,51 +46,167 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
+/// Coordinates in the file are whole ten-thousandths of a degree.
+const SCALE: f64 = 10_000.0;
+
+/// Half a turn of longitude in the file's units.
+const HALF_TURN: i64 = 1_800_000;
+
 /// A time zone file that was read.
 #[derive(Debug)]
-pub struct ZoneFile {}
+pub struct ZoneFile {
+    made: u64,
+    rules_release: String,
+    map_release: String,
+    attribution: String,
+    rules: Vec<TimeZone>,
+    names: Vec<String>,
+    /// From a name to its place in `rules`.
+    zones: BTreeMap<String, usize>,
+    areas: Vec<Area>,
+}
+
+/// One polygon of the map: an outline and the holes in it.
+#[derive(Debug)]
+struct Area {
+    /// The place of its zone in `names`.
+    zone: usize,
+    rings: Vec<Vec<(i64, i64)>>,
+    west: i64,
+    east: i64,
+    south: i64,
+    north: i64,
+}
+
+impl Area {
+    /// The size of its bounding box, by which the finer of two overlapping areas is taken.
+    fn size(&self) -> i64 {
+        (self.east - self.west).saturating_mul(self.north - self.south)
+    }
+
+    /// Whether a point is inside: a line to the east of it crosses the rings an odd number of
+    /// times.
+    fn contains(&self, x: i64, y: i64) -> bool {
+        if x < self.west || x > self.east || y < self.south || y > self.north {
+            return false;
+        }
+        let mut inside = false;
+        for ring in &self.rings {
+            let mut last = ring.last().copied();
+            for &(bx, by) in ring {
+                if let Some((ax, ay)) = last
+                    && (ay > y) != (by > y)
+                {
+                    // `x < ax + (bx - ax) * (y - ay) / (by - ay)`, without dividing.
+                    let left = i128::from(x - ax) * i128::from(by - ay);
+                    let right = i128::from(bx - ax) * i128::from(y - ay);
+                    if (by > ay && left < right) || (by < ay && left > right) {
+                        inside = !inside;
+                    }
+                }
+                last = Some((bx, by));
+            }
+        }
+        inside
+    }
+}
 
 impl ZoneFile {
     /// Reads a file.
-    pub fn read(_bytes: &[u8]) -> Result<Self, ReadError> {
-        Err(ReadError::Format)
+    ///
+    /// # Errors
+    ///
+    /// See [`ReadError`]. No bytes make it panic.
+    pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
+        read::read(bytes)
     }
 
     /// When the file was made, in seconds since 1970 UTC.
     #[must_use]
     pub fn made(&self) -> u64 {
-        0
+        self.made
     }
 
     /// The release of the IANA time zone database its rules are from.
     #[must_use]
     pub fn rules_release(&self) -> &str {
-        ""
+        &self.rules_release
     }
 
     /// The release of the zone map.
     #[must_use]
     pub fn map_release(&self) -> &str {
-        ""
+        &self.map_release
     }
 
     /// Whom the map is from and under which licence.
     #[must_use]
     pub fn attribution(&self) -> &str {
-        ""
+        &self.attribution
     }
 
     /// The name of the zone at a position: of a country on land and in its territorial waters,
     /// farther out the nautical zone by longitude.
     #[must_use]
-    pub fn zone_at(&self, _position: Position) -> &str {
-        ""
+    pub fn zone_at(&self, position: Position) -> &str {
+        let longitude = position.longitude_degrees();
+        #[allow(clippy::cast_possible_truncation)]
+        let (mut x, y) = (
+            (longitude * SCALE).round() as i64,
+            (position.latitude_degrees() * SCALE).round() as i64,
+        );
+        if x >= HALF_TURN {
+            x -= 2 * HALF_TURN;
+        }
+        self.areas
+            .iter()
+            .filter(|area| area.contains(x, y))
+            .min_by_key(|area| area.size())
+            .and_then(|area| self.names.get(area.zone))
+            .map_or_else(|| nautical(longitude), String::as_str)
     }
 
     /// How far the clocks of a zone are ahead of UTC at an instant (seconds since 1970), in
-    /// seconds; `None` for a name the file does not have.
+    /// seconds; `None` for a name the file does not have, or an instant no calendar has.
     #[must_use]
-    pub fn offset(&self, _zone: &str, _unix_seconds: i64) -> Option<i32> {
-        None
+    pub fn offset(&self, zone: &str, unix_seconds: i64) -> Option<i32> {
+        let rules = self.rules.get(*self.zones.get(zone)?)?;
+        let instant = Timestamp::from_second(unix_seconds).ok()?;
+        Some(rules.to_offset(instant).seconds())
     }
+}
+
+/// The nautical zone of a longitude: 15 degrees to the hour. The names count the other way from
+/// the offsets: `Etc/GMT+3` is three hours behind.
+fn nautical(longitude: f64) -> &'static str {
+    const NAMES: [&str; 25] = [
+        "Etc/GMT+12",
+        "Etc/GMT+11",
+        "Etc/GMT+10",
+        "Etc/GMT+9",
+        "Etc/GMT+8",
+        "Etc/GMT+7",
+        "Etc/GMT+6",
+        "Etc/GMT+5",
+        "Etc/GMT+4",
+        "Etc/GMT+3",
+        "Etc/GMT+2",
+        "Etc/GMT+1",
+        "Etc/GMT",
+        "Etc/GMT-1",
+        "Etc/GMT-2",
+        "Etc/GMT-3",
+        "Etc/GMT-4",
+        "Etc/GMT-5",
+        "Etc/GMT-6",
+        "Etc/GMT-7",
+        "Etc/GMT-8",
+        "Etc/GMT-9",
+        "Etc/GMT-10",
+        "Etc/GMT-11",
+        "Etc/GMT-12",
+    ];
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let index = ((longitude / 15.0).round().clamp(-12.0, 12.0) + 12.0) as usize;
+    NAMES.get(index).copied().unwrap_or("Etc/GMT")
 }
