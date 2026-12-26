@@ -37,7 +37,9 @@ jobs:
           fetch-depth: 0
       - id: matrix
         env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+          # HEAD is GitHub's test merge, so its first parent gives this pull request's own changes.
+          # github.base_ref would give a whole stack's changes (it names the stack's base).
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: |
           if [ -n "$BASE" ]; then
             matrix=$(python3 tools/fuzz-targets.py matrix --base "$BASE" --by-crate)
