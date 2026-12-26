@@ -219,3 +219,44 @@ fn a_gateway_is_given_messages_of_sentences_and_nothing_of_messages() {
         "a gateway that takes no messages"
     );
 }
+
+// Criterion 2: a report that a tick has not published yet is passed on by the next one.
+#[test]
+fn a_report_between_two_publishes_is_not_lost() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    line(&mut p, 0, 100, "HCHDM,100.0,M");
+    tick(&mut p, 100);
+    depth(&mut p, 0, 120, "4.2");
+    let mut said = tick(&mut p, 120);
+    said.extend(tick(&mut p, 160));
+    assert_eq!(depths(&said).len(), 1, "{said:?}");
+}
+
+// Criterion 2: the two headings are reports of their own.
+#[test]
+fn both_headings_of_one_instant_are_written() {
+    let mut p = relaying(&[RelayKind::Heading]);
+    line(&mut p, 0, 100, "HEHDT,101.0,T");
+    line(&mut p, 0, 100, "HCHDM,100.0,M");
+    let said = tick(&mut p, 150);
+    assert_eq!(said.len(), 2, "{said:?}");
+}
+
+// ADR-0013 rule 3: the mode of a position that comes back is not a fix quality of its own.
+#[test]
+fn an_echoed_position_brings_no_fix_quality() {
+    let mut p = relaying(&[RelayKind::Position]);
+    line(
+        &mut p,
+        0,
+        100,
+        "GPGGA,120000,4807.038,N,01131.000,E,1,08,0.9,5.0,M,46.9,M,,",
+    );
+    let said = tick(&mut p, 150);
+    let gll = said.iter().find(|(_, text)| text.starts_with("$ECGLL"));
+    raw(&mut p, 1, 200, &gll.expect("a position").1.clone());
+    tick(&mut p, 250);
+    let key = engine_api::Key::own("navigation.gnss.methodQuality").unwrap();
+    let sources = p.cell().load().sources(&key, ms(250));
+    assert_eq!(sources.len(), 1, "{sources:?}");
+}
