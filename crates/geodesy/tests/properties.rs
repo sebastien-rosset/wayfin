@@ -551,3 +551,25 @@ proptest! {
         prop_assert_eq!(first, second);
     }
 }
+
+// --- Criterion 11 ------------------------------------------------------------------------------
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn offsets_are_bit_identical_to_cross_track_and_along_track(
+        a in position(), b in position(), p in position(), kind in kind()
+    ) {
+        let leg = Leg::new(kind, a, b);
+        let got = leg.offsets(p);
+        prop_assert_eq!(
+            got.cross_track.metres().to_bits(),
+            leg.cross_track(p).metres().to_bits()
+        );
+        prop_assert_eq!(
+            got.along_track.metres().to_bits(),
+            leg.along_track(p).metres().to_bits()
+        );
+    }
+}

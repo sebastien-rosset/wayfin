@@ -93,6 +93,9 @@ fuzz_target!(|input: ([f64; 8], u8, u8)| {
         finite("leg length", leg.length().metres());
         finite("cross-track", leg.cross_track(p).metres());
         finite("along-track", leg.along_track(p).metres());
+        let offsets = leg.offsets(p);
+        finite("offsets cross-track", offsets.cross_track.metres());
+        finite("offsets along-track", offsets.along_track.metres());
         let near = leg.distance_to(p);
         finite("distance to segment", near.distance.metres());
         assert!(near.distance.metres() >= 0.0);

@@ -8,7 +8,7 @@ mod common;
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use common::{LEG_TOLERANCE_M, RHUMB_LINE_TOLERANCE_M, chord, chord_to, pos, try_pos};
+use common::{LEG_TOLERANCE_M, RHUMB_LINE_TOLERANCE_M, away, chord, chord_to, pos, try_pos};
 use geodesy::{
     Angle, DirectError, Distance, Leg, LegKind, Position, PositionError, geodesic, rhumb_line,
 };
@@ -413,5 +413,65 @@ fn rhumb_line_direct_from_a_pole_due_south_reaches_the_reference_latitude() {
             miss <= RHUMB_LINE_TOLERANCE_M,
             "got {end:?}, {miss} m from the reference"
         );
+    }
+}
+
+// --- Criterion 7: very short legs -------------------------------------------------------------
+
+/// Latitudes and azimuths spread over the globe, up to and including a pole.
+fn short_leg_starts() -> impl Iterator<Item = (Position, f64)> {
+    [0.0, 45.0, -60.0, 89.0, 89.999_99, 90.0]
+        .into_iter()
+        .flat_map(|latitude| {
+            (0..360).map(move |i| {
+                let azimuth = f64::from(i) + 0.137;
+                (pos(latitude, 3.0 * f64::from(i) - 540.0), azimuth)
+            })
+        })
+}
+
+#[test]
+fn a_one_metre_leg_holds_the_cross_track_accuracy_up_to_a_pole() {
+    const OFF: f64 = 100_000.0;
+    for (start, azimuth) in short_leg_starts() {
+        let leg = Leg::geodesic(start, away(start, azimuth, 1.0));
+        let abeam = away(start, azimuth + 90.0, OFF);
+        let cross = leg.cross_track(abeam).metres();
+        let along = leg.along_track(abeam).metres();
+        assert!(
+            (cross - OFF).abs() <= LEG_TOLERANCE_M && along.abs() <= LEG_TOLERANCE_M,
+            "{start:?} azimuth {azimuth}: cross {cross}, along {along}"
+        );
+    }
+}
+
+#[test]
+fn a_leg_under_a_centimetre_still_gives_the_distance_to_its_segment() {
+    for (start, azimuth) in short_leg_starts() {
+        for length in [1e-6, 1e-3, 1e-2] {
+            let end = away(start, azimuth, length);
+            let p = away(start, azimuth + 40.0, 100_000.0);
+            let from_start = geodesic::inverse(start, p).distance.metres();
+            for leg in [Leg::geodesic(start, end), Leg::rhumb_line(start, end)] {
+                let got = leg.distance_to(p).distance.metres();
+                assert!(
+                    (got - from_start).abs() <= length + LEG_TOLERANCE_M,
+                    "{leg:?}: {got} m, start is {from_start} m away"
+                );
+            }
+        }
+    }
+}
+
+// --- Criterion 11: both offsets from one call ---------------------------------------------------
+
+#[test]
+fn offsets_of_a_zero_length_leg_are_the_distance_to_its_start_and_zero_along() {
+    for kind in [LegKind::Geodesic, LegKind::RhumbLine] {
+        for (point, p, _) in zero_leg_cases() {
+            let got = Leg::new(kind, point, point).offsets(p);
+            assert_eq!(got.cross_track, geodesic::inverse(point, p).distance);
+            assert_eq!(got.along_track, Distance::ZERO);
+        }
     }
 }
