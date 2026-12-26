@@ -276,6 +276,8 @@ struct Found {
     refused: u64,
     /// Values that their path's contract does not take, by path (SPEC-0138, criterion 8).
     outside: BTreeMap<String, u64>,
+    /// What the store is told, by PGN and path, with the engine or tank number as `*` (SPEC-0159).
+    updates: BTreeMap<String, u64>,
 }
 
 /// Reads at most `lines` lines of each file.
@@ -325,6 +327,10 @@ fn run(lines: usize) -> Found {
             tally.entries += u64::try_from(entries.len()).expect("a small number");
             for entry in &entries {
                 let path = entry.key.path.as_str();
+                *found
+                    .updates
+                    .entry(format!("{} {}", message.pgn, without_numbers(path)))
+                    .or_default() += 1;
                 let admitted = contract::of(path).is_some_and(|contract| match &entry.report {
                     Report::Value { value, .. } => contract.admits(value),
                     Report::NoValidData => true,
@@ -336,6 +342,40 @@ fn run(lines: usize) -> Found {
         }
     }
     found
+}
+
+/// A path with each instance as `*`: `propulsion.engine1.x` and `tanks.fuel.0.x` are one kind.
+fn without_numbers(path: &str) -> String {
+    let parts: Vec<&str> = path
+        .split('.')
+        .map(|part| {
+            if part.ends_with(|c: char| c.is_ascii_digit()) {
+                "*"
+            } else {
+                part
+            }
+        })
+        .collect();
+    parts.join(".")
+}
+
+/// Holds the file of what the quick run tells the store. Write it again with
+/// `N2K_BEHAVIOUR=write cargo test -p ingest --test n2k_recordings`, and say why in the pull request.
+fn check_updates(found: &Found) {
+    let text: String = found
+        .updates
+        .iter()
+        .map(|(path, count)| format!("{path} {count}\n"))
+        .collect();
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/n2k_recording_updates.txt");
+    if std::env::var("N2K_BEHAVIOUR").is_ok_and(|v| v == "write") {
+        std::fs::write(&file, &text).expect("a writable file");
+    }
+    let recorded = std::fs::read_to_string(&file).expect("the recorded updates");
+    assert_eq!(
+        text, recorded,
+        "the store is told something else by the recordings"
+    );
 }
 
 /// Files in a form that nothing here reads, each for one of these reasons:
@@ -425,7 +465,9 @@ const EVERY: [(&str, [u64; 5]); 5] = [
 
 #[test]
 fn the_start_of_every_recording_is_read() {
-    check(&run(2_000), &QUICK, 5);
+    let found = run(2_000);
+    check(&found, &QUICK, 5);
+    check_updates(&found);
 }
 
 #[test]
