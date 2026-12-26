@@ -33,7 +33,7 @@ With a loopback socket, a pseudo-terminal or a fake endpoint.
    `NotConnected` and the sentence is never written, also not after the connection comes back.
 4. **Given** a serial port whose speed is detected and not yet found, **then** `send` is `NotConnected`;
    after the lock it is written.
-5. **Given** an open connection with no way to write (UDP listener, log file, TCP server place),
+5. **Given** an open connection with no way to write (UDP listener with no destination, log file),
    **then** `send` is `NoOutput`.
 6. **Given** a sentence whose write has not begun 500 ms after `send`, **then** it is dropped, never
    written, and counted in `Stats::expired`. So is one that waits for a connection that is lost.
@@ -83,7 +83,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    Alternative: stamp the sentence and let the guard learn the outcome now. Trade-off: the guard and the
    engine would share a clock before there is a caller to shape it. Cost if wrong: an API change.
 7. **TCP client and serial only.** A UDP output needs a destination address, which is a setting of its
-   own, and writing to TCP server peers changes SPEC-0030. Both are #535.
+   own, and writing to TCP server peers changes SPEC-0030. Both are SPEC-0157.
 
 ## Design
 
@@ -107,5 +107,5 @@ None of `goals/budgets.toml` applies: a few sentences a second.
 
 ## Out of scope
 
-- UDP and TCP server output: #535.
+- UDP and TCP server output: SPEC-0157.
 - Computing the active leg, the settings that enable an output and the caution: #150.

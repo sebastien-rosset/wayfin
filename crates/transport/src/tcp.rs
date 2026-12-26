@@ -37,6 +37,15 @@ struct TcpWriter {
     written: bool,
 }
 
+impl TcpWriter {
+    fn boxed(stream: &TcpStream) -> io::Result<Box<dyn Write + Send>> {
+        Ok(Box::new(Self {
+            stream: stream.try_clone()?,
+            written: false,
+        }))
+    }
+}
+
 impl Write for TcpWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if !self.written {
@@ -91,10 +100,7 @@ impl Endpoint for Tcp {
     }
 
     fn writer(&self, reader: &TcpStream) -> io::Result<Option<Box<dyn Write + Send>>> {
-        Ok(Some(Box::new(TcpWriter {
-            stream: reader.try_clone()?,
-            written: false,
-        })))
+        TcpWriter::boxed(reader).map(Some)
     }
 
     fn kind(&self) -> Kind {

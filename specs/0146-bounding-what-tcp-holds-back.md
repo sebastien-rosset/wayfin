@@ -59,5 +59,5 @@ None of `goals/budgets.toml` applies.
 
 ## Out of scope
 
-- TCP server peers (#535), which are not written to.
+- TCP server peers, which SPEC-0157 writes to with the same bounds.
 - macOS and Windows limits, and a test with a real gateway: #541.

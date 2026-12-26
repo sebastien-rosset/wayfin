@@ -153,6 +153,12 @@ impl Config {
         config
     }
 
+    /// A client of a TCP server: one that only listens has nothing to say, so quiet is normal.
+    /// Keepalive probes find one that is gone (SPEC-0157).
+    pub fn server() -> Self {
+        Self::quiet_is_normal(Self::tcp())
+    }
+
     /// A CAN interface: its frames come as text lines, and a quiet bus is normal.
     pub fn can() -> Self {
         Self::quiet_is_normal(Self::tcp()).with_framing(Framing::Text)
@@ -278,7 +284,7 @@ enum Writable {
 #[derive(Debug, Default)]
 struct Output {
     writable: Writable,
-    waiting: VecDeque<(Instant, Outgoing)>,
+    waiting: VecDeque<(Instant, Arc<Outgoing>)>,
 }
 
 impl Shared {
@@ -321,7 +327,7 @@ impl Shared {
                 self.update(|stats| stats.expired += 1);
                 continue;
             }
-            let bytes = match &outgoing {
+            let bytes = match &*outgoing {
                 Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
                 Outgoing::Message(message) => actisense_send_frame(message),
             };
@@ -369,6 +375,10 @@ impl Handle {
     /// followed by `CR LF`, a message in the frame that asks an Actisense gateway to send it
     /// (SPEC-0152).
     pub fn send(&self, outgoing: impl Into<Outgoing>) -> Result<(), SendError> {
+        self.queue(Arc::new(outgoing.into()))
+    }
+
+    fn queue(&self, outgoing: Arc<Outgoing>) -> Result<(), SendError> {
         if self.shared.stopped() || self.is_finished() {
             return Err(SendError::NotConnected);
         }
@@ -378,7 +388,7 @@ impl Handle {
             Writable::Never => Err(SendError::NoOutput),
             Writable::Yes if output.waiting.len() >= SEND_QUEUE => Err(SendError::Busy),
             Writable::Yes => {
-                output.waiting.push_back((Instant::now(), outgoing.into()));
+                output.waiting.push_back((Instant::now(), outgoing));
                 Ok(())
             }
         }
@@ -417,6 +427,23 @@ impl Drop for Handle {
             let _ = thread.join();
         }
     }
+}
+
+/// Writes to every one of `handles` that is connected, such as the places of a server, once each
+/// (SPEC-0157). `NotConnected` when none is; `Busy` when one that is connected could not take it,
+/// after the others have.
+pub fn send_to_all(handles: &[Handle], outgoing: impl Into<Outgoing>) -> Result<(), SendError> {
+    let outgoing = Arc::new(outgoing.into());
+    let mut result = Err(SendError::NotConnected);
+    let mut refused = None;
+    for handle in handles {
+        match handle.queue(Arc::clone(&outgoing)) {
+            Ok(()) => result = Ok(()),
+            Err(SendError::NotConnected) => {}
+            Err(error) => refused = Some(error),
+        }
+    }
+    refused.map_or(result, Err)
 }
 
 /// Writes all of `bytes`, or gives up after `limit`, however many pieces the other end takes them in.

@@ -6,7 +6,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::connection::{Event, Handle, Reason, State, spawn};
+use crate::connection::{Config, Event, Handle, Reason, SendError, State, send_to_all, spawn};
 use crate::testkit::*;
 
 fn list(text: &str) -> Allowlist {
@@ -542,4 +542,67 @@ fn a_server_with_two_sockets_takes_peers_from_both() {
     assert_eq!(server.local_addr(), addresses[0]);
     let _peers = addresses.map(|address| TcpStream::connect(address).unwrap());
     wait_for("both peers", || server.stats().accepted == 2);
+}
+
+// --- SPEC-0157: writing to clients -------------------------------------------------------------------
+
+fn hears(client: &mut TcpStream, n: u32) {
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut got = vec![0; wire(n).len()];
+    client.read_exact(&mut got).unwrap();
+    assert_eq!(got, wire(n));
+}
+
+#[test]
+fn every_client_is_written_a_sentence_once_and_none_is_not_connected() {
+    let server = server("127.0.0.1", 3);
+    let (handles, rx) = run(&server);
+    assert_eq!(
+        send_to_all(&handles, allowed(1)),
+        Err(SendError::NotConnected)
+    );
+    let mut clients = vec![connect(&server), connect(&server)];
+    let mut connected = 0;
+    collect_until(&rx, |e| {
+        connected = states(e).iter().filter(|s| **s == State::Connected).count();
+        connected == 2
+    });
+    assert_eq!(connected, 2);
+    send_to_all(&handles, allowed(2)).unwrap();
+    for client in &mut clients {
+        hears(client, 2);
+    }
+    // One that connects later hears what comes after.
+    clients.push(connect(&server));
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    send_to_all(&handles, allowed(3)).unwrap();
+    for client in &mut clients {
+        hears(client, 3);
+    }
+    drop(handles);
+    server.stop();
+}
+
+#[test]
+fn a_client_that_says_nothing_is_kept_and_probed() {
+    assert_eq!(Config::server().policy.silence_timeout, None);
+    let server = server("127.0.0.1", 1);
+    let address = server.local_addr();
+    let mut place = server.places().remove(0);
+    let client = TcpStream::connect(address).unwrap();
+    let accepted = place.open(None).expect("a client");
+    let socket = socket2::SockRef::from(&accepted.stream);
+    assert!(socket.keepalive().unwrap());
+    assert!(socket.send_buffer_size().unwrap() <= 8 * 1024);
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        socket.tcp_user_timeout().unwrap(),
+        Some(Duration::from_secs(3))
+    );
+    assert_eq!(socket.linger().unwrap(), None);
+    let mut writer = place.writer(&accepted).unwrap().expect("a writer");
+    writer.write_all(b"x").unwrap();
+    assert_eq!(socket.linger().unwrap(), Some(Duration::ZERO));
+    drop(client);
+    server.stop();
 }

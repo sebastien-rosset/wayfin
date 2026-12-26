@@ -639,6 +639,7 @@ fn added(pipeline: &mut Pipeline, name: &str) -> u16 {
             late: Duration::ZERO,
             transducers: Vec::new(),
             log: false,
+            ..Source::default()
         })
         .expect("a free place")
 }
