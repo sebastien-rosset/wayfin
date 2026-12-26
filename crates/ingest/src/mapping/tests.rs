@@ -1748,3 +1748,34 @@ fn every_sentence_is_mapped_or_listed() {
         assert_eq!(is_mapped(&parsed), has_rows, "{body}");
     }
 }
+
+// SPEC-0148 criterion 8: where the computed variation stands among the sources.
+#[test]
+fn the_computed_variation_is_ranked_by_the_setting_and_only_among_instruments() {
+    let selected = |origins: &[&str], model_first| {
+        let origins: Vec<Origin> = origins.iter().map(|name| Origin::new(name)).collect();
+        let mut store = Store::new(store_config_ranked(&origins, &[], model_first));
+        let key = own("navigation.magneticVariation");
+        let now = Monotonic::ZERO;
+        let body = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W,A,S";
+        for entry in entries(&sentence(body), &Origin::new("gps")) {
+            store.apply(now, &entry.key, &entry.source, entry.report);
+        }
+        let computed = navcore::store::Report::good(engine_api::Value::Number(0.1));
+        store.apply(
+            now,
+            &key,
+            &engine_api::SourceId::new(variation::SOURCE),
+            computed,
+        );
+        store.tick(now);
+        let source = store.cell().load().selected(&key).cloned();
+        source.map(|source| source.as_str().to_owned())
+    };
+    let model = Some(variation::SOURCE.to_owned());
+    let instrument = Some("nmea0183:gps:GPRMC".to_owned());
+    assert_eq!(selected(&["gps"], true), model);
+    assert_eq!(selected(&["gps"], false), instrument);
+    // With no connections there is no list, which would shut the instruments out.
+    assert_eq!(selected(&[], true), instrument);
+}
