@@ -122,5 +122,16 @@ fn a_sentence_is_written_to_the_port() {
     let mut got = vec![0; wire(1).len()];
     master.read_exact(&mut got).unwrap();
     assert_eq!(got, wire(1));
+    master.write_all(&good(2)).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(lines(&events), vec![sentence(2).into_bytes()]);
     handle.stop();
+}
+
+#[test]
+fn no_more_than_a_second_of_sentences_waits_in_the_port() {
+    assert!(has_room(0, 82));
+    assert!(has_room(MAX_BACKLOG - 82, 82));
+    assert!(!has_room(MAX_BACKLOG - 81, 82));
+    assert!(!has_room(usize::MAX, 82));
 }
