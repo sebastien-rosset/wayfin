@@ -128,10 +128,10 @@ No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each ti
 | 5 | `geodesy::magnetic::tests`, fuzz target `magnetic_model` | unit, fuzz |
 | 6 | `engine::magnetic::tests` | unit |
 | 7, 8, 10 | `engine::inputs::tests` | unit |
-| 9 | `navcore::wind::tests`, `engine::inputs::tests` | unit |
+| 9 | `engine::inputs::tests` | unit |
 | 11 | `crates/engine/tests` | integration |
 | 12 | `crates/cli` binary tests | integration |
-| 13 | `crates/geodesy/tests` | integration |
+| 13 | `crates/geodesy/tests/magnetic_threads.rs` | integration |
 | 14 | `geodesy::magnetic::tests`, `crates/engine/tests` | unit, property, integration |
 
 ## Out of scope
