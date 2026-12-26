@@ -73,7 +73,8 @@ No new entry.
 | --- | --- | --- |
 | 1 to 3, 5 to 8 | `navcore::active_course::tests` | unit |
 | 4 | `crates/database/tests/library.rs` | integration |
-| 1, 4 to 6 | `crates/engine/tests/api.rs` | integration, injected clocks |
+| 1, 5, 6 | `engine` `inputs::tests::course_date` | unit, injected clocks |
+| 1, 4 | `crates/engine/tests/api.rs` | integration |
 | 9 | `cli` `report::tests` | unit |
 
 ## Decisions

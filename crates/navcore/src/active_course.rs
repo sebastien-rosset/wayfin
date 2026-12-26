@@ -4,9 +4,9 @@
 use std::borrow::Cow;
 
 use engine_api::{
-    ActiveCourse, CoursePoint, CourseRefused, Details, FollowedRoute, Id, Identity, LegMethod,
-    LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved, SavedCourse, SavedRoute,
-    SteerTo, Subject,
+    ActiveCourse, CoursePoint, CourseRefused, Details, EngineDate, FollowedRoute, Id, Identity,
+    LegMethod, LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved, SavedCourse,
+    SavedRoute, SteerTo, Subject,
 };
 use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
 
@@ -350,6 +350,7 @@ impl Navigator {
                 name: followed.name.clone(),
                 revision: followed.revision,
                 reversed: followed.reversed,
+                activated: None,
             }),
             index: state.index,
             leg_start: state.leg_start,
@@ -408,6 +409,9 @@ impl Navigator {
         alerts.end(&identity(), at);
     }
 
+    /// Takes the engine's date at `now` for an activation that is not yet dated (SPEC-0158).
+    pub fn dated(&mut self, _date: &EngineDate, _now: Monotonic) {}
+
     /// Says which revision of the followed route is saved now; `None` when it is gone.
     pub fn saved_revision(&mut self, id: &Id, revision: Option<u64>) {
         let followed = self.state.as_mut().and_then(|state| state.route.as_mut());
@@ -442,6 +446,7 @@ impl Navigator {
                 index: state.index,
                 points: state.stops.len(),
                 differs: followed.differs,
+                activated: None,
             }),
             arrived: state.arrived,
             restored: state.restored,
