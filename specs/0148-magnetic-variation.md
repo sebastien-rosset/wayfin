@@ -75,14 +75,16 @@ the uncertainty, the model and any mark. The default date is today.
 ## Acceptance criteria
 
 1. **Given** each of NOAA's published WMM2025 test values, **then** the variation is within 0.01° and the
-   horizontal field within 1 nT.
+   horizontal field within 1 nT (where that field is under 2000 nT, the model's field is so and no
+   variation is given).
 2. **Given** a date before the epoch, **then** there is no value; **given** a date past the five years,
    **then** there is a value marked out of date.
 3. **Given** a horizontal field under 2000 nT, **then** there is no value; **given** one from 2000 to
    6000 nT, **then** the value is marked unreliable for a compass.
 4. **Given** a horizontal field of 20 000 nT, **then** the uncertainty is 0.375° within 0.001°.
 5. **Given** a coefficient file, **then** a good one is read; one that is cut short, has a line that is not
-   numbers, a value that is not finite, a degree over 12, or a term twice or missing is refused with a
+   numbers, a value that is not finite, a degree over 12, a term twice or a term of the
+   degree 12 model missing is refused with a
    reason. No input makes the reader panic (fuzz target).
 6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used; with an
    earlier epoch or an unreadable one, the built-in model is used and the problem is reported.
@@ -116,7 +118,7 @@ ships.
 
 ## Budgets
 
-No entry of `goals/budgets.toml` changes. One evaluation is a few hundred terms, once per new position.
+No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each tick of the store while there is a position.
 
 ## Tests
 

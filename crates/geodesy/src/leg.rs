@@ -117,6 +117,17 @@ impl Leg {
         }
     }
 
+    /// The point of the leg at `distance` from its start and the direction of travel there, or
+    /// `None` for a leg of no length.
+    pub(crate) fn place(&self, distance: Distance) -> Option<(Position, Angle)> {
+        let track = self.track();
+        if track.length == Distance::ZERO {
+            return None;
+        }
+        self.point_at(&track, self.limits(&track), distance.metres())
+            .map(|(position, course)| (position, Angle::from_radians(course)))
+    }
+
     /// Initial azimuth or course and length of the leg's path.
     fn track(&self) -> Track {
         if self.start.coincides_with(&self.end) {
