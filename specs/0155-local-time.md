@@ -2,9 +2,9 @@
 
 - **Charter job:** Plan, Navigate, Anchor, Review
 - **Owner:** product owner
-- **Decision records:** ADR-0014, ADR-0029; two to come before implementation (see "Design")
+- **Decision records:** ADR-0014, ADR-0029, ADR-0037 (time zone libraries), ADR-0038 (HTTP client)
 - **Builds on:** SPEC-0076 (settings, data directory), SPEC-0086 (engine-api), SPEC-0143 (active course),
-  SPEC-0153 (the engine's date; PR 566, to merge first)
+  SPEC-0153 (the engine's date)
 
 ## User story
 
@@ -42,8 +42,9 @@ Abbreviations such as CST are not used, as one can name several offsets.
 
 One file holds what local time needs:
 
-- **the rules** of each zone, compiled (TZif) from the [IANA time zone database](https://www.iana.org/time-zones)
-  (public domain), which had six releases in 2026 up to October;
+- **the rules** of each zone, the [IANA time zone database](https://www.iana.org/time-zones) (public domain)
+  compiled to TZif, as the [`tzdata` package on PyPI](https://pypi.org/project/tzdata/) publishes it. It had
+  six releases in 2026 up to October;
 - **the map** from a position to a zone name, simplified from
   [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) with oceans (data under
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/));
@@ -119,12 +120,8 @@ It refuses a damaged file (gzip's checksum, then every length). `engine` picks t
 and does the download; tests give it the address and the trusted certificate. `timezones` is added to the core
 crates in `tools/check-deps.py`. `cli` has `time [LAT LON]`, `timezones status` and `timezones update`.
 
-Three decision records come before the code, each in its own pull request:
-
-- the library that reads TZif rules and finds the computer's zone name
-  ([jiff](https://docs.rs/jiff) reads rules given as bytes);
-- an HTTP client with TLS, the project's first, and which crate may use it;
-- `flate2` in `timezones` (ADR-0031 allows it for recorded files).
+ADR-0037 gives the libraries: jiff reads the rules, `iana-time-zone` gives the computer's zone name, and
+`timezones` unpacks the file with `flate2`. ADR-0038 gives the HTTP client.
 
 ## Budgets
 
@@ -185,8 +182,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 8. **`position` keeps the last zone when the fix is lost.** Alternative: the computer's zone, which jumps the
    clock each time the receiver drops. Recommendation: keep it, as a zone is not a live measurement. Cost if
    wrong: after a long outage the zone can be out of date; its offset is always shown.
-9. **Limits.** Built in, under 5 MB: the size of our file is not measured, a published simplified map is
-   [2.2 MB packed](https://crates.io/crates/tzf-dist), and 5 leaves it room. Test ports at least 2 km from a
-   border: the margin for simplifying the outlines. Downloads of 20 MB and 64 MB unpacked: four times the
-   built-in limit, and about three times that again for unpacking, to bound memory on a small computer.
-   Recommendation: keep them and raise one in this spec if the built file does not fit. Cost if wrong: a number.
+9. **Limits.** Built in, under 5 MB: with outlines simplified to within 500 m the file is 0.95 MB (rules
+   2026f, map 2026f), and 2.4 MB at 100 m. 500 m keeps the history small, and a boat within 500 m of a land
+   border between zones is rare. Test ports at least 2 km from a border: four times that margin. Downloads of
+   20 MB and 64 MB unpacked: four times the built-in limit, and about three times that again for unpacking, to
+   bound memory on a small computer. Recommendation: keep them. Cost if wrong: a number.
