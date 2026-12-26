@@ -20,6 +20,7 @@ use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_with};
 use ingest::n2k::stream::GatewayFormat;
+use ingest::output::OutputPolicy;
 use ingest::receive::senders::Senders;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
@@ -302,6 +303,7 @@ impl Pipeline {
         }
         self.order.retain(|&other| other != index);
         self.sends_course.remove(&index);
+        self.output.removed(connection);
         self.arrange();
     }
 
@@ -791,16 +793,20 @@ impl Pipeline {
 
     /// Says what is due of the course to the connection that was chosen.
     fn send_course(&mut self, now: Monotonic) {
-        let age = self
-            .fresh_reading("navigation.position", now)
-            .map(|reading| reading.age);
-        self.output.step(
-            self.course.as_ref(),
-            age,
-            self.replaying,
-            &mut self.alerts,
-            now,
-        );
+        let age_of = |path| self.fresh_reading(path, now).map(|reading| reading.age);
+        let age = age_of("navigation.position");
+        // The store keeps a speed longer than an autopilot may be told it.
+        let limit = OutputPolicy::default().max_age;
+        let recent = |path| age_of(path).is_some_and(|age| age <= limit);
+        let mut course = self.course.clone();
+        if let Some(values) = course.as_mut().and_then(|course| course.values.as_mut())
+            && !(recent("navigation.speedOverGround") && recent("navigation.courseOverGroundTrue"))
+        {
+            values.closing_speed = None;
+            values.time_to_go = None;
+        }
+        self.output
+            .step(course.as_ref(), age, self.replaying, &mut self.alerts, now);
     }
 
     fn step_course(&mut self, position: Option<Position>, now: Monotonic) {
@@ -813,6 +819,9 @@ impl Pipeline {
             speed: number("navigation.speedOverGround"),
             course: number("navigation.courseOverGroundTrue").map(Angle::from_radians),
         });
+        if self.replaying {
+            self.navigator.unconfirm();
+        }
         self.course = self
             .navigator
             .tick(fix, self.arrival_radius, &mut self.alerts, now);
@@ -1443,6 +1452,16 @@ impl Inputs {
         &mut self,
         to: Option<(ConnectionId, Vec<CourseSentence>)>,
     ) -> Result<(), NotAnOutput> {
+        if let Some((id, _)) = &to {
+            // Nothing else can be written to.
+            let writable = self.running.iter().any(|running| {
+                running.ids.contains(id)
+                    && matches!(running.connection.kind, Kind::Tcp(_) | Kind::Serial(..))
+            });
+            if !writable {
+                return Err(NotAnOutput);
+            }
+        }
         self.output_lost = self.output_failures(to.as_ref().map(|(id, _)| *id));
         self.pipeline.set_course_output(to)
     }

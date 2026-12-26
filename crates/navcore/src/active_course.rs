@@ -393,6 +393,14 @@ impl Navigator {
             });
     }
 
+    /// Says that the course is no longer as the skipper left it, as after a replayed log has moved it:
+    /// like a restored one, it waits to be touched.
+    pub fn unconfirm(&mut self) {
+        if let Some(state) = &mut self.state {
+            state.restored = true;
+        }
+    }
+
     /// Ends the course.
     pub fn stop(&mut self, alerts: &mut Alerts, at: Monotonic) {
         self.state = None;

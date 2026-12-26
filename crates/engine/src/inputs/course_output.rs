@@ -47,8 +47,9 @@ pub struct Ready {
 /// The longest waypoint name sent: the longest with which every sentence fits (Decision 5).
 const NAME_LENGTH: usize = 6;
 
-/// How long a failure to write is held against the output, so that the caution does not come and go.
-const FAILURE_HOLDS: Duration = Duration::from_secs(5);
+/// How long the output has to be well before the caution ends, so that it does not come and go. Longer
+/// than the longest interval of a sentence.
+const TROUBLE_HOLDS: Duration = Duration::from_secs(11);
 
 /// The producer of the caution.
 const ORIGIN: engine_api::Origin = engine_api::Origin::Engine(Cow::Borrowed("output"));
@@ -78,7 +79,12 @@ pub struct CourseOutput {
     guard: Option<OutputGuard>,
     /// The sentences that the guard says have stopped.
     stopped: Vec<OutputKind>,
-    failed: Option<Monotonic>,
+    /// When something was last wrong.
+    trouble: Option<Monotonic>,
+    /// The chosen connection went away.
+    orphaned: bool,
+    /// A replayed log has moved the course, and the skipper has not touched it since.
+    replayed: bool,
     cautioned: bool,
     ready: Vec<Ready>,
 }
@@ -89,7 +95,9 @@ impl Default for CourseOutput {
             to: None,
             guard: OutputGuard::new(OutputPolicy::default()).ok(),
             stopped: Vec::new(),
-            failed: None,
+            trouble: None,
+            orphaned: false,
+            replayed: false,
             cautioned: false,
             ready: Vec::new(),
         }
@@ -108,7 +116,19 @@ impl CourseOutput {
     /// Chooses the connection and the sentences; `None` sends nothing. Takes effect at the next step.
     pub fn choose(&mut self, to: Option<(ConnectionId, Vec<CourseSentence>)>) {
         self.to = to;
+        self.orphaned = false;
+        self.replayed = false;
         self.rest();
+    }
+
+    /// Says that a connection is gone: its id may be given to another, which must not inherit the
+    /// output.
+    pub fn removed(&mut self, connection: ConnectionId) {
+        if self.connection() == Some(connection) {
+            self.to = None;
+            self.rest();
+            self.orphaned = true;
+        }
     }
 
     /// The connection chosen.
@@ -124,7 +144,7 @@ impl CourseOutput {
             }
         }
         self.stopped.clear();
-        self.failed = None;
+        self.trouble = None;
         self.ready.clear();
     }
 
@@ -137,21 +157,26 @@ impl CourseOutput {
         alerts: &mut Alerts,
         now: Monotonic,
     ) {
-        // A restored course waits for the skipper (ADR-0032).
-        match course.filter(|course| !course.restored) {
-            Some(course) if self.to.is_some() => self.send(course, age, replaying, now),
-            _ => self.rest(),
+        match course.filter(|_| self.to.is_some()) {
+            Some(_) if replaying => {
+                self.rest();
+                self.replayed = true;
+            }
+            // A course that the skipper has not touched in this run waits for them (ADR-0032).
+            Some(course) if course.restored => self.rest(),
+            Some(course) => {
+                self.replayed = false;
+                self.send(course, age, now);
+            }
+            None => {
+                self.replayed = false;
+                self.rest();
+            }
         }
         self.caution(alerts, now);
     }
 
-    fn send(
-        &mut self,
-        course: &ActiveCourse,
-        age: Option<Duration>,
-        replaying: bool,
-        now: Monotonic,
-    ) {
+    fn send(&mut self, course: &ActiveCourse, age: Option<Duration>, now: Monotonic) {
         let (Some((connection, chosen)), Some(guard)) = (&self.to, &mut self.guard) else {
             return;
         };
@@ -164,11 +189,6 @@ impl CourseOutput {
                 self.stopped.retain(|&stopped| stopped != kind);
             }
         }
-        let origin = if replaying {
-            Origin::Replay
-        } else {
-            Origin::Engine
-        };
         // With no position there is nothing to compute from, however long ago the last one was.
         let age = age.filter(|_| course.values.is_some());
         let age = age.unwrap_or(Duration::MAX);
@@ -176,9 +196,10 @@ impl CourseOutput {
         for kind in wanted {
             // A waypoint with no name says nothing an autopilot can use.
             if kind == OutputKind::Wpl && name(&course.destination.name).is_none() {
+                self.stopped.retain(|&stopped| stopped != kind);
                 continue;
             }
-            let outcome = guard.submit(at, kind, origin, age, |talker| {
+            let outcome = guard.submit(at, kind, Origin::Engine, age, |talker| {
                 sentence(kind, talker, course)
             });
             notices.extend(outcome.notice);
@@ -199,10 +220,13 @@ impl CourseOutput {
     }
 
     fn caution(&mut self, alerts: &mut Alerts, now: Monotonic) {
-        self.failed = self
-            .failed
-            .filter(|&failed| now.since(failed) < FAILURE_HOLDS);
-        let stopped = !self.stopped.is_empty() || self.failed.is_some();
+        if !self.stopped.is_empty() {
+            self.trouble = Some(now);
+        }
+        self.trouble = self
+            .trouble
+            .filter(|&trouble| now.since(trouble) < TROUBLE_HOLDS);
+        let stopped = self.orphaned || self.replayed || self.trouble.is_some();
         if stopped == self.cautioned {
             return;
         }
@@ -222,7 +246,7 @@ impl CourseOutput {
     /// Says that a sentence could not be handed over or written.
     pub fn unsent(&mut self, now: Monotonic) {
         if self.to.is_some() {
-            self.failed = Some(now);
+            self.trouble = Some(now);
         }
     }
 

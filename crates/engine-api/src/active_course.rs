@@ -64,7 +64,7 @@ pub struct ActiveCourse {
     pub route: Option<FollowedRoute>,
     /// Whether the boat has arrived at the destination.
     pub arrived: bool,
-    /// Saved by an earlier run and not changed since.
+    /// Saved by an earlier run, or moved by a replayed log, and not changed by the skipper since.
     pub restored: bool,
     /// Absent with no fresh position.
     pub values: Option<LegValues>,

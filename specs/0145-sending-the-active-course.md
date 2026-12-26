@@ -26,7 +26,8 @@ is the next step: until then only tests can switch it on, so nothing is sent by 
 | bearing | BWR on a rhumb line leg, BWC on a great circle leg | the point, its position, bearing and distance |
 | waypoint | WPL | the point and its name, when it has one |
 
-All bearings are true. Names are cut to 6 characters that a sentence can hold.
+All bearings are true. The closing speed is left out when the speed or course over ground is older than
+2 s. "Arrived" is what the course says, circle or line, and is set on both arrival flags of APB. Names are cut to 6 characters that a sentence can hold.
 
 ## Acceptance criteria
 
@@ -39,12 +40,17 @@ All bearings are true. Names are cut to 6 characters that a sentence can hold.
 5. **Given** a course restored from an earlier run, **then** nothing is produced until the skipper does
    something to the course (ADR-0032).
 6. **Given** a position that is older than 2 s or gone, **then** nothing is produced and the caution
-   `output.stopped` is raised once; when the position is back, sentences resume and the caution ends.
-7. **Given** any connection that plays a log, **then** nothing is produced and the caution is raised.
-8. **Given** a sentence that could not be handed to the connection or written, **then** the caution is raised,
-   and it ends only after 5 s without a failure.
-9. **Given** a connection that carries NMEA 2000 gateway messages, or one that is not there, **then** it
-   cannot be chosen.
+   `output.stopped` is raised once. When the position is back, sentences resume at once; the caution ends
+   when nothing has been wrong for 11 s.
+7. **Given** any connection that plays a log, **then** nothing is produced and the caution is raised. A
+   course that was active while a log played is not sent until the skipper touches it, and the caution
+   stays until then.
+8. **Given** a sentence that could not be handed to the connection or written, **then** the caution is
+   raised, and it ends only after 11 s without a failure.
+9. **Given** a connection that is not a TCP client or a serial port carrying NMEA 0183, **then** it cannot
+   be chosen.
+12. **Given** the chosen connection is removed, or opened anew, **then** nothing is sent, also not to a
+    connection that takes its number, and the caution stays until a connection is chosen again.
 10. **Given** a chosen connection, **then** a course received on it is not taken (SPEC-0069).
 11. **Given** a waypoint name with characters a sentence cannot hold, or longer than 6, **then** the sentence
     is still sent, with the name cleaned and cut.
@@ -58,7 +64,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    Cost if wrong: a list where there is an option.
 2. **After a restart nothing is sent until the course is touched.** ADR-0032 asks for confirmation; any
    course operation is it. Alternative: a separate confirm operation with a button. It can be added with
-   the settings. No caution is raised, as nothing was being sent in this run. Cost if wrong: an operation.
+   the settings. No caution is raised, as nothing was being sent in this run. A course that a replayed
+   log could have moved waits in the same way, with the caution. Cost if wrong: an operation.
 3. **Any log connection stops the output.** A replayed position must never steer. Alternative: track which
    connection each position came from. Trade-off: a skipper who replays a log next to live GPS loses the
    output, against a replay reaching the helm. Cost if wrong: one condition.
@@ -67,8 +74,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    an autopilot that wants magnetic ignores or misreads it: to check on real hardware before release.
 5. **Names are cut to 6 characters**, the longest with which RMB and BWC always fit in 80 (SPEC-0022,
    Decision 4). No origin name is sent. Cost if wrong: a number.
-6. **One caution for all sentences**, `output.stopped`. A failed write holds it for 5 s (the watchdog of
-   the guard), so that it does not come and go every second. Cost if wrong: an alert kind.
+6. **One caution for all sentences**, `output.stopped`, which ends after 11 s without anything wrong, so
+   that a poor position source or a dead cable does not raise it again and again (11 s is longer than the
+   10 s between two waypoints). Cost if wrong: an alert kind and a number.
 
 ## Design
 
@@ -84,8 +92,8 @@ None of `goals/budgets.toml` applies.
 
 | Criterion | Test module |
 | --- | --- |
-| 1 to 7, 9 to 11 | `engine::inputs::course_output::tests` |
-| 8 | the same, and `engine::inputs::connections_tests` |
+| 1 to 12 | `engine::inputs::course_output::tests` |
+| 7 to 9 | also `engine::inputs::connections_tests` |
 
 ## Out of scope
 
