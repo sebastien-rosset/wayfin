@@ -8,7 +8,7 @@ use core::f64::consts::PI;
 use geodesy::Angle;
 
 use super::messages::{Message, Named};
-use super::{Decoded, RANGE_SLACK, Typed, Value, signed_angle, small, unsigned_angle};
+use super::{RANGE_SLACK, Typed, signed_angle, small, unsigned_angle};
 
 /// When the range residuals were calculated (the database's `RANGE_RESIDUAL_MODE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,18 +151,8 @@ pub(super) fn non_empty(sent: Option<&String>) -> Option<String> {
     sent.filter(|t| !t.is_empty()).cloned()
 }
 
-pub(super) fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
-    match &d.fields.iter().find(|f| f.info.id == id)?.value {
-        Value::Text(t) if !t.is_empty() => Some(t.clone()),
-        _ => None,
-    }
-}
-
-/// An AIS text as NMEA 0183 reads it: it ends at the first `@`, and the spaces that pad it at its end
-/// are not part of it.
-pub(super) fn ais_text(d: &Decoded<'_>, id: &str) -> Option<String> {
-    let sent = text(d, id)?;
-    let trimmed = ais_cut(&sent);
+pub(super) fn ais_text(sent: Option<&String>) -> Option<String> {
+    let trimmed = ais_cut(sent?);
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 

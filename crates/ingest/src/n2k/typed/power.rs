@@ -4,7 +4,7 @@
 //! never zero.
 
 use super::messages::{Message, Named};
-use super::{Decoded, Typed, code, number, small};
+use super::{Typed, small};
 
 /// A warning of the first engine status word (the database's `ENGINE_STATUS_1`); the number is the bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,15 +298,6 @@ pub struct Battery {
     pub current: Option<f64>,
     /// The temperature, kelvin.
     pub temperature: Option<f64>,
-}
-
-/// A field's quantity or code as a byte: an instance is a quantity in some PGNs and a lookup in others.
-/// The instance of a message still read by its own decoder.
-pub(super) fn instance(d: &Decoded<'_>) -> Option<u8> {
-    number(d, "instance")
-        .map(|n| n as u64)
-        .or_else(|| code(d, "instance"))
-        .and_then(|n| u8::try_from(n).ok())
 }
 
 fn instance_of(sent: Option<Named>) -> Option<u8> {
