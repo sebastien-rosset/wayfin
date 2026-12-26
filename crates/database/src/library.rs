@@ -22,7 +22,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 2,
+    version: 3,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -61,7 +61,8 @@ const STORE: Store = Store {
             longitude REAL NOT NULL,
             arrived INTEGER NOT NULL,
             short INTEGER NOT NULL,
-            held INTEGER NOT NULL);
+            held INTEGER NOT NULL,
+            activated INTEGER);
         CREATE TABLE active_point(
             seq INTEGER PRIMARY KEY,
             latitude REAL NOT NULL,
@@ -281,7 +282,8 @@ fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), 
 
 fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure> {
     let mut statement = connection.prepare(
-        "SELECT route, name, revision, reversed, point, latitude, longitude, arrived, short, held
+        "SELECT route, name, revision, reversed, point, latitude, longitude, arrived, short, held,
+             activated
          FROM active_course",
     )?;
     let mut rows = statement.query([])?;
@@ -295,7 +297,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
             name: row.get(1)?,
             revision: u64::from(row.get::<_, u32>(2)?),
             reversed: row.get(3)?,
-            activated: None,
+            activated: row.get(10)?,
         }),
         None => None,
     };
@@ -345,7 +347,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
     };
     let route = course.route.as_ref();
     change.execute(
-        "INSERT INTO active_course VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO active_course VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             route.map(|route| route.id.as_str()),
             route.map(|route| &route.name),
@@ -357,6 +359,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
             course.arrived,
             course.short,
             course.held,
+            route.and_then(|route| route.activated),
         ],
     )?;
     let mut insert =

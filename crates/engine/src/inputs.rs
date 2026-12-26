@@ -1016,6 +1016,8 @@ impl Pipeline {
         if self.replaying {
             self.navigator.unconfirm();
         }
+        let date = self.date(now);
+        self.navigator.dated(&date, now);
         self.course = self
             .navigator
             .tick(fix, self.arrival_radius, &mut self.alerts, now);
