@@ -334,3 +334,66 @@ fn a_write_to_a_peer_that_does_not_read_gives_up() {
         assert!(Instant::now() < deadline, "the writes never gave up");
     }
 }
+
+// --- SPEC-0146: what TCP may hold back ----------------------------------------------------------------
+
+#[test]
+fn little_can_wait_in_a_connection() {
+    let (listener, address) = server();
+    let reader = Tcp::new(address).open(None).unwrap();
+    let _peer = accept(&listener);
+    let socket = socket2::SockRef::from(&reader);
+    assert!(socket.send_buffer_size().unwrap() <= 8 * 1024);
+    assert_eq!(socket.linger().unwrap(), Some(Duration::ZERO));
+}
+
+#[test]
+fn what_has_not_left_is_discarded_when_the_connection_closes() {
+    let (listener, address) = server();
+    let mut endpoint = Tcp::new(address);
+    let reader = endpoint.open(None).unwrap();
+    let mut peer = accept(&listener);
+    let mut writer = endpoint.writer(&reader).unwrap().unwrap();
+    let mut written = 0usize;
+    while let Ok(n) = writer.write(&[b'x'; 1024]) {
+        written += n;
+    }
+    drop(writer);
+    drop(reader);
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut got = 0usize;
+    let mut chunk = [0; 4096];
+    let end = loop {
+        match std::io::Read::read(&mut peer, &mut chunk) {
+            Ok(0) => break None,
+            Ok(n) => got += n,
+            Err(error) => break Some(error.kind()),
+        }
+    };
+    assert_eq!(end, Some(std::io::ErrorKind::ConnectionReset));
+    assert!(got < written, "{got} of {written} arrived");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_peer_that_stops_reading_ends_the_connection() {
+    let (listener, address) = server();
+    let mut endpoint = Tcp::new(address);
+    let reader = endpoint.open(None).unwrap();
+    let _peer = accept(&listener);
+    assert_eq!(
+        socket2::SockRef::from(&reader).tcp_user_timeout().unwrap(),
+        Some(Duration::from_secs(3))
+    );
+    let mut writer = endpoint.writer(&reader).unwrap().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // A write that only finds no room says to wait; one on a dropped connection says something else.
+    loop {
+        match writer.write(&[b'x'; 1024]) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(_) => break,
+        }
+        assert!(Instant::now() < deadline, "the connection was never dropped");
+    }
+}
