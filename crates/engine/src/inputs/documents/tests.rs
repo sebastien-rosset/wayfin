@@ -400,7 +400,6 @@ fn a_course_output_is_refused_where_it_cannot_be_written_or_is_not_a_sentence() 
     let refused = [
         format!("{UDP}\n{on}"),
         format!("kind = \"log\"\nfile = \"f\"\n{on}"),
-        format!("kind = \"listen\"\nport = 1\nallow = [\"::1\"]\n{on}"),
         format!("kind = \"tcp\"\nhost = \"h\"\nport = 1\nformat = \"ydraw\"\n{on}"),
         "kind = \"tcp\"\nhost = \"h\"\nport = 1\ncourse_output = [\"gll\"]".to_owned(),
     ];
@@ -408,6 +407,59 @@ fn a_course_output_is_refused_where_it_cannot_be_written_or_is_not_a_sentence() 
         let problems = read("a", &document(&body)).expect_err(&body);
         assert!(
             problems.iter().any(|p| p.starts_with("course_output")),
+            "{body}: {problems:?}"
+        );
+    }
+}
+
+// --- SPEC-0157: UDP and server output --------------------------------------------------------------
+
+#[test]
+fn a_udp_connection_reads_where_it_sends_and_a_server_takes_a_course_output() {
+    use crate::inputs::course_output::CourseSentence::Xte;
+
+    assert_eq!(good("a", UDP).send_to, None);
+    let body = format!("{UDP}\nsend_to = \"192.168.1.255:10110\"\ncourse_output = [\"xte\"]");
+    let chosen = good("a", &body);
+    assert_eq!(chosen.send_to, "192.168.1.255:10110".parse().ok());
+    assert_eq!(chosen.course_output, [Xte]);
+    let six = format!("{UDP}\nsend_to = \"[ff02::1]:2000\"");
+    assert_eq!(good("b", &six).send_to, "[ff02::1]:2000".parse().ok());
+    let server = "kind = \"listen\"\nport = 1\nallow = [\"::1\"]\ncourse_output = [\"xte\"]";
+    assert_eq!(good("c", server).course_output, [Xte]);
+}
+
+#[test]
+fn a_destination_and_a_course_output_are_refused_where_they_make_no_sense() {
+    let on = "course_output = [\"xte\"]";
+    let to = "send_to = \"10.0.0.1:10110\"";
+    let server = "kind = \"listen\"\nport = 1\nallow = [\"::1\"]";
+    let refused = [
+        (
+            "send_to",
+            format!("kind = \"tcp\"\nhost = \"h\"\nport = 1\n{to}"),
+        ),
+        ("send_to", format!("{server}\n{to}")),
+        (
+            "send_to",
+            format!("{UDP}\nsend_to = \"autopilot.local:10110\""),
+        ),
+        ("send_to", format!("{UDP}\nsend_to = \"10.0.0.1\"")),
+        ("send_to", format!("{UDP}\nsend_to = \"10.0.0.1:0\"")),
+        ("course_output", format!("{UDP}\n{on}")),
+        (
+            "course_output",
+            format!("{UDP}\n{to}\nformat = \"actisense-binary\"\n{on}"),
+        ),
+        (
+            "course_output",
+            format!("{server}\nformat = \"actisense-binary\"\n{on}"),
+        ),
+    ];
+    for (field, body) in refused {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert!(
+            problems.iter().any(|p| p.starts_with(field)),
             "{body}: {problems:?}"
         );
     }
