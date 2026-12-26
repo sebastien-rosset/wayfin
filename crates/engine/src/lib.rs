@@ -24,6 +24,7 @@
 //! ```
 
 mod actions;
+mod active_course;
 mod anchor;
 mod config;
 mod copies;

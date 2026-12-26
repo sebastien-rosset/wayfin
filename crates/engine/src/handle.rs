@@ -9,9 +9,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    AlertId, AnchorRefused, AnchorWatch, Connection, DownReason, Engine, Event, KEPT_NOTICES,
-    KEPT_TRANSITIONS, LinkState, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed,
-    Safety, Transition, View,
+    ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
+    DownReason, Engine, Event, Id, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState, NotAcknowledged,
+    NotEnded, NotRaised, NotSilenced, Notice, Placed, Safety, Transition, View,
 };
 use geodesy::Position;
 use navcore::alerts::AlertsCell;
@@ -21,6 +21,7 @@ use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
 use crate::actions::{self, Service};
+use crate::active_course::{CourseOp, Keeper};
 use crate::anchor::{self, Saved};
 use crate::config;
 use crate::copies::{self, Copies};
@@ -55,6 +56,14 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         Some((::config::Value::Number(metres), _)) => Some(*metres),
         _ => None,
     };
+    if let Some((::config::Value::Number(metres), _)) = saved.get(navcore::settings::ARRIVAL_RADIUS)
+    {
+        inputs.set_arrival_radius(*metres);
+    }
+    let (keeper, problem) = Keeper::open(data, &mut inputs);
+    if let Some(problem) = problem {
+        said.push(Event::Problem(problem));
+    }
     match Recorder::start(data) {
         Ok(recorder) => inputs.record_with(recorder),
         Err(error) => said.push(Event::NotRecording(error.to_string())),
@@ -75,6 +84,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         finished: false,
         transitions: VecDeque::new(),
         anchor: None,
+        course: None,
     }));
     // Before the engine's thread: a start that fails leaves nothing running.
     let problems = Arc::clone(&shared);
@@ -91,6 +101,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         shared: Arc::clone(&shared),
         asked,
         from_bow,
+        keeper,
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -150,6 +161,11 @@ impl ClientSafety {
         self.asks.send(ask(reply)).ok()?;
         answer.recv().ok()
     }
+
+    fn course(&self, op: CourseOp) -> Result<(), CourseRefused> {
+        self.ask(|to| Ask::Course(op, to))
+            .unwrap_or(Err(CourseRefused::EngineStopped))
+    }
 }
 
 impl Safety for ClientSafety {
@@ -176,6 +192,30 @@ impl Safety for ClientSafety {
     fn stop_anchor(&self) -> Result<(), AnchorRefused> {
         self.ask(Ask::StopAnchor)
             .unwrap_or(Err(AnchorRefused::EngineStopped))
+    }
+
+    fn go_to(&self, to: CoursePoint) -> Result<(), CourseRefused> {
+        self.course(CourseOp::GoTo(to))
+    }
+
+    fn follow(&self, route: &Id, reversed: bool, first: usize) -> Result<(), CourseRefused> {
+        self.course(CourseOp::Follow(route.clone(), reversed, first))
+    }
+
+    fn next_point(&self) -> Result<(), CourseRefused> {
+        self.course(CourseOp::Step(true))
+    }
+
+    fn previous_point(&self) -> Result<(), CourseRefused> {
+        self.course(CourseOp::Step(false))
+    }
+
+    fn apply_route_changes(&self) -> Result<(), CourseRefused> {
+        self.course(CourseOp::Apply)
+    }
+
+    fn stop_course(&self) -> Result<(), CourseRefused> {
+        self.course(CourseOp::Stop)
     }
 
     fn acknowledge(&self, id: AlertId) -> Result<(), NotAcknowledged> {
@@ -211,6 +251,7 @@ enum Ask {
     ),
     SetAnchorRadius(f64, SyncSender<Result<(), AnchorRefused>>),
     StopAnchor(SyncSender<Result<(), AnchorRefused>>),
+    Course(CourseOp, SyncSender<Result<(), CourseRefused>>),
     RaiseMob(String, SyncSender<Result<(), NotRaised>>),
     EndAlert(AlertId, String, SyncSender<Result<(), NotEnded>>),
 }
@@ -237,9 +278,17 @@ impl Engine for Handle {
         {
             anchor.distance = None;
         }
+        let mut course = lock(&self.shared).course.clone();
+        // Nor is what was computed for the leg.
+        if self.has_failed()
+            && let Some(course) = &mut course
+        {
+            course.values = None;
+        }
         View::new(data, crate::inputs::monotonic(self.origin.elapsed()))
             .with_alerts(alerts)
             .with_anchor(anchor)
+            .with_course(course)
     }
 
     fn connections(&self) -> Vec<Connection> {
@@ -300,6 +349,7 @@ struct Shared {
     /// The last [`KEPT_TRANSITIONS`] of the alerts.
     transitions: VecDeque<Transition>,
     anchor: Option<AnchorWatch>,
+    course: Option<ActiveCourse>,
 }
 
 impl Shared {
@@ -350,6 +400,8 @@ struct Running {
     asked: Receiver<Ask>,
     /// How far the GNSS antenna is behind the bow, if the settings say.
     from_bow: Option<f64>,
+    /// The active course in the library.
+    keeper: Keeper,
 }
 
 impl Running {
@@ -363,7 +415,11 @@ impl Running {
             self.report_long_sentences(&mut said);
             if looked.elapsed() >= READ_EVERY {
                 self.documents.look(&mut self.inputs, &mut said);
+                self.keeper.look(&mut self.inputs);
                 looked = Instant::now();
+            }
+            if let Some(problem) = self.keeper.keep(&self.inputs) {
+                said.push(Event::Problem(problem));
             }
             self.publish(said);
             answers.into_iter().for_each(|give| give());
@@ -446,6 +502,7 @@ impl Running {
                 }
                 Ask::SetAnchorRadius(radius, to) => answer(to, self.set_anchor_radius(radius)),
                 Ask::StopAnchor(to) => answer(to, self.stop_anchor()),
+                Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
             });
@@ -469,6 +526,7 @@ impl Running {
             by: saved.by.clone(),
             distance: self.inputs.anchor_distance(),
         });
+        shared.course = self.inputs.course().1;
         shared.connections = connections;
         shared.finished = self.inputs.is_finished();
     }

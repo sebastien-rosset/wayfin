@@ -10,6 +10,9 @@ pub const OWN_MMSI: &str = "vessel.mmsi";
 /// The key of the distance from the bow to the GNSS antenna.
 pub const GNSS_FROM_BOW: &str = "vessel.gnss_from_bow";
 
+/// The key of how near a point counts as arrived, where the leg says none.
+pub const ARRIVAL_RADIUS: &str = "navigation.arrival_radius";
+
 /// The key of the closest pass that is no danger.
 pub const ALARM_CPA: &str = "alarm.cpa";
 
@@ -67,6 +70,19 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(900.0)),
         applies: Applies::AtOnce,
         description: "How far ahead a close pass is an alarm.",
+    },
+    Definition {
+        key: ARRIVAL_RADIUS,
+        kind: Kind::Number {
+            unit: "m",
+            min: 10.0,
+            max: 2_000.0,
+        },
+        default: Some(Literal::Number(
+            crate::active_course::DEFAULT_ARRIVAL_RADIUS,
+        )),
+        applies: Applies::AtOnce,
+        description: "How near a point of the course counts as arrived, where its leg says nothing.",
     },
     Definition {
         key: GNSS_FROM_BOW,
