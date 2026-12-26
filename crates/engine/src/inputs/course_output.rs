@@ -130,8 +130,23 @@ impl CourseOutput {
         }
         self.to = to;
         self.orphaned = false;
-        self.replayed = false;
-        self.rest();
+        if self.to.is_none() {
+            self.replayed = false;
+            self.rest();
+        } else {
+            // Another choice takes back nothing of what is wrong.
+            self.reset();
+        }
+    }
+
+    /// The connection that is wanted is not there: nothing is sent, and what was being sent is
+    /// cautioned.
+    pub fn lose(&mut self) {
+        if self.to.is_some() {
+            self.to = None;
+            self.rest();
+            self.orphaned = true;
+        }
     }
 
     /// Says that a connection is gone: its id may be given to another, which must not inherit the
@@ -151,13 +166,18 @@ impl CourseOutput {
 
     /// Forgets what was on: nothing is stopped that was not meant to send.
     fn rest(&mut self) {
+        self.reset();
+        self.trouble = None;
+    }
+
+    /// Switches every sentence of the guard off and forgets what was waiting.
+    fn reset(&mut self) {
         if let Some(guard) = &mut self.guard {
             for kind in OutputKind::ALL {
                 guard.set_enabled(Duration::ZERO, kind, false);
             }
         }
         self.stopped.clear();
-        self.trouble = None;
         self.ready.clear();
     }
 

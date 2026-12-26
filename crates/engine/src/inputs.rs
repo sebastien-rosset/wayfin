@@ -383,6 +383,14 @@ impl Pipeline {
         self.output.connection()
     }
 
+    /// The connection that is to be written to could not be opened.
+    pub fn lose_course_output(&mut self) {
+        if let Some(before) = self.output.connection() {
+            self.set_sends_course(before, false);
+        }
+        self.output.lose();
+    }
+
     /// Says whether a log is being read.
     pub fn set_replaying(&mut self, replaying: bool) {
         self.replaying = replaying;
@@ -1455,7 +1463,11 @@ impl Inputs {
                 return Err(NotAnOutput);
             }
         }
-        self.output_lost = self.output_failures(to.as_ref().map(|(id, _)| *id));
+        // The count of what was lost starts over only with another connection.
+        let connection = to.as_ref().map(|(id, _)| *id);
+        if connection != self.pipeline.course_output() {
+            self.output_lost = self.output_failures(connection);
+        }
         self.pipeline.set_course_output(to)
     }
 
@@ -1477,8 +1489,9 @@ impl Inputs {
             None => None,
             Some(first) => {
                 let open = self.running.iter().find(|r| r.connection.id == first.id);
-                // One that could not be opened keeps the caution of the one that was closed.
+                // Nothing goes to another in its place.
                 let Some(&id) = open.and_then(|running| running.ids.first()) else {
+                    self.pipeline.lose_course_output();
                     return;
                 };
                 Some((id, first.course_output.clone()))

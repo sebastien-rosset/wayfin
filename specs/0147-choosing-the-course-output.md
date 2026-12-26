@@ -54,6 +54,12 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **Confirmation after a restart is the course's** (SPEC-0145, Decision 2): the field stays on, and
    nothing is sent until the skipper touches the course.
 
+5. **A file with a mistake keeps what it said before** (SPEC-0077), so a typo made while switching the
+   output off leaves it on, with a message about the file. Alternative: drop `course_output` from a
+   document that cannot be read. Trade-off: a slip anywhere in the file would then take the autopilot's
+   course away mid-passage. Recommendation: keep the one rule for documents. To switch off for certain,
+   remove the file or stop the course. Cost if wrong: one condition.
+
 ## Design
 
 No UI. `engine`: the field in `inputs::documents`; `Inputs::apply` chooses the output from the connections
