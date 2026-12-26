@@ -357,3 +357,34 @@ fn a_degree_no_published_model_has_is_refused() {
     text.push_str("999999\n");
     assert_eq!(Model::read(text.as_bytes()), Err(ModelError::Degree(13)));
 }
+
+// Criterion 17.
+#[test]
+fn the_model_of_a_date_is_the_latest_not_after_it() {
+    let of = |epoch| Model::read(file(epoch, &TILTED).as_bytes()).unwrap();
+    let models = [2025.0, 2015.0, 2020.0]
+        .into_iter()
+        .fold(Models::default(), |models, epoch| models.with(of(epoch)));
+    for (year, epoch) in [
+        (2017.0, 2015.0),
+        (2019.999, 2015.0),
+        (2020.0, 2020.0),
+        (2024.9, 2020.0),
+        (2031.0, 2025.0),
+        // Before them all, the earliest, which gives no variation there.
+        (2010.0, 2015.0),
+    ] {
+        let found = models.on(date(year)).unwrap();
+        assert_eq!(found.epoch(), epoch, "{year}");
+    }
+    assert!(Models::default().on(date(2026.0)).is_none());
+}
+
+#[test]
+fn of_two_models_of_one_epoch_the_one_added_last_answers() {
+    let other = file(2025.0, &TILTED).replace("TEST-MODEL", "OTHER-MODEL");
+    let models = Models::default()
+        .with(model(&TILTED))
+        .with(Model::read(other.as_bytes()).unwrap());
+    assert_eq!(models.on(date(2026.0)).unwrap().name(), "OTHER-MODEL");
+}
