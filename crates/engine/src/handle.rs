@@ -18,6 +18,7 @@ use geodesy::magnetic::Model;
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
+use navcore::date::DateKeeper;
 use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
@@ -93,6 +94,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         transitions: VecDeque::new(),
         anchor: None,
         course: None,
+        dates: inputs.pipeline().dates().clone(),
     }));
     // Before the engine's thread: a start that fails leaves nothing running.
     let problems = Arc::clone(&shared);
@@ -293,7 +295,11 @@ impl Engine for Handle {
         {
             course.values = None;
         }
-        View::new(data, crate::inputs::monotonic(self.origin.elapsed()))
+        let now = crate::inputs::monotonic(self.origin.elapsed());
+        let computer = crate::inputs::computer_clock();
+        let date = lock(&self.shared).dates.date(now, Some(computer));
+        View::new(data, now)
+            .with_date(date)
             .with_alerts(alerts)
             .with_anchor(anchor)
             .with_course(course)
@@ -358,6 +364,8 @@ struct Shared {
     transitions: VecDeque<Transition>,
     anchor: Option<AnchorWatch>,
     course: Option<ActiveCourse>,
+    /// What chooses the date; the date itself is worked out when it is read.
+    dates: DateKeeper,
 }
 
 impl Shared {
@@ -535,6 +543,7 @@ impl Running {
             distance: self.inputs.anchor_distance(),
         });
         shared.course = self.inputs.course().1;
+        shared.dates = self.inputs.pipeline().dates().clone();
         shared.connections = connections;
         shared.finished = self.inputs.is_finished();
     }

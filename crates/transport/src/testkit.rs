@@ -172,6 +172,7 @@ pub fn allowed(n: u32) -> Sentence {
     match outcome.decision {
         Decision::Send(sentence) => sentence,
         Decision::Hold(held) => panic!("held: {held:?}"),
+        Decision::Message(message) => panic!("not a sentence: {message:?}"),
     }
 }
 

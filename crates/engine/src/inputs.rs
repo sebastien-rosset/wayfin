@@ -6,15 +6,19 @@ pub mod documents;
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
 use engine_api::{
-    AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    SavedCourse, Transition,
+    AlertId, Content, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
+    SavedCourse, Statement, Transition,
 };
-use engine_api::{Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value};
+use engine_api::{
+    DateSource, EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value,
+};
 use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
@@ -31,6 +35,7 @@ use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
 use navcore::collision::{Assessor, Limits, Own};
+use navcore::date::DateKeeper;
 use navcore::datum::Datums;
 use navcore::device_alerts::{DeviceAlerts, Refused};
 use navcore::dsc_calls::DscCalls;
@@ -62,6 +67,23 @@ const QUEUE: usize = 1024;
 
 /// The gap between the lines of a log that carry no time.
 const LOG_GAP: Duration = Duration::from_millis(100);
+
+/// Where a satellite time is in the store.
+const DATE_TIME: &str = "navigation.datetime";
+
+/// How long a date that a log said stands for the variation.
+const PLAYED_FOR: Duration = Duration::from_secs(5);
+
+/// No satellite time: frames are stamped by the computer's clock.
+const NO_OFFSET: i64 = i64::MIN;
+
+/// The time the app was built, in milliseconds since 1970 (see `build.rs`).
+fn built_at() -> i64 {
+    env!("BUILT_AT_SECONDS")
+        .parse::<i64>()
+        .unwrap_or_default()
+        .saturating_mul(1000)
+}
 
 /// What has happened on one connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -117,6 +139,8 @@ pub struct Source {
     pub late: Duration,
     /// What its transducers measure (SPEC-0075).
     pub transducers: Vec<Assignment>,
+    /// A log that is being played: its times are never the date now (SPEC-0153).
+    pub log: bool,
 }
 
 /// A connection with what reads the lines of each of its senders (SPEC-0115).
@@ -163,8 +187,12 @@ pub struct Pipeline {
     /// The variation computed from the magnetic model (SPEC-0148).
     variation: MagneticVariation,
     model_first: bool,
-    /// The date by the system's clock, for a fix whose receiver sends none.
-    today: Option<Date>,
+    /// Chooses the date (SPEC-0153).
+    dates: DateKeeper,
+    /// The date that a log which is played last said, and when.
+    played: Option<(i64, Monotonic)>,
+    /// What the computer's clock showed, and when it was looked at.
+    computer: Option<(i64, Monotonic)>,
     alerts: Alerts,
     engine_warnings: EngineWarnings,
     /// The sources that were taken away since the last tick: that they stop is no loss.
@@ -241,7 +269,9 @@ impl Pipeline {
             true_wind: TrueWind::default(),
             variation: MagneticVariation::default(),
             model_first: true,
-            today: None,
+            dates: DateKeeper::new(built_at()),
+            computer: None,
+            played: None,
             alerts: Alerts::default(),
             engine_warnings: EngineWarnings::default(),
             withdrawn: Vec::new(),
@@ -301,6 +331,7 @@ impl Pipeline {
     /// forgotten, and nothing more is taken from it.
     pub fn remove(&mut self, connection: ConnectionId) {
         let index = usize::from(connection);
+        self.dates.forget(index);
         let Some(slot) = self.slots.get_mut(index).and_then(Option::take) else {
             return;
         };
@@ -350,9 +381,77 @@ impl Pipeline {
         self.arrange();
     }
 
-    /// The date by the system's clock.
-    pub fn set_today(&mut self, today: Date) {
-        self.today = Some(today);
+    /// What the computer's clock showed at `at`, in milliseconds since 1970.
+    pub fn set_computer_clock(&mut self, millis: i64, at: Monotonic) {
+        self.computer = Some((millis, at));
+    }
+
+    /// Takes `millis` as the time the app was built, for tests.
+    #[cfg(test)]
+    pub fn set_built(&mut self, millis: i64) {
+        self.dates = DateKeeper::new(millis);
+    }
+
+    /// What the computer's clock showed, or will show, at `at`.
+    fn computer_at(&self, at: Monotonic) -> Option<i64> {
+        let (millis, looked) = self.computer?;
+        let by = |time: Duration| i64::try_from(time.as_millis()).unwrap_or(i64::MAX);
+        Some(
+            millis
+                .saturating_add(by(at.since(looked)))
+                .saturating_sub(by(looked.since(at))),
+        )
+    }
+
+    /// What chooses the date, for whoever reads it from another thread.
+    pub(crate) fn dates(&self) -> &DateKeeper {
+        &self.dates
+    }
+
+    /// The engine's date at `now` (SPEC-0153).
+    pub fn date(&self, now: Monotonic) -> EngineDate {
+        self.dates.date(now, self.computer_at(now))
+    }
+
+    /// Gives the date keeper the satellite time that a line of a live connection said.
+    fn hear_date(&mut self, index: usize, at: Monotonic, statements: &[Statement]) {
+        let live = self.slots.get(index).and_then(Option::as_ref);
+        let Some(log) = live.map(|slot| slot.source.log) else {
+            return;
+        };
+        for statement in statements {
+            let Content::Value {
+                path,
+                value: Value::Time(millis),
+                quality: Quality::Good,
+            } = &statement.content
+            else {
+                continue;
+            };
+            if path.as_str() != DATE_TIME {
+                continue;
+            }
+            if log {
+                self.played = Some((*millis, at));
+                continue;
+            }
+            let source = statement.source.as_str();
+            let zda = source.starts_with("nmea0183:") && source.ends_with("ZDA");
+            let computer = self.computer_at(at);
+            self.dates.report(index, source, zda, *millis, at, computer);
+        }
+    }
+
+    /// The date for the variation. While a log is played it is the log's, where that says one.
+    fn variation_date(&self, now: Monotonic) -> Option<Date> {
+        let played = self
+            .played
+            .filter(|(_, at)| self.replaying && now.since(*at) <= PLAYED_FOR);
+        let millis = match played {
+            Some((millis, _)) => Some(millis),
+            None => self.date(now).millis,
+        };
+        millis.map(|millis| Date::from_unix_seconds(millis.div_euclid(1000)))
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).
@@ -378,15 +477,22 @@ impl Pipeline {
     }
 
     /// Chooses where the active course is sent, and as what; `None` sends nothing (SPEC-0145).
-    /// Refused for a connection that is not there or does not carry NMEA 0183.
+    /// Refused for a connection that is not there, that is a gateway other than Actisense binary, or
+    /// that cannot carry one of the chosen (SPEC-0152).
     pub fn set_course_output(
         &mut self,
         to: Option<(ConnectionId, Vec<CourseSentence>)>,
     ) -> Result<(), NotAnOutput> {
-        if let Some((connection, _)) = &to {
+        let mut messages = false;
+        if let Some((connection, chosen)) = &to {
             let slot = self.slots.get(usize::from(*connection));
             let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
-            if slot.source.format.is_some() {
+            messages = match slot.source.format {
+                None => false,
+                Some(GatewayFormat::ActisenseBinary) => true,
+                Some(_) => return Err(NotAnOutput),
+            };
+            if !chosen.iter().all(|sentence| sentence.carried_by(messages)) {
                 return Err(NotAnOutput);
             }
         }
@@ -397,7 +503,10 @@ impl Pipeline {
         if let Some(connection) = connection {
             self.set_sends_course(connection, true);
         }
-        self.output.choose(to);
+        match to {
+            Some(to) if messages => self.output.choose_gateway(to),
+            to => self.output.choose(to),
+        }
         Ok(())
     }
 
@@ -512,6 +621,7 @@ impl Pipeline {
             Ok(Received::Values(entries)) => {
                 status.used += u64::from(!entries.is_empty());
                 if let Some(at) = stamp {
+                    self.hear_date(index, at, &entries);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, entries);
                 }
@@ -544,6 +654,7 @@ impl Pipeline {
             }) => {
                 status.used += 1;
                 if let Some(at) = stamp {
+                    self.hear_date(index, at, &entries);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, entries);
                     self.engine_warnings
@@ -624,8 +735,9 @@ impl Pipeline {
                 status.incomplete = incomplete;
             }
         }
+        let date = self.variation_date(now);
         self.variation
-            .update(&mut self.store, &mut self.alerts, now, self.today);
+            .update(&mut self.store, &mut self.alerts, now, date);
         self.true_wind.update(&mut self.store, now);
         self.store.tick(now);
         let changes = self.store.drain_events();
@@ -834,6 +946,16 @@ impl Pipeline {
             values.closing_speed = None;
             values.time_to_go = None;
         }
+        // A date and time is as it was when it arrived.
+        let utc = self.fresh_reading("navigation.datetime", now);
+        let utc = utc.and_then(|reading| match reading.value {
+            Value::Time(millis) => {
+                let age = i64::try_from(reading.age.as_millis()).ok()?;
+                millis.checked_add(age)
+            }
+            _ => None,
+        });
+        self.output.set_clock(utc);
         self.output
             .step(course.as_ref(), age, self.replaying, &mut self.alerts, now);
     }
@@ -953,16 +1075,54 @@ impl Pipeline {
     }
 }
 
-/// The computer's time since 1970, which dates what is recorded.
+/// The computer's time since 1970. Nothing else in the engine reads it: what needs a date takes the
+/// engine's (SPEC-0153).
+#[allow(clippy::disallowed_methods)] // The one place.
 fn wall_clock() -> Duration {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
 }
 
+/// What the computer's clock shows, in milliseconds since 1970.
+pub(crate) fn computer_clock() -> i64 {
+    i64::try_from(wall_clock().as_millis()).unwrap_or(i64::MAX)
+}
+
 /// A time since the origin as a time of the store.
 pub(crate) fn monotonic(since_origin: Duration) -> Monotonic {
     Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
+}
+
+/// The time to record: the engine's date, or with none `computer`, so that recording goes on with the
+/// computer's clock.
+fn dated(computer: Duration, date: &EngineDate) -> Duration {
+    date.millis
+        .and_then(|millis| u64::try_from(millis).ok())
+        .map_or(computer, Duration::from_millis)
+}
+
+/// What satellite time is ahead of the time since the engine started, in milliseconds, while it is
+/// the date; [`NO_OFFSET`] otherwise.
+fn satellite_offset(date: &EngineDate, now: Monotonic) -> i64 {
+    let since = i64::try_from(now.as_nanos() / 1_000_000).unwrap_or(i64::MAX);
+    date.millis
+        .filter(|_| date.source == DateSource::Satellites)
+        .map_or(NO_OFFSET, |millis| millis.saturating_sub(since))
+}
+
+/// The clock that stamps the lines that `transport` makes. `satellite` is what satellite time is ahead
+/// of the time since `origin`, in milliseconds, while that is the date; it then goes by the monotonic
+/// clock, whatever the computer's clock does.
+fn line_clock(origin: Instant, satellite: &Arc<AtomicI64>) -> transport::socketcan::Clock {
+    let satellite = Arc::clone(satellite);
+    Arc::new(move || match satellite.load(Ordering::Relaxed) {
+        NO_OFFSET => wall_clock(),
+        ahead => {
+            let since = i64::try_from(origin.elapsed().as_millis()).unwrap_or(i64::MAX);
+            Duration::from_millis(u64::try_from(ahead.saturating_add(since)).unwrap_or_default())
+        }
+    })
 }
 
 /// The settings of the store for these connections, in this order of preference.
@@ -1011,6 +1171,8 @@ pub struct Inputs {
     sender: SyncSender<Event>,
     events: Receiver<Event>,
     origin: Instant,
+    /// For `line_clock`.
+    satellite: Arc<AtomicI64>,
     finished: bool,
     recorder: Option<Recorder>,
     actions: Option<Service>,
@@ -1035,6 +1197,7 @@ impl Inputs {
             sender,
             events,
             origin: Instant::now(),
+            satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
             recorder: None,
             actions: None,
@@ -1141,6 +1304,7 @@ impl Inputs {
                 interface: connection.interface.clone(),
                 late: connection.late,
                 transducers: connection.transducers.clone(),
+                log: matches!(connection.kind, Kind::Log(_)),
             };
             let started = self
                 .pipeline
@@ -1205,7 +1369,7 @@ impl Inputs {
             }
             Kind::SocketCan(interface) => self.thread(
                 id,
-                SocketCan::new(interface.as_str()),
+                SocketCan::new(interface.as_str(), line_clock(self.origin, &self.satellite)),
                 framed(Config::can()),
             ),
             Kind::Listen(..) => {
@@ -1260,6 +1424,15 @@ impl Inputs {
         self.recorder.as_mut()
     }
 
+    /// Tells the pipeline what the computer's clock shows, and what stamps lines what the date is.
+    fn look_at_clock(&mut self) {
+        let now = self.now();
+        self.pipeline.set_computer_clock(computer_clock(), now);
+        let date = self.pipeline.date(now);
+        self.satellite
+            .store(satellite_offset(&date, now), Ordering::Relaxed);
+    }
+
     /// Takes one event, for the store and for the recorder.
     fn take(&mut self, event: &Event) {
         if let (
@@ -1281,6 +1454,10 @@ impl Inputs {
             });
             if let Some((source, name)) = found {
                 let age = self.origin.elapsed().saturating_sub(*at);
+                let wall = dated(
+                    wall_clock().saturating_sub(age),
+                    &self.pipeline.date(monotonic(*at)),
+                );
                 recorder.line(
                     &Line {
                         connection: &source.id,
@@ -1289,7 +1466,7 @@ impl Inputs {
                         interface: source.interface.as_deref(),
                         bytes,
                     },
-                    wall_clock().saturating_sub(age),
+                    wall,
                 );
             }
         }
@@ -1316,7 +1493,10 @@ impl Inputs {
             .map(|(_, handles)| handles.iter().all(Handle::is_finished))
             .collect();
         let mut idle = false;
-        match self.events.recv_timeout(TICK) {
+        let received = self.events.recv_timeout(TICK);
+        // Looked at once for all the events that are taken now.
+        self.look_at_clock();
+        match received {
             Ok(event) => {
                 self.take(&event);
                 // Bounded, so that a fast sender cannot keep the store from being ticked.
@@ -1343,8 +1523,6 @@ impl Inputs {
             .iter()
             .any(|running| matches!(running.connection.kind, Kind::Log(_)));
         self.pipeline.set_replaying(replaying);
-        let seconds = i64::try_from(wall_clock().as_secs()).unwrap_or(i64::MAX);
-        self.pipeline.set_today(Date::from_unix_seconds(seconds));
         self.pipeline.tick(now);
         self.write_output(now);
         // Only the last tick's: whoever wants them takes them after each.
@@ -1361,7 +1539,8 @@ impl Inputs {
                     .flat_map(|r| r.connection.names())
                     .collect()
             };
-            recorder.sample(&self.pipeline.cell().load(), now, wall_clock(), &names);
+            let wall = dated(wall_clock(), &self.pipeline.date(now));
+            recorder.sample(&self.pipeline.cell().load(), now, wall, &names);
         }
         self.finished = ended && idle;
     }
@@ -1561,7 +1740,7 @@ impl Inputs {
         for ready in self.pipeline.take_output() {
             let taken = self
                 .handle_of(ready.connection)
-                .is_some_and(|handle| handle.send(ready.sentence).is_ok());
+                .is_some_and(|handle| handle.send(ready.outgoing).is_ok());
             unsent |= !taken;
         }
         if unsent {

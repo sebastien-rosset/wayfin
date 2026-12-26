@@ -235,11 +235,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "course_output",
             Holds::List {
-                pattern: "^(apb|rmb|xte|bod|bearing|waypoint)$",
+                pattern: "^(apb|rmb|xte|bod|bearing|waypoint|navigation|route)$",
                 check: course_sentence,
                 max: 16,
             },
-            "tcp, serial: the sentences of the active course to write to it; none when absent.",
+            "tcp, serial: what of the active course to write to it (sentences, or with format actisense-binary: xte, navigation, route); none when absent.",
         ),
     ],
     tables: &[TableField {
@@ -310,7 +310,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     // The interface of a socket is where it is opened, not a filter on what it reads.
     let interface = interface.filter(|_| !socket);
     let transducers = transducers(&document, format.is_some(), &mut problems);
-    let course_output = course_output(&document, kind.as_ref(), format.is_some(), &mut problems);
+    let course_output = course_output(&document, kind.as_ref(), format, &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
         .integer("priority")
@@ -404,7 +404,7 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
 fn course_output(
     document: &Document,
     kind: Option<&Kind>,
-    gateway: bool,
+    format: Option<GatewayFormat>,
     problems: &mut Vec<String>,
 ) -> Vec<CourseSentence> {
     let mut chosen = Vec::new();
@@ -420,9 +420,19 @@ fn course_output(
         }
     }
     let writable = matches!(kind, Some(Kind::Tcp(_) | Kind::Serial(..)));
+    let messages = format == Some(GatewayFormat::ActisenseBinary);
+    let gateway = format.is_some() && !messages;
     if !chosen.is_empty() && (gateway || !writable) {
         problems.push(
-            "course_output: only for a tcp or serial connection that carries NMEA 0183".to_owned(),
+            "course_output: only for a tcp or serial connection that carries NMEA 0183 or \
+             actisense-binary"
+                .to_owned(),
+        );
+    } else if !chosen.iter().all(|sentence| sentence.carried_by(messages)) {
+        problems.push(
+            "course_output: navigation and route are for actisense-binary, which takes only them \
+             and xte"
+                .to_owned(),
         );
     }
     chosen
