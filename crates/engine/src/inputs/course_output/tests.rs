@@ -111,7 +111,7 @@ fn the_chosen_sentences_say_the_course_once_a_second() {
     let said = at(&mut p, 100);
     assert_eq!(
         formatters(&said),
-        ["APB", "RMB", "XTE", "BWR", "BOD", "WPL"]
+        ["APB", "RMB", "XTE", "BOD", "BWR", "WPL"]
     );
     assert!(said.iter().all(|s| s.starts_with("$EC")), "{said:?}");
     assert!(
@@ -121,7 +121,7 @@ fn the_chosen_sentences_say_the_course_once_a_second() {
     assert!(at(&mut p, 500).is_empty());
     assert_eq!(
         formatters(&at(&mut p, 1100)),
-        ["APB", "RMB", "XTE", "BWR", "BOD"]
+        ["APB", "RMB", "XTE", "BOD", "BWR"]
     );
     assert_eq!(cautions(&p), 0);
 }

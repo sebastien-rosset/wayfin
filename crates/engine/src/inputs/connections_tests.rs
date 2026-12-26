@@ -648,3 +648,43 @@ fn apply_gives_the_order_of_preference_and_closes_what_is_disabled() {
         .expect("timeout");
     assert_eq!(b.read(&mut [0]).expect("closed"), 0);
 }
+
+/// SPEC-0145: the course goes out of the connection that was chosen, and a connection that is lost is
+/// cautioned.
+#[test]
+fn the_course_is_written_to_the_chosen_connection_and_its_loss_is_cautioned() {
+    use crate::inputs::course_output::{CourseSentence, OUTPUT_STOPPED};
+    use engine_api::{Condition, CoursePoint};
+
+    let (listener, address) = listener();
+    let mut inputs = Inputs::start(&[connection("pilot", Kind::Tcp(address))]);
+    let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
+    peer.write_all(&line(RMC)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "a position", |i| {
+        !sources(i, "navigation.position").is_empty()
+    });
+    inputs
+        .choose_course_output(Some((0, vec![CourseSentence::Xte])))
+        .expect("an output");
+    let to = CoursePoint {
+        position: geodesy::Position::from_degrees(48.2, 11.6).expect("position"),
+        name: "MARK".to_owned(),
+    };
+    inputs
+        .navigate(|navigator, from, alerts, now| navigator.go_to(to, from, alerts, now))
+        .expect("a course");
+    run_until(&mut inputs, Duration::from_secs(1), "a tick", |_| true);
+    peer.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    let mut got = [0; 6];
+    peer.read_exact(&mut got).expect("a sentence");
+    assert_eq!(&got, b"$ECXTE");
+
+    drop(peer);
+    drop(listener);
+    run_until(&mut inputs, Duration::from_secs(5), "the caution", |i| {
+        i.pipeline().alerts().load().iter().any(|alert| {
+            alert.identity.kind == OUTPUT_STOPPED && alert.condition == Condition::Active
+        })
+    });
+}

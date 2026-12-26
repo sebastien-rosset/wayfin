@@ -14,7 +14,7 @@ use engine_api::{
     AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
     SavedCourse, Transition,
 };
-use engine_api::{Freshness, Key, Quality, RefusedValue, SourceHealth, Value};
+use engine_api::{Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
@@ -339,10 +339,6 @@ impl Pipeline {
     /// Says whether the engine sends a course on a connection. While it does, no course is taken from
     /// there, and what was taken before is dropped: behind a multiplexer the engine would hear itself
     /// (SPEC-0069).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the course output (SPEC-0069)")
-    )]
     pub fn set_sends_course(&mut self, connection: ConnectionId, sends: bool) {
         let index = usize::from(connection);
         if sends {
@@ -366,8 +362,27 @@ impl Pipeline {
         &mut self,
         to: Option<(ConnectionId, Vec<CourseSentence>)>,
     ) -> Result<(), NotAnOutput> {
-        let _ = &to;
+        if let Some((connection, _)) = &to {
+            let slot = self.slots.get(usize::from(*connection));
+            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            if slot.source.format.is_some() {
+                return Err(NotAnOutput);
+            }
+        }
+        let connection = to.as_ref().map(|(connection, _)| *connection);
+        if let Some(before) = self.output.connection() {
+            self.set_sends_course(before, false);
+        }
+        if let Some(connection) = connection {
+            self.set_sends_course(connection, true);
+        }
+        self.output.choose(to);
         Ok(())
+    }
+
+    /// The connection the course is sent to.
+    pub fn course_output(&self) -> Option<ConnectionId> {
+        self.output.connection()
     }
 
     /// Says whether a log is being read.
@@ -593,6 +608,7 @@ impl Pipeline {
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
         self.step_course(position, now);
+        self.send_course(now);
         self.own_mmsi.withdraw(&self.withdrawn);
         self.own_mmsi.step(&mut self.alerts, now);
         self.datums.withdraw(&self.withdrawn, &mut self.alerts, now);
@@ -701,6 +717,10 @@ impl Pipeline {
     }
 
     fn fresh(&self, path: &str, now: Monotonic) -> Option<Value> {
+        self.fresh_reading(path, now).map(|reading| reading.value)
+    }
+
+    fn fresh_reading(&self, path: &str, now: Monotonic) -> Option<Reading> {
         let key = Key::own(path).ok()?;
         self.store
             .cell()
@@ -712,7 +732,6 @@ impl Pipeline {
             .filter(|reading| {
                 reading.freshness == Freshness::Fresh && reading.quality == Quality::Good
             })
-            .map(|reading| reading.value)
     }
 
     /// Gives what the store holds of the distress beacons to their alerts (SPEC-0114).
@@ -768,6 +787,20 @@ impl Pipeline {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.anchor.distance()
+    }
+
+    /// Says what is due of the course to the connection that was chosen.
+    fn send_course(&mut self, now: Monotonic) {
+        let age = self
+            .fresh_reading("navigation.position", now)
+            .map(|reading| reading.age);
+        self.output.step(
+            self.course.as_ref(),
+            age,
+            self.replaying,
+            &mut self.alerts,
+            now,
+        );
     }
 
     fn step_course(&mut self, position: Option<Position>, now: Monotonic) {
@@ -945,6 +978,8 @@ pub struct Inputs {
     actions: Option<Service>,
     /// What happened to the alerts that nobody has taken yet.
     transitions: Vec<Transition>,
+    /// How many sentences the output's connection had lost at the last look.
+    output_lost: u64,
 }
 
 impl Inputs {
@@ -966,6 +1001,7 @@ impl Inputs {
             recorder: None,
             actions: None,
             transitions: Vec::new(),
+            output_lost: 0,
         };
         inputs.apply(connections);
         inputs
@@ -1258,7 +1294,13 @@ impl Inputs {
         let mut stopped = stopped.into_iter();
         self.retiring.retain(|_| !stopped.next().unwrap_or(false));
         let now = self.now();
+        let replaying = self
+            .running
+            .iter()
+            .any(|running| matches!(running.connection.kind, Kind::Log(_)));
+        self.pipeline.set_replaying(replaying);
         self.pipeline.tick(now);
+        self.write_output(now);
         // Only the last tick's: whoever wants them takes them after each.
         self.transitions = match &mut self.actions {
             Some(actions) => actions.step(&mut self.pipeline, now),
@@ -1390,6 +1432,53 @@ impl Inputs {
     /// The time on the clock of the store and the events.
     pub fn now(&self) -> Monotonic {
         monotonic(self.origin.elapsed())
+    }
+
+    /// Chooses where the active course is sent (SPEC-0145).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no setting yet (#150)")
+    )]
+    pub fn choose_course_output(
+        &mut self,
+        to: Option<(ConnectionId, Vec<CourseSentence>)>,
+    ) -> Result<(), NotAnOutput> {
+        self.output_lost = self.output_failures(to.as_ref().map(|(id, _)| *id));
+        self.pipeline.set_course_output(to)
+    }
+
+    /// The thread of a connection, when it is open.
+    fn handle_of(&self, connection: ConnectionId) -> Option<&Handle> {
+        self.running.iter().find_map(|running| {
+            let place = running.ids.iter().position(|&id| id == connection)?;
+            running.handles.get(place)
+        })
+    }
+
+    /// The sentences that a connection took and could not write.
+    fn output_failures(&self, connection: Option<ConnectionId>) -> u64 {
+        let handle = connection.and_then(|id| self.handle_of(id));
+        handle.map_or(0, |handle| {
+            let stats = handle.stats();
+            stats.send_failed.saturating_add(stats.expired)
+        })
+    }
+
+    /// Hands the sentences of this tick to their connection, and says what did not get out.
+    fn write_output(&mut self, now: Monotonic) {
+        let lost = self.output_failures(self.pipeline.course_output());
+        // A connection that was opened anew counts from nothing.
+        let mut unsent = lost > self.output_lost;
+        self.output_lost = lost;
+        for ready in self.pipeline.take_output() {
+            let taken = self
+                .handle_of(ready.connection)
+                .is_some_and(|handle| handle.send(ready.sentence).is_ok());
+            unsent |= !taken;
+        }
+        if unsent {
+            self.pipeline.output_unsent(now);
+        }
     }
 
     /// The values that were refused of the sources of the connection with this name (SPEC-0141).
