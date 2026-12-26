@@ -105,6 +105,7 @@ pub fn encode(
         bytes: Vec::new(),
         cursor: 0,
         walked: definition.is_variable(),
+        over: false,
     };
     let groups = core::iter::once((plain, 0))
         .chain((0..repetitions).map(|r| (set, r)))
@@ -149,7 +150,7 @@ pub fn encode(
         Some(Transmission::Fast) => MAX_PAYLOAD_LEN,
         Some(Transmission::Iso) | None => ISO_LEN,
     };
-    if writer.bytes.len() > carried {
+    if writer.over || writer.bytes.len() > carried {
         return Err(EncodeError::TooLong);
     }
     judge(definition, &writer.bytes)?;
@@ -194,6 +195,8 @@ struct Writer {
     cursor: usize,
     /// The fields follow each other; the offsets of the table mean nothing.
     walked: bool,
+    /// Something was written past what any message holds.
+    over: bool,
 }
 
 impl Writer {
@@ -209,6 +212,11 @@ impl Writer {
 
     fn put(&mut self, offset: usize, length: usize, raw: u64) {
         let end = offset + length;
+        // Nothing grows past the longest message, whatever is asked for.
+        if end > ISO_LEN * 8 {
+            self.over = true;
+            return;
+        }
         if self.bytes.len() < end.div_ceil(8) {
             // Bits that nothing writes are ones.
             self.bytes.resize(end.div_ceil(8), 0xFF);
