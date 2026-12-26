@@ -388,3 +388,66 @@ fn of_two_models_of_one_epoch_the_one_added_last_answers() {
         .with(Model::read(other.as_bytes()).unwrap());
     assert_eq!(models.on(date(2026.0)).unwrap().name(), "OTHER-MODEL");
 }
+
+// Criterion 17: NOAA's published values of the earlier models.
+#[test]
+fn a_date_of_an_earlier_year_meets_the_published_values_of_its_model() {
+    let models = Models::built_in().unwrap();
+    // Of each file: its values, how many, and the columns of H and the declination.
+    let published = [
+        (
+            include_str!("../../data/WMM2015v2_TEST_VALUES.txt"),
+            12,
+            7,
+            10,
+        ),
+        (
+            include_str!("../../data/WMM2020_TEST_VALUES.txt"),
+            100,
+            6,
+            4,
+        ),
+    ];
+    for (values, count, h, d) in published {
+        let mut checked = 0;
+        for line in values
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        {
+            let v: Vec<f64> = line
+                .split_whitespace()
+                .map(|w| w.parse().unwrap())
+                .collect();
+            let longitude = if v[3] > 180.0 { v[3] - 360.0 } else { v[3] };
+            let height = Distance::from_metres(v[1] * 1000.0);
+            let model = models.on(date(v[0])).unwrap();
+            assert!(
+                model.epoch() <= v[0] && v[0] < model.valid_until(),
+                "{line}"
+            );
+            let given = model.variation(at(v[2], longitude), height, date(v[0]));
+            if v[h] < 2000.0 {
+                assert_eq!(given, Err(NoVariation::Blackout), "{line}");
+            } else {
+                let given = given.unwrap();
+                assert!(
+                    (given.variation.degrees() - v[d]).abs() <= 0.01,
+                    "{line}: {}",
+                    given.variation.degrees()
+                );
+                assert!(
+                    (given.horizontal_intensity * 1e9 - v[h]).abs() < 1.0,
+                    "{line}"
+                );
+                assert!(!given.out_of_date, "{line}");
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, count);
+    }
+    let before = models.on(date(2014.0)).unwrap();
+    assert_eq!(
+        before.variation(at(40.0, -30.0), Distance::ZERO, date(2014.0)),
+        Err(NoVariation::BeforeEpoch)
+    );
+}
