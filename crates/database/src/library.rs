@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, Points, Report, Route,
-    RoutePoint, Saved, Summary, Waypoint,
+    RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Waypoint,
 };
 use geodesy::Position;
 use route::gpx::{self, Item};
@@ -22,7 +22,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 1,
+    version: 2,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -49,7 +49,27 @@ const STORE: Store = Store {
             arrival_radius REAL,
             cross_track_limit REAL,
             PRIMARY KEY (route, seq));
-        CREATE INDEX route_point_waypoint ON route_point(waypoint);",
+        CREATE INDEX route_point_waypoint ON route_point(waypoint);
+        CREATE TABLE active_course(
+            one INTEGER PRIMARY KEY CHECK (one = 1),
+            route TEXT,
+            name TEXT,
+            revision INTEGER,
+            reversed INTEGER,
+            point INTEGER NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            arrived INTEGER NOT NULL,
+            short INTEGER NOT NULL,
+            held INTEGER NOT NULL);
+        CREATE TABLE active_point(
+            seq INTEGER PRIMARY KEY,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            name TEXT NOT NULL,
+            great_circle INTEGER NOT NULL,
+            arrival_radius REAL,
+            cross_track_limit REAL);",
 };
 
 /// The library of one data directory.
@@ -259,6 +279,101 @@ fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), 
     insert_points(change, key, data)
 }
 
+fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure> {
+    let mut statement = connection.prepare(
+        "SELECT route, name, revision, reversed, point, latitude, longitude, arrived, short, held
+         FROM active_course",
+    )?;
+    let mut rows = statement.query([])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let route: Option<String> = row.get(0)?;
+    let route = match route {
+        Some(key) => Some(SavedRoute {
+            id: id(&key)?,
+            name: row.get(1)?,
+            revision: u64::from(row.get::<_, u32>(2)?),
+            reversed: row.get(3)?,
+        }),
+        None => None,
+    };
+    let mut listed = connection.prepare(
+        "SELECT latitude, longitude, name, great_circle, arrival_radius,
+             cross_track_limit
+         FROM active_point ORDER BY seq",
+    )?;
+    let mut points = Vec::new();
+    let mut found = listed.query([])?;
+    while let Some(point) = found.next()? {
+        points.push(RoutePoint {
+            position: position(point.get(0)?, point.get(1)?)?,
+            name: point.get(2)?,
+            waypoint: None,
+            leg: Leg {
+                method: if point.get(3)? {
+                    LegMethod::GreatCircle
+                } else {
+                    LegMethod::Rhumb
+                },
+                arrival_radius: point.get(4)?,
+                cross_track_limit: point.get(5)?,
+            },
+        });
+    }
+    let index = usize::try_from(row.get::<_, u32>(4)?).map_err(|_| damaged("active course"))?;
+    if index >= points.len() {
+        return Err(damaged("active course"));
+    }
+    Ok(Some(SavedCourse {
+        points,
+        route,
+        index,
+        leg_start: position(row.get(5)?, row.get(6)?)?,
+        arrived: row.get(7)?,
+        short: row.get(8)?,
+        held: row.get(9)?,
+    }))
+}
+
+fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result<(), Failure> {
+    change.execute("DELETE FROM active_course", [])?;
+    change.execute("DELETE FROM active_point", [])?;
+    let Some(course) = course else {
+        return Ok(());
+    };
+    let route = course.route.as_ref();
+    change.execute(
+        "INSERT INTO active_course VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            route.map(|route| route.id.as_str()),
+            route.map(|route| &route.name),
+            route.map(|route| u32::try_from(route.revision).unwrap_or(u32::MAX)),
+            route.map(|route| route.reversed),
+            u32::try_from(course.index).unwrap_or(u32::MAX),
+            course.leg_start.latitude_degrees(),
+            course.leg_start.longitude_degrees(),
+            course.arrived,
+            course.short,
+            course.held,
+        ],
+    )?;
+    let mut insert =
+        change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+    for (seq, point) in (0i64..).zip(&course.points) {
+        insert.execute(params![
+            seq,
+            point.position.latitude_degrees(),
+            point.position.longitude_degrees(),
+            point.name,
+            point.leg.method == LegMethod::GreatCircle,
+            point.leg.arrival_radius,
+            point.leg.cross_track_limit,
+        ])?;
+    }
+    Ok(())
+}
+
 /// That the saved revision is the one the caller saw.
 fn seen(revision: u64, saved: u64) -> Result<(), Failure> {
     (revision == saved)
@@ -409,6 +524,25 @@ impl Library {
         };
         let _ = library.backup();
         Ok(library)
+    }
+
+    /// The active course that was saved (SPEC-0143).
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be read.
+    pub fn active_course(&self) -> Result<Option<SavedCourse>, LibraryError> {
+        saved_course(&self.connection).map_err(LibraryError::from)
+    }
+
+    /// Saves the active course, or that there is none.
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be written.
+    pub fn set_active_course(&mut self, course: Option<&SavedCourse>) -> Result<(), LibraryError> {
+        store::change(&mut self.connection, |change| save_course(change, course))
+            .map_err(LibraryError::from)
     }
 
     /// Replaces the copy with the library as it is, if it changed since the last one.

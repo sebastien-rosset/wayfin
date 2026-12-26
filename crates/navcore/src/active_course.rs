@@ -1,0 +1,491 @@
+//! The active course (SPEC-0143): from the course, the position and the time to what is shown for the
+//! leg, when the boat arrives and what comes next. Pure.
+
+use std::borrow::Cow;
+
+use engine_api::{
+    ActiveCourse, CoursePoint, CourseRefused, Details, FollowedRoute, Id, Identity, LegMethod,
+    LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved, SavedCourse, SavedRoute,
+    SteerTo, Subject,
+};
+use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
+
+use crate::alerts::{Alerts, Raise};
+
+/// The kind of the caution for an arrival.
+pub const ARRIVAL: &str = "navigation.arrival";
+
+/// The producer of it.
+pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("course"));
+
+/// The radius that counts as arrived where a leg says none, in metres: 0.1 nmi.
+pub const DEFAULT_ARRIVAL_RADIUS: f64 = 185.2;
+
+/// A cross-track distance below this is on the leg, in metres.
+const ON_THE_LEG: f64 = 0.5;
+
+/// Where the boat is now, from values that are fresh.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fix {
+    /// The position.
+    pub position: Position,
+    /// Speed over ground, in metres a second.
+    pub speed: Option<f64>,
+    /// Course over ground, true.
+    pub course: Option<Angle>,
+}
+
+/// A point of the course, with the settings of the leg that ends there.
+#[derive(Debug, Clone)]
+struct Stop {
+    point: CoursePoint,
+    method: LegMethod,
+    radius: Option<f64>,
+    cross_track_limit: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+struct Followed {
+    id: Id,
+    name: String,
+    revision: u64,
+    reversed: bool,
+    differs: bool,
+}
+
+#[derive(Debug, Clone)]
+struct State {
+    /// In the order followed; a go to has one.
+    stops: Vec<Stop>,
+    route: Option<Followed>,
+    index: usize,
+    leg_start: Position,
+    arrived: bool,
+    restored: bool,
+    /// An earlier fix of this leg was short of the line through its end.
+    short: bool,
+    /// The radius does not count until the boat has been outside it: the skipper chose this point.
+    held: bool,
+}
+
+impl State {
+    fn new(stops: Vec<Stop>, route: Option<Followed>, index: usize, leg_start: Position) -> Self {
+        Self {
+            stops,
+            route,
+            index,
+            leg_start,
+            arrived: false,
+            restored: false,
+            short: false,
+            held: false,
+        }
+    }
+}
+
+/// The points of a route in the order followed, each with the settings of the leg that ends there.
+fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
+    let n = route.points.len();
+    (0..n)
+        .filter_map(|i| {
+            let at = if reversed { n - 1 - i } else { i };
+            let point = route.points.get(at)?;
+            // Reversed, the leg that ends here is the one that ended at the point left behind.
+            let leg = match (reversed, i) {
+                (_, 0) => engine_api::Leg::default(),
+                (false, _) => point.leg,
+                (true, _) => route.points.get(at + 1)?.leg,
+            };
+            Some(Stop {
+                point: CoursePoint {
+                    position: point.position,
+                    name: point.name.clone(),
+                },
+                method: leg.method,
+                radius: leg.arrival_radius,
+                cross_track_limit: leg.cross_track_limit,
+            })
+        })
+        .collect()
+}
+
+fn identity() -> Identity {
+    Identity {
+        kind: ARRIVAL.into(),
+        subject: Subject::OwnVessel,
+        origin: ORIGIN,
+    }
+}
+
+fn leg(from: Position, to: Position, method: LegMethod) -> Leg {
+    let kind = match method {
+        LegMethod::Rhumb => LegKind::RhumbLine,
+        LegMethod::GreatCircle => LegKind::Geodesic,
+    };
+    Leg::new(kind, from, to)
+}
+
+/// The distance and bearing from `from` to `to` along this kind of path.
+fn range(from: Position, to: Position, method: LegMethod) -> (f64, Angle) {
+    match method {
+        LegMethod::Rhumb => {
+            let found = rhumb_line::inverse(from, to);
+            (found.distance.metres(), found.course)
+        }
+        LegMethod::GreatCircle => {
+            let found = geodesic::inverse(from, to);
+            (found.distance.metres(), found.initial_azimuth)
+        }
+    }
+}
+
+/// The direction of the leg `along` metres from its start.
+fn track(leg: &Leg, method: LegMethod, along: f64) -> Angle {
+    let (length, start) = range(leg.start(), leg.end(), method);
+    let along = along.clamp(0.0, length);
+    if method == LegMethod::Rhumb || along <= 0.0 {
+        return start;
+    }
+    geodesic::direct(leg.start(), start, geodesy::Distance::from_metres(along))
+        .map_or(start, |direct| direct.final_azimuth)
+}
+
+/// A direction from true north, 0 up to 360 degrees.
+fn direction(angle: Angle) -> Angle {
+    Angle::from_radians(angle.radians().rem_euclid(std::f64::consts::TAU))
+}
+
+fn values(leg: &Leg, method: LegMethod, fix: Fix, along: f64) -> LegValues {
+    let (distance, bearing) = range(fix.position, leg.end(), method);
+    let off = leg.cross_track(fix.position).metres();
+    // Positive is to starboard of the leg, so the way back is to port.
+    let steer = if off.abs() < ON_THE_LEG {
+        None
+    } else if off > 0.0 {
+        Some(SteerTo::Port)
+    } else {
+        Some(SteerTo::Starboard)
+    };
+    let closing_speed = fix
+        .speed
+        .zip(fix.course)
+        .map(|(speed, course)| speed * (course.radians() - bearing.radians()).cos());
+    let time_to_go = closing_speed
+        .filter(|closing| *closing > 0.0)
+        .map(|closing| distance / closing);
+    LegValues {
+        distance,
+        bearing: direction(bearing),
+        track: direction(track(leg, method, along)),
+        cross_track: off.abs(),
+        steer,
+        closing_speed,
+        time_to_go,
+    }
+}
+
+/// The course and what is remembered of it between ticks.
+#[derive(Debug, Clone, Default)]
+pub struct Navigator {
+    state: Option<State>,
+}
+
+impl Navigator {
+    /// Goes to a point, from where the boat is.
+    pub fn go_to(
+        &mut self,
+        to: CoursePoint,
+        from: Option<Position>,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) -> Result<(), CourseRefused> {
+        let from = from.ok_or(CourseRefused::NoPosition)?;
+        let stop = Stop {
+            point: to,
+            method: LegMethod::Rhumb,
+            radius: None,
+            cross_track_limit: None,
+        };
+        alerts.end(&identity(), at);
+        self.state = Some(State::new(vec![stop], None, 0, from));
+        Ok(())
+    }
+
+    /// Follows a copy of this revision of the route, to `first` in the order followed.
+    pub fn follow(
+        &mut self,
+        route: &Saved<Route>,
+        reversed: bool,
+        first: usize,
+        from: Option<Position>,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) -> Result<(), CourseRefused> {
+        if first >= route.data.points.len() {
+            return Err(CourseRefused::NoSuchPoint);
+        }
+        let from = from.ok_or(CourseRefused::NoPosition)?;
+        alerts.end(&identity(), at);
+        self.replace(route, reversed, first, from)
+    }
+
+    /// Takes a copy of the route as the course, leaving the alerts as they are.
+    fn replace(
+        &mut self,
+        route: &Saved<Route>,
+        reversed: bool,
+        first: usize,
+        from: Position,
+    ) -> Result<(), CourseRefused> {
+        let stops = stops(&route.data, reversed);
+        if first >= stops.len() {
+            return Err(CourseRefused::NoSuchPoint);
+        }
+        let followed = Followed {
+            id: route.id.clone(),
+            name: route.data.name.clone(),
+            revision: route.revision,
+            reversed,
+            differs: false,
+        };
+        self.state = Some(State::new(stops, Some(followed), first, from));
+        Ok(())
+    }
+
+    /// Moves to the next point of the route, or to the one before.
+    pub fn step_point(
+        &mut self,
+        forward: bool,
+        from: Option<Position>,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) -> Result<(), CourseRefused> {
+        let state = self.state.as_mut().filter(|state| state.route.is_some());
+        let state = state.ok_or(CourseRefused::NotFollowing)?;
+        let index = if forward {
+            Some(state.index + 1).filter(|index| *index < state.stops.len())
+        } else {
+            state.index.checked_sub(1)
+        };
+        let index = index.ok_or(CourseRefused::NoSuchPoint)?;
+        let before = index.checked_sub(1).and_then(|i| state.stops.get(i));
+        let start = before.map(|stop| stop.point.position).or(from);
+        state.leg_start = start.ok_or(CourseRefused::NoPosition)?;
+        state.index = index;
+        state.arrived = false;
+        state.restored = false;
+        state.short = false;
+        state.held = true;
+        alerts.end(&identity(), at);
+        Ok(())
+    }
+
+    /// Copies the saved route again, keeping the point the boat is going to.
+    pub fn apply_changes(
+        &mut self,
+        route: &Saved<Route>,
+        from: Option<Position>,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) -> Result<(), CourseRefused> {
+        let state = self.state.as_ref().ok_or(CourseRefused::NotFollowing)?;
+        let followed = state.route.as_ref().filter(|f| f.id == route.id);
+        let reversed = followed.ok_or(CourseRefused::NotFollowing)?.reversed;
+        let from = from.ok_or(CourseRefused::NoPosition)?;
+        let now = state.stops.get(state.index).map(|stop| &stop.point);
+        let new = stops(&route.data, reversed);
+        // Of two points alike, the one nearest in number.
+        let index = new
+            .iter()
+            .enumerate()
+            .filter(|(_, stop)| Some(&stop.point) == now)
+            .map(|(i, _)| i)
+            .min_by_key(|i| i.abs_diff(state.index))
+            .unwrap_or_else(|| state.index.min(new.len().saturating_sub(1)));
+        let start = index
+            .checked_sub(1)
+            .and_then(|i| new.get(i))
+            .map_or(from, |stop| stop.point.position);
+        // The same place is still the same arrival.
+        let place = |stop: Option<&Stop>| stop.map(|stop| stop.point.position);
+        let kept = (place(new.get(index)) == place(state.stops.get(state.index))).then_some((
+            state.arrived,
+            state.short,
+            state.held,
+        ));
+        if kept.is_some() {
+            self.replace(route, reversed, index, start)?;
+        } else {
+            self.follow(route, reversed, index, Some(start), alerts, at)?;
+        }
+        if let (Some((arrived, short, held)), Some(state)) = (kept, self.state.as_mut()) {
+            state.arrived = arrived;
+            state.short = short;
+            state.held = held;
+        }
+        Ok(())
+    }
+
+    /// What is to be saved of the course.
+    pub fn saved(&self) -> Option<SavedCourse> {
+        let state = self.state.as_ref()?;
+        Some(SavedCourse {
+            points: state
+                .stops
+                .iter()
+                .map(|stop| RoutePoint {
+                    position: stop.point.position,
+                    name: stop.point.name.clone(),
+                    waypoint: None,
+                    leg: engine_api::Leg {
+                        method: stop.method,
+                        arrival_radius: stop.radius,
+                        cross_track_limit: stop.cross_track_limit,
+                    },
+                })
+                .collect(),
+            route: state.route.as_ref().map(|followed| SavedRoute {
+                id: followed.id.clone(),
+                name: followed.name.clone(),
+                revision: followed.revision,
+                reversed: followed.reversed,
+            }),
+            index: state.index,
+            leg_start: state.leg_start,
+            arrived: state.arrived,
+            short: state.short,
+            held: state.held,
+        })
+    }
+
+    /// Takes up a saved course; one that points outside its own points is none.
+    pub fn restore(&mut self, saved: Option<SavedCourse>) {
+        self.state = saved
+            .filter(|saved| saved.index < saved.points.len())
+            .map(|saved| {
+                let stops = saved
+                    .points
+                    .into_iter()
+                    .map(|point| Stop {
+                        point: CoursePoint {
+                            position: point.position,
+                            name: point.name,
+                        },
+                        method: point.leg.method,
+                        radius: point.leg.arrival_radius,
+                        cross_track_limit: point.leg.cross_track_limit,
+                    })
+                    .collect();
+                let route = saved.route.map(|route| Followed {
+                    id: route.id,
+                    name: route.name,
+                    revision: route.revision,
+                    reversed: route.reversed,
+                    differs: false,
+                });
+                State {
+                    arrived: saved.arrived,
+                    short: saved.short,
+                    held: saved.held,
+                    restored: true,
+                    ..State::new(stops, route, saved.index, saved.leg_start)
+                }
+            });
+    }
+
+    /// Ends the course.
+    pub fn stop(&mut self, alerts: &mut Alerts, at: Monotonic) {
+        self.state = None;
+        alerts.end(&identity(), at);
+    }
+
+    /// Says which revision of the followed route is saved now; `None` when it is gone.
+    pub fn saved_revision(&mut self, id: &Id, revision: Option<u64>) {
+        let followed = self.state.as_mut().and_then(|state| state.route.as_mut());
+        if let Some(followed) = followed.filter(|followed| followed.id == *id) {
+            followed.differs = revision != Some(followed.revision);
+        }
+    }
+
+    /// Does what is due now and gives the course as a client reads it.
+    pub fn tick(
+        &mut self,
+        fix: Option<Fix>,
+        radius: f64,
+        alerts: &mut Alerts,
+        now: Monotonic,
+    ) -> Option<ActiveCourse> {
+        if let Some(fix) = fix {
+            self.arrive(fix, radius, alerts, now);
+        }
+        let state = self.state.as_ref()?;
+        let stop = state.stops.get(state.index)?;
+        let leg = leg(state.leg_start, stop.point.position, stop.method);
+        Some(ActiveCourse {
+            destination: stop.point.clone(),
+            leg_start: state.leg_start,
+            method: stop.method,
+            route: state.route.as_ref().map(|followed| FollowedRoute {
+                id: followed.id.clone(),
+                name: followed.name.clone(),
+                revision: followed.revision,
+                reversed: followed.reversed,
+                index: state.index,
+                points: state.stops.len(),
+                differs: followed.differs,
+            }),
+            arrived: state.arrived,
+            restored: state.restored,
+            values: fix.map(|fix| {
+                let along = leg.along_track(fix.position).metres();
+                values(&leg, stop.method, fix, along)
+            }),
+        })
+    }
+
+    /// Raises the arrival and advances, at most one point.
+    fn arrive(&mut self, fix: Fix, radius: f64, alerts: &mut Alerts, now: Monotonic) {
+        let Some(state) = self.state.as_mut().filter(|state| !state.arrived) else {
+            return;
+        };
+        let Some(stop) = state.stops.get(state.index) else {
+            return;
+        };
+        let end = stop.point.position;
+        let leg = leg(state.leg_start, end, stop.method);
+        let along = leg.along_track(fix.position).metres();
+        let length = leg.length().metres();
+        let inside =
+            geodesic::inverse(fix.position, end).distance.metres() <= stop.radius.unwrap_or(radius);
+        state.held &= inside;
+        let within = inside && !state.held;
+        let crossed = state.short && along >= length;
+        state.short |= along < length;
+        if !within && !crossed {
+            return;
+        }
+        // Each arrival is a new one.
+        alerts.end(&identity(), now);
+        let details = Details {
+            position: Some(end),
+            text: Some(stop.point.name.clone()).filter(|name| !name.is_empty()),
+            ..Details::default()
+        };
+        let raise = Raise {
+            identity: identity(),
+            priority: Priority::Caution,
+            details,
+        };
+        alerts.raise(raise, now);
+        if state.index + 1 < state.stops.len() {
+            state.leg_start = end;
+            state.index += 1;
+            state.short = false;
+        } else {
+            state.arrived = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
