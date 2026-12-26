@@ -563,7 +563,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127488 | 127489 | 127505 | 127506 | 127508 => {
             return power::typed(&judged(pgn, payload)?);
         }
-        127500 | 127501 | 127502 => {
+        127500..=127502 => {
             return switches::typed(&judged(pgn, payload)?);
         }
         128776 | 128777 | 128778 => {
