@@ -23,7 +23,6 @@ chart = { path = "crates/chart" }
 chart-render = { path = "crates/chart-render" }
 envstore = { path = "crates/envstore" }
 route = { path = "crates/route" }
-timezones = { path = "crates/timezones" }
 engine = { path = "crates/engine" }
 transport = { path = "crates/transport" }
 # External crates (tools/allowed-deps.txt).
