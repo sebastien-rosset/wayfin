@@ -6,11 +6,10 @@
 
 use geodesy::Angle;
 
-use super::gnss::lookup;
+use super::Typed;
+use super::messages::{Message, Named};
 use super::steering::RudderDirection;
-use super::{
-    Decoded, DirectionReference, code, direction_reference, number, signed_angle, unsigned_angle,
-};
+use super::{DirectionReference, direction_reference, signed_angle, unsigned_angle};
 
 /// How the steering is controlled (the database's `STEERING_MODE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,45 +105,45 @@ pub struct HeadingTrackControl {
     pub vessel_heading: Option<Angle>,
 }
 
-/// A yes-no lookup: `Some(true)` for yes, `Some(false)` for no, else absent.
-fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
-    match code(d, id) {
-        Some(0) => Some(false),
-        Some(1) => Some(true),
-        _ => None,
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn heading_track_control(d: &Decoded<'_>) -> HeadingTrackControl {
-    // The reference qualifies the three directions of the message (Decision 2).
-    let reference = direction_reference(code(d, "headingReference"));
-    let direction = |id: &str| match reference {
-        Err(()) => None,
-        Ok(_) => unsigned_angle(number(d, id)),
-    };
-    HeadingTrackControl {
-        rudder_limit_exceeded: yes_no(d, "rudderLimitExceeded"),
-        off_heading_limit_exceeded: yes_no(d, "offHeadingLimitExceeded"),
-        off_track_limit_exceeded: yes_no(d, "offTrackLimitExceeded"),
-        override_active: yes_no(d, "override"),
-        steering_mode: lookup(d, "steeringMode", SteeringMode::from_code),
-        turn_mode: lookup(d, "turnMode", TurnMode::from_code),
-        heading_reference: reference.unwrap_or(None),
-        commanded_rudder_direction: lookup(
-            d,
-            "commandedRudderDirection",
-            RudderDirection::from_code,
-        ),
-        commanded_rudder_angle: signed_angle(number(d, "commandedRudderAngle")),
-        heading_to_steer: direction("headingToSteerCourse"),
-        track: direction("track"),
-        rudder_limit: signed_angle(number(d, "rudderLimit")),
-        off_heading_limit: signed_angle(number(d, "offHeadingLimit")),
-        radius_of_turn_order: number(d, "radiusOfTurnOrder"),
-        rate_of_turn_order: number(d, "rateOfTurnOrder"),
-        off_track_limit: number(d, "offTrackLimit"),
-        vessel_heading: direction("vesselHeading"),
-    }
+/// The typed value of a heading or track control message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::HeadingTrackControl(m) => {
+            // The reference qualifies the three directions of the message (Decision 2).
+            let reference = direction_reference(m.heading_reference.map(|r| r.code));
+            let direction = |sent: Option<f64>| match reference {
+                Err(()) => None,
+                Ok(_) => unsigned_angle(sent),
+            };
+            Typed::HeadingTrackControl(HeadingTrackControl {
+                rudder_limit_exceeded: m.rudder_limit_exceeded,
+                off_heading_limit_exceeded: m.off_heading_limit_exceeded,
+                off_track_limit_exceeded: m.off_track_limit_exceeded,
+                override_active: m.override_,
+                steering_mode: lookup(m.steering_mode, SteeringMode::from_code),
+                turn_mode: lookup(m.turn_mode, TurnMode::from_code),
+                heading_reference: reference.unwrap_or(None),
+                commanded_rudder_direction: lookup(
+                    m.commanded_rudder_direction,
+                    RudderDirection::from_code,
+                ),
+                commanded_rudder_angle: signed_angle(m.commanded_rudder_angle),
+                heading_to_steer: direction(m.heading_to_steer_course),
+                track: direction(m.track),
+                rudder_limit: signed_angle(m.rudder_limit),
+                off_heading_limit: signed_angle(m.off_heading_limit),
+                radius_of_turn_order: m.radius_of_turn_order,
+                rate_of_turn_order: m.rate_of_turn_order,
+                off_track_limit: m.off_track_limit,
+                vessel_heading: direction(m.vessel_heading),
+            })
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

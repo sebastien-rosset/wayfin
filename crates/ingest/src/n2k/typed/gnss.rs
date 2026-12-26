@@ -5,7 +5,8 @@
 
 use geodesy::Position;
 
-use super::{Decoded, Value, code, number, position_in_range};
+use super::messages::{Message, Named};
+use super::{Decoded, Typed, Value, code, number, position_in_range, small};
 
 /// Where the system time comes from (the database's `SYSTEM_TIME`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,10 +283,6 @@ pub(super) fn byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
     number(d, id).and_then(|n| u8::try_from(n as u64).ok())
 }
 
-fn utc(d: &Decoded<'_>) -> UtcStamp {
-    utc_of(d, "date", "time")
-}
-
 /// A date and a time from two fields of a message.
 pub(super) fn utc_of(d: &Decoded<'_>, date: &str, time: &str) -> UtcStamp {
     utc_from(number(d, date), number(d, time))
@@ -299,27 +296,26 @@ pub(super) fn utc_from(days: Option<f64>, seconds: Option<f64>) -> UtcStamp {
     }
 }
 
-/// A dilution of precision: not negative (Decision 5).
-fn dilution(d: &Decoded<'_>, id: &str) -> Option<f64> {
-    number(d, id).filter(|v| *v >= 0.0)
+/// The value a code of a message stands for.
+fn named<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
 pub(super) fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
     code(d, id).and_then(from)
 }
 
-/// A mode or method that decides whether values are live: what is sent and not recognised is kept
-/// apart from what is not sent (SPEC-0138 R2).
+/// A mode or a method: one that the database does not list, or a sentinel other than "not
+/// available", is unrecognised and not live (#500).
 pub(super) fn recognised<T>(
-    d: &Decoded<'_>,
-    id: &str,
+    sent: Option<Named>,
+    sentinel: bool,
     from: fn(u64) -> Option<T>,
     unrecognised: T,
 ) -> Option<T> {
-    match d.fields.iter().find(|f| f.info.id == id)?.value {
-        Value::Code(c) => Some(from(c).unwrap_or(unrecognised)),
-        Value::OutOfRange | Value::Reserved => Some(unrecognised),
-        _ => None,
+    match sent {
+        Some(named) => Some(from(named.code).unwrap_or(unrecognised)),
+        None => sentinel.then_some(unrecognised),
     }
 }
 
@@ -331,75 +327,58 @@ pub(super) fn at<'a>(d: &'a Decoded<'_>, id: &str, repetition: usize) -> Option<
         .map(|f| &f.value)
 }
 
-fn reference_stations(d: &Decoded<'_>) -> Vec<ReferenceStation> {
-    let count = d
-        .fields
-        .iter()
-        .filter(|f| f.info.id == "referenceStationType")
-        .count();
-    (0..count)
-        .map(|n| ReferenceStation {
-            station_type: match at(d, "referenceStationType", n) {
-                Some(Value::Code(c)) => GnssType::from_code(*c),
-                _ => None,
-            },
-            id: match at(d, "referenceStationId", n) {
-                Some(Value::Number(v)) => u16::try_from(*v as u64).ok(),
-                _ => None,
-            },
-            age_of_correction: match at(d, "ageOfDgnssCorrections", n) {
-                Some(Value::Number(v)) => Some(*v),
-                _ => None,
-            },
-        })
-        .collect()
-}
-
-pub(super) fn system_time(d: &Decoded<'_>) -> SystemTime {
-    SystemTime {
-        sid: byte(d, "sid"),
-        source: lookup(d, "source", TimeSource::from_code),
-        utc: utc(d),
-    }
-}
-
-pub(super) fn time_date(d: &Decoded<'_>) -> TimeDate {
-    TimeDate {
-        utc: utc(d),
-        local_offset: number(d, "localOffset").filter(|o| o.abs() <= OFFSET_LIMIT),
-    }
-}
-
-pub(super) fn gnss_position(d: &Decoded<'_>) -> GnssPosition {
-    let position = match (number(d, "latitude"), number(d, "longitude")) {
-        (Some(lat), Some(lon)) => position_in_range(lat, lon),
-        _ => None,
-    };
-    GnssPosition {
-        sid: byte(d, "sid"),
-        utc: utc(d),
-        position,
-        altitude: number(d, "altitude").filter(|a| a.abs() <= ALTITUDE_LIMIT),
-        gnss_type: lookup(d, "gnssType", GnssType::from_code),
-        method: recognised(d, "method", GnssMethod::from_code, GnssMethod::Unrecognised),
-        integrity: lookup(d, "integrity", GnssIntegrity::from_code),
-        satellites: byte(d, "numberOfSvs"),
-        hdop: dilution(d, "hdop"),
-        pdop: dilution(d, "pdop"),
-        geoidal_separation: number(d, "geoidalSeparation"),
-        reference_stations: reference_stations(d),
-    }
-}
-
-pub(super) fn gnss_dops(d: &Decoded<'_>) -> GnssDops {
-    GnssDops {
-        sid: byte(d, "sid"),
-        desired_mode: lookup(d, "desiredMode", GnssMode::from_code),
-        actual_mode: lookup(d, "actualMode", GnssMode::from_code),
-        hdop: dilution(d, "hdop"),
-        vdop: dilution(d, "vdop"),
-        tdop: dilution(d, "tdop"),
-    }
+/// The typed value of a time or position message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message, method_sentinel: bool) -> Option<Typed> {
+    Some(match message {
+        Message::SystemTime(m) => Typed::SystemTime(SystemTime {
+            sid: small(m.sid),
+            source: named(m.source, TimeSource::from_code),
+            utc: utc_from(m.date, m.time),
+        }),
+        Message::TimeDate(m) => Typed::TimeDate(TimeDate {
+            utc: utc_from(m.date, m.time),
+            local_offset: m.local_offset.filter(|o| o.abs() <= OFFSET_LIMIT),
+        }),
+        Message::GnssPositionData(m) => Typed::GnssPosition(GnssPosition {
+            sid: small(m.sid),
+            utc: utc_from(m.date, m.time),
+            position: m
+                .latitude
+                .zip(m.longitude)
+                .and_then(|(lat, lon)| position_in_range(lat, lon)),
+            altitude: m.altitude.filter(|a| a.abs() <= ALTITUDE_LIMIT),
+            gnss_type: named(m.gnss_type, GnssType::from_code),
+            method: recognised(
+                m.method,
+                method_sentinel,
+                GnssMethod::from_code,
+                GnssMethod::Unrecognised,
+            ),
+            integrity: named(m.integrity, GnssIntegrity::from_code),
+            satellites: small(m.number_of_svs),
+            hdop: m.hdop.filter(|v| *v >= 0.0),
+            pdop: m.pdop.filter(|v| *v >= 0.0),
+            geoidal_separation: m.geoidal_separation,
+            reference_stations: m
+                .items
+                .iter()
+                .map(|i| ReferenceStation {
+                    station_type: named(i.reference_station_type, GnssType::from_code),
+                    id: small(i.reference_station_id),
+                    age_of_correction: i.age_of_dgnss_corrections,
+                })
+                .collect(),
+        }),
+        Message::GnssDops(m) => Typed::GnssDops(GnssDops {
+            sid: small(m.sid),
+            desired_mode: named(m.desired_mode, GnssMode::from_code),
+            actual_mode: named(m.actual_mode, GnssMode::from_code),
+            hdop: m.hdop.filter(|v| *v >= 0.0),
+            vdop: m.vdop.filter(|v| *v >= 0.0),
+            tdop: m.tdop.filter(|v| *v >= 0.0),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
