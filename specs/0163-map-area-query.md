@@ -63,13 +63,13 @@ A route of one point has one box of no size.
    with a leg through it is listed, rhumb line and great circle legs both (property: points sampled
    along random legs are never missed).
 2. **Given** a waypoint or a chunk whose box does not meet the area, **then** it is not listed for it.
-3. **Given** a great circle leg that rises above both its ends, **when** an area that holds only its
+2. **Given** a great circle leg that rises above both its ends, **when** an area that holds only its
    highest part is asked, **then** its route is listed. The same for the southern hemisphere.
-4. **Given** a leg or an area that crosses 180°, **then** criteria 1 and 2 hold on both sides of it, and
+3. **Given** a leg or an area that crosses 180°, **then** criteria 1 and 2 hold on both sides of it, and
    nothing is listed twice.
-5. **Given** a route of more than 64 points, **when** an area that lies inside its whole extent but away
+4. **Given** a route of more than 64 points, **when** an area that lies inside its whole extent but away
    from every chunk is asked, **then** it is not listed.
-6. **Given** any change (add, replace, delete, import, a waypoint replaced so that route points move with
+5. **Given** any change (add, replace, delete, import, a waypoint replaced so that route points move with
    it), **then** the next answer is that of the new content. A change that is refused or cut short leaves
    the boxes as they were.
 7. **Given** an area with south above north, or a value that is not a number or is out of range, **then**
@@ -77,7 +77,7 @@ A route of one point has one box of no size.
 
 ## Storage
 
-In `library.db`, schema version 4: an R*-tree `extent_box` (south, north, west, east) with a table `extent`
+In `library.db`, with a new schema version (ADR-0030): an R*-tree `extent_box` (south, north, west, east) with a table `extent`
 that says which thing each box belongs to, written in the same transaction as the thing. SQLite's R*-tree
 keeps 32-bit numbers rounded outward, so a box only ever grows, by under 2 m.
 
@@ -100,10 +100,6 @@ Ordered by cost of changing later. Merging accepts them as written.
    memory. That needs no schema change and is enough for hundreds of routes, but every client, MCP and
    network ones included, would repeat the great circle and 180° rules, and saved tracks (#408) would
    make loading everything too slow. Cost if wrong: a table and the code that keeps it.
-2. **A new schema version.** A library of version 3 stops opening (ADR-0030): export it as GPX before
-   updating. Alternative: add the tables without a new version, where an older engine would change
-   routes and leave the boxes wrong, so things would vanish from the map. Cost if wrong: none after
-   pre-release starts.
 3. **The engine takes an area, not a scale, and leaves out nothing for being small.** What is too small
    or too crowded to draw is the screen's choice (ADR-0003). Cost if wrong: an argument is added.
 4. **Route points are read with `route`, not returned by the query.** A screen reads a route once and
