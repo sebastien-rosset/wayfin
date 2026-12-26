@@ -79,3 +79,15 @@ fn a_late_connection_is_compared_at_the_time_of_its_data() {
     line(&mut p, 0, 602_000, rmc(2));
     assert_eq!(p.date(ms(602_000)).source, DateSource::ComputerChecked);
 }
+
+#[test]
+fn what_is_recorded_is_stamped_with_the_engines_date() {
+    let computer = Duration::from_millis(5000);
+    let mut p = at_1970(false);
+    // No date yet: recording goes on with the computer's clock.
+    assert_eq!(super::super::dated(computer, &p.date(ms(0))), computer);
+    two(&mut p, rmc);
+    let noon = u64::try_from(NOON).expect("after 1970");
+    let wall = super::super::dated(Duration::from_millis(2000), &p.date(ms(2000)));
+    assert_eq!(wall, Duration::from_millis(noon + 2000));
+}

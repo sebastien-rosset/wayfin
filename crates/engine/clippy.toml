@@ -1,0 +1,13 @@
+# Clippy reads one clippy.toml per crate and does not merge it with the workspace one, so the
+# workspace's settings are repeated here.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# SPEC-0153: the date comes from the engine, and the computer's clock is read in one place.
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "take the engine's date; only engine::inputs::wall_clock reads the computer's clock" },
+    { path = "std::time::SystemTime::elapsed", reason = "use a monotonic clock for elapsed time" },
+]
