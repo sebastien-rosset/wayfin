@@ -34,7 +34,9 @@ fn name(found: &(Option<Model>, Option<String>)) -> Option<&str> {
 #[test]
 fn a_file_no_older_than_the_built_in_model_replaces_it() {
     let data = folder("newer");
-    assert_eq!(name(&load(&data, built_in())), Some("BUILT-IN"));
+    let absent = load(&data, built_in());
+    assert_eq!(name(&absent), Some("BUILT-IN"));
+    assert_eq!(absent.1, None);
     for epoch in [2025.0, 2030.0] {
         std::fs::write(data.join(FILE), text(epoch, "NEWER")).expect("written");
         let found = load(&data, built_in());
@@ -69,4 +71,30 @@ fn of_two_files_the_newer_and_then_the_finer_one_is_used() {
     // A newer model wins over a finer one.
     std::fs::write(data.join(FILE), text(2030.0, "NEXT")).expect("written");
     assert_eq!(name(&load(&data, built_in())), Some("NEXT"));
+    // A built-in model finer than a file of its epoch stays.
+    std::fs::write(data.join(FILE), text(2025.0, "COARSE")).expect("written");
+    std::fs::remove_file(data.join(HIGH_FILE)).expect("removed");
+    let fine = Model::read(high.as_bytes()).expect("a model");
+    assert_eq!(name(&load(&data, Some(fine))), Some("WMMHR-2025"));
+}
+
+#[test]
+fn a_file_up_to_the_limit_is_read_and_a_longer_one_is_refused() {
+    let data = folder("limit");
+    let most = usize::try_from(MOST_BYTES).expect("a length");
+    for (length, wanted, said) in [(most, "NEWER", false), (most + 1, "BUILT-IN", true)] {
+        let mut content = text(2025.0, "NEWER");
+        content.push_str(&" ".repeat(length - content.len()));
+        std::fs::write(data.join(FILE), content).expect("written");
+        let found = load(&data, built_in());
+        assert_eq!(name(&found), Some(wanted), "{length} bytes");
+        assert_eq!(found.1.is_some(), said, "{length} bytes");
+    }
+}
+
+#[test]
+fn only_the_instruments_setting_puts_them_first() {
+    assert!(model_first(None));
+    assert!(model_first(Some("model")));
+    assert!(!model_first(Some("instruments")));
 }
