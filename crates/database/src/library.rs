@@ -277,6 +277,94 @@ fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), 
 }
 
 /// That the saved revision is the one the caller saw.
+fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure> {
+    let mut statement = connection.prepare(
+        "SELECT route, name, revision, reversed, point, latitude, longitude, arrived
+         FROM active_course",
+    )?;
+    let mut rows = statement.query([])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let route: Option<String> = row.get(0)?;
+    let route = match route {
+        Some(key) => Some(SavedRoute {
+            id: id(&key)?,
+            name: row.get(1)?,
+            revision: u64::from(row.get::<_, u32>(2)?),
+            reversed: row.get(3)?,
+        }),
+        None => None,
+    };
+    let mut listed = connection.prepare(
+        "SELECT latitude, longitude, name, great_circle, arrival_radius
+         FROM active_point ORDER BY seq",
+    )?;
+    let mut points = Vec::new();
+    let mut found = listed.query([])?;
+    while let Some(point) = found.next()? {
+        points.push(RoutePoint {
+            position: position(point.get(0)?, point.get(1)?)?,
+            name: point.get(2)?,
+            waypoint: None,
+            leg: Leg {
+                method: if point.get(3)? {
+                    LegMethod::GreatCircle
+                } else {
+                    LegMethod::Rhumb
+                },
+                arrival_radius: point.get(4)?,
+                cross_track_limit: None,
+            },
+        });
+    }
+    let index = usize::try_from(row.get::<_, u32>(4)?).map_err(|_| damaged("active course"))?;
+    if index >= points.len() {
+        return Err(damaged("active course"));
+    }
+    Ok(Some(SavedCourse {
+        points,
+        route,
+        index,
+        leg_start: position(row.get(5)?, row.get(6)?)?,
+        arrived: row.get(7)?,
+    }))
+}
+
+fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result<(), Failure> {
+    change.execute("DELETE FROM active_course", [])?;
+    change.execute("DELETE FROM active_point", [])?;
+    let Some(course) = course else {
+        return Ok(());
+    };
+    let route = course.route.as_ref();
+    change.execute(
+        "INSERT INTO active_course VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            route.map(|route| route.id.as_str()),
+            route.map(|route| &route.name),
+            route.map(|route| u32::try_from(route.revision).unwrap_or(u32::MAX)),
+            route.map(|route| route.reversed),
+            u32::try_from(course.index).unwrap_or(u32::MAX),
+            course.leg_start.latitude_degrees(),
+            course.leg_start.longitude_degrees(),
+            course.arrived,
+        ],
+    )?;
+    let mut insert = change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    for (seq, point) in (0i64..).zip(&course.points) {
+        insert.execute(params![
+            seq,
+            point.position.latitude_degrees(),
+            point.position.longitude_degrees(),
+            point.name,
+            point.leg.method == LegMethod::GreatCircle,
+            point.leg.arrival_radius,
+        ])?;
+    }
+    Ok(())
+}
+
 fn seen(revision: u64, saved: u64) -> Result<(), Failure> {
     (revision == saved)
         .then_some(())
@@ -434,7 +522,7 @@ impl Library {
     ///
     /// The library cannot be read.
     pub fn active_course(&self) -> Result<Option<SavedCourse>, LibraryError> {
-        Ok(None)
+        saved_course(&self.connection).map_err(LibraryError::from)
     }
 
     /// Saves the active course, or that there is none.
@@ -442,8 +530,9 @@ impl Library {
     /// # Errors
     ///
     /// The library cannot be written.
-    pub fn set_active_course(&mut self, _course: Option<&SavedCourse>) -> Result<(), LibraryError> {
-        Ok(())
+    pub fn set_active_course(&mut self, course: Option<&SavedCourse>) -> Result<(), LibraryError> {
+        store::change(&mut self.connection, |change| save_course(change, course))
+            .map_err(LibraryError::from)
     }
 
     /// Replaces the copy with the library as it is, if it changed since the last one.
