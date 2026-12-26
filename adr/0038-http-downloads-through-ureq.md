@@ -18,25 +18,32 @@ absent, and nothing downloads unasked.
 4. **Run `curl`.** No crate, but not on every platform.
 5. **No download:** files are only copied by hand. It does not meet SPEC-0155.
 
-Certificates: the system's trust store (`rustls-platform-verifier`), or a copy of Mozilla's roots
-(`webpki-roots`, licence CDLA-Permissive-2.0, which `deny.toml` does not allow, and which only changes with a
-new build).
+Certificates:
+
+- **The system's roots, read by `rustls-native-certs`** (MIT, Apache-2.0 or ISC).
+- **The system's verifier, `rustls-platform-verifier`.** Better on phones, but it brings `webpki-root-certs`
+  (licence CDLA-Permissive-2.0), which `deny.toml` does not allow.
+- **A copy of Mozilla's roots, `webpki-roots`.** The same licence, and the roots only change with a new build.
 
 ## Decision
 
-Option 1, with the system's trust store.
+Option 1, with the system's roots.
 
-- `ureq`, default features off, with its rustls and platform verifier features, is added to
-  `tools/allowed-deps.txt` with the code that uses it. Only `engine` may use it.
+- `ureq` with default features off and `rustls-no-provider`, `rustls` to give it the `ring` provider (its
+  other provider brings a licence that `deny.toml` does not allow), and `rustls-native-certs` are added to
+  `tools/allowed-deps.txt` with the code that uses them. Only `engine` may use them.
 - A download happens only on a request through `engine-api`. Every download has a size limit and a time
   limit, is checked whole before it replaces anything, and follows redirects to HTTPS only.
 
 ## Consequences
 
 - TLS and its C code are built for every target that has `engine`.
-- A system with no root certificates cannot download; copying the file by hand still works.
+- A system with no root certificates that can be read, iOS among them, cannot download; copying the file by
+  hand still works.
+- `rustls` marks its `ring` provider as deprecated, for having no post-quantum key exchange. What is
+  downloaded is public.
 - A download blocks its thread, never the input pipeline.
 
 ## Revisit when
 
-Downloads need resuming or many at once (charts, weather), or a target cannot build `ring`.
+Downloads need resuming or many at once (charts, weather), a target cannot build `ring` or read its roots, or `rustls` removes the `ring` provider.
