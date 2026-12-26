@@ -22,6 +22,9 @@ fn stopped() -> Handle {
         anchor: None,
         course: None,
         dates: DateKeeper::default(),
+        display: Display::default(),
+        position: None,
+        arrival: None,
     };
     let thread = std::thread::spawn(|| {});
     while !thread.is_finished() {
@@ -34,6 +37,7 @@ fn stopped() -> Handle {
         asks: std::sync::mpsc::channel().0,
         origin: Instant::now(),
         shared: Arc::new(Mutex::new(shared)),
+        zones: local_time::Zones::load(&std::env::temp_dir().join("no-such-directory")).0,
         stop: Arc::default(),
         thread: Some(thread),
         copies: None,

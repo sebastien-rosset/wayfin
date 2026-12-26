@@ -52,8 +52,8 @@ const SCALE: f64 = 10_000.0;
 /// Half a turn of longitude in the file's units.
 const HALF_TURN: i64 = 1_800_000;
 
-/// A time zone file that was read.
-#[derive(Debug)]
+/// A time zone file that was read. The default is empty: it knows no zone but the nautical names.
+#[derive(Debug, Default)]
 pub struct ZoneFile {
     made: u64,
     rules_release: String,

@@ -32,17 +32,27 @@ fn a_client_reads_the_display_zone_and_a_change_of_the_file_applies() {
     .expect("settings");
     let engine = engine::start(&data).expect("it starts");
     let zone = engine.display_zone();
-    assert_eq!((zone.choice, zone.rule, zone.offset), (ZoneChoice::Fixed, ZoneRule::Fixed, Some(-21_600)));
+    assert_eq!(
+        (zone.choice, zone.rule, zone.offset),
+        (ZoneChoice::Fixed, ZoneRule::Fixed, Some(-21_600))
+    );
     // The date stays in UTC whatever the zone.
     let date = engine.read().date().millis.expect("a date");
     assert!((zone.local_millis.expect("local") - date + 21_600_000).abs() < 5_000);
 
-    std::fs::write(data.join("display.toml"), "schema = 1\ntime_zone = \"utc\"\n").expect("settings");
+    std::fs::write(
+        data.join("display.toml"),
+        "schema = 1\ntime_zone = \"utc\"\n",
+    )
+    .expect("settings");
     wait("utc", || engine.display_zone().rule == ZoneRule::Utc);
     // A value that cannot be taken leaves the one in force, and is said.
     std::fs::write(data.join("display.toml"), "schema = 1\ntime_offset = 900\n").expect("settings");
     wait("the problem", || {
-        engine.notices(0).iter().any(|n| format!("{n:?}").contains("display.time_offset"))
+        engine
+            .notices(0)
+            .iter()
+            .any(|n| format!("{n:?}").contains("display.time_offset"))
     });
 }
 

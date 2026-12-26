@@ -3,9 +3,14 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
+use crate::local_time::{self, Display};
+
 use config::{DefinitionError, Layer, Registry, Settings, Value};
 use navcore::collision::Limits;
-use navcore::settings::{ALARM_CPA, ALARM_GUARD_RADIUS, ALARM_LOST_RANGE, ALARM_TCPA};
+use navcore::settings::{
+    ALARM_CPA, ALARM_GUARD_RADIUS, ALARM_LOST_RANGE, ALARM_TCPA, DISPLAY_TIME_OFFSET,
+    DISPLAY_TIME_ZONE,
+};
 
 /// Every definition of the app.
 pub fn registry() -> Result<Registry, DefinitionError> {
@@ -103,6 +108,55 @@ pub fn alarm_limits(
         guard_radius: number(ALARM_GUARD_RADIUS, in_force.guard_radius),
     };
     (limits, problems)
+}
+
+/// The display zone as `display.toml` says now (SPEC-0155), and what is wrong with it. A value
+/// that cannot be taken, or a file that cannot be read, leaves the one in force.
+pub fn display_zone(
+    registry: &Registry,
+    directory: &Path,
+    in_force: Display,
+) -> (Display, Vec<String>) {
+    let path = directory.join("display.toml");
+    let found = match std::fs::read_to_string(&path) {
+        // A file caught while it is being written: it says nothing yet.
+        Ok(text) if text.trim().is_empty() => return (in_force, Vec::new()),
+        Ok(text) => config::parse_section("display", &text),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(config::Section::default()),
+        Err(error) => Err(error.to_string()),
+    };
+    let found = match found {
+        Ok(found) => found,
+        Err(why) => return (in_force, vec![format!("{}: {why}", path.display())]),
+    };
+    let written: Vec<String> = found.values.iter().map(|(key, _)| key.clone()).collect();
+    let settings = registry.resolve(found.values);
+    let mut problems = found.problems;
+    problems.extend(settings.problems.iter().cloned());
+    // Written and not taken: the default is not what the skipper meant.
+    let kept = |key: &str| match settings.get(key) {
+        Some((value, Layer::Saved)) => Some(value),
+        Some((value, _))
+            if !written.iter().any(|k| k == key)
+                && !problems.iter().any(|p| p.split(':').next() == Some(key)) =>
+        {
+            Some(value)
+        }
+        _ => None,
+    };
+    let choice = match kept(DISPLAY_TIME_ZONE) {
+        Some(Value::Text(text)) => local_time::choice(text),
+        _ => in_force.choice,
+    };
+    let offset_minutes = match kept(DISPLAY_TIME_OFFSET) {
+        Some(Value::Integer(minutes)) => *minutes,
+        _ => in_force.offset_minutes,
+    };
+    let display = Display {
+        choice,
+        offset_minutes,
+    };
+    (display, problems)
 }
 
 /// The values of one file. A file that is not there has none.
