@@ -51,7 +51,7 @@ It is **accepted** when all of these hold:
 - it comes from a live connection, never from a log that is being played;
 - it is not earlier than the date the app was built (a receiver whose week number has wrapped is 19.6
   years behind);
-- a second report from the same connection agrees with it: the two times differ by what the monotonic
+- a second report from the same connection, of a later instant, agrees with it: the two times differ by what the monotonic
   clock measured between them, within 2 s.
 
 While a ZDA is the only kind heard it is used; once another kind was accepted, a ZDA (which cannot say that
@@ -69,7 +69,7 @@ The NMEA 2000 times already reach `navigation.datetime` (SPEC-0154).
    **then** the date is the satellites'. **Given** one within 2 s of them, **then** the date is the computer's,
    checked; **given** one that is then set right while satellites are the source, **then** the next accepted
    time makes it the source again.
-4. **Given** one satellite time alone, or two that do not agree, **then** the date does not change.
+4. **Given** one satellite time alone, the same one twice, or two that do not agree, **then** the date does not change.
 5. **Given** times earlier than the build date, a void RMC, a 129029 without a live fix, or a 126992 from a
    local crystal clock, **then** the date does not change.
 6. **Given** a log connection with valid times, **then** the date does not change.
