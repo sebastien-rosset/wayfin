@@ -51,12 +51,15 @@ It is **accepted** when all of these hold:
 - it comes from a live connection, never from a log that is being played;
 - it is not earlier than the date the app was built (a receiver whose week number has wrapped is 19.6
   years behind);
-- a second report from the same connection, of a later instant, agrees with it: the two times differ by what the monotonic
+- a second report from the same source (one sentence or message of one device on one connection), of a
+  later instant, agrees with it: the two times differ by what the monotonic
   clock measured between them, within 2 s.
 
 While a ZDA is the only kind heard it is used; once another kind was accepted, a ZDA (which cannot say that
 the receiver has no fix) changes nothing. Each later accepted time is compared again, so a receiver that is
-corrected corrects the engine.
+corrected corrects the engine. The date stays with the source that gave it while that source is heard:
+another takes over after 10 s of silence, so that two that differ do not take turns. A fix takes over from a
+ZDA at once.
 
 The NMEA 2000 times already reach `navigation.datetime` (SPEC-0154).
 
@@ -83,6 +86,10 @@ The NMEA 2000 times already reach `navigation.datetime` (SPEC-0154).
     clock differs from it. `cli` prints the three.
 11. **Given** any of the above, **then** the computer's clock is not set, and freshness, order and failover
     are unchanged.
+12. **Given** two sources on one connection that differ, **then** each is confirmed by its own reports only,
+    and the date stays with the first accepted until it has been silent for 10 s.
+13. **Given** a connection that was removed, **then** its reports confirm nothing for the one that takes its
+    place.
 
 ## Design
 
@@ -134,7 +141,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 7 | `navcore::date::tests` | unit, table-driven |
+| 1 to 7, 12, 13 | `navcore::date::tests` | unit, table-driven |
 | 8, 9, 11 | `engine` tests | replay and live input, injected clocks |
 | 10 | `engine-api` and `cli` tests | unit |
 
