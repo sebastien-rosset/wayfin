@@ -8,7 +8,7 @@ mod common;
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use common::{LEG_TOLERANCE_M, RHUMB_LINE_TOLERANCE_M, chord, chord_to, pos, try_pos};
+use common::{LEG_TOLERANCE_M, RHUMB_LINE_TOLERANCE_M, away, chord, chord_to, pos, try_pos};
 use geodesy::{
     Angle, DirectError, Distance, Leg, LegKind, Position, PositionError, geodesic, rhumb_line,
 };
@@ -417,17 +417,6 @@ fn rhumb_line_direct_from_a_pole_due_south_reaches_the_reference_latitude() {
 }
 
 // --- Criterion 7: very short legs -------------------------------------------------------------
-
-/// A point `metres` from `from` at `azimuth`, clockwise from north in degrees.
-fn away(from: Position, azimuth: f64, metres: f64) -> Position {
-    geodesic::direct(
-        from,
-        Angle::from_degrees(azimuth),
-        Distance::from_metres(metres),
-    )
-    .expect("finite input")
-    .end
-}
 
 /// Latitudes and azimuths spread over the globe, up to and including a pole.
 fn short_leg_starts() -> impl Iterator<Item = (Position, f64)> {
