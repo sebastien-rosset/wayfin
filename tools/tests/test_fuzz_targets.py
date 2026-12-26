@@ -50,6 +50,38 @@ class FindPackagesTests(unittest.TestCase):
             )
 
 
+class PerCrateTests(unittest.TestCase):
+    def test_grouped_matrix_has_one_entry_per_crate_with_time_for_each_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            make_package(root, "geodesy", ["geodesy"])
+            make_package(root, "ingest", ["a", "b", "c"])
+            self.assertEqual(
+                fuzz_targets.matrix(root, by_crate=True),
+                {"include": [{"crate": "geodesy", "timeout": 22}, {"crate": "ingest", "timeout": 26}]},
+            )
+
+    def test_every_target_of_the_crate_runs_even_after_one_fails(self):
+        ran = []
+
+        def fuzz(crate, target, seconds):
+            ran.append((crate, target, seconds))
+            return 1 if target == "a" else 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            make_package(root, "ingest", ["a", "b"])
+            self.assertEqual(fuzz_targets.run_crate("ingest", 60, root, fuzz), 1)
+        self.assertEqual(ran, [("ingest", "a", 60), ("ingest", "b", 60)])
+
+    def test_a_crate_whose_targets_all_pass_succeeds_and_an_unknown_crate_does_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            make_package(root, "ingest", ["a"])
+            self.assertEqual(fuzz_targets.run_crate("ingest", 60, root, lambda *_: 0), 0)
+            self.assertEqual(fuzz_targets.run_crate("navcore", 60, root, lambda *_: 0), 2)
+
+
 class ChangedCratesTests(unittest.TestCase):
     def test_only_the_changed_crate_is_fuzzed(self):
         self.assertEqual(
