@@ -8,6 +8,7 @@ use super::*;
 mod datum;
 
 use crate::mapping::source_prefixes;
+use crate::mapping::statement::as_entry;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
@@ -38,6 +39,11 @@ fn expected(body: &str) -> Vec<Entry> {
     let entries = entries(&parsed, &origin());
     assert!(!entries.is_empty(), "the example has rows");
     entries
+}
+
+/// The public `receive`, with each statement as the entry it was made from.
+fn receive(line: &[u8], origin: &Origin) -> Result<Vec<Entry>, Rejection> {
+    super::receive(line, origin).map(|said| said.into_iter().map(as_entry).collect())
 }
 
 #[test]
@@ -206,7 +212,7 @@ fn gateway() -> Gateway {
 
 fn feed(gateway: &mut Gateway, line: &[u8]) -> Result<Vec<Entry>, Rejection> {
     match gateway.receive(Duration::from_secs(1), line)? {
-        Received::Values(entries) => Ok(entries),
+        Received::Values(said) => Ok(said.into_iter().map(as_entry).collect()),
         Received::Incomplete => Ok(Vec::new()),
         other => panic!("{other:?}"),
     }
@@ -389,7 +395,7 @@ fn a_sentence_that_is_not_ais_gives_the_entries_of_receive() {
         let line = sentence(body);
         assert_eq!(
             connection.receive(at(0), line.as_bytes()),
-            receive(line.as_bytes(), &origin()).map(Received::Values),
+            super::receive(line.as_bytes(), &origin()).map(Received::Values),
         );
     }
 }
@@ -629,9 +635,10 @@ fn an_nmea0183_connection_reads_the_nmea2000_it_carries() {
         ),
     ] {
         let received = lines.receive(Duration::from_secs(1), line.as_bytes());
-        let Ok(Received::Values(entries)) = received else {
+        let Ok(Received::Values(said)) = received else {
             panic!("{line}: {received:?}");
         };
+        let entries: Vec<Entry> = said.into_iter().map(as_entry).collect();
         assert_eq!(entries[0].key.path.as_str(), "navigation.position");
         let source = entries[0].source.as_str();
         assert!(
@@ -732,8 +739,8 @@ fn a_position_in_nmea0183_ranks_before_the_one_carried() {
         let Ok(Received::Values(entries)) = lines.receive(at(1), line.as_bytes()) else {
             panic!("{line}");
         };
-        for e in entries {
-            store.apply(Monotonic::from_millis(1000), &e.key, &e.source, e.report);
+        for statement in entries {
+            store.apply_statement(Monotonic::from_millis(1000), statement);
         }
     }
     store.tick(Monotonic::from_millis(1000));

@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use engine_api::Content;
 use engine_api::Value;
 use ingest::mapping::Origin;
 use ingest::n2k::fast::Limits;
@@ -12,7 +13,6 @@ use ingest::n2k::pgn::is_fast;
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
 use ingest::receive::{Gateway, Received, Rejection};
 use ingest::stream::frame::{Framing, LineFramer};
-use navcore::store::Report;
 
 const RECORDINGS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -36,8 +36,8 @@ fn read(name: &str) -> (usize, usize, usize) {
                         .iter()
                         .filter(|e| {
                             matches!(
-                                e.report,
-                                Report::Value {
+                                e.content,
+                                Content::Value {
                                     value: Value::Position(_),
                                     ..
                                 }

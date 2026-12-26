@@ -43,10 +43,10 @@ DEFINITION_KEYS = REQUIRED_DEFINITION_KEYS | {
 }
 FIELD_KEYS = {
     "Id", "Name", "Description", "FieldType", "BitOffset", "BitLength", "Signed", "Resolution", "Offset", "Unit",
-    "Match", "UnknownValue", "OutOfRangeValue", "ReservedValue",
+    "Match", "UnknownValue", "OutOfRangeValue", "ReservedValue", "RangeMin", "RangeMax",
 }
 CORRECTION_KEYS = {"pgn", "definition", "field", "key", "was", "now", "source"}
-CORRECTABLE = {"Unit", "Resolution", "Offset", "Signed", "Name"}
+CORRECTABLE = {"Unit", "Resolution", "Offset", "Signed", "Name", "RangeMin", "RangeMax"}
 # Where `merge` notes the source of a definition or a field, for the comment in the generated files.
 MARK = "_supplement"
 
@@ -234,6 +234,8 @@ def correct(database: dict, entry: dict, note: str, units: set, seen: set) -> No
         raise GeneratorError(f"{where}: Signed is true or false")
     elif key == "Name" and not (isinstance(now, str) and now):
         raise GeneratorError(f"{where}: a name is a non-empty string")
+    elif key in ("RangeMin", "RangeMax") and not (now is None or is_finite(now)):
+        raise GeneratorError(f"{where}: {key} is a finite number")
     if now is None:
         field.pop(key, None)
     else:
@@ -347,6 +349,26 @@ def special(entry: dict, field: dict, key: str) -> str:
     if isinstance(value, bool) or not isinstance(value, int) or not -(2**63) < value < 2**63:
         raise GeneratorError(f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}: {key} {value!r} does not fit in 63 bits")
     return f"Some({value})"
+
+
+def is_finite(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def range_of(entry: dict, field: dict) -> str:
+    """The limits the database states for a field, in its unit (SPEC-0140). One end may be open."""
+    low, high = field.get("RangeMin"), field.get("RangeMax")
+    if low is None and high is None:
+        return "None"
+    where = f"PGN {entry['PGN']} {entry.get('Id')}: field {field.get('Id')}"
+    for value in (low, high):
+        if value is not None and not is_finite(value):
+            raise GeneratorError(f"{where}: range {value!r} is not a finite number")
+    if low is not None and high is not None and low > high:
+        raise GeneratorError(f"{where}: range {low!r} to {high!r} is empty")
+    low_text = "f64::NEG_INFINITY" if low is None else float_literal(low)
+    high_text = "f64::INFINITY" if high is None else float_literal(high)
+    return f"Some(({low_text}, {high_text}))"
 
 
 def float_literal(value) -> str:
@@ -510,7 +532,7 @@ class NameTables:
                     f"signed: {'true' if value.get('Signed') else 'false'}, "
                     f"resolution: {float_literal(value.get('Resolution', 1.0))}, offset: 0.0, "
                     f"unit: {rust_string(value.get('Unit') or '')}, match_value: None, unknown: None, "
-                    f"out_of_range: None, reserved: None, names: {names} }}),"
+                    f"out_of_range: None, reserved: None, range: None, names: {names} }}),"
                 )
             ident = f"K{len(self.tables)}"
             self.tables.append(
@@ -580,7 +602,7 @@ def field_row(entry: dict, field: dict, names: str, expected_offset: int, after_
         f"offset: {float_literal(offset)}, unit: {rust_string(field.get('Unit') or '')}, "
         f"match_value: {option(match)}, "
         + ", ".join(f"{name}: {special(entry, field, key)}" for key, name in SPECIAL_VALUES)
-        + f", names: {names} }},"
+        + f", range: {range_of(entry, field)}, names: {names} }},"
     )
     return text, FIELD_KINDS[kind], bits
 

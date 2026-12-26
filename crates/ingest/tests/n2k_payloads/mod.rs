@@ -49,7 +49,7 @@ pub fn set(payload: &mut [u8], offset: usize, bits: usize, value: u64) {
 
 /// The edges of a field: zero, one, both sides of the sign, the top three (which mean "not available",
 /// "out of range" and "reserved"), numbers of every size and, of a narrow field, every value.
-fn edges(bits: usize) -> Vec<u64> {
+pub fn edges(bits: usize) -> Vec<u64> {
     if bits == 0 || bits > 64 {
         return Vec::new();
     }

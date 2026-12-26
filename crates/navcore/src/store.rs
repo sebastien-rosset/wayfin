@@ -20,13 +20,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Freshness, Key, Monotonic, Quality, Reading, ReceivedCourse, SafetyMessage, SourceHealth,
-    SourceId, SourceReading, Target, Value,
+    Basis, Content, Freshness, Key, Monotonic, Quality, Reading, ReceivedCourse, SafetyMessage,
+    SourceHealth, SourceId, SourceReading, Statement, Target, Valid, Value,
 };
 
+use crate::contract;
+use crate::contract::Contract;
 use crate::received_course::CourseWriter;
 use crate::received_course::Courses;
-use crate::received_course::Statement;
+use crate::received_course::Statement as CourseStatement;
 use crate::targets::Held;
 use crate::targets::Messages;
 use crate::targets::TargetReport;
@@ -159,6 +161,8 @@ pub struct Config {
     addressed: Vec<Arc<str>>,
     /// The key that each following key follows. No leader follows.
     following: BTreeMap<Key, Key>,
+    /// Whether a report must keep the contract of its path.
+    contracts: bool,
 }
 
 impl Config {
@@ -173,7 +177,14 @@ impl Config {
             devices: Vec::new(),
             addressed: Vec::new(),
             following: BTreeMap::new(),
+            contracts: false,
         }
+    }
+
+    /// Takes a report only when its path has a contract and its value keeps it (SPEC-0138, rule R6).
+    pub fn with_contracts(mut self) -> Self {
+        self.contracts = true;
+        self
     }
 
     /// The least time between two snapshots (not zero).
@@ -285,12 +296,22 @@ impl Default for Config {
     }
 }
 
+/// Whether the value, if there is one, keeps the contract of its path.
+fn keeps(contract: Contract, report: &Report) -> bool {
+    match report {
+        Report::Value { value, .. } => contract.admits(value),
+        Report::NoValidData => true,
+    }
+}
+
 // --- What readers see ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 struct Sample {
     value: Value,
     quality: Quality,
+    basis: Basis,
+    valid: Option<Valid>,
     received: Monotonic,
 }
 
@@ -335,6 +356,8 @@ impl PathState {
                 Freshness::Stale
             },
             quality: sample.quality,
+            basis: sample.basis,
+            valid: sample.valid,
         })
     }
 }
@@ -591,6 +614,8 @@ struct Entry {
     role: Role,
     /// The order of preference of its sources changed since it was last looked at.
     reordered: bool,
+    /// The contract of its path, when the store holds reports to them.
+    contract: Option<Contract>,
 }
 
 impl Entry {
@@ -703,6 +728,7 @@ pub struct Store {
     events: Vec<SourceChanged>,
     ignored: u64,
     refused: u64,
+    outside_contract: u64,
     evicted: u64,
     dropped_events: u64,
     targets: Targets,
@@ -744,6 +770,7 @@ impl Store {
             events: Vec::new(),
             ignored: 0,
             refused: 0,
+            outside_contract: 0,
             evicted: 0,
             dropped_events: 0,
         }
@@ -762,6 +789,12 @@ impl Store {
     /// Reports refused because the store, or their key, was full (SPEC-0082).
     pub fn refused(&self) -> u64 {
         self.refused
+    }
+
+    /// Reports refused because their path has no contract or their value does not keep it
+    /// (SPEC-0138).
+    pub fn outside_contract(&self) -> u64 {
+        self.outside_contract
     }
 
     /// Sources that made room for new ones.
@@ -844,7 +877,7 @@ impl Store {
 
     /// Applies one message about the course that `sender`, a connection and a device, says it is steering
     /// (SPEC-0069). One that is older than the last of its type, or too far ahead, is ignored and counted.
-    pub fn apply_course(&mut self, at: Monotonic, sender: &SourceId, statement: Statement) {
+    pub fn apply_course(&mut self, at: Monotonic, sender: &SourceId, statement: CourseStatement) {
         let taken = !self.is_too_far_ahead(at) && {
             let rank = self.config.device_rank(sender);
             self.courses.apply(at, sender, rank, statement)
@@ -928,37 +961,97 @@ impl Store {
         self.dirty = true;
     }
 
-    /// Applies one report that arrived at `at`. A report older than the source's previous one, or
+    /// Applies one statement that arrived at `at`, as [`Store::apply`] does, keeping its basis and the
+    /// sender's time with the sample.
+    pub fn apply_statement(&mut self, at: Monotonic, statement: Statement) {
+        let Statement {
+            subject,
+            content,
+            source,
+            basis,
+            valid,
+        } = statement;
+        let (path, report) = match content {
+            Content::Value {
+                path,
+                value,
+                quality,
+            } => (path, Report::Value { value, quality }),
+            Content::NoValidData { path } => (path, Report::NoValidData),
+        };
+        self.put(
+            at,
+            &Key::new(subject, path),
+            &source,
+            report,
+            (basis, valid),
+        );
+    }
+
+    /// Applies one report of a measured value without a time of its sender's. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].
     pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
+        self.put(at, key, source, report, (Basis::Measured, None));
+    }
+
+    fn put(
+        &mut self,
+        at: Monotonic,
+        key: &Key,
+        source: &SourceId,
+        report: Report,
+        (basis, valid): (Basis, Option<Valid>),
+    ) {
         if self.is_too_far_ahead(at) {
             self.ignored = self.ignored.saturating_add(1);
             return;
         }
-        // The length first: the look-up is made only once the store is full.
-        if self.entries.len() >= MAX_KEYS && !self.entries.contains_key(key) {
-            self.refused = self.refused.saturating_add(1);
-            return;
-        }
-        let entry = self.entries.entry(key.clone()).or_insert_with(|| {
-            let path_config = self.config.paths.get(key);
-            Entry {
-                shared: Arc::new(PathState {
-                    timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
-                    max_future: self.config.max_future,
-                    sources: Vec::new(),
-                    selected: None,
-                }),
-                tracks: Vec::new(),
-                priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
-                failback: path_config
-                    .and_then(|c| c.failback)
-                    .unwrap_or(self.config.default_failback),
-                role: role(&self.config, &self.leaders, key),
-                reordered: false,
+        let contracts = self.config.contracts;
+        // Looked up once: a key that is here has its path's contract with it.
+        let entry = match self.entries.get_mut(key) {
+            Some(entry) => {
+                if contracts
+                    && !entry
+                        .contract
+                        .is_some_and(|contract| keeps(contract, &report))
+                {
+                    self.outside_contract = self.outside_contract.saturating_add(1);
+                    return;
+                }
+                entry
             }
-        });
+            None => {
+                let contract = contracts.then(|| contract::of(key.path.as_str())).flatten();
+                if contracts && !contract.is_some_and(|contract| keeps(contract, &report)) {
+                    self.outside_contract = self.outside_contract.saturating_add(1);
+                    return;
+                }
+                if self.entries.len() >= MAX_KEYS {
+                    self.refused = self.refused.saturating_add(1);
+                    return;
+                }
+                self.entries.entry(key.clone()).or_insert_with(|| {
+                    let path_config = self.config.paths.get(key);
+                    Entry {
+                        shared: Arc::new(PathState {
+                            timeout: path_config.map_or(self.config.default_timeout, |c| c.timeout),
+                            max_future: self.config.max_future,
+                            sources: Vec::new(),
+                            selected: None,
+                        }),
+                        tracks: Vec::new(),
+                        priority: path_config.map_or_else(Vec::new, |c| c.priority.clone()),
+                        failback: path_config
+                            .and_then(|c| c.failback)
+                            .unwrap_or(self.config.default_failback),
+                        role: role(&self.config, &self.leaders, key),
+                        reordered: false,
+                        contract,
+                    }
+                })
+            }
+        };
         let position = entry
             .shared
             .sources
@@ -1013,6 +1106,8 @@ impl Store {
                 state.sample = Some(Sample {
                     value,
                     quality,
+                    basis,
+                    valid,
                     received: at,
                 });
                 state.health = SourceHealth::Good;

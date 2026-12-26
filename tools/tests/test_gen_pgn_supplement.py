@@ -99,6 +99,15 @@ class CorrectionTests(unittest.TestCase):
                 self.assertIn(expected, self.row_of(fields, "a"))
                 self.assertIn("// supplement: capture, Acme Widget 2", fields)
 
+    def test_a_range_can_be_corrected_and_stated(self):
+        for key, expected in [("RangeMin", "range: Some((2.0, f64::INFINITY))"), ("RangeMax", "range: Some((f64::NEG_INFINITY, 2.0))")]:
+            with self.subTest(key=key):
+                _, fields = merged(supplement(corrections=[correction(key, None, 2)]))
+                self.assertIn(expected, self.row_of(fields, "a"))
+        ours = definition(Fields=[field("level", 0, 16, RangeMin=0, RangeMax=100)])
+        _, fields = merged(supplement([ours]))
+        self.assertIn("range: Some((0.0, 100.0))", self.row_of(fields, "level"))
+
     def test_a_unit_can_be_removed(self):
         _, fields = merged(supplement(corrections=[correction("Unit", "V", None)]))
         self.assertIn('unit: ""', self.row_of(fields, "a"))
