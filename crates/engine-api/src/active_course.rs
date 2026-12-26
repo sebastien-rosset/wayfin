@@ -2,7 +2,7 @@
 
 use geodesy::{Angle, Position};
 
-use crate::{Id, LegMethod, SteerTo};
+use crate::{Id, LegMethod, RoutePoint, SteerTo};
 
 /// A point to go to.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +68,34 @@ pub struct ActiveCourse {
     pub restored: bool,
     /// Absent with no fresh position.
     pub values: Option<LegValues>,
+}
+
+/// The route that a saved course follows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedRoute {
+    /// The saved route it was copied from.
+    pub id: Id,
+    /// Its name.
+    pub name: String,
+    /// The revision that was copied.
+    pub revision: u64,
+    /// Whether it is followed from its last point to its first.
+    pub reversed: bool,
+}
+
+/// The active course as it is saved (SPEC-0143).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedCourse {
+    /// The points in the order followed, each with the leg that ends there; a go to has one.
+    pub points: Vec<RoutePoint>,
+    /// The route, unless it is a go to.
+    pub route: Option<SavedRoute>,
+    /// The point the boat is going to, counted from 0.
+    pub index: usize,
+    /// Where the leg starts.
+    pub leg_start: Position,
+    /// Whether the boat has arrived.
+    pub arrived: bool,
 }
 
 /// Why nothing was done to the course.

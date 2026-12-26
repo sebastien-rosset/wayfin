@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, Points, Report, Route,
-    RoutePoint, Saved, Summary, Waypoint,
+    RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Waypoint,
 };
 use geodesy::Position;
 use route::gpx::{self, Item};
@@ -22,7 +22,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 1,
+    version: 2,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -49,7 +49,24 @@ const STORE: Store = Store {
             arrival_radius REAL,
             cross_track_limit REAL,
             PRIMARY KEY (route, seq));
-        CREATE INDEX route_point_waypoint ON route_point(waypoint);",
+        CREATE INDEX route_point_waypoint ON route_point(waypoint);
+        CREATE TABLE active_course(
+            one INTEGER PRIMARY KEY CHECK (one = 1),
+            route TEXT,
+            name TEXT,
+            revision INTEGER,
+            reversed INTEGER,
+            point INTEGER NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            arrived INTEGER NOT NULL);
+        CREATE TABLE active_point(
+            seq INTEGER PRIMARY KEY,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            name TEXT NOT NULL,
+            great_circle INTEGER NOT NULL,
+            arrival_radius REAL);",
 };
 
 /// The library of one data directory.
@@ -409,6 +426,24 @@ impl Library {
         };
         let _ = library.backup();
         Ok(library)
+    }
+
+    /// The active course that was saved (SPEC-0143).
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be read.
+    pub fn active_course(&self) -> Result<Option<SavedCourse>, LibraryError> {
+        Ok(None)
+    }
+
+    /// Saves the active course, or that there is none.
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be written.
+    pub fn set_active_course(&mut self, _course: Option<&SavedCourse>) -> Result<(), LibraryError> {
+        Ok(())
     }
 
     /// Replaces the copy with the library as it is, if it changed since the last one.

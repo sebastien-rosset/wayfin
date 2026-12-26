@@ -362,3 +362,29 @@ fn an_edit_of_the_saved_route_waits_until_it_is_applied() {
     assert_eq!(shown.destination.position, here(48.2, -4.0));
     assert!(!shown.route.expect("route").differs);
 }
+
+// Criterion 10.
+#[test]
+fn a_saved_course_comes_back_on_the_same_leg_marked_restored() {
+    let (mut course, mut alerts) = following();
+    let north = here(48.1, -4.0);
+    tick(&mut course, &mut alerts, 1, fix(off(north, 180.0, 100.0)));
+    let saved = course.saved().expect("saved");
+    assert_eq!((saved.index, saved.points.len()), (2, 3));
+    let mut again = Navigator::default();
+    again.restore(Some(saved.clone()));
+    assert_eq!(again.saved(), Some(saved.clone()));
+    let shown = tick(&mut again, &mut alerts, 2, fix(here(48.1, -3.95)));
+    assert!(shown.restored);
+    assert_eq!(shown.leg_start, north);
+    assert_eq!(shown.destination.name, "East");
+    again
+        .step_point(false, None, &mut alerts, secs(3))
+        .expect("stepped");
+    assert!(!tick(&mut again, &mut alerts, 4, None).restored);
+
+    let mut outside = saved;
+    outside.index = 3;
+    again.restore(Some(outside));
+    assert_eq!(again.tick(None, 185.2, &mut alerts, secs(5)), None);
+}
