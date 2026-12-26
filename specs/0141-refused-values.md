@@ -31,7 +31,7 @@ them with the connection that the source belongs to.
 
 - A page or a status line that shows them (no screen is designed yet).
 - An alert for a source whose values are refused.
-- Reports refused before the store, by a decoder's own rules (SPEC-0140).
+- Reports refused before the store, by a decoder or a rule of SPEC-0140 (#527).
 
 ## Tests
 
