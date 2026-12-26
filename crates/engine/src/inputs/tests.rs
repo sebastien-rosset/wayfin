@@ -11,6 +11,7 @@ use engine_api::Subject;
 
 use super::*;
 
+mod date;
 mod datum;
 mod magnetic;
 mod senders;
@@ -637,6 +638,7 @@ fn added(pipeline: &mut Pipeline, name: &str) -> u16 {
             interface: None,
             late: Duration::ZERO,
             transducers: Vec::new(),
+            log: false,
         })
         .expect("a free place")
 }
