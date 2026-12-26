@@ -21,7 +21,8 @@ use std::time::Duration;
 
 use engine_api::{
     Basis, Content, Freshness, Key, Monotonic, Path, Quality, Reading, ReceivedCourse,
-    SafetyMessage, SourceHealth, SourceId, SourceReading, Statement, Target, Valid, Value,
+    SafetyMessage, SourceHealth, SourceId, SourceReading, Statement, StatementOrigin, Target,
+    Valid, Value,
 };
 
 use crate::contract;
@@ -306,12 +307,23 @@ fn keeps(contract: Contract, report: &Report) -> bool {
 
 // --- What readers see ---------------------------------------------------------------------------
 
+/// What is kept with a value besides the value and when it arrived.
+#[derive(Debug, Clone, Copy)]
+struct Stamp {
+    basis: Basis,
+    valid: Option<Valid>,
+    origin: StatementOrigin,
+    observation: u64,
+}
+
 #[derive(Debug, Clone)]
 struct Sample {
     value: Value,
     quality: Quality,
     basis: Basis,
     valid: Option<Valid>,
+    origin: StatementOrigin,
+    observation: u64,
     received: Monotonic,
 }
 
@@ -358,6 +370,8 @@ impl PathState {
             quality: sample.quality,
             basis: sample.basis,
             valid: sample.valid,
+            origin: sample.origin,
+            observation: sample.observation,
         })
     }
 }
@@ -734,6 +748,10 @@ pub struct Store {
     outside_contract: u64,
     /// Which paths and sources those refused reports were of (SPEC-0141); at most [`MAX_REFUSED`].
     refused_values: BTreeMap<(Path, SourceId), u64>,
+    /// Reports whose origin may not be live (SPEC-0142).
+    outside_origin: u64,
+    /// The number of the latest group of statements.
+    observations: u64,
     evicted: u64,
     dropped_events: u64,
     targets: Targets,
@@ -777,6 +795,8 @@ impl Store {
             refused: 0,
             outside_contract: 0,
             refused_values: BTreeMap::new(),
+            outside_origin: 0,
+            observations: 0,
             evicted: 0,
             dropped_events: 0,
         }
@@ -980,9 +1000,36 @@ impl Store {
         self.dirty = true;
     }
 
-    /// Applies one statement that arrived at `at`, as [`Store::apply`] does, keeping its basis and the
-    /// sender's time with the sample.
+    /// Applies the statements of one observation, which arrived at `at`: those of one message, or
+    /// those worked out together. A statement whose origin may not be live is counted and not kept
+    /// (SPEC-0142).
+    pub fn apply_group(
+        &mut self,
+        at: Monotonic,
+        origin: StatementOrigin,
+        statements: impl IntoIterator<Item = Statement>,
+    ) {
+        self.observations = self.observations.saturating_add(1);
+        for statement in statements {
+            self.apply_one(at, origin, statement);
+        }
+    }
+
+    /// Applies one statement read from an input, an observation of its own.
     pub fn apply_statement(&mut self, at: Monotonic, statement: Statement) {
+        self.apply_group(at, StatementOrigin::Input, [statement]);
+    }
+
+    /// The reports that were not kept because of their origin.
+    pub fn outside_origin(&self) -> u64 {
+        self.outside_origin
+    }
+
+    fn apply_one(&mut self, at: Monotonic, origin: StatementOrigin, statement: Statement) {
+        if !origin.may_be_live() {
+            self.outside_origin = self.outside_origin.saturating_add(1);
+            return;
+        }
         let Statement {
             subject,
             content,
@@ -998,20 +1045,27 @@ impl Store {
             } => (path, Report::Value { value, quality }),
             Content::NoValidData { path } => (path, Report::NoValidData),
         };
-        self.put(
-            at,
-            &Key::new(subject, path),
-            &source,
-            report,
-            (basis, valid),
-        );
+        let stamp = Stamp {
+            basis,
+            valid,
+            origin,
+            observation: self.observations,
+        };
+        self.put(at, &Key::new(subject, path), &source, report, stamp);
     }
 
     /// Applies one report of a measured value without a time of its sender's. A report older than the source's previous one, or
     /// further ahead of the latest tick than `Config::with_max_future`, is ignored and counted.
     /// Nothing is selected or published until the next [`Store::tick`].
     pub fn apply(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report) {
-        self.put(at, key, source, report, (Basis::Measured, None));
+        self.observations = self.observations.saturating_add(1);
+        let stamp = Stamp {
+            basis: Basis::Measured,
+            valid: None,
+            origin: StatementOrigin::Input,
+            observation: self.observations,
+        };
+        self.put(at, key, source, report, stamp);
     }
 
     /// Counts a report that its path's contract refused.
@@ -1024,14 +1078,7 @@ impl Store {
         }
     }
 
-    fn put(
-        &mut self,
-        at: Monotonic,
-        key: &Key,
-        source: &SourceId,
-        report: Report,
-        (basis, valid): (Basis, Option<Valid>),
-    ) {
+    fn put(&mut self, at: Monotonic, key: &Key, source: &SourceId, report: Report, stamp: Stamp) {
         if self.is_too_far_ahead(at) {
             self.ignored = self.ignored.saturating_add(1);
             return;
@@ -1135,8 +1182,10 @@ impl Store {
                 state.sample = Some(Sample {
                     value,
                     quality,
-                    basis,
-                    valid,
+                    basis: stamp.basis,
+                    valid: stamp.valid,
+                    origin: stamp.origin,
+                    observation: stamp.observation,
                     received: at,
                 });
                 state.health = SourceHealth::Good;
