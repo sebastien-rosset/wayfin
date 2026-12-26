@@ -29,12 +29,15 @@ In memory, on the engine's monotonic clock, for one hour.
 - `track(subject, from, to)`: the recorded points of the own vessel or of a target, oldest first.
 - `values(path, from, to)`: the recorded samples of an own path, oldest first.
 - `known(subject, at)`:
-  - `at` in the past or now: the latest recorded point at or before `at`, if the report it came from
-    was still fresh at `at`; otherwise nothing.
+  - `at` in the past or now: the latest report at or before `at` (the last one heard, or a recorded
+    point), if it was still fresh at `at`; otherwise nothing.
   - `at` in the future: a predicted position, worked out when asked from the last motion: the geodesic
     from the position, along the course over ground, at the speed over ground. Only while the report is
     fresh, and at most one hour after it. A motion with no speed gives nothing; one with no course gives
     a prediction only if its speed is below 0.1 m/s, at the same place.
+
+A target's point also says where the station says its position comes from (by hand, dead reckoning).
+A report that no longer gives a position ends the prediction.
 
 A predicted position is a type of its own that names the report it came from. It is never kept.
 

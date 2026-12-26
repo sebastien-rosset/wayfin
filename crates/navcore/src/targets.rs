@@ -529,6 +529,11 @@ impl Targets {
         in_order
     }
 
+    /// The target with this MMSI.
+    pub(crate) fn get(&self, mmsi: u32) -> Option<&Target> {
+        self.held.get(&mmsi).map(|held| &held.target)
+    }
+
     /// Drops the target heard longest ago if there is no place left; a beacon only if all are.
     fn make_room(&mut self) {
         if self.held.len() < MAX_TARGETS {

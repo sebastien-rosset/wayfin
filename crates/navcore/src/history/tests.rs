@@ -48,8 +48,9 @@ fn moving(latitude: Option<f64>, speed: Option<f64>, course: Option<f64>) -> Tar
 
 fn hear(store: &mut Store, second: u64, latitude: f64) {
     let report = moving(Some(latitude), Some(5.0), Some(0.0));
-    store.apply_target(secs(second), SHIP, &ais(), report);
+    // The store refuses what is far ahead of its last look.
     store.tick(secs(second));
+    store.apply_target(secs(second), SHIP, &ais(), report);
 }
 
 fn say(store: &mut Store, second: u64, path: &str, value: Value) {
@@ -58,6 +59,7 @@ fn say(store: &mut Store, second: u64, path: &str, value: Value) {
         value,
         quality: Quality::Good,
     };
+    store.tick(secs(second));
     store.apply(secs(second), &key, &gps(), report);
 }
 
@@ -120,6 +122,7 @@ fn point(second: u64) -> Point {
             source: ais(),
             quality: Quality::Good,
             basis: Basis::Measured,
+            fix: None,
         },
         until: secs(second + 60),
     }
@@ -237,7 +240,7 @@ fn own_values_and_track_come_from_fresh_selected_values() {
         "navigation.speedOverGround",
         Value::Number(4.0),
     );
-    store.tick(secs(100));
+    store.tick(secs(101));
 
     let samples = store.history().values(&speed, Monotonic::ZERO, secs(200));
     let heard: Vec<_> = samples.iter().map(|s| (s.at, s.value.clone())).collect();
@@ -355,7 +358,7 @@ fn asking_for_a_prediction_keeps_nothing() {
         "navigation.courseOverGroundTrue",
         Value::Number(0.0),
     );
-    store.tick(secs(100));
+    store.tick(secs(101));
     let before = whole(&store, Tracked::OwnVessel);
     let key = Key::own("navigation.position").expect("a path");
     let known = store
