@@ -102,13 +102,21 @@ fn a_model_holds_for_five_years_from_its_epoch() {
 // Criterion 3.
 #[test]
 fn a_weak_horizontal_field_is_marked_and_then_refused() {
-    for (strength, expected) in [(1_990.0, None), (2_010.0, Some(true)), (5_990.0, Some(true)), (6_010.0, Some(false))] {
+    for (strength, expected) in [
+        (1_990.0, None),
+        (2_010.0, Some(true)),
+        (5_990.0, Some(true)),
+        (6_010.0, Some(false)),
+    ] {
         // On the equator the horizontal field of an axial dipole is g10 times (a/r)^3.
         let g10 = -strength / (6_371_200.0_f64 / 6_378_137.0).powi(3);
-        let found = model(&[(1, 0, g10, 0.0)]).variation(at(0.0, 0.0), Distance::ZERO, date(2026.0));
+        let found =
+            model(&[(1, 0, g10, 0.0)]).variation(at(0.0, 0.0), Distance::ZERO, date(2026.0));
         match expected {
             None => assert_eq!(found, Err(NoVariation::Blackout), "{strength}"),
-            Some(unreliable) => assert_eq!(found.unwrap().compass_unreliable, unreliable, "{strength}"),
+            Some(unreliable) => {
+                assert_eq!(found.unwrap().compass_unreliable, unreliable, "{strength}")
+            }
         }
     }
 }
@@ -180,18 +188,26 @@ fn a_leg_has_a_true_and_a_magnetic_course_at_each_distance() {
     let mut seen = Vec::new();
     for part in [0.0, 0.5, 1.0] {
         let course = model
-            .course_at(&leg, Distance::from_metres(length * part), Distance::ZERO, date(2026.0))
+            .course_at(
+                &leg,
+                Distance::from_metres(length * part),
+                Distance::ZERO,
+                date(2026.0),
+            )
             .unwrap();
         let magnetic = course.magnetic.unwrap();
         let variation = model
             .variation(course.position, Distance::ZERO, date(2026.0))
             .unwrap();
         assert_eq!(magnetic.variation, variation);
-        let expected = (course.true_course.degrees() - variation.variation.degrees()).rem_euclid(360.0);
+        let expected =
+            (course.true_course.degrees() - variation.variation.degrees()).rem_euclid(360.0);
         assert!((magnetic.course.degrees() - expected).abs() < 1e-9);
         seen.push(course);
     }
-    let first = geodesic::inverse(leg.start(), leg.end()).initial_azimuth.degrees();
+    let first = geodesic::inverse(leg.start(), leg.end())
+        .initial_azimuth
+        .degrees();
     assert!((seen[0].true_course.degrees() - first.rem_euclid(360.0)).abs() < 1e-9);
     // A great circle's course changes along it.
     assert!((seen[2].true_course.degrees() - seen[0].true_course.degrees()).abs() > 10.0);
