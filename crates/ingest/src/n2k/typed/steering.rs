@@ -7,11 +7,13 @@ use geodesy::{Angle, Position};
 
 use crate::nmea0183::parse::{CrossTrack, Steer};
 
-use super::gnss::{UtcStamp, byte, lookup, recognised, utc_of};
+use super::gnss::{UtcStamp, recognised, utc_from};
+use super::messages::{Message, Named};
 use super::{
-    Decoded, DirectionReference, code, direction_reference, number, position_in_range,
-    signed_angle, unsigned_angle,
+    Decoded, DirectionReference, code, direction_reference, position_in_range, signed_angle,
+    unsigned_angle,
 };
+use super::{Typed, small};
 
 /// The direction a rudder is ordered to move (the database's `DIRECTION_RUDDER`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,119 +302,114 @@ pub struct DirectionData {
 
 /// A yes-no lookup: `Some(true)` for yes, `Some(false)` for no, else absent.
 pub(super) fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
-    match code(d, id) {
+    code(d, id).and_then(yes_no_code)
+}
+
+/// "No" and "yes" of the database's two values.
+pub(super) fn yes_no_code(code: u64) -> Option<bool> {
+    match Some(code) {
         Some(0) => Some(false),
         Some(1) => Some(true),
         _ => None,
     }
 }
 
-/// A whole number of 32 bits, as sent.
-fn number32(d: &Decoded<'_>, id: &str) -> Option<u32> {
-    number(d, id).and_then(|n| u32::try_from(n as u64).ok())
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn small_craft_status(d: &Decoded<'_>) -> SmallCraftStatus {
-    SmallCraftStatus {
-        port_trim_tab: number(d, "portTrimTab"),
-        starboard_trim_tab: number(d, "starboardTrimTab"),
-    }
-}
-
-pub(super) fn rudder(d: &Decoded<'_>) -> Rudder {
-    Rudder {
-        instance: byte(d, "instance"),
-        direction_order: lookup(d, "directionOrder", RudderDirection::from_code),
-        angle_order: signed_angle(number(d, "angleOrder")),
-        position: signed_angle(number(d, "position")),
-    }
-}
-
-pub(super) fn transmission(d: &Decoded<'_>) -> Transmission {
-    Transmission {
-        instance: code(d, "instance").and_then(|c| u8::try_from(c).ok()),
-        gear: lookup(d, "transmissionGear", Gear::from_code),
-        oil_pressure: number(d, "oilPressure"),
-        oil_temperature: number(d, "oilTemperature"),
-        status: code(d, "discreteStatus1")
-            .and_then(|bits| u8::try_from(bits).ok())
-            .map(TransmissionStatus),
-    }
-}
-
-pub(super) fn distance_log(d: &Decoded<'_>) -> DistanceLog {
-    DistanceLog {
-        utc: utc_of(d, "date", "time"),
-        total: number(d, "log"),
-        trip: number(d, "tripLog"),
-    }
-}
-
-pub(super) fn cross_track_error(d: &Decoded<'_>) -> CrossTrackError {
-    CrossTrackError {
-        sid: byte(d, "sid"),
-        mode: recognised(d, "xteMode", DataMode::from_code, DataMode::Unrecognised),
-        navigation_terminated: yes_no(d, "navigationTerminated"),
-        xte: number(d, "xte"),
-    }
-}
-
-pub(super) fn navigation_data(d: &Decoded<'_>) -> NavigationData {
-    let (reference, in_error) = match direction_reference(code(d, "courseBearingReference")) {
-        Ok(reference) => (reference, false),
-        Err(()) => (None, true),
-    };
-    let bearing = |id: &str| {
-        if in_error {
-            None
-        } else {
-            unsigned_angle(number(d, id))
+/// The typed value of a steering or direction message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message, xte_sentinel: bool) -> Option<Typed> {
+    Some(match message {
+        Message::SmallCraftStatus(m) => Typed::SmallCraftStatus(SmallCraftStatus {
+            port_trim_tab: m.port_trim_tab,
+            starboard_trim_tab: m.starboard_trim_tab,
+        }),
+        Message::Rudder(m) => Typed::Rudder(Rudder {
+            instance: small(m.instance),
+            direction_order: lookup(m.direction_order, RudderDirection::from_code),
+            angle_order: signed_angle(m.angle_order),
+            position: signed_angle(m.position),
+        }),
+        Message::TransmissionParametersDynamic(m) => Typed::Transmission(Transmission {
+            instance: small(m.instance.map(|i| i.code)),
+            gear: lookup(m.transmission_gear, Gear::from_code),
+            oil_pressure: m.oil_pressure,
+            oil_temperature: m.oil_temperature,
+            status: small(m.discrete_status1).map(TransmissionStatus),
+        }),
+        Message::DistanceLog(m) => Typed::DistanceLog(DistanceLog {
+            utc: utc_from(m.date, m.time),
+            total: m.log,
+            trip: m.trip_log,
+        }),
+        Message::CrossTrackError(m) => Typed::CrossTrackError(CrossTrackError {
+            sid: small(m.sid),
+            mode: recognised(
+                m.xte_mode,
+                xte_sentinel,
+                DataMode::from_code,
+                DataMode::Unrecognised,
+            ),
+            navigation_terminated: m.navigation_terminated,
+            xte: m.xte,
+        }),
+        Message::NavigationData(m) => {
+            let (reference, in_error) =
+                match direction_reference(m.course_bearing_reference.map(|r| r.code)) {
+                    Ok(reference) => (reference, false),
+                    Err(()) => (None, true),
+                };
+            Typed::NavigationData(NavigationData {
+                sid: small(m.sid),
+                distance_to_waypoint: m.distance_to_waypoint,
+                bearing_reference: reference,
+                perpendicular_crossed: m.perpendicular_crossed,
+                arrival_circle_entered: m.arrival_circle_entered,
+                calculation: lookup(m.calculation_type, BearingMode::from_code),
+                eta: utc_from(m.eta_date, m.eta_time),
+                bearing_origin_to_destination: if in_error {
+                    None
+                } else {
+                    unsigned_angle(m.bearing_origin_to_destination_waypoint)
+                },
+                bearing_position_to_destination: if in_error {
+                    None
+                } else {
+                    unsigned_angle(m.bearing_position_to_destination_waypoint)
+                },
+                origin_waypoint: small(m.origin_waypoint_number),
+                destination_waypoint: small(m.destination_waypoint_number),
+                destination: m
+                    .destination_latitude
+                    .zip(m.destination_longitude)
+                    .and_then(|(lat, lon)| position_in_range(lat, lon)),
+                closing_velocity: m.waypoint_closing_velocity,
+            })
         }
-    };
-    let destination = match (
-        number(d, "destinationLatitude"),
-        number(d, "destinationLongitude"),
-    ) {
-        (Some(lat), Some(lon)) => position_in_range(lat, lon),
-        _ => None,
-    };
-    NavigationData {
-        sid: byte(d, "sid"),
-        distance_to_waypoint: number(d, "distanceToWaypoint"),
-        bearing_reference: reference,
-        perpendicular_crossed: yes_no(d, "perpendicularCrossed"),
-        arrival_circle_entered: yes_no(d, "arrivalCircleEntered"),
-        calculation: lookup(d, "calculationType", BearingMode::from_code),
-        eta: utc_of(d, "etaDate", "etaTime"),
-        bearing_origin_to_destination: bearing("bearingOriginToDestinationWaypoint"),
-        bearing_position_to_destination: bearing("bearingPositionToDestinationWaypoint"),
-        origin_waypoint: number32(d, "originWaypointNumber"),
-        destination_waypoint: number32(d, "destinationWaypointNumber"),
-        destination,
-        closing_velocity: number(d, "waypointClosingVelocity"),
-    }
-}
-
-pub(super) fn direction_data(d: &Decoded<'_>) -> DirectionData {
-    let (reference, in_error) = match direction_reference(code(d, "cogReference")) {
-        Ok(reference) => (reference, false),
-        Err(()) => (None, true),
-    };
-    DirectionData {
-        mode: lookup(d, "dataMode", DataMode::from_code),
-        cog_reference: reference,
-        sid: byte(d, "sid"),
-        cog: if in_error {
-            None
-        } else {
-            unsigned_angle(number(d, "cog"))
-        },
-        sog: number(d, "sog"),
-        heading: unsigned_angle(number(d, "heading")),
-        speed_through_water: number(d, "speedThroughWater"),
-        set: unsigned_angle(number(d, "set")),
-        drift: number(d, "drift"),
-    }
+        Message::DirectionData(m) => {
+            let (reference, in_error) = match direction_reference(m.cog_reference.map(|r| r.code)) {
+                Ok(reference) => (reference, false),
+                Err(()) => (None, true),
+            };
+            Typed::DirectionData(DirectionData {
+                mode: lookup(m.data_mode, DataMode::from_code),
+                cog_reference: reference,
+                sid: small(m.sid),
+                cog: if in_error {
+                    None
+                } else {
+                    unsigned_angle(m.cog)
+                },
+                sog: m.sog,
+                heading: unsigned_angle(m.heading),
+                speed_through_water: m.speed_through_water,
+                set: unsigned_angle(m.set),
+                drift: m.drift,
+            })
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
