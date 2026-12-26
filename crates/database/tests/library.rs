@@ -378,6 +378,7 @@ fn the_active_course_is_kept_until_there_is_none() {
     points[1].name = "Bar".to_owned();
     points[1].leg.method = LegMethod::GreatCircle;
     points[1].leg.arrival_radius = Some(90.0);
+    points[1].leg.cross_track_limit = Some(185.2);
     let following = SavedCourse {
         points,
         route: Some(SavedRoute {
@@ -389,6 +390,8 @@ fn the_active_course_is_kept_until_there_is_none() {
         index: 1,
         leg_start: plan.points[0].position,
         arrived: true,
+        short: true,
+        held: false,
     };
     library.set_active_course(Some(&following)).expect("saved");
     drop(library);
@@ -400,6 +403,8 @@ fn the_active_course_is_kept_until_there_is_none() {
         route: None,
         index: 0,
         arrived: false,
+        short: false,
+        held: true,
         ..following
     };
     library.set_active_course(Some(&going)).expect("saved");
