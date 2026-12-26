@@ -6,6 +6,7 @@
 mod comfort;
 mod equipment;
 mod gnss;
+mod navigators;
 mod radio;
 mod read;
 mod route_service;
@@ -14,6 +15,7 @@ use super::Decoded;
 pub use comfort::*;
 pub use equipment::*;
 pub use gnss::*;
+pub use navigators::*;
 pub use radio::*;
 pub use read::{AnyValue, Named};
 pub use route_service::*;
@@ -121,6 +123,304 @@ pub enum Report {
     LoranCRangeData(LoranCRangeData),
     /// PGN 130054.
     LoranCSignalData(LoranCSignalData),
+    /// PGN 61184.
+    SeatalkWirelessKeypadLightControl(SeatalkWirelessKeypadLightControl),
+    /// PGN 61184.
+    SeatalkWirelessKeypadControl(SeatalkWirelessKeypadControl),
+    /// PGN 61184.
+    SimnetKeepAlive(SimnetKeepAlive),
+    /// PGN 61184.
+    FurunoCommand(FurunoCommand),
+    /// PGN 61184.
+    FurunoRemoteKeyboardReport(FurunoRemoteKeyboardReport),
+    /// PGN 61184.
+    FurunoRemotePointerReport(FurunoRemotePointerReport),
+    /// PGN 65280.
+    FurunoHeave(FurunoHeave),
+    /// PGN 65280.
+    NavicoDeviceStatus(NavicoDeviceStatus),
+    /// PGN 65285.
+    LowranceTemperature(LowranceTemperature),
+    /// PGN 65287.
+    FurunoRemoteAnnounce(FurunoRemoteAnnounce),
+    /// PGN 65288.
+    SeatalkAlarm(SeatalkAlarm),
+    /// PGN 65288.
+    FurunoRemoteBacklight(FurunoRemoteBacklight),
+    /// PGN 65293.
+    LowranceGpsConfiguration(LowranceGpsConfiguration),
+    /// PGN 65302.
+    SimnetApUnknown1(SimnetApUnknown1),
+    /// PGN 65303.
+    LowranceVesselSetupEngineAndTankConfiguration(LowranceVesselSetupEngineAndTankConfiguration),
+    /// PGN 65304.
+    LowranceVesselSetupEngineAndTankConfigurationBroadcast(
+        LowranceVesselSetupEngineAndTankConfigurationBroadcast,
+    ),
+    /// PGN 65305.
+    SimnetDeviceStatus(SimnetDeviceStatus),
+    /// PGN 65305.
+    SimnetDeviceStatusRequest(SimnetDeviceStatusRequest),
+    /// PGN 65305.
+    SimnetPilotMode(SimnetPilotMode),
+    /// PGN 65305.
+    SimnetDeviceModeRequest(SimnetDeviceModeRequest),
+    /// PGN 65305.
+    SimnetSailingProcessorStatus(SimnetSailingProcessorStatus),
+    /// PGN 65309.
+    NavicoWirelessBatteryStatus(NavicoWirelessBatteryStatus),
+    /// PGN 65312.
+    NavicoWirelessSignalStatus(NavicoWirelessSignalStatus),
+    /// PGN 65313.
+    NavicoDepthQuality(NavicoDepthQuality),
+    /// PGN 65323.
+    SimnetDataSourceSelectionRequest(SimnetDataSourceSelectionRequest),
+    /// PGN 65324.
+    SimnetAnalogTelemetry(SimnetAnalogTelemetry),
+    /// PGN 65332.
+    SimnetZcKey(SimnetZcKey),
+    /// PGN 65332.
+    SimnetZcKnob(SimnetZcKnob),
+    /// PGN 65340.
+    SimnetAutopilotModeState(SimnetAutopilotModeState),
+    /// PGN 65341.
+    SimnetAutopilotAngle(SimnetAutopilotAngle),
+    /// PGN 65345.
+    SeatalkPilotWindDatum(SeatalkPilotWindDatum),
+    /// PGN 65359.
+    SeatalkPilotHeading(SeatalkPilotHeading),
+    /// PGN 65360.
+    SeatalkPilotLockedHeading(SeatalkPilotLockedHeading),
+    /// PGN 65361.
+    SeatalkSilenceAlarm(SeatalkSilenceAlarm),
+    /// PGN 65371.
+    SeatalkKeypadMessage(SeatalkKeypadMessage),
+    /// PGN 65374.
+    SeatalkKeypadHeartbeat(SeatalkKeypadHeartbeat),
+    /// PGN 65379.
+    SeatalkPilotMode(SeatalkPilotMode),
+    /// PGN 65420.
+    SimnetApUnknown3(SimnetApUnknown3),
+    /// PGN 126720.
+    GarminAhrsAttCogSourceValidFlag(GarminAhrsAttCogSourceValidFlag),
+    /// PGN 126720.
+    GarminAhrsAttDeviceFlags(GarminAhrsAttDeviceFlags),
+    /// PGN 126720.
+    GarminAhrsAttNonDefaultCalibrationMatrixPresent(
+        GarminAhrsAttNonDefaultCalibrationMatrixPresent,
+    ),
+    /// PGN 126720.
+    GarminAhrsAttSetNorthState(GarminAhrsAttSetNorthState),
+    /// PGN 126720.
+    GarminAutopilotHeadingToSteer(GarminAutopilotHeadingToSteer),
+    /// PGN 126720.
+    GarminAutopilotRateOfTurn(GarminAutopilotRateOfTurn),
+    /// PGN 126720.
+    GarminAutopilotRateOfTurnOrder(GarminAutopilotRateOfTurnOrder),
+    /// PGN 126720.
+    GarminAutopilotSpeed(GarminAutopilotSpeed),
+    /// PGN 126720.
+    GarminAutopilotSystemVoltage(GarminAutopilotSystemVoltage),
+    /// PGN 126720.
+    GarminAutopilotTurnAngleOrder(GarminAutopilotTurnAngleOrder),
+    /// PGN 126720.
+    GarminAutopilotTurnAngleMeasured(GarminAutopilotTurnAngleMeasured),
+    /// PGN 126720.
+    GarminAutopilotEngineRpmA(GarminAutopilotEngineRpmA),
+    /// PGN 126720.
+    GarminAutopilotEngineRpmB(GarminAutopilotEngineRpmB),
+    /// PGN 126720.
+    GarminAutopilotResponseSetting(GarminAutopilotResponseSetting),
+    /// PGN 126720.
+    GarminAutopilotModeState(GarminAutopilotModeState),
+    /// PGN 126720.
+    GarminAutopilotHeartbeat(GarminAutopilotHeartbeat),
+    /// PGN 126720.
+    GarminAutopilotManeuver(GarminAutopilotManeuver),
+    /// PGN 126720.
+    Seatalk1PilotMode(Seatalk1PilotMode),
+    /// PGN 126720.
+    Seatalk1PilotHullType(Seatalk1PilotHullType),
+    /// PGN 126720.
+    SeatalkPilotAutoTurn(SeatalkPilotAutoTurn),
+    /// PGN 126720.
+    Seatalk1DeviceIdentification(Seatalk1DeviceIdentification),
+    /// PGN 126720.
+    Seatalk1DisplayBrightness(Seatalk1DisplayBrightness),
+    /// PGN 126720.
+    Seatalk1DisplayColor(Seatalk1DisplayColor),
+    /// PGN 126720.
+    Seatalk1Keystroke(Seatalk1Keystroke),
+    /// PGN 126720.
+    GarminDayMode(GarminDayMode),
+    /// PGN 126720.
+    GarminNightMode(GarminNightMode),
+    /// PGN 126720.
+    GarminColorMode(GarminColorMode),
+    /// PGN 130816.
+    SonichubInit2(SonichubInit2),
+    /// PGN 130816.
+    SonichubAmRadio(SonichubAmRadio),
+    /// PGN 130816.
+    SonichubZoneInfo(SonichubZoneInfo),
+    /// PGN 130816.
+    SonichubSource(SonichubSource),
+    /// PGN 130816.
+    SonichubSourceList(SonichubSourceList),
+    /// PGN 130816.
+    SonichubControl(SonichubControl),
+    /// PGN 130816.
+    SonichubFmRadio(SonichubFmRadio),
+    /// PGN 130816.
+    SonichubPlaylist(SonichubPlaylist),
+    /// PGN 130816.
+    SonichubTrack(SonichubTrack),
+    /// PGN 130816.
+    SonichubArtist(SonichubArtist),
+    /// PGN 130816.
+    SonichubAlbum(SonichubAlbum),
+    /// PGN 130816.
+    SonichubMenuItem(SonichubMenuItem),
+    /// PGN 130816.
+    SonichubZones(SonichubZones),
+    /// PGN 130816.
+    SonichubMaxVolume(SonichubMaxVolume),
+    /// PGN 130816.
+    SonichubVolume(SonichubVolume),
+    /// PGN 130816.
+    SonichubInit1(SonichubInit1),
+    /// PGN 130816.
+    SonichubPosition(SonichubPosition),
+    /// PGN 130816.
+    SonichubInit3(SonichubInit3),
+    /// PGN 130816.
+    FurunoStatusAndVersionReport(FurunoStatusAndVersionReport),
+    /// PGN 130816.
+    SimradTextMessage(SimradTextMessage),
+    /// PGN 130816.
+    FurunoRemoteInfo(FurunoRemoteInfo),
+    /// PGN 130817.
+    NavicoFeatureUnlock(NavicoFeatureUnlock),
+    /// PGN 130817.
+    LowranceProductInformation(LowranceProductInformation),
+    /// PGN 130817.
+    FurunoSvControl(FurunoSvControl),
+    /// PGN 130818.
+    SimnetReprogramData(SimnetReprogramData),
+    /// PGN 130818.
+    FurunoSensorSetup(FurunoSensorSetup),
+    /// PGN 130819.
+    FurunoDeadReckoningConfiguration(FurunoDeadReckoningConfiguration),
+    /// PGN 130820.
+    SimnetReprogramStatus(SimnetReprogramStatus),
+    /// PGN 130820.
+    FurunoUnknown130820(FurunoUnknown130820),
+    /// PGN 130821.
+    NavicoAsciiData(NavicoAsciiData),
+    /// PGN 130821.
+    FurunoUnknown130821(FurunoUnknown130821),
+    /// PGN 130822.
+    NavicoUdbDatabaseObjectPing(NavicoUdbDatabaseObjectPing),
+    /// PGN 130822.
+    NavicoUdbDatabaseSourceReport(NavicoUdbDatabaseSourceReport),
+    /// PGN 130822.
+    NavicoUdbDatabaseBulkReport2(NavicoUdbDatabaseBulkReport2),
+    /// PGN 130822.
+    NavicoConfigurationSet(NavicoConfigurationSet),
+    /// PGN 130822.
+    NavicoUdbDatabaseBulkReport4(NavicoUdbDatabaseBulkReport4),
+    /// PGN 130822.
+    NavicoUdbDatabaseShortReport5(NavicoUdbDatabaseShortReport5),
+    /// PGN 130822.
+    NavicoUdbDatabaseObjectDump(NavicoUdbDatabaseObjectDump),
+    /// PGN 130822.
+    NavicoUdbDatabaseShortReport7(NavicoUdbDatabaseShortReport7),
+    /// PGN 130823.
+    NavicoDataTypeSourceDirectory(NavicoDataTypeSourceDirectory),
+    /// PGN 130823.
+    NavicoDataTypeSourceDirectoryFullReport(NavicoDataTypeSourceDirectoryFullReport),
+    /// PGN 130823.
+    NavicoBoatSpeedPolarTable(NavicoBoatSpeedPolarTable),
+    /// PGN 130824.
+    BGKeyValueData(BGKeyValueData),
+    /// PGN 130825.
+    NavicoAlarm(NavicoAlarm),
+    /// PGN 130827.
+    LowranceUnknown(LowranceUnknown),
+    /// PGN 130827.
+    FurunoNavpilotStatus(FurunoNavpilotStatus),
+    /// PGN 130833.
+    BGUserAndRemoteRename(BGUserAndRemoteRename),
+    /// PGN 130833.
+    FurunoShipParametersAndAntennaPosition(FurunoShipParametersAndAntennaPosition),
+    /// PGN 130834.
+    FurunoSpeedCalculationPosition(FurunoSpeedCalculationPosition),
+    /// PGN 130836.
+    SimnetFluidLevelSensorConfiguration(SimnetFluidLevelSensorConfiguration),
+    /// PGN 130840.
+    SimnetDataSourceSelection(SimnetDataSourceSelection),
+    /// PGN 130842.
+    SimnetAisClassBStaticDataMsg24PartA(SimnetAisClassBStaticDataMsg24PartA),
+    /// PGN 130842.
+    FurunoSixDegreesOfFreedomMovement(FurunoSixDegreesOfFreedomMovement),
+    /// PGN 130842.
+    SimnetAisClassBStaticDataMsg24PartB(SimnetAisClassBStaticDataMsg24PartB),
+    /// PGN 130842.
+    SimnetAisSilentMode(SimnetAisSilentMode),
+    /// PGN 130843.
+    FurunoHeelAngleRollInformation(FurunoHeelAngleRollInformation),
+    /// PGN 130845.
+    FurunoMultiSatsInViewExtended(FurunoMultiSatsInViewExtended),
+    /// PGN 130845.
+    SimnetKeyValue(SimnetKeyValue),
+    /// PGN 130846.
+    SimnetParameterSet(SimnetParameterSet),
+    /// PGN 130846.
+    FurunoMotionSensorStatusExtended(FurunoMotionSensorStatusExtended),
+    /// PGN 130847.
+    NavicoAsciiIdentifier(NavicoAsciiIdentifier),
+    /// PGN 130847.
+    SeatalkNodeStatistics(SeatalkNodeStatistics),
+    /// PGN 130848.
+    SeatalkWaypointInformation(SeatalkWaypointInformation),
+    /// PGN 130849.
+    FurunoRemoteHost(FurunoRemoteHost),
+    /// PGN 130850.
+    SimnetCommandApStandby(SimnetCommandApStandby),
+    /// PGN 130850.
+    SimnetCommandApNodrift(SimnetCommandApNodrift),
+    /// PGN 130850.
+    SimnetCommandApWind(SimnetCommandApWind),
+    /// PGN 130850.
+    SimnetCommandApNav(SimnetCommandApNav),
+    /// PGN 130850.
+    SimnetCommandApHeading(SimnetCommandApHeading),
+    /// PGN 130850.
+    SimnetCommandApTack(SimnetCommandApTack),
+    /// PGN 130850.
+    SimnetCommandApFollowUp(SimnetCommandApFollowUp),
+    /// PGN 130850.
+    SimnetCommandApChangeCourse(SimnetCommandApChangeCourse),
+    /// PGN 130850.
+    SimnetEventCommandTimer(SimnetEventCommandTimer),
+    /// PGN 130850.
+    SimnetAlarm(SimnetAlarm),
+    /// PGN 130850.
+    SimnetApCommand(SimnetApCommand),
+    /// PGN 130850.
+    SimnetEvent(SimnetEvent),
+    /// PGN 130851.
+    SimnetApCommandReplyChangeCourse(SimnetApCommandReplyChangeCourse),
+    /// PGN 130851.
+    SimnetApCommandReply(SimnetApCommandReply),
+    /// PGN 130852.
+    NavicoDiagnosticData(NavicoDiagnosticData),
+    /// PGN 130856.
+    SimnetAlarmMessage(SimnetAlarmMessage),
+    /// PGN 130860.
+    SimnetApUnknown4(SimnetApUnknown4),
+    /// PGN 130918.
+    SeatalkRouteInformation(SeatalkRouteInformation),
     /// PGN 128520.
     TrackedTargetData(TrackedTargetData),
     /// PGN 129792.
@@ -245,6 +545,782 @@ pub const REPORTS: &[Entry] = &[
     (130052, "loranCTdData", &[]),
     (130053, "loranCRangeData", &[]),
     (130054, "loranCSignalData", &[]),
+    (
+        61184,
+        "seatalkWirelessKeypadLightControl",
+        &[(0, 11, 1851), (13, 3, 4), (16, 8, 1)],
+    ),
+    (
+        61184,
+        "seatalkWirelessKeypadControl",
+        &[(0, 11, 1851), (13, 3, 4)],
+    ),
+    (61184, "simnetKeepAlive", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        61184,
+        "furunoCommand",
+        &[(0, 11, 1855), (13, 3, 4), (16, 8, 0)],
+    ),
+    (
+        61184,
+        "furunoRemoteKeyboardReport",
+        &[(0, 11, 1855), (13, 3, 4), (16, 8, 2)],
+    ),
+    (
+        61184,
+        "furunoRemotePointerReport",
+        &[(0, 11, 1855), (13, 3, 4), (16, 8, 3)],
+    ),
+    (65280, "furunoHeave", &[(0, 11, 1855), (13, 3, 4)]),
+    (65280, "navicoDeviceStatus", &[(0, 11, 275), (13, 3, 4)]),
+    (65285, "lowranceTemperature", &[(0, 11, 140), (13, 3, 4)]),
+    (65287, "furunoRemoteAnnounce", &[(0, 11, 1855), (13, 3, 4)]),
+    (65288, "seatalkAlarm", &[(0, 11, 1851), (13, 3, 4)]),
+    (65288, "furunoRemoteBacklight", &[(0, 11, 1855), (13, 3, 4)]),
+    (
+        65293,
+        "lowranceGpsConfiguration",
+        &[(0, 11, 140), (13, 3, 4)],
+    ),
+    (65302, "simnetApUnknown1", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        65303,
+        "lowranceVesselSetupEngineAndTankConfiguration",
+        &[(0, 11, 140), (13, 3, 4)],
+    ),
+    (
+        65304,
+        "lowranceVesselSetupEngineAndTankConfigurationBroadcast",
+        &[(0, 11, 140), (13, 3, 4)],
+    ),
+    (
+        65305,
+        "simnetDeviceStatus",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 2)],
+    ),
+    (
+        65305,
+        "simnetDeviceStatusRequest",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 3)],
+    ),
+    (
+        65305,
+        "simnetPilotMode",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 10)],
+    ),
+    (
+        65305,
+        "simnetDeviceModeRequest",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 11)],
+    ),
+    (
+        65305,
+        "simnetSailingProcessorStatus",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 23)],
+    ),
+    (
+        65309,
+        "navicoWirelessBatteryStatus",
+        &[(0, 11, 275), (13, 3, 4)],
+    ),
+    (
+        65312,
+        "navicoWirelessSignalStatus",
+        &[(0, 11, 275), (13, 3, 4)],
+    ),
+    (65313, "navicoDepthQuality", &[(0, 11, 275), (13, 3, 4)]),
+    (
+        65323,
+        "simnetDataSourceSelectionRequest",
+        &[(0, 11, 1857), (13, 3, 4)],
+    ),
+    (65324, "simnetAnalogTelemetry", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        65332,
+        "simnetZcKey",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 132)],
+    ),
+    (
+        65332,
+        "simnetZcKnob",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 133)],
+    ),
+    (
+        65340,
+        "simnetAutopilotModeState",
+        &[(0, 11, 1857), (13, 3, 4)],
+    ),
+    (65341, "simnetAutopilotAngle", &[(0, 11, 1857), (13, 3, 4)]),
+    (65345, "seatalkPilotWindDatum", &[(0, 11, 1851), (13, 3, 4)]),
+    (65359, "seatalkPilotHeading", &[(0, 11, 1851), (13, 3, 4)]),
+    (
+        65360,
+        "seatalkPilotLockedHeading",
+        &[(0, 11, 1851), (13, 3, 4)],
+    ),
+    (65361, "seatalkSilenceAlarm", &[(0, 11, 1851), (13, 3, 4)]),
+    (65371, "seatalkKeypadMessage", &[(0, 11, 1851), (13, 3, 4)]),
+    (
+        65374,
+        "seatalkKeypadHeartbeat",
+        &[(0, 11, 1851), (13, 3, 4)],
+    ),
+    (65379, "seatalkPilotMode", &[(0, 11, 1851), (13, 3, 4)]),
+    (65420, "simnetApUnknown3", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        126720,
+        "garminAhrsAttCogSourceValidFlag",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 1900),
+            (32, 8, 2),
+            (40, 8, 2),
+            (48, 16, 67),
+        ],
+    ),
+    (
+        126720,
+        "garminAhrsAttDeviceFlags",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 1900),
+            (32, 8, 2),
+            (40, 8, 2),
+            (48, 16, 65),
+        ],
+    ),
+    (
+        126720,
+        "garminAhrsAttNonDefaultCalibrationMatrixPresent",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 1900),
+            (32, 8, 2),
+            (40, 8, 2),
+            (48, 16, 40),
+        ],
+    ),
+    (
+        126720,
+        "garminAhrsAttSetNorthState",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 1900),
+            (32, 8, 2),
+            (40, 8, 2),
+            (48, 16, 52),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotHeadingToSteer",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 0),
+            (56, 8, 11),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotRateOfTurn",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 0),
+            (56, 8, 114),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotRateOfTurnOrder",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 0),
+            (56, 8, 115),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotSpeed",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 0),
+            (56, 8, 246),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotSystemVoltage",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 2),
+            (56, 8, 158),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotTurnAngleOrder",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 2),
+            (56, 8, 116),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotTurnAngleMeasured",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 2),
+            (56, 8, 161),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotEngineRpmA",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 5),
+            (56, 8, 240),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotEngineRpmB",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 5),
+            (56, 8, 239),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotResponseSetting",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 1),
+            (56, 8, 62),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotModeState",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 5),
+            (56, 8, 10),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotHeartbeat",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 21),
+            (56, 8, 3),
+        ],
+    ),
+    (
+        126720,
+        "garminAutopilotManeuver",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 16, 5904),
+            (32, 8, 4),
+            (40, 8, 4),
+            (48, 8, 38),
+        ],
+    ),
+    (
+        126720,
+        "seatalk1PilotMode",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 240),
+            (24, 8, 129),
+            (32, 8, 132),
+        ],
+    ),
+    (
+        126720,
+        "seatalk1PilotHullType",
+        &[(0, 11, 1851), (13, 3, 4), (16, 8, 108), (24, 8, 22)],
+    ),
+    (
+        126720,
+        "seatalkPilotAutoTurn",
+        &[(0, 11, 1851), (13, 3, 4), (16, 8, 108), (24, 8, 38)],
+    ),
+    (
+        126720,
+        "seatalk1DeviceIdentification",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 240),
+            (24, 8, 129),
+            (32, 8, 144),
+        ],
+    ),
+    (
+        126720,
+        "seatalk1DisplayBrightness",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 140),
+            (24, 8, 12),
+            (48, 8, 0),
+        ],
+    ),
+    (
+        126720,
+        "seatalk1DisplayColor",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 140),
+            (24, 8, 12),
+            (48, 8, 1),
+        ],
+    ),
+    (
+        126720,
+        "seatalk1Keystroke",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 240),
+            (24, 8, 129),
+            (32, 8, 134),
+        ],
+    ),
+    (
+        126720,
+        "garminDayMode",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 8, 222),
+            (24, 8, 5),
+            (32, 8, 5),
+            (40, 8, 5),
+            (64, 8, 0),
+        ],
+    ),
+    (
+        126720,
+        "garminNightMode",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 8, 222),
+            (24, 8, 5),
+            (32, 8, 5),
+            (40, 8, 5),
+            (64, 8, 1),
+        ],
+    ),
+    (
+        126720,
+        "garminColorMode",
+        &[
+            (0, 11, 229),
+            (13, 3, 4),
+            (16, 8, 222),
+            (24, 8, 5),
+            (32, 8, 5),
+            (40, 8, 5),
+            (64, 8, 13),
+        ],
+    ),
+    (
+        130816,
+        "sonichubInit2",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 1)],
+    ),
+    (
+        130816,
+        "sonichubAmRadio",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 4)],
+    ),
+    (
+        130816,
+        "sonichubZoneInfo",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 5)],
+    ),
+    (
+        130816,
+        "sonichubSource",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 6)],
+    ),
+    (
+        130816,
+        "sonichubSourceList",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 8)],
+    ),
+    (
+        130816,
+        "sonichubControl",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 9)],
+    ),
+    (
+        130816,
+        "sonichubFmRadio",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 12)],
+    ),
+    (
+        130816,
+        "sonichubPlaylist",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 13)],
+    ),
+    (
+        130816,
+        "sonichubTrack",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 14)],
+    ),
+    (
+        130816,
+        "sonichubArtist",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 15)],
+    ),
+    (
+        130816,
+        "sonichubAlbum",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 16)],
+    ),
+    (
+        130816,
+        "sonichubMenuItem",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 19)],
+    ),
+    (
+        130816,
+        "sonichubZones",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 20)],
+    ),
+    (
+        130816,
+        "sonichubMaxVolume",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 23)],
+    ),
+    (
+        130816,
+        "sonichubVolume",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 24)],
+    ),
+    (
+        130816,
+        "sonichubInit1",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 25)],
+    ),
+    (
+        130816,
+        "sonichubPosition",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 48)],
+    ),
+    (
+        130816,
+        "sonichubInit3",
+        &[(0, 11, 275), (13, 3, 4), (24, 8, 50)],
+    ),
+    (
+        130816,
+        "furunoStatusAndVersionReport",
+        &[(0, 11, 1855), (13, 3, 4), (16, 8, 0)],
+    ),
+    (
+        130816,
+        "simradTextMessage",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 50)],
+    ),
+    (
+        130816,
+        "furunoRemoteInfo",
+        &[(0, 11, 1855), (13, 3, 4), (16, 8, 240)],
+    ),
+    (130817, "navicoFeatureUnlock", &[(0, 11, 275), (13, 3, 4)]),
+    (
+        130817,
+        "lowranceProductInformation",
+        &[(0, 11, 140), (13, 3, 4)],
+    ),
+    (130817, "furunoSvControl", &[(0, 11, 1855), (13, 3, 4)]),
+    (130818, "simnetReprogramData", &[(0, 11, 1857), (13, 3, 4)]),
+    (130818, "furunoSensorSetup", &[(0, 11, 1855), (13, 3, 4)]),
+    (
+        130819,
+        "furunoDeadReckoningConfiguration",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (
+        130820,
+        "simnetReprogramStatus",
+        &[(0, 11, 1857), (13, 3, 4)],
+    ),
+    (130820, "furunoUnknown130820", &[(0, 11, 1855), (13, 3, 4)]),
+    (130821, "navicoAsciiData", &[(0, 11, 275), (13, 3, 4)]),
+    (130821, "furunoUnknown130821", &[(0, 11, 1855), (13, 3, 4)]),
+    (
+        130822,
+        "navicoUdbDatabaseObjectPing",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 0)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseSourceReport",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 1)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseBulkReport2",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 2)],
+    ),
+    (
+        130822,
+        "navicoConfigurationSet",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 3)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseBulkReport4",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 4)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseShortReport5",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 5)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseObjectDump",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseShortReport7",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 7)],
+    ),
+    (
+        130823,
+        "navicoDataTypeSourceDirectory",
+        &[(0, 11, 275), (13, 3, 4), (32, 8, 5)],
+    ),
+    (
+        130823,
+        "navicoDataTypeSourceDirectoryFullReport",
+        &[(0, 11, 275), (13, 3, 4), (32, 8, 6)],
+    ),
+    (
+        130823,
+        "navicoBoatSpeedPolarTable",
+        &[(0, 11, 275), (13, 3, 4), (32, 8, 15)],
+    ),
+    (130824, "bGKeyValueData", &[(0, 11, 381), (13, 3, 4)]),
+    (130825, "navicoAlarm", &[(0, 11, 275), (13, 3, 4)]),
+    (130827, "lowranceUnknown", &[(0, 11, 140), (13, 3, 4)]),
+    (
+        130827,
+        "furunoNavpilotStatus",
+        &[(0, 11, 1855), (13, 3, 4), (16, 8, 1)],
+    ),
+    (130833, "bGUserAndRemoteRename", &[(0, 11, 381), (13, 3, 4)]),
+    (
+        130833,
+        "furunoShipParametersAndAntennaPosition",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (
+        130834,
+        "furunoSpeedCalculationPosition",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (
+        130836,
+        "simnetFluidLevelSensorConfiguration",
+        &[(0, 11, 1857), (13, 3, 4)],
+    ),
+    (
+        130840,
+        "simnetDataSourceSelection",
+        &[(0, 11, 1857), (13, 3, 4)],
+    ),
+    (
+        130842,
+        "simnetAisClassBStaticDataMsg24PartA",
+        &[(0, 11, 1857), (13, 3, 4), (16, 6, 0)],
+    ),
+    (
+        130842,
+        "furunoSixDegreesOfFreedomMovement",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (
+        130842,
+        "simnetAisClassBStaticDataMsg24PartB",
+        &[(0, 11, 1857), (13, 3, 4), (16, 6, 1)],
+    ),
+    (
+        130842,
+        "simnetAisSilentMode",
+        &[(0, 11, 1857), (13, 3, 4), (16, 6, 4)],
+    ),
+    (
+        130843,
+        "furunoHeelAngleRollInformation",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (
+        130845,
+        "furunoMultiSatsInViewExtended",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (130845, "simnetKeyValue", &[(0, 11, 1857), (13, 3, 4)]),
+    (130846, "simnetParameterSet", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        130846,
+        "furunoMotionSensorStatusExtended",
+        &[(0, 11, 1855), (13, 3, 4)],
+    ),
+    (130847, "navicoAsciiIdentifier", &[(0, 11, 275), (13, 3, 4)]),
+    (
+        130847,
+        "seatalkNodeStatistics",
+        &[(0, 11, 1851), (13, 3, 4)],
+    ),
+    (
+        130848,
+        "seatalkWaypointInformation",
+        &[(0, 11, 1851), (13, 3, 4)],
+    ),
+    (130849, "furunoRemoteHost", &[(0, 11, 1855), (13, 3, 4)]),
+    (
+        130850,
+        "simnetCommandApStandby",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 6)],
+    ),
+    (
+        130850,
+        "simnetCommandApNodrift",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 12)],
+    ),
+    (
+        130850,
+        "simnetCommandApWind",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 15)],
+    ),
+    (
+        130850,
+        "simnetCommandApNav",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 10)],
+    ),
+    (
+        130850,
+        "simnetCommandApHeading",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 9)],
+    ),
+    (
+        130850,
+        "simnetCommandApTack",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 17)],
+    ),
+    (
+        130850,
+        "simnetCommandApFollowUp",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 14)],
+    ),
+    (
+        130850,
+        "simnetCommandApChangeCourse",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 26)],
+    ),
+    (
+        130850,
+        "simnetEventCommandTimer",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 23)],
+    ),
+    (
+        130850,
+        "simnetAlarm",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 255)],
+    ),
+    (
+        130850,
+        "simnetApCommand",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10)],
+    ),
+    (130850, "simnetEvent", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        130851,
+        "simnetApCommandReplyChangeCourse",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 26)],
+    ),
+    (
+        130851,
+        "simnetApCommandReply",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 10)],
+    ),
+    (130852, "navicoDiagnosticData", &[(0, 11, 275), (13, 3, 4)]),
+    (130856, "simnetAlarmMessage", &[(0, 11, 1857), (13, 3, 4)]),
+    (130860, "simnetApUnknown4", &[(0, 11, 1857), (13, 3, 4)]),
+    (
+        130918,
+        "seatalkRouteInformation",
+        &[(0, 11, 1851), (13, 3, 4)],
+    ),
     (128520, "trackedTargetData", &[]),
     (129792, "aisDgnssBroadcastBinaryMessage", &[]),
     (129796, "aisAcknowledge", &[]),
@@ -393,6 +1469,381 @@ pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
         (130052, "loranCTdData") => Report::LoranCTdData(gnss::loran_c_td_data(d)),
         (130053, "loranCRangeData") => Report::LoranCRangeData(gnss::loran_c_range_data(d)),
         (130054, "loranCSignalData") => Report::LoranCSignalData(gnss::loran_c_signal_data(d)),
+        (61184, "seatalkWirelessKeypadLightControl") => Report::SeatalkWirelessKeypadLightControl(
+            navigators::seatalk_wireless_keypad_light_control(d),
+        ),
+        (61184, "seatalkWirelessKeypadControl") => {
+            Report::SeatalkWirelessKeypadControl(navigators::seatalk_wireless_keypad_control(d))
+        }
+        (61184, "simnetKeepAlive") => Report::SimnetKeepAlive(navigators::simnet_keep_alive(d)),
+        (61184, "furunoCommand") => Report::FurunoCommand(navigators::furuno_command(d)),
+        (61184, "furunoRemoteKeyboardReport") => {
+            Report::FurunoRemoteKeyboardReport(navigators::furuno_remote_keyboard_report(d))
+        }
+        (61184, "furunoRemotePointerReport") => {
+            Report::FurunoRemotePointerReport(navigators::furuno_remote_pointer_report(d))
+        }
+        (65280, "furunoHeave") => Report::FurunoHeave(navigators::furuno_heave(d)),
+        (65280, "navicoDeviceStatus") => {
+            Report::NavicoDeviceStatus(navigators::navico_device_status(d))
+        }
+        (65285, "lowranceTemperature") => {
+            Report::LowranceTemperature(navigators::lowrance_temperature(d))
+        }
+        (65287, "furunoRemoteAnnounce") => {
+            Report::FurunoRemoteAnnounce(navigators::furuno_remote_announce(d))
+        }
+        (65288, "seatalkAlarm") => Report::SeatalkAlarm(navigators::seatalk_alarm(d)),
+        (65288, "furunoRemoteBacklight") => {
+            Report::FurunoRemoteBacklight(navigators::furuno_remote_backlight(d))
+        }
+        (65293, "lowranceGpsConfiguration") => {
+            Report::LowranceGpsConfiguration(navigators::lowrance_gps_configuration(d))
+        }
+        (65302, "simnetApUnknown1") => Report::SimnetApUnknown1(navigators::simnet_ap_unknown1(d)),
+        (65303, "lowranceVesselSetupEngineAndTankConfiguration") => {
+            Report::LowranceVesselSetupEngineAndTankConfiguration(
+                navigators::lowrance_vessel_setup_engine_and_tank_configuration(d),
+            )
+        }
+        (65304, "lowranceVesselSetupEngineAndTankConfigurationBroadcast") => {
+            Report::LowranceVesselSetupEngineAndTankConfigurationBroadcast(
+                navigators::lowrance_vessel_setup_engine_and_tank_configuration_broadcast(d),
+            )
+        }
+        (65305, "simnetDeviceStatus") => {
+            Report::SimnetDeviceStatus(navigators::simnet_device_status(d))
+        }
+        (65305, "simnetDeviceStatusRequest") => {
+            Report::SimnetDeviceStatusRequest(navigators::simnet_device_status_request(d))
+        }
+        (65305, "simnetPilotMode") => Report::SimnetPilotMode(navigators::simnet_pilot_mode(d)),
+        (65305, "simnetDeviceModeRequest") => {
+            Report::SimnetDeviceModeRequest(navigators::simnet_device_mode_request(d))
+        }
+        (65305, "simnetSailingProcessorStatus") => {
+            Report::SimnetSailingProcessorStatus(navigators::simnet_sailing_processor_status(d))
+        }
+        (65309, "navicoWirelessBatteryStatus") => {
+            Report::NavicoWirelessBatteryStatus(navigators::navico_wireless_battery_status(d))
+        }
+        (65312, "navicoWirelessSignalStatus") => {
+            Report::NavicoWirelessSignalStatus(navigators::navico_wireless_signal_status(d))
+        }
+        (65313, "navicoDepthQuality") => {
+            Report::NavicoDepthQuality(navigators::navico_depth_quality(d))
+        }
+        (65323, "simnetDataSourceSelectionRequest") => Report::SimnetDataSourceSelectionRequest(
+            navigators::simnet_data_source_selection_request(d),
+        ),
+        (65324, "simnetAnalogTelemetry") => {
+            Report::SimnetAnalogTelemetry(navigators::simnet_analog_telemetry(d))
+        }
+        (65332, "simnetZcKey") => Report::SimnetZcKey(navigators::simnet_zc_key(d)),
+        (65332, "simnetZcKnob") => Report::SimnetZcKnob(navigators::simnet_zc_knob(d)),
+        (65340, "simnetAutopilotModeState") => {
+            Report::SimnetAutopilotModeState(navigators::simnet_autopilot_mode_state(d))
+        }
+        (65341, "simnetAutopilotAngle") => {
+            Report::SimnetAutopilotAngle(navigators::simnet_autopilot_angle(d))
+        }
+        (65345, "seatalkPilotWindDatum") => {
+            Report::SeatalkPilotWindDatum(navigators::seatalk_pilot_wind_datum(d))
+        }
+        (65359, "seatalkPilotHeading") => {
+            Report::SeatalkPilotHeading(navigators::seatalk_pilot_heading(d))
+        }
+        (65360, "seatalkPilotLockedHeading") => {
+            Report::SeatalkPilotLockedHeading(navigators::seatalk_pilot_locked_heading(d))
+        }
+        (65361, "seatalkSilenceAlarm") => {
+            Report::SeatalkSilenceAlarm(navigators::seatalk_silence_alarm(d))
+        }
+        (65371, "seatalkKeypadMessage") => {
+            Report::SeatalkKeypadMessage(navigators::seatalk_keypad_message(d))
+        }
+        (65374, "seatalkKeypadHeartbeat") => {
+            Report::SeatalkKeypadHeartbeat(navigators::seatalk_keypad_heartbeat(d))
+        }
+        (65379, "seatalkPilotMode") => Report::SeatalkPilotMode(navigators::seatalk_pilot_mode(d)),
+        (65420, "simnetApUnknown3") => Report::SimnetApUnknown3(navigators::simnet_ap_unknown3(d)),
+        (126720, "garminAhrsAttCogSourceValidFlag") => Report::GarminAhrsAttCogSourceValidFlag(
+            navigators::garmin_ahrs_att_cog_source_valid_flag(d),
+        ),
+        (126720, "garminAhrsAttDeviceFlags") => {
+            Report::GarminAhrsAttDeviceFlags(navigators::garmin_ahrs_att_device_flags(d))
+        }
+        (126720, "garminAhrsAttNonDefaultCalibrationMatrixPresent") => {
+            Report::GarminAhrsAttNonDefaultCalibrationMatrixPresent(
+                navigators::garmin_ahrs_att_non_default_calibration_matrix_present(d),
+            )
+        }
+        (126720, "garminAhrsAttSetNorthState") => {
+            Report::GarminAhrsAttSetNorthState(navigators::garmin_ahrs_att_set_north_state(d))
+        }
+        (126720, "garminAutopilotHeadingToSteer") => {
+            Report::GarminAutopilotHeadingToSteer(navigators::garmin_autopilot_heading_to_steer(d))
+        }
+        (126720, "garminAutopilotRateOfTurn") => {
+            Report::GarminAutopilotRateOfTurn(navigators::garmin_autopilot_rate_of_turn(d))
+        }
+        (126720, "garminAutopilotRateOfTurnOrder") => Report::GarminAutopilotRateOfTurnOrder(
+            navigators::garmin_autopilot_rate_of_turn_order(d),
+        ),
+        (126720, "garminAutopilotSpeed") => {
+            Report::GarminAutopilotSpeed(navigators::garmin_autopilot_speed(d))
+        }
+        (126720, "garminAutopilotSystemVoltage") => {
+            Report::GarminAutopilotSystemVoltage(navigators::garmin_autopilot_system_voltage(d))
+        }
+        (126720, "garminAutopilotTurnAngleOrder") => {
+            Report::GarminAutopilotTurnAngleOrder(navigators::garmin_autopilot_turn_angle_order(d))
+        }
+        (126720, "garminAutopilotTurnAngleMeasured") => Report::GarminAutopilotTurnAngleMeasured(
+            navigators::garmin_autopilot_turn_angle_measured(d),
+        ),
+        (126720, "garminAutopilotEngineRpmA") => {
+            Report::GarminAutopilotEngineRpmA(navigators::garmin_autopilot_engine_rpm_a(d))
+        }
+        (126720, "garminAutopilotEngineRpmB") => {
+            Report::GarminAutopilotEngineRpmB(navigators::garmin_autopilot_engine_rpm_b(d))
+        }
+        (126720, "garminAutopilotResponseSetting") => {
+            Report::GarminAutopilotResponseSetting(navigators::garmin_autopilot_response_setting(d))
+        }
+        (126720, "garminAutopilotModeState") => {
+            Report::GarminAutopilotModeState(navigators::garmin_autopilot_mode_state(d))
+        }
+        (126720, "garminAutopilotHeartbeat") => {
+            Report::GarminAutopilotHeartbeat(navigators::garmin_autopilot_heartbeat(d))
+        }
+        (126720, "garminAutopilotManeuver") => {
+            Report::GarminAutopilotManeuver(navigators::garmin_autopilot_maneuver(d))
+        }
+        (126720, "seatalk1PilotMode") => {
+            Report::Seatalk1PilotMode(navigators::seatalk1_pilot_mode(d))
+        }
+        (126720, "seatalk1PilotHullType") => {
+            Report::Seatalk1PilotHullType(navigators::seatalk1_pilot_hull_type(d))
+        }
+        (126720, "seatalkPilotAutoTurn") => {
+            Report::SeatalkPilotAutoTurn(navigators::seatalk_pilot_auto_turn(d))
+        }
+        (126720, "seatalk1DeviceIdentification") => {
+            Report::Seatalk1DeviceIdentification(navigators::seatalk1_device_identification(d))
+        }
+        (126720, "seatalk1DisplayBrightness") => {
+            Report::Seatalk1DisplayBrightness(navigators::seatalk1_display_brightness(d))
+        }
+        (126720, "seatalk1DisplayColor") => {
+            Report::Seatalk1DisplayColor(navigators::seatalk1_display_color(d))
+        }
+        (126720, "seatalk1Keystroke") => {
+            Report::Seatalk1Keystroke(navigators::seatalk1_keystroke(d))
+        }
+        (126720, "garminDayMode") => Report::GarminDayMode(navigators::garmin_day_mode(d)),
+        (126720, "garminNightMode") => Report::GarminNightMode(navigators::garmin_night_mode(d)),
+        (126720, "garminColorMode") => Report::GarminColorMode(navigators::garmin_color_mode(d)),
+        (130816, "sonichubInit2") => Report::SonichubInit2(navigators::sonichub_init2(d)),
+        (130816, "sonichubAmRadio") => Report::SonichubAmRadio(navigators::sonichub_am_radio(d)),
+        (130816, "sonichubZoneInfo") => Report::SonichubZoneInfo(navigators::sonichub_zone_info(d)),
+        (130816, "sonichubSource") => Report::SonichubSource(navigators::sonichub_source(d)),
+        (130816, "sonichubSourceList") => {
+            Report::SonichubSourceList(navigators::sonichub_source_list(d))
+        }
+        (130816, "sonichubControl") => Report::SonichubControl(navigators::sonichub_control(d)),
+        (130816, "sonichubFmRadio") => Report::SonichubFmRadio(navigators::sonichub_fm_radio(d)),
+        (130816, "sonichubPlaylist") => Report::SonichubPlaylist(navigators::sonichub_playlist(d)),
+        (130816, "sonichubTrack") => Report::SonichubTrack(navigators::sonichub_track(d)),
+        (130816, "sonichubArtist") => Report::SonichubArtist(navigators::sonichub_artist(d)),
+        (130816, "sonichubAlbum") => Report::SonichubAlbum(navigators::sonichub_album(d)),
+        (130816, "sonichubMenuItem") => Report::SonichubMenuItem(navigators::sonichub_menu_item(d)),
+        (130816, "sonichubZones") => Report::SonichubZones(navigators::sonichub_zones(d)),
+        (130816, "sonichubMaxVolume") => {
+            Report::SonichubMaxVolume(navigators::sonichub_max_volume(d))
+        }
+        (130816, "sonichubVolume") => Report::SonichubVolume(navigators::sonichub_volume(d)),
+        (130816, "sonichubInit1") => Report::SonichubInit1(navigators::sonichub_init1(d)),
+        (130816, "sonichubPosition") => Report::SonichubPosition(navigators::sonichub_position(d)),
+        (130816, "sonichubInit3") => Report::SonichubInit3(navigators::sonichub_init3(d)),
+        (130816, "furunoStatusAndVersionReport") => {
+            Report::FurunoStatusAndVersionReport(navigators::furuno_status_and_version_report(d))
+        }
+        (130816, "simradTextMessage") => {
+            Report::SimradTextMessage(navigators::simrad_text_message(d))
+        }
+        (130816, "furunoRemoteInfo") => Report::FurunoRemoteInfo(navigators::furuno_remote_info(d)),
+        (130817, "navicoFeatureUnlock") => {
+            Report::NavicoFeatureUnlock(navigators::navico_feature_unlock(d))
+        }
+        (130817, "lowranceProductInformation") => {
+            Report::LowranceProductInformation(navigators::lowrance_product_information(d))
+        }
+        (130817, "furunoSvControl") => Report::FurunoSvControl(navigators::furuno_sv_control(d)),
+        (130818, "simnetReprogramData") => {
+            Report::SimnetReprogramData(navigators::simnet_reprogram_data(d))
+        }
+        (130818, "furunoSensorSetup") => {
+            Report::FurunoSensorSetup(navigators::furuno_sensor_setup(d))
+        }
+        (130819, "furunoDeadReckoningConfiguration") => Report::FurunoDeadReckoningConfiguration(
+            navigators::furuno_dead_reckoning_configuration(d),
+        ),
+        (130820, "simnetReprogramStatus") => {
+            Report::SimnetReprogramStatus(navigators::simnet_reprogram_status(d))
+        }
+        (130820, "furunoUnknown130820") => {
+            Report::FurunoUnknown130820(navigators::furuno_unknown130820(d))
+        }
+        (130821, "navicoAsciiData") => Report::NavicoAsciiData(navigators::navico_ascii_data(d)),
+        (130821, "furunoUnknown130821") => {
+            Report::FurunoUnknown130821(navigators::furuno_unknown130821(d))
+        }
+        (130822, "navicoUdbDatabaseObjectPing") => {
+            Report::NavicoUdbDatabaseObjectPing(navigators::navico_udb_database_object_ping(d))
+        }
+        (130822, "navicoUdbDatabaseSourceReport") => {
+            Report::NavicoUdbDatabaseSourceReport(navigators::navico_udb_database_source_report(d))
+        }
+        (130822, "navicoUdbDatabaseBulkReport2") => {
+            Report::NavicoUdbDatabaseBulkReport2(navigators::navico_udb_database_bulk_report2(d))
+        }
+        (130822, "navicoConfigurationSet") => {
+            Report::NavicoConfigurationSet(navigators::navico_configuration_set(d))
+        }
+        (130822, "navicoUdbDatabaseBulkReport4") => {
+            Report::NavicoUdbDatabaseBulkReport4(navigators::navico_udb_database_bulk_report4(d))
+        }
+        (130822, "navicoUdbDatabaseShortReport5") => {
+            Report::NavicoUdbDatabaseShortReport5(navigators::navico_udb_database_short_report5(d))
+        }
+        (130822, "navicoUdbDatabaseObjectDump") => {
+            Report::NavicoUdbDatabaseObjectDump(navigators::navico_udb_database_object_dump(d))
+        }
+        (130822, "navicoUdbDatabaseShortReport7") => {
+            Report::NavicoUdbDatabaseShortReport7(navigators::navico_udb_database_short_report7(d))
+        }
+        (130823, "navicoDataTypeSourceDirectory") => {
+            Report::NavicoDataTypeSourceDirectory(navigators::navico_data_type_source_directory(d))
+        }
+        (130823, "navicoDataTypeSourceDirectoryFullReport") => {
+            Report::NavicoDataTypeSourceDirectoryFullReport(
+                navigators::navico_data_type_source_directory_full_report(d),
+            )
+        }
+        (130823, "navicoBoatSpeedPolarTable") => {
+            Report::NavicoBoatSpeedPolarTable(navigators::navico_boat_speed_polar_table(d))
+        }
+        (130824, "bGKeyValueData") => Report::BGKeyValueData(navigators::b_g_key_value_data(d)),
+        (130825, "navicoAlarm") => Report::NavicoAlarm(navigators::navico_alarm(d)),
+        (130827, "lowranceUnknown") => Report::LowranceUnknown(navigators::lowrance_unknown(d)),
+        (130827, "furunoNavpilotStatus") => {
+            Report::FurunoNavpilotStatus(navigators::furuno_navpilot_status(d))
+        }
+        (130833, "bGUserAndRemoteRename") => {
+            Report::BGUserAndRemoteRename(navigators::b_g_user_and_remote_rename(d))
+        }
+        (130833, "furunoShipParametersAndAntennaPosition") => {
+            Report::FurunoShipParametersAndAntennaPosition(
+                navigators::furuno_ship_parameters_and_antenna_position(d),
+            )
+        }
+        (130834, "furunoSpeedCalculationPosition") => {
+            Report::FurunoSpeedCalculationPosition(navigators::furuno_speed_calculation_position(d))
+        }
+        (130836, "simnetFluidLevelSensorConfiguration") => {
+            Report::SimnetFluidLevelSensorConfiguration(
+                navigators::simnet_fluid_level_sensor_configuration(d),
+            )
+        }
+        (130840, "simnetDataSourceSelection") => {
+            Report::SimnetDataSourceSelection(navigators::simnet_data_source_selection(d))
+        }
+        (130842, "simnetAisClassBStaticDataMsg24PartA") => {
+            Report::SimnetAisClassBStaticDataMsg24PartA(
+                navigators::simnet_ais_class_b_static_data_msg24_part_a(d),
+            )
+        }
+        (130842, "furunoSixDegreesOfFreedomMovement") => Report::FurunoSixDegreesOfFreedomMovement(
+            navigators::furuno_six_degrees_of_freedom_movement(d),
+        ),
+        (130842, "simnetAisClassBStaticDataMsg24PartB") => {
+            Report::SimnetAisClassBStaticDataMsg24PartB(
+                navigators::simnet_ais_class_b_static_data_msg24_part_b(d),
+            )
+        }
+        (130842, "simnetAisSilentMode") => {
+            Report::SimnetAisSilentMode(navigators::simnet_ais_silent_mode(d))
+        }
+        (130843, "furunoHeelAngleRollInformation") => Report::FurunoHeelAngleRollInformation(
+            navigators::furuno_heel_angle_roll_information(d),
+        ),
+        (130845, "furunoMultiSatsInViewExtended") => {
+            Report::FurunoMultiSatsInViewExtended(navigators::furuno_multi_sats_in_view_extended(d))
+        }
+        (130845, "simnetKeyValue") => Report::SimnetKeyValue(navigators::simnet_key_value(d)),
+        (130846, "simnetParameterSet") => {
+            Report::SimnetParameterSet(navigators::simnet_parameter_set(d))
+        }
+        (130846, "furunoMotionSensorStatusExtended") => Report::FurunoMotionSensorStatusExtended(
+            navigators::furuno_motion_sensor_status_extended(d),
+        ),
+        (130847, "navicoAsciiIdentifier") => {
+            Report::NavicoAsciiIdentifier(navigators::navico_ascii_identifier(d))
+        }
+        (130847, "seatalkNodeStatistics") => {
+            Report::SeatalkNodeStatistics(navigators::seatalk_node_statistics(d))
+        }
+        (130848, "seatalkWaypointInformation") => {
+            Report::SeatalkWaypointInformation(navigators::seatalk_waypoint_information(d))
+        }
+        (130849, "furunoRemoteHost") => Report::FurunoRemoteHost(navigators::furuno_remote_host(d)),
+        (130850, "simnetCommandApStandby") => {
+            Report::SimnetCommandApStandby(navigators::simnet_command_ap_standby(d))
+        }
+        (130850, "simnetCommandApNodrift") => {
+            Report::SimnetCommandApNodrift(navigators::simnet_command_ap_nodrift(d))
+        }
+        (130850, "simnetCommandApWind") => {
+            Report::SimnetCommandApWind(navigators::simnet_command_ap_wind(d))
+        }
+        (130850, "simnetCommandApNav") => {
+            Report::SimnetCommandApNav(navigators::simnet_command_ap_nav(d))
+        }
+        (130850, "simnetCommandApHeading") => {
+            Report::SimnetCommandApHeading(navigators::simnet_command_ap_heading(d))
+        }
+        (130850, "simnetCommandApTack") => {
+            Report::SimnetCommandApTack(navigators::simnet_command_ap_tack(d))
+        }
+        (130850, "simnetCommandApFollowUp") => {
+            Report::SimnetCommandApFollowUp(navigators::simnet_command_ap_follow_up(d))
+        }
+        (130850, "simnetCommandApChangeCourse") => {
+            Report::SimnetCommandApChangeCourse(navigators::simnet_command_ap_change_course(d))
+        }
+        (130850, "simnetEventCommandTimer") => {
+            Report::SimnetEventCommandTimer(navigators::simnet_event_command_timer(d))
+        }
+        (130850, "simnetAlarm") => Report::SimnetAlarm(navigators::simnet_alarm(d)),
+        (130850, "simnetApCommand") => Report::SimnetApCommand(navigators::simnet_ap_command(d)),
+        (130850, "simnetEvent") => Report::SimnetEvent(navigators::simnet_event(d)),
+        (130851, "simnetApCommandReplyChangeCourse") => Report::SimnetApCommandReplyChangeCourse(
+            navigators::simnet_ap_command_reply_change_course(d),
+        ),
+        (130851, "simnetApCommandReply") => {
+            Report::SimnetApCommandReply(navigators::simnet_ap_command_reply(d))
+        }
+        (130852, "navicoDiagnosticData") => {
+            Report::NavicoDiagnosticData(navigators::navico_diagnostic_data(d))
+        }
+        (130856, "simnetAlarmMessage") => {
+            Report::SimnetAlarmMessage(navigators::simnet_alarm_message(d))
+        }
+        (130860, "simnetApUnknown4") => Report::SimnetApUnknown4(navigators::simnet_ap_unknown4(d)),
+        (130918, "seatalkRouteInformation") => {
+            Report::SeatalkRouteInformation(navigators::seatalk_route_information(d))
+        }
         (128520, "trackedTargetData") => Report::TrackedTargetData(radio::tracked_target_data(d)),
         (129792, "aisDgnssBroadcastBinaryMessage") => {
             Report::AisDgnssBroadcastBinaryMessage(radio::ais_dgnss_broadcast_binary_message(d))
