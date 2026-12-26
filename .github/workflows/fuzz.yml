@@ -40,7 +40,7 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         run: |
           if [ -n "$BASE" ]; then
-            matrix=$(python3 tools/fuzz-targets.py matrix --base "$BASE")
+            matrix=$(python3 tools/fuzz-targets.py matrix --base "$BASE" --by-crate)
           else
             matrix=$(python3 tools/fuzz-targets.py matrix)
           fi
@@ -51,7 +51,10 @@ jobs:
     needs: plan
     if: needs.plan.outputs.any == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A pull request gets one job per crate (short runs, shared build); the weekly and manual runs
+    # get one job per target, since a crate's long runs would not fit in one job.
+    name: fuzz (${{ matrix.crate }}${{ matrix.target && format(', {0}', matrix.target) || '' }})
+    timeout-minutes: ${{ matrix.timeout || 40 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -64,13 +67,18 @@ jobs:
         with:
           version: 2026.12.14
           mise_env: fuzz            # mise.fuzz.toml adds cargo-fuzz
-      - name: Fuzz
+      - name: Fuzz every target of the crate
+        if: github.event_name == 'pull_request'
         env:
           MISE_ENV: fuzz
-          SECONDS_TO_RUN: ${{ github.event_name == 'pull_request' && '60' || '1200' }}
-        run: mise run fuzz ${{ matrix.crate }} ${{ matrix.target }} $SECONDS_TO_RUN
+        run: mise run fuzz-crate ${{ matrix.crate }} 60
+      - name: Fuzz one target
+        if: github.event_name != 'pull_request'
+        env:
+          MISE_ENV: fuzz
+        run: mise run fuzz ${{ matrix.crate }} ${{ matrix.target }} 1200
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: fuzz-crashes-${{ matrix.crate }}-${{ matrix.target }}
+          name: fuzz-crashes-${{ matrix.crate }}-${{ matrix.target || 'all' }}
           path: crates/${{ matrix.crate }}/fuzz/artifacts
