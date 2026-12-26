@@ -81,9 +81,16 @@ The store gate (#501), after this spec is merged:
 | 5, 6 | `navcore` `store/tests.rs`, `contract/tests.rs` | unit |
 | 7 | `crates/ingest/tests/contracts.rs`, `navcore` `wind/tests.rs` | unit |
 | 8 | `n2k_recordings.rs`, `recordings.rs`: no value of any recording is refused | recorded logs |
+| 9 | `crates/ingest/tests/n2k_course_behaviour.rs` | characterisation |
+| 10 | `crates/ingest/tests/n2k_ais_behaviour.rs` | characterisation |
 
-The lock of criterion 1 does not build the sequences that course completion and AIS freshness depend on
-(#502). Their unit tests stay.
+The lock of criterion 1 does not build the sequences that course completion and AIS freshness depend on.
+Two tests beside it do (#502):
+
+9. A destination is named only by a waypoint that the same device listed within 100 m of it, and a time to
+   go needs a live fix at most 5 s old.
+10. An AIS position stays live for the interval of its station, status and speed (SPEC-0066), and a coarse
+    position or a base station's answer replaces only one that is not live.
 
 ## Decisions
 
