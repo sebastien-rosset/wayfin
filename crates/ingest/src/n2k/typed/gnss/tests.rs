@@ -451,7 +451,9 @@ fn the_gnss_lookups_have_names() {
         code(&mut p, GNSS, "gnssType", raw);
         code(&mut p, GNSS, "method", raw);
         let v = gnss(&p);
-        assert_eq!((v.gnss_type, v.method), (None, None), "{raw}");
+        // A method that is sent and not listed is told apart from none (SPEC-0138 R2); 15 is none.
+        let method = (raw != 15).then_some(GnssMethod::Unrecognised);
+        assert_eq!((v.gnss_type, v.method), (None, method), "{raw}");
         assert_eq!(GnssType::from_code(raw), None);
         assert_eq!(GnssMethod::from_code(raw), None);
     }
@@ -677,6 +679,8 @@ fn a_special_value_is_absent_in_every_field() {
                     "date" => v.utc.days.is_none(),
                     "time" => v.utc.seconds.is_none(),
                     "gnssType" => v.gnss_type.is_none(),
+                    // "Out of range" says something was sent: it is not live (SPEC-0138 R2).
+                    "method" if what != "unknown" => v.method == Some(GnssMethod::Unrecognised),
                     "method" => v.method.is_none(),
                     "numberOfSvs" => v.satellites.is_none(),
                     "hdop" => v.hdop.is_none(),
