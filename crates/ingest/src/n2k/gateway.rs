@@ -157,8 +157,39 @@ fn raw_time(token: &str) -> Option<Duration> {
 
 /// The bytes that ask an Actisense gateway to send a message that the output guard allowed (SPEC-0151).
 pub fn actisense_send_frame(message: &OutputMessage) -> Vec<u8> {
-    let _ = message;
-    Vec::new()
+    const DLE: u8 = 0x10;
+    const STX: u8 = 0x02;
+    const ETX: u8 = 0x03;
+    /// "Send this message".
+    const SEND: u8 = 0x94;
+    /// To every device.
+    const EVERYONE: u8 = 0xFF;
+    let data = message.data();
+    let pgn = message.pgn().to_le_bytes();
+    // A guarded message is at most one fast packet, so both lengths fit a byte.
+    let length = data.len() as u8;
+    let mut body = vec![
+        SEND,
+        length.wrapping_add(6),
+        message.priority(),
+        pgn[0],
+        pgn[1],
+        pgn[2],
+        EVERYONE,
+        length,
+    ];
+    body.extend_from_slice(data);
+    let sum = body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+    body.push(sum.wrapping_neg());
+    let mut frame = vec![DLE, STX];
+    for byte in body {
+        if byte == DLE {
+            frame.push(DLE);
+        }
+        frame.push(byte);
+    }
+    frame.extend([DLE, ETX]);
+    frame
 }
 
 /// What a binary frame of an Actisense gateway is.
