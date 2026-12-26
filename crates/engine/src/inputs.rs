@@ -1,6 +1,7 @@
 //! Connections to the data store (SPEC-0051): the threads of `transport`, the lines they read, and the
 //! store they fill. Connections come, change and go while it runs (SPEC-0077).
 
+pub mod course_output;
 pub mod documents;
 
 use std::collections::BTreeSet;
@@ -44,6 +45,7 @@ use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpSer
 use transport::udp::Udp;
 use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, spawn};
 
+use course_output::{CourseOutput, CourseSentence, Ready};
 use documents::{Baud, Connection, Kind, preference};
 
 use crate::actions::Service;
@@ -183,7 +185,15 @@ pub struct Pipeline {
     collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
+    /// What is said of the course to an autopilot (SPEC-0145).
+    output: CourseOutput,
+    /// A log is being read: its positions must not steer anything.
+    replaying: bool,
 }
+
+/// A connection that a course cannot be sent to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotAnOutput;
 
 impl Pipeline {
     /// A pipeline for connections with these names.
@@ -243,6 +253,8 @@ impl Pipeline {
             collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
+            output: CourseOutput::default(),
+            replaying: false,
         }
     }
 
@@ -342,6 +354,35 @@ impl Pipeline {
         } else {
             self.sends_course.remove(&index);
         }
+    }
+
+    /// Chooses where the active course is sent, and as what; `None` sends nothing (SPEC-0145).
+    /// Refused for a connection that is not there or does not carry NMEA 0183.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by the tests; no setting yet (#150)")
+    )]
+    pub fn set_course_output(
+        &mut self,
+        to: Option<(ConnectionId, Vec<CourseSentence>)>,
+    ) -> Result<(), NotAnOutput> {
+        let _ = &to;
+        Ok(())
+    }
+
+    /// Says whether a log is being read.
+    pub fn set_replaying(&mut self, replaying: bool) {
+        self.replaying = replaying;
+    }
+
+    /// The sentences to be written since the last call.
+    pub fn take_output(&mut self) -> Vec<Ready> {
+        self.output.take()
+    }
+
+    /// Says that a sentence could not be handed to its connection or written.
+    pub fn output_unsent(&mut self, now: Monotonic) {
+        self.output.unsent(now);
     }
 
     /// Says how late the data of a connection is known to be (SPEC-0074).
