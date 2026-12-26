@@ -474,36 +474,14 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         _ => {}
     }
     let d = match pgn {
-        129025
-        | 129026
-        | 127250
-        | 127251
-        | 127257
-        | 127258
-        | 128259
-        | 128267
-        | 130306
-        | 126992
-        | 129033
-        | 129029
-        | 129539
-        | 127245
-        | 127493
-        | 128275
-        | 129283
-        | 129284
-        | 130576
-        | 130577
-        | 59904
+        59904
         | 59392
         | 60928
         | 126993
         | 126996
-        | 127237
         | 126998
         | 127498
         | 126985
-        | 129285
         | 129038
         | 129039
         | 129040
@@ -516,17 +494,28 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129801
         | 129802
         | 129813
-        | 127233
-        | 129301
-        | 129302
-        | 129027
-        | 129028
         | 126983
         | 126984
         | 126986
         | 126987
         | 126988
         | 65001..=65030 => decode(pgn, payload)?,
+        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 => {
+            return core_typed(&judged(pgn, payload)?);
+        }
+        127233 | 129027 | 129028 | 129301 | 129302 => {
+            return navigation::typed(&judged(pgn, payload)?);
+        }
+        127245 | 127493 | 128275 | 129283 | 129284 | 130576 | 130577 => {
+            let (message, sentinel) = judged_with_sentinel(pgn, payload, "xteMode")?;
+            return steering::typed(&message, sentinel);
+        }
+        127237 => return control::typed(&judged(pgn, payload)?),
+        129285 => return route::typed(&judged(pgn, payload)?),
+        126992 | 129029 | 129033 | 129539 => {
+            let (message, sentinel) = judged_with_sentinel(pgn, payload, "method")?;
+            return gnss::typed(&message, sentinel);
+        }
         127252 | 128000 | 128001 | 129291 | 130578 => {
             return motion::typed(&judged(pgn, payload)?);
         }
@@ -565,44 +554,14 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         }
     };
     Some(match pgn {
-        129025 => Typed::PositionRapid(position_rapid(&d)),
-        129026 => Typed::CogSog(cog_sog(&d)),
-        127250 => Typed::Heading(heading(&d)),
-        127251 => Typed::RateOfTurn(RateOfTurn {
-            rate: number(&d, "rate"),
-        }),
-        127257 => Typed::Attitude(attitude(&d)),
-        127258 => Typed::MagneticVariation(MagneticVariation {
-            source: code(&d, "source").and_then(|c| u8::try_from(c).ok()),
-            variation: signed_angle(number(&d, "variation")),
-        }),
-        128259 => Typed::Speed(speed(&d)),
-        128267 => Typed::WaterDepth(WaterDepth {
-            depth: number(&d, "depth"),
-            offset: number(&d, "offset"),
-            range: number(&d, "range"),
-        }),
-        126992 => Typed::SystemTime(gnss::system_time(&d)),
-        129033 => Typed::TimeDate(gnss::time_date(&d)),
-        129029 => Typed::GnssPosition(gnss::gnss_position(&d)),
-        129539 => Typed::GnssDops(gnss::gnss_dops(&d)),
-        127245 => Typed::Rudder(steering::rudder(&d)),
-        127493 => Typed::Transmission(steering::transmission(&d)),
-        128275 => Typed::DistanceLog(steering::distance_log(&d)),
-        129283 => Typed::CrossTrackError(steering::cross_track_error(&d)),
-        129284 => Typed::NavigationData(steering::navigation_data(&d)),
-        130576 => Typed::SmallCraftStatus(steering::small_craft_status(&d)),
-        130577 => Typed::DirectionData(steering::direction_data(&d)),
         59904 => Typed::IsoRequest(network::iso_request(&d)),
         59392 => Typed::IsoAcknowledgement(network::iso_acknowledgement(&d)),
         60928 => Typed::AddressClaim(network::address_claim(&d, payload)),
         126993 => Typed::Heartbeat(network::heartbeat(&d)),
         126996 => Typed::ProductInformation(network::product_information(&d)),
-        127237 => Typed::HeadingTrackControl(control::heading_track_control(&d)),
         126998 => Typed::ConfigurationInformation(texts::configuration_information(&d)),
         127498 => Typed::EngineStatic(texts::engine_static(&d)),
         126985 => Typed::AlertText(texts::alert_text(&d)),
-        129285 => Typed::RouteInformation(route::route_information(&d)),
         129038 => Typed::AisClassAPosition(ais::class_a(&d)),
         129039 => Typed::AisClassBPosition(ais::class_b(&d)),
         129040 => Typed::AisClassBExtended(ais_extra::class_b_extended(&d)),
@@ -615,11 +574,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129801 => Typed::AisAddressedSafety(ais_other::addressed_safety(&d)),
         129802 => Typed::AisSafetyBroadcast(ais_other::safety_broadcast(&d)),
         129813 => Typed::AisLongRange(ais_other::long_range(&d)),
-        127233 => Typed::ManOverboard(navigation::man_overboard(&d)),
-        129301 => Typed::TimeToMark(navigation::time_to_mark(&d)),
-        129302 => Typed::BearingAndDistance(navigation::bearing_and_distance(&d)),
-        129027 => Typed::PositionDelta(navigation::position_delta(&d)),
-        129028 => Typed::AltitudeDelta(navigation::altitude_delta(&d)),
         126983 => Typed::Alert(alerts::alert(&d)),
         126984 => Typed::AlertResponse(alerts::alert_response(&d)),
         126986 => Typed::AlertConfiguration(alerts::alert_configuration(&d)),
@@ -634,8 +588,113 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
             Typed::AcReactivePower(ac_quantities::reactive_power(&d, pgn))
         }
         65005 | 65018 => Typed::AcEnergy(ac_quantities::energy(&d, pgn)),
-        _ => Typed::Wind(wind(&d)),
+        _ => return None,
     })
+}
+
+/// The typed value of a message of the vessel's own motion, position, depth or wind.
+fn core_typed(message: &messages::Message) -> Option<Typed> {
+    use messages::Message;
+    Some(match message {
+        Message::PositionRapidUpdate(m) => Typed::PositionRapid(PositionRapid {
+            position: m
+                .latitude
+                .zip(m.longitude)
+                .and_then(|(lat, lon)| position_in_range(lat, lon)),
+        }),
+        Message::CogSogRapidUpdate(m) => {
+            Typed::CogSog(match direction_reference(m.cog_reference.map(|r| r.code)) {
+                Ok(reference) => CogSog {
+                    reference,
+                    course: unsigned_angle(m.cog),
+                    speed: m.sog,
+                },
+                Err(()) => CogSog {
+                    reference: None,
+                    course: None,
+                    speed: m.sog,
+                },
+            })
+        }
+        Message::VesselHeading(m) => {
+            Typed::Heading(match direction_reference(m.reference.map(|r| r.code)) {
+                Ok(reference) => Heading {
+                    heading: unsigned_angle(m.heading),
+                    deviation: signed_angle(m.deviation),
+                    variation: signed_angle(m.variation),
+                    reference,
+                },
+                Err(()) => Heading {
+                    heading: None,
+                    deviation: None,
+                    variation: None,
+                    reference: None,
+                },
+            })
+        }
+        Message::RateOfTurn(m) => Typed::RateOfTurn(RateOfTurn { rate: m.rate }),
+        Message::Attitude(m) => Typed::Attitude(Attitude {
+            yaw: signed_angle(m.yaw),
+            pitch: signed_angle(m.pitch),
+            roll: signed_angle(m.roll),
+        }),
+        Message::MagneticVariation(m) => Typed::MagneticVariation(MagneticVariation {
+            source: small(m.source.map(|s| s.code)),
+            variation: signed_angle(m.variation),
+        }),
+        Message::Speed(m) => Typed::Speed(Speed {
+            through_water: m.speed_water_referenced,
+            over_ground: m.speed_ground_referenced,
+            water_speed_type: m.speed_water_referenced_type.and_then(|t| match t.code {
+                0 => Some(WaterSpeedType::PaddleWheel),
+                1 => Some(WaterSpeedType::PitotTube),
+                2 => Some(WaterSpeedType::Doppler),
+                3 => Some(WaterSpeedType::Correlation),
+                4 => Some(WaterSpeedType::ElectroMagnetic),
+                _ => None,
+            }),
+        }),
+        Message::WaterDepth(m) => Typed::WaterDepth(WaterDepth {
+            depth: m.depth,
+            offset: m.offset,
+            range: m.range,
+        }),
+        Message::WindData(m) => {
+            let reference = m.reference.and_then(|r| match r.code {
+                0 => Some(WindReference::TrueNorth),
+                1 => Some(WindReference::MagneticNorth),
+                2 => Some(WindReference::Apparent),
+                3 => Some(WindReference::TrueBoat),
+                4 => Some(WindReference::TrueWater),
+                _ => None,
+            });
+            Typed::Wind(Wind {
+                speed: m.wind_speed,
+                angle: reference.and_then(|_| unsigned_angle(m.wind_angle)),
+                reference,
+            })
+        }
+        _ => return None,
+    })
+}
+
+/// A message, and whether the named field was sent as a value that says neither a code nor "not
+/// available".
+fn judged_with_sentinel(
+    pgn: u32,
+    payload: &[u8],
+    field: &str,
+) -> Option<(messages::Message, bool)> {
+    let mut decoded = decode(pgn, payload)?;
+    crate::n2k::rules::apply(&mut decoded);
+    let sentinel = decoded.fields.iter().any(|f| {
+        f.info.id == field
+            && matches!(
+                f.value,
+                crate::n2k::pgn::Value::OutOfRange | crate::n2k::pgn::Value::Reserved
+            )
+    });
+    Some((messages::from_decoded(&decoded)?, sentinel))
 }
 
 /// A whole number from a message, if the typed field can hold it.
@@ -693,14 +752,6 @@ fn direction_reference(raw: Option<u64>) -> Result<Option<DirectionReference>, (
     }
 }
 
-fn position_rapid(d: &Decoded<'_>) -> PositionRapid {
-    let position = match (number(d, "latitude"), number(d, "longitude")) {
-        (Some(lat), Some(lon)) => position_in_range(lat, lon),
-        _ => None,
-    };
-    PositionRapid { position }
-}
-
 /// A position from radians. `Position` wraps a longitude beyond a half turn; a sender that sends one
 /// is wrong, so it is refused here. The slack is far below one step of the raw value (1e-7 degrees).
 fn position_in_range(latitude: f64, longitude: f64) -> Option<Position> {
@@ -712,80 +763,6 @@ fn position_in_range(latitude: f64, longitude: f64) -> Option<Position> {
         longitude.clamp(-PI, PI),
     )
     .ok()
-}
-
-fn cog_sog(d: &Decoded<'_>) -> CogSog {
-    let speed = number(d, "sog");
-    match direction_reference(code(d, "cogReference")) {
-        Ok(reference) => CogSog {
-            reference,
-            course: unsigned_angle(number(d, "cog")),
-            speed,
-        },
-        Err(()) => CogSog {
-            reference: None,
-            course: None,
-            speed,
-        },
-    }
-}
-
-fn heading(d: &Decoded<'_>) -> Heading {
-    match direction_reference(code(d, "reference")) {
-        Ok(reference) => Heading {
-            heading: unsigned_angle(number(d, "heading")),
-            deviation: signed_angle(number(d, "deviation")),
-            variation: signed_angle(number(d, "variation")),
-            reference,
-        },
-        Err(()) => Heading {
-            heading: None,
-            deviation: None,
-            variation: None,
-            reference: None,
-        },
-    }
-}
-
-fn attitude(d: &Decoded<'_>) -> Attitude {
-    Attitude {
-        yaw: signed_angle(number(d, "yaw")),
-        pitch: signed_angle(number(d, "pitch")),
-        roll: signed_angle(number(d, "roll")),
-    }
-}
-
-fn speed(d: &Decoded<'_>) -> Speed {
-    let water_speed_type = match code(d, "speedWaterReferencedType") {
-        Some(0) => Some(WaterSpeedType::PaddleWheel),
-        Some(1) => Some(WaterSpeedType::PitotTube),
-        Some(2) => Some(WaterSpeedType::Doppler),
-        Some(3) => Some(WaterSpeedType::Correlation),
-        Some(4) => Some(WaterSpeedType::ElectroMagnetic),
-        _ => None,
-    };
-    Speed {
-        through_water: number(d, "speedWaterReferenced"),
-        over_ground: number(d, "speedGroundReferenced"),
-        water_speed_type,
-    }
-}
-
-fn wind(d: &Decoded<'_>) -> Wind {
-    let reference = match code(d, "reference") {
-        Some(0) => Some(WindReference::TrueNorth),
-        Some(1) => Some(WindReference::MagneticNorth),
-        Some(2) => Some(WindReference::Apparent),
-        Some(3) => Some(WindReference::TrueBoat),
-        Some(4) => Some(WindReference::TrueWater),
-        _ => None,
-    };
-    let angle = reference.and_then(|_| unsigned_angle(number(d, "windAngle")));
-    Wind {
-        speed: number(d, "windSpeed"),
-        angle,
-        reference,
-    }
 }
 
 #[cfg(test)]
