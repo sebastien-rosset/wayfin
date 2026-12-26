@@ -20,6 +20,7 @@ fn pair(keeper: &mut DateKeeper, zda: bool, satellite: i64, start: u64, computer
     keeper.report(0, source, zda, satellite, at(start), Some(computer));
     keeper.report(
         0,
+        source,
         zda,
         satellite + 1000,
         at(start + 1000),
@@ -114,11 +115,11 @@ fn one_report_or_two_that_do_not_agree_change_nothing() {
     keeper.report(1, "gps", false, TRUE_TIME + 1000, at(1000), Some(1000));
     keeper.report(0, "gps", false, TRUE_TIME, at(1000), Some(1000));
     assert_eq!(check(&keeper, 1000, 1000).0, DateSource::Unknown);
-    // 4 s apart by the receiver, 1 s apart by the monotonic clock.
-    keeper.report(0, "gps", false, TRUE_TIME + 4000, at(2000), Some(2000));
+    // 4.5 s apart by the receiver, 2 s apart by the monotonic clock: the repeat did not replace it.
+    keeper.report(0, "gps", false, TRUE_TIME + 4500, at(2000), Some(2000));
     assert_eq!(check(&keeper, 2000, 2000).0, DateSource::Unknown);
     // These agree with each other.
-    keeper.report(0, "gps", false, TRUE_TIME + 5000, at(3000), Some(3000));
+    keeper.report(0, "gps", false, TRUE_TIME + 5500, at(3000), Some(3000));
     assert_eq!(check(&keeper, 3000, 3000).0, DateSource::Satellites);
 }
 
