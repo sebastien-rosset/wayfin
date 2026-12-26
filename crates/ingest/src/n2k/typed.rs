@@ -566,7 +566,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127500..=127502 => {
             return switches::typed(&judged(pgn, payload)?);
         }
-        128776 | 128777 | 128778 => {
+        128776..=128778 => {
             return windlass::typed(&judged(pgn, payload)?);
         }
         130310..=130314 | 130316 => {
