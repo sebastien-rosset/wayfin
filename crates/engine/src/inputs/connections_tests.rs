@@ -857,3 +857,60 @@ fn the_output_follows_its_connection_when_it_is_opened_anew() {
     run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
     assert!(hears_the_course(&mut new, Duration::from_secs(2)));
 }
+
+#[test]
+fn a_chosen_connection_that_cannot_be_reached_is_cautioned_and_no_other_is_written_to() {
+    let (gps_listener, gps_address) = listener();
+    let (closed, closed_address) = listener();
+    drop(closed);
+    let (spare_listener, spare_address) = listener();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let pilot = steering_connection("pilot", &closed_address, 50);
+    let spare = steering_connection("spare", &spare_address, 200);
+    let mut inputs = Inputs::start(&[gps_connection, pilot, spare]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let mut other = accept(&mut inputs, &spare_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+    assert!(output_cautioned(&inputs));
+    assert!(!hears_the_course(&mut other, Duration::from_millis(200)));
+}
+
+/// Whatever takes the field away, nothing more is written once it is applied.
+#[test]
+fn a_connection_that_is_disabled_or_removed_is_written_to_no_more() {
+    let disabled = |mut pilot: Connection| {
+        pilot.enabled = false;
+        vec![pilot]
+    };
+    let removed = |_: Connection| Vec::new();
+    for change in [
+        &disabled as &dyn Fn(Connection) -> Vec<Connection>,
+        &removed,
+    ] {
+        let (gps_listener, gps_address) = listener();
+        let (pilot_listener, pilot_address) = listener();
+        let gps_connection = connection("gps", Kind::Tcp(gps_address));
+        let pilot = steering_connection("pilot", &pilot_address, 100);
+        let mut inputs = Inputs::start(&[gps_connection.clone(), pilot.clone()]);
+        let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+        let mut peer = accept(&mut inputs, &pilot_listener, Duration::from_secs(3));
+        run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+        steer(&mut inputs);
+        run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+        assert!(hears_the_course(&mut peer, Duration::from_secs(2)));
+
+        let mut wanted = vec![gps_connection];
+        wanted.extend(change(pilot));
+        assert!(inputs.apply(&wanted).is_empty());
+        run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+        assert!(!output_cautioned(&inputs));
+        // What was sent before is read; the connection then ends, with nothing after.
+        peer.set_read_timeout(Some(Duration::from_secs(2)))
+            .expect("timeout");
+        let mut rest = Vec::new();
+        let _ = peer.read_to_end(&mut rest);
+        assert!(rest.len() < 200, "{}", String::from_utf8_lossy(&rest));
+    }
+}
