@@ -3,7 +3,7 @@
 - **Charter job:** Navigate, Review
 - **Owner:** product owner
 - **Decision records:** ADR-0016 (clock anchors), ADR-0035 (the monotonic clock decides freshness), ADR-0003, ADR-0014
-- **Builds on:** SPEC-0068 (`navigation.datetime`), SPEC-0095 (recordings), SPEC-0148 (magnetic variation)
+- **Builds on:** SPEC-0068 (`navigation.datetime`), SPEC-0095 (recordings), SPEC-0148 (magnetic variation), SPEC-0154 (NMEA 2000 date and time)
 
 ## User story
 
@@ -58,7 +58,7 @@ While a ZDA is the only kind heard it is used; once another kind was accepted, a
 the receiver has no fix) changes nothing. Each later accepted time is compared again, so a receiver that is
 corrected corrects the engine.
 
-Bringing the NMEA 2000 times into `navigation.datetime` is #561, which this builds on for NMEA 2000.
+The NMEA 2000 times already reach `navigation.datetime` (SPEC-0154).
 
 ## Acceptance criteria
 
@@ -140,7 +140,6 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 ## Out of scope
 
-- Mapping the NMEA 2000 time messages into `navigation.datetime`: #561.
 - Setting the computer's clock: #564.
 - Correcting what was recorded before the date was known: #565.
 - Deliberately false satellite signals (spoofing). Nothing checks a time against another receiver.
