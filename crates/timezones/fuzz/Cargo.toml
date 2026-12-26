@@ -1,0 +1,26 @@
+[package]
+name = "timezones-fuzz"
+description = "Fuzz target for the timezones crate (SPEC-0155 criterion 12). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+flate2 = "1.1"
+geodesy = { path = "../../geodesy" }
+timezones = { path = ".." }
+
+[[bin]]
+name = "zone_file"
+path = "fuzz_targets/zone_file.rs"
+test = false
+doc = false
+bench = false
+
+# Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
+[workspace]

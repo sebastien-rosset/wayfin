@@ -24,7 +24,12 @@ fn ports_are_in_their_zones() {
         ("Plymouth", 50.366, -4.143, "Europe/London"),
         ("Dover", 51.120, 1.320, "Europe/London"),
         ("Calais", 50.966, 1.850, "Europe/Paris"),
-        ("Vila Real de Santo Antonio", 37.194, -7.415, "Europe/Lisbon"),
+        (
+            "Vila Real de Santo Antonio",
+            37.194,
+            -7.415,
+            "Europe/Lisbon",
+        ),
         ("Isla Cristina", 37.200, -7.325, "Europe/Madrid"),
         ("Menton", 43.775, 7.500, "Europe/Paris"),
         ("Sanremo", 43.815, 7.780, "Europe/Rome"),
