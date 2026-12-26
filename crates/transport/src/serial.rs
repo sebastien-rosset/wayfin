@@ -1,6 +1,6 @@
 //! A serial port endpoint (SPEC-0021 criteria 6 to 8).
 
-use std::io;
+use std::io::{self, Write};
 
 use serialport::{ClearBuffer, DataBits, FlowControl, Parity, StopBits};
 
@@ -59,6 +59,11 @@ impl Endpoint for Serial {
         // that cannot drop it still works: detection only takes one window longer.
         let _ = reader.clear(ClearBuffer::Input);
         Ok(())
+    }
+
+    /// The port writes with the same time limit as it reads.
+    fn writer(&self, reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
+        Ok(Some(Box::new(reader.try_clone().map_err(io::Error::from)?)))
     }
 
     fn kind(&self) -> Kind {
