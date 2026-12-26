@@ -47,8 +47,7 @@ While a ZDA is the only kind heard it is used; once another kind was accepted, a
 the receiver has no fix) changes nothing. Each later accepted time replaces the tie, so a receiver that is
 corrected corrects the engine.
 
-The NMEA 2000 times also fill `navigation.datetime` (only RMC and ZDA do today, so a boat with only NMEA
-2000 has no date).
+Bringing the NMEA 2000 times into `navigation.datetime` is #561, which this builds on for NMEA 2000.
 
 ## Acceptance criteria
 
@@ -62,16 +61,14 @@ The NMEA 2000 times also fill `navigation.datetime` (only RMC and ZDA do today, 
    local crystal clock, **then** the date does not change.
 6. **Given** a log connection with valid times, **then** the date does not change.
 7. **Given** an accepted RMC and then a ZDA pair that says otherwise, **then** the date is the RMC's.
-8. **Given** each of 129029, 126992 and 129033 with a date and time, **then** `navigation.datetime` holds it
-   in the same form as from RMC.
-9. **Given** an accepted satellite time, **then** what is recorded afterwards (line times, row times, names
+8. **Given** an accepted satellite time, **then** what is recorded afterwards (line times, row times, names
    of new files, and the times of `candump` lines read from SocketCAN) uses it, and so does the computed
    variation.
-10. **Given** an unknown date, **then** there is no computed variation, and recording goes on with the
+9. **Given** an unknown date, **then** there is no computed variation, and recording goes on with the
     computer's clock.
-11. **Given** `engine-api`, **then** a client can read the date, its source, and by how much the computer's
+10. **Given** `engine-api`, **then** a client can read the date, its source, and by how much the computer's
     clock differs from it. `cli` prints the three.
-12. **Given** any of the above, **then** the computer's clock is not set, and freshness, order and failover
+11. **Given** any of the above, **then** the computer's clock is not set, and freshness, order and failover
     are unchanged.
 
 ## Design
@@ -122,12 +119,12 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 7 | `navcore::date::tests` | unit, table-driven |
-| 8 | `ingest::mapping::n2k::tests` | table-driven |
-| 9, 10, 12 | `engine` tests | replay and live input, injected clocks |
-| 11 | `engine-api` and `cli` tests | unit |
+| 8, 9, 11 | `engine` tests | replay and live input, injected clocks |
+| 10 | `engine-api` and `cli` tests | unit |
 
 ## Out of scope
 
+- Mapping the NMEA 2000 time messages into `navigation.datetime`: #561.
 - Setting the computer's clock: #564.
 - Correcting what was recorded before the date was known: #565.
 - Deliberately false satellite signals (spoofing). Nothing checks a time against another receiver.
