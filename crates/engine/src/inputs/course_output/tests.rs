@@ -468,3 +468,31 @@ fn a_course_that_a_replay_moved_waits_for_the_skipper() {
     go_to(&mut p, "MARK", 9000);
     assert!(!at(&mut p, 9100).is_empty());
 }
+
+#[test]
+fn choosing_again_keeps_the_caution_for_a_course_that_a_replay_moved() {
+    let mut p = steering();
+    p.set_replaying(true);
+    at(&mut p, 100);
+    p.set_replaying(false);
+    at(&mut p, 200);
+    p.set_course_output(Some((0, vec![CourseSentence::Xte])))
+        .unwrap();
+    assert!(at(&mut p, 300).is_empty());
+    assert_eq!(cautions(&p), 1);
+}
+
+#[test]
+fn choosing_other_sentences_keeps_the_caution_that_is_up() {
+    let mut p = steering();
+    at(&mut p, 100);
+    p.output_unsent(ms(100));
+    at(&mut p, 200);
+    p.set_course_output(Some((0, vec![CourseSentence::Xte])))
+        .unwrap();
+    at(&mut p, 300);
+    assert_eq!(cautions(&p), 1);
+    p.set_course_output(None).unwrap();
+    at(&mut p, 400);
+    assert_eq!(cautions(&p), 0);
+}
