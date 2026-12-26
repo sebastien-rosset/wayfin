@@ -4,6 +4,10 @@ use crate::n2k::pgn::{
     to_si,
 };
 
+mod bits;
+mod group;
+mod keyed;
+
 fn named(definition: &str, pgn: u32) -> &'static Definition {
     definitions(pgn)
         .iter()
@@ -219,24 +223,15 @@ fn same(wrote: &Value<'_>, read: &Value<'_>, info: &FieldInfo) -> bool {
 
 #[test]
 fn every_definition_writes_what_it_reads() {
-    let mut unsupported = 0;
+    let mut groups = 0;
     for definition in all_definitions() {
-        let keyed = definition.fields.iter().any(|f| {
-            matches!(
-                f.kind,
-                FieldKind::DynamicKey
-                    | FieldKind::DynamicLength
-                    | FieldKind::DynamicValue
-                    | FieldKind::Variable
-                    | FieldKind::FieldIndex
-            )
-        });
-        if keyed {
-            unsupported += 1;
-            assert!(matches!(
-                encode(definition, &[]),
-                Err(EncodeError::Unsupported(_))
-            ));
+        // A group function names another number's fields; `group` sweeps them.
+        if definition
+            .fields
+            .iter()
+            .any(|f| f.kind == FieldKind::FieldIndex)
+        {
+            groups += 1;
             continue;
         }
         let values: Vec<FieldValue<'_>> = definition
@@ -245,7 +240,17 @@ fn every_definition_writes_what_it_reads() {
             .filter_map(|info| {
                 let value = match info.match_value {
                     Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),
-                    None => sample(info)?,
+                    None => match info.kind {
+                        // A key the table has, and a value as that key says.
+                        FieldKind::DynamicKey => Value::Code(keyed::first_key(definition)?.0),
+                        // Written from the value.
+                        FieldKind::DynamicLength => return None,
+                        FieldKind::DynamicValue => match keyed::first_key(definition) {
+                            Some((_, entry)) => sample(entry)?,
+                            None => Value::Bytes(&[0x5A, 0x5B]),
+                        },
+                        _ => sample(info)?,
+                    },
                 };
                 // A count is left to the encoder.
                 let counts = definition.repeat.is_some_and(|r| {
@@ -306,7 +311,7 @@ fn every_definition_writes_what_it_reads() {
             );
         }
     }
-    assert!(unsupported < 30, "{unsupported}");
+    assert_eq!(groups, 6);
 }
 
 #[test]

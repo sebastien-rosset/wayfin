@@ -1,9 +1,12 @@
 //! Writing the payload of a definition from field values (SPEC-0149), with the tables that
 //! [`super::decode`] reads.
 
+use core::ops::RangeInclusive;
+
+use super::decode::{between, is_proprietary, named_field, sized};
 use super::{
-    Definition, FieldInfo, FieldKind, MAX_REPEATS, Refusal, Transmission, Value, decode, lookup,
-    to_si,
+    Definition, FieldInfo, FieldKind, MAX_REPEATS, Names, Refusal, Transmission, Value, decode,
+    lookup, to_si,
 };
 use crate::n2k::{MAX_PAYLOAD_LEN, rules};
 
@@ -17,7 +20,8 @@ const MAX_QUANTITY_BITS: u16 = 52;
 /// A value for one field of a definition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldValue<'a> {
-    /// The field's identifier in the database.
+    /// The field's identifier in the database. The values of a group function are `value` and
+    /// `selectionValue`, whatever field they are of.
     pub id: &'a str,
     /// 0 outside a repeating set; inside it, the index of the repetition.
     pub repetition: usize,
@@ -48,7 +52,7 @@ pub enum EncodeError {
     OtherDefinition(&'static str),
     /// Another value than the one that tells this definition from the others.
     Match(&'static str),
-    /// The field's layout is named by another field (keyed values, group functions).
+    /// The width of the value cannot be known: it names no field, or a keyed or nested one.
     Unsupported(&'static str),
 }
 
@@ -58,8 +62,12 @@ pub fn encode(
     values: &[FieldValue<'_>],
 ) -> Result<Vec<u8>, EncodeError> {
     let fields = definition.fields;
-    if let Some(keyed) = fields.iter().find(|f| is_keyed(f.kind)) {
-        return Err(EncodeError::Unsupported(keyed.id));
+    let mut seen = std::collections::BTreeSet::new();
+    if let Some(twice) = values.iter().find(|v| !seen.insert((v.id, v.repetition))) {
+        return Err(EncodeError::Twice(twice.id.to_owned()));
+    }
+    if fields.iter().any(|f| f.kind == FieldKind::FieldIndex) {
+        return encode_group(definition, values);
     }
     let (start, size) = match definition.repeat {
         Some(repeat) => {
@@ -74,11 +82,7 @@ pub fn encode(
     let (set, after) = rest.split_at(size);
 
     let mut repetitions = 0;
-    let mut seen = std::collections::BTreeSet::new();
     for value in values {
-        if !seen.insert((value.id, value.repetition)) {
-            return Err(EncodeError::Twice(value.id.to_owned()));
-        }
         let written = |f: &FieldInfo| {
             f.id == value.id && !matches!(f.kind, FieldKind::Reserved | FieldKind::Spare)
         };
@@ -89,13 +93,7 @@ pub fn encode(
         }
     }
 
-    if let Some(gap) = (0..repetitions).find(|at| {
-        !values
-            .iter()
-            .any(|v| v.repetition == *at && set.iter().any(|f| f.id == v.id))
-    }) {
-        return Err(EncodeError::Gap(gap));
-    }
+    no_gaps(set, repetitions, values)?;
 
     let counter = definition
         .repeat
@@ -114,32 +112,45 @@ pub fn encode(
     for (group, repetition) in groups {
         let in_set = core::ptr::eq(group.as_ptr(), set.as_ptr()) && !set.is_empty();
         for (at, info) in group.iter().enumerate() {
-            let given = values
-                .iter()
-                .find(|v| v.id == info.id && v.repetition == repetition)
-                .map(|v| &v.value);
+            let given = given_of(values, info.id, repetition);
+            if info.kind == FieldKind::DynamicValue {
+                let bytes = keyed_value(group, values, repetition, given)?;
+                writer.put_bytes(&bytes);
+                continue;
+            }
             let shift = if in_set { repetition * width } else { 0 };
             // The number of repetitions and the number of bytes follow from what they count.
-            let count = if !in_set && counter.is_some_and(|c| fields.get(c) == Some(info)) {
-                Some(repetitions as u64)
+            let count = if info.kind == FieldKind::DynamicLength {
+                match group.iter().find(|f| f.kind == FieldKind::DynamicValue) {
+                    Some(value) => {
+                        let given = given_of(values, value.id, repetition);
+                        let bytes = keyed_value(group, values, repetition, given)?;
+                        Some(exactly(bytes.len() + between(definition, value)))
+                    }
+                    None => None,
+                }
+            } else if !in_set && counter.is_some_and(|c| fields.get(c) == Some(info)) {
+                Some(exactly(repetitions))
             } else {
                 group
                     .get(at + 1)
                     .filter(|next| is_counted(next))
                     .map(|next| {
-                        let bytes = values
-                            .iter()
-                            .find(|v| v.id == next.id && v.repetition == repetition)
-                            .map_or(0, |v| match v.value {
-                                Value::Bytes(bytes) => bytes.len(),
-                                _ => 0,
-                            });
-                        ((bytes * 8) as f64 / next.resolution) as u64
+                        let bytes = match given_of(values, next.id, repetition) {
+                            Some(Value::Bytes(bytes)) => bytes.len(),
+                            _ => 0,
+                        };
+                        counts_of(bytes, next.resolution)
                     })
             };
             writer.field(info, given, count, shift)?;
         }
     }
+    finish(definition, writer)
+}
+
+/// Pads to the definition's length, holds the payload to what its number carries and judges it.
+fn finish(definition: &'static Definition, mut writer: Writer) -> Result<Vec<u8>, EncodeError> {
     let row = lookup(definition.pgn)
         .iter()
         .find(|row| row.id == definition.id);
@@ -174,15 +185,235 @@ fn judge(definition: &'static Definition, payload: &[u8]) -> Result<(), EncodeEr
     refused.map_or(Ok(()), Err)
 }
 
-fn is_keyed(kind: FieldKind) -> bool {
-    matches!(
-        kind,
-        FieldKind::DynamicKey
-            | FieldKind::DynamicLength
-            | FieldKind::DynamicValue
-            | FieldKind::FieldIndex
-            | FieldKind::Variable
-    )
+fn given_of<'v, 'a>(
+    values: &'v [FieldValue<'a>],
+    id: &str,
+    repetition: usize,
+) -> Option<&'v Value<'a>> {
+    values
+        .iter()
+        .find(|v| v.id == id && v.repetition == repetition)
+        .map(|v| &v.value)
+}
+
+/// Every repetition before the last one has a value.
+fn no_gaps(
+    set: &[FieldInfo],
+    repetitions: usize,
+    values: &[FieldValue<'_>],
+) -> Result<(), EncodeError> {
+    let gap = (0..repetitions).find(|at| {
+        !values
+            .iter()
+            .any(|v| v.repetition == *at && set.iter().any(|f| f.id == v.id))
+    });
+    gap.map_or(Ok(()), |at| Err(EncodeError::Gap(at)))
+}
+
+fn exactly(count: usize) -> RangeInclusive<u64> {
+    count as u64..=count as u64
+}
+
+/// The counts that say this many bytes, each counting `resolution` bits: the last byte may be used
+/// in part.
+fn counts_of(bytes: usize, resolution: f64) -> RangeInclusive<u64> {
+    let most = ((bytes * 8) as f64 / resolution) as u64;
+    let least = match bytes.checked_sub(1) {
+        Some(whole) => ((whole * 8) as f64 / resolution) as u64 + 1,
+        None => 0,
+    };
+    least.min(most)..=most
+}
+
+/// The bytes of a keyed value (SPEC-0149 criteria 9 and 11): as the key of its record says, and as
+/// they are given when the table has no such key.
+fn keyed_value(
+    group: &[FieldInfo],
+    values: &[FieldValue<'_>],
+    repetition: usize,
+    given: Option<&Value<'_>>,
+) -> Result<Vec<u8>, EncodeError> {
+    let key = group.iter().find(|f| f.kind == FieldKind::DynamicKey);
+    let said = key.and_then(|f| Some((f.names, given_of(values, f.id, repetition)?)));
+    if let (Some(key), None, Some(_)) = (key, said, given) {
+        return Err(EncodeError::Missing(key.id));
+    }
+    let entry = match said {
+        Some((Names::Keys(table), Value::Code(code))) => table
+            .iter()
+            .find(|(k, _)| k == code)
+            .map(|(_, entry)| entry),
+        _ => None,
+    };
+    let wrong = EncodeError::WrongType("value");
+    let Some(entry) = entry else {
+        return match given {
+            None | Some(Value::Unknown) => Ok(Vec::new()),
+            // No bytes reads back as no value, so it is said by giving none.
+            Some(Value::Bytes([])) => Err(EncodeError::Range("value")),
+            Some(Value::Bytes(bytes)) => Ok(bytes.to_vec()),
+            Some(_) => Err(wrong),
+        };
+    };
+    let width = usize::from(entry.bit_length.div_ceil(8));
+    if entry.kind == FieldKind::IsoName {
+        return match given {
+            None | Some(Value::Unknown) => Ok(vec![0xFF; width]),
+            Some(Value::Bytes(bytes)) if bytes.len() == width => Ok(bytes.to_vec()),
+            Some(Value::Bytes(_)) => Err(EncodeError::Range("value")),
+            Some(_) => Err(wrong),
+        };
+    }
+    let read = sized(entry, entry.bit_length);
+    let raw = raw_of(&read, given.unwrap_or(&Value::Unknown))?;
+    Ok(raw.to_le_bytes().iter().copied().take(width).collect())
+}
+
+/// Writes a group function (SPEC-0149 criteria 12 to 14) as `decode` reads it (SPEC-0093).
+fn encode_group(
+    definition: &'static Definition,
+    values: &[FieldValue<'_>],
+) -> Result<Vec<u8>, EncodeError> {
+    let all = definition.fields;
+    let first_set = all
+        .iter()
+        .position(|f| f.kind == FieldKind::FieldIndex)
+        .unwrap_or(all.len());
+    let (header, rest) = all.split_at(first_set);
+    let selections = rest.iter().take_while(|f| f.id.starts_with("selection"));
+    let (selections, parameters) = rest.split_at(selections.count());
+    let code_of = |id| match given_of(values, id, 0) {
+        Some(Value::Code(code)) => Some(*code),
+        _ => None,
+    };
+    let pgn = code_of("pgn");
+    let proprietary = pgn.is_some_and(is_proprietary);
+    // These are there only for a proprietary number, with the reserved bits between them.
+    let conditional = |at: usize, info: &FieldInfo| {
+        matches!(info.id, "manufacturerCode" | "industryCode")
+            || (info.kind == FieldKind::Reserved
+                && at
+                    .checked_sub(1)
+                    .is_some_and(|before| header[before].id == "manufacturerCode"))
+    };
+
+    let mut repetitions = [0, 0];
+    for value in values {
+        let has = |fields: &[FieldInfo]| fields.iter().any(|f| f.id == value.id);
+        let set = [selections, parameters].iter().position(|s| has(s));
+        let in_header = header.iter().enumerate().any(|(at, f)| {
+            f.id == value.id
+                && !matches!(f.kind, FieldKind::Reserved | FieldKind::Spare)
+                && (proprietary || !conditional(at, f))
+        });
+        match set {
+            Some(set) if value.repetition < MAX_REPEATS => {
+                repetitions[set] = repetitions[set].max(value.repetition + 1);
+            }
+            None if value.repetition == 0 && in_header => {}
+            _ => return Err(EncodeError::NoSuchField(value.id.to_owned())),
+        }
+    }
+    let sets = [(selections, repetitions[0]), (parameters, repetitions[1])];
+    for (set, count) in sets {
+        no_gaps(set, count, values)?;
+    }
+
+    let mut writer = Writer {
+        bytes: Vec::new(),
+        cursor: 0,
+        walked: true,
+        over: false,
+    };
+    for (at, info) in header.iter().enumerate() {
+        if !proprietary && conditional(at, info) {
+            continue;
+        }
+        let count = match info.id {
+            "numberOfSelectionPairs" => Some(exactly(repetitions[0])),
+            "numberOfParameters" => Some(exactly(repetitions[1])),
+            _ => None,
+        };
+        writer.field(info, given_of(values, info.id, 0), count, 0)?;
+    }
+
+    // As the reader, the first one said: the header's, or a parameter's.
+    let mut manufacturer = code_of("manufacturerCode");
+    let mut industry = code_of("industryCode");
+    for (set, count) in sets {
+        let Some((number, value)) = set.split_first() else {
+            continue;
+        };
+        for repetition in 0..count {
+            // The number has a "not available" code, but a pair without it says nothing.
+            let index = given_of(values, number.id, repetition);
+            if matches!(index, None | Some(Value::Unknown)) {
+                return Err(EncodeError::Missing(number.id));
+            }
+            writer.field(number, index, None, 0)?;
+            let Some(value) = value.first() else {
+                continue;
+            };
+            let at = match index {
+                Some(Value::Code(number)) => usize::try_from(*number)
+                    .ok()
+                    .and_then(|number| number.checked_sub(1)),
+                _ => None,
+            };
+            let named = pgn
+                .zip(at)
+                .and_then(|(pgn, at)| named_field(pgn, manufacturer, industry, at))
+                .filter(|f| has_width(f))
+                .ok_or(EncodeError::Unsupported(value.id))?;
+            let given = given_of(values, value.id, repetition);
+            writer.named(named, given)?;
+            if let Some(Value::Code(code)) = given {
+                match named.id {
+                    "manufacturerCode" => manufacturer = manufacturer.or(Some(*code)),
+                    "industryCode" => industry = industry.or(Some(*code)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let payload = finish(definition, writer)?;
+    if let Some(pgn) = pgn.and_then(|pgn| u32::try_from(pgn).ok()) {
+        judge_named(definition, pgn, &payload)?;
+    }
+    Ok(payload)
+}
+
+/// The values of a group function are held to the rules of the number they are of, which is stricter
+/// than the reader is: what the app would refuse on that number it does not ask for either.
+fn judge_named(
+    definition: &'static Definition,
+    pgn: u32,
+    payload: &[u8],
+) -> Result<(), EncodeError> {
+    let Some(mut read) = decode(definition.pgn, payload) else {
+        return Err(EncodeError::OtherDefinition(definition.id));
+    };
+    for field in &mut read.fields {
+        if definition
+            .fields
+            .iter()
+            .any(|own| core::ptr::eq(own, field.info))
+        {
+            continue;
+        }
+        rules::one(pgn, field);
+        if let Value::Refused(why) = field.value {
+            return Err(EncodeError::Refused(field.info.id, why));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a group function can say how wide the value of this field is.
+fn has_width(info: &FieldInfo) -> bool {
+    matches!(info.kind, FieldKind::StringLau | FieldKind::StringLz)
+        || (info.bit_length > 0
+            && !matches!(info.kind, FieldKind::DynamicValue | FieldKind::Variable))
 }
 
 /// Bytes whose number is in the field before.
@@ -241,11 +472,28 @@ impl Writer {
         }
     }
 
+    /// The value of a field of another definition, as a group function carries it: in whole bytes,
+    /// and left as not available when not given, also where the definition would be told apart by it.
+    fn named(&mut self, info: &FieldInfo, given: Option<&Value<'_>>) -> Result<(), EncodeError> {
+        let mut info = *info;
+        let said = given.is_some_and(|value| *value != Value::Unknown);
+        // Who makes the equipment is asked for before the definition that says so is known.
+        if !said || matches!(info.id, "manufacturerCode" | "industryCode") {
+            info.match_value = None;
+        }
+        if said && matches!(info.kind, FieldKind::Reserved | FieldKind::Spare) {
+            info.kind = FieldKind::Lookup;
+        }
+        self.field(&info, given, None, 0)?;
+        self.pad(self.cursor.div_ceil(8) * 8);
+        Ok(())
+    }
+
     fn field(
         &mut self,
-        info: &'static FieldInfo,
+        info: &FieldInfo,
         given: Option<&Value<'_>>,
-        count: Option<u64>,
+        count: Option<RangeInclusive<u64>>,
         shift: usize,
     ) -> Result<(), EncodeError> {
         let range = || EncodeError::Range(info.id);
@@ -317,12 +565,12 @@ impl Writer {
                     (None, Some(matched), _) => matched as u64,
                     (Some(value), None, count) => {
                         let raw = raw_of(info, value)?;
-                        if count.is_some_and(|n| n != raw) {
+                        if count.is_some_and(|n| !n.contains(&raw)) {
                             return Err(range());
                         }
                         raw
                     }
-                    (None, None, Some(count)) => raw_of(info, &counted(info, count))?,
+                    (None, None, Some(count)) => raw_of(info, &counted(info, *count.end()))?,
                     (None, None, None) => info
                         .unknown
                         .map(|code| code as u64)
