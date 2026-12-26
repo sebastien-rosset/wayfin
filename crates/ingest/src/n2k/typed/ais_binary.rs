@@ -1,13 +1,13 @@
 //! The binary AIS messages of the bus, PGNs 129795 and 129797 (SPEC-0088).
 //!
-//! Their last field has a variable length, which the generated tables do not describe, so the
-//! payload is read by hand. Anything absent, unknown or cut off is `None`, never zero.
+//! Their last field has a variable length: as many bits as the field before it says. Anything absent, unknown or cut off is `None`, never zero.
 
 use crate::nmea0183::ais::application::{Application, Carrier, read};
 use crate::nmea0183::ais::{Bits, Mmsi};
 
-use super::ais::{AisTransceiver, transceiver_of};
-use super::ais_static::AisHeader;
+use super::Typed;
+use super::ais_static::{AisHeader, header, mmsi};
+use super::messages::Message;
 
 /// The area code and the function number in front of the data.
 const ID_BITS: usize = 16;
@@ -62,62 +62,49 @@ impl AisBinary {
     }
 }
 
-/// 129795.
-pub(super) fn addressed(payload: &[u8]) -> AisBinary {
-    let flags = payload.get(10).copied();
-    AisBinary {
-        header: header(payload),
-        addressed: Some(AisBinaryAddressee {
-            sequence_id: payload.get(5).map(|b| b >> 6),
-            destination: mmsi(payload, 6),
-            retransmit: flags.map(|b| b & 0x40 != 0),
-        }),
-        application: application(payload, 11),
-    }
+/// PGNs 129795 and 129797. The rules have refused a number of bits under 16.
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(Typed::AisBinary(match message {
+        Message::AisAddressedBinaryMessage(m) => AisBinary {
+            header: header(
+                m.message_id,
+                m.repeat_indicator,
+                m.source_id,
+                m.ais_transceiver_information,
+            )
+            .known_type(),
+            addressed: Some(AisBinaryAddressee {
+                sequence_id: m.sequence_number.and_then(|n| u8::try_from(n).ok()),
+                destination: mmsi(m.destination_id),
+                retransmit: m.retransmit_flag.map(|flag| flag.code != 0),
+            }),
+            application: application(
+                m.number_of_bits_in_binary_data_field,
+                m.binary_data.as_deref(),
+            ),
+        },
+        Message::AisBinaryBroadcastMessage(m) => AisBinary {
+            header: header(
+                m.message_id,
+                m.repeat_indicator,
+                m.source_id,
+                m.ais_transceiver_information,
+            )
+            .known_type(),
+            addressed: None,
+            application: application(
+                m.number_of_bits_in_binary_data_field,
+                m.binary_data.as_deref(),
+            ),
+        },
+        _ => return None,
+    }))
 }
 
-/// 129797.
-pub(super) fn broadcast(payload: &[u8]) -> AisBinary {
-    AisBinary {
-        header: header(payload),
-        addressed: None,
-        application: application(payload, 6),
-    }
-}
-
-fn header(payload: &[u8]) -> AisHeader {
-    let first = payload.first().copied();
-    AisHeader {
-        // 62 is out of range and 63 unknown.
-        message_type: first.map(|b| b & 0x3F).filter(|t| *t < 62),
-        repeat: first.map(|b| b >> 6),
-        mmsi: mmsi(payload, 1),
-        transceiver: transceiver(payload),
-    }
-}
-
-/// How the message came.
-pub(super) fn transceiver(payload: &[u8]) -> Option<AisTransceiver> {
-    transceiver_of(u64::from((payload.get(5)? >> 1) & 0x1F))
-}
-
-/// Four bytes, little-endian. The three highest values are reserved, out of range and unknown.
-fn mmsi(payload: &[u8], at: usize) -> Option<Mmsi> {
-    let bytes = payload.get(at..at + 4)?;
-    let value = u32::from_le_bytes(bytes.try_into().ok()?);
-    (value < u32::MAX - 2).then_some(Mmsi(value))
-}
-
-/// The number of bits at `at`, and the data after it.
-fn application(payload: &[u8], at: usize) -> Option<AisApplicationData> {
-    let stated = payload.get(at..at + 2)?;
-    let stated = u16::from_le_bytes(stated.try_into().ok()?);
-    // All ones is unknown.
-    if stated == u16::MAX {
-        return None;
-    }
-    let length = usize::from(stated);
-    let bytes = payload.get(at + 2..)?;
+/// The application data: the identifier and the bits after it, as many as the message states.
+fn application(stated: Option<u64>, bytes: Option<&[u8]>) -> Option<AisApplicationData> {
+    let length = usize::try_from(stated?).ok()?;
+    let bytes = bytes?;
     if length < ID_BITS || length > bytes.len() * 8 {
         return None;
     }

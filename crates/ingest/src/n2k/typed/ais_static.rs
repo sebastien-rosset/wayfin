@@ -123,6 +123,14 @@ pub(super) fn header(
     }
 }
 
+impl AisHeader {
+    /// 62 is out of range and 63 unknown.
+    pub(super) fn known_type(mut self) -> Self {
+        self.message_type = self.message_type.filter(|t| *t < 62);
+        self
+    }
+}
+
 pub(super) fn mmsi(sent: Option<u64>) -> Option<Mmsi> {
     small(sent).map(Mmsi)
 }

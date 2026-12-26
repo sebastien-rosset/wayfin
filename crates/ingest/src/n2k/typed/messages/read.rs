@@ -125,3 +125,14 @@ pub(super) fn repetitions(d: &Decoded<'_>, ids: &[&str]) -> usize {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether a field was sent as "out of range" or "reserved", which [`Named`] leaves out.
+pub(super) fn sentinel(d: &Decoded<'_>, id: &str) -> bool {
+    d.fields.iter().any(|f| {
+        f.info.id == id
+            && matches!(
+                f.value,
+                crate::n2k::pgn::Value::OutOfRange | crate::n2k::pgn::Value::Reserved
+            )
+    })
+}
