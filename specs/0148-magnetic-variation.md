@@ -44,9 +44,11 @@ This is the course over the ground. The heading to steer also depends on current
 which this spec does not compute. Magnetic courses are computed when asked and never saved with a route, as
 they depend on the date.
 
-**A newer model.** A file `WMM.COF` in the data directory replaces the built-in model when it reads and its
-epoch is the built-in one or later. Otherwise the built-in model is used and the problem is reported like a
-bad setting. The file is read at start.
+**Other model files.** The data directory may hold `WMM.COF` (degree 12) and `WMMHR.COF` (the high
+resolution model, degree 133). The terms of a file say its degree, whatever its name. Of those files and
+the built-in model, the one with the latest epoch is used, then the higher degree, then a file before the
+built-in one. A file that cannot be read, or is older than the built-in model, is reported like a bad
+setting. The files are read at start.
 
 **Live value.** While the own position is fresh and good, the engine publishes
 `navigation.magneticVariation` from the source `derived:magnetic-model`, computed at that position for the
@@ -125,7 +127,8 @@ ships.
 
 ## Budgets
 
-No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each tick of the store while there is a position.
+No entry of `goals/budgets.toml` changes. One evaluation is at each tick of the store while there is a position: 90 terms, about 1 µs on a
+development machine, or 9 044 terms, about 80 µs, with the high resolution model.
 
 ## Tests
 
@@ -140,6 +143,8 @@ No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each ti
 | 12 | `crates/cli` binary tests | integration |
 | 13 | `crates/geodesy/tests/magnetic_threads.rs` | integration |
 | 14 | `geodesy::magnetic::tests`, `crates/engine/tests` | unit, property, integration |
+| 15 | `geodesy::magnetic::tests` | unit |
+| 16 | `engine::magnetic::tests` | unit |
 
 ## Out of scope
 
