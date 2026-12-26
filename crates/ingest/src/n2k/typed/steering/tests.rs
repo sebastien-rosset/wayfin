@@ -382,7 +382,9 @@ fn every_data_mode_has_a_name_and_the_others_have_none() {
     for raw in 5..16 {
         let mut p = filled_xte();
         code(&mut p, XTE, "xteMode", raw);
-        assert_eq!(xte(&p).mode, None, "{raw}");
+        // Sent and not listed is told apart from none (SPEC-0138 R2); 15 is none.
+        let mode = (raw != 15).then_some(DataMode::Unrecognised);
+        assert_eq!(xte(&p).mode, mode, "{raw}");
         assert_eq!(DataMode::from_code(raw), None);
     }
 }
@@ -701,7 +703,17 @@ fn a_special_value_is_absent_in_every_field() {
                     continue;
                 }
                 tried += 1;
-                assert!(absent(&typed(pgn, &p).unwrap(), id), "{pgn} {id} {what}");
+                let read = typed(pgn, &p).unwrap();
+                // An XTE mode that was sent is told apart from none (SPEC-0138 R2).
+                if id == &"xteMode" && what != "unknown" {
+                    let mode = match &read {
+                        Typed::CrossTrackError(v) => v.mode,
+                        other => panic!("{other:?}"),
+                    };
+                    assert_eq!(mode, Some(DataMode::Unrecognised), "{what}");
+                    continue;
+                }
+                assert!(absent(&read, id), "{pgn} {id} {what}");
             }
         }
     }
