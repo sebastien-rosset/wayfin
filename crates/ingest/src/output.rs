@@ -9,6 +9,9 @@ use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
 
+mod relay;
+pub use relay::{Protocol, RelayKind, RelayValue};
+
 /// The sentences that can be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OutputKind {
@@ -32,10 +35,12 @@ pub enum OutputKind {
     NavigationPgn,
     /// NMEA 2000 route and waypoint names, 129285.
     RoutePgn,
+    /// A measured value of another input, as a sentence or a message (SPEC-0160).
+    Relay(RelayKind),
 }
 
 impl OutputKind {
-    /// Every output.
+    /// Every output of the active course; the relayed kinds are apart.
     pub const ALL: [OutputKind; 10] = [
         OutputKind::Apb,
         OutputKind::Rmb,
@@ -59,8 +64,11 @@ impl OutputKind {
             OutputKind::Bwr => "BWR",
             OutputKind::Bod => "BOD",
             OutputKind::Wpl => "WPL",
-            // No sentence: none passes for them.
-            OutputKind::CrossTrackPgn | OutputKind::NavigationPgn | OutputKind::RoutePgn => "",
+            // No sentence: none passes for them. The guard writes what it relays itself.
+            OutputKind::CrossTrackPgn
+            | OutputKind::NavigationPgn
+            | OutputKind::RoutePgn
+            | OutputKind::Relay(_) => "",
         }
     }
 
@@ -76,7 +84,33 @@ impl OutputKind {
 
     /// An output an autopilot steers by: it shares the watchdog (ADR-0013 rule 2).
     pub fn autopilot(self) -> bool {
-        !matches!(self, OutputKind::Wpl | OutputKind::RoutePgn)
+        match self {
+            OutputKind::Wpl | OutputKind::RoutePgn => false,
+            OutputKind::Relay(kind) => kind.autopilot(),
+            _ => true,
+        }
+    }
+
+    /// Whether silence on it raises a caution (ADR-0013 rule 4).
+    fn watched(self) -> bool {
+        self.autopilot() || matches!(self, OutputKind::Relay(_))
+    }
+
+    /// Its place in [`OutputKind::ALL`], which the guard keeps a channel by.
+    fn index(self) -> usize {
+        match self {
+            OutputKind::Apb => 0,
+            OutputKind::Rmb => 1,
+            OutputKind::Xte => 2,
+            OutputKind::Bwc => 3,
+            OutputKind::Bwr => 4,
+            OutputKind::Bod => 5,
+            OutputKind::Wpl => 6,
+            OutputKind::CrossTrackPgn => 7,
+            OutputKind::NavigationPgn => 8,
+            OutputKind::RoutePgn => 9,
+            OutputKind::Relay(kind) => 10 + kind as usize,
+        }
     }
 }
 
@@ -106,6 +140,8 @@ pub struct OutputPolicy {
     pub autopilot_interval: Duration,
     /// The shortest time between two sends of a waypoint.
     pub waypoint_interval: Duration,
+    /// The shortest time between two sends of one relayed kind (SPEC-0160, Decision 4).
+    pub relay_interval: Duration,
 }
 
 impl Default for OutputPolicy {
@@ -116,6 +152,7 @@ impl Default for OutputPolicy {
             watchdog: Duration::from_secs(5),
             autopilot_interval: Duration::from_secs(1),
             waypoint_interval: Duration::from_secs(10),
+            relay_interval: Duration::from_millis(100),
         }
     }
 }
@@ -297,7 +334,7 @@ impl Channel {
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
-    channels: [Channel; 10],
+    channels: [Channel; 18],
 }
 
 impl OutputGuard {
@@ -308,14 +345,14 @@ impl OutputGuard {
         }
         Ok(Self {
             policy,
-            channels: [Channel::default(); 10],
+            channels: [Channel::default(); 18],
         })
     }
 
     /// Switches an output on or off. Switching on starts its watchdog and forgets its last send;
     /// switching off forgets everything, and raises nothing.
     pub fn set_enabled(&mut self, now: Duration, kind: OutputKind, enabled: bool) {
-        let channel = &mut self.channels[kind as usize];
+        let channel = &mut self.channels[kind.index()];
         match (enabled, channel.enabled) {
             (true, false) => {
                 *channel = Channel {
@@ -331,12 +368,14 @@ impl OutputGuard {
 
     /// Whether an output is on.
     pub fn is_enabled(&self, kind: OutputKind) -> bool {
-        self.channels[kind as usize].enabled
+        self.channels[kind.index()].enabled
     }
 
     /// The shortest time between two sends of an output.
     fn interval(&self, kind: OutputKind) -> Duration {
-        if kind.autopilot() {
+        if matches!(kind, OutputKind::Relay(_)) {
+            self.policy.relay_interval
+        } else if kind.autopilot() {
             self.policy.autopilot_interval
         } else {
             self.policy.waypoint_interval
@@ -427,7 +466,7 @@ impl OutputGuard {
     ) -> Outcome {
         let interval = self.interval(kind);
         let max_age = self.policy.max_age;
-        let channel = &mut self.channels[kind as usize];
+        let channel = &mut self.channels[kind.index()];
         let hold = |held, notice| Outcome {
             decision: Decision::Hold(held),
             notice,
@@ -457,9 +496,10 @@ impl OutputGuard {
     pub fn tick(&mut self, now: Duration) -> Vec<Notice> {
         let watchdog = self.policy.watchdog;
         let mut notices = Vec::new();
-        for kind in OutputKind::ALL {
-            let channel = &mut self.channels[kind as usize];
-            if !channel.enabled || !kind.autopilot() {
+        let relayed = RelayKind::ALL.map(OutputKind::Relay);
+        for kind in OutputKind::ALL.into_iter().chain(relayed) {
+            let channel = &mut self.channels[kind.index()];
+            if !channel.enabled || !kind.watched() {
                 continue;
             }
             let since = channel.last_sent.unwrap_or(channel.since);
