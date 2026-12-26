@@ -31,6 +31,19 @@ variation and the horizontal field strength at a position, height and date. Its 
 The uncertainty of the variation, one standard deviation, is `sqrt(0.26² + (5417 / H)²)` degrees with `H`
 the horizontal field in nT.
 
+**As a library.** `geodesy::magnetic` needs no engine, live input, clock, data directory or network. A
+model is made from the built-in coefficients or from the bytes of a file, does not change after, and may be
+shared between threads, as a route planner that asks many times needs. The caller always gives the position,
+height and date.
+
+**Courses of a leg.** For a leg (great circle or rhumb line), a distance along it and a date, it gives the
+true course there, the variation and the magnetic course, which is the true course less the variation, in
+`[0, 360)` degrees. A planner asks at the places and times it expects the boat to be: on a long leg both the
+true course of a great circle and the variation change, so one magnetic course does not serve the whole leg.
+This is the course over the ground. The heading to steer also depends on current, leeway and deviation,
+which this spec does not compute. Magnetic courses are computed when asked and never saved with a route, as
+they depend on the date.
+
 **A newer model.** A file `WMM.COF` in the data directory replaces the built-in model when it reads and its
 epoch is the built-in one or later. Otherwise the built-in model is used and the problem is reported like a
 bad setting. The file is read at start.
@@ -55,6 +68,7 @@ quality, so that headings built on it do not disappear.
 
 **For clients.** `engine-api` answers the variation at any position and date: variation, horizontal field
 (tesla), uncertainty, model name, last date it is valid for, and the two marks, or why there is no value.
+It answers the courses of a leg in the same way.
 The command-line tool has `variation LAT LON [DATE]`, which prints the variation in degrees east or west,
 the uncertainty, the model and any mark. The default date is today.
 
@@ -85,6 +99,13 @@ the uncertainty, the model and any mark. The default date is today.
 12. **Given** `variation LAT LON DATE`, **then** the tool prints what criterion 11 gives; a position or date
     that does not read is an error and a failing exit.
 
+13. **Given** only the `geodesy` crate, a position and a date, **then** the variation is computed with no
+    engine; **given** one model used from several threads, each gets the same answers.
+14. **Given** a leg, a distance along it and a date, **then** the true course is that of the leg there, the
+    variation is the model's there on that date, and the magnetic course is their difference in
+    `[0, 360)`; a distance before the start or past the end is refused; a place or date with no variation
+    still gives the true course, and why there is no magnetic one. `engine-api` gives the same answer.
+
 ## Design
 
 No screen. `geodesy::magnetic` holds the evaluation and the file reader (pure, no new dependency). The
@@ -108,6 +129,8 @@ No entry of `goals/budgets.toml` changes. One evaluation is a few hundred terms,
 | 9 | `navcore::wind::tests`, `engine::inputs::tests` | unit |
 | 11 | `crates/engine/tests` | integration |
 | 12 | `crates/cli` binary tests | integration |
+| 13 | `crates/geodesy/tests` | integration |
+| 14 | `geodesy::magnetic::tests`, `crates/engine/tests` | unit, property, integration |
 
 ## Out of scope
 
@@ -136,6 +159,10 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    loaded file, which may not be exact for a later model.
 5. **WMM2025, not WMMHR2025.** Averaged over the Earth the gain is about 0.01° in mid-latitudes, for about
    54 times the coefficients. It can be more over some continents (#547).
+
+6. **A leg is asked at a distance and a date.** The caller knows when the boat will be there. The
+   alternative is to take a departure time and a speed and return a table along the leg, which belongs to
+   passage planning, where speed comes from polars and weather.
 
 ## Sources
 
