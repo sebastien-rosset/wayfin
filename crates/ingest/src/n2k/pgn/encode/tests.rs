@@ -455,3 +455,123 @@ fn one_repetition_is_enough_and_there_are_at_most_255() {
         Err(EncodeError::NoSuchField("wpId".into()))
     );
 }
+
+/// A field of the given shape, to try the limits of the writer on.
+fn field(kind: FieldKind, bits: u16, signed: bool, resolution: f64) -> FieldInfo {
+    let mut info = named("crossTrackError", 129_283).fields[0];
+    info.kind = kind;
+    info.bit_length = bits;
+    info.signed = signed;
+    info.resolution = resolution;
+    info.offset = 0.0;
+    info.unit = "";
+    info.match_value = None;
+    info.unknown = None;
+    info.out_of_range = None;
+    info.reserved = None;
+    info.range = None;
+    info
+}
+
+#[test]
+fn the_special_values_are_written_as_their_codes() {
+    let mut info = field(FieldKind::Number, 8, false, 1.0);
+    for value in [Value::Unknown, Value::OutOfRange, Value::Reserved] {
+        assert!(super::raw_of(&info, &value).is_err(), "{value:?}");
+    }
+    (info.unknown, info.out_of_range, info.reserved) = (Some(255), Some(254), Some(253));
+    assert_eq!(super::raw_of(&info, &Value::Unknown), Ok(255));
+    assert_eq!(super::raw_of(&info, &Value::OutOfRange), Ok(254));
+    assert_eq!(super::raw_of(&info, &Value::Reserved), Ok(253));
+    // And their numbers are not values.
+    for taken in [253.0, 254.0, 255.0] {
+        assert!(super::raw_of(&info, &Value::Number(taken)).is_err());
+    }
+    assert_eq!(super::raw_of(&info, &Value::Number(252.0)), Ok(252));
+}
+
+#[test]
+fn a_number_is_held_to_the_width_and_sign_of_its_field() {
+    let unsigned = field(FieldKind::Number, 8, false, 1.0);
+    let signed = field(FieldKind::Number, 8, true, 1.0);
+    let raw = |info, n| super::raw_of(info, &Value::Number(n));
+    assert_eq!(raw(&unsigned, 0.0), Ok(0));
+    assert_eq!(raw(&unsigned, 255.0), Ok(255));
+    assert!(raw(&unsigned, -1.0).is_err());
+    assert!(raw(&unsigned, 256.0).is_err());
+    assert_eq!(raw(&signed, -128.0), Ok(0x80));
+    assert_eq!(raw(&signed, 127.0), Ok(127));
+    assert!(raw(&signed, -129.0).is_err());
+    assert!(raw(&signed, 128.0).is_err());
+    assert!(raw(&field(FieldKind::Number, 0, false, 1.0), 0.0).is_err());
+}
+
+#[test]
+fn a_stated_range_allows_half_a_step_past_its_ends() {
+    let mut info = field(FieldKind::Number, 16, false, 2.0);
+    info.range = Some((10.0, 20.0));
+    info.offset = 4.0;
+    let raw = |n| super::raw_of(&info, &Value::Number(n));
+    assert_eq!(raw(10.0), Ok(3));
+    assert_eq!(raw(9.0), Ok(3));
+    assert_eq!(raw(21.0), Ok(9));
+    assert!(raw(8.9).is_err());
+    assert!(raw(21.1).is_err());
+    // A code is stated as the number it stands for.
+    let mut code = field(FieldKind::Lookup, 16, false, 2.0);
+    (code.range, code.offset) = (Some((10.0, 20.0)), 4.0);
+    let raw = |c| super::raw_of(&code, &Value::Code(c));
+    assert_eq!(raw(3), Ok(3));
+    assert_eq!(raw(8), Ok(8));
+    assert!(raw(2).is_err());
+    assert!(raw(9).is_err());
+}
+
+#[test]
+fn a_float_field_holds_four_or_eight_bytes() {
+    let single = field(FieldKind::Float, 32, false, 1.0);
+    let double = field(FieldKind::Float, 64, false, 1.0);
+    let other = field(FieldKind::Float, 16, false, 1.0);
+    let number = Value::Number(1.5);
+    assert_eq!(
+        super::raw_of(&single, &number),
+        Ok(u64::from(1.5_f32.to_bits()))
+    );
+    assert_eq!(super::raw_of(&double, &number), Ok(1.5_f64.to_bits()));
+    assert!(super::raw_of(&other, &number).is_err());
+    assert!(super::raw_of(&single, &Value::Number(1e200)).is_err());
+}
+
+#[test]
+fn a_count_is_the_value_its_field_holds() {
+    let mut quantity = field(FieldKind::Number, 8, false, 2.0);
+    quantity.offset = 4.0;
+    assert_eq!(super::counted(&quantity, 3), Value::Number(10.0));
+    let code = field(FieldKind::Lookup, 8, false, 2.0);
+    assert_eq!(super::counted(&code, 3), Value::Code(3));
+}
+
+#[test]
+fn the_writer_fills_with_ones_and_stops_at_the_longest_message() {
+    let mut writer = super::Writer {
+        bytes: Vec::new(),
+        cursor: 0,
+        walked: false,
+        over: false,
+    };
+    writer.put(0, 4, 0);
+    assert_eq!(writer.bytes, [0xF0]);
+    writer.cursor = 4;
+    writer.pad(12);
+    assert_eq!(
+        (writer.bytes.as_slice(), writer.cursor),
+        ([0xF0_u8, 0xFF].as_slice(), 12)
+    );
+    let longest = super::ISO_LEN * 8;
+    writer.put(longest - 8, 8, 0);
+    assert!(!writer.over);
+    assert_eq!(writer.bytes.len(), longest / 8);
+    writer.put(longest - 7, 8, 0);
+    assert!(writer.over);
+    assert_eq!(writer.bytes.len(), longest / 8);
+}
