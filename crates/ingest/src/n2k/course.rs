@@ -39,6 +39,25 @@ pub struct Navigation {
     pub closing_speed: Option<f64>,
 }
 
+/// What one of the two messages is made from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CourseValues {
+    /// Cross track error, as [`cross_track_error`] takes it.
+    CrossTrack {
+        /// The sequence identifier.
+        sid: u8,
+        /// Metres, positive when the way back is to port.
+        to_port: f64,
+    },
+    /// Navigation data.
+    Navigation {
+        /// The sequence identifier.
+        sid: u8,
+        /// The leg.
+        leg: Navigation,
+    },
+}
+
 /// Cross track error. `to_port` is the error in metres, positive when the way back is to port.
 pub fn cross_track_error(sid: u8, to_port: f64) -> Result<Vec<u8>, EncodeError> {
     write(

@@ -345,19 +345,14 @@ impl OutputGuard {
         kind: OutputKind,
         origin: Origin,
         age: Duration,
-        encode: impl FnOnce() -> Result<Vec<u8>, pgn::EncodeError>,
+        encode: impl FnOnce() -> course::CourseValues,
     ) -> Outcome {
         let allowed = |channel: &mut Channel| {
             let Some(number) = kind.pgn() else {
                 return Err((Held::Rejected, StopReason::Invalid));
             };
-            match encode() {
-                Err(_) => Err((Held::Unwritable, StopReason::Invalid)),
-                Ok(data) => match message(number, data) {
-                    Some(message) => Ok(channel.sent(now, kind, Decision::Message(message))),
-                    None => Err((Held::Rejected, StopReason::Invalid)),
-                },
-            }
+            let _ = (number, encode, channel, now);
+            Err((Held::Rejected, StopReason::Invalid))
         };
         self.judge(now, kind, origin, age, allowed)
     }
@@ -416,21 +411,6 @@ impl OutputGuard {
         }
         notices
     }
-}
-
-/// `data` as the message of `number`, if it reads as that and no rule refuses a value of it.
-fn message(number: u32, data: Vec<u8>) -> Option<OutputMessage> {
-    let definition = pgn::lookup(number).first()?;
-    let length = definition.length.map(usize::from);
-    if length.is_some_and(|length| data.len() != length) {
-        return None;
-    }
-    let read = pgn::decode(number, &data)?;
-    (read.definition.pgn == number).then_some(OutputMessage {
-        pgn: number,
-        priority: definition.priority?,
-        data,
-    })
 }
 
 /// Whether `text` is the sentence of `kind` from `talker`: `$`, the talker and the formatter, a comma, a

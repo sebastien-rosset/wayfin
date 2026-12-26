@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use ingest::n2k::course::{CROSS_TRACK_ERROR, NAVIGATION_DATA, cross_track_error};
+use ingest::n2k::course::{CROSS_TRACK_ERROR, CourseValues, NAVIGATION_DATA};
 use ingest::output::{Decision, Held, Notice, Origin, OutputGuard, OutputKind, OutputPolicy};
 
 fn guard() -> OutputGuard {
@@ -25,7 +25,10 @@ fn submit(
     age: Duration,
 ) -> Decision {
     guard
-        .submit_message(now, kind, origin, age, || cross_track_error(1, 5.0))
+        .submit_message(now, kind, origin, age, || CourseValues::CrossTrack {
+            sid: 1,
+            to_port: 5.0,
+        })
         .decision
 }
 
@@ -102,13 +105,31 @@ fn only_the_message_of_the_output_passes() {
             "{kind:?}"
         );
     }
+    // A well formed sentence of no kind, which an empty formatter would let by.
     let sentence = guard.submit(
         secs(1),
         OutputKind::CrossTrackPgn,
         Origin::Engine,
         secs(0),
-        |_| Ok("$ECXTE,A,A,0.000,L,N,A*00".to_owned()),
+        |_| Ok("$EC,X*72".to_owned()),
     );
     assert_eq!(sentence.decision, Decision::Hold(Held::Rejected));
     assert_eq!(NAVIGATION_DATA, 129_284);
+}
+
+#[test]
+fn what_a_message_cannot_say_stops_its_output() {
+    let mut guard = guard();
+    let outcome = guard.submit_message(
+        secs(1),
+        OutputKind::CrossTrackPgn,
+        Origin::Engine,
+        secs(0),
+        || CourseValues::CrossTrack {
+            sid: 1,
+            to_port: f64::NAN,
+        },
+    );
+    assert_eq!(outcome.decision, Decision::Hold(Held::Unwritable));
+    assert!(matches!(outcome.notice, Some(Notice::Stopped { .. })));
 }
