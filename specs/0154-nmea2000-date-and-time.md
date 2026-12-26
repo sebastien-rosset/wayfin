@@ -1,4 +1,4 @@
-# SPEC-0153: The date and time from NMEA 2000
+# SPEC-0154: The date and time from NMEA 2000
 
 - **Charter job:** Navigate, Monitor
 - **Issue:** #561

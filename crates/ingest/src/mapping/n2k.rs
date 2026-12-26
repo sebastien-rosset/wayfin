@@ -7,7 +7,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use engine_api::{Key, Monotonic, Priority, SourceId};
+use engine_api::{Key, Monotonic, Priority, SourceId, Value};
 
 use crate::n2k::typed::{AlertState, AlertTrigger, AlertType};
 use geodesy::Angle;
@@ -27,7 +27,7 @@ use crate::n2k::Message;
 use crate::n2k::typed::MobStatus;
 use crate::n2k::typed::{
     DirectionReference, GnssIntegrity, GnssMethod, HumiditySource, PressureSource,
-    TemperatureSource, Typed, WindReference, typed,
+    TemperatureSource, TimeSource, Typed, UtcStamp, WindReference, typed,
 };
 
 /// One row of the table: a field of a PGN and the path it fills.
@@ -64,6 +64,20 @@ const fn row(
     }
 }
 
+/// Milliseconds since 1970; a leap second has none, as for NMEA 0183.
+fn datetime(utc: UtcStamp) -> Read {
+    const DAY: f64 = 86_400.0;
+    let (Some(days), Some(seconds)) = (utc.days, utc.seconds.filter(|&s| s < DAY)) else {
+        return Read::Absent;
+    };
+    // A value that is a whole millisecond on the wire may be a little less in binary.
+    let milliseconds = (seconds * 1000.0 + 1e-6).floor();
+    #[allow(clippy::cast_possible_truncation)] // 0 to 86 399 999.
+    Read::Value(Value::Time(
+        i64::from(days) * 86_400_000 + milliseconds as i64,
+    ))
+}
+
 /// A row's reader: the value of one typed message.
 macro_rules! read {
     ($variant:ident, |$v:ident| $value:expr) => {
@@ -79,6 +93,9 @@ macro_rules! read {
 pub const ROWS: &[Row] = &[
     row(129029, "position", "navigation.position", 5, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), position(v.position)))),
     row(129025, "position", "navigation.position", 5, 2, read!(PositionRapid, |v| position(v.position))),
+    row(129029, "date and time", "navigation.datetime", 5, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), datetime(v.utc)))),
+    row(126992, "date and time", "navigation.datetime", 5, 2, read!(SystemTime, |v| if v.source == Some(TimeSource::LocalCrystalClock) { Read::Absent } else { datetime(v.utc) })),
+    row(129033, "date and time", "navigation.datetime", 5, 3, read!(TimeDate, |v| datetime(v.utc))),
     row(129026, "SOG", "navigation.speedOverGround", 5, 1, read!(CogSog, |v| number(v.speed))),
     row(129026, "COG, reference true", "navigation.courseOverGroundTrue", 5, 1, read!(CogSog, |v| referenced(v.reference, DirectionReference::True, v.course))),
     row(129026, "COG, reference magnetic", "navigation.courseOverGroundMagnetic", 5, 1, read!(CogSog, |v| referenced(v.reference, DirectionReference::Magnetic, v.course))),
@@ -490,8 +507,9 @@ impl Mapper {
                 self.not_live.insert(sender, at);
             }
         }
-        // 129025 and 129026 carry no quality of their own: the device's GNSS method speaks for them.
-        let voided = matches!(message.pgn, 129_025 | 129_026)
+        // 126992, 129025 and 129026 carry no quality of their own: the device's GNSS method speaks for
+        // them.
+        let voided = matches!(message.pgn, 126_992 | 129_025 | 129_026)
             && self
                 .not_live
                 .get(&sender)
