@@ -420,9 +420,8 @@ impl Pipeline {
             Ok(Received::Values(entries)) => {
                 status.used += u64::from(!entries.is_empty());
                 if let Some(at) = stamp {
-                    for entry in entries {
-                        self.store.apply_statement(at, entry);
-                    }
+                    self.store
+                        .apply_group(at, engine_api::StatementOrigin::Input, entries);
                 }
             }
             Ok(Received::Calls(news)) => {
@@ -453,9 +452,8 @@ impl Pipeline {
             }) => {
                 status.used += 1;
                 if let Some(at) = stamp {
-                    for entry in entries {
-                        self.store.apply_statement(at, entry);
-                    }
+                    self.store
+                        .apply_group(at, engine_api::StatementOrigin::Input, entries);
                     self.engine_warnings
                         .report(&device, report, &mut self.alerts, at);
                 }

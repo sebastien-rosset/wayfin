@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use geodesy::Position;
 
-use crate::{Basis, Monotonic, Valid};
+use crate::{Basis, Monotonic, StatementOrigin, Valid};
 
 /// A Signal K path such as `navigation.speedOverGround`: dot-separated, non-empty segments of ASCII
 /// letters, digits, `_` and `-`.
@@ -137,6 +137,10 @@ pub struct Reading {
     pub basis: Basis,
     /// When its sender says it was true.
     pub valid: Option<Valid>,
+    /// Where it comes from.
+    pub origin: StatementOrigin,
+    /// The group of statements it was one of: those of one message, or worked out together.
+    pub observation: u64,
 }
 
 /// What a source last said it was doing.

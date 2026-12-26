@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use engine_api::{
     Alert, AlertId, AnchorRefused, Change, Condition, DownReason, Engine, Event, Freshness, Key,
     LinkState, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Priority, Quality,
-    Safety, SourceHealth, Subject, Value, View,
+    Safety, SourceHealth, StatementOrigin, Subject, Value, View,
 };
 use geodesy::Position;
 
@@ -193,6 +193,22 @@ fn a_connection_says_which_values_were_refused() {
         refused,
         [("navigation.attitude.roll", "nmea0183:trip:IIXDR", 2)]
     );
+}
+
+// SPEC-0142: what is read from a connection says so, and one sentence's values are one observation.
+#[test]
+fn what_an_input_gives_says_so_and_one_sentence_is_one_observation() {
+    let data = data("origin");
+    log(&data, "trip", &sentence('$', RMC));
+    let engine = engine::start(&data).expect("it starts");
+    let view = wait("the log", Duration::from_secs(5), || {
+        engine.is_finished().then(|| engine.read())
+    });
+    let speed = Key::own("navigation.speedOverGround").expect("a path");
+    let position = view.get(&position()).expect("a position");
+    let speed = view.get(&speed).expect("a speed");
+    assert_eq!(position.origin, StatementOrigin::Input);
+    assert_eq!(position.observation, speed.observation);
 }
 
 // Criterion 2.
