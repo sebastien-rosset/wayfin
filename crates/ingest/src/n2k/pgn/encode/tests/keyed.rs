@@ -184,3 +184,35 @@ fn a_value_of_no_bytes_is_not_written() {
         Err(EncodeError::Range("value"))
     );
 }
+
+#[test]
+fn a_key_has_its_codes_for_no_reading() {
+    let bg = named("bGKeyValueData", 130_824);
+    let (key, _) = first_key(bg).expect("key");
+    for value in [Value::OutOfRange, Value::Reserved] {
+        let payload = encode(bg, &record(bg, key, value.clone())).expect("written");
+        let decoded = decode(130_824, &payload).expect("decodes");
+        assert_eq!(all(&decoded, "value"), [&value]);
+    }
+}
+
+/// The Navico object dump names data types that no table describes.
+#[test]
+fn a_definition_without_a_table_takes_bytes_or_none() {
+    let dump = named("navicoUdbDatabaseObjectDump", 130_822);
+    let with = |value: Option<Value<'static>>| {
+        let mut values = vec![given("class", Value::Number(1.0))];
+        values.extend(value.map(|v| given("value", v)));
+        encode(dump, &values)
+    };
+    for value in [Some(Value::Bytes(&[7, 8])), None] {
+        let payload = with(value.clone()).expect("written");
+        let decoded = decode(130_822, &payload).expect("decodes");
+        assert_eq!(decoded.definition.id, dump.id);
+        assert_eq!(
+            all(&decoded, "value"),
+            [&value.unwrap_or(Value::Unknown)],
+            "{payload:02X?}"
+        );
+    }
+}

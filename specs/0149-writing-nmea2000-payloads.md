@@ -48,11 +48,13 @@ code, cuts a text or wraps a number: each of those is an error that names the fi
 
 12. The caller names the values `value` and `selectionValue`, whatever field the number beside them names; a
     reader gets them back under that field's id. Each is written as that field, at its width rounded up to
-    whole bytes, to the same limits as in its own definition.
+    whole bytes, and held to the same limits and rules (SPEC-0140) as in its own definition. Rules that need a
+    second field (a reference, a position pair) do not apply to a single value.
 13. The counts of selection pairs and of parameters are written from the pairs given. The manufacturer and
     industry of the header are written only when the named number is proprietary.
 14. A value whose width cannot be known (SPEC-0093 criterion 6, or a field that is itself keyed or nested) is
-    an error. A pair without its number is an error; a pair without its value is written as not available.
+    an error. A pair without its number is an error; a pair without its value is written as a field that is not
+    given (criteria 2 and 3).
 
 ### Binary data counted in bits
 
@@ -64,7 +66,8 @@ code, cuts a text or wraps a number: each of those is an error that names the fi
 
 - A definition whose fixed fields are longer than its number carries, such as long fixed texts.
 - A route or list longer than one payload: the caller splits it into several.
-- A group function value that names a keyed or nested field.
+- A group function value that names a keyed or nested field: its width cannot be known, so the reader cannot
+  read it either (SPEC-0093 criterion 6).
 
 ## Decisions
 
