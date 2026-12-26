@@ -172,6 +172,29 @@ fn a_log_is_read_with_source_age_freshness_quality_and_targets() {
     assert!(!engine.has_failed());
 }
 
+// SPEC-0141: what a connection's sources send that the store refuses.
+#[test]
+fn a_connection_says_which_values_were_refused() {
+    let data = data("refused");
+    let text = sentence('$', "IIDPT,-3.0,0.0").repeat(2) + &sentence('$', RMC);
+    log(&data, "trip", &text);
+    let engine = engine::start(&data).expect("it starts");
+    wait("the log", Duration::from_secs(5), || {
+        engine.is_finished().then_some(())
+    });
+
+    let connections = engine.connections();
+    let refused: Vec<_> = connections[0]
+        .refused
+        .iter()
+        .map(|r| (r.path.as_str(), r.source.as_str(), r.count))
+        .collect();
+    assert_eq!(
+        refused,
+        [("environment.depth.belowTransducer", "nmea0183:trip:IIDPT", 2)]
+    );
+}
+
 // Criterion 2.
 #[test]
 fn a_value_not_renewed_is_stale_and_a_key_with_no_value_has_no_reading() {

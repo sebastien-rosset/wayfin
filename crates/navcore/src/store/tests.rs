@@ -1836,3 +1836,41 @@ fn a_report_for_a_path_without_a_contract_is_counted_and_not_kept() {
     assert!(cell.load().sources(&unknown, secs(1)).is_empty());
     assert_eq!(cell.load().sources(&sog(), secs(1)).len(), 1);
 }
+
+// --- SPEC-0141: which values are refused -------------------------------------------------------------
+
+fn refused(store: &Store) -> Vec<(String, String, u64)> {
+    store
+        .refused_values()
+        .map(|(path, from, count)| (path.as_str().to_owned(), from.as_str().to_owned(), count))
+        .collect()
+}
+
+#[test]
+fn a_refused_value_is_listed_with_its_path_and_source() {
+    let mut store = Store::new(Config::new().with_contracts());
+    store.apply(secs(0), &sog(), &source("a"), number(-1.0));
+    store.apply(secs(0), &sog(), &source("a"), number(3.0));
+    store.apply(secs(1), &sog(), &source("a"), number(-1.0));
+    store.apply(secs(1), &sog(), &source("b"), number(-2.0));
+    let path = sog().path.as_str().to_owned();
+    assert_eq!(
+        refused(&store),
+        [
+            (path.clone(), "a".to_owned(), 2),
+            (path, "b".to_owned(), 1)
+        ]
+    );
+}
+
+#[test]
+fn what_is_listed_is_bounded_and_goes_with_its_source() {
+    let mut store = Store::new(Config::new().with_contracts());
+    for n in 0..1000 {
+        store.apply(secs(0), &sog(), &source(&format!("x:{n}")), number(-1.0));
+    }
+    assert_eq!(refused(&store).len(), 256);
+    assert_eq!(store.outside_contract(), 1000);
+    store.withdraw(&["x:".to_owned()]);
+    assert!(refused(&store).is_empty());
+}
