@@ -589,6 +589,8 @@ fn method_word_of(method: Option<GnssMethod>) -> Read {
         GnssMethod::Estimated => "Estimated (DR) mode",
         GnssMethod::Manual => "Manual input",
         GnssMethod::Simulate => "Simulator mode",
+        // No word says it, and the word held before no longer holds.
+        GnssMethod::Unrecognised => return Read::NotLive,
     })
 }
 

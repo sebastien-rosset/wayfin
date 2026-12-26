@@ -63,8 +63,8 @@ Paths are under `crates/ingest/src/`. A step that moves a check reads the functi
 | Own transmissions never become targets and only position reports set the own MMSI; no MMSI is nothing; freshness follows speed, status and beacon MMSI; a long-range report that is not current is marked outdated; ship type, IMO, draught or size of zero is absent; a size needs length and beam with offsets inside; a safety text with no destination is not read as a broadcast | `mapping/ais.rs`, `mapping/ais/n2k.rs` |
 | A blank datum name says nothing | `receive.rs` (`message_datum`) |
 
-An unrecognised cross track mode is read as absent and therefore as live. That is today's behaviour, kept by
-these steps and questioned in #500.
+A cross track mode or GNSS method that is sent and not recognised is not live (SPEC-0138 R2, fixed for
+#500); one that is not sent says nothing.
 
 ## The design
 
