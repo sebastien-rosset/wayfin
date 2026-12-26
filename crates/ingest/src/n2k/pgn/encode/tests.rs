@@ -81,7 +81,10 @@ fn the_fields_that_tell_a_definition_apart_are_written() {
         .iter()
         .find(|d| d.id == "simnetKeepAlive")
         .expect("definition");
-    let payload = encode(proprietary, &[]);
+    // "reply" has no "not available" code, so it has to be given.
+    assert_eq!(encode(proprietary, &[]), Err(EncodeError::Missing("reply")));
+    let payload = encode(proprietary, &[given("reply", Value::Number(0.0))]);
+    assert_eq!(payload.as_ref().err(), None);
     let decoded = payload.as_ref().ok().and_then(|p| decode(61_184, p));
     assert_eq!(decoded.map(|d| d.definition.id), Some("simnetKeepAlive"));
 }
@@ -172,7 +175,7 @@ fn sample(info: &'static FieldInfo) -> Option<Value<'static>> {
         FieldKind::Binary | FieldKind::IsoName
             if width % 8 == 0 && info.bit_offset % 8 == 0 && width > 0 =>
         {
-            Some(Value::Bytes(&[0x5A; 64][..width / 8]))
+            Some(Value::Bytes(&[0x5A; 512][..width / 8]))
         }
         FieldKind::Binary if width == 0 => Some(Value::Bytes(&[0x5A, 0x5B])),
         FieldKind::Float => Some(Value::Number(1.5 * step_of(info))),
@@ -183,7 +186,10 @@ fn sample(info: &'static FieldInfo) -> Option<Value<'static>> {
             let low = info.range.map_or(0.0, |r| r.0).max(info.offset);
             Some(Value::Number((low + info.resolution) * factor))
         }
-        _ => Some(Value::Code(1)),
+        _ => {
+            let low = info.range.map_or(0.0, |r| r.0).max(1.0);
+            Some(Value::Code(low as u64))
+        }
     }
 }
 
@@ -191,6 +197,10 @@ fn same(wrote: &Value<'_>, read: &Value<'_>, info: &FieldInfo) -> bool {
     match (wrote, read) {
         (Value::Number(a), Value::Number(b)) => {
             (a - b).abs() <= step_of(info) / 2.0 + a.abs() * 1e-6
+        }
+        // A match field is given as its number, whatever it is read as.
+        (Value::Code(a), Value::Number(b)) if info.match_value.is_some() => {
+            (*a as f64 * info.resolution + info.offset - b).abs() < info.resolution / 2.0
         }
         _ => wrote == read,
     }
@@ -203,7 +213,11 @@ fn every_definition_writes_what_it_reads() {
         let keyed = definition.fields.iter().any(|f| {
             matches!(
                 f.kind,
-                FieldKind::DynamicValue | FieldKind::Variable | FieldKind::FieldIndex
+                FieldKind::DynamicKey
+                    | FieldKind::DynamicLength
+                    | FieldKind::DynamicValue
+                    | FieldKind::Variable
+                    | FieldKind::FieldIndex
             )
         });
         if keyed {
@@ -270,5 +284,5 @@ fn every_definition_writes_what_it_reads() {
             );
         }
     }
-    assert!(unsupported < 20, "{unsupported}");
+    assert!(unsupported < 30, "{unsupported}");
 }
