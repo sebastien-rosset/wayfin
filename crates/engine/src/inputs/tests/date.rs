@@ -91,3 +91,57 @@ fn what_is_recorded_is_stamped_with_the_engines_date() {
     let wall = super::super::dated(Duration::from_millis(2000), &p.date(ms(2000)));
     assert_eq!(wall, Duration::from_millis(noon + 2000));
 }
+
+#[test]
+fn a_log_that_is_played_dates_its_own_variation() {
+    let mut p = Pipeline::build(
+        [("gps", false), ("trip", true)]
+            .into_iter()
+            .map(|(name, log)| Source {
+                name: name.to_owned(),
+                log,
+                ..Source::default()
+            }),
+    );
+    p.set_built(BUILT);
+    p.set_computer_clock(NOON, ms(0));
+    p.set_replaying(true);
+    // The live receiver is preferred, and says another date than the log.
+    line(&mut p, 0, 1000, zda(1));
+    line(
+        &mut p,
+        1,
+        1000,
+        sentence("GPZDA,120001.00,01,07,2027,00,00"),
+    );
+    p.tick(ms(1000));
+    let july_2027 = Date::from_unix_seconds(1_814_443_201);
+    assert_eq!(p.variation_date(ms(1000)), Some(july_2027));
+    // The log has nothing to say any more: the engine's date again.
+    assert_eq!(
+        p.variation_date(ms(60_000)),
+        Some(Date::from_unix_seconds((NOON + 60_000) / 1000))
+    );
+}
+
+#[test]
+fn the_variation_is_for_the_engines_date() {
+    let mut p = at_1970(false);
+    assert_eq!(p.variation_date(ms(0)), None);
+    two(&mut p, rmc);
+    assert_eq!(
+        p.variation_date(ms(2000)),
+        Some(Date::from_unix_seconds((NOON + 2000) / 1000))
+    );
+}
+
+#[test]
+fn frames_are_stamped_with_satellite_time_on_the_monotonic_clock() {
+    let origin = Instant::now();
+    let date = Arc::new(AtomicI64::new(super::super::NO_OFFSET));
+    let clock = super::super::line_clock(origin, &date);
+    date.store(NOON, Ordering::Relaxed);
+    let stamped = i64::try_from(clock().as_millis()).expect("small");
+    // Whatever the computer's clock does, this goes by the time since the engine started.
+    assert!((NOON..NOON + 5000).contains(&stamped), "{stamped}");
+}
