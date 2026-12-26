@@ -4,6 +4,7 @@
 //! engine through the types in this crate. It depends on no other crate of this workspace but
 //! `geodesy` and `config`. Nothing here is kept backward compatible before pre-release (ADR-0030).
 
+mod active_course;
 mod alert;
 mod anchor;
 mod beacons;
@@ -18,6 +19,7 @@ mod time;
 mod track;
 mod value;
 
+pub use active_course::*;
 pub use alert::*;
 // A client that gives a position makes it with this, and needs no other crate.
 pub use anchor::*;
