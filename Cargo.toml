@@ -43,6 +43,7 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 # ADR-0034: reading a Linux CAN interface (transport crate, Linux only). Default features off (no
 # netlink, no dump reader, no async runtime).
 socketcan = { version = "4", default-features = false }
+socket2 = { version = "0.6", features = ["all"] }
 # ADR-0033: reading and writing GPX (route crate). Default features off (no encodings, no serde).
 quick-xml = { version = "0.43", default-features = false }
 
