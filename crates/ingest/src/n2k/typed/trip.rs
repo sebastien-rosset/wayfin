@@ -3,9 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::Decoded;
-use super::number;
-use super::power::instance;
+use super::messages::Message;
+use super::{Typed, small};
 
 /// PGN 127496: what is left in the tanks for this trip.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,23 +34,24 @@ pub struct EngineTripParameters {
     pub instantaneous_fuel_economy: Option<f64>,
 }
 
-pub(super) fn vessel_trip_parameters(d: &Decoded<'_>) -> VesselTripParameters {
-    VesselTripParameters {
-        time_to_empty: number(d, "timeToEmpty"),
-        distance_to_empty: number(d, "distanceToEmpty"),
-        fuel_remaining: number(d, "estimatedFuelRemaining"),
-        run_time: number(d, "tripRunTime"),
-    }
-}
-
-pub(super) fn engine_trip_parameters(d: &Decoded<'_>) -> EngineTripParameters {
-    EngineTripParameters {
-        instance: instance(d),
-        fuel_used: number(d, "tripFuelUsed"),
-        average_fuel_rate: number(d, "fuelRateAverage"),
-        economy_fuel_rate: number(d, "fuelRateEconomy"),
-        instantaneous_fuel_economy: number(d, "instantaneousFuelEconomy"),
-    }
+/// The typed value of a trip message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::TripParametersVessel(m) => Typed::VesselTripParameters(VesselTripParameters {
+            time_to_empty: m.time_to_empty,
+            distance_to_empty: m.distance_to_empty,
+            fuel_remaining: m.estimated_fuel_remaining,
+            run_time: m.trip_run_time,
+        }),
+        Message::TripParametersEngine(m) => Typed::EngineTripParameters(EngineTripParameters {
+            instance: small(m.instance.map(|i| i.code)),
+            fuel_used: m.trip_fuel_used,
+            average_fuel_rate: m.fuel_rate_average,
+            economy_fuel_rate: m.fuel_rate_economy,
+            instantaneous_fuel_economy: m.instantaneous_fuel_economy,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
