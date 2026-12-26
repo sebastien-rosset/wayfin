@@ -145,3 +145,44 @@ fn frames_are_stamped_with_satellite_time_on_the_monotonic_clock() {
     // Whatever the computer's clock does, this goes by the time since the engine started.
     assert!((NOON..NOON + 5000).contains(&stamped), "{stamped}");
 }
+
+#[test]
+fn a_zda_does_not_take_over_from_an_rmc_that_fell_silent() {
+    let mut p = at_1970(false);
+    two(&mut p, rmc);
+    line(
+        &mut p,
+        0,
+        30_000,
+        sentence("GPZDA,120030.00,21,12,2026,00,00"),
+    );
+    line(
+        &mut p,
+        0,
+        31_000,
+        sentence("GPZDA,120031.00,21,12,2026,00,00"),
+    );
+    assert_eq!(p.date(ms(31_000)).millis, Some(NOON + 31_000));
+}
+
+#[test]
+fn frames_take_satellite_time_only_while_it_is_the_date() {
+    let now = Monotonic::from_millis(7_500);
+    let date = |source| EngineDate {
+        millis: Some(NOON),
+        source,
+        computer_ahead: None,
+    };
+    let offset = super::super::satellite_offset;
+    assert_eq!(offset(&date(DateSource::Satellites), now), NOON - 7_500);
+    for source in [DateSource::ComputerChecked, DateSource::ComputerUnchecked] {
+        assert_eq!(offset(&date(source), now), super::super::NO_OFFSET);
+    }
+    assert_eq!(offset(&EngineDate::default(), now), super::super::NO_OFFSET);
+}
+
+#[test]
+fn the_app_says_when_it_was_built() {
+    // After this was written, and in milliseconds.
+    assert!(super::super::built_at() > 1_790_000_000_000);
+}

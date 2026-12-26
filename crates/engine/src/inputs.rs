@@ -1092,6 +1092,15 @@ fn dated(computer: Duration, date: &EngineDate) -> Duration {
         .map_or(computer, Duration::from_millis)
 }
 
+/// What satellite time is ahead of the time since the engine started, in milliseconds, while it is
+/// the date; [`NO_OFFSET`] otherwise.
+fn satellite_offset(date: &EngineDate, now: Monotonic) -> i64 {
+    let since = i64::try_from(now.as_nanos() / 1_000_000).unwrap_or(i64::MAX);
+    date.millis
+        .filter(|_| date.source == DateSource::Satellites)
+        .map_or(NO_OFFSET, |millis| millis.saturating_sub(since))
+}
+
 /// The clock that stamps the lines that `transport` makes. `satellite` is what satellite time is ahead
 /// of the time since `origin`, in milliseconds, while that is the date; it then goes by the monotonic
 /// clock, whatever the computer's clock does.
@@ -1411,12 +1420,8 @@ impl Inputs {
         let computer = i64::try_from(wall_clock().as_millis()).unwrap_or(i64::MAX);
         self.pipeline.set_computer_clock(computer, now);
         let date = self.pipeline.date(now);
-        let since = i64::try_from(now.as_nanos() / 1_000_000).unwrap_or(i64::MAX);
-        let satellite = date
-            .millis
-            .filter(|_| date.source == DateSource::Satellites)
-            .map_or(NO_OFFSET, |millis| millis.saturating_sub(since));
-        self.satellite.store(satellite, Ordering::Relaxed);
+        self.satellite
+            .store(satellite_offset(&date, now), Ordering::Relaxed);
     }
 
     /// Takes one event, for the store and for the recorder.
