@@ -151,7 +151,8 @@ impl OutputGuard {
     ) -> Outcome {
         let talker = self.policy.talker;
         let kind = OutputKind::Relay(value.kind());
-        self.judge(now, kind, super::Origin::Engine, age, |channel| {
+        let second = matches!(value, RelayValue::Heading { magnetic: true, .. });
+        self.judge(now, kind, super::Origin::Engine, age, second, |channel| {
             let written = match protocol {
                 Protocol::Nmea0183 => sentence(talker, value).map(|s| Decision::Send(Sentence(s))),
                 Protocol::Nmea2000 => message(value).map(Decision::Message),
