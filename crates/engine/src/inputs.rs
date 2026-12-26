@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use engine_api::Monotonic;
 use engine_api::{
     AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    Transition,
+    SavedCourse, Transition,
 };
 use engine_api::{Freshness, Key, Quality, RefusedValue, SourceHealth, Value};
 use geodesy::{Angle, Position};
@@ -23,6 +23,7 @@ use ingest::receive::senders::Senders;
 use ingest::receive::{Gateway, Received, Rejection, Sentences};
 use ingest::stream::frame::Framing;
 use ingest::stream::replay::Speed;
+use navcore::active_course::{DEFAULT_ARRIVAL_RADIUS, Fix, Navigator};
 use navcore::alerts::{Alerts, AlertsCell, Raise};
 use navcore::anchor::{Watch, Watcher};
 use navcore::beacons::{Beacons, SILENT_AFTER, Sighting};
@@ -164,6 +165,9 @@ pub struct Pipeline {
     order: Vec<usize>,
     source_changes: u64,
     anchor: Watcher,
+    navigator: Navigator,
+    arrival_radius: f64,
+    course: Option<engine_api::ActiveCourse>,
     device_alerts: DeviceAlerts,
     /// The connections that dropped since the last tick, as the names of their sources start.
     dropped: Vec<String>,
@@ -224,6 +228,9 @@ impl Pipeline {
             slots,
             order,
             anchor: Watcher::default(),
+            navigator: Navigator::default(),
+            arrival_radius: DEFAULT_ARRIVAL_RADIUS,
+            course: None,
             device_alerts: DeviceAlerts::default(),
             dropped: Vec::new(),
             device_problems: Vec::new(),
@@ -544,6 +551,7 @@ impl Pipeline {
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
+        self.step_course(position, now);
         self.own_mmsi.withdraw(&self.withdrawn);
         self.own_mmsi.step(&mut self.alerts, now);
         self.datums.withdraw(&self.withdrawn, &mut self.alerts, now);
@@ -719,6 +727,44 @@ impl Pipeline {
     /// How far the boat is from the anchor, with a watch and a position.
     pub fn anchor_distance(&self) -> Option<f64> {
         self.anchor.distance()
+    }
+
+    fn step_course(&mut self, position: Option<Position>, now: Monotonic) {
+        let number = |path| match self.fresh(path, now) {
+            Some(Value::Number(number)) => Some(number),
+            _ => None,
+        };
+        let fix = position.map(|position| Fix {
+            position,
+            speed: number("navigation.speedOverGround"),
+            course: number("navigation.courseOverGroundTrue").map(Angle::from_radians),
+        });
+        self.course = self
+            .navigator
+            .tick(fix, self.arrival_radius, &mut self.alerts, now);
+    }
+
+    /// Does something to the active course, with the position now; the course that is shown follows
+    /// at once.
+    pub fn navigate<T>(
+        &mut self,
+        now: Monotonic,
+        what: impl FnOnce(&mut Navigator, Option<Position>, &mut Alerts, Monotonic) -> T,
+    ) -> T {
+        let position = self.fresh_position(now);
+        let done = what(&mut self.navigator, position, &mut self.alerts, now);
+        self.step_course(position, now);
+        done
+    }
+
+    /// The active course as it is saved, and as it is shown.
+    pub fn course(&self) -> (Option<SavedCourse>, Option<engine_api::ActiveCourse>) {
+        (self.navigator.saved(), self.course.clone())
+    }
+
+    /// The arrival radius where a leg says none.
+    pub fn set_arrival_radius(&mut self, metres: f64) {
+        self.arrival_radius = metres;
     }
 
     /// Where readers load the alerts (SPEC-0099).
@@ -1236,6 +1282,25 @@ impl Inputs {
     /// The true heading now.
     pub fn fresh_heading(&self) -> Option<Angle> {
         self.pipeline.fresh_heading(self.now())
+    }
+
+    /// See [`Pipeline::navigate`].
+    pub fn navigate<T>(
+        &mut self,
+        what: impl FnOnce(&mut Navigator, Option<Position>, &mut Alerts, Monotonic) -> T,
+    ) -> T {
+        let now = self.now();
+        self.pipeline.navigate(now, what)
+    }
+
+    /// The active course as it is saved, and as it is shown.
+    pub fn course(&self) -> (Option<SavedCourse>, Option<engine_api::ActiveCourse>) {
+        self.pipeline.course()
+    }
+
+    /// The arrival radius where a leg says none.
+    pub fn set_arrival_radius(&mut self, metres: f64) {
+        self.pipeline.set_arrival_radius(metres);
     }
 
     /// Takes the anchor watch.

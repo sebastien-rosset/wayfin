@@ -4,6 +4,7 @@
 //! Readers get immutable snapshots; nothing here may block the render thread.
 
 pub mod actions;
+pub mod active_course;
 pub mod alerts;
 pub mod anchor;
 pub mod beacons;

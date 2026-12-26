@@ -16,8 +16,8 @@ use engine_api::{Engine, Event};
 
 use library::Command;
 use report::{
-    transition_words, write_alerts, write_anchor, write_received_course, write_targets,
-    write_values,
+    transition_words, write_alerts, write_anchor, write_course, write_received_course,
+    write_targets, write_values,
 };
 
 /// How often the values are printed.
@@ -30,7 +30,7 @@ const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
 with no command, the engine runs and prints the live values
-with --interactive, it also reads commands about alerts and the anchor watch from the input";
+with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
 /// What the tool is called as the one who took an alert. Whoever runs it grants it that.
 const CLIENT: &str = "cli";
@@ -175,6 +175,7 @@ fn print(engine: &impl Engine) -> io::Result<()> {
     write_values(&mut out, &view)?;
     write_received_course(&mut out, &view)?;
     write_targets(&mut out, &view)?;
+    write_course(&mut out, &view)?;
     write_anchor(&mut out, &view)?;
     write_alerts(&mut out, &view)
 }

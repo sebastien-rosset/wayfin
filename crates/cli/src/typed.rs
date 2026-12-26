@@ -1,12 +1,12 @@
-//! What is typed while the engine runs: taking an alert (SPEC-0104) and the anchor watch
-//! (SPEC-0106).
+//! What is typed while the engine runs: taking an alert (SPEC-0104), the anchor watch
+//! (SPEC-0106) and the active course (SPEC-0143).
 
 use std::io::{self, BufRead, Read};
 use std::sync::mpsc::{self, Receiver};
 
 use engine_api::{
-    AlertId, AnchorRefused, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Position,
-    Safety,
+    AlertId, AnchorRefused, CoursePoint, CourseRefused, Id, NotAcknowledged, NotEnded, NotRaised,
+    NotSilenced, Placed, Position, Safety,
 };
 
 /// The longest line that is looked at; a command is a word and a number.
@@ -50,7 +50,7 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
     Ok(Some(line))
 }
 
-const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off";
+const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous and apply";
 
 /// Does what a typed line says, or says why not. What is to be said of what was done is returned.
 ///
@@ -94,6 +94,33 @@ pub fn take(safety: &impl Safety, line: &str) -> Result<Option<String>, String> 
                 NotEnded::EngineStopped => "the engine stopped",
             })
         }),
+        ["goto", "off"] => safety
+            .stop_course()
+            .map_err(|why| refused(&course_words(&why))),
+        ["goto", latitude, longitude] => {
+            let position = Position::from_degrees(number(latitude)?, number(longitude)?)
+                .map_err(|_| refused("not a position"))?;
+            let to = CoursePoint {
+                position,
+                name: String::new(),
+            };
+            safety.go_to(to).map_err(|why| refused(&course_words(&why)))
+        }
+        ["follow", route] => {
+            let route = Id::parse(route).ok_or_else(|| refused("not the id of a route"))?;
+            safety
+                .follow(&route, false, 0)
+                .map_err(|why| refused(&course_words(&why)))
+        }
+        ["next"] => safety
+            .next_point()
+            .map_err(|why| refused(&course_words(&why))),
+        ["previous"] => safety
+            .previous_point()
+            .map_err(|why| refused(&course_words(&why))),
+        ["apply"] => safety
+            .apply_route_changes()
+            .map_err(|why| refused(&course_words(&why))),
         ["anchor", "off"] => safety
             .stop_anchor()
             .map_err(|why| refused(&anchor_words(&why))),
@@ -121,6 +148,17 @@ pub fn take(safety: &impl Safety, line: &str) -> Result<Option<String>, String> 
         _ => Err(unknown()),
     }
     .map(|()| None)
+}
+
+fn course_words(why: &CourseRefused) -> String {
+    match why {
+        CourseRefused::NoPosition => "there is no position".to_owned(),
+        CourseRefused::UnknownRoute => "there is no such route".to_owned(),
+        CourseRefused::NoSuchPoint => "the route has no such point".to_owned(),
+        CourseRefused::NotFollowing => "no route is being followed".to_owned(),
+        CourseRefused::NotSaved(why) => format!("the course could not be saved: {why}"),
+        CourseRefused::EngineStopped => "the engine stopped".to_owned(),
+    }
 }
 
 fn anchor_words(why: &AnchorRefused) -> String {
