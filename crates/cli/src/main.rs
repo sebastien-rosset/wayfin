@@ -30,7 +30,7 @@ const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
 with no command, the engine runs and prints the live values
-with --interactive, it also reads commands about alerts and the anchor watch from the input";
+with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
 /// What the tool is called as the one who took an alert. Whoever runs it grants it that.
 const CLIENT: &str = "cli";
