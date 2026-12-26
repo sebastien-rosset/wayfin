@@ -1,5 +1,7 @@
 //! SPEC-0148 criterion 13: the model is a library of its own, shared between threads.
 
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 use geodesy::magnetic::{Date, Model};
 use geodesy::{Distance, Position};
 
