@@ -1,5 +1,7 @@
 //! SPEC-0148 criterion 12: the `variation` command.
 
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -36,7 +38,10 @@ fn it_prints_the_variation_with_its_side_uncertainty_and_model() {
     assert!(output.status.success());
     let out = String::from_utf8_lossy(&output.stdout);
     // atan(3000 * 1.0034 / (29000 * 1.0034)) west.
-    assert!(out.starts_with("variation 5.91 deg W, uncertainty 0.32 deg, TEST until 2030"), "{out}");
+    assert!(
+        out.starts_with("variation 5.91 deg W, uncertainty 0.32 deg, TEST until 2030"),
+        "{out}"
+    );
     let late = run(&data, &["variation", "0", "0", "2031-01-01"]);
     assert!(String::from_utf8_lossy(&late.stdout).contains("model out of date"));
     // With no date, today.

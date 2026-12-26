@@ -3,7 +3,9 @@
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
-use geodesy::magnetic::Model;
+use engine_api::{Magnetic, MagneticError, MagneticModel};
+use geodesy::magnetic::{Date, LegCourse, Model, Variation};
+use geodesy::{Distance, Leg, Position};
 
 /// The file of a newer model in the data directory.
 pub const FILE: &str = "WMM.COF";
@@ -31,6 +33,40 @@ pub fn load(directory: &Path, built_in: Option<Model>) -> (Option<Model>, Option
         },
     };
     (built_in, Some(format!("{FILE}: {why}")))
+}
+
+/// The model in force as clients ask it.
+#[derive(Debug)]
+pub struct InForce(pub Option<Model>);
+
+impl Magnetic for InForce {
+    fn model(&self) -> Option<MagneticModel> {
+        self.0.as_ref().map(|model| MagneticModel {
+            name: model.name().to_owned(),
+            valid_until: model.valid_until(),
+        })
+    }
+
+    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
+        self.0
+            .as_ref()
+            .ok_or(MagneticError::NoModel)?
+            .variation(position, Distance::ZERO, date)
+            .map_err(MagneticError::NoVariation)
+    }
+
+    fn course_at(
+        &self,
+        leg: &Leg,
+        distance: Distance,
+        date: Date,
+    ) -> Result<LegCourse, MagneticError> {
+        self.0
+            .as_ref()
+            .ok_or(MagneticError::NoModel)?
+            .course_at(leg, distance, Distance::ZERO, date)
+            .map_err(MagneticError::NoCourse)
+    }
 }
 
 #[cfg(test)]

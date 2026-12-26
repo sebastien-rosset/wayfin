@@ -5,6 +5,7 @@ mod library;
 mod report;
 mod track;
 mod typed;
+mod variation;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -29,6 +30,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(50);
 const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
+          variation LAT LON [YYYY-MM-DD]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -48,6 +50,7 @@ fn main() -> ExitCode {
         Run::Command(command) => {
             let done = match &command {
                 Command::Track(request) => track::run(&data, request),
+                Command::Variation(position, date) => variation::run(&data, *position, *date),
                 command => library::run(&data, command),
             };
             return match done {

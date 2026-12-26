@@ -1,9 +1,11 @@
 //! SPEC-0148 criteria 11 and 14: a client asks for variation and leg courses with no engine
 //! running and no input.
 
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 use std::path::PathBuf;
 
-use engine_api::{Date, Distance, Leg, Magnetic, MagneticError, NoVariation, Position};
+use engine_api::{Date, Distance, LegLine, Magnetic, MagneticError, NoVariation, Position};
 
 fn folder(name: &str, model: bool) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("magnetic-api-{}-{name}", std::process::id()));
@@ -31,7 +33,9 @@ fn at(latitude: f64, longitude: f64) -> Position {
 fn a_client_asks_at_any_place_and_date() {
     let magnetic = engine::magnetic(&folder("model", true));
     let date = Date::from_year(2027.0).expect("a date");
-    let found = magnetic.variation(at(40.0, -30.0), date).expect("a variation");
+    let found = magnetic
+        .variation(at(40.0, -30.0), date)
+        .expect("a variation");
     assert!(found.uncertainty.degrees() > 0.0);
     let info = magnetic.model().expect("a model");
     assert_eq!((info.name.as_str(), info.valid_until), ("TEST", 2030.0));
@@ -39,7 +43,7 @@ fn a_client_asks_at_any_place_and_date() {
         magnetic.variation(at(40.0, -30.0), Date::from_year(2000.0).expect("a date")),
         Err(MagneticError::NoVariation(NoVariation::BeforeEpoch))
     );
-    let leg = Leg::rhumb_line(at(40.0, -30.0), at(40.0, -20.0));
+    let leg = LegLine::rhumb_line(at(40.0, -30.0), at(40.0, -20.0));
     let course = magnetic
         .course_at(&leg, Distance::ZERO, date)
         .expect("a course");
