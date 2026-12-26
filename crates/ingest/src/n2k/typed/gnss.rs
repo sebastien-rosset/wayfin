@@ -288,9 +288,14 @@ fn utc(d: &Decoded<'_>) -> UtcStamp {
 
 /// A date and a time from two fields of a message.
 pub(super) fn utc_of(d: &Decoded<'_>, date: &str, time: &str) -> UtcStamp {
+    utc_from(number(d, date), number(d, time))
+}
+
+/// A date and a time as a message gives them.
+pub(super) fn utc_from(days: Option<f64>, seconds: Option<f64>) -> UtcStamp {
     UtcStamp {
-        days: number(d, date).and_then(|n| u32::try_from(n as u64).ok()),
-        seconds: number(d, time).filter(|s| (0.0..TIME_LIMIT).contains(s)),
+        days: days.and_then(|n| u32::try_from(n as u64).ok()),
+        seconds: seconds.filter(|s| (0.0..TIME_LIMIT).contains(s)),
     }
 }
 
