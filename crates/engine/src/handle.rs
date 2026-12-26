@@ -482,7 +482,6 @@ impl Running {
                 let index = usize::from(id);
                 let status = statuses.get(index).cloned().unwrap_or_default();
                 Connection {
-                    name,
                     state: status.state.map(link_state),
                     down: status.down.map(down_reason),
                     lines: status.lines,
@@ -495,6 +494,8 @@ impl Running {
                     dropped: self.inputs.dropped(index),
                     over_standard: self.inputs.over_standard(index),
                     crowded: status.crowded,
+                    refused: self.inputs.refused(&name),
+                    name,
                 }
             })
             .collect()
