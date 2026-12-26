@@ -23,6 +23,7 @@ chart = { path = "crates/chart" }
 chart-render = { path = "crates/chart-render" }
 envstore = { path = "crates/envstore" }
 route = { path = "crates/route" }
+timezones = { path = "crates/timezones" }
 engine = { path = "crates/engine" }
 transport = { path = "crates/transport" }
 # External crates (tools/allowed-deps.txt).
@@ -34,6 +35,8 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 # ADR-0037: time zone rules from the time zone file (timezones crate). Reads bytes only.
 jiff = { version = "1.1", default-features = false, features = ["alloc"] }
+# ADR-0037: the name of the computer's time zone (engine).
+iana-time-zone = "0.1"
 # ADR-0029: saved settings (engine).
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 # ADR-0028: serial ports (transport crate). Default features off (no libudev, no port enumeration).

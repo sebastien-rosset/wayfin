@@ -15,6 +15,8 @@ use crate::{USAGE, say};
 pub enum Command {
     Track(TrackRequest),
     Variation(Position, Option<Date>),
+    /// Local time and the time zone file (SPEC-0155).
+    Time(crate::time::Request),
     Waypoints,
     Routes,
     Import(PathBuf),
@@ -38,6 +40,13 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
         Some("variation") => crate::variation::request(&rest)
             .map(|(position, date)| Command::Variation(position, date))
             .ok_or_else(wrong),
+        Some("time") => crate::time::request(&rest)
+            .map(Command::Time)
+            .ok_or_else(wrong),
+        Some("timezones") => match one()?.to_str() {
+            Some("status") => Ok(Command::Time(crate::time::Request::Status)),
+            _ => Err(wrong()),
+        },
         Some("waypoints") => none(Command::Waypoints),
         Some("routes") => none(Command::Routes),
         Some("import") => Ok(Command::Import(one()?.into())),
@@ -110,7 +119,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
             let file = library.export(ids).map_err(failed)?;
             out.write_all(file.as_bytes())
         }
-        Command::Track(_) | Command::Variation(..) => {
+        Command::Track(_) | Command::Variation(..) | Command::Time(_) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

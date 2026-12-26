@@ -78,7 +78,7 @@ const PLAYED_FOR: Duration = Duration::from_secs(5);
 const NO_OFFSET: i64 = i64::MIN;
 
 /// The time the app was built, in milliseconds since 1970 (see `build.rs`).
-fn built_at() -> i64 {
+pub(crate) fn built_at() -> i64 {
     env!("BUILT_AT_SECONDS")
         .parse::<i64>()
         .unwrap_or_default()

@@ -35,7 +35,7 @@ has the nautical zone, a whole number of hours by longitude, so `position` chang
 `display.time_offset` is 0 by default. Both settings apply at once. "Now" is the engine's date (SPEC-0153):
 while that is unknown there is no local time, only the zone, and the offset of `utc` and `fixed`.
 
-A time is never shown without its offset (`14:32 UTC+2`, `UTC−6`, `UTC+5:45`), so that a fallback is visible.
+A time is never shown without its offset (`14:32 UTC+2`, `UTC-6`, `UTC+5:45`), so that a fallback is visible.
 Abbreviations such as CST are not used, as one can name several offsets.
 
 ## The time zone file
