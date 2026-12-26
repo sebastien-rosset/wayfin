@@ -30,11 +30,13 @@ pub enum OutputKind {
     CrossTrackPgn,
     /// NMEA 2000 navigation data, 129284.
     NavigationPgn,
+    /// NMEA 2000 route and waypoint names, 129285.
+    RoutePgn,
 }
 
 impl OutputKind {
     /// Every output.
-    pub const ALL: [OutputKind; 9] = [
+    pub const ALL: [OutputKind; 10] = [
         OutputKind::Apb,
         OutputKind::Rmb,
         OutputKind::Xte,
@@ -44,6 +46,7 @@ impl OutputKind {
         OutputKind::Wpl,
         OutputKind::CrossTrackPgn,
         OutputKind::NavigationPgn,
+        OutputKind::RoutePgn,
     ];
 
     /// The three letters of its sentence.
@@ -57,7 +60,7 @@ impl OutputKind {
             OutputKind::Bod => "BOD",
             OutputKind::Wpl => "WPL",
             // No sentence: none passes for them.
-            OutputKind::CrossTrackPgn | OutputKind::NavigationPgn => "",
+            OutputKind::CrossTrackPgn | OutputKind::NavigationPgn | OutputKind::RoutePgn => "",
         }
     }
 
@@ -66,13 +69,14 @@ impl OutputKind {
         match self {
             OutputKind::CrossTrackPgn => Some(course::CROSS_TRACK_ERROR),
             OutputKind::NavigationPgn => Some(course::NAVIGATION_DATA),
+            OutputKind::RoutePgn => Some(course::ROUTE_INFORMATION),
             _ => None,
         }
     }
 
     /// An output an autopilot steers by: it shares the watchdog (ADR-0013 rule 2).
     pub fn autopilot(self) -> bool {
-        !matches!(self, OutputKind::Wpl)
+        !matches!(self, OutputKind::Wpl | OutputKind::RoutePgn)
     }
 }
 
@@ -272,7 +276,7 @@ impl Channel {
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
-    channels: [Channel; 9],
+    channels: [Channel; 10],
 }
 
 impl OutputGuard {
@@ -283,7 +287,7 @@ impl OutputGuard {
         }
         Ok(Self {
             policy,
-            channels: [Channel::default(); 9],
+            channels: [Channel::default(); 10],
         })
     }
 
@@ -342,13 +346,13 @@ impl OutputGuard {
 
     /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` gives the values, which the
     /// guard writes itself.
-    pub fn submit_message(
+    pub fn submit_message<'a>(
         &mut self,
         now: Duration,
         kind: OutputKind,
         origin: Origin,
         age: Duration,
-        encode: impl FnOnce() -> CourseValues,
+        encode: impl FnOnce() -> CourseValues<'a>,
     ) -> Outcome {
         let allowed = |channel: &mut Channel| {
             let Some(number) = kind.pgn() else {
@@ -360,6 +364,14 @@ impl OutputGuard {
                 CourseValues::CrossTrack { sid, to_port } => (
                     course::CROSS_TRACK_ERROR,
                     course::cross_track_error(sid, to_port),
+                ),
+                CourseValues::Route {
+                    name,
+                    origin,
+                    destination,
+                } => (
+                    course::ROUTE_INFORMATION,
+                    course::route_information(name, &origin, &destination),
                 ),
                 CourseValues::Navigation { sid, leg } => {
                     (course::NAVIGATION_DATA, course::navigation_data(sid, &leg))

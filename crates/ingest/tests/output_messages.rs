@@ -4,7 +4,8 @@
 
 use std::time::Duration;
 
-use ingest::n2k::course::{CROSS_TRACK_ERROR, CourseValues, NAVIGATION_DATA};
+use geodesy::Position;
+use ingest::n2k::course::{CROSS_TRACK_ERROR, CourseValues, NAVIGATION_DATA, Waypoint};
 use ingest::output::{Decision, Held, Notice, Origin, OutputGuard, OutputKind, OutputPolicy};
 
 fn guard() -> OutputGuard {
@@ -132,4 +133,30 @@ fn what_a_message_cannot_say_stops_its_output() {
     );
     assert_eq!(outcome.decision, Decision::Hold(Held::Unwritable));
     assert!(matches!(outcome.notice, Some(Notice::Stopped { .. })));
+}
+
+#[test]
+fn the_route_message_is_its_own_output_with_the_interval_of_a_waypoint() {
+    let mut guard = guard();
+    let kind = OutputKind::RoutePgn;
+    guard.set_enabled(Duration::ZERO, kind, true);
+    let end = Waypoint {
+        name: "Pier",
+        position: Position::from_degrees(48.0, -11.0).expect("position"),
+    };
+    let mut send = |now| {
+        guard
+            .submit_message(now, kind, Origin::Engine, Duration::ZERO, || {
+                CourseValues::Route {
+                    name: "",
+                    origin: end,
+                    destination: end,
+                }
+            })
+            .decision
+    };
+    assert!(matches!(send(secs(1)), Decision::Message(m) if m.pgn() == 129_285));
+    assert_eq!(send(secs(10)), Decision::Hold(Held::TooSoon));
+    assert!(matches!(send(secs(11)), Decision::Message(_)));
+    assert!(!kind.autopilot());
 }

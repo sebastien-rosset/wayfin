@@ -3,7 +3,8 @@ use core::f64::consts::TAU;
 use geodesy::{Angle, Position};
 
 use super::{
-    CROSS_TRACK_ERROR, Calculation, NAVIGATION_DATA, Navigation, cross_track_error, navigation_data,
+    Arrival, CROSS_TRACK_ERROR, Calculation, NAVIGATION_DATA, Navigation, ROUTE_INFORMATION,
+    Waypoint, cross_track_error, navigation_data, route_information,
 };
 use crate::n2k::pgn::{Value, decode};
 
@@ -16,6 +17,10 @@ fn leg() -> Navigation {
         bearing: Angle::from_degrees(95.0),
         destination: Position::from_degrees(48.2, -11.6).expect("position"),
         closing_speed: Some(2.5),
+        arrival: Some(Arrival {
+            date: 20_813,
+            seconds: 45_296.0,
+        }),
     }
 }
 
@@ -66,14 +71,10 @@ fn navigation_data_says_the_leg() {
     assert!(near("destinationLatitude", 48.2));
     assert!(near("destinationLongitude", -11.6));
     assert!((n("waypointClosingVelocity") - 2.5).abs() < 0.006);
-    for id in [
-        "etaTime",
-        "etaDate",
-        "originWaypointNumber",
-        "destinationWaypointNumber",
-    ] {
-        assert_eq!(code(id), Value::Unknown, "{id}");
-    }
+    assert!((n("etaTime") - 45_296.0).abs() < 0.001);
+    assert!((n("etaDate") - 20_813.0).abs() < 0.5);
+    assert!((n("originWaypointNumber") - 0.0).abs() < 0.5);
+    assert!((n("destinationWaypointNumber") - 1.0).abs() < 0.5);
 }
 
 #[test]
@@ -82,12 +83,15 @@ fn arrival_and_an_unknown_closing_speed_are_said_so() {
     said.arrived = true;
     said.calculation = Calculation::GreatCircle;
     said.closing_speed = None;
+    said.arrival = None;
     let payload = navigation_data(0, &said).expect("written");
     let code = |id| value(NAVIGATION_DATA, &payload, id);
     assert_eq!(code("perpendicularCrossed"), Value::Code(1));
     assert_eq!(code("arrivalCircleEntered"), Value::Code(1));
     assert_eq!(code("calculationType"), Value::Code(0));
     assert_eq!(code("waypointClosingVelocity"), Value::Unknown);
+    assert_eq!(code("etaTime"), Value::Unknown);
+    assert_eq!(code("etaDate"), Value::Unknown);
 }
 
 #[test]
@@ -120,4 +124,52 @@ fn what_cannot_be_said_is_an_error() {
     let mut said = leg();
     said.bearing = Angle::from_radians(f64::NAN);
     assert!(navigation_data(0, &said).is_err());
+}
+
+fn end(name: &str, latitude: f64) -> Waypoint<'_> {
+    Waypoint {
+        name,
+        position: Position::from_degrees(latitude, -11.6).expect("position"),
+    }
+}
+
+fn texts(payload: &[u8], id: &str) -> Vec<String> {
+    let decoded = decode(ROUTE_INFORMATION, payload).expect("decodes");
+    decoded
+        .fields
+        .iter()
+        .filter(|f| f.info.id == id)
+        .map(|f| match &f.value {
+            Value::Text(text) => text.clone(),
+            Value::Number(n) => n.to_string(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_route_message_names_the_route_and_both_ends_of_the_leg() {
+    let payload =
+        route_information("Home", &end("Buoy", 48.0), &end("Pier", 48.2)).expect("written");
+    assert_eq!(texts(&payload, "routeName"), ["Home"]);
+    assert_eq!(texts(&payload, "nitems"), ["2"]);
+    assert_eq!(texts(&payload, "wpId"), ["0", "1"]);
+    assert_eq!(texts(&payload, "wpName"), ["Buoy", "Pier"]);
+    let latitudes: Vec<f64> = texts(&payload, "wpLatitude")
+        .iter()
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    assert!((latitudes[1] - 48.2_f64.to_radians()).abs() < 1e-6);
+}
+
+#[test]
+fn a_long_name_is_cut_and_the_message_still_fits() {
+    let long = "é".repeat(200);
+    let payload = route_information(&long, &end(&long, 48.0), &end(&long, 48.2)).expect("written");
+    assert!(payload.len() <= 223, "{}", payload.len());
+    assert_eq!(texts(&payload, "wpName")[0], "é".repeat(24));
+    // What a text cannot end with is dropped from the end.
+    let payload = route_information("A@", &end("B\0", 48.0), &end("", 48.2)).expect("written");
+    assert_eq!(texts(&payload, "routeName"), ["A"]);
+    assert_eq!(texts(&payload, "wpName"), ["B", ""]);
 }
