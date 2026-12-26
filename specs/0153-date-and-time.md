@@ -20,7 +20,7 @@ therefore not enough.
 ## The engine's date
 
 The engine keeps its own date in UTC. Whatever in the engine needs a date reads this one, never the
-computer's clock directly. The computer's clock is preferred, and satellite time replaces it only when the two
+computer's clock directly. The time of arrival sent on the boat's network stays the receiver's (SPEC-0152). The computer's clock is preferred, and satellite time replaces it only when the two
 differ significantly. Each accepted satellite time is compared with the computer's clock:
 
 | Source | When | The date is |
@@ -44,7 +44,8 @@ much better than 1 second" ([gpsd's time service guide](https://gpsd-jamesb-fe80
 **A satellite time** is the date and time of:
 
 - a valid NMEA 0183 RMC, or a ZDA;
-- an NMEA 2000 129029 with a live fix, 126992 whose source is GPS or GLONASS, or 129033.
+- an NMEA 2000 129029 with a live fix, 126992 whose source is not a local crystal clock, or 129033
+  (as SPEC-0154 takes them).
 
 It is **accepted** when all of these hold:
 
@@ -80,8 +81,9 @@ The NMEA 2000 times already reach `navigation.datetime` (SPEC-0154).
 8. **Given** any source but unknown, **then** what is recorded (line times, row times, names
    of new files, and the times of `candump` lines read from SocketCAN) uses the engine's date, and so does
    the computed variation.
-9. **Given** an unknown date, **then** there is no computed variation, and recording goes on with the
-    computer's clock.
+9. **Given** an unknown date, **then** the computed variation takes the receiver's date where it sends
+   one, and recording goes on with the computer's clock. **Given** a log being played, **then** the
+   variation takes the log's date.
 10. **Given** `engine-api`, **then** a client can read the date, its source, and by how much the computer's
     clock differs from it. `cli` prints the three.
 11. **Given** any of the above, **then** the computer's clock is not set, and freshness, order and failover

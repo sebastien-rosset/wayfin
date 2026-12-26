@@ -23,7 +23,7 @@ variation and the horizontal field strength at a position, height and date. Its 
 **Earlier years.** WMM2015v2 (2015.0) and WMM2020 (2020.0) are built in too, so that a recording from those
 years has the variation of its time. Each date is answered by the model with the latest epoch not after it,
 among these, the current built-in model and the file of the data directory. The date of a recording is the
-one its receiver sent; a recording that sends none is computed for the date of the system clock. Before 2015
+one its receiver sent; a recording that sends none is computed for the engine's date. Before 2015
 there is no value, and what instruments recorded stands.
 
 | Case | Result |
@@ -58,7 +58,8 @@ setting. The files are read at start.
 
 **Live value.** While the own position is fresh and good, the engine publishes
 `navigation.magneticVariation` from the source `derived:magnetic-model`, computed at that position for the
-date of `navigation.datetime`, or else of the system clock. It carries the time of the position and goes
+engine's date (SPEC-0153), or with none the date of `navigation.datetime`; while a log is played, the
+log's. It carries the time of the position and goes
 stale when the position does.
 
 **Which value wins.** The setting `navigation.variation_source` is `model` (the default) or `instruments`,
