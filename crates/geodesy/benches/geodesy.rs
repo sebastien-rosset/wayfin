@@ -80,6 +80,12 @@ fn bench(c: &mut Criterion) {
     l.bench_function("geodesic along_track", |b| {
         b.iter(|| geodesic_leg.along_track(black_box(off_leg)))
     });
+    l.bench_function("geodesic offsets", |b| {
+        b.iter(|| geodesic_leg.offsets(black_box(off_leg)))
+    });
+    l.bench_function("rhumb offsets", |b| {
+        b.iter(|| rhumb_leg.offsets(black_box(off_leg)))
+    });
     l.bench_function("geodesic distance_to", |b| {
         b.iter(|| geodesic_leg.distance_to(black_box(off_leg)))
     });

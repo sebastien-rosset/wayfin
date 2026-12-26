@@ -155,9 +155,10 @@ fn direction(angle: Angle) -> Angle {
     Angle::from_radians(angle.radians().rem_euclid(std::f64::consts::TAU))
 }
 
-fn values(leg: &Leg, method: LegMethod, fix: Fix, along: f64) -> LegValues {
+fn values(leg: &Leg, method: LegMethod, fix: Fix) -> LegValues {
     let (distance, bearing) = range(fix.position, leg.end(), method);
-    let off = leg.cross_track(fix.position).metres();
+    let offsets = leg.offsets(fix.position);
+    let off = offsets.cross_track.metres();
     // Positive is to starboard of the leg, so the way back is to port.
     let steer = if off.abs() < ON_THE_LEG {
         None
@@ -176,7 +177,7 @@ fn values(leg: &Leg, method: LegMethod, fix: Fix, along: f64) -> LegValues {
     LegValues {
         distance,
         bearing: direction(bearing),
-        track: direction(track(leg, method, along)),
+        track: direction(track(leg, method, offsets.along_track.metres())),
         cross_track: off.abs(),
         steer,
         closing_speed,
@@ -444,10 +445,7 @@ impl Navigator {
             }),
             arrived: state.arrived,
             restored: state.restored,
-            values: fix.map(|fix| {
-                let along = leg.along_track(fix.position).metres();
-                values(&leg, stop.method, fix, along)
-            }),
+            values: fix.map(|fix| values(&leg, stop.method, fix)),
         })
     }
 
