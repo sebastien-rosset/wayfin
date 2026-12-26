@@ -101,7 +101,7 @@ class ChangedCratesTests(unittest.TestCase):
             self.assertIsNone(fuzz_targets.crates_to_fuzz([path, "crates/ingest/src/lib.rs"]), path)
 
     def test_the_real_repository_has_the_geodesy_package(self):
-        self.assertIn(("geodesy", ["geodesy"]), fuzz_targets.packages())
+        self.assertIn(("geodesy", ["geodesy", "magnetic_model"]), fuzz_targets.packages())
 
 
 if __name__ == "__main__":
