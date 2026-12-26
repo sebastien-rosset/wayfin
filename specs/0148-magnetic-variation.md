@@ -35,7 +35,7 @@ there is no value, and what instruments recorded stands.
 | Horizontal field under 2000 nT | no value (NOAA's blackout zone) |
 
 The uncertainty of the variation, one standard deviation, is `sqrt(0.26² + (5417 / H)²)` degrees with `H`
-the horizontal field in nT.
+the horizontal field in nT. The models of 2015 and 2020 have the figures NOAA published with them: `0.23` and `5430`, `0.26` and `5625`.
 
 **As a library.** `geodesy::magnetic` needs no engine, live input, clock, data directory or network. A
 model is made from the built-in coefficients or from the bytes of a file, does not change after, and may be
@@ -132,7 +132,7 @@ the uncertainty, the model and any mark. The default date is today.
 
 No screen. `geodesy::magnetic` holds the evaluation and the file reader (pure, no new dependency). The
 engine publishes the value and gives the file from the data directory. The settings schema gains
-`navigation.variation_source`. The coefficient file and test values are copied unchanged from NOAA, with a
+`navigation.variation_source`. The coefficient and test value files are copied unchanged from NOAA (the 2015 values are the text of its PDF), with a
 note of their source, date and checksum beside them. They are not under `third-party-data/`, which never
 ships.
 
