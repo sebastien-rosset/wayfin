@@ -475,7 +475,7 @@ fn call_words(call: &Call) -> String {
     words.join(", ")
 }
 
-/// The anchor watch, if there is one (SPEC-0106).
+/// The course that is being navigated (SPEC-0143), if there is one.
 ///
 /// # Errors
 ///
@@ -529,6 +529,11 @@ pub fn write_course(out: &mut impl Write, view: &View) -> io::Result<()> {
     }
 }
 
+/// The anchor watch, if there is one (SPEC-0106).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
 pub fn write_anchor(out: &mut impl Write, view: &View) -> io::Result<()> {
     let Some(watch) = view.anchor() else {
         return Ok(());

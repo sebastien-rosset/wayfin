@@ -41,6 +41,7 @@ struct Stop {
     point: CoursePoint,
     method: LegMethod,
     radius: Option<f64>,
+    cross_track_limit: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -63,6 +64,8 @@ struct State {
     restored: bool,
     /// An earlier fix of this leg was short of the line through its end.
     short: bool,
+    /// The radius does not count until the boat has been outside it: the skipper chose this point.
+    held: bool,
 }
 
 impl State {
@@ -75,6 +78,7 @@ impl State {
             arrived: false,
             restored: false,
             short: false,
+            held: false,
         }
     }
 }
@@ -99,6 +103,7 @@ fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
                 },
                 method: leg.method,
                 radius: leg.arrival_radius,
+                cross_track_limit: leg.cross_track_limit,
             })
         })
         .collect()
@@ -199,6 +204,7 @@ impl Navigator {
             point: to,
             method: LegMethod::Rhumb,
             radius: None,
+            cross_track_limit: None,
         };
         alerts.end(&identity(), at);
         self.state = Some(State::new(vec![stop], None, 0, from));
@@ -215,11 +221,26 @@ impl Navigator {
         alerts: &mut Alerts,
         at: Monotonic,
     ) -> Result<(), CourseRefused> {
+        if first >= route.data.points.len() {
+            return Err(CourseRefused::NoSuchPoint);
+        }
+        let from = from.ok_or(CourseRefused::NoPosition)?;
+        alerts.end(&identity(), at);
+        self.replace(route, reversed, first, from)
+    }
+
+    /// Takes a copy of the route as the course, leaving the alerts as they are.
+    fn replace(
+        &mut self,
+        route: &Saved<Route>,
+        reversed: bool,
+        first: usize,
+        from: Position,
+    ) -> Result<(), CourseRefused> {
         let stops = stops(&route.data, reversed);
         if first >= stops.len() {
             return Err(CourseRefused::NoSuchPoint);
         }
-        let from = from.ok_or(CourseRefused::NoPosition)?;
         let followed = Followed {
             id: route.id.clone(),
             name: route.data.name.clone(),
@@ -227,7 +248,6 @@ impl Navigator {
             reversed,
             differs: false,
         };
-        alerts.end(&identity(), at);
         self.state = Some(State::new(stops, Some(followed), first, from));
         Ok(())
     }
@@ -255,6 +275,7 @@ impl Navigator {
         state.arrived = false;
         state.restored = false;
         state.short = false;
+        state.held = true;
         alerts.end(&identity(), at);
         Ok(())
     }
@@ -273,15 +294,36 @@ impl Navigator {
         let from = from.ok_or(CourseRefused::NoPosition)?;
         let now = state.stops.get(state.index).map(|stop| &stop.point);
         let new = stops(&route.data, reversed);
+        // Of two points alike, the one nearest in number.
         let index = new
             .iter()
-            .position(|stop| Some(&stop.point) == now)
+            .enumerate()
+            .filter(|(_, stop)| Some(&stop.point) == now)
+            .map(|(i, _)| i)
+            .min_by_key(|i| i.abs_diff(state.index))
             .unwrap_or_else(|| state.index.min(new.len().saturating_sub(1)));
         let start = index
             .checked_sub(1)
             .and_then(|i| new.get(i))
             .map_or(from, |stop| stop.point.position);
-        self.follow(route, reversed, index, Some(start), alerts, at)
+        // The same place is still the same arrival.
+        let place = |stop: Option<&Stop>| stop.map(|stop| stop.point.position);
+        let kept = (place(new.get(index)) == place(state.stops.get(state.index))).then_some((
+            state.arrived,
+            state.short,
+            state.held,
+        ));
+        if kept.is_some() {
+            self.replace(route, reversed, index, start)?;
+        } else {
+            self.follow(route, reversed, index, Some(start), alerts, at)?;
+        }
+        if let (Some((arrived, short, held)), Some(state)) = (kept, self.state.as_mut()) {
+            state.arrived = arrived;
+            state.short = short;
+            state.held = held;
+        }
+        Ok(())
     }
 
     /// What is to be saved of the course.
@@ -298,7 +340,7 @@ impl Navigator {
                     leg: engine_api::Leg {
                         method: stop.method,
                         arrival_radius: stop.radius,
-                        cross_track_limit: None,
+                        cross_track_limit: stop.cross_track_limit,
                     },
                 })
                 .collect(),
@@ -311,6 +353,8 @@ impl Navigator {
             index: state.index,
             leg_start: state.leg_start,
             arrived: state.arrived,
+            short: state.short,
+            held: state.held,
         })
     }
 
@@ -329,6 +373,7 @@ impl Navigator {
                         },
                         method: point.leg.method,
                         radius: point.leg.arrival_radius,
+                        cross_track_limit: point.leg.cross_track_limit,
                     })
                     .collect();
                 let route = saved.route.map(|route| Followed {
@@ -340,6 +385,8 @@ impl Navigator {
                 });
                 State {
                     arrived: saved.arrived,
+                    short: saved.short,
+                    held: saved.held,
                     restored: true,
                     ..State::new(stops, route, saved.index, saved.leg_start)
                 }
@@ -408,8 +455,10 @@ impl Navigator {
         let leg = leg(state.leg_start, end, stop.method);
         let along = leg.along_track(fix.position).metres();
         let length = leg.length().metres();
-        let within =
+        let inside =
             geodesic::inverse(fix.position, end).distance.metres() <= stop.radius.unwrap_or(radius);
+        state.held &= inside;
+        let within = inside && !state.held;
         let crossed = state.short && along >= length;
         state.short |= along < length;
         if !within && !crossed {

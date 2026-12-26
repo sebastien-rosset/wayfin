@@ -96,6 +96,10 @@ pub struct SavedCourse {
     pub leg_start: Position,
     /// Whether the boat has arrived.
     pub arrived: bool,
+    /// Whether an earlier fix of this leg was short of the line through its end.
+    pub short: bool,
+    /// Whether the radius waits for the boat to have been outside it, after a manual step.
+    pub held: bool,
 }
 
 /// Why nothing was done to the course.

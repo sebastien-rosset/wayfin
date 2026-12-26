@@ -388,3 +388,124 @@ fn a_saved_course_comes_back_on_the_same_leg_marked_restored() {
     again.restore(Some(outside));
     assert_eq!(again.tick(None, 185.2, &mut alerts, secs(5)), None);
 }
+
+/// Out to two marks and back to where it started.
+fn out_and_back() -> Saved<Route> {
+    let mut route = route();
+    route.data.points = vec![
+        point(here(48.0, -4.0), "Harbour", None),
+        point(here(48.1, -4.0), "North", None),
+        point(here(48.1, -3.9), "East", None),
+        point(here(48.0, -4.0), "Harbour", None),
+    ];
+    route
+}
+
+#[test]
+fn applying_changes_keeps_the_point_by_its_number_when_two_are_alike() {
+    let (mut course, mut alerts) = (Navigator::default(), Alerts::default());
+    let from = Some(here(48.05, -3.95));
+    course
+        .follow(&out_and_back(), false, 3, from, &mut alerts, secs(0))
+        .expect("followed");
+    course
+        .apply_changes(&out_and_back(), from, &mut alerts, secs(1))
+        .expect("applied");
+    let shown = tick(&mut course, &mut alerts, 2, fix(here(48.05, -3.95)));
+    assert_eq!(shown.route.expect("route").index, 3);
+}
+
+// Criterion 3.
+#[test]
+fn the_cross_track_limit_of_each_leg_is_kept() {
+    let mut route = route();
+    route.data.points[1].leg.cross_track_limit = Some(100.0);
+    let (mut course, mut alerts) = (Navigator::default(), Alerts::default());
+    course
+        .follow(
+            &route,
+            true,
+            2,
+            Some(here(48.1, -3.9)),
+            &mut alerts,
+            secs(0),
+        )
+        .expect("followed");
+    let saved = course.saved().expect("saved");
+    assert_eq!(saved.points[2].leg.cross_track_limit, Some(100.0));
+}
+
+#[test]
+fn going_back_within_the_radius_is_not_undone_until_the_boat_has_left_it() {
+    let (mut course, mut alerts) = following();
+    let north = here(48.1, -4.0);
+    let near = fix(off(north, 180.0, 100.0));
+    assert_eq!(
+        tick(&mut course, &mut alerts, 1, near).destination.name,
+        "East"
+    );
+    let at = near.map(|fix| fix.position);
+    course
+        .step_point(false, at, &mut alerts, secs(2))
+        .expect("back");
+    assert_eq!(
+        tick(&mut course, &mut alerts, 3, near).destination.name,
+        "North"
+    );
+    assert_eq!(arrivals(&alerts), 0);
+    tick(&mut course, &mut alerts, 4, fix(off(north, 180.0, 1_000.0)));
+    assert_eq!(
+        tick(&mut course, &mut alerts, 5, near).destination.name,
+        "East"
+    );
+}
+
+#[test]
+fn a_restart_does_not_forget_that_the_boat_was_short_of_the_line() {
+    let (mut course, mut alerts) = following();
+    let wide = off(here(48.1, -4.0), 90.0, 1_000.0);
+    tick(&mut course, &mut alerts, 1, fix(off(wide, 180.0, 50.0)));
+    let mut again = Navigator::default();
+    again.restore(course.saved());
+    let shown = tick(&mut again, &mut alerts, 2, fix(off(wide, 0.0, 50.0)));
+    assert_eq!(shown.destination.name, "East");
+}
+
+#[test]
+fn applying_changes_at_the_last_point_keeps_that_the_boat_arrived() {
+    let (mut course, mut alerts) = (Navigator::default(), Alerts::default());
+    let from = Some(here(48.1, -4.0));
+    course
+        .follow(&route(), false, 2, from, &mut alerts, secs(0))
+        .expect("followed");
+    let east = fix(off(here(48.1, -3.9), 270.0, 50.0));
+    assert!(tick(&mut course, &mut alerts, 1, east).arrived);
+    let raised = alerts.cell().load().len();
+    course
+        .apply_changes(&route(), from, &mut alerts, secs(2))
+        .expect("applied");
+    let beyond = fix(off(here(48.1, -3.9), 90.0, 2_000.0));
+    assert!(tick(&mut course, &mut alerts, 3, beyond).arrived);
+    assert!(tick(&mut course, &mut alerts, 4, east).arrived);
+    assert_eq!(alerts.cell().load().len(), raised);
+}
+
+// Criterion 2.
+#[test]
+fn a_rhumb_line_across_the_antimeridian_goes_the_short_way() {
+    let mut route = route();
+    route.data.points = vec![
+        point(here(50.0, 179.0), "", None),
+        point(here(50.0, -179.0), "", None),
+    ];
+    let (mut course, mut alerts) = (Navigator::default(), Alerts::default());
+    let from = here(50.0, 179.0);
+    course
+        .follow(&route, false, 1, Some(from), &mut alerts, secs(0))
+        .expect("followed");
+    let values = tick(&mut course, &mut alerts, 1, fix(from))
+        .values
+        .expect("values");
+    assert!(close(values.track.degrees(), 90.0, 0.01), "{values:?}");
+    assert!(values.distance < 150_000.0, "{values:?}");
+}

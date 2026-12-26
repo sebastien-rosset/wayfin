@@ -59,14 +59,17 @@ const STORE: Store = Store {
             point INTEGER NOT NULL,
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
-            arrived INTEGER NOT NULL);
+            arrived INTEGER NOT NULL,
+            short INTEGER NOT NULL,
+            held INTEGER NOT NULL);
         CREATE TABLE active_point(
             seq INTEGER PRIMARY KEY,
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
             name TEXT NOT NULL,
             great_circle INTEGER NOT NULL,
-            arrival_radius REAL);",
+            arrival_radius REAL,
+            cross_track_limit REAL);",
 };
 
 /// The library of one data directory.
@@ -276,10 +279,9 @@ fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), 
     insert_points(change, key, data)
 }
 
-/// That the saved revision is the one the caller saw.
 fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure> {
     let mut statement = connection.prepare(
-        "SELECT route, name, revision, reversed, point, latitude, longitude, arrived
+        "SELECT route, name, revision, reversed, point, latitude, longitude, arrived, short, held
          FROM active_course",
     )?;
     let mut rows = statement.query([])?;
@@ -297,7 +299,8 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
         None => None,
     };
     let mut listed = connection.prepare(
-        "SELECT latitude, longitude, name, great_circle, arrival_radius
+        "SELECT latitude, longitude, name, great_circle, arrival_radius,
+             cross_track_limit
          FROM active_point ORDER BY seq",
     )?;
     let mut points = Vec::new();
@@ -314,7 +317,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
                     LegMethod::Rhumb
                 },
                 arrival_radius: point.get(4)?,
-                cross_track_limit: None,
+                cross_track_limit: point.get(5)?,
             },
         });
     }
@@ -328,6 +331,8 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
         index,
         leg_start: position(row.get(5)?, row.get(6)?)?,
         arrived: row.get(7)?,
+        short: row.get(8)?,
+        held: row.get(9)?,
     }))
 }
 
@@ -339,7 +344,7 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
     };
     let route = course.route.as_ref();
     change.execute(
-        "INSERT INTO active_course VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO active_course VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             route.map(|route| route.id.as_str()),
             route.map(|route| &route.name),
@@ -349,9 +354,12 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
             course.leg_start.latitude_degrees(),
             course.leg_start.longitude_degrees(),
             course.arrived,
+            course.short,
+            course.held,
         ],
     )?;
-    let mut insert = change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+    let mut insert =
+        change.prepare("INSERT INTO active_point VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
     for (seq, point) in (0i64..).zip(&course.points) {
         insert.execute(params![
             seq,
@@ -360,11 +368,13 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
             point.name,
             point.leg.method == LegMethod::GreatCircle,
             point.leg.arrival_radius,
+            point.leg.cross_track_limit,
         ])?;
     }
     Ok(())
 }
 
+/// That the saved revision is the one the caller saw.
 fn seen(revision: u64, saved: u64) -> Result<(), Failure> {
     (revision == saved)
         .then_some(())
