@@ -18,6 +18,7 @@ use navcore::store::Report;
 use navcore::beacons::{MobReport, Says as MobSays};
 use navcore::received_course::Statement;
 
+mod more;
 pub(super) mod power;
 
 use super::course;
@@ -151,6 +152,27 @@ pub const ROWS: &[Row] = &[
     row(130314, "pressure, source atmospheric", "environment.outside.pressure", 60, 1, read!(Pressure, |v| if v.source == Some(PressureSource::Atmospheric) { number(v.pressure) } else { Read::Absent })),
     row(130311, "atmospheric pressure", "environment.outside.pressure", 60, 2, read!(Environment, |v| number(v.pressure))),
     row(130310, "atmospheric pressure", "environment.outside.pressure", 60, 3, read!(EnvironmentObsolete, |v| number(v.pressure))),
+    row(129291, "set, reference true", "environment.current.setTrue", 5, 1, read!(SetAndDrift, |v| referenced(v.reference, DirectionReference::True, v.set))),
+    row(129291, "set, reference magnetic", "environment.current.setMagnetic", 5, 1, read!(SetAndDrift, |v| referenced(v.reference, DirectionReference::Magnetic, v.set))),
+    row(129291, "drift", "environment.current.drift", 5, 1, read!(SetAndDrift, |v| number(v.drift))),
+    row(128000, "leeway", "navigation.leewayAngle", 2, 1, read!(Leeway, |v| angle(v.leeway))),
+    row(127252, "heave", "environment.heave", 2, 1, read!(Heave, |v| number(v.heave))),
+    row(130316, "temperature, source engine room", "environment.inside.engineRoom.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::EngineRoom) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source main cabin", "environment.inside.mainCabin.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::MainCabin) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source refrigeration", "environment.inside.refrigerator.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::Refrigeration) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source heating", "environment.inside.heating.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::HeatingSystem) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source freezer", "environment.inside.freezer.temperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::Freezer) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source apparent wind chill", "environment.outside.apparentWindChillTemperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::ApparentWindChill) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source theoretical wind chill", "environment.outside.theoreticalWindChillTemperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::TheoreticalWindChill) { number(v.temperature) } else { Read::Absent })),
+    row(130316, "temperature, source heat index", "environment.outside.heatIndexTemperature", 60, 1, read!(TemperatureExtended, |v| if v.source == Some(TemperatureSource::HeatIndex) { number(v.temperature) } else { Read::Absent })),
+    row(130312, "temperature, source engine room", "environment.inside.engineRoom.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::EngineRoom) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source main cabin", "environment.inside.mainCabin.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::MainCabin) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source refrigeration", "environment.inside.refrigerator.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::Refrigeration) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source heating", "environment.inside.heating.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::HeatingSystem) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source freezer", "environment.inside.freezer.temperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::Freezer) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source apparent wind chill", "environment.outside.apparentWindChillTemperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::ApparentWindChill) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source theoretical wind chill", "environment.outside.theoreticalWindChillTemperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::TheoreticalWindChill) { number(v.actual) } else { Read::Absent })),
+    row(130312, "temperature, source heat index", "environment.outside.heatIndexTemperature", 60, 2, read!(Temperature, |v| if v.source == Some(TemperatureSource::HeatIndex) { number(v.actual) } else { Read::Absent })),
 ];
 
 /// The offset of a 128267 when it is to the surface: positive.
@@ -189,13 +211,13 @@ fn instance(message: &Typed) -> Option<u8> {
         Typed::TemperatureExtended(v) => v.instance,
         Typed::Humidity(v) => v.instance,
         Typed::Pressure(v) => v.instance,
-        _ => power::instance(message),
+        _ => power::instance(message).or_else(|| more::instance(message)),
     }
 }
 
 /// Whether messages of this PGN can fill a path of the store.
 pub(crate) fn fills_paths(pgn: u32) -> bool {
-    power::PGNS.contains(&pgn) || ROWS.iter().any(|row| row.pgn == pgn)
+    power::PGNS.contains(&pgn) || more::PGNS.contains(&pgn) || ROWS.iter().any(|row| row.pgn == pgn)
 }
 
 /// How long a GNSS device's "not live" method voids its other position messages.
@@ -526,6 +548,7 @@ impl Mapper {
             .map(|row| (Cow::Borrowed(row.path), (row.read)(&value)));
         let power = power::values(&value)
             .into_iter()
+            .chain(more::values(&value))
             .map(|(path, read)| (Cow::Owned(path), read));
         rows.chain(power)
             .filter_map(|(path, read)| {
