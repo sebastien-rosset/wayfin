@@ -3,15 +3,14 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Reading a report does not transmit anything: nothing here reaches an AIS transponder.
 
+use super::ais::{AisTransceiver, flag, named, state_word, transceiver_of};
+use super::ais_extra::{AisDimensions, byte_code, distance, epfd};
+use super::gnss::{UtcStamp, utc_from};
+use super::messages::{Message, Named};
+use super::satellites::ais_text;
+use super::{Typed, position_in_range, small};
 use crate::nmea0183::ais::{Epfd, Mmsi};
 use geodesy::Position;
-
-use super::ais::{AisTransceiver, communication_state, transceiver};
-use super::ais_extra::{AisDimensions, byte_code, distance, epfd};
-use super::gnss::{UtcStamp, byte, lookup, utc_of};
-use super::satellites::ais_text;
-use super::steering::yes_no;
-use super::{Decoded, code, number, position_in_range};
 
 /// What every AIS message says about itself (Decision 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,87 +109,121 @@ pub struct AisClassBStaticB {
     pub sequence_id: Option<u8>,
 }
 
-/// The header, whose MMSI is in the field named.
-pub(super) fn header(d: &Decoded<'_>, sender: &str) -> AisHeader {
+pub(super) fn header(
+    message_id: Option<Named>,
+    repeat: Option<Named>,
+    sender: Option<u64>,
+    transceiver: Option<Named>,
+) -> AisHeader {
     AisHeader {
-        message_type: byte_code(d, "messageId"),
-        repeat: byte_code(d, "repeatIndicator"),
-        mmsi: mmsi(d, sender),
-        transceiver: transceiver(d),
+        message_type: byte_code(message_id),
+        repeat: byte_code(repeat),
+        mmsi: mmsi(sender),
+        transceiver: named(transceiver, transceiver_of),
     }
 }
 
-/// An MMSI as sent; `None` when the field is unknown.
-pub(super) fn mmsi(d: &Decoded<'_>, id: &str) -> Option<Mmsi> {
-    code(d, id).and_then(|c| u32::try_from(c).ok()).map(Mmsi)
+pub(super) fn mmsi(sent: Option<u64>) -> Option<Mmsi> {
+    small(sent).map(Mmsi)
 }
 
-fn dimensions(d: &Decoded<'_>) -> AisDimensions {
+fn dimensions(
+    length: Option<f64>,
+    beam: Option<f64>,
+    starboard: Option<f64>,
+    bow: Option<f64>,
+) -> AisDimensions {
     AisDimensions {
-        length: distance(d, "length"),
-        beam: distance(d, "beam"),
-        from_starboard: distance(d, "positionReferenceFromStarboard"),
-        from_bow: distance(d, "positionReferenceFromBow"),
+        length: distance(length),
+        beam: distance(beam),
+        from_starboard: distance(starboard),
+        from_bow: distance(bow),
     }
 }
 
-pub(super) fn utc_report(d: &Decoded<'_>) -> AisUtcReport {
-    let position = match (number(d, "latitude"), number(d, "longitude")) {
-        (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
-        _ => None,
-    };
-    AisUtcReport {
-        header: header(d, "userId"),
-        position,
-        high_accuracy: yes_no(d, "positionAccuracy"),
-        raim: yes_no(d, "raim"),
-        time: utc_of(d, "positionDate", "positionTime"),
-        epfd: lookup(d, "gnssType", epfd),
-        sequence_id: byte(d, "sequenceId"),
-        communication_state: communication_state(d),
-    }
-}
-
-pub(super) fn class_a_static(d: &Decoded<'_>) -> AisClassAStatic {
-    AisClassAStatic {
-        header: header(d, "userId"),
-        imo_number: number(d, "imoNumber").and_then(|n| u32::try_from(n as u64).ok()),
-        call_sign: ais_text(d, "callsign"),
-        name: ais_text(d, "name"),
-        ship_type: byte_code(d, "typeOfShip"),
-        dimensions: dimensions(d),
-        epfd: lookup(d, "gnssType", epfd),
-        eta: utc_of(d, "etaDate", "etaTime"),
-        draft: distance(d, "draft"),
-        destination: ais_text(d, "destination"),
-        ais_version: lookup(d, "aisVersionIndicator", |c| {
-            u8::try_from(c).ok().filter(|v| *v <= 3)
+/// The typed value of a static or base station report. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::AisUtcAndDateReport(m) => Typed::AisUtcReport(AisUtcReport {
+            header: header(
+                m.message_id,
+                m.repeat_indicator,
+                m.user_id,
+                m.ais_transceiver_information,
+            ),
+            position: m
+                .latitude
+                .zip(m.longitude)
+                .and_then(|(latitude, longitude)| position_in_range(latitude, longitude)),
+            high_accuracy: flag(m.position_accuracy),
+            raim: flag(m.raim),
+            time: utc_from(m.position_date, m.position_time),
+            epfd: named(m.gnss_type, epfd),
+            sequence_id: small(m.sequence_id),
+            communication_state: state_word(m.communication_state.as_ref()),
         }),
-        // The database's table is "Available" (0) and "Not available" (1).
-        dte_available: yes_no(d, "dte").map(|not_available| !not_available),
-        sequence_id: byte(d, "sequenceId"),
-    }
-}
-
-pub(super) fn class_b_static_a(d: &Decoded<'_>) -> AisClassBStaticA {
-    AisClassBStaticA {
-        header: header(d, "userId"),
-        name: ais_text(d, "name"),
-        sequence_id: byte(d, "sequenceId"),
-    }
-}
-
-pub(super) fn class_b_static_b(d: &Decoded<'_>) -> AisClassBStaticB {
-    AisClassBStaticB {
-        header: header(d, "userId"),
-        ship_type: byte_code(d, "typeOfShip"),
-        vendor_id: ais_text(d, "vendorId"),
-        call_sign: ais_text(d, "callsign"),
-        dimensions: dimensions(d),
-        mothership: mmsi(d, "mothershipUserId"),
-        epfd: lookup(d, "gnssType", epfd),
-        sequence_id: byte(d, "sequenceId"),
-    }
+        Message::AisClassAStaticAndVoyageRelatedData(m) => {
+            Typed::AisClassAStatic(AisClassAStatic {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.user_id,
+                    m.ais_transceiver_information,
+                ),
+                imo_number: small(m.imo_number),
+                call_sign: ais_text(m.callsign.as_ref()),
+                name: ais_text(m.name.as_ref()),
+                ship_type: byte_code(m.type_of_ship),
+                dimensions: dimensions(
+                    m.length,
+                    m.beam,
+                    m.position_reference_from_starboard,
+                    m.position_reference_from_bow,
+                ),
+                epfd: named(m.gnss_type, epfd),
+                eta: utc_from(m.eta_date, m.eta_time),
+                draft: distance(m.draft),
+                destination: ais_text(m.destination.as_ref()),
+                ais_version: named(m.ais_version_indicator, |c| {
+                    u8::try_from(c).ok().filter(|v| *v <= 3)
+                }),
+                // The database's table is "Available" (0) and "Not available" (1).
+                dte_available: flag(m.dte).map(|not_available| !not_available),
+                sequence_id: small(m.sequence_id),
+            })
+        }
+        Message::AisClassBStaticDataMsg24PartA(m) => Typed::AisClassBStaticA(AisClassBStaticA {
+            header: header(
+                m.message_id,
+                m.repeat_indicator,
+                m.user_id,
+                m.ais_transceiver_information,
+            ),
+            name: ais_text(m.name.as_ref()),
+            sequence_id: small(m.sequence_id),
+        }),
+        Message::AisClassBStaticDataMsg24PartB(m) => Typed::AisClassBStaticB(AisClassBStaticB {
+            header: header(
+                m.message_id,
+                m.repeat_indicator,
+                m.user_id,
+                m.ais_transceiver_information,
+            ),
+            ship_type: byte_code(m.type_of_ship),
+            vendor_id: ais_text(m.vendor_id.as_ref()),
+            call_sign: ais_text(m.callsign.as_ref()),
+            dimensions: dimensions(
+                m.length,
+                m.beam,
+                m.position_reference_from_starboard,
+                m.position_reference_from_bow,
+            ),
+            mothership: mmsi(m.mothership_user_id),
+            epfd: named(m.gnss_type, epfd),
+            sequence_id: small(m.sequence_id),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

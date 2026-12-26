@@ -3,16 +3,14 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Reading a report does not transmit anything: nothing here reaches an AIS transponder.
 
+use super::ais::{Sent, common, flag, named};
+use super::ais_static::{AisHeader, header};
+use super::messages::{Message, Named};
+use super::satellites::ais_text;
+use super::{Typed, small};
 use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Epfd, TimeStamp};
-
-use super::ais::common;
-use super::ais_static::{AisHeader, header};
-use super::gnss::lookup;
-use super::satellites::ais_text;
-use super::steering::yes_no;
-use super::{Decoded, Value, number, unsigned_angle};
 
 /// The size of a class B vessel as the bus sends it, in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -97,79 +95,109 @@ pub struct AisAtonReport {
     pub name: Option<String>,
 }
 
-/// A distance in metres: not negative.
-pub(super) fn distance(d: &Decoded<'_>, id: &str) -> Option<f64> {
-    number(d, id).filter(|m| *m >= 0.0)
-}
-
 /// The position fixing device of a code: the same as in NMEA 0183 (SPEC-0080 criterion 4). The codes
 /// 14 and 15 do not get here: the database keeps them for "no value" (Decision 1).
 pub(super) fn epfd(code: u64) -> Option<Epfd> {
     u8::try_from(code).ok().map(Epfd::from_code)
 }
 
-pub(super) fn class_b_extended(d: &Decoded<'_>) -> AisClassBExtended {
-    let c = common(d);
-    AisClassBExtended {
-        header: header(d, "userId"),
-        position: c.position,
-        high_accuracy: c.high_accuracy,
-        raim: c.raim,
-        time_stamp: c.time_stamp,
-        course: c.course,
-        speed: c.speed,
-        heading: unsigned_angle(number(d, "trueHeading")),
-        ship_type: byte_code(d, "typeOfShip"),
-        dimensions: AisDimensions {
-            length: distance(d, "length"),
-            beam: distance(d, "beam"),
-            from_starboard: distance(d, "positionReferenceFromStarboard"),
-            from_bow: distance(d, "positionReferenceFromBow"),
-        },
-        epfd: lookup(d, "gnssType", epfd),
-        name: ais_text(d, "name"),
-        // The database's table is "Available" (0) and "Not available" (1).
-        dte_available: yes_no(d, "dte").map(|not_available| !not_available),
-        assigned: yes_no(d, "aisMode"),
-    }
+pub(super) fn distance(sent: Option<f64>) -> Option<f64> {
+    sent.filter(|m| *m >= 0.0)
 }
 
-pub(super) fn aton_report(d: &Decoded<'_>) -> AisAtonReport {
-    let c = common(d);
-    // The flag is not valid unless the time stamp is a second (Decision 3).
-    let off_position = match c.time_stamp {
-        Some(TimeStamp::Second(_)) => yes_no(d, "offPositionIndicator"),
-        _ => None,
-    };
-    AisAtonReport {
-        header: header(d, "userId"),
-        position: c.position,
-        high_accuracy: c.high_accuracy,
-        raim: c.raim,
-        time_stamp: c.time_stamp,
-        length: distance(d, "lengthDiameter"),
-        beam: distance(d, "beamDiameter"),
-        from_starboard_edge: distance(d, "positionReferenceFromStarboardEdge"),
-        from_north_edge: distance(d, "positionReferenceFromTrueNorthFacingEdge"),
-        aton_type: byte_code(d, "atonType"),
-        off_position,
-        virtual_aton: yes_no(d, "virtualAtonFlag"),
-        assigned: yes_no(d, "assignedModeFlag"),
-        epfd: lookup(d, "positionFixingDeviceType", epfd),
-        status: match d.fields.iter().find(|f| f.info.id == "atonStatus") {
-            Some(f) => match f.value {
-                Value::Bytes([b]) => Some(*b),
+pub(super) fn byte_code(sent: Option<Named>) -> Option<u8> {
+    small(sent.map(|s| s.code))
+}
+
+/// The typed value of an extended or aid to navigation report. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::AisClassBExtendedPositionReport(m) => {
+            let c = common(Sent {
+                latitude: m.latitude,
+                longitude: m.longitude,
+                accuracy: m.position_accuracy,
+                raim: m.raim,
+                time_stamp: m.time_stamp,
+                course: m.cog,
+                speed: m.sog,
+                heading: m.true_heading,
+                sequence_id: None,
+            });
+            Typed::AisClassBExtended(AisClassBExtended {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.user_id,
+                    m.ais_transceiver_information,
+                ),
+                position: c.position,
+                high_accuracy: c.high_accuracy,
+                raim: c.raim,
+                time_stamp: c.time_stamp,
+                course: c.course,
+                speed: c.speed,
+                heading: c.heading,
+                ship_type: byte_code(m.type_of_ship),
+                dimensions: AisDimensions {
+                    length: distance(m.length),
+                    beam: distance(m.beam),
+                    from_starboard: distance(m.position_reference_from_starboard),
+                    from_bow: distance(m.position_reference_from_bow),
+                },
+                epfd: named(m.gnss_type, epfd),
+                name: ais_text(m.name.as_ref()),
+                // The database's table is "Available" (0) and "Not available" (1).
+                dte_available: flag(m.dte).map(|not_available| !not_available),
+                assigned: flag(m.ais_mode),
+            })
+        }
+        Message::AisAidsToNavigationAtonReport(m) => {
+            let c = common(Sent {
+                latitude: m.latitude,
+                longitude: m.longitude,
+                accuracy: m.position_accuracy,
+                raim: m.raim,
+                time_stamp: m.time_stamp,
+                course: None,
+                speed: None,
+                heading: None,
+                sequence_id: None,
+            });
+            // The flag is not valid unless the time stamp is a second (Decision 3).
+            let off_position = match c.time_stamp {
+                Some(TimeStamp::Second(_)) => flag(m.off_position_indicator),
                 _ => None,
-            },
-            None => None,
-        },
-        name: ais_text(d, "atonName"),
-    }
-}
-
-/// A lookup code that fits a byte, as sent.
-pub(super) fn byte_code(d: &Decoded<'_>, id: &str) -> Option<u8> {
-    lookup(d, id, |c| u8::try_from(c).ok())
+            };
+            Typed::AisAtonReport(AisAtonReport {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.user_id,
+                    m.ais_transceiver_information,
+                ),
+                position: c.position,
+                high_accuracy: c.high_accuracy,
+                raim: c.raim,
+                time_stamp: c.time_stamp,
+                length: distance(m.length_diameter),
+                beam: distance(m.beam_diameter),
+                from_starboard_edge: distance(m.position_reference_from_starboard_edge),
+                from_north_edge: distance(m.position_reference_from_true_north_facing_edge),
+                aton_type: byte_code(m.aton_type),
+                off_position,
+                virtual_aton: flag(m.virtual_aton_flag),
+                assigned: flag(m.assigned_mode_flag),
+                epfd: named(m.position_fixing_device_type, epfd),
+                status: match m.aton_status.as_deref() {
+                    Some([b]) => Some(*b),
+                    _ => None,
+                },
+                name: ais_text(m.aton_name.as_ref()),
+            })
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

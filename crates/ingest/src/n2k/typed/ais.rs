@@ -3,14 +3,13 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Reading a report does not transmit anything: nothing here reaches an AIS transponder.
 
+use super::ais_static::{AisHeader, header};
+use super::messages::{Message, Named};
+use super::steering::yes_no_code;
+use super::{Decoded, Typed, code, position_in_range, small, unsigned_angle};
 use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Maneuver, NavStatus, TimeStamp};
-
-use super::ais_static::{AisHeader, header};
-use super::gnss::{byte, lookup};
-use super::steering::yes_no;
-use super::{Decoded, code, number, position_in_range, unsigned_angle};
 
 /// How an AIS message came to the sender (`AIS_TRANSCEIVER` of the database).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +107,7 @@ pub(super) struct Common {
 }
 
 pub(super) fn transceiver(d: &Decoded<'_>) -> Option<AisTransceiver> {
-    lookup(d, "aisTransceiverInformation", transceiver_of)
+    code(d, "aisTransceiverInformation").and_then(transceiver_of)
 }
 
 /// The transceiver information of a code.
@@ -136,27 +135,6 @@ pub(super) fn is_own(transceiver: Option<AisTransceiver>) -> bool {
         transceiver,
         Some(TransmittedA | TransmittedB | NotBroadcast)
     )
-}
-
-pub(super) fn communication_state(d: &Decoded<'_>) -> Option<u32> {
-    code(d, "communicationState").and_then(|c| u32::try_from(c).ok())
-}
-
-pub(super) fn common(d: &Decoded<'_>) -> Common {
-    let position = match (number(d, "latitude"), number(d, "longitude")) {
-        (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
-        _ => None,
-    };
-    Common {
-        position,
-        high_accuracy: yes_no(d, "positionAccuracy"),
-        raim: yes_no(d, "raim"),
-        time_stamp: lookup(d, "timeStamp", time_stamp),
-        course: unsigned_angle(number(d, "cog")),
-        speed: number(d, "sog").filter(|s| *s >= 0.0),
-        heading: unsigned_angle(number(d, "heading")),
-        sequence_id: byte(d, "sequenceId"),
-    }
 }
 
 /// The time stamp of a code: a second, or one of the four reasons for none.
@@ -203,45 +181,126 @@ fn maneuver(code: u64) -> Option<Maneuver> {
     })
 }
 
-pub(super) fn class_a(d: &Decoded<'_>) -> AisClassAPosition {
-    let c = common(d);
-    AisClassAPosition {
-        header: header(d, "userId"),
-        position: c.position,
-        high_accuracy: c.high_accuracy,
-        raim: c.raim,
-        time_stamp: c.time_stamp,
-        course: c.course,
-        speed: c.speed,
-        heading: c.heading,
-        rate_of_turn: number(d, "rateOfTurn"),
-        nav_status: lookup(d, "navStatus", nav_status),
-        maneuver: lookup(d, "specialManeuverIndicator", maneuver),
-        sequence_id: c.sequence_id,
-        communication_state: communication_state(d),
+/// The coded state of the radio link, as one number.
+pub(super) fn state_word(sent: Option<&Vec<u8>>) -> Option<u32> {
+    let sent = sent?;
+    let mut word = [0; 4];
+    word.get_mut(..sent.len())?.copy_from_slice(sent);
+    Some(u32::from_le_bytes(word))
+}
+
+/// The value a code of a message stands for.
+pub(super) fn named<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
+}
+
+pub(super) fn flag(sent: Option<Named>) -> Option<bool> {
+    named(sent, yes_no_code)
+}
+
+/// What every position report says, as its message gives it.
+pub(super) struct Sent {
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub accuracy: Option<Named>,
+    pub raim: Option<Named>,
+    pub time_stamp: Option<Named>,
+    pub course: Option<f64>,
+    pub speed: Option<f64>,
+    pub heading: Option<f64>,
+    pub sequence_id: Option<u64>,
+}
+
+pub(super) fn common(sent: Sent) -> Common {
+    Common {
+        position: sent
+            .latitude
+            .zip(sent.longitude)
+            .and_then(|(latitude, longitude)| position_in_range(latitude, longitude)),
+        high_accuracy: flag(sent.accuracy),
+        raim: flag(sent.raim),
+        time_stamp: named(sent.time_stamp, time_stamp),
+        course: unsigned_angle(sent.course),
+        speed: sent.speed.filter(|s| *s >= 0.0),
+        heading: unsigned_angle(sent.heading),
+        sequence_id: small(sent.sequence_id),
     }
 }
 
-pub(super) fn class_b(d: &Decoded<'_>) -> AisClassBPosition {
-    let c = common(d);
-    AisClassBPosition {
-        header: header(d, "userId"),
-        position: c.position,
-        high_accuracy: c.high_accuracy,
-        raim: c.raim,
-        time_stamp: c.time_stamp,
-        course: c.course,
-        speed: c.speed,
-        heading: c.heading,
-        sequence_id: c.sequence_id,
-        carrier_sense: yes_no(d, "unitType"),
-        has_display: yes_no(d, "integratedDisplay"),
-        has_dsc: yes_no(d, "dsc"),
-        whole_band: yes_no(d, "band"),
-        accepts_message_22: yes_no(d, "canHandleMsg22"),
-        assigned: yes_no(d, "aisMode"),
-        communication_state: communication_state(d),
-    }
+/// The typed value of a class A or class B position report. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::AisClassAPositionReport(m) => {
+            let c = common(Sent {
+                latitude: m.latitude,
+                longitude: m.longitude,
+                accuracy: m.position_accuracy,
+                raim: m.raim,
+                time_stamp: m.time_stamp,
+                course: m.cog,
+                speed: m.sog,
+                heading: m.heading,
+                sequence_id: m.sequence_id,
+            });
+            Typed::AisClassAPosition(AisClassAPosition {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.user_id,
+                    m.ais_transceiver_information,
+                ),
+                position: c.position,
+                high_accuracy: c.high_accuracy,
+                raim: c.raim,
+                time_stamp: c.time_stamp,
+                course: c.course,
+                speed: c.speed,
+                heading: c.heading,
+                rate_of_turn: m.rate_of_turn,
+                nav_status: named(m.nav_status, nav_status),
+                maneuver: named(m.special_maneuver_indicator, maneuver),
+                sequence_id: c.sequence_id,
+                communication_state: state_word(m.communication_state.as_ref()),
+            })
+        }
+        Message::AisClassBPositionReport(m) => {
+            let c = common(Sent {
+                latitude: m.latitude,
+                longitude: m.longitude,
+                accuracy: m.position_accuracy,
+                raim: m.raim,
+                time_stamp: m.time_stamp,
+                course: m.cog,
+                speed: m.sog,
+                heading: m.heading,
+                sequence_id: m.sequence_id,
+            });
+            Typed::AisClassBPosition(AisClassBPosition {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.user_id,
+                    m.ais_transceiver_information,
+                ),
+                position: c.position,
+                high_accuracy: c.high_accuracy,
+                raim: c.raim,
+                time_stamp: c.time_stamp,
+                course: c.course,
+                speed: c.speed,
+                heading: c.heading,
+                sequence_id: c.sequence_id,
+                carrier_sense: flag(m.unit_type),
+                has_display: flag(m.integrated_display),
+                has_dsc: flag(m.dsc),
+                whole_band: flag(m.band),
+                accepts_message_22: flag(m.can_handle_msg22),
+                assigned: flag(m.ais_mode),
+                communication_state: state_word(m.communication_state.as_ref()),
+            })
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

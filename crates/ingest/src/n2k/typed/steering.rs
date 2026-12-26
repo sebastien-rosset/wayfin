@@ -10,8 +10,7 @@ use crate::nmea0183::parse::{CrossTrack, Steer};
 use super::gnss::{UtcStamp, recognised, utc_from};
 use super::messages::{Message, Named};
 use super::{
-    Decoded, DirectionReference, code, direction_reference, position_in_range, signed_angle,
-    unsigned_angle,
+    DirectionReference, direction_reference, position_in_range, signed_angle, unsigned_angle,
 };
 use super::{Typed, small};
 
@@ -298,11 +297,6 @@ pub struct DirectionData {
     pub set: Option<Angle>,
     /// The drift of the current, m/s.
     pub drift: Option<f64>,
-}
-
-/// A yes-no lookup: `Some(true)` for yes, `Some(false)` for no, else absent.
-pub(super) fn yes_no(d: &Decoded<'_>, id: &str) -> Option<bool> {
-    code(d, id).and_then(yes_no_code)
 }
 
 /// "No" and "yes" of the database's two values.

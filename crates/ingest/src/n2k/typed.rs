@@ -467,129 +467,50 @@ pub fn ais_transmitted(pgn: u32, payload: &[u8]) -> bool {
 
 /// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059, SPEC-0062, SPEC-0080 and SPEC-0088 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
-    // These two have a field of variable length, which `decode` does not read.
     match pgn {
-        129795 => return Some(Typed::AisBinary(ais_binary::addressed(payload))),
-        129797 => return Some(Typed::AisBinary(ais_binary::broadcast(payload))),
-        _ => {}
-    }
-    let d = match pgn {
-        59904
-        | 59392
-        | 60928
-        | 126993
-        | 126996
-        | 126998
-        | 127498
-        | 126985
-        | 129038
-        | 129039
-        | 129040
-        | 129041
-        | 129793
-        | 129794
-        | 129809
-        | 129810
-        | 129798
-        | 129801
-        | 129802
-        | 129813
-        | 126983
-        | 126984
-        | 126986
-        | 126987
-        | 126988
-        | 65001..=65030 => decode(pgn, payload)?,
+        // These two have a field of variable length, which `decode` does not read.
+        129795 => Some(Typed::AisBinary(ais_binary::addressed(payload))),
+        129797 => Some(Typed::AisBinary(ais_binary::broadcast(payload))),
+        // The NAME and the manufacturer of an address claim are not fields of its message.
+        60928 => {
+            let claim = network::address_claim(&decode(pgn, payload)?, payload);
+            Some(Typed::AddressClaim(claim))
+        }
+        59392 | 59904 | 126993 | 126996 => network::typed(&judged(pgn, payload)?),
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 => {
-            return core_typed(&judged(pgn, payload)?);
+            core_typed(&judged(pgn, payload)?)
         }
-        127233 | 129027 | 129028 | 129301 | 129302 => {
-            return navigation::typed(&judged(pgn, payload)?);
-        }
+        127233 | 129027 | 129028 | 129301 | 129302 => navigation::typed(&judged(pgn, payload)?),
         127245 | 127493 | 128275 | 129283 | 129284 | 130576 | 130577 => {
             let (message, sentinel) = judged_with_sentinel(pgn, payload, "xteMode")?;
-            return steering::typed(&message, sentinel);
+            steering::typed(&message, sentinel)
         }
-        127237 => return control::typed(&judged(pgn, payload)?),
-        129285 => return route::typed(&judged(pgn, payload)?),
+        129038 | 129039 => ais::typed(&judged(pgn, payload)?),
+        129040 | 129041 => ais_extra::typed(&judged(pgn, payload)?),
+        129793 | 129794 | 129809 | 129810 => ais_static::typed(&judged(pgn, payload)?),
+        129798 | 129801 | 129802 | 129813 => ais_other::typed(&judged(pgn, payload)?),
+        65001..=65030 => ac_quantities::typed(&judged(pgn, payload)?, pgn),
+        126985 | 126998 | 127498 => texts::typed(&judged(pgn, payload)?),
+        126983 | 126984 | 126986..=126988 => alerts::typed(&judged(pgn, payload)?),
+        127237 => control::typed(&judged(pgn, payload)?),
+        129285 => route::typed(&judged(pgn, payload)?),
         126992 | 129029 | 129033 | 129539 => {
             let (message, sentinel) = judged_with_sentinel(pgn, payload, "method")?;
-            return gnss::typed(&message, sentinel);
+            gnss::typed(&message, sentinel)
         }
-        127252 | 128000 | 128001 | 129291 | 130578 => {
-            return motion::typed(&judged(pgn, payload)?);
-        }
-        127490 | 127491 | 127494 | 127495 => {
-            return drive::typed(&judged(pgn, payload)?);
-        }
-        127496 | 127497 => {
-            return trip::typed(&judged(pgn, payload)?);
-        }
-        127488 | 127489 | 127505 | 127506 | 127508 => {
-            return power::typed(&judged(pgn, payload)?);
-        }
-        127500..=127502 => {
-            return switches::typed(&judged(pgn, payload)?);
-        }
-        128776..=128778 => {
-            return windlass::typed(&judged(pgn, payload)?);
-        }
-        127503 | 127504 | 127744..=127751 => {
-            return electrical::typed(&judged(pgn, payload)?);
-        }
-        127507 | 127509..=127514 => {
-            return chargers::typed(&judged(pgn, payload)?);
-        }
-        129044 | 129540 => {
-            return satellites::typed(&judged(pgn, payload)?);
-        }
-        130320..=130324 => {
-            return stations::typed(&judged(pgn, payload)?);
-        }
-        130310..=130314 | 130316 => {
-            return environment::typed(&judged(pgn, payload)?);
-        }
-        _ => {
-            return Some(Typed::Message(judged(pgn, payload)?));
-        }
-    };
-    Some(match pgn {
-        59904 => Typed::IsoRequest(network::iso_request(&d)),
-        59392 => Typed::IsoAcknowledgement(network::iso_acknowledgement(&d)),
-        60928 => Typed::AddressClaim(network::address_claim(&d, payload)),
-        126993 => Typed::Heartbeat(network::heartbeat(&d)),
-        126996 => Typed::ProductInformation(network::product_information(&d)),
-        126998 => Typed::ConfigurationInformation(texts::configuration_information(&d)),
-        127498 => Typed::EngineStatic(texts::engine_static(&d)),
-        126985 => Typed::AlertText(texts::alert_text(&d)),
-        129038 => Typed::AisClassAPosition(ais::class_a(&d)),
-        129039 => Typed::AisClassBPosition(ais::class_b(&d)),
-        129040 => Typed::AisClassBExtended(ais_extra::class_b_extended(&d)),
-        129041 => Typed::AisAtonReport(ais_extra::aton_report(&d)),
-        129793 => Typed::AisUtcReport(ais_static::utc_report(&d)),
-        129794 => Typed::AisClassAStatic(ais_static::class_a_static(&d)),
-        129809 => Typed::AisClassBStaticA(ais_static::class_b_static_a(&d)),
-        129810 => Typed::AisClassBStaticB(ais_static::class_b_static_b(&d)),
-        129798 => Typed::AisSarPosition(ais_other::sar(&d)),
-        129801 => Typed::AisAddressedSafety(ais_other::addressed_safety(&d)),
-        129802 => Typed::AisSafetyBroadcast(ais_other::safety_broadcast(&d)),
-        129813 => Typed::AisLongRange(ais_other::long_range(&d)),
-        126983 => Typed::Alert(alerts::alert(&d)),
-        126984 => Typed::AlertResponse(alerts::alert_response(&d)),
-        126986 => Typed::AlertConfiguration(alerts::alert_configuration(&d)),
-        126987 => Typed::AlertThreshold(alerts::alert_threshold(&d)),
-        126988 => Typed::AlertValue(alerts::alert_value(&d)),
-        65001 | 65002 | 65003 | 65004 | 65008 | 65011 | 65014 | 65017 | 65021 | 65024 | 65027
-        | 65030 => Typed::AcBasicQuantities(ac_quantities::basic(&d, pgn)),
-        65007 | 65010 | 65013 | 65016 | 65020 | 65023 | 65026 | 65029 => {
-            Typed::AcRealPower(ac_quantities::real_power(&d, pgn))
-        }
-        65006 | 65009 | 65012 | 65015 | 65019 | 65022 | 65025 | 65028 => {
-            Typed::AcReactivePower(ac_quantities::reactive_power(&d, pgn))
-        }
-        65005 | 65018 => Typed::AcEnergy(ac_quantities::energy(&d, pgn)),
-        _ => return None,
-    })
+        127252 | 128000 | 128001 | 129291 | 130578 => motion::typed(&judged(pgn, payload)?),
+        127490 | 127491 | 127494 | 127495 => drive::typed(&judged(pgn, payload)?),
+        127496 | 127497 => trip::typed(&judged(pgn, payload)?),
+        127488 | 127489 | 127505 | 127506 | 127508 => power::typed(&judged(pgn, payload)?),
+        127500..=127502 => switches::typed(&judged(pgn, payload)?),
+        128776..=128778 => windlass::typed(&judged(pgn, payload)?),
+        127503 | 127504 | 127744..=127751 => electrical::typed(&judged(pgn, payload)?),
+        127507 | 127509..=127514 => chargers::typed(&judged(pgn, payload)?),
+        129044 | 129540 => satellites::typed(&judged(pgn, payload)?),
+        130320..=130324 => stations::typed(&judged(pgn, payload)?),
+        130310..=130314 | 130316 => environment::typed(&judged(pgn, payload)?),
+        _ => Some(Typed::Message(judged(pgn, payload)?)),
+    }
 }
 
 /// The typed value of a message of the vessel's own motion, position, depth or wind.

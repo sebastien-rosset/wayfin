@@ -3,9 +3,10 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Nothing here sends a request or claims an address: these are values read from the bus.
 
-use super::gnss::{byte, lookup};
-use super::satellites::text;
-use super::{Decoded, code, number};
+use super::gnss::lookup;
+use super::messages::{Message, Named};
+use super::satellites::non_empty;
+use super::{Decoded, Typed, code, number, small};
 
 /// The answer of an acknowledgement (the database's `ISO_CONTROL`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,28 +279,8 @@ pub struct ProductInformation {
 /// The largest PGN number: 18 bits (Decision 4).
 const PGN_LIMIT: u64 = 262_143;
 
-fn pgn_number(d: &Decoded<'_>, id: &str) -> Option<u32> {
-    code(d, id)
-        .filter(|n| *n <= PGN_LIMIT)
-        .and_then(|n| u32::try_from(n).ok())
-}
-
 pub(super) fn whole<T: TryFrom<u64>>(d: &Decoded<'_>, id: &str) -> Option<T> {
     number(d, id).and_then(|n| T::try_from(n as u64).ok())
-}
-
-pub(super) fn iso_request(d: &Decoded<'_>) -> IsoRequest {
-    IsoRequest {
-        pgn: pgn_number(d, "pgn"),
-    }
-}
-
-pub(super) fn iso_acknowledgement(d: &Decoded<'_>) -> IsoAcknowledgement {
-    IsoAcknowledgement {
-        control: lookup(d, "control", IsoControl::from_code),
-        group_function: byte(d, "groupFunction"),
-        pgn: pgn_number(d, "pgn"),
-    }
 }
 
 pub(super) fn address_claim(d: &Decoded<'_>, payload: &[u8]) -> AddressClaim {
@@ -325,27 +306,44 @@ pub(super) fn address_claim(d: &Decoded<'_>, payload: &[u8]) -> AddressClaim {
     }
 }
 
-pub(super) fn heartbeat(d: &Decoded<'_>) -> Heartbeat {
-    Heartbeat {
-        data_transmit_offset: number(d, "dataTransmitOffset"),
-        sequence_counter: byte(d, "sequenceCounter"),
-        controller1_state: lookup(d, "controller1State", ControllerState::from_code),
-        controller2_state: lookup(d, "controller2State", ControllerState::from_code),
-        equipment_status: lookup(d, "equipmentStatus", EquipmentStatus::from_code),
-    }
+fn pgn_number(sent: Option<u64>) -> Option<u32> {
+    small(sent.filter(|n| *n <= PGN_LIMIT))
 }
 
-pub(super) fn product_information(d: &Decoded<'_>) -> ProductInformation {
-    ProductInformation {
-        nmea2000_version: number(d, "nmea2000Version"),
-        product_code: whole(d, "productCode"),
-        model_id: text(d, "modelId"),
-        software_version: text(d, "softwareVersionCode"),
-        model_version: text(d, "modelVersion"),
-        model_serial: text(d, "modelSerialCode"),
-        certification_level: lookup(d, "certificationLevel", CertificationLevel::from_code),
-        load_equivalency: byte(d, "loadEquivalency"),
-    }
+fn named<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
+}
+
+/// The typed value of a network management message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::IsoRequest(m) => Typed::IsoRequest(IsoRequest {
+            pgn: pgn_number(m.pgn),
+        }),
+        Message::IsoAcknowledgement(m) => Typed::IsoAcknowledgement(IsoAcknowledgement {
+            control: named(m.control, IsoControl::from_code),
+            group_function: small(m.group_function),
+            pgn: pgn_number(m.pgn),
+        }),
+        Message::Heartbeat(m) => Typed::Heartbeat(Heartbeat {
+            data_transmit_offset: m.data_transmit_offset,
+            sequence_counter: small(m.sequence_counter),
+            controller1_state: named(m.controller1_state, ControllerState::from_code),
+            controller2_state: named(m.controller2_state, ControllerState::from_code),
+            equipment_status: named(m.equipment_status, EquipmentStatus::from_code),
+        }),
+        Message::ProductInformation(m) => Typed::ProductInformation(ProductInformation {
+            nmea2000_version: m.nmea2000_version,
+            product_code: small(m.product_code),
+            model_id: non_empty(m.model_id.as_ref()),
+            software_version: non_empty(m.software_version_code.as_ref()),
+            model_version: non_empty(m.model_version.as_ref()),
+            model_serial: non_empty(m.model_serial_code.as_ref()),
+            certification_level: named(m.certification_level, CertificationLevel::from_code),
+            load_equivalency: small(m.load_equivalency),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
