@@ -1,0 +1,58 @@
+//! SPEC-0148 criteria 11 and 14: a client asks for variation and leg courses with no engine
+//! running and no input.
+
+use std::path::PathBuf;
+
+use engine_api::{Date, Distance, Leg, Magnetic, MagneticError, NoVariation, Position};
+
+fn folder(name: &str, model: bool) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("magnetic-api-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    if model {
+        let mut text = String::from("2025.0 TEST 01/01/2025\n");
+        for n in 1..=12 {
+            for m in 0..=n {
+                let g = if (n, m) == (1, 0) { -29_000 } else { 0 };
+                let h = if (n, m) == (1, 1) { 4_500 } else { 0 };
+                text.push_str(&format!("{n} {m} {g} {h} 0 0\n"));
+            }
+        }
+        std::fs::write(folder.join("WMM.COF"), text + "999999\n").expect("written");
+    }
+    folder
+}
+
+fn at(latitude: f64, longitude: f64) -> Position {
+    Position::from_degrees(latitude, longitude).expect("a position")
+}
+
+#[test]
+fn a_client_asks_at_any_place_and_date() {
+    let magnetic = engine::magnetic(&folder("model", true));
+    let date = Date::from_year(2027.0).expect("a date");
+    let found = magnetic.variation(at(40.0, -30.0), date).expect("a variation");
+    assert!(found.uncertainty.degrees() > 0.0);
+    let info = magnetic.model().expect("a model");
+    assert_eq!((info.name.as_str(), info.valid_until), ("TEST", 2030.0));
+    assert_eq!(
+        magnetic.variation(at(40.0, -30.0), Date::from_year(2000.0).expect("a date")),
+        Err(MagneticError::NoVariation(NoVariation::BeforeEpoch))
+    );
+    let leg = Leg::rhumb_line(at(40.0, -30.0), at(40.0, -20.0));
+    let course = magnetic
+        .course_at(&leg, Distance::ZERO, date)
+        .expect("a course");
+    let turned = course.magnetic.expect("a magnetic course");
+    assert_eq!(turned.variation, found);
+}
+
+#[test]
+fn with_no_model_the_client_is_told() {
+    let magnetic = engine::magnetic(&folder("none", false));
+    assert_eq!(magnetic.model(), None);
+    assert_eq!(
+        magnetic.variation(at(0.0, 0.0), Date::from_year(2026.0).expect("a date")),
+        Err(MagneticError::NoModel)
+    );
+}
