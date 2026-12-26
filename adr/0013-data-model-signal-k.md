@@ -49,6 +49,11 @@ autopilot, so they follow these rules:
    explicit enablement per output, by the user or a client the policy grants it (ADR-0003), and share the autopilot output watchdog.
 3. **Own identity.** Outputs use the engine's own source address and device identity, never one
    that impersonates a sensor.
+   A gateway that takes whole NMEA 2000 messages, or that converts the engine's sentences to them, puts
+   them on the bus under the gateway's own address and identity. That is allowed: it is the device that
+   transmits, and it impersonates no sensor. The engine marks nothing as its own in that case, so input
+   from that gateway's address that repeats what the engine sent is the engine's own and is never used or
+   relayed. Where the engine joins the bus itself, it claims its own address.
 4. **Stale inputs stop outputs.** When an input to an output goes stale, the output stops; the
    last value is never repeated. A stopped output raises a caution.
 5. Rate limits apply per output. Vendor-specific messages plug in behind the same path and the
