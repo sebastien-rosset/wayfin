@@ -4,16 +4,14 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Reading a report does not transmit anything: nothing here reaches an AIS transponder.
 
+use super::ais::{Sent, common, flag, named, nav_status, state_word};
+use super::ais_static::{AisHeader, header, mmsi};
+use super::messages::Message;
+use super::satellites::ais_text;
+use super::{Typed, position_in_range, small, unsigned_angle};
 use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Mmsi, NavStatus, TimeStamp};
-
-use super::ais::{common, communication_state, nav_status};
-use super::ais_static::{AisHeader, header, mmsi};
-use super::gnss::{byte, lookup};
-use super::satellites::ais_text;
-use super::steering::yes_no;
-use super::{Decoded, number, position_in_range, unsigned_angle};
 
 /// PGN 129798: the position of a search-and-rescue aircraft.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,57 +85,87 @@ pub struct AisLongRange {
     pub sequence_id: Option<u8>,
 }
 
-pub(super) fn sar(d: &Decoded<'_>) -> AisSarPosition {
-    let c = common(d);
-    AisSarPosition {
-        header: header(d, "userId"),
-        position: c.position,
-        high_accuracy: c.high_accuracy,
-        raim: c.raim,
-        time_stamp: c.time_stamp,
-        course: c.course,
-        speed: c.speed,
-        altitude: number(d, "altitude"),
-        // The database's table is "Available" (0) and "Not available" (1).
-        dte_available: yes_no(d, "dte").map(|not_available| !not_available),
-        communication_state: communication_state(d),
-    }
-}
-
-pub(super) fn addressed_safety(d: &Decoded<'_>) -> AisAddressedSafety {
-    AisAddressedSafety {
-        header: header(d, "sourceId"),
-        sequence_id: byte(d, "sequenceNumber"),
-        destination: mmsi(d, "destinationId"),
-        retransmit: yes_no(d, "retransmitFlag"),
-        text: ais_text(d, "safetyRelatedText"),
-    }
-}
-
-pub(super) fn safety_broadcast(d: &Decoded<'_>) -> AisSafetyBroadcast {
-    AisSafetyBroadcast {
-        header: header(d, "sourceId"),
-        text: ais_text(d, "safetyRelatedText"),
-    }
-}
-
-pub(super) fn long_range(d: &Decoded<'_>) -> AisLongRange {
-    let position = match (number(d, "latitude"), number(d, "longitude")) {
-        (Some(latitude), Some(longitude)) => position_in_range(latitude, longitude),
-        _ => None,
-    };
-    AisLongRange {
-        header: header(d, "userId"),
-        position,
-        high_accuracy: yes_no(d, "positionAccuracy"),
-        raim: yes_no(d, "raim"),
-        nav_status: lookup(d, "navStatus", nav_status),
-        // One bit, which the database gives no names: 0 is a fresh position, as in type 27.
-        current_position: number(d, "positionLatency").map(|late| late == 0.0),
-        course: unsigned_angle(number(d, "cog")),
-        speed: number(d, "sog").filter(|s| *s >= 0.0),
-        sequence_id: byte(d, "sequenceId"),
-    }
+/// The typed value of a search, safety or long range message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::AisSarAircraftPositionReport(m) => {
+            let c = common(Sent {
+                latitude: m.latitude,
+                longitude: m.longitude,
+                accuracy: m.position_accuracy,
+                raim: m.raim,
+                time_stamp: m.time_stamp,
+                course: m.cog,
+                speed: m.sog,
+                heading: None,
+                sequence_id: None,
+            });
+            Typed::AisSarPosition(AisSarPosition {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.user_id,
+                    m.ais_transceiver_information,
+                ),
+                position: c.position,
+                high_accuracy: c.high_accuracy,
+                raim: c.raim,
+                time_stamp: c.time_stamp,
+                course: c.course,
+                speed: c.speed,
+                altitude: m.altitude,
+                // The database's table is "Available" (0) and "Not available" (1).
+                dte_available: flag(m.dte).map(|not_available| !not_available),
+                communication_state: state_word(m.communication_state.as_ref()),
+            })
+        }
+        Message::AisAddressedSafetyRelatedMessage(m) => {
+            Typed::AisAddressedSafety(AisAddressedSafety {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.source_id,
+                    m.ais_transceiver_information,
+                ),
+                sequence_id: small(m.sequence_number),
+                destination: mmsi(m.destination_id),
+                retransmit: flag(m.retransmit_flag),
+                text: ais_text(m.safety_related_text.as_ref()),
+            })
+        }
+        Message::AisSafetyRelatedBroadcastMessage(m) => {
+            Typed::AisSafetyBroadcast(AisSafetyBroadcast {
+                header: header(
+                    m.message_id,
+                    m.repeat_indicator,
+                    m.source_id,
+                    m.ais_transceiver_information,
+                ),
+                text: ais_text(m.safety_related_text.as_ref()),
+            })
+        }
+        Message::AisLongRangeBroadcastMessage(m) => Typed::AisLongRange(AisLongRange {
+            header: header(
+                m.message_id,
+                m.repeat_indicator,
+                m.user_id,
+                m.ais_transceiver_information,
+            ),
+            position: m
+                .latitude
+                .zip(m.longitude)
+                .and_then(|(latitude, longitude)| position_in_range(latitude, longitude)),
+            high_accuracy: flag(m.position_accuracy),
+            raim: flag(m.raim),
+            nav_status: named(m.nav_status, nav_status),
+            // One bit, which the database gives no names: 0 is a fresh position, as in type 27.
+            current_position: m.position_latency.map(|late| late == 0),
+            course: unsigned_angle(m.cog),
+            speed: m.sog.filter(|s| *s >= 0.0),
+            sequence_id: small(m.sequence_id),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

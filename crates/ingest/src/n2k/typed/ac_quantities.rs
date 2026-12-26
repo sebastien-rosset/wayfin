@@ -3,8 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::gnss::lookup;
-use super::{Decoded, number};
+use super::Typed;
+use super::messages::{Message, Named};
 
 /// Where the AC is measured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,45 +125,236 @@ fn about(pgn: u32) -> (AcSource, AcPart) {
     (source, part)
 }
 
-pub(super) fn basic(d: &Decoded<'_>, pgn: u32) -> AcBasicQuantities {
-    let (source, part) = about(pgn);
-    AcBasicQuantities {
-        source,
-        part,
-        line_to_line: number(d, "lineLineAcRmsVoltage"),
-        line_to_neutral: number(d, "lineNeutralAcRmsVoltage"),
-        frequency: number(d, "acFrequency"),
-        current: number(d, "acRmsCurrent"),
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn real_power(d: &Decoded<'_>, pgn: u32) -> AcRealPower {
+/// The typed value of an AC quantities message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message, pgn: u32) -> Option<Typed> {
     let (source, part) = about(pgn);
-    AcRealPower {
-        source,
-        part,
-        real_power: number(d, "realPower"),
-        apparent_power: number(d, "apparentPower"),
-    }
-}
-
-pub(super) fn reactive_power(d: &Decoded<'_>, pgn: u32) -> AcReactivePower {
-    let (source, part) = about(pgn);
-    AcReactivePower {
-        source,
-        part,
-        reactive_power: number(d, "reactivePower"),
-        power_factor: number(d, "powerFactor").filter(|p| (-1.0..=1.0).contains(p)),
-        direction: lookup(d, "powerFactorLagging", PowerFactorDirection::from_code),
-    }
-}
-
-pub(super) fn energy(d: &Decoded<'_>, pgn: u32) -> AcEnergy {
-    AcEnergy {
-        source: about(pgn).0,
-        exported: number(d, "totalEnergyExport"),
-        imported: number(d, "totalEnergyImport"),
-    }
+    Some(match message {
+        Message::Bus1PhaseCBasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: None,
+        }),
+        Message::Bus1PhaseBBasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: None,
+        }),
+        Message::Bus1PhaseABasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: None,
+        }),
+        Message::Bus1AverageBasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: None,
+        }),
+        Message::UtilityPhaseCBasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: m.ac_rms_current,
+        }),
+        Message::UtilityPhaseBBasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: m.ac_rms_current,
+        }),
+        Message::UtilityPhaseABasicAcQuantities(m) => Typed::AcBasicQuantities(AcBasicQuantities {
+            source,
+            part,
+            line_to_line: m.line_line_ac_rms_voltage,
+            line_to_neutral: m.line_neutral_ac_rms_voltage,
+            frequency: m.ac_frequency,
+            current: m.ac_rms_current,
+        }),
+        Message::UtilityAverageBasicAcQuantities(m) => {
+            Typed::AcBasicQuantities(AcBasicQuantities {
+                source,
+                part,
+                line_to_line: m.line_line_ac_rms_voltage,
+                line_to_neutral: m.line_neutral_ac_rms_voltage,
+                frequency: m.ac_frequency,
+                current: m.ac_rms_current,
+            })
+        }
+        Message::GeneratorPhaseCBasicAcQuantities(m) => {
+            Typed::AcBasicQuantities(AcBasicQuantities {
+                source,
+                part,
+                line_to_line: m.line_line_ac_rms_voltage,
+                line_to_neutral: m.line_neutral_ac_rms_voltage,
+                frequency: m.ac_frequency,
+                current: m.ac_rms_current,
+            })
+        }
+        Message::GeneratorPhaseBBasicAcQuantities(m) => {
+            Typed::AcBasicQuantities(AcBasicQuantities {
+                source,
+                part,
+                line_to_line: m.line_line_ac_rms_voltage,
+                line_to_neutral: m.line_neutral_ac_rms_voltage,
+                frequency: m.ac_frequency,
+                current: m.ac_rms_current,
+            })
+        }
+        Message::GeneratorPhaseABasicAcQuantities(m) => {
+            Typed::AcBasicQuantities(AcBasicQuantities {
+                source,
+                part,
+                line_to_line: m.line_line_ac_rms_voltage,
+                line_to_neutral: m.line_neutral_ac_rms_voltage,
+                frequency: m.ac_frequency,
+                current: m.ac_rms_current,
+            })
+        }
+        Message::GeneratorAverageBasicAcQuantities(m) => {
+            Typed::AcBasicQuantities(AcBasicQuantities {
+                source,
+                part,
+                line_to_line: m.line_line_ac_rms_voltage,
+                line_to_neutral: m.line_neutral_ac_rms_voltage,
+                frequency: m.ac_frequency,
+                current: m.ac_rms_current,
+            })
+        }
+        Message::UtilityPhaseCAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::UtilityPhaseBAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::UtilityPhaseAAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::UtilityTotalAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::GeneratorPhaseCAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::GeneratorPhaseBAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::GeneratorPhaseAAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::GeneratorTotalAcPower(m) => Typed::AcRealPower(AcRealPower {
+            source,
+            part,
+            real_power: m.real_power,
+            apparent_power: m.apparent_power,
+        }),
+        Message::UtilityPhaseCAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::UtilityPhaseBAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::UtilityPhaseAAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::UtilityTotalAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::GeneratorPhaseCAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::GeneratorPhaseBAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::GeneratorPhaseAAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::GeneratorTotalAcReactivePower(m) => Typed::AcReactivePower(AcReactivePower {
+            source,
+            part,
+            reactive_power: m.reactive_power,
+            power_factor: m.power_factor.filter(|p| (-1.0..=1.0).contains(p)),
+            direction: lookup(m.power_factor_lagging, PowerFactorDirection::from_code),
+        }),
+        Message::UtilityTotalAcEnergy(m) => Typed::AcEnergy(AcEnergy {
+            source,
+            exported: m.total_energy_export,
+            imported: m.total_energy_import,
+        }),
+        Message::GeneratorTotalAcEnergy(m) => Typed::AcEnergy(AcEnergy {
+            source,
+            exported: m.total_energy_export,
+            imported: m.total_energy_import,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
