@@ -10,6 +10,7 @@ mod navigators;
 mod radio;
 mod read;
 mod route_service;
+mod sensors;
 
 use super::Decoded;
 pub use comfort::*;
@@ -19,6 +20,7 @@ pub use navigators::*;
 pub use radio::*;
 pub use read::{AnyValue, Named};
 pub use route_service::*;
+pub use sensors::*;
 
 /// A typed report of one definition.
 #[derive(Debug, Clone, PartialEq)]
@@ -487,6 +489,118 @@ pub enum Report {
     RouteAndWpServiceRadiusOfTurn(RouteAndWpServiceRadiusOfTurn),
     /// PGN 130074.
     RouteAndWpServiceWpListWpNamePosition(RouteAndWpServiceWpListWpNamePosition),
+    /// PGN 65282.
+    MaretronNumberOfChannels(MaretronNumberOfChannels),
+    /// PGN 65284.
+    MaretronProprietaryDcBreakerCurrent(MaretronProprietaryDcBreakerCurrent),
+    /// PGN 65285.
+    AirmarBootStateAcknowledgment(AirmarBootStateAcknowledgment),
+    /// PGN 65286.
+    ChetcoDimmer(ChetcoDimmer),
+    /// PGN 65286.
+    MaretronFluidFlowRate(MaretronFluidFlowRate),
+    /// PGN 65287.
+    AirmarAccessLevel(AirmarAccessLevel),
+    /// PGN 65287.
+    MaretronTripVolume(MaretronTripVolume),
+    /// PGN 65288.
+    Maretron420Ma(Maretron420Ma),
+    /// PGN 65289.
+    Maretron010V(Maretron010V),
+    /// PGN 65290.
+    MaretronRotationalRate(MaretronRotationalRate),
+    /// PGN 65291.
+    MaretronResistance(MaretronResistance),
+    /// PGN 65293.
+    DiverseYachtServicesLoadCell(DiverseYachtServicesLoadCell),
+    /// PGN 65403.
+    LumishoreLightStatus(LumishoreLightStatus),
+    /// PGN 65408.
+    AirmarDepthQualityFactor(AirmarDepthQualityFactor),
+    /// PGN 65409.
+    AirmarSpeedPulseCount(AirmarSpeedPulseCount),
+    /// PGN 65410.
+    AirmarDeviceInformation(AirmarDeviceInformation),
+    /// PGN 126720.
+    AirmarAttitudeOffset(AirmarAttitudeOffset),
+    /// PGN 126720.
+    AirmarCalibrateCompass(AirmarCalibrateCompass),
+    /// PGN 126720.
+    AirmarTrueWindOptions(AirmarTrueWindOptions),
+    /// PGN 126720.
+    AirmarSimulateMode(AirmarSimulateMode),
+    /// PGN 126720.
+    AirmarCalibrateDepth(AirmarCalibrateDepth),
+    /// PGN 126720.
+    AirmarCalibrateSpeed(AirmarCalibrateSpeed),
+    /// PGN 126720.
+    AirmarCalibrateTemperature(AirmarCalibrateTemperature),
+    /// PGN 126720.
+    AirmarSpeedFilterNone(AirmarSpeedFilterNone),
+    /// PGN 126720.
+    AirmarSpeedFilterIir(AirmarSpeedFilterIir),
+    /// PGN 126720.
+    AirmarTemperatureFilterNone(AirmarTemperatureFilterNone),
+    /// PGN 126720.
+    AirmarTemperatureFilterIir(AirmarTemperatureFilterIir),
+    /// PGN 126720.
+    AirmarNmea2000Options(AirmarNmea2000Options),
+    /// PGN 126720.
+    AirmarResetEeprom(AirmarResetEeprom),
+    /// PGN 126720.
+    AirmarAddressableMultiFrame(AirmarAddressableMultiFrame),
+    /// PGN 126720.
+    MaretronDeviationCalibrationResponse(MaretronDeviationCalibrationResponse),
+    /// PGN 126720.
+    MaretronProprietaryConfiguration(MaretronProprietaryConfiguration),
+    /// PGN 130817.
+    MaretronAnnunciatorCapabilities(MaretronAnnunciatorCapabilities),
+    /// PGN 130818.
+    MaretronLabel(MaretronLabel),
+    /// PGN 130819.
+    MaretronAlertTransmission(MaretronAlertTransmission),
+    /// PGN 130820.
+    MaretronAlertResponse(MaretronAlertResponse),
+    /// PGN 130821.
+    MaretronAlertText(MaretronAlertText),
+    /// PGN 130822.
+    MaretronAlertControl(MaretronAlertControl),
+    /// PGN 130823.
+    MaretronProprietaryTemperatureHighRange(MaretronProprietaryTemperatureHighRange),
+    /// PGN 130824.
+    MaretronAnnunciator(MaretronAnnunciator),
+    /// PGN 130825.
+    MaretronDataInstanceChannelCorrelation(MaretronDataInstanceChannelCorrelation),
+    /// PGN 130826.
+    MaretronSwitchIndicatorStatus(MaretronSwitchIndicatorStatus),
+    /// PGN 130828.
+    MaretronDometicHvacControlStatus(MaretronDometicHvacControlStatus),
+    /// PGN 130830.
+    MaretronDometicHvacStatus(MaretronDometicHvacStatus),
+    /// PGN 130832.
+    MaretronVesselOperatingMode(MaretronVesselOperatingMode),
+    /// PGN 130833.
+    MaretronVesselDataRecorderStatus(MaretronVesselDataRecorderStatus),
+    /// PGN 130834.
+    MaretronSmsStatus(MaretronSmsStatus),
+    /// PGN 130835.
+    MaretronSmsTextMessage(MaretronSmsTextMessage),
+    /// PGN 130836.
+    MaretronSwitchStatusCounter(MaretronSwitchStatusCounter),
+    /// PGN 130837.
+    MaretronSwitchStatusTimer(MaretronSwitchStatusTimer),
+    /// PGN 130840.
+    MaretronGenericSensor(MaretronGenericSensor),
+    /// PGN 130842.
+    MaretronWindlassOperatingStatus(MaretronWindlassOperatingStatus),
+    /// PGN 130880.
+    AirmarAdditionalWeatherData(AirmarAdditionalWeatherData),
+    /// PGN 130881.
+    AirmarHeaterControl(AirmarHeaterControl),
+    /// PGN 130939.
+    LumishoreLightControl(LumishoreLightControl),
+    /// PGN 130944.
+    AirmarPost(AirmarPost),
 }
 
 /// Each definition that has a report: its number, its identifier and the values its first fields
@@ -1354,6 +1468,206 @@ pub const REPORTS: &[Entry] = &[
     (130072, "routeAndWpServiceDatabaseComment", &[]),
     (130073, "routeAndWpServiceRadiusOfTurn", &[]),
     (130074, "routeAndWpServiceWpListWpNamePosition", &[]),
+    (
+        65282,
+        "maretronNumberOfChannels",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        65284,
+        "maretronProprietaryDcBreakerCurrent",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        65285,
+        "airmarBootStateAcknowledgment",
+        &[(0, 11, 135), (13, 3, 4)],
+    ),
+    (65286, "chetcoDimmer", &[(0, 11, 409), (13, 3, 4)]),
+    (65286, "maretronFluidFlowRate", &[(0, 11, 137), (13, 3, 4)]),
+    (65287, "airmarAccessLevel", &[(0, 11, 135), (13, 3, 4)]),
+    (65287, "maretronTripVolume", &[(0, 11, 137), (13, 3, 4)]),
+    (65288, "maretron420Ma", &[(0, 11, 137), (13, 3, 4)]),
+    (65289, "maretron010V", &[(0, 11, 137), (13, 3, 4)]),
+    (65290, "maretronRotationalRate", &[(0, 11, 137), (13, 3, 4)]),
+    (65291, "maretronResistance", &[(0, 11, 137), (13, 3, 4)]),
+    (
+        65293,
+        "diverseYachtServicesLoadCell",
+        &[(0, 11, 641), (13, 3, 4)],
+    ),
+    (65403, "lumishoreLightStatus", &[(0, 11, 798), (13, 3, 4)]),
+    (
+        65408,
+        "airmarDepthQualityFactor",
+        &[(0, 11, 135), (13, 3, 4)],
+    ),
+    (65409, "airmarSpeedPulseCount", &[(0, 11, 135), (13, 3, 4)]),
+    (
+        65410,
+        "airmarDeviceInformation",
+        &[(0, 11, 135), (13, 3, 4)],
+    ),
+    (
+        126720,
+        "airmarAttitudeOffset",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 32)],
+    ),
+    (
+        126720,
+        "airmarCalibrateCompass",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 33)],
+    ),
+    (
+        126720,
+        "airmarTrueWindOptions",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 34)],
+    ),
+    (
+        126720,
+        "airmarSimulateMode",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 35)],
+    ),
+    (
+        126720,
+        "airmarCalibrateDepth",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 40)],
+    ),
+    (
+        126720,
+        "airmarCalibrateSpeed",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 41)],
+    ),
+    (
+        126720,
+        "airmarCalibrateTemperature",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 42)],
+    ),
+    (
+        126720,
+        "airmarSpeedFilterNone",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 43), (24, 4, 0)],
+    ),
+    (
+        126720,
+        "airmarSpeedFilterIir",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 43), (24, 4, 1)],
+    ),
+    (
+        126720,
+        "airmarTemperatureFilterNone",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 44), (24, 4, 0)],
+    ),
+    (
+        126720,
+        "airmarTemperatureFilterIir",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 44), (24, 4, 1)],
+    ),
+    (
+        126720,
+        "airmarNmea2000Options",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 46)],
+    ),
+    (
+        126720,
+        "airmarResetEeprom",
+        &[(0, 11, 135), (13, 3, 4), (16, 8, 130)],
+    ),
+    (
+        126720,
+        "airmarAddressableMultiFrame",
+        &[(0, 11, 135), (13, 3, 4)],
+    ),
+    (
+        126720,
+        "maretronDeviationCalibrationResponse",
+        &[(0, 11, 137), (13, 3, 4), (32, 16, 1), (48, 8, 80)],
+    ),
+    (
+        126720,
+        "maretronProprietaryConfiguration",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130817,
+        "maretronAnnunciatorCapabilities",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (130818, "maretronLabel", &[(0, 11, 137), (13, 3, 4)]),
+    (
+        130819,
+        "maretronAlertTransmission",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (130820, "maretronAlertResponse", &[(0, 11, 137), (13, 3, 4)]),
+    (130821, "maretronAlertText", &[(0, 11, 137), (13, 3, 4)]),
+    (130822, "maretronAlertControl", &[(0, 11, 137), (13, 3, 4)]),
+    (
+        130823,
+        "maretronProprietaryTemperatureHighRange",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (130824, "maretronAnnunciator", &[(0, 11, 137), (13, 3, 4)]),
+    (
+        130825,
+        "maretronDataInstanceChannelCorrelation",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130826,
+        "maretronSwitchIndicatorStatus",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130828,
+        "maretronDometicHvacControlStatus",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130830,
+        "maretronDometicHvacStatus",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130832,
+        "maretronVesselOperatingMode",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130833,
+        "maretronVesselDataRecorderStatus",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (130834, "maretronSmsStatus", &[(0, 11, 137), (13, 3, 4)]),
+    (
+        130835,
+        "maretronSmsTextMessage",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130836,
+        "maretronSwitchStatusCounter",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130837,
+        "maretronSwitchStatusTimer",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (130840, "maretronGenericSensor", &[(0, 11, 137), (13, 3, 4)]),
+    (
+        130842,
+        "maretronWindlassOperatingStatus",
+        &[(0, 11, 137), (13, 3, 4)],
+    ),
+    (
+        130880,
+        "airmarAdditionalWeatherData",
+        &[(0, 11, 135), (13, 3, 4)],
+    ),
+    (130881, "airmarHeaterControl", &[(0, 11, 135), (13, 3, 4)]),
+    (130939, "lumishoreLightControl", &[(0, 11, 798), (13, 3, 4)]),
+    (130944, "airmarPost", &[(0, 11, 135), (13, 3, 4)]),
 ];
 
 /// The report of a decoded message, when its definition has one.
@@ -1945,6 +2259,164 @@ pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
                 route_service::route_and_wp_service_wp_list_wp_name_position(d),
             )
         }
+        (65282, "maretronNumberOfChannels") => {
+            Report::MaretronNumberOfChannels(sensors::maretron_number_of_channels(d))
+        }
+        (65284, "maretronProprietaryDcBreakerCurrent") => {
+            Report::MaretronProprietaryDcBreakerCurrent(
+                sensors::maretron_proprietary_dc_breaker_current(d),
+            )
+        }
+        (65285, "airmarBootStateAcknowledgment") => {
+            Report::AirmarBootStateAcknowledgment(sensors::airmar_boot_state_acknowledgment(d))
+        }
+        (65286, "chetcoDimmer") => Report::ChetcoDimmer(sensors::chetco_dimmer(d)),
+        (65286, "maretronFluidFlowRate") => {
+            Report::MaretronFluidFlowRate(sensors::maretron_fluid_flow_rate(d))
+        }
+        (65287, "airmarAccessLevel") => Report::AirmarAccessLevel(sensors::airmar_access_level(d)),
+        (65287, "maretronTripVolume") => {
+            Report::MaretronTripVolume(sensors::maretron_trip_volume(d))
+        }
+        (65288, "maretron420Ma") => Report::Maretron420Ma(sensors::maretron420_ma(d)),
+        (65289, "maretron010V") => Report::Maretron010V(sensors::maretron010_v(d)),
+        (65290, "maretronRotationalRate") => {
+            Report::MaretronRotationalRate(sensors::maretron_rotational_rate(d))
+        }
+        (65291, "maretronResistance") => {
+            Report::MaretronResistance(sensors::maretron_resistance(d))
+        }
+        (65293, "diverseYachtServicesLoadCell") => {
+            Report::DiverseYachtServicesLoadCell(sensors::diverse_yacht_services_load_cell(d))
+        }
+        (65403, "lumishoreLightStatus") => {
+            Report::LumishoreLightStatus(sensors::lumishore_light_status(d))
+        }
+        (65408, "airmarDepthQualityFactor") => {
+            Report::AirmarDepthQualityFactor(sensors::airmar_depth_quality_factor(d))
+        }
+        (65409, "airmarSpeedPulseCount") => {
+            Report::AirmarSpeedPulseCount(sensors::airmar_speed_pulse_count(d))
+        }
+        (65410, "airmarDeviceInformation") => {
+            Report::AirmarDeviceInformation(sensors::airmar_device_information(d))
+        }
+        (126720, "airmarAttitudeOffset") => {
+            Report::AirmarAttitudeOffset(sensors::airmar_attitude_offset(d))
+        }
+        (126720, "airmarCalibrateCompass") => {
+            Report::AirmarCalibrateCompass(sensors::airmar_calibrate_compass(d))
+        }
+        (126720, "airmarTrueWindOptions") => {
+            Report::AirmarTrueWindOptions(sensors::airmar_true_wind_options(d))
+        }
+        (126720, "airmarSimulateMode") => {
+            Report::AirmarSimulateMode(sensors::airmar_simulate_mode(d))
+        }
+        (126720, "airmarCalibrateDepth") => {
+            Report::AirmarCalibrateDepth(sensors::airmar_calibrate_depth(d))
+        }
+        (126720, "airmarCalibrateSpeed") => {
+            Report::AirmarCalibrateSpeed(sensors::airmar_calibrate_speed(d))
+        }
+        (126720, "airmarCalibrateTemperature") => {
+            Report::AirmarCalibrateTemperature(sensors::airmar_calibrate_temperature(d))
+        }
+        (126720, "airmarSpeedFilterNone") => {
+            Report::AirmarSpeedFilterNone(sensors::airmar_speed_filter_none(d))
+        }
+        (126720, "airmarSpeedFilterIir") => {
+            Report::AirmarSpeedFilterIir(sensors::airmar_speed_filter_iir(d))
+        }
+        (126720, "airmarTemperatureFilterNone") => {
+            Report::AirmarTemperatureFilterNone(sensors::airmar_temperature_filter_none(d))
+        }
+        (126720, "airmarTemperatureFilterIir") => {
+            Report::AirmarTemperatureFilterIir(sensors::airmar_temperature_filter_iir(d))
+        }
+        (126720, "airmarNmea2000Options") => {
+            Report::AirmarNmea2000Options(sensors::airmar_nmea2000_options(d))
+        }
+        (126720, "airmarResetEeprom") => Report::AirmarResetEeprom(sensors::airmar_reset_eeprom(d)),
+        (126720, "airmarAddressableMultiFrame") => {
+            Report::AirmarAddressableMultiFrame(sensors::airmar_addressable_multi_frame(d))
+        }
+        (126720, "maretronDeviationCalibrationResponse") => {
+            Report::MaretronDeviationCalibrationResponse(
+                sensors::maretron_deviation_calibration_response(d),
+            )
+        }
+        (126720, "maretronProprietaryConfiguration") => {
+            Report::MaretronProprietaryConfiguration(sensors::maretron_proprietary_configuration(d))
+        }
+        (130817, "maretronAnnunciatorCapabilities") => {
+            Report::MaretronAnnunciatorCapabilities(sensors::maretron_annunciator_capabilities(d))
+        }
+        (130818, "maretronLabel") => Report::MaretronLabel(sensors::maretron_label(d)),
+        (130819, "maretronAlertTransmission") => {
+            Report::MaretronAlertTransmission(sensors::maretron_alert_transmission(d))
+        }
+        (130820, "maretronAlertResponse") => {
+            Report::MaretronAlertResponse(sensors::maretron_alert_response(d))
+        }
+        (130821, "maretronAlertText") => Report::MaretronAlertText(sensors::maretron_alert_text(d)),
+        (130822, "maretronAlertControl") => {
+            Report::MaretronAlertControl(sensors::maretron_alert_control(d))
+        }
+        (130823, "maretronProprietaryTemperatureHighRange") => {
+            Report::MaretronProprietaryTemperatureHighRange(
+                sensors::maretron_proprietary_temperature_high_range(d),
+            )
+        }
+        (130824, "maretronAnnunciator") => {
+            Report::MaretronAnnunciator(sensors::maretron_annunciator(d))
+        }
+        (130825, "maretronDataInstanceChannelCorrelation") => {
+            Report::MaretronDataInstanceChannelCorrelation(
+                sensors::maretron_data_instance_channel_correlation(d),
+            )
+        }
+        (130826, "maretronSwitchIndicatorStatus") => {
+            Report::MaretronSwitchIndicatorStatus(sensors::maretron_switch_indicator_status(d))
+        }
+        (130828, "maretronDometicHvacControlStatus") => Report::MaretronDometicHvacControlStatus(
+            sensors::maretron_dometic_hvac_control_status(d),
+        ),
+        (130830, "maretronDometicHvacStatus") => {
+            Report::MaretronDometicHvacStatus(sensors::maretron_dometic_hvac_status(d))
+        }
+        (130832, "maretronVesselOperatingMode") => {
+            Report::MaretronVesselOperatingMode(sensors::maretron_vessel_operating_mode(d))
+        }
+        (130833, "maretronVesselDataRecorderStatus") => Report::MaretronVesselDataRecorderStatus(
+            sensors::maretron_vessel_data_recorder_status(d),
+        ),
+        (130834, "maretronSmsStatus") => Report::MaretronSmsStatus(sensors::maretron_sms_status(d)),
+        (130835, "maretronSmsTextMessage") => {
+            Report::MaretronSmsTextMessage(sensors::maretron_sms_text_message(d))
+        }
+        (130836, "maretronSwitchStatusCounter") => {
+            Report::MaretronSwitchStatusCounter(sensors::maretron_switch_status_counter(d))
+        }
+        (130837, "maretronSwitchStatusTimer") => {
+            Report::MaretronSwitchStatusTimer(sensors::maretron_switch_status_timer(d))
+        }
+        (130840, "maretronGenericSensor") => {
+            Report::MaretronGenericSensor(sensors::maretron_generic_sensor(d))
+        }
+        (130842, "maretronWindlassOperatingStatus") => {
+            Report::MaretronWindlassOperatingStatus(sensors::maretron_windlass_operating_status(d))
+        }
+        (130880, "airmarAdditionalWeatherData") => {
+            Report::AirmarAdditionalWeatherData(sensors::airmar_additional_weather_data(d))
+        }
+        (130881, "airmarHeaterControl") => {
+            Report::AirmarHeaterControl(sensors::airmar_heater_control(d))
+        }
+        (130939, "lumishoreLightControl") => {
+            Report::LumishoreLightControl(sensors::lumishore_light_control(d))
+        }
+        (130944, "airmarPost") => Report::AirmarPost(sensors::airmar_post(d)),
         _ => return None,
     })
 }
