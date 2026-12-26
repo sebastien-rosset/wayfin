@@ -117,7 +117,7 @@ program is built from the repository URL in `Cargo.toml`, as the data directory'
 No screen: a head shows times and the choice once it has a design. A new core crate, `timezones`, reads the
 file from bytes and answers for a position and an instant, with no clock, network or file access of its own.
 It refuses a damaged file (gzip's checksum, then every length). `engine` picks the file, applies the setting,
-and does the download; tests give it the address and the trusted certificate. `timezones` is added to the core
+and does the download; tests give it the address of a local server, which is not HTTPS. `timezones` is added to the core
 crates in `tools/check-deps.py`. `cli` has `time [LAT LON]`, `timezones status` and `timezones update`.
 
 ADR-0037 gives the libraries: jiff reads the rules, `iana-time-zone` gives the computer's zone name, and
@@ -133,13 +133,13 @@ looked up when it moves or the setting changes, not at every store tick.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 4, 6, 7, 9 | `engine::local_time::tests`, `crates/engine/tests` | unit, integration |
-| 5, 8, 10 | `timezones::tests` | unit, table-driven |
+| 5, 8, 10 | `crates/timezones/tests` | unit, table-driven |
 | 8 | `crates/engine/tests` | integration |
 | 11 | `engine::local_time::tests` | unit |
-| 12 | `timezones::tests`, fuzz target `zone_file` | unit, fuzz |
+| 12 | `crates/timezones/tests`, fuzz target `zone_file` | unit, fuzz |
 | 13, 14, 18 | `engine::local_time::tests` with a local test server | integration |
 | 15, 17 | `crates/cli` binary tests | integration |
-| 16 | `tools/tests` builds a small fixture that `timezones::tests` reads | unit |
+| 16 | `tools/tests/test_build_zone_file.py`, `crates/timezones/tests/fixture.rs` | unit |
 
 ## Out of scope
 

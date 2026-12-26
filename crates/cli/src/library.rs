@@ -45,6 +45,7 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("timezones") => match one()?.to_str() {
             Some("status") => Ok(Command::Time(crate::time::Request::Status)),
+            Some("update") => Ok(Command::Time(crate::time::Request::Update)),
             _ => Err(wrong()),
         },
         Some("waypoints") => none(Command::Waypoints),

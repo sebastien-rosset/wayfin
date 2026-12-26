@@ -190,7 +190,9 @@ fn arrival_is_read_from_the_saved_course_in_the_order_followed() {
 /// The built-in file, said to be made `later` seconds after it was.
 fn made(later: i64) -> Vec<u8> {
     let mut content = Vec::new();
-    GzDecoder::new(BUILT_IN).read_to_end(&mut content).expect("unpacked");
+    GzDecoder::new(BUILT_IN)
+        .read_to_end(&mut content)
+        .expect("unpacked");
     let at = b"TZFILE\x01\x00".len();
     let was = u64::from_le_bytes(content[at..at + 8].try_into().expect("eight bytes"));
     let is = was.checked_add_signed(later).expect("a time");
@@ -267,7 +269,11 @@ fn a_failed_update_says_why_and_changes_nothing() {
         let error = zones.update().expect_err(name);
         assert!(error.to_string().contains(why), "{name}: {error}");
         assert_eq!(zones.status(), before, "{name}");
-        assert_eq!(std::fs::read_dir(&data).expect("directory").count(), 0, "{name}");
+        assert_eq!(
+            std::fs::read_dir(&data).expect("directory").count(),
+            0,
+            "{name}"
+        );
     }
 }
 
