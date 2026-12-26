@@ -607,7 +607,13 @@ proptest! {
                 data,
             };
             for e in entries(&message, &Origin::new("can0")) {
-                prop_assert!(ROWS.iter().any(|r| r.path == e.key.path.as_str()));
+                let path = e.key.path.as_str();
+                // Or a numbered place of the same messages (SPEC-0159).
+                let numbered = ["environment.inside.", "tanks.", "propulsion."]
+                    .iter()
+                    .any(|start| path.starts_with(start))
+                    && navcore::contract::of(path).is_some();
+                prop_assert!(numbered || ROWS.iter().any(|r| r.path == path), "{}", path);
                 if let Report::Value { value: Value::Number(n), .. } = e.report {
                     prop_assert!(n.is_finite());
                 }
