@@ -12,7 +12,7 @@ use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
     DisplayZone, DownReason, Engine, Event, Id, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState,
     LocalTime, LocalTimeError, LocalTimes, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    Notice, Placed, Safety, Transition, View, ZoneFileStatus,
+    Notice, Placed, Safety, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::Position;
 use geodesy::magnetic::Model;
@@ -321,6 +321,13 @@ impl LocalTimes for Handle {
 
     fn zone_file(&self) -> ZoneFileStatus {
         self.zones.status()
+    }
+}
+
+impl ZoneUpdate for Handle {
+    fn update_zone_file(&self) -> Result<Updated, UpdateError> {
+        // On the caller's thread: the input goes on while the file is fetched.
+        self.zones.update()
     }
 }
 

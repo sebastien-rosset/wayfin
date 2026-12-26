@@ -5,7 +5,9 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use engine_api::{LocalTimes, Position, ZoneFileOrigin, offset_label, utc_text};
+use engine_api::{
+    LocalTimes, Position, Updated, ZoneFileOrigin, ZoneUpdate, offset_label, utc_text,
+};
 
 /// What is asked.
 pub enum Request {
@@ -13,6 +15,8 @@ pub enum Request {
     Time(Option<Position>),
     /// The time zone file in use.
     Status,
+    /// Fetch a newer one.
+    Update,
 }
 
 /// `time [LAT LON]`.
@@ -83,6 +87,16 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
                 there.zone
             )
         }
+        Request::Update => match times.update_zone_file() {
+            Ok(Updated::UpToDate) => "the time zone file is up to date".to_owned(),
+            Ok(Updated::Replaced(new)) => format!(
+                "time zone file updated: rules {}, map {}, made {}",
+                new.rules_release,
+                new.map_release,
+                day(new.made)
+            ),
+            Err(error) => return Err(error.to_string()),
+        },
         Request::Status => {
             let origin = match status.origin {
                 ZoneFileOrigin::BuiltIn => "built in",
