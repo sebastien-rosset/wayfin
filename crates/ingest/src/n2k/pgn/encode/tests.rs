@@ -1,0 +1,274 @@
+use super::{EncodeError, FieldValue, encode};
+use crate::n2k::pgn::{
+    Definition, FieldInfo, FieldKind, Value, all_definitions, decode, definitions, lookup, to_si,
+};
+
+fn named(definition: &str, pgn: u32) -> &'static Definition {
+    definitions(pgn)
+        .iter()
+        .find(|d| d.id == definition)
+        .expect("definition")
+}
+
+fn given<'a>(id: &'a str, value: Value<'static>) -> FieldValue<'a> {
+    FieldValue {
+        id,
+        repetition: 0,
+        value,
+    }
+}
+
+fn read<'a>(definition: &'static Definition, payload: &'a [u8], id: &str) -> Value<'a> {
+    let decoded = decode(definition.pgn, payload).expect("decodes");
+    assert_eq!(decoded.definition.id, definition.id);
+    decoded
+        .fields
+        .iter()
+        .find(|f| f.info.id == id)
+        .expect("field")
+        .value
+        .clone()
+}
+
+fn close(a: f64, b: f64, step: f64) {
+    assert!((a - b).abs() <= step / 2.0 + a.abs() * 1e-12, "{a} != {b}");
+}
+
+/// The size in SI of one step of a field.
+fn step_of(info: &FieldInfo) -> f64 {
+    info.resolution.abs() * to_si(info.unit).map_or(1.0, |(factor, _)| factor)
+}
+
+#[test]
+fn a_cross_track_error_is_written_in_eight_bytes_and_reads_back() {
+    let xte = named("crossTrackError", 129_283);
+    let payload = encode(
+        xte,
+        &[
+            given("sid", Value::Number(7.0)),
+            given("xteMode", Value::Code(0)),
+            given("navigationTerminated", Value::Code(0)),
+            given("xte", Value::Number(-12.34)),
+        ],
+    )
+    .expect("written");
+    assert_eq!(payload.len(), 8);
+    assert_eq!(&payload[6..], [0xFF, 0xFF], "reserved bits are ones");
+    match read(xte, &payload, "xte") {
+        Value::Number(n) => close(n, -12.34, 0.01),
+        other => panic_free(&other),
+    }
+}
+
+/// `panic!` is denied also in tests.
+fn panic_free(value: &Value<'_>) {
+    assert!(matches!(value, Value::Number(_)), "{value:?}");
+}
+
+#[test]
+fn a_field_that_is_not_given_is_not_available() {
+    let navigation = named("navigationData", 129_284);
+    let payload = encode(navigation, &[]).expect("written");
+    for id in ["distanceToWaypoint", "destinationLatitude", "etaDate"] {
+        assert_eq!(read(navigation, &payload, id), Value::Unknown, "{id}");
+    }
+    assert_eq!(payload.len(), 34);
+}
+
+#[test]
+fn the_fields_that_tell_a_definition_apart_are_written() {
+    let proprietary = all_definitions()
+        .iter()
+        .find(|d| d.id == "simnetKeepAlive")
+        .expect("definition");
+    let payload = encode(proprietary, &[]);
+    let decoded = payload.as_ref().ok().and_then(|p| decode(61_184, p));
+    assert_eq!(decoded.map(|d| d.definition.id), Some("simnetKeepAlive"));
+}
+
+#[test]
+fn a_match_field_cannot_be_contradicted() {
+    let proprietary = named("simnetKeepAlive", 61_184);
+    let result = encode(proprietary, &[given("manufacturerCode", Value::Code(1))]);
+    assert_eq!(result, Err(EncodeError::Match("manufacturerCode")));
+}
+
+#[test]
+fn values_that_cannot_be_written_are_refused() {
+    let xte = named("crossTrackError", 129_283);
+    for (value, wanted) in [
+        (Value::Number(f64::NAN), EncodeError::Range("xte")),
+        (Value::Number(f64::INFINITY), EncodeError::Range("xte")),
+        (Value::Number(1e12), EncodeError::Range("xte")),
+        // The raw numbers of "not available" and "out of range".
+        (Value::Number(21_474_836.47), EncodeError::Range("xte")),
+        (Value::Number(21_474_836.46), EncodeError::Range("xte")),
+        (Value::Text("left".into()), EncodeError::WrongType("xte")),
+    ] {
+        assert_eq!(encode(xte, &[given("xte", value)]), Err(wanted));
+    }
+    assert_eq!(
+        encode(xte, &[given("xteMode", Value::Code(16))]),
+        Err(EncodeError::Range("xteMode"))
+    );
+    assert_eq!(
+        encode(xte, &[given("nothing", Value::Code(1))]),
+        Err(EncodeError::NoSuchField("nothing".into()))
+    );
+    let mut again = given("xte", Value::Number(1.0));
+    again.repetition = 1;
+    assert_eq!(
+        encode(xte, &[again]),
+        Err(EncodeError::NoSuchField("xte".into()))
+    );
+}
+
+#[test]
+fn a_repeating_set_is_written_with_its_count_and_names() {
+    let route = named("navigationRouteWpInformation", 129_285);
+    let waypoint = |repetition, id, value| FieldValue {
+        id,
+        repetition,
+        value,
+    };
+    let payload = encode(
+        route,
+        &[
+            given("routeName", Value::Text("Way home".into())),
+            waypoint(0, "wpId", Value::Number(1.0)),
+            waypoint(0, "wpName", Value::Text("Pier".into())),
+            waypoint(1, "wpId", Value::Number(2.0)),
+            waypoint(1, "wpName", Value::Text("Ånga".into())),
+        ],
+    )
+    .expect("written");
+    let decoded = decode(129_285, &payload).expect("decodes");
+    let names: Vec<_> = decoded
+        .fields
+        .iter()
+        .filter(|f| f.info.id == "wpName")
+        .map(|f| f.value.clone())
+        .collect();
+    assert_eq!(
+        names,
+        [Value::Text("Pier".into()), Value::Text("Ånga".into())]
+    );
+    assert_eq!(read(route, &payload, "nitems"), Value::Number(2.0));
+    assert_eq!(
+        read(route, &payload, "routeName"),
+        Value::Text("Way home".into())
+    );
+}
+
+/// A value inside the limits of a field, and what it must read back as.
+fn sample(info: &'static FieldInfo) -> Option<Value<'static>> {
+    let width = usize::from(info.bit_length);
+    match info.kind {
+        FieldKind::Reserved | FieldKind::Spare => None,
+        FieldKind::StringFix if width % 8 == 0 => {
+            Some(Value::Text("abcdefgh".chars().take(width / 8).collect()))
+        }
+        FieldKind::StringLau | FieldKind::StringLz => Some(Value::Text("abc".into())),
+        FieldKind::Binary | FieldKind::IsoName
+            if width % 8 == 0 && info.bit_offset % 8 == 0 && width > 0 =>
+        {
+            Some(Value::Bytes(&[0x5A; 64][..width / 8]))
+        }
+        FieldKind::Binary if width == 0 => Some(Value::Bytes(&[0x5A, 0x5B])),
+        FieldKind::Float => Some(Value::Number(1.5 * step_of(info))),
+        FieldKind::Number | FieldKind::Duration | FieldKind::Time | FieldKind::Date
+            if width <= 52 || info.resolution != 1.0 =>
+        {
+            let factor = to_si(info.unit).map_or(1.0, |(factor, _)| factor);
+            let low = info.range.map_or(0.0, |r| r.0).max(info.offset);
+            Some(Value::Number((low + info.resolution) * factor))
+        }
+        _ => Some(Value::Code(1)),
+    }
+}
+
+fn same(wrote: &Value<'_>, read: &Value<'_>, info: &FieldInfo) -> bool {
+    match (wrote, read) {
+        (Value::Number(a), Value::Number(b)) => {
+            (a - b).abs() <= step_of(info) / 2.0 + a.abs() * 1e-6
+        }
+        _ => wrote == read,
+    }
+}
+
+#[test]
+fn every_definition_writes_what_it_reads() {
+    let mut unsupported = 0;
+    for definition in all_definitions() {
+        let keyed = definition.fields.iter().any(|f| {
+            matches!(
+                f.kind,
+                FieldKind::DynamicValue | FieldKind::Variable | FieldKind::FieldIndex
+            )
+        });
+        if keyed {
+            unsupported += 1;
+            assert!(matches!(
+                encode(definition, &[]),
+                Err(EncodeError::Unsupported(_))
+            ));
+            continue;
+        }
+        let values: Vec<FieldValue<'_>> = definition
+            .fields
+            .iter()
+            .filter_map(|info| {
+                let value = match info.match_value {
+                    Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),
+                    None => sample(info)?,
+                };
+                // A count is left to the encoder.
+                let counts = definition.repeat.is_some_and(|r| {
+                    r.count_field
+                        .and_then(|n| definition.fields.get(usize::from(n) - 1))
+                        .is_some_and(|c| c.id == info.id)
+                });
+                let counts_bytes = definition.fields.windows(2).any(|w| {
+                    w[0].id == info.id && w[1].kind == FieldKind::Binary && w[1].bit_length == 0
+                });
+                (!counts && !counts_bytes).then_some(given(info.id, value))
+            })
+            .collect();
+        let payload = match encode(definition, &values) {
+            Ok(payload) => payload,
+            Err(error) => {
+                assert_eq!(None, Some(error), "{} {}", definition.pgn, definition.id);
+                continue;
+            }
+        };
+        if let Some(length) = lookup(definition.pgn)
+            .iter()
+            .find(|row| row.id == definition.id)
+            .and_then(|row| row.length)
+        {
+            assert!(
+                payload.len() >= usize::from(length),
+                "{} {}: {} < {length}",
+                definition.pgn,
+                definition.id,
+                payload.len()
+            );
+        }
+        let decoded = super::super::decode::read(definition, &payload);
+        for wrote in &values {
+            let found = decoded.fields.iter().find(|f| f.info.id == wrote.id);
+            // A match field of the database may be hidden from the decoder.
+            let Some(found) = found else { continue };
+            assert!(
+                same(&wrote.value, &found.value, found.info),
+                "{} {} {}: wrote {:?}, read {:?}",
+                definition.pgn,
+                definition.id,
+                wrote.id,
+                wrote.value,
+                found.value
+            );
+        }
+    }
+    assert!(unsupported < 20, "{unsupported}");
+}

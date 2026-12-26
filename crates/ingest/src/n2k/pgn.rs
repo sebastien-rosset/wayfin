@@ -4,11 +4,13 @@
 
 mod catalogue;
 mod decode;
+mod encode;
 // The database states limits of angles as rounded decimals; they are kept as it states them.
 #[allow(clippy::approx_constant)]
 mod fields;
 
 pub use decode::{Decoded, DecodedField, MAX_REPEATS, Refusal, Value, decode, read_bits, to_si};
+pub use encode::{EncodeError, FieldValue, encode};
 
 /// The version of the database the catalogue was generated from.
 pub const DATABASE_VERSION: &str = "9.2.0";
