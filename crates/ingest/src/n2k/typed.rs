@@ -483,11 +483,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 128259
         | 128267
         | 130306
-        | 127488
-        | 127489
-        | 127505
-        | 127506
-        | 127508
         | 126992
         | 129033
         | 129029
@@ -550,12 +545,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 127512
         | 127513
         | 127514
-        | 127500
-        | 127501
-        | 127502
-        | 128776
-        | 128777
-        | 128778
         | 130320
         | 130321
         | 130322
@@ -570,6 +559,15 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         }
         127496 | 127497 => {
             return trip::typed(&judged(pgn, payload)?);
+        }
+        127488 | 127489 | 127505 | 127506 | 127508 => {
+            return power::typed(&judged(pgn, payload)?);
+        }
+        127500 | 127501 | 127502 => {
+            return switches::typed(&judged(pgn, payload)?);
+        }
+        128776 | 128777 | 128778 => {
+            return windlass::typed(&judged(pgn, payload)?);
         }
         130310..=130314 | 130316 => {
             return environment::typed(&judged(pgn, payload)?);
@@ -596,11 +594,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
             offset: number(&d, "offset"),
             range: number(&d, "range"),
         }),
-        127488 => Typed::EngineRapid(power::engine_rapid(&d)),
-        127489 => Typed::EngineDynamic(power::engine_dynamic(&d)),
-        127505 => Typed::FluidLevel(power::fluid_level(&d)),
-        127506 => Typed::DcStatus(power::dc_status(&d)),
-        127508 => Typed::Battery(power::battery(&d)),
         126992 => Typed::SystemTime(gnss::system_time(&d)),
         129033 => Typed::TimeDate(gnss::time_date(&d)),
         129029 => Typed::GnssPosition(gnss::gnss_position(&d)),
@@ -663,17 +656,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127512 => Typed::AgsConfiguration(chargers::ags_configuration(&d)),
         127513 => Typed::BatteryConfiguration(chargers::battery_configuration(&d)),
         127514 => Typed::AgsStatus(chargers::ags_status(&d)),
-        127500 => Typed::LoadController(switches::load_controller(&d)),
-        127501 => Typed::SwitchBankStatus(switches::switch_bank_status(&d)),
-        127502 => Typed::SwitchBankControl(switches::switch_bank_control(&d)),
         130320 => Typed::TideStation(stations::tide(&d)),
         130321 => Typed::SalinityStation(stations::salinity(&d)),
         130322 => Typed::CurrentStation(stations::current(&d)),
         130323 => Typed::MeteorologicalStation(stations::meteorological(&d)),
         130324 => Typed::MooredBuoyStation(stations::moored_buoy(&d)),
-        128776 => Typed::WindlassControl(windlass::windlass_control(&d)),
-        128777 => Typed::WindlassOperatingStatus(windlass::windlass_operating(&d)),
-        128778 => Typed::WindlassMonitoringStatus(windlass::windlass_monitoring(&d)),
         65001 | 65002 | 65003 | 65004 | 65008 | 65011 | 65014 | 65017 | 65021 | 65024 | 65027
         | 65030 => Typed::AcBasicQuantities(ac_quantities::basic(&d, pgn)),
         65007 | 65010 | 65013 | 65016 | 65020 | 65023 | 65026 | 65029 => {
