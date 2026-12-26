@@ -1,8 +1,8 @@
-# SPEC-0130: NMEA 2000 reports: AIS management, radio, DSC calls and tracked targets
+# SPEC-0130: NMEA 2000 messages: AIS management, radio, DSC calls and tracked targets
 
 - **Charter job:** Navigate
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,7 +10,7 @@ As a watchkeeper, I want the calls, radio settings and radar targets my instrume
 
 ## Behaviour
 
-18 definitions get a report, by the rules of SPEC-0128.
+18 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
@@ -33,12 +33,12 @@ As a watchkeeper, I want the calls, radio settings and radar targets my instrume
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions
 
-1. **A DSC call (129808) is reported and raises nothing.** Raising the alerts of SPEC-0109 from it is #420.
+1. **A DSC call (129808) is read and raises nothing.** Raising the alerts of SPEC-0109 from it is #420.
 
 ## Out of scope
 

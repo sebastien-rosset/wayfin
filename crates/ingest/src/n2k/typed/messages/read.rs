@@ -1,4 +1,4 @@
-//! How a report reads a field of a decoded message. Anything unknown, reserved, out of range or
+//! How a message reads a field of a decoded message. Anything unknown, reserved, out of range or
 //! missing is `None` (SPEC-0128).
 
 // Which readers are used depends on which definitions are chosen.

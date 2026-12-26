@@ -1,8 +1,8 @@
-# SPEC-0135: NMEA 2000 reports: manufacturer messages of engines, power and switching
+# SPEC-0135: NMEA 2000 messages: manufacturer messages of engines, power and switching
 
 - **Charter job:** Monitor
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,7 +10,7 @@ As the crew of a boat with CZone, Mercury, Sleipner, Xantrex, Carling, Yanmar, W
 
 ## Behaviour
 
-43 definitions get a report, by the rules of SPEC-0128.
+43 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
@@ -49,12 +49,12 @@ As the crew of a boat with CZone, Mercury, Sleipner, Xantrex, Carling, Yanmar, W
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions
 
-1. **Switching commands are reported and never sent** (ADR-0003). Honda and Suzuki messages carry only unnamed data in the database and have no report.
+1. **Switching commands are read and never sent** (ADR-0003). Honda and Suzuki messages carry only unnamed data in the database and have no message.
 
 ## Out of scope
 
