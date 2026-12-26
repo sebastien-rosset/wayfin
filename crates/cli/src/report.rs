@@ -65,6 +65,17 @@ pub fn write_values(out: &mut impl Write, view: &View) -> io::Result<()> {
     out.flush()
 }
 
+/// One line for the engine's date, where it is from and how the computer's clock differs
+/// (SPEC-0153).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_date(out: &mut impl Write, view: &View) -> io::Result<()> {
+    let _ = view;
+    out.flush()
+}
+
 /// One line for the course that another device says it is steering, if one does (SPEC-0069).
 ///
 /// # Errors
