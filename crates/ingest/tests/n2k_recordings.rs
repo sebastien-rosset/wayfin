@@ -276,6 +276,8 @@ struct Found {
     refused: u64,
     /// Values that their path's contract does not take, by path (SPEC-0138, criterion 8).
     outside: BTreeMap<String, u64>,
+    /// What the store is told, by PGN and path, with the engine or tank number as `*` (SPEC-0159).
+    updates: BTreeMap<String, u64>,
 }
 
 /// Reads at most `lines` lines of each file.
@@ -325,6 +327,10 @@ fn run(lines: usize) -> Found {
             tally.entries += u64::try_from(entries.len()).expect("a small number");
             for entry in &entries {
                 let path = entry.key.path.as_str();
+                *found
+                    .updates
+                    .entry(format!("{} {}", message.pgn, without_numbers(path)))
+                    .or_default() += 1;
                 let admitted = contract::of(path).is_some_and(|contract| match &entry.report {
                     Report::Value { value, .. } => contract.admits(value),
                     Report::NoValidData => true,
@@ -336,6 +342,40 @@ fn run(lines: usize) -> Found {
         }
     }
     found
+}
+
+/// A path with each instance as `*`: `propulsion.engine1.x` and `tanks.fuel.0.x` are one kind.
+fn without_numbers(path: &str) -> String {
+    let parts: Vec<&str> = path
+        .split('.')
+        .map(|part| {
+            if part.ends_with(|c: char| c.is_ascii_digit()) {
+                "*"
+            } else {
+                part
+            }
+        })
+        .collect();
+    parts.join(".")
+}
+
+/// Holds the file of what the quick run tells the store. Write it again with
+/// `N2K_BEHAVIOUR=write cargo test -p ingest --test n2k_recordings`, and say why in the pull request.
+fn check_updates(found: &Found) {
+    let text: String = found
+        .updates
+        .iter()
+        .map(|(path, count)| format!("{path} {count}\n"))
+        .collect();
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/n2k_recording_updates.txt");
+    if std::env::var("N2K_BEHAVIOUR").is_ok_and(|v| v == "write") {
+        std::fs::write(&file, &text).expect("a writable file");
+    }
+    let recorded = std::fs::read_to_string(&file).expect("the recorded updates");
+    assert_eq!(
+        text, recorded,
+        "the store is told something else by the recordings"
+    );
 }
 
 /// Files in a form that nothing here reads, each for one of these reasons:
@@ -408,24 +448,26 @@ fn check(found: &Found, expected: &Expected, refused: u64) {
 }
 
 const QUICK: [(&str, [u64; 5]); 5] = [
-    ("canboat", [221, 88_733, 84_943, 83_461, 80_773]),
-    ("go-nmea-client", [18, 3_430, 3_418, 3_418, 4_257]),
-    ("open-ships-n2k", [2, 981, 981, 981, 1_242]),
+    ("canboat", [221, 88_733, 84_943, 83_461, 101_179]),
+    ("go-nmea-client", [18, 3_430, 3_418, 3_418, 4_427]),
+    ("open-ships-n2k", [2, 981, 981, 981, 1_362]),
     ("openskipper", [3, 4_187, 4_177, 4_177, 5_035]),
-    ("signalk-server", [1, 2_000, 1_439, 1_439, 1_621]),
+    ("signalk-server", [1, 2_000, 1_439, 1_439, 1_735]),
 ];
 
 const EVERY: [(&str, [u64; 5]); 5] = [
-    ("canboat", [221, 2_191_479, 2_123_901, 2_039_066, 1_992_960]),
-    ("go-nmea-client", [18, 5_250, 5_224, 5_224, 6_476]),
-    ("open-ships-n2k", [2, 981, 981, 981, 1_242]),
+    ("canboat", [221, 2_191_479, 2_123_901, 2_039_066, 2_614_946]),
+    ("go-nmea-client", [18, 5_250, 5_224, 5_224, 6_742]),
+    ("open-ships-n2k", [2, 981, 981, 981, 1_362]),
     ("openskipper", [3, 316_583, 316_381, 316_381, 360_032]),
-    ("signalk-server", [1, 21_595, 15_668, 15_668, 18_602]),
+    ("signalk-server", [1, 21_595, 15_668, 15_668, 19_796]),
 ];
 
 #[test]
 fn the_start_of_every_recording_is_read() {
-    check(&run(2_000), &QUICK, 5);
+    let found = run(2_000);
+    check(&found, &QUICK, 5);
+    check_updates(&found);
 }
 
 #[test]
