@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use crate::n2k::course::{self, CourseValues};
+use crate::n2k::pgn;
 use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
@@ -24,11 +26,17 @@ pub enum OutputKind {
     Bod,
     /// WPL.
     Wpl,
+    /// NMEA 2000 cross track error, 129283.
+    CrossTrackPgn,
+    /// NMEA 2000 navigation data, 129284.
+    NavigationPgn,
+    /// NMEA 2000 route and waypoint names, 129285.
+    RoutePgn,
 }
 
 impl OutputKind {
     /// Every output.
-    pub const ALL: [OutputKind; 7] = [
+    pub const ALL: [OutputKind; 10] = [
         OutputKind::Apb,
         OutputKind::Rmb,
         OutputKind::Xte,
@@ -36,6 +44,9 @@ impl OutputKind {
         OutputKind::Bwr,
         OutputKind::Bod,
         OutputKind::Wpl,
+        OutputKind::CrossTrackPgn,
+        OutputKind::NavigationPgn,
+        OutputKind::RoutePgn,
     ];
 
     /// The three letters of its sentence.
@@ -48,12 +59,24 @@ impl OutputKind {
             OutputKind::Bwr => "BWR",
             OutputKind::Bod => "BOD",
             OutputKind::Wpl => "WPL",
+            // No sentence: none passes for them.
+            OutputKind::CrossTrackPgn | OutputKind::NavigationPgn | OutputKind::RoutePgn => "",
+        }
+    }
+
+    /// The number of its NMEA 2000 message; `None` for a sentence.
+    fn pgn(self) -> Option<u32> {
+        match self {
+            OutputKind::CrossTrackPgn => Some(course::CROSS_TRACK_ERROR),
+            OutputKind::NavigationPgn => Some(course::NAVIGATION_DATA),
+            OutputKind::RoutePgn => Some(course::ROUTE_INFORMATION),
+            _ => None,
         }
     }
 
     /// An output an autopilot steers by: it shares the watchdog (ADR-0013 rule 2).
     pub fn autopilot(self) -> bool {
-        !matches!(self, OutputKind::Wpl)
+        !matches!(self, OutputKind::Wpl | OutputKind::RoutePgn)
     }
 }
 
@@ -147,6 +170,8 @@ pub enum Held {
     TooSoon,
     /// The encoder refused.
     Encode(EncodeError),
+    /// The encoder of a message refused.
+    Unwritable,
     /// The encoder gave a sentence that is not the one asked for: another talker, another sentence, a
     /// bad checksum or too long.
     Rejected,
@@ -166,11 +191,39 @@ impl Sentence {
     }
 }
 
+/// An NMEA 2000 message that the guard has allowed. As a [`Sentence`], only the guard makes one and it
+/// cannot be copied (SPEC-0150).
+#[derive(Debug, PartialEq, Eq)]
+pub struct OutputMessage {
+    pgn: u32,
+    priority: u8,
+    data: Vec<u8>,
+}
+
+impl OutputMessage {
+    /// The parameter group number.
+    pub fn pgn(&self) -> u32 {
+        self.pgn
+    }
+
+    /// 0, the highest, to 7.
+    pub fn priority(&self) -> u8 {
+        self.priority
+    }
+
+    /// The payload.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+}
+
 /// What to do with a value.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
     /// Write this sentence.
     Send(Sentence),
+    /// Send this message.
+    Message(OutputMessage),
     /// Write nothing.
     Hold(Held),
 }
@@ -208,6 +261,13 @@ impl Channel {
         self.stopped = true;
         Some(Notice::Stopped { kind, reason })
     }
+
+    /// Marks something sent now.
+    fn sent(&mut self, now: Duration, kind: OutputKind, decision: Decision) -> Outcome {
+        self.last_sent = Some(now);
+        let notice = std::mem::take(&mut self.stopped).then_some(Notice::Resumed { kind });
+        Outcome { decision, notice }
+    }
 }
 
 /// The rules of ADR-0013 for outputs, as one state machine. Time is an argument.
@@ -216,7 +276,7 @@ impl Channel {
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
-    channels: [Channel; 7],
+    channels: [Channel; 10],
 }
 
 impl OutputGuard {
@@ -227,7 +287,7 @@ impl OutputGuard {
         }
         Ok(Self {
             policy,
-            channels: [Channel::default(); 7],
+            channels: [Channel::default(); 10],
         })
     }
 
@@ -272,8 +332,79 @@ impl OutputGuard {
         age: Duration,
         encode: impl FnOnce(Talker) -> Result<String, EncodeError>,
     ) -> Outcome {
-        let interval = self.interval(kind);
         let talker = self.policy.talker;
+        let allowed = |channel: &mut Channel| match encode(talker) {
+            _ if kind.pgn().is_some() => Err((Held::Rejected, StopReason::Invalid)),
+            Err(error) => Err((Held::Encode(error), StopReason::Invalid)),
+            Ok(text) if !is_the_sentence(&text, talker, kind) => {
+                Err((Held::Rejected, StopReason::Invalid))
+            }
+            Ok(text) => Ok(channel.sent(now, kind, Decision::Send(Sentence(text)))),
+        };
+        self.judge(now, kind, origin, age, allowed)
+    }
+
+    /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` gives the values, which the
+    /// guard writes itself.
+    pub fn submit_message<'a>(
+        &mut self,
+        now: Duration,
+        kind: OutputKind,
+        origin: Origin,
+        age: Duration,
+        encode: impl FnOnce() -> CourseValues<'a>,
+    ) -> Outcome {
+        let allowed = |channel: &mut Channel| {
+            let Some(number) = kind.pgn() else {
+                return Err((Held::Rejected, StopReason::Invalid));
+            };
+            // The bytes are written here, from values: none of the caller's reach the wire.
+            let values = encode();
+            let (of, written) = match values {
+                CourseValues::CrossTrack { sid, to_port } => (
+                    course::CROSS_TRACK_ERROR,
+                    course::cross_track_error(sid, to_port),
+                ),
+                CourseValues::Route {
+                    name,
+                    origin,
+                    destination,
+                } => (
+                    course::ROUTE_INFORMATION,
+                    course::route_information(name, &origin, &destination),
+                ),
+                CourseValues::Navigation { sid, leg } => {
+                    (course::NAVIGATION_DATA, course::navigation_data(sid, &leg))
+                }
+            };
+            let priority = pgn::lookup(of).first().and_then(|row| row.priority);
+            match (written, priority) {
+                _ if of != number => Err((Held::Rejected, StopReason::Invalid)),
+                (Ok(data), Some(priority)) => {
+                    let message = OutputMessage {
+                        pgn: of,
+                        priority,
+                        data,
+                    };
+                    Ok(channel.sent(now, kind, Decision::Message(message)))
+                }
+                _ => Err((Held::Unwritable, StopReason::Invalid)),
+            }
+        };
+        self.judge(now, kind, origin, age, allowed)
+    }
+
+    /// What holds for every output, whatever it sends: `allowed` is called only when something will
+    /// be sent.
+    fn judge(
+        &mut self,
+        now: Duration,
+        kind: OutputKind,
+        origin: Origin,
+        age: Duration,
+        allowed: impl FnOnce(&mut Channel) -> Result<Outcome, (Held, StopReason)>,
+    ) -> Outcome {
+        let interval = self.interval(kind);
         let max_age = self.policy.max_age;
         let channel = &mut self.channels[kind as usize];
         let hold = |held, notice| Outcome {
@@ -295,20 +426,9 @@ impl OutputGuard {
         {
             return hold(Held::TooSoon, None);
         }
-        match encode(talker) {
-            Err(error) => hold(Held::Encode(error), channel.stop(kind, StopReason::Invalid)),
-            Ok(text) if !is_the_sentence(&text, talker, kind) => {
-                hold(Held::Rejected, channel.stop(kind, StopReason::Invalid))
-            }
-            Ok(text) => {
-                channel.last_sent = Some(now);
-                let notice =
-                    std::mem::take(&mut channel.stopped).then_some(Notice::Resumed { kind });
-                Outcome {
-                    decision: Decision::Send(Sentence(text)),
-                    notice,
-                }
-            }
+        match allowed(channel) {
+            Ok(outcome) => outcome,
+            Err((held, reason)) => hold(held, channel.stop(kind, reason)),
         }
     }
 
