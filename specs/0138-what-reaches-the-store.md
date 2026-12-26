@@ -17,11 +17,11 @@ They hold for NMEA 0183, NMEA 2000, Signal K and anything the supplement adds.
 | | Rule | Held today by |
 | --- | --- | --- |
 | R1 | What a message does not say is not reported. No default, no zero, no last value. | decoders and mappings |
-| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. A receiver's own quality figures (satellites, dilution, separation, age of corrections) are reported beside its method and are not voided. | mappings; not for an unknown cross track mode, or for the positions that follow an unknown GNSS method (#500) |
+| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. A receiver's own quality figures (satellites, dilution, separation, age of corrections) are reported beside its method and are not voided. | mappings |
 | R3 | A value is filed only when its meaning is known: the reference of an angle, the source of a temperature, the instance of a tank. Without it, it fills nothing. | mappings |
 | R4 | Every value keeps its source. An AI model or a plugin is never a source (ADR-0003, ADR-0013). | the store keeps the source; only inputs write to it, which the store does not check |
 | R5 | A value older than its path's timeout is not shown as live, and one from the future is not taken (SPEC-0006). | store |
-| R6 | Every path has a contract: its type, unit and range. A value outside it, or not finite, does not enter. | **nothing: each decoder checks what it checks** |
+| R6 | Every path has a contract: its type, unit and range. A value outside it, or not finite, does not enter. | the store (`navcore::contract`) |
 
 R1 to R4 need the message, so they stay in the mappings. R5 and R6 need only the report, so they belong to
 the store, where no mapping can forget them.
@@ -39,7 +39,7 @@ plausibility, which compares samples and marks values suspect (#120).
 | Paths | Range (SI) |
 | --- | --- |
 | headings, courses over ground, wind directions, current set | 0 up to 2π rad |
-| apparent and true wind angle, rudder, deviation, variation | -π to π rad |
+| apparent wind angle and true wind angle (water and ground), rudder, deviation, variation | -π to π rad |
 | attitude (roll, pitch, yaw) | -2π to 2π rad (transducers may count 0 to 360°) |
 | speed over ground, wind speeds, current drift | 0 or more |
 | speed through water, rate of turn | finite (going astern is negative) |
@@ -48,6 +48,7 @@ plausibility, which compares samples and marks values suspect (#120).
 | humidity, tank level, state of charge, state of health, engine load | 0 to 1 |
 | engine torque, trim state | -1 to 1 |
 | temperatures (K), atmospheric pressure, dilutions, satellite count, logs, capacities, salinity, run time, time remaining, age of corrections | 0 or more |
+| frequency, tank volume | 0 or more |
 | other pressures (a boost gauge reads vacuum), voltage, current, revolutions, fuel rate, trim tabs, date and time, station number | finite |
 | method and integrity words, gear | one of the path's words |
 | positions | held by the type |
@@ -77,7 +78,9 @@ The store gate (#501), after this spec is merged:
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1 to 4 | `crates/ingest/tests/n2k_store_behaviour.rs` | characterisation |
-| 5 to 8 | written with #501 | unit, recorded logs |
+| 5, 6 | `navcore` `store/tests.rs`, `contract/tests.rs` | unit |
+| 7 | `crates/ingest/tests/contracts.rs`, `navcore` `wind/tests.rs` | unit |
+| 8 | `n2k_recordings.rs`, `recordings.rs`: no value of any recording is refused | recorded logs |
 
 The lock of criterion 1 does not build the sequences that course completion and AIS freshness depend on
 (#502). Their unit tests stay.

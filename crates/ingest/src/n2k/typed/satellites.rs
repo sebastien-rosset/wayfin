@@ -157,9 +157,14 @@ pub(super) fn text(d: &Decoded<'_>, id: &str) -> Option<String> {
 /// are not part of it.
 pub(super) fn ais_text(d: &Decoded<'_>, id: &str) -> Option<String> {
     let sent = text(d, id)?;
-    let end = sent.find('@').unwrap_or(sent.len());
-    let trimmed = sent[..end].trim_end_matches(' ');
+    let trimmed = ais_cut(&sent);
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// An AIS text without what pads it.
+pub(crate) fn ais_cut(sent: &str) -> &str {
+    let end = sent.find('@').unwrap_or(sent.len());
+    sent[..end].trim_end_matches(' ')
 }
 
 fn satellite(d: &Decoded<'_>, n: usize) -> Satellite {

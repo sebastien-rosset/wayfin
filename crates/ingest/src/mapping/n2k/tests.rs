@@ -568,8 +568,10 @@ fn an_nmea2000_position_takes_over_from_a_silent_nmea0183_one_and_back() {
                 rig.store.apply(now, &e.key, &e.source, e.report);
             }
             if millis <= 3000 || millis >= 12_000 {
-                for e in crate::receive::receive(rmc.as_bytes(), &Origin::new("gps")).unwrap() {
-                    rig.store.apply(now, &e.key, &e.source, e.report);
+                for statement in
+                    crate::receive::receive(rmc.as_bytes(), &Origin::new("gps")).unwrap()
+                {
+                    rig.store.apply_statement(now, statement);
                 }
             }
         }

@@ -3,10 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::Decoded;
-use super::environment::bounded;
-use super::network::whole;
-use super::number;
+use super::messages::Message;
+use super::{Typed, small};
 
 /// PGN 127490: the state of an electric drive now.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,67 +112,68 @@ pub struct EnergyStorageInformation {
     pub minimum_charge: Option<u8>,
 }
 
-pub(super) fn electric_drive_status(d: &Decoded<'_>) -> ElectricDriveStatus {
-    ElectricDriveStatus {
-        identifier: whole(d, "inverterMotorIdentifier"),
-        operating_mode: whole(d, "operatingMode"),
-        motor_temperature: number(d, "motorTemperature"),
-        inverter_temperature: number(d, "inverterTemperature"),
-        coolant_temperature: number(d, "coolantTemperature"),
-        gear_temperature: number(d, "gearTemperature"),
-        shaft_torque: whole(d, "shaftTorque"),
-    }
-}
-
-pub(super) fn energy_storage_status(d: &Decoded<'_>) -> EnergyStorageStatus {
-    EnergyStorageStatus {
-        identifier: whole(d, "energyStorageIdentifier"),
-        state_of_charge: bounded(number(d, "stateOfCharge"), 0.0, 1.0),
-        time_remaining: number(d, "timeRemaining"),
-        highest_cell_temperature: number(d, "highestCellTemperature"),
-        lowest_cell_temperature: number(d, "lowestCellTemperature"),
-        average_cell_temperature: number(d, "averageCellTemperature"),
-        max_discharge_current: number(d, "maxDischargeCurrent"),
-        max_charge_current: number(d, "maxChargeCurrent"),
-        cooling_system_status: whole(d, "coolingSystemStatus"),
-        heating_system_status: whole(d, "heatingSystemStatus"),
-    }
-}
-
-pub(super) fn electric_drive_information(d: &Decoded<'_>) -> ElectricDriveInformation {
-    ElectricDriveInformation {
-        identifier: whole(d, "inverterMotorIdentifier"),
-        motor_type: whole(d, "motorType"),
-        voltage_rating: number(d, "motorVoltageRating"),
-        maximum_continuous_power: number(d, "maximumContinuousMotorPower"),
-        maximum_boost_power: number(d, "maximumBoostMotorPower"),
-        maximum_motor_temperature: number(d, "maximumMotorTemperatureRating"),
-        rated_speed: number(d, "ratedMotorSpeed"),
-        maximum_controller_temperature: number(d, "maximumControllerTemperatureRating"),
-        shaft_torque_rating: whole(d, "motorShaftTorqueRating"),
-        derating_voltage: number(d, "motorDcVoltageDeratingThreshold"),
-        cut_off_voltage: number(d, "motorDcVoltageCutOffThreshold"),
-        motor_hours: number(d, "driveMotorHours"),
-    }
-}
-
-pub(super) fn energy_storage_information(d: &Decoded<'_>) -> EnergyStorageInformation {
-    EnergyStorageInformation {
-        identifier: whole(d, "energyStorageIdentifier"),
-        motor_type: whole(d, "motorType"),
-        storage_chemistry: whole(d, "storageChemistryConversion"),
-        derating_temperature_high: number(d, "maximumTemperatureDerating"),
-        shut_off_temperature_high: number(d, "maximumTemperatureShutOff"),
-        derating_temperature_low: number(d, "minimumTemperatureDerating"),
-        shut_off_temperature_low: number(d, "minimumTemperatureShutOff"),
-        usable_energy: number(d, "usableBatteryEnergy"),
-        state_of_health: whole(d, "stateOfHealth"),
-        cycle_count: whole(d, "batteryCycleCounter"),
-        full_status: whole(d, "batteryFullStatus"),
-        empty_status: whole(d, "batteryEmptyStatus"),
-        maximum_charge: whole(d, "maximumChargeSoc"),
-        minimum_charge: whole(d, "minimumChargeSoc"),
-    }
+/// The typed value of an electric drive message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::ElectricDriveStatusDynamic(m) => Typed::ElectricDriveStatus(ElectricDriveStatus {
+            identifier: small(m.inverter_motor_identifier),
+            operating_mode: small(m.operating_mode),
+            motor_temperature: m.motor_temperature,
+            inverter_temperature: m.inverter_temperature,
+            coolant_temperature: m.coolant_temperature,
+            gear_temperature: m.gear_temperature,
+            shaft_torque: small(m.shaft_torque),
+        }),
+        Message::ElectricEnergyStorageStatusDynamic(m) => {
+            Typed::EnergyStorageStatus(EnergyStorageStatus {
+                identifier: small(m.energy_storage_identifier),
+                state_of_charge: m.state_of_charge,
+                time_remaining: m.time_remaining,
+                highest_cell_temperature: m.highest_cell_temperature,
+                lowest_cell_temperature: m.lowest_cell_temperature,
+                average_cell_temperature: m.average_cell_temperature,
+                max_discharge_current: m.max_discharge_current,
+                max_charge_current: m.max_charge_current,
+                cooling_system_status: small(m.cooling_system_status),
+                heating_system_status: small(m.heating_system_status),
+            })
+        }
+        Message::ElectricDriveInformation(m) => {
+            Typed::ElectricDriveInformation(ElectricDriveInformation {
+                identifier: small(m.inverter_motor_identifier),
+                motor_type: small(m.motor_type),
+                voltage_rating: m.motor_voltage_rating,
+                maximum_continuous_power: m.maximum_continuous_motor_power,
+                maximum_boost_power: m.maximum_boost_motor_power,
+                maximum_motor_temperature: m.maximum_motor_temperature_rating,
+                rated_speed: m.rated_motor_speed,
+                maximum_controller_temperature: m.maximum_controller_temperature_rating,
+                shaft_torque_rating: small(m.motor_shaft_torque_rating),
+                derating_voltage: m.motor_dc_voltage_derating_threshold,
+                cut_off_voltage: m.motor_dc_voltage_cut_off_threshold,
+                motor_hours: m.drive_motor_hours,
+            })
+        }
+        Message::ElectricEnergyStorageInformation(m) => {
+            Typed::EnergyStorageInformation(EnergyStorageInformation {
+                identifier: small(m.energy_storage_identifier),
+                motor_type: small(m.motor_type),
+                storage_chemistry: small(m.storage_chemistry_conversion),
+                derating_temperature_high: m.maximum_temperature_derating,
+                shut_off_temperature_high: m.maximum_temperature_shut_off,
+                derating_temperature_low: m.minimum_temperature_derating,
+                shut_off_temperature_low: m.minimum_temperature_shut_off,
+                usable_energy: m.usable_battery_energy,
+                state_of_health: small(m.state_of_health),
+                cycle_count: small(m.battery_cycle_counter),
+                full_status: small(m.battery_full_status),
+                empty_status: small(m.battery_empty_status),
+                maximum_charge: small(m.maximum_charge_soc),
+                minimum_charge: small(m.minimum_charge_soc),
+            })
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

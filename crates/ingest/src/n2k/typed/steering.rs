@@ -7,7 +7,7 @@ use geodesy::{Angle, Position};
 
 use crate::nmea0183::parse::{CrossTrack, Steer};
 
-use super::gnss::{UtcStamp, byte, lookup, utc_of};
+use super::gnss::{UtcStamp, byte, lookup, recognised, utc_of};
 use super::{
     Decoded, DirectionReference, code, direction_reference, number, position_in_range,
     signed_angle, unsigned_angle,
@@ -48,6 +48,8 @@ pub enum DataMode {
     Simulator,
     /// 4: manual.
     Manual,
+    /// Sent and not recognised: a number the database does not list, or "out of range". It is not live.
+    Unrecognised,
 }
 
 /// How a bearing is calculated (the database's `BEARING_MODE`).
@@ -349,7 +351,7 @@ pub(super) fn distance_log(d: &Decoded<'_>) -> DistanceLog {
 pub(super) fn cross_track_error(d: &Decoded<'_>) -> CrossTrackError {
     CrossTrackError {
         sid: byte(d, "sid"),
-        mode: lookup(d, "xteMode", DataMode::from_code),
+        mode: recognised(d, "xteMode", DataMode::from_code, DataMode::Unrecognised),
         navigation_terminated: yes_no(d, "navigationTerminated"),
         xte: number(d, "xte"),
     }

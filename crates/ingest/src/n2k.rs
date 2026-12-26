@@ -9,6 +9,7 @@ pub mod candump;
 pub mod fast;
 pub mod gateway;
 pub mod pgn;
+pub mod rules;
 pub mod stream;
 pub mod typed;
 pub mod wrapped;

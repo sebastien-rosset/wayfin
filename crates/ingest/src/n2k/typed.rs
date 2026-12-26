@@ -29,6 +29,7 @@ mod network;
 mod power;
 mod route;
 mod satellites;
+pub(crate) use satellites::ais_cut;
 mod stations;
 mod steering;
 mod switches;
@@ -482,17 +483,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 128259
         | 128267
         | 130306
-        | 130310
-        | 130311
-        | 130312
-        | 130313
-        | 130314
-        | 130316
-        | 127488
-        | 127489
-        | 127505
-        | 127506
-        | 127508
         | 126992
         | 129033
         | 129029
@@ -528,11 +518,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129801
         | 129802
         | 129813
-        | 128000
-        | 128001
-        | 127252
-        | 129291
-        | 130578
         | 127233
         | 129301
         | 129302
@@ -560,27 +545,35 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 127512
         | 127513
         | 127514
-        | 127500
-        | 127501
-        | 127502
-        | 127490
-        | 127491
-        | 127494
-        | 127495
-        | 127496
-        | 127497
-        | 128776
-        | 128777
-        | 128778
         | 130320
         | 130321
         | 130322
         | 130323
         | 130324
         | 65001..=65030 => decode(pgn, payload)?,
+        127252 | 128000 | 128001 | 129291 | 130578 => {
+            return motion::typed(&judged(pgn, payload)?);
+        }
+        127490 | 127491 | 127494 | 127495 => {
+            return drive::typed(&judged(pgn, payload)?);
+        }
+        127496 | 127497 => {
+            return trip::typed(&judged(pgn, payload)?);
+        }
+        127488 | 127489 | 127505 | 127506 | 127508 => {
+            return power::typed(&judged(pgn, payload)?);
+        }
+        127500..=127502 => {
+            return switches::typed(&judged(pgn, payload)?);
+        }
+        128776..=128778 => {
+            return windlass::typed(&judged(pgn, payload)?);
+        }
+        130310..=130314 | 130316 => {
+            return environment::typed(&judged(pgn, payload)?);
+        }
         _ => {
-            let message = decode(pgn, payload).and_then(|d| messages::from_decoded(&d))?;
-            return Some(Typed::Message(message));
+            return Some(Typed::Message(judged(pgn, payload)?));
         }
     };
     Some(match pgn {
@@ -601,17 +594,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
             offset: number(&d, "offset"),
             range: number(&d, "range"),
         }),
-        130310 => Typed::EnvironmentObsolete(environment::environment_obsolete(&d)),
-        130311 => Typed::Environment(environment::environment(&d)),
-        130312 => Typed::Temperature(environment::temperature(&d)),
-        130313 => Typed::Humidity(environment::humidity(&d)),
-        130314 => Typed::Pressure(environment::pressure(&d)),
-        130316 => Typed::TemperatureExtended(environment::temperature_extended(&d)),
-        127488 => Typed::EngineRapid(power::engine_rapid(&d)),
-        127489 => Typed::EngineDynamic(power::engine_dynamic(&d)),
-        127505 => Typed::FluidLevel(power::fluid_level(&d)),
-        127506 => Typed::DcStatus(power::dc_status(&d)),
-        127508 => Typed::Battery(power::battery(&d)),
         126992 => Typed::SystemTime(gnss::system_time(&d)),
         129033 => Typed::TimeDate(gnss::time_date(&d)),
         129029 => Typed::GnssPosition(gnss::gnss_position(&d)),
@@ -647,11 +629,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129801 => Typed::AisAddressedSafety(ais_other::addressed_safety(&d)),
         129802 => Typed::AisSafetyBroadcast(ais_other::safety_broadcast(&d)),
         129813 => Typed::AisLongRange(ais_other::long_range(&d)),
-        128000 => Typed::Leeway(motion::leeway(&d)),
-        128001 => Typed::Acceleration(motion::acceleration(&d)),
-        127252 => Typed::Heave(motion::heave(&d)),
-        129291 => Typed::SetAndDrift(motion::set_and_drift(&d)),
-        130578 => Typed::VesselSpeedComponents(motion::vessel_speed_components(&d)),
         127233 => Typed::ManOverboard(navigation::man_overboard(&d)),
         129301 => Typed::TimeToMark(navigation::time_to_mark(&d)),
         129302 => Typed::BearingAndDistance(navigation::bearing_and_distance(&d)),
@@ -679,23 +656,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127512 => Typed::AgsConfiguration(chargers::ags_configuration(&d)),
         127513 => Typed::BatteryConfiguration(chargers::battery_configuration(&d)),
         127514 => Typed::AgsStatus(chargers::ags_status(&d)),
-        127500 => Typed::LoadController(switches::load_controller(&d)),
-        127501 => Typed::SwitchBankStatus(switches::switch_bank_status(&d)),
-        127502 => Typed::SwitchBankControl(switches::switch_bank_control(&d)),
         130320 => Typed::TideStation(stations::tide(&d)),
         130321 => Typed::SalinityStation(stations::salinity(&d)),
         130322 => Typed::CurrentStation(stations::current(&d)),
         130323 => Typed::MeteorologicalStation(stations::meteorological(&d)),
         130324 => Typed::MooredBuoyStation(stations::moored_buoy(&d)),
-        128776 => Typed::WindlassControl(windlass::windlass_control(&d)),
-        128777 => Typed::WindlassOperatingStatus(windlass::windlass_operating(&d)),
-        128778 => Typed::WindlassMonitoringStatus(windlass::windlass_monitoring(&d)),
-        127490 => Typed::ElectricDriveStatus(drive::electric_drive_status(&d)),
-        127491 => Typed::EnergyStorageStatus(drive::energy_storage_status(&d)),
-        127494 => Typed::ElectricDriveInformation(drive::electric_drive_information(&d)),
-        127495 => Typed::EnergyStorageInformation(drive::energy_storage_information(&d)),
-        127496 => Typed::VesselTripParameters(trip::vessel_trip_parameters(&d)),
-        127497 => Typed::EngineTripParameters(trip::engine_trip_parameters(&d)),
         65001 | 65002 | 65003 | 65004 | 65008 | 65011 | 65014 | 65017 | 65021 | 65024 | 65027
         | 65030 => Typed::AcBasicQuantities(ac_quantities::basic(&d, pgn)),
         65007 | 65010 | 65013 | 65016 | 65020 | 65023 | 65026 | 65029 => {
@@ -707,6 +672,18 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         65005 | 65018 => Typed::AcEnergy(ac_quantities::energy(&d, pgn)),
         _ => Typed::Wind(wind(&d)),
     })
+}
+
+/// A whole number from a message, if the typed field can hold it.
+fn small<T: TryFrom<u64>>(sent: Option<u64>) -> Option<T> {
+    sent.and_then(|n| T::try_from(n).ok())
+}
+
+/// The message of a payload, judged by the rules (SPEC-0140).
+fn judged(pgn: u32, payload: &[u8]) -> Option<messages::Message> {
+    let mut decoded = decode(pgn, payload)?;
+    crate::n2k::rules::apply(&mut decoded);
+    messages::from_decoded(&decoded)
 }
 
 /// What the rounding of a conversion from degrees may add to an angle at its limit, radians.
