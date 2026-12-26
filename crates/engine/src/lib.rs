@@ -59,6 +59,12 @@ pub fn tracks(data: &Path) -> impl Tracks + std::fmt::Debug + use<> {
     recording::track::Recorded::new(data)
 }
 
+/// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It
+/// starts no connection. What is wrong with a model file there is said by [`start`].
+pub fn magnetic(data: &Path) -> impl engine_api::Magnetic + std::fmt::Debug + use<> {
+    magnetic::InForce(magnetic::load(data, None).0)
+}
+
 /// The serial ports of this computer, for a settings page (SPEC-0090).
 pub use transport::serial::ports as serial_ports;
 
