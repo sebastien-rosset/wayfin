@@ -347,7 +347,7 @@ fn encode_group(
         for repetition in 0..count {
             // The number has a "not available" code, but a pair without it says nothing.
             let index = given_of(values, number.id, repetition);
-            if index.is_none() {
+            if matches!(index, None | Some(Value::Unknown)) {
                 return Err(EncodeError::Missing(number.id));
             }
             writer.field(number, index, None, 0)?;
@@ -376,7 +376,37 @@ fn encode_group(
             }
         }
     }
-    finish(definition, writer)
+    let payload = finish(definition, writer)?;
+    if let Some(pgn) = pgn.and_then(|pgn| u32::try_from(pgn).ok()) {
+        judge_named(definition, pgn, &payload)?;
+    }
+    Ok(payload)
+}
+
+/// The values of a group function are held to the rules of the number they are of, which is stricter
+/// than the reader is: what the app would refuse on that number it does not ask for either.
+fn judge_named(
+    definition: &'static Definition,
+    pgn: u32,
+    payload: &[u8],
+) -> Result<(), EncodeError> {
+    let Some(mut read) = decode(definition.pgn, payload) else {
+        return Err(EncodeError::OtherDefinition(definition.id));
+    };
+    for field in &mut read.fields {
+        if definition
+            .fields
+            .iter()
+            .any(|own| core::ptr::eq(own, field.info))
+        {
+            continue;
+        }
+        rules::one(pgn, field);
+        if let Value::Refused(why) = field.value {
+            return Err(EncodeError::Refused(field.info.id, why));
+        }
+    }
+    Ok(())
 }
 
 /// Whether a group function can say how wide the value of this field is.
@@ -443,11 +473,14 @@ impl Writer {
     }
 
     /// The value of a field of another definition, as a group function carries it: in whole bytes,
-    /// and held to no match, which is the reader's way.
+    /// and left as not available when not given, also where the definition would be told apart by it.
     fn named(&mut self, info: &FieldInfo, given: Option<&Value<'_>>) -> Result<(), EncodeError> {
         let mut info = *info;
-        info.match_value = None;
         let said = given.is_some_and(|value| *value != Value::Unknown);
+        // Who makes the equipment is asked for before the definition that says so is known.
+        if !said || matches!(info.id, "manufacturerCode" | "industryCode") {
+            info.match_value = None;
+        }
         if said && matches!(info.kind, FieldKind::Reserved | FieldKind::Spare) {
             info.kind = FieldKind::Lookup;
         }

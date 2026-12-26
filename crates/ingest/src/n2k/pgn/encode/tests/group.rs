@@ -2,7 +2,9 @@
 
 use super::{named, same, sample};
 use crate::n2k::pgn::encode::{EncodeError, FieldValue, encode};
-use crate::n2k::pgn::{Definition, FieldKind, Value, all_definitions, decode, definitions};
+use crate::n2k::pgn::{
+    Definition, FieldKind, Refusal, Value, all_definitions, decode, definitions,
+};
 
 fn at<'a>(id: &'a str, repetition: usize, value: Value<'static>) -> FieldValue<'a> {
     FieldValue {
@@ -76,7 +78,8 @@ fn every_named_field_writes_what_it_reads() {
             Vec::new()
         };
         for (index, info) in target.fields.iter().enumerate() {
-            let Some(value) = sample(info) else {
+            let matched = info.match_value.and_then(|m| u64::try_from(m).ok());
+            let Some(value) = matched.map(Value::Code).or_else(|| sample(info)) else {
                 continue;
             };
             let definition = named("nmeaWriteFieldsGroupFunction", 126_208);
@@ -90,11 +93,15 @@ fn every_named_field_writes_what_it_reads() {
             values.extend(header.clone());
             let payload = match encode(definition, &values) {
                 Ok(payload) => payload,
-                // Keyed and nested values, several definitions for one manufacturer, a database
-                // limit that the sample misses, or a field longer than a fast packet.
-                Err(EncodeError::Unsupported(_) | EncodeError::Range(_) | EncodeError::TooLong) => {
+                // Keyed and nested values, or several definitions for one manufacturer.
+                Err(EncodeError::Unsupported(_)) => continue,
+                // The sample misses a limit of the field itself.
+                Err(EncodeError::Range(_)) if super::super::raw_of(info, &value).is_err() => {
                     continue;
                 }
+                Err(EncodeError::Refused(..)) => continue,
+                // A field longer than a fast packet carries.
+                Err(EncodeError::TooLong) if info.bit_length > 200 * 8 => continue,
                 Err(e) => unreachable!("{} {}: {e:?}", target.pgn, info.id),
             };
             let decoded = decode(126_208, &payload).expect("decodes");
@@ -213,4 +220,75 @@ fn a_request_without_parameters_is_written() {
             .all(|f| f.info.kind != FieldKind::Variable)
     );
     assert_eq!(decoded.definition.id, "nmeaRequestGroupFunction");
+}
+
+#[test]
+fn a_named_value_is_held_to_the_rules_of_its_own_number() {
+    let target = definitions(127_237).first().expect("target");
+    let index = target
+        .fields
+        .iter()
+        .position(|f| f.id == "rudderLimit")
+        .expect("field") as u64
+        + 1;
+    let limit = |radians| {
+        encode(
+            command(),
+            &[
+                given("functionCode", Value::Code(1)),
+                given("pgn", Value::Code(127_237)),
+                at("parameter", 0, Value::Code(index)),
+                at("value", 0, Value::Number(radians)),
+            ],
+        )
+    };
+    assert!(limit(0.5).is_ok());
+    // Inside the database's range for the field, past what SPEC-0140 takes.
+    assert_eq!(
+        limit(4.0),
+        Err(EncodeError::Refused("rudderLimit", Refusal::Range))
+    );
+}
+
+#[test]
+fn a_pair_without_its_value_is_written_as_a_field_not_given() {
+    let header = [
+        given("functionCode", Value::Code(1)),
+        given("pgn", Value::Code(127_237)),
+    ];
+    let mut values = header.to_vec();
+    values.push(at("parameter", 0, Value::Code(11)));
+    let payload = encode(command(), &values).expect("written");
+    let decoded = decode(126_208, &payload).expect("decodes");
+    assert_eq!(
+        decoded.fields.last().map(|f| &f.value),
+        Some(&Value::Unknown)
+    );
+    // A number that is "not available" is no number.
+    let mut values = header.to_vec();
+    values.push(at("parameter", 0, Value::Unknown));
+    assert_eq!(
+        encode(command(), &values),
+        Err(EncodeError::Missing("parameter"))
+    );
+}
+
+#[test]
+fn a_keyed_value_cannot_be_named() {
+    let values = [
+        given("functionCode", Value::Code(1)),
+        given("pgn", Value::Code(130_845)),
+        given("manufacturerCode", Value::Code(1857)),
+        at("parameter", 0, Value::Code(1)),
+        at("value", 0, Value::Code(1857)),
+        at("parameter", 1, Value::Code(10)),
+        at("value", 1, Value::Code(1)),
+    ];
+    // "manufacturerCode" is no header field of a command: it is given as a parameter.
+    let mut values = values.to_vec();
+    values.retain(|v| v.id != "manufacturerCode");
+    assert_eq!(
+        encode(command(), &values),
+        Err(EncodeError::Unsupported("value"))
+    );
 }
