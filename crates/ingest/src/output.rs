@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::n2k::pgn;
+use crate::n2k::{course, pgn};
 use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
@@ -57,6 +57,15 @@ impl OutputKind {
             OutputKind::Wpl => "WPL",
             // No sentence: none passes for them.
             OutputKind::CrossTrackPgn | OutputKind::NavigationPgn => "",
+        }
+    }
+
+    /// The number of its NMEA 2000 message; `None` for a sentence.
+    fn pgn(self) -> Option<u32> {
+        match self {
+            OutputKind::CrossTrackPgn => Some(course::CROSS_TRACK_ERROR),
+            OutputKind::NavigationPgn => Some(course::NAVIGATION_DATA),
+            _ => None,
         }
     }
 
@@ -156,6 +165,8 @@ pub enum Held {
     TooSoon,
     /// The encoder refused.
     Encode(EncodeError),
+    /// The encoder of a message refused.
+    Unwritable,
     /// The encoder gave a sentence that is not the one asked for: another talker, another sentence, a
     /// bad checksum or too long.
     Rejected,
@@ -185,6 +196,7 @@ pub struct OutputMessage {
 }
 
 impl OutputMessage {
+    /// The parameter group number.
     pub fn pgn(&self) -> u32 {
         self.pgn
     }
@@ -194,6 +206,7 @@ impl OutputMessage {
         self.priority
     }
 
+    /// The payload.
     pub fn data(&self) -> &[u8] {
         &self.data
     }
@@ -242,6 +255,13 @@ impl Channel {
         }
         self.stopped = true;
         Some(Notice::Stopped { kind, reason })
+    }
+
+    /// Marks something sent now.
+    fn sent(&mut self, now: Duration, kind: OutputKind, decision: Decision) -> Outcome {
+        self.last_sent = Some(now);
+        let notice = std::mem::take(&mut self.stopped).then_some(Notice::Resumed { kind });
+        Outcome { decision, notice }
     }
 }
 
@@ -307,8 +327,52 @@ impl OutputGuard {
         age: Duration,
         encode: impl FnOnce(Talker) -> Result<String, EncodeError>,
     ) -> Outcome {
-        let interval = self.interval(kind);
         let talker = self.policy.talker;
+        let allowed = |channel: &mut Channel| match encode(talker) {
+            Err(error) => Err((Held::Encode(error), StopReason::Invalid)),
+            Ok(text) if !is_the_sentence(&text, talker, kind) => {
+                Err((Held::Rejected, StopReason::Invalid))
+            }
+            Ok(text) => Ok(channel.sent(now, kind, Decision::Send(Sentence(text)))),
+        };
+        self.judge(now, kind, origin, age, allowed)
+    }
+
+    /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` makes the payload.
+    pub fn submit_message(
+        &mut self,
+        now: Duration,
+        kind: OutputKind,
+        origin: Origin,
+        age: Duration,
+        encode: impl FnOnce() -> Result<Vec<u8>, pgn::EncodeError>,
+    ) -> Outcome {
+        let allowed = |channel: &mut Channel| {
+            let Some(number) = kind.pgn() else {
+                return Err((Held::Rejected, StopReason::Invalid));
+            };
+            match encode() {
+                Err(_) => Err((Held::Unwritable, StopReason::Invalid)),
+                Ok(data) => match message(number, data) {
+                    Some(message) => Ok(channel.sent(now, kind, Decision::Message(message))),
+                    None => Err((Held::Rejected, StopReason::Invalid)),
+                },
+            }
+        };
+        self.judge(now, kind, origin, age, allowed)
+    }
+
+    /// What holds for every output, whatever it sends: `allowed` is called only when something will
+    /// be sent.
+    fn judge(
+        &mut self,
+        now: Duration,
+        kind: OutputKind,
+        origin: Origin,
+        age: Duration,
+        allowed: impl FnOnce(&mut Channel) -> Result<Outcome, (Held, StopReason)>,
+    ) -> Outcome {
+        let interval = self.interval(kind);
         let max_age = self.policy.max_age;
         let channel = &mut self.channels[kind as usize];
         let hold = |held, notice| Outcome {
@@ -330,36 +394,9 @@ impl OutputGuard {
         {
             return hold(Held::TooSoon, None);
         }
-        match encode(talker) {
-            Err(error) => hold(Held::Encode(error), channel.stop(kind, StopReason::Invalid)),
-            Ok(text) if !is_the_sentence(&text, talker, kind) => {
-                hold(Held::Rejected, channel.stop(kind, StopReason::Invalid))
-            }
-            Ok(text) => {
-                channel.last_sent = Some(now);
-                let notice =
-                    std::mem::take(&mut channel.stopped).then_some(Notice::Resumed { kind });
-                Outcome {
-                    decision: Decision::Send(Sentence(text)),
-                    notice,
-                }
-            }
-        }
-    }
-
-    /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` makes the payload.
-    pub fn submit_message(
-        &mut self,
-        now: Duration,
-        kind: OutputKind,
-        origin: Origin,
-        age: Duration,
-        encode: impl FnOnce() -> Result<Vec<u8>, pgn::EncodeError>,
-    ) -> Outcome {
-        let _ = (now, kind, origin, age, encode);
-        Outcome {
-            decision: Decision::Hold(Held::Disabled),
-            notice: None,
+        match allowed(channel) {
+            Ok(outcome) => outcome,
+            Err((held, reason)) => hold(held, channel.stop(kind, reason)),
         }
     }
 
@@ -379,6 +416,21 @@ impl OutputGuard {
         }
         notices
     }
+}
+
+/// `data` as the message of `number`, if it reads as that and no rule refuses a value of it.
+fn message(number: u32, data: Vec<u8>) -> Option<OutputMessage> {
+    let definition = pgn::lookup(number).first()?;
+    let length = definition.length.map(usize::from);
+    if length.is_some_and(|length| data.len() != length) {
+        return None;
+    }
+    let read = pgn::decode(number, &data)?;
+    (read.definition.pgn == number).then_some(OutputMessage {
+        pgn: number,
+        priority: definition.priority?,
+        data,
+    })
 }
 
 /// Whether `text` is the sentence of `kind` from `talker`: `$`, the talker and the formatter, a comma, a

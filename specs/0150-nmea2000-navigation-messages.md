@@ -42,6 +42,10 @@ the guard can make and that cannot be copied, as `submit` does for a sentence. N
 | 1 to 4 | `n2k::course::tests` | unit |
 | 5, 6 | `crates/ingest/tests/output_messages.rs` | unit |
 
+## Changes to existing tests
+
+The watchdog test counts eight autopilot outputs, not six: the two messages are new outputs that share it.
+
 ## Out of scope
 
 Joining the bus, writing to a gateway and switching the output on (#150).
