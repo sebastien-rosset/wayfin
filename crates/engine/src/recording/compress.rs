@@ -8,12 +8,13 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 
+use crate::recording::redate::Stamps;
 use crate::recording::writer::order;
 
 /// What the name of a compressed file ends with.
 pub const GZ: &str = ".gz";
 /// What the name of a file that is being compressed ends with, after [`GZ`].
-const PART: &str = ".part";
+pub(crate) const PART: &str = ".part";
 
 /// Replaces the file `name` of `folder` with `name.gz`, and says how large that is. The text goes
 /// to a `.part` file, which is on the disk before it is renamed and the plain file deleted.
@@ -57,14 +58,14 @@ fn pack(plain: &Path, part: &Path) -> io::Result<u64> {
 }
 
 /// Makes a rename last through a loss of power, where the system can open a folder.
-fn sync_folder(folder: &Path) {
+pub(crate) fn sync_folder(folder: &Path) {
     if let Ok(folder) = File::open(folder) {
         let _ = folder.sync_all();
     }
 }
 
-/// Removes what a kill during a compression left in `folder`: a `.part` file, and a plain file
-/// whose compressed one is there. Only files of a recording are touched.
+/// Removes what a kill during a compression or a correction (SPEC-0156) left in `folder`: a `.part`
+/// file, and a plain file whose compressed one is there. Only files of a recording are touched.
 ///
 /// # Errors
 ///
@@ -78,7 +79,7 @@ pub fn tidy(folder: &Path) -> io::Result<()> {
         let name = entry.file_name().to_string_lossy().into_owned();
         let part = name
             .strip_suffix(PART)
-            .is_some_and(|packed| packed.ends_with(GZ) && order(packed).is_some());
+            .is_some_and(|whole| order(whole).is_some());
         let done = !name.ends_with(GZ)
             && order(&name).is_some()
             && folder.join(format!("{name}{GZ}")).is_file();
@@ -96,8 +97,11 @@ pub struct Job {
     pub id: String,
     /// The folder of the recording.
     pub folder: PathBuf,
-    /// The name of the plain file.
+    /// The name of the file.
     pub name: String,
+    /// To correct its times, with how far the date is ahead of the monotonic clock (SPEC-0156);
+    /// else the plain file is compressed.
+    pub correct: Option<(Stamps, i64)>,
 }
 
 /// What became of a job.
@@ -131,7 +135,10 @@ impl Compressor {
             .name("compressor".to_owned())
             .spawn(move || {
                 for job in taken {
-                    let result = compress(&job.folder, &job.name);
+                    let result = match &job.correct {
+                        Some((stamps, ahead)) => stamps.rewrite(*ahead, &job.folder, &job.name),
+                        None => compress(&job.folder, &job.name),
+                    };
                     if finished.send(Done { job, result }).is_err() {
                         break;
                     }
