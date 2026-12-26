@@ -44,6 +44,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0033](0033-xml-through-quick-xml.md) | XML is read and written with `quick-xml` |
 | [0034](0034-socketcan-through-the-socketcan-crate.md) | SocketCAN is read through the `socketcan` crate |
 | [0035](0035-one-model-codecs-and-time.md) | One model for boat data, a codec for each protocol, time in every statement |
+| [0036](0036-tcp-output-options-through-socket2.md) | What TCP holds back is bounded through the `socket2` crate |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
