@@ -240,10 +240,13 @@ proptest! {
 #[test]
 fn the_lines_of_a_connection_are_filtered() {
     let mut lines = crate::receive::Sentences::new(Origin::new("gps1"));
-    let mut say = |body: &str| {
+    let mut say = |body: &str| -> Vec<Entry> {
         let line = format!("${body}*{:02X}", checksum(body));
         match lines.receive(Duration::ZERO, line.as_bytes()) {
-            Ok(crate::receive::Received::Values(entries)) => entries,
+            Ok(crate::receive::Received::Values(said)) => said
+                .into_iter()
+                .map(crate::mapping::statement::as_entry)
+                .collect(),
             other => panic!("{line}: {other:?}"),
         }
     };

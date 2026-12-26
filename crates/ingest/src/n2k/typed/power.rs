@@ -3,8 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::environment::bounded;
-use super::{Decoded, code, number};
+use super::messages::{Message, Named};
+use super::{Decoded, Typed, code, number, small};
 
 /// A warning of the first engine status word (the database's `ENGINE_STATUS_1`); the number is the bit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,6 +301,7 @@ pub struct Battery {
 }
 
 /// A field's quantity or code as a byte: an instance is a quantity in some PGNs and a lookup in others.
+/// The instance of a message still read by its own decoder.
 pub(super) fn instance(d: &Decoded<'_>) -> Option<u8> {
     number(d, "instance")
         .map(|n| n as u64)
@@ -308,66 +309,57 @@ pub(super) fn instance(d: &Decoded<'_>) -> Option<u8> {
         .and_then(|n| u8::try_from(n).ok())
 }
 
-/// A status word: its 16 bits as sent, absent when the bits are not all in the message.
-fn status(d: &Decoded<'_>, id: &str) -> Option<u16> {
-    code(d, id).and_then(|bits| u16::try_from(bits).ok())
+fn instance_of(sent: Option<Named>) -> Option<u8> {
+    small(sent.map(|i| i.code))
 }
 
-pub(super) fn engine_rapid(d: &Decoded<'_>) -> EngineRapid {
-    EngineRapid {
-        instance: instance(d),
-        speed: number(d, "speed"),
-        boost_pressure: number(d, "boostPressure"),
-        tilt_trim: bounded(number(d, "tiltTrim"), -1.0, 1.0),
-    }
-}
-
-pub(super) fn engine_dynamic(d: &Decoded<'_>) -> EngineDynamic {
-    EngineDynamic {
-        instance: instance(d),
-        oil_pressure: number(d, "oilPressure"),
-        oil_temperature: number(d, "oilTemperature"),
-        temperature: number(d, "temperature"),
-        alternator_potential: number(d, "alternatorPotential"),
-        fuel_rate: number(d, "fuelRate"),
-        total_hours: number(d, "totalEngineHours"),
-        coolant_pressure: number(d, "coolantPressure"),
-        fuel_pressure: number(d, "fuelPressure"),
-        status1: status(d, "discreteStatus1").map(EngineStatus1),
-        status2: status(d, "discreteStatus2").map(EngineStatus2),
-        load: bounded(number(d, "engineLoad"), 0.0, 1.0),
-        torque: bounded(number(d, "engineTorque"), -1.0, 1.0),
-    }
-}
-
-pub(super) fn fluid_level(d: &Decoded<'_>) -> FluidLevel {
-    FluidLevel {
-        instance: instance(d),
-        fluid: code(d, "type").and_then(FluidType::from_code),
-        level: bounded(number(d, "level"), 0.0, 1.0),
-        capacity: number(d, "capacity"),
-    }
-}
-
-pub(super) fn dc_status(d: &Decoded<'_>) -> DcStatus {
-    DcStatus {
-        instance: instance(d),
-        dc_type: code(d, "dcType").and_then(DcType::from_code),
-        state_of_charge: bounded(number(d, "stateOfCharge"), 0.0, 1.0),
-        state_of_health: bounded(number(d, "stateOfHealth"), 0.0, 1.0),
-        time_remaining: number(d, "timeRemaining"),
-        ripple_voltage: number(d, "rippleVoltage"),
-        remaining_capacity: number(d, "remainingCapacity"),
-    }
-}
-
-pub(super) fn battery(d: &Decoded<'_>) -> Battery {
-    Battery {
-        instance: instance(d),
-        voltage: number(d, "voltage"),
-        current: number(d, "current"),
-        temperature: number(d, "temperature"),
-    }
+/// The typed value of an engine, battery or tank message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::EngineParametersRapidUpdate(m) => Typed::EngineRapid(EngineRapid {
+            instance: instance_of(m.instance),
+            speed: m.speed,
+            boost_pressure: m.boost_pressure,
+            tilt_trim: m.tilt_trim,
+        }),
+        Message::EngineParametersDynamic(m) => Typed::EngineDynamic(EngineDynamic {
+            instance: instance_of(m.instance),
+            oil_pressure: m.oil_pressure,
+            oil_temperature: m.oil_temperature,
+            temperature: m.temperature,
+            alternator_potential: m.alternator_potential,
+            fuel_rate: m.fuel_rate,
+            total_hours: m.total_engine_hours,
+            coolant_pressure: m.coolant_pressure,
+            fuel_pressure: m.fuel_pressure,
+            status1: small(m.discrete_status1).map(EngineStatus1),
+            status2: small(m.discrete_status2).map(EngineStatus2),
+            load: m.engine_load,
+            torque: m.engine_torque,
+        }),
+        Message::FluidLevel(m) => Typed::FluidLevel(FluidLevel {
+            instance: small(m.instance),
+            fluid: m.type_.and_then(|t| FluidType::from_code(t.code)),
+            level: m.level,
+            capacity: m.capacity,
+        }),
+        Message::DcDetailedStatus(m) => Typed::DcStatus(DcStatus {
+            instance: small(m.instance),
+            dc_type: m.dc_type.and_then(|t| DcType::from_code(t.code)),
+            state_of_charge: m.state_of_charge,
+            state_of_health: m.state_of_health,
+            time_remaining: m.time_remaining,
+            ripple_voltage: m.ripple_voltage,
+            remaining_capacity: m.remaining_capacity,
+        }),
+        Message::BatteryStatus(m) => Typed::Battery(Battery {
+            instance: small(m.instance),
+            voltage: m.voltage,
+            current: m.current,
+            temperature: m.temperature,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
+use crate::mapping::statement::as_entry;
 use crate::mapping::{source_prefixes, store_config};
 use crate::n2k::stream::GatewayFormat;
 use crate::nmea0183::checksum;
@@ -74,8 +75,8 @@ fn apply(store: &mut Store, at: Duration, received: Received) {
         return;
     };
     let at = Monotonic::from_nanos(u64::try_from(at.as_nanos()).unwrap());
-    for entry in entries {
-        store.apply(at, &entry.key, &entry.source, entry.report);
+    for statement in entries {
+        store.apply_statement(at, statement);
     }
 }
 
@@ -227,6 +228,7 @@ fn what_one_sender_is_not_measuring_does_not_withhold_another() {
     let Received::Values(entries) = read(&mut senders, secs(2), ip(7), &rmc()) else {
         panic!("values");
     };
+    let entries: Vec<_> = entries.into_iter().map(as_entry).collect();
     let position = entries
         .iter()
         .find(|e| e.key == Key::own(POSITION).unwrap())

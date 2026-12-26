@@ -63,8 +63,8 @@ Paths are under `crates/ingest/src/`. A step that moves a check reads the functi
 | Own transmissions never become targets and only position reports set the own MMSI; no MMSI is nothing; freshness follows speed, status and beacon MMSI; a long-range report that is not current is marked outdated; ship type, IMO, draught or size of zero is absent; a size needs length and beam with offsets inside; a safety text with no destination is not read as a broadcast | `mapping/ais.rs`, `mapping/ais/n2k.rs` |
 | A blank datum name says nothing | `receive.rs` (`message_datum`) |
 
-An unrecognised cross track mode is read as absent and therefore as live. That is today's behaviour, kept by
-these steps and questioned in #500.
+A cross track mode or GNSS method that is sent and not recognised is not live (SPEC-0138 R2, fixed for
+#500); one that is not sent says nothing.
 
 ## The design
 
@@ -94,7 +94,7 @@ the order that builds each seam once.
 | --- | --- | --- |
 | 1 (this spec) | Rename reports to messages, a message for every definition, lock the value checks | the lock recorded before the change is unchanged |
 | 2 (#499, #502, SPEC-0138) | Lock the store checks: payload sweeps through the mapper, then the course and AIS sequences; state the rules for every protocol | recorded before any check moves; loosening a rule by hand makes it fail |
-| 3 (#504) | Statements: the one thing a codec gives the store, with subject, valid time and basis, for NMEA 0183 and 2000 | both locks and the NMEA 0183 tests unchanged; store budgets hold |
+| 3 (#504, then #507) | Statements: the one thing a codec gives the engine, with subject, valid time and basis, for NMEA 0183 and 2000; values first (SPEC-0139), then records | both locks and what the NMEA 0183 tests assert unchanged; store budgets hold |
 | 4 (#501, SPEC-0138) | One gate at the store with a contract for every path | every path a mapping fills has a contract; refused values counted over the recordings |
 | 5 (#493) | Declared rules, applied to every message | every row of the first table has a rule or a named function; a test shows each rule gives the same result as the hand-written check |
 | 6 (#494) | Hand-written decoders read messages and rules, one family per pull request | both locks unchanged; no test weakened; old code deleted in the same pull request |

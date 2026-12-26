@@ -5,10 +5,8 @@
 
 use geodesy::Angle;
 
-use super::gnss::{byte, lookup};
-use super::{
-    Decoded, DirectionReference, code, direction_reference, number, signed_angle, unsigned_angle,
-};
+use super::messages::Message;
+use super::{DirectionReference, Typed, direction_reference, signed_angle, small, unsigned_angle};
 
 /// Where a heave's delay comes from (the database's `DELAY_SOURCE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,60 +102,44 @@ pub struct Acceleration {
     pub vertical: Option<f64>,
 }
 
-pub(super) fn acceleration(d: &Decoded<'_>) -> Acceleration {
-    Acceleration {
-        sid: byte(d, "sid"),
-        longitudinal: number(d, "longitudinalAcceleration"),
-        transverse: number(d, "transverseAcceleration"),
-        vertical: number(d, "verticalAcceleration"),
-    }
-}
-
-pub(super) fn leeway(d: &Decoded<'_>) -> Leeway {
-    Leeway {
-        sid: byte(d, "sid"),
-        leeway: signed_angle(number(d, "leewayAngle")),
-    }
-}
-
-pub(super) fn heave(d: &Decoded<'_>) -> Heave {
-    Heave {
-        sid: byte(d, "sid"),
-        heave: number(d, "heave"),
-        delay: number(d, "delay").filter(|s| *s >= 0.0),
-        delay_source: lookup(d, "delaySource", DelaySource::from_code),
-    }
-}
-
-pub(super) fn set_and_drift(d: &Decoded<'_>) -> SetAndDrift {
-    let drift = number(d, "drift").filter(|v| *v >= 0.0);
-    let sid = byte(d, "sid");
-    // The reference "error" removes the set, not the drift (Decision 2).
-    match direction_reference(code(d, "setReference")) {
-        Ok(reference) => SetAndDrift {
-            sid,
-            reference,
-            set: unsigned_angle(number(d, "set")),
-            drift,
-        },
-        Err(()) => SetAndDrift {
-            sid,
-            reference: None,
-            set: None,
-            drift,
-        },
-    }
-}
-
-pub(super) fn vessel_speed_components(d: &Decoded<'_>) -> VesselSpeedComponents {
-    VesselSpeedComponents {
-        water_longitudinal: number(d, "longitudinalSpeedWaterReferenced"),
-        water_transverse: number(d, "transverseSpeedWaterReferenced"),
-        ground_longitudinal: number(d, "longitudinalSpeedGroundReferenced"),
-        ground_transverse: number(d, "transverseSpeedGroundReferenced"),
-        stern_water: number(d, "sternSpeedWaterReferenced"),
-        stern_ground: number(d, "sternSpeedGroundReferenced"),
-    }
+/// The typed value of a motion message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::VesselAcceleration(m) => Typed::Acceleration(Acceleration {
+            sid: small(m.sid),
+            longitudinal: m.longitudinal_acceleration,
+            transverse: m.transverse_acceleration,
+            vertical: m.vertical_acceleration,
+        }),
+        Message::LeewayAngle(m) => Typed::Leeway(Leeway {
+            sid: small(m.sid),
+            leeway: signed_angle(m.leeway_angle),
+        }),
+        Message::Heave(m) => Typed::Heave(Heave {
+            sid: small(m.sid),
+            heave: m.heave,
+            delay: m.delay,
+            delay_source: m.delay_source.and_then(|s| DelaySource::from_code(s.code)),
+        }),
+        Message::SetDriftRapidUpdate(m) => {
+            let reference = direction_reference(m.set_reference.map(|r| r.code));
+            Typed::SetAndDrift(SetAndDrift {
+                sid: small(m.sid),
+                reference: reference.ok().flatten(),
+                set: unsigned_angle(m.set),
+                drift: m.drift,
+            })
+        }
+        Message::VesselSpeedComponents(m) => Typed::VesselSpeedComponents(VesselSpeedComponents {
+            water_longitudinal: m.longitudinal_speed_water_referenced,
+            water_transverse: m.transverse_speed_water_referenced,
+            ground_longitudinal: m.longitudinal_speed_ground_referenced,
+            ground_transverse: m.transverse_speed_ground_referenced,
+            stern_water: m.stern_speed_water_referenced,
+            stern_ground: m.stern_speed_ground_referenced,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
