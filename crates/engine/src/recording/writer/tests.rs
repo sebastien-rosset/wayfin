@@ -833,3 +833,5 @@ fn a_compressor_that_ended_is_started_again() {
         [format!("{FIRST}.gz"), SECOND.to_owned()]
     );
 }
+
+mod redate;
