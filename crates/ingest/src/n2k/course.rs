@@ -136,6 +136,12 @@ pub fn navigation_data(sid: u8, leg: &Navigation) -> Result<Vec<u8>, EncodeError
             Value::Number(leg.destination.longitude_degrees().to_radians()),
         ),
     ];
+    values.push(("originWaypointNumber", number_of(ORIGIN_NUMBER)));
+    values.push(("destinationWaypointNumber", number_of(DESTINATION_NUMBER)));
+    if let Some(arrival) = leg.arrival {
+        values.push(("etaDate", Value::Number(f64::from(arrival.date))));
+        values.push(("etaTime", Value::Number(arrival.seconds)));
+    }
     if let Some(speed) = leg.closing_speed {
         values.push(("waypointClosingVelocity", Value::Number(speed)));
     }
@@ -144,6 +150,28 @@ pub fn navigation_data(sid: u8, leg: &Navigation) -> Result<Vec<u8>, EncodeError
 
 fn number(n: u8) -> Value<'static> {
     Value::Number(f64::from(n))
+}
+
+fn number_of(n: u32) -> Value<'static> {
+    Value::Number(f64::from(n))
+}
+
+/// The most of a name that is sent, in UTF-16 units: three such names fit one fast packet, however
+/// they are encoded.
+const NAME_LENGTH: usize = 24;
+
+/// A name cut to what the message holds, without what a text cannot end with.
+fn fitted(name: &str) -> String {
+    let mut units = 0;
+    let cut: String = name
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= NAME_LENGTH
+        })
+        .collect();
+    cut.trim_end_matches(['\0', '\u{ff}', '\u{ffff}', '@', ' '])
+        .to_owned()
 }
 
 /// The step of a bearing on the wire, radians.
@@ -177,8 +205,36 @@ pub fn route_information(
     origin: &Waypoint<'_>,
     destination: &Waypoint<'_>,
 ) -> Result<Vec<u8>, EncodeError> {
-    let _ = (name, origin, destination);
-    Err(EncodeError::TooLong)
+    let end = |repetition: usize, number: u32, waypoint: &Waypoint<'_>| {
+        [
+            ("wpId", Value::Number(f64::from(number))),
+            ("wpName", Value::Text(fitted(waypoint.name))),
+            (
+                "wpLatitude",
+                Value::Number(waypoint.position.latitude_degrees().to_radians()),
+            ),
+            (
+                "wpLongitude",
+                Value::Number(waypoint.position.longitude_degrees().to_radians()),
+            ),
+        ]
+        .map(|(id, value)| FieldValue {
+            id,
+            repetition,
+            value,
+        })
+    };
+    let mut values = vec![FieldValue {
+        id: "routeName",
+        repetition: 0,
+        value: Value::Text(fitted(name)),
+    }];
+    values.extend(end(0, ORIGIN_NUMBER, origin));
+    values.extend(end(1, DESTINATION_NUMBER, destination));
+    let definition = definitions(ROUTE_INFORMATION)
+        .first()
+        .ok_or(EncodeError::TooLong)?;
+    encode(definition, &values)
 }
 
 #[cfg(test)]

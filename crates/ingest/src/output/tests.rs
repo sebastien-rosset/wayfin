@@ -538,9 +538,10 @@ fn the_default_policy_has_the_numbers_of_the_spec() {
 }
 
 #[test]
-fn only_a_waypoint_is_not_an_autopilot_output() {
+fn only_waypoint_names_are_not_autopilot_outputs() {
     for kind in OutputKind::ALL {
-        assert_eq!(kind.autopilot(), kind != OutputKind::Wpl, "{kind:?}");
+        let names = matches!(kind, OutputKind::Wpl | OutputKind::RoutePgn);
+        assert_eq!(kind.autopilot(), !names, "{kind:?}");
     }
 }
 
