@@ -168,12 +168,12 @@ fn sample(info: &'static FieldInfo) -> Option<Value<'static>> {
     let width = usize::from(info.bit_length);
     match info.kind {
         FieldKind::Reserved | FieldKind::Spare => None,
-        FieldKind::StringFix if width % 8 == 0 => {
+        FieldKind::StringFix if width.is_multiple_of(8) => {
             Some(Value::Text("abcdefgh".chars().take(width / 8).collect()))
         }
         FieldKind::StringLau | FieldKind::StringLz => Some(Value::Text("abc".into())),
         FieldKind::Binary | FieldKind::IsoName
-            if width % 8 == 0 && info.bit_offset % 8 == 0 && width > 0 =>
+            if width.is_multiple_of(8) && info.bit_offset.is_multiple_of(8) && width > 0 =>
         {
             Some(Value::Bytes(&[0x5A; 512][..width / 8]))
         }
