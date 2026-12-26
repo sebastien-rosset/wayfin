@@ -650,41 +650,103 @@ fn apply_gives_the_order_of_preference_and_closes_what_is_disabled() {
 }
 
 /// SPEC-0145: the course goes out of the connection that was chosen, and a connection that is lost is
-/// cautioned.
+/// cautioned while the position is still good.
 #[test]
 fn the_course_is_written_to_the_chosen_connection_and_its_loss_is_cautioned() {
-    use crate::inputs::course_output::{CourseSentence, OUTPUT_STOPPED};
-    use engine_api::{Condition, CoursePoint};
+    use crate::inputs::course_output::CourseSentence;
 
-    let (listener, address) = listener();
-    let mut inputs = Inputs::start(&[connection("pilot", Kind::Tcp(address))]);
-    let mut peer = accept(&mut inputs, &listener, Duration::from_secs(3));
-    peer.write_all(&line(RMC)).expect("write");
+    let (gps_listener, gps_address) = listener();
+    let (pilot_listener, pilot_address) = listener();
+    let mut inputs = Inputs::start(&[
+        connection("gps", Kind::Tcp(gps_address)),
+        connection("pilot", Kind::Tcp(pilot_address)),
+    ]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let mut pilot = accept(&mut inputs, &pilot_listener, Duration::from_secs(3));
+    gps.write_all(&line(RMC)).expect("write");
     run_until(&mut inputs, Duration::from_secs(2), "a position", |i| {
         !sources(i, "navigation.position").is_empty()
     });
+    run_until(&mut inputs, Duration::from_secs(2), "connected", |i| {
+        state(i, 1) == Some(State::Connected)
+    });
     inputs
-        .choose_course_output(Some((0, vec![CourseSentence::Xte])))
+        .choose_course_output(Some((1, vec![CourseSentence::Xte])))
         .expect("an output");
-    let to = CoursePoint {
+    steer(&mut inputs);
+    run_until(&mut inputs, Duration::from_secs(1), "a tick", |_| true);
+    pilot
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    let mut got = [0; 6];
+    pilot.read_exact(&mut got).expect("a sentence");
+    assert_eq!(&got, b"$ECXTE");
+    assert!(!output_cautioned(&inputs));
+
+    drop(pilot);
+    drop(pilot_listener);
+    let mut fed = Instant::now();
+    run_until(&mut inputs, Duration::from_secs(5), "the caution", |i| {
+        if fed.elapsed() > Duration::from_millis(500) {
+            fed = Instant::now();
+            gps.write_all(&line(RMC)).expect("write");
+        }
+        output_cautioned(i)
+    });
+    assert!(inputs.pipeline().fresh_position(inputs.now()).is_some());
+}
+
+fn steer(inputs: &mut Inputs) {
+    let to = engine_api::CoursePoint {
         position: geodesy::Position::from_degrees(48.2, 11.6).expect("position"),
         name: "MARK".to_owned(),
     };
     inputs
         .navigate(|navigator, from, alerts, now| navigator.go_to(to, from, alerts, now))
         .expect("a course");
-    run_until(&mut inputs, Duration::from_secs(1), "a tick", |_| true);
-    peer.set_read_timeout(Some(Duration::from_secs(2)))
-        .expect("timeout");
-    let mut got = [0; 6];
-    peer.read_exact(&mut got).expect("a sentence");
-    assert_eq!(&got, b"$ECXTE");
+}
 
-    drop(peer);
-    drop(listener);
-    run_until(&mut inputs, Duration::from_secs(5), "the caution", |i| {
-        i.pipeline().alerts().load().iter().any(|alert| {
-            alert.identity.kind == OUTPUT_STOPPED && alert.condition == Condition::Active
-        })
+fn output_cautioned(inputs: &Inputs) -> bool {
+    use crate::inputs::course_output::OUTPUT_STOPPED;
+    inputs.pipeline().alerts().load().iter().any(|alert| {
+        alert.identity.kind == OUTPUT_STOPPED && alert.condition == engine_api::Condition::Active
+    })
+}
+
+/// SPEC-0145, criteria 7 and 9: a log that is open stops the output, and only a TCP client or a
+/// serial port can be chosen.
+#[test]
+fn an_open_log_stops_the_output_and_a_listener_cannot_be_chosen() {
+    use crate::inputs::course_output::CourseSentence;
+
+    let (gps_listener, gps_address) = listener();
+    let log = std::env::temp_dir().join(format!("course-output-{}.log", std::process::id()));
+    std::fs::write(&log, line(RMC)).expect("write the log");
+    let udp = format!("127.0.0.1:{}", free_udp_port());
+    let mut inputs = Inputs::start(&[
+        connection("pilot", Kind::Tcp(gps_address)),
+        connection("replay", Kind::Log(log.clone())),
+        connection("udp", Kind::Udp(udp)),
+    ]);
+    let mut peer = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    assert!(
+        inputs
+            .choose_course_output(Some((2, vec![CourseSentence::Xte])))
+            .is_err()
+    );
+    inputs
+        .choose_course_output(Some((0, vec![CourseSentence::Xte])))
+        .expect("an output");
+    peer.write_all(&line(RMC)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "a position", |i| {
+        !sources(i, "navigation.position").is_empty()
     });
+    steer(&mut inputs);
+    run_until(&mut inputs, Duration::from_secs(1), "the caution", |i| {
+        output_cautioned(i)
+    });
+    peer.set_read_timeout(Some(Duration::from_millis(300)))
+        .expect("timeout");
+    assert!(peer.read(&mut [0; 1]).is_err(), "nothing is written");
+    let _ = std::fs::remove_file(log);
 }
