@@ -7,12 +7,14 @@ mod equipment;
 mod gnss;
 mod radio;
 mod read;
+mod route_service;
 
 use super::Decoded;
 pub use equipment::*;
 pub use gnss::*;
 pub use radio::*;
 pub use read::{AnyValue, Named};
+pub use route_service::*;
 
 /// A typed report of one definition.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,6 +103,36 @@ pub enum Report {
     AisMultiSlotBinaryMessage(AisMultiSlotBinaryMessage),
     /// PGN 129816.
     AisAcknowledgeBinary(AisAcknowledgeBinary),
+    /// PGN 65240.
+    IsoCommandedAddress(IsoCommandedAddress),
+    /// PGN 126464.
+    PgnListTransmitAndReceive(PgnListTransmitAndReceive),
+    /// PGN 130060.
+    Label(Label),
+    /// PGN 130061.
+    ChannelSourceConfiguration(ChannelSourceConfiguration),
+    /// PGN 130064.
+    RouteAndWpServiceDatabaseList(RouteAndWpServiceDatabaseList),
+    /// PGN 130065.
+    RouteAndWpServiceRouteList(RouteAndWpServiceRouteList),
+    /// PGN 130066.
+    RouteAndWpServiceRouteWpListAttributes(RouteAndWpServiceRouteWpListAttributes),
+    /// PGN 130067.
+    RouteAndWpServiceRouteWpNamePosition(RouteAndWpServiceRouteWpNamePosition),
+    /// PGN 130068.
+    RouteAndWpServiceRouteWpName(RouteAndWpServiceRouteWpName),
+    /// PGN 130069.
+    RouteAndWpServiceXteLimitNavigationMethod(RouteAndWpServiceXteLimitNavigationMethod),
+    /// PGN 130070.
+    RouteAndWpServiceWpComment(RouteAndWpServiceWpComment),
+    /// PGN 130071.
+    RouteAndWpServiceRouteComment(RouteAndWpServiceRouteComment),
+    /// PGN 130072.
+    RouteAndWpServiceDatabaseComment(RouteAndWpServiceDatabaseComment),
+    /// PGN 130073.
+    RouteAndWpServiceRadiusOfTurn(RouteAndWpServiceRadiusOfTurn),
+    /// PGN 130074.
+    RouteAndWpServiceWpListWpNamePosition(RouteAndWpServiceWpListWpNamePosition),
 }
 
 /// Each definition that has a report: its number, its identifier and the values its first fields
@@ -151,6 +183,21 @@ pub const REPORTS: &[Entry] = &[
     (129814, "aisSingleSlotBinaryMessage", &[]),
     (129815, "aisMultiSlotBinaryMessage", &[]),
     (129816, "aisAcknowledgeBinary", &[]),
+    (65240, "isoCommandedAddress", &[]),
+    (126464, "pgnListTransmitAndReceive", &[]),
+    (130060, "label", &[]),
+    (130061, "channelSourceConfiguration", &[]),
+    (130064, "routeAndWpServiceDatabaseList", &[]),
+    (130065, "routeAndWpServiceRouteList", &[]),
+    (130066, "routeAndWpServiceRouteWpListAttributes", &[]),
+    (130067, "routeAndWpServiceRouteWpNamePosition", &[]),
+    (130068, "routeAndWpServiceRouteWpName", &[]),
+    (130069, "routeAndWpServiceXteLimitNavigationMethod", &[]),
+    (130070, "routeAndWpServiceWpComment", &[]),
+    (130071, "routeAndWpServiceRouteComment", &[]),
+    (130072, "routeAndWpServiceDatabaseComment", &[]),
+    (130073, "routeAndWpServiceRadiusOfTurn", &[]),
+    (130074, "routeAndWpServiceWpListWpNamePosition", &[]),
 ];
 
 /// The report of a decoded message, when its definition has one.
@@ -257,6 +304,57 @@ pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
         }
         (129816, "aisAcknowledgeBinary") => {
             Report::AisAcknowledgeBinary(radio::ais_acknowledge_binary(d))
+        }
+        (65240, "isoCommandedAddress") => {
+            Report::IsoCommandedAddress(route_service::iso_commanded_address(d))
+        }
+        (126464, "pgnListTransmitAndReceive") => {
+            Report::PgnListTransmitAndReceive(route_service::pgn_list_transmit_and_receive(d))
+        }
+        (130060, "label") => Report::Label(route_service::label(d)),
+        (130061, "channelSourceConfiguration") => {
+            Report::ChannelSourceConfiguration(route_service::channel_source_configuration(d))
+        }
+        (130064, "routeAndWpServiceDatabaseList") => Report::RouteAndWpServiceDatabaseList(
+            route_service::route_and_wp_service_database_list(d),
+        ),
+        (130065, "routeAndWpServiceRouteList") => {
+            Report::RouteAndWpServiceRouteList(route_service::route_and_wp_service_route_list(d))
+        }
+        (130066, "routeAndWpServiceRouteWpListAttributes") => {
+            Report::RouteAndWpServiceRouteWpListAttributes(
+                route_service::route_and_wp_service_route_wp_list_attributes(d),
+            )
+        }
+        (130067, "routeAndWpServiceRouteWpNamePosition") => {
+            Report::RouteAndWpServiceRouteWpNamePosition(
+                route_service::route_and_wp_service_route_wp_name_position(d),
+            )
+        }
+        (130068, "routeAndWpServiceRouteWpName") => Report::RouteAndWpServiceRouteWpName(
+            route_service::route_and_wp_service_route_wp_name(d),
+        ),
+        (130069, "routeAndWpServiceXteLimitNavigationMethod") => {
+            Report::RouteAndWpServiceXteLimitNavigationMethod(
+                route_service::route_and_wp_service_xte_limit_navigation_method(d),
+            )
+        }
+        (130070, "routeAndWpServiceWpComment") => {
+            Report::RouteAndWpServiceWpComment(route_service::route_and_wp_service_wp_comment(d))
+        }
+        (130071, "routeAndWpServiceRouteComment") => Report::RouteAndWpServiceRouteComment(
+            route_service::route_and_wp_service_route_comment(d),
+        ),
+        (130072, "routeAndWpServiceDatabaseComment") => Report::RouteAndWpServiceDatabaseComment(
+            route_service::route_and_wp_service_database_comment(d),
+        ),
+        (130073, "routeAndWpServiceRadiusOfTurn") => Report::RouteAndWpServiceRadiusOfTurn(
+            route_service::route_and_wp_service_radius_of_turn(d),
+        ),
+        (130074, "routeAndWpServiceWpListWpNamePosition") => {
+            Report::RouteAndWpServiceWpListWpNamePosition(
+                route_service::route_and_wp_service_wp_list_wp_name_position(d),
+            )
         }
         _ => return None,
     })
