@@ -347,7 +347,7 @@ fn an_enabled_autopilot_output_that_sends_nothing_raises_a_caution_after_five_se
         })
         .collect();
     assert_eq!(notices, expected);
-    assert_eq!(notices.len(), 6);
+    assert_eq!(notices.len(), 8);
     // Once.
     assert!(g.tick(secs(16.0)).is_empty());
     assert!(g.tick(secs(100.0)).is_empty());

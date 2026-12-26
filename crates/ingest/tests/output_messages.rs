@@ -1,5 +1,7 @@
 //! SPEC-0150 criteria 5 and 6: the guard over NMEA 2000 messages.
 
+#![allow(clippy::expect_used)] // A helper outside a test makes the guard.
+
 use std::time::Duration;
 
 use ingest::n2k::course::{CROSS_TRACK_ERROR, NAVIGATION_DATA, cross_track_error};

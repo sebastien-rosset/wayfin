@@ -408,6 +408,8 @@ fn sentence(
                 name: destination,
             },
         ),
+        // No sentence says these; they are messages.
+        OutputKind::CrossTrackPgn | OutputKind::NavigationPgn => Err(EncodeError::Void),
     }
 }
 
