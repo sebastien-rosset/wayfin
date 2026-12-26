@@ -4,10 +4,12 @@
 //! written from the database (SPEC-0128). A value that is not known is `None`, as in `typed`.
 
 mod equipment;
+mod gnss;
 mod read;
 
 use super::Decoded;
 pub use equipment::*;
+pub use gnss::*;
 pub use read::{AnyValue, Named};
 
 /// A typed report of one definition.
@@ -33,6 +35,34 @@ pub enum Report {
     PayloadMass(PayloadMass),
     /// PGN 130567.
     WatermakerInputSettingAndStatus(WatermakerInputSettingAndStatus),
+    /// PGN 129045.
+    UserDatum(UserDatum),
+    /// PGN 129538.
+    GnssControlStatus(GnssControlStatus),
+    /// PGN 129541.
+    GpsAlmanacData(GpsAlmanacData),
+    /// PGN 129542.
+    GnssPseudorangeNoiseStatistics(GnssPseudorangeNoiseStatistics),
+    /// PGN 129545.
+    GnssRaimOutput(GnssRaimOutput),
+    /// PGN 129546.
+    GnssRaimSettings(GnssRaimSettings),
+    /// PGN 129547.
+    GnssPseudorangeErrorStatistics(GnssPseudorangeErrorStatistics),
+    /// PGN 129549.
+    DgnssCorrections(DgnssCorrections),
+    /// PGN 129550.
+    GnssDifferentialCorrectionReceiverInterface(GnssDifferentialCorrectionReceiverInterface),
+    /// PGN 129551.
+    GnssDifferentialCorrectionReceiverSignal(GnssDifferentialCorrectionReceiverSignal),
+    /// PGN 129556.
+    GlonassAlmanacData(GlonassAlmanacData),
+    /// PGN 130052.
+    LoranCTdData(LoranCTdData),
+    /// PGN 130053.
+    LoranCRangeData(LoranCRangeData),
+    /// PGN 130054.
+    LoranCSignalData(LoranCSignalData),
 }
 
 /// Each definition that has a report: its number, its identifier and the values its first fields
@@ -51,6 +81,20 @@ pub const REPORTS: &[Entry] = &[
     (130329, "hvacStatus", &[]),
     (130560, "payloadMass", &[]),
     (130567, "watermakerInputSettingAndStatus", &[]),
+    (129045, "userDatum", &[]),
+    (129538, "gnssControlStatus", &[]),
+    (129541, "gpsAlmanacData", &[]),
+    (129542, "gnssPseudorangeNoiseStatistics", &[]),
+    (129545, "gnssRaimOutput", &[]),
+    (129546, "gnssRaimSettings", &[]),
+    (129547, "gnssPseudorangeErrorStatistics", &[]),
+    (129549, "dgnssCorrections", &[]),
+    (129550, "gnssDifferentialCorrectionReceiverInterface", &[]),
+    (129551, "gnssDifferentialCorrectionReceiverSignal", &[]),
+    (129556, "glonassAlmanacData", &[]),
+    (130052, "loranCTdData", &[]),
+    (130053, "loranCRangeData", &[]),
+    (130054, "loranCSignalData", &[]),
 ];
 
 /// The report of a decoded message, when its definition has one.
@@ -82,6 +126,32 @@ pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
         (130567, "watermakerInputSettingAndStatus") => Report::WatermakerInputSettingAndStatus(
             equipment::watermaker_input_setting_and_status(d),
         ),
+        (129045, "userDatum") => Report::UserDatum(gnss::user_datum(d)),
+        (129538, "gnssControlStatus") => Report::GnssControlStatus(gnss::gnss_control_status(d)),
+        (129541, "gpsAlmanacData") => Report::GpsAlmanacData(gnss::gps_almanac_data(d)),
+        (129542, "gnssPseudorangeNoiseStatistics") => {
+            Report::GnssPseudorangeNoiseStatistics(gnss::gnss_pseudorange_noise_statistics(d))
+        }
+        (129545, "gnssRaimOutput") => Report::GnssRaimOutput(gnss::gnss_raim_output(d)),
+        (129546, "gnssRaimSettings") => Report::GnssRaimSettings(gnss::gnss_raim_settings(d)),
+        (129547, "gnssPseudorangeErrorStatistics") => {
+            Report::GnssPseudorangeErrorStatistics(gnss::gnss_pseudorange_error_statistics(d))
+        }
+        (129549, "dgnssCorrections") => Report::DgnssCorrections(gnss::dgnss_corrections(d)),
+        (129550, "gnssDifferentialCorrectionReceiverInterface") => {
+            Report::GnssDifferentialCorrectionReceiverInterface(
+                gnss::gnss_differential_correction_receiver_interface(d),
+            )
+        }
+        (129551, "gnssDifferentialCorrectionReceiverSignal") => {
+            Report::GnssDifferentialCorrectionReceiverSignal(
+                gnss::gnss_differential_correction_receiver_signal(d),
+            )
+        }
+        (129556, "glonassAlmanacData") => Report::GlonassAlmanacData(gnss::glonass_almanac_data(d)),
+        (130052, "loranCTdData") => Report::LoranCTdData(gnss::loran_c_td_data(d)),
+        (130053, "loranCRangeData") => Report::LoranCRangeData(gnss::loran_c_range_data(d)),
+        (130054, "loranCSignalData") => Report::LoranCSignalData(gnss::loran_c_signal_data(d)),
         _ => return None,
     })
 }
