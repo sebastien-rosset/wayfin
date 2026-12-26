@@ -117,6 +117,10 @@ pub trait LocalTimes {
     fn local_time(&self, position: Position, unix_millis: i64)
     -> Result<LocalTime, LocalTimeError>;
 
+    /// The engine's date now, in milliseconds since 1970 UTC (SPEC-0153); `None` while it is
+    /// unknown.
+    fn now(&self) -> Option<i64>;
+
     /// The time zone file in use.
     fn zone_file(&self) -> ZoneFileStatus;
 }
