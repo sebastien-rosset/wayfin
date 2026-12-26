@@ -391,6 +391,11 @@ impl Pipeline {
         )
     }
 
+    /// What chooses the date, for whoever reads it from another thread.
+    pub(crate) fn dates(&self) -> &DateKeeper {
+        &self.dates
+    }
+
     /// The engine's date at `now` (SPEC-0153).
     pub fn date(&self, now: Monotonic) -> EngineDate {
         self.dates.date(now, self.computer_at(now))
@@ -1060,6 +1065,11 @@ fn wall_clock() -> Duration {
         .unwrap_or_default()
 }
 
+/// What the computer's clock shows, in milliseconds since 1970.
+pub(crate) fn computer_clock() -> i64 {
+    i64::try_from(wall_clock().as_millis()).unwrap_or(i64::MAX)
+}
+
 /// A time since the origin as a time of the store.
 pub(crate) fn monotonic(since_origin: Duration) -> Monotonic {
     Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
@@ -1389,8 +1399,7 @@ impl Inputs {
     /// Tells the pipeline what the computer's clock shows, and what stamps lines what the date is.
     fn look_at_clock(&mut self) {
         let now = self.now();
-        let computer = i64::try_from(wall_clock().as_millis()).unwrap_or(i64::MAX);
-        self.pipeline.set_computer_clock(computer, now);
+        self.pipeline.set_computer_clock(computer_clock(), now);
         let ahead = self.pipeline.date(now).computer_ahead.unwrap_or_default();
         self.computer_ahead.store(ahead, Ordering::Relaxed);
     }

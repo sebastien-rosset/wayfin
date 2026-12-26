@@ -96,8 +96,9 @@ impl View {
     /// The same view with this date.
     #[must_use]
     pub fn with_date(self, date: EngineDate) -> Self {
-        let _ = date;
-        self
+        let mut view = self;
+        view.date = date;
+        view
     }
 
     /// The engine's date at the time of this view, and where it is from (SPEC-0153).

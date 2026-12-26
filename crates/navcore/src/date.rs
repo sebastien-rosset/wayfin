@@ -30,7 +30,7 @@ impl Said {
 }
 
 /// Keeps the engine's date.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct DateKeeper {
     built: i64,
     /// The last report of each connection, the two kinds apart.

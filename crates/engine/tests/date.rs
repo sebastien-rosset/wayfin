@@ -53,6 +53,13 @@ fn a_client_sees_the_date_change_to_satellite_time_and_recordings_follow() {
         format!("schema = 1\nkind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {port}\n"),
     )
     .expect("document");
+    std::fs::create_dir_all(data.join("recordings")).expect("directory");
+    std::fs::write(
+        data.join("recordings/default.toml"),
+        "schema = 1\ndetail = \"track\"\nformat = \"csv\"\ninterval = 1\n\
+         paths = [\"navigation.datetime\"]\n",
+    )
+    .expect("document");
     let engine = engine::start(&data).expect("it starts");
     let before = engine.read().date();
     assert_eq!(before.source, DateSource::ComputerUnchecked);
@@ -74,10 +81,15 @@ fn a_client_sees_the_date_change_to_satellite_time_and_recordings_follow() {
     let key = Key::own("navigation.datetime").expect("a path");
     assert_eq!(view.get(&key).expect("read").freshness, Freshness::Fresh);
 
-    // The built-in recording's row carries the engine's date.
-    stream.write_all(zda(2).as_bytes()).expect("written");
+    // A recording's row carries the engine's date.
     let folder = data.join("recorded/default");
+    let mut second = 2;
     wait("a row dated 2100", || {
+        stream
+            .write_all(zda(second % 60).as_bytes())
+            .expect("written");
+        second += 1;
+        std::thread::sleep(Duration::from_millis(500));
         let files = std::fs::read_dir(&folder).ok()?;
         files
             .filter_map(|file| std::fs::read_to_string(file.ok()?.path()).ok())
