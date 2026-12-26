@@ -1,7 +1,7 @@
 # ADR-0013: Internal data model
 
 - **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values;
-  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003)
+  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003); relaying AIS and DSC added 2026-12-26
 
 ## Decision
 
@@ -20,7 +20,7 @@ endpoints. Conversion to display units happens only in heads.
   must not be mixed from different messages, and thousands of targets with a path for each field would break the budget
   of a publish. A record keeps SI units, and the source, the time and the staleness of what it holds, with a quality
   where a source can be doubted; its fields name their Signal K paths, so it can be served as Signal K. It is not a
-  value of a path, so rule 6 below does not let it be relayed.
+  value of a path, so rule 6 below says which records may be relayed, and how.
 - **Sensor geometry.** Each sensor has a mounting position on the boat. Navcore can give the
   position of any reference point (bow, stern, centre of gravity) from antenna offsets and
   heading, at the sensor's full rate (#12).
@@ -69,5 +69,19 @@ autopilot, so they follow these rules:
      timer and never later than its staleness timeout.
    - **Autopilot-relevant data** (rule 2) stays under rule 2 when it is relayed.
 
-   Relaying covers values the engine has decoded into a path. Forwarding raw sentences or messages
-   it does not decode, and AIS, are not covered; each needs a change to this record.
+   Relaying covers values the engine has decoded into a path, and the two records below. Forwarding
+   raw sentences or messages it does not decode is not covered and needs a change to this record.
+7. **Relaying records** follows rules 1 to 6, with these in place of what only fits a single value.
+   The engine writes a message of its own from what it decoded, and sends nothing it did not receive.
+   - **AIS reports of other stations** may be converted between NMEA 0183, NMEA 2000 and Signal K.
+     The station's identity and data are kept. Each report is sent at most once, and only while it
+     is fresh: no extrapolated or predicted position, and no target repeated on a timer. Reports of
+     the own vessel are not relayed.
+   - **DSC calls that were received** may be converted between NMEA 0183 and NMEA 2000, once for
+     each time the radio reports them. The engine never composes a call, never sends one to a radio
+     and never repeats one by itself.
+   - What the other protocol cannot carry is left out, never filled in. A call or report that would
+     be misread without it is not sent.
+   - **Routes, waypoints and courses of another device are not relayed.** A display or an autopilot
+     could follow them. A route reaches the boat's networks only when the user imports it and makes
+     it active, and then as the engine's own course.
