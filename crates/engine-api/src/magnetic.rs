@@ -45,6 +45,9 @@ pub trait Magnetic {
     /// The model in force, if there is one.
     fn model(&self) -> Option<MagneticModel>;
 
+    /// What is wrong with a model file of the data directory that is not used.
+    fn problem(&self) -> Option<&str>;
+
     /// The variation at a position on a date.
     fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError>;
 

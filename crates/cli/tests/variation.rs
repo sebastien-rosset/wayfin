@@ -65,3 +65,12 @@ fn what_does_not_read_or_has_no_answer_fails() {
         assert!(output.stdout.is_empty(), "{arguments:?}");
     }
 }
+
+#[test]
+fn a_model_file_that_is_not_used_is_said() {
+    let data = folder("bad");
+    std::fs::write(data.join("WMM.COF"), "nonsense").expect("written");
+    let output = run(&data, &["variation", "0", "0", "2026-01-01"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("WMM.COF: "));
+}

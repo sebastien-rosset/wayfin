@@ -41,6 +41,9 @@ pub fn run(data: &Path, position: Position, date: Option<Date>) -> Result<(), St
         Date::from_unix_seconds(i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
     });
     let magnetic = engine::magnetic(data);
+    if let Some(problem) = magnetic.problem() {
+        crate::say(problem);
+    }
     let found = magnetic
         .variation(position, date)
         .map_err(|error| error.to_string())?;

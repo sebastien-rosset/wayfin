@@ -37,18 +37,32 @@ pub fn load(directory: &Path, built_in: Option<Model>) -> (Option<Model>, Option
 
 /// The model in force as clients ask it.
 #[derive(Debug)]
-pub struct InForce(pub Option<Model>);
+pub struct InForce {
+    model: Option<Model>,
+    problem: Option<String>,
+}
+
+impl InForce {
+    /// What [`load`] found.
+    pub fn new((model, problem): (Option<Model>, Option<String>)) -> Self {
+        Self { model, problem }
+    }
+}
 
 impl Magnetic for InForce {
     fn model(&self) -> Option<MagneticModel> {
-        self.0.as_ref().map(|model| MagneticModel {
+        self.model.as_ref().map(|model| MagneticModel {
             name: model.name().to_owned(),
             valid_until: model.valid_until(),
         })
     }
 
+    fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
     fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
-        self.0
+        self.model
             .as_ref()
             .ok_or(MagneticError::NoModel)?
             .variation(position, Distance::ZERO, date)
@@ -61,7 +75,7 @@ impl Magnetic for InForce {
         distance: Distance,
         date: Date,
     ) -> Result<LegCourse, MagneticError> {
-        self.0
+        self.model
             .as_ref()
             .ok_or(MagneticError::NoModel)?
             .course_at(leg, distance, Distance::ZERO, date)
