@@ -12,4 +12,7 @@ quick-xml          # ADR-0033: reading and writing GPX
 socketcan          # ADR-0034: reading a Linux CAN interface (transport crate), default features off
 jiff               # ADR-0037: time zone rules (timezones crate), default features off
 iana-time-zone     # ADR-0037: the name of the computer's time zone (engine crate)
+ureq               # ADR-0038: downloads (engine crate), default features off
+rustls             # ADR-0038: gives ureq the ring provider (engine crate)
+rustls-native-certs # ADR-0038: the system's root certificates (engine crate)
 socket2            # ADR-0036: bounding what TCP holds back (transport crate)
