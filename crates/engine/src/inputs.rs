@@ -15,10 +15,11 @@ use engine_api::{
     SavedCourse, Transition,
 };
 use engine_api::{Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value};
+use geodesy::magnetic::{Date, Model};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
-use ingest::mapping::{Origin, source_prefixes, store_config_with};
+use ingest::mapping::{Origin, source_prefixes, store_config_ranked};
 use ingest::n2k::stream::GatewayFormat;
 use ingest::output::OutputPolicy;
 use ingest::receive::senders::Senders;
@@ -37,6 +38,7 @@ use navcore::engine_warnings::EngineWarnings;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
+use navcore::variation::MagneticVariation;
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
 use transport::serial::Serial;
@@ -158,6 +160,11 @@ pub struct Pipeline {
     store: Store,
     /// The true winds computed from what the store has (SPEC-0098).
     true_wind: TrueWind,
+    /// The variation computed from the magnetic model (SPEC-0148).
+    variation: MagneticVariation,
+    model_first: bool,
+    /// The date by the system's clock, for a fix whose receiver sends none.
+    today: Option<Date>,
     alerts: Alerts,
     engine_warnings: EngineWarnings,
     /// The sources that were taken away since the last tick: that they stop is no loss.
@@ -230,8 +237,11 @@ impl Pipeline {
         let slots: Vec<Option<Slot>> = sources.map(|source| Some(Slot::new(source))).collect();
         let order: Vec<usize> = (0..slots.len()).collect();
         Self {
-            store: Store::new(config_of(&slots, &order)),
+            store: Store::new(config_of(&slots, &order, true)),
             true_wind: TrueWind::default(),
+            variation: MagneticVariation::default(),
+            model_first: true,
+            today: None,
             alerts: Alerts::default(),
             engine_warnings: EngineWarnings::default(),
             withdrawn: Vec::new(),
@@ -329,7 +339,20 @@ impl Pipeline {
 
     /// Gives the store the settings of the connections there are now.
     fn arrange(&mut self) {
-        self.store.reconfigure(config_of(&self.slots, &self.order));
+        self.store
+            .reconfigure(config_of(&self.slots, &self.order, self.model_first));
+    }
+
+    /// The magnetic model in force, and whether it is used before an instrument (SPEC-0148).
+    pub fn set_variation(&mut self, model: Option<Model>, model_first: bool) {
+        self.variation.set_model(model);
+        self.model_first = model_first;
+        self.arrange();
+    }
+
+    /// The date by the system's clock.
+    pub fn set_today(&mut self, today: Date) {
+        self.today = Some(today);
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).
@@ -601,6 +624,8 @@ impl Pipeline {
                 status.incomplete = incomplete;
             }
         }
+        self.variation
+            .update(&mut self.store, &mut self.alerts, now, self.today);
         self.true_wind.update(&mut self.store, now);
         self.store.tick(now);
         let changes = self.store.drain_events();
@@ -941,7 +966,7 @@ pub(crate) fn monotonic(since_origin: Duration) -> Monotonic {
 }
 
 /// The settings of the store for these connections, in this order of preference.
-fn config_of(slots: &[Option<Slot>], order: &[usize]) -> navcore::store::Config {
+fn config_of(slots: &[Option<Slot>], order: &[usize], model_first: bool) -> navcore::store::Config {
     let sources: Vec<&Source> = order
         .iter()
         .filter_map(|&index| Some(&slots.get(index)?.as_ref()?.source))
@@ -951,7 +976,7 @@ fn config_of(slots: &[Option<Slot>], order: &[usize]) -> navcore::store::Config 
         .iter()
         .flat_map(|s| s.transducers.iter().cloned())
         .collect();
-    store_config_with(&origins, &assigned)
+    store_config_ranked(&origins, &assigned, model_first)
 }
 
 /// A connection that is open.
@@ -1205,6 +1230,11 @@ impl Inputs {
         self.pipeline.set_alarm_limits(limits);
     }
 
+    /// The magnetic model in force, and whether it is used before an instrument (SPEC-0148).
+    pub fn set_variation(&mut self, model: Option<Model>, model_first: bool) {
+        self.pipeline.set_variation(model, model_first);
+    }
+
     /// The own MMSI as the skipper set it (SPEC-0076).
     pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
         self.pipeline.set_own_mmsi(mmsi);
@@ -1313,6 +1343,8 @@ impl Inputs {
             .iter()
             .any(|running| matches!(running.connection.kind, Kind::Log(_)));
         self.pipeline.set_replaying(replaying);
+        let seconds = i64::try_from(wall_clock().as_secs()).unwrap_or(i64::MAX);
+        self.pipeline.set_today(Date::from_unix_seconds(seconds));
         self.pipeline.tick(now);
         self.write_output(now);
         // Only the last tick's: whoever wants them takes them after each.

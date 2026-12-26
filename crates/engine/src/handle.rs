@@ -28,6 +28,7 @@ use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
 use crate::inputs::documents::{Files, read_directory, read_folder};
 use crate::limits;
+use crate::magnetic;
 use crate::recording::{self, Recorder};
 
 /// How often the documents are read.
@@ -52,6 +53,13 @@ pub fn start(data: &Path) -> Result<Handle, String> {
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
+    // The built-in model is not in yet: only a file in the data directory gives one.
+    let (model, problem) = magnetic::load(data, None);
+    if let Some(problem) = problem {
+        said.push(Event::Problem(problem));
+    }
+    let model_first = saved.text(navcore::settings::VARIATION_SOURCE) != Some("instruments");
+    inputs.set_variation(model, model_first);
     let from_bow = match saved.get(navcore::settings::GNSS_FROM_BOW) {
         Some((::config::Value::Number(metres), _)) => Some(*metres),
         _ => None,
