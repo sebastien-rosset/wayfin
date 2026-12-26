@@ -107,3 +107,20 @@ fn the_list_of_ports_is_sorted_and_has_no_duplicates() {
     expected.dedup();
     assert_eq!(listed, expected);
 }
+
+// --- SPEC-0144 criterion 2: writing ------------------------------------------------------------------
+
+#[test]
+fn a_sentence_is_written_to_the_port() {
+    let (mut master, slave) = TTYPort::pair().unwrap();
+    let path = slave.name().unwrap();
+    let (tx, rx) = channel(64);
+    let handle = spawn(5, Serial::new(path), config(), Instant::now(), tx).unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(allowed(1)).unwrap();
+    master.set_timeout(PATIENCE).unwrap();
+    let mut got = vec![0; wire(1).len()];
+    master.read_exact(&mut got).unwrap();
+    assert_eq!(got, wire(1));
+    handle.stop();
+}
