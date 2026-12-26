@@ -154,6 +154,7 @@ pub(crate) fn as_entry(statement: Statement) -> Entry {
             quality,
         } => (path, Report::Value { value, quality }),
         Content::NoValidData { path } => (path, Report::NoValidData),
+        Content::Record(record) => panic!("a record has no row: {record:?}"),
     };
     Entry {
         key: engine_api::Key::new(statement.subject, path),

@@ -15,14 +15,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use engine_api::Monotonic;
 use engine_api::{
     AlertId, Content, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    SavedCourse, Statement, Transition,
+    Record, SavedCourse, SourceId, Statement, Transition,
 };
 use engine_api::{
     DateSource, EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value,
 };
 use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
-use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_ranked};
 use ingest::n2k::stream::GatewayFormat;
@@ -708,92 +707,8 @@ impl Pipeline {
             self.store.withdraw(&turn.withdraw);
             self.withdrawn.extend(turn.withdraw);
         }
+        let connection = SourceId::new(&slot.source.name);
         match turn.reader.receive(read, bytes) {
-            Ok(Received::Values(mut entries)) => {
-                status.used += u64::from(!entries.is_empty());
-                if let Some(at) = stamp {
-                    self.relay.hear(index, at, &mut entries);
-                    self.hear_date(index, at, &entries);
-                    self.store
-                        .apply_group(at, engine_api::StatementOrigin::Input, entries);
-                }
-            }
-            Ok(Received::Calls(news)) => {
-                status.used += 1;
-                if let Some(at) = stamp {
-                    for news in news {
-                        self.dsc_calls.take(news, &mut self.alerts, at);
-                    }
-                }
-            }
-            Ok(Received::Mob(report)) => {
-                status.used += 1;
-                if let Some(at) = stamp {
-                    self.beacons.notified(report, &mut self.alerts, at);
-                }
-            }
-
-            Ok(Received::Datum(report)) => {
-                status.used += 1;
-                if let Some(at) = stamp {
-                    self.datums.take(report, &mut self.alerts, at);
-                }
-            }
-            Ok(Received::Status {
-                device,
-                report,
-                mut entries,
-            }) => {
-                status.used += 1;
-                if let Some(at) = stamp {
-                    self.relay.hear(index, at, &mut entries);
-                    self.hear_date(index, at, &entries);
-                    self.store
-                        .apply_group(at, engine_api::StatementOrigin::Input, entries);
-                    self.engine_warnings
-                        .report(&device, report, &mut self.alerts, at);
-                }
-            }
-            Ok(Received::Alert(report)) => {
-                status.used += 1;
-                if let Some(at) = stamp
-                    && let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at)
-                {
-                    let problem = match refused {
-                        Refused::Device(device) => {
-                            format!("{device}: more alerts than are kept; the rest are left out")
-                        }
-                        Refused::List(device) => {
-                            format!("{device}: the list of alerts is full; an alert is left out")
-                        }
-                    };
-                    // Said once while it waits, however often the device repeats.
-                    if !self.device_problems.contains(&problem) {
-                        self.device_problems.push(problem);
-                    }
-                }
-            }
-            Ok(Received::Ais(source, said)) => {
-                status.used += 1;
-                let Some(at) = stamp else { return };
-                match said {
-                    Said::Target { mmsi, report } => {
-                        self.store.apply_target(at, mmsi, &source, *report);
-                    }
-                    Said::OwnMmsi(mmsi) => {
-                        self.store.apply_own_mmsi(at, &source, mmsi);
-                        self.own_mmsi.said(&source, mmsi, at);
-                    }
-                    Said::Nothing => {}
-                }
-            }
-            Ok(Received::Course(sender, statement)) => {
-                status.used += 1;
-                // It may be the engine's own course that comes back (SPEC-0069, Decision 4).
-                if let Some(at) = stamp.filter(|_| !self.sends_course.contains(&index)) {
-                    self.store.apply_course(at, &sender, *statement);
-                }
-            }
             Ok(Received::Waiting) => status.used += 1,
             Ok(Received::Incomplete) => {}
             Ok(Received::Withdraw(prefixes)) => {
@@ -805,10 +720,72 @@ impl Pipeline {
                 }
                 self.withdrawn.extend(prefixes);
             }
+            Ok(received) => {
+                status.used += 1;
+                let (records, mut values): (Vec<Statement>, Vec<Statement>) = received
+                    .into_statements(&connection)
+                    .into_iter()
+                    .partition(|statement| matches!(statement.content, Content::Record(_)));
+                let Some(at) = stamp else { return };
+                if !values.is_empty() {
+                    self.relay.hear(index, at, &mut values);
+                    self.hear_date(index, at, &values);
+                    self.store
+                        .apply_group(at, engine_api::StatementOrigin::Input, values);
+                }
+                for statement in records {
+                    if let Content::Record(record) = statement.content {
+                        self.apply_record(index, at, &statement.source, *record);
+                    }
+                }
+            }
             Err(Rejection::NotText) => status.not_text += 1,
             Err(Rejection::Invalid) => status.invalid += 1,
             Err(Rejection::Unsupported) => status.unsupported += 1,
             Err(Rejection::NoValues) => status.no_values += 1,
+        }
+    }
+
+    /// Gives a record to whoever keeps its kind (SPEC-0162).
+    fn apply_record(&mut self, index: usize, at: Monotonic, source: &SourceId, record: Record) {
+        match record {
+            Record::Station { mmsi, report } => {
+                self.store.apply_target(at, mmsi, source, *report);
+            }
+            Record::OwnMmsi(mmsi) => {
+                self.store.apply_own_mmsi(at, source, mmsi);
+                self.own_mmsi.said(source, mmsi, at);
+            }
+            Record::Course { sender, report } => {
+                // It may be the engine's own course that comes back (SPEC-0069, Decision 4).
+                if !self.sends_course.contains(&index) {
+                    self.store.apply_course(at, &sender, *report);
+                }
+            }
+            Record::Call(news) => self.dsc_calls.take(*news, &mut self.alerts, at),
+            Record::ManOverboard(report) => self.beacons.notified(report, &mut self.alerts, at),
+            Record::Datum(report) => self.datums.take(report, &mut self.alerts, at),
+            Record::EngineStatus { device, report } => {
+                self.engine_warnings
+                    .report(&device, report, &mut self.alerts, at);
+            }
+            Record::DeviceAlert(report) => {
+                let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at) else {
+                    return;
+                };
+                let problem = match refused {
+                    Refused::Device(device) => {
+                        format!("{device}: more alerts than are kept; the rest are left out")
+                    }
+                    Refused::List(device) => {
+                        format!("{device}: the list of alerts is full; an alert is left out")
+                    }
+                };
+                // Said once while it waits, however often the device repeats.
+                if !self.device_problems.contains(&problem) {
+                    self.device_problems.push(problem);
+                }
+            }
         }
     }
 

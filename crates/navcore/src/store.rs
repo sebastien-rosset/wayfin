@@ -1154,6 +1154,8 @@ impl Store {
                 quality,
             } => (path, Report::Value { value, quality }),
             Content::NoValidData { path } => (path, Report::NoValidData),
+            // Records are applied by whoever keeps their kind.
+            Content::Record(_) => return,
         };
         let stamp = Stamp {
             basis,

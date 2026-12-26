@@ -256,3 +256,39 @@ pub struct DatumReport {
     /// Offset in metres.
     pub altitude_offset: Option<f64>,
 }
+
+/// What a record says (SPEC-0162).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Record {
+    /// What a station said about itself.
+    Station {
+        /// Its MMSI.
+        mmsi: u32,
+        /// What it said.
+        report: Box<TargetReport>,
+    },
+    /// The own transponder sends this MMSI.
+    OwnMmsi(u32),
+    /// What a sender, a connection and a device, says about the course it is steering.
+    Course {
+        /// The sender.
+        sender: SourceId,
+        /// What it says.
+        report: Box<CourseReport>,
+    },
+    /// What came of a selective call.
+    Call(Box<CallNews>),
+    /// A man overboard notification.
+    ManOverboard(MobReport),
+    /// The datum a sender says its positions are in.
+    Datum(DatumReport),
+    /// The status words of an engine or its transmission.
+    EngineStatus {
+        /// The device, as the names of its sources start.
+        device: String,
+        /// What it says.
+        report: StatusReport,
+    },
+    /// What a device says of one of its alerts.
+    DeviceAlert(Box<DeviceReport>),
+}
