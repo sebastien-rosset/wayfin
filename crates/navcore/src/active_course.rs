@@ -4,13 +4,14 @@
 use std::borrow::Cow;
 
 use engine_api::{
-    ActiveCourse, CoursePoint, CourseRefused, Details, EngineDate, FollowedRoute, Id, Identity,
-    LegMethod, LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved, SavedCourse,
-    SavedRoute, SteerTo, Subject,
+    ActiveCourse, CoursePoint, CourseRefused, DateSource, Details, EngineDate, FollowedRoute, Id,
+    Identity, LegMethod, LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved,
+    SavedCourse, SavedRoute, SteerTo, Subject,
 };
 use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
 
 use crate::alerts::{Alerts, Raise};
+use crate::date::CLOSE;
 
 /// The kind of the caution for an arrival.
 pub const ARRIVAL: &str = "navigation.arrival";
@@ -51,6 +52,18 @@ struct Followed {
     revision: u64,
     reversed: bool,
     differs: bool,
+    /// When it was activated (SPEC-0158), in milliseconds since 1970.
+    activated: Option<i64>,
+    /// Set while that time is not confirmed by satellite time.
+    pending: Option<Pending>,
+}
+
+/// An activation of this run whose time is not yet confirmed.
+#[derive(Debug, Clone, Copy)]
+struct Pending {
+    at: Monotonic,
+    /// No date has been looked at since: the computer's clock may be recorded.
+    fresh: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -227,7 +240,11 @@ impl Navigator {
         }
         let from = from.ok_or(CourseRefused::NoPosition)?;
         alerts.end(&identity(), at);
-        self.replace(route, reversed, first, from)
+        self.replace(route, reversed, first, from)?;
+        if let Some(followed) = self.followed() {
+            followed.pending = Some(Pending { at, fresh: true });
+        }
+        Ok(())
     }
 
     /// Takes a copy of the route as the course, leaving the alerts as they are.
@@ -248,6 +265,8 @@ impl Navigator {
             revision: route.revision,
             reversed,
             differs: false,
+            activated: None,
+            pending: None,
         };
         self.state = Some(State::new(stops, Some(followed), first, from));
         Ok(())
@@ -291,7 +310,9 @@ impl Navigator {
     ) -> Result<(), CourseRefused> {
         let state = self.state.as_ref().ok_or(CourseRefused::NotFollowing)?;
         let followed = state.route.as_ref().filter(|f| f.id == route.id);
-        let reversed = followed.ok_or(CourseRefused::NotFollowing)?.reversed;
+        let followed = followed.ok_or(CourseRefused::NotFollowing)?;
+        let (reversed, activated, pending) =
+            (followed.reversed, followed.activated, followed.pending);
         let from = from.ok_or(CourseRefused::NoPosition)?;
         let now = state.stops.get(state.index).map(|stop| &stop.point);
         let new = stops(&route.data, reversed);
@@ -324,6 +345,11 @@ impl Navigator {
             state.short = short;
             state.held = held;
         }
+        // The same activation, wherever the point has moved to.
+        if let Some(followed) = self.followed() {
+            followed.activated = activated;
+            followed.pending = pending;
+        }
         Ok(())
     }
 
@@ -350,7 +376,7 @@ impl Navigator {
                 name: followed.name.clone(),
                 revision: followed.revision,
                 reversed: followed.reversed,
-                activated: None,
+                activated: followed.activated,
             }),
             index: state.index,
             leg_start: state.leg_start,
@@ -384,6 +410,8 @@ impl Navigator {
                     revision: route.revision,
                     reversed: route.reversed,
                     differs: false,
+                    activated: route.activated,
+                    pending: None,
                 });
                 State {
                     arrived: saved.arrived,
@@ -410,7 +438,36 @@ impl Navigator {
     }
 
     /// Takes the engine's date at `now` for an activation that is not yet dated (SPEC-0158).
-    pub fn dated(&mut self, _date: &EngineDate, _now: Monotonic) {}
+    pub fn dated(&mut self, date: &EngineDate, now: Monotonic) {
+        let Some(followed) = self.followed() else {
+            return;
+        };
+        let Some(pending) = &mut followed.pending else {
+            return;
+        };
+        let fresh = std::mem::replace(&mut pending.fresh, false);
+        let since = i64::try_from(now.since(pending.at).as_millis()).unwrap_or(i64::MAX);
+        let Some(then) = date.millis.map(|millis| millis.saturating_sub(since)) else {
+            return;
+        };
+        match date.source {
+            DateSource::Satellites | DateSource::ComputerChecked => {
+                if followed
+                    .activated
+                    .is_none_or(|recorded| recorded.abs_diff(then) > CLOSE)
+                {
+                    followed.activated = Some(then);
+                }
+                followed.pending = None;
+            }
+            DateSource::ComputerUnchecked if fresh => followed.activated = Some(then),
+            DateSource::ComputerUnchecked | DateSource::Unknown => {}
+        }
+    }
+
+    fn followed(&mut self) -> Option<&mut Followed> {
+        self.state.as_mut()?.route.as_mut()
+    }
 
     /// Says which revision of the followed route is saved now; `None` when it is gone.
     pub fn saved_revision(&mut self, id: &Id, revision: Option<u64>) {
@@ -446,7 +503,7 @@ impl Navigator {
                 index: state.index,
                 points: state.stops.len(),
                 differs: followed.differs,
-                activated: None,
+                activated: followed.activated,
             }),
             arrived: state.arrived,
             restored: state.restored,
