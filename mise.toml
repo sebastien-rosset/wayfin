@@ -143,6 +143,14 @@ run = [
 description = "Benchmarks: geodesy (criterion) and the navcore store. Report the numbers in the pull request"
 run = ["cargo bench -p geodesy", "cargo bench -p navcore --bench store"]
 
+[tasks.fuzz-crate]
+description = "Fuzz every target of one crate in turn, e.g. `mise run fuzz-crate ingest 60` (seconds each). Needs what `fuzz` needs"
+run = "python3 tools/fuzz-targets.py run-crate ${usage_crate} ${usage_seconds:-60}"
+usage = '''
+arg "<crate>"
+arg "[seconds]" default="60"
+'''
+
 [tasks.fuzz]
 description = "Fuzz one target, e.g. `mise run fuzz geodesy geodesy 60` (crate, target, seconds). `python3 tools/fuzz-targets.py list` shows them. Needs nightly Rust and cargo-fuzz (`MISE_ENV=fuzz mise install`)"
 run = "python3 tools/fuzz-targets.py run ${usage_crate} ${usage_target} ${usage_seconds:-60}"

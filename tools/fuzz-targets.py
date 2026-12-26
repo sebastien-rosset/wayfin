@@ -6,10 +6,11 @@ manifest. Nothing else lists them: add a package and CI, `mise run deny`, `mise 
 and the fuzz workflow pick it up. Run from the repository root:
 
     python3 tools/fuzz-targets.py list
-    python3 tools/fuzz-targets.py matrix [--base REF]    # JSON for the fuzz workflow (crates changed since REF)
+    python3 tools/fuzz-targets.py matrix [--base REF] [--by-crate]   # JSON for the fuzz workflow
     python3 tools/fuzz-targets.py build                  # cargo check --locked on every package
     python3 tools/fuzz-targets.py deny                   # cargo deny on every package
     python3 tools/fuzz-targets.py run CRATE TARGET [SECONDS]
+    python3 tools/fuzz-targets.py run-crate CRATE [SECONDS]   # every target of one crate
 
 Tests: python3 -m unittest discover -s tools/tests
 """
@@ -61,16 +62,41 @@ def crates_to_fuzz(files: list[str]) -> set[str] | None:
     return crates
 
 
-def matrix(root: pathlib.Path = ROOT, base: str | None = None) -> dict:
-    """GitHub matrix with one entry per fuzz target; with `base`, only changed crates (see INFRA)."""
+def matrix(root: pathlib.Path = ROOT, base: str | None = None, by_crate: bool = False) -> dict:
+    """GitHub matrix with one entry per fuzz target, or per crate with a timeout in minutes.
+
+    With `base`, only changed crates (see INFRA).
+    """
     wanted = crates_to_fuzz(changed_files(base, root)) if base else None
-    include = [
-        {"crate": crate, "target": target}
-        for crate, targets in packages(root)
-        for target in targets
-        if wanted is None or crate in wanted
-    ]
-    return {"include": include}
+    found = [(c, t) for c, t in packages(root) if t and (wanted is None or c in wanted)]
+    if by_crate:
+        # 20 minutes for setup and builds, then 2 per target for a minute of fuzzing and its link.
+        return {"include": [{"crate": c, "timeout": 20 + 2 * len(t)} for c, t in found]}
+    return {"include": [{"crate": c, "target": target} for c, t in found for target in t]}
+
+
+def fuzz_target(crate: str, target: str, seconds: int) -> int:
+    return _run(
+        ["cargo", "+nightly", "fuzz", "run", target, "--", f"-max_total_time={seconds}"],
+        cwd=ROOT / "crates" / crate,
+    )
+
+
+def run_crate(crate: str, seconds: int, root: pathlib.Path = ROOT, fuzz=fuzz_target) -> int:
+    """Fuzz every target of `crate` in turn; a failure does not stop the ones after it."""
+    targets = dict(packages(root)).get(crate)
+    if not targets:
+        print(f"no fuzz targets for crate {crate}", file=sys.stderr)
+        return 2
+    failed = []
+    for target in targets:
+        print(f"::group::{crate}/{target}", flush=True)
+        if fuzz(crate, target, seconds) != 0:
+            failed.append(target)
+        print("::endgroup::", flush=True)
+    for target in failed:
+        print(f"::error::fuzz target {crate}/{target} failed", flush=True)
+    return 1 if failed else 0
 
 
 def _run(cmd: list[str], cwd: pathlib.Path = ROOT) -> int:
@@ -84,12 +110,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list")
     m = sub.add_parser("matrix")
     m.add_argument("--base", help="only crates changed since this ref")
+    m.add_argument("--by-crate", action="store_true", help="one entry per crate")
     sub.add_parser("build")
     sub.add_parser("deny")
     r = sub.add_parser("run")
     r.add_argument("crate")
     r.add_argument("target")
     r.add_argument("seconds", nargs="?", type=int, default=60)
+    c = sub.add_parser("run-crate")
+    c.add_argument("crate")
+    c.add_argument("seconds", nargs="?", type=int, default=60)
     args = parser.parse_args(argv)
 
     if args.command == "list":
@@ -97,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             print(crate, *targets)
         return 0
     if args.command == "matrix":
-        print(json.dumps(matrix(base=args.base)))
+        print(json.dumps(matrix(base=args.base, by_crate=args.by_crate)))
         return 0
     if args.command in ("build", "deny"):
         pkgs = packages()
@@ -113,15 +143,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             failed |= _run(cmd) != 0
         return 1 if failed else 0
+    if args.command == "run-crate":
+        return run_crate(args.crate, args.seconds)
     # run
     known = dict(packages())
     if args.target not in known.get(args.crate, []):
         print(f"no fuzz target {args.crate}/{args.target}; known: {known}", file=sys.stderr)
         return 2
-    return _run(
-        ["cargo", "+nightly", "fuzz", "run", args.target, "--", f"-max_total_time={args.seconds}"],
-        cwd=ROOT / "crates" / args.crate,
-    )
+    return fuzz_target(args.crate, args.target, args.seconds)
 
 
 if __name__ == "__main__":
