@@ -9,7 +9,10 @@ use std::process::{Command, Stdio};
 
 use common::{directory, route, waypoint};
 use database::library::{BACKUP, FILE, Library};
-use engine_api::{Id, Invalid, LegMethod, LibraryChange, LibraryError, LibraryRead, Points};
+use engine_api::{
+    Id, Invalid, LegMethod, LibraryChange, LibraryError, LibraryRead, Points, SavedCourse,
+    SavedRoute,
+};
 
 #[test]
 fn what_is_saved_is_there_when_opened_again() {
@@ -362,4 +365,45 @@ fn copies_made_at_the_same_time_do_not_spoil_one_another() {
             }
         });
     }
+}
+
+// SPEC-0143, criteria 10 and 11.
+#[test]
+fn the_active_course_is_kept_until_there_is_none() {
+    let data = directory("course");
+    let mut library = Library::open(&data).expect("open");
+    assert_eq!(library.active_course(), Ok(None));
+    let plan = route("Plan", &[(1.0, 2.0), (3.0, 4.0)]);
+    let mut points = plan.points.clone();
+    points[1].name = "Bar".to_owned();
+    points[1].leg.method = LegMethod::GreatCircle;
+    points[1].leg.arrival_radius = Some(90.0);
+    let following = SavedCourse {
+        points,
+        route: Some(SavedRoute {
+            id: Id::parse(&"a".repeat(32)).expect("id"),
+            name: "Plan".to_owned(),
+            revision: 3,
+            reversed: true,
+        }),
+        index: 1,
+        leg_start: plan.points[0].position,
+        arrived: true,
+    };
+    library.set_active_course(Some(&following)).expect("saved");
+    drop(library);
+    let mut library = Library::open(&data).expect("open");
+    assert_eq!(library.active_course(), Ok(Some(following.clone())));
+
+    let going = SavedCourse {
+        points: vec![following.points[1].clone()],
+        route: None,
+        index: 0,
+        arrived: false,
+        ..following
+    };
+    library.set_active_course(Some(&going)).expect("saved");
+    assert_eq!(library.active_course(), Ok(Some(going)));
+    library.set_active_course(None).expect("saved");
+    assert_eq!(library.active_course(), Ok(None));
 }

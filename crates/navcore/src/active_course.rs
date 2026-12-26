@@ -5,7 +5,8 @@ use std::borrow::Cow;
 
 use engine_api::{
     ActiveCourse, CoursePoint, CourseRefused, Details, FollowedRoute, Id, Identity, LegMethod,
-    LegValues, Monotonic, Origin, Priority, Route, Saved, SteerTo, Subject,
+    LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved, SavedCourse, SavedRoute,
+    SteerTo, Subject,
 };
 use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
 
@@ -51,7 +52,7 @@ struct Followed {
     differs: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct State {
     /// In the order followed; a go to has one.
     stops: Vec<Stop>,
@@ -179,7 +180,7 @@ fn values(leg: &Leg, method: LegMethod, fix: Fix, along: f64) -> LegValues {
 }
 
 /// The course and what is remembered of it between ticks.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Navigator {
     state: Option<State>,
 }
@@ -282,6 +283,14 @@ impl Navigator {
             .map_or(from, |stop| stop.point.position);
         self.follow(route, reversed, index, Some(start), alerts, at)
     }
+
+    /// What is to be saved of the course.
+    pub fn saved(&self) -> Option<SavedCourse> {
+        None
+    }
+
+    /// Takes up a saved course; one that points outside its own points is none.
+    pub fn restore(&mut self, _saved: Option<SavedCourse>) {}
 
     /// Ends the course.
     pub fn stop(&mut self, alerts: &mut Alerts, at: Monotonic) {
