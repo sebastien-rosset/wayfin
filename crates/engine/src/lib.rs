@@ -32,6 +32,7 @@ mod data_directory;
 mod handle;
 mod inputs;
 mod limits;
+mod local_time;
 mod magnetic;
 mod recording;
 
@@ -66,6 +67,18 @@ pub fn magnetic(data: &Path) -> impl engine_api::Magnetic + std::fmt::Debug + us
         data,
         geodesy::magnetic::Model::built_in().ok(),
     ))
+}
+
+/// Local time for a data directory (SPEC-0155), with no connection started: the display zone of its
+/// settings, the arrival of its saved course, and the time at any place.
+///
+/// # Errors
+///
+/// When the directory is not one.
+pub fn local_times(
+    data: &Path,
+) -> Result<impl engine_api::LocalTimes + std::fmt::Debug + use<>, String> {
+    local_time::Standalone::open(data)
 }
 
 /// The serial ports of this computer, for a settings page (SPEC-0090).

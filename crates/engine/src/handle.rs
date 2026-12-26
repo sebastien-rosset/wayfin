@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
-    DownReason, Engine, Event, Id, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState, NotAcknowledged,
-    NotEnded, NotRaised, NotSilenced, Notice, Placed, Safety, Transition, View,
+    DisplayZone, DownReason, Engine, Event, Id, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState,
+    LocalTime, LocalTimeError, LocalTimes, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
+    Notice, Placed, Safety, Transition, View, ZoneFileStatus,
 };
 use geodesy::Position;
 use geodesy::magnetic::Model;
@@ -19,6 +20,8 @@ use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
 use navcore::date::DateKeeper;
+
+use crate::local_time::{self, Display};
 use navcore::store::SnapshotCell;
 use transport::{ConnectionId, Reason, State};
 
@@ -69,6 +72,10 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     {
         inputs.set_arrival_radius(*metres);
     }
+    let (zones, problem) = local_time::Zones::load(data);
+    if let Some(problem) = problem {
+        said.push(Event::Problem(problem));
+    }
     let (keeper, problem) = Keeper::open(data, &mut inputs);
     if let Some(problem) = problem {
         said.push(Event::Problem(problem));
@@ -81,6 +88,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let mut documents = Documents::new(data.to_owned(), registry);
     // What is wrong with the settings has been said.
     documents.alarm_problems = saved.problems.iter().cloned().collect();
+    documents.display_problems = documents.alarm_problems.clone();
     documents.look(&mut inputs, &mut said);
 
     let cell = inputs.pipeline().cell();
@@ -95,6 +103,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         anchor: None,
         course: None,
         dates: inputs.pipeline().dates().clone(),
+        display: documents.display,
+        position: None,
+        arrival: None,
     }));
     // Before the engine's thread: a start that fails leaves nothing running.
     let problems = Arc::clone(&shared);
@@ -126,6 +137,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         asks,
         origin,
         shared,
+        zones,
         stop,
         thread: Some(thread),
     })
@@ -139,6 +151,7 @@ pub struct Handle {
     asks: Sender<Ask>,
     origin: Instant,
     shared: Arc<Mutex<Shared>>,
+    zones: local_time::Zones,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     copies: Option<Copies>,
@@ -276,6 +289,48 @@ fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
     })
 }
 
+impl LocalTimes for Handle {
+    fn display_zone(&self) -> DisplayZone {
+        // Read first: an engine that stopped has no fresh position.
+        let failed = self.has_failed();
+        let now = crate::inputs::monotonic(self.origin.elapsed());
+        let computer = crate::inputs::computer_clock();
+        // Before the lock, which the engine's thread waits for.
+        let file = self.zones.file();
+        let computer_zone = local_time::this_computer(&file);
+        let facts = {
+            let shared = lock(&self.shared);
+            local_time::Facts {
+                choice: shared.display.choice,
+                offset_minutes: shared.display.offset_minutes,
+                computer: computer_zone,
+                position: shared
+                    .position
+                    .map(|(position, fresh)| (position, fresh && !failed)),
+                arrival: shared.arrival,
+                millis: shared.dates.date(now, Some(computer)).millis,
+            }
+        };
+        local_time::display(&file, &file, &facts)
+    }
+
+    fn local_time(
+        &self,
+        position: Position,
+        unix_millis: i64,
+    ) -> Result<LocalTime, LocalTimeError> {
+        local_time::at(&self.zones.file(), position, unix_millis)
+    }
+
+    fn now(&self) -> Option<i64> {
+        Engine::read(self).date().millis
+    }
+
+    fn zone_file(&self) -> ZoneFileStatus {
+        self.zones.status()
+    }
+}
+
 impl Engine for Handle {
     fn read(&self) -> View {
         // Loaded before the clock is read, so that no value is from after the time of the read.
@@ -366,6 +421,12 @@ struct Shared {
     course: Option<ActiveCourse>,
     /// What chooses the date; the date itself is worked out when it is read.
     dates: DateKeeper,
+    /// The display zone of the settings.
+    display: Display,
+    /// The last own position since the start, and whether it is fresh.
+    position: Option<(Position, bool)>,
+    /// The last point of the active course.
+    arrival: Option<Position>,
 }
 
 impl Shared {
@@ -542,7 +603,14 @@ impl Running {
             by: saved.by.clone(),
             distance: self.inputs.anchor_distance(),
         });
-        shared.course = self.inputs.course().1;
+        let (saved_course, course) = self.inputs.course();
+        shared.course = course;
+        shared.arrival = saved_course.and_then(|saved| saved.points.last().map(|p| p.position));
+        shared.position = match self.inputs.fresh_position() {
+            Some(position) => Some((position, true)),
+            None => shared.position.map(|(position, _)| (position, false)),
+        };
+        shared.display = self.documents.display;
         shared.dates = self.inputs.pipeline().dates().clone();
         shared.connections = connections;
         shared.finished = self.inputs.is_finished();
@@ -654,6 +722,9 @@ struct Documents {
     /// The limits of the alarms in force, and what was wrong with their file the last time.
     alarm_limits: Limits,
     alarm_problems: BTreeSet<String>,
+    /// The display zone in force, and what was wrong with its file the last time.
+    display: Display,
+    display_problems: BTreeSet<String>,
 }
 
 impl Documents {
@@ -670,6 +741,8 @@ impl Documents {
             registry,
             alarm_limits: Limits::default(),
             alarm_problems: BTreeSet::new(),
+            display: Display::default(),
+            display_problems: BTreeSet::new(),
             no_actions: false,
             connections: Vec::new(),
             unreadable: false,
@@ -700,6 +773,7 @@ impl Documents {
         self.look_at_actions(inputs, said);
         self.look_at_limits(inputs, said);
         self.look_at_alarm_limits(inputs, said);
+        self.look_at_display(said);
         let update = self.anchor.look();
         if let Some(problem) = update.problem {
             said.push(Event::Problem(problem));
@@ -736,6 +810,19 @@ impl Documents {
             .take_limit_problems()
             .iter()
             .for_each(|problem| said.push(Event::Problem(problem.clone())));
+    }
+
+    /// Follows the display zone as its file changes (SPEC-0155).
+    fn look_at_display(&mut self, said: &mut Said) {
+        let (display, problems) = config::display_zone(&self.registry, &self.data, self.display);
+        for new in problems
+            .iter()
+            .filter(|p| !self.display_problems.contains(*p))
+        {
+            said.push(Event::Problem(new.clone()));
+        }
+        self.display_problems = problems.into_iter().collect();
+        self.display = display;
     }
 
     /// Follows the limits of the alarms as their file changes (SPEC-0108).

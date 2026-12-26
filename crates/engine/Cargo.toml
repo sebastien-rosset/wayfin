@@ -23,6 +23,8 @@ route.workspace = true
 transport.workspace = true
 geodesy.workspace = true
 flate2.workspace = true
+timezones.workspace = true
+iana-time-zone.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
