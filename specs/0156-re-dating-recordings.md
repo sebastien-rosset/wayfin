@@ -32,7 +32,8 @@ clock that was set or stepped during the run is therefore followed: lines writte
 are left as they are.
 
 Recording does not wait for it. The files that are open are closed, later lines go to new files, and the
-files are renamed at once. Their contents are rewritten one at a time beside the recorder, each in a new
+files are renamed at once. A name never goes before one that an earlier run left, so that the newest is
+not deleted first at the limit (SPEC-0095, criterion 13). Their contents are rewritten one at a time beside the recorder, each in a new
 file that replaces the old one in one step. A file is only ever its old or its new self.
 
 ## Acceptance criteria
@@ -77,10 +78,14 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    damage the first minutes of a run.
 2. **Only the run that received satellite time is corrected.** A run that ended without one stays as it
    was written: nothing says by how much its clock was wrong. The same holds for a recording that was
-   turned off before the time came.
-3. **2 s**, as SPEC-0153 decides which clock is right. A clock that is wrong by less is left alone.
-4. **1 s** before a new offset is kept. Smaller steps of the computer's clock are not worth following, as
-   satellite time as received is only good to about a second.
+   turned off before the time came. Alternative: keep the offsets on disk for a later run, which cannot
+   use them without a clock that both runs share. Cost if wrong: those files keep their wrong times, as
+   before.
+3. **2 s**, as SPEC-0153 decides which clock is right. Alternative: correct any difference, which would
+   rewrite the first seconds of nearly every run for nothing, satellite time being no better than that.
+   Cost if wrong: one number.
+4. **1 s** before a new offset is kept. Alternative: the exact offset of every line, which grows with the
+   recording; satellite time as received is only good to about a second. Cost if wrong: one number.
 5. **A computer that sleeps before the first satellite time** looks like one whose clock was set forward
    (the monotonic clock does not count the sleep), and the lines before the sleep are then late by the time
    it slept. Alternative: the boot-time clock, which Linux has and Rust's standard library does not give.

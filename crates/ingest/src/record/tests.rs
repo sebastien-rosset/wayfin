@@ -245,14 +245,11 @@ fn a_raw_binary_frame_is_written_as_it_is_and_a_sent_one_is_not() {
 
 const HOUR: i64 = 3_600_000;
 
-/// The times of the tag blocks the recorder wrote into a file.
-const WRITTEN: std::ops::RangeInclusive<u64> = 1_700_000_000_000..=1_700_000_001_000;
-
 #[test]
 fn the_time_of_a_candump_line_is_moved() {
     let line = b"(1700000000.000250) gps 09F80102#0102 T";
     assert_eq!(
-        retimed(line, HOUR, &WRITTEN).expect("moved"),
+        retimed(line, HOUR).expect("moved"),
         b"(1700003600.000250) gps 09F80102#0102 T"
     );
 }
@@ -261,22 +258,20 @@ fn the_time_of_a_candump_line_is_moved() {
 fn the_time_of_the_recorders_tag_block_is_moved() {
     let line = tagged(AT, "gps", b"$GPGLL,x*00");
     assert_eq!(
-        retimed(&line, HOUR, &WRITTEN).expect("moved"),
+        retimed(&line, HOUR).expect("moved"),
         tagged(AT + Duration::from_secs(3600), "gps", b"$GPGLL,x*00")
     );
 }
 
 #[test]
-fn a_tag_block_of_a_device_is_left() {
+fn a_tag_block_of_another_form_is_left() {
     for line in [
-        // A time that the recorder did not write here.
-        &tagged(Duration::from_secs(1_000_000), "gps", b"$GPGLL")[..],
-        b"\\s:ais,c:1700000000250,n:1*33\\$GPGLL",
+        &b"\\s:ais,c:1700000000250,n:1*33\\$GPGLL"[..],
         b"\\c:1700000000250*5F\\$GPGLL",
         b"\\s:gps,c:1700000000250*00\\$GPGLL",
         b"$GPGLL",
     ] {
-        assert_eq!(retimed(line, HOUR, &WRITTEN), None, "{line:?}");
+        assert_eq!(retimed(line, HOUR), None, "{line:?}");
     }
 }
 
@@ -286,6 +281,6 @@ proptest! {
         line in proptest::collection::vec(any::<u8>(), 0..100),
         shift in any::<i64>(),
     ) {
-        let _ = retimed(&line, shift, &(0..=u64::MAX));
+        let _ = retimed(&line, shift);
     }
 }

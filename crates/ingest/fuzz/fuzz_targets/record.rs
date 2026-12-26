@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use ingest::n2k::stream::GatewayFormat;
-use ingest::record::{Candump, tagged};
+use ingest::record::{Candump, retimed, tagged};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -22,4 +22,8 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let _ = tagged(Duration::from_secs(1), "fuzz", data);
+    let shift = data.first_chunk().map_or(0, |&bytes| i64::from_le_bytes(bytes));
+    for line in data.split(|&b| b == b'\n') {
+        let _ = retimed(line, shift);
+    }
 });

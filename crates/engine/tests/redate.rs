@@ -9,7 +9,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine_api::{Engine, TrackRequest, Tracks};
+use engine_api::{TrackRequest, Tracks};
 
 fn data(name: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("redate-{}-{name}", std::process::id()));

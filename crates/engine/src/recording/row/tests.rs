@@ -92,3 +92,11 @@ fn only_the_named_connections_give_values() {
     assert!(either.ends_with(",10.5000"), "{either}");
     assert_eq!(at(&pipeline, 1, &[DEPTH], Some(&["c"])), None);
 }
+
+// SPEC-0156, criterion 11.
+#[test]
+fn a_row_moved_beyond_every_date_does_not_panic() {
+    for shift in [i64::MIN, i64::MAX] {
+        assert!(retimed("0000-01-01T00:00:00Z,x", shift).is_some());
+    }
+}

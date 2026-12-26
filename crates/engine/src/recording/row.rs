@@ -6,7 +6,7 @@ use engine_api::{Freshness, Key, Monotonic, Quality, SourceHealth, SourceId, Val
 use ingest::mapping::{Origin, source_prefixes};
 use navcore::store::Snapshot;
 
-use engine_api::utc_text;
+use engine_api::{utc_millis, utc_text};
 
 /// The path that is read from the received course, not from a path of the store.
 const CROSS_TRACK: &str = "navigation.courseRhumbline.crossTrackError";
@@ -105,6 +105,15 @@ fn written(value: Value) -> Option<Vec<String>> {
             format!("{:.6}", position.longitude_degrees()),
         ],
     })
+}
+
+/// A row with its time moved by `shift` milliseconds (SPEC-0156), to the whole second as rows are
+/// written; `None` for a line that is not a row.
+pub(crate) fn retimed(row: &str, shift: i64) -> Option<String> {
+    let (time, rest) = row.split_once(',')?;
+    let moved = utc_millis(time)?.saturating_add(shift);
+    let whole = moved.saturating_sub(moved.rem_euclid(1000));
+    Some(format!("{},{rest}", time_text(whole)))
 }
 
 /// UTC, without the milliseconds when there are none.
