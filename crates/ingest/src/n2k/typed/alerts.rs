@@ -5,12 +5,10 @@
 //! alarm output or a command: these are values read from the bus. The database marks all five PGNs as
 //! incomplete, so only what it lists is read and nothing is guessed (Decision 1).
 
-use super::Decoded;
-use super::gnss::{at, byte, lookup};
-use super::network::whole;
-use super::steering::yes_no;
-use super::texts::{AlertCategory, AlertType, name};
-use crate::n2k::pgn::Value;
+use super::messages::{Message, Named};
+use super::steering::yes_no_code;
+use super::texts::{AlertCategory, AlertType, name_of};
+use super::{Typed, small};
 
 /// The state of an alert (the database's `ALERT_STATE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,104 +252,86 @@ pub struct AlertValue {
     pub values: Vec<ValueParameter>,
 }
 
-fn id(d: &Decoded<'_>) -> AlertId {
-    AlertId {
-        alert_type: lookup(d, "alertType", AlertType::from_code),
-        category: lookup(d, "alertCategory", AlertCategory::from_code),
-        system: byte(d, "alertSystem"),
-        sub_system: byte(d, "alertSubSystem"),
-        alert_id: whole(d, "alertId"),
-        data_source: name(d, "dataSourceNetworkIdName"),
-        data_source_instance: byte(d, "dataSourceInstance"),
-        data_source_index: byte(d, "dataSourceIndexSource"),
-        occurrence: byte(d, "alertOccurrenceNumber"),
-    }
+/// The fields that name an alert, which every alert message starts with.
+macro_rules! id {
+    ($m:ident) => {
+        AlertId {
+            alert_type: lookup($m.alert_type, AlertType::from_code),
+            category: lookup($m.alert_category, AlertCategory::from_code),
+            system: small($m.alert_system),
+            sub_system: small($m.alert_sub_system),
+            alert_id: small($m.alert_id),
+            data_source: name_of($m.data_source_network_id_name.as_ref()),
+            data_source_instance: small($m.data_source_instance),
+            data_source_index: small($m.data_source_index_source),
+            occurrence: small($m.alert_occurrence_number),
+        }
+    };
 }
 
-pub(super) fn alert(d: &Decoded<'_>) -> Alert {
-    Alert {
-        id: id(d),
-        temporary_silenced: yes_no(d, "temporarySilenceStatus"),
-        acknowledged: yes_no(d, "acknowledgeStatus"),
-        escalated: yes_no(d, "escalationStatus"),
-        silence_supported: yes_no(d, "temporarySilenceSupport"),
-        acknowledge_supported: yes_no(d, "acknowledgeSupport"),
-        escalation_supported: yes_no(d, "escalationSupport"),
-        acknowledge_source: name(d, "acknowledgeSourceNetworkIdName"),
-        trigger: lookup(d, "triggerCondition", AlertTrigger::from_code),
-        threshold_status: lookup(d, "thresholdStatus", AlertThresholdStatus::from_code),
-        priority: byte(d, "alertPriority"),
-        state: lookup(d, "alertState", AlertState::from_code),
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn alert_response(d: &Decoded<'_>) -> AlertResponse {
-    AlertResponse {
-        id: id(d),
-        acknowledge_source: name(d, "acknowledgeSourceNetworkIdName"),
-        command: lookup(d, "responseCommand", AlertResponseCommand::from_code),
-    }
-}
-
-pub(super) fn alert_configuration(d: &Decoded<'_>) -> AlertConfiguration {
-    AlertConfiguration {
-        id: id(d),
-        control: byte(d, "alertControl"),
-        user_defined_assignment: byte(d, "userDefinedAlertAssignment"),
-        reactivation_period: byte(d, "reactivationPeriod"),
-        temporary_silence_period: byte(d, "temporarySilencePeriod"),
-        escalation_period: byte(d, "escalationPeriod"),
-    }
-}
-
-/// How many repetitions of a repeating set `pgn::decode` returned: the fields of the first one.
-fn repetitions(d: &Decoded<'_>, first: &str) -> usize {
-    d.fields.iter().filter(|f| f.info.id == first).count()
-}
-
-/// A field of one repetition as a whole number of a byte.
-fn byte_at(d: &Decoded<'_>, id: &str, repetition: usize) -> Option<u8> {
-    match at(d, id, repetition) {
-        Some(Value::Number(n)) => u8::try_from(*n as u64).ok(),
-        _ => None,
-    }
-}
-
-/// The 64 bits of a field of one repetition, as sent.
-fn bits_at(d: &Decoded<'_>, id: &str, repetition: usize) -> Option<u64> {
-    match at(d, id, repetition) {
-        Some(Value::Code(c)) => Some(*c),
-        _ => None,
-    }
-}
-
-pub(super) fn alert_threshold(d: &Decoded<'_>) -> AlertThreshold {
-    AlertThreshold {
-        id: id(d),
-        parameter_count: byte(d, "numberOfParameters"),
-        parameters: (0..repetitions(d, "parameterNumber"))
-            .map(|n| ThresholdParameter {
-                number: byte_at(d, "parameterNumber", n),
-                trigger_method: byte_at(d, "triggerMethod", n),
-                data_format: byte_at(d, "thresholdDataFormat", n),
-                level: bits_at(d, "thresholdLevel", n),
-            })
-            .collect(),
-    }
-}
-
-pub(super) fn alert_value(d: &Decoded<'_>) -> AlertValue {
-    AlertValue {
-        id: id(d),
-        parameter_count: byte(d, "numberOfParameters"),
-        values: (0..repetitions(d, "valueParameterNumber"))
-            .map(|n| ValueParameter {
-                number: byte_at(d, "valueParameterNumber", n),
-                data_format: byte_at(d, "valueDataFormat", n),
-                data: bits_at(d, "valueData", n),
-            })
-            .collect(),
-    }
+/// The typed value of an alert message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::Alert(m) => Typed::Alert(Alert {
+            id: id!(m),
+            temporary_silenced: lookup(m.temporary_silence_status, yes_no_code),
+            acknowledged: lookup(m.acknowledge_status, yes_no_code),
+            escalated: lookup(m.escalation_status, yes_no_code),
+            silence_supported: lookup(m.temporary_silence_support, yes_no_code),
+            acknowledge_supported: lookup(m.acknowledge_support, yes_no_code),
+            escalation_supported: lookup(m.escalation_support, yes_no_code),
+            acknowledge_source: name_of(m.acknowledge_source_network_id_name.as_ref()),
+            trigger: lookup(m.trigger_condition, AlertTrigger::from_code),
+            threshold_status: lookup(m.threshold_status, AlertThresholdStatus::from_code),
+            priority: small(m.alert_priority),
+            state: lookup(m.alert_state, AlertState::from_code),
+        }),
+        Message::AlertResponse(m) => Typed::AlertResponse(AlertResponse {
+            id: id!(m),
+            acknowledge_source: name_of(m.acknowledge_source_network_id_name.as_ref()),
+            command: lookup(m.response_command, AlertResponseCommand::from_code),
+        }),
+        Message::AlertConfiguration(m) => Typed::AlertConfiguration(AlertConfiguration {
+            id: id!(m),
+            control: small(m.alert_control),
+            user_defined_assignment: small(m.user_defined_alert_assignment),
+            reactivation_period: small(m.reactivation_period),
+            temporary_silence_period: small(m.temporary_silence_period),
+            escalation_period: small(m.escalation_period),
+        }),
+        Message::AlertThreshold(m) => Typed::AlertThreshold(AlertThreshold {
+            id: id!(m),
+            parameter_count: small(m.number_of_parameters),
+            parameters: m
+                .items
+                .iter()
+                .map(|i| ThresholdParameter {
+                    number: small(i.parameter_number),
+                    trigger_method: small(i.trigger_method),
+                    data_format: small(i.threshold_data_format),
+                    level: i.threshold_level,
+                })
+                .collect(),
+        }),
+        Message::AlertValue(m) => Typed::AlertValue(AlertValue {
+            id: id!(m),
+            parameter_count: small(m.number_of_parameters),
+            values: m
+                .items
+                .iter()
+                .map(|i| ValueParameter {
+                    number: small(i.value_parameter_number),
+                    data_format: small(i.value_data_format),
+                    data: i.value_data,
+                })
+                .collect(),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

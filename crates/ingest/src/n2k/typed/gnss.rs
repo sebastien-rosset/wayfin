@@ -6,7 +6,7 @@
 use geodesy::Position;
 
 use super::messages::{Message, Named};
-use super::{Decoded, Typed, Value, code, number, position_in_range, small};
+use super::{Decoded, Typed, code, position_in_range, small};
 
 /// Where the system time comes from (the database's `SYSTEM_TIME`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,16 +278,6 @@ impl UtcStamp {
     }
 }
 
-/// A whole number of one byte, as sent.
-pub(super) fn byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
-    number(d, id).and_then(|n| u8::try_from(n as u64).ok())
-}
-
-/// A date and a time from two fields of a message.
-pub(super) fn utc_of(d: &Decoded<'_>, date: &str, time: &str) -> UtcStamp {
-    utc_from(number(d, date), number(d, time))
-}
-
 /// A date and a time as a message gives them.
 pub(super) fn utc_from(days: Option<f64>, seconds: Option<f64>) -> UtcStamp {
     UtcStamp {
@@ -317,14 +307,6 @@ pub(super) fn recognised<T>(
         Some(named) => Some(from(named.code).unwrap_or(unrecognised)),
         None => sentinel.then_some(unrecognised),
     }
-}
-
-/// The value of a field of one repetition of a repeating set.
-pub(super) fn at<'a>(d: &'a Decoded<'_>, id: &str, repetition: usize) -> Option<&'a Value<'a>> {
-    d.fields
-        .iter()
-        .find(|f| f.info.id == id && f.repetition == repetition)
-        .map(|f| &f.value)
 }
 
 /// The typed value of a time or position message. The rules have judged it (SPEC-0140).

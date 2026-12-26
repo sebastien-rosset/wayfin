@@ -4,12 +4,9 @@
 //! never zero. Reading an alert's text starts nothing: raising, silencing and acknowledging an alert belong
 //! to the alert manager, and nothing here sends a message.
 
-use super::gnss::{byte, lookup};
-use super::network::whole;
-use super::power::instance;
-use super::satellites::text;
-use super::{Decoded, code, number};
-use crate::n2k::pgn::Value;
+use super::messages::{Message, Named};
+use super::satellites::non_empty;
+use super::{Typed, small};
 
 /// The type of an alert (the database's `ALERT_TYPE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,49 +107,50 @@ pub struct AlertText {
     pub location: Option<String>,
 }
 
-pub(super) fn configuration_information(d: &Decoded<'_>) -> ConfigurationInformation {
-    ConfigurationInformation {
-        installation_description1: text(d, "installationDescription1"),
-        installation_description2: text(d, "installationDescription2"),
-        manufacturer_information: text(d, "manufacturerInformation"),
-    }
+/// An 8 byte NAME; all ones says nothing is named.
+pub(super) fn name_of(sent: Option<&Vec<u8>>) -> Option<u64> {
+    <[u8; 8]>::try_from(sent?.as_slice())
+        .ok()
+        .map(u64::from_le_bytes)
+        .filter(|name| *name != u64::MAX)
 }
 
-pub(super) fn engine_static(d: &Decoded<'_>) -> EngineStatic {
-    EngineStatic {
-        instance: instance(d),
-        rated_speed: number(d, "ratedEngineSpeed"),
-        vin: text(d, "vin"),
-        software_id: text(d, "softwareId"),
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn alert_text(d: &Decoded<'_>) -> AlertText {
-    AlertText {
-        alert_type: lookup(d, "alertType", AlertType::from_code),
-        alert_category: lookup(d, "alertCategory", AlertCategory::from_code),
-        system: byte(d, "alertSystem"),
-        sub_system: byte(d, "alertSubSystem"),
-        alert_id: whole(d, "alertId"),
-        data_source: name(d, "dataSourceNetworkIdName"),
-        data_source_instance: byte(d, "dataSourceInstance"),
-        data_source_index: byte(d, "dataSourceIndexSource"),
-        occurrence: byte(d, "alertOccurrenceNumber"),
-        language: code(d, "languageId").and_then(|c| u8::try_from(c).ok()),
-        description: text(d, "alertTextDescription"),
-        location: text(d, "alertLocationTextDescription"),
-    }
-}
-
-/// An ISO NAME as one little-endian number; all ones is "not available", as for any field of 64 bits.
-pub(super) fn name(d: &Decoded<'_>, id: &str) -> Option<u64> {
-    match &d.fields.iter().find(|f| f.info.id == id)?.value {
-        Value::Bytes(bytes) => <[u8; 8]>::try_from(*bytes)
-            .ok()
-            .map(u64::from_le_bytes)
-            .filter(|name| *name != u64::MAX),
-        _ => None,
-    }
+/// The typed value of a text message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::ConfigurationInformation(m) => {
+            Typed::ConfigurationInformation(ConfigurationInformation {
+                installation_description1: non_empty(m.installation_description1.as_ref()),
+                installation_description2: non_empty(m.installation_description2.as_ref()),
+                manufacturer_information: non_empty(m.manufacturer_information.as_ref()),
+            })
+        }
+        Message::EngineParametersStatic(m) => Typed::EngineStatic(EngineStatic {
+            instance: small(m.instance.map(|i| i.code)),
+            rated_speed: m.rated_engine_speed,
+            vin: non_empty(m.vin.as_ref()),
+            software_id: non_empty(m.software_id.as_ref()),
+        }),
+        Message::AlertText(m) => Typed::AlertText(AlertText {
+            alert_type: lookup(m.alert_type, AlertType::from_code),
+            alert_category: lookup(m.alert_category, AlertCategory::from_code),
+            system: small(m.alert_system),
+            sub_system: small(m.alert_sub_system),
+            alert_id: small(m.alert_id),
+            data_source: name_of(m.data_source_network_id_name.as_ref()),
+            data_source_instance: small(m.data_source_instance),
+            data_source_index: small(m.data_source_index_source),
+            occurrence: small(m.alert_occurrence_number),
+            language: small(m.language_id.map(|l| l.code)),
+            description: non_empty(m.alert_text_description.as_ref()),
+            location: non_empty(m.alert_location_text_description.as_ref()),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
