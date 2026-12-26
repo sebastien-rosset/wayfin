@@ -480,6 +480,55 @@ fn call_words(call: &Call) -> String {
 /// # Errors
 ///
 /// What `out` says when it cannot be written to.
+pub fn write_course(out: &mut impl Write, view: &View) -> io::Result<()> {
+    let Some(course) = view.course() else {
+        return Ok(());
+    };
+    let to = &course.destination;
+    write!(
+        out,
+        "course to {:.6} {:.6}",
+        to.position.latitude_degrees(),
+        to.position.longitude_degrees()
+    )?;
+    if !to.name.is_empty() {
+        // A name is the user's or a file's: on one line, without control characters.
+        let name: String = to.name.chars().filter(|c| !c.is_control()).collect();
+        write!(out, " {name}")?;
+    }
+    if let Some(route) = &course.route {
+        write!(out, " (point {} of {})", route.index + 1, route.points)?;
+        if route.differs {
+            write!(out, ", the saved route differs")?;
+        }
+    }
+    if course.arrived {
+        write!(out, ", arrived")?;
+    }
+    if course.restored {
+        write!(out, ", restored")?;
+    }
+    let Some(values) = course.values else {
+        return writeln!(out, ", no position");
+    };
+    write!(
+        out,
+        ", {:.0} m on {:03.0}, off {:.0} m",
+        values.distance,
+        values.bearing.degrees(),
+        values.cross_track
+    )?;
+    match values.steer {
+        Some(SteerTo::Port) => write!(out, " steer port")?,
+        Some(SteerTo::Starboard) => write!(out, " steer starboard")?,
+        None => {}
+    }
+    match values.time_to_go {
+        Some(seconds) => writeln!(out, ", {:.0} min to go", seconds / 60.0),
+        None => writeln!(out),
+    }
+}
+
 pub fn write_anchor(out: &mut impl Write, view: &View) -> io::Result<()> {
     let Some(watch) = view.anchor() else {
         return Ok(());

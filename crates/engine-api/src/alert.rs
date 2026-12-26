@@ -6,7 +6,10 @@ use std::sync::Arc;
 
 use geodesy::Position;
 
-use crate::{AnchorRefused, Key, Monotonic, NotEnded, NotRaised, Placed, SourceId};
+use crate::{
+    AnchorRefused, CoursePoint, CourseRefused, Id, Key, Monotonic, NotEnded, NotRaised, Placed,
+    SourceId,
+};
 
 /// The stable code of a condition.
 pub type AlertKind = Cow<'static, str>;
@@ -262,4 +265,46 @@ pub trait Safety {
     ///
     /// Why nothing was done.
     fn stop_anchor(&self) -> Result<(), AnchorRefused>;
+
+    /// Goes to a point, from where the boat is (SPEC-0143).
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn go_to(&self, to: CoursePoint) -> Result<(), CourseRefused>;
+
+    /// Follows the saved route, to the point `first` counted from 0 in the order followed.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn follow(&self, route: &Id, reversed: bool, first: usize) -> Result<(), CourseRefused>;
+
+    /// Goes to the next point of the route.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn next_point(&self) -> Result<(), CourseRefused>;
+
+    /// Goes back to the point before.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn previous_point(&self) -> Result<(), CourseRefused>;
+
+    /// Takes the changes of the saved route into the one that is followed.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn apply_route_changes(&self) -> Result<(), CourseRefused>;
+
+    /// Ends the active course.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was done.
+    fn stop_course(&self) -> Result<(), CourseRefused>;
 }

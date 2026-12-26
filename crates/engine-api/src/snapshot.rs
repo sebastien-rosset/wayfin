@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::{
-    Alert, AnchorWatch, ExtentPart, Group, Key, Monotonic, MotionReading, Reading, ReceivedCourse,
-    SafetyMessage, SourceReading, Target,
+    ActiveCourse, Alert, AnchorWatch, ExtentPart, Group, Key, Monotonic, MotionReading, Reading,
+    ReceivedCourse, SafetyMessage, SourceReading, Target,
 };
 
 /// An immutable view of everything known at one publish. The engine's store implements it in its own
@@ -55,6 +55,7 @@ pub struct View {
     now: Monotonic,
     alerts: Arc<Vec<Alert>>,
     anchor: Option<AnchorWatch>,
+    course: Option<ActiveCourse>,
 }
 
 impl View {
@@ -65,6 +66,7 @@ impl View {
             now,
             alerts: Arc::default(),
             anchor: None,
+            course: None,
         }
     }
 
@@ -80,6 +82,18 @@ impl View {
     pub fn with_anchor(mut self, anchor: Option<AnchorWatch>) -> Self {
         self.anchor = anchor;
         self
+    }
+
+    /// The same view with this active course.
+    #[must_use]
+    pub fn with_course(mut self, course: Option<ActiveCourse>) -> Self {
+        self.course = course;
+        self
+    }
+
+    /// The course the engine is navigating, if any (SPEC-0143).
+    pub fn course(&self) -> Option<&ActiveCourse> {
+        self.course.as_ref()
     }
 
     /// The anchor watch, if there is one (SPEC-0106).

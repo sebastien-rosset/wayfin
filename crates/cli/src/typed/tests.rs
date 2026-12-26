@@ -15,6 +15,14 @@ struct Taker {
     anchored: RefCell<Vec<String>>,
     anchor_refuses: Option<AnchorRefused>,
     mob_refuses: Option<(NotRaised, NotEnded)>,
+    course_refuses: Option<CourseRefused>,
+}
+
+impl Taker {
+    fn steer(&self, what: String) -> Result<(), CourseRefused> {
+        self.anchored.borrow_mut().push(what);
+        self.course_refuses.clone().map_or(Ok(()), Err)
+    }
 }
 
 impl Safety for Taker {
@@ -54,6 +62,34 @@ impl Safety for Taker {
         self.anchor_refuses.clone().map_or(Ok(()), Err)
     }
 
+    fn go_to(&self, to: CoursePoint) -> Result<(), CourseRefused> {
+        self.steer(format!(
+            "goto {} {}",
+            to.position.latitude_degrees(),
+            to.position.longitude_degrees()
+        ))
+    }
+
+    fn follow(&self, route: &Id, reversed: bool, first: usize) -> Result<(), CourseRefused> {
+        self.steer(format!("follow {} {reversed} {first}", route.as_str()))
+    }
+
+    fn next_point(&self) -> Result<(), CourseRefused> {
+        self.steer("next".to_owned())
+    }
+
+    fn previous_point(&self) -> Result<(), CourseRefused> {
+        self.steer("previous".to_owned())
+    }
+
+    fn apply_route_changes(&self) -> Result<(), CourseRefused> {
+        self.steer("apply".to_owned())
+    }
+
+    fn stop_course(&self) -> Result<(), CourseRefused> {
+        self.steer("goto off".to_owned())
+    }
+
     fn stop_anchor(&self) -> Result<(), AnchorRefused> {
         self.anchored.borrow_mut().push("off".to_owned());
         self.anchor_refuses.clone().map_or(Ok(()), Err)
@@ -71,7 +107,8 @@ fn the_two_commands_are_done_and_nothing_else() {
             take(&taker, line),
             Err(format!(
                 "not a command: {line}; the commands are ack N, silence N, mob, end N, \
-                 anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES and anchor off"
+                 anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, \
+                 goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous and apply"
             ))
         );
     }
@@ -231,4 +268,43 @@ fn the_man_overboard_commands_are_done_or_say_why_not() {
         assert_eq!(take(&taker, "mob"), Err(format!("mob: {mob}")));
         assert_eq!(take(&taker, "end 3"), Err(format!("end 3: {end}")));
     }
+}
+
+// SPEC-0143, criterion 12.
+#[test]
+fn the_course_is_typed() {
+    let taker = Taker::default();
+    let route = "a".repeat(32);
+    for line in [
+        "goto 48.5 -4",
+        &format!("follow {route}"),
+        "next",
+        "previous",
+        "apply",
+        "goto off",
+    ] {
+        assert_eq!(take(&taker, line), Ok(None), "{line}");
+    }
+    let followed = format!("follow {route} false 0");
+    assert_eq!(
+        *taker.anchored.borrow(),
+        [
+            "goto 48.5 -4",
+            followed.as_str(),
+            "next",
+            "previous",
+            "apply",
+            "goto off"
+        ]
+    );
+    assert!(take(&taker, "goto 95 0").is_err());
+    assert!(take(&taker, "follow north").is_err());
+    let refusing = Taker {
+        course_refuses: Some(CourseRefused::NoPosition),
+        ..Taker::default()
+    };
+    assert_eq!(
+        take(&refusing, "next"),
+        Err("next: there is no position".to_owned())
+    );
 }

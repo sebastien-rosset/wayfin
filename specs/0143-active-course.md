@@ -51,7 +51,7 @@ With no fresh position they are all absent. The course stays; nothing old is sho
 
 The boat **arrives** at the point when it comes within the arrival radius, or when it crosses the line
 through the point at right angles to the leg (it was short of that line at an earlier fix of this leg and
-is now at or past it). The radius is the leg's, else the setting `navigation.arrivalRadius`, default 185.2 m
+is now at or past it). The radius is the leg's, else the setting `navigation.arrival_radius`, default 185.2 m
 (0.1 nmi).
 
 On arrival the alert `navigation.arrival` (caution) is raised, naming the point. On a route with a next
@@ -86,13 +86,13 @@ operation changes it.
 11. **Given** a saved course that cannot be read, **then** there is no active course, a notice says why, and
     the file is left as it is.
 12. **Given** the `cli` tool started with `--interactive`, **then** `goto <latitude> <longitude>`,
-    `follow <route id>`, `next`, `previous` and `goto off` do what the operations do and the print shows the
+    `follow <route id>`, `next`, `previous`, `apply` and `goto off` do what the operations do and the print shows the
     course.
 
 ## Design
 
 No UI. The pure model is in `navcore::active_course`; the types a client reads and changes are in
-`engine-api`; `database` keeps one row; `engine` puts them together as it does the anchor watch.
+`engine-api`; `database` keeps it in two tables of the library; `engine` puts them together as it does the anchor watch.
 
 ## Budgets
 
@@ -103,9 +103,9 @@ No new entry. A tick computes one leg when a course is active.
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1 to 7 | `navcore::active_course::tests` | unit, property |
-| 8, 9 | `navcore::active_course::tests`, `engine` `handle` tests | unit, integration |
-| 10, 11 | `database` and `engine` tests | integration |
-| 12 | `cli` tests | integration |
+| 8, 9 | `navcore::active_course::tests`, `crates/engine/tests/api.rs` | unit, integration |
+| 10, 11 | `crates/database/tests/library.rs`, `crates/engine/tests/api.rs` | integration |
+| 12 | `cli` `typed::tests` | unit |
 
 ## Decisions
 
@@ -123,7 +123,10 @@ Ordered by cost of changing later. Merging accepts them as written.
    if wrong: a course advances early for a boat that crosses the line far from the mark.
 4. **Default arrival radius 0.1 nmi.** A common plotter default; tight enough for coastal marks and wide
    enough for a fix that jitters. It is a setting.
-5. **Bearings are true only.** Magnetic ones need the variation at the boat; the output spec adds them if a
+5. **The library's schema goes to version 2** for the two new tables, with no reader for version 1
+   (ADR-0030). A library made before this is reported as unreadable and left as it is. The alternative is
+   a migration. Cost if wrong: a tester exports to GPX with the older build and imports again.
+6. **Bearings are true only.** Magnetic ones need the variation at the boat; the output spec adds them if a
    sentence needs them. Cost if wrong: two fields.
 
 ## Out of scope

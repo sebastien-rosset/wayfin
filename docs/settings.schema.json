@@ -7,6 +7,7 @@
     "alarm.guard_radius": {"type": "number", "minimum": 50, "maximum": 18520, "x-unit": "m", "description": "A target closer than this is a warning. With no value there is no guard zone.", "x-applies": "at-once"},
     "alarm.lost_range": {"type": "number", "minimum": 500, "maximum": 100000, "x-unit": "m", "default": 3704, "description": "A vessel under way closer than this is missed when it is no longer heard.", "x-applies": "at-once"},
     "alarm.tcpa": {"type": "number", "minimum": 60, "maximum": 3600, "x-unit": "s", "default": 900, "description": "How far ahead a close pass is an alarm.", "x-applies": "at-once"},
+    "navigation.arrival_radius": {"type": "number", "minimum": 10, "maximum": 2000, "x-unit": "m", "default": 185.2, "description": "How near a point of the course counts as arrived, where its leg says nothing.", "x-applies": "at-once"},
     "vessel.gnss_from_bow": {"type": "number", "minimum": 0, "maximum": 100, "x-unit": "m", "description": "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.", "x-applies": "at-once"},
     "vessel.mmsi": {"type": "string", "pattern": "^(?!000000000)(?!97[024])[0-9]{9}$", "description": "The MMSI of the own vessel. Without it, what the transponder says is used.", "x-applies": "at-once"}
   }

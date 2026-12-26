@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use database::library::Library;
 use engine_api::{
-    Alert, AlertId, AnchorRefused, Change, Condition, DownReason, Engine, Event, Freshness, Key,
-    LinkState, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Priority, Quality,
-    Safety, SourceHealth, StatementOrigin, Subject, Value, View,
+    Alert, AlertId, AnchorRefused, Change, Condition, CourseRefused, DownReason, Engine, Event,
+    Freshness, Id, Key, Leg, LibraryChange, LinkState, NotAcknowledged, NotEnded, NotRaised,
+    NotSilenced, Placed, Priority, Quality, Route, RoutePoint, Safety, SourceHealth,
+    StatementOrigin, Subject, Value, View,
 };
 use geodesy::Position;
 
@@ -718,4 +720,99 @@ fn a_client_presses_the_button_and_ends_the_alarm() {
     drop(engine);
     assert_eq!(safety.raise_mob(), Err(NotRaised::EngineStopped));
     assert_eq!(safety.end_alert(alarm.id), Err(NotEnded::EngineStopped));
+}
+
+// SPEC-0143, criteria 8 to 10.
+#[test]
+fn a_course_is_set_kept_over_a_restart_and_stopped() {
+    let data = data("course");
+    let mut library = Library::open(&data).expect("a library");
+    let point = |latitude, name: &str| RoutePoint {
+        position: Position::from_degrees(latitude, 11.516_667).expect("a position"),
+        name: name.to_owned(),
+        waypoint: None,
+        leg: Leg::default(),
+    };
+    let plan = Route {
+        name: "North".to_owned(),
+        note: String::new(),
+        points: vec![point(48.2, "One"), point(48.3, "Two")],
+    };
+    let saved = library.add_route(&plan).expect("a route");
+    let (server, address) = listener();
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut peer = accept(&server);
+    let safety = engine.safety("deck");
+    assert_eq!(
+        safety.follow(&saved.id, false, 0),
+        Err(CourseRefused::NoPosition)
+    );
+    let line = sentence('$', RMC);
+    wait("a position", Duration::from_secs(5), || {
+        peer.write_all(line.as_bytes()).expect("written");
+        engine.read().get(&position()).map(|_| ())
+    });
+    let unknown = Id::parse(&"f".repeat(32)).expect("an id");
+    assert_eq!(
+        safety.follow(&unknown, false, 0),
+        Err(CourseRefused::UnknownRoute)
+    );
+    assert_eq!(
+        safety.follow(&saved.id, false, 2),
+        Err(CourseRefused::NoSuchPoint)
+    );
+    assert_eq!(safety.follow(&saved.id, false, 0), Ok(()));
+    let course = engine.read().course().cloned().expect("a course");
+    assert_eq!(course.destination.name, "One");
+    assert!(!course.restored);
+    assert!(course.values.expect("values").distance > 1_000.0);
+
+    let mut edited = plan.clone();
+    edited.points[0].name = "Uno".to_owned();
+    library
+        .replace_route(&saved.id, saved.revision, &edited)
+        .expect("replaced");
+    wait("the edit is seen", Duration::from_secs(10), || {
+        let course = engine.read().course().cloned()?;
+        course.route?.differs.then_some(())
+    });
+    peer.write_all(line.as_bytes()).expect("written");
+    assert_eq!(safety.apply_route_changes(), Ok(()));
+    let course = engine.read().course().cloned().expect("a course");
+    assert_eq!(course.destination.name, "Uno");
+    assert_eq!(safety.next_point(), Ok(()));
+    assert_eq!(safety.previous_point(), Ok(()));
+    assert_eq!(safety.next_point(), Ok(()));
+
+    drop(engine);
+    assert_eq!(safety.stop_course(), Err(CourseRefused::EngineStopped));
+    let engine = engine::start(&data).expect("it starts again");
+    let restored = engine.read().course().cloned().expect("the course");
+    assert!(restored.restored);
+    assert_eq!(restored.destination.name, "Two");
+    assert_eq!(restored.values, None);
+    let safety = engine.safety("deck");
+    assert_eq!(safety.stop_course(), Ok(()));
+    assert!(engine.read().course().is_none());
+    drop(engine);
+    let engine = engine::start(&data).expect("it starts a third time");
+    assert!(engine.read().course().is_none());
+}
+
+// SPEC-0143, criterion 11.
+#[test]
+fn a_saved_course_that_cannot_be_read_is_said_and_left_as_it_is() {
+    let data = data("course-broken");
+    let file = data.join("library.db");
+    std::fs::write(&file, b"not a database, not at all").expect("written");
+    let engine = engine::start(&data).expect("it starts");
+    let said = engine.notices(0).iter().any(|notice| {
+        matches!(&notice.event, Event::Problem(text) if text.starts_with("the active course"))
+    });
+    assert!(said);
+    assert!(engine.read().course().is_none());
+    drop(engine);
+    let left = std::fs::read(&file).expect("still there");
+    assert_eq!(left, b"not a database, not at all");
 }

@@ -16,8 +16,8 @@ use engine_api::{Engine, Event};
 
 use library::Command;
 use report::{
-    transition_words, write_alerts, write_anchor, write_received_course, write_targets,
-    write_values,
+    transition_words, write_alerts, write_anchor, write_course, write_received_course,
+    write_targets, write_values,
 };
 
 /// How often the values are printed.
@@ -175,6 +175,7 @@ fn print(engine: &impl Engine) -> io::Result<()> {
     write_values(&mut out, &view)?;
     write_received_course(&mut out, &view)?;
     write_targets(&mut out, &view)?;
+    write_course(&mut out, &view)?;
     write_anchor(&mut out, &view)?;
     write_alerts(&mut out, &view)
 }
