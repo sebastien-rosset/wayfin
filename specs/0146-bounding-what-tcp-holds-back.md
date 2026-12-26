@@ -34,13 +34,13 @@ Ordered by cost of changing later. Merging accepts them as written.
    which an input never notices, as it sends nothing. Discarding on close is set at the first write, so
    that an input still closes in an orderly way. Cost if wrong: one line.
 4. **macOS and Windows have only criteria 1 and 2.** There a stalled link can deliver what fits the send
-   buffer late. Before a release for them with TCP output, they need their own limit (#536 stays for that).
+   buffer late. Before a release for them with TCP output, they need their own limit (#541).
 
 ## What is not proven
 
 A real link loss cannot be made on a loopback interface. Criterion 3 checks that the option is set and
 relies on the system to honour it. A test with a real gateway, its Wi-Fi switched off, is needed before
-release.
+release (#541).
 
 ## Design
 
@@ -60,4 +60,4 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - TCP server peers (#535), which are not written to.
-- macOS and Windows limits: #536.
+- macOS and Windows limits, and a test with a real gateway: #541.
