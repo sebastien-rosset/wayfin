@@ -13,6 +13,8 @@ use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
+use super::course_output::CourseSentence;
+
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "connections";
 
@@ -72,6 +74,8 @@ pub struct Connection {
     pub late: Duration,
     /// What the user says its transducers measure (SPEC-0075).
     pub transducers: Vec<Assignment>,
+    /// The sentences of the active course to write to it; none for most (SPEC-0147).
+    pub course_output: Vec<CourseSentence>,
 }
 
 impl Connection {
@@ -110,6 +114,10 @@ fn any(_: &str) -> bool {
 
 fn letter(text: &str) -> bool {
     text.chars().count() == 1
+}
+
+fn course_sentence(text: &str) -> bool {
+    CourseSentence::named(text).is_some()
 }
 
 fn address(text: &str) -> bool {
@@ -224,6 +232,15 @@ pub const DOCUMENT: DocumentType = DocumentType {
             },
             "listen: the addresses and ranges that may connect.",
         ),
+        field(
+            "course_output",
+            Holds::List {
+                pattern: "^(apb|rmb|xte|bod|bearing|waypoint)$",
+                check: course_sentence,
+                max: 16,
+            },
+            "tcp, serial: the sentences of the active course to write to it; none when absent.",
+        ),
     ],
     tables: &[TableField {
         name: "transducer",
@@ -293,6 +310,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     // The interface of a socket is where it is opened, not a filter on what it reads.
     let interface = interface.filter(|_| !socket);
     let transducers = transducers(&document, format.is_some(), &mut problems);
+    let course_output = course_output(&document, kind.as_ref(), format.is_some(), &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
         .integer("priority")
@@ -310,6 +328,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             interface: interface.map(str::to_owned),
             late: Duration::from_secs(late.unwrap_or_default()),
             transducers,
+            course_output,
         }),
         _ => Err(problems),
     }
@@ -379,6 +398,34 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
             Some(Kind::Listen(port?, list))
         }
     }
+}
+
+/// The sentences of the course to write to this connection (SPEC-0147), each once.
+fn course_output(
+    document: &Document,
+    kind: Option<&Kind>,
+    gateway: bool,
+    problems: &mut Vec<String>,
+) -> Vec<CourseSentence> {
+    let mut chosen = Vec::new();
+    for sentence in document
+        .fields
+        .list("course_output")
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|name| CourseSentence::named(name))
+    {
+        if !chosen.contains(&sentence) {
+            chosen.push(sentence);
+        }
+    }
+    let writable = matches!(kind, Some(Kind::Tcp(_) | Kind::Serial(..)));
+    if !chosen.is_empty() && (gateway || !writable) {
+        problems.push(
+            "course_output: only for a tcp or serial connection that carries NMEA 0183".to_owned(),
+        );
+    }
+    chosen
 }
 
 /// The assigned transducers (SPEC-0075).
