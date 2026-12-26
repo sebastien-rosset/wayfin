@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A newer push replaces the run for the older commit. Scheduled and manual runs are never cancelled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # The run is split over SHARDS runners (cargo mutants --shard k/n), each within the 30-minute limit,
 # and one job, which keeps the name `mutants-on-diff`, judges all of them together.
 
@@ -56,7 +61,8 @@ jobs:
 
   mutants-on-diff:
     needs: mutants-shard
-    if: always()
+    # Not always(): a cancelled run must not wait for a runner before the newer run can start.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
