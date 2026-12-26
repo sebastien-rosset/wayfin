@@ -160,3 +160,36 @@ fn an_old_model_and_a_place_near_the_pole_each_raise_a_caution() {
     run(&mut pipeline, 1..3, &[rmc(",")]);
     assert_eq!(cautions(&pipeline), ["magnetic.compass-unreliable"]);
 }
+
+#[test]
+fn when_the_selected_source_stops_the_other_is_selected() {
+    for (model_first, first, then) in [
+        (true, MODEL, "nmea0183:gps:GPRMC"),
+        (false, "nmea0183:gps:GPRMC", MODEL),
+    ] {
+        let mut pipeline = boat(model_first, -29_000.0);
+        run(&mut pipeline, 1..40, &[rmc("003.0,W")]);
+        assert_eq!(variation(&pipeline, 39_100).expect("a variation").1, first);
+        if model_first {
+            // The model stops: it is taken away, and the receiver goes on.
+            pipeline.set_variation(None, model_first);
+            run(&mut pipeline, 40..80, &[rmc("003.0,W")]);
+        } else {
+            // The instrument stops: the sentences no longer give a variation.
+            run(&mut pipeline, 40..80, &[rmc(",")]);
+        }
+        assert_eq!(variation(&pipeline, 79_100).expect("a variation").1, then);
+    }
+}
+
+#[test]
+fn a_void_fix_gives_no_variation_and_clears_the_caution() {
+    let mut pipeline = boat(true, -5_000.0);
+    run(&mut pipeline, 1..3, &[rmc(",")]);
+    assert_eq!(cautions(&pipeline), ["magnetic.compass-unreliable"]);
+    assert!(variation(&pipeline, 2_100).is_some());
+    let void = sentence("GPRMC,120000,V,,,,,,,010726,,");
+    run(&mut pipeline, 3..5, &[void]);
+    assert_eq!(variation(&pipeline, 4_100), None);
+    assert_eq!(cautions(&pipeline), Vec::<String>::new());
+}
