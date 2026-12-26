@@ -168,6 +168,10 @@ fn a_long_name_is_cut_and_the_message_still_fits() {
     let payload = route_information(&long, &end(&long, 48.0), &end(&long, 48.2)).expect("written");
     assert!(payload.len() <= 223, "{}", payload.len());
     assert_eq!(texts(&payload, "wpName")[0], "é".repeat(24));
+    // Characters of two units are cut by units.
+    let wide = "\u{26F5}\u{1F6A2}".repeat(40);
+    let payload = route_information(&wide, &end(&wide, 48.0), &end(&wide, 48.2)).expect("written");
+    assert!(payload.len() <= 223, "{}", payload.len());
     // What a text cannot end with is dropped from the end.
     let payload = route_information("A@", &end("B\0", 48.0), &end("", 48.2)).expect("written");
     assert_eq!(texts(&payload, "routeName"), ["A"]);
