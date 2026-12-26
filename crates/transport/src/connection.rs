@@ -323,7 +323,7 @@ impl Shared {
             }
             let bytes = match &outgoing {
                 Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
-                Outgoing::Message(_) => Vec::new(),
+                Outgoing::Message(message) => actisense_send_frame(message),
             };
             if write_within(writer, &bytes, WRITE_TIMEOUT) {
                 self.update(|stats| stats.sent += 1);
