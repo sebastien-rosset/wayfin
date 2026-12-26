@@ -1,4 +1,4 @@
-//! SPEC-0148: random payloads of every definition.
+//! SPEC-0149: random payloads of every definition.
 
 #[path = "support/encode_payload_oracle.rs"]
 mod oracle;
@@ -33,6 +33,7 @@ fn what_is_read_from_random_bytes_is_written_back() {
                 }
             }
             oracle::check(definition.pgn, &payload);
+            oracle::check_values(definition.pgn, &payload);
         }
     }
 }

@@ -1,7 +1,15 @@
-//! Writing the payload of a definition from field values (SPEC-0148), with the tables that
+//! Writing the payload of a definition from field values (SPEC-0149), with the tables that
 //! [`super::decode`] reads.
 
-use super::{Definition, FieldInfo, FieldKind, MAX_REPEATS, Value, lookup, to_si};
+use super::{
+    Definition, FieldInfo, FieldKind, MAX_REPEATS, Refusal, Transmission, Value, decode, lookup,
+    to_si,
+};
+use crate::n2k::{MAX_PAYLOAD_LEN, rules};
+
+/// What one frame holds, and what the ISO transport protocol holds.
+const SINGLE_LEN: usize = 8;
+const ISO_LEN: usize = 1785;
 
 /// The widest field counted in ones that is read as a quantity, as in the reader.
 const MAX_QUANTITY_BITS: u16 = 52;
@@ -28,6 +36,16 @@ pub enum EncodeError {
     WrongType(&'static str),
     /// Outside the field's limits, too large for it, not finite, or one of its special codes.
     Range(&'static str),
+    /// The same field and repetition has two values.
+    Twice(String),
+    /// A repetition before the last one has no value.
+    Gap(usize),
+    /// The reader would not take the value (SPEC-0140).
+    Refused(&'static str, Refusal),
+    /// Longer than the way the number is sent carries.
+    TooLong,
+    /// These values would be read as another definition of the number.
+    OtherDefinition(&'static str),
     /// Another value than the one that tells this definition from the others.
     Match(&'static str),
     /// The field's layout is named by another field (keyed values, group functions).
@@ -35,7 +53,10 @@ pub enum EncodeError {
 }
 
 /// The payload of a message of this definition with these values.
-pub fn encode(definition: &Definition, values: &[FieldValue<'_>]) -> Result<Vec<u8>, EncodeError> {
+pub fn encode(
+    definition: &'static Definition,
+    values: &[FieldValue<'_>],
+) -> Result<Vec<u8>, EncodeError> {
     let fields = definition.fields;
     if let Some(keyed) = fields.iter().find(|f| is_keyed(f.kind)) {
         return Err(EncodeError::Unsupported(keyed.id));
@@ -53,7 +74,11 @@ pub fn encode(definition: &Definition, values: &[FieldValue<'_>]) -> Result<Vec<
     let (set, after) = rest.split_at(size);
 
     let mut repetitions = 0;
+    let mut seen = std::collections::BTreeSet::new();
     for value in values {
+        if !seen.insert((value.id, value.repetition)) {
+            return Err(EncodeError::Twice(value.id.to_owned()));
+        }
         let written = |f: &FieldInfo| {
             f.id == value.id && !matches!(f.kind, FieldKind::Reserved | FieldKind::Spare)
         };
@@ -62,6 +87,14 @@ pub fn encode(definition: &Definition, values: &[FieldValue<'_>]) -> Result<Vec<
         } else if value.repetition != 0 || !plain.iter().chain(after).any(written) {
             return Err(EncodeError::NoSuchField(value.id.to_owned()));
         }
+    }
+
+    if let Some(gap) = (0..repetitions).find(|at| {
+        !values
+            .iter()
+            .any(|v| v.repetition == *at && set.iter().any(|f| f.id == v.id))
+    }) {
+        return Err(EncodeError::Gap(gap));
     }
 
     let counter = definition
@@ -106,13 +139,38 @@ pub fn encode(definition: &Definition, values: &[FieldValue<'_>]) -> Result<Vec<
             writer.field(info, given, count, shift)?;
         }
     }
-    let fixed = lookup(definition.pgn)
+    let row = lookup(definition.pgn)
         .iter()
-        .find(|row| row.id == definition.id)
-        .and_then(|row| row.length)
-        .map_or(0, usize::from);
+        .find(|row| row.id == definition.id);
+    let fixed = row.and_then(|row| row.length).map_or(0, usize::from);
     writer.pad(writer.bytes.len().max(fixed) * 8);
+    let carried = match row.map(|row| row.transmission) {
+        Some(Transmission::Single) => SINGLE_LEN,
+        Some(Transmission::Fast) => MAX_PAYLOAD_LEN,
+        Some(Transmission::Iso) | None => ISO_LEN,
+    };
+    if writer.bytes.len() > carried {
+        return Err(EncodeError::TooLong);
+    }
+    judge(definition, &writer.bytes)?;
     Ok(writer.bytes)
+}
+
+/// What is written is read the same way as what arrives: by this definition, and with no value that
+/// a rule refuses.
+fn judge(definition: &'static Definition, payload: &[u8]) -> Result<(), EncodeError> {
+    let Some(mut read) = decode(definition.pgn, payload) else {
+        return Err(EncodeError::OtherDefinition(definition.id));
+    };
+    if read.definition.id != definition.id {
+        return Err(EncodeError::OtherDefinition(read.definition.id));
+    }
+    rules::apply(&mut read);
+    let refused = read.fields.iter().find_map(|f| match f.value {
+        Value::Refused(why) => Some(EncodeError::Refused(f.info.id, why)),
+        _ => None,
+    });
+    refused.map_or(Ok(()), Err)
 }
 
 fn is_keyed(kind: FieldKind) -> bool {
