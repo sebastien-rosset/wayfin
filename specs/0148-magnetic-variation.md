@@ -1,0 +1,145 @@
+# SPEC-0148: Magnetic variation from a built-in model
+
+- **Charter job:** Plan, Navigate, Anchor
+- **Owner:** maintainer
+- **Decision records:** ADR-0013 (derived values), ADR-0029 (settings)
+- **Builds on:** SPEC-0006 (store), SPEC-0031 and SPEC-0064 (what instruments send), SPEC-0076
+  (settings and data directory), SPEC-0086 (engine-api), SPEC-0098 (true wind)
+
+## User story
+
+As a sailor with a magnetic compass and no instrument that sends variation, I want the variation where I am,
+and where I plan to go, with no network, so that my headings and my plan are right.
+
+Variation is the marine word for magnetic declination: the angle from true to magnetic north, east positive.
+Deviation is the error of the boat's own compass, which no Earth model predicts.
+
+## Behaviour
+
+**The model.** The World Magnetic Model (WMM2025, NOAA and BGS, degree 12, public domain) gives the
+variation and the horizontal field strength at a position, height and date. Its coefficient file is in the
+`geodesy` crate and built into the program. The engine uses height 0.
+
+| Case | Result |
+|---|---|
+| Date before the model's epoch | no value |
+| Date in the five years from the epoch | value |
+| Date after them | value, marked out of date |
+| Horizontal field under 6000 nT | value, marked unreliable for a compass (NOAA's caution zone) |
+| Horizontal field under 2000 nT | no value (NOAA's blackout zone) |
+
+The uncertainty of the variation, one standard deviation, is `sqrt(0.26² + (5417 / H)²)` degrees with `H`
+the horizontal field in nT.
+
+**A newer model.** A file `WMM.COF` in the data directory replaces the built-in model when it reads and its
+epoch is the built-in one or later. Otherwise the built-in model is used and the problem is reported like a
+bad setting. The file is read at start.
+
+**Live value.** While the own position is fresh and good, the engine publishes
+`navigation.magneticVariation` from the source `derived:magnetic-model`, computed at that position for the
+date of `navigation.datetime`, or else of the system clock. It carries the time of the position and goes
+stale when the position does.
+
+**Which value wins.** The setting `navigation.variation_source` is `model` (the default) or `instruments`,
+and applies after a restart. It says which is selected when both are live. The other stays visible, and is
+selected when the first is not live.
+
+**Use by other computations.** The computed variation is an input like a measured one: with a magnetic
+heading it gives the true heading to the anchor watch and to the true wind over the ground. This is an
+exception to SPEC-0098's rule that a computed value is no input, and it cannot loop, as the model's only
+inputs are position and time.
+
+**Cautions.** While the computed value is published: one caution when the model is out of date, one when the
+position is in the caution zone. Each clears when it no longer holds. An out-of-date value keeps good
+quality, so that headings built on it do not disappear.
+
+**For clients.** `engine-api` answers the variation at any position and date: variation, horizontal field
+(tesla), uncertainty, model name, last date it is valid for, and the two marks, or why there is no value.
+The command-line tool has `variation LAT LON [DATE]`, which prints the variation in degrees east or west,
+the uncertainty, the model and any mark. The default date is today.
+
+## Acceptance criteria
+
+1. **Given** each of NOAA's published WMM2025 test values, **then** the variation is within 0.01° and the
+   horizontal field within 1 nT.
+2. **Given** a date before the epoch, **then** there is no value; **given** a date past the five years,
+   **then** there is a value marked out of date.
+3. **Given** a horizontal field under 2000 nT, **then** there is no value; **given** one from 2000 to
+   6000 nT, **then** the value is marked unreliable for a compass.
+4. **Given** a horizontal field of 20 000 nT, **then** the uncertainty is 0.375° within 0.001°.
+5. **Given** a coefficient file, **then** a good one is read; one that is cut short, has a line that is not
+   numbers, a value that is not finite, a degree over 12, or a term twice or missing is refused with a
+   reason. No input makes the reader panic (fuzz target).
+6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used; with an
+   earlier epoch or an unreadable one, the built-in model is used and the problem is reported.
+7. **Given** a fresh position, **then** the variation at it is published from `derived:magnetic-model`;
+   **given** the position goes stale or is not good, **then** the value goes stale no later.
+8. **Given** an instrument and the model both live, **then** the setting says which is selected; **given**
+   the selected one stops, the other is selected.
+9. **Given** a magnetic heading, apparent wind, COG and SOG, a position and no instrument variation,
+   **then** the true wind over the ground is computed, and the anchor watch has a true heading.
+10. **Given** an out-of-date model, or a position in the caution zone, **then** the matching caution is
+    raised while the computed value is published and cleared after.
+11. **Given** a position and date, **then** `engine-api` gives the model's answer or the reason there is
+    none, with no network and no live input.
+12. **Given** `variation LAT LON DATE`, **then** the tool prints what criterion 11 gives; a position or date
+    that does not read is an error and a failing exit.
+
+## Design
+
+No screen. `geodesy::magnetic` holds the evaluation and the file reader (pure, no new dependency). The
+engine publishes the value and gives the file from the data directory. The settings schema gains
+`navigation.variation_source`. The coefficient file and test values are copied unchanged from NOAA, with a
+note of their source, date and checksum beside them. They are not under `third-party-data/`, which never
+ships.
+
+## Budgets
+
+No entry of `goals/budgets.toml` changes. One evaluation is a few hundred terms, once per new position.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 to 4 | `geodesy::magnetic::tests` | unit, property |
+| 5 | `geodesy::magnetic::tests`, fuzz target `magnetic_model` | unit, fuzz |
+| 6 | `engine::magnetic::tests` | unit |
+| 7, 8, 10 | `engine::inputs::tests` | unit |
+| 9 | `navcore::wind::tests`, `engine::inputs::tests` | unit |
+| 11 | `crates/engine/tests` | integration |
+| 12 | `crates/cli` binary tests | integration |
+
+## Out of scope
+
+- Downloading a newer model from inside the app: #544.
+- A true or magnetic display setting and labels on screens: #545.
+- Magnetic bearings in the active course and in output sentences: #546.
+- The high resolution model WMMHR2025: #547.
+- Variation for dates before 2025: #548.
+- Compass deviation, a deviation card or swinging the compass: #15.
+- Local magnetic anomalies: no global model resolves them. Where a chart notes one, showing it is chart
+  portrayal.
+
+## Decisions
+
+Ordered by cost of changing later. If the maintainer does not answer, merging accepts them as written.
+
+1. **The model wins over instruments by default.** An instrument's table may be years old. The alternative is
+   instruments first, as for true wind: it agrees with what an autopilot shows. Cost if wrong: bearings differ
+   from the pilot's by the gap between the two tables, until the setting is changed.
+2. **An out-of-date model keeps good quality, with a caution.** A suspect value is not used by other
+   computations, so marking it suspect would take the true heading from a boat with only a magnetic compass.
+   The alternative is to stop computing. Cost: after 2029 the error grows until a newer file is installed.
+3. **A setting, not a priority list.** The source priority is built from tables and cannot be edited yet.
+4. **A file in the data directory replaces the built-in model when its epoch is not older.** An older file is
+   refused so that it cannot override a newer program. The uncertainty formula stays the WMM2025 one for any
+   loaded file, which may not be exact for a later model.
+5. **WMM2025, not WMMHR2025.** Averaged over the Earth the gain is about 0.01° in mid-latitudes, for about
+   54 times the coefficients. It can be more over some continents (#547).
+
+## Sources
+
+[World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) (public domain, validity,
+files), [accuracy and limitations](https://www.ncei.noaa.gov/node/7141) (uncertainty and zones),
+[WMMHR](https://www.ncei.noaa.gov/products/world-magnetic-model-high-resolution). Read 2026-12-26 through a
+reader of stored copies. The coefficient and test value files are not yet fetched.
