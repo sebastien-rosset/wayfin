@@ -16,7 +16,8 @@ At most one, per ADR-0032: nothing, a **go to** (a position and a name), or an *
 one revision of a saved route, the direction it is followed in, the index of the point the boat is going
 to). The **leg** ends at that point. It starts at the route point before it, except for the first leg after
 activating or after *go to*, which starts where the boat was then. A go to follows a rhumb line. Applying
-route changes keeps the point with the same name and position, else the one with the same number.
+route changes keeps the point with the same name and position (of two alike, the nearer in number), else
+the one with the same number. A point kept at the same place stays arrived.
 
 ## Operations
 
@@ -54,6 +55,10 @@ through the point at right angles to the leg (it was short of that line at an ea
 is now at or past it). The radius is the leg's, else the setting `navigation.arrival_radius`, default 185.2 m
 (0.1 nmi).
 
+After *next* or *previous* the radius does not count until the boat has been outside it, so that going
+back to a mark just passed is not undone at once. Whether the boat has been short of the line, and this
+wait, are saved with the course.
+
 On arrival the alert `navigation.arrival` (caution) is raised, naming the point. On a route with a next
 point the course **advances** to it, at most one point a tick. At the last point, and on a go to, the course
 stays and says it has arrived.
@@ -88,6 +93,10 @@ operation changes it.
 12. **Given** the `cli` tool started with `--interactive`, **then** `goto <latitude> <longitude>`,
     `follow <route id>`, `next`, `previous`, `apply` and `goto off` do what the operations do and the print shows the
     course.
+13. **Given** a course that cannot be saved, **when** it is stopped, **then** it stops and the answer says it
+    was not saved. Any other operation that cannot be saved is refused and leaves the course as it was.
+14. **Given** *previous* inside the arrival radius of that point, **then** the course stays on it until the
+    boat has left the radius and come back.
 
 ## Design
 
@@ -105,7 +114,9 @@ No new entry. A tick computes one leg when a course is active.
 | 1 to 7 | `navcore::active_course::tests` | unit, property |
 | 8, 9 | `navcore::active_course::tests`, `crates/engine/tests/api.rs` | unit, integration |
 | 10, 11 | `crates/database/tests/library.rs`, `crates/engine/tests/api.rs` | integration |
-| 12 | `cli` `typed::tests` | unit |
+| 12 | `cli` `typed::tests`, `report::tests` | unit |
+| 13 | `engine` `active_course::tests` | unit |
+| 14 | `navcore::active_course::tests` | unit |
 
 ## Decisions
 
@@ -122,7 +133,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    mark would otherwise never advance. The alternative is to require it within the cross-track limit. Cost
    if wrong: a course advances early for a boat that crosses the line far from the mark.
 4. **Default arrival radius 0.1 nmi.** A common plotter default; tight enough for coastal marks and wide
-   enough for a fix that jitters. It is a setting.
+   enough for a fix that jitters. It is a setting, read when the engine starts.
 5. **The library's schema goes to version 2** for the two new tables, with no reader for version 1
    (ADR-0030). A library made before this is reported as unreadable and left as it is. The alternative is
    a migration. Cost if wrong: a tester exports to GPX with the older build and imports again.
@@ -133,4 +144,4 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 Sending to an autopilot or any output (#150, #74), accepting a route another device sends (#257), tracks
 (#344), the bow offset from the antenna, XTE alarms against the leg's limit, and laylines or weather
-routing. The XTE alarm is #530.
+routing. The XTE alarm is #530, the activation time of a route is #534.

@@ -83,7 +83,8 @@ impl Keeper {
         })
     }
 
-    /// Does what was asked and saves it; what cannot be saved is not done.
+    /// Does what was asked and saves it. What cannot be saved is not done, but for a stop, which takes
+    /// effect and says that it was not saved.
     pub fn act(&mut self, op: CourseOp, inputs: &mut Inputs) -> Result<(), CourseRefused> {
         let route = match &op {
             CourseOp::Follow(id, ..) => Some(self.route(id)?),
@@ -94,6 +95,7 @@ impl Keeper {
             }
             _ => None,
         };
+        let stop = matches!(op, CourseOp::Stop);
         let before = inputs.navigate(|navigator, _, _, _| navigator.clone());
         inputs.navigate(|navigator, from, alerts, at| match (op, &route) {
             (CourseOp::GoTo(to), _) => navigator.go_to(to, from, alerts, at),
@@ -109,6 +111,10 @@ impl Keeper {
             (CourseOp::Follow(..) | CourseOp::Apply, None) => Err(CourseRefused::UnknownRoute),
         })?;
         if let Err(why) = self.write(inputs.course().0) {
+            // A course that will steer a pilot must always be one the skipper can end.
+            if stop {
+                return Err(CourseRefused::NotSaved(why));
+            }
             inputs.navigate(|navigator, _, _, _| *navigator = before);
             return Err(CourseRefused::NotSaved(why));
         }

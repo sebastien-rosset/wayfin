@@ -638,3 +638,50 @@ fn a_datum_caution_names_the_datum_without_what_would_steer_the_terminal() {
         "alert 1: caution gnss.datum-not-wgs84 source nmea0183:gps:GPDTM (datum P9[2J0), active\n"
     );
 }
+
+// SPEC-0143, criterion 12: what the print shows of the course.
+#[test]
+fn the_course_is_printed_with_its_leg() {
+    let here = engine_api::Position::from_degrees(48.0, -4.0).expect("a position");
+    let course = engine_api::ActiveCourse {
+        destination: engine_api::CoursePoint {
+            position: here,
+            name: "Mark\n2".to_owned(),
+        },
+        leg_start: here,
+        method: engine_api::LegMethod::Rhumb,
+        route: None,
+        arrived: false,
+        restored: true,
+        values: Some(engine_api::LegValues {
+            distance: 1_852.0,
+            bearing: geodesy::Angle::from_degrees(45.0),
+            track: geodesy::Angle::from_degrees(45.0),
+            cross_track: 12.0,
+            steer: Some(engine_api::SteerTo::Port),
+            closing_speed: Some(3.0),
+            time_to_go: Some(600.0),
+        }),
+    };
+    let print = |course: engine_api::ActiveCourse| {
+        let store = Store::new(Config::new());
+        let view = View::new(store.cell().load(), ms(0)).with_course(Some(course));
+        let mut out = Vec::new();
+        write_course(&mut out, &view).expect("written");
+        String::from_utf8(out).expect("text")
+    };
+    assert_eq!(
+        print(course.clone()),
+        "course to 48.000000 -4.000000 Mark2, restored, 1852 m on 045, off 12 m steer port, 10 min to go\n"
+    );
+    let unseen = engine_api::ActiveCourse {
+        values: None,
+        restored: false,
+        arrived: true,
+        ..course
+    };
+    assert_eq!(
+        print(unseen),
+        "course to 48.000000 -4.000000 Mark2, arrived, no position\n"
+    );
+}

@@ -81,7 +81,7 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(
             crate::active_course::DEFAULT_ARRIVAL_RADIUS,
         )),
-        applies: Applies::AtOnce,
+        applies: Applies::AfterRestart,
         description: "How near a point of the course counts as arrived, where its leg says nothing.",
     },
     Definition {
