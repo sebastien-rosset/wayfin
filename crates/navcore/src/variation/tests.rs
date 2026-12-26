@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use engine_api::SourceId;
+use geodesy::magnetic::Model;
 
 use super::*;
 use crate::store::{Config, PathConfig, Report};
@@ -42,7 +43,7 @@ fn out_of_date(sent: Option<i64>, clock: f64) -> bool {
     store.tick(now);
     let mut alerts = Alerts::default();
     let mut variation = MagneticVariation::default();
-    variation.set_model(Some(model()));
+    variation.set_models(Models::default().with(model()));
     variation.update(&mut store, &mut alerts, now, Date::from_year(clock));
     alerts.tick(now);
     alerts

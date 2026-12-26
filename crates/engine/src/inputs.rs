@@ -15,7 +15,7 @@ use engine_api::{
     SavedCourse, Transition,
 };
 use engine_api::{Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value};
-use geodesy::magnetic::{Date, Model};
+use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
@@ -344,8 +344,8 @@ impl Pipeline {
     }
 
     /// The magnetic model in force, and whether it is used before an instrument (SPEC-0148).
-    pub fn set_variation(&mut self, model: Option<Model>, model_first: bool) {
-        self.variation.set_model(model);
+    pub fn set_variation(&mut self, models: Models, model_first: bool) {
+        self.variation.set_models(models);
         self.model_first = model_first;
         self.arrange();
     }
@@ -1231,8 +1231,8 @@ impl Inputs {
     }
 
     /// The magnetic model in force, and whether it is used before an instrument (SPEC-0148).
-    pub fn set_variation(&mut self, model: Option<Model>, model_first: bool) {
-        self.pipeline.set_variation(model, model_first);
+    pub fn set_variation(&mut self, models: Models, model_first: bool) {
+        self.pipeline.set_variation(models, model_first);
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).

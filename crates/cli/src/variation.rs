@@ -47,7 +47,7 @@ pub fn run(data: &Path, position: Position, date: Option<Date>) -> Result<(), St
     let found = magnetic
         .variation(position, date)
         .map_err(|error| error.to_string())?;
-    let model = magnetic.model().ok_or("there is no magnetic model")?;
+    let model = magnetic.model(date).ok_or("there is no magnetic model")?;
     let degrees = found.variation.degrees();
     let side = if degrees < 0.0 { 'W' } else { 'E' };
     let mut line = format!(

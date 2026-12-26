@@ -435,5 +435,34 @@ impl Model {
     }
 }
 
+/// Models of different years, of which each date has one that answers.
+#[derive(Debug, Clone, Default)]
+pub struct Models(
+    /// By epoch, and among equal epochs in the order they were added.
+    Vec<Model>,
+);
+
+impl Models {
+    /// The built-in models.
+    pub fn built_in() -> Result<Self, ModelError> {
+        Ok(Self::default().with(Model::built_in()?))
+    }
+
+    /// With one more model. It answers in place of one of the same epoch.
+    #[must_use]
+    pub fn with(mut self, model: Model) -> Self {
+        let place = self.0.partition_point(|held| held.epoch <= model.epoch);
+        self.0.insert(place, model);
+        self
+    }
+
+    /// The model of a date: the one with the latest epoch not after it, or else the earliest,
+    /// which says that the date is before it. `None` when there is no model.
+    pub fn on(&self, date: Date) -> Option<&Model> {
+        let after = self.0.partition_point(|model| model.epoch <= date.year());
+        self.0.get(after.saturating_sub(1))
+    }
+}
+
 #[cfg(test)]
 mod tests;

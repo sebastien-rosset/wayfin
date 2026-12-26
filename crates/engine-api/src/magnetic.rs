@@ -42,8 +42,8 @@ impl std::error::Error for MagneticError {}
 
 /// Variation and magnetic courses, as the engine of a data directory gives them.
 pub trait Magnetic {
-    /// The model in force, if there is one.
-    fn model(&self) -> Option<MagneticModel>;
+    /// The model that answers for a date, if there is one.
+    fn model(&self, date: Date) -> Option<MagneticModel>;
 
     /// What is wrong with a model file of the data directory that is not used.
     fn problem(&self) -> Option<&str>;

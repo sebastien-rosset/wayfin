@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use engine_api::{Details, Identity, Key, Monotonic, Origin, Priority, Quality, Subject, Value};
 use geodesy::Distance;
-use geodesy::magnetic::{Date, Model};
+use geodesy::magnetic::{Date, Models};
 
 use crate::alerts::{Alerts, Raise};
 use crate::store::Store;
@@ -22,14 +22,14 @@ pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("magnetic"));
 /// Computes the variation at the own position, as one more source of its path.
 #[derive(Debug, Default)]
 pub struct MagneticVariation {
-    model: Option<Model>,
+    models: Models,
     output: Output,
 }
 
 impl MagneticVariation {
-    /// The model in force.
-    pub fn set_model(&mut self, model: Option<Model>) {
-        self.model = model;
+    /// The models in force.
+    pub fn set_models(&mut self, models: Models) {
+        self.models = models;
     }
 
     /// Computes what is due at `now`. The date is the one a receiver sends, or else `clock`.
@@ -74,7 +74,6 @@ impl MagneticVariation {
         now: Monotonic,
         clock: Option<Date>,
     ) -> Option<(Monotonic, geodesy::magnetic::Variation)> {
-        let model = self.model.as_ref()?;
         let read = |path| {
             store
                 .current(&Key::own(path).ok()?, now)
@@ -88,8 +87,11 @@ impl MagneticVariation {
             Value::Time(millis) => Some(Date::from_unix_seconds(millis.div_euclid(1000))),
             _ => None,
         });
-        let found = model
-            .variation(place, Distance::ZERO, sent.or(clock)?)
+        let date = sent.or(clock)?;
+        let found = self
+            .models
+            .on(date)?
+            .variation(place, Distance::ZERO, date)
             .ok()?;
         Some((position.received, found))
     }
