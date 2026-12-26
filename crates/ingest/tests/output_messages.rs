@@ -6,7 +6,10 @@ use std::time::Duration;
 
 use geodesy::Position;
 use ingest::n2k::course::{CROSS_TRACK_ERROR, CourseValues, NAVIGATION_DATA, Waypoint};
-use ingest::output::{Decision, Held, Notice, Origin, OutputGuard, OutputKind, OutputPolicy};
+use ingest::n2k::gateway::{ActisenseFrame, actisense_send_frame, parse_actisense_binary};
+use ingest::output::{
+    Decision, Held, Notice, Origin, OutputGuard, OutputKind, OutputMessage, OutputPolicy,
+};
 
 fn guard() -> OutputGuard {
     let mut guard = OutputGuard::new(OutputPolicy::default()).expect("guard");
@@ -159,4 +162,61 @@ fn the_route_message_is_its_own_output_with_the_interval_of_a_waypoint() {
     assert_eq!(send(secs(10)), Decision::Hold(Held::TooSoon));
     assert!(matches!(send(secs(11)), Decision::Message(_)));
     assert!(!kind.autopilot());
+}
+
+/// The message the guard allows for a cross track error of this many metres.
+fn allowed(to_port: f64) -> Option<OutputMessage> {
+    let mut guard = guard();
+    let outcome = guard.submit_message(
+        secs(1),
+        OutputKind::CrossTrackPgn,
+        Origin::Engine,
+        Duration::ZERO,
+        || CourseValues::CrossTrack { sid: 16, to_port },
+    );
+    match outcome.decision {
+        Decision::Message(message) => Some(message),
+        _ => None,
+    }
+}
+
+/// The bytes between the marks, with each doubled `10` made single.
+fn unstuffed(frame: &[u8]) -> Vec<u8> {
+    assert_eq!(frame[..2], [0x10, 0x02]);
+    assert_eq!(frame[frame.len() - 2..], [0x10, 0x03]);
+    let mut rest = frame[2..frame.len() - 2].iter();
+    let mut out = Vec::new();
+    while let Some(&byte) = rest.next() {
+        out.push(byte);
+        if byte == 0x10 {
+            assert_eq!(rest.next(), Some(&0x10), "a single 10 between the marks");
+        }
+    }
+    out
+}
+
+#[test]
+fn a_message_is_framed_for_an_actisense_gateway() {
+    // A sequence of 16 and an error of 0.16 m, so that the payload holds bytes of 10.
+    let message = allowed(0.16).expect("allowed");
+    let frame = actisense_send_frame(&message);
+    let body = unstuffed(&frame);
+    assert_eq!(body[..8], [0x94, 14, 3, 0x03, 0xF9, 0x01, 0xFF, 8]);
+    assert_eq!(body[8..16], *message.data());
+    assert!(message.data().contains(&0x10));
+    assert_eq!(body.len(), 17);
+    assert_eq!(body.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)), 0);
+    assert_eq!(parse_actisense_binary(&body), Ok(ActisenseFrame::Sent));
+}
+
+#[test]
+fn a_checksum_of_10_is_doubled_too() {
+    // Some error among these has 10 as its checksum.
+    let found = (0..2000).find_map(|cm| {
+        let message = allowed(f64::from(cm) / 100.0)?;
+        let frame = actisense_send_frame(&message);
+        (unstuffed(&frame).last() == Some(&0x10)).then_some(frame)
+    });
+    let frame = found.expect("a checksum of 10");
+    assert_eq!(frame[frame.len() - 4..], [0x10, 0x10, 0x10, 0x03]);
 }

@@ -1,5 +1,6 @@
 //! The text lines of three gateways (SPEC-0024 criteria 13 to 16).
 
+use crate::output::OutputMessage;
 use std::time::Duration;
 
 use super::{CanId, Frame, MAX_PAYLOAD_LEN as MAX_MESSAGE_LEN, Message};
@@ -152,6 +153,12 @@ fn raw_time(token: &str) -> Option<Duration> {
         decimal_digits(token.get(6..8)?, 2)?,
         decimal_digits(token.get(9..12)?, 3)?,
     )
+}
+
+/// The bytes that ask an Actisense gateway to send a message that the output guard allowed (SPEC-0151).
+pub fn actisense_send_frame(message: &OutputMessage) -> Vec<u8> {
+    let _ = message;
+    Vec::new()
 }
 
 /// What a binary frame of an Actisense gateway is.
