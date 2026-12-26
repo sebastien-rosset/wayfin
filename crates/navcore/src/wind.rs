@@ -94,13 +94,15 @@ struct Input {
     received: Monotonic,
 }
 
-/// The selected value of an own path, if it is fresh, good and not itself computed.
+/// The selected value of an own path, if it is fresh, good and not itself computed. The variation
+/// from the magnetic model counts too: its inputs are only the position and the date (SPEC-0148).
 fn input(store: &Store, path: &str, now: Monotonic) -> Option<Input> {
     let reading = store.current(&Key::own(path).ok()?, now)?;
     match reading.value {
         Value::Number(value)
             if reading.quality == Quality::Good
-                && !reading.source.as_str().starts_with("derived:") =>
+                && (reading.source.as_str() == crate::variation::SOURCE
+                    || !reading.source.as_str().starts_with("derived:")) =>
         {
             Some(Input {
                 value,
@@ -122,7 +124,7 @@ fn oldest(inputs: &[Input]) -> Monotonic {
 
 /// What one computed wind last told the store.
 #[derive(Debug)]
-struct Output {
+pub(crate) struct Output {
     /// The time of the last value.
     stamp: Monotonic,
     /// The last values, while the source has valid data.
@@ -133,7 +135,7 @@ impl Output {
     /// Reports `computed` (the time of the oldest input, and a value for each path) if it is news, or
     /// that there is no valid data if there was some. A time before the last one (an input moved to a
     /// source whose value is older) counts as nothing computed: the store would not take it.
-    fn report(
+    pub(crate) fn report(
         &mut self,
         store: &mut Store,
         source: &str,

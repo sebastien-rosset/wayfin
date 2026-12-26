@@ -28,7 +28,11 @@ fn model(g10: f64) -> Model {
 fn expected(model: &Model) -> f64 {
     let place = Position::from_degrees(48.0 + 7.038 / 60.0, 11.0 + 31.0 / 60.0).expect("a place");
     model
-        .variation(place, Distance::ZERO, Date::from_year(2026.5).expect("a date"))
+        .variation(
+            place,
+            Distance::ZERO,
+            Date::from_year(2026.5).expect("a date"),
+        )
         .expect("a variation")
         .variation
         .radians()
@@ -90,7 +94,7 @@ fn a_fix_gives_the_variation_there_and_then_until_it_goes_stale() {
 
 #[test]
 fn the_setting_says_whether_the_model_or_the_instrument_is_used() {
-    for (model_first, wanted) in [(true, MODEL), (false, "gps:GP:RMC")] {
+    for (model_first, wanted) in [(true, MODEL), (false, "nmea0183:gps:GPRMC")] {
         let mut pipeline = boat(model_first, -29_000.0);
         run(&mut pipeline, 1..40, &[rmc("003.0,W")]);
         let (_, source) = variation(&pipeline, 39_100).expect("a variation");
@@ -103,7 +107,7 @@ fn with_no_model_the_instrument_is_used() {
     let mut pipeline = pipeline(&["gps"]);
     run(&mut pipeline, 1..3, &[rmc("003.0,W")]);
     let (value, source) = variation(&pipeline, 2_100).expect("a variation");
-    assert_eq!(source, "gps:GP:RMC");
+    assert_eq!(source, "nmea0183:gps:GPRMC");
     assert!((value + 3.0_f64.to_radians()).abs() < 1e-12);
 }
 
@@ -120,8 +124,11 @@ fn a_magnetic_compass_has_a_true_heading_and_a_true_wind_from_the_model() {
     let want = std::f64::consts::FRAC_PI_2 + expected(&model(-29_000.0));
     assert!((heading.radians() - want).abs() < 1e-12);
     let key = Key::own("environment.wind.directionTrue").expect("a key");
-    let data = pipeline.cell().load();
-    assert!(data.reading(&key, ms(3_100)).is_some(), "no wind over the ground");
+    let sources = pipeline.cell().load().sources(&key, ms(3_100));
+    assert!(
+        sources.iter().any(|s| s.selected),
+        "no wind over the ground"
+    );
 }
 
 fn cautions(pipeline: &Pipeline) -> Vec<String> {

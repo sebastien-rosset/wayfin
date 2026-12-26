@@ -16,6 +16,7 @@ use navcore::store::Config;
 use navcore::store::PathConfig;
 use navcore::store::Report;
 use navcore::store::SourcePattern;
+use navcore::variation;
 use navcore::wind;
 
 pub mod ais;
@@ -588,6 +589,16 @@ pub fn store_config(origins: &[Origin]) -> Config {
 
 /// [`store_config`], with the paths that the user gave to transducers (SPEC-0075).
 pub fn store_config_with(origins: &[Origin], assigned: &[assigned::Assignment]) -> Config {
+    store_config_ranked(origins, assigned, true)
+}
+
+/// [`store_config_with`], with the variation of the magnetic model before every instrument or after
+/// them all (SPEC-0148).
+pub fn store_config_ranked(
+    origins: &[Origin],
+    assigned: &[assigned::Assignment],
+    model_first: bool,
+) -> Config {
     // For each path: its timeout, and (NMEA 2000, rank, sentence or PGN) of each row.
     type Sources = Vec<(bool, u8, String)>;
     let mut by_path: BTreeMap<&str, (Duration, Sources)> = BTreeMap::new();
@@ -647,6 +658,11 @@ pub fn store_config_with(origins: &[Origin], assigned: &[assigned::Assignment]) 
         };
         let mut priority = priority;
         priority.extend(derived.map(|name| SourcePattern::Exact(SourceId::new(name))));
+        if path == "navigation.magneticVariation" && !origins.is_empty() {
+            let model = SourcePattern::Exact(SourceId::new(variation::SOURCE));
+            let place = if model_first { 0 } else { priority.len() };
+            priority.insert(place, model);
+        }
         config = config.with_path(key, settings.with_pattern_priority(priority));
     }
     // No instrument sends this one yet, so it has no row and no order.
