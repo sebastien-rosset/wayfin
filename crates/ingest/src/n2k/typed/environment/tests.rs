@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, near, set, unknown};
 use crate::n2k::typed::{Typed, typed};
 
@@ -90,7 +91,7 @@ fn each_pgn_gives_its_own_variant() {
     ));
     // The neighbours are not in the table.
     for pgn in [130309, 130315, 130317, 130319] {
-        assert_eq!(typed(pgn, &[0; 8]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 8]), None, "{pgn}");
     }
 }
 

@@ -52,6 +52,7 @@ fuzz_target!(|data: &[u8]| {
         finite(u.unix_seconds());
     };
     match value {
+        Typed::Report(_) => {}
         Typed::AcBasicQuantities(v) => {
             for n in [v.line_to_line, v.line_to_neutral, v.frequency, v.current] {
                 finite(n);

@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, near, set, write};
 use crate::n2k::typed::{Typed, typed};
 use core::f64::consts::{PI, TAU};
@@ -134,7 +135,7 @@ fn each_pgn_gives_its_own_variant() {
     assert!(matches!(typed(DATUM, &[0; 20]), Some(Typed::Datum(_))));
     // The neighbours are not in the table.
     for pgn in [129043, 129045, 129541, 129542] {
-        assert_eq!(typed(pgn, &[0; 20]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 20]), None, "{pgn}");
     }
 }
 

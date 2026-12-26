@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, near, set};
 use crate::n2k::typed::{Typed, typed};
 use core::f64::consts::{PI, TAU};
@@ -88,7 +89,7 @@ fn only_the_number_itself_is_typed() {
         Some(Typed::HeadingTrackControl(_))
     ));
     for pgn in [127236, 127238, 130060] {
-        assert_eq!(typed(pgn, &[0; 40]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 40]), None, "{pgn}");
     }
 }
 
