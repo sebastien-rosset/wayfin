@@ -686,6 +686,48 @@ fn the_course_is_printed_with_its_leg() {
     );
 }
 
+// SPEC-0158 criterion 9.
+#[test]
+fn the_course_line_says_when_the_route_was_activated() {
+    let here = engine_api::Position::from_degrees(48.0, -4.0).expect("a position");
+    let print = |activated| {
+        let course = engine_api::ActiveCourse {
+            destination: engine_api::CoursePoint {
+                position: here,
+                name: String::new(),
+            },
+            leg_start: here,
+            method: engine_api::LegMethod::Rhumb,
+            route: Some(engine_api::FollowedRoute {
+                id: engine_api::Id::parse(&"a".repeat(32)).expect("an id"),
+                name: "Round".to_owned(),
+                revision: 1,
+                reversed: false,
+                index: 1,
+                points: 3,
+                differs: false,
+                activated,
+            }),
+            arrived: false,
+            restored: false,
+            values: None,
+        };
+        let store = Store::new(Config::new());
+        let view = View::new(store.cell().load(), ms(0)).with_course(Some(course));
+        let mut out = Vec::new();
+        write_course(&mut out, &view).expect("written");
+        String::from_utf8(out).expect("text")
+    };
+    assert_eq!(
+        print(Some(1_797_768_000_000)),
+        "course to 48.000000 -4.000000 (point 2 of 3), activated 2026-12-20T12:00:00.000Z, no position\n"
+    );
+    assert_eq!(
+        print(None),
+        "course to 48.000000 -4.000000 (point 2 of 3), no position\n"
+    );
+}
+
 // SPEC-0153 criterion 10.
 #[test]
 fn the_date_its_source_and_the_computers_difference_are_one_line() {

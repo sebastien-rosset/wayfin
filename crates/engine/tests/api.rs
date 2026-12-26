@@ -765,6 +765,9 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
     assert_eq!(safety.follow(&saved.id, false, 0), Ok(()));
     let course = engine.read().course().cloned().expect("a course");
     assert_eq!(course.destination.name, "One");
+    // SPEC-0158 criterion 1: dated by the computer's clock, as no satellite time was accepted.
+    let activated = course.route.as_ref().and_then(|route| route.activated);
+    assert!(activated.is_some(), "{course:?}");
     assert!(!course.restored);
     assert!(course.values.expect("values").distance > 1_000.0);
 
@@ -790,6 +793,8 @@ fn a_course_is_set_kept_over_a_restart_and_stopped() {
     let engine = engine::start(&data).expect("it starts again");
     let restored = engine.read().course().cloned().expect("the course");
     assert!(restored.restored);
+    // SPEC-0158 criterion 4.
+    assert_eq!(restored.route.as_ref().and_then(|r| r.activated), activated);
     assert_eq!(restored.destination.name, "Two");
     assert_eq!(restored.values, None);
     let safety = engine.safety("deck");

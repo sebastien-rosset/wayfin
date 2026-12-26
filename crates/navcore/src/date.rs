@@ -9,7 +9,7 @@ use engine_api::{DateSource, EngineDate, Monotonic};
 /// Two reports agree when their times differ by what the monotonic clock measured, within this.
 const AGREE: u64 = 2000;
 /// The computer's clock is kept while it is this close to satellite time.
-const CLOSE: u64 = 2000;
+pub(crate) const CLOSE: u64 = 2000;
 /// How long the source of the date is silent before another may give it.
 const SILENT: Duration = Duration::from_secs(10);
 

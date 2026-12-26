@@ -30,6 +30,9 @@ pub struct FollowedRoute {
     pub points: usize,
     /// The saved route has changed, or is gone.
     pub differs: bool,
+    /// When it was activated, in milliseconds since 1970-01-01 UTC (SPEC-0158); `None` when the
+    /// date was not known.
+    pub activated: Option<i64>,
 }
 
 /// What is computed for the leg from a fresh position.
@@ -81,6 +84,8 @@ pub struct SavedRoute {
     pub revision: u64,
     /// Whether it is followed from its last point to its first.
     pub reversed: bool,
+    /// When it was activated, in milliseconds since 1970-01-01 UTC (SPEC-0158).
+    pub activated: Option<i64>,
 }
 
 /// The active course as it is saved (SPEC-0143).
