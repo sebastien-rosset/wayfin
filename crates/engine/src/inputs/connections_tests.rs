@@ -33,6 +33,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         late: Duration::ZERO,
         transducers: Vec::new(),
         course_output: Vec::new(),
+        relay: Vec::new(),
         send_to: None,
     }
 }
@@ -761,6 +762,7 @@ fn steering_connection(name: &str, address: &str, priority: u16) -> Connection {
     Connection {
         priority,
         course_output: vec![CourseSentence::Xte],
+        relay: Vec::new(),
         ..connection(name, Kind::Tcp(address.to_owned()))
     }
 }
