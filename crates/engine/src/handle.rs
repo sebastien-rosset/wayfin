@@ -14,6 +14,7 @@ use engine_api::{
     NotEnded, NotRaised, NotSilenced, Notice, Placed, Safety, Transition, View,
 };
 use geodesy::Position;
+use geodesy::magnetic::Model;
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
@@ -53,8 +54,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
-    // The built-in model is not in yet: only a file in the data directory gives one.
-    let (model, problem) = magnetic::load(data, None);
+    let (model, problem) = magnetic::load(data, Model::built_in().ok());
     if let Some(problem) = problem {
         said.push(Event::Problem(problem));
     }
