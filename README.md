@@ -79,7 +79,7 @@ cargo run -p cli -- variation 48.1 -4.5              # today; or add a date, 202
 ```
 
 A newer World Magnetic Model coefficient file, named `WMM.COF` and put in the data directory, replaces
-the built-in model. The built-in model is not in yet, so for now that file is what gives a model.
+the built-in model (WMM2025, valid to 2030), when its epoch is the same or later.
 
 ## Licence
 
