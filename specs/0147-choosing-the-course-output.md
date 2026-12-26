@@ -80,4 +80,4 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - A screen or client operation that writes the field: #150.
-- UDP and TCP server output (#535), NMEA 2000 output, and a test with a real gateway (#541).
+- UDP and TCP server output (#535), other NMEA 2000 gateways (#150), and a test with a real gateway (#541).

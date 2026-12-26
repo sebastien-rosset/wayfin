@@ -52,12 +52,19 @@ course_output = ["xte", "navigation", "route"]
    Alternative: the computer's clock, which may be wrong on a boat. Cost if wrong: an arrival time off by
    the clock's error.
 
+4. **"Sent" means written to the port.** A gateway in another mode, without power on the bus or not set
+   to transmit these numbers drops them with no caution. Alternative: ask the gateway, which differs by
+   make. No gateway is claimed to work until tried (#150). Cost if wrong: a silent autopilot, found when
+   the autopilot says it has no course.
+5. **The date and time come from NMEA 0183 only**, because the engine does not yet take them from
+   NMEA 2000, so a boat with only NMEA 2000 gets no time of arrival (#561).
+
 ## Tests
 
 | Criterion | Test module |
 | --- | --- |
 | 1 to 4 | `engine::inputs::course_output::tests::gateway` |
-| 6 | `engine::inputs::tests` (the rule is SPEC-0069's, unchanged) |
+| 6 | `engine::inputs::course_output::tests::gateway` |
 | 1 | `transport::connection::output_tests` |
 | 5 | `engine::inputs::documents::tests` |
 
