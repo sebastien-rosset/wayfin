@@ -17,7 +17,7 @@ use engine_api::{Engine, Event};
 
 use library::Command;
 use report::{
-    transition_words, write_alerts, write_anchor, write_course, write_received_course,
+    transition_words, write_alerts, write_anchor, write_course, write_date, write_received_course,
     write_targets, write_values,
 };
 
@@ -175,6 +175,7 @@ fn users_directory() -> Result<PathBuf, String> {
 fn print(engine: &impl Engine) -> io::Result<()> {
     let view = engine.read();
     let mut out = io::stdout().lock();
+    write_date(&mut out, &view)?;
     write_values(&mut out, &view)?;
     write_received_course(&mut out, &view)?;
     write_targets(&mut out, &view)?;
