@@ -27,6 +27,7 @@ use engine_api::{
 
 use crate::contract;
 use crate::contract::Contract;
+use crate::history::History;
 use crate::received_course::CourseWriter;
 use crate::received_course::Courses;
 use crate::received_course::Statement as CourseStatement;
@@ -757,6 +758,7 @@ pub struct Store {
     targets: Targets,
     messages: Messages,
     courses: CourseWriter,
+    history: History,
 }
 
 /// The path that the change of the sender of the received course is reported for: `None` never happens,
@@ -779,6 +781,7 @@ impl Store {
             .collect();
         Self {
             targets: Targets::new(config.max_future),
+            history: History::default(),
             messages: Messages::default(),
             courses: CourseWriter::new(config.max_future),
             config,
@@ -892,6 +895,11 @@ impl Store {
             self.targets.apply(at, mmsi, source, rank, report)
         };
         self.count_ignored(taken);
+    }
+
+    /// The last hour of positions and values (SPEC-0161).
+    pub fn history(&self) -> &History {
+        &self.history
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076); `None` to learn it from the transponder.
