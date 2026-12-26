@@ -73,6 +73,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "n2k_encode"
+path = "fuzz_targets/n2k_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "n2k_decode"
 path = "fuzz_targets/n2k_decode.rs"
 test = false
