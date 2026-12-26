@@ -295,6 +295,7 @@ fn saved_course(connection: &Connection) -> Result<Option<SavedCourse>, Failure>
             name: row.get(1)?,
             revision: u64::from(row.get::<_, u32>(2)?),
             reversed: row.get(3)?,
+            activated: None,
         }),
         None => None,
     };

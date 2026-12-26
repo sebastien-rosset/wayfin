@@ -509,3 +509,194 @@ fn a_rhumb_line_across_the_antimeridian_goes_the_short_way() {
     assert!(close(values.track.degrees(), 90.0, 0.01), "{values:?}");
     assert!(values.distance < 150_000.0, "{values:?}");
 }
+
+// SPEC-0158.
+
+use engine_api::{DateSource, EngineDate};
+
+/// 2026-12-20T12:00:00Z.
+const NOON: i64 = 1_797_768_000_000;
+
+fn date(millis: Option<i64>, source: DateSource) -> EngineDate {
+    EngineDate {
+        millis,
+        source,
+        computer_ahead: None,
+    }
+}
+
+fn satellites(millis: i64) -> EngineDate {
+    date(Some(millis), DateSource::Satellites)
+}
+
+fn unchecked(millis: i64) -> EngineDate {
+    date(Some(millis), DateSource::ComputerUnchecked)
+}
+
+fn unknown() -> EngineDate {
+    date(None, DateSource::Unknown)
+}
+
+fn activated(course: &Navigator) -> Option<i64> {
+    course
+        .saved()
+        .expect("saved")
+        .route
+        .expect("route")
+        .activated
+}
+
+// Criterion 1.
+#[test]
+fn a_route_followed_carries_the_date() {
+    for source in [
+        DateSource::Satellites,
+        DateSource::ComputerChecked,
+        DateSource::ComputerUnchecked,
+    ] {
+        let (mut course, mut alerts) = following();
+        course.dated(&date(Some(NOON), source), secs(0));
+        assert_eq!(activated(&course), Some(NOON));
+        let shown = tick(&mut course, &mut alerts, 1, None);
+        assert_eq!(shown.route.expect("route").activated, Some(NOON));
+    }
+}
+
+// Criterion 2.
+#[test]
+fn what_keeps_the_route_active_keeps_the_time() {
+    let (mut course, mut alerts) = following();
+    course.dated(&satellites(NOON), secs(0));
+    let later = satellites(NOON + 100_000);
+    let north = here(48.1, -4.0);
+    tick(&mut course, &mut alerts, 100, fix(off(north, 180.0, 100.0)));
+    course.dated(&later, secs(100));
+    assert_eq!(activated(&course), Some(NOON));
+    let from = Some(north);
+    course
+        .step_point(false, from, &mut alerts, secs(100))
+        .expect("back");
+    course
+        .step_point(true, from, &mut alerts, secs(100))
+        .expect("on");
+    course
+        .apply_changes(&route(), from, &mut alerts, secs(100))
+        .expect("applied");
+    course.dated(&later, secs(100));
+    assert_eq!(activated(&course), Some(NOON));
+    // The point the boat is going to has moved.
+    let mut edited = route();
+    edited.revision = 2;
+    edited.data.points[2].position = here(48.2, -3.9);
+    course
+        .apply_changes(&edited, from, &mut alerts, secs(100))
+        .expect("applied");
+    course.dated(&later, secs(100));
+    assert_eq!(activated(&course), Some(NOON));
+}
+
+// Criterion 2, with a time that is not yet confirmed.
+#[test]
+fn applying_a_moved_point_keeps_that_the_time_waits_for_the_satellites() {
+    let (mut course, mut alerts) = following();
+    course.dated(&unchecked(NOON), secs(0));
+    let mut edited = route();
+    edited.data.points[1].position = here(48.2, -4.0);
+    course
+        .apply_changes(&edited, Some(here(48.0, -4.0)), &mut alerts, secs(5))
+        .expect("applied");
+    course.dated(&satellites(NOON + 60_000), secs(10));
+    assert_eq!(activated(&course), Some(NOON + 50_000));
+}
+
+// Criterion 3.
+#[test]
+fn following_again_is_a_new_activation_and_a_go_to_has_none() {
+    let (mut course, mut alerts) = following();
+    course.dated(&satellites(NOON), secs(0));
+    let from = Some(here(48.0, -4.0));
+    course
+        .follow(&route(), false, 1, from, &mut alerts, secs(60))
+        .expect("followed");
+    course.dated(&satellites(NOON + 60_000), secs(60));
+    assert_eq!(activated(&course), Some(NOON + 60_000));
+    let to = CoursePoint {
+        position: here(48.1, -4.0),
+        name: String::new(),
+    };
+    course
+        .go_to(to, from, &mut alerts, secs(70))
+        .expect("going");
+    course.dated(&satellites(NOON + 70_000), secs(70));
+    assert_eq!(course.saved().expect("saved").route, None);
+}
+
+// Criterion 4.
+#[test]
+fn a_restored_course_has_the_time_it_was_saved_with() {
+    let (mut course, _) = following();
+    course.dated(&satellites(NOON), secs(0));
+    let saved = course.saved();
+    let mut again = Navigator::default();
+    again.restore(saved.clone());
+    again.dated(&satellites(NOON + 999_000), secs(999));
+    assert_eq!(again.saved(), saved);
+    assert_eq!(activated(&again), Some(NOON));
+}
+
+// Criterion 5.
+#[test]
+fn an_activation_with_no_date_is_dated_by_the_satellites() {
+    let (mut course, _) = following();
+    course.dated(&unknown(), secs(0));
+    assert_eq!(activated(&course), None);
+    // A computer clock that was set since is not the satellites.
+    course.dated(&unchecked(NOON), secs(30));
+    assert_eq!(activated(&course), None);
+    course.dated(&satellites(NOON + 100_000), secs(100));
+    assert_eq!(activated(&course), Some(NOON));
+}
+
+// Criterion 6.
+#[test]
+fn an_unchecked_time_is_corrected_when_it_is_more_than_two_seconds_off() {
+    for (off_by, corrected) in [
+        (3_600_000, true),
+        (2_001, true),
+        (2_000, false),
+        (-2_000, false),
+    ] {
+        let (mut course, _) = following();
+        course.dated(&unchecked(NOON + off_by), secs(0));
+        // The computer's clock moving does not move the activation.
+        course.dated(&unchecked(NOON + off_by + 90_000), secs(10));
+        assert_eq!(activated(&course), Some(NOON + off_by));
+        course.dated(&satellites(NOON + 100_000), secs(100));
+        let expected = if corrected { NOON } else { NOON + off_by };
+        assert_eq!(activated(&course), Some(expected), "{off_by}");
+    }
+}
+
+// Criterion 7.
+#[test]
+fn a_time_confirmed_once_stays() {
+    for first in [DateSource::Satellites, DateSource::ComputerChecked] {
+        let (mut course, _) = following();
+        course.dated(&date(Some(NOON), first), secs(0));
+        course.dated(&satellites(NOON + 500_000), secs(100));
+        assert_eq!(activated(&course), Some(NOON));
+    }
+}
+
+// Criterion 8.
+#[test]
+fn after_a_restart_nothing_is_corrected() {
+    for before in [unknown(), unchecked(NOON + 3_600_000)] {
+        let (mut course, _) = following();
+        course.dated(&before, secs(0));
+        let mut again = Navigator::default();
+        again.restore(course.saved());
+        again.dated(&satellites(NOON), secs(100));
+        assert_eq!(activated(&again), before.millis);
+    }
+}
