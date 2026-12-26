@@ -3,11 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never off and never zero. 128776 says what a windlass is told to do: it is read, never sent.
 
-use super::Decoded;
-use super::gnss::{byte, lookup};
-use super::number;
-use super::steering::yes_no;
-use super::{Value, code};
+use super::messages::{Message, Named};
+use super::{Typed, small};
 
 /// Which way the windlass is told to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -321,58 +318,58 @@ pub struct WindlassMonitoringStatus {
 }
 
 /// The bit field as sent; absent when its bits are not all in the message.
-fn events(d: &Decoded<'_>, id: &str) -> Option<u8> {
-    code(d, id).and_then(|bits| u8::try_from(bits).ok())
+/// The first byte of a speed setting; all ones says nothing is set.
+fn first_byte(sent: Option<&Vec<u8>>) -> Option<u8> {
+    sent.and_then(|b| b.first().copied())
+        .filter(|b| *b != u8::MAX)
 }
 
-/// The one byte of a binary field. 255 is "not available" on the bus, so it is absent (SPEC-0059 Decision 1).
-fn first_byte(d: &Decoded<'_>, id: &str) -> Option<u8> {
-    match d.fields.iter().find(|f| f.info.id == id).map(|f| &f.value) {
-        Some(Value::Bytes(bytes)) => bytes.first().copied().filter(|b| *b != u8::MAX),
-        _ => None,
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn windlass_control(d: &Decoded<'_>) -> WindlassControl {
-    WindlassControl {
-        sequence_id: byte(d, "sid"),
-        windlass_id: byte(d, "windlassId"),
-        direction: lookup(d, "windlassDirectionControl", WindlassDirection::from_code),
-        anchor_docking_control: yes_no(d, "anchorDockingControl"),
-        speed_type: lookup(d, "speedControlType", SpeedType::from_code),
-        speed_control: first_byte(d, "speedControl"),
-        power_enabled: yes_no(d, "powerEnable"),
-        mechanical_lock: yes_no(d, "mechanicalLock"),
-        deck_wash: yes_no(d, "deckAndAnchorWash"),
-        anchor_light: yes_no(d, "anchorLight"),
-        command_timeout: number(d, "commandTimeout"),
-        events: events(d, "windlassControlEvents").map(WindlassControlEvents),
-    }
-}
-
-pub(super) fn windlass_operating(d: &Decoded<'_>) -> WindlassOperatingStatus {
-    WindlassOperatingStatus {
-        sequence_id: byte(d, "sid"),
-        windlass_id: byte(d, "windlassId"),
-        direction: lookup(d, "windlassDirectionControl", WindlassDirection::from_code),
-        motion: lookup(d, "windlassMotionStatus", WindlassMotion::from_code),
-        rode_type: lookup(d, "rodeTypeStatus", RodeType::from_code),
-        rode_length: number(d, "rodeCounterValue"),
-        line_speed: number(d, "windlassLineSpeed"),
-        docking: lookup(d, "anchorDockingStatus", DockingStatus::from_code),
-        events: events(d, "windlassOperatingEvents").map(WindlassOperatingEvents),
-    }
-}
-
-pub(super) fn windlass_monitoring(d: &Decoded<'_>) -> WindlassMonitoringStatus {
-    WindlassMonitoringStatus {
-        sequence_id: byte(d, "sid"),
-        windlass_id: byte(d, "windlassId"),
-        events: events(d, "windlassMonitoringEvents").map(WindlassMonitoringEvents),
-        controller_voltage: number(d, "controllerVoltage"),
-        motor_current: number(d, "motorCurrent"),
-        motor_time: number(d, "totalMotorTime"),
-    }
+/// The typed value of a windlass message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::WindlassControlStatus(m) => Typed::WindlassControl(WindlassControl {
+            sequence_id: small(m.sid),
+            windlass_id: small(m.windlass_id),
+            direction: lookup(m.windlass_direction_control, WindlassDirection::from_code),
+            anchor_docking_control: m.anchor_docking_control,
+            speed_type: lookup(m.speed_control_type, SpeedType::from_code),
+            speed_control: first_byte(m.speed_control.as_ref()),
+            power_enabled: m.power_enable,
+            mechanical_lock: m.mechanical_lock,
+            deck_wash: m.deck_and_anchor_wash,
+            anchor_light: m.anchor_light,
+            command_timeout: m.command_timeout,
+            events: small(m.windlass_control_events).map(WindlassControlEvents),
+        }),
+        Message::AnchorWindlassOperatingStatus(m) => {
+            Typed::WindlassOperatingStatus(WindlassOperatingStatus {
+                sequence_id: small(m.sid),
+                windlass_id: small(m.windlass_id),
+                direction: lookup(m.windlass_direction_control, WindlassDirection::from_code),
+                motion: lookup(m.windlass_motion_status, WindlassMotion::from_code),
+                rode_type: lookup(m.rode_type_status, RodeType::from_code),
+                rode_length: m.rode_counter_value,
+                line_speed: m.windlass_line_speed,
+                docking: lookup(m.anchor_docking_status, DockingStatus::from_code),
+                events: small(m.windlass_operating_events).map(WindlassOperatingEvents),
+            })
+        }
+        Message::AnchorWindlassMonitoringStatus(m) => {
+            Typed::WindlassMonitoringStatus(WindlassMonitoringStatus {
+                sequence_id: small(m.sid),
+                windlass_id: small(m.windlass_id),
+                events: small(m.windlass_monitoring_events).map(WindlassMonitoringEvents),
+                controller_voltage: m.controller_voltage,
+                motor_current: m.motor_current,
+                motor_time: m.total_motor_time,
+            })
+        }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
