@@ -420,3 +420,38 @@ fn texts_and_bytes_that_do_not_fit_are_refused_and_spare_bits_are_zero() {
     });
     assert_eq!(bits, Some(0));
 }
+
+#[test]
+fn bytes_past_the_longest_message_are_refused() {
+    let data = vec![0_u8; 4096];
+    let binary = named("aisBinaryBroadcastMessage", 129_797);
+    // Every field with no "not available" code, and then far too many bytes.
+    let mut values: Vec<FieldValue<'_>> = binary
+        .fields
+        .iter()
+        .filter(|f| f.unknown.is_none() && f.match_value.is_none() && f.bit_length > 0)
+        .filter_map(|f| sample(f).map(|value| given(f.id, value)))
+        .collect();
+    values.push(FieldValue {
+        id: "binaryData",
+        repetition: 0,
+        value: Value::Bytes(&data),
+    });
+    assert_eq!(encode(binary, &values), Err(EncodeError::TooLong));
+}
+
+#[test]
+fn one_repetition_is_enough_and_there_are_at_most_255() {
+    let route = named("navigationRouteWpInformation", 129_285);
+    let at = |repetition| FieldValue {
+        id: "wpId",
+        repetition,
+        value: Value::Number(1.0),
+    };
+    let payload = encode(route, &[at(0)]).expect("one waypoint");
+    assert_eq!(read(route, &payload, "nitems"), Value::Number(1.0));
+    assert_eq!(
+        encode(route, &[at(255)]),
+        Err(EncodeError::NoSuchField("wpId".into()))
+    );
+}
