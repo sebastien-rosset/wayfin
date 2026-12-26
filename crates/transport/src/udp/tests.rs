@@ -195,3 +195,48 @@ fn a_line_carries_the_address_of_its_sender() {
     assert_eq!(senders(&events), vec![Some(IpAddr::from([127, 0, 0, 1]))]);
     handle.stop();
 }
+
+// --- SPEC-0157: sending ------------------------------------------------------------------------------
+
+#[test]
+fn a_sentence_is_sent_to_the_destination_and_lines_keep_arriving() {
+    let destination = UdpSocket::bind("127.0.0.1:0").unwrap();
+    destination.set_read_timeout(Some(PATIENCE)).unwrap();
+    let address = free_port();
+    let endpoint = Udp::new(address.clone()).sending_to(destination.local_addr().unwrap());
+    let (tx, rx) = channel(64);
+    let handle = spawn(1, endpoint, quick_config(), Instant::now(), tx).unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(allowed(1)).unwrap();
+    handle.send(allowed(2)).unwrap();
+    let mut got = [0; 128];
+    for n in [1, 2] {
+        let length = destination.recv(&mut got).unwrap();
+        assert_eq!(&got[..length], wire(n), "one datagram each");
+    }
+    let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+    peer.send_to(&good(3), &address).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(lines(&events), vec![sentence(3).into_bytes()]);
+    assert_eq!(handle.stats().sent, 2);
+    handle.stop();
+}
+
+#[test]
+fn a_destination_that_is_refused_is_a_failed_write_and_reading_goes_on() {
+    let address = free_port();
+    // A socket of one family cannot be made to send to port 0.
+    let endpoint = Udp::new(address.clone()).sending_to("127.0.0.1:0".parse().unwrap());
+    let (tx, rx) = channel(64);
+    let handle = spawn(1, endpoint, quick_config(), Instant::now(), tx).unwrap();
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    for n in [1, 2] {
+        handle.send(allowed(n)).unwrap();
+        stats_when(&handle, |s| s.send_failed == u64::from(n));
+    }
+    let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+    peer.send_to(&good(3), &address).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(count_lines(&events), 1);
+    handle.stop();
+}

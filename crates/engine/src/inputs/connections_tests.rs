@@ -33,6 +33,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         late: Duration::ZERO,
         transducers: Vec::new(),
         course_output: Vec::new(),
+        send_to: None,
     }
 }
 
@@ -962,4 +963,84 @@ fn another_list_of_sentences_takes_effect_on_the_open_connection() {
     let read = peer.read(&mut buffer).expect("still written to");
     let text = String::from_utf8_lossy(&buffer[..read]);
     assert!(text.contains("BOD,") && !text.contains("XTE,"), "{text}");
+}
+
+// --- SPEC-0157: UDP and server output ------------------------------------------------------------
+
+/// Reads datagrams for up to `wait`; whether an XTE of ours arrived.
+fn datagram_has_the_course(socket: &UdpSocket, wait: Duration) -> bool {
+    socket.set_read_timeout(Some(wait)).expect("timeout");
+    let mut got = [0; 128];
+    socket
+        .recv(&mut got)
+        .is_ok_and(|n| got[..n].starts_with(b"$ECXTE") && got[..n].ends_with(b"\r\n"))
+}
+
+#[test]
+fn a_udp_connection_sends_the_course_to_its_destination_and_ignores_it_coming_back() {
+    let (gps_listener, gps_address) = listener();
+    let pilot = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+    let to = pilot.local_addr().expect("address");
+    let here = free_udp_port();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let body = |send_to: std::net::SocketAddr| {
+        format!(
+            "schema = 1\nkind = \"udp\"\nhost = \"127.0.0.1\"\nport = {here}\n\
+             send_to = \"{send_to}\"\ncourse_output = [\"xte\"]\n"
+        )
+    };
+    let udp = documents::read("pilot", &body(to)).expect("a document");
+    let mut inputs = Inputs::start(&[gps_connection.clone(), udp]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+    assert!(datagram_has_the_course(&pilot, Duration::from_secs(2)));
+    assert!(!output_cautioned(&inputs));
+
+    // Another destination, without starting again. Sent to the listening port itself, what comes back
+    // is not taken as a course.
+    let echo = documents::read("pilot", &body(([127, 0, 0, 1], here).into())).expect("a document");
+    assert!(inputs.apply(&[gps_connection, echo]).is_empty());
+    // Lines used of every connection but the GPS.
+    let lines = |i: &Inputs| {
+        let others = i.pipeline().statuses().iter().skip(1);
+        others.map(|s| s.used).sum::<u64>()
+    };
+    let before = lines(&inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(2500));
+    assert!(lines(&inputs) > before, "the echo arrives");
+    assert!(
+        inputs
+            .pipeline()
+            .cell()
+            .load()
+            .received_courses(inputs.now())
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_server_sends_the_course_to_every_client_and_cautions_when_there_is_none() {
+    let (gps_listener, gps_address) = listener();
+    let port = free_tcp_port();
+    let text = format!(
+        "schema = 1\nkind = \"listen\"\nport = {port}\nallow = [\"127.0.0.1\"]\n\
+         course_output = [\"xte\"]\n"
+    );
+    let server = documents::read("boat", &text).expect("a document");
+    let mut inputs = Inputs::start(&[connection("gps", Kind::Tcp(gps_address)), server]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+    assert!(output_cautioned(&inputs), "no client");
+
+    let mut clients: Vec<TcpStream> = (0..2)
+        .map(|_| TcpStream::connect(("127.0.0.1", port)).expect("connect"))
+        .collect();
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+    for client in &mut clients {
+        assert!(hears_the_course(client, Duration::from_secs(2)));
+    }
 }
