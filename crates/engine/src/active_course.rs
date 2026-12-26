@@ -160,3 +160,6 @@ impl Keeper {
         inputs.navigate(|navigator, _, _, _| navigator.saved_revision(&followed.id, revision));
     }
 }
+
+#[cfg(test)]
+mod tests;
