@@ -24,8 +24,9 @@ fn model() -> Model {
     Model::read(text.as_bytes()).expect("a model")
 }
 
-/// Whether the caution of an old model is raised with this date from a receiver and this clock.
-fn out_of_date(sent: Option<i64>, clock: f64) -> bool {
+/// Whether the caution of an old model is raised with this date from a receiver and this date of
+/// the engine.
+fn out_of_date(sent: Option<i64>, engine: Option<f64>) -> bool {
     let mut config = Config::new();
     for path in ["navigation.position", "navigation.datetime"] {
         let settings = PathConfig::new(Duration::from_secs(2)).expect("a timeout");
@@ -44,7 +45,8 @@ fn out_of_date(sent: Option<i64>, clock: f64) -> bool {
     let mut alerts = Alerts::default();
     let mut variation = MagneticVariation::default();
     variation.set_models(Models::default().with(model()));
-    variation.update(&mut store, &mut alerts, now, Date::from_year(clock));
+    let date = engine.and_then(Date::from_year);
+    variation.update(&mut store, &mut alerts, now, date);
     alerts.tick(now);
     alerts
         .cell()
@@ -54,10 +56,11 @@ fn out_of_date(sent: Option<i64>, clock: f64) -> bool {
 }
 
 #[test]
-fn the_receivers_date_is_used_before_the_clock() {
+fn the_engines_date_is_used_before_the_receivers() {
     // 1 July 2031, past the years of the model.
     let late = Some(1_940_630_400_000);
-    assert!(out_of_date(late, 2026.5));
-    assert!(out_of_date(None, 2031.5));
-    assert!(!out_of_date(None, 2026.5));
+    assert!(!out_of_date(late, Some(2026.5)));
+    assert!(out_of_date(None, Some(2031.5)));
+    assert!(out_of_date(late, None));
+    assert!(!out_of_date(None, Some(2026.5)));
 }
