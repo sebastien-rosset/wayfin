@@ -3,7 +3,8 @@
 
 use std::time::Duration;
 
-use crate::n2k::{course, pgn};
+use crate::n2k::course::{self, CourseValues};
+use crate::n2k::pgn;
 use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
@@ -329,6 +330,7 @@ impl OutputGuard {
     ) -> Outcome {
         let talker = self.policy.talker;
         let allowed = |channel: &mut Channel| match encode(talker) {
+            _ if kind.pgn().is_some() => Err((Held::Rejected, StopReason::Invalid)),
             Err(error) => Err((Held::Encode(error), StopReason::Invalid)),
             Ok(text) if !is_the_sentence(&text, talker, kind) => {
                 Err((Held::Rejected, StopReason::Invalid))
@@ -338,21 +340,44 @@ impl OutputGuard {
         self.judge(now, kind, origin, age, allowed)
     }
 
-    /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` makes the payload.
+    /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` gives the values, which the
+    /// guard writes itself.
     pub fn submit_message(
         &mut self,
         now: Duration,
         kind: OutputKind,
         origin: Origin,
         age: Duration,
-        encode: impl FnOnce() -> course::CourseValues,
+        encode: impl FnOnce() -> CourseValues,
     ) -> Outcome {
         let allowed = |channel: &mut Channel| {
             let Some(number) = kind.pgn() else {
                 return Err((Held::Rejected, StopReason::Invalid));
             };
-            let _ = (number, encode, channel, now);
-            Err((Held::Rejected, StopReason::Invalid))
+            // The bytes are written here, from values: none of the caller's reach the wire.
+            let values = encode();
+            let (of, written) = match values {
+                CourseValues::CrossTrack { sid, to_port } => (
+                    course::CROSS_TRACK_ERROR,
+                    course::cross_track_error(sid, to_port),
+                ),
+                CourseValues::Navigation { sid, leg } => {
+                    (course::NAVIGATION_DATA, course::navigation_data(sid, &leg))
+                }
+            };
+            let priority = pgn::lookup(of).first().and_then(|row| row.priority);
+            match (written, priority) {
+                _ if of != number => Err((Held::Rejected, StopReason::Invalid)),
+                (Ok(data), Some(priority)) => {
+                    let message = OutputMessage {
+                        pgn: of,
+                        priority,
+                        data,
+                    };
+                    Ok(channel.sent(now, kind, Decision::Message(message)))
+                }
+                _ => Err((Held::Unwritable, StopReason::Invalid)),
+            }
         };
         self.judge(now, kind, origin, age, allowed)
     }
