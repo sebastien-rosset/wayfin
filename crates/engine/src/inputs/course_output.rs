@@ -536,9 +536,10 @@ fn sentence(
             },
         ),
         // No sentence says these; they are messages.
-        OutputKind::CrossTrackPgn | OutputKind::NavigationPgn | OutputKind::RoutePgn => {
-            Err(EncodeError::Void)
-        }
+        OutputKind::CrossTrackPgn
+        | OutputKind::NavigationPgn
+        | OutputKind::RoutePgn
+        | OutputKind::Relay(_) => Err(EncodeError::Void),
     }
 }
 
