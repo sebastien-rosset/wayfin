@@ -620,6 +620,7 @@ dependencies = [
  "flate2",
  "ingest",
  "serialport",
+ "socket2",
  "socketcan",
 ]
 
