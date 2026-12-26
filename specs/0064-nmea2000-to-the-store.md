@@ -74,6 +74,9 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 | 128267 | positive offset | `environment.depth.surfaceToTransducer` | 5 s | 1 |
 | 128267 | negative offset, without its sign | `environment.depth.transducerToKeel` | 5 s | 1 |
 | 128259 | speed over ground | `navigation.speedOverGround` | 5 s | 2 |
+| 129029 | date and time (SPEC-0154) | `navigation.datetime` | 5 s | 1 |
+| 126992 | date and time (SPEC-0154) | `navigation.datetime` | 5 s | 2 |
+| 129033 | date and time (SPEC-0154) | `navigation.datetime` | 5 s | 3 |
 
 ### Rules
 
