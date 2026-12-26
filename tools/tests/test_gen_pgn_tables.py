@@ -717,6 +717,19 @@ class CheckedInTests(unittest.TestCase):
         self.assertEqual(gen.SOURCE.parent.as_posix(), (ROOT / entry["dest"]).as_posix())
 
 
+class OffsetSignTests(unittest.TestCase):
+    """SPEC-0127 Decision 1."""
+
+    def test_a_field_whose_unknown_does_not_fit_a_signed_number_is_unsigned(self) -> None:
+        excess = {"Signed": True, "Offset": -2000000000, "UnknownValue": 4294967295}
+        self.assertFalse(gen.is_signed(excess, 32))
+
+    def test_a_signed_field_stays_signed(self) -> None:
+        self.assertTrue(gen.is_signed({"Signed": True, "UnknownValue": 32767}, 16))
+        self.assertTrue(gen.is_signed({"Signed": True}, 16))
+        self.assertFalse(gen.is_signed({"Signed": False, "UnknownValue": 65535}, 16))
+
+
 class GroupFunctionTests(unittest.TestCase):
     """SPEC-0093 criterion 1."""
 

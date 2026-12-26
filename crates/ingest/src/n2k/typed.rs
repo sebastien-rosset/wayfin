@@ -9,6 +9,7 @@ use geodesy::{Angle, Position};
 
 use super::pgn::{Decoded, Value, decode};
 
+mod ac_quantities;
 mod ais;
 mod ais_binary;
 mod ais_extra;
@@ -34,6 +35,10 @@ mod texts;
 mod trip;
 mod windlass;
 
+pub use ac_quantities::{
+    AcBasicQuantities, AcEnergy, AcPart, AcReactivePower, AcRealPower, AcSource,
+    PowerFactorDirection,
+};
 pub use ais::{AisClassAPosition, AisClassBPosition, AisTransceiver};
 pub use ais_binary::{AisApplicationData, AisBinary, AisBinaryAddressee};
 pub use ais_extra::{AisAtonReport, AisClassBExtended, AisDimensions};
@@ -438,6 +443,14 @@ pub enum Typed {
     VesselTripParameters(VesselTripParameters),
     /// PGN 127497.
     EngineTripParameters(EngineTripParameters),
+    /// PGNs 65001 to 65030: volts, hertz and amperes.
+    AcBasicQuantities(AcBasicQuantities),
+    /// PGNs 65001 to 65030: watts and volt-amperes.
+    AcRealPower(AcRealPower),
+    /// PGNs 65001 to 65030: reactive power.
+    AcReactivePower(AcReactivePower),
+    /// PGNs 65005 and 65018.
+    AcEnergy(AcEnergy),
 }
 
 /// Whether an AIS message says that the own transponder sends it, as VDO does in NMEA 0183.
@@ -457,18 +470,111 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         _ => {}
     }
     let d = match pgn {
-        129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 | 130310
-        | 130311 | 130312 | 130313 | 130314 | 130316 | 127488 | 127489 | 127505 | 127506
-        | 127508 | 126992 | 129033 | 129029 | 129539 | 127245 | 127493 | 128275 | 129283
-        | 129284 | 130576 | 130577 | 129540 | 129044 | 59904 | 59392 | 60928 | 126993 | 126996
-        | 127237 | 126998 | 127498 | 126985 | 129285 | 129038 | 129039 | 129040 | 129041
-        | 129793 | 129794 | 129809 | 129810 | 129798 | 129801 | 129802 | 129813 | 128000
-        | 128001 | 127252 | 129291 | 130578 | 127233 | 129301 | 129302 | 129027 | 129028
-        | 126983 | 126984 | 126986 | 126987 | 126988 | 127503 | 127504 | 127744 | 127745
-        | 127746 | 127747 | 127748 | 127749 | 127750 | 127751 | 127507 | 127509 | 127510
-        | 127511 | 127512 | 127513 | 127514 | 127500 | 127501 | 127502 | 127490 | 127491
-        | 127494 | 127495 | 127496 | 127497 | 128776 | 128777 | 128778 | 130320 | 130321
-        | 130322 | 130323 | 130324 => decode(pgn, payload)?,
+        129025
+        | 129026
+        | 127250
+        | 127251
+        | 127257
+        | 127258
+        | 128259
+        | 128267
+        | 130306
+        | 130310
+        | 130311
+        | 130312
+        | 130313
+        | 130314
+        | 130316
+        | 127488
+        | 127489
+        | 127505
+        | 127506
+        | 127508
+        | 126992
+        | 129033
+        | 129029
+        | 129539
+        | 127245
+        | 127493
+        | 128275
+        | 129283
+        | 129284
+        | 130576
+        | 130577
+        | 129540
+        | 129044
+        | 59904
+        | 59392
+        | 60928
+        | 126993
+        | 126996
+        | 127237
+        | 126998
+        | 127498
+        | 126985
+        | 129285
+        | 129038
+        | 129039
+        | 129040
+        | 129041
+        | 129793
+        | 129794
+        | 129809
+        | 129810
+        | 129798
+        | 129801
+        | 129802
+        | 129813
+        | 128000
+        | 128001
+        | 127252
+        | 129291
+        | 130578
+        | 127233
+        | 129301
+        | 129302
+        | 129027
+        | 129028
+        | 126983
+        | 126984
+        | 126986
+        | 126987
+        | 126988
+        | 127503
+        | 127504
+        | 127744
+        | 127745
+        | 127746
+        | 127747
+        | 127748
+        | 127749
+        | 127750
+        | 127751
+        | 127507
+        | 127509
+        | 127510
+        | 127511
+        | 127512
+        | 127513
+        | 127514
+        | 127500
+        | 127501
+        | 127502
+        | 127490
+        | 127491
+        | 127494
+        | 127495
+        | 127496
+        | 127497
+        | 128776
+        | 128777
+        | 128778
+        | 130320
+        | 130321
+        | 130322
+        | 130323
+        | 130324
+        | 65001..=65030 => decode(pgn, payload)?,
         _ => return None,
     };
     Some(match pgn {
@@ -584,6 +690,15 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         127495 => Typed::EnergyStorageInformation(drive::energy_storage_information(&d)),
         127496 => Typed::VesselTripParameters(trip::vessel_trip_parameters(&d)),
         127497 => Typed::EngineTripParameters(trip::engine_trip_parameters(&d)),
+        65001 | 65002 | 65003 | 65004 | 65008 | 65011 | 65014 | 65017 | 65021 | 65024 | 65027
+        | 65030 => Typed::AcBasicQuantities(ac_quantities::basic(&d, pgn)),
+        65007 | 65010 | 65013 | 65016 | 65020 | 65023 | 65026 | 65029 => {
+            Typed::AcRealPower(ac_quantities::real_power(&d, pgn))
+        }
+        65006 | 65009 | 65012 | 65015 | 65019 | 65022 | 65025 | 65028 => {
+            Typed::AcReactivePower(ac_quantities::reactive_power(&d, pgn))
+        }
+        65005 | 65018 => Typed::AcEnergy(ac_quantities::energy(&d, pgn)),
         _ => Typed::Wind(wind(&d)),
     })
 }
