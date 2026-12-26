@@ -44,9 +44,11 @@ This is the course over the ground. The heading to steer also depends on current
 which this spec does not compute. Magnetic courses are computed when asked and never saved with a route, as
 they depend on the date.
 
-**A newer model.** A file `WMM.COF` in the data directory replaces the built-in model when it reads and its
-epoch is the built-in one or later. Otherwise the built-in model is used and the problem is reported like a
-bad setting. The file is read at start.
+**Other model files.** The data directory may hold `WMM.COF` (degree 12) and `WMMHR.COF` (the high
+resolution model, degree 133). The terms of a file say its degree, whatever its name. Of those files and
+the built-in model, the one with the latest epoch is used, then the higher degree, then a file before the
+built-in one. A file that cannot be read, or is older than the built-in model, is reported like a bad
+setting. The files are read at start.
 
 **Live value.** While the own position is fresh and good, the engine publishes
 `navigation.magneticVariation` from the source `derived:magnetic-model`, computed at that position for the
@@ -83,11 +85,12 @@ the uncertainty, the model and any mark. The default date is today.
    6000 nT, **then** the value is marked unreliable for a compass.
 4. **Given** a horizontal field of 20 000 nT, **then** the uncertainty is 0.375° within 0.001°.
 5. **Given** a coefficient file, **then** a good one is read; one that is cut short, has a line that is not
-   numbers, a value that is not finite, a degree over 12, a term twice or a term of the
-   degree 12 model missing is refused with a
+   numbers, a value that is not finite, a degree that is not 12 or 133, a term twice or
+   a term of its degree missing is refused with a
    reason. No input makes the reader panic (fuzz target).
-6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used; with an
-   earlier epoch or an unreadable one, the built-in model is used and the problem is reported.
+6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used, unless a
+   `WMMHR.COF` of that epoch or later is there too (criterion 16); with an earlier epoch or an unreadable
+   one, it is not used and the problem is reported.
 7. **Given** a fresh position, **then** the variation at it is published from `derived:magnetic-model`;
    **given** the position goes stale or is not good, **then** the value goes stale no later.
 8. **Given** an instrument and the model both live, **then** the setting says which is selected; **given**
@@ -108,6 +111,13 @@ the uncertainty, the model and any mark. The default date is today.
     `[0, 360)`; a distance before the start or past the end is refused; a place or date with no variation
     still gives the true course, and why there is no magnetic one. `engine-api` gives the same answer.
 
+15. **Given** NOAA's WMMHR2025 coefficient file, **then** it reads as a model of degree 133 that meets
+    each of its published test values as in criterion 1, with the uncertainty `sqrt(0.25² + (5205 / H)²)`
+    degrees. A file of degree 12 keeps the formula above.
+16. **Given** a `WMMHR.COF`, a `WMM.COF` or both in the data directory, **then** of them and the built-in
+    model the one with the latest epoch is used, and among equal epochs the higher degree, a file before
+    the built-in one.
+
 ## Design
 
 No screen. `geodesy::magnetic` holds the evaluation and the file reader (pure, no new dependency). The
@@ -118,7 +128,8 @@ ships.
 
 ## Budgets
 
-No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each tick of the store while there is a position.
+No entry of `goals/budgets.toml` changes. One evaluation is at each tick of the store while there is a position: 90 terms, about 1 µs on a
+development machine, or 9 044 terms, about 80 µs, with the high resolution model.
 
 ## Tests
 
@@ -133,13 +144,14 @@ No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each ti
 | 12 | `crates/cli` binary tests | integration |
 | 13 | `crates/geodesy/tests/magnetic_threads.rs` | integration |
 | 14 | `geodesy::magnetic::tests`, `crates/engine/tests` | unit, property, integration |
+| 15 | `geodesy::magnetic::tests` | unit |
+| 16 | `engine::magnetic::tests` | unit |
 
 ## Out of scope
 
 - Downloading a newer model from inside the app: #544.
 - A true or magnetic display setting and labels on screens: #545.
 - Magnetic bearings in the active course and in output sentences: #546.
-- The high resolution model WMMHR2025: #547.
 - Variation for dates before 2025: #548.
 - Compass deviation, a deviation card or swinging the compass: #15.
 - Local magnetic anomalies: no global model resolves them. Where a chart notes one, showing it is chart
@@ -157,10 +169,11 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    The alternative is to stop computing. Cost: after 2029 the error grows until a newer file is installed.
 3. **A setting, not a priority list.** The source priority is built from tables and cannot be edited yet.
 4. **A file in the data directory replaces the built-in model when its epoch is not older.** An older file is
-   refused so that it cannot override a newer program. The uncertainty formula stays the WMM2025 one for any
-   loaded file, which may not be exact for a later model.
-5. **WMM2025, not WMMHR2025.** Averaged over the Earth the gain is about 0.01° in mid-latitudes, for about
-   54 times the coefficients. It can be more over some continents (#547).
+   refused so that it cannot override a newer program. The uncertainty formula follows the degree of the file,
+   which may not be exact for a later model.
+5. **WMM2025 is built in; WMMHR2025 is read from a file.** The high resolution model differs by 0.03° to
+   0.18° on average at points along some coasts, and at most 0.62° off Norway, for 534 kB more program and
+   an evaluation about 80 times as long.
 
 6. **A leg is asked at a distance and a date.** The caller knows when the boat will be there. The
    alternative is to take a departure time and a speed and return a table along the leg, which belongs to
@@ -171,4 +184,4 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) (public domain, validity,
 files), [accuracy and limitations](https://www.ncei.noaa.gov/node/7141) (uncertainty and zones),
 [WMMHR](https://www.ncei.noaa.gov/products/world-magnetic-model-high-resolution). Read 2026-12-26 through a
-reader of stored copies. The coefficient and test value files are not yet fetched.
+reader of stored copies.
