@@ -231,6 +231,8 @@ fn reading(now: Monotonic) -> Reading {
         age: now.since(AT),
         freshness: Freshness::Fresh,
         quality: Quality::Good,
+        basis: Basis::Measured,
+        valid: None,
     }
 }
 

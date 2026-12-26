@@ -4,18 +4,19 @@ use std::time::Duration;
 
 use crate::nmea0183::parse::Alr;
 use engine_api::Priority;
-use engine_api::{Monotonic, SourceId};
+use engine_api::{Monotonic, SourceId, Statement};
 use geodesy::Angle;
 use navcore::beacons::MobReport;
 use navcore::datum::DatumReport;
 use navcore::device_alerts::{DeviceReport, Says};
 use navcore::dsc_calls::CallNews;
-use navcore::received_course::Statement;
+use navcore::received_course::Statement as CourseStatement;
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
+use crate::mapping::statement::{carried, carried_n2k, statements};
 use crate::mapping::{Entry, Origin, course, dsc, source};
 use crate::n2k::Message;
 use crate::n2k::fast::{FastPacketAssembler, Limits, Reassembled};
@@ -48,10 +49,11 @@ pub enum Rejection {
     NoValues,
 }
 
-/// The entries of one line that arrived on `origin`, never empty when `Ok`. It keeps nothing, so a
+/// The statements of one line that arrived on `origin`, never empty when `Ok`. It keeps nothing, so a
 /// message of several sentences is not read: see [`Sentences`].
-pub fn receive(line: &[u8], origin: &Origin) -> Result<Vec<Entry>, Rejection> {
-    values(&sentence(line)?, origin, &[])
+pub fn receive(line: &[u8], origin: &Origin) -> Result<Vec<Statement>, Rejection> {
+    let sentence = sentence(line)?;
+    values(&sentence, origin, &[]).map(|entries| statements(entries, carried(&sentence)))
 }
 
 /// The sentence of one line, if it is of a type that is decoded.
@@ -81,11 +83,11 @@ fn values(
 #[derive(Debug, Clone, PartialEq)]
 pub enum Received {
     /// Values for the store, never none.
-    Values(Vec<Entry>),
+    Values(Vec<Statement>),
     /// A whole AIS message, from this source.
     Ais(SourceId, Said),
     /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
-    Course(SourceId, Box<Statement>),
+    Course(SourceId, Box<CourseStatement>),
     /// What came of a DSC or DSE sentence (SPEC-0109), never none.
     Calls(Vec<CallNews>),
     /// A man overboard notification (SPEC-0114).
@@ -100,7 +102,7 @@ pub enum Received {
         /// What it says.
         report: StatusReport,
         /// Values for the store.
-        entries: Vec<Entry>,
+        entries: Vec<Statement>,
     },
     /// What a device says of one of its alerts (SPEC-0111).
     Alert(Box<DeviceReport>),
@@ -167,8 +169,16 @@ impl Sentences {
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
-                    None => values(&other, &self.origin, &self.assigned)
-                        .map(|entries| Received::Values(self.measuring.apply(at, &other, entries))),
+                    None => values(&other, &self.origin, &self.assigned).map(|entries| {
+                        let own: Vec<SourceId> = entries.iter().map(|e| e.source.clone()).collect();
+                        let entries = self.measuring.apply(at, &other, entries);
+                        let mut said = statements(entries, carried(&other));
+                        // What is taken back from another source did not come with this time.
+                        for statement in said.iter_mut().filter(|s| !own.contains(&s.source)) {
+                            statement.valid = None;
+                        }
+                        Received::Values(said)
+                    }),
                 };
             }
         };
@@ -333,6 +343,7 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
 
     if let Some((device, report)) = mapper.status(&message) {
         let entries = mapper.entries(&message, at);
+        let entries = statements(entries, carried_n2k(message.pgn, &message.data));
         return Ok(Received::Status {
             device,
             report,
@@ -346,7 +357,8 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     if entries.is_empty() {
         return Err(Rejection::NoValues);
     }
-    Ok(Received::Values(entries))
+    let carried = carried_n2k(message.pgn, &message.data);
+    Ok(Received::Values(statements(entries, carried)))
 }
 
 /// The datum a 129044 names (SPEC-0126). One that names none says nothing.
