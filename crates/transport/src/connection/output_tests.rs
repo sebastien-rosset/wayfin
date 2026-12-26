@@ -50,6 +50,10 @@ struct Wire {
     failures: Arc<AtomicUsize>,
     /// The bytes one write takes, and how long it takes; all of them at once when 0.
     trickle: usize,
+    /// The bytes one write takes, at once.
+    pieces: usize,
+    /// How long one write of everything takes.
+    write_takes: Duration,
     /// The endpoint has no way to write.
     read_only: bool,
     /// Reads wait for the test.
@@ -123,7 +127,10 @@ impl Write for WireWriter {
         if failing.is_ok() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let take = if self.0.trickle == 0 {
+        let take = if self.0.pieces != 0 {
+            self.0.pieces.min(bytes.len())
+        } else if self.0.trickle == 0 {
+            std::thread::sleep(self.0.write_takes);
             bytes.len()
         } else {
             std::thread::sleep(Duration::from_millis(30));
@@ -353,4 +360,37 @@ fn nothing_is_taken_once_the_thread_is_told_to_stop() {
     handle.signal_stop();
     assert_eq!(handle.send(allowed(1)), Err(SendError::NotConnected));
     assert!(wire.written().is_empty());
+}
+
+#[test]
+fn a_sentence_that_is_taken_in_pieces_in_time_is_written_whole() {
+    let wire = Wire {
+        pieces: 5,
+        ..Wire::default()
+    };
+    let (handle, rx) = start(wire.clone(), quick_config());
+    connected(&rx);
+    handle.send(allowed(1)).unwrap();
+    let stats = stats_when(&handle, |s| s.sent == 1);
+    assert_eq!(stats.send_failed, 0);
+    assert_eq!(wire.written(), self::wire(1));
+    handle.stop();
+}
+
+#[test]
+fn a_turn_of_slow_writes_gives_the_reading_its_turn() {
+    let (mut wire, held) = Wire::gated();
+    wire.write_takes = Duration::from_millis(60);
+    let (handle, rx) = start(wire.clone(), quick_config());
+    connected(&rx);
+    held.in_a_read();
+    for n in 0..4 {
+        handle.send(allowed(n)).unwrap();
+    }
+    held.give(Step::Nothing);
+    held.in_a_read();
+    // Two writes of 60 ms use up the turn; the rest waits for the read.
+    let sent = handle.stats().sent;
+    assert!((1..4).contains(&sent), "{sent}");
+    handle.signal_stop();
 }
