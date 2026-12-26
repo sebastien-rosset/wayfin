@@ -30,6 +30,11 @@ date reads this one, never the computer's clock directly. It is chosen in this o
 
 The engine does **not** change the computer's clock.
 
+**Accuracy** is about a second, enough for tracks, logs, tides, the sun and variation, and not for timing a
+start line to a tenth or for serving time to other computers. A report arrives after the instant it names,
+and nothing corrects for that delay: without a pulse-per-second signal, "you can't expect accuracy to UTC
+much better than 1 second" ([gpsd's time service guide](https://gpsd-jamesb-fe80-2b10348f1f5b16e55704b20891dfdba40d8ac9d07387ec.gitlab.io/gpsd-time-service-howto.html)).
+
 **A satellite time** is the date and time of:
 
 - a valid NMEA 0183 RMC, or a ZDA;
@@ -110,7 +115,9 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    gateway; the cost is a delay of about a second at start. A receiver slower than that would never be
    accepted, and the number would need to grow.
 5. **A time from satellites is kept after they are lost.** Alternative: fall back to the computer's clock,
-   which is known to be worse. A computer's monotonic clock drifts by seconds a day at most.
+   which is known to be worse. A computer's monotonic clock drifts by
+   seconds a day at most. It may not count the time the computer sleeps, so after a sleep the date is behind
+   until the next satellite time.
 6. **What was recorded before the first satellite time keeps its wrong time** (#565). Alternative: hold
    recording until the date is known, which records nothing on a boat with no receiver.
 
