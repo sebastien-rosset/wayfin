@@ -443,9 +443,12 @@ pub struct Models(
 );
 
 impl Models {
-    /// The built-in models.
+    /// The built-in models: the current one, and those of the years before it from 2015.
     pub fn built_in() -> Result<Self, ModelError> {
-        Ok(Self::default().with(Model::built_in()?))
+        Ok(Self::default()
+            .with(Model::read(include_bytes!("../data/WMM2015v2.COF"))?)
+            .with(Model::read(include_bytes!("../data/WMM2020.COF"))?)
+            .with(Model::built_in()?))
     }
 
     /// With one more model. It answers in place of one of the same epoch.
