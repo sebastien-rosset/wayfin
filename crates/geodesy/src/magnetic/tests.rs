@@ -304,12 +304,24 @@ fn every_published_test_value_of_the_high_resolution_model_is_met() {
     assert_eq!((model.name(), model.degree()), ("WMMHR-2025", 133));
     let values = include_str!("../../data/WMMHR2025_TEST_VALUES.txt");
     let mut checked = 0;
-    for line in values.lines().filter(|line| !line.starts_with('#') && !line.trim().is_empty()) {
+    for line in values
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+    {
         // Date, height, latitude, longitude, X, Y, Z, H, F, inclination, declination, ...
-        let v: Vec<f64> = line.split_whitespace().map(|w| w.parse().unwrap()).collect();
+        let v: Vec<f64> = line
+            .split_whitespace()
+            .map(|w| w.parse().unwrap())
+            .collect();
         let (north, east) = model.horizontal(at(v[2], v[3]), v[1] * 1000.0, v[0] - 2025.0);
-        assert!((north - v[4]).abs() < 1.0 && (east - v[5]).abs() < 1.0, "{line}: {north} {east}");
-        assert!((east.atan2(north).to_degrees() - v[10]).abs() <= 0.01, "{line}");
+        assert!(
+            (north - v[4]).abs() < 1.0 && (east - v[5]).abs() < 1.0,
+            "{line}: {north} {east}"
+        );
+        assert!(
+            (east.atan2(north).to_degrees() - v[10]).abs() <= 0.01,
+            "{line}"
+        );
         checked += 1;
     }
     assert_eq!(checked, 12);
@@ -323,7 +335,9 @@ fn the_uncertainty_is_that_of_the_model_read() {
         (Model::built_in().unwrap(), 0.26, 5_417.0),
         (high_resolution(), 0.25, 5_205.0),
     ] {
-        let found = model.variation(place, Distance::ZERO, date(2026.0)).unwrap();
+        let found = model
+            .variation(place, Distance::ZERO, date(2026.0))
+            .unwrap();
         let h = found.horizontal_intensity * 1e9;
         assert!((found.uncertainty.degrees() - f64::hypot(fixed, over / h)).abs() < 1e-9);
     }
@@ -331,7 +345,12 @@ fn the_uncertainty_is_that_of_the_model_read() {
 
 #[test]
 fn a_degree_no_published_model_has_is_refused() {
-    let mut text = file(2025.0, &TILTED).replace(&"9".repeat(48), "");
+    let good = file(2025.0, &TILTED);
+    let mut text: String = good
+        .lines()
+        .filter(|line| !line.starts_with("9999"))
+        .map(|line| format!("{line}\n"))
+        .collect();
     for m in 0..=13 {
         text.push_str(&format!("13 {m} 0 0 0 0\n"));
     }
