@@ -523,11 +523,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129801
         | 129802
         | 129813
-        | 128000
-        | 128001
-        | 127252
-        | 129291
-        | 130578
         | 127233
         | 129301
         | 129302
@@ -558,12 +553,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 127500
         | 127501
         | 127502
-        | 127490
-        | 127491
-        | 127494
-        | 127495
-        | 127496
-        | 127497
         | 128776
         | 128777
         | 128778
@@ -573,6 +562,15 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 130323
         | 130324
         | 65001..=65030 => decode(pgn, payload)?,
+        127252 | 128000 | 128001 | 129291 | 130578 => {
+            return motion::typed(&judged(pgn, payload)?);
+        }
+        127490 | 127491 | 127494 | 127495 => {
+            return drive::typed(&judged(pgn, payload)?);
+        }
+        127496 | 127497 => {
+            return trip::typed(&judged(pgn, payload)?);
+        }
         130310..=130314 | 130316 => {
             return environment::typed(&judged(pgn, payload)?);
         }
@@ -638,11 +636,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129801 => Typed::AisAddressedSafety(ais_other::addressed_safety(&d)),
         129802 => Typed::AisSafetyBroadcast(ais_other::safety_broadcast(&d)),
         129813 => Typed::AisLongRange(ais_other::long_range(&d)),
-        128000 => Typed::Leeway(motion::leeway(&d)),
-        128001 => Typed::Acceleration(motion::acceleration(&d)),
-        127252 => Typed::Heave(motion::heave(&d)),
-        129291 => Typed::SetAndDrift(motion::set_and_drift(&d)),
-        130578 => Typed::VesselSpeedComponents(motion::vessel_speed_components(&d)),
         127233 => Typed::ManOverboard(navigation::man_overboard(&d)),
         129301 => Typed::TimeToMark(navigation::time_to_mark(&d)),
         129302 => Typed::BearingAndDistance(navigation::bearing_and_distance(&d)),
@@ -681,12 +674,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         128776 => Typed::WindlassControl(windlass::windlass_control(&d)),
         128777 => Typed::WindlassOperatingStatus(windlass::windlass_operating(&d)),
         128778 => Typed::WindlassMonitoringStatus(windlass::windlass_monitoring(&d)),
-        127490 => Typed::ElectricDriveStatus(drive::electric_drive_status(&d)),
-        127491 => Typed::EnergyStorageStatus(drive::energy_storage_status(&d)),
-        127494 => Typed::ElectricDriveInformation(drive::electric_drive_information(&d)),
-        127495 => Typed::EnergyStorageInformation(drive::energy_storage_information(&d)),
-        127496 => Typed::VesselTripParameters(trip::vessel_trip_parameters(&d)),
-        127497 => Typed::EngineTripParameters(trip::engine_trip_parameters(&d)),
         65001 | 65002 | 65003 | 65004 | 65008 | 65011 | 65014 | 65017 | 65021 | 65024 | 65027
         | 65030 => Typed::AcBasicQuantities(ac_quantities::basic(&d, pgn)),
         65007 | 65010 | 65013 | 65016 | 65020 | 65023 | 65026 | 65029 => {
@@ -698,6 +685,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         65005 | 65018 => Typed::AcEnergy(ac_quantities::energy(&d, pgn)),
         _ => Typed::Wind(wind(&d)),
     })
+}
+
+/// A whole number from a message, if the typed field can hold it.
+fn small<T: TryFrom<u64>>(sent: Option<u64>) -> Option<T> {
+    sent.and_then(|n| T::try_from(n).ok())
 }
 
 /// The message of a payload, judged by the rules (SPEC-0140).
