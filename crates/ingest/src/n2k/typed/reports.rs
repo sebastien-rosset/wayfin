@@ -7,6 +7,7 @@ mod comfort;
 mod equipment;
 mod gnss;
 mod navigators;
+mod power;
 mod radio;
 mod read;
 mod route_service;
@@ -17,6 +18,7 @@ pub use comfort::*;
 pub use equipment::*;
 pub use gnss::*;
 pub use navigators::*;
+pub use power::*;
 pub use radio::*;
 pub use read::{AnyValue, Named};
 pub use route_service::*;
@@ -423,6 +425,92 @@ pub enum Report {
     SimnetApUnknown4(SimnetApUnknown4),
     /// PGN 130918.
     SeatalkRouteInformation(SeatalkRouteInformation),
+    /// PGN 61184.
+    VictronVeCanRegister(VictronVeCanRegister),
+    /// PGN 61184.
+    CarlingBreakerCommand(CarlingBreakerCommand),
+    /// PGN 65280.
+    YanmarEngineDataA(YanmarEngineDataA),
+    /// PGN 65280.
+    BepMarineCzoneCircuitControl(BepMarineCzoneCircuitControl),
+    /// PGN 65280.
+    SleipnerThrusterCommand(SleipnerThrusterCommand),
+    /// PGN 65282.
+    BepMarineCzoneAlarmEvent(BepMarineCzoneAlarmEvent),
+    /// PGN 65283.
+    BepMarineCzoneChannelState(BepMarineCzoneChannelState),
+    /// PGN 65284.
+    BepMarineCzoneCircuitStatus(BepMarineCzoneCircuitStatus),
+    /// PGN 65284.
+    YanmarThrottleControl(YanmarThrottleControl),
+    /// PGN 65290.
+    BepMarineCzoneModuleAnnounce(BepMarineCzoneModuleAnnounce),
+    /// PGN 65294.
+    BepMarineProprietaryPgn65294(BepMarineProprietaryPgn65294),
+    /// PGN 65295.
+    BepMarineCzoneAlarm(BepMarineCzoneAlarm),
+    /// PGN 65299.
+    BepMarineCzoneAlarmStringRequest(BepMarineCzoneAlarmStringRequest),
+    /// PGN 65300.
+    CarlingSwitchboardStatus(CarlingSwitchboardStatus),
+    /// PGN 65301.
+    BepMarineCzone65301(BepMarineCzone65301),
+    /// PGN 65304.
+    SleipnerDeviceStatus(SleipnerDeviceStatus),
+    /// PGN 65314.
+    YamahaGearStatus(YamahaGearStatus),
+    /// PGN 126720.
+    CarlingDcConfigurationCommand(CarlingDcConfigurationCommand),
+    /// PGN 130816.
+    BepMarineCzoneZcfBusDistribution(BepMarineCzoneZcfBusDistribution),
+    /// PGN 130816.
+    SeaRecoveryWatermakerStatus(SeaRecoveryWatermakerStatus),
+    /// PGN 130817.
+    BepMarineCzoneStatusExtended(BepMarineCzoneStatusExtended),
+    /// PGN 130817.
+    SleipnerThrusterStatusPpc820(SleipnerThrusterStatusPpc820),
+    /// PGN 130817.
+    SleipnerThrusterStatusPpc520(SleipnerThrusterStatusPpc520),
+    /// PGN 130818.
+    WebastoStatus2(WebastoStatus2),
+    /// PGN 130819.
+    WebastoHvacCommand(WebastoHvacCommand),
+    /// PGN 130819.
+    BepMarineCzone130819(BepMarineCzone130819),
+    /// PGN 130820.
+    BepMarineCzoneAlarmStringResponse(BepMarineCzoneAlarmStringResponse),
+    /// PGN 130822.
+    BepMarineProprietaryPgn130822(BepMarineProprietaryPgn130822),
+    /// PGN 130822.
+    MercuryEngineTelemetryLowSpeed(MercuryEngineTelemetryLowSpeed),
+    /// PGN 130824.
+    MercuryEngineKeyValueData(MercuryEngineKeyValueData),
+    /// PGN 130825.
+    BepMarineProprietaryPgn130825(BepMarineProprietaryPgn130825),
+    /// PGN 130825.
+    MercuryCruiseControlData(MercuryCruiseControlData),
+    /// PGN 130825.
+    MercuryCommandResponse(MercuryCommandResponse),
+    /// PGN 130826.
+    MercuryBamDigitalDataProxy(MercuryBamDigitalDataProxy),
+    /// PGN 130827.
+    SleipnerThrusterStatus(SleipnerThrusterStatus),
+    /// PGN 130828.
+    SleipnerDeviceStatusFast(SleipnerDeviceStatusFast),
+    /// PGN 130829.
+    MercuryEngineStatus(MercuryEngineStatus),
+    /// PGN 130900.
+    XantrexAcStatus(XantrexAcStatus),
+    /// PGN 130910.
+    XantrexDcSourceConfigurationStatus(XantrexDcSourceConfigurationStatus),
+    /// PGN 130911.
+    XantrexAcOutputConfigurationStatus(XantrexAcOutputConfigurationStatus),
+    /// PGN 130912.
+    XantrexChargerConfigurationStatus(XantrexChargerConfigurationStatus),
+    /// PGN 130913.
+    XantrexAcInputConfigurationStatus(XantrexAcInputConfigurationStatus),
+    /// PGN 130921.
+    CarlingBreakerStatusAndConfiguration(CarlingBreakerStatusAndConfiguration),
     /// PGN 128520.
     TrackedTargetData(TrackedTargetData),
     /// PGN 129792.
@@ -1435,6 +1523,173 @@ pub const REPORTS: &[Entry] = &[
         "seatalkRouteInformation",
         &[(0, 11, 1851), (13, 3, 4)],
     ),
+    (61184, "victronVeCanRegister", &[(0, 11, 358), (13, 3, 4)]),
+    (
+        61184,
+        "carlingBreakerCommand",
+        &[(0, 11, 176), (13, 3, 4), (16, 8, 2)],
+    ),
+    (65280, "yanmarEngineDataA", &[(0, 11, 172), (13, 3, 4)]),
+    (
+        65280,
+        "bepMarineCzoneCircuitControl",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        65280,
+        "sleipnerThrusterCommand",
+        &[(0, 11, 306), (13, 3, 4)],
+    ),
+    (
+        65282,
+        "bepMarineCzoneAlarmEvent",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        65283,
+        "bepMarineCzoneChannelState",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        65284,
+        "bepMarineCzoneCircuitStatus",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (65284, "yanmarThrottleControl", &[(0, 11, 172), (13, 3, 4)]),
+    (
+        65290,
+        "bepMarineCzoneModuleAnnounce",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        65294,
+        "bepMarineProprietaryPgn65294",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (65295, "bepMarineCzoneAlarm", &[(0, 11, 295), (13, 3, 4)]),
+    (
+        65299,
+        "bepMarineCzoneAlarmStringRequest",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        65300,
+        "carlingSwitchboardStatus",
+        &[(0, 11, 176), (13, 3, 4)],
+    ),
+    (65301, "bepMarineCzone65301", &[(0, 11, 295), (13, 3, 4)]),
+    (65304, "sleipnerDeviceStatus", &[(0, 11, 306), (13, 3, 4)]),
+    (65314, "yamahaGearStatus", &[(0, 11, 198), (13, 3, 4)]),
+    (
+        126720,
+        "carlingDcConfigurationCommand",
+        &[(0, 11, 176), (13, 3, 4)],
+    ),
+    (
+        130816,
+        "bepMarineCzoneZcfBusDistribution",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        130816,
+        "seaRecoveryWatermakerStatus",
+        &[(0, 11, 285), (13, 3, 4)],
+    ),
+    (
+        130817,
+        "bepMarineCzoneStatusExtended",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        130817,
+        "sleipnerThrusterStatusPpc820",
+        &[(0, 11, 306), (13, 3, 4), (16, 8, 25)],
+    ),
+    (
+        130817,
+        "sleipnerThrusterStatusPpc520",
+        &[(0, 11, 306), (13, 3, 4), (16, 8, 24)],
+    ),
+    (130818, "webastoStatus2", &[(0, 11, 540), (13, 3, 4)]),
+    (130819, "webastoHvacCommand", &[(0, 11, 540), (13, 3, 4)]),
+    (130819, "bepMarineCzone130819", &[(0, 11, 295), (13, 3, 4)]),
+    (
+        130820,
+        "bepMarineCzoneAlarmStringResponse",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        130822,
+        "bepMarineProprietaryPgn130822",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        130822,
+        "mercuryEngineTelemetryLowSpeed",
+        &[(0, 11, 144), (13, 3, 4)],
+    ),
+    (
+        130824,
+        "mercuryEngineKeyValueData",
+        &[(0, 11, 144), (13, 3, 4)],
+    ),
+    (
+        130825,
+        "bepMarineProprietaryPgn130825",
+        &[(0, 11, 295), (13, 3, 4)],
+    ),
+    (
+        130825,
+        "mercuryCruiseControlData",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 4)],
+    ),
+    (
+        130825,
+        "mercuryCommandResponse",
+        &[(0, 11, 144), (13, 3, 4)],
+    ),
+    (
+        130826,
+        "mercuryBamDigitalDataProxy",
+        &[(0, 11, 144), (13, 3, 4)],
+    ),
+    (
+        130827,
+        "sleipnerThrusterStatus",
+        &[(0, 11, 306), (13, 3, 4)],
+    ),
+    (
+        130828,
+        "sleipnerDeviceStatusFast",
+        &[(0, 11, 306), (13, 3, 4)],
+    ),
+    (130829, "mercuryEngineStatus", &[(0, 11, 144), (13, 3, 4)]),
+    (130900, "xantrexAcStatus", &[(0, 11, 168), (13, 3, 4)]),
+    (
+        130910,
+        "xantrexDcSourceConfigurationStatus",
+        &[(0, 11, 168), (13, 3, 4)],
+    ),
+    (
+        130911,
+        "xantrexAcOutputConfigurationStatus",
+        &[(0, 11, 168), (13, 3, 4)],
+    ),
+    (
+        130912,
+        "xantrexChargerConfigurationStatus",
+        &[(0, 11, 168), (13, 3, 4)],
+    ),
+    (
+        130913,
+        "xantrexAcInputConfigurationStatus",
+        &[(0, 11, 168), (13, 3, 4)],
+    ),
+    (
+        130921,
+        "carlingBreakerStatusAndConfiguration",
+        &[(0, 11, 176), (13, 3, 4)],
+    ),
     (128520, "trackedTargetData", &[]),
     (129792, "aisDgnssBroadcastBinaryMessage", &[]),
     (129796, "aisAcknowledge", &[]),
@@ -2157,6 +2412,133 @@ pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
         (130860, "simnetApUnknown4") => Report::SimnetApUnknown4(navigators::simnet_ap_unknown4(d)),
         (130918, "seatalkRouteInformation") => {
             Report::SeatalkRouteInformation(navigators::seatalk_route_information(d))
+        }
+        (61184, "victronVeCanRegister") => {
+            Report::VictronVeCanRegister(power::victron_ve_can_register(d))
+        }
+        (61184, "carlingBreakerCommand") => {
+            Report::CarlingBreakerCommand(power::carling_breaker_command(d))
+        }
+        (65280, "yanmarEngineDataA") => Report::YanmarEngineDataA(power::yanmar_engine_data_a(d)),
+        (65280, "bepMarineCzoneCircuitControl") => {
+            Report::BepMarineCzoneCircuitControl(power::bep_marine_czone_circuit_control(d))
+        }
+        (65280, "sleipnerThrusterCommand") => {
+            Report::SleipnerThrusterCommand(power::sleipner_thruster_command(d))
+        }
+        (65282, "bepMarineCzoneAlarmEvent") => {
+            Report::BepMarineCzoneAlarmEvent(power::bep_marine_czone_alarm_event(d))
+        }
+        (65283, "bepMarineCzoneChannelState") => {
+            Report::BepMarineCzoneChannelState(power::bep_marine_czone_channel_state(d))
+        }
+        (65284, "bepMarineCzoneCircuitStatus") => {
+            Report::BepMarineCzoneCircuitStatus(power::bep_marine_czone_circuit_status(d))
+        }
+        (65284, "yanmarThrottleControl") => {
+            Report::YanmarThrottleControl(power::yanmar_throttle_control(d))
+        }
+        (65290, "bepMarineCzoneModuleAnnounce") => {
+            Report::BepMarineCzoneModuleAnnounce(power::bep_marine_czone_module_announce(d))
+        }
+        (65294, "bepMarineProprietaryPgn65294") => {
+            Report::BepMarineProprietaryPgn65294(power::bep_marine_proprietary_pgn65294(d))
+        }
+        (65295, "bepMarineCzoneAlarm") => {
+            Report::BepMarineCzoneAlarm(power::bep_marine_czone_alarm(d))
+        }
+        (65299, "bepMarineCzoneAlarmStringRequest") => Report::BepMarineCzoneAlarmStringRequest(
+            power::bep_marine_czone_alarm_string_request(d),
+        ),
+        (65300, "carlingSwitchboardStatus") => {
+            Report::CarlingSwitchboardStatus(power::carling_switchboard_status(d))
+        }
+        (65301, "bepMarineCzone65301") => {
+            Report::BepMarineCzone65301(power::bep_marine_czone65301(d))
+        }
+        (65304, "sleipnerDeviceStatus") => {
+            Report::SleipnerDeviceStatus(power::sleipner_device_status(d))
+        }
+        (65314, "yamahaGearStatus") => Report::YamahaGearStatus(power::yamaha_gear_status(d)),
+        (126720, "carlingDcConfigurationCommand") => {
+            Report::CarlingDcConfigurationCommand(power::carling_dc_configuration_command(d))
+        }
+        (130816, "bepMarineCzoneZcfBusDistribution") => Report::BepMarineCzoneZcfBusDistribution(
+            power::bep_marine_czone_zcf_bus_distribution(d),
+        ),
+        (130816, "seaRecoveryWatermakerStatus") => {
+            Report::SeaRecoveryWatermakerStatus(power::sea_recovery_watermaker_status(d))
+        }
+        (130817, "bepMarineCzoneStatusExtended") => {
+            Report::BepMarineCzoneStatusExtended(power::bep_marine_czone_status_extended(d))
+        }
+        (130817, "sleipnerThrusterStatusPpc820") => {
+            Report::SleipnerThrusterStatusPpc820(power::sleipner_thruster_status_ppc820(d))
+        }
+        (130817, "sleipnerThrusterStatusPpc520") => {
+            Report::SleipnerThrusterStatusPpc520(power::sleipner_thruster_status_ppc520(d))
+        }
+        (130818, "webastoStatus2") => Report::WebastoStatus2(power::webasto_status2(d)),
+        (130819, "webastoHvacCommand") => {
+            Report::WebastoHvacCommand(power::webasto_hvac_command(d))
+        }
+        (130819, "bepMarineCzone130819") => {
+            Report::BepMarineCzone130819(power::bep_marine_czone130819(d))
+        }
+        (130820, "bepMarineCzoneAlarmStringResponse") => Report::BepMarineCzoneAlarmStringResponse(
+            power::bep_marine_czone_alarm_string_response(d),
+        ),
+        (130822, "bepMarineProprietaryPgn130822") => {
+            Report::BepMarineProprietaryPgn130822(power::bep_marine_proprietary_pgn130822(d))
+        }
+        (130822, "mercuryEngineTelemetryLowSpeed") => {
+            Report::MercuryEngineTelemetryLowSpeed(power::mercury_engine_telemetry_low_speed(d))
+        }
+        (130824, "mercuryEngineKeyValueData") => {
+            Report::MercuryEngineKeyValueData(power::mercury_engine_key_value_data(d))
+        }
+        (130825, "bepMarineProprietaryPgn130825") => {
+            Report::BepMarineProprietaryPgn130825(power::bep_marine_proprietary_pgn130825(d))
+        }
+        (130825, "mercuryCruiseControlData") => {
+            Report::MercuryCruiseControlData(power::mercury_cruise_control_data(d))
+        }
+        (130825, "mercuryCommandResponse") => {
+            Report::MercuryCommandResponse(power::mercury_command_response(d))
+        }
+        (130826, "mercuryBamDigitalDataProxy") => {
+            Report::MercuryBamDigitalDataProxy(power::mercury_bam_digital_data_proxy(d))
+        }
+        (130827, "sleipnerThrusterStatus") => {
+            Report::SleipnerThrusterStatus(power::sleipner_thruster_status(d))
+        }
+        (130828, "sleipnerDeviceStatusFast") => {
+            Report::SleipnerDeviceStatusFast(power::sleipner_device_status_fast(d))
+        }
+        (130829, "mercuryEngineStatus") => {
+            Report::MercuryEngineStatus(power::mercury_engine_status(d))
+        }
+        (130900, "xantrexAcStatus") => Report::XantrexAcStatus(power::xantrex_ac_status(d)),
+        (130910, "xantrexDcSourceConfigurationStatus") => {
+            Report::XantrexDcSourceConfigurationStatus(
+                power::xantrex_dc_source_configuration_status(d),
+            )
+        }
+        (130911, "xantrexAcOutputConfigurationStatus") => {
+            Report::XantrexAcOutputConfigurationStatus(
+                power::xantrex_ac_output_configuration_status(d),
+            )
+        }
+        (130912, "xantrexChargerConfigurationStatus") => Report::XantrexChargerConfigurationStatus(
+            power::xantrex_charger_configuration_status(d),
+        ),
+        (130913, "xantrexAcInputConfigurationStatus") => Report::XantrexAcInputConfigurationStatus(
+            power::xantrex_ac_input_configuration_status(d),
+        ),
+        (130921, "carlingBreakerStatusAndConfiguration") => {
+            Report::CarlingBreakerStatusAndConfiguration(
+                power::carling_breaker_status_and_configuration(d),
+            )
         }
         (128520, "trackedTargetData") => Report::TrackedTargetData(radio::tracked_target_data(d)),
         (129792, "aisDgnssBroadcastBinaryMessage") => {
