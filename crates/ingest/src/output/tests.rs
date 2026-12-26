@@ -653,3 +653,14 @@ fn a_rejected_sentence_does_not_take_the_place_of_the_last_send() {
         })
     );
 }
+
+#[test]
+fn a_sentence_gives_its_text() {
+    let mut g = enabled();
+    let outcome = fresh(&mut g, 10.0, OutputKind::Apb);
+    assert!(
+        matches!(&outcome.decision, Decision::Send(sentence) if sentence.as_str() == text(OutputKind::Apb)),
+        "{:?}",
+        outcome.decision
+    );
+}
