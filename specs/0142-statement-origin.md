@@ -36,4 +36,4 @@ of one fix to be known as one, so that nothing made up passes for a measurement 
 | Criterion | Test | Data |
 | --- | --- | --- |
 | 1, 2 | `navcore` `store/tests.rs` | built statements |
-| 3 | `engine` `tests/api.rs` | a log with one sentence of two values |
+| 3 | `engine` `tests/api.rs`, `navcore` `wind/tests.rs` | a log with one sentence of two values; a sailing boat |

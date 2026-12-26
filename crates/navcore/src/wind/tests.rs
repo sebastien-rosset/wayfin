@@ -9,7 +9,7 @@ use super::*;
 use crate::store::Config;
 use crate::store::PathConfig;
 use crate::store::Report;
-use engine_api::{Freshness, Key, Quality, Reading, SourceId, Value};
+use engine_api::{Freshness, Key, Quality, Reading, SourceId, StatementOrigin, Value};
 
 const ANGLE: &str = "environment.wind.angleApparent";
 const SPEED: &str = "environment.wind.speedApparent";
@@ -205,6 +205,18 @@ fn both_winds_fill_their_own_paths() {
         boat.get(DIRECTION, 1050).unwrap().source.as_str(),
         GROUND_SOURCE
     );
+}
+
+// SPEC-0142, criterion 3.
+#[test]
+fn a_derived_wind_is_the_engines_and_one_observation() {
+    let mut boat = Boat::new();
+    boat.sails(1000);
+    boat.run(1000);
+    let speed = boat.get(WATER_SPEED, 1050).expect("a wind speed");
+    let angle = boat.get(WATER_ANGLE, 1050).expect("a wind angle");
+    assert_eq!(speed.origin, StatementOrigin::Engine);
+    assert_eq!(speed.observation, angle.observation);
 }
 
 #[test]

@@ -71,3 +71,25 @@ pub struct Statement {
     /// When the sender says it is true.
     pub valid: Option<Valid>,
 }
+
+/// Where a statement comes from. The engine says it; a codec cannot (ADR-0035).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatementOrigin {
+    /// Read from a connection.
+    Input,
+    /// Worked out by the engine.
+    Engine,
+    /// Said by a plugin.
+    Plugin,
+    /// Said by an AI feature.
+    Ai,
+    /// Said again from a recording.
+    Replay,
+}
+
+impl StatementOrigin {
+    /// Whether what it says may be the live value of the vessel (SPEC-0142).
+    pub fn may_be_live(self) -> bool {
+        matches!(self, Self::Input | Self::Engine)
+    }
+}
