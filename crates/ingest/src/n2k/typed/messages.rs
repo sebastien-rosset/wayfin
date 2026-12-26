@@ -2911,10 +2911,12 @@ pub const MESSAGES: &[Entry] = &[
 /// The message a payload holds: the one way to read any definition. `None` when the number has no
 /// definition that the payload matches, or that definition has no message.
 pub fn decode(pgn: u32, payload: &[u8]) -> Option<Message> {
-    from_decoded(&crate::n2k::pgn::decode(pgn, payload)?)
+    let mut decoded = crate::n2k::pgn::decode(pgn, payload)?;
+    crate::n2k::rules::apply(&mut decoded);
+    from_decoded(&decoded)
 }
 
-/// The message of fields already read.
+/// The message of fields already read and judged by the rules.
 pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
     Some(match (d.definition.pgn, d.definition.id) {
         (126720, "fusionMediaControl") => {
