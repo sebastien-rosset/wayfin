@@ -439,3 +439,19 @@ fn bytes_past_the_longest_message_are_refused() {
     });
     assert_eq!(encode(binary, &values), Err(EncodeError::TooLong));
 }
+
+#[test]
+fn one_repetition_is_enough_and_there_are_at_most_255() {
+    let route = named("navigationRouteWpInformation", 129_285);
+    let at = |repetition| FieldValue {
+        id: "wpId",
+        repetition,
+        value: Value::Number(1.0),
+    };
+    let payload = encode(route, &[at(0)]).expect("one waypoint");
+    assert_eq!(read(route, &payload, "nitems"), Value::Number(1.0));
+    assert_eq!(
+        encode(route, &[at(255)]),
+        Err(EncodeError::NoSuchField("wpId".into()))
+    );
+}
