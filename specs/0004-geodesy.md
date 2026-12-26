@@ -32,6 +32,9 @@ distances metres; the types make units explicit.
 7. **Distance from a position to a leg segment** (closest point on the segment, end points
    included) and the closest point itself.
 
+Cross-track and along-track distance are also available from one call, for a caller that needs
+both: finding the foot of the perpendicular is the costly part, and each call finds it again.
+
 ## Acceptance criteria
 
 Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), committed in
@@ -59,9 +62,13 @@ Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), 
 6. **Given** two identical positions, **then** the distance is exactly 0; the azimuth follows a
    documented convention; a zero-length leg gives cross-track distance equal to the distance to
    its start point and along-track distance 0.
-7. **Given** a leg of up to 1,000 km and a position up to 100 km from it, **when** cross-track and
-   along-track distances are computed, **then** each is within 1 mm of the reference computed by
-   the intercept method on GeographicLib; the sign is positive when the position is to starboard.
+7. **Given** a leg from 1 m to 1,000 km and a position up to 100 km from it, **when** cross-track
+   and along-track distances are computed, **then** each is within 1 mm of the reference computed
+   by the intercept method on GeographicLib; the sign is positive when the position is to
+   starboard. A shorter leg is not held to this, at a pole or anywhere else: a coordinate is
+   resolved only to about 1 nm, so the direction of a very short leg is uncertain, by about 0.2 m
+   across at 100 km for a 1 mm leg. Its distance to a position still holds: it is within the
+   leg's length, plus 1 mm, of the distance from its start.
 8. **Given** a position and a leg segment, **when** the distance to the segment is computed,
    **then** it is within 1 mm of the reference, the closest point lies on the segment, and when
    the perpendicular foot falls outside the segment the result is the distance to the nearer end
@@ -71,6 +78,8 @@ Reference values come from GeographicLib's GeodSolve and RhumbSolve (ADR-0022), 
    positions (property and fuzz tests).
 10. **Given** the same inputs, **when** a function runs twice on one platform, **then** the results
     are bit-identical. Across x86_64 and aarch64, results agree within the stated accuracy.
+11. **Given** any leg and position, **when** cross-track and along-track distances are asked for in
+    one call, **then** they are bit-identical to those of the two separate calls.
 
 ## Design
 
@@ -144,6 +153,10 @@ a follow-up (the CI aarch64 job runs under emulation and says nothing about spee
 | 7 | `crates/geodesy/tests/reference.rs::along_track_within_1_mm_of_intercept_reference` | reference data |
 | 7 | `crates/geodesy/tests/reference.rs::cross_track_sign_matches_reference_side_of_the_leg` | reference data |
 | 7 | `crates/geodesy/tests/edge_cases.rs::cross_track_is_positive_to_starboard_and_negative_to_port` | unit |
+| 7 | `crates/geodesy/tests/edge_cases.rs::a_one_metre_leg_holds_the_cross_track_accuracy_up_to_a_pole` | unit |
+| 7 | `crates/geodesy/tests/edge_cases.rs::a_leg_under_a_centimetre_still_gives_the_distance_to_its_segment` | unit |
+| 11 | `crates/geodesy/tests/edge_cases.rs::offsets_of_a_zero_length_leg_are_the_distance_to_its_start_and_zero_along` | unit |
+| 11 | `crates/geodesy/tests/properties.rs::offsets_are_bit_identical_to_cross_track_and_along_track` | property |
 | 8 | `crates/geodesy/tests/reference.rs::distance_to_segment_within_1_mm_of_reference` | reference data |
 | 8 | `crates/geodesy/tests/reference.rs::closest_point_of_segment_within_1_mm_of_reference` | reference data |
 | 8 | `crates/geodesy/tests/properties.rs::distance_to_segment_matches_brute_force_sampling` | property |
