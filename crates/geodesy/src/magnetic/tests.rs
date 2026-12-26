@@ -357,3 +357,119 @@ fn a_degree_no_published_model_has_is_refused() {
     text.push_str("999999\n");
     assert_eq!(Model::read(text.as_bytes()), Err(ModelError::Degree(13)));
 }
+
+// Criterion 17.
+#[test]
+fn the_model_of_a_date_is_the_latest_not_after_it() {
+    let of = |epoch| Model::read(file(epoch, &TILTED).as_bytes()).unwrap();
+    let models = [2025.0, 2015.0, 2020.0]
+        .into_iter()
+        .fold(Models::default(), |models, epoch| models.with(of(epoch)));
+    for (year, epoch) in [
+        (2017.0, 2015.0),
+        (2019.999, 2015.0),
+        (2020.0, 2020.0),
+        (2024.9, 2020.0),
+        (2031.0, 2025.0),
+        // Before them all, the earliest, which gives no variation there.
+        (2010.0, 2015.0),
+    ] {
+        let found = models.on(date(year)).unwrap();
+        assert_eq!(found.epoch(), epoch, "{year}");
+    }
+    assert!(Models::default().on(date(2026.0)).is_none());
+}
+
+#[test]
+fn of_two_models_of_one_epoch_the_one_added_last_answers() {
+    let other = file(2025.0, &TILTED).replace("TEST-MODEL", "OTHER-MODEL");
+    let models = Models::default()
+        .with(model(&TILTED))
+        .with(Model::read(other.as_bytes()).unwrap());
+    assert_eq!(models.on(date(2026.0)).unwrap().name(), "OTHER-MODEL");
+}
+
+// Criterion 17: NOAA's published values of the earlier models.
+#[test]
+fn a_date_of_an_earlier_year_meets_the_published_values_of_its_model() {
+    let models = Models::built_in().unwrap();
+    // Of each file: its values, how many, and the columns of H and the declination.
+    let published = [
+        (
+            include_str!("../../data/WMM2015v2_TEST_VALUES.txt"),
+            12,
+            7,
+            10,
+        ),
+        (
+            include_str!("../../data/WMM2020_TEST_VALUES.txt"),
+            100,
+            6,
+            4,
+        ),
+    ];
+    for (values, count, h, d) in published {
+        let mut checked = 0;
+        for line in values
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        {
+            let v: Vec<f64> = line
+                .split_whitespace()
+                .map(|w| w.parse().unwrap())
+                .collect();
+            let longitude = if v[3] > 180.0 { v[3] - 360.0 } else { v[3] };
+            let height = Distance::from_metres(v[1] * 1000.0);
+            let model = models.on(date(v[0])).unwrap();
+            assert!(
+                model.epoch() <= v[0] && v[0] < model.valid_until(),
+                "{line}"
+            );
+            let given = model.variation(at(v[2], longitude), height, date(v[0]));
+            if v[h] < 2000.0 {
+                assert_eq!(given, Err(NoVariation::Blackout), "{line}");
+            } else {
+                let given = given.unwrap();
+                assert!(
+                    (given.variation.degrees() - v[d]).abs() <= 0.01,
+                    "{line}: {}",
+                    given.variation.degrees()
+                );
+                assert!(
+                    (given.horizontal_intensity * 1e9 - v[h]).abs() < 1.0,
+                    "{line}"
+                );
+                assert!(!given.out_of_date, "{line}");
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, count);
+    }
+    let before = models.on(date(2014.0)).unwrap();
+    assert_eq!(
+        before.variation(at(40.0, -30.0), Distance::ZERO, date(2014.0)),
+        Err(NoVariation::BeforeEpoch)
+    );
+}
+
+// Criterion 17: each model has the error figures NOAA published for it.
+#[test]
+fn an_earlier_model_has_its_own_uncertainty() {
+    let models = Models::built_in().unwrap();
+    for (year, fixed, over) in [
+        (2017.0, 0.23, 5430.0),
+        (2022.0, 0.26, 5625.0),
+        (2027.0, 0.26, 5417.0),
+    ] {
+        let model = models.on(date(year)).unwrap();
+        let found = model
+            .variation(at(40.0, -30.0), Distance::ZERO, date(year))
+            .unwrap();
+        let horizontal = found.horizontal_intensity * 1e9;
+        let expected = f64::hypot(fixed, over / horizontal);
+        assert!(
+            (found.uncertainty.degrees() - expected).abs() < 1e-12,
+            "{year}"
+        );
+    }
+}

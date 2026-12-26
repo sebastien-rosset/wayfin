@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use geodesy::magnetic::Model;
+use engine_api::Magnetic;
+use geodesy::magnetic::{Date, Model};
 
 use super::*;
 
@@ -97,4 +98,17 @@ fn only_the_instruments_setting_puts_them_first() {
     assert!(model_first(None));
     assert!(model_first(Some("model")));
     assert!(!model_first(Some("instruments")));
+}
+
+// Criterion 17: a model for later years does not take the years before it from the built-in one.
+#[test]
+fn each_date_is_answered_by_the_model_of_its_years() {
+    let next = Model::read(text(2030.0, "NEXT").as_bytes()).expect("a model");
+    let in_force = InForce::new((Some(next), None));
+    let on = |year| {
+        let date = Date::from_year(year).expect("a date");
+        in_force.model(date).expect("a model").name
+    };
+    assert_eq!(on(2027.0), "WMM-2025");
+    assert_eq!(on(2030.5), "NEXT");
 }
