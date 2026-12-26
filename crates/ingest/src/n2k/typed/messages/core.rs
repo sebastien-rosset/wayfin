@@ -167,6 +167,8 @@ pub(super) fn iso_transport_protocol_connection_management_abort(
 pub struct IsoAddressClaim {
     /// Unique Number.
     pub unique_number: Option<u64>,
+    /// Manufacturer Code.
+    pub manufacturer_code: Option<Named>,
     /// Device Instance Lower.
     pub device_instance_lower: Option<u64>,
     /// Device Instance Upper.
@@ -186,6 +188,7 @@ pub struct IsoAddressClaim {
 pub(super) fn iso_address_claim(d: &Decoded<'_>) -> IsoAddressClaim {
     IsoAddressClaim {
         unique_number: count(d, "uniqueNumber", 0),
+        manufacturer_code: named(d, "manufacturerCode", 0),
         device_instance_lower: count(d, "deviceInstanceLower", 0),
         device_instance_upper: count(d, "deviceInstanceUpper", 0),
         device_function: named(d, "deviceFunction", 0),
@@ -3033,6 +3036,8 @@ pub struct GnssPositionData {
     pub gnss_type: Option<Named>,
     /// Method.
     pub method: Option<Named>,
+    /// Whether `method` was sent as "out of range" or "reserved".
+    pub method_sentinel: bool,
     /// Integrity.
     pub integrity: Option<Named>,
     /// Number of SVs.
@@ -3059,6 +3064,7 @@ pub(super) fn gnss_position_data(d: &Decoded<'_>) -> GnssPositionData {
         altitude: quantity(d, "altitude", 0),
         gnss_type: named(d, "gnssType", 0),
         method: named(d, "method", 0),
+        method_sentinel: sentinel(d, "method"),
         integrity: named(d, "integrity", 0),
         number_of_svs: count(d, "numberOfSvs", 0),
         hdop: quantity(d, "hdop", 0),
@@ -3420,6 +3426,8 @@ pub struct CrossTrackError {
     pub sid: Option<u64>,
     /// XTE mode.
     pub xte_mode: Option<Named>,
+    /// Whether `xte_mode` was sent as "out of range" or "reserved".
+    pub xte_mode_sentinel: bool,
     /// Navigation Terminated.
     pub navigation_terminated: Option<bool>,
     /// XTE, m.
@@ -3430,6 +3438,7 @@ pub(super) fn cross_track_error(d: &Decoded<'_>) -> CrossTrackError {
     CrossTrackError {
         sid: count(d, "sid", 0),
         xte_mode: named(d, "xteMode", 0),
+        xte_mode_sentinel: sentinel(d, "xteMode"),
         navigation_terminated: flag(d, "navigationTerminated", 0),
         xte: quantity(d, "xte", 0),
     }

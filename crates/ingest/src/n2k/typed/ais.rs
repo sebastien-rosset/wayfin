@@ -6,7 +6,7 @@
 use super::ais_static::{AisHeader, header};
 use super::messages::{Message, Named};
 use super::steering::yes_no_code;
-use super::{Decoded, Typed, code, position_in_range, small, unsigned_angle};
+use super::{Typed, position_in_range, small, unsigned_angle};
 use geodesy::{Angle, Position};
 
 use crate::nmea0183::ais::{Maneuver, NavStatus, TimeStamp};
@@ -106,10 +106,6 @@ pub(super) struct Common {
     pub(super) sequence_id: Option<u8>,
 }
 
-pub(super) fn transceiver(d: &Decoded<'_>) -> Option<AisTransceiver> {
-    code(d, "aisTransceiverInformation").and_then(transceiver_of)
-}
-
 /// The transceiver information of a code.
 pub(super) fn transceiver_of(code: u64) -> Option<AisTransceiver> {
     Some(match code {
@@ -122,10 +118,28 @@ pub(super) fn transceiver_of(code: u64) -> Option<AisTransceiver> {
     })
 }
 
-/// Whether the transceiver information says that the own unit sends this message: a transmission on
-/// channel A or B, or own information that is not broadcast.
-pub(super) fn transmitted(d: &Decoded<'_>) -> bool {
-    is_own(transceiver(d))
+/// Whether the message says that the own unit sends it: a transmission on channel A or B, or own
+/// information that is not broadcast.
+pub(super) fn transmitted(message: &Message) -> bool {
+    use Message as M;
+    let sent = match message {
+        M::AisClassAPositionReport(m) => m.ais_transceiver_information,
+        M::AisClassBPositionReport(m) => m.ais_transceiver_information,
+        M::AisClassBExtendedPositionReport(m) => m.ais_transceiver_information,
+        M::AisAidsToNavigationAtonReport(m) => m.ais_transceiver_information,
+        M::AisUtcAndDateReport(m) => m.ais_transceiver_information,
+        M::AisClassAStaticAndVoyageRelatedData(m) => m.ais_transceiver_information,
+        M::AisAddressedBinaryMessage(m) => m.ais_transceiver_information,
+        M::AisBinaryBroadcastMessage(m) => m.ais_transceiver_information,
+        M::AisSarAircraftPositionReport(m) => m.ais_transceiver_information,
+        M::AisAddressedSafetyRelatedMessage(m) => m.ais_transceiver_information,
+        M::AisSafetyRelatedBroadcastMessage(m) => m.ais_transceiver_information,
+        M::AisClassBStaticDataMsg24PartA(m) => m.ais_transceiver_information,
+        M::AisClassBStaticDataMsg24PartB(m) => m.ais_transceiver_information,
+        M::AisLongRangeBroadcastMessage(m) => m.ais_transceiver_information,
+        _ => None,
+    };
+    is_own(sent.and_then(|sent| transceiver_of(sent.code)))
 }
 
 /// Whether this says that the own unit sends the message.

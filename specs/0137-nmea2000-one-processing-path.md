@@ -108,6 +108,10 @@ Signal K input (#70) can be built any time after step 3, as a codec.
 Cross-sample checks (jumps, impossible speeds: #120) and calibration and derived values (#128) stay in the
 store, where they cover every protocol at once.
 
+After step 6, one read stays outside the generated messages: the NAME of an address claim (60928) is
+the payload's eight bytes as one identity, reserved bit and "not available" codes included, so putting it
+together from the fields would change it (#524).
+
 **Rules for every step.** No hand-written check is removed until the same input is shown to give the same
 result through its replacement. A change of a lock is allowed only for a named rule with its reason, and
 is listed in the pull request under "Decisions".

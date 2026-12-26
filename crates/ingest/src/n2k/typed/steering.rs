@@ -313,7 +313,7 @@ fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
 }
 
 /// The typed value of a steering or direction message. The rules have judged it (SPEC-0140).
-pub(super) fn typed(message: &Message, xte_sentinel: bool) -> Option<Typed> {
+pub(super) fn typed(message: &Message) -> Option<Typed> {
     Some(match message {
         Message::SmallCraftStatus(m) => Typed::SmallCraftStatus(SmallCraftStatus {
             port_trim_tab: m.port_trim_tab,
@@ -341,7 +341,7 @@ pub(super) fn typed(message: &Message, xte_sentinel: bool) -> Option<Typed> {
             sid: small(m.sid),
             mode: recognised(
                 m.xte_mode,
-                xte_sentinel,
+                m.xte_mode_sentinel,
                 DataMode::from_code,
                 DataMode::Unrecognised,
             ),
