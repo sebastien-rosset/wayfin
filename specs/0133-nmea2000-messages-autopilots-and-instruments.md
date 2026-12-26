@@ -1,8 +1,8 @@
-# SPEC-0133: NMEA 2000 reports: manufacturer messages of autopilots and navigation instruments
+# SPEC-0133: NMEA 2000 messages: manufacturer messages of autopilots and navigation instruments
 
 - **Charter job:** Monitor
 - **Issue:** part of #81
-- **Builds on:** SPEC-0128 (typed reports)
+- **Builds on:** SPEC-0128 (typed messages)
 
 ## User story
 
@@ -10,11 +10,11 @@ As the crew of a boat with Simrad, Navico, Raymarine, Garmin, Furuno, Lowrance o
 
 ## Behaviour
 
-147 definitions get a report, by the rules of SPEC-0128.
+147 definitions get a message, by the rules of SPEC-0128.
 
 | PGN | Definitions |
 |---|---|
-| 61184 | Seatalk: Wireless Keypad Light Control; Seatalk: Wireless Keypad Control; Simnet: Keep Alive; Furuno: Command; Furuno: Remote Keyboard Report; Furuno: Remote Pointer Report |
+| 61184 | Seatalk: Wireless Keypad Light Control; Seatalk: Wireless Keypad Control; Simnet: Keep Alive; Furuno: Command; Furuno: Remote Keyboard Message; Furuno: Remote Pointer Message |
 | 65280 | Furuno: Heave; Navico: Device Status |
 | 65285 | Lowrance: Temperature |
 | 65287 | Furuno: Remote Announce |
@@ -41,14 +41,14 @@ As the crew of a boat with Simrad, Navico, Raymarine, Garmin, Furuno, Lowrance o
 | 65379 | Seatalk: Pilot Mode |
 | 65420 | Simnet: AP Unknown 3 |
 | 126720 | Garmin AHRS ATT: COG Source Valid Flag; Garmin AHRS ATT: Device Flags; Garmin AHRS ATT: Non-default Calibration Matrix Present; Garmin AHRS ATT: Set North State; Garmin Autopilot: Heading to Steer; Garmin Autopilot: Rate of Turn; Garmin Autopilot: Rate of Turn Order; Garmin Autopilot: Speed; Garmin Autopilot: System Voltage; Garmin Autopilot: Turn Angle Order; Garmin Autopilot: Turn Angle Measured; Garmin Autopilot: Engine RPM A; Garmin Autopilot: Engine RPM B; Garmin Autopilot: Response Setting; Garmin Autopilot: Mode State; Garmin Autopilot: Heartbeat; Garmin Autopilot: Maneuver; Seatalk1: Pilot Mode; Seatalk1: Pilot Hull Type; Seatalk: Pilot Auto Turn; Seatalk1: Device Identification; Seatalk1: Display Brightness; Seatalk1: Display Color; Seatalk1: Keystroke; Garmin: Day Mode; Garmin: Night Mode; Garmin: Color mode |
-| 130816 | SonicHub: Init #2; SonicHub: AM Radio; SonicHub: Zone info; SonicHub: Source; SonicHub: Source List; SonicHub: Control; SonicHub: FM Radio; SonicHub: Playlist; SonicHub: Track; SonicHub: Artist; SonicHub: Album; SonicHub: Menu Item; SonicHub: Zones; SonicHub: Max Volume; SonicHub: Volume; SonicHub: Init #1; SonicHub: Position; SonicHub: Init #3; Furuno: Status and Version Report; Simrad: Text Message; Furuno: Remote Info |
+| 130816 | SonicHub: Init #2; SonicHub: AM Radio; SonicHub: Zone info; SonicHub: Source; SonicHub: Source List; SonicHub: Control; SonicHub: FM Radio; SonicHub: Playlist; SonicHub: Track; SonicHub: Artist; SonicHub: Album; SonicHub: Menu Item; SonicHub: Zones; SonicHub: Max Volume; SonicHub: Volume; SonicHub: Init #1; SonicHub: Position; SonicHub: Init #3; Furuno: Status and Version Message; Simrad: Text Message; Furuno: Remote Info |
 | 130817 | Navico: Feature Unlock; Lowrance: Product Information; Furuno: SV control |
 | 130818 | Simnet: Reprogram Data; Furuno: Sensor setup |
 | 130819 | Furuno: Dead Reckoning Configuration |
 | 130820 | Simnet: Reprogram Status; Furuno: Unknown 130820 |
 | 130821 | Navico: ASCII Data; Furuno: Unknown 130821 |
-| 130822 | Navico: UDB Database, Object Ping; Navico: UDB Database, Source Report; Navico: UDB Database, Bulk Report 2; Navico: Configuration Set; Navico: UDB Database, Bulk Report 4; Navico: UDB Database, Short Report 5; Navico: UDB Database, Object Dump; Navico: UDB Database, Short Report 7 |
-| 130823 | Navico: Data Type Source Directory; Navico: Data Type Source Directory, Full Report; Navico: Boat Speed Polar Table |
+| 130822 | Navico: UDB Database, Object Ping; Navico: UDB Database, Source Message; Navico: UDB Database, Bulk Message 2; Navico: Configuration Set; Navico: UDB Database, Bulk Message 4; Navico: UDB Database, Short Message 5; Navico: UDB Database, Object Dump; Navico: UDB Database, Short Message 7 |
+| 130823 | Navico: Data Type Source Directory; Navico: Data Type Source Directory, Full Message; Navico: Boat Speed Polar Table |
 | 130824 | B&G: key-value data |
 | 130825 | Navico: Alarm |
 | 130827 | Lowrance: unknown; Furuno: NavPilot Status |
@@ -72,12 +72,12 @@ As the crew of a boat with Simrad, Navico, Raymarine, Garmin, Furuno, Lowrance o
 
 ## Acceptance criteria
 
-1. SPEC-0128's criteria hold for each of these definitions: its own report, absent stays absent, and no payload
+1. SPEC-0128's criteria hold for each of these definitions: its own message, absent stays absent, and no payload
    panics.
 
 ## Decisions
 
-1. **Commands are reported and never sent.** Several of these messages command an autopilot; reading one does nothing (ADR-0003).
+1. **Commands are read and never sent.** Several of these messages command an autopilot; reading one does nothing (ADR-0003).
 
 ## Out of scope
 

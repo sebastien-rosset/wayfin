@@ -26,7 +26,7 @@ fn class_b(p: &[u8]) -> AisClassBPosition {
     }
 }
 
-/// A class A report with every field set to a distinct, valid value.
+/// A class A message with every field set to a distinct, valid value.
 fn full_a() -> Vec<u8> {
     let mut p = blank(28);
     code(&mut p, A, "messageId", 3);
@@ -47,7 +47,7 @@ fn full_a() -> Vec<u8> {
     p
 }
 
-/// A class B report with every field set to a distinct, valid value; the six flags are all set.
+/// A class B message with every field set to a distinct, valid value; the six flags are all set.
 fn full_b() -> Vec<u8> {
     let mut p = blank(27);
     code(&mut p, B, "messageId", 18);
