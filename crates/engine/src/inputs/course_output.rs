@@ -22,10 +22,6 @@ pub const OUTPUT_STOPPED: &str = "output.stopped";
 
 /// A sentence that can be chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "read by the tests; no setting yet (#150)")
-)]
 pub enum CourseSentence {
     Apb,
     Rmb,
@@ -55,6 +51,19 @@ const TROUBLE_HOLDS: Duration = Duration::from_secs(11);
 const ORIGIN: engine_api::Origin = engine_api::Origin::Engine(Cow::Borrowed("output"));
 
 impl CourseSentence {
+    /// The sentence that a connection document names so.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "apb" => CourseSentence::Apb,
+            "rmb" => CourseSentence::Rmb,
+            "xte" => CourseSentence::Xte,
+            "bod" => CourseSentence::Bod,
+            "bearing" => CourseSentence::Bearing,
+            "waypoint" => CourseSentence::Waypoint,
+            _ => return None,
+        })
+    }
+
     /// The sentence the guard knows it as, for a leg of this method.
     fn kind(self, method: LegMethod) -> OutputKind {
         match self {
@@ -115,6 +124,10 @@ fn identity() -> Identity {
 impl CourseOutput {
     /// Chooses the connection and the sentences; `None` sends nothing. Takes effect at the next step.
     pub fn choose(&mut self, to: Option<(ConnectionId, Vec<CourseSentence>)>) {
+        // The same choice again changes nothing: what has been sent and what is wrong stay.
+        if to == self.to && !self.orphaned {
+            return;
+        }
         self.to = to;
         self.orphaned = false;
         self.replayed = false;
