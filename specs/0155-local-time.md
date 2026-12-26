@@ -4,7 +4,7 @@
 - **Owner:** product owner
 - **Decision records:** ADR-0014, ADR-0029; two to come before implementation (see "Design")
 - **Builds on:** SPEC-0076 (settings, data directory), SPEC-0086 (engine-api), SPEC-0143 (active course),
-  SPEC-0153 (the engine's date; [PR 566](https://github.com/sebastien-rosset/wayfin/pull/566), to merge first)
+  SPEC-0153 (the engine's date; PR 566, to merge first)
 
 ## User story
 
