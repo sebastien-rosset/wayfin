@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use ingest::nmea0183::checksum;
+use ingest::output::{Decision, Origin, OutputGuard, OutputKind, OutputPolicy, Sentence};
 use ingest::stream::link::LinkPolicy;
 
 use crate::connection::{Config, Event, State};
@@ -152,4 +153,29 @@ pub fn senders(events: &[Event]) -> Vec<Option<std::net::IpAddr>> {
             Event::State { .. } => None,
         })
         .collect()
+}
+
+/// A sentence as the output guard allows it, the only kind that can be sent.
+pub fn allowed(n: u32) -> Sentence {
+    let mut guard = OutputGuard::new(OutputPolicy::default()).expect("the default policy");
+    guard.set_enabled(Duration::ZERO, OutputKind::Xte, true);
+    let outcome = guard.submit(
+        Duration::ZERO,
+        OutputKind::Xte,
+        Origin::Engine,
+        Duration::ZERO,
+        |_| {
+            let body = format!("ECXTE,{n}");
+            Ok(format!("${body}*{:02X}", checksum(&body)))
+        },
+    );
+    match outcome.decision {
+        Decision::Send(sentence) => sentence,
+        Decision::Hold(held) => panic!("held: {held:?}"),
+    }
+}
+
+/// What [`allowed`] puts on the wire.
+pub fn wire(n: u32) -> Vec<u8> {
+    format!("{}\r\n", allowed(n).as_str()).into_bytes()
 }

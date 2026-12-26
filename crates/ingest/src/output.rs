@@ -152,17 +152,31 @@ pub enum Held {
     Rejected,
 }
 
+/// A sentence that the guard has allowed, without its line end.
+///
+/// Only the guard makes one, and it cannot be copied: what writes to a wire takes it by value, so
+/// nothing but the guard can be written, and nothing twice (SPEC-0144).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Sentence(String);
+
+impl Sentence {
+    /// Its text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// What to do with a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// Write this sentence (without its line end).
-    Send(String),
+    /// Write this sentence.
+    Send(Sentence),
     /// Write nothing.
     Hold(Held),
 }
 
 /// A decision and what to tell the user about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Outcome {
     /// What to do.
     pub decision: Decision,
@@ -291,7 +305,7 @@ impl OutputGuard {
                 let notice =
                     std::mem::take(&mut channel.stopped).then_some(Notice::Resumed { kind });
                 Outcome {
-                    decision: Decision::Send(text),
+                    decision: Decision::Send(Sentence(text)),
                     notice,
                 }
             }

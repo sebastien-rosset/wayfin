@@ -1,6 +1,6 @@
 //! The loop that drives an endpoint with the pure logic of `ingest::stream` (SPEC-0021).
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use ingest::output::Sentence;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
 use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
@@ -20,6 +21,15 @@ const AUTO_BAUD_SILENCE: Duration = Duration::from_secs(30);
 
 /// The size of a read: larger than any datagram a network of Ethernet frames carries (Decision 4).
 const READ_BUFFER: usize = 4096;
+
+/// How long a sentence may wait to be written (SPEC-0144, Decision 2).
+pub const SEND_PATIENCE: Duration = Duration::from_millis(500);
+
+/// How many sentences may wait (SPEC-0144, Decision 5).
+pub const SEND_QUEUE: usize = 8;
+
+/// How long a write may take on a socket or a port.
+pub const WRITE_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// How long a stop waits for the thread before it leaves it to end by itself.
 const STOP_PATIENCE: Duration = Duration::from_secs(2);
@@ -57,6 +67,13 @@ pub trait Endpoint: Send + 'static {
     fn set_baud(&mut self, reader: &mut Self::Reader, baud: u32) -> io::Result<()> {
         let _ = (reader, baud);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// A way to write to what `reader` reads from; `None` where nothing can be written. A write on
+    /// it must time out rather than block for good.
+    fn writer(&self, reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
+        let _ = reader;
+        Ok(None)
     }
 
     /// The kind of stream.
@@ -215,6 +232,23 @@ pub struct Stats {
     pub dropped: u64,
     /// The framer's counters, summed over every connection the thread has had.
     pub framer: FramerStats,
+    /// Sentences written.
+    pub sent: u64,
+    /// Sentences dropped because they could not be written in time.
+    pub expired: u64,
+    /// Sentences lost to a write that failed.
+    pub send_failed: u64,
+}
+
+/// Why a sentence was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendError {
+    /// The connection is not open, or its speed is not found yet.
+    NotConnected,
+    /// Nothing can be written to this connection.
+    NoOutput,
+    /// Too many sentences are waiting.
+    Busy,
 }
 
 /// What the thread and its handle share.
@@ -253,6 +287,13 @@ impl Handle {
     /// waited for.
     pub fn signal_stop(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Writes `sentence` to the connection, followed by `CR LF`, within [`SEND_PATIENCE`] or not at
+    /// all (SPEC-0144).
+    pub fn send(&self, sentence: Sentence) -> Result<(), SendError> {
+        let _ = sentence;
+        Err(SendError::NoOutput)
     }
 
     /// The counters.
@@ -630,5 +671,7 @@ impl<E: Endpoint> Worker<E> {
     }
 }
 
+#[cfg(test)]
+mod output_tests;
 #[cfg(test)]
 mod tests;

@@ -105,7 +105,10 @@ fn a_fresh_value_of_the_engine_is_sent_with_the_talker_of_the_policy() {
             Ok(made("II", "APB"))
         },
     );
-    assert_eq!(outcome.decision, Decision::Send(made("II", "APB")));
+    assert_eq!(
+        outcome.decision,
+        Decision::Send(Sentence(made("II", "APB")))
+    );
     assert_eq!(outcome.notice, None);
     assert_eq!(seen.unwrap().as_str(), "II");
 }
@@ -169,7 +172,10 @@ fn a_value_exactly_two_seconds_old_is_still_fresh() {
         2.0,
         &Cell::new(0),
     );
-    assert_eq!(outcome.decision, Decision::Send(text(OutputKind::Rmb)));
+    assert_eq!(
+        outcome.decision,
+        Decision::Send(Sentence(text(OutputKind::Rmb)))
+    );
 }
 
 // --- criterion 15: rate limits ----------------------------------------------------------------------------------------------
@@ -179,7 +185,7 @@ fn a_second_value_too_soon_is_held_without_a_notice() {
     let mut g = enabled();
     assert_eq!(
         fresh(&mut g, 10.0, OutputKind::Xte).decision,
-        Decision::Send(text(OutputKind::Xte))
+        Decision::Send(Sentence(text(OutputKind::Xte)))
     );
     for now in [10.0, 10.5, 10.999] {
         let calls = Cell::new(0);
@@ -191,7 +197,7 @@ fn a_second_value_too_soon_is_held_without_a_notice() {
     // The interval runs from the last send, not from the tries.
     assert_eq!(
         fresh(&mut g, 11.0, OutputKind::Xte).decision,
-        Decision::Send(text(OutputKind::Xte))
+        Decision::Send(Sentence(text(OutputKind::Xte)))
     );
 }
 
@@ -260,7 +266,10 @@ fn an_output_that_stopped_says_so_when_it_sends_again() {
     );
     assert_eq!(stale.notice, stopped(OutputKind::Bod, StopReason::Stale));
     let back = fresh(&mut g, 2.0, OutputKind::Bod);
-    assert_eq!(back.decision, Decision::Send(text(OutputKind::Bod)));
+    assert_eq!(
+        back.decision,
+        Decision::Send(Sentence(text(OutputKind::Bod)))
+    );
     assert_eq!(
         back.notice,
         Some(Notice::Resumed {
@@ -484,7 +493,10 @@ fn enabling_again_starts_the_watchdog_and_the_stop_afresh() {
     g.set_enabled(secs(10.1), OutputKind::Apb, false);
     g.set_enabled(secs(10.2), OutputKind::Apb, true);
     let outcome = fresh(&mut g, 10.3, OutputKind::Apb);
-    assert_eq!(outcome.decision, Decision::Send(text(OutputKind::Apb)));
+    assert_eq!(
+        outcome.decision,
+        Decision::Send(Sentence(text(OutputKind::Apb)))
+    );
     assert_eq!(outcome.notice, None);
 }
 
@@ -595,7 +607,7 @@ fn a_sentence_over_80_characters_is_not_sent() {
     assert_eq!(at_limit.len(), 80);
     assert_eq!(
         submit_text(|_| Ok(at_limit.clone())).decision,
-        Decision::Send(at_limit)
+        Decision::Send(Sentence(at_limit))
     );
     let over = sentence_of(80 - "$ECAPB,*00".len() + 1);
     assert_eq!(over.len(), 81);

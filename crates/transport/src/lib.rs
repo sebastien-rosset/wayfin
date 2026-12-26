@@ -12,7 +12,8 @@ pub mod tcp;
 pub mod udp;
 
 pub use connection::{
-    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Kind, Reason, State, Stats, spawn,
+    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Kind, Reason, SendError, State, Stats,
+    spawn,
 };
 
 #[cfg(test)]

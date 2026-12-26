@@ -299,3 +299,36 @@ fn a_line_of_a_stream_carries_no_sender() {
     assert_eq!(senders(&events), vec![None]);
     handle.stop();
 }
+
+// --- SPEC-0144 criteria 1 and 10: writing ------------------------------------------------------------
+
+#[test]
+fn a_sentence_reaches_the_other_end_and_lines_keep_arriving() {
+    let (listener, address) = server();
+    let (tx, rx) = channel(64);
+    let handle = spawn(1, Tcp::new(address), quick_config(), Instant::now(), tx).unwrap();
+    let mut peer = accept(&listener);
+    collect_until(&rx, |e| states(e).contains(&State::Connected));
+    handle.send(allowed(1)).unwrap();
+    peer.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut got = vec![0; wire(1).len()];
+    std::io::Read::read_exact(&mut peer, &mut got).unwrap();
+    assert_eq!(got, wire(1));
+    peer.write_all(&good(2)).unwrap();
+    let events = collect_until(&rx, |e| count_lines(e) >= 1);
+    assert_eq!(lines(&events), vec![sentence(2).into_bytes()]);
+    handle.stop();
+}
+
+#[test]
+fn a_write_to_a_peer_that_does_not_read_gives_up() {
+    let (listener, address) = server();
+    let mut endpoint = Tcp::new(address);
+    let reader = endpoint.open(None).unwrap();
+    let _peer = accept(&listener);
+    assert_eq!(
+        reader.write_timeout().unwrap(),
+        Some(crate::connection::WRITE_TIMEOUT)
+    );
+    assert!(endpoint.writer(&reader).unwrap().is_some());
+}
