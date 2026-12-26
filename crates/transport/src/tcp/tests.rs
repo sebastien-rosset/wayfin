@@ -340,10 +340,15 @@ fn a_write_to_a_peer_that_does_not_read_gives_up() {
 #[test]
 fn little_can_wait_in_a_connection() {
     let (listener, address) = server();
-    let reader = Tcp::new(address).open(None).unwrap();
+    let mut endpoint = Tcp::new(address);
+    let reader = endpoint.open(None).unwrap();
     let _peer = accept(&listener);
     let socket = socket2::SockRef::from(&reader);
     assert!(socket.send_buffer_size().unwrap() <= 8 * 1024);
+    // A connection that is only read is closed in an orderly way.
+    assert_eq!(socket.linger().unwrap(), None);
+    let mut writer = endpoint.writer(&reader).unwrap().unwrap();
+    writer.write_all(b"x").unwrap();
     assert_eq!(socket.linger().unwrap(), Some(Duration::ZERO));
 }
 
@@ -394,6 +399,9 @@ fn a_peer_that_stops_reading_ends_the_connection() {
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(_) => break,
         }
-        assert!(Instant::now() < deadline, "the connection was never dropped");
+        assert!(
+            Instant::now() < deadline,
+            "the connection was never dropped"
+        );
     }
 }
