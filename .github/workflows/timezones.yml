@@ -1,0 +1,94 @@
+name: Time zone file
+
+# Builds and publishes the time zone file that `timezones update` fetches (SPEC-0155), as the asset of
+# the release tagged `timezones-v1`, the number being that of the file's format. It runs weekly and by
+# hand, and publishes only when the IANA rules or the zone map have a release the published file
+# does not have. The map's data is under ODbL, which the file and the release notes say.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/build_zone_file.py"
+      - "tools/timezone_releases.py"
+      - ".github/workflows/timezones.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timezones-${{ github.ref }}
+
+jobs:
+  # Runs the scripts of the branch, with read access only.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      current: ${{ steps.published.outputs.current }}
+      title: ${{ steps.published.outputs.title }}
+    env:
+      TAG: timezones-v1
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.14
+      - name: The newest releases
+        id: sources
+        run: |
+          latest=$(gh api repos/evansiroky/timezone-boundary-builder/releases/latest --jq .tag_name)
+          python3 tools/timezone_releases.py --latest-map "$latest" --out "$RUNNER_TEMP/sources" >> "$GITHUB_OUTPUT"
+      - name: Whether the published file has them
+        id: published
+        env:
+          RULES: ${{ steps.sources.outputs.rules }}
+          MAP: ${{ steps.sources.outputs.map }}
+        run: |
+          title="Time zone file: rules $RULES, map $MAP"
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          now=$(gh release view "$TAG" --json name --jq .name 2>/dev/null || true)
+          if [ "$now" = "$title" ]; then echo "current=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build
+        if: steps.published.outputs.current != 'true'
+        env:
+          MAP: ${{ steps.sources.outputs.map }}
+        run: |
+          python3 tools/build_zone_file.py --map "$RUNNER_TEMP/sources/map.zip" --map-release "$MAP" \
+            --rules "$RUNNER_TEMP/sources/tzdata.whl" --out "$RUNNER_TEMP/timezones.tzf"
+      - uses: actions/upload-artifact@v7
+        if: steps.published.outputs.current != 'true'
+        with:
+          name: timezones
+          path: ${{ runner.temp }}/timezones.tzf
+          if-no-files-found: error
+
+  # Not on a pull request: that run only shows that the file builds.
+  publish:
+    needs: build
+    if: needs.build.outputs.current != 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: timezones-v1
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: timezones
+          path: ${{ runner.temp }}
+      - name: Publish
+        env:
+          TITLE: ${{ needs.build.outputs.title }}
+        run: |
+          notes="Zone map from timezone-boundary-builder, made from OpenStreetMap data, (c) OpenStreetMap contributors, simplified, under the Open Database License (ODbL) 1.0. Zone rules from the IANA time zone database (public domain). Built by tools/build_zone_file.py."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "Time zone file" --notes "$notes"
+          gh release upload "$TAG" "$RUNNER_TEMP/timezones.tzf" --clobber
+          # The title says what the asset has, so it is written once the asset is there.
+          gh release edit "$TAG" --latest=false --title "$TITLE" --notes "$notes"

@@ -2,9 +2,17 @@
 
 #![allow(clippy::expect_used)]
 
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+
 use engine_api::{
-    Leg, LocalTimes, Position, RoutePoint, SavedCourse, ZoneChoice, ZoneFileOrigin, ZoneRule,
+    Leg, LocalTimes, Position, RoutePoint, SavedCourse, UpdateError, Updated, ZoneChoice,
+    ZoneFileOrigin, ZoneRule,
 };
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use timezones::{BUILT_IN, ZoneFile};
 
 use super::{Facts, Standalone, Zones, computer_zone, display};
@@ -191,4 +199,132 @@ fn arrival_is_read_from_the_saved_course_in_the_order_followed() {
     let shown = Standalone::open(&data).expect("it opens").display_zone();
     assert_eq!(shown.rule, ZoneRule::Arrival);
     assert_eq!(shown.zone.as_deref(), Some("Pacific/Honolulu"));
+}
+
+/// The built-in file, said to be made `later` seconds after it was.
+fn made(later: i64) -> Vec<u8> {
+    let mut content = Vec::new();
+    GzDecoder::new(BUILT_IN)
+        .read_to_end(&mut content)
+        .expect("unpacked");
+    let at = b"TZFILE\x01\x00".len();
+    let was = u64::from_le_bytes(content[at..at + 8].try_into().expect("eight bytes"));
+    let is = was.checked_add_signed(later).expect("a time");
+    content[at..at + 8].copy_from_slice(&is.to_le_bytes());
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(&content).expect("packed");
+    encoder.finish().expect("packed")
+}
+
+/// A server that answers one request with a status and a body; its address.
+fn serve(status: &'static str, body: Vec<u8>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let address = listener.local_addr().expect("address");
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("a request");
+        let mut request = [0; 4096];
+        let _ = stream.read(&mut request);
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(head.as_bytes());
+        let _ = stream.write_all(&body);
+    });
+    format!("http://{address}/timezones.tzf")
+}
+
+fn folder(name: &str) -> PathBuf {
+    let data = std::env::temp_dir().join(format!("update-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    data
+}
+
+fn zones(data: &Path, address: String) -> Zones {
+    Zones::load(data).0.fetching_from(address, false)
+}
+
+#[test]
+fn a_later_file_is_taken_saved_and_used_at_once() {
+    let data = folder("later");
+    let zones = zones(&data, serve("200 OK", made(60)));
+    let before = zones.status().made;
+    let held = zones.clone();
+    let done = zones.update().expect("updated");
+    assert!(matches!(done, Updated::Replaced(_)));
+    assert_eq!(held.status().made, before + 60);
+    assert_eq!(held.status().origin, ZoneFileOrigin::DataDirectory);
+    assert_eq!(Zones::load(&data).0.status().made, before + 60);
+}
+
+#[test]
+fn the_same_file_is_up_to_date_and_nothing_is_written() {
+    let data = folder("same");
+    let zones = zones(&data, serve("200 OK", BUILT_IN.to_vec()));
+    assert_eq!(zones.update(), Ok(Updated::UpToDate));
+    assert_eq!(std::fs::read_dir(&data).expect("directory").count(), 0);
+}
+
+#[test]
+fn a_failed_update_says_why_and_changes_nothing() {
+    let half = BUILT_IN[..BUILT_IN.len() / 2].to_vec();
+    let cases = [
+        ("older", serve("200 OK", made(-60)), "older"),
+        ("damaged", serve("200 OK", half), "refused"),
+        ("missing", serve("404 Not Found", Vec::new()), "fetched"),
+        // Nothing listens on port 1.
+        ("unreachable", "http://127.0.0.1:1/x".to_owned(), "fetched"),
+    ];
+    for (name, address, why) in cases {
+        let data = folder(name);
+        let zones = zones(&data, address);
+        let before = zones.status();
+        let error = zones.update().expect_err(name);
+        assert!(error.to_string().contains(why), "{name}: {error}");
+        assert_eq!(zones.status(), before, "{name}");
+        assert_eq!(
+            std::fs::read_dir(&data).expect("directory").count(),
+            0,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_directory_that_cannot_be_written_is_said() {
+    let data = folder("unwritable");
+    // A directory where the new file would go.
+    std::fs::create_dir(data.join("timezones.tzf.new")).expect("directory");
+    let zones = zones(&data, serve("200 OK", made(60)));
+    assert!(matches!(zones.update(), Err(UpdateError::NotSaved(_))));
+}
+
+#[test]
+fn a_save_that_fails_leaves_nothing_behind() {
+    let data = folder("no-rename");
+    let zones = zones(&data, serve("200 OK", made(60)));
+    // A directory with something in it cannot be renamed over.
+    std::fs::create_dir_all(data.join("timezones.tzf/kept")).expect("directory");
+    assert!(matches!(zones.update(), Err(UpdateError::NotSaved(_))));
+    assert!(!data.join("timezones.tzf.new").exists());
+}
+
+#[test]
+fn nothing_is_fetched_unless_asked() {
+    let data = folder("unasked");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let address = format!("http://{}/x", listener.local_addr().expect("address"));
+    let zones = zones(&data, address);
+    let _ = zones.status();
+    let _ = display(&zones.file(), &zones.file(), &facts(ZoneChoice::Computer));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(listener.accept().is_err());
+}
+
+#[test]
+fn the_published_address_is_of_the_repository_and_https() {
+    assert!(super::PUBLISHED.starts_with("https://"));
+    assert!(super::PUBLISHED.ends_with("/releases/download/timezones-v1/timezones.tzf"));
 }

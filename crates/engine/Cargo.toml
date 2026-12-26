@@ -25,6 +25,9 @@ geodesy.workspace = true
 flate2.workspace = true
 timezones.workspace = true
 iana-time-zone.workspace = true
+rustls.workspace = true
+ureq.workspace = true
+rustls-native-certs.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

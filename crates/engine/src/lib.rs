@@ -77,7 +77,8 @@ pub fn magnetic(data: &Path) -> impl engine_api::Magnetic + std::fmt::Debug + us
 /// When the directory is not one.
 pub fn local_times(
     data: &Path,
-) -> Result<impl engine_api::LocalTimes + std::fmt::Debug + use<>, String> {
+) -> Result<impl engine_api::LocalTimes + engine_api::ZoneUpdate + std::fmt::Debug + use<>, String>
+{
     local_time::Standalone::open(data)
 }
 
