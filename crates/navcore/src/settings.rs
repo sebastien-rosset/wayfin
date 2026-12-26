@@ -28,6 +28,12 @@ pub const ALARM_LOST_RANGE: &str = "alarm.lost_range";
 /// The key of the radius of the guard zone.
 pub const ALARM_GUARD_RADIUS: &str = "alarm.guard_radius";
 
+/// The key of which time zone screens show times in (SPEC-0155).
+pub const DISPLAY_TIME_ZONE: &str = "display.time_zone";
+
+/// The key of the offset of `display.time_zone = "fixed"`, in minutes ahead of UTC.
+pub const DISPLAY_TIME_OFFSET: &str = "display.time_offset";
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
     Definition {
@@ -73,6 +79,23 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Number(900.0)),
         applies: Applies::AtOnce,
         description: "How far ahead a close pass is an alarm.",
+    },
+    Definition {
+        key: DISPLAY_TIME_OFFSET,
+        kind: Kind::Integer {
+            min: -720,
+            max: 840,
+        },
+        default: Some(Literal::Integer(0)),
+        applies: Applies::AtOnce,
+        description: "Minutes ahead of UTC of the fixed time zone.",
+    },
+    Definition {
+        key: DISPLAY_TIME_ZONE,
+        kind: Kind::Choice(&["computer", "utc", "arrival", "position", "fixed"]),
+        default: Some(Literal::Text("computer")),
+        applies: Applies::AtOnce,
+        description: "Which time zone screens show times in.",
     },
     Definition {
         key: ARRIVAL_RADIUS,
