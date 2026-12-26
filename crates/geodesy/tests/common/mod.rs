@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::f64::consts::TAU;
 
-use geodesy::{Position, PositionError};
+use geodesy::{Angle, Distance, Position, PositionError, geodesic};
 
 /// WGS84 equatorial radius, metres.
 pub const WGS84_A: f64 = 6_378_137.0;
@@ -93,6 +93,15 @@ pub fn pos(lat: f64, lon: f64) -> Position {
     match Position::from_degrees(lat, lon) {
         Ok(p) => p,
         Err(e) => panic!("Position::from_degrees({lat}, {lon}) rejected a valid position: {e:?}"),
+    }
+}
+
+/// The point `metres` from `from` along the geodesic leaving at `azimuth`, degrees from north.
+pub fn away(from: Position, azimuth: f64, metres: f64) -> Position {
+    let azimuth = Angle::from_degrees(azimuth);
+    match geodesic::direct(from, azimuth, Distance::from_metres(metres)) {
+        Ok(found) => found.end,
+        Err(e) => panic!("geodesic::direct from {from:?} failed: {e:?}"),
     }
 }
 

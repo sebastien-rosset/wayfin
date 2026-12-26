@@ -20,7 +20,7 @@ mod position;
 pub mod rhumb_line;
 mod units;
 
-pub use leg::{Leg, LegKind, SegmentDistance};
+pub use leg::{Leg, LegKind, Offsets, SegmentDistance};
 pub use position::{Position, PositionError};
 pub use units::{Angle, Distance};
 

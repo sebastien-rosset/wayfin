@@ -22,6 +22,15 @@ pub struct Leg {
     kind: LegKind,
 }
 
+/// Where a position is relative to a leg: both signed distances of [`Leg::offsets`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Offsets {
+    /// As [`Leg::cross_track`].
+    pub cross_track: Distance,
+    /// As [`Leg::along_track`].
+    pub along_track: Distance,
+}
+
 /// Distance from a position to a leg segment, and the closest point of the segment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SegmentDistance {
@@ -71,18 +80,27 @@ impl Leg {
     /// (extended) leg at a right angle; positive when `p` is to starboard of the direction of
     /// travel. For a zero-length leg, the distance from the start to `p` (never negative).
     pub fn cross_track(&self, p: Position) -> Distance {
-        match self.foot(p) {
-            Some(foot) => Distance::from_metres(foot.cross_track),
-            None => geodesic::inverse(self.start, p).distance,
-        }
+        self.offsets(p).cross_track
     }
 
     /// Signed along-track distance of `p`: from the start to the foot of the perpendicular,
     /// along the leg; negative before the start. Zero for a zero-length leg.
     pub fn along_track(&self, p: Position) -> Distance {
+        self.offsets(p).along_track
+    }
+
+    /// Cross-track and along-track distance of `p`, for the cost of one of them: the foot of the
+    /// perpendicular is found once.
+    pub fn offsets(&self, p: Position) -> Offsets {
         match self.foot(p) {
-            Some(foot) => Distance::from_metres(foot.along_track),
-            None => Distance::ZERO,
+            Some(foot) => Offsets {
+                cross_track: Distance::from_metres(foot.cross_track),
+                along_track: Distance::from_metres(foot.along_track),
+            },
+            None => Offsets {
+                cross_track: geodesic::inverse(self.start, p).distance,
+                along_track: Distance::ZERO,
+            },
         }
     }
 
