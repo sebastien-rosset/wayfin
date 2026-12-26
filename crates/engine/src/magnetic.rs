@@ -10,6 +10,11 @@ pub const FILE: &str = "WMM.COF";
 /// More than any file of a degree 12 model.
 const MOST_BYTES: u64 = 65_536;
 
+/// Whether the model comes before the instruments, by the value of the setting.
+pub fn model_first(source: Option<&str>) -> bool {
+    source != Some("instruments")
+}
+
 /// The model to use: the file of the data directory when it reads and is no older than
 /// `built_in`, else `built_in`. With what is wrong with a file that is not used.
 pub fn load(directory: &Path, built_in: Option<Model>) -> (Option<Model>, Option<String>) {
