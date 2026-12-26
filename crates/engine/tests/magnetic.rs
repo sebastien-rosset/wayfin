@@ -52,13 +52,13 @@ fn a_client_asks_at_any_place_and_date() {
 }
 
 #[test]
-fn with_no_model_the_client_is_told() {
+fn with_no_file_the_built_in_model_answers() {
     let magnetic = engine::magnetic(&folder("none", false));
-    assert_eq!(magnetic.model(), None);
-    assert_eq!(
-        magnetic.variation(at(0.0, 0.0), Date::from_year(2026.0).expect("a date")),
-        Err(MagneticError::NoModel)
-    );
+    let info = magnetic.model().expect("a model");
+    assert_eq!((info.name.as_str(), info.valid_until), ("WMM-2025", 2030.0));
+    assert_eq!(magnetic.problem(), None);
+    let date = Date::from_year(2026.0).expect("a date");
+    assert!(magnetic.variation(at(0.0, 0.0), date).is_ok());
 }
 
 #[test]
