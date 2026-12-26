@@ -63,13 +63,13 @@ A route of one point has one box of no size.
    with a leg through it is listed, rhumb line and great circle legs both (property: points sampled
    along random legs are never missed).
 2. **Given** a waypoint or a chunk whose box does not meet the area, **then** it is not listed for it.
-2. **Given** a great circle leg that rises above both its ends, **when** an area that holds only its
+3. **Given** a great circle leg that rises above both its ends, **when** an area that holds only its
    highest part is asked, **then** its route is listed. The same for the southern hemisphere.
-3. **Given** a leg or an area that crosses 180°, **then** criteria 1 and 2 hold on both sides of it, and
+4. **Given** a leg or an area that crosses 180°, **then** criteria 1 and 2 hold on both sides of it, and
    nothing is listed twice.
-4. **Given** a route of more than 64 points, **when** an area that lies inside its whole extent but away
+5. **Given** a route of more than 64 points, **when** an area that lies inside its whole extent but away
    from every chunk is asked, **then** it is not listed.
-5. **Given** any change (add, replace, delete, import, a waypoint replaced so that route points move with
+6. **Given** any change (add, replace, delete, import, a waypoint replaced so that route points move with
    it), **then** the next answer is that of the new content. A change that is refused or cut short leaves
    the boxes as they were.
 7. **Given** an area with south above north, or a value that is not a number or is out of range, **then**
@@ -100,14 +100,14 @@ Ordered by cost of changing later. Merging accepts them as written.
    memory. That needs no schema change and is enough for hundreds of routes, but every client, MCP and
    network ones included, would repeat the great circle and 180° rules, and saved tracks (#408) would
    make loading everything too slow. Cost if wrong: a table and the code that keeps it.
-3. **The engine takes an area, not a scale, and leaves out nothing for being small.** What is too small
+2. **The engine takes an area, not a scale, and leaves out nothing for being small.** What is too small
    or too crowded to draw is the screen's choice (ADR-0003). Cost if wrong: an argument is added.
-4. **Route points are read with `route`, not returned by the query.** A screen reads a route once and
+3. **Route points are read with `route`, not returned by the query.** A screen reads a route once and
    keeps it while panning. Cost if wrong: one more field.
-5. **64 points a chunk.** A route of ordinary length is one box. The longest route (10,000 points) is 159,
+4. **64 points a chunk.** A route of ordinary length is one box. The longest route (10,000 points) is 159,
    and a season of saved track at a million points would be about 16,000, well inside the measurements
    above. Smaller chunks reject more and store more. Cost if wrong: one constant and a rebuild.
-6. **No `cli` command.** The users of this are screens and tools through `engine-api`. Cost if wrong: an
+5. **No `cli` command.** The users of this are screens and tools through `engine-api`. Cost if wrong: an
    option on `waypoints` and `routes`.
 
 ## Tests
