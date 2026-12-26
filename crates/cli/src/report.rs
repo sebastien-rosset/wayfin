@@ -533,6 +533,9 @@ pub fn write_course(out: &mut impl Write, view: &View) -> io::Result<()> {
     }
     if let Some(route) = &course.route {
         write!(out, " (point {} of {})", route.index + 1, route.points)?;
+        if let Some(millis) = route.activated {
+            write!(out, ", activated {}", utc_text(millis))?;
+        }
         if route.differs {
             write!(out, ", the saved route differs")?;
         }

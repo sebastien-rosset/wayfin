@@ -386,6 +386,7 @@ fn the_active_course_is_kept_until_there_is_none() {
             name: "Plan".to_owned(),
             revision: 3,
             reversed: true,
+            activated: Some(1_797_768_000_123),
         }),
         index: 1,
         leg_start: plan.points[0].position,
