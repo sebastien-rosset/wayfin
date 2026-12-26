@@ -3,7 +3,6 @@
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_api::{
     LocalTimes, Position, Updated, ZoneFileOrigin, ZoneUpdate, offset_label, utc_text,
@@ -73,10 +72,9 @@ pub fn run(data: &Path, request: &Request) -> Result<(), String> {
             line
         }
         Request::Time(Some(position)) => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default();
-            let millis = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+            let Some(millis) = times.now() else {
+                return Err("there is no date".to_owned());
+            };
             let there = times
                 .local_time(*position, millis)
                 .map_err(|error| error.to_string())?;

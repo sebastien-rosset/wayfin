@@ -295,12 +295,15 @@ impl LocalTimes for Handle {
         let failed = self.has_failed();
         let now = crate::inputs::monotonic(self.origin.elapsed());
         let computer = crate::inputs::computer_clock();
+        // Before the lock, which the engine's thread waits for.
+        let file = self.zones.file();
+        let computer_zone = local_time::this_computer(&file);
         let facts = {
             let shared = lock(&self.shared);
             local_time::Facts {
                 choice: shared.display.choice,
                 offset_minutes: shared.display.offset_minutes,
-                computer: local_time::this_computer(),
+                computer: computer_zone,
                 position: shared
                     .position
                     .map(|(position, fresh)| (position, fresh && !failed)),
@@ -308,7 +311,7 @@ impl LocalTimes for Handle {
                 millis: shared.dates.date(now, Some(computer)).millis,
             }
         };
-        local_time::display(&self.zones.file(), &facts)
+        local_time::display(&file, &file, &facts)
     }
 
     fn local_time(
@@ -317,6 +320,10 @@ impl LocalTimes for Handle {
         unix_millis: i64,
     ) -> Result<LocalTime, LocalTimeError> {
         local_time::at(&self.zones.file(), position, unix_millis)
+    }
+
+    fn now(&self) -> Option<i64> {
+        Engine::read(self).date().millis
     }
 
     fn zone_file(&self) -> ZoneFileStatus {
