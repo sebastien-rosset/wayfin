@@ -136,8 +136,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    which is known to be worse. A computer's monotonic clock drifts by
    seconds a day at most. It may not count the time the computer sleeps, so after a sleep the date is behind
    until the next satellite time.
-6. **What was recorded before the first satellite time keeps its wrong time** (#565). Alternative: hold
-   recording until the date is known, which records nothing on a boat with no receiver.
+6. **Recording does not wait for the date.** Holding it until the date is known would record nothing on a
+   boat with no receiver. What was recorded before the first satellite time is corrected then (SPEC-0156).
 
 ## Tests
 
@@ -150,6 +150,6 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 ## Out of scope
 
 - Setting the computer's clock: #564.
-- Correcting what was recorded before the date was known: #565.
+- Correcting what was recorded before the date was known: SPEC-0156.
 - Deliberately false satellite signals (spoofing). Nothing checks a time against another receiver.
 - Showing local time, and where time zone rules come from. Dates here are UTC: #568.
