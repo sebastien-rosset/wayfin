@@ -20,13 +20,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Basis, Content, Freshness, Key, Monotonic, Path, Quality, Reading, ReceivedCourse,
-    SafetyMessage, SourceHealth, SourceId, SourceReading, Statement, StatementOrigin, Target,
-    Valid, Value,
+    Angle, Basis, Content, Context, Freshness, Key, Monotonic, Path, Quality, Reading,
+    ReceivedCourse, SafetyMessage, Sample as Recorded, SourceHealth, SourceId, SourceReading,
+    Statement, StatementOrigin, Target, TrackPoint, Valid, Value,
 };
 
 use crate::contract;
 use crate::contract::Contract;
+use crate::history::History;
+use crate::history::OWN_STEP;
+use crate::history::Point;
 use crate::received_course::CourseWriter;
 use crate::received_course::Courses;
 use crate::received_course::Statement as CourseStatement;
@@ -584,6 +587,16 @@ struct Leader {
     moved: bool,
 }
 
+/// The selected value of a key while it is fresh and its source still stands by it.
+fn current_reading(path: &PathState, now: Monotonic) -> Option<Reading> {
+    let index = path.selected?;
+    if path.sources.get(index)?.health != SourceHealth::Good {
+        return None;
+    }
+    path.reading(index, now)
+        .filter(|reading| reading.freshness == Freshness::Fresh)
+}
+
 /// Whether a key follows or is followed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -757,6 +770,9 @@ pub struct Store {
     targets: Targets,
     messages: Messages,
     courses: CourseWriter,
+    history: History,
+    /// When own values were last taken into the history.
+    remembered: Option<Monotonic>,
 }
 
 /// The path that the change of the sender of the received course is reported for: `None` never happens,
@@ -779,6 +795,8 @@ impl Store {
             .collect();
         Self {
             targets: Targets::new(config.max_future),
+            history: History::default(),
+            remembered: None,
             messages: Messages::default(),
             courses: CourseWriter::new(config.max_future),
             config,
@@ -889,9 +907,101 @@ impl Store {
                 self.dirty = true;
             }
             let rank = self.config.device_rank(source);
-            self.targets.apply(at, mmsi, source, rank, report)
+            let moved = report.motion.is_some();
+            let taken = self.targets.apply(at, mmsi, source, rank, report);
+            if moved {
+                self.remember_target(at, mmsi);
+            }
+            taken
         };
         self.count_ignored(taken);
+    }
+
+    /// The last hour of positions and values (SPEC-0161).
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// Adds the motion of a target to its track, if it was taken just now.
+    fn remember_target(&mut self, at: Monotonic, mmsi: u32) {
+        let Some(target) = self.targets.get(mmsi) else {
+            return;
+        };
+        let Some(motion) = target.motion.as_ref().filter(|m| m.received == at) else {
+            return;
+        };
+        if target.own {
+            return;
+        }
+        let report = motion.value.position.map(|position| Point {
+            point: TrackPoint {
+                at,
+                position,
+                speed: motion.value.speed,
+                course: motion.value.course,
+                source: motion.source.clone(),
+                quality: motion.quality,
+                basis: Basis::Measured,
+                fix: motion.value.fix,
+            },
+            until: at.plus(motion.value.fresh_for),
+        });
+        self.history.target(at, mmsi, report);
+    }
+
+    /// Takes the selected fresh own values into the history, at most once a [`OWN_STEP`].
+    fn remember(&mut self, now: Monotonic) {
+        if self
+            .remembered
+            .is_some_and(|last| now.since(last) < OWN_STEP)
+        {
+            return;
+        }
+        self.remembered = Some(now);
+        let entries = &self.entries;
+        let fresh = |key: &Key| current_reading(&entries.get(key)?.shared, now);
+        let number = |name: &str| match fresh(&Key::own(name).ok()?)?.value {
+            Value::Number(number) => Some(number),
+            _ => None,
+        };
+        let position = Key::own("navigation.position").ok().and_then(|key| {
+            let reading = fresh(&key)?;
+            let Value::Position(position) = reading.value else {
+                return None;
+            };
+            let timeout = entries.get(&key)?.shared.timeout;
+            Some(Point {
+                point: TrackPoint {
+                    at: reading.received,
+                    position,
+                    speed: number("navigation.speedOverGround"),
+                    course: number("navigation.courseOverGroundTrue").map(Angle::from_radians),
+                    source: reading.source,
+                    quality: reading.quality,
+                    basis: reading.basis,
+                    fix: None,
+                },
+                until: reading.received.plus(timeout),
+            })
+        });
+        self.history.own(now, position);
+        for (key, entry) in entries {
+            if key.context != Context::SelfVessel {
+                continue;
+            }
+            let Some(reading) = current_reading(&entry.shared, now) else {
+                continue;
+            };
+            let sample = Recorded {
+                at: reading.received,
+                value: reading.value,
+                source: reading.source,
+                quality: reading.quality,
+                basis: reading.basis,
+            };
+            self.history.value(&key.path, sample);
+        }
+        self.history.expire(now);
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076); `None` to learn it from the transponder.
@@ -1245,6 +1355,7 @@ impl Store {
         }
         self.dirty |= self.targets.tick(now);
         self.dirty |= self.messages.tick(now);
+        self.remember(now);
         self.publish_if_due(now)
     }
 

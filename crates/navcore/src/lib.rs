@@ -15,6 +15,7 @@ pub mod datum;
 pub mod device_alerts;
 pub mod dsc_calls;
 pub mod engine_warnings;
+pub mod history;
 pub mod limits;
 pub mod own_mmsi;
 pub mod received_course;
