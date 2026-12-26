@@ -378,15 +378,22 @@ impl Pipeline {
     }
 
     /// Chooses where the active course is sent, and as what; `None` sends nothing (SPEC-0145).
-    /// Refused for a connection that is not there or does not carry NMEA 0183.
+    /// Refused for a connection that is not there, that is a gateway other than Actisense binary, or
+    /// that cannot carry one of the chosen (SPEC-0152).
     pub fn set_course_output(
         &mut self,
         to: Option<(ConnectionId, Vec<CourseSentence>)>,
     ) -> Result<(), NotAnOutput> {
-        if let Some((connection, _)) = &to {
+        let mut messages = false;
+        if let Some((connection, chosen)) = &to {
             let slot = self.slots.get(usize::from(*connection));
             let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
-            if slot.source.format.is_some() {
+            messages = match slot.source.format {
+                None => false,
+                Some(GatewayFormat::ActisenseBinary) => true,
+                Some(_) => return Err(NotAnOutput),
+            };
+            if !chosen.iter().all(|sentence| sentence.carried_by(messages)) {
                 return Err(NotAnOutput);
             }
         }
@@ -397,7 +404,10 @@ impl Pipeline {
         if let Some(connection) = connection {
             self.set_sends_course(connection, true);
         }
-        self.output.choose(to);
+        match to {
+            Some(to) if messages => self.output.choose_gateway(to),
+            to => self.output.choose(to),
+        }
         Ok(())
     }
 
@@ -834,6 +844,16 @@ impl Pipeline {
             values.closing_speed = None;
             values.time_to_go = None;
         }
+        // A date and time is as it was when it arrived.
+        let utc = self.fresh_reading("navigation.datetime", now);
+        let utc = utc.and_then(|reading| match reading.value {
+            Value::Time(millis) => {
+                let age = i64::try_from(reading.age.as_millis()).ok()?;
+                millis.checked_add(age)
+            }
+            _ => None,
+        });
+        self.output.set_clock(utc);
         self.output
             .step(course.as_ref(), age, self.replaying, &mut self.alerts, now);
     }
@@ -1561,7 +1581,7 @@ impl Inputs {
         for ready in self.pipeline.take_output() {
             let taken = self
                 .handle_of(ready.connection)
-                .is_some_and(|handle| handle.send(ready.sentence).is_ok());
+                .is_some_and(|handle| handle.send(ready.outgoing).is_ok());
             unsent |= !taken;
         }
         if unsent {

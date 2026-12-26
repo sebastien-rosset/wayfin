@@ -217,6 +217,27 @@ impl OutputMessage {
     }
 }
 
+/// What the guard allowed, as a connection writes it.
+#[derive(Debug)]
+pub enum Outgoing {
+    /// A sentence of NMEA 0183.
+    Sentence(Sentence),
+    /// A message of NMEA 2000, for a gateway that takes whole messages.
+    Message(OutputMessage),
+}
+
+impl From<Sentence> for Outgoing {
+    fn from(sentence: Sentence) -> Self {
+        Outgoing::Sentence(sentence)
+    }
+}
+
+impl From<OutputMessage> for Outgoing {
+    fn from(message: OutputMessage) -> Self {
+        Outgoing::Message(message)
+    }
+}
+
 /// What to do with a value.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
