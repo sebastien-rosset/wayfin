@@ -2,7 +2,7 @@
 
 use geodesy::{Angle, Position};
 
-use crate::{Basis, Monotonic, Path, Quality, SourceId, Value};
+use crate::{Basis, Fix, Monotonic, Path, Quality, SourceId, Value};
 
 /// Whose positions are asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,8 @@ pub struct TrackPoint {
     pub quality: Quality,
     /// How it was come by.
     pub basis: Basis,
+    /// Where a station says its position comes from: by hand or dead reckoning, say.
+    pub fix: Option<Fix>,
 }
 
 /// A value that was selected.

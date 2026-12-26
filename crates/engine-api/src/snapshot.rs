@@ -101,6 +101,11 @@ impl View {
         view
     }
 
+    /// When this view was taken, on the engine's monotonic clock.
+    pub fn now(&self) -> Monotonic {
+        self.now
+    }
+
     /// The engine's date at the time of this view, and where it is from (SPEC-0153).
     pub fn date(&self) -> EngineDate {
         self.date
