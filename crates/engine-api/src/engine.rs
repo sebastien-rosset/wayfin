@@ -65,6 +65,19 @@ pub struct Connection {
     pub over_standard: u64,
     /// Lines of a sender there was no room for on a shared connection.
     pub crowded: u64,
+    /// The values of this connection's sources that were not used (SPEC-0141).
+    pub refused: Vec<RefusedValue>,
+}
+
+/// How often a source sent a value that its path cannot have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedValue {
+    /// The path of the value.
+    pub path: String,
+    /// The source that sent it.
+    pub source: String,
+    /// How many reports were refused.
+    pub count: u64,
 }
 
 /// What a connection is doing.

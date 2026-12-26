@@ -13,7 +13,7 @@ use engine_api::{
     AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
     Transition,
 };
-use engine_api::{Freshness, Key, Quality, SourceHealth, Value};
+use engine_api::{Freshness, Key, Quality, RefusedValue, SourceHealth, Value};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
 use ingest::mapping::assigned::Assignment;
@@ -1286,6 +1286,25 @@ impl Inputs {
     /// The time on the clock of the store and the events.
     pub fn now(&self) -> Monotonic {
         monotonic(self.origin.elapsed())
+    }
+
+    /// The values that were refused of the sources of the connection with this name (SPEC-0141).
+    pub fn refused(&self, name: &str) -> Vec<RefusedValue> {
+        let prefixes = source_prefixes(&Origin::new(name));
+        self.pipeline
+            .store
+            .refused_values()
+            .filter(|(_, source, _)| {
+                prefixes
+                    .iter()
+                    .any(|prefix| source.as_str().starts_with(prefix.as_str()))
+            })
+            .map(|(path, source, count)| RefusedValue {
+                path: path.as_str().to_owned(),
+                source: source.as_str().to_owned(),
+                count,
+            })
+            .collect()
     }
 
     /// The pipeline.

@@ -176,7 +176,7 @@ fn a_log_is_read_with_source_age_freshness_quality_and_targets() {
 #[test]
 fn a_connection_says_which_values_were_refused() {
     let data = data("refused");
-    let text = sentence('$', "IIDPT,-3.0,0.0").repeat(2) + &sentence('$', RMC);
+    let text = sentence('$', "IIXDR,A,500.0,D,ROLL").repeat(2) + &sentence('$', RMC);
     log(&data, "trip", &text);
     let engine = engine::start(&data).expect("it starts");
     wait("the log", Duration::from_secs(5), || {
@@ -191,7 +191,7 @@ fn a_connection_says_which_values_were_refused() {
         .collect();
     assert_eq!(
         refused,
-        [("environment.depth.belowTransducer", "nmea0183:trip:IIDPT", 2)]
+        [("navigation.attitude.roll", "nmea0183:trip:IIXDR", 2)]
     );
 }
 

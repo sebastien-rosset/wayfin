@@ -71,7 +71,7 @@ impl Key {
 }
 
 /// Who reported a value: a connection or device. Cheap to clone.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SourceId(Arc<str>);
 
 impl SourceId {
