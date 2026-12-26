@@ -1,0 +1,221 @@
+//! Tests for SPEC-0160, through the pipeline on a manual clock.
+
+use std::time::Duration;
+
+use engine_api::Monotonic;
+use ingest::n2k::stream::GatewayFormat;
+use ingest::nmea0183::checksum;
+use ingest::output::{Outgoing, RelayKind};
+use transport::{ConnectionId, Event};
+
+use super::RELAY_STOPPED;
+use crate::inputs::Pipeline;
+
+fn ms(millis: u64) -> Monotonic {
+    Monotonic::from_millis(millis)
+}
+
+fn raw(p: &mut Pipeline, connection: ConnectionId, millis: u64, text: &str) {
+    p.handle(&Event::Line {
+        connection,
+        at: Duration::from_millis(millis),
+        sender: None,
+        bytes: text.as_bytes().to_vec(),
+    });
+}
+
+fn line(p: &mut Pipeline, connection: ConnectionId, millis: u64, body: &str) {
+    raw(
+        p,
+        connection,
+        millis,
+        &format!("${body}*{:02X}", checksum(body)),
+    );
+}
+
+fn pipeline() -> Pipeline {
+    Pipeline::new(&["depth".to_owned(), "helm".to_owned(), "other".to_owned()])
+}
+
+fn relaying(kinds: &[RelayKind]) -> Pipeline {
+    let mut p = pipeline();
+    p.set_relay(&[(1, kinds.to_vec())], false).unwrap();
+    p
+}
+
+fn tick(p: &mut Pipeline, millis: u64) -> Vec<(ConnectionId, String)> {
+    p.tick(ms(millis));
+    p.take_output()
+        .into_iter()
+        .map(|ready| match ready.outgoing {
+            Outgoing::Sentence(sentence) => (ready.connection, sentence.as_str().to_owned()),
+            Outgoing::Message(message) => (ready.connection, message.pgn().to_string()),
+        })
+        .collect()
+}
+
+fn cautioned(p: &Pipeline) -> bool {
+    p.alerts().load().iter().any(|alert| {
+        alert.identity.kind == RELAY_STOPPED && alert.condition == engine_api::Condition::Active
+    })
+}
+
+/// A depth of `metres` from connection `from` at `millis`.
+fn depth(p: &mut Pipeline, from: ConnectionId, millis: u64, metres: &str) {
+    line(p, from, millis, &format!("SDDPT,{metres},0.5"));
+}
+
+fn depths(said: &[(ConnectionId, String)]) -> Vec<&str> {
+    said.iter()
+        .filter(|(_, text)| text.starts_with("$ECDPT"))
+        .map(|(_, text)| text.as_str())
+        .collect()
+}
+
+#[test]
+fn nothing_is_passed_on_unless_asked() {
+    let mut p = pipeline();
+    depth(&mut p, 0, 100, "4.2");
+    assert!(tick(&mut p, 100).is_empty());
+}
+
+#[test]
+fn a_new_value_is_written_once() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    depth(&mut p, 0, 100, "4.2");
+    let said = tick(&mut p, 150);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].0, 1);
+    assert!(said[0].1.starts_with("$ECDPT,4.20,0.50*"), "{said:?}");
+    // No new report, nothing again.
+    assert!(tick(&mut p, 400).is_empty());
+    assert!(tick(&mut p, 1400).is_empty());
+}
+
+#[test]
+fn a_value_that_is_not_measured_or_not_selected_is_not_written() {
+    let mut p = relaying(&[RelayKind::Heading, RelayKind::Depth]);
+    // A magnetic heading with a deviation added is computed.
+    line(&mut p, 0, 100, "HCHDG,101.1,2.0,E,,");
+    assert!(tick(&mut p, 150).is_empty());
+    // Connection 0 is preferred, so the depth of connection 2 is not selected.
+    depth(&mut p, 0, 200, "4.0");
+    tick(&mut p, 250);
+    depth(&mut p, 2, 300, "9.0");
+    assert!(tick(&mut p, 350).is_empty());
+}
+
+#[test]
+fn a_value_is_never_written_where_it_came_from() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    depth(&mut p, 1, 100, "4.2");
+    assert!(tick(&mut p, 150).is_empty());
+}
+
+#[test]
+fn what_comes_back_is_left_out() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    depth(&mut p, 0, 100, "4.2");
+    let said = tick(&mut p, 150);
+    // The helm repeats it, and the first instrument dies.
+    raw(&mut p, 1, 200, &said[0].1);
+    tick(&mut p, 250);
+    let data = p.cell().load();
+    let key = engine_api::Key::own("environment.depth.belowTransducer").unwrap();
+    let sources = data.sources(&key, ms(250));
+    assert_eq!(sources.len(), 1, "{sources:?}");
+}
+
+#[test]
+fn what_a_connection_says_is_taken_again_after_the_echo_time() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    depth(&mut p, 0, 100, "4.2");
+    tick(&mut p, 150);
+    depth(&mut p, 1, 4000, "5.0");
+    tick(&mut p, 4050);
+    let data = p.cell().load();
+    let key = engine_api::Key::own("environment.depth.belowTransducer").unwrap();
+    assert_eq!(data.sources(&key, ms(4050)).len(), 2);
+}
+
+#[test]
+fn a_void_or_suspect_report_is_not_written() {
+    let mut p = relaying(&[RelayKind::Position]);
+    line(&mut p, 0, 100, "GPGLL,4807.038,N,01131.000,E,123519,V");
+    assert!(depths(&tick(&mut p, 150)).is_empty());
+    line(&mut p, 0, 200, "GPGLL,4807.038,N,01131.000,E,123520,A");
+    let said = tick(&mut p, 250);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1.starts_with("$ECGLL,4807.0380,N,01131.0000,E,"));
+}
+
+#[test]
+fn a_pair_goes_only_together() {
+    let mut p = relaying(&[RelayKind::CogSog, RelayKind::Wind]);
+    line(&mut p, 0, 100, "GPVTG,54.7,T,,M,5.5,N,10.2,K,A");
+    line(&mut p, 0, 100, "WIMWV,45.0,R,,N,A");
+    let said = tick(&mut p, 150);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1.starts_with("$ECVTG,54.7,T,,M,5.5,N,"));
+}
+
+#[test]
+fn a_kind_that_goes_quiet_raises_the_caution_and_it_ends() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    for t in (0..=2000).step_by(500) {
+        depth(&mut p, 0, t, "4.2");
+        tick(&mut p, t);
+    }
+    assert!(!cautioned(&p));
+    tick(&mut p, 7500);
+    assert!(cautioned(&p));
+    for t in (8000..=20_000).step_by(500) {
+        depth(&mut p, 0, t, "4.2");
+        tick(&mut p, t);
+    }
+    assert!(!cautioned(&p));
+}
+
+#[test]
+fn a_replayed_log_stops_the_relay() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    p.set_replaying(true);
+    depth(&mut p, 0, 100, "4.2");
+    assert!(tick(&mut p, 150).is_empty());
+    assert!(cautioned(&p));
+}
+
+#[test]
+fn a_connection_that_is_removed_takes_nothing_with_it() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    p.remove(1);
+    depth(&mut p, 0, 100, "4.2");
+    assert!(tick(&mut p, 150).is_empty());
+    assert!(cautioned(&p));
+}
+
+#[test]
+fn a_gateway_is_given_messages_of_sentences_and_nothing_of_messages() {
+    let names = ["old".to_owned(), "n2k".to_owned(), "bus".to_owned()];
+    let formats = [
+        None,
+        Some(GatewayFormat::ActisenseBinary),
+        Some(GatewayFormat::YachtDevicesRaw),
+    ];
+    let mut p = Pipeline::with_formats(&names, &formats);
+    p.set_relay(&[(1, vec![RelayKind::Depth])], false).unwrap();
+    depth(&mut p, 0, 100, "4.2");
+    assert_eq!(tick(&mut p, 150), [(1, "128267".to_owned())]);
+    // PGN 128267 from the other gateway: never to NMEA 2000.
+    raw(
+        &mut p,
+        2,
+        5000,
+        "17:33:21.141 R 0DF50B23 00 A4 01 00 00 00 00 FF",
+    );
+    assert!(tick(&mut p, 5050).is_empty());
+    assert!(
+        p.set_relay(&[(2, vec![RelayKind::Depth])], false).is_err(),
+        "a gateway that takes no messages"
+    );
+}

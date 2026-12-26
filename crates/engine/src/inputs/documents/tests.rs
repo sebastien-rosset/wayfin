@@ -490,3 +490,28 @@ fn a_gateway_of_actisense_binary_frames_takes_the_messages() {
         );
     }
 }
+
+// SPEC-0160 criterion 11.
+#[test]
+fn relay_is_read_where_it_can_be_written_and_refused_elsewhere() {
+    use ingest::output::RelayKind::{Depth, Wind};
+
+    let tcp = "kind = \"tcp\"\nhost = \"h\"\nport = 1";
+    assert!(good("a", tcp).relay.is_empty());
+    let body = format!("{tcp}\nrelay = [\"depth\", \"wind\", \"depth\"]");
+    assert_eq!(good("a", &body).relay, [Depth, Wind]);
+    let gateway = format!("{tcp}\nformat = \"actisense-binary\"\nrelay = [\"wind\"]");
+    assert_eq!(good("a", &gateway).relay, [Wind]);
+    for body in [
+        format!("{UDP}\nrelay = [\"depth\"]"),
+        "kind = \"log\"\nfile = \"f\"\nrelay = [\"depth\"]".to_owned(),
+        format!("{tcp}\nformat = \"ydraw\"\nrelay = [\"depth\"]"),
+        format!("{tcp}\nrelay = [\"sonar\"]"),
+    ] {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert!(
+            problems.iter().any(|p| p.starts_with("relay")),
+            "{body}: {problems:?}"
+        );
+    }
+}

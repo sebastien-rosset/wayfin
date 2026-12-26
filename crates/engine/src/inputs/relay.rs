@@ -1,0 +1,389 @@
+//! Passing measured values from one input to another network (SPEC-0160): which new values go to
+//! which connection, what comes back and is left out, and the caution when it cannot.
+//! Pure: writing is the caller's.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use engine_api::{
+    Basis, Content, Details, Freshness, Identity, Key, Monotonic, Path, Priority, Quality, Reading,
+    SourceId, Statement, Subject, Value,
+};
+use geodesy::Angle;
+use ingest::output::{
+    Decision, Notice, Outgoing, OutputGuard, OutputKind, OutputPolicy, Protocol, RelayKind,
+    RelayValue,
+};
+use navcore::alerts::{Alerts, Raise};
+use navcore::store::Snapshot;
+use transport::ConnectionId;
+
+use super::course_output::Ready;
+
+/// The kind of the caution for a relay that stopped.
+pub const RELAY_STOPPED: &str = "relay.stopped";
+
+/// The producer of the caution.
+const ORIGIN: engine_api::Origin = engine_api::Origin::Engine(Cow::Borrowed("relay"));
+
+/// How long the relay has to be well before the caution ends.
+const TROUBLE_HOLDS: Duration = Duration::from_secs(11);
+
+/// How long after a path was written to a connection what that connection says of it is taken to be
+/// the engine's own.
+const ECHO: Duration = Duration::from_secs(3);
+
+const POSITION: &str = "navigation.position";
+const COURSE: &str = "navigation.courseOverGroundTrue";
+const SPEED_OVER_GROUND: &str = "navigation.speedOverGround";
+const HEADING_TRUE: &str = "navigation.headingTrue";
+const HEADING_MAGNETIC: &str = "navigation.headingMagnetic";
+const DEPTH: &str = "environment.depth.belowTransducer";
+const TO_SURFACE: &str = "environment.depth.surfaceToTransducer";
+const TO_KEEL: &str = "environment.depth.transducerToKeel";
+const SPEED_THROUGH_WATER: &str = "navigation.speedThroughWater";
+const WIND_ANGLE: &str = "environment.wind.angleApparent";
+const WIND_SPEED: &str = "environment.wind.speedApparent";
+const WATER_TEMPERATURE: &str = "environment.water.temperature";
+const RUDDER: &str = "steering.rudderAngle";
+
+/// The path whose new value sends a kind.
+fn kind_of(path: &str) -> Option<RelayKind> {
+    Some(match path {
+        POSITION => RelayKind::Position,
+        COURSE => RelayKind::CogSog,
+        HEADING_TRUE | HEADING_MAGNETIC => RelayKind::Heading,
+        DEPTH => RelayKind::Depth,
+        SPEED_THROUGH_WATER => RelayKind::Speed,
+        WIND_ANGLE => RelayKind::Wind,
+        WATER_TEMPERATURE => RelayKind::WaterTemperature,
+        RUDDER => RelayKind::Rudder,
+        _ => return None,
+    })
+}
+
+/// The paths that what is written for a kind can come back as.
+fn echoes(kind: RelayKind) -> &'static [&'static str] {
+    match kind {
+        RelayKind::Position => &[POSITION],
+        RelayKind::CogSog => &[COURSE, SPEED_OVER_GROUND],
+        RelayKind::Heading => &[HEADING_TRUE, HEADING_MAGNETIC],
+        RelayKind::Depth => &[
+            DEPTH,
+            TO_SURFACE,
+            TO_KEEL,
+            "environment.depth.belowSurface",
+            "environment.depth.belowKeel",
+        ],
+        RelayKind::Speed => &[SPEED_THROUGH_WATER],
+        RelayKind::Wind => &[WIND_ANGLE, WIND_SPEED],
+        RelayKind::WaterTemperature => &[WATER_TEMPERATURE],
+        RelayKind::Rudder => &[RUDDER],
+    }
+}
+
+/// A connection that values are passed to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub connection: ConnectionId,
+    pub kinds: Vec<RelayKind>,
+    pub protocol: Protocol,
+    /// The connections on which what is written here may be heard, itself among them.
+    pub hearers: Vec<usize>,
+}
+
+#[derive(Debug)]
+struct Channel {
+    target: Target,
+    /// `None` only if the default policy were refused, and then nothing is ever sent.
+    guard: Option<OutputGuard>,
+    stopped: Vec<OutputKind>,
+}
+
+/// A new value that may be passed on at the next tick.
+#[derive(Debug)]
+struct Heard {
+    from: usize,
+    key: Key,
+    source: SourceId,
+    at: Monotonic,
+}
+
+/// The relaying of an engine.
+#[derive(Debug, Default)]
+pub struct Relay {
+    channels: Vec<Channel>,
+    heard: Vec<Heard>,
+    /// When a path was last written to a connection.
+    sent: BTreeMap<(ConnectionId, &'static str), Monotonic>,
+    /// A connection that is wanted is not there.
+    orphaned: bool,
+    /// When something was last wrong.
+    trouble: Option<Monotonic>,
+    cautioned: bool,
+    ready: Vec<Ready>,
+}
+
+fn identity() -> Identity {
+    Identity {
+        kind: RELAY_STOPPED.into(),
+        subject: Subject::OwnVessel,
+        origin: ORIGIN,
+    }
+}
+
+impl Relay {
+    /// Chooses where values go. A target that stays as it was keeps what it has sent and what is
+    /// wrong with it. `orphaned` says that a wanted connection is not open.
+    pub fn choose(&mut self, targets: Vec<Target>, orphaned: bool) {
+        let mut before = std::mem::take(&mut self.channels);
+        self.channels = targets
+            .into_iter()
+            .map(
+                |target| match before.iter().position(|channel| channel.target == target) {
+                    Some(at) => before.swap_remove(at),
+                    None => Channel {
+                        target,
+                        guard: OutputGuard::new(OutputPolicy::default()).ok(),
+                        stopped: Vec::new(),
+                    },
+                },
+            )
+            .collect();
+        self.orphaned = orphaned;
+        if self.channels.is_empty() {
+            self.heard.clear();
+            self.sent.clear();
+            self.ready.clear();
+            self.trouble = None;
+        }
+    }
+
+    /// Forgets a connection that is gone: its id may be given to another.
+    pub fn removed(&mut self, connection: ConnectionId) {
+        let index = usize::from(connection);
+        let wanted = self.channels.len();
+        self.channels.retain(|c| c.target.connection != connection);
+        self.orphaned |= self.channels.len() != wanted;
+        for channel in &mut self.channels {
+            channel.target.hearers.retain(|&other| other != index);
+        }
+        self.sent.retain(|&(to, _), _| to != connection);
+        self.heard.retain(|heard| heard.from != index);
+        self.ready.retain(|ready| ready.connection != connection);
+    }
+
+    /// Takes the statements of a line of connection `from`: leaves out those that are the engine's
+    /// own coming back, and notes those that may be passed on.
+    pub fn hear(&mut self, from: usize, at: Monotonic, statements: &mut Vec<Statement>) {
+        if self.channels.is_empty() {
+            return;
+        }
+        statements.retain(|statement| !self.is_echo(from, at, statement.content.path().as_str()));
+        for statement in statements.iter() {
+            let Content::Value { path, .. } = &statement.content else {
+                continue;
+            };
+            if kind_of(path.as_str()).is_some() {
+                self.heard.push(Heard {
+                    from,
+                    key: Key::new(statement.subject.clone(), path.clone()),
+                    source: statement.source.clone(),
+                    at,
+                });
+            }
+        }
+    }
+
+    fn is_echo(&self, from: usize, at: Monotonic, path: &str) -> bool {
+        self.channels
+            .iter()
+            .filter(|channel| channel.target.hearers.contains(&from))
+            .any(|channel| {
+                self.sent.iter().any(|(&(to, sent), &when)| {
+                    to == channel.target.connection && sent == path && at.since(when) <= ECHO
+                })
+            })
+    }
+
+    /// Passes on what is new, and says what has stopped.
+    pub fn step(&mut self, data: &Snapshot, replaying: bool, alerts: &mut Alerts, now: Monotonic) {
+        let heard = std::mem::take(&mut self.heard);
+        let at = Duration::from_nanos(now.as_nanos());
+        for channel in &mut self.channels {
+            let Some(guard) = &mut channel.guard else {
+                continue;
+            };
+            for kind in RelayKind::ALL {
+                let on = !replaying && channel.target.kinds.contains(&kind);
+                guard.set_enabled(at, OutputKind::Relay(kind), on);
+            }
+            if replaying {
+                channel.stopped.clear();
+            }
+        }
+        if !replaying {
+            for new in &heard {
+                self.pass(new, data, now);
+            }
+        }
+        for channel in &mut self.channels {
+            let Some(guard) = &mut channel.guard else {
+                continue;
+            };
+            for notice in guard.tick(at) {
+                note(&mut channel.stopped, notice);
+            }
+        }
+        self.caution(replaying, alerts, now);
+    }
+
+    fn pass(&mut self, new: &Heard, data: &Snapshot, now: Monotonic) {
+        let Some(kind) = kind_of(new.key.path.as_str()) else {
+            return;
+        };
+        // Only the report just heard, and only while it is the selected value.
+        let Some(reading) = measured(data, &new.key, now)
+            .filter(|reading| reading.source == new.source && reading.received == new.at)
+        else {
+            return;
+        };
+        let Some(value) = value_of(data, &new.key, &reading, now) else {
+            return;
+        };
+        let from_2000 = new.source.as_str().starts_with("nmea2000:");
+        let at = Duration::from_nanos(now.as_nanos());
+        for channel in &mut self.channels {
+            let target = &channel.target;
+            if !target.kinds.contains(&kind)
+                || target.hearers.contains(&new.from)
+                || (from_2000 && target.protocol == Protocol::Nmea2000)
+            {
+                continue;
+            }
+            let Some(guard) = &mut channel.guard else {
+                continue;
+            };
+            let outcome = guard.submit_relay(at, target.protocol, reading.age, value);
+            if let Some(notice) = outcome.notice {
+                note(&mut channel.stopped, notice);
+            }
+            let outgoing = match outcome.decision {
+                Decision::Send(sentence) => Outgoing::from(sentence),
+                Decision::Message(message) => Outgoing::from(message),
+                Decision::Hold(_) => continue,
+            };
+            for &path in echoes(kind) {
+                self.sent.insert((target.connection, path), now);
+            }
+            self.ready.push(Ready {
+                connection: target.connection,
+                outgoing,
+            });
+        }
+    }
+
+    fn caution(&mut self, replaying: bool, alerts: &mut Alerts, now: Monotonic) {
+        if self.channels.iter().any(|c| !c.stopped.is_empty()) {
+            self.trouble = Some(now);
+        }
+        self.trouble = self
+            .trouble
+            .filter(|&trouble| now.since(trouble) < TROUBLE_HOLDS);
+        let stopped =
+            self.orphaned || (replaying && !self.channels.is_empty()) || self.trouble.is_some();
+        if stopped == self.cautioned {
+            return;
+        }
+        self.cautioned = stopped;
+        if stopped {
+            let raise = Raise {
+                identity: identity(),
+                priority: Priority::Caution,
+                details: Details::default(),
+            };
+            alerts.raise(raise, now);
+        } else {
+            alerts.end(&identity(), now);
+        }
+    }
+
+    /// Says that something could not be handed over or written.
+    pub fn unsent(&mut self, now: Monotonic) {
+        if !self.channels.is_empty() {
+            self.trouble = Some(now);
+        }
+    }
+
+    /// The connections written to.
+    pub fn connections(&self) -> BTreeSet<ConnectionId> {
+        self.channels.iter().map(|c| c.target.connection).collect()
+    }
+
+    /// What is to be written since the last call.
+    pub fn take(&mut self) -> Vec<Ready> {
+        std::mem::take(&mut self.ready)
+    }
+}
+
+fn note(stopped: &mut Vec<OutputKind>, notice: Notice) {
+    match notice {
+        Notice::Stopped { kind, .. } => stopped.push(kind),
+        Notice::Resumed { kind } => stopped.retain(|&other| other != kind),
+    }
+}
+
+/// The selected value of a key, when it is one that may be passed on: fresh, good and measured.
+fn measured(data: &Snapshot, key: &Key, now: Monotonic) -> Option<Reading> {
+    data.get(key, now).filter(|reading| {
+        reading.freshness == Freshness::Fresh
+            && reading.quality == Quality::Good
+            && reading.basis == Basis::Measured
+    })
+}
+
+/// What to write for a new reading of `key`, with the second value of a pair from the same source.
+fn value_of(data: &Snapshot, key: &Key, reading: &Reading, now: Monotonic) -> Option<RelayValue> {
+    let beside = |path: &str| {
+        let other = Key::new(key.context.clone(), Path::new(path).ok()?);
+        measured(data, &other, now).filter(|other| other.source == reading.source)
+    };
+    let number = |reading: &Reading| match reading.value {
+        Value::Number(number) => Some(number),
+        _ => None,
+    };
+    let first = number(reading);
+    Some(match key.path.as_str() {
+        POSITION => match reading.value {
+            Value::Position(position) => RelayValue::Position(position),
+            _ => return None,
+        },
+        COURSE => RelayValue::CogSog {
+            course: Angle::from_radians(first?),
+            speed: number(&beside(SPEED_OVER_GROUND)?)?,
+        },
+        path @ (HEADING_TRUE | HEADING_MAGNETIC) => RelayValue::Heading {
+            angle: Angle::from_radians(first?),
+            magnetic: path == HEADING_MAGNETIC,
+        },
+        DEPTH => RelayValue::Depth {
+            below: first?,
+            offset: beside(TO_SURFACE)
+                .as_ref()
+                .and_then(&number)
+                .or_else(|| beside(TO_KEEL).as_ref().and_then(&number).map(|m| -m)),
+        },
+        SPEED_THROUGH_WATER => RelayValue::Speed(first?),
+        WIND_ANGLE => RelayValue::Wind {
+            angle: Angle::from_radians(first?),
+            speed: number(&beside(WIND_SPEED)?)?,
+        },
+        WATER_TEMPERATURE => RelayValue::WaterTemperature(first?),
+        RUDDER => RelayValue::Rudder(Angle::from_radians(first?)),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests;

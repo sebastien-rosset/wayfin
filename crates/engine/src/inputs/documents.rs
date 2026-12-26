@@ -15,6 +15,7 @@ use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
 use super::course_output::CourseSentence;
+use ingest::output::RelayKind;
 
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "connections";
@@ -79,6 +80,8 @@ pub struct Connection {
     pub course_output: Vec<CourseSentence>,
     /// Where a UDP connection sends them (SPEC-0157).
     pub send_to: Option<SocketAddr>,
+    /// The measured values of other connections to write to it (SPEC-0160).
+    pub relay: Vec<RelayKind>,
 }
 
 impl Connection {
@@ -121,6 +124,10 @@ fn letter(text: &str) -> bool {
 
 fn course_sentence(text: &str) -> bool {
     CourseSentence::named(text).is_some()
+}
+
+fn relay_kind(text: &str) -> bool {
+    RelayKind::named(text).is_some()
 }
 
 /// An IP address and a port that can be sent to.
@@ -228,7 +235,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "send_to",
             text("^\\S+:[0-9]{1,5}$", destined),
-            "udp: the IP address and port that course_output is sent to: a host, or a broadcast or multicast address.",
+            "udp: the IP address and port that course_output and relay are sent to: a host, or a broadcast or multicast address.",
         ),
         field("path", text("^.+$", filled), "serial: the port."),
         field(
@@ -257,6 +264,15 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 max: 16,
             },
             "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary on tcp and serial: xte, navigation, route); none when absent.",
+        ),
+        field(
+            "relay",
+            Holds::List {
+                pattern: "^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder)$",
+                check: relay_kind,
+                max: 16,
+            },
+            "tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.",
         ),
     ],
     tables: &[TableField {
@@ -329,6 +345,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     let transducers = transducers(&document, format.is_some(), &mut problems);
     let send_to = fields.text("send_to").and_then(destination);
     let course_output = course_output(&document, kind.as_ref(), format, &mut problems);
+    let relay = relay(&document, kind.as_ref(), format, &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
         .integer("priority")
@@ -348,6 +365,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             transducers,
             course_output,
             send_to,
+            relay,
         }),
         _ => Err(problems),
     }
@@ -420,6 +438,53 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
     }
 }
 
+/// Why nothing can be written to a connection of this kind and format; `None` when something can
+/// (SPEC-0147, SPEC-0157).
+fn unwritable(
+    document: &Document,
+    kind: Option<&Kind>,
+    format: Option<GatewayFormat>,
+) -> Option<&'static str> {
+    let messages = format == Some(GatewayFormat::ActisenseBinary);
+    // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
+    match kind {
+        Some(Kind::Tcp(_) | Kind::Serial(..)) => (format.is_some() && !messages)
+            .then_some("only for a connection that carries NMEA 0183 or actisense-binary"),
+        Some(Kind::Udp(_)) if !document.fields.given().contains(&"send_to") => {
+            Some("a udp connection needs send_to")
+        }
+        Some(Kind::Udp(_) | Kind::Listen(..)) => format
+            .is_some()
+            .then_some("only NMEA 0183 is sent on udp and listen connections"),
+        _ => Some("only for a tcp, serial, udp or listen connection"),
+    }
+}
+
+/// The values to pass on to this connection (SPEC-0160), each once.
+fn relay(
+    document: &Document,
+    kind: Option<&Kind>,
+    format: Option<GatewayFormat>,
+    problems: &mut Vec<String>,
+) -> Vec<RelayKind> {
+    let mut chosen = Vec::new();
+    for kind in document
+        .fields
+        .list("relay")
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|name| RelayKind::named(name))
+    {
+        if !chosen.contains(&kind) {
+            chosen.push(kind);
+        }
+    }
+    if let Some(why) = unwritable(document, kind, format).filter(|_| !chosen.is_empty()) {
+        problems.push(format!("relay: {why}"));
+    }
+    chosen
+}
+
 /// The sentences of the course to write to this connection (SPEC-0147), each once.
 fn course_output(
     document: &Document,
@@ -440,18 +505,7 @@ fn course_output(
         }
     }
     let messages = format == Some(GatewayFormat::ActisenseBinary);
-    // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
-    let refused = match kind {
-        Some(Kind::Tcp(_) | Kind::Serial(..)) => (format.is_some() && !messages)
-            .then_some("only for a connection that carries NMEA 0183 or actisense-binary"),
-        Some(Kind::Udp(_)) if !document.fields.given().contains(&"send_to") => {
-            Some("a udp connection needs send_to")
-        }
-        Some(Kind::Udp(_) | Kind::Listen(..)) => format
-            .is_some()
-            .then_some("only NMEA 0183 is sent on udp and listen connections"),
-        _ => Some("only for a tcp, serial, udp or listen connection"),
-    };
+    let refused = unwritable(document, kind, format);
     let refused = refused.or_else(|| {
         (!chosen.iter().all(|sentence| sentence.carried_by(messages))).then_some(
             "navigation and route are for actisense-binary, which takes only them and xte",

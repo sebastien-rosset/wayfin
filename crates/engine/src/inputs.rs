@@ -3,6 +3,7 @@
 
 pub mod course_output;
 pub mod documents;
+pub mod relay;
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -57,6 +58,8 @@ use transport::{
 
 use course_output::{CourseOutput, CourseSentence, Ready};
 use documents::{Baud, Connection, Kind, preference};
+use ingest::output::{Protocol, RelayKind};
+use relay::{Relay, Target};
 
 use crate::actions::Service;
 use crate::recording::{Line, Recorder};
@@ -234,6 +237,8 @@ pub struct Pipeline {
     hears_output: Vec<usize>,
     /// What is said of the course to an autopilot (SPEC-0145).
     output: CourseOutput,
+    /// The measured values passed on to other connections (SPEC-0160).
+    relay: Relay,
     /// A log is being read: its positions must not steer anything.
     replaying: bool,
 }
@@ -307,6 +312,7 @@ impl Pipeline {
             sends_course: BTreeSet::new(),
             hears_output: Vec::new(),
             output: CourseOutput::default(),
+            relay: Relay::default(),
             replaying: false,
         }
     }
@@ -358,6 +364,7 @@ impl Pipeline {
         self.sends_course.remove(&index);
         self.hears_output.retain(|&other| other != index);
         self.output.removed(connection);
+        self.relay.removed(connection);
         if self.output.connection().is_none() {
             self.forget_output();
         }
@@ -529,6 +536,44 @@ impl Pipeline {
         Ok(())
     }
 
+    /// Chooses the connections that measured values are passed to (SPEC-0160). Refused for a
+    /// connection that is not there, or that is a gateway other than Actisense binary. `orphaned`
+    /// says that a wanted connection is not open.
+    pub fn set_relay(
+        &mut self,
+        to: &[(ConnectionId, Vec<RelayKind>)],
+        orphaned: bool,
+    ) -> Result<(), NotAnOutput> {
+        let mut targets = Vec::new();
+        for (connection, kinds) in to {
+            let slot = self.slots.get(usize::from(*connection));
+            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let protocol = match slot.source.format {
+                None => Protocol::Nmea0183,
+                Some(GatewayFormat::ActisenseBinary) => Protocol::Nmea2000,
+                Some(_) => return Err(NotAnOutput),
+            };
+            targets.push(Target {
+                connection: *connection,
+                kinds: kinds.clone(),
+                protocol,
+                hearers: self.hearers(usize::from(*connection)),
+            });
+        }
+        self.relay.choose(targets, orphaned);
+        Ok(())
+    }
+
+    /// The connections that are passed values.
+    pub fn relayed_to(&self) -> std::collections::BTreeSet<ConnectionId> {
+        self.relay.connections()
+    }
+
+    /// Says that a relayed value could not be handed to its connection or written.
+    pub fn relay_unsent(&mut self, now: Monotonic) {
+        self.relay.unsent(now);
+    }
+
     /// The connections on which what is sent on `to` may come back: itself, the other places of its
     /// server, and the UDP connections that listen on the port it sends to (SPEC-0157).
     fn hearers(&self, to: usize) -> Vec<usize> {
@@ -573,7 +618,9 @@ impl Pipeline {
 
     /// The sentences to be written since the last call.
     pub fn take_output(&mut self) -> Vec<Ready> {
-        self.output.take()
+        let mut ready = self.output.take();
+        ready.extend(self.relay.take());
+        ready
     }
 
     /// Says that a sentence could not be handed to its connection or written.
@@ -661,9 +708,10 @@ impl Pipeline {
             self.withdrawn.extend(turn.withdraw);
         }
         match turn.reader.receive(read, bytes) {
-            Ok(Received::Values(entries)) => {
+            Ok(Received::Values(mut entries)) => {
                 status.used += u64::from(!entries.is_empty());
                 if let Some(at) = stamp {
+                    self.relay.hear(index, at, &mut entries);
                     self.hear_date(index, at, &entries);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, entries);
@@ -693,10 +741,11 @@ impl Pipeline {
             Ok(Received::Status {
                 device,
                 report,
-                entries,
+                mut entries,
             }) => {
                 status.used += 1;
                 if let Some(at) = stamp {
+                    self.relay.hear(index, at, &mut entries);
                     self.hear_date(index, at, &entries);
                     self.store
                         .apply_group(at, engine_api::StatementOrigin::Input, entries);
@@ -795,6 +844,9 @@ impl Pipeline {
         self.anchor.step(position, &mut self.alerts, now);
         self.step_course(position, now);
         self.send_course(now);
+        let data = self.store.cell().load();
+        self.relay
+            .step(&data, self.replaying, &mut self.alerts, now);
         self.own_mmsi.withdraw(&self.withdrawn);
         self.own_mmsi.step(&mut self.alerts, now);
         self.datums.withdraw(&self.withdrawn, &mut self.alerts, now);
@@ -1236,6 +1288,8 @@ pub struct Inputs {
     transitions: Vec<Transition>,
     /// How many sentences the output's connection had lost at the last look.
     output_lost: u64,
+    /// The same for the connections that are passed values.
+    relay_lost: u64,
 }
 
 impl Inputs {
@@ -1259,6 +1313,7 @@ impl Inputs {
             actions: None,
             transitions: Vec::new(),
             output_lost: 0,
+            relay_lost: 0,
         };
         inputs.apply(connections);
         inputs
@@ -1304,6 +1359,7 @@ impl Inputs {
             .collect();
         self.pipeline.prefer(&order);
         self.apply_course_output(&wanted, &mut problems);
+        self.apply_relay(&wanted, &mut problems);
         self.finished &= self.ended();
         problems
     }
@@ -1805,6 +1861,37 @@ impl Inputs {
         }
     }
 
+    /// Passes on what the documents say (SPEC-0160). Every place of a server is written to.
+    fn apply_relay(&mut self, wanted: &[&Connection], problems: &mut Vec<String>) {
+        let mut to = Vec::new();
+        let mut orphaned = false;
+        for connection in wanted.iter().filter(|c| !c.relay.is_empty()) {
+            let open = self
+                .running
+                .iter()
+                .find(|r| r.connection.id == connection.id);
+            match open.and_then(|running| running.ids.first()) {
+                Some(&id) => to.push((id, connection.relay.clone())),
+                None => orphaned = true,
+            }
+        }
+        // A connection that is open and asks for it can be written to: its document was checked.
+        if self.pipeline.set_relay(&to, orphaned).is_err() {
+            problems.push("relay: cannot be written to".to_owned());
+        }
+        self.relay_lost = self.relay_failures();
+    }
+
+    /// The writes that the connections that are passed values took and could not do.
+    fn relay_failures(&self) -> u64 {
+        self.pipeline
+            .relayed_to()
+            .into_iter()
+            .fold(0, |lost: u64, connection| {
+                lost.saturating_add(self.output_failures(Some(connection)))
+            })
+    }
+
     /// The open connection that has this id.
     fn running_of(&self, connection: ConnectionId) -> Option<&Running> {
         self.running
@@ -1830,14 +1917,26 @@ impl Inputs {
         // A connection that was opened anew counts from nothing.
         let mut unsent = lost > self.output_lost;
         self.output_lost = lost;
+        let lost = self.relay_failures();
+        let mut relay_unsent = lost > self.relay_lost;
+        self.relay_lost = lost;
+        let relayed_to = self.pipeline.relayed_to();
         for ready in self.pipeline.take_output() {
             let taken = self
                 .running_of(ready.connection)
                 .is_some_and(|running| send_to_all(&running.handles, ready.outgoing).is_ok());
-            unsent |= !taken;
+            if !taken && relayed_to.contains(&ready.connection) {
+                relay_unsent = true;
+            }
+            if !taken && self.pipeline.course_output() == Some(ready.connection) {
+                unsent = true;
+            }
         }
         if unsent {
             self.pipeline.output_unsent(now);
+        }
+        if relay_unsent {
+            self.pipeline.relay_unsent(now);
         }
     }
 
