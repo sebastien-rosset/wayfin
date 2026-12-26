@@ -256,3 +256,39 @@ proptest! {
         let _ = Model::read(text.as_bytes());
     }
 }
+
+// Criterion 1.
+#[test]
+fn every_published_test_value_of_the_model_is_met() {
+    let model = Model::built_in().unwrap();
+    assert_eq!((model.name(), model.epoch()), ("WMM-2025", 2025.0));
+    let values = include_str!("../../data/WMM2025_TestValues.txt");
+    let mut checked = 0;
+    for line in values.lines().filter(|line| !line.starts_with('#')) {
+        let v: Vec<f64> = line
+            .split_whitespace()
+            .map(|w| w.parse().unwrap())
+            .collect();
+        let (year, height, place) = (v[0], v[1] * 1000.0, at(v[2], v[3]));
+        let (declination, horizontal) = (v[4], v[6]);
+        // The field itself, also where the zone rules give no variation.
+        let (north, east) = model.horizontal(place, height, year - 2025.0);
+        assert!((north.hypot(east) - horizontal).abs() < 1.0, "{line}");
+        assert!(
+            (east.atan2(north).to_degrees() - declination).abs() <= 0.01,
+            "{line}"
+        );
+        let given = model.variation(place, Distance::from_metres(height), date(year));
+        if horizontal < 2000.0 {
+            assert_eq!(given, Err(NoVariation::Blackout), "{line}");
+        } else {
+            let given = given.unwrap();
+            assert!(
+                (given.variation.degrees() - declination).abs() <= 0.01,
+                "{line}"
+            );
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 100);
+}

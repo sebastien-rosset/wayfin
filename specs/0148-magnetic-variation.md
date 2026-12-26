@@ -75,7 +75,8 @@ the uncertainty, the model and any mark. The default date is today.
 ## Acceptance criteria
 
 1. **Given** each of NOAA's published WMM2025 test values, **then** the variation is within 0.01° and the
-   horizontal field within 1 nT.
+   horizontal field within 1 nT (where that field is under 2000 nT, the model's field is so and no
+   variation is given).
 2. **Given** a date before the epoch, **then** there is no value; **given** a date past the five years,
    **then** there is a value marked out of date.
 3. **Given** a horizontal field under 2000 nT, **then** there is no value; **given** one from 2000 to
