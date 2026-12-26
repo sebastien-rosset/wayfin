@@ -14,6 +14,11 @@ pub const HIGH_FILE: &str = "WMMHR.COF";
 /// Twice the file of a degree 133 model.
 const MOST_BYTES: u64 = 1_048_576;
 
+/// Whether the model comes before the instruments, by the value of the setting.
+pub fn model_first(source: Option<&str>) -> bool {
+    source != Some("instruments")
+}
+
 /// The model to use: of `built_in` and the files of the data directory, the one with the latest
 /// epoch, among those the highest degree, and a file before `built_in`. With what is wrong with a
 /// file that cannot be read or is older than `built_in`.

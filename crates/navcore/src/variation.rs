@@ -94,3 +94,6 @@ impl MagneticVariation {
         Some((position.received, found))
     }
 }
+
+#[cfg(test)]
+mod tests;
