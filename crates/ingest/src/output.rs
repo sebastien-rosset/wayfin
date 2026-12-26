@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use crate::n2k::pgn;
 use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
@@ -24,11 +25,15 @@ pub enum OutputKind {
     Bod,
     /// WPL.
     Wpl,
+    /// NMEA 2000 cross track error, 129283.
+    CrossTrackPgn,
+    /// NMEA 2000 navigation data, 129284.
+    NavigationPgn,
 }
 
 impl OutputKind {
     /// Every output.
-    pub const ALL: [OutputKind; 7] = [
+    pub const ALL: [OutputKind; 9] = [
         OutputKind::Apb,
         OutputKind::Rmb,
         OutputKind::Xte,
@@ -36,6 +41,8 @@ impl OutputKind {
         OutputKind::Bwr,
         OutputKind::Bod,
         OutputKind::Wpl,
+        OutputKind::CrossTrackPgn,
+        OutputKind::NavigationPgn,
     ];
 
     /// The three letters of its sentence.
@@ -48,6 +55,8 @@ impl OutputKind {
             OutputKind::Bwr => "BWR",
             OutputKind::Bod => "BOD",
             OutputKind::Wpl => "WPL",
+            // No sentence: none passes for them.
+            OutputKind::CrossTrackPgn | OutputKind::NavigationPgn => "",
         }
     }
 
@@ -166,11 +175,37 @@ impl Sentence {
     }
 }
 
+/// An NMEA 2000 message that the guard has allowed. As a [`Sentence`], only the guard makes one and it
+/// cannot be copied (SPEC-0150).
+#[derive(Debug, PartialEq, Eq)]
+pub struct OutputMessage {
+    pgn: u32,
+    priority: u8,
+    data: Vec<u8>,
+}
+
+impl OutputMessage {
+    pub fn pgn(&self) -> u32 {
+        self.pgn
+    }
+
+    /// 0, the highest, to 7.
+    pub fn priority(&self) -> u8 {
+        self.priority
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+}
+
 /// What to do with a value.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
     /// Write this sentence.
     Send(Sentence),
+    /// Send this message.
+    Message(OutputMessage),
     /// Write nothing.
     Hold(Held),
 }
@@ -216,7 +251,7 @@ impl Channel {
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
-    channels: [Channel; 7],
+    channels: [Channel; 9],
 }
 
 impl OutputGuard {
@@ -227,7 +262,7 @@ impl OutputGuard {
         }
         Ok(Self {
             policy,
-            channels: [Channel::default(); 7],
+            channels: [Channel::default(); 9],
         })
     }
 
@@ -309,6 +344,22 @@ impl OutputGuard {
                     notice,
                 }
             }
+        }
+    }
+
+    /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` makes the payload.
+    pub fn submit_message(
+        &mut self,
+        now: Duration,
+        kind: OutputKind,
+        origin: Origin,
+        age: Duration,
+        encode: impl FnOnce() -> Result<Vec<u8>, pgn::EncodeError>,
+    ) -> Outcome {
+        let _ = (now, kind, origin, age, encode);
+        Outcome {
+            decision: Decision::Hold(Held::Disabled),
+            notice: None,
         }
     }
 
