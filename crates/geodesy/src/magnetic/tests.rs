@@ -451,3 +451,25 @@ fn a_date_of_an_earlier_year_meets_the_published_values_of_its_model() {
         Err(NoVariation::BeforeEpoch)
     );
 }
+
+// Criterion 17: each model has the error figures NOAA published for it.
+#[test]
+fn an_earlier_model_has_its_own_uncertainty() {
+    let models = Models::built_in().unwrap();
+    for (year, fixed, over) in [
+        (2017.0, 0.23, 5430.0),
+        (2022.0, 0.26, 5625.0),
+        (2027.0, 0.26, 5417.0),
+    ] {
+        let model = models.on(date(year)).unwrap();
+        let found = model
+            .variation(at(40.0, -30.0), Distance::ZERO, date(year))
+            .unwrap();
+        let horizontal = found.horizontal_intensity * 1e9;
+        let expected = f64::hypot(fixed, over / horizontal);
+        assert!(
+            (found.uncertainty.degrees() - expected).abs() < 1e-12,
+            "{year}"
+        );
+    }
+}
