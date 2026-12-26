@@ -1,0 +1,17 @@
+[package]
+name = "timezones"
+description = "Reads the time zone file and answers for a position and an instant (SPEC-0155). Pure: no clock, network or files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+geodesy.workspace = true
+flate2.workspace = true
+jiff.workspace = true

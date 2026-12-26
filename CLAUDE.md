@@ -154,6 +154,7 @@ python3 tools/fetch_third_party_data.py verify
 Core crates (pure logic; no UI, windowing, GPU or browser dependency, even transitively;
 ADR-0014):
 `config` (setting definitions, registry, layers) · `engine-api` (public API; depends only on `geodesy` and `config`) · `geodesy` (WGS84, legs, XTE, projections) ·
+`timezones` (the time zone file: zone of a position, offset at an instant) ·
 `navcore` (data store, nav state, alerts) · `ingest` (NMEA, Signal K) · `chart` (store,
 portrayal, drawing instructions) · `envstore` (environment, timeline) · `route` (checks, coastal
 and weather routing).

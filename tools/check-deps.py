@@ -24,6 +24,7 @@ ALLOWED_INTERNAL = {
     "config": set(),
     "engine-api": {"config", "geodesy"},
     "geodesy": set(),
+    "timezones": {"geodesy"},
     "cli": {"engine-api", "engine"},
     "navcore": {"config", "engine-api", "geodesy"},
     "head": {"engine-api", "engine", "chart-render"},
@@ -41,7 +42,7 @@ RESTRICTED_INTERNAL_DEV = {"chart-render": {"engine", "head"}, "database": {"eng
 HEADLESS = {"engine"}
 
 # ADR-0014: core crates are pure logic, testable without a UI, a window or a GPU.
-CORE = {"config", "engine-api", "geodesy", "navcore", "ingest", "chart", "envstore", "route"}
+CORE = {"config", "engine-api", "geodesy", "navcore", "ingest", "chart", "envstore", "route", "timezones"}
 CORE_FORBIDDEN_INTERNAL = {"chart-render", "engine", "head", "plugin-host", "chart-compiler"}
 # Checked over each core crate's full tree on native targets, with all its features on.
 CORE_FORBIDDEN = (
