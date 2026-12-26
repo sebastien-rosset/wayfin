@@ -21,6 +21,7 @@ fn stopped() -> Handle {
         transitions: VecDeque::new(),
         anchor: None,
         course: None,
+        dates: DateKeeper::default(),
     };
     let thread = std::thread::spawn(|| {});
     while !thread.is_finished() {
