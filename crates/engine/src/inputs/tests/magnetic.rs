@@ -1,6 +1,6 @@
 //! SPEC-0148 criteria 7 to 10: the computed variation in the running pipeline.
 
-use geodesy::magnetic::{Date, Model};
+use geodesy::magnetic::{Date, Model, Models};
 use geodesy::{Distance, Position};
 
 use super::*;
@@ -47,7 +47,7 @@ fn rmc(variation: &str) -> Vec<u8> {
 
 fn boat(model_first: bool, g10: f64) -> Pipeline {
     let mut pipeline = pipeline(&["gps"]);
-    pipeline.set_variation(Some(model(g10)), model_first);
+    pipeline.set_variation(Models::default().with(model(g10)), model_first);
     pipeline
 }
 
@@ -187,7 +187,7 @@ fn when_the_selected_source_stops_the_other_is_selected() {
         assert_eq!(variation(&pipeline, 39_100).expect("a variation").1, first);
         if model_first {
             // The model stops: it is taken away, and the receiver goes on.
-            pipeline.set_variation(None, model_first);
+            pipeline.set_variation(Models::default(), model_first);
             run(&mut pipeline, 40..80, &[rmc("003.0,W")]);
         } else {
             // The instrument stops: the sentences no longer give a variation.

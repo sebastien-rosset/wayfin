@@ -37,7 +37,7 @@ fn a_client_asks_at_any_place_and_date() {
         .variation(at(40.0, -30.0), date)
         .expect("a variation");
     assert!(found.uncertainty.degrees() > 0.0);
-    let info = magnetic.model().expect("a model");
+    let info = magnetic.model(date).expect("a model");
     assert_eq!((info.name.as_str(), info.valid_until), ("TEST", 2030.0));
     assert_eq!(
         magnetic.variation(at(40.0, -30.0), Date::from_year(2000.0).expect("a date")),
@@ -54,10 +54,10 @@ fn a_client_asks_at_any_place_and_date() {
 #[test]
 fn with_no_file_the_built_in_model_answers() {
     let magnetic = engine::magnetic(&folder("none", false));
-    let info = magnetic.model().expect("a model");
+    let date = Date::from_year(2026.0).expect("a date");
+    let info = magnetic.model(date).expect("a model");
     assert_eq!((info.name.as_str(), info.valid_until), ("WMM-2025", 2030.0));
     assert_eq!(magnetic.problem(), None);
-    let date = Date::from_year(2026.0).expect("a date");
     assert!(magnetic.variation(at(0.0, 0.0), date).is_ok());
 }
 

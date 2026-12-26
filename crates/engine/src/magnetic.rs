@@ -4,7 +4,7 @@ use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 use engine_api::{Magnetic, MagneticError, MagneticModel};
-use geodesy::magnetic::{Date, LegCourse, Model, Variation};
+use geodesy::magnetic::{Date, LegCourse, Model, Models, Variation};
 use geodesy::{Distance, Leg, Position};
 
 /// The file of a newer model in the data directory.
@@ -71,23 +71,35 @@ fn read(path: &Path) -> Result<Option<Model>, String> {
     }
 }
 
+/// The models in force: the built-in ones, and `current`, which [`load`] chose.
+pub fn models(current: Option<Model>) -> Models {
+    let built_in = Models::built_in().unwrap_or_default();
+    match current {
+        Some(model) => built_in.with(model),
+        None => built_in,
+    }
+}
+
 /// The model in force as clients ask it.
 #[derive(Debug)]
 pub struct InForce {
-    model: Option<Model>,
+    models: Models,
     problem: Option<String>,
 }
 
 impl InForce {
     /// What [`load`] found.
     pub fn new((model, problem): (Option<Model>, Option<String>)) -> Self {
-        Self { model, problem }
+        Self {
+            models: models(model),
+            problem,
+        }
     }
 }
 
 impl Magnetic for InForce {
-    fn model(&self) -> Option<MagneticModel> {
-        self.model.as_ref().map(|model| MagneticModel {
+    fn model(&self, date: Date) -> Option<MagneticModel> {
+        self.models.on(date).map(|model| MagneticModel {
             name: model.name().to_owned(),
             valid_until: model.valid_until(),
         })
@@ -98,8 +110,8 @@ impl Magnetic for InForce {
     }
 
     fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
-        self.model
-            .as_ref()
+        self.models
+            .on(date)
             .ok_or(MagneticError::NoModel)?
             .variation(position, Distance::ZERO, date)
             .map_err(MagneticError::NoVariation)
@@ -111,8 +123,8 @@ impl Magnetic for InForce {
         distance: Distance,
         date: Date,
     ) -> Result<LegCourse, MagneticError> {
-        self.model
-            .as_ref()
+        self.models
+            .on(date)
             .ok_or(MagneticError::NoModel)?
             .course_at(leg, distance, Distance::ZERO, date)
             .map_err(MagneticError::NoCourse)

@@ -59,7 +59,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         said.push(Event::Problem(problem));
     }
     let model_first = magnetic::model_first(saved.text(navcore::settings::VARIATION_SOURCE));
-    inputs.set_variation(model, model_first);
+    inputs.set_variation(magnetic::models(model), model_first);
     let from_bow = match saved.get(navcore::settings::GNSS_FROM_BOW) {
         Some((::config::Value::Number(metres), _)) => Some(*metres),
         _ => None,
