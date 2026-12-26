@@ -1,6 +1,7 @@
 //! Engine and transmission warnings (SPEC-0112): from the status words that a device sends, and the
 //! time, to what is to be raised or ended. Pure.
 
+use engine_api::{EnginePart, StatusReport};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,26 +15,6 @@ pub const SILENT_AFTER: Duration = Duration::from_secs(30);
 
 /// Most devices, parts and instances followed at once; the one heard longest ago makes room.
 pub const MAX_FOLLOWED: usize = 64;
-
-/// What a status is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Part {
-    /// An engine (PGN 127489): two words.
-    Engine,
-    /// Its transmission (PGN 127493): one word, the first.
-    Transmission,
-}
-
-/// The status that one message gives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StatusReport {
-    /// What it is about.
-    pub part: Part,
-    /// Which one.
-    pub instance: u8,
-    /// The status words; `None` for one that the message does not give.
-    pub words: [Option<u16>; 2],
-}
 
 /// What a device's bit means: its kind and how urgent it is; `None` for one that raises nothing.
 type Meaning = Option<(&'static str, Priority)>;
@@ -103,7 +84,7 @@ struct Heard {
     live: [BTreeSet<Identity>; 2],
 }
 
-type Sender = (Arc<str>, Part, u8);
+type Sender = (Arc<str>, EnginePart, u8);
 
 /// What is remembered of the devices that send a status.
 #[derive(Debug, Default)]
@@ -150,8 +131,8 @@ impl EngineWarnings {
         });
         heard.at = at;
         let table = match report.part {
-            Part::Engine => ENGINE,
-            Part::Transmission => TRANSMISSION,
+            EnginePart::Engine => ENGINE,
+            EnginePart::Transmission => TRANSMISSION,
         };
         let subject = Subject::Instance(format!("engine{}", report.instance).into());
         let given = report

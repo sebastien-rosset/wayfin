@@ -5,9 +5,9 @@ use std::time::Duration;
 use proptest::prelude::*;
 
 use super::*;
-use crate::received_course::{Says, Statement};
 use crate::store::{Config, PathConfig, Report, Store};
 use engine_api::Value;
+use engine_api::{CourseReport, CourseSays};
 
 const POSITION: &str = "navigation.position";
 const SPEED: &str = "navigation.speedOverGround";
@@ -1045,12 +1045,12 @@ fn values_that_follow_the_position_recover_with_it() {
 fn a_caution_with_the_received_course_waits_for_the_course_too() {
     let (mut store, mut alerts, config) = two_sources();
     let course = |store: &mut Store, sender: &str, at: u64| {
-        let says = Says {
+        let says = CourseSays {
             destination: Some("WPT1".into()),
             leg: Some(0),
-            ..Says::default()
+            ..CourseSays::default()
         };
-        let statement = Statement {
+        let statement = CourseReport {
             source: SourceId::new(&format!("{sender}:RMB")),
             says: Some(says),
         };

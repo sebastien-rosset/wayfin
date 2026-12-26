@@ -8,11 +8,11 @@
 // Indexing can panic; this module goes through `get` and iterators (criterion 13).
 #![deny(clippy::indexing_slicing)]
 
+use engine_api::{CourseReport, CourseSays, Ranked};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_api::{Arrived, CrossTrackError, Destination, Direction, Part, Range, ReceivedCourse};
-use geodesy::Position;
+use engine_api::{Destination, Part, ReceivedCourse};
 
 use crate::store::ChangeReason;
 use crate::targets::named;
@@ -31,58 +31,13 @@ const MAX_STATEMENTS: usize = 16;
 
 // --- What a course is made of -------------------------------------------------------------------
 
-/// A part of a statement and its place among the types of statement that have it; the lowest counts.
-pub type Ranked<T> = Option<(u8, T)>;
-
-/// What one message says about the course. [`Default`] says nothing.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Says {
-    /// Whether this type of message has a field for the name of the destination.
-    pub names_destination: bool,
-    /// The name of the destination, never empty.
-    pub destination: Option<Arc<str>>,
-    /// Its position.
-    pub position: Option<Position>,
-    /// The place of this type among those that say which leg it is; `None` if it never does.
-    pub leg: Option<u8>,
-    /// The name of the place the leg starts from.
-    pub origin: Ranked<Arc<str>>,
-    /// Distance and bearing to the destination.
-    pub range: Ranked<Range>,
-    /// Distance to the track.
-    pub cross_track_error: Ranked<CrossTrackError>,
-    /// `bearingTrackTrue` and `bearingTrackMagnetic`: the direction of the track.
-    pub track: Ranked<Direction>,
-    /// `nextPoint.velocityMadeGood`, in metres per second; negative when moving away.
-    pub closing_speed: Ranked<f64>,
-    /// `nextPoint.timeToGo`, in seconds.
-    pub time_to_go: Ranked<f64>,
-    /// The heading that the sender wants to be steered.
-    pub heading_to_steer: Ranked<Direction>,
-    /// Whether the boat has arrived.
-    pub arrived: Ranked<Arrived>,
-    /// The radius of the arrival circle, in metres.
-    pub arrival_radius: Ranked<f64>,
-    /// Whether the sender follows a route.
-    pub follows_route: Ranked<bool>,
-}
-
-/// One message about the course.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Statement {
-    /// Its sender and type: it replaces the last one from the same source.
-    pub source: SourceId,
-    /// What it says, or `None` when it says that it is not valid.
-    pub says: Option<Says>,
-}
-
 // --- One sender ---------------------------------------------------------------------------------
 
 /// The last message of one type.
 #[derive(Debug, Clone)]
 struct Held {
     source: SourceId,
-    says: Option<Says>,
+    says: Option<CourseSays>,
     received: Monotonic,
     /// Its place in the order of arrival of all statements.
     number: u64,
@@ -104,8 +59,8 @@ fn is_fresh(received: Monotonic, now: Monotonic, max_future: Duration) -> bool {
 
 /// The best of a part among these messages.
 fn best<'a, T: Clone + 'a>(
-    held: impl Iterator<Item = (&'a Held, &'a Says)>,
-    part: fn(&Says) -> &Ranked<T>,
+    held: impl Iterator<Item = (&'a Held, &'a CourseSays)>,
+    part: fn(&CourseSays) -> &Ranked<T>,
 ) -> Option<Part<T>> {
     held.filter_map(|(held, says)| {
         let (rank, value) = part(says).as_ref()?;
@@ -184,7 +139,7 @@ impl Sender {
     }
 
     /// Takes a message. Returns `false` if it is older than the last one of its type.
-    fn apply(&mut self, at: Monotonic, number: u64, statement: Statement) -> bool {
+    fn apply(&mut self, at: Monotonic, number: u64, statement: CourseReport) -> bool {
         let index = self
             .held
             .iter()
@@ -193,7 +148,7 @@ impl Sender {
         if known.is_some_and(|held| at < held.received) {
             return false;
         }
-        let destination = |says: &Says| (says.destination.clone(), says.position);
+        let destination = |says: &CourseSays| (says.destination.clone(), says.position);
         let same_leg = known.filter(|held| {
             let before = held.says.as_ref().map(destination);
             before.is_some()
@@ -313,7 +268,7 @@ impl CourseWriter {
         at: Monotonic,
         sender: &SourceId,
         rank: usize,
-        statement: Statement,
+        statement: CourseReport,
     ) -> bool {
         let known = self
             .entries

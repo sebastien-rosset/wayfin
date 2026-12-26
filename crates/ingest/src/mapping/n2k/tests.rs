@@ -13,10 +13,10 @@ use super::*;
 mod datetime;
 mod more;
 
+use engine_api::DeviceSays;
+use engine_api::EnginePart;
+use engine_api::MobSays;
 use engine_api::Priority;
-use navcore::beacons::Says as MobSays;
-use navcore::device_alerts::Says;
-use navcore::engine_warnings::Part;
 use std::time::Duration;
 
 use crate::mapping::assigned::Assignment;
@@ -1294,7 +1294,7 @@ fn the_status_words_are_told_with_their_device_and_instance() {
     assert!(!device.ends_with("127489"), "{device}");
     assert_eq!(
         (report.part, report.instance, report.words),
-        (Part::Engine, 1, [Some(2), None])
+        (EnginePart::Engine, 1, [Some(2), None])
     );
 
     let mut gearbox = Payload::new(127493);
@@ -1302,7 +1302,7 @@ fn the_status_words_are_told_with_their_device_and_instance() {
     let (_, report) = mapper().status(&gearbox.message()).expect("a status");
     assert_eq!(
         (report.part, report.instance, report.words),
-        (Part::Transmission, 0, [Some(4), None])
+        (EnginePart::Transmission, 0, [Some(4), None])
     );
 
     // Nothing is given: no status.
@@ -1335,7 +1335,7 @@ fn an_alert_message_says_active_over_or_nothing() {
         (8, Priority::Caution),
         (9, Priority::Warning),
     ] {
-        let Says::Active {
+        let DeviceSays::Active {
             priority: found, ..
         } = said(code, 2, 1)
         else {
@@ -1344,7 +1344,7 @@ fn an_alert_message_says_active_over_or_nothing() {
         assert_eq!(found, priority, "{code}");
     }
     for (state, acknowledged) in [(3, false), (4, true), (5, false)] {
-        let Says::Active {
+        let DeviceSays::Active {
             acknowledged: found,
             ..
         } = said(2, state, 1)
@@ -1353,9 +1353,9 @@ fn an_alert_message_says_active_over_or_nothing() {
         };
         assert_eq!(found, acknowledged, "{state}");
     }
-    assert_eq!(said(2, 0, 1), Says::Over);
-    assert_eq!(said(2, 1, 1), Says::Over);
-    assert_eq!(said(2, 2, 2), Says::Nothing);
+    assert_eq!(said(2, 0, 1), DeviceSays::Over);
+    assert_eq!(said(2, 1, 1), DeviceSays::Over);
+    assert_eq!(said(2, 2, 2), DeviceSays::Nothing);
     // With no number it names no alert, and another PGN is none.
     assert_eq!(mapper.device_alert(&Payload::new(126983).message()), None);
     assert_eq!(mapper.device_alert(&Payload::new(127488).message()), None);
@@ -1391,7 +1391,7 @@ fn the_words_of_an_alert_name_the_same_alert() {
     message.data.extend(b"Fire");
     message.data.extend([2, 1]);
     let words = mapper.device_alert(&message).expect("words");
-    assert_eq!(words.says, Says::Text("Fire".to_owned()));
+    assert_eq!(words.says, DeviceSays::Text("Fire".to_owned()));
     assert_eq!(
         (words.device, words.about, words.number),
         (state.device, state.about, state.number)

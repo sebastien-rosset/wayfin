@@ -8,6 +8,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::store::{Config, Snapshot, Store};
+use engine_api::{Arrived, CrossTrackError, Direction, Position, Range};
 
 const PLOTTER: &str = "nmea0183:plotter:GP";
 const TILLER: &str = "nmea0183:tiller:EC";
@@ -37,22 +38,22 @@ fn range(distance: f64, method: Method) -> Range {
     }
 }
 
-fn named(name: &str) -> Says {
-    Says {
+fn named(name: &str) -> CourseSays {
+    CourseSays {
         names_destination: true,
         destination: (!name.is_empty()).then(|| name.into()),
-        ..Says::default()
+        ..CourseSays::default()
     }
 }
 
 /// An RMB, by its name and nothing else.
 /// Every part, those that few types of message have too.
-fn everything(name: &str) -> Says {
+fn everything(name: &str) -> CourseSays {
     let direction = Direction {
         from_true: Some(Angle::from_degrees(75.0)),
         from_magnetic: None,
     };
-    Says {
+    CourseSays {
         leg: Some(9),
         origin: Some((1, "START".into())),
         track: Some((2, direction)),
@@ -70,59 +71,59 @@ fn everything(name: &str) -> Says {
     }
 }
 
-fn rmb(name: &str) -> Says {
-    Says {
+fn rmb(name: &str) -> CourseSays {
+    CourseSays {
         leg: Some(1),
         ..named(name)
     }
 }
 
-fn apb(name: &str) -> Says {
-    Says {
+fn apb(name: &str) -> CourseSays {
+    CourseSays {
         leg: Some(2),
         ..named(name)
     }
 }
 
-fn bwc(name: &str) -> Says {
-    Says {
+fn bwc(name: &str) -> CourseSays {
+    CourseSays {
         leg: Some(3),
         range: Some((2, range(20.0, Method::GreatCircle))),
         ..named(name)
     }
 }
 
-fn wcv(name: &str) -> Says {
-    Says {
+fn wcv(name: &str) -> CourseSays {
+    CourseSays {
         closing_speed: Some((2, 3.0)),
         ..named(name)
     }
 }
 
-fn ztg(name: &str) -> Says {
-    Says {
+fn ztg(name: &str) -> CourseSays {
+    CourseSays {
         time_to_go: Some((1, 600.0)),
         ..named(name)
     }
 }
 
-fn xte(distance: f64) -> Says {
-    Says {
+fn xte(distance: f64) -> CourseSays {
+    CourseSays {
         cross_track_error: Some((3, error(distance))),
-        ..Says::default()
+        ..CourseSays::default()
     }
 }
 
-fn wfm() -> Says {
-    Says {
+fn wfm() -> CourseSays {
+    CourseSays {
         follows_route: Some((1, true)),
-        ..Says::default()
+        ..CourseSays::default()
     }
 }
 
 /// Applies a message of this type.
-fn tell(store: &mut Store, at: u64, sender: &str, kind: &str, says: impl Into<Option<Says>>) {
-    let statement = Statement {
+fn tell(store: &mut Store, at: u64, sender: &str, kind: &str, says: impl Into<Option<CourseSays>>) {
+    let statement = CourseReport {
         source: SourceId::new(&format!("{sender}{kind}")),
         says: says.into(),
     };
@@ -173,7 +174,7 @@ fn what_says_no_leg_gives_no_course() {
     tell(&mut store, 0, PLOTTER, "ZTG", ztg("WPT1"));
     tell(&mut store, 0, PLOTTER, "WFM", wfm());
     // A message that could, and has nothing about a leg.
-    let empty = Says {
+    let empty = CourseSays {
         closing_speed: Some((1, 1.0)),
         ..rmb("")
     };
@@ -197,20 +198,20 @@ fn an_error_alone_is_a_course_with_only_the_error() {
 
 #[test]
 fn a_position_a_range_or_an_error_is_enough_for_a_leg() {
-    let only = |says: Says| Says {
+    let only = |says: CourseSays| CourseSays {
         leg: Some(1),
         names_destination: true,
         ..says
     };
     let position = Position::from_degrees(1.0, 2.0).ok();
     for says in [
-        only(Says {
+        only(CourseSays {
             position,
-            ..Says::default()
+            ..CourseSays::default()
         }),
-        only(Says {
+        only(CourseSays {
             range: Some((1, range(1.0, Method::NotStated))),
-            ..Says::default()
+            ..CourseSays::default()
         }),
         only(xte(1.0)),
     ] {
@@ -263,11 +264,11 @@ fn a_message_about_another_waypoint_adds_nothing() {
 // Criterion 3.
 #[test]
 fn nothing_said_about_an_old_leg_stays() {
-    let there = |latitude| Says {
+    let there = |latitude| CourseSays {
         position: Position::from_degrees(latitude, 0.0).ok(),
         ..rmb("WPT1")
     };
-    let nameless = Says {
+    let nameless = CourseSays {
         position: Position::from_degrees(1.0, 0.0).ok(),
         ..rmb("")
     };
@@ -333,7 +334,7 @@ fn an_error_belongs_to_the_leg_it_was_sent_after() {
 #[test]
 fn the_best_message_gives_a_part_whatever_the_order() {
     let mut store = store();
-    let with_error = Says {
+    let with_error = CourseSays {
         cross_track_error: Some((1, error(10.0))),
         ..rmb("WPT1")
     };
@@ -423,7 +424,7 @@ fn the_side_to_steer_gives_the_sign_of_the_error() {
 fn distance_and_bearings_come_from_one_message() {
     let mut store = store();
     tell(&mut store, 0, PLOTTER, "RMB", rmb("WPT1"));
-    let bwr = Says {
+    let bwr = CourseSays {
         leg: Some(4),
         range: Some((3, range(21.0, Method::RhumbLine))),
         ..named("WPT1")
@@ -592,7 +593,7 @@ fn nothing_new_publishes_nothing() {
     assert!(!store.tick(ms(5200)));
 }
 
-fn any_says() -> impl Strategy<Value = Option<Says>> {
+fn any_says() -> impl Strategy<Value = Option<CourseSays>> {
     let name = prop::sample::select(vec!["", "A", "B"]);
     (any::<bool>(), 0..8_usize, name).prop_map(|(valid, kind, name)| {
         let says = [
@@ -663,7 +664,7 @@ fn a_withdrawn_connection_takes_its_courses_and_no_others() {
         ("nmea0183:plotter:GP", "ONE"),
         ("nmea0183:tiller:GP", "TWO"),
     ] {
-        let statement = Statement {
+        let statement = CourseReport {
             source: SourceId::new(&format!("{name}RMB")),
             says: Some(rmb(waypoint)),
         };
@@ -688,7 +689,7 @@ fn a_withdrawn_connection_takes_its_courses_and_no_others() {
 fn a_new_order_of_the_connections_changes_the_course_shown_at_once() {
     let mut store = store();
     for name in ["nmea0183:plotter:GP", "nmea0183:tiller:GP"] {
-        let statement = Statement {
+        let statement = CourseReport {
             source: SourceId::new(&format!("{name}RMB")),
             says: Some(rmb("WPT")),
         };

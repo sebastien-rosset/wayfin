@@ -38,7 +38,7 @@ impl Watch {
             .sighted(sighting(mmsi, state, at), &mut self.alerts, secs(at));
     }
 
-    fn says(&mut self, says: Says, at: u64) {
+    fn says(&mut self, says: MobSays, at: u64) {
         let report = MobReport {
             emitter: Some(7),
             says,
@@ -133,9 +133,9 @@ fn ten_minutes_of_silence_leave_it_unknown_and_listed() {
 #[test]
 fn a_notification_from_the_bus_raises_ignores_or_ends() {
     let mut watch = Watch::default();
-    watch.says(Says::Test, 1);
+    watch.says(MobSays::Test, 1);
     assert_eq!(watch.list(), []);
-    watch.says(Says::Overboard, 2);
+    watch.says(MobSays::Overboard, 2);
     let alarm = watch.one();
     assert_eq!(alarm.identity.kind, "mob");
     assert_eq!(
@@ -145,9 +145,9 @@ fn a_notification_from_the_bus_raises_ignores_or_ends() {
     assert_eq!(alarm.priority, Priority::Emergency);
     assert_eq!(alarm.details.position, Some(place(48.5)));
     assert_eq!(alarm.details.values, [("emitter".into(), 7.0)]);
-    watch.says(Says::Test, 3);
+    watch.says(MobSays::Test, 3);
     assert_eq!(watch.one().condition, Condition::Active);
-    watch.says(Says::Over, 4);
+    watch.says(MobSays::Over, 4);
     assert_eq!(watch.one().condition, Condition::Ended);
 }
 
@@ -245,14 +245,14 @@ fn more_beacons_than_there_is_room_for_do_no_harm() {
 fn heard_again_after_silence_it_is_to_be_taken_anew() {
     for acknowledged in [true, false] {
         let mut watch = Watch::default();
-        watch.says(Says::Overboard, 1);
+        watch.says(MobSays::Overboard, 1);
         let id = watch.one().id;
         if acknowledged {
             watch.alerts.acknowledge(id, "crew", secs(2)).expect("done");
         }
         watch.beacons.tick(&mut watch.alerts, secs(700));
         watch.alerts.drain_transitions();
-        watch.says(Says::Overboard, 90_000);
+        watch.says(MobSays::Overboard, 90_000);
         let again = watch.one();
         assert_eq!(again.condition, Condition::Active);
         assert_eq!(again.acknowledged, None);
@@ -273,15 +273,15 @@ fn heard_again_after_silence_it_is_to_be_taken_anew() {
 fn the_place_of_an_earlier_incident_is_not_shown_as_this_one() {
     for end in [true, false] {
         let mut watch = Watch::default();
-        watch.says(Says::Overboard, 1);
+        watch.says(MobSays::Overboard, 1);
         if end {
-            watch.says(Says::Over, 2);
+            watch.says(MobSays::Over, 2);
         } else {
             watch.beacons.tick(&mut watch.alerts, secs(700));
         }
         let report = MobReport {
             emitter: Some(7),
-            says: Says::Overboard,
+            says: MobSays::Overboard,
             position: None,
         };
         watch
@@ -310,24 +310,24 @@ fn who_pressed_and_who_ended_are_kept() {
 #[test]
 fn room_is_made_by_the_one_heard_longest_ago_that_nobody_ended() {
     let mut watch = Watch::default();
-    watch.says(Says::Overboard, 1);
+    watch.says(MobSays::Overboard, 1);
     let ended = watch.one().id;
     watch.end(ended, 2).expect("ended");
     watch.hear(SART, None, 3);
     for n in 0..u32::try_from(MAX_FOLLOWED - 1).expect("small") {
         let report = MobReport {
             emitter: Some(1000 + n),
-            says: Says::Test,
+            says: MobSays::Test,
             position: None,
         };
         let report = MobReport {
-            says: Says::Over,
+            says: MobSays::Over,
             ..report
         };
         watch.beacons.notified(report, &mut watch.alerts, secs(4));
     }
     assert_eq!(watch.list()[1].condition, Condition::Unknown);
     // The ended one is still remembered, and so still quiet.
-    watch.says(Says::Overboard, 5);
+    watch.says(MobSays::Overboard, 5);
     assert_eq!(watch.list()[0].condition, Condition::Ended);
 }

@@ -12,8 +12,8 @@ use crate::mapping::statement::as_entry;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
+use engine_api::DeviceSays;
 use engine_api::Key;
-use navcore::device_alerts::Says;
 use navcore::store::Store;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
@@ -379,7 +379,7 @@ fn at(seconds: u64) -> Duration {
     Duration::from_secs(seconds)
 }
 
-fn target(received: Result<Received, Rejection>) -> (String, u32, navcore::targets::TargetReport) {
+fn target(received: Result<Received, Rejection>) -> (String, u32, engine_api::TargetReport) {
     match received {
         Ok(Received::Ais(source, Said::Target { mmsi, report })) => {
             (source.as_str().to_owned(), mmsi, *report)
@@ -772,10 +772,10 @@ fn an_alr_says_its_alarm_or_nothing() {
         (report.device.as_str(), report.number),
         ("nmea0183:gps:II", 51)
     );
-    let acknowledged = |says: &Says| {
+    let acknowledged = |says: &DeviceSays| {
         matches!(
             says,
-            Says::Active {
+            DeviceSays::Active {
                 acknowledged: true,
                 ..
             }

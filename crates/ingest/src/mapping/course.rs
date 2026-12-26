@@ -7,11 +7,11 @@ pub(crate) mod memory;
 
 use std::sync::Arc;
 
+use engine_api::CourseReport;
+use engine_api::CourseSays;
 use engine_api::SourceId;
 use engine_api::{Arrived, CrossTrackError, Direction, Method, Range, SteerTo};
 use geodesy::Angle;
-use navcore::received_course::Says;
-use navcore::received_course::Statement;
 
 use super::{Origin, source};
 use crate::n2k::typed::{BearingMode, DataMode, DirectionReference, NavigationData, Typed};
@@ -23,9 +23,9 @@ use crate::nmea0183::parse::{
 /// The sender of a sentence that arrived on `origin`, a connection and a talker, and what the sentence
 /// says about its course. `None` for a sentence that is not about a course. A course says nothing about
 /// routes, or about waypoints that the sender does not steer to: those sentences are not used here.
-pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Statement)> {
+pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, CourseReport)> {
     let says = match sentence {
-        Sentence::Rmb(s) => valid(&s.status, |d| Says {
+        Sentence::Rmb(s) => valid(&s.status, |d| CourseSays {
             leg: Some(1),
             position: d.destination_position,
             origin: name(d.origin.as_ref()).map(|name| (1, name)),
@@ -37,7 +37,7 @@ pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Stat
         }),
         Sentence::Apb(s) => valid(&s.status, |d| {
             let to_destination = d.bearing_to_destination.map(direction);
-            Says {
+            CourseSays {
                 leg: Some(2),
                 range: to_destination
                     .and_then(|bearing| {
@@ -60,9 +60,9 @@ pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Stat
         }),
         Sentence::Bwc(s) => valid(&s.status, |d| waypoint(d, 3, 2, Method::GreatCircle)),
         Sentence::Bwr(s) => valid(&s.status, |d| waypoint(d, 4, 3, Method::RhumbLine)),
-        Sentence::Xte(s) => valid(&s.status, |d| Says {
+        Sentence::Xte(s) => valid(&s.status, |d| CourseSays {
             cross_track_error: d.cross_track.map(|error| (3, cross_track(error))),
-            ..Says::default()
+            ..CourseSays::default()
         }),
         Sentence::Bod(d) => {
             let direction = Direction {
@@ -70,36 +70,36 @@ pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Stat
                 from_magnetic: d.bearing_magnetic,
             };
             let given = d.bearing_true.or(d.bearing_magnetic).is_some();
-            Some(Says {
+            Some(CourseSays {
                 origin: name(d.origin.as_ref()).map(|name| (2, name)),
                 track: given.then_some((2, direction)),
                 ..to(d.destination.as_ref())
             })
         }
-        Sentence::Wcv(s) => valid(&s.status, |d| Says {
+        Sentence::Wcv(s) => valid(&s.status, |d| CourseSays {
             closing_speed: d.closing_velocity.map(|speed| (2, speed)),
             ..to(d.waypoint.as_ref())
         }),
-        Sentence::Ztg(d) => Some(Says {
+        Sentence::Ztg(d) => Some(CourseSays {
             time_to_go: d.time_remaining.map(|time| (1, time)),
             ..to(d.destination.as_ref())
         }),
-        Sentence::Aam(d) => Some(Says {
+        Sentence::Aam(d) => Some(CourseSays {
             arrived: arrived(d.arrival_circle_entered, d.perpendicular_passed, None)
                 .map(|arrived| (2, arrived)),
             arrival_radius: d.radius.map(|radius| (1, radius)),
             ..to(d.waypoint.as_ref())
         }),
-        Sentence::Wfm(d) => Some(Says {
+        Sentence::Wfm(d) => Some(CourseSays {
             follows_route: d.following_route.map(|follows| (1, follows)),
-            ..Says::default()
+            ..CourseSays::default()
         }),
         _ => return None,
     };
     let talker = sentence.talker();
     Some((
         source(origin, talker, ""),
-        Statement {
+        CourseReport {
             source: source(origin, talker, sentence.sentence_type()),
             says,
         },
@@ -108,7 +108,7 @@ pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Stat
 
 /// What a NMEA 2000 message says about the course its sender is steering (SPEC-0085): `None` for a
 /// message that is not about it, `Some(None)` for one that says it is not valid.
-pub fn says_n2k(message: &Typed) -> Option<Option<Says>> {
+pub fn says_n2k(message: &Typed) -> Option<Option<CourseSays>> {
     match message {
         Typed::CrossTrackError(d) => {
             let live = matches!(
@@ -116,10 +116,10 @@ pub fn says_n2k(message: &Typed) -> Option<Option<Says>> {
                 None | Some(DataMode::Autonomous | DataMode::DifferentialEnhanced)
             );
             let valid = live && d.navigation_terminated != Some(true);
-            Some(valid.then(|| Says {
+            Some(valid.then(|| CourseSays {
                 // The same place as an XTE, which also has no name of a destination.
                 cross_track_error: d.cross_track().map(|error| (3, cross_track(error))),
-                ..Says::default()
+                ..CourseSays::default()
             }))
         }
         Typed::NavigationData(d) => Some(Some(navigation(d))),
@@ -128,7 +128,7 @@ pub fn says_n2k(message: &Typed) -> Option<Option<Says>> {
 }
 
 /// PGN 129284: it says which leg it is, as an RMB does, but names nothing.
-fn navigation(d: &NavigationData) -> Says {
+fn navigation(d: &NavigationData) -> CourseSays {
     let with_reference = |angle: Option<Angle>| {
         let (angle, reference) = angle.zip(d.bearing_reference)?;
         let is_true = reference == DirectionReference::True;
@@ -143,7 +143,7 @@ fn navigation(d: &NavigationData) -> Says {
         Some(BearingMode::Rhumbline) => Method::RhumbLine,
         None => Method::NotStated,
     };
-    Says {
+    CourseSays {
         leg: Some(1),
         position: d.destination,
         range: range(
@@ -157,11 +157,11 @@ fn navigation(d: &NavigationData) -> Says {
         closing_speed: d.closing_velocity.map(|speed| (1, speed)),
         arrived: arrived(d.arrival_circle_entered, d.perpendicular_crossed, None)
             .map(|arrived| (3, arrived)),
-        ..Says::default()
+        ..CourseSays::default()
     }
 }
 
-fn valid<T>(status: &Validity<T>, says: impl FnOnce(&T) -> Says) -> Option<Says> {
+fn valid<T>(status: &Validity<T>, says: impl FnOnce(&T) -> CourseSays) -> Option<CourseSays> {
     match status {
         Validity::Valid(data) => Some(says(data)),
         Validity::Void => None,
@@ -169,11 +169,11 @@ fn valid<T>(status: &Validity<T>, says: impl FnOnce(&T) -> Says) -> Option<Says>
 }
 
 /// A sentence with a field for the name of the destination.
-fn to(destination: Option<&WaypointId>) -> Says {
-    Says {
+fn to(destination: Option<&WaypointId>) -> CourseSays {
+    CourseSays {
         names_destination: true,
         destination: name(destination),
-        ..Says::default()
+        ..CourseSays::default()
     }
 }
 
@@ -183,8 +183,8 @@ fn name(id: Option<&WaypointId>) -> Option<Arc<str>> {
     (!name.is_empty()).then(|| name.into())
 }
 
-fn waypoint(data: &WaypointBearingData, leg: u8, rank: u8, method: Method) -> Says {
-    Says {
+fn waypoint(data: &WaypointBearingData, leg: u8, rank: u8, method: Method) -> CourseSays {
+    CourseSays {
         leg: Some(leg),
         position: data.position,
         range: range(

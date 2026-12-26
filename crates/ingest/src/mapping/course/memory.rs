@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_api::CourseSays;
 use engine_api::Monotonic;
 use geodesy::{Position, geodesic};
-use navcore::received_course::Says;
 
 use crate::n2k::typed::{NavigationData, Typed};
 
@@ -69,7 +69,13 @@ impl<D: Ord + Copy> Memory<D> {
     }
 
     /// Gives what a 129284 says its destination's name and time to go, when they are known.
-    pub(crate) fn complete(&self, device: D, d: &NavigationData, at: Monotonic, says: &mut Says) {
+    pub(crate) fn complete(
+        &self,
+        device: D,
+        d: &NavigationData,
+        at: Monotonic,
+        says: &mut CourseSays,
+    ) {
         if let Some(name) = self.name(device, d) {
             says.names_destination = true;
             says.destination = Some(name);
