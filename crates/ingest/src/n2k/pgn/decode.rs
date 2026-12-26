@@ -32,6 +32,19 @@ pub enum Value<'a> {
     OutOfRange,
     /// The raw value is reserved.
     Reserved,
+    /// A rule does not take the value (SPEC-0140).
+    Refused(Refusal),
+}
+
+/// Why a rule does not take a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Outside the field's limits.
+    Range,
+    /// The reference it is measured from is in error or not known.
+    Reference,
+    /// The other half of a pair is missing.
+    Pair,
 }
 
 /// One field of a decoded message.

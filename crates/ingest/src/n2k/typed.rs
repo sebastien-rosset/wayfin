@@ -29,6 +29,7 @@ mod network;
 mod power;
 mod route;
 mod satellites;
+pub(crate) use satellites::ais_cut;
 mod stations;
 mod steering;
 mod switches;
@@ -579,7 +580,9 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 130324
         | 65001..=65030 => decode(pgn, payload)?,
         _ => {
-            let message = decode(pgn, payload).and_then(|d| messages::from_decoded(&d))?;
+            let mut decoded = decode(pgn, payload)?;
+            crate::n2k::rules::apply(&mut decoded);
+            let message = messages::from_decoded(&decoded)?;
             return Some(Typed::Message(message));
         }
     };
