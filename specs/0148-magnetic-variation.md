@@ -83,8 +83,8 @@ the uncertainty, the model and any mark. The default date is today.
    6000 nT, **then** the value is marked unreliable for a compass.
 4. **Given** a horizontal field of 20 000 nT, **then** the uncertainty is 0.375° within 0.001°.
 5. **Given** a coefficient file, **then** a good one is read; one that is cut short, has a line that is not
-   numbers, a value that is not finite, a degree over 12, a term twice or a term of the
-   degree 12 model missing is refused with a
+   numbers, a value that is not finite, a degree that is not 12 or 133, a term twice or
+   a term of its degree missing is refused with a
    reason. No input makes the reader panic (fuzz target).
 6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used; with an
    earlier epoch or an unreadable one, the built-in model is used and the problem is reported.
@@ -107,6 +107,13 @@ the uncertainty, the model and any mark. The default date is today.
     variation is the model's there on that date, and the magnetic course is their difference in
     `[0, 360)`; a distance before the start or past the end is refused; a place or date with no variation
     still gives the true course, and why there is no magnetic one. `engine-api` gives the same answer.
+
+15. **Given** NOAA's WMMHR2025 coefficient file, **then** it reads as a model of degree 133 that meets
+    each of its published test values as in criterion 1, with the uncertainty `sqrt(0.25² + (5205 / H)²)`
+    degrees. A file of degree 12 keeps the formula above.
+16. **Given** a `WMMHR.COF`, a `WMM.COF` or both in the data directory, **then** of them and the built-in
+    model the one with the latest epoch is used, and among equal epochs the higher degree, a file before
+    the built-in one.
 
 ## Design
 
@@ -139,7 +146,6 @@ No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each ti
 - Downloading a newer model from inside the app: #544.
 - A true or magnetic display setting and labels on screens: #545.
 - Magnetic bearings in the active course and in output sentences: #546.
-- The high resolution model WMMHR2025: #547.
 - Variation for dates before 2025: #548.
 - Compass deviation, a deviation card or swinging the compass: #15.
 - Local magnetic anomalies: no global model resolves them. Where a chart notes one, showing it is chart

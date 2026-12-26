@@ -14,3 +14,14 @@ SHA-256:
 
 The program is built with `WMM.COF` in it. It is valid from 2025.0 to 2030.0; replace both files with
 the next model's when NOAA publishes it.
+
+## High resolution model
+
+`WMMHR.COF` (degree 133) and `WMMHR2025_TEST_VALUES.txt` are copied unchanged from `WMMHR2025COF.zip`:
+<https://www.ncei.noaa.gov/sites/default/files/2025-01/WMMHR2025COF.zip>, fetched 2026-12-26. They are
+read by the tests only; the program does not carry them.
+
+SHA-256:
+
+- `WMMHR.COF`: `8851d40e57a1d948cb56d49b837612844890a941f93a73846a122b6c1182d504`
+- `WMMHR2025_TEST_VALUES.txt`: `e2cce79cc444ecf1655166c18c1252a841162b7fa4ea240fe94ee6fb8bcdc9de`
