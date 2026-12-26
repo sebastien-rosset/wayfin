@@ -5,12 +5,16 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::Duration;
 
 use ingest::n2k::Frame;
 use ingest::n2k::candump::{MAX_INTERFACE_LEN, write_line};
 
 use crate::connection::{Endpoint, Kind};
+
+/// The time since 1970 that a line is stamped with. The engine gives its own date (SPEC-0153).
+pub type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
 
 /// Where frames come from: the socket, or a test.
 pub trait Source: Send + 'static {
@@ -24,8 +28,8 @@ pub trait Source: Send + 'static {
 }
 
 /// The frames of one interface as bytes: a log line for each.
-#[derive(Debug)]
 pub struct Lines<S> {
+    clock: Clock,
     interface: String,
     source: S,
     /// What of the last line has not been read.
@@ -34,8 +38,9 @@ pub struct Lines<S> {
 
 impl<S: Source> Lines<S> {
     /// The lines of the frames of `source`, named after `interface`.
-    pub fn new(interface: impl Into<String>, source: S) -> Self {
+    pub fn new(interface: impl Into<String>, source: S, clock: Clock) -> Self {
         Self {
+            clock,
             interface: interface.into(),
             source,
             pending: VecDeque::new(),
@@ -46,12 +51,10 @@ impl<S: Source> Lines<S> {
 impl<S: Source> Read for Lines<S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.pending.is_empty() {
-            let line = self.source.frame()?.and_then(|frame| {
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default();
-                write_line(now, &self.interface, &frame)
-            });
+            let line = self
+                .source
+                .frame()?
+                .and_then(|frame| write_line((self.clock)(), &self.interface, &frame));
             // One frame a read, so that a bus of other frames does not keep a stop waiting.
             let Some(line) = line else {
                 return Err(io::ErrorKind::Interrupted.into());
@@ -68,15 +71,17 @@ impl<S: Source> Read for Lines<S> {
 }
 
 /// The CAN interface of this name.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SocketCan {
     interface: String,
+    clock: Clock,
 }
 
 impl SocketCan {
     /// An endpoint for `interface`, such as `can0`.
-    pub fn new(interface: impl Into<String>) -> Self {
+    pub fn new(interface: impl Into<String>, clock: Clock) -> Self {
         Self {
+            clock,
             interface: interface.into(),
         }
     }
@@ -161,7 +166,11 @@ impl Endpoint for SocketCan {
         let _ = baud;
         self.check_name()?;
         let bus = kernel::Bus::open(&self.interface)?;
-        Ok(Lines::new(self.interface.clone(), bus))
+        Ok(Lines::new(
+            self.interface.clone(),
+            bus,
+            Arc::clone(&self.clock),
+        ))
     }
 
     fn kind(&self) -> Kind {
