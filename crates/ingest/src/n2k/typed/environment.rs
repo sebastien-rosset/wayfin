@@ -3,8 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::Typed;
 use super::messages::{Message, Named};
+use super::{Typed, small};
 
 /// Where a temperature was measured (the database's `TEMPERATURE_SOURCE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,10 +219,6 @@ pub(super) fn bounded(value: Option<f64>, low: f64, high: f64) -> Option<f64> {
     }
 }
 
-fn instance(sent: Option<u64>) -> Option<u8> {
-    sent.and_then(|n| u8::try_from(n).ok())
-}
-
 fn source<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
     sent.and_then(|s| from(s.code))
 }
@@ -245,24 +241,24 @@ pub(super) fn typed(message: &Message) -> Option<Typed> {
             })
         }
         Message::Temperature(m) => Typed::Temperature(Temperature {
-            instance: instance(m.instance),
+            instance: small(m.instance),
             source: source(m.source, TemperatureSource::from_code),
             actual: m.actual_temperature,
             set: m.set_temperature,
         }),
         Message::Humidity(m) => Typed::Humidity(Humidity {
-            instance: instance(m.instance),
+            instance: small(m.instance),
             source: source(m.source, HumiditySource::from_code),
             actual: m.actual_humidity,
             set: m.set_humidity,
         }),
         Message::ActualPressure(m) => Typed::Pressure(Pressure {
-            instance: instance(m.instance),
+            instance: small(m.instance),
             source: source(m.source, PressureSource::from_code),
             pressure: m.pressure,
         }),
         Message::TemperatureExtendedRange(m) => Typed::TemperatureExtended(TemperatureExtended {
-            instance: instance(m.instance),
+            instance: small(m.instance),
             source: source(m.source, TemperatureSource::from_code),
             temperature: m.temperature,
             set: m.set_temperature,
