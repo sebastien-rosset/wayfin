@@ -32,15 +32,16 @@ impl MagneticVariation {
         self.models = models;
     }
 
-    /// Computes what is due at `now`. The date is the one a receiver sends, or else `clock`.
+    /// Computes what is due at `now`, for `date`, the engine's (SPEC-0153). With none, the date is
+    /// the one a receiver sends.
     pub fn update(
         &mut self,
         store: &mut Store,
         alerts: &mut Alerts,
         now: Monotonic,
-        clock: Option<Date>,
+        date: Option<Date>,
     ) {
-        let found = self.compute(store, now, clock);
+        let found = self.compute(store, now, date);
         let marks = [
             (OUT_OF_DATE, found.is_some_and(|(_, v)| v.out_of_date)),
             (UNRELIABLE, found.is_some_and(|(_, v)| v.compass_unreliable)),
@@ -72,7 +73,7 @@ impl MagneticVariation {
         &self,
         store: &Store,
         now: Monotonic,
-        clock: Option<Date>,
+        date: Option<Date>,
     ) -> Option<(Monotonic, geodesy::magnetic::Variation)> {
         let read = |path| {
             store
@@ -87,7 +88,7 @@ impl MagneticVariation {
             Value::Time(millis) => Some(Date::from_unix_seconds(millis.div_euclid(1000))),
             _ => None,
         });
-        let date = sent.or(clock)?;
+        let date = date.or(sent)?;
         let found = self
             .models
             .on(date)?

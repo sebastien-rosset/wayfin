@@ -394,3 +394,36 @@ fn a_turn_of_slow_writes_gives_the_reading_its_turn() {
     assert!((1..4).contains(&sent), "{sent}");
     handle.signal_stop();
 }
+
+#[test]
+fn a_message_is_written_in_the_frame_of_its_gateway() {
+    use ingest::n2k::course::CourseValues;
+    use ingest::n2k::gateway::actisense_send_frame;
+    use ingest::output::{Decision, Origin, OutputGuard, OutputKind, OutputPolicy};
+
+    let message = || {
+        let mut guard = OutputGuard::new(OutputPolicy::default()).unwrap();
+        guard.set_enabled(Duration::ZERO, OutputKind::CrossTrackPgn, true);
+        let outcome = guard.submit_message(
+            Duration::ZERO,
+            OutputKind::CrossTrackPgn,
+            Origin::Engine,
+            Duration::ZERO,
+            || CourseValues::CrossTrack {
+                sid: 1,
+                to_port: 12.0,
+            },
+        );
+        let Decision::Message(message) = outcome.decision else {
+            panic!("held: {:?}", outcome.decision);
+        };
+        message
+    };
+    let wire = Wire::default();
+    let (handle, rx) = start(wire.clone(), quick_config());
+    connected(&rx);
+    handle.send(message()).unwrap();
+    stats_when(&handle, |s| s.sent == 1);
+    assert_eq!(wire.written(), actisense_send_frame(&message()));
+    handle.stop();
+}

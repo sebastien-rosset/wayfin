@@ -24,7 +24,7 @@ use navcore::targets::Replaces;
 use navcore::targets::SafetyText;
 use navcore::targets::TargetReport;
 
-use engine_api::View;
+use engine_api::{DateSource, EngineDate, View};
 
 use super::*;
 
@@ -684,4 +684,38 @@ fn the_course_is_printed_with_its_leg() {
         print(unseen),
         "course to 48.000000 -4.000000 Mark2, arrived, no position\n"
     );
+}
+
+// SPEC-0153 criterion 10.
+#[test]
+fn the_date_its_source_and_the_computers_difference_are_one_line() {
+    let line = |millis, source, computer_ahead| {
+        let view =
+            View::new(Store::new(Config::new()).cell().load(), ms(0)).with_date(EngineDate {
+                millis,
+                source,
+                computer_ahead,
+            });
+        let mut out = Vec::new();
+        write_date(&mut out, &view).expect("a vector takes it");
+        String::from_utf8(out).expect("text")
+    };
+    let noon = Some(1_797_768_000_000);
+    assert_eq!(
+        line(noon, DateSource::Satellites, Some(-3_500)),
+        "date 2026-12-20T12:00:00.000Z from satellites, computer clock 3.5 s behind\n"
+    );
+    assert_eq!(
+        line(noon, DateSource::Satellites, Some(90_000)),
+        "date 2026-12-20T12:00:00.000Z from satellites, computer clock 90.0 s ahead\n"
+    );
+    assert_eq!(
+        line(noon, DateSource::ComputerChecked, Some(0)),
+        "date 2026-12-20T12:00:00.000Z from the computer clock, which satellites agree with\n"
+    );
+    assert_eq!(
+        line(noon, DateSource::ComputerUnchecked, Some(0)),
+        "date 2026-12-20T12:00:00.000Z from the computer clock, not checked\n"
+    );
+    assert_eq!(line(None, DateSource::Unknown, None), "date unknown\n");
 }

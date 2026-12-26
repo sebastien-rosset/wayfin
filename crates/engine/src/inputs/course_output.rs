@@ -1,5 +1,6 @@
 //! What the engine says of the active course to an autopilot (SPEC-0145): from the course, the age of
-//! its inputs and the time to sentences that the output guard allows, and the caution when it cannot.
+//! its inputs and the time to sentences, or NMEA 2000 messages for a gateway (SPEC-0152), that the
+//! output guard allows, and the caution when it cannot.
 //! Pure: writing is the caller's.
 
 use std::borrow::Cow;
@@ -8,12 +9,13 @@ use std::time::Duration;
 use engine_api::{
     ActiveCourse, Details, Identity, LegMethod, Monotonic, Priority, SteerTo, Subject,
 };
+use ingest::n2k::course::{Arrival, Calculation, CourseValues, Navigation, Waypoint};
 use ingest::nmea0183::encode::{self, EncodeError};
 use ingest::nmea0183::parse::{
     Apb, ApbData, Bearing, BearingReference, Bod, Bwc, Bwr, CrossTrack, PositionMode, Rmb, RmbData,
     Steer, Talker, Validity, WaypointBearingData, WaypointId, Wpl, Xte, XteData,
 };
-use ingest::output::{Decision, Notice, Origin, OutputGuard, OutputKind, OutputPolicy, Sentence};
+use ingest::output::{Decision, Notice, Origin, Outgoing, OutputGuard, OutputKind, OutputPolicy};
 use navcore::alerts::{Alerts, Raise};
 use transport::ConnectionId;
 
@@ -31,13 +33,17 @@ pub enum CourseSentence {
     Bearing,
     /// WPL.
     Waypoint,
+    /// Navigation data, a message only.
+    Navigation,
+    /// Route and waypoint information, a message only.
+    Route,
 }
 
-/// A sentence to be written, and where.
+/// What is to be written, and where.
 #[derive(Debug)]
 pub struct Ready {
     pub connection: ConnectionId,
-    pub sentence: Sentence,
+    pub outgoing: Outgoing,
 }
 
 /// The longest waypoint name sent: the longest with which every sentence fits (Decision 5).
@@ -60,13 +66,29 @@ impl CourseSentence {
             "bod" => CourseSentence::Bod,
             "bearing" => CourseSentence::Bearing,
             "waypoint" => CourseSentence::Waypoint,
+            "navigation" => CourseSentence::Navigation,
+            "route" => CourseSentence::Route,
             _ => return None,
         })
     }
 
-    /// The sentence the guard knows it as, for a leg of this method.
-    fn kind(self, method: LegMethod) -> OutputKind {
+    /// Whether a gateway connection (`messages`) or one of NMEA 0183 can carry it.
+    pub fn carried_by(self, messages: bool) -> bool {
         match self {
+            CourseSentence::Xte => true,
+            CourseSentence::Navigation | CourseSentence::Route => messages,
+            CourseSentence::Apb
+            | CourseSentence::Rmb
+            | CourseSentence::Bod
+            | CourseSentence::Bearing
+            | CourseSentence::Waypoint => !messages,
+        }
+    }
+
+    /// What the guard knows it as, for a leg of this method on such a connection.
+    fn kind(self, method: LegMethod, messages: bool) -> OutputKind {
+        match self {
+            CourseSentence::Xte if messages => OutputKind::CrossTrackPgn,
             CourseSentence::Apb => OutputKind::Apb,
             CourseSentence::Rmb => OutputKind::Rmb,
             CourseSentence::Xte => OutputKind::Xte,
@@ -76,6 +98,8 @@ impl CourseSentence {
                 LegMethod::GreatCircle => OutputKind::Bwc,
             },
             CourseSentence::Waypoint => OutputKind::Wpl,
+            CourseSentence::Navigation => OutputKind::NavigationPgn,
+            CourseSentence::Route => OutputKind::RoutePgn,
         }
     }
 }
@@ -84,6 +108,12 @@ impl CourseSentence {
 #[derive(Debug)]
 pub struct CourseOutput {
     to: Option<(ConnectionId, Vec<CourseSentence>)>,
+    /// The connection is a gateway that takes messages.
+    messages: bool,
+    /// The sequence identifier of the messages that go together.
+    sid: u8,
+    /// The date and time now, in milliseconds since 1970 UTC, as the boat's sources say.
+    utc: Option<i64>,
     /// `None` only if the default policy were refused, and then nothing is ever sent.
     guard: Option<OutputGuard>,
     /// The sentences that the guard says have stopped.
@@ -102,6 +132,9 @@ impl Default for CourseOutput {
     fn default() -> Self {
         Self {
             to: None,
+            messages: false,
+            sid: 0,
+            utc: None,
             guard: OutputGuard::new(OutputPolicy::default()).ok(),
             stopped: Vec::new(),
             trouble: None,
@@ -124,11 +157,21 @@ fn identity() -> Identity {
 impl CourseOutput {
     /// Chooses the connection and the sentences; `None` sends nothing. Takes effect at the next step.
     pub fn choose(&mut self, to: Option<(ConnectionId, Vec<CourseSentence>)>) {
+        self.set(to, false);
+    }
+
+    /// As [`choose`](Self::choose), for a gateway that takes messages.
+    pub fn choose_gateway(&mut self, to: (ConnectionId, Vec<CourseSentence>)) {
+        self.set(Some(to), true);
+    }
+
+    fn set(&mut self, to: Option<(ConnectionId, Vec<CourseSentence>)>, messages: bool) {
         // The same choice again changes nothing: what has been sent and what is wrong stay.
-        if to == self.to && !self.orphaned {
+        if to == self.to && messages == self.messages && !self.orphaned {
             return;
         }
         self.to = to;
+        self.messages = messages;
         self.orphaned = false;
         if self.to.is_none() {
             self.replayed = false;
@@ -181,6 +224,11 @@ impl CourseOutput {
         self.ready.clear();
     }
 
+    /// Gives the date and time of now, when a source says it.
+    pub fn set_clock(&mut self, utc: Option<i64>) {
+        self.utc = utc;
+    }
+
     /// Does what is due now. `age` is that of the position, `replaying` whether a log is being read.
     pub fn step(
         &mut self,
@@ -214,7 +262,11 @@ impl CourseOutput {
             return;
         };
         let at = Duration::from_nanos(now.as_nanos());
-        let wanted: Vec<OutputKind> = chosen.iter().map(|s| s.kind(course.method)).collect();
+        let messages = self.messages;
+        let wanted: Vec<OutputKind> = chosen
+            .iter()
+            .map(|s| s.kind(course.method, messages))
+            .collect();
         for kind in OutputKind::ALL {
             let on = wanted.contains(&kind);
             guard.set_enabled(at, kind, on);
@@ -232,17 +284,29 @@ impl CourseOutput {
                 self.stopped.retain(|&stopped| stopped != kind);
                 continue;
             }
-            let outcome = guard.submit(at, kind, Origin::Engine, age, |talker| {
-                sentence(kind, talker, course)
-            });
+            let outcome = if messages {
+                let (sid, utc) = (self.sid, self.utc);
+                guard.submit_message(at, kind, Origin::Engine, age, || {
+                    message(kind, sid, utc, course)
+                })
+            } else {
+                guard.submit(at, kind, Origin::Engine, age, |talker| {
+                    sentence(kind, talker, course)
+                })
+            };
             notices.extend(outcome.notice);
-            if let Decision::Send(sentence) = outcome.decision {
-                self.ready.push(Ready {
-                    connection: *connection,
-                    sentence,
-                });
-            }
+            let outgoing = match outcome.decision {
+                Decision::Send(sentence) => Outgoing::from(sentence),
+                Decision::Message(message) => Outgoing::from(message),
+                Decision::Hold(_) => continue,
+            };
+            self.ready.push(Ready {
+                connection: *connection,
+                outgoing,
+            });
         }
+        // 253 to 255 say that there is no identifier.
+        self.sid = (self.sid + 1) % 253;
         notices.extend(guard.tick(at));
         for notice in notices {
             match notice {
@@ -297,6 +361,69 @@ fn name(text: &str) -> Option<WaypointId> {
         .take(NAME_LENGTH)
         .collect();
     WaypointId::for_output(kept.trim()).ok()
+}
+
+/// The values of one of the three messages.
+fn message(kind: OutputKind, sid: u8, utc: Option<i64>, course: &ActiveCourse) -> CourseValues<'_> {
+    let destination = Waypoint {
+        name: &course.destination.name,
+        position: course.destination.position,
+    };
+    if kind == OutputKind::RoutePgn {
+        return CourseValues::Route {
+            name: course.route.as_ref().map_or("", |route| &route.name),
+            origin: Waypoint {
+                name: "",
+                position: course.leg_start,
+            },
+            destination,
+        };
+    }
+    // The guard does not call this for a value too old, and without values the age is that. Were it
+    // to, a cross track error that is not a number is refused.
+    let Some(values) = course.values else {
+        return CourseValues::CrossTrack {
+            sid,
+            to_port: f64::NAN,
+        };
+    };
+    if kind == OutputKind::CrossTrackPgn {
+        let to_port = match values.steer {
+            Some(SteerTo::Starboard) => -values.cross_track,
+            Some(SteerTo::Port) | None => values.cross_track,
+        };
+        return CourseValues::CrossTrack { sid, to_port };
+    }
+    CourseValues::Navigation {
+        sid,
+        leg: Navigation {
+            distance: values.distance,
+            calculation: match course.method {
+                LegMethod::Rhumb => Calculation::Rhumbline,
+                LegMethod::GreatCircle => Calculation::GreatCircle,
+            },
+            arrived: course.arrived,
+            leg_bearing: values.track,
+            bearing: values.bearing,
+            destination: course.destination.position,
+            closing_speed: values.closing_speed,
+            arrival: utc
+                .zip(values.time_to_go)
+                .and_then(|(now, to_go)| arrival(now, to_go)),
+        },
+    }
+}
+
+/// The time of arrival, `to_go` seconds after `now`; `None` when its date does not fit the message.
+fn arrival(now: i64, to_go: f64) -> Option<Arrival> {
+    const DAY: f64 = 86_400.0;
+    let seconds = now as f64 / 1000.0 + to_go;
+    let date = (seconds / DAY).floor();
+    // The two highest values of the field say that there is no date.
+    (0.0..=65_532.0).contains(&date).then_some(Arrival {
+        date: date as u16,
+        seconds: seconds - date * DAY,
+    })
 }
 
 fn sentence(
@@ -408,6 +535,10 @@ fn sentence(
                 name: destination,
             },
         ),
+        // No sentence says these; they are messages.
+        OutputKind::CrossTrackPgn | OutputKind::NavigationPgn | OutputKind::RoutePgn => {
+            Err(EncodeError::Void)
+        }
     }
 }
 
