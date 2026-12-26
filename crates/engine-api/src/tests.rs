@@ -233,6 +233,8 @@ fn reading(now: Monotonic) -> Reading {
         quality: Quality::Good,
         basis: Basis::Measured,
         valid: None,
+        origin: StatementOrigin::Input,
+        observation: 1,
     }
 }
 

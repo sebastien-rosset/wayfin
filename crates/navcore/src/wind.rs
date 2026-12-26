@@ -5,7 +5,8 @@ use std::f64::consts::{PI, TAU};
 use crate::store::Report;
 use crate::store::Store;
 use engine_api::{
-    Basis, Content, Context, Key, Monotonic, Path, Quality, SourceId, Statement, Value,
+    Basis, Content, Context, Key, Monotonic, Path, Quality, SourceId, Statement, StatementOrigin,
+    Value,
 };
 
 /// The source of the computed wind over the water.
@@ -157,6 +158,7 @@ impl Output {
             self.stamp = stamp;
         }
         let source = SourceId::new(source);
+        let mut statements = Vec::with_capacity(paths.len());
         for (path, report) in paths.iter().zip(reports) {
             let Ok(path) = Path::new(path) else {
                 continue;
@@ -169,15 +171,15 @@ impl Output {
                 },
                 Report::NoValidData => Content::NoValidData { path },
             };
-            let statement = Statement {
+            statements.push(Statement {
                 subject: Context::SelfVessel,
                 content,
                 source: source.clone(),
                 basis: Basis::Computed,
                 valid: None,
-            };
-            store.apply_statement(self.stamp, statement);
+            });
         }
+        store.apply_group(self.stamp, StatementOrigin::Engine, statements);
         self.values = computed.map(|(_, values)| values);
     }
 }

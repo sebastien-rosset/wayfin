@@ -1871,3 +1871,63 @@ fn what_is_listed_is_bounded_and_goes_with_its_source() {
     store.withdraw(&["x:".to_owned()]);
     assert!(refused(&store).is_empty());
 }
+
+// --- SPEC-0142: origin and observation ---------------------------------------------------------------
+
+#[test]
+fn a_reading_says_its_origin_and_which_statements_were_one_observation() {
+    let mut store = Store::new(Config::new());
+    let cell = store.cell();
+    store.apply_group(
+        secs(0),
+        StatementOrigin::Input,
+        [
+            statement("first", 1.0, Basis::Measured, None),
+            statement("second", 2.0, Basis::Measured, None),
+        ],
+    );
+    store.apply_group(
+        secs(0),
+        StatementOrigin::Engine,
+        [statement("third", 3.0, Basis::Computed, None)],
+    );
+    store.tick(secs(1));
+    let view = cell.load();
+    let sources = view.sources(&sog(), secs(1));
+    let said: Vec<_> = sources
+        .iter()
+        .filter_map(|s| s.reading.as_ref())
+        .map(|r| (r.origin, r.observation))
+        .collect();
+    assert_eq!(said.len(), 3);
+    assert_eq!(said[0], said[1]);
+    assert_eq!(said[0].0, StatementOrigin::Input);
+    assert_eq!(said[2].0, StatementOrigin::Engine);
+    assert!(said[2].1 > said[0].1);
+}
+
+#[test]
+fn a_plugin_ai_or_replay_statement_does_not_reach_the_live_value() {
+    let mut store = Store::new(Config::new());
+    let cell = store.cell();
+    store.apply_group(
+        secs(0),
+        StatementOrigin::Input,
+        [statement("first", 1.0, Basis::Measured, None)],
+    );
+    for origin in [
+        StatementOrigin::Plugin,
+        StatementOrigin::Ai,
+        StatementOrigin::Replay,
+    ] {
+        store.apply_group(
+            secs(1),
+            origin,
+            [statement("first", 9.0, Basis::Measured, None)],
+        );
+    }
+    store.tick(secs(1));
+    let read = cell.load().get(&sog(), secs(1)).expect("a reading");
+    assert_eq!((read.value, read.received), (Value::Number(1.0), secs(0)));
+    assert_eq!(store.outside_origin(), 3);
+}
