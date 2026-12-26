@@ -125,10 +125,25 @@ fn a_magnetic_compass_has_a_true_heading_and_a_true_wind_from_the_model() {
     assert!((heading.radians() - want).abs() < 1e-12);
     let key = Key::own("environment.wind.directionTrue").expect("a key");
     let sources = pipeline.cell().load().sources(&key, ms(3_100));
-    assert!(
-        sources.iter().any(|s| s.selected),
-        "no wind over the ground"
-    );
+    let reading = sources
+        .into_iter()
+        .find(|s| s.selected)
+        .and_then(|s| s.reading)
+        .expect("a wind over the ground");
+    assert_eq!(reading.freshness, Freshness::Fresh);
+    let knot = 1852.0 / 3600.0;
+    let wind = navcore::wind::over_ground(
+        45.0_f64.to_radians(),
+        10.0 * knot,
+        want,
+        Some(std::f64::consts::FRAC_PI_2),
+        5.0 * knot,
+    )
+    .expect("a wind");
+    let Value::Number(direction) = reading.value else {
+        panic!("not a number");
+    };
+    assert!((direction - wind.direction).abs() < 1e-9);
 }
 
 fn cautions(pipeline: &Pipeline) -> Vec<String> {
