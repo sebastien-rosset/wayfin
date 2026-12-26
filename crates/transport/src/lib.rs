@@ -13,7 +13,7 @@ pub mod udp;
 
 pub use connection::{
     BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Kind, Reason, SendError, State, Stats,
-    spawn,
+    send_to_all, spawn,
 };
 
 #[cfg(test)]

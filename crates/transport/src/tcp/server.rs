@@ -2,9 +2,10 @@
 //!
 //! One acceptor thread listens, checks each peer's address against the allowlist and the number of
 //! open connections, and hands an allowed peer to a free place. A place is an [`Endpoint`]: the
-//! connection loop of SPEC-0021 reads from it like from any other. Nothing is ever written to a peer.
+//! connection loop of SPEC-0021 reads from it like from any other. Only the guard's sentences are
+//! written to a peer, when the caller sends them (SPEC-0157).
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -12,7 +13,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
+use socket2::{SockRef, TcpKeepalive};
+
+use super::{TcpWriter, never_late};
+use crate::connection::{Endpoint, Kind, READ_TIMEOUT, WRITE_TIMEOUT};
 
 /// The most connections a server accepts at once (SPEC-0030, Decision 3).
 pub const MAX_LIMIT: usize = 16;
@@ -25,6 +29,9 @@ const ACCEPT_STEP: Duration = Duration::from_millis(10);
 const PLACE_WAIT: Duration = Duration::from_millis(100);
 /// How often a free place looks for a peer while it waits.
 const PLACE_STEP: Duration = Duration::from_millis(5);
+/// How long a peer is quiet before it is probed, and then how often (SPEC-0157, Decision 4).
+const KEEPALIVE_IDLE: Duration = Duration::from_secs(10);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// One address or range of an allowlist, with the bits after the prefix cleared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,11 +399,18 @@ impl Acceptor {
     }
 }
 
-/// Makes an accepted stream ready for the connection loop: blocking reads that time out, no delay.
+/// Makes an accepted stream ready for the connection loop: blocking reads that time out, no delay,
+/// the bounds of a connection that is written to, and probes that find a peer that is gone.
 fn prepare(stream: &TcpStream) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    stream.set_nodelay(true)
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+    stream.set_nodelay(true)?;
+    never_late(stream)?;
+    let probes = TcpKeepalive::new()
+        .with_time(KEEPALIVE_IDLE)
+        .with_interval(KEEPALIVE_INTERVAL);
+    SockRef::from(stream).set_tcp_keepalive(&probes)
 }
 
 /// One place of a server: an [`Endpoint`] that waits for an allowed peer.
@@ -406,7 +420,7 @@ pub struct ServerEndpoint {
     peers: Arc<Mutex<Receiver<Accepted>>>,
 }
 
-/// What is read from an accepted peer. There is no way to write to it, and closing it frees its place.
+/// What is read from an accepted peer. Closing it frees its place.
 #[derive(Debug)]
 pub struct Accepted {
     stream: TcpStream,
@@ -457,6 +471,10 @@ impl Endpoint for ServerEndpoint {
             }
             std::thread::sleep(PLACE_STEP);
         }
+    }
+
+    fn writer(&self, reader: &Accepted) -> io::Result<Option<Box<dyn Write + Send>>> {
+        TcpWriter::boxed(&reader.stream).map(Some)
     }
 
     fn kind(&self) -> Kind {
