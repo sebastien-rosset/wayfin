@@ -409,7 +409,9 @@ fn sentence(
             },
         ),
         // No sentence says these; they are messages.
-        OutputKind::CrossTrackPgn | OutputKind::NavigationPgn => Err(EncodeError::Void),
+        OutputKind::CrossTrackPgn | OutputKind::NavigationPgn | OutputKind::RoutePgn => {
+            Err(EncodeError::Void)
+        }
     }
 }
 

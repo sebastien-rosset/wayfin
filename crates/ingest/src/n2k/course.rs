@@ -10,6 +10,31 @@ use crate::n2k::pgn::{EncodeError, FieldValue, Value, definitions, encode};
 pub const CROSS_TRACK_ERROR: u32 = 129_283;
 /// Navigation data.
 pub const NAVIGATION_DATA: u32 = 129_284;
+/// The route and its waypoints.
+pub const ROUTE_INFORMATION: u32 = 129_285;
+
+/// The numbers that navigation data gives the ends of the leg, and the route message lists them by.
+pub const ORIGIN_NUMBER: u32 = 0;
+/// See [`ORIGIN_NUMBER`].
+pub const DESTINATION_NUMBER: u32 = 1;
+
+/// When the boat will be at the destination, UTC.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Arrival {
+    /// Days since 1970-01-01.
+    pub date: u16,
+    /// Seconds since midnight.
+    pub seconds: f64,
+}
+
+/// One end of the leg.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Waypoint<'a> {
+    /// Its name; empty when it has none.
+    pub name: &'a str,
+    /// Where it is.
+    pub position: Position,
+}
 
 /// How the leg is calculated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,11 +62,22 @@ pub struct Navigation {
     pub destination: Position,
     /// Toward the destination, metres a second.
     pub closing_speed: Option<f64>,
+    /// Absent unless the boat is closing and the date is known.
+    pub arrival: Option<Arrival>,
 }
 
-/// What one of the two messages is made from.
+/// What one of the three messages is made from.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CourseValues {
+pub enum CourseValues<'a> {
+    /// The route: its name and the ends of the leg.
+    Route {
+        /// Empty for a go to.
+        name: &'a str,
+        /// Where the leg starts.
+        origin: Waypoint<'a>,
+        /// Where it ends.
+        destination: Waypoint<'a>,
+    },
     /// Cross track error, as [`cross_track_error`] takes it.
     CrossTrack {
         /// The sequence identifier.
@@ -133,6 +169,16 @@ fn write(pgn: u32, values: &[(&str, Value<'static>)]) -> Result<Vec<u8>, EncodeE
     // The catalogue has one definition of each of the two numbers.
     let definition = definitions(pgn).first().ok_or(EncodeError::TooLong)?;
     encode(definition, &values)
+}
+
+/// The route and the two ends of the leg.
+pub fn route_information(
+    name: &str,
+    origin: &Waypoint<'_>,
+    destination: &Waypoint<'_>,
+) -> Result<Vec<u8>, EncodeError> {
+    let _ = (name, origin, destination);
+    Err(EncodeError::TooLong)
 }
 
 #[cfg(test)]
