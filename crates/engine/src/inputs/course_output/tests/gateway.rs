@@ -152,3 +152,174 @@ fn a_connection_takes_only_what_it_can_carry() {
         );
     }
 }
+
+#[test]
+fn the_side_of_the_cross_track_error_is_that_of_the_boat() {
+    // The leg runs north-east from 48 07 N 11 31 E to MARK. A boat south-east of it steers to port,
+    // which is positive, and one north-west of it steers to starboard.
+    for (position, sign) in [
+        ("4807.038,N,01134.000,E", 1.0),
+        ("4811.000,N,01131.000,E", -1.0),
+    ] {
+        let mut p = steering(&[CourseSentence::Xte]);
+        line(
+            &mut p,
+            100,
+            &format!("GPRMC,123519,A,{position},022.4,045.0,230394,003.1,W"),
+        );
+        let messages = said(&mut p, 100);
+        let xte = number(&messages[0], "xte").expect("xte");
+        assert!(xte * sign > 1000.0, "{position}: {xte}");
+    }
+}
+
+/// An output of its own on a gateway, stepped once with this course at this date and time.
+fn alone(course: &ActiveCourse, utc: Option<i64>) -> Vec<OutputMessage> {
+    let mut output = CourseOutput::default();
+    output.choose_gateway((1, MESSAGES.to_vec()));
+    output.set_clock(utc);
+    let mut alerts = Alerts::default();
+    output.step(
+        Some(course),
+        Some(Duration::ZERO),
+        false,
+        &mut alerts,
+        ms(0),
+    );
+    output
+        .take()
+        .into_iter()
+        .map(|ready| match ready.outgoing {
+            Outgoing::Message(message) => message,
+            Outgoing::Sentence(sentence) => panic!("{}", sentence.as_str()),
+        })
+        .collect()
+}
+
+#[test]
+fn navigation_and_route_say_each_value_of_the_course() {
+    for (method, calculation, arrived) in [
+        (LegMethod::GreatCircle, 0, false),
+        (LegMethod::Rhumb, 1, true),
+    ] {
+        let mut told = course(method, SteerTo::Starboard, "MARK");
+        told.arrived = arrived;
+        let messages = alone(&told, None);
+        assert_eq!(pgns(&messages), [129_283, 129_284, 129_285]);
+        let near = |got: Option<f64>, want: f64| {
+            assert!(
+                got.is_some_and(|got| (got - want).abs() < 0.01),
+                "{got:?} {want}"
+            );
+        };
+        near(number(&messages[0], "xte"), -185.2);
+        let data = decode(129_284, messages[1].data()).expect("decodes");
+        let code = |id: &str| {
+            let field = data.fields.iter().find(|f| f.info.id == id);
+            field.map(|f| format!("{:?}", f.value))
+        };
+        let arrived = format!("Code({})", u8::from(arrived));
+        assert_eq!(
+            code("calculationType"),
+            Some(format!("Code({calculation})"))
+        );
+        assert_eq!(code("arrivalCircleEntered"), Some(arrived.clone()));
+        assert_eq!(code("perpendicularCrossed"), Some(arrived));
+        near(number(&messages[1], "distanceToWaypoint"), 1852.0);
+        near(
+            number(&messages[1], "bearingPositionToDestinationWaypoint"),
+            45f64.to_radians(),
+        );
+        near(
+            number(&messages[1], "bearingOriginToDestinationWaypoint"),
+            50f64.to_radians(),
+        );
+        near(
+            number(&messages[1], "destinationLatitude"),
+            told.destination.position.latitude_degrees().to_radians(),
+        );
+        near(
+            number(&messages[1], "destinationLongitude"),
+            told.destination.position.longitude_degrees().to_radians(),
+        );
+        // The start of the leg comes first and has no name; MARK follows.
+        let route = decode(129_285, messages[2].data()).expect("decodes");
+        let all = |id: &str| -> Vec<String> {
+            route
+                .fields
+                .iter()
+                .filter(|f| f.info.id == id)
+                .map(|f| format!("{:?}", f.value))
+                .collect()
+        };
+        let names = all("wpName");
+        assert_eq!(names.len(), 2);
+        assert!(
+            !names[0].contains("MARK") && names[1].contains("MARK"),
+            "{names:?}"
+        );
+        let latitudes = all("wpLatitude");
+        assert_ne!(latitudes[0], latitudes[1]);
+    }
+}
+
+#[test]
+fn without_a_date_and_time_there_is_no_time_of_arrival() {
+    let mut told = course(LegMethod::Rhumb, SteerTo::Port, "MARK");
+    if let Some(values) = told.values.as_mut() {
+        values.time_to_go = Some(600.0);
+    }
+    let without = alone(&told, None);
+    assert_eq!(number(&without[1], "etaDate"), None);
+    assert_eq!(number(&without[1], "etaTime"), None);
+    // Ten minutes before midnight is the next day on arrival.
+    let midnight = utc_millis("1994-03-24T00:00:00Z").expect("a time");
+    let with = alone(&told, Some(midnight - 300_000));
+    assert_eq!(number(&with[1], "etaTime"), Some(300.0));
+    assert_eq!(number(&with[1], "etaDate"), Some(8848.0));
+}
+
+#[test]
+fn restored_replayed_and_unwritten_behave_as_for_sentences() {
+    let mut p = steering(&MESSAGES);
+    said(&mut p, 100);
+    p.output_unsent(ms(100));
+    moving(&mut p, 200);
+    said(&mut p, 200);
+    assert_eq!(cautions(&p), 1);
+
+    let mut p = steering(&MESSAGES);
+    p.set_replaying(true);
+    moving(&mut p, 100);
+    assert!(said(&mut p, 100).is_empty());
+    assert_eq!(cautions(&p), 1);
+
+    let mut restored = course(LegMethod::Rhumb, SteerTo::Port, "MARK");
+    restored.restored = true;
+    assert!(alone(&restored, None).is_empty());
+}
+
+#[test]
+fn a_course_from_the_gateway_written_to_is_not_taken() {
+    // Cross track error, as the gateway hands on what another device said.
+    let payload = [0xFF, 0x00, 0x10, 0x27, 0x00, 0x00, 0xFF, 0xFF];
+    let mut body = vec![0x93, 19, 3, 0x03, 0xF9, 0x01, 0xFF, 0x23, 0, 0, 0, 0, 8];
+    body.extend_from_slice(&payload);
+    let sum = body.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte));
+    body.push(sum.wrapping_neg());
+    for chosen in [false, true] {
+        let mut p = steering(&MESSAGES);
+        if !chosen {
+            p.set_course_output(None).unwrap();
+        }
+        p.handle(&Event::Line {
+            connection: 1,
+            at: Duration::from_millis(100),
+            sender: None,
+            bytes: body.clone(),
+        });
+        p.tick(ms(200));
+        let heard = p.cell().load().received_course(ms(200));
+        assert_eq!(heard.is_none(), chosen, "{heard:?}");
+    }
+}
