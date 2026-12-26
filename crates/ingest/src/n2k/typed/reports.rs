@@ -3,6 +3,7 @@
 //! Typed reports: one struct for each definition that `data/nmea2000/reports.json` chooses,
 //! written from the database (SPEC-0128). A value that is not known is `None`, as in `typed`.
 
+mod comfort;
 mod equipment;
 mod gnss;
 mod radio;
@@ -10,6 +11,7 @@ mod read;
 mod route_service;
 
 use super::Decoded;
+pub use comfort::*;
 pub use equipment::*;
 pub use gnss::*;
 pub use radio::*;
@@ -19,6 +21,58 @@ pub use route_service::*;
 /// A typed report of one definition.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
+    /// PGN 128538.
+    ElevatorCarStatus(ElevatorCarStatus),
+    /// PGN 128768.
+    ElevatorMotorControl(ElevatorMotorControl),
+    /// PGN 128769.
+    ElevatorDeckPushButton(ElevatorDeckPushButton),
+    /// PGN 130330.
+    LightingSystemSettings(LightingSystemSettings),
+    /// PGN 130561.
+    LightingZone(LightingZone),
+    /// PGN 130562.
+    LightingScene(LightingScene),
+    /// PGN 130563.
+    LightingDevice(LightingDevice),
+    /// PGN 130564.
+    LightingDeviceEnumeration(LightingDeviceEnumeration),
+    /// PGN 130565.
+    LightingColorSequence(LightingColorSequence),
+    /// PGN 130566.
+    LightingProgram(LightingProgram),
+    /// PGN 130568.
+    EntertainmentDiagnosticStatus(EntertainmentDiagnosticStatus),
+    /// PGN 130569.
+    CurrentStatusAndFile(CurrentStatusAndFile),
+    /// PGN 130570.
+    LibraryDataFile(LibraryDataFile),
+    /// PGN 130571.
+    LibraryDataGroup(LibraryDataGroup),
+    /// PGN 130572.
+    LibraryDataSearch(LibraryDataSearch),
+    /// PGN 130573.
+    SupportedSourceData(SupportedSourceData),
+    /// PGN 130574.
+    SupportedZoneData(SupportedZoneData),
+    /// PGN 130575.
+    EntertainmentParentalControlStatus(EntertainmentParentalControlStatus),
+    /// PGN 130579.
+    SystemConfiguration(SystemConfiguration),
+    /// PGN 130580.
+    SystemConfigurationDeprecated(SystemConfigurationDeprecated),
+    /// PGN 130581.
+    ZoneConfigurationDeprecated(ZoneConfigurationDeprecated),
+    /// PGN 130582.
+    ZoneVolume(ZoneVolume),
+    /// PGN 130583.
+    AvailableAudioEqPresets(AvailableAudioEqPresets),
+    /// PGN 130584.
+    AvailableBluetoothAddresses(AvailableBluetoothAddresses),
+    /// PGN 130585.
+    BluetoothSourceStatus(BluetoothSourceStatus),
+    /// PGN 130586.
+    ZoneConfiguration(ZoneConfiguration),
     /// PGN 128002.
     ElectricDriveStatusRapidUpdate(ElectricDriveStatusRapidUpdate),
     /// PGN 128003.
@@ -141,6 +195,32 @@ pub type Entry = (u32, &'static str, &'static [(u16, u16, u64)]);
 
 /// Every report.
 pub const REPORTS: &[Entry] = &[
+    (128538, "elevatorCarStatus", &[]),
+    (128768, "elevatorMotorControl", &[]),
+    (128769, "elevatorDeckPushButton", &[]),
+    (130330, "lightingSystemSettings", &[]),
+    (130561, "lightingZone", &[]),
+    (130562, "lightingScene", &[]),
+    (130563, "lightingDevice", &[]),
+    (130564, "lightingDeviceEnumeration", &[]),
+    (130565, "lightingColorSequence", &[]),
+    (130566, "lightingProgram", &[]),
+    (130568, "entertainmentDiagnosticStatus", &[]),
+    (130569, "currentStatusAndFile", &[]),
+    (130570, "libraryDataFile", &[]),
+    (130571, "libraryDataGroup", &[]),
+    (130572, "libraryDataSearch", &[]),
+    (130573, "supportedSourceData", &[]),
+    (130574, "supportedZoneData", &[]),
+    (130575, "entertainmentParentalControlStatus", &[]),
+    (130579, "systemConfiguration", &[]),
+    (130580, "systemConfigurationDeprecated", &[]),
+    (130581, "zoneConfigurationDeprecated", &[]),
+    (130582, "zoneVolume", &[]),
+    (130583, "availableAudioEqPresets", &[]),
+    (130584, "availableBluetoothAddresses", &[]),
+    (130585, "bluetoothSourceStatus", &[]),
+    (130586, "zoneConfiguration", &[]),
     (128002, "electricDriveStatusRapidUpdate", &[]),
     (128003, "electricEnergyStorageStatusRapidUpdate", &[]),
     (128006, "thrusterControlStatus", &[]),
@@ -203,6 +283,64 @@ pub const REPORTS: &[Entry] = &[
 /// The report of a decoded message, when its definition has one.
 pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
     Some(match (d.definition.pgn, d.definition.id) {
+        (128538, "elevatorCarStatus") => Report::ElevatorCarStatus(comfort::elevator_car_status(d)),
+        (128768, "elevatorMotorControl") => {
+            Report::ElevatorMotorControl(comfort::elevator_motor_control(d))
+        }
+        (128769, "elevatorDeckPushButton") => {
+            Report::ElevatorDeckPushButton(comfort::elevator_deck_push_button(d))
+        }
+        (130330, "lightingSystemSettings") => {
+            Report::LightingSystemSettings(comfort::lighting_system_settings(d))
+        }
+        (130561, "lightingZone") => Report::LightingZone(comfort::lighting_zone(d)),
+        (130562, "lightingScene") => Report::LightingScene(comfort::lighting_scene(d)),
+        (130563, "lightingDevice") => Report::LightingDevice(comfort::lighting_device(d)),
+        (130564, "lightingDeviceEnumeration") => {
+            Report::LightingDeviceEnumeration(comfort::lighting_device_enumeration(d))
+        }
+        (130565, "lightingColorSequence") => {
+            Report::LightingColorSequence(comfort::lighting_color_sequence(d))
+        }
+        (130566, "lightingProgram") => Report::LightingProgram(comfort::lighting_program(d)),
+        (130568, "entertainmentDiagnosticStatus") => {
+            Report::EntertainmentDiagnosticStatus(comfort::entertainment_diagnostic_status(d))
+        }
+        (130569, "currentStatusAndFile") => {
+            Report::CurrentStatusAndFile(comfort::current_status_and_file(d))
+        }
+        (130570, "libraryDataFile") => Report::LibraryDataFile(comfort::library_data_file(d)),
+        (130571, "libraryDataGroup") => Report::LibraryDataGroup(comfort::library_data_group(d)),
+        (130572, "libraryDataSearch") => Report::LibraryDataSearch(comfort::library_data_search(d)),
+        (130573, "supportedSourceData") => {
+            Report::SupportedSourceData(comfort::supported_source_data(d))
+        }
+        (130574, "supportedZoneData") => Report::SupportedZoneData(comfort::supported_zone_data(d)),
+        (130575, "entertainmentParentalControlStatus") => {
+            Report::EntertainmentParentalControlStatus(
+                comfort::entertainment_parental_control_status(d),
+            )
+        }
+        (130579, "systemConfiguration") => {
+            Report::SystemConfiguration(comfort::system_configuration(d))
+        }
+        (130580, "systemConfigurationDeprecated") => {
+            Report::SystemConfigurationDeprecated(comfort::system_configuration_deprecated(d))
+        }
+        (130581, "zoneConfigurationDeprecated") => {
+            Report::ZoneConfigurationDeprecated(comfort::zone_configuration_deprecated(d))
+        }
+        (130582, "zoneVolume") => Report::ZoneVolume(comfort::zone_volume(d)),
+        (130583, "availableAudioEqPresets") => {
+            Report::AvailableAudioEqPresets(comfort::available_audio_eq_presets(d))
+        }
+        (130584, "availableBluetoothAddresses") => {
+            Report::AvailableBluetoothAddresses(comfort::available_bluetooth_addresses(d))
+        }
+        (130585, "bluetoothSourceStatus") => {
+            Report::BluetoothSourceStatus(comfort::bluetooth_source_status(d))
+        }
+        (130586, "zoneConfiguration") => Report::ZoneConfiguration(comfort::zone_configuration(d)),
         (128002, "electricDriveStatusRapidUpdate") => {
             Report::ElectricDriveStatusRapidUpdate(equipment::electric_drive_status_rapid_update(d))
         }
