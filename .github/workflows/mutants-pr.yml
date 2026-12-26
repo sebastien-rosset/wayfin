@@ -47,7 +47,9 @@ jobs:
       - name: Mutation testing on the changed lines (one shard)
         env:
           MISE_ENV: nightly
-          BASE: origin/${{ github.base_ref }}
+          # HEAD is GitHub's test merge, so its first parent gives this pull request's own changes.
+          # github.base_ref would give a whole stack's changes (it names the stack's base).
+          BASE: HEAD^1
           SHARD: ${{ matrix.shard }}/24
         run: mise run mutants:diff:run
       - uses: actions/upload-artifact@v7
