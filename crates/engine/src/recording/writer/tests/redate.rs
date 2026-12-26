@@ -235,3 +235,87 @@ fn a_file_that_cannot_be_rewritten_keeps_its_lines_and_is_told() {
     writer.write("a", truth(30), secs(30), b"more", None);
     assert_eq!(writer.lost(), 0);
 }
+
+#[test]
+fn a_file_that_a_write_failed_in_is_still_corrected() {
+    let data = directory("redate-failed-write");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.flush();
+    break_disk(&mut writer, &data, "a");
+    // Longer than what is held, so the write itself fails.
+    writer.write("a", early(11), secs(11), &[b'x'; 100_000], None);
+    assert_eq!(writer.lost(), 1);
+    writer.redate(truth(20), secs(20));
+    finish(&mut writer);
+    assert_eq!(
+        files(&data, "a"),
+        [(
+            "20231114T221330Z.log".to_owned(),
+            format!("{}\n", log(1_700_000_010))
+        )]
+    );
+}
+
+// Criterion 5: a device's tag block, whatever time it says.
+#[test]
+fn a_line_with_a_time_of_its_own_is_left() {
+    let data = directory("redate-own");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    let theirs = nmea(early(10));
+    writer.write("a", early(10), secs(10), nmea(early(10)).as_bytes(), None);
+    writer.write_theirs("a", early(10), secs(10), theirs.as_bytes());
+    writer.redate(truth(20), secs(20));
+    finish(&mut writer);
+    assert_eq!(
+        files(&data, "a")[0].1,
+        format!("{}\n{theirs}\n", nmea(truth(10)))
+    );
+}
+
+#[test]
+fn a_name_held_by_a_clock_that_was_ahead_is_corrected_too() {
+    let data = directory("redate-ahead");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Candump)]);
+    // The clock is a day ahead, then set right before the next segment.
+    let ahead = truth(10) + secs(86_400);
+    writer.write("a", ahead, secs(10), log(1_700_086_410).as_bytes(), None);
+    let right = log(1_700_000_100);
+    writer.write("a", truth(100), secs(100), right.as_bytes(), None);
+    writer.redate(truth(110), secs(110));
+    finish(&mut writer);
+    assert_eq!(
+        files(&data, "a"),
+        [
+            (
+                "20231114T221330Z.log".to_owned(),
+                format!("{}\n", log(1_700_000_010))
+            ),
+            ("20231114T221500Z.log".to_owned(), format!("{right}\n")),
+        ]
+    );
+}
+
+#[test]
+fn a_corrected_file_stays_newer_than_those_of_an_earlier_run() {
+    let data = directory("redate-floor");
+    let folder = data.join("recorded/a");
+    std::fs::create_dir_all(&folder).expect("folder");
+    // Named by an earlier run whose clock was far ahead.
+    std::fs::write(folder.join("20400101T000000Z.log"), "old\n").expect("old");
+    let mut writer = Writer::new(&data);
+    writer.configure(&[recording("a", Detail::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.redate(truth(20), secs(20));
+    finish(&mut writer);
+    assert_eq!(
+        files(&data, "a")[0],
+        (
+            "20400101T000000Z-2.log".to_owned(),
+            format!("{}\n", log(1_700_000_010))
+        )
+    );
+}

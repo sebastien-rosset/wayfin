@@ -3,6 +3,7 @@
 
 pub mod compress;
 pub mod documents;
+pub mod redate;
 pub mod row;
 pub mod track;
 pub mod writer;
@@ -30,6 +31,9 @@ const QUEUE: usize = 4096;
 /// How often what is written is handed to the operating system.
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 
+/// How often the writer is looked at while files are corrected.
+const CORRECTING: Duration = Duration::from_millis(20);
+
 /// How long an end waits for the disk.
 const END_WITHIN: Duration = Duration::from_secs(2);
 
@@ -46,6 +50,8 @@ pub struct Line<'a> {
     pub interface: Option<&'a str>,
     /// Its bytes.
     pub bytes: &'a [u8],
+    /// When it was received.
+    pub read: Monotonic,
 }
 
 enum Message {
@@ -66,7 +72,17 @@ enum Message {
         header: String,
         row: String,
     },
+    /// The date is `truth` since 1970 at `at` (SPEC-0156).
+    Date {
+        truth: Duration,
+        at: Duration,
+    },
     End,
+}
+
+/// A monotonic time as the writer takes it.
+fn elapsed(at: Monotonic) -> Duration {
+    Duration::from_nanos(at.as_nanos())
 }
 
 /// What the thread has to tell.
@@ -90,7 +106,8 @@ pub struct Recorder {
     empty: BTreeMap<String, u64>,
     dropped: u64,
     said_lost: bool,
-    origin: Instant,
+    /// Whether the writer was told the date.
+    dated: bool,
 }
 
 impl Recorder {
@@ -116,7 +133,7 @@ impl Recorder {
             empty: BTreeMap::new(),
             dropped: 0,
             said_lost: false,
-            origin: Instant::now(),
+            dated: false,
         })
     }
 
@@ -157,7 +174,7 @@ impl Recorder {
                 format: line.format,
                 interface: line.interface.map(str::to_owned),
                 wall,
-                at: self.origin.elapsed(),
+                at: elapsed(line.read),
                 bytes: line.bytes.to_vec(),
             });
         }
@@ -195,13 +212,23 @@ impl Recorder {
             rows.push(Message::Row {
                 id: recording.id.clone(),
                 wall,
-                at: self.origin.elapsed(),
+                at: elapsed(now),
                 header: row::header(paths),
                 row,
             });
         }
         for row in rows {
             self.send(row);
+        }
+    }
+
+    /// Takes that satellite time was accepted: the date is `truth`, since 1970, at `now`. What was
+    /// written before with another time is corrected (SPEC-0156). Told once; while the disk holds
+    /// the thread up it is left for the next call.
+    pub fn dated(&mut self, truth: Duration, now: Monotonic) {
+        if !self.dated {
+            let at = elapsed(now);
+            self.dated = self.sender.try_send(Message::Date { truth, at }).is_ok();
         }
     }
 
@@ -288,7 +315,12 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
     let mut unrecorded = 0u64;
     let mut flushed = Instant::now();
     loop {
-        match receiver.recv_timeout(FLUSH_EVERY) {
+        let wait = if writer.redating() {
+            CORRECTING
+        } else {
+            FLUSH_EVERY
+        };
+        match receiver.recv_timeout(wait) {
             Ok(Message::Configure(new)) => {
                 writer.configure(&new);
                 writer.tend();
@@ -308,7 +340,12 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                     None => {
                         let line = tagged(wall, &name, &bytes);
                         for r in takers.filter(|r| r.detail == Detail::Nmea0183) {
-                            writer.write(&r.id, wall, at, &line, None);
+                            // It has a tag block of its own, which was kept.
+                            if bytes.starts_with(b"\\") {
+                                writer.write_theirs(&r.id, wall, at, &line);
+                            } else {
+                                writer.write(&r.id, wall, at, &line, None);
+                            }
                         }
                     }
                     Some(format) => {
@@ -342,8 +379,12 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                 header,
                 row,
             }) => writer.write(&id, wall, at, row.as_bytes(), Some(&header)),
+            Ok(Message::Date { truth, at }) => writer.redate(truth, at),
             Ok(Message::End) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
+        }
+        if writer.redating() {
+            writer.tend();
         }
         if flushed.elapsed() >= FLUSH_EVERY {
             writer.flush();
@@ -360,6 +401,12 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
         }
     }
     writer.flush();
+    // What can be corrected in the time an end has.
+    let deadline = Instant::now() + END_WITHIN;
+    while writer.redating() && Instant::now() < deadline {
+        writer.tend();
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[cfg(test)]
@@ -378,7 +425,7 @@ mod tests {
             empty: BTreeMap::new(),
             dropped: 0,
             said_lost: false,
-            origin: Instant::now(),
+            dated: false,
         };
         (recorder, receiver)
     }
@@ -396,6 +443,7 @@ mod tests {
             format: None,
             interface: None,
             bytes: b"$GPGLL",
+            read: Monotonic::from_millis(0),
         };
         // The first fills the queue; the others cannot wait.
         for _ in 0..3 {
@@ -438,6 +486,7 @@ mod tests {
             format,
             interface: None,
             bytes,
+            read: Monotonic::from_millis(0),
         }
     }
 

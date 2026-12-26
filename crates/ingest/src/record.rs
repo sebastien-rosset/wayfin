@@ -143,5 +143,62 @@ pub fn tagged(time: Duration, source: &str, line: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A line of a recording with its time moved by `shift` milliseconds (SPEC-0156): the time of a
+/// `candump` line, or of the tag block that [`tagged`] added. The caller knows which lines came with
+/// a tag block of their own and leaves those. `None` when there is nothing to change.
+pub fn retimed(line: &[u8], shift: i64) -> Option<Vec<u8>> {
+    match line.first()? {
+        b'(' => retimed_candump(line, shift),
+        b'\\' => retimed_tagged(line, shift),
+        _ => None,
+    }
+}
+
+/// `millis` moved by `shift`, not before 1970.
+fn moved(millis: u64, shift: i64) -> u64 {
+    millis.saturating_add_signed(shift)
+}
+
+fn number(text: &str) -> Option<u64> {
+    text.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| text.parse().ok())?
+}
+
+fn retimed_candump(line: &[u8], shift: i64) -> Option<Vec<u8>> {
+    let close = line.iter().position(|&b| b == b')')?;
+    let (time, rest) = (line.get(1..close)?, line.get(close + 1..)?);
+    let (seconds, micros) = std::str::from_utf8(time).ok()?.split_once('.')?;
+    if micros.len() != 6 {
+        return None;
+    }
+    let time = number(seconds)?
+        .checked_mul(1_000_000)?
+        .checked_add(number(micros)?)?
+        .saturating_add_signed(shift.saturating_mul(1000));
+    let mut out = format!("({:010}.{:06})", time / 1_000_000, time % 1_000_000).into_bytes();
+    out.extend_from_slice(rest);
+    Some(out)
+}
+
+fn retimed_tagged(line: &[u8], shift: i64) -> Option<Vec<u8>> {
+    let inner = line.get(1..)?;
+    let close = inner.iter().position(|&b| b == b'\\')?;
+    let block = std::str::from_utf8(inner.get(..close)?).ok()?;
+    let sentence = inner.get(close + 1..)?;
+    let (fields, sum) = block.rsplit_once('*')?;
+    let (source, time) = fields.strip_prefix("s:")?.rsplit_once(",c:")?;
+    let time = number(time)?;
+    let ours = sum == format!("{:02X}", checksum(fields)) && !source.contains(',');
+    if !ours {
+        return None;
+    }
+    Some(tagged(
+        Duration::from_millis(moved(time, shift)),
+        source,
+        sentence,
+    ))
+}
+
 #[cfg(test)]
 mod tests;

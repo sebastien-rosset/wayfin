@@ -356,6 +356,7 @@ pub(crate) fn fuzz(bytes: &[u8]) {
     // Writing to nowhere does not fail.
     let _ = track.file(&mut &bytes[..]);
     let _ = track.file(&mut header.as_bytes().chain(bytes));
+    crate::recording::redate::fuzz(bytes);
 }
 
 #[cfg(test)]

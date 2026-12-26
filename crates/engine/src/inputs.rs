@@ -1465,6 +1465,7 @@ impl Inputs {
                         format: source.format,
                         interface: source.interface.as_deref(),
                         bytes,
+                        read: monotonic(*at),
                     },
                     wall,
                 );
@@ -1539,7 +1540,15 @@ impl Inputs {
                     .flat_map(|r| r.connection.names())
                     .collect()
             };
-            let wall = dated(wall_clock(), &self.pipeline.date(now));
+            let date = self.pipeline.date(now);
+            if matches!(
+                date.source,
+                DateSource::Satellites | DateSource::ComputerChecked
+            ) && let Some(truth) = date.millis.and_then(|m| u64::try_from(m).ok())
+            {
+                recorder.dated(Duration::from_millis(truth), now);
+            }
+            let wall = dated(wall_clock(), &date);
             recorder.sample(&self.pipeline.cell().load(), now, wall, &names);
         }
         self.finished = ended && idle;

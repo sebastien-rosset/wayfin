@@ -2,7 +2,7 @@
 //! file after each segment, the oldest deleted at the limit, and nothing but its own files touched.
 //! Closed files are compressed, one at a time, on another thread (SPEC-0102).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use crate::recording::compress::{Compressor, GZ, Job, tidy};
 use crate::recording::documents::{Detail, Recording};
+use crate::recording::redate::Stamps;
 use engine_api::utc_text;
 
 /// The folder of what was recorded, in the data directory.
@@ -31,6 +32,10 @@ struct Open {
     started: Duration,
     size: u64,
     header: Option<String>,
+    /// How many lines it has.
+    lines: u64,
+    /// The times written into it, while the date may show them to be wrong.
+    stamps: Stamps,
     /// Lines written that the operating system does not have yet.
     held: u64,
 }
@@ -60,6 +65,10 @@ struct Track {
     /// The last file that could not be compressed; those after it go first, so that it holds up
     /// none. The failure is said once, until this file succeeds or is gone.
     bad: Option<String>,
+    /// The files of this run that are closed, with the times in them, until they are corrected.
+    run: Option<Vec<(String, Stamps)>>,
+    /// Whether a failed correction was said.
+    uncorrected: bool,
 }
 
 /// The time of a file's name and its number among those of the same second; `None` for a file that
@@ -165,11 +174,14 @@ impl Track {
             started: at,
             size: 0,
             header: header.map(str::to_owned),
+            lines: 0,
+            stamps: Stamps::default(),
             held: 0,
         };
         if let Some(header) = header {
             writeln!(open.file, "{header}")?;
             open.size += header.len() as u64 + 1;
+            open.lines += 1;
         }
         Ok(open)
     }
@@ -179,6 +191,9 @@ impl Track {
         let Some(open) = self.open.take() else {
             return Ok(());
         };
+        if let Some(run) = &mut self.run {
+            run.push((open.name.clone(), open.stamps));
+        }
         if let Some(closed) = &mut self.closed {
             closed.push((open.name, open.size));
         }
@@ -205,6 +220,7 @@ impl Track {
         at: Duration,
         line: &[u8],
         header: Option<&str>,
+        theirs: bool,
     ) -> io::Result<()> {
         let part = self.limit / PARTS;
         let over = self.open.as_ref().is_some_and(|open| {
@@ -219,8 +235,24 @@ impl Track {
             Some(open) => open,
             None => self.start(wall, at, header)?,
         };
-        open.file.write_all(line)?;
-        open.file.write_all(b"\n")?;
+        if let Err(error) = open
+            .file
+            .write_all(line)
+            .and_then(|()| open.file.write_all(b"\n"))
+        {
+            // What did reach it is corrected with the rest.
+            if let Some(run) = &mut self.run {
+                run.push((open.name, open.stamps));
+            }
+            return Err(error);
+        }
+        if self.run.is_some() {
+            open.stamps.note(open.lines, wall, at);
+            if theirs {
+                open.stamps.leave(open.lines);
+            }
+        }
+        open.lines += 1;
         open.size += line.len() as u64 + 1;
         open.held += 1;
         let size = open.size;
@@ -257,6 +289,9 @@ impl Track {
     /// Forgets the file after a failure; the next is a new one. Says how many held lines are lost.
     fn fail(&mut self, at: Duration) -> u64 {
         let held = self.open.take().map_or(0, |open| {
+            if let Some(run) = &mut self.run {
+                run.push((open.name, open.stamps));
+            }
             // Without what it still holds, which would be written when it is dropped.
             let (file, _) = open.file.into_parts();
             drop(file);
@@ -266,6 +301,139 @@ impl Track {
         self.retry = Some(at + RETRY);
         held
     }
+}
+
+impl Track {
+    /// Gives each closed file of this run that has wrong times its right name, at once, and says
+    /// which are to be rewritten.
+    fn rename_wrong(&mut self, ahead: i64) -> (Vec<(String, Stamps)>, Option<io::Error>) {
+        let run = self.run.take().unwrap_or_default();
+        let (mut renamed, mut failed) = (Vec::new(), None);
+        if !run.iter().any(|(_, stamps)| stamps.wrong(ahead)) {
+            return (renamed, failed);
+        }
+        if let Err(error) = self.load() {
+            return (renamed, Some(error));
+        }
+        let Some(closed) = &mut self.closed else {
+            return (renamed, failed);
+        };
+        // No name goes before what an earlier run left: the oldest name is the first deleted.
+        let floor = closed
+            .iter()
+            .filter(|(found, _)| {
+                let plain = found.strip_suffix(GZ).unwrap_or(found);
+                !run.iter().any(|(name, _)| name == plain)
+            })
+            .filter_map(|(found, _)| order(found))
+            .max();
+        for (name, stamps) in run {
+            let packed = format!("{name}{GZ}");
+            // Gone: the limit or the crew took it.
+            let Some(at) = closed
+                .iter()
+                .position(|(found, _)| *found == name || *found == packed)
+            else {
+                continue;
+            };
+            let old = closed[at].0.clone();
+            let new = stamps.start(ahead).and_then(|start| {
+                let suffix = if old == packed { GZ } else { "" };
+                let mut time = stamp(start);
+                let mut first = 1;
+                if let Some((latest, taken)) = &floor
+                    && time <= *latest
+                {
+                    time.clone_from(latest);
+                    first = taken.saturating_add(1);
+                }
+                // A name of the right time stays.
+                if order(&old).is_some_and(|(held, number)| held == time && number >= first) {
+                    return None;
+                }
+                free_name(&self.folder, &time, first, extension_of(&name), &old)
+                    .map(|new| format!("{new}{suffix}"))
+            });
+            let new = match new {
+                Some(new) => {
+                    match std::fs::rename(self.folder.join(&old), self.folder.join(&new)) {
+                        Ok(()) => new,
+                        Err(error) => {
+                            failed = Some(error);
+                            old
+                        }
+                    }
+                }
+                None => old,
+            };
+            closed[at].0.clone_from(&new);
+            if stamps.wrong(ahead) {
+                renamed.push((new, stamps));
+            }
+        }
+        closed.sort_by_cached_key(|(name, _)| order(name));
+        (renamed, failed)
+    }
+}
+
+impl Track {
+    /// Takes what became of a correction, and says what is to be told.
+    fn corrected(&mut self, job: &Job, result: io::Result<u64>) -> Option<String> {
+        let found = self
+            .closed
+            .as_mut()
+            .map(|closed| closed.iter_mut().find(|(name, _)| *name == job.name));
+        match result {
+            Ok(size) => match found {
+                Some(Some(file)) => file.1 = size,
+                // The limit took it meanwhile.
+                Some(None) => {
+                    let _ = std::fs::remove_file(job.folder.join(&job.name));
+                }
+                // Not read yet: the next reading finds it.
+                None => {}
+            },
+            // Gone before it was read.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) if !self.uncorrected => {
+                self.uncorrected = true;
+                return Some(format!("recording {}: not corrected: {error}", job.id));
+            }
+            Err(_) => {}
+        }
+        None
+    }
+}
+
+/// The extension of a plain file name.
+fn extension_of(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or_default()
+}
+
+/// The first name of this time, from the number `first`, that no file but `own` has, plain or
+/// compressed.
+fn free_name(folder: &Path, time: &str, first: u32, extension: &str, own: &str) -> Option<String> {
+    (first..=first.saturating_add(1000))
+        .map(|number| match number {
+            1 => format!("{time}.{extension}"),
+            n => format!("{time}-{n}.{extension}"),
+        })
+        .find(|name| {
+            [name.clone(), format!("{name}{GZ}")]
+                .iter()
+                .all(|taken| taken == own || !folder.join(taken).exists())
+        })
+}
+
+/// What is known about the date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Correction {
+    /// Not known: what is written may turn out to be wrong.
+    Unknown,
+    /// The date is this far ahead of the monotonic clock, and the files are still to be looked at.
+    Waiting(i64),
+    /// They were.
+    Done,
 }
 
 /// Writes the files of every recording.
@@ -278,6 +446,11 @@ pub struct Writer {
     compressor: Option<Compressor>,
     /// Whether it has a file.
     busy: bool,
+    correction: Correction,
+    /// Files to be rewritten with their right times.
+    wrong: VecDeque<Job>,
+    /// Whether the file it has is one of those.
+    correcting: bool,
 }
 
 impl Writer {
@@ -290,6 +463,9 @@ impl Writer {
             problems: Vec::new(),
             compressor: None,
             busy: false,
+            correction: Correction::Unknown,
+            wrong: VecDeque::new(),
+            correcting: false,
         }
     }
 
@@ -330,6 +506,8 @@ impl Writer {
                     packing: None,
                     stopped: false,
                     bad: None,
+                    run: (self.correction != Correction::Done).then(Vec::new),
+                    uncorrected: false,
                 });
             if track.extension != extension {
                 let _ = track.close();
@@ -351,6 +529,24 @@ impl Writer {
         line: &[u8],
         header: Option<&str>,
     ) {
+        self.put(id, wall, at, line, header, false);
+    }
+
+    /// Writes a line that says a time of its own (a tag block of a device), which is never
+    /// corrected.
+    pub fn write_theirs(&mut self, id: &str, wall: Duration, at: Duration, line: &[u8]) {
+        self.put(id, wall, at, line, None, true);
+    }
+
+    fn put(
+        &mut self,
+        id: &str,
+        wall: Duration,
+        at: Duration,
+        line: &[u8],
+        header: Option<&str>,
+        theirs: bool,
+    ) {
         let Some(track) = self.tracks.get_mut(id) else {
             return;
         };
@@ -359,12 +555,93 @@ impl Writer {
             self.lost += 1;
             return;
         }
-        if let Err(error) = track.write(wall, at, line, header) {
+        if let Err(error) = track.write(wall, at, line, header, theirs) {
             // The line itself, unless it is among those held.
             let held = track.open.as_ref().map_or(0, |open| open.held);
             self.lost += u64::from(held == 0);
             self.failed(id, &error, at);
         }
+    }
+
+    /// Takes that the date is `truth`, since 1970, at `at` on the clock that never steps. The first
+    /// time, what this run wrote with another time is corrected (SPEC-0156).
+    pub fn redate(&mut self, truth: Duration, at: Duration) {
+        if self.correction != Correction::Unknown {
+            return;
+        }
+        let millis = |time: Duration| i64::try_from(time.as_millis()).unwrap_or(i64::MAX);
+        self.correction = Correction::Waiting(millis(truth).saturating_sub(millis(at)));
+        self.tend();
+    }
+
+    /// Whether files are still to be corrected.
+    pub fn redating(&self) -> bool {
+        matches!(self.correction, Correction::Waiting(_))
+            || !self.wrong.is_empty()
+            || self.correcting
+    }
+
+    /// Closes the files, names those of this run that have wrong times rightly, and lines them up
+    /// to be rewritten. Later lines go to new files.
+    fn correct(&mut self, ahead: i64) {
+        self.correction = Correction::Done;
+        let ids: Vec<String> = self.tracks.keys().cloned().collect();
+        for id in ids {
+            let Some(track) = self.tracks.get_mut(&id) else {
+                continue;
+            };
+            let wrong = track.open.as_ref().is_some_and(|o| o.stamps.wrong(ahead))
+                || track
+                    .run
+                    .iter()
+                    .flatten()
+                    .any(|(_, stamps)| stamps.wrong(ahead));
+            if !wrong {
+                track.run = None;
+                continue;
+            }
+            let last = track.last;
+            if let Err(error) = track.close() {
+                self.failed(&id, &error, last);
+            }
+            let Some(track) = self.tracks.get_mut(&id) else {
+                continue;
+            };
+            let (renamed, failed) = track.rename_wrong(ahead);
+            if let Some(error) = failed {
+                track.uncorrected = true;
+                self.problems
+                    .push(format!("recording {id}: not corrected: {error}"));
+            }
+            self.wrong
+                .extend(renamed.into_iter().map(|(name, stamps)| Job {
+                    id: id.clone(),
+                    folder: track.folder.clone(),
+                    name,
+                    correct: Some((stamps, ahead)),
+                }));
+        }
+    }
+
+    /// Gives the other thread a job; `false` if it cannot take it now.
+    fn give(&mut self, job: Job) -> bool {
+        if self.compressor.is_none() {
+            // Without a thread the files stay as they are, and it is tried again.
+            self.compressor = Compressor::start().ok();
+        }
+        let (id, name, correct) = (job.id.clone(), job.name.clone(), job.correct.is_some());
+        let given = self
+            .compressor
+            .as_ref()
+            .is_some_and(|c| c.jobs.try_send(job).is_ok());
+        if given {
+            if let Some(track) = self.tracks.get_mut(&id) {
+                track.packing = Some(name);
+            }
+            self.busy = true;
+            self.correcting = correct;
+        }
+        given
     }
 
     /// Hands what is held to the operating system.
@@ -391,11 +668,27 @@ impl Writer {
         self.lost += track.fail(at);
     }
 
-    /// Takes what was compressed and gives the compressor its next file: the oldest plain one of a
-    /// recording that compresses. Never waits.
+    /// Takes what was done and gives the other thread its next file: one to correct, else the
+    /// oldest plain one of a recording that compresses. Never waits.
     pub fn tend(&mut self) {
         self.take_compressed();
         if self.compressing() {
+            return;
+        }
+        if let Correction::Waiting(ahead) = self.correction {
+            self.correct(ahead);
+        }
+        if let Some(job) = self.wrong.pop_front() {
+            let again = Job {
+                id: job.id.clone(),
+                folder: job.folder.clone(),
+                name: job.name.clone(),
+                correct: job.correct.clone(),
+            };
+            // Also of a recording that was turned off since: what it wrote is still there.
+            if !self.give(job) {
+                self.wrong.push_front(again);
+            }
             return;
         }
         let next = self.tracks.iter_mut().find_map(|(id, track)| {
@@ -424,24 +717,11 @@ impl Writer {
                 id: id.clone(),
                 folder: track.folder.clone(),
                 name: name.clone(),
+                correct: None,
             })
         });
-        let Some(job) = next else {
-            return;
-        };
-        if self.compressor.is_none() {
-            // Without a thread the files stay plain, and it is tried again.
-            self.compressor = Compressor::start().ok();
-        }
-        let (id, name) = (job.id.clone(), job.name.clone());
-        if self
-            .compressor
-            .as_ref()
-            .is_some_and(|c| c.jobs.try_send(job).is_ok())
-            && let Some(track) = self.tracks.get_mut(&id)
-        {
-            track.packing = Some(name);
-            self.busy = true;
+        if let Some(job) = next {
+            self.give(job);
         }
     }
 
@@ -455,15 +735,23 @@ impl Writer {
             Err(TryRecvError::Disconnected) => {
                 self.compressor = None;
                 self.busy = false;
+                self.correcting = false;
                 self.tracks.values_mut().for_each(|t| t.packing = None);
                 return;
             }
         };
         self.busy = false;
+        self.correcting = false;
         let Some(track) = self.tracks.get_mut(&done.job.id) else {
             return;
         };
         track.packing = None;
+        if done.job.correct.is_some() {
+            if let Some(problem) = track.corrected(&done.job, done.result) {
+                self.problems.push(problem);
+            }
+            return;
+        }
         match done.result {
             Ok(size) => {
                 if track.bad.as_ref() == Some(&done.job.name) {
