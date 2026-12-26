@@ -73,6 +73,18 @@ dbg_macro = "deny"
 print_stdout = "warn"
 print_stderr = "warn"
 
+# The time zone file is over a megabyte, and its tests read it hundreds of times with a byte changed.
+[profile.dev.package.timezones]
+opt-level = 2
+[profile.dev.package.jiff]
+opt-level = 2
+[profile.dev.package.flate2]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.crc32fast]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

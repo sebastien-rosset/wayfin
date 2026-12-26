@@ -11,6 +11,9 @@ use crate::{Area, MOST_BYTES, MOST_UNPACKED, ReadError, ZoneFile};
 const MAGIC: &[u8] = b"TZFILE";
 const FORMAT: u16 = 1;
 
+/// The most points of all the outlines together: ten times what the map has, and 64 MB in memory.
+const MOST_POINTS: usize = 4_000_000;
+
 pub(crate) fn read(bytes: &[u8]) -> Result<ZoneFile, ReadError> {
     if bytes.len() > MOST_BYTES {
         return Err(ReadError::TooLarge);
@@ -46,6 +49,7 @@ fn body(rest: &mut Rest<'_>) -> Result<ZoneFile, ReadError> {
     let mut names = Vec::new();
     let mut zones = BTreeMap::new();
     let mut areas = Vec::new();
+    let mut left = MOST_POINTS;
     for zone in 0..usize::from(rest.u16()?) {
         let name = rest.text()?;
         let index = usize::from(rest.u16()?);
@@ -54,7 +58,7 @@ fn body(rest: &mut Rest<'_>) -> Result<ZoneFile, ReadError> {
         }
         names.push(name);
         for _ in 0..u32::from_le_bytes(rest.array()?) {
-            areas.push(area(rest, zone)?);
+            areas.push(area(rest, zone, &mut left)?);
         }
     }
     if !rest.0.is_empty() {
@@ -72,7 +76,7 @@ fn body(rest: &mut Rest<'_>) -> Result<ZoneFile, ReadError> {
     })
 }
 
-fn area(rest: &mut Rest<'_>, zone: usize) -> Result<Area, ReadError> {
+fn area(rest: &mut Rest<'_>, zone: usize, left: &mut usize) -> Result<Area, ReadError> {
     let mut rings = Vec::new();
     let (mut west, mut east, mut south, mut north) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
     // A count larger than what follows runs out of bytes: nothing is set aside by a count.
@@ -88,6 +92,7 @@ fn area(rest: &mut Rest<'_>, zone: usize) -> Result<Area, ReadError> {
             }
             (west, east) = (west.min(x), east.max(x));
             (south, north) = (south.min(y), north.max(y));
+            *left = left.checked_sub(1).ok_or(ReadError::TooLarge)?;
             ring.push((x, y));
         }
         if ring.len() < 3 {
