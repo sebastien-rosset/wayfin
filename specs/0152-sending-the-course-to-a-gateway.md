@@ -56,8 +56,7 @@ course_output = ["xte", "navigation", "route"]
    to transmit these numbers drops them with no caution. Alternative: ask the gateway, which differs by
    make. No gateway is claimed to work until tried (#150). Cost if wrong: a silent autopilot, found when
    the autopilot says it has no course.
-5. **The date and time come from NMEA 0183 only**, because the engine does not yet take them from
-   NMEA 2000, so a boat with only NMEA 2000 gets no time of arrival (#561).
+5. **The date and time are the boat's**, from NMEA 0183 or NMEA 2000 (SPEC-0154).
 
 ## Tests
 

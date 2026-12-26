@@ -1,4 +1,4 @@
-//! SPEC-0153: the date and time from NMEA 2000.
+//! SPEC-0154: the date and time from NMEA 2000.
 
 use super::*;
 
