@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use engine_api::{Freshness, Monotonic, Quality};
+use geodesy::Position;
+use navcore::contract::Contract;
 use navcore::store::Clock;
 use navcore::store::ManualClock;
 use navcore::store::Snapshot;
@@ -887,7 +889,14 @@ fn the_store_config_has_the_timeouts_of_the_table() {
     let mut rig = Rig::new(&["gps1"]);
     let source = SourceId::new("any");
     for path in timeouts.keys() {
-        let report = Report::good(Value::Number(1.0));
+        // A value of the type the path's contract takes.
+        let value = match navcore::contract::of(path).expect("a contract") {
+            Contract::Number(..) => Value::Number(1.0),
+            Contract::Word(words) => Value::Code(words[0].into()),
+            Contract::Position => Value::Position(Position::from_degrees(1.0, 2.0).expect("there")),
+            Contract::Time => Value::Time(0),
+        };
+        let report = Report::good(value);
         rig.store
             .apply(Monotonic::ZERO, &own(path), &source, report);
     }

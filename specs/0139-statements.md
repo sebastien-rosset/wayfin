@@ -46,7 +46,7 @@ courses, alerts, calls, beacons, datum, engine status) keep their own types unti
 - A value taken back from another sentence (SPEC-0063) has no time: its source did not send one.
 - Origin and receive time are not in the type: a codec cannot set them. Which statements came from one
   message is kept by handing them on together. Origin, and a number for each such group, come with the
-  store gate (#501) and change no mapping.
+  first writer that is not an input (#509) and change no mapping.
 
 The store keeps basis and valid with each sample, and a reading returns them. A reading of a value applied
 without them says measured, with no time.
@@ -64,5 +64,5 @@ without them says measured, with no time.
 ## Out of scope
 
 - Records as statements (#507).
-- The store gate and its contracts (#501), history and predictions (#505), writing and relaying (#495,
+- The store gate and its contracts (SPEC-0138), history and predictions (#505), writing and relaying (#495,
   #150, #312, #206).
