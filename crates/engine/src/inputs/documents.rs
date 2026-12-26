@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -76,6 +77,8 @@ pub struct Connection {
     pub transducers: Vec<Assignment>,
     /// The sentences of the active course to write to it; none for most (SPEC-0147).
     pub course_output: Vec<CourseSentence>,
+    /// Where a UDP connection sends them (SPEC-0157).
+    pub send_to: Option<SocketAddr>,
 }
 
 impl Connection {
@@ -118,6 +121,15 @@ fn letter(text: &str) -> bool {
 
 fn course_sentence(text: &str) -> bool {
     CourseSentence::named(text).is_some()
+}
+
+/// An IP address and a port that can be sent to.
+fn destination(text: &str) -> Option<SocketAddr> {
+    text.parse::<SocketAddr>().ok().filter(|to| to.port() != 0)
+}
+
+fn destined(text: &str) -> bool {
+    destination(text).is_some()
 }
 
 fn address(text: &str) -> bool {
@@ -213,6 +225,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
             Holds::Integer { min: 1, max: 65535 },
             "tcp, udp, listen: the port.",
         ),
+        field(
+            "send_to",
+            text("^\\S+:[0-9]{1,5}$", destined),
+            "udp: the IP address and port that course_output is sent to: a host, or a broadcast or multicast address.",
+        ),
         field("path", text("^.+$", filled), "serial: the port."),
         field(
             "speed",
@@ -239,7 +256,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: course_sentence,
                 max: 16,
             },
-            "tcp, serial: what of the active course to write to it (sentences, or with format actisense-binary: xte, navigation, route); none when absent.",
+            "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary on tcp and serial: xte, navigation, route); none when absent.",
         ),
     ],
     tables: &[TableField {
@@ -263,7 +280,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
 };
 
 /// The fields of one kind of connection or another.
-const OF_A_KIND: [&str; 6] = ["host", "port", "path", "speed", "file", "allow"];
+const OF_A_KIND: [&str; 7] = ["host", "port", "send_to", "path", "speed", "file", "allow"];
 
 /// What a CAN interface is called where one is opened.
 const SOCKETCAN: &str = "socketcan";
@@ -310,6 +327,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     // The interface of a socket is where it is opened, not a filter on what it reads.
     let interface = interface.filter(|_| !socket);
     let transducers = transducers(&document, format.is_some(), &mut problems);
+    let send_to = fields.text("send_to").and_then(destination);
     let course_output = course_output(&document, kind.as_ref(), format, &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
@@ -329,6 +347,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             late: Duration::from_secs(late.unwrap_or_default()),
             transducers,
             course_output,
+            send_to,
         }),
         _ => Err(problems),
     }
@@ -339,7 +358,8 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
     let fields = &document.fields;
     let kind = fields.text("kind")?;
     let own: &[&str] = match kind {
-        "tcp" | "udp" => &["host", "port"],
+        "tcp" => &["host", "port"],
+        "udp" => &["host", "port", "send_to"],
         "serial" => &["path", "speed"],
         "log" => &["file"],
         SOCKETCAN => &[],
@@ -351,8 +371,8 @@ fn kind(document: &Document, gateway: bool, problems: &mut Vec<String>) -> Optio
         }
     }
     for name in own {
-        // The speed of a serial port is detected when it is not said.
-        if *name != "speed" && !fields.given().contains(name) {
+        // The speed of a serial port is detected when it is not said; a destination is for output.
+        if !["speed", "send_to"].contains(name) && !fields.given().contains(name) {
             problems.push(format!("{name}: missing"));
         }
     }
@@ -419,21 +439,26 @@ fn course_output(
             chosen.push(sentence);
         }
     }
-    let writable = matches!(kind, Some(Kind::Tcp(_) | Kind::Serial(..)));
     let messages = format == Some(GatewayFormat::ActisenseBinary);
-    let gateway = format.is_some() && !messages;
-    if !chosen.is_empty() && (gateway || !writable) {
-        problems.push(
-            "course_output: only for a tcp or serial connection that carries NMEA 0183 or \
-             actisense-binary"
-                .to_owned(),
-        );
-    } else if !chosen.iter().all(|sentence| sentence.carried_by(messages)) {
-        problems.push(
-            "course_output: navigation and route are for actisense-binary, which takes only them \
-             and xte"
-                .to_owned(),
-        );
+    // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
+    let refused = match kind {
+        Some(Kind::Tcp(_) | Kind::Serial(..)) => (format.is_some() && !messages)
+            .then_some("only for a connection that carries NMEA 0183 or actisense-binary"),
+        Some(Kind::Udp(_)) if !document.fields.given().contains(&"send_to") => {
+            Some("a udp connection needs send_to")
+        }
+        Some(Kind::Udp(_) | Kind::Listen(..)) => format
+            .is_some()
+            .then_some("only NMEA 0183 is sent on udp and listen connections"),
+        _ => Some("only for a tcp, serial, udp or listen connection"),
+    };
+    let refused = refused.or_else(|| {
+        (!chosen.iter().all(|sentence| sentence.carried_by(messages))).then_some(
+            "navigation and route are for actisense-binary, which takes only them and xte",
+        )
+    });
+    if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
+        problems.push(format!("course_output: {why}"));
     }
     chosen
 }
