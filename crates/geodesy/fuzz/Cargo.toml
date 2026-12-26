@@ -20,5 +20,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "magnetic_model"
+path = "fuzz_targets/magnetic_model.rs"
+test = false
+doc = false
+bench = false
+
 # Its own workspace: the core workspace must not see libfuzzer-sys (ADR-0023).
 [workspace]
