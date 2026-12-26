@@ -14,7 +14,9 @@ use engine_api::{
     AlertId, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
     SavedCourse, Transition,
 };
-use engine_api::{Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value};
+use engine_api::{
+    DateSource, EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value,
+};
 use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
@@ -117,6 +119,8 @@ pub struct Source {
     pub late: Duration,
     /// What its transducers measure (SPEC-0075).
     pub transducers: Vec<Assignment>,
+    /// A log that is being played: its times are never the date now (SPEC-0153).
+    pub log: bool,
 }
 
 /// A connection with what reads the lines of each of its senders (SPEC-0115).
@@ -350,9 +354,21 @@ impl Pipeline {
         self.arrange();
     }
 
-    /// The date by the system's clock.
-    pub fn set_today(&mut self, today: Date) {
-        self.today = Some(today);
+    /// What the computer's clock showed at `at`, in milliseconds since 1970.
+    pub fn set_computer_clock(&mut self, millis: i64, at: Monotonic) {
+        let _ = (millis, at);
+    }
+
+    /// Takes `millis` as the time the app was built, for tests.
+    #[cfg(test)]
+    pub fn set_built(&mut self, millis: i64) {
+        let _ = millis;
+    }
+
+    /// The engine's date at `now` (SPEC-0153).
+    pub fn date(&self, now: Monotonic) -> EngineDate {
+        let _ = now;
+        EngineDate::default()
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).
@@ -1161,6 +1177,7 @@ impl Inputs {
                 interface: connection.interface.clone(),
                 late: connection.late,
                 transducers: connection.transducers.clone(),
+                log: matches!(connection.kind, Kind::Log(_)),
             };
             let started = self
                 .pipeline
@@ -1363,8 +1380,6 @@ impl Inputs {
             .iter()
             .any(|running| matches!(running.connection.kind, Kind::Log(_)));
         self.pipeline.set_replaying(replaying);
-        let seconds = i64::try_from(wall_clock().as_secs()).unwrap_or(i64::MAX);
-        self.pipeline.set_today(Date::from_unix_seconds(seconds));
         self.pipeline.tick(now);
         self.write_output(now);
         // Only the last tick's: whoever wants them takes them after each.
