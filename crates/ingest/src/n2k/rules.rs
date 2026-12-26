@@ -189,7 +189,7 @@ fn judge(field: &mut DecodedField<'_>, rule: Rule) {
     field.value = kept.map_or(Value::Refused(Refusal::Range), Value::Number);
 }
 
-/// The database's range: more than half a step outside is refused, within it is kept at the limit.
+/// The database's range: more than half a step outside is refused; within it the value is kept as sent.
 fn database_range(field: &mut DecodedField<'_>) {
     let (Value::Number(v), Some((low, high))) = (&field.value, field.info.range) else {
         return;
@@ -200,9 +200,9 @@ fn database_range(field: &mut DecodedField<'_>) {
     field.value = kept.map_or(Value::Refused(Refusal::Range), Value::Number);
 }
 
-/// `value` kept at the limits when it is at most `slack` outside them.
+/// `value`, as sent, when it is inside the limits or at most `slack` outside them.
 fn within(value: f64, low: f64, high: f64, slack: f64) -> Option<f64> {
-    (value >= low - slack && value <= high + slack).then(|| value.clamp(low, high))
+    (value >= low - slack && value <= high + slack).then_some(value)
 }
 
 fn code_of(decoded: &Decoded<'_>, id: &str) -> Option<u64> {
