@@ -144,4 +144,4 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 - Setting the computer's clock: #564.
 - Correcting what was recorded before the date was known: #565.
 - Deliberately false satellite signals (spoofing). Nothing checks a time against another receiver.
-- The local time zone. Dates here are UTC.
+- Showing local time, and where time zone rules come from. Dates here are UTC: #568.
