@@ -4,8 +4,8 @@ use std::io::{self, Write};
 
 use engine_api::{
     AidCourse, AidLine, Alert, BeaconState, Call, CallCategory, CallFormat, Change, Condition,
-    Context, DistressBeacon, DistressNature, Expansion, Extent, Freshness, Kind, Priority, Quality,
-    SourceHealth, SteerTo, Subject, Transition, Value, View, utc_text,
+    Context, DateSource, DistressBeacon, DistressNature, Expansion, Extent, Freshness, Kind,
+    Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View, utc_text,
 };
 
 /// One line for each path of the own vessel that has a value: the selected one, or else the newest,
@@ -62,6 +62,41 @@ pub fn write_values(out: &mut impl Write, view: &View) -> io::Result<()> {
             reading.age.as_secs_f64()
         )?;
     }
+    out.flush()
+}
+
+/// One line for the engine's date, where it is from and how the computer's clock differs
+/// (SPEC-0153).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_date(out: &mut impl Write, view: &View) -> io::Result<()> {
+    let date = view.date();
+    let Some(millis) = date.millis else {
+        writeln!(out, "date unknown")?;
+        return out.flush();
+    };
+    write!(out, "date {}", utc_text(millis))?;
+    match date.source {
+        DateSource::Satellites => {
+            write!(out, " from satellites")?;
+            if let Some(ahead) = date.computer_ahead {
+                let way = if ahead < 0 { "behind" } else { "ahead" };
+                // Exact for any difference a person can read.
+                #[allow(clippy::cast_precision_loss)]
+                let seconds = ahead.unsigned_abs() as f64 / 1000.0;
+                write!(out, ", computer clock {seconds:.1} s {way}")?;
+            }
+        }
+        DateSource::ComputerChecked => {
+            write!(out, " from the computer clock, which satellites agree with")?;
+        }
+        DateSource::ComputerUnchecked => write!(out, " from the computer clock, not checked")?,
+        // It has no date to print.
+        DateSource::Unknown => {}
+    }
+    writeln!(out)?;
     out.flush()
 }
 
