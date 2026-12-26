@@ -914,3 +914,52 @@ fn a_connection_that_is_disabled_or_removed_is_written_to_no_more() {
         assert!(rest.len() < 200, "{}", String::from_utf8_lossy(&rest));
     }
 }
+
+#[test]
+fn only_the_preferred_of_two_hears_the_course() {
+    let (gps_listener, gps_address) = listener();
+    let (first_listener, first_address) = listener();
+    let (second_listener, second_address) = listener();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let first = steering_connection("pilot", &first_address, 50);
+    let second = steering_connection("spare", &second_address, 200);
+    let mut inputs = Inputs::start(&[gps_connection, first, second]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let mut chosen = accept(&mut inputs, &first_listener, Duration::from_secs(3));
+    let mut other = accept(&mut inputs, &second_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+    assert!(hears_the_course(&mut chosen, Duration::from_secs(2)));
+    assert!(!hears_the_course(&mut other, Duration::from_millis(300)));
+}
+
+#[test]
+fn another_list_of_sentences_takes_effect_on_the_open_connection() {
+    let (gps_listener, gps_address) = listener();
+    let (pilot_listener, pilot_address) = listener();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let mut pilot = steering_connection("pilot", &pilot_address, 100);
+    let mut inputs = Inputs::start(&[gps_connection.clone(), pilot.clone()]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let mut peer = accept(&mut inputs, &pilot_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+    assert!(hears_the_course(&mut peer, Duration::from_secs(2)));
+
+    pilot.course_output = vec![crate::inputs::CourseSentence::Bod];
+    assert!(inputs.apply(&[gps_connection, pilot]).is_empty());
+    // Read past what was sent before the change.
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    peer.set_read_timeout(Some(Duration::from_millis(50)))
+        .expect("timeout");
+    let mut buffer = [0; 4096];
+    while matches!(peer.read(&mut buffer), Ok(n) if n > 0) {}
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+    peer.set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    let read = peer.read(&mut buffer).expect("still written to");
+    let text = String::from_utf8_lossy(&buffer[..read]);
+    assert!(text.contains("BOD,") && !text.contains("XTE,"), "{text}");
+}
