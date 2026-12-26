@@ -67,6 +67,9 @@ pub const TICK: Duration = Duration::from_millis(50);
 /// Events that may wait for the engine; more lines than this are dropped and counted.
 const QUEUE: usize = 1024;
 
+/// The longest a closing UDP connection is waited for: its reads time out ten times as often.
+const UDP_CLOSE: Duration = Duration::from_secs(1);
+
 /// The gap between the lines of a log that carry no time.
 const LOG_GAP: Duration = Duration::from_millis(100);
 
@@ -1311,6 +1314,14 @@ impl Inputs {
         }
         for &id in &running.ids {
             self.pipeline.remove(id);
+        }
+        // A UDP socket is waited for too: what takes its place binds the same port, and would
+        // otherwise find it taken and leave the output without a connection for a second.
+        if matches!(running.connection.kind, Kind::Udp(_)) {
+            let deadline = Instant::now() + UDP_CLOSE;
+            while !running.handles.iter().all(Handle::is_finished) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         // Closed at once, so that the port is free for a server that takes its place.
         drop(running.server);

@@ -70,14 +70,16 @@ Ordered by cost of changing later. Merging accepts them as written.
    may connect, and it now also says who receives the course. Cost if wrong: a field.
 3. **The caution is for a server with no client or a failed write, not for one client that left.**
    A phone that goes to sleep would raise it all day. The cost: if the autopilot leaves while a phone
-   stays connected, the app does not notice. Alternative: caution on every client that leaves. Cost if
-   wrong: one condition.
+   stays connected, the app does not notice. A sentence that was waiting for a client, or being written
+   to it, when it left is a lost sentence and does raise it: the app cannot tell which client it was.
+   Alternative: caution on every client that leaves. Cost if wrong: one condition.
 4. **No silence timeout for clients of a server** (SPEC-0030 had 10 s). A device that only receives has
    nothing to say. TCP keepalive probes (10 s idle, then each second) find one that is gone, and on Linux
    the 3 s of SPEC-0146 then drops it. Alternative: keep the timeout for servers with no output. Trade-off:
    switching the output on would close the server and its clients. Cost: on macOS and Windows a vanished
    client holds its place until the system's own probe count ends. A client that is alive and silent
-   holds one of 4 places.
+   holds one of 4 places. The probes are one more socket setting than ADR-0036 lists, through the same
+   crate on the same kind of socket.
 5. **UDP is sent and forgotten.** Nothing says that a datagram arrived, and a host that is not there
    raises no caution. The system may hold a datagram for a host it is still looking for, about 3 s, which
    is within what ADR-0013 tolerates from TCP. Alternative: a connected socket, which reports some refusals
@@ -103,7 +105,7 @@ None of `goals/budgets.toml` applies.
 | Criterion | Test module |
 | --- | --- |
 | 1, 2 | `transport::udp::tests` |
-| 5 to 9 | `transport::tcp::server::tests` |
+| 5 to 9 | `transport::tcp::server::tests`, `transport::connection::output_tests` |
 | 3, 11 | `engine::inputs::documents::tests` |
 | 1, 4 to 7, 10 | `engine::inputs::connections_tests` |
 

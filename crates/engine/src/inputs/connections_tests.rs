@@ -1001,7 +1001,7 @@ fn a_udp_connection_sends_the_course_to_its_destination_and_ignores_it_coming_ba
     // Another destination, without starting again. Sent to the listening port itself, what comes back
     // is not taken as a course.
     let echo = documents::read("pilot", &body(([127, 0, 0, 1], here).into())).expect("a document");
-    assert!(inputs.apply(&[gps_connection, echo]).is_empty());
+    assert!(inputs.apply(&[gps_connection.clone(), echo]).is_empty());
     // Lines used of every connection but the GPS.
     let lines = |i: &Inputs| {
         let others = i.pipeline().statuses().iter().skip(1);
@@ -1018,6 +1018,46 @@ fn a_udp_connection_sends_the_course_to_its_destination_and_ignores_it_coming_ba
             .received_courses(inputs.now())
             .is_empty()
     );
+    // The listener was opened again on its port at once: the output never lost its connection.
+    assert!(!output_cautioned(&inputs));
+}
+
+/// XTE as another device would say it.
+const XTE: &str = "GPXTE,A,A,0.67,L,N";
+
+fn received_courses(inputs: &Inputs) -> usize {
+    let snapshot = inputs.pipeline().cell().load();
+    snapshot.received_courses(inputs.now()).len()
+}
+
+#[test]
+fn a_listener_on_the_destination_port_takes_no_course_while_one_is_sent_there() {
+    let (gps_listener, gps_address) = listener();
+    let (here, there) = (free_udp_port(), free_udp_port());
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let other = connection("other", Kind::Udp(format!("127.0.0.1:{there}")));
+    let body = format!(
+        "schema = 1\nkind = \"udp\"\nhost = \"127.0.0.1\"\nport = {here}\n\
+         send_to = \"127.0.0.1:{there}\"\n"
+    );
+    let off = documents::read("pilot", &body).expect("a document");
+    let on = documents::read("pilot", &format!("{body}course_output = [\"xte\"]\n"));
+    let on = on.expect("a document");
+    let mut inputs = Inputs::start(&[gps_connection.clone(), other.clone(), on]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+    assert_eq!(received_courses(&inputs), 0);
+
+    assert!(inputs.apply(&[gps_connection, other, off]).is_empty());
+    let device = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+    device
+        .send_to(&line(XTE), (Ipv4Addr::LOCALHOST, there))
+        .expect("send");
+    run_until(&mut inputs, Duration::from_secs(2), "a course", |i| {
+        received_courses(i) == 1
+    });
 }
 
 #[test]
@@ -1029,7 +1069,8 @@ fn a_server_sends_the_course_to_every_client_and_cautions_when_there_is_none() {
          course_output = [\"xte\"]\n"
     );
     let server = documents::read("boat", &text).expect("a document");
-    let mut inputs = Inputs::start(&[connection("gps", Kind::Tcp(gps_address)), server]);
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let mut inputs = Inputs::start(&[gps_connection.clone(), server]);
     let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
     run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
     steer(&mut inputs);
@@ -1043,4 +1084,18 @@ fn a_server_sends_the_course_to_every_client_and_cautions_when_there_is_none() {
     for client in &mut clients {
         assert!(hears_the_course(client, Duration::from_secs(2)));
     }
+
+    // No client's course is taken while the server is written to, and it is again afterwards.
+    for client in &mut clients {
+        client.write_all(&line(XTE)).expect("write");
+    }
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+    assert_eq!(received_courses(&inputs), 0);
+    let off = documents::read("boat", &text.replace("course_output = [\"xte\"]\n", ""));
+    let off = off.expect("a document");
+    assert!(inputs.apply(&[gps_connection, off]).is_empty());
+    clients[1].write_all(&line(XTE)).expect("write");
+    run_until(&mut inputs, Duration::from_secs(2), "a course", |i| {
+        received_courses(i) == 1
+    });
 }
