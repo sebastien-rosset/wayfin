@@ -17,7 +17,7 @@ A field has at most one rule, chosen in this order. Rules judge quantities and t
    SPEC-0137 that the database does not state, or states differently.
 2. **The database's range** (`RangeMin`, `RangeMax`), generated into the field tables. A supplement
    definition states one the same way, and a supplement correction may change one. A value more than half a
-   step outside is refused; one within half a step is clamped to the limit.
+   step outside is refused; one within half a step is the rounding of the limit and is kept as sent.
 
 Checks that cross fields are named functions of the same module: a position needs both halves; a direction
 reference of "error" voids the angles that depend on it; a heading reference of "error" also voids deviation
@@ -41,7 +41,7 @@ and 31 Furuno Navpilot rudder angles from 6.32 to 6.55 rad, above the stated tur
 ## Acceptance criteria
 
 1. A quantity outside its database range is refused, and the message has no value for it; within half a step
-   it is kept at the limit.
+   it is kept as sent.
 2. For every quantity that a hand-written decoder keeps or drops, the rules keep or refuse the same raw
    values. A difference is listed in the test with its reason.
 3. A position with one half refused or absent has neither; the two reference errors and the wind reference
