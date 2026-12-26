@@ -36,13 +36,26 @@ pub(crate) struct Point {
 }
 
 /// The track of one subject.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Track {
     points: VecDeque<Point>,
     /// The latest report, kept or not: what a prediction starts from.
     latest: Option<Point>,
     /// When the latest report of it arrived, with a position or not.
     heard: Option<Monotonic>,
+    /// The own vessel only: the last look that found a fresh position.
+    seen: Monotonic,
+}
+
+impl Default for Track {
+    fn default() -> Self {
+        Self {
+            points: VecDeque::new(),
+            latest: None,
+            heard: None,
+            seen: Monotonic::ZERO,
+        }
+    }
 }
 
 impl Track {
@@ -169,11 +182,16 @@ impl History {
     }
 
     /// Takes the own position as it is now; `None` when there is no fresh one.
-    pub(crate) fn own(&mut self, report: Option<Point>) {
+    pub(crate) fn own(&mut self, now: Monotonic, report: Option<Point>) {
         let Some(report) = report else {
+            // What was there no longer holds: it held up to the last look that found it.
             self.own.latest = None;
+            if let Some(last) = self.own.points.back_mut() {
+                last.until = last.until.min(self.own.seen);
+            }
             return;
         };
+        self.own.seen = now;
         let at = report.point.at;
         // The same report is seen at every look until the next one comes.
         if self.own.heard.is_some_and(|heard| at <= heard) {
