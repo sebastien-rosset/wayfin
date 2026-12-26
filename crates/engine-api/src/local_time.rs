@@ -121,6 +121,52 @@ pub trait LocalTimes {
     fn zone_file(&self) -> ZoneFileStatus;
 }
 
+/// What an update of the time zone file did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Updated {
+    /// The published file is the one in use: nothing was written.
+    UpToDate,
+    /// The published file was taken, and is in use.
+    Replaced(ZoneFileStatus),
+}
+
+/// Why the time zone file was not updated. The file in use and the data directory are unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateError {
+    /// The published file could not be fetched, and why.
+    Fetch(String),
+    /// What came is not a whole time zone file of this format, and why.
+    Refused(String),
+    /// The published file was made before the one in use.
+    Older,
+    /// The file could not be saved, and why.
+    NotSaved(String),
+}
+
+impl fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fetch(why) => write!(f, "the time zone file could not be fetched: {why}"),
+            Self::Refused(why) => write!(f, "what was fetched is refused: {why}"),
+            Self::Older => f.write_str("the published time zone file is older than the one in use"),
+            Self::NotSaved(why) => write!(f, "the time zone file could not be saved: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for UpdateError {}
+
+/// Fetching a newer time zone file: an operation of the **change** group (ADR-0003). Nothing is
+/// fetched unless it is asked.
+pub trait ZoneUpdate {
+    /// Fetches the published file, checks it whole, saves it in the data directory and uses it.
+    ///
+    /// # Errors
+    ///
+    /// See [`UpdateError`].
+    fn update_zone_file(&self) -> Result<Updated, UpdateError>;
+}
+
 /// An offset as it is shown beside a time: `UTC`, `UTC+2`, `UTC-6`, `UTC+5:45`. Seconds, which
 /// only old local mean times have, are not shown.
 #[must_use]

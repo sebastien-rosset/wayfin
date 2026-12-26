@@ -37,6 +37,10 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 jiff = { version = "1.1", default-features = false, features = ["alloc"] }
 # ADR-0037: the name of the computer's time zone (engine).
 iana-time-zone = "0.1"
+# ADR-0038: downloads (engine). TLS by rustls with ring, the system's roots; no defaults.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider"] }
+rustls-native-certs = "0.8"
 # ADR-0029: saved settings (engine).
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 # ADR-0028: serial ports (transport crate). Default features off (no libudev, no port enumeration).
