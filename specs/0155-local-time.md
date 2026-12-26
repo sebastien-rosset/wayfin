@@ -100,7 +100,8 @@ program is built from the repository URL in `Cargo.toml`, as the data directory'
 13. **Given** an update that fails (no network, not found, cut short, damaged, made before the one in use),
     **then** it says why, and the file in use and the data directory are unchanged.
 14. **Given** a published file made on the same date as the one in use, **then** the update succeeds, saying
-    it is up to date, and writes nothing. **Given** a successful update, **then** later answers follow the new file without a restart.
+    it is up to date, and writes nothing. **Given** a successful
+    update, **then** later answers follow the new file without a restart.
 15. **Given** `timezones status`, **then** it prints the releases, the date made and where the file in use
     came from.
 16. **Given** two named source releases, **then** the builder writes a file that the engine reads, with the
@@ -134,14 +135,14 @@ looked up when it moves or the setting changes, not at every store tick.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 7, 9 | `engine::local_time::tests`, `crates/engine/tests` | unit, integration |
+| 1 to 4, 6, 7, 9 | `engine::local_time::tests`, `crates/engine/tests` | unit, integration |
 | 5, 8, 10 | `timezones::tests` | unit, table-driven |
 | 8 | `crates/engine/tests` | integration |
-| 11, 14 | `engine::local_time::tests` | unit |
+| 11 | `engine::local_time::tests` | unit |
 | 12 | `timezones::tests`, fuzz target `zone_file` | unit, fuzz |
-| 13, 14, 17 | `engine::local_time::tests` with a local test server | integration |
-| 15, 16 | `crates/cli` binary tests | integration |
-| 18 | `tools/tests` builds a small fixture; `timezones::tests` reads the committed copy | unit |
+| 13, 14, 18 | `engine::local_time::tests` with a local test server | integration |
+| 15, 17 | `crates/cli` binary tests | integration |
+| 16 | `tools/tests` builds a small fixture that `timezones::tests` reads | unit |
 
 ## Out of scope
 
