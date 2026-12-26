@@ -790,3 +790,48 @@ fn an_alr_says_its_alarm_or_nothing() {
         assert_eq!(receive(body), Err(Rejection::NoValues), "{body}");
     }
 }
+
+// SPEC-0162, criteria 1 and 2: each record is a statement, with its subject and its source.
+#[test]
+fn every_kind_of_record_is_a_statement() {
+    use engine_api::{Content, Context, Record, SourceId};
+
+    let connection = SourceId::new("bus");
+    let of = |received: Received| received.into_statements(&connection);
+    let kinds = |line: &str| {
+        let line = sentence(line);
+        let received = Sentences::new(Origin::new("bus"))
+            .receive(std::time::Duration::ZERO, line.as_bytes())
+            .expect("read");
+        of(received)
+            .into_iter()
+            .filter_map(|statement| match statement.content {
+                Content::Record(record) => Some((statement.subject, statement.source, *record)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let said = kinds("IIALR,123519,051,A,V,Bilge");
+    assert!(matches!(
+        said.as_slice(),
+        [(Context::SelfVessel, _, Record::DeviceAlert(_))]
+    ));
+    assert!(of(Received::Waiting).is_empty());
+    assert!(of(Received::Incomplete).is_empty());
+    assert!(of(Received::Withdraw(vec!["a".to_owned()])).is_empty());
+
+    let ship = Said::Target {
+        mmsi: 211_000_001,
+        report: Box::default(),
+    };
+    let station = of(Received::Ais(connection.clone(), ship));
+    let station = station.first().expect("a statement");
+    let name = "urn:mrn:imo:mmsi:211000001";
+    assert_eq!(station.subject, Context::Other(name.into()));
+    assert!(matches!(
+        &station.content,
+        Content::Record(record) if matches!(**record, Record::Station { mmsi: 211_000_001, .. })
+    ));
+    assert!(of(Received::Ais(connection.clone(), Said::Nothing)).is_empty());
+}
