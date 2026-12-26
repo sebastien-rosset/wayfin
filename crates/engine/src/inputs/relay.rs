@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use engine_api::{
     Basis, Content, Details, Freshness, Identity, Key, Monotonic, Path, Priority, Quality, Reading,
-    SourceId, Statement, Subject, Value,
+    SourceHealth, SourceId, Statement, Subject, Value,
 };
 use geodesy::Angle;
 use ingest::output::{
@@ -66,7 +66,8 @@ fn kind_of(path: &str) -> Option<RelayKind> {
 /// The paths that what is written for a kind can come back as.
 fn echoes(kind: RelayKind) -> &'static [&'static str] {
     match kind {
-        RelayKind::Position => &[POSITION],
+        // The mode of the sentence comes back as a fix quality.
+        RelayKind::Position => &[POSITION, "navigation.gnss.methodQuality"],
         RelayKind::CogSog => &[COURSE, SPEED_OVER_GROUND],
         RelayKind::Heading => &[HEADING_TRUE, HEADING_MAGNETIC],
         RelayKind::Depth => &[
@@ -209,7 +210,13 @@ impl Relay {
 
     /// Passes on what is new, and says what has stopped.
     pub fn step(&mut self, data: &Snapshot, replaying: bool, alerts: &mut Alerts, now: Monotonic) {
-        let heard = std::mem::take(&mut self.heard);
+        // What the snapshot does not have yet waits for the tick that publishes it.
+        let (heard, later): (Vec<Heard>, Vec<Heard>) = std::mem::take(&mut self.heard)
+            .into_iter()
+            .partition(|new| new.at <= data.published_at());
+        if !replaying {
+            self.heard = later;
+        }
         let at = Duration::from_nanos(now.as_nanos());
         for channel in &mut self.channels {
             let Some(guard) = &mut channel.guard else {
@@ -336,6 +343,10 @@ fn note(stopped: &mut Vec<OutputKind>, notice: Notice) {
 
 /// The selected value of a key, when it is one that may be passed on: fresh, good and measured.
 fn measured(data: &Snapshot, key: &Key, now: Monotonic) -> Option<Reading> {
+    // A source that has said it has no valid data is not passed on, however new its last value.
+    data.sources(key, now)
+        .iter()
+        .find(|source| source.selected && source.health == SourceHealth::Good)?;
     data.get(key, now).filter(|reading| {
         reading.freshness == Freshness::Fresh
             && reading.quality == Quality::Good
