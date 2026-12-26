@@ -90,9 +90,11 @@ fn every_named_field_writes_what_it_reads() {
             values.extend(header.clone());
             let payload = match encode(definition, &values) {
                 Ok(payload) => payload,
-                // Keyed and nested values, several definitions for one manufacturer, or a
-                // database limit that the sample misses.
-                Err(EncodeError::Unsupported(_) | EncodeError::Range(_)) => continue,
+                // Keyed and nested values, several definitions for one manufacturer, a database
+                // limit that the sample misses, or a field longer than a fast packet.
+                Err(EncodeError::Unsupported(_) | EncodeError::Range(_) | EncodeError::TooLong) => {
+                    continue;
+                }
                 Err(e) => unreachable!("{} {}: {e:?}", target.pgn, info.id),
             };
             let decoded = decode(126_208, &payload).expect("decodes");

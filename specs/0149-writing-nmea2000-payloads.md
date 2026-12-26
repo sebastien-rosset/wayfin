@@ -42,6 +42,7 @@ code, cuts a text or wraps a number: each of those is an error that names the fi
 10. A record's length is written from the value: the bytes of the value and of the fields between the two. A
     length that is given and differs is an error, and so is a value too long for the length field.
 11. A key that the table does not have, and a definition without a table, take the value as bytes, or none.
+    Empty bytes are an error, since they would read back as no value. A value needs its key.
 
 ### Group functions
 
