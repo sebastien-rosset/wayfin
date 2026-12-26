@@ -88,6 +88,13 @@ Ordered by cost of changing later.
 | 6 | `ingest` `mapping::n2k::tests::more` | unit |
 | 7 | `ingest/tests/n2k_recordings.rs` | characterisation |
 
+## Changes to existing tests
+
+The new rows change three locks, only by adding: the table digest of `n2k_store_behaviour.rs` (the first
+60 rows still give the old digest), the lines of `n2k_store_behaviour.txt` for 127252, 127501, 127503,
+127504, 127507, 127509, 128000, 129291, 130312, 130313 and 130316, and the entry counts of
+`n2k_recordings.rs`.
+
 ## Out of scope
 
 Records as statements (#507), radar targets (#445), autopilot state (#74).

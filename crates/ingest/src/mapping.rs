@@ -623,6 +623,14 @@ pub fn store_config_ranked(
         // sentences and before an assigned transducer, which has the last rank there is.
         if n2k::power::may_fill(path) {
             sources.extend(n2k::power::PGNS.map(|pgn| (true, 1, format!(":{pgn}"))));
+            // And the temperatures of the numbered places (SPEC-0159).
+            sources.extend([130_316, 130_312].map(|pgn| (true, 1, format!(":{pgn}"))));
+            sources.sort_by_key(|&(second, rank, _)| (rank == u8::MAX, second, rank));
+        } else if path.starts_with("environment.inside.")
+            && !n2k::ROWS.iter().any(|row| row.path == path)
+        {
+            // A numbered place inside, which NMEA 2000 fills without a row (SPEC-0159).
+            sources.extend([130_316, 130_312, 130_313].map(|pgn| (true, 1, format!(":{pgn}"))));
             sources.sort_by_key(|&(second, rank, _)| (rank == u8::MAX, second, rank));
         } else {
             sources.sort_by_key(|&(second, rank, _)| (second, rank));

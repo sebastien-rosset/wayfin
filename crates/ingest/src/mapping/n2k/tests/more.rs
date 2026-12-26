@@ -196,3 +196,33 @@ fn every_new_path_has_a_contract() {
         assert!(contract::of(&path).is_some(), "{path}");
     }
 }
+
+// SPEC-0159 criterion 6: a numbered place that a transducer fills too still takes NMEA 2000 first.
+#[test]
+fn a_numbered_place_ranks_nmea2000_before_an_assigned_transducer() {
+    for (source, path) in [
+        (2, "environment.inside.0.temperature"),
+        (14, "propulsion.engine0.exhaustTemperature"),
+    ] {
+        let assigned = Assignment::new('C', "t", path).unwrap();
+        let config = store_config_with(&[Origin::new("can0")], &[assigned]);
+        let mut p = Payload::new(130_316);
+        p.raw("source", source)
+            .raw("instance", 0)
+            .set("temperature", 300.0);
+        let mut store = Store::new(config);
+        let key = Key::own(path).unwrap();
+        store.apply(
+            Monotonic::ZERO,
+            &key,
+            &SourceId::new("nmea0183:can0:IIXDR"),
+            Report::good(Value::Number(1.0)),
+        );
+        for e in entries(&p.message(), &Origin::new("can0")) {
+            store.apply(Monotonic::ZERO, &e.key, &e.source, e.report);
+        }
+        store.tick(Monotonic::ZERO);
+        let read = store.cell().load().get(&key, Monotonic::ZERO).unwrap();
+        assert!(read.source.as_str().starts_with("nmea2000:"), "{path}");
+    }
+}
