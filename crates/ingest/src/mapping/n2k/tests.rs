@@ -9,6 +9,9 @@ use navcore::store::Store;
 use proptest::prelude::*;
 
 use super::*;
+
+mod datetime;
+
 use engine_api::Priority;
 use navcore::beacons::Says as MobSays;
 use navcore::device_alerts::Says;
@@ -223,9 +226,10 @@ fn a_method_that_is_not_live_voids_the_position_and_the_altitude_only() {
     let r = reports(&p);
     assert_eq!(r["navigation.position"], Report::NoValidData);
     assert_eq!(r["navigation.gnss.antennaAltitude"], Report::NoValidData);
+    assert_eq!(r["navigation.datetime"], Report::NoValidData);
     // Integrity is a 2-bit field with no "unknown": all ones is the code for "Unsafe".
     assert_eq!(word(&r, "navigation.gnss.integrity"), "Unsafe");
-    assert_eq!(r.len(), 3);
+    assert_eq!(r.len(), 4);
     p.raw("integrity", 0);
     assert_eq!(
         word(&reports(&p), "navigation.gnss.integrity"),
