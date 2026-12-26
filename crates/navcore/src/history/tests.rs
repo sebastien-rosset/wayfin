@@ -188,7 +188,7 @@ fn own_samples_are_bounded() {
     };
     for second in 0..=MAX_OWN_POINTS as u64 {
         history.value(&path("a.long"), sample(second));
-        history.own(Some(point(second)));
+        history.own(secs(second), Some(point(second)));
     }
     assert_eq!(everything(&history, "a.long").len(), MAX_OWN_POINTS);
     assert_eq!(points(&history, Tracked::OwnVessel), MAX_OWN_POINTS);
@@ -369,4 +369,39 @@ fn asking_for_a_prediction_keeps_nothing() {
     store.tick(secs(102));
     let reading = store.cell().load().get(&key, secs(102)).expect("a reading");
     assert_eq!(reading.value, Value::Position(place(50.0)));
+}
+
+// Criteria 5 and 6: a source that says it has no valid data ends what it said, at once.
+#[test]
+fn a_position_that_is_void_is_neither_current_nor_predicted() {
+    let mut store = Store::new(Config::new());
+    say(
+        &mut store,
+        100,
+        "navigation.position",
+        Value::Position(place(50.0)),
+    );
+    say(
+        &mut store,
+        100,
+        "navigation.speedOverGround",
+        Value::Number(3.0),
+    );
+    say(
+        &mut store,
+        100,
+        "navigation.courseOverGroundTrue",
+        Value::Number(0.0),
+    );
+    store.tick(secs(101));
+    let key = Key::own("navigation.position").expect("a path");
+    store.apply(secs(102), &key, &gps(), Report::NoValidData);
+    store.tick(secs(103));
+    let known = |second| {
+        let at = secs(second);
+        store.history().known(Tracked::OwnVessel, at, secs(103))
+    };
+    assert!(matches!(known(101), Known::Recorded(_)));
+    assert_eq!(known(104), Known::Nothing);
+    assert_eq!(known(103), Known::Nothing);
 }
