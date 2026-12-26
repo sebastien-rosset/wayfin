@@ -10,8 +10,8 @@ fn secs(seconds: u64) -> Monotonic {
     Monotonic::from_millis(seconds * 1000)
 }
 
-fn active(text: Option<&str>) -> Says {
-    Says::Active {
+fn active(text: Option<&str>) -> DeviceSays {
+    DeviceSays::Active {
         priority: Priority::Alarm,
         text: text.map(str::to_owned),
         acknowledged: false,
@@ -25,7 +25,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn from(&mut self, device: &str, number: u32, says: Says, at: u64) -> Option<Refused> {
+    fn from(&mut self, device: &str, number: u32, says: DeviceSays, at: u64) -> Option<Refused> {
         let report = DeviceReport {
             device: device.to_owned(),
             about: "1/2/0/0/abc".to_owned(),
@@ -35,7 +35,7 @@ impl Watch {
         self.devices.report(report, &mut self.alerts, secs(at))
     }
 
-    fn says(&mut self, says: Says, at: u64) {
+    fn says(&mut self, says: DeviceSays, at: u64) {
         self.from(SOUNDER, 7, says, at);
     }
 
@@ -85,9 +85,9 @@ fn an_active_alert_is_one_with_device_number_priority_and_text() {
 fn its_end_ends_it_and_it_stays_until_acknowledged() {
     let mut watch = Watch::default();
     watch.says(active(None), 1);
-    watch.says(Says::Over, 2);
+    watch.says(DeviceSays::Over, 2);
     assert_eq!(watch.one().condition, Condition::Ended);
-    watch.says(Says::Over, 3);
+    watch.says(DeviceSays::Over, 3);
     assert_eq!(watch.list().len(), 1);
 }
 
@@ -112,7 +112,7 @@ fn a_silent_or_lost_device_is_unknown_until_heard() {
 fn another_message_of_the_device_keeps_its_alerts_heard() {
     let mut watch = Watch::default();
     watch.says(active(None), 1);
-    watch.from(SOUNDER, 9, Says::Nothing, 50);
+    watch.from(SOUNDER, 9, DeviceSays::Nothing, 50);
     watch.devices.tick(&mut watch.alerts, secs(70));
     assert_eq!(watch.one().condition, Condition::Active);
 }
@@ -128,7 +128,7 @@ fn a_repeat_does_not_undo_an_acknowledgement_and_the_device_one_is_a_value() {
     assert!(watch.one().acknowledged.is_some());
     let mut theirs = Watch::default();
     theirs.says(
-        Says::Active {
+        DeviceSays::Active {
             priority: Priority::Warning,
             text: None,
             acknowledged: true,
@@ -146,13 +146,13 @@ fn a_repeat_does_not_undo_an_acknowledgement_and_the_device_one_is_a_value() {
 #[test]
 fn the_words_may_come_before_or_after() {
     let mut before = Watch::default();
-    before.says(Says::Text("Fire".to_owned()), 1);
+    before.says(DeviceSays::Text("Fire".to_owned()), 1);
     assert_eq!(before.list().len(), 0);
     before.says(active(None), 2);
     assert_eq!(before.one().details.text.as_deref(), Some("Fire"));
     let mut after = Watch::default();
     after.says(active(None), 1);
-    after.says(Says::Text("Fire".to_owned()), 2);
+    after.says(DeviceSays::Text("Fire".to_owned()), 2);
     assert_eq!(after.one().details.text.as_deref(), Some("Fire"));
 }
 
@@ -205,7 +205,7 @@ fn after_a_drop_no_other_device_ends_an_alarm() {
     watch
         .devices
         .lost(&["nmea0183:x:".to_owned()], &mut watch.alerts, secs(2));
-    watch.from("nmea0183:x:SD", 1, Says::Over, 3);
+    watch.from("nmea0183:x:SD", 1, DeviceSays::Over, 3);
     assert_eq!(watch.one().condition, Condition::Unknown);
 }
 
@@ -214,7 +214,7 @@ fn words_alone_do_not_make_an_unknown_alert_live() {
     let mut watch = Watch::default();
     watch.says(active(None), 1);
     watch.devices.tick(&mut watch.alerts, secs(100));
-    watch.says(Says::Text("Fire".to_owned()), 101);
+    watch.says(DeviceSays::Text("Fire".to_owned()), 101);
     assert_eq!(watch.one().condition, Condition::Unknown);
 }
 
@@ -278,7 +278,7 @@ fn what_is_remembered_is_bounded_and_a_live_alert_is_never_forgotten() {
     let mut watch = Watch::default();
     watch.says(active(None), 1);
     let other = "nmea0183:x:II";
-    let words = |n: u32| Says::Text(format!("alarm {n}"));
+    let words = |n: u32| DeviceSays::Text(format!("alarm {n}"));
     // Fills what is remembered; number 0 is the oldest of the words.
     for n in 0..511 {
         watch.from(other, n, words(n), 2);

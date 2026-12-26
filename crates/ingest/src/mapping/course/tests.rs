@@ -32,7 +32,7 @@ const WFM: &str = "GPWFM,A";
 const NM: f64 = 1852.0;
 const KN: f64 = NM / 3600.0;
 
-fn said(body: &str) -> Option<(SourceId, Statement)> {
+fn said(body: &str) -> Option<(SourceId, CourseReport)> {
     let sentence = parse(&format!("${body}*{:02X}", checksum(body)));
     statement(
         &sentence.expect("the example parses"),
@@ -40,7 +40,7 @@ fn said(body: &str) -> Option<(SourceId, Statement)> {
     )
 }
 
-fn says(body: &str) -> Option<Says> {
+fn says(body: &str) -> Option<CourseSays> {
     said(body).expect("a statement").1.says
 }
 
@@ -210,7 +210,7 @@ fn the_others_add_to_a_leg_and_give_no_course_alone() {
 // The table: which sentence is asked first for each part.
 #[test]
 fn the_order_of_the_table() {
-    let order = |part: fn(&Says) -> Option<u8>, bodies: &[&str]| {
+    let order = |part: fn(&CourseSays) -> Option<u8>, bodies: &[&str]| {
         for (expected, body) in (1..).zip(bodies) {
             let says = says(body).expect("a valid one");
             assert_eq!(part(&says), Some(expected), "{body}");
@@ -250,15 +250,15 @@ fn a_void_sentence_or_one_that_is_not_live_says_nothing() {
 
 #[test]
 fn empty_fields_say_nothing() {
-    let empty = Says {
+    let empty = CourseSays {
         leg: Some(1),
         names_destination: true,
-        ..Says::default()
+        ..CourseSays::default()
     };
     assert_eq!(says("GPRMB,A,,,,,,,,,,,,,A"), Some(empty));
-    let named = Says {
+    let named = CourseSays {
         names_destination: true,
-        ..Says::default()
+        ..CourseSays::default()
     };
     assert_eq!(says("GPBOD,,T,,M,,"), Some(named.clone()));
     assert_eq!(says("GPAAM,,,,N,"), Some(named.clone()));
@@ -444,8 +444,8 @@ fn list(id: u16, name: &str, place: Position) -> Typed {
     })
 }
 
-fn completed(memory: &Memory<u8>, data: &NavigationData, at: Monotonic) -> Says {
-    let mut says = Says::default();
+fn completed(memory: &Memory<u8>, data: &NavigationData, at: Monotonic) -> CourseSays {
+    let mut says = CourseSays::default();
     memory.complete(1, data, at, &mut says);
     says
 }

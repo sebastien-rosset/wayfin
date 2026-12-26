@@ -10,13 +10,13 @@ use std::time::Duration;
 use engine_api::{Key, Monotonic, Priority, SourceId, Value};
 
 use crate::n2k::typed::{AlertState, AlertTrigger, AlertType};
+use engine_api::{DeviceReport, DeviceSays};
+use engine_api::{EnginePart, StatusReport};
 use geodesy::Angle;
-use navcore::device_alerts::{DeviceReport, Says};
-use navcore::engine_warnings::{Part, StatusReport};
 use navcore::store::Report;
 
-use navcore::beacons::{MobReport, Says as MobSays};
-use navcore::received_course::Statement;
+use engine_api::CourseReport;
+use engine_api::{MobReport, MobSays};
 
 mod more;
 pub(super) mod power;
@@ -298,13 +298,13 @@ impl Mapper {
                     id.data_source,
                 );
                 let says = match v.state {
-                    _ if v.trigger == Some(AlertTrigger::Test) => Says::Nothing,
+                    _ if v.trigger == Some(AlertTrigger::Test) => DeviceSays::Nothing,
                     Some(
                         state @ (AlertState::Active
                         | AlertState::Silenced
                         | AlertState::Acknowledged
                         | AlertState::AwaitingAcknowledge),
-                    ) => Says::Active {
+                    ) => DeviceSays::Active {
                         priority: match id.alert_type {
                             Some(AlertType::EmergencyAlarm) => Priority::Emergency,
                             Some(AlertType::Alarm) => Priority::Alarm,
@@ -315,8 +315,8 @@ impl Mapper {
                         acknowledged: state == AlertState::Acknowledged
                             || v.acknowledged == Some(true),
                     },
-                    Some(AlertState::Normal | AlertState::Disabled) => Says::Over,
-                    None => Says::Nothing,
+                    Some(AlertState::Normal | AlertState::Disabled) => DeviceSays::Over,
+                    None => DeviceSays::Nothing,
                 };
                 (about, id.alert_id?, says)
             }
@@ -329,7 +329,7 @@ impl Mapper {
                 let says = v
                     .description
                     .filter(|text| !text.is_empty())
-                    .map_or(Says::Nothing, Says::Text);
+                    .map_or(DeviceSays::Nothing, DeviceSays::Text);
                 (about, v.alert_id?, says)
             }
             _ => return None,
@@ -377,12 +377,12 @@ impl Mapper {
     pub fn status(&self, message: &Message) -> Option<(String, StatusReport)> {
         let (part, instance, words) = match typed(message.pgn, &message.data)? {
             Typed::EngineDynamic(v) => (
-                Part::Engine,
+                EnginePart::Engine,
                 v.instance,
                 [v.status1.map(|s| s.bits()), v.status2.map(|s| s.bits())],
             ),
             Typed::Transmission(v) => (
-                Part::Transmission,
+                EnginePart::Transmission,
                 v.instance,
                 // A byte with every bit set is one that is not given.
                 [
@@ -416,7 +416,7 @@ impl Mapper {
     /// The sender of a message about the course, a device of this connection, and what it says
     /// (SPEC-0085). `None` for a message that is not about a course. The waypoint names and the time of
     /// a fix that complete a later course are taken note of.
-    pub fn course(&mut self, message: &Message, at: Monotonic) -> Option<(SourceId, Statement)> {
+    pub fn course(&mut self, message: &Message, at: Monotonic) -> Option<(SourceId, CourseReport)> {
         let value = typed(message.pgn, &message.data)?;
         let device = self.device(message.source);
         match &value {
@@ -433,7 +433,7 @@ impl Mapper {
         let prefix = own_prefix(&self.origin);
         let sender = SourceId::new(&format!("{prefix}{}", self.device(message.source)));
         let source = self.source(message);
-        Some((sender, Statement { source, says }))
+        Some((sender, CourseReport { source, says }))
     }
 
     fn device(&self, address: u8) -> Device {

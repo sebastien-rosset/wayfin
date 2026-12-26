@@ -1,6 +1,7 @@
 //! DSC calls (SPEC-0109): from what is received, ended and acknowledged, and the time, to the
 //! alerts. Pure.
 
+use engine_api::CallNews;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -18,17 +19,6 @@ pub const QUIET: Duration = Duration::from_secs(10 * 60);
 
 /// Most calls remembered; the one heard longest ago makes room.
 pub const MAX_FOLLOWED: usize = 512;
-
-/// What a connection made of the DSC and DSE sentences.
-#[derive(Debug, Clone, PartialEq)]
-pub enum CallNews {
-    /// A call arrived.
-    Received(Call),
-    /// Its expansion arrived, with the finer position.
-    Expanded(Call),
-    /// Its expansion did not come.
-    Missing(Call),
-}
 
 const DISTRESS: &str = "dsc.distress";
 const URGENCY: &str = "dsc.urgency";

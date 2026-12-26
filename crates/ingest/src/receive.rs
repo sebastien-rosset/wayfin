@@ -3,14 +3,14 @@
 use std::time::Duration;
 
 use crate::nmea0183::parse::Alr;
+use engine_api::CallNews;
+use engine_api::CourseReport as CourseStatement;
+use engine_api::DatumReport;
+use engine_api::MobReport;
 use engine_api::Priority;
+use engine_api::{DeviceReport, DeviceSays};
 use engine_api::{Monotonic, SourceId, Statement};
 use geodesy::Angle;
-use navcore::beacons::MobReport;
-use navcore::datum::DatumReport;
-use navcore::device_alerts::{DeviceReport, Says};
-use navcore::dsc_calls::CallNews;
-use navcore::received_course::Statement as CourseStatement;
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
@@ -29,7 +29,7 @@ use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
-use navcore::engine_warnings::StatusReport;
+use engine_api::StatusReport;
 
 pub mod senders;
 
@@ -231,14 +231,14 @@ fn device_alert(alr: &Alr, origin: &Origin) -> Result<Received, Rejection> {
         return Err(Rejection::NoValues);
     };
     let says = if exceeded {
-        Says::Active {
+        DeviceSays::Active {
             // It states no priority.
             priority: Priority::Alarm,
             text: alr.text.clone(),
             acknowledged: alr.acknowledged == Some(true),
         }
     } else {
-        Says::Over
+        DeviceSays::Over
     };
     let device = source(origin, alr.talker.as_str(), "").as_str().to_owned();
     Ok(Received::Alert(Box::new(DeviceReport {

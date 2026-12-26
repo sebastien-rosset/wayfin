@@ -1,5 +1,6 @@
 //! The caution for a sender whose positions are not in WGS84 (SPEC-0126). Pure.
 
+use engine_api::DatumReport;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -17,21 +18,6 @@ pub const ORIGIN: Origin = Origin::Engine(Cow::Borrowed("datum"));
 pub const MAX_SENDERS: usize = 64;
 /// How long a sender may name no datum before the condition is unknown.
 pub const UNKNOWN_AFTER: Duration = Duration::from_secs(300);
-
-/// What one message says of the datum its sender's positions are in.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DatumReport {
-    /// The message's source.
-    pub source: SourceId,
-    /// The datum's code or name, as sent.
-    pub name: String,
-    /// Offset from the reference datum in radians, north positive.
-    pub latitude_offset: Option<f64>,
-    /// Offset from the reference datum in radians, east positive.
-    pub longitude_offset: Option<f64>,
-    /// Offset in metres.
-    pub altitude_offset: Option<f64>,
-}
 
 /// The senders that named another datum, and when they last did.
 #[derive(Debug, Default)]

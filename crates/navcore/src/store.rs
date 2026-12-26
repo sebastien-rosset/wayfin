@@ -32,13 +32,13 @@ use crate::history::OWN_STEP;
 use crate::history::Point;
 use crate::received_course::CourseWriter;
 use crate::received_course::Courses;
-use crate::received_course::Statement as CourseStatement;
 use crate::targets::Held;
 use crate::targets::Messages;
-use crate::targets::TargetReport;
 use crate::targets::Targets;
 use crate::targets::find;
 use crate::targets::named;
+use engine_api::CourseReport as CourseStatement;
+use engine_api::TargetReport;
 
 pub use cell::SnapshotCell;
 pub use clock::{Clock, ManualClock, SystemClock};

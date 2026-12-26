@@ -6,7 +6,7 @@ use engine_api::{Angle, Basis, Key, Motion, Path, Position, Quality, SourceId, V
 
 use super::*;
 use crate::store::{Config, Report, Store};
-use crate::targets::{KindReport, MotionReport, Replaces, TargetReport};
+use engine_api::{KindReport, MotionReport, Replaces, TargetReport};
 
 const SHIP: u32 = 211_000_001;
 const OF_SHIP: Tracked = Tracked::Target(SHIP);

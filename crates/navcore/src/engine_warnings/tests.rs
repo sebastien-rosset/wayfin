@@ -11,7 +11,7 @@ fn secs(seconds: u64) -> Monotonic {
 
 fn engine(instance: u8, first: u16, second: u16) -> StatusReport {
     StatusReport {
-        part: Part::Engine,
+        part: EnginePart::Engine,
         instance,
         words: [Some(first), Some(second)],
     }
@@ -19,7 +19,7 @@ fn engine(instance: u8, first: u16, second: u16) -> StatusReport {
 
 fn gearbox(instance: u8, word: u16) -> StatusReport {
     StatusReport {
-        part: Part::Transmission,
+        part: EnginePart::Transmission,
         instance,
         words: [Some(word), None],
     }
