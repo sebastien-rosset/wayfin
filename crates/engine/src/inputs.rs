@@ -16,7 +16,9 @@ use engine_api::{
     AlertId, Content, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
     SavedCourse, Statement, Transition,
 };
-use engine_api::{EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value};
+use engine_api::{
+    DateSource, EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value,
+};
 use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
 use ingest::mapping::ais::Said;
@@ -68,6 +70,12 @@ const LOG_GAP: Duration = Duration::from_millis(100);
 
 /// Where a satellite time is in the store.
 const DATE_TIME: &str = "navigation.datetime";
+
+/// How long a date that a log said stands for the variation.
+const PLAYED_FOR: Duration = Duration::from_secs(5);
+
+/// No satellite time: frames are stamped by the computer's clock.
+const NO_OFFSET: i64 = i64::MIN;
 
 /// The time the app was built, in milliseconds since 1970 (see `build.rs`).
 fn built_at() -> i64 {
@@ -181,6 +189,8 @@ pub struct Pipeline {
     model_first: bool,
     /// Chooses the date (SPEC-0153).
     dates: DateKeeper,
+    /// The date that a log which is played last said, and when.
+    played: Option<(i64, Monotonic)>,
     /// What the computer's clock showed, and when it was looked at.
     computer: Option<(i64, Monotonic)>,
     alerts: Alerts,
@@ -261,6 +271,7 @@ impl Pipeline {
             model_first: true,
             dates: DateKeeper::new(built_at()),
             computer: None,
+            played: None,
             alerts: Alerts::default(),
             engine_warnings: EngineWarnings::default(),
             withdrawn: Vec::new(),
@@ -320,6 +331,7 @@ impl Pipeline {
     /// forgotten, and nothing more is taken from it.
     pub fn remove(&mut self, connection: ConnectionId) {
         let index = usize::from(connection);
+        self.dates.forget(index);
         let Some(slot) = self.slots.get_mut(index).and_then(Option::take) else {
             return;
         };
@@ -399,9 +411,9 @@ impl Pipeline {
     /// Gives the date keeper the satellite time that a line of a live connection said.
     fn hear_date(&mut self, index: usize, at: Monotonic, statements: &[Statement]) {
         let live = self.slots.get(index).and_then(Option::as_ref);
-        if live.is_none_or(|slot| slot.source.log) {
+        let Some(log) = live.map(|slot| slot.source.log) else {
             return;
-        }
+        };
         for statement in statements {
             let Content::Value {
                 path,
@@ -411,21 +423,28 @@ impl Pipeline {
             else {
                 continue;
             };
-            if path.as_str() == DATE_TIME {
-                let source = statement.source.as_str();
-                let zda = source.starts_with("nmea0183:") && source.ends_with("ZDA");
-                let computer = self.computer_at(at);
-                self.dates.report(index, zda, *millis, at, computer);
+            if path.as_str() != DATE_TIME {
+                continue;
             }
+            if log {
+                self.played = Some((*millis, at));
+                continue;
+            }
+            let source = statement.source.as_str();
+            let zda = source.starts_with("nmea0183:") && source.ends_with("ZDA");
+            let computer = self.computer_at(at);
+            self.dates.report(index, source, zda, *millis, at, computer);
         }
     }
 
     /// The date for the variation. While a log is played it is the log's, where that says one.
     fn variation_date(&self, now: Monotonic) -> Option<Date> {
-        let played = self.fresh(DATE_TIME, now).filter(|_| self.replaying);
+        let played = self
+            .played
+            .filter(|(_, at)| self.replaying && now.since(*at) <= PLAYED_FOR);
         let millis = match played {
-            Some(Value::Time(millis)) => Some(millis),
-            _ => self.date(now).millis,
+            Some((millis, _)) => Some(millis),
+            None => self.date(now).millis,
         };
         millis.map(|millis| Date::from_unix_seconds(millis.div_euclid(1000)))
     }
@@ -1065,26 +1084,26 @@ pub(crate) fn monotonic(since_origin: Duration) -> Monotonic {
     Monotonic::from_nanos(u64::try_from(since_origin.as_nanos()).unwrap_or(u64::MAX))
 }
 
-/// `computer`, a time the computer's clock showed, as a time of the engine's date. It stays as it is
-/// where there is no date: recording goes on with the computer's clock.
+/// The time to record: the engine's date, or with none `computer`, so that recording goes on with the
+/// computer's clock.
 fn dated(computer: Duration, date: &EngineDate) -> Duration {
-    shifted(computer, date.computer_ahead.unwrap_or_default())
+    date.millis
+        .and_then(|millis| u64::try_from(millis).ok())
+        .map_or(computer, Duration::from_millis)
 }
 
-/// `computer` without what it is ahead by, in milliseconds.
-fn shifted(computer: Duration, ahead: i64) -> Duration {
-    let by = Duration::from_millis(ahead.unsigned_abs());
-    if ahead > 0 {
-        computer.saturating_sub(by)
-    } else {
-        computer.saturating_add(by)
-    }
-}
-
-/// The clock that stamps the lines that `transport` makes: the computer's, moved to the engine's date.
-fn line_clock(ahead: &Arc<AtomicI64>) -> transport::socketcan::Clock {
-    let ahead = Arc::clone(ahead);
-    Arc::new(move || shifted(wall_clock(), ahead.load(Ordering::Relaxed)))
+/// The clock that stamps the lines that `transport` makes. `satellite` is what satellite time is ahead
+/// of the time since `origin`, in milliseconds, while that is the date; it then goes by the monotonic
+/// clock, whatever the computer's clock does.
+fn line_clock(origin: Instant, satellite: &Arc<AtomicI64>) -> transport::socketcan::Clock {
+    let satellite = Arc::clone(satellite);
+    Arc::new(move || match satellite.load(Ordering::Relaxed) {
+        NO_OFFSET => wall_clock(),
+        ahead => {
+            let since = i64::try_from(origin.elapsed().as_millis()).unwrap_or(i64::MAX);
+            Duration::from_millis(u64::try_from(ahead.saturating_add(since)).unwrap_or_default())
+        }
+    })
 }
 
 /// The settings of the store for these connections, in this order of preference.
@@ -1133,8 +1152,8 @@ pub struct Inputs {
     sender: SyncSender<Event>,
     events: Receiver<Event>,
     origin: Instant,
-    /// How far the computer's clock is ahead of the date, in milliseconds, for `line_clock`.
-    computer_ahead: Arc<AtomicI64>,
+    /// For `line_clock`.
+    satellite: Arc<AtomicI64>,
     finished: bool,
     recorder: Option<Recorder>,
     actions: Option<Service>,
@@ -1159,7 +1178,7 @@ impl Inputs {
             sender,
             events,
             origin: Instant::now(),
-            computer_ahead: Arc::default(),
+            satellite: Arc::new(AtomicI64::new(NO_OFFSET)),
             finished: false,
             recorder: None,
             actions: None,
@@ -1331,7 +1350,7 @@ impl Inputs {
             }
             Kind::SocketCan(interface) => self.thread(
                 id,
-                SocketCan::new(interface.as_str(), line_clock(&self.computer_ahead)),
+                SocketCan::new(interface.as_str(), line_clock(self.origin, &self.satellite)),
                 framed(Config::can()),
             ),
             Kind::Listen(..) => {
@@ -1391,8 +1410,13 @@ impl Inputs {
         let now = self.now();
         let computer = i64::try_from(wall_clock().as_millis()).unwrap_or(i64::MAX);
         self.pipeline.set_computer_clock(computer, now);
-        let ahead = self.pipeline.date(now).computer_ahead.unwrap_or_default();
-        self.computer_ahead.store(ahead, Ordering::Relaxed);
+        let date = self.pipeline.date(now);
+        let since = i64::try_from(now.as_nanos() / 1_000_000).unwrap_or(i64::MAX);
+        let satellite = date
+            .millis
+            .filter(|_| date.source == DateSource::Satellites)
+            .map_or(NO_OFFSET, |millis| millis.saturating_sub(since));
+        self.satellite.store(satellite, Ordering::Relaxed);
     }
 
     /// Takes one event, for the store and for the recorder.
