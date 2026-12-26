@@ -32,6 +32,7 @@ mod data_directory;
 mod handle;
 mod inputs;
 mod limits;
+mod magnetic;
 mod recording;
 
 use std::path::{Path, PathBuf};

@@ -14,6 +14,7 @@ use engine_api::{
     NotEnded, NotRaised, NotSilenced, Notice, Placed, Safety, Transition, View,
 };
 use geodesy::Position;
+use geodesy::magnetic::Model;
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
@@ -28,6 +29,7 @@ use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
 use crate::inputs::documents::{Files, read_directory, read_folder};
 use crate::limits;
+use crate::magnetic;
 use crate::recording::{self, Recorder};
 
 /// How often the documents are read.
@@ -52,6 +54,12 @@ pub fn start(data: &Path) -> Result<Handle, String> {
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
+    let (model, problem) = magnetic::load(data, Model::built_in().ok());
+    if let Some(problem) = problem {
+        said.push(Event::Problem(problem));
+    }
+    let model_first = magnetic::model_first(saved.text(navcore::settings::VARIATION_SOURCE));
+    inputs.set_variation(model, model_first);
     let from_bow = match saved.get(navcore::settings::GNSS_FROM_BOW) {
         Some((::config::Value::Number(metres), _)) => Some(*metres),
         _ => None,
