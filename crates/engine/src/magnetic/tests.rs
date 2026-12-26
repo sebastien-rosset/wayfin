@@ -47,11 +47,26 @@ fn a_file_no_older_than_the_built_in_model_replaces_it() {
 #[test]
 fn an_older_or_bad_file_is_said_and_the_built_in_model_stays() {
     let data = folder("older");
-    let too_long = "x".repeat(100_000);
+    let too_long = "x".repeat(2_000_000);
     for content in [text(2020.0, "OLDER"), "nonsense".to_owned(), too_long] {
         std::fs::write(data.join(FILE), content).expect("written");
         let found = load(&data, built_in());
         assert_eq!(name(&found), Some("BUILT-IN"));
         assert!(found.1.expect("a problem").starts_with(FILE));
     }
+}
+
+// Criterion 16.
+#[test]
+fn of_two_files_the_newer_and_then_the_finer_one_is_used() {
+    let data = folder("two");
+    let high = include_str!("../../../geodesy/data/WMMHR.COF");
+    std::fs::write(data.join(HIGH_FILE), high).expect("written");
+    // The same epoch as the built-in model: the finer one is used, also beside a degree 12 file.
+    assert_eq!(name(&load(&data, built_in())), Some("WMMHR-2025"));
+    std::fs::write(data.join(FILE), text(2025.0, "COARSE")).expect("written");
+    assert_eq!(name(&load(&data, built_in())), Some("WMMHR-2025"));
+    // A newer model wins over a finer one.
+    std::fs::write(data.join(FILE), text(2030.0, "NEXT")).expect("written");
+    assert_eq!(name(&load(&data, built_in())), Some("NEXT"));
 }
