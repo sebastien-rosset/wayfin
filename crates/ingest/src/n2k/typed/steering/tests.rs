@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, near, set};
 use crate::n2k::typed::{Typed, typed};
 use crate::nmea0183::parse::Steer;
@@ -173,7 +174,7 @@ fn each_pgn_gives_its_own_variant() {
     ));
     // The neighbours are not in the table. (129285 is typed since SPEC-0044, 130578 since SPEC-0048.)
     for pgn in [127244, 127246, 129045, 128274, 128276, 129282, 130579] {
-        assert_eq!(typed(pgn, &[0; 34]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 34]), None, "{pgn}");
     }
 }
 

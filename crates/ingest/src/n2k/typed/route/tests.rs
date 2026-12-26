@@ -2,6 +2,7 @@
 //! framing of SPEC-0042, never from a second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, set, unknown};
 use crate::n2k::typed::{Typed, typed};
 
@@ -259,7 +260,7 @@ fn the_number_gives_its_variant_and_the_route_service_numbers_are_not_typed() {
         Some(Typed::RouteInformation(_))
     ));
     for pgn in [130064, 130065, 130066, 130067, 130068, 130069, 130070] {
-        assert_eq!(typed(pgn, &[0; 40]), None, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 40]), None, "{pgn}");
     }
 }
 

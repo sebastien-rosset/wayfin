@@ -2,6 +2,7 @@
 //! second copy of them.
 
 use super::*;
+use crate::n2k::typed::tests::hand_written;
 use crate::n2k::typed::tests::{blank, code, info, set, write};
 use crate::n2k::typed::{Typed, typed};
 use core::f64::consts::PI;
@@ -154,7 +155,7 @@ fn the_neighbours_are_not_typed() {
     for pgn in [127251, 128002, 129290, 129292, 130577, 130579] {
         // 127251 (rate of turn) and 130577 (direction data) are typed by earlier specs.
         let typed_before = matches!(pgn, 127251 | 130577);
-        assert_eq!(typed(pgn, &[0; 20]).is_some(), typed_before, "{pgn}");
+        assert_eq!(hand_written(pgn, &[0; 20]).is_some(), typed_before, "{pgn}");
     }
 }
 
