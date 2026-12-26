@@ -15,7 +15,8 @@ where to steer and when I have arrived, and later tells my autopilot.
 At most one, per ADR-0032: nothing, a **go to** (a position and a name), or an **active route** (a copy of
 one revision of a saved route, the direction it is followed in, the index of the point the boat is going
 to). The **leg** ends at that point. It starts at the route point before it, except for the first leg after
-activating or after *go to*, which starts where the boat was then.
+activating or after *go to*, which starts where the boat was then. A go to follows a rhumb line. Applying
+route changes keeps the point with the same name and position, else the one with the same number.
 
 ## Operations
 
