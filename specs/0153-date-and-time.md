@@ -19,18 +19,24 @@ therefore not enough.
 
 ## The engine's date
 
-The engine keeps its own date: a time in UTC tied to its monotonic clock. Whatever in the engine needs a
-date reads this one, never the computer's clock directly. It is chosen in this order:
+The engine keeps its own date in UTC. Whatever in the engine needs a date reads this one, never the
+computer's clock directly. The computer's clock is preferred, and satellite time replaces it only when the two
+differ significantly. Each accepted satellite time is compared with the computer's clock:
 
-| Source | When |
-| --- | --- |
-| **Satellites** | a satellite time was accepted since the engine started; it then runs on the monotonic clock |
-| **Computer** | none was, and the computer's clock is not earlier than the date the app was built |
-| **Unknown** | neither |
+| Source | When | The date is |
+| --- | --- | --- |
+| **Computer, checked** | the latest accepted satellite time is within 2 s of the computer's clock | the computer's clock |
+| **Satellites** | the latest accepted satellite time differs from it by more than 2 s | that time, running on the monotonic clock |
+| **Computer, unchecked** | no satellite time was accepted since the engine started, and the computer's clock is not earlier than the date the app was built | the computer's clock |
+| **Unknown** | neither | none |
+
+So a computer kept right by the internet or by a pulse-per-second signal keeps its accuracy, and one that
+is set right while the engine runs is preferred again at the next satellite time.
 
 The engine does **not** change the computer's clock.
 
-**Accuracy** is about a second, enough for tracks, logs, tides, the sun and variation, and not for timing a
+**Accuracy** is that of the computer's clock while it agrees with the satellites. From satellites alone it is
+about a second, enough for tracks, logs, tides, the sun and variation, and not for timing a
 start line to a tenth or for serving time to other computers. A report arrives after the instant it names,
 and nothing corrects for that delay: without a pulse-per-second signal, "you can't expect accuracy to UTC
 much better than 1 second" ([gpsd's time service guide](https://gpsd-jamesb-fe80-2b10348f1f5b16e55704b20891dfdba40d8ac9d07387ec.gitlab.io/gpsd-time-service-howto.html)).
@@ -49,7 +55,7 @@ It is **accepted** when all of these hold:
   clock measured between them, within 2 s.
 
 While a ZDA is the only kind heard it is used; once another kind was accepted, a ZDA (which cannot say that
-the receiver has no fix) changes nothing. Each later accepted time replaces the tie, so a receiver that is
+the receiver has no fix) changes nothing. Each later accepted time is compared again, so a receiver that is
 corrected corrects the engine.
 
 Bringing the NMEA 2000 times into `navigation.datetime` is #561, which this builds on for NMEA 2000.
@@ -60,15 +66,17 @@ Bringing the NMEA 2000 times into `navigation.datetime` is #561, which this buil
 2. **Given** a computer clock at 1970 and two agreeing satellite times, **then** the date is theirs, the
    source is satellites, and it advances with the monotonic clock after the reports stop.
 3. **Given** a computer clock after the build date and three weeks behind two agreeing satellite times,
-   **then** the date is the satellites'.
+   **then** the date is the satellites'. **Given** one within 2 s of them, **then** the date is the computer's,
+   checked; **given** one that is then set right while satellites are the source, **then** the next accepted
+   time makes it the source again.
 4. **Given** one satellite time alone, or two that do not agree, **then** the date does not change.
 5. **Given** times earlier than the build date, a void RMC, a 129029 without a live fix, or a 126992 from a
    local crystal clock, **then** the date does not change.
 6. **Given** a log connection with valid times, **then** the date does not change.
 7. **Given** an accepted RMC and then a ZDA pair that says otherwise, **then** the date is the RMC's.
-8. **Given** an accepted satellite time, **then** what is recorded afterwards (line times, row times, names
-   of new files, and the times of `candump` lines read from SocketCAN) uses it, and so does the computed
-   variation.
+8. **Given** any source but unknown, **then** what is recorded (line times, row times, names
+   of new files, and the times of `candump` lines read from SocketCAN) uses the engine's date, and so does
+   the computed variation.
 9. **Given** an unknown date, **then** there is no computed variation, and recording goes on with the
     computer's clock.
 10. **Given** `engine-api`, **then** a client can read the date, its source, and by how much the computer's
@@ -104,17 +112,18 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    receiver would then move the time of the whole machine. Recommendation: keep our own, which fixes what
    the app shows and records with no setup; offer setting the clock later, off by default (#564). Cost if
    wrong: one opt-in feature is added; nothing here changes.
-2. **Satellites win over a computer clock that looks right.** Alternative: use them only when the computer
-   says an impossible date. That misses the clock restored from disk, which is the common case. Trade-off: a
-   computer kept right by the internet is overridden by a receiver that is wrong but later than the build
-   date. Recommendation: satellites. Cost if wrong: one condition.
+2. **The computer's clock is preferred while it is within 2 s of satellite time.** Alternative: satellites
+   always win, which replaces a clock good to milliseconds with a time good to about a second. Why 2 s:
+   satellite time as received is only good to about a second, so a smaller difference says nothing about
+   which is right. A computer clock that is wrong by less than 2 s is kept. A difference that hovers at 2 s
+   would move the date back and forth by that much. Cost if wrong: one number.
 3. **Earlier than the build date is rejected.** Alternative: no lower bound, which accepts 1970 and wrapped
    week numbers. Trade-off: a copy of the app that is over 19.6 years old would accept a wrapped date.
 4. **Two agreeing reports, within 2 s.** Alternative: take the first. One damaged but well-formed sentence
    would then date a recording wrongly. 2 s allows for a sentence that is late on a serial line or through a
    gateway; the cost is a delay of about a second at start. A receiver slower than that would never be
    accepted, and the number would need to grow.
-5. **A time from satellites is kept after they are lost.** Alternative: fall back to the computer's clock,
+5. **With satellites as the source, their time is kept after they are lost.** Alternative: fall back to the computer's clock,
    which is known to be worse. A computer's monotonic clock drifts by
    seconds a day at most. It may not count the time the computer sleeps, so after a sleep the date is behind
    until the next satellite time.
