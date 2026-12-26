@@ -1,0 +1,369 @@
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::time::Duration;
+
+use engine_api::{Angle, Basis, Key, Motion, Path, Position, Quality, SourceId, Value};
+
+use super::*;
+use crate::store::{Config, Report, Store};
+use crate::targets::{KindReport, MotionReport, Replaces, TargetReport};
+
+const SHIP: u32 = 211_000_001;
+const OF_SHIP: Tracked = Tracked::Target(SHIP);
+const HOUR: u64 = 3600;
+
+fn secs(seconds: u64) -> Monotonic {
+    Monotonic::from_secs(seconds)
+}
+
+fn ais() -> SourceId {
+    SourceId::new("nmea0183:own:AIVDM")
+}
+
+fn gps() -> SourceId {
+    SourceId::new("nmea0183:gps:GPRMC")
+}
+
+fn place(latitude: f64) -> Position {
+    Position::from_degrees(latitude, 5.0).expect("a position")
+}
+
+/// A report of a ship going north.
+fn moving(latitude: Option<f64>, speed: Option<f64>, course: Option<f64>) -> TargetReport {
+    TargetReport {
+        kind: Some(KindReport::Is(engine_api::Kind::ClassA)),
+        motion: Some(MotionReport {
+            motion: Motion {
+                position: latitude.map(place),
+                speed,
+                course: course.map(Angle::from_degrees),
+                ..Motion::new(Duration::from_secs(60))
+            },
+            outdated: false,
+            replaces: Replaces::Always,
+        }),
+        ..TargetReport::default()
+    }
+}
+
+fn hear(store: &mut Store, second: u64, latitude: f64) {
+    let report = moving(Some(latitude), Some(5.0), Some(0.0));
+    store.apply_target(secs(second), SHIP, &ais(), report);
+    store.tick(secs(second));
+}
+
+fn say(store: &mut Store, second: u64, path: &str, value: Value) {
+    let key = Key::own(path).expect("a path");
+    let report = Report::Value {
+        value,
+        quality: Quality::Good,
+    };
+    store.apply(secs(second), &key, &gps(), report);
+}
+
+fn whole(store: &Store, of: Tracked) -> Vec<TrackPoint> {
+    store
+        .history()
+        .track(of, Monotonic::ZERO, secs(u64::from(u32::MAX)))
+}
+
+fn latitudes(points: &[TrackPoint]) -> Vec<f64> {
+    points
+        .iter()
+        .map(|p| (p.position.latitude_degrees() * 1000.0).round() / 1000.0)
+        .collect()
+}
+
+fn path(name: &str) -> Path {
+    Path::new(name).expect("a path")
+}
+
+// Criteria 1 and 2.
+#[test]
+fn reports_of_a_target_make_its_track() {
+    let mut store = Store::new(Config::new());
+    for (second, latitude) in [(100, 50.0), (105, 50.001), (110, 50.002), (125, 50.003)] {
+        hear(&mut store, second, latitude);
+    }
+    let track = whole(&store, OF_SHIP);
+    assert_eq!(latitudes(&track), [50.0, 50.002, 50.003]);
+    let first = track.first().expect("a point");
+    assert_eq!(first.at, secs(100));
+    assert_eq!(first.speed, Some(5.0));
+    assert_eq!(first.course, Some(Angle::from_degrees(0.0)));
+    assert_eq!(first.source, ais());
+    assert_eq!(first.quality, Quality::Good);
+    assert_eq!(first.basis, Basis::Measured);
+    let some = store.history().track(OF_SHIP, secs(110), secs(120));
+    assert_eq!(latitudes(&some), [50.002]);
+}
+
+// Criterion 3.
+#[test]
+fn a_point_is_kept_for_an_hour() {
+    let mut store = Store::new(Config::new());
+    hear(&mut store, 100, 50.0);
+    hear(&mut store, 200, 50.001);
+    store.tick(secs(100 + HOUR + 1));
+    assert_eq!(latitudes(&whole(&store, OF_SHIP)), [50.001]);
+    store.tick(secs(200 + HOUR + 1));
+    assert_eq!(whole(&store, OF_SHIP), []);
+}
+
+fn point(second: u64) -> Point {
+    Point {
+        point: TrackPoint {
+            at: secs(second),
+            position: place(50.0),
+            speed: None,
+            course: None,
+            source: ais(),
+            quality: Quality::Good,
+            basis: Basis::Measured,
+        },
+        until: secs(second + 60),
+    }
+}
+
+fn sample(second: u64) -> Sample {
+    Sample {
+        at: secs(second),
+        value: Value::Number(1.0),
+        source: gps(),
+        quality: Quality::Good,
+        basis: Basis::Measured,
+    }
+}
+
+fn points(history: &History, of: Tracked) -> usize {
+    history
+        .track(of, Monotonic::ZERO, secs(u64::from(u32::MAX)))
+        .len()
+}
+
+// Criterion 4: a target, then all targets, the one heard longest ago first.
+#[test]
+fn the_tracks_of_targets_are_bounded() {
+    let mut history = History::default();
+    for index in 0..=MAX_TARGET_POINTS as u64 {
+        history.target(secs(index * 10), 1, Some(point(index * 10)));
+    }
+    assert_eq!(points(&history, Tracked::Target(1)), MAX_TARGET_POINTS);
+
+    let mut history = History::default();
+    let full = (MAX_ALL_TARGET_POINTS / MAX_TARGET_POINTS) as u32;
+    for index in 0..MAX_TARGET_POINTS as u64 {
+        for mmsi in 1..=full {
+            history.target(secs(index * 10), mmsi, Some(point(index * 10)));
+        }
+    }
+    let late = 4000;
+    let room = MAX_ALL_TARGET_POINTS - MAX_TARGET_POINTS * full as usize;
+    history.target(secs(late), 1, Some(point(late)));
+    for index in 0..=room as u64 {
+        history.target(
+            secs(late + index * 10),
+            9999,
+            Some(point(late + index * 10)),
+        );
+    }
+    let total: usize = (1..=full)
+        .chain([9999])
+        .map(|mmsi| points(&history, Tracked::Target(mmsi)))
+        .sum();
+    assert!(total <= MAX_ALL_TARGET_POINTS, "{total}");
+    assert_eq!(points(&history, Tracked::Target(2)), 0);
+    assert_eq!(points(&history, Tracked::Target(1)), MAX_TARGET_POINTS);
+}
+
+// Criterion 4: a path, then all paths, the longest first; and the own track.
+#[test]
+fn own_samples_are_bounded() {
+    let mut history = History::default();
+    let everything = |history: &History, name: &str| {
+        history.values(&path(name), Monotonic::ZERO, secs(u64::from(u32::MAX)))
+    };
+    for second in 0..=MAX_OWN_POINTS as u64 {
+        history.value(&path("a.long"), sample(second));
+        history.own(Some(point(second)));
+    }
+    assert_eq!(everything(&history, "a.long").len(), MAX_OWN_POINTS);
+    assert_eq!(points(&history, Tracked::OwnVessel), MAX_OWN_POINTS);
+
+    let others = MAX_ALL_SAMPLES / MAX_OWN_POINTS;
+    for other in 0..others {
+        for second in 0..3590 {
+            history.value(&path(&format!("b.p{other}")), sample(second));
+        }
+    }
+    let total: usize = (0..others)
+        .map(|other| everything(&history, &format!("b.p{other}")).len())
+        .sum::<usize>()
+        + everything(&history, "a.long").len();
+    assert_eq!(total, MAX_ALL_SAMPLES);
+    assert!(everything(&history, "a.long").len() < MAX_OWN_POINTS);
+}
+
+// Criterion 5.
+#[test]
+fn own_values_and_track_come_from_fresh_selected_values() {
+    let mut store = Store::new(Config::new());
+    let speed = path("navigation.speedOverGround");
+    say(
+        &mut store,
+        10,
+        "navigation.position",
+        Value::Position(place(50.0)),
+    );
+    say(
+        &mut store,
+        10,
+        "navigation.speedOverGround",
+        Value::Number(3.0),
+    );
+    say(
+        &mut store,
+        10,
+        "navigation.courseOverGroundTrue",
+        Value::Number(0.0),
+    );
+    // Seen again and again, kept once.
+    for second in 10..30 {
+        store.tick(secs(second));
+    }
+    say(
+        &mut store,
+        100,
+        "navigation.speedOverGround",
+        Value::Number(4.0),
+    );
+    store.tick(secs(100));
+
+    let samples = store.history().values(&speed, Monotonic::ZERO, secs(200));
+    let heard: Vec<_> = samples.iter().map(|s| (s.at, s.value.clone())).collect();
+    assert_eq!(
+        heard,
+        [
+            (secs(10), Value::Number(3.0)),
+            (secs(100), Value::Number(4.0))
+        ]
+    );
+    assert_eq!(samples.first().map(|s| s.source.clone()), Some(gps()));
+    let track = whole(&store, Tracked::OwnVessel);
+    assert_eq!(latitudes(&track), [50.0]);
+    assert_eq!(track.first().and_then(|p| p.speed), Some(3.0));
+}
+
+// Criterion 5: the own transponder's target has no track of its own.
+#[test]
+fn the_own_transponder_has_no_track() {
+    let mut store = Store::new(Config::new());
+    store.set_own_mmsi(Some(SHIP));
+    hear(&mut store, 100, 50.0);
+    assert_eq!(whole(&store, OF_SHIP), []);
+}
+
+// Criterion 6.
+#[test]
+fn the_past_is_what_was_still_fresh_then() {
+    let mut store = Store::new(Config::new());
+    hear(&mut store, 100, 50.0);
+    hear(&mut store, 300, 50.001);
+    let at = |second| store.history().known(OF_SHIP, secs(second), secs(400));
+    let latitude = |known| match known {
+        Known::Recorded(point) => Some(latitudes(&[point])),
+        _ => None,
+    };
+    assert_eq!(latitude(at(99)), None);
+    assert_eq!(latitude(at(130)), Some(vec![50.0]));
+    assert_eq!(latitude(at(200)), None);
+    assert_eq!(latitude(at(360)), Some(vec![50.001]));
+    assert_eq!(latitude(at(361)), None);
+}
+
+// Criterion 7.
+#[test]
+fn the_future_is_predicted_from_a_fresh_motion() {
+    let mut store = Store::new(Config::new());
+    hear(&mut store, 100, 50.0);
+    let history = store.history();
+    let Known::Predicted(predicted) = history.known(OF_SHIP, secs(460), secs(120)) else {
+        panic!("no prediction");
+    };
+    // 360 s at 5 m/s is 1800 m north, 0.01618 of a degree at 50°.
+    assert_eq!(predicted.at, secs(460));
+    assert!((predicted.position.latitude_degrees() - 50.01618).abs() < 1e-4);
+    assert!((predicted.position.longitude_degrees() - 5.0).abs() < 1e-9);
+    assert_eq!(predicted.from.at, secs(100));
+    // Past the horizon, and from a report that is no longer fresh.
+    assert_eq!(
+        history.known(OF_SHIP, secs(101 + HOUR), secs(120)),
+        Known::Nothing
+    );
+    assert_eq!(history.known(OF_SHIP, secs(460), secs(161)), Known::Nothing);
+}
+
+// Criterion 7: speed and course.
+#[test]
+fn a_prediction_needs_a_speed_and_a_course_unless_still() {
+    let ask = |speed, course| {
+        let mut store = Store::new(Config::new());
+        store.apply_target(secs(100), SHIP, &ais(), moving(Some(50.0), speed, course));
+        store.tick(secs(100));
+        store.history().known(OF_SHIP, secs(200), secs(100))
+    };
+    assert_eq!(ask(None, Some(0.0)), Known::Nothing);
+    assert_eq!(ask(Some(5.0), None), Known::Nothing);
+    let Known::Predicted(still) = ask(Some(0.05), None) else {
+        panic!("no prediction");
+    };
+    assert_eq!(still.position, place(50.0));
+}
+
+// Criterion 7: a report with no position ends the prediction.
+#[test]
+fn a_lost_position_is_not_predicted() {
+    let mut store = Store::new(Config::new());
+    hear(&mut store, 100, 50.0);
+    store.apply_target(secs(105), SHIP, &ais(), moving(None, Some(5.0), Some(0.0)));
+    store.tick(secs(105));
+    assert_eq!(
+        store.history().known(OF_SHIP, secs(200), secs(105)),
+        Known::Nothing
+    );
+}
+
+// Criterion 8.
+#[test]
+fn asking_for_a_prediction_keeps_nothing() {
+    let mut store = Store::new(Config::new());
+    say(
+        &mut store,
+        100,
+        "navigation.position",
+        Value::Position(place(50.0)),
+    );
+    say(
+        &mut store,
+        100,
+        "navigation.speedOverGround",
+        Value::Number(3.0),
+    );
+    say(
+        &mut store,
+        100,
+        "navigation.courseOverGroundTrue",
+        Value::Number(0.0),
+    );
+    store.tick(secs(100));
+    let before = whole(&store, Tracked::OwnVessel);
+    let key = Key::own("navigation.position").expect("a path");
+    let known = store
+        .history()
+        .known(Tracked::OwnVessel, secs(400), secs(101));
+    assert!(matches!(known, Known::Predicted(_)), "{known:?}");
+    assert_eq!(whole(&store, Tracked::OwnVessel), before);
+    store.tick(secs(102));
+    let reading = store.cell().load().get(&key, secs(102)).expect("a reading");
+    assert_eq!(reading.value, Value::Position(place(50.0)));
+}
