@@ -67,6 +67,14 @@ fn record(
 fn every_key_of_every_table_writes_what_it_reads() {
     let mut keys = 0;
     for definition in all_definitions() {
+        // A rename names a key and carries no value of it.
+        if !definition
+            .fields
+            .iter()
+            .any(|f| f.kind == FieldKind::DynamicValue)
+        {
+            continue;
+        }
         for (key, entry) in table(definition) {
             let Some(value) = sample(entry) else {
                 continue;
@@ -80,7 +88,12 @@ fn every_key_of_every_table_writes_what_it_reads() {
                 .fields
                 .iter()
                 .find(|f| f.info.id == "value")
-                .expect("value");
+                .unwrap_or_else(|| {
+                    unreachable!(
+                        "{} {key}: {payload:02X?} {:?}",
+                        definition.id, decoded.fields
+                    )
+                });
             assert_eq!(read.info.name, entry.name, "{} {key}", definition.id);
             assert!(
                 same(&value, &read.value, read.info),
@@ -119,16 +132,16 @@ fn a_record_length_is_written_from_its_value() {
 #[test]
 fn a_key_that_no_table_has_takes_bytes() {
     let bg = named("bGKeyValueData", 130_824);
-    let payload = encode(bg, &record(bg, 4095, Value::Bytes(&[1, 2, 3]))).expect("written");
+    let payload = encode(bg, &record(bg, 4000, Value::Bytes(&[1, 2, 3]))).expect("written");
     let decoded = decode(130_824, &payload).expect("decodes");
     assert_eq!(all(&decoded, "value"), [&Value::Bytes(&[1, 2, 3])]);
     assert_eq!(
-        encode(bg, &record(bg, 4095, Value::Number(1.0))),
+        encode(bg, &record(bg, 4000, Value::Number(1.0))),
         Err(EncodeError::WrongType("value"))
     );
     // A record counts its value in four bits.
     assert_eq!(
-        encode(bg, &record(bg, 4095, Value::Bytes(&[0; 16]))),
+        encode(bg, &record(bg, 4000, Value::Bytes(&[0; 16]))),
         Err(EncodeError::Range("length"))
     );
 }
@@ -159,5 +172,15 @@ fn a_value_needs_its_key() {
     assert_eq!(
         encode(bg, &[given("value", Value::Bytes(&[1]))]),
         Err(EncodeError::Missing("key"))
+    );
+}
+
+/// Found by the fuzz target `n2k_encode`.
+#[test]
+fn a_value_of_no_bytes_is_not_written() {
+    let bg = named("bGKeyValueData", 130_824);
+    assert_eq!(
+        encode(bg, &record(bg, 4000, Value::Bytes(&[]))),
+        Err(EncodeError::Range("value"))
     );
 }

@@ -243,6 +243,7 @@ fn every_definition_writes_what_it_reads() {
                     None => match info.kind {
                         // A key the table has, and a value as that key says.
                         FieldKind::DynamicKey => Value::Code(keyed::first_key(definition)?.0),
+                        // Written from the value.
                         FieldKind::DynamicLength => return None,
                         FieldKind::DynamicValue => match keyed::first_key(definition) {
                             Some((_, entry)) => sample(entry)?,
