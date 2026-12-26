@@ -65,7 +65,8 @@ The NMEA 2000 times also fill `navigation.datetime` (only RMC and ZDA do today, 
 8. **Given** each of 129029, 126992 and 129033 with a date and time, **then** `navigation.datetime` holds it
    in the same form as from RMC.
 9. **Given** an accepted satellite time, **then** what is recorded afterwards (line times, row times, names
-   of new files) uses it, and so does the computed variation.
+   of new files, and the times of `candump` lines read from SocketCAN) uses it, and so does the computed
+   variation.
 10. **Given** an unknown date, **then** there is no computed variation, and recording goes on with the
     computer's clock.
 11. **Given** `engine-api`, **then** a client can read the date, its source, and by how much the computer's
@@ -77,7 +78,11 @@ The NMEA 2000 times also fill `navigation.datetime` (only RMC and ZDA do today, 
 
 The choice is a small type in `navcore` that takes `(satellite time, connection, kind, monotonic time)` and
 the computer's time, with no clock of its own. `engine` owns it and passes the date to the recorder and the
-magnetic model. The build date is set when the engine is compiled, from `SOURCE_DATE_EPOCH` where that is
+magnetic model. There is no global function: code that needs a date is given it, and code that measures how
+long something took keeps using the monotonic clock. `transport`, which stamps SocketCAN frames and may not
+depend on `engine`, is given a function by it. A clippy `disallowed-methods` rule, as `navcore` has, forbids
+`SystemTime::now` in `engine`, `transport`, `ingest` and `route`, with one allowed place in `engine`. The
+build date is set when the engine is compiled, from `SOURCE_DATE_EPOCH` where that is
 set, so that builds stay reproducible. Tests give it as a value. No dependency is added. No screen: a head
 shows the date and its source once it has a design.
 
