@@ -483,12 +483,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 128259
         | 128267
         | 130306
-        | 130310
-        | 130311
-        | 130312
-        | 130313
-        | 130314
-        | 130316
         | 127488
         | 127489
         | 127505
@@ -579,11 +573,11 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 130323
         | 130324
         | 65001..=65030 => decode(pgn, payload)?,
+        130310..=130314 | 130316 => {
+            return environment::typed(&judged(pgn, payload)?);
+        }
         _ => {
-            let mut decoded = decode(pgn, payload)?;
-            crate::n2k::rules::apply(&mut decoded);
-            let message = messages::from_decoded(&decoded)?;
-            return Some(Typed::Message(message));
+            return Some(Typed::Message(judged(pgn, payload)?));
         }
     };
     Some(match pgn {
@@ -604,12 +598,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
             offset: number(&d, "offset"),
             range: number(&d, "range"),
         }),
-        130310 => Typed::EnvironmentObsolete(environment::environment_obsolete(&d)),
-        130311 => Typed::Environment(environment::environment(&d)),
-        130312 => Typed::Temperature(environment::temperature(&d)),
-        130313 => Typed::Humidity(environment::humidity(&d)),
-        130314 => Typed::Pressure(environment::pressure(&d)),
-        130316 => Typed::TemperatureExtended(environment::temperature_extended(&d)),
         127488 => Typed::EngineRapid(power::engine_rapid(&d)),
         127489 => Typed::EngineDynamic(power::engine_dynamic(&d)),
         127505 => Typed::FluidLevel(power::fluid_level(&d)),
@@ -710,6 +698,13 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         65005 | 65018 => Typed::AcEnergy(ac_quantities::energy(&d, pgn)),
         _ => Typed::Wind(wind(&d)),
     })
+}
+
+/// The message of a payload, judged by the rules (SPEC-0140).
+fn judged(pgn: u32, payload: &[u8]) -> Option<messages::Message> {
+    let mut decoded = decode(pgn, payload)?;
+    crate::n2k::rules::apply(&mut decoded);
+    messages::from_decoded(&decoded)
 }
 
 /// What the rounding of a conversion from degrees may add to an angle at its limit, radians.
