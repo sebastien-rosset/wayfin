@@ -82,8 +82,8 @@ the uncertainty, the model and any mark. The default date is today.
    6000 nT, **then** the value is marked unreliable for a compass.
 4. **Given** a horizontal field of 20 000 nT, **then** the uncertainty is 0.375° within 0.001°.
 5. **Given** a coefficient file, **then** a good one is read; one that is cut short, has a line that is not
-   numbers, a value that is not finite, a degree over 12, a term twice or a term of
-   degree 12 missing is refused with a
+   numbers, a value that is not finite, a degree over 12, a term twice or a term of the
+   degree 12 model missing is refused with a
    reason. No input makes the reader panic (fuzz target).
 6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used; with an
    earlier epoch or an unreadable one, the built-in model is used and the problem is reported.
@@ -117,7 +117,7 @@ ships.
 
 ## Budgets
 
-No entry of `goals/budgets.toml` changes. One evaluation is a few hundred terms, once per new position.
+No entry of `goals/budgets.toml` changes. One evaluation is 90 terms, at each tick of the store while there is a position.
 
 ## Tests
 
