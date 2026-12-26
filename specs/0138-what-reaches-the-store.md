@@ -17,7 +17,7 @@ They hold for NMEA 0183, NMEA 2000, Signal K and anything the supplement adds.
 | | Rule | Held today by |
 | --- | --- | --- |
 | R1 | What a message does not say is not reported. No default, no zero, no last value. | decoders and mappings |
-| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. A receiver's own quality figures (satellites, dilution, separation, age of corrections) are reported beside its method and are not voided. | mappings; not for an unknown cross track mode, or for the positions that follow an unknown GNSS method (#500) |
+| R2 | Only a measurement made now is reported as a value. A sender that says its data is void, estimated, simulated, typed in or not live is reported as "no valid data", so the source fails over at once. A mode or status that is not recognised is not live. A receiver's own quality figures (satellites, dilution, separation, age of corrections) are reported beside its method and are not voided. | mappings |
 | R3 | A value is filed only when its meaning is known: the reference of an angle, the source of a temperature, the instance of a tank. Without it, it fills nothing. | mappings |
 | R4 | Every value keeps its source. An AI model or a plugin is never a source (ADR-0003, ADR-0013). | the store keeps the source; only inputs write to it, which the store does not check |
 | R5 | A value older than its path's timeout is not shown as live, and one from the future is not taken (SPEC-0006). | store |
