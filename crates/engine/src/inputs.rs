@@ -421,8 +421,7 @@ impl Pipeline {
                 status.used += u64::from(!entries.is_empty());
                 if let Some(at) = stamp {
                     for entry in entries {
-                        self.store
-                            .apply(at, &entry.key, &entry.source, entry.report);
+                        self.store.apply_statement(at, entry);
                     }
                 }
             }
@@ -455,8 +454,7 @@ impl Pipeline {
                 status.used += 1;
                 if let Some(at) = stamp {
                     for entry in entries {
-                        self.store
-                            .apply(at, &entry.key, &entry.source, entry.report);
+                        self.store.apply_statement(at, entry);
                     }
                     self.engine_warnings
                         .report(&device, report, &mut self.alerts, at);

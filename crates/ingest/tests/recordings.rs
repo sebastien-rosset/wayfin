@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use engine_api::Monotonic;
 use engine_api::Target;
+use engine_api::{Content, Monotonic};
 use ingest::mapping::ais::Said;
 use ingest::mapping::{Origin, store_config};
 use ingest::nmea0183::ais;
@@ -18,6 +18,7 @@ use ingest::nmea0183::message::{AisAssembler, Assembled};
 use ingest::nmea0183::parse::{Sentence, Validity, parse};
 use ingest::nmea0183::{tag, validate};
 use ingest::receive::{Received, Sentences};
+use navcore::contract;
 use navcore::store::Store;
 
 /// What is rejected on purpose: the sentence type, the error, how many, and why.
@@ -398,4 +399,31 @@ fn the_application_messages_of_the_recordings_are_read_or_listed() {
         .map(|(form, area, function, read, sent, _)| ((*form, *area, *function), (*read, *sent)))
         .collect();
     assert_eq!(counts, expected);
+}
+
+/// SPEC-0138, criterion 8: what the recordings lose to the contracts.
+#[test]
+fn every_value_of_the_recordings_keeps_the_contract_of_its_path() {
+    let mut outside: BTreeMap<String, u64> = BTreeMap::new();
+    let mut values = 0_u64;
+    for log in logs() {
+        let bytes = std::fs::read(&log).expect("a readable log");
+        let mut connection = Sentences::new(Origin::new("log"));
+        for line in bytes.split(|byte| *byte == b'\n') {
+            let received = connection.receive(Duration::ZERO, line.trim_ascii_end());
+            let Ok(Received::Values(said)) = received else {
+                continue;
+            };
+            for statement in said {
+                if let Content::Value { path, value, .. } = statement.content {
+                    values += 1;
+                    if !contract::of(path.as_str()).is_some_and(|c| c.admits(&value)) {
+                        *outside.entry(path.as_str().to_owned()).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(outside, BTreeMap::new());
+    assert!(values > 50_000, "{values}");
 }

@@ -4,7 +4,9 @@ use std::f64::consts::{PI, TAU};
 
 use crate::store::Report;
 use crate::store::Store;
-use engine_api::{Key, Monotonic, Quality, SourceId, Value};
+use engine_api::{
+    Basis, Content, Context, Key, Monotonic, Path, Quality, SourceId, Statement, Value,
+};
 
 /// The source of the computed wind over the water.
 pub const WATER_SOURCE: &str = "derived:true-wind-water";
@@ -156,9 +158,25 @@ impl Output {
         }
         let source = SourceId::new(source);
         for (path, report) in paths.iter().zip(reports) {
-            if let Ok(key) = Key::own(path) {
-                store.apply(self.stamp, &key, &source, report);
-            }
+            let Ok(path) = Path::new(path) else {
+                continue;
+            };
+            let content = match report {
+                Report::Value { value, quality } => Content::Value {
+                    path,
+                    value,
+                    quality,
+                },
+                Report::NoValidData => Content::NoValidData { path },
+            };
+            let statement = Statement {
+                subject: Context::SelfVessel,
+                content,
+                source: source.clone(),
+                basis: Basis::Computed,
+                valid: None,
+            };
+            store.apply_statement(self.stamp, statement);
         }
         self.values = computed.map(|(_, values)| values);
     }

@@ -18,6 +18,7 @@ const fn info(id: &'static str, bit_length: u16, names: Names) -> FieldInfo {
         unknown: None,
         out_of_range: None,
         reserved: None,
+        range: None,
         names,
     }
 }

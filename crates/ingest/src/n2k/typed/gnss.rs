@@ -68,6 +68,8 @@ pub enum GnssMethod {
     Manual,
     /// 8: simulate mode.
     Simulate,
+    /// Sent and not recognised: a number the database does not list, or "out of range". It is not live.
+    Unrecognised,
 }
 
 /// What the receiver says about the integrity of the fix (the database's `GNS_INTEGRITY`).
@@ -301,6 +303,21 @@ pub(super) fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -
     code(d, id).and_then(from)
 }
 
+/// A mode or method that decides whether values are live: what is sent and not recognised is kept
+/// apart from what is not sent (SPEC-0138 R2).
+pub(super) fn recognised<T>(
+    d: &Decoded<'_>,
+    id: &str,
+    from: fn(u64) -> Option<T>,
+    unrecognised: T,
+) -> Option<T> {
+    match d.fields.iter().find(|f| f.info.id == id)?.value {
+        Value::Code(c) => Some(from(c).unwrap_or(unrecognised)),
+        Value::OutOfRange | Value::Reserved => Some(unrecognised),
+        _ => None,
+    }
+}
+
 /// The value of a field of one repetition of a repeating set.
 pub(super) fn at<'a>(d: &'a Decoded<'_>, id: &str, repetition: usize) -> Option<&'a Value<'a>> {
     d.fields
@@ -359,7 +376,7 @@ pub(super) fn gnss_position(d: &Decoded<'_>) -> GnssPosition {
         position,
         altitude: number(d, "altitude").filter(|a| a.abs() <= ALTITUDE_LIMIT),
         gnss_type: lookup(d, "gnssType", GnssType::from_code),
-        method: lookup(d, "method", GnssMethod::from_code),
+        method: recognised(d, "method", GnssMethod::from_code, GnssMethod::Unrecognised),
         integrity: lookup(d, "integrity", GnssIntegrity::from_code),
         satellites: byte(d, "numberOfSvs"),
         hdop: dilution(d, "hdop"),

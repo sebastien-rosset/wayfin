@@ -3,10 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never off and never zero. 127502 is a command another device sent: it is read, never applied.
 
-use super::Decoded;
-use super::code;
-use super::gnss::byte;
-use super::power::instance;
+use super::messages::Message;
+use super::{Typed, small};
 
 /// How many switches or indicators one bank has.
 pub const BANK_SIZE: usize = 28;
@@ -74,41 +72,64 @@ pub struct LoadController {
 }
 
 /// The code of switch or indicator `n` (from 1) of a bank.
-fn position(d: &Decoded<'_>, prefix: &str, n: usize) -> Option<u64> {
-    code(d, &format!("{prefix}{n}"))
-}
-
-pub(super) fn switch_bank_status(d: &Decoded<'_>) -> SwitchBankStatus {
-    SwitchBankStatus {
-        instance: instance(d),
-        indicators: core::array::from_fn(|i| match position(d, "indicator", i + 1) {
-            Some(0) => Some(false),
-            Some(1) => Some(true),
-            _ => None,
+/// The typed value of a switch or load controller message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::BinarySwitchBankStatus(m) => Typed::SwitchBankStatus(SwitchBankStatus {
+            instance: small(m.instance),
+            indicators: [
+                m.indicator1,
+                m.indicator2,
+                m.indicator3,
+                m.indicator4,
+                m.indicator5,
+                m.indicator6,
+                m.indicator7,
+                m.indicator8,
+                m.indicator9,
+                m.indicator10,
+                m.indicator11,
+                m.indicator12,
+                m.indicator13,
+                m.indicator14,
+                m.indicator15,
+                m.indicator16,
+                m.indicator17,
+                m.indicator18,
+                m.indicator19,
+                m.indicator20,
+                m.indicator21,
+                m.indicator22,
+                m.indicator23,
+                m.indicator24,
+                m.indicator25,
+                m.indicator26,
+                m.indicator27,
+                m.indicator28,
+            ],
         }),
-    }
-}
-
-pub(super) fn switch_bank_control(d: &Decoded<'_>) -> SwitchBankControl {
-    SwitchBankControl {
-        instance: instance(d),
-        switches: core::array::from_fn(|i| {
-            position(d, "switch", i + 1).and_then(SwitchAction::from_code)
+        Message::SwitchBankControl(m) => Typed::SwitchBankControl(SwitchBankControl {
+            instance: small(m.instance),
+            switches: [
+                m.switch1, m.switch2, m.switch3, m.switch4, m.switch5, m.switch6, m.switch7,
+                m.switch8, m.switch9, m.switch10, m.switch11, m.switch12, m.switch13, m.switch14,
+                m.switch15, m.switch16, m.switch17, m.switch18, m.switch19, m.switch20, m.switch21,
+                m.switch22, m.switch23, m.switch24, m.switch25, m.switch26, m.switch27, m.switch28,
+            ]
+            .map(|s| s.and_then(|s| SwitchAction::from_code(s.code))),
         }),
-    }
-}
-
-pub(super) fn load_controller(d: &Decoded<'_>) -> LoadController {
-    LoadController {
-        sequence_id: byte(d, "sequenceId"),
-        connection_id: byte(d, "connectionId"),
-        state: byte(d, "state"),
-        status: byte(d, "status"),
-        operational_status_control: byte(d, "operationalStatusControl"),
-        pwm_duty_cycle: byte(d, "pwmDutyCycle"),
-        time_on: byte(d, "timeon"),
-        time_off: byte(d, "timeoff"),
-    }
+        Message::LoadControllerConnectionStateControl(m) => Typed::LoadController(LoadController {
+            sequence_id: small(m.sequence_id),
+            connection_id: small(m.connection_id),
+            state: small(m.state),
+            status: small(m.status),
+            operational_status_control: small(m.operational_status_control),
+            pwm_duty_cycle: small(m.pwm_duty_cycle),
+            time_on: small(m.timeon),
+            time_off: small(m.timeoff),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
