@@ -13,6 +13,8 @@ use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
+use super::course_output::CourseSentence;
+
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "connections";
 
@@ -72,6 +74,8 @@ pub struct Connection {
     pub late: Duration,
     /// What the user says its transducers measure (SPEC-0075).
     pub transducers: Vec<Assignment>,
+    /// The sentences of the active course to write to it; none for most (SPEC-0147).
+    pub course_output: Vec<CourseSentence>,
 }
 
 impl Connection {
@@ -310,6 +314,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             interface: interface.map(str::to_owned),
             late: Duration::from_secs(late.unwrap_or_default()),
             transducers,
+            course_output: Vec::new(),
         }),
         _ => Err(problems),
     }

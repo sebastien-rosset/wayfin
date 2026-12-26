@@ -32,6 +32,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         interface: None,
         late: Duration::ZERO,
         transducers: Vec::new(),
+        course_output: Vec::new(),
     }
 }
 
@@ -749,4 +750,110 @@ fn an_open_log_stops_the_output_and_a_listener_cannot_be_chosen() {
         .expect("timeout");
     assert!(peer.read(&mut [0; 1]).is_err(), "nothing is written");
     let _ = std::fs::remove_file(log);
+}
+
+// --- SPEC-0147: the output is chosen by the connection's document -------------------------------------
+
+fn steering_connection(name: &str, address: &str, priority: u16) -> Connection {
+    use crate::inputs::course_output::CourseSentence;
+
+    Connection {
+        priority,
+        course_output: vec![CourseSentence::Xte],
+        ..connection(name, Kind::Tcp(address.to_owned()))
+    }
+}
+
+/// Reads for up to `wait`; whether an XTE of ours arrived.
+fn hears_the_course(peer: &mut TcpStream, wait: Duration) -> bool {
+    peer.set_read_timeout(Some(wait)).expect("timeout");
+    let mut got = [0; 6];
+    peer.read_exact(&mut got).is_ok() && &got == b"$ECXTE"
+}
+
+/// Runs for a while, with a fresh position all along.
+fn run_with_fixes(inputs: &mut Inputs, gps: &mut TcpStream, for_how_long: Duration) {
+    let end = Instant::now() + for_how_long;
+    let mut fed: Option<Instant> = None;
+    while Instant::now() < end {
+        if fed.is_none_or(|fed| fed.elapsed() > Duration::from_millis(300)) {
+            fed = Some(Instant::now());
+            gps.write_all(&line(RMC)).expect("write");
+        }
+        inputs.run_once();
+    }
+}
+
+#[test]
+fn the_document_of_a_connection_switches_its_output_on_and_off() {
+    let (gps_listener, gps_address) = listener();
+    let (pilot_listener, pilot_address) = listener();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let off = connection("pilot", Kind::Tcp(pilot_address.clone()));
+    let on = steering_connection("pilot", &pilot_address, 100);
+    let mut inputs = Inputs::start(&[gps_connection.clone(), off.clone()]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let mut pilot = accept(&mut inputs, &pilot_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(500));
+    assert!(!hears_the_course(&mut pilot, Duration::from_millis(100)));
+
+    assert!(inputs.apply(&[gps_connection.clone(), on]).is_empty());
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    assert!(hears_the_course(&mut pilot, Duration::from_secs(2)));
+
+    assert!(inputs.apply(&[gps_connection, off]).is_empty());
+    assert_eq!(inputs.pipeline().course_output(), None);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    assert!(!output_cautioned(&inputs));
+}
+
+#[test]
+fn only_the_preferred_of_two_is_written_to_and_the_other_is_named() {
+    let (first_listener, first_address) = listener();
+    let (second_listener, second_address) = listener();
+    let second = steering_connection("second", &second_address, 200);
+    let first = steering_connection("first", &first_address, 50);
+    let mut inputs = Inputs::start(&[]);
+    let problems = inputs.apply(&[second, first]);
+    assert!(
+        problems.len() == 1
+            && problems
+                .iter()
+                .all(|p| p.starts_with("second: course_output")),
+        "{problems:?}"
+    );
+    let _first = accept(&mut inputs, &first_listener, Duration::from_secs(3));
+    let _second = accept(&mut inputs, &second_listener, Duration::from_secs(3));
+    let chosen = inputs.pipeline().course_output().expect("chosen");
+    let name = inputs
+        .connections()
+        .into_iter()
+        .find(|(id, _)| *id == chosen)
+        .map(|(_, name)| name);
+    assert_eq!(name.as_deref(), Some("first"));
+}
+
+#[test]
+fn the_output_follows_its_connection_when_it_is_opened_anew() {
+    let (gps_listener, gps_address) = listener();
+    let (old_listener, old_address) = listener();
+    let (new_listener, new_address) = listener();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let mut inputs = Inputs::start(&[
+        gps_connection.clone(),
+        steering_connection("pilot", &old_address, 100),
+    ]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let _old = accept(&mut inputs, &old_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    inputs.apply(&[
+        gps_connection,
+        steering_connection("pilot", &new_address, 100),
+    ]);
+    let mut new = accept(&mut inputs, &new_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+    assert!(hears_the_course(&mut new, Duration::from_secs(2)));
 }
