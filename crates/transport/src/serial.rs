@@ -26,6 +26,33 @@ pub fn ports() -> Vec<String> {
     paths
 }
 
+/// The most that may wait in the port's own buffer: one of each sentence, about a second at 4800
+/// baud (SPEC-0144, criterion 12). A port that does not drain must not send it later.
+const MAX_BACKLOG: usize = 512;
+
+/// Whether `len` more bytes may be given to a port that still holds `waiting`.
+fn has_room(waiting: usize, len: usize) -> bool {
+    waiting.saturating_add(len) <= MAX_BACKLOG
+}
+
+/// A port as a writer that refuses to build up a backlog.
+struct SerialWriter(Box<dyn serialport::SerialPort>);
+
+impl Write for SerialWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // A driver that cannot say what it holds is written to all the same.
+        let waiting = self.0.bytes_to_write().unwrap_or(0) as usize;
+        if !has_room(waiting, bytes.len()) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
 /// Opens the serial port at `path` (`/dev/ttyUSB0`, `COM3`): 8 data bits, no parity, one stop bit.
 #[derive(Debug, Clone)]
 pub struct Serial {
@@ -63,7 +90,8 @@ impl Endpoint for Serial {
 
     /// The port writes with the same time limit as it reads.
     fn writer(&self, reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
-        Ok(Some(Box::new(reader.try_clone().map_err(io::Error::from)?)))
+        let port = reader.try_clone().map_err(io::Error::from)?;
+        Ok(Some(Box::new(SerialWriter(port))))
     }
 
     fn kind(&self) -> Kind {

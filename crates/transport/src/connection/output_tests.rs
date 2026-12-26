@@ -1,7 +1,8 @@
 //! Tests for SPEC-0144 criteria 3 to 9 (writing to a connection), with a fake endpoint.
 
-use std::collections::VecDeque;
 use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel as pipe};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -10,25 +11,71 @@ use ingest::stream::baud::BaudConfig;
 use super::*;
 use crate::testkit::*;
 
+/// What one gated read gives.
+enum Step {
+    Nothing,
+    Line(Vec<u8>),
+    End,
+}
+
+/// A read that waits for the test: it says that it has begun and takes what it is given.
+struct Gate {
+    reading: Sender<()>,
+    steps: Receiver<Step>,
+}
+
+/// The test's side of a [`Gate`].
+struct Held {
+    reading: Receiver<()>,
+    steps: Sender<Step>,
+}
+
+impl Held {
+    /// Waits until the connection thread is inside a read, so that it can write nothing until the
+    /// test lets it go on.
+    fn in_a_read(&self) {
+        self.reading.recv_timeout(PATIENCE).expect("a read");
+    }
+
+    fn give(&self, step: Step) {
+        self.steps.send(step).expect("the thread");
+    }
+}
+
 /// What the fake wire was given, and how it behaves.
 #[derive(Clone, Default)]
 struct Wire {
     written: Arc<Mutex<Vec<u8>>>,
-    /// Writes fail.
-    broken: bool,
+    /// How many writes fail before they work.
+    failures: Arc<AtomicUsize>,
+    /// The bytes one write takes, and how long it takes; all of them at once when 0.
+    trickle: usize,
     /// The endpoint has no way to write.
     read_only: bool,
-    /// How long each read takes.
-    read_takes: Duration,
+    /// Reads wait for the test.
+    gate: Option<Arc<Mutex<Gate>>>,
     /// The open fails.
     refuse: bool,
-    /// Lines that the port gives, one a read.
-    lines: Arc<Mutex<VecDeque<Vec<u8>>>>,
-    /// The speed at which the port talks; 0 for any.
+    /// The speed at which the port talks, once `talking`; 0 for any.
     speed: u32,
+    talking: Arc<AtomicBool>,
 }
 
 impl Wire {
+    fn gated() -> (Self, Held) {
+        let (reading, began) = pipe();
+        let (give, steps) = pipe();
+        let wire = Wire {
+            gate: Some(Arc::new(Mutex::new(Gate { reading, steps }))),
+            ..Wire::default()
+        };
+        let held = Held {
+            reading: began,
+            steps: give,
+        };
+        (wire, held)
+    }
+
     fn written(&self) -> Vec<u8> {
         self.written.lock().unwrap().clone()
     }
@@ -39,24 +86,29 @@ struct WireReader {
     speed: u32,
 }
 
+fn give(buf: &mut [u8], line: &[u8]) -> io::Result<usize> {
+    buf[..line.len()].copy_from_slice(line);
+    Ok(line.len())
+}
+
 impl Read for WireReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        std::thread::sleep(self.wire.read_takes.max(Duration::from_millis(2)));
-        if self.wire.speed != 0 {
-            if self.speed != self.wire.speed {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            let line = good(1);
-            buf[..line.len()].copy_from_slice(&line);
-            return Ok(line.len());
+        let nothing = Err(io::ErrorKind::TimedOut.into());
+        if let Some(gate) = &self.wire.gate {
+            let gate = gate.lock().unwrap();
+            let _ = gate.reading.send(());
+            return match gate.steps.recv_timeout(PATIENCE) {
+                Ok(Step::Line(line)) => give(buf, &line),
+                Ok(Step::End) => Ok(0),
+                Ok(Step::Nothing) | Err(_) => nothing,
+            };
         }
-        match self.wire.lines.lock().unwrap().pop_front() {
-            Some(line) => {
-                buf[..line.len()].copy_from_slice(&line);
-                Ok(line.len())
-            }
-            None => Err(io::ErrorKind::TimedOut.into()),
+        std::thread::sleep(Duration::from_millis(2));
+        let talking = self.wire.talking.load(Ordering::Relaxed);
+        if talking && self.speed == self.wire.speed {
+            return give(buf, &good(1));
         }
+        nothing
     }
 }
 
@@ -64,11 +116,25 @@ struct WireWriter(Wire);
 
 impl Write for WireWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if self.0.broken {
+        let failing = self
+            .0
+            .failures
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+        if failing.is_ok() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        self.0.written.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
+        let take = if self.0.trickle == 0 {
+            bytes.len()
+        } else {
+            std::thread::sleep(Duration::from_millis(30));
+            self.0.trickle.min(bytes.len())
+        };
+        self.0
+            .written
+            .lock()
+            .unwrap()
+            .extend_from_slice(&bytes[..take]);
+        Ok(take)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -153,14 +219,16 @@ fn nothing_is_taken_before_the_speed_of_a_port_is_found() {
     let config = Config {
         baud: BaudMode::Auto { hint: None },
         detector: BaudConfig {
-            window: Duration::from_millis(100),
+            window: Duration::from_millis(20),
             ..BaudConfig::default()
         },
         ..quick_config()
     };
     let (handle, rx) = start(wire.clone(), config);
     connected(&rx);
+    // The port is silent, so its speed cannot be found yet.
     assert_eq!(handle.send(allowed(1)), Err(SendError::NotConnected));
+    wire.talking.store(true, Ordering::Relaxed);
     let events = collect_until(&rx, |e| count_lines(e) >= 1);
     assert!(
         states(&events).contains(&State::Locked(38_400)),
@@ -186,55 +254,73 @@ fn an_endpoint_that_cannot_write_says_so() {
 
 #[test]
 fn a_sentence_that_waited_too_long_is_never_written() {
-    let wire = Wire {
-        read_takes: SEND_PATIENCE + Duration::from_millis(200),
-        ..Wire::default()
-    };
+    let (wire, held) = Wire::gated();
     let (handle, rx) = start(wire.clone(), quick_config());
     connected(&rx);
-    // The thread is in its first read now, and comes back too late for this one.
-    std::thread::sleep(Duration::from_millis(50));
+    held.in_a_read();
     handle.send(allowed(1)).unwrap();
+    std::thread::sleep(SEND_PATIENCE + Duration::from_millis(20));
+    held.give(Step::Nothing);
     let stats = stats_when(&handle, |s| s.expired == 1);
     assert_eq!(stats.sent, 0);
     assert!(wire.written().is_empty());
-    handle.stop();
+    handle.signal_stop();
+}
+
+#[test]
+fn what_waits_for_a_lost_connection_is_not_written_to_the_next() {
+    let (wire, held) = Wire::gated();
+    let (handle, rx) = start(wire.clone(), quick_config());
+    connected(&rx);
+    held.in_a_read();
+    handle.send(allowed(1)).unwrap();
+    held.give(Step::End);
+    // The next read is of the connection that was opened again.
+    held.in_a_read();
+    held.give(Step::Nothing);
+    held.in_a_read();
+    assert!(wire.written().is_empty());
+    assert_eq!(handle.stats().expired, 1);
+    handle.send(allowed(2)).unwrap();
+    held.give(Step::Nothing);
+    held.in_a_read();
+    assert_eq!(wire.written(), self::wire(2));
+    handle.signal_stop();
 }
 
 #[test]
 fn no_more_than_the_queue_waits() {
-    let wire = Wire {
-        read_takes: Duration::from_millis(300),
-        ..Wire::default()
-    };
+    let (wire, held) = Wire::gated();
     let (handle, rx) = start(wire.clone(), quick_config());
     connected(&rx);
-    std::thread::sleep(Duration::from_millis(50));
+    held.in_a_read();
     for n in 0..8 {
         handle.send(allowed(n)).unwrap();
     }
     assert_eq!(handle.send(allowed(8)), Err(SendError::Busy));
-    stats_when(&handle, |s| s.sent == 8);
+    held.give(Step::Nothing);
+    held.in_a_read();
     let all: Vec<u8> = (0..8).flat_map(self::wire).collect();
     assert_eq!(wire.written(), all);
-    handle.stop();
+    assert_eq!(handle.stats().sent, 8);
+    handle.signal_stop();
 }
 
 #[test]
 fn a_failed_write_drops_what_waits_and_reading_goes_on() {
-    let wire = Wire {
-        broken: true,
-        read_takes: Duration::from_millis(100),
-        ..Wire::default()
-    };
+    let (wire, held) = Wire::gated();
+    wire.failures.store(1, Ordering::Relaxed);
     let (handle, rx) = start(wire.clone(), quick_config());
     connected(&rx);
-    std::thread::sleep(Duration::from_millis(20));
+    held.in_a_read();
     handle.send(allowed(1)).unwrap();
     handle.send(allowed(2)).unwrap();
-    let stats = stats_when(&handle, |s| s.send_failed == 2);
-    assert_eq!(stats.sent, 0);
-    wire.lines.lock().unwrap().push_back(good(7));
+    held.give(Step::Nothing);
+    held.in_a_read();
+    // The second would have been written: only the first write fails.
+    assert!(wire.written().is_empty());
+    assert_eq!((handle.stats().sent, handle.stats().send_failed), (0, 2));
+    held.give(Step::Line(good(7)));
     let events = collect_until(&rx, |e| count_lines(e) >= 1);
     assert_eq!(lines(&events), vec![sentence(7).into_bytes()]);
     assert!(
@@ -242,19 +328,29 @@ fn a_failed_write_drops_what_waits_and_reading_goes_on() {
             .iter()
             .any(|s| matches!(s, State::Disconnected(_)))
     );
+    handle.signal_stop();
+}
+
+#[test]
+fn a_write_that_trickles_is_given_up() {
+    let wire = Wire {
+        trickle: 1,
+        ..Wire::default()
+    };
+    let (handle, rx) = start(wire.clone(), quick_config());
+    connected(&rx);
+    handle.send(allowed(1)).unwrap();
+    stats_when(&handle, |s| s.send_failed == 1);
+    assert!(wire.written().len() < self::wire(1).len());
     handle.stop();
 }
 
 #[test]
-fn nothing_waiting_survives_a_stop_of_the_thread() {
+fn nothing_is_taken_once_the_thread_is_told_to_stop() {
     let wire = Wire::default();
     let (handle, rx) = start(wire.clone(), quick_config());
     connected(&rx);
     handle.signal_stop();
-    let deadline = Instant::now() + PATIENCE;
-    while !handle.is_finished() {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(2));
-    }
     assert_eq!(handle.send(allowed(1)), Err(SendError::NotConnected));
+    assert!(wire.written().is_empty());
 }

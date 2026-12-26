@@ -29,8 +29,9 @@ pub const SEND_PATIENCE: Duration = Duration::from_millis(500);
 /// How many sentences may wait (SPEC-0144, Decision 5).
 pub const SEND_QUEUE: usize = 8;
 
-/// How long a write may take on a socket or a port.
-pub const WRITE_TIMEOUT: Duration = Duration::from_millis(100);
+/// How long the write of a sentence may take, and about how long a turn of writing may hold the next
+/// read back. The same as [`READ_TIMEOUT`]: a serial port has one time limit for both.
+pub const WRITE_TIMEOUT: Duration = READ_TIMEOUT;
 
 /// How long a stop waits for the thread before it leaves it to end by itself.
 const STOP_PATIENCE: Duration = Duration::from_secs(2);
@@ -308,7 +309,9 @@ impl Shared {
     /// Writes what waits, oldest first. A sentence that waited too long is dropped, and after a write
     /// that failed so is everything behind it.
     fn write_waiting(&self, writer: &mut dyn Write) {
-        loop {
+        let turn = Instant::now();
+        // What is left when the turn is over is written after the next read, if it is still in time.
+        while !self.stopped() && turn.elapsed() < WRITE_TIMEOUT {
             let next = self.output().waiting.pop_front();
             let Some((given, sentence)) = next else {
                 return;
@@ -318,8 +321,7 @@ impl Shared {
                 continue;
             }
             let line = format!("{}\r\n", sentence.as_str());
-            // No flush: on a serial port it waits for the line to drain, with no time limit.
-            if writer.write_all(line.as_bytes()).is_ok() {
+            if write_within(writer, line.as_bytes(), WRITE_TIMEOUT) {
                 self.update(|stats| stats.sent += 1);
             } else {
                 let dropped = std::mem::take(&mut self.output().waiting).len();
@@ -410,6 +412,24 @@ impl Drop for Handle {
             let _ = thread.join();
         }
     }
+}
+
+/// Writes all of `bytes`, or gives up after `limit`, however many pieces the other end takes them in.
+fn write_within(writer: &mut dyn Write, mut bytes: &[u8], limit: Duration) -> bool {
+    let started = Instant::now();
+    // No flush: on a serial port it waits for the line to drain, with no time limit.
+    while !bytes.is_empty() {
+        match writer.write(bytes) {
+            Ok(0) => return false,
+            Ok(n) => bytes = bytes.get(n..).unwrap_or_default(),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+        if !bytes.is_empty() && started.elapsed() >= limit {
+            return false;
+        }
+    }
+    true
 }
 
 /// Starts a connection on its own thread.

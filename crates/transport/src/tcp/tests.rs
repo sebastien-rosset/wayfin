@@ -326,9 +326,11 @@ fn a_write_to_a_peer_that_does_not_read_gives_up() {
     let mut endpoint = Tcp::new(address);
     let reader = endpoint.open(None).unwrap();
     let _peer = accept(&listener);
-    assert_eq!(
-        reader.write_timeout().unwrap(),
-        Some(crate::connection::WRITE_TIMEOUT)
-    );
-    assert!(endpoint.writer(&reader).unwrap().is_some());
+    let mut writer = endpoint.writer(&reader).unwrap().unwrap();
+    let chunk = [b'x'; 4096];
+    let deadline = Instant::now() + Duration::from_secs(20);
+    // The system's buffers take some megabytes; after that a write has to give up.
+    while writer.write(&chunk).is_ok() {
+        assert!(Instant::now() < deadline, "the writes never gave up");
+    }
 }
