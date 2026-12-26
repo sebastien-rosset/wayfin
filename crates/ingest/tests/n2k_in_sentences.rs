@@ -3,10 +3,9 @@
 
 use std::time::Duration;
 
-use engine_api::Value;
+use engine_api::{Content, Value};
 use ingest::mapping::Origin;
 use ingest::receive::{Received, Sentences};
-use navcore::store::Report;
 
 const RECORDING: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -28,10 +27,10 @@ fn a_miniplex_recording_is_where_its_own_rmc_says() {
         for entry in entries {
             // 129029 is a fast packet of several frames.
             long += u32::from(entry.source.as_str().ends_with(":129029"));
-            let Report::Value {
+            let Content::Value {
                 value: Value::Position(p),
                 ..
-            } = entry.report
+            } = entry.content
             else {
                 continue;
             };

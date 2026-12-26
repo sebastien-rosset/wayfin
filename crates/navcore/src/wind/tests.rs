@@ -372,3 +372,13 @@ fn a_boat_that_stops_does_not_use_its_old_course() {
     near(boat.number(GROUND_SPEED, 2050).unwrap(), 8.0);
     assert_eq!(boat.get(GROUND_SPEED, 2050).unwrap().received, ms(2000));
 }
+
+/// SPEC-0139, criterion 3.
+#[test]
+fn the_wind_the_engine_works_out_is_computed() {
+    let mut boat = Boat::new();
+    boat.sails(1000);
+    boat.run(1000);
+    let read = boat.get(WATER_SPEED, 1050).expect("a reading");
+    assert_eq!(read.basis, engine_api::Basis::Computed);
+}
