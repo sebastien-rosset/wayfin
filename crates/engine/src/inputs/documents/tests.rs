@@ -376,3 +376,39 @@ proptest! {
         let _ = read("a", &format!("schema = 1\nkind = \"listen\"\nport = 1\nallow = [{allow:?}]\n"));
     }
 }
+
+// --- SPEC-0147 criterion 4: course_output -------------------------------------------------------------
+
+#[test]
+fn a_course_output_is_read_for_a_tcp_client_and_a_serial_port() {
+    use crate::inputs::course_output::CourseSentence::{Apb, Bearing, Xte};
+
+    let tcp = "kind = \"tcp\"\nhost = \"h\"\nport = 1";
+    assert!(good("a", tcp).course_output.is_empty());
+    let chosen = good(
+        "a",
+        &format!("{tcp}\ncourse_output = [\"apb\", \"xte\", \"bearing\", \"apb\"]"),
+    );
+    assert_eq!(chosen.course_output, [Apb, Xte, Bearing]);
+    let serial = "kind = \"serial\"\npath = \"COM3\"\ncourse_output = [\"xte\"]";
+    assert_eq!(good("b", serial).course_output, [Xte]);
+}
+
+#[test]
+fn a_course_output_is_refused_where_it_cannot_be_written_or_is_not_a_sentence() {
+    let on = "course_output = [\"xte\"]";
+    let refused = [
+        format!("{UDP}\n{on}"),
+        format!("kind = \"log\"\nfile = \"f\"\n{on}"),
+        format!("kind = \"listen\"\nport = 1\nallow = [\"::1\"]\n{on}"),
+        format!("kind = \"tcp\"\nhost = \"h\"\nport = 1\nformat = \"ydraw\"\n{on}"),
+        "kind = \"tcp\"\nhost = \"h\"\nport = 1\ncourse_output = [\"gll\"]".to_owned(),
+    ];
+    for body in refused {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert!(
+            problems.iter().any(|p| p.starts_with("course_output")),
+            "{body}: {problems:?}"
+        );
+    }
+}
