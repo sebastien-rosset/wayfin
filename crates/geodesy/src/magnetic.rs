@@ -191,6 +191,12 @@ pub struct Model {
 }
 
 impl Model {
+    /// The World Magnetic Model 2025, which the program carries. An error would be a fault of the
+    /// build, which the tests rule out.
+    pub fn built_in() -> Result<Self, ModelError> {
+        Self::read(include_bytes!("../data/WMM.COF"))
+    }
+
     /// The model of a coefficient file.
     pub fn read(bytes: &[u8]) -> Result<Self, ModelError> {
         let text = std::str::from_utf8(bytes).map_err(|_| ModelError::NotText)?;
