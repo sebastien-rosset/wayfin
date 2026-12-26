@@ -17,7 +17,7 @@ listening socket, who may connect, and how many. It is one more `Endpoint`: what
 connection goes through the same loop, framing, silence rule and events as any other (SPEC-0021, SPEC-0025).
 
 Not part of it: configuring connections in the engine and feeding lines to the store (#149), the sender's
-address on a line (#149), and any output. A server connection is **input only**.
+address on a line (#149), and any output (the course is written to clients by SPEC-0157).
 
 ## Acceptance criteria
 
@@ -40,8 +40,9 @@ address on a line (#149), and any output. A server connection is **input only**.
 7. **Given** an accepted connection, **then** its bytes become lines exactly as for the TCP client, with the
    framing of the connection's `Config`; the connection reports `Connected` and `Disconnected` events and
    has its own `Stats`.
-8. **Given** an accepted connection, **then** the server never writes to it: there is no write method on
-   the endpoint or its reader, and a test peer reads nothing, not even after the sentences it sent.
+8. **Given** an accepted connection, **then** the server writes to it only the guard's sentences, and only
+   when its connection names `course_output` (SPEC-0157): a test peer reads nothing, not even after the
+   sentences it sent.
 9. **Given** the port is in use or cannot be bound, **then** building the server is an error that says why,
    and nothing panics.
 10. **Given** `stop` on the server or on the connections, **then** the listening socket is closed and every

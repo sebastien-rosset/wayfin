@@ -25,7 +25,8 @@ course_output = ["apb", "rmb", "xte"]
 ## Acceptance criteria
 
 1. **Given** no `course_output`, **then** nothing is sent.
-2. **Given** a TCP client or serial connection with `course_output`, **then** the named sentences of the
+2. **Given** a TCP client or serial connection with `course_output` (also UDP and TCP server,
+   SPEC-0157), **then** the named sentences of the
    active course are written to it, without the app being started again when the field is added,
    changed or taken away.
 3. **Given** the field is taken away, or the connection is disabled or its file removed, **then** sending
@@ -80,4 +81,4 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - A screen or client operation that writes the field: #150.
-- UDP and TCP server output (#535), other NMEA 2000 gateways (#150), and a test with a real gateway (#541).
+- UDP and TCP server output (SPEC-0157), other NMEA 2000 gateways (#150), and a test with a real gateway (#541).

@@ -47,8 +47,8 @@ All bearings are true. The closing speed is left out when the speed or course ov
    stays until then.
 8. **Given** a sentence that could not be handed to the connection or written, **then** the caution is
    raised, and it ends only after 11 s without a failure.
-9. **Given** a connection that is not a TCP client or a serial port carrying NMEA 0183, **then** it cannot
-   be chosen.
+9. **Given** a connection that is not a TCP client, a serial port, or (SPEC-0157) a UDP connection with a
+   destination or a TCP server, carrying NMEA 0183, **then** it cannot be chosen.
 12. **Given** the chosen connection is removed, or opened anew, **then** nothing is sent, also not to a
     connection that takes its number, and the caution stays until a connection is chosen again.
 10. **Given** a chosen connection, **then** a course received on it is not taken (SPEC-0069).
@@ -98,5 +98,5 @@ None of `goals/budgets.toml` applies.
 ## Out of scope
 
 - Settings, client operations and the choice of connection by the user: #150.
-- UDP and TCP server connections (#535) and NMEA 2000 output.
+- UDP and TCP server connections (SPEC-0157) and NMEA 2000 output.
 - Bounding what TCP holds back: #536, to be done before the output can be switched on.

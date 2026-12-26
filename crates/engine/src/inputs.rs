@@ -51,7 +51,9 @@ use transport::socketcan::SocketCan;
 use transport::tcp::Tcp;
 use transport::tcp::server::{DEFAULT_LIMIT, ServerConfig, ServerEndpoint, TcpServer};
 use transport::udp::Udp;
-use transport::{BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, spawn};
+use transport::{
+    BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, send_to_all, spawn,
+};
 
 use course_output::{CourseOutput, CourseSentence, Ready};
 use documents::{Baud, Connection, Kind, preference};
@@ -64,6 +66,9 @@ pub const TICK: Duration = Duration::from_millis(50);
 
 /// Events that may wait for the engine; more lines than this are dropped and counted.
 const QUEUE: usize = 1024;
+
+/// The longest a closing UDP connection is waited for: its reads time out ten times as often.
+const UDP_CLOSE: Duration = Duration::from_secs(1);
 
 /// The gap between the lines of a log that carry no time.
 const LOG_GAP: Duration = Duration::from_millis(100);
@@ -141,6 +146,10 @@ pub struct Source {
     pub transducers: Vec<Assignment>,
     /// A log that is being played: its times are never the date now (SPEC-0153).
     pub log: bool,
+    /// The server it is a place of (SPEC-0157).
+    pub server: Option<String>,
+    /// The port a UDP connection listens on, and the one it sends to.
+    pub udp: Option<(u16, Option<u16>)>,
 }
 
 /// A connection with what reads the lines of each of its senders (SPEC-0115).
@@ -221,6 +230,8 @@ pub struct Pipeline {
     collision: Assessor,
     /// The connections on which the engine sends a course.
     sends_course: BTreeSet<usize>,
+    /// Those of them that are marked for the course output: it may come back on any.
+    hears_output: Vec<usize>,
     /// What is said of the course to an autopilot (SPEC-0145).
     output: CourseOutput,
     /// A log is being read: its positions must not steer anything.
@@ -294,6 +305,7 @@ impl Pipeline {
             collision: Assessor::default(),
             source_changes: 0,
             sends_course: BTreeSet::new(),
+            hears_output: Vec::new(),
             output: CourseOutput::default(),
             replaying: false,
         }
@@ -344,7 +356,11 @@ impl Pipeline {
         }
         self.order.retain(|&other| other != index);
         self.sends_course.remove(&index);
+        self.hears_output.retain(|&other| other != index);
         self.output.removed(connection);
+        if self.output.connection().is_none() {
+            self.forget_output();
+        }
         self.arrange();
     }
 
@@ -497,17 +513,46 @@ impl Pipeline {
             }
         }
         let connection = to.as_ref().map(|(connection, _)| *connection);
-        if let Some(before) = self.output.connection() {
-            self.set_sends_course(before, false);
-        }
+        self.forget_output();
         if let Some(connection) = connection {
-            self.set_sends_course(connection, true);
+            for index in self.hearers(usize::from(connection)) {
+                if let Ok(id) = ConnectionId::try_from(index) {
+                    self.set_sends_course(id, true);
+                    self.hears_output.push(index);
+                }
+            }
         }
         match to {
             Some(to) if messages => self.output.choose_gateway(to),
             to => self.output.choose(to),
         }
         Ok(())
+    }
+
+    /// The connections on which what is sent on `to` may come back: itself, the other places of its
+    /// server, and the UDP connections that listen on the port it sends to (SPEC-0157).
+    fn hearers(&self, to: usize) -> Vec<usize> {
+        let source = |index: usize| self.slots.get(index)?.as_ref().map(|slot| &slot.source);
+        let Some(out) = source(to) else {
+            return Vec::new();
+        };
+        let port = out.udp.and_then(|(_, sends_to)| sends_to);
+        (0..self.slots.len())
+            .filter(|&index| {
+                source(index).is_some_and(|other| {
+                    index == to
+                        || out.server.is_some() && other.server == out.server
+                        || port.is_some() && other.udp.map(|(listens, _)| listens) == port
+                })
+            })
+            .collect()
+    }
+
+    /// Takes courses again where the output was heard.
+    fn forget_output(&mut self) {
+        for index in std::mem::take(&mut self.hears_output) {
+            self.sends_course.remove(&index);
+        }
     }
 
     /// The connection the course is sent to.
@@ -517,9 +562,7 @@ impl Pipeline {
 
     /// The connection that is to be written to could not be opened.
     pub fn lose_course_output(&mut self) {
-        if let Some(before) = self.output.connection() {
-            self.set_sends_course(before, false);
-        }
+        self.forget_output();
         self.output.lose();
     }
 
@@ -1152,8 +1195,21 @@ struct Running {
 
 /// Whether a change from one to the other needs the connection to be opened anew.
 fn same_link(a: &Connection, b: &Connection) -> bool {
-    (&a.kind, a.format, &a.interface, a.late, &a.transducers)
-        == (&b.kind, b.format, &b.interface, b.late, &b.transducers)
+    (
+        &a.kind,
+        a.format,
+        &a.interface,
+        a.late,
+        &a.transducers,
+        a.send_to,
+    ) == (
+        &b.kind,
+        b.format,
+        &b.interface,
+        b.late,
+        &b.transducers,
+        b.send_to,
+    )
 }
 
 /// Running connections and the pipeline they feed.
@@ -1259,6 +1315,14 @@ impl Inputs {
         for &id in &running.ids {
             self.pipeline.remove(id);
         }
+        // A UDP socket is waited for too: what takes its place binds the same port, and would
+        // otherwise find it taken and leave the output without a connection for a second.
+        if matches!(running.connection.kind, Kind::Udp(_)) {
+            let deadline = Instant::now() + UDP_CLOSE;
+            while !running.handles.iter().all(Handle::is_finished) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
         // Closed at once, so that the port is free for a server that takes its place.
         drop(running.server);
         self.retiring.push((running.ids, running.handles));
@@ -1305,6 +1369,14 @@ impl Inputs {
                 late: connection.late,
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
+                server: matches!(connection.kind, Kind::Listen(..)).then(|| connection.id.clone()),
+                udp: match &connection.kind {
+                    Kind::Udp(address) => address
+                        .rsplit_once(':')
+                        .and_then(|(_, port)| port.parse().ok())
+                        .map(|port| (port, connection.send_to.map(|to| to.port()))),
+                    _ => None,
+                },
             };
             let started = self
                 .pipeline
@@ -1349,7 +1421,11 @@ impl Inputs {
                 self.thread(id, Tcp::new(address.as_str()), framed(Config::tcp()))
             }
             Kind::Udp(address) => {
-                self.thread(id, Udp::new(address.as_str()), framed(Config::udp()))
+                let mut endpoint = Udp::new(address.as_str());
+                if let Some(to) = connection.send_to {
+                    endpoint = endpoint.sending_to(to);
+                }
+                self.thread(id, endpoint, framed(Config::udp()))
             }
             Kind::Serial(path, baud) => {
                 let mode = match *baud {
@@ -1374,7 +1450,7 @@ impl Inputs {
             ),
             Kind::Listen(..) => {
                 let place = place.ok_or("the server has no place left")?;
-                self.thread(id, place, framed(Config::tcp()))
+                self.thread(id, place, framed(Config::server()))
             }
         }
     }
@@ -1667,8 +1743,14 @@ impl Inputs {
         if let Some((id, _)) = &to {
             // Nothing else can be written to.
             let writable = self.running.iter().any(|running| {
+                let connection = &running.connection;
                 running.ids.contains(id)
-                    && matches!(running.connection.kind, Kind::Tcp(_) | Kind::Serial(..))
+                    && match connection.kind {
+                        Kind::Tcp(_) | Kind::Serial(..) => true,
+                        Kind::Udp(_) => connection.send_to.is_some(),
+                        Kind::Listen(..) => true,
+                        Kind::Log(_) | Kind::SocketCan(_) => false,
+                    }
             });
             if !writable {
                 return Err(NotAnOutput);
@@ -1714,20 +1796,22 @@ impl Inputs {
         }
     }
 
-    /// The thread of a connection, when it is open.
-    fn handle_of(&self, connection: ConnectionId) -> Option<&Handle> {
-        self.running.iter().find_map(|running| {
-            let place = running.ids.iter().position(|&id| id == connection)?;
-            running.handles.get(place)
-        })
+    /// The open connection that has this id.
+    fn running_of(&self, connection: ConnectionId) -> Option<&Running> {
+        self.running
+            .iter()
+            .find(|running| running.ids.contains(&connection))
     }
 
     /// The sentences that a connection took and could not write.
     fn output_failures(&self, connection: Option<ConnectionId>) -> u64 {
-        let handle = connection.and_then(|id| self.handle_of(id));
-        handle.map_or(0, |handle| {
+        let running = connection.and_then(|id| self.running_of(id));
+        // All places of a server are written to, and no other connection has more than one.
+        let handles = running.map(|running| running.handles.as_slice());
+        handles.unwrap_or_default().iter().fold(0, |lost, handle| {
             let stats = handle.stats();
-            stats.send_failed.saturating_add(stats.expired)
+            lost.saturating_add(stats.send_failed)
+                .saturating_add(stats.expired)
         })
     }
 
@@ -1739,8 +1823,8 @@ impl Inputs {
         self.output_lost = lost;
         for ready in self.pipeline.take_output() {
             let taken = self
-                .handle_of(ready.connection)
-                .is_some_and(|handle| handle.send(ready.outgoing).is_ok());
+                .running_of(ready.connection)
+                .is_some_and(|running| send_to_all(&running.handles, ready.outgoing).is_ok());
             unsent |= !taken;
         }
         if unsent {

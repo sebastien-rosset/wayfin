@@ -427,3 +427,24 @@ fn a_message_is_written_in_the_frame_of_its_gateway() {
     assert_eq!(wire.written(), actisense_send_frame(&message()));
     handle.stop();
 }
+
+// --- SPEC-0157 criterion 6: one that cannot take it ------------------------------------------------
+
+#[test]
+fn one_that_is_full_is_an_error_and_the_others_are_still_written() {
+    let (stuck, held) = Wire::gated();
+    let free = Wire::default();
+    let (first, first_rx) = start(stuck, quick_config());
+    let (second, second_rx) = start(free.clone(), quick_config());
+    connected(&first_rx);
+    connected(&second_rx);
+    held.in_a_read();
+    for n in 0..8 {
+        first.send(allowed(n)).unwrap();
+    }
+    let both = [first, second];
+    assert_eq!(send_to_all(&both, allowed(8)), Err(SendError::Busy));
+    stats_when(&both[1], |s| s.sent == 1);
+    assert_eq!(free.written(), self::wire(8));
+    both[0].signal_stop();
+}
