@@ -1,0 +1,132 @@
+# SPEC-0143: The active course: go to, follow a route, arrival
+
+- **Charter job:** Navigate
+- **Issue:** #392
+- **Decision records:** ADR-0003, ADR-0013, ADR-0014, ADR-0032
+- **Builds on:** SPEC-0099 (alerts), SPEC-0103 (route library)
+
+## User story
+
+As a skipper, I want to tell the engine where I am going, so that it shows me how far off the track I am,
+where to steer and when I have arrived, and later tells my autopilot.
+
+## The active course
+
+At most one, per ADR-0032: nothing, a **go to** (a position and a name), or an **active route** (a copy of
+one revision of a saved route, the direction it is followed in, the index of the point the boat is going
+to). The **leg** ends at that point. It starts at the route point before it, except for the first leg after
+activating or after *go to*, which starts where the boat was then.
+
+## Operations
+
+All are **safety** operations (ADR-0003). The course itself is part of the snapshot, so reading it is a
+read.
+
+| Operation | Does |
+| --- | --- |
+| go to (position, name) | replaces the active course |
+| follow (route id, reversed or not, first point) | copies that revision and replaces the active course |
+| next point, previous point | moves along the active route |
+| apply route changes | copies the saved route's newest revision, keeping the point the boat is going to |
+| stop | no active course |
+
+Going to, following and applying need a fresh position. A refusal changes nothing and says why.
+
+## What is computed
+
+At every tick with a fresh position, on the leg's path (rhumb line or great circle, `geodesy::Leg`):
+
+| Value | Meaning |
+| --- | --- |
+| distance, bearing | from the boat to the point, true, along the leg's kind of path |
+| track | the direction of the leg at the boat, true |
+| cross-track error | metres off the leg, and the side to steer to |
+| closing speed | speed over ground toward the point; absent without a fresh speed and course |
+| time to go | distance over closing speed; absent unless closing |
+
+With no fresh position they are all absent. The course stays; nothing old is shown as live.
+
+## Arrival
+
+The boat **arrives** at the point when it comes within the arrival radius, or when it crosses the line
+through the point at right angles to the leg (it was short of that line at an earlier fix of this leg and
+is now at or past it). The radius is the leg's, else the setting `navigation.arrivalRadius`, default 185.2 m
+(0.1 nmi).
+
+On arrival the alert `navigation.arrival` (caution) is raised, naming the point. On a route with a next
+point the course **advances** to it, at most one point a tick. At the last point, and on a go to, the course
+stays and says it has arrived.
+
+## Restart
+
+The active course is saved with the library (ADR-0032) and restored at start, marked **restored** until any
+operation changes it.
+
+## Acceptance criteria
+
+1. **Given** a go to and a position, **then** distance, bearing, track and cross-track error are those of
+   the leg from where the boat was to the point, the side being the one to steer to.
+2. **Given** an active route, **then** the values are those of the leg that ends at the next point, on a
+   rhumb line or a great circle as that leg says, also across the antimeridian.
+3. **Given** a route followed reversed, **then** the points are taken last to first and each leg keeps the
+   kind, arrival radius and cross-track limit it has in the route.
+4. **Given** a fix within the arrival radius, **then** one arrival alert is raised and the course advances
+   to the next point.
+5. **Given** a boat that passes the point outside the radius, **then** it arrives when it crosses the
+   perpendicular. **Given** a boat that was already past it when the leg began, **then** it does not.
+6. **Given** the last point, **then** arriving raises one alert, the course stays and says arrived, and
+   leaving and coming back raises no second one.
+7. **Given** no fresh position, **then** every computed value is absent and nothing arrives or advances.
+8. **Given** an operation with no fresh position, an unknown route, a point outside the route, a next point
+   past the end or one before the start, **then** it is refused with the reason and nothing changes.
+9. **Given** an edit to the saved route, **then** the active course does not change and says the saved
+   route differs, until the changes are applied.
+10. **Given** a restart, **then** the course is restored with the same leg and marked restored.
+11. **Given** a saved course that cannot be read, **then** there is no active course, a notice says why, and
+    the file is left as it is.
+12. **Given** the `cli` tool started with `--interactive`, **then** `goto <latitude> <longitude>`,
+    `follow <route id>`, `next`, `previous` and `goto off` do what the operations do and the print shows the
+    course.
+
+## Design
+
+No UI. The pure model is in `navcore::active_course`; the types a client reads and changes are in
+`engine-api`; `database` keeps one row; `engine` puts them together as it does the anchor watch.
+
+## Budgets
+
+No new entry. A tick computes one leg when a course is active.
+
+## Tests
+
+| Criterion | Test | Kind |
+| --- | --- | --- |
+| 1 to 7 | `navcore::active_course::tests` | unit, property |
+| 8, 9 | `navcore::active_course::tests`, `engine` `handle` tests | unit, integration |
+| 10, 11 | `database` and `engine` tests | integration |
+| 12 | `cli` tests | integration |
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **The course advances by itself on arrival.** The alternative is to wait for the skipper at every point,
+   so the autopilot never gets a new heading unasked. Advancing is what plotters and crews expect, and most
+   autopilots ask before a large course change themselves. Cost if wrong: a setting and one branch. The
+   autopilot output spec decides what the pilot is told at that moment.
+2. **The course is its own record in the snapshot, not store paths.** Signal K's `navigation.course*` paths
+   say what another device steers to today (SPEC-0069), and one value per path would mix the two. Outputs
+   read the record. Cost if wrong: a mapping to paths when Signal K is served (#312).
+3. **A passed perpendicular counts as arrival, without a limit on how far off.** A boat tacking wide of a
+   mark would otherwise never advance. The alternative is to require it within the cross-track limit. Cost
+   if wrong: a course advances early for a boat that crosses the line far from the mark.
+4. **Default arrival radius 0.1 nmi.** A common plotter default; tight enough for coastal marks and wide
+   enough for a fix that jitters. It is a setting.
+5. **Bearings are true only.** Magnetic ones need the variation at the boat; the output spec adds them if a
+   sentence needs them. Cost if wrong: two fields.
+
+## Out of scope
+
+Sending to an autopilot or any output (#150, #74), accepting a route another device sends (#257), tracks
+(#344), the bow offset from the antenna, XTE alarms against the leg's limit, and laylines or weather
+routing. The XTE alarm is #530.
