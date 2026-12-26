@@ -1,10 +1,10 @@
 //! A TCP client endpoint (SPEC-0021 criteria 1 to 4).
 
-use std::io;
+use std::io::{self, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-use crate::connection::{Endpoint, Kind, READ_TIMEOUT};
+use crate::connection::{Endpoint, Kind, READ_TIMEOUT, WRITE_TIMEOUT};
 
 pub mod server;
 
@@ -37,6 +37,7 @@ impl Endpoint for Tcp {
             match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
                 Ok(stream) => {
                     stream.set_read_timeout(Some(READ_TIMEOUT))?;
+                    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
                     // Sentences are small and the gateway is waiting for nothing: no delay for them.
                     stream.set_nodelay(true)?;
                     return Ok(stream);
@@ -45,6 +46,10 @@ impl Endpoint for Tcp {
             }
         }
         Err(last)
+    }
+
+    fn writer(&self, reader: &TcpStream) -> io::Result<Option<Box<dyn Write + Send>>> {
+        Ok(Some(Box::new(reader.try_clone()?)))
     }
 
     fn kind(&self) -> Kind {

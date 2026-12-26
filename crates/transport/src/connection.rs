@@ -1,13 +1,15 @@
 //! The loop that drives an endpoint with the pure logic of `ingest::stream` (SPEC-0021).
 
-use std::io::{self, Read};
+use std::collections::VecDeque;
+use std::io::{self, Read, Write};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use ingest::output::Sentence;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
 use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
@@ -20,6 +22,16 @@ const AUTO_BAUD_SILENCE: Duration = Duration::from_secs(30);
 
 /// The size of a read: larger than any datagram a network of Ethernet frames carries (Decision 4).
 const READ_BUFFER: usize = 4096;
+
+/// How long a sentence may wait to be written (SPEC-0144, Decision 2).
+pub const SEND_PATIENCE: Duration = Duration::from_millis(500);
+
+/// How many sentences may wait (SPEC-0144, Decision 5).
+pub const SEND_QUEUE: usize = 8;
+
+/// How long the write of a sentence may take, and about how long a turn of writing may hold the next
+/// read back. The same as [`READ_TIMEOUT`]: a serial port has one time limit for both.
+pub const WRITE_TIMEOUT: Duration = READ_TIMEOUT;
 
 /// How long a stop waits for the thread before it leaves it to end by itself.
 const STOP_PATIENCE: Duration = Duration::from_secs(2);
@@ -57,6 +69,13 @@ pub trait Endpoint: Send + 'static {
     fn set_baud(&mut self, reader: &mut Self::Reader, baud: u32) -> io::Result<()> {
         let _ = (reader, baud);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// A way to write to what `reader` reads from; `None` where nothing can be written. A write on
+    /// it must time out rather than block for good.
+    fn writer(&self, reader: &Self::Reader) -> io::Result<Option<Box<dyn Write + Send>>> {
+        let _ = reader;
+        Ok(None)
     }
 
     /// The kind of stream.
@@ -215,6 +234,23 @@ pub struct Stats {
     pub dropped: u64,
     /// The framer's counters, summed over every connection the thread has had.
     pub framer: FramerStats,
+    /// Sentences written.
+    pub sent: u64,
+    /// Sentences dropped because they could not be written in time.
+    pub expired: u64,
+    /// Sentences lost to a write that failed.
+    pub send_failed: u64,
+}
+
+/// Why a sentence was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendError {
+    /// The connection is not open, or its speed is not found yet.
+    NotConnected,
+    /// Nothing can be written to this connection.
+    NoOutput,
+    /// Too many sentences are waiting.
+    Busy,
 }
 
 /// What the thread and its handle share.
@@ -222,9 +258,79 @@ pub struct Stats {
 struct Shared {
     stop: AtomicBool,
     stats: Mutex<Stats>,
+    output: Mutex<Output>,
+}
+
+/// What can be written to the connection now.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Writable {
+    /// Not open, or its speed not found.
+    #[default]
+    No,
+    /// Open, with no way to write.
+    Never,
+    /// Open and writable.
+    Yes,
+}
+
+/// The sentences waiting for the connection thread, each with the time it was given.
+#[derive(Debug, Default)]
+struct Output {
+    writable: Writable,
+    waiting: VecDeque<(Instant, Sentence)>,
 }
 
 impl Shared {
+    fn output(&self) -> MutexGuard<'_, Output> {
+        // A poisoned lock only means a panic elsewhere; the queue is still sentences.
+        self.output.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn open_output(&self, can_write: bool) {
+        self.output().writable = if can_write {
+            Writable::Yes
+        } else {
+            Writable::Never
+        };
+    }
+
+    /// The connection is gone: what was waiting for it is never written (SPEC-0144, criterion 3).
+    fn close_output(&self) {
+        let dropped = {
+            let mut output = self.output();
+            output.writable = Writable::No;
+            std::mem::take(&mut output.waiting).len()
+        };
+        if dropped > 0 {
+            self.update(|stats| stats.expired += dropped as u64);
+        }
+    }
+
+    /// Writes what waits, oldest first. A sentence that waited too long is dropped, and after a write
+    /// that failed so is everything behind it.
+    fn write_waiting(&self, writer: &mut dyn Write) {
+        let turn = Instant::now();
+        // What is left when the turn is over is written after the next read, if it is still in time.
+        while !self.stopped() && turn.elapsed() < WRITE_TIMEOUT {
+            let next = self.output().waiting.pop_front();
+            let Some((given, sentence)) = next else {
+                return;
+            };
+            if given.elapsed() > SEND_PATIENCE {
+                self.update(|stats| stats.expired += 1);
+                continue;
+            }
+            let line = format!("{}\r\n", sentence.as_str());
+            if write_within(writer, line.as_bytes(), WRITE_TIMEOUT) {
+                self.update(|stats| stats.sent += 1);
+            } else {
+                let dropped = std::mem::take(&mut self.output().waiting).len();
+                self.update(|stats| stats.send_failed += 1 + dropped as u64);
+                return;
+            }
+        }
+    }
+
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
@@ -253,6 +359,24 @@ impl Handle {
     /// waited for.
     pub fn signal_stop(&self) {
         self.shared.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// Writes `sentence` to the connection, followed by `CR LF`, within [`SEND_PATIENCE`] or not at
+    /// all (SPEC-0144).
+    pub fn send(&self, sentence: Sentence) -> Result<(), SendError> {
+        if self.shared.stopped() || self.is_finished() {
+            return Err(SendError::NotConnected);
+        }
+        let mut output = self.shared.output();
+        match output.writable {
+            Writable::No => Err(SendError::NotConnected),
+            Writable::Never => Err(SendError::NoOutput),
+            Writable::Yes if output.waiting.len() >= SEND_QUEUE => Err(SendError::Busy),
+            Writable::Yes => {
+                output.waiting.push_back((Instant::now(), sentence));
+                Ok(())
+            }
+        }
     }
 
     /// The counters.
@@ -288,6 +412,24 @@ impl Drop for Handle {
             let _ = thread.join();
         }
     }
+}
+
+/// Writes all of `bytes`, or gives up after `limit`, however many pieces the other end takes them in.
+fn write_within(writer: &mut dyn Write, mut bytes: &[u8], limit: Duration) -> bool {
+    let started = Instant::now();
+    // No flush: on a serial port it waits for the line to drain, with no time limit.
+    while !bytes.is_empty() {
+        match writer.write(bytes) {
+            Ok(0) => return false,
+            Ok(n) => bytes = bytes.get(n..).unwrap_or_default(),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+        if !bytes.is_empty() && started.elapsed() >= limit {
+            return false;
+        }
+    }
+    true
 }
 
 /// Starts a connection on its own thread.
@@ -408,18 +550,22 @@ impl<E: Endpoint> Worker<E> {
         };
         while !self.shared.stopped() {
             match link.poll(self.now()) {
-                Action::Open => match self.session(&mut link, &mut detection) {
-                    End::Done => return,
-                    End::Waiting => link.not_ready(),
-                    End::Lost(reason) => {
-                        // A link that is still opening takes this as a failed open.
-                        let jitter = jitter(&mut self.random);
-                        link.lost(self.now(), jitter);
-                        if !self.send_state(State::Disconnected(reason)) {
-                            return;
+                Action::Open => {
+                    let end = self.session(&mut link, &mut detection);
+                    self.shared.close_output();
+                    match end {
+                        End::Done => return,
+                        End::Waiting => link.not_ready(),
+                        End::Lost(reason) => {
+                            // A link that is still opening takes this as a failed open.
+                            let jitter = jitter(&mut self.random);
+                            link.lost(self.now(), jitter);
+                            if !self.send_state(State::Disconnected(reason)) {
+                                return;
+                            }
                         }
                     }
-                },
+                }
                 // One step, then the stop flag is looked at again.
                 Action::WaitUntil(time) => {
                     std::thread::sleep(time.saturating_sub(self.now()).min(self.config.poll));
@@ -500,6 +646,7 @@ impl<E: Endpoint> Worker<E> {
         reader: &mut E::Reader,
         rate: &mut Option<u32>,
         chunk: &[u8],
+        can_write: bool,
     ) -> Result<Detected, End> {
         let (detector, known) = detection;
         let verdict = detector.observe(self.now(), chunk);
@@ -517,6 +664,10 @@ impl<E: Endpoint> Worker<E> {
                 .set_baud(reader, wanted)
                 .map_err(|error| End::Lost(Reason::ReadFailed(error.kind())))?;
             *rate = Some(wanted);
+        }
+        if matches!(result, Detected::Locked) {
+            // Before the state, so that whoever is told of the lock can send.
+            self.shared.open_output(can_write);
         }
         let state = match verdict {
             Verdict::Locked(locked) => Some(State::Locked(locked)),
@@ -559,6 +710,11 @@ impl<E: Endpoint> Worker<E> {
         };
         self.waiting = false;
         link.opened(self.now());
+        // A connection whose way out cannot be made is still read.
+        let mut writer = self.endpoint.writer(&reader).unwrap_or_default();
+        if detection.is_none() {
+            self.shared.open_output(writer.is_some());
+        }
         if !self.send_state(State::Connected) {
             return End::Done;
         }
@@ -572,6 +728,9 @@ impl<E: Endpoint> Worker<E> {
             }
             if link.poll(self.now()) == Action::Close {
                 break End::Lost(Reason::Silent);
+            }
+            if let Some(writer) = writer.as_mut() {
+                self.shared.write_waiting(writer);
             }
             let (chunk, at) = match reader.read(&mut buffer) {
                 Ok(0) => match kind {
@@ -599,7 +758,7 @@ impl<E: Endpoint> Worker<E> {
             };
             match detection.as_mut() {
                 Some(detection) if !locked => {
-                    match self.detect(detection, &mut reader, &mut rate, chunk) {
+                    match self.detect(detection, &mut reader, &mut rate, chunk, writer.is_some()) {
                         Ok(Detected::Locked) => {
                             locked = true;
                             framer = LineFramer::with_framing(self.config.framing);
@@ -630,5 +789,7 @@ impl<E: Endpoint> Worker<E> {
     }
 }
 
+#[cfg(test)]
+mod output_tests;
 #[cfg(test)]
 mod tests;
