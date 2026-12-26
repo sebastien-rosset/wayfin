@@ -12,7 +12,7 @@ use core::f64::consts::PI;
 use ingest::n2k::typed::{typed, Typed};
 use libfuzzer_sys::fuzz_target;
 
-const PGNS: [u32; 101] = [
+const PGNS: [u32; 131] = [
     129025, 129026, 127250, 127251, 127257, 127258, 128259, 128267, 130306, 130310, 130311, 130312,
     130313, 130314, 130316, 127488, 127489, 127505, 127506, 127508,
     126992, 129033, 129029, 129539, 127245, 127493, 128275, 129283, 129284, 130577,
@@ -24,6 +24,7 @@ const PGNS: [u32; 101] = [
     128776, 128777, 128778,
     130320, 130321, 130322, 130323, 130324,
     129798, 129801, 129802, 129813, 129795, 129797,
+    65001, 65002, 65003, 65004, 65005, 65006, 65007, 65008, 65009, 65010, 65011, 65012, 65013, 65014, 65015, 65016, 65017, 65018, 65019, 65020, 65021, 65022, 65023, 65024, 65025, 65026, 65027, 65028, 65029, 65030,
 ];
 
 fuzz_target!(|data: &[u8]| {
@@ -51,6 +52,23 @@ fuzz_target!(|data: &[u8]| {
         finite(u.unix_seconds());
     };
     match value {
+        Typed::AcBasicQuantities(v) => {
+            for n in [v.line_to_line, v.line_to_neutral, v.frequency, v.current] {
+                finite(n);
+            }
+        }
+        Typed::AcRealPower(v) => {
+            finite(v.real_power);
+            finite(v.apparent_power);
+        }
+        Typed::AcReactivePower(v) => {
+            finite(v.reactive_power);
+            check(v.power_factor, -1.0, 1.0);
+        }
+        Typed::AcEnergy(v) => {
+            finite(v.exported);
+            finite(v.imported);
+        }
         Typed::PositionRapid(v) => {
             if let Some(p) = v.position {
                 assert!(p.latitude_degrees().abs() <= 90.0 && p.longitude_degrees().abs() <= 180.0);
