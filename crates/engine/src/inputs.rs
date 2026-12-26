@@ -356,10 +356,6 @@ impl Pipeline {
 
     /// Chooses where the active course is sent, and as what; `None` sends nothing (SPEC-0145).
     /// Refused for a connection that is not there or does not carry NMEA 0183.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the tests; no setting yet (#150)")
-    )]
     pub fn set_course_output(
         &mut self,
         to: Option<(ConnectionId, Vec<CourseSentence>)>,
@@ -1055,6 +1051,7 @@ impl Inputs {
             .flat_map(|r| r.ids.iter().copied())
             .collect();
         self.pipeline.prefer(&order);
+        self.apply_course_output(&wanted, &mut problems);
         self.finished &= self.ended();
         problems
     }
@@ -1444,10 +1441,6 @@ impl Inputs {
     }
 
     /// Chooses where the active course is sent (SPEC-0145).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read by the tests; no setting yet (#150)")
-    )]
     pub fn choose_course_output(
         &mut self,
         to: Option<(ConnectionId, Vec<CourseSentence>)>,
@@ -1464,6 +1457,37 @@ impl Inputs {
         }
         self.output_lost = self.output_failures(to.as_ref().map(|(id, _)| *id));
         self.pipeline.set_course_output(to)
+    }
+
+    /// Switches the course output on as the documents say (SPEC-0147): the preferred connection that
+    /// names sentences.
+    fn apply_course_output(&mut self, wanted: &[&Connection], problems: &mut Vec<String>) {
+        let all: Vec<Connection> = wanted.iter().map(|&c| c.clone()).collect();
+        let mut named = preference(&all)
+            .into_iter()
+            .filter(|c| !c.course_output.is_empty());
+        let first = named.next();
+        for other in named {
+            problems.push(format!(
+                "{}: course_output: only one connection is written to, the preferred one",
+                other.id
+            ));
+        }
+        let to = match first {
+            None => None,
+            Some(first) => {
+                let open = self.running.iter().find(|r| r.connection.id == first.id);
+                // One that could not be opened keeps the caution of the one that was closed.
+                let Some(&id) = open.and_then(|running| running.ids.first()) else {
+                    return;
+                };
+                Some((id, first.course_output.clone()))
+            }
+        };
+        // A connection that is open and names sentences can be written to: its document was checked.
+        if self.choose_course_output(to).is_err() {
+            problems.push("course_output: cannot be written to".to_owned());
+        }
     }
 
     /// The thread of a connection, when it is open.
