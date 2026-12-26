@@ -8,8 +8,12 @@ use std::fmt;
 
 use crate::{Angle, Distance, Leg, Position};
 
-/// The degree of the World Magnetic Model.
-const DEGREE: usize = 12;
+/// The degrees of the published models, and the fixed part (degrees) and the part over the horizontal
+/// field (degrees nT) of the uncertainty that NOAA gives for each: the World Magnetic Model 2025 and
+/// its high resolution form.
+const DEGREES: [(usize, f64, f64); 2] = [(12, 0.26, 5_417.0), (133, 0.25, 5_205.0)];
+/// The highest of them.
+const MOST_DEGREE: usize = 133;
 /// How long a model holds from its epoch, in years.
 const YEARS_VALID: f64 = 5.0;
 /// NOAA's blackout zone: under this horizontal field a compass is useless, in nT.
@@ -24,7 +28,19 @@ const FLATTENING: f64 = 1.0 / 298.257_223_563;
 /// The east component is divided by the cosine of the latitude, so a pole is taken this near.
 const NEAREST_POLE_DEG: f64 = 90.0 - 1e-7;
 
-type Table = [[f64; DEGREE + 1]; DEGREE + 1];
+/// The place of the term of degree `n` and order `m` in a list that has every `m` up to `n`.
+const fn at_term(n: usize, m: usize) -> usize {
+    n * (n + 1) / 2 + m
+}
+
+/// One term: its Gauss coefficients at the epoch, in nT, and their change in a year.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Term {
+    g: f64,
+    h: f64,
+    g_change: f64,
+    h_change: f64,
+}
 
 /// A moment as a year with its part gone, such as 2026.5.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -156,8 +172,10 @@ pub enum ModelError {
     Line(usize),
     /// This line gives a term a second time.
     Twice(usize),
-    /// A term of the degree 12 model is not there.
+    /// A term of the model's degree is not there.
     Missing,
+    /// No published model has this degree.
+    Degree(usize),
     /// The line of nines that ends the file is not there.
     CutShort,
 }
@@ -170,6 +188,7 @@ impl fmt::Display for ModelError {
             ModelError::Line(line) => write!(f, "line {line} is not a term of the model"),
             ModelError::Twice(line) => write!(f, "line {line} gives a term a second time"),
             ModelError::Missing => write!(f, "a term of the model is missing"),
+            ModelError::Degree(degree) => write!(f, "a model of degree {degree} is not known"),
             ModelError::CutShort => write!(f, "the file is cut short"),
         }
     }
@@ -177,17 +196,14 @@ impl fmt::Display for ModelError {
 
 impl std::error::Error for ModelError {}
 
-/// A World Magnetic Model of degree 12.
+/// A World Magnetic Model, of degree 12 or the high resolution one of degree 133.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     name: String,
     epoch: f64,
-    /// Gauss coefficients at the epoch, in nT, by degree and order.
-    g: Table,
-    h: Table,
-    /// Their change in a year.
-    g_change: Table,
-    h_change: Table,
+    degree: usize,
+    /// By [`at_term`].
+    terms: Vec<Term>,
 }
 
 impl Model {
@@ -197,7 +213,7 @@ impl Model {
         Self::read(include_bytes!("../data/WMM.COF"))
     }
 
-    /// The model of a coefficient file.
+    /// The model of a coefficient file, whose terms say its degree.
     pub fn read(bytes: &[u8]) -> Result<Self, ModelError> {
         let text = std::str::from_utf8(bytes).map_err(|_| ModelError::NotText)?;
         let mut lines = text.lines().enumerate();
@@ -209,26 +225,25 @@ impl Model {
             .filter(|year| (1900.0..=2200.0).contains(year))
             .ok_or(ModelError::Header)?;
         let name = words.next().ok_or(ModelError::Header)?.to_owned();
-        let zero: Table = [[0.0; DEGREE + 1]; DEGREE + 1];
-        let mut model = Model {
-            name,
-            epoch,
-            g: zero,
-            h: zero,
-            g_change: zero,
-            h_change: zero,
-        };
-        let mut given = [[false; DEGREE + 1]; DEGREE + 1];
+        let mut terms = vec![None; at_term(MOST_DEGREE + 1, 0)];
+        let (mut degree, mut read) = (0, 0);
         for (index, line) in lines {
             let number = index + 1;
             if line.trim_start().starts_with("9999") {
-                // Every degree from 1 has one term more than its degree.
-                let terms = given.iter().flatten().filter(|given| **given).count();
-                return if terms == DEGREE * (DEGREE + 3) / 2 {
-                    Ok(model)
-                } else {
-                    Err(ModelError::Missing)
-                };
+                if !DEGREES.iter().any(|known| known.0 == degree) {
+                    return Err(ModelError::Degree(degree));
+                }
+                // All but the term of degree 0, which no field has.
+                if read != at_term(degree + 1, 0) - 1 {
+                    return Err(ModelError::Missing);
+                }
+                terms.truncate(at_term(degree + 1, 0));
+                return Ok(Model {
+                    name,
+                    epoch,
+                    degree,
+                    terms: terms.into_iter().map(Option::unwrap_or_default).collect(),
+                });
             }
             let mut words = line.split_whitespace();
             let mut index = || words.next().and_then(|word| word.parse::<usize>().ok());
@@ -247,18 +262,30 @@ impl Model {
             else {
                 return Err(ModelError::Line(number));
             };
-            if n == 0 || n > DEGREE || m > n || words.next().is_some() {
+            if n == 0 || n > MOST_DEGREE || m > n || words.next().is_some() {
                 return Err(ModelError::Line(number));
             }
-            if std::mem::replace(&mut given[n][m], true) {
+            let Some(term) = terms.get_mut(at_term(n, m)) else {
+                return Err(ModelError::Line(number));
+            };
+            let new = Term {
+                g,
+                h,
+                g_change,
+                h_change,
+            };
+            if term.replace(new).is_some() {
                 return Err(ModelError::Twice(number));
             }
-            model.g[n][m] = g;
-            model.h[n][m] = h;
-            model.g_change[n][m] = g_change;
-            model.h_change[n][m] = h_change;
+            degree = degree.max(n);
+            read += 1;
         }
         Err(ModelError::CutShort)
+    }
+
+    /// The degree of its terms.
+    pub fn degree(&self) -> usize {
+        self.degree
     }
 
     /// The name the file gives the model.
@@ -295,8 +322,11 @@ impl Model {
         Ok(Variation {
             variation: Angle::from_radians(east.atan2(north)),
             horizontal_intensity: horizontal * 1e-9,
-            // NOAA's error model of the World Magnetic Model 2025.
-            uncertainty: Angle::from_degrees(0.26_f64.hypot(5_417.0 / horizontal)),
+            uncertainty: {
+                // NOAA's error model of the model of this degree.
+                let (_, fixed, over) = DEGREES[usize::from(self.degree > DEGREES[0].0)];
+                Angle::from_degrees(fixed.hypot(over / horizontal))
+            },
             out_of_date: date.year() > self.valid_until(),
             compass_unreliable: horizontal < CAUTION_NT,
         })
@@ -352,44 +382,51 @@ impl Model {
         let (x, s) = geocentric.sin_cos();
 
         // Schmidt semi-normalised Legendre functions of x, and their change with the latitude.
-        let mut p: Table = [[0.0; DEGREE + 1]; DEGREE + 1];
-        let mut dp: Table = [[0.0; DEGREE + 1]; DEGREE + 1];
-        p[0][0] = 1.0;
-        for n in 1..=DEGREE {
+        let mut p = vec![0.0; self.terms.len()];
+        let mut dp = vec![0.0; self.terms.len()];
+        p[0] = 1.0;
+        for n in 1..=self.degree {
             let k = if n == 1 {
                 1.0
             } else {
                 ((2 * n - 1) as f64 / (2 * n) as f64).sqrt()
             };
-            p[n][n] = k * s * p[n - 1][n - 1];
-            dp[n][n] = k * (s * dp[n - 1][n - 1] - x * p[n - 1][n - 1]);
+            let (own, last) = (at_term(n, n), at_term(n - 1, n - 1));
+            p[own] = k * s * p[last];
+            dp[own] = k * (s * dp[last] - x * p[last]);
             for m in 0..n {
                 let under = ((n * n - m * m) as f64).sqrt();
                 let odd = (2 * n - 1) as f64;
                 let (two_p, two_dp) = if n >= m + 2 {
                     let back = (((n - 1) * (n - 1) - m * m) as f64).sqrt();
-                    (back * p[n - 2][m], back * dp[n - 2][m])
+                    let before = at_term(n - 2, m);
+                    (back * p[before], back * dp[before])
                 } else {
                     (0.0, 0.0)
                 };
-                p[n][m] = (odd * x * p[n - 1][m] - two_p) / under;
-                dp[n][m] = (odd * (s * p[n - 1][m] + x * dp[n - 1][m]) - two_dp) / under;
+                let one = at_term(n - 1, m);
+                p[at_term(n, m)] = (odd * x * p[one] - two_p) / under;
+                dp[at_term(n, m)] = (odd * (s * p[one] + x * dp[one]) - two_dp) / under;
             }
         }
+        let turns: Vec<(f64, f64)> = (0..=self.degree)
+            .map(|m| (m as f64 * longitude).sin_cos())
+            .collect();
 
         let (mut north, mut east, mut down) = (0.0, 0.0, 0.0);
         let ratio = REFERENCE_RADIUS_M / radius;
         let mut power = ratio * ratio;
-        for n in 1..=DEGREE {
+        for n in 1..=self.degree {
             power *= ratio;
-            for m in 0..=n {
-                let g = self.g[n][m] + years * self.g_change[n][m];
-                let h = self.h[n][m] + years * self.h_change[n][m];
-                let (sin, cos) = (m as f64 * longitude).sin_cos();
+            for (m, &(sin, cos)) in turns.iter().enumerate().take(n + 1) {
+                let at = at_term(n, m);
+                let term = self.terms[at];
+                let g = term.g + years * term.g_change;
+                let h = term.h + years * term.h_change;
                 let along = g * cos + h * sin;
-                north -= power * along * dp[n][m];
-                east += power * m as f64 * (g * sin - h * cos) * p[n][m] / s;
-                down -= (n + 1) as f64 * power * along * p[n][m];
+                north -= power * along * dp[at];
+                east += power * m as f64 * (g * sin - h * cos) * p[at] / s;
+                down -= (n + 1) as f64 * power * along * p[at];
             }
         }
         // Back to north along the ellipsoid.

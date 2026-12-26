@@ -9,35 +9,66 @@ use geodesy::{Distance, Leg, Position};
 
 /// The file of a newer model in the data directory.
 pub const FILE: &str = "WMM.COF";
-/// More than any file of a degree 12 model.
-const MOST_BYTES: u64 = 65_536;
+/// The file of a high resolution model there.
+pub const HIGH_FILE: &str = "WMMHR.COF";
+/// Twice the file of a degree 133 model.
+const MOST_BYTES: u64 = 1_048_576;
 
 /// Whether the model comes before the instruments, by the value of the setting.
 pub fn model_first(source: Option<&str>) -> bool {
     source != Some("instruments")
 }
 
-/// The model to use: the file of the data directory when it reads and is no older than
-/// `built_in`, else `built_in`. With what is wrong with a file that is not used.
+/// The model to use: of `built_in` and the files of the data directory, the one with the latest
+/// epoch, among those the highest degree, and a file before `built_in`. With what is wrong with a
+/// file that cannot be read or is older than `built_in`.
 pub fn load(directory: &Path, built_in: Option<Model>) -> (Option<Model>, Option<String>) {
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(directory.join(FILE))
-        .and_then(|file| file.take(MOST_BYTES + 1).read_to_end(&mut bytes));
-    let why = match read {
-        Err(error) if error.kind() == ErrorKind::NotFound => return (built_in, None),
-        Err(error) => error.to_string(),
-        Ok(_) if bytes.len() as u64 > MOST_BYTES => "too long for a model".to_owned(),
-        Ok(_) => match Model::read(&bytes) {
-            Ok(found) => match &built_in {
-                Some(own) if found.epoch() < own.epoch() => {
-                    "older than the built-in model".to_owned()
+    let mut problems = Vec::new();
+    let mut best: Option<Model> = None;
+    for name in [FILE, HIGH_FILE] {
+        match read(&directory.join(name)) {
+            Ok(None) => {}
+            Ok(Some(found)) => {
+                if built_in
+                    .as_ref()
+                    .is_some_and(|own| found.epoch() < own.epoch())
+                {
+                    problems.push(format!("{name}: older than the built-in model"));
+                } else if best.as_ref().is_none_or(|best| finer(&found, best)) {
+                    best = Some(found);
                 }
-                _ => return (Some(found), None),
-            },
-            Err(error) => error.to_string(),
-        },
+            }
+            Err(why) => problems.push(format!("{name}: {why}")),
+        }
+    }
+    let model = match (best, built_in) {
+        (Some(file), Some(own)) if finer(&own, &file) => Some(own),
+        (file, own) => file.or(own),
     };
-    (built_in, Some(format!("{FILE}: {why}")))
+    let problem = (!problems.is_empty()).then(|| problems.join("; "));
+    (model, problem)
+}
+
+/// Whether a model is to be taken before another: of a later epoch, or of the same and a higher
+/// degree.
+fn finer(model: &Model, than: &Model) -> bool {
+    model.epoch() > than.epoch()
+        || (model.epoch() == than.epoch() && model.degree() > than.degree())
+}
+
+/// The model of a file, `None` when there is no file.
+fn read(path: &Path) -> Result<Option<Model>, String> {
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(path)
+        .and_then(|file| file.take(MOST_BYTES + 1).read_to_end(&mut bytes));
+    match read {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+        Ok(_) if bytes.len() as u64 > MOST_BYTES => Err("too long for a model".to_owned()),
+        Ok(_) => Model::read(&bytes)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+    }
 }
 
 /// The model in force as clients ask it.
