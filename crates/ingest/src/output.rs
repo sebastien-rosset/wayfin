@@ -307,6 +307,8 @@ struct Channel {
     /// When it was enabled: the watchdog counts from here until something is sent.
     since: Duration,
     last_sent: Option<Duration>,
+    /// The same for each of the two reports a channel can have: the magnetic heading is the second.
+    last_of: [Option<Duration>; 2],
     stopped: bool,
 }
 
@@ -401,7 +403,7 @@ impl OutputGuard {
             }
             Ok(text) => Ok(channel.sent(now, kind, Decision::Send(Sentence(text)))),
         };
-        self.judge(now, kind, origin, age, allowed)
+        self.judge(now, kind, origin, age, false, allowed)
     }
 
     /// As [`submit`](Self::submit), for an output of NMEA 2000. `encode` gives the values, which the
@@ -451,7 +453,7 @@ impl OutputGuard {
                 _ => Err((Held::Unwritable, StopReason::Invalid)),
             }
         };
-        self.judge(now, kind, origin, age, allowed)
+        self.judge(now, kind, origin, age, false, allowed)
     }
 
     /// What holds for every output, whatever it sends: `allowed` is called only when something will
@@ -462,6 +464,7 @@ impl OutputGuard {
         kind: OutputKind,
         origin: Origin,
         age: Duration,
+        second: bool,
         allowed: impl FnOnce(&mut Channel) -> Result<Outcome, (Held, StopReason)>,
     ) -> Outcome {
         let interval = self.interval(kind);
@@ -480,14 +483,17 @@ impl OutputGuard {
         if age > max_age {
             return hold(Held::Stale, channel.stop(kind, StopReason::Stale));
         }
-        if channel
-            .last_sent
-            .is_some_and(|last| now.saturating_sub(last) < interval)
-        {
+        let last = channel.last_of.get(usize::from(second)).copied().flatten();
+        if last.is_some_and(|last| now.saturating_sub(last) < interval) {
             return hold(Held::TooSoon, None);
         }
         match allowed(channel) {
-            Ok(outcome) => outcome,
+            Ok(outcome) => {
+                if let Some(last) = channel.last_of.get_mut(usize::from(second)) {
+                    *last = Some(now);
+                }
+                outcome
+            }
             Err((held, reason)) => hold(held, channel.stop(kind, reason)),
         }
     }
