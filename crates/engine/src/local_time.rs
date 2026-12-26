@@ -65,13 +65,13 @@ pub struct Facts {
 }
 
 /// The zone that screens show times in.
-pub fn display(file: &ZoneFile, facts: &Facts) -> DisplayZone {
+pub fn display(file: &ZoneFile, map: &impl ZoneAt, facts: &Facts) -> DisplayZone {
     let (rule, zone) = match facts.choice {
         ZoneChoice::Utc => (ZoneRule::Utc, None),
         ZoneChoice::Fixed => (ZoneRule::Fixed, None),
         ZoneChoice::Computer => computers(file, facts),
         ZoneChoice::Arrival => match facts.arrival {
-            Some(position) => (ZoneRule::Arrival, Some(file.zone_at(position).to_owned())),
+            Some(position) => (ZoneRule::Arrival, Some(map.zone_of(position))),
             None => computers(file, facts),
         },
         ZoneChoice::Position => match facts.position {
@@ -81,7 +81,7 @@ pub fn display(file: &ZoneFile, facts: &Facts) -> DisplayZone {
                 } else {
                     ZoneRule::LastPosition
                 },
-                Some(file.zone_at(position).to_owned()),
+                Some(map.zone_of(position)),
             ),
             None => computers(file, facts),
         },
@@ -136,17 +136,19 @@ pub fn at(
     })
 }
 
-/// The name of the computer's zone: the `TZ` variable where it names one, else the system's.
-pub fn computer_zone(tz: Option<&str>, system: Option<String>) -> Option<String> {
+/// The name of the computer's zone: the `TZ` variable where it names a zone of the file, else the
+/// system's. `TZ` may also hold a path or a rule, which name none.
+pub fn computer_zone(file: &ZoneFile, tz: Option<&str>, system: Option<String>) -> Option<String> {
     tz.map(|tz| tz.strip_prefix(':').unwrap_or(tz))
-        .filter(|tz| !tz.is_empty())
+        .filter(|tz| file.offset(tz, 0).is_some())
         .map(str::to_owned)
         .or(system)
 }
 
 /// The name of this computer's zone now.
-pub fn this_computer() -> Option<String> {
+pub fn this_computer(file: &ZoneFile) -> Option<String> {
     computer_zone(
+        file,
         std::env::var("TZ").ok().as_deref(),
         iana_time_zone::get_timezone().ok(),
     )
@@ -156,6 +158,8 @@ pub fn this_computer() -> Option<String> {
 #[derive(Debug)]
 struct InUse {
     file: ZoneFile,
+    /// The last positions looked up and their zones: the own one and the arrival.
+    looked: Mutex<Vec<(Position, String)>>,
     origin: ZoneFileOrigin,
     problem: Option<String>,
 }
@@ -197,6 +201,7 @@ impl Zones {
         let (file, origin) = in_use;
         let in_use = InUse {
             file,
+            looked: Mutex::default(),
             origin,
             problem: problem.clone(),
         };
@@ -236,9 +241,14 @@ impl Zones {
                 out.sync_all()
             })
             .and_then(|()| std::fs::rename(&new, &path))
+            .inspect_err(|_| {
+                // What was half written is not left; what cannot be removed stays.
+                let _ = std::fs::remove_file(&new);
+            })
             .map_err(|error| UpdateError::NotSaved(format!("{}: {error}", path.display())))?;
         let in_use = InUse {
             file,
+            looked: Mutex::default(),
             origin: ZoneFileOrigin::DataDirectory,
             problem: None,
         };
@@ -269,6 +279,32 @@ impl Zones {
 
 /// The file in use, held while it is read.
 pub struct FileInUse(Arc<InUse>);
+
+/// What answers which zone a position is in.
+pub trait ZoneAt {
+    fn zone_of(&self, position: Position) -> String;
+}
+
+impl ZoneAt for FileInUse {
+    fn zone_of(&self, position: Position) -> String {
+        let mut looked = self.0.looked.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, zone)) = looked.iter().find(|(there, _)| *there == position) {
+            return zone.clone();
+        }
+        let zone = self.0.file.zone_at(position).to_owned();
+        if looked.len() >= 2 {
+            looked.remove(0);
+        }
+        looked.push((position, zone.clone()));
+        zone
+    }
+}
+
+impl ZoneAt for ZoneFile {
+    fn zone_of(&self, position: Position) -> String {
+        self.zone_at(position).to_owned()
+    }
+}
 
 impl std::ops::Deref for FileInUse {
     type Target = ZoneFile;
@@ -363,21 +399,16 @@ impl Standalone {
 
 impl LocalTimes for Standalone {
     fn display_zone(&self) -> DisplayZone {
-        let computer = crate::inputs::computer_clock();
         let facts = Facts {
             choice: self.display.choice,
             offset_minutes: self.display.offset_minutes,
-            computer: this_computer(),
+            computer: this_computer(&self.zones.file()),
             position: None,
             arrival: self.arrival(),
-            millis: DateKeeper::new(crate::inputs::built_at())
-                .date(
-                    crate::inputs::monotonic(std::time::Duration::ZERO),
-                    Some(computer),
-                )
-                .millis,
+            millis: self.now(),
         };
-        display(&self.zones.file(), &facts)
+        let file = self.zones.file();
+        display(&file, &file, &facts)
     }
 
     fn local_time(
@@ -386,6 +417,16 @@ impl LocalTimes for Standalone {
         unix_millis: i64,
     ) -> Result<LocalTime, LocalTimeError> {
         at(&self.zones.file(), position, unix_millis)
+    }
+
+    fn now(&self) -> Option<i64> {
+        // No satellite is heard here: the computer's clock, unless it is before the build.
+        DateKeeper::new(crate::inputs::built_at())
+            .date(
+                crate::inputs::monotonic(std::time::Duration::ZERO),
+                Some(crate::inputs::computer_clock()),
+            )
+            .millis
     }
 
     fn zone_file(&self) -> ZoneFileStatus {

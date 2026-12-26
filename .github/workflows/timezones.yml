@@ -22,11 +22,13 @@ concurrency:
   group: timezones-${{ github.ref }}
 
 jobs:
-  publish:
+  # Runs the scripts of the branch, with read access only.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
+    outputs:
+      current: ${{ steps.published.outputs.current }}
+      title: ${{ steps.published.outputs.title }}
     env:
       TAG: timezones-v1
       GH_TOKEN: ${{ github.token }}
@@ -57,11 +59,33 @@ jobs:
         run: |
           python3 tools/build_zone_file.py --map "$RUNNER_TEMP/sources/map.zip" --map-release "$MAP" \
             --rules "$RUNNER_TEMP/sources/tzdata.whl" --out "$RUNNER_TEMP/timezones.tzf"
-      # Not on a pull request: that run only shows that the file builds.
+      - uses: actions/upload-artifact@v7
+        if: steps.published.outputs.current != 'true'
+        with:
+          name: timezones
+          path: ${{ runner.temp }}/timezones.tzf
+          if-no-files-found: error
+
+  # Not on a pull request: that run only shows that the file builds.
+  publish:
+    needs: build
+    if: needs.build.outputs.current != 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: timezones-v1
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: timezones
+          path: ${{ runner.temp }}
       - name: Publish
-        if: steps.published.outputs.current != 'true' && github.event_name != 'pull_request'
         env:
-          TITLE: ${{ steps.published.outputs.title }}
+          TITLE: ${{ needs.build.outputs.title }}
         run: |
           notes="Zone map from timezone-boundary-builder, made from OpenStreetMap data, (c) OpenStreetMap contributors, simplified, under the Open Database License (ODbL) 1.0. Zone rules from the IANA time zone database (public domain). Built by tools/build_zone_file.py."
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "Time zone file" --notes "$notes"

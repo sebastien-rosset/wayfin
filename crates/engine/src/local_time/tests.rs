@@ -42,7 +42,7 @@ fn facts(choice: ZoneChoice) -> Facts {
 }
 
 fn shown(facts: &Facts) -> (ZoneRule, Option<String>, Option<i32>) {
-    let found = display(&file(), facts);
+    let found = display(&file(), &file(), facts);
     (found.rule, found.zone, found.offset)
 }
 
@@ -63,7 +63,7 @@ fn the_computers_zone_follows_daylight_saving() {
         named(ZoneRule::Computer, "Europe/Paris", 7200)
     );
     assert_eq!(
-        display(&file(), &facts).local_millis,
+        display(&file(), &file(), &facts).local_millis,
         Some(SUMMER + 7_200_000)
     );
 }
@@ -85,7 +85,7 @@ fn utc_and_a_fixed_offset_hold_whatever_the_place_and_date() {
     assert_eq!(shown(&fixed), (ZoneRule::Fixed, None, Some(20_700)));
     fixed.millis = None;
     assert_eq!(shown(&fixed), (ZoneRule::Fixed, None, Some(20_700)));
-    assert_eq!(display(&file(), &fixed).local_millis, None);
+    assert_eq!(display(&file(), &file(), &fixed).local_millis, None);
     assert_eq!(
         shown(&facts(ZoneChoice::Utc)),
         (ZoneRule::Utc, None, Some(0))
@@ -96,7 +96,7 @@ fn utc_and_a_fixed_offset_hold_whatever_the_place_and_date() {
 fn with_no_date_a_named_zone_has_no_offset() {
     let mut facts = facts(ZoneChoice::Computer);
     facts.millis = None;
-    let found = display(&file(), &facts);
+    let found = display(&file(), &file(), &facts);
     assert_eq!(found.zone.as_deref(), Some("Europe/Paris"));
     assert_eq!((found.offset, found.local_millis), (None, None));
 }
@@ -135,21 +135,35 @@ fn position_keeps_the_last_zone_and_starts_as_the_computers() {
 }
 
 #[test]
-fn the_tz_variable_comes_before_the_system() {
+fn the_tz_variable_comes_before_the_system_where_it_names_a_zone() {
+    let file = file();
     let system = || Some("Europe/London".to_owned());
+    let zone = |tz| computer_zone(&file, tz, system());
     assert_eq!(
-        computer_zone(Some(":America/Guatemala"), system()).as_deref(),
+        zone(Some(":America/Guatemala")).as_deref(),
         Some("America/Guatemala")
     );
-    assert_eq!(
-        computer_zone(Some(""), system()).as_deref(),
-        Some("Europe/London")
-    );
-    assert_eq!(
-        computer_zone(None, system()).as_deref(),
-        Some("Europe/London")
-    );
-    assert_eq!(computer_zone(None, None), None);
+    for other in [
+        None,
+        Some(""),
+        Some(":/etc/localtime"),
+        Some("CET-1CEST,M3.5.0,M10.5.0/3"),
+    ] {
+        assert_eq!(zone(other).as_deref(), Some("Europe/London"), "{other:?}");
+    }
+    assert_eq!(computer_zone(&file, None, None), None);
+}
+
+/// Criterion 11: a file of the data directory that was not made later is not used.
+#[test]
+fn a_file_made_no_later_than_the_built_in_one_is_not_used() {
+    let data = std::env::temp_dir().join(format!("no-later-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("directory");
+    std::fs::write(data.join("timezones.tzf"), BUILT_IN).expect("written");
+    let (zones, problem) = Zones::load(&data);
+    assert_eq!(problem, None);
+    assert_eq!(zones.status().origin, ZoneFileOrigin::BuiltIn);
 }
 
 #[test]
@@ -287,6 +301,16 @@ fn a_directory_that_cannot_be_written_is_said() {
 }
 
 #[test]
+fn a_save_that_fails_leaves_nothing_behind() {
+    let data = folder("no-rename");
+    let zones = zones(&data, serve("200 OK", made(60)));
+    // A directory with something in it cannot be renamed over.
+    std::fs::create_dir_all(data.join("timezones.tzf/kept")).expect("directory");
+    assert!(matches!(zones.update(), Err(UpdateError::NotSaved(_))));
+    assert!(!data.join("timezones.tzf.new").exists());
+}
+
+#[test]
 fn nothing_is_fetched_unless_asked() {
     let data = folder("unasked");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -294,7 +318,7 @@ fn nothing_is_fetched_unless_asked() {
     let address = format!("http://{}/x", listener.local_addr().expect("address"));
     let zones = zones(&data, address);
     let _ = zones.status();
-    let _ = display(&zones.file(), &facts(ZoneChoice::Computer));
+    let _ = display(&zones.file(), &zones.file(), &facts(ZoneChoice::Computer));
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(listener.accept().is_err());
 }
