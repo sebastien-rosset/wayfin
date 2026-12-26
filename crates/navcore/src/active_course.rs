@@ -286,11 +286,65 @@ impl Navigator {
 
     /// What is to be saved of the course.
     pub fn saved(&self) -> Option<SavedCourse> {
-        None
+        let state = self.state.as_ref()?;
+        Some(SavedCourse {
+            points: state
+                .stops
+                .iter()
+                .map(|stop| RoutePoint {
+                    position: stop.point.position,
+                    name: stop.point.name.clone(),
+                    waypoint: None,
+                    leg: engine_api::Leg {
+                        method: stop.method,
+                        arrival_radius: stop.radius,
+                        cross_track_limit: None,
+                    },
+                })
+                .collect(),
+            route: state.route.as_ref().map(|followed| SavedRoute {
+                id: followed.id.clone(),
+                name: followed.name.clone(),
+                revision: followed.revision,
+                reversed: followed.reversed,
+            }),
+            index: state.index,
+            leg_start: state.leg_start,
+            arrived: state.arrived,
+        })
     }
 
     /// Takes up a saved course; one that points outside its own points is none.
-    pub fn restore(&mut self, _saved: Option<SavedCourse>) {}
+    pub fn restore(&mut self, saved: Option<SavedCourse>) {
+        self.state = saved
+            .filter(|saved| saved.index < saved.points.len())
+            .map(|saved| {
+                let stops = saved
+                    .points
+                    .into_iter()
+                    .map(|point| Stop {
+                        point: CoursePoint {
+                            position: point.position,
+                            name: point.name,
+                        },
+                        method: point.leg.method,
+                        radius: point.leg.arrival_radius,
+                    })
+                    .collect();
+                let route = saved.route.map(|route| Followed {
+                    id: route.id,
+                    name: route.name,
+                    revision: route.revision,
+                    reversed: route.reversed,
+                    differs: false,
+                });
+                State {
+                    arrived: saved.arrived,
+                    restored: true,
+                    ..State::new(stops, route, saved.index, saved.leg_start)
+                }
+            });
+    }
 
     /// Ends the course.
     pub fn stop(&mut self, alerts: &mut Alerts, at: Monotonic) {
