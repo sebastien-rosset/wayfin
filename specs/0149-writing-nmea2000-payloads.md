@@ -37,6 +37,8 @@ code, cuts a text or wraps a number: each of those is an error that names the fi
 
 ## What cannot be written
 
+The first two are tracked in #550.
+
 - Keyed values and group functions (their layout is named by another field).
 - A number of bits that is not a whole number of bytes, in bytes that are counted in bits (AIS binary).
 - A definition whose fixed fields are longer than its number carries, such as long fixed texts.
@@ -60,7 +62,7 @@ code, cuts a text or wraps a number: each of those is an error that names the fi
 
 ## Out of scope
 
-Keyed values and group functions, whose layout another field names (tracked in a `deferred` issue); typed
+Keyed values and group functions, whose layout another field names (#550); typed
 message structs as input; joining a bus and sending.
 
 ## Sources
