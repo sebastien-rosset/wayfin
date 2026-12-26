@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ingest::output::Sentence;
+use ingest::n2k::gateway::actisense_send_frame;
+use ingest::output::Outgoing;
 use ingest::stream::baud::{BaudConfig, BaudDetector, Verdict};
 use ingest::stream::frame::{FramerStats, Framing, LineFramer};
 use ingest::stream::link::{Action, Link, LinkPolicy};
@@ -277,7 +278,7 @@ enum Writable {
 #[derive(Debug, Default)]
 struct Output {
     writable: Writable,
-    waiting: VecDeque<(Instant, Sentence)>,
+    waiting: VecDeque<(Instant, Outgoing)>,
 }
 
 impl Shared {
@@ -313,15 +314,18 @@ impl Shared {
         // What is left when the turn is over is written after the next read, if it is still in time.
         while !self.stopped() && turn.elapsed() < WRITE_TIMEOUT {
             let next = self.output().waiting.pop_front();
-            let Some((given, sentence)) = next else {
+            let Some((given, outgoing)) = next else {
                 return;
             };
             if given.elapsed() > SEND_PATIENCE {
                 self.update(|stats| stats.expired += 1);
                 continue;
             }
-            let line = format!("{}\r\n", sentence.as_str());
-            if write_within(writer, line.as_bytes(), WRITE_TIMEOUT) {
+            let bytes = match &outgoing {
+                Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
+                Outgoing::Message(_) => Vec::new(),
+            };
+            if write_within(writer, &bytes, WRITE_TIMEOUT) {
                 self.update(|stats| stats.sent += 1);
             } else {
                 let dropped = std::mem::take(&mut self.output().waiting).len();
@@ -361,9 +365,10 @@ impl Handle {
         self.shared.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Writes `sentence` to the connection, followed by `CR LF`, within [`SEND_PATIENCE`] or not at
-    /// all (SPEC-0144).
-    pub fn send(&self, sentence: Sentence) -> Result<(), SendError> {
+    /// Writes to the connection, within [`SEND_PATIENCE`] or not at all (SPEC-0144): a sentence
+    /// followed by `CR LF`, a message in the frame that asks an Actisense gateway to send it
+    /// (SPEC-0152).
+    pub fn send(&self, outgoing: impl Into<Outgoing>) -> Result<(), SendError> {
         if self.shared.stopped() || self.is_finished() {
             return Err(SendError::NotConnected);
         }
@@ -373,7 +378,7 @@ impl Handle {
             Writable::Never => Err(SendError::NoOutput),
             Writable::Yes if output.waiting.len() >= SEND_QUEUE => Err(SendError::Busy),
             Writable::Yes => {
-                output.waiting.push_back((Instant::now(), sentence));
+                output.waiting.push_back((Instant::now(), outgoing.into()));
                 Ok(())
             }
         }
