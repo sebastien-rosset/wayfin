@@ -354,7 +354,7 @@ fn read_variable<'a>(definition: &'static Definition, payload: &'a [u8]) -> Deco
 }
 
 /// Whether a PGN is one that each manufacturer lays out for itself.
-fn is_proprietary(pgn: u64) -> bool {
+pub(super) fn is_proprietary(pgn: u64) -> bool {
     matches!(pgn, 61_184 | 65_280..=65_535 | 126_720 | 130_816..=131_071)
 }
 
@@ -383,7 +383,7 @@ fn named_definition(
 
 /// The field of a place in the definition of a PGN that a group function speaks of. The first three fields
 /// of a proprietary PGN (manufacturer, reserved, industry) are laid out the same in every definition.
-fn named_field(
+pub(super) fn named_field(
     pgn: u64,
     manufacturer: Option<u64>,
     industry: Option<u64>,
@@ -613,18 +613,7 @@ fn value_of_key<'a>(
     let rest = payload.len().saturating_mul(8).saturating_sub(cursor.bit);
     let width = match mine().find(|f| f.info.kind == FieldKind::DynamicLength) {
         Some(length) => {
-            // The length counts the fields between it and the value.
-            let at = definition
-                .fields
-                .iter()
-                .position(|f| core::ptr::eq(f, info))
-                .unwrap_or(0);
-            let between: usize = definition.fields[..at]
-                .iter()
-                .rev()
-                .take_while(|f| f.kind != FieldKind::DynamicLength)
-                .map(|f| usize::from(f.bit_length) / 8)
-                .sum();
+            let between = between(definition, info);
             match length.value {
                 Value::Code(n) => usize::try_from(n)
                     .ok()
@@ -661,6 +650,21 @@ fn value_of_key<'a>(
     (described, value)
 }
 
+/// The bytes of the fields between a record's length and its value, which the length counts.
+pub(super) fn between(definition: &Definition, value: &FieldInfo) -> usize {
+    let at = definition
+        .fields
+        .iter()
+        .position(|f| core::ptr::eq(f, value))
+        .unwrap_or(0);
+    definition.fields[..at]
+        .iter()
+        .rev()
+        .take_while(|f| f.kind != FieldKind::DynamicLength)
+        .map(|f| usize::from(f.bit_length) / 8)
+        .sum()
+}
+
 /// An unsigned value of 64 bits has its no-value numbers past what the specials of a field can hold.
 fn top_of_64_bits<'a>(read: &FieldInfo, payload: &[u8], start: usize) -> Option<Value<'a>> {
     let counted = matches!(
@@ -681,7 +685,7 @@ fn top_of_64_bits<'a>(read: &FieldInfo, payload: &[u8], start: usize) -> Option<
 
 /// A key's description at the width that is read, with the values at the top of that width that mean
 /// there is none (SPEC-0091 criterion 6, canboat's rule).
-fn sized(entry: &FieldInfo, bits: u16) -> FieldInfo {
+pub(super) fn sized(entry: &FieldInfo, bits: u16) -> FieldInfo {
     let mut read = *entry;
     read.bit_length = bits;
     let special = matches!(

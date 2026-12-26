@@ -154,15 +154,22 @@ const PAIRS: &[(&str, &str)] = &[
 pub fn apply(decoded: &mut Decoded<'_>) {
     let pgn = decoded.definition.pgn;
     for field in &mut decoded.fields {
-        match rule_of(pgn, field.info.id) {
-            Some(rule) => judge(field, rule),
-            None => database_range(field),
-        }
+        one(pgn, field);
     }
     ais_texts(decoded);
     references(decoded);
     pairs(decoded);
     off_position(decoded);
+}
+
+/// Judges one value by the rule that the number it belongs to has for its field, or by the
+/// database's range. The writer uses it on the values of a group function, which belong to the number
+/// the function names (SPEC-0149 criterion 12).
+pub(crate) fn one(pgn: u32, field: &mut DecodedField<'_>) {
+    match rule_of(pgn, field.info.id) {
+        Some(rule) => judge(field, rule),
+        None => database_range(field),
+    }
 }
 
 fn rule_of(pgn: u32, field: &str) -> Option<Rule> {
