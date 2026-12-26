@@ -9,7 +9,11 @@ fn folder(name: &str, settings: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("time-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("a folder");
-    std::fs::write(folder.join("display.toml"), format!("schema = 1\n{settings}")).expect("written");
+    std::fs::write(
+        folder.join("display.toml"),
+        format!("schema = 1\n{settings}"),
+    )
+    .expect("written");
     folder
 }
 
@@ -33,7 +37,10 @@ fn time_prints_the_display_zone_or_a_place_with_its_offset() {
     let shown = out(&run(&data, &["time"]));
     assert!(shown.trim_end().ends_with(" UTC+5:45"), "{shown}");
     let place = out(&run(&data, &["time", "21.305", "-157.87"]));
-    assert!(place.trim_end().ends_with(" UTC-10 Pacific/Honolulu"), "{place}");
+    assert!(
+        place.trim_end().ends_with(" UTC-10 Pacific/Honolulu"),
+        "{place}"
+    );
     assert!(!run(&data, &["time", "91", "0"]).status.success());
     assert!(!run(&data, &["time", "0"]).status.success());
 }

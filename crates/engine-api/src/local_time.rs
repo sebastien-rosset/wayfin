@@ -114,11 +114,8 @@ pub trait LocalTimes {
     /// # Errors
     ///
     /// When no calendar has the instant.
-    fn local_time(
-        &self,
-        position: Position,
-        unix_millis: i64,
-    ) -> Result<LocalTime, LocalTimeError>;
+    fn local_time(&self, position: Position, unix_millis: i64)
+    -> Result<LocalTime, LocalTimeError>;
 
     /// The time zone file in use.
     fn zone_file(&self) -> ZoneFileStatus;

@@ -7,6 +7,8 @@
     "alarm.guard_radius": {"type": "number", "minimum": 50, "maximum": 18520, "x-unit": "m", "description": "A target closer than this is a warning. With no value there is no guard zone.", "x-applies": "at-once"},
     "alarm.lost_range": {"type": "number", "minimum": 500, "maximum": 100000, "x-unit": "m", "default": 3704, "description": "A vessel under way closer than this is missed when it is no longer heard.", "x-applies": "at-once"},
     "alarm.tcpa": {"type": "number", "minimum": 60, "maximum": 3600, "x-unit": "s", "default": 900, "description": "How far ahead a close pass is an alarm.", "x-applies": "at-once"},
+    "display.time_offset": {"type": "integer", "minimum": -720, "maximum": 840, "default": 0, "description": "Minutes ahead of UTC of the fixed time zone.", "x-applies": "at-once"},
+    "display.time_zone": {"enum": ["computer", "utc", "arrival", "position", "fixed"], "default": "computer", "description": "Which time zone screens show times in.", "x-applies": "at-once"},
     "navigation.arrival_radius": {"type": "number", "minimum": 10, "maximum": 2000, "x-unit": "m", "default": 185.2, "description": "How near a point of the course counts as arrived, where its leg says nothing.", "x-applies": "after-restart"},
     "navigation.variation_source": {"enum": ["model", "instruments"], "default": "model", "description": "Whether the magnetic variation of the built-in model or of an instrument is used when there are both.", "x-applies": "after-restart"},
     "vessel.gnss_from_bow": {"type": "number", "minimum": 0, "maximum": 100, "x-unit": "m", "description": "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.", "x-applies": "at-once"},

@@ -3,6 +3,7 @@
 
 mod library;
 mod report;
+mod time;
 mod track;
 mod typed;
 mod variation;
@@ -31,6 +32,7 @@ const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
           variation LAT LON [YYYY-MM-DD]
+          time [LAT LON] | timezones status
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -51,6 +53,7 @@ fn main() -> ExitCode {
             let done = match &command {
                 Command::Track(request) => track::run(&data, request),
                 Command::Variation(position, date) => variation::run(&data, *position, *date),
+                Command::Time(request) => time::run(&data, request),
                 command => library::run(&data, command),
             };
             return match done {
