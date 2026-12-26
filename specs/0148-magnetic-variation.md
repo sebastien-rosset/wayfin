@@ -94,8 +94,9 @@ the uncertainty, the model and any mark. The default date is today.
    numbers, a value that is not finite, a degree that is not 12 or 133, a term twice or
    a term of its degree missing is refused with a
    reason. No input makes the reader panic (fuzz target).
-6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used; with an
-   earlier epoch or an unreadable one, the built-in model is used and the problem is reported.
+6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used, unless a
+   `WMMHR.COF` of that epoch or later is there too (criterion 16); with an earlier epoch or an unreadable
+   one, it is not used and the problem is reported.
 7. **Given** a fresh position, **then** the variation at it is published from `derived:magnetic-model`;
    **given** the position goes stale or is not good, **then** the value goes stale no later.
 8. **Given** an instrument and the model both live, **then** the setting says which is selected; **given**
@@ -180,10 +181,11 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    The alternative is to stop computing. Cost: after 2029 the error grows until a newer file is installed.
 3. **A setting, not a priority list.** The source priority is built from tables and cannot be edited yet.
 4. **A file in the data directory replaces the built-in model when its epoch is not older.** An older file is
-   refused so that it cannot override a newer program. The uncertainty formula stays the WMM2025 one for any
-   loaded file, which may not be exact for a later model.
-5. **WMM2025, not WMMHR2025.** Averaged over the Earth the gain is about 0.01° in mid-latitudes, for about
-   54 times the coefficients. It can be more over some continents (#547).
+   refused so that it cannot override a newer program. The uncertainty formula follows the degree of the file,
+   which may not be exact for a later model.
+5. **WMM2025 is built in; WMMHR2025 is read from a file.** The high resolution model differs by 0.03° to
+   0.18° on average at points along some coasts, and at most 0.62° off Norway, for 534 kB more program and
+   an evaluation about 80 times as long.
 
 6. **A leg is asked at a distance and a date.** The caller knows when the boat will be there. The
    alternative is to take a departure time and a speed and return a table along the leg, which belongs to
@@ -194,4 +196,4 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) (public domain, validity,
 files), [accuracy and limitations](https://www.ncei.noaa.gov/node/7141) (uncertainty and zones),
 [WMMHR](https://www.ncei.noaa.gov/products/world-magnetic-model-high-resolution). Read 2026-12-26 through a
-reader of stored copies. The coefficient and test value files are not yet fetched.
+reader of stored copies.
