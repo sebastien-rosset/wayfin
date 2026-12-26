@@ -10,6 +10,7 @@ pub mod anchor;
 pub mod beacons;
 pub mod collision;
 pub mod contract;
+pub mod date;
 pub mod datum;
 pub mod device_alerts;
 pub mod dsc_calls;
