@@ -63,7 +63,7 @@ Sentences have the talker `EC`. Messages are sent with the gateway's address (AD
 
 ## What cannot be relayed
 
-Signal K, in either direction: the engine neither reads it (#70) nor writes it (#312). AIS, routes and DSC
+Signal K, in either direction: the engine neither reads it (#70) nor writes it (#312); #590. AIS, routes and DSC
 (#496). Values with no row above; true wind, since instruments work it out and it is not measured.
 
 ## Decisions
