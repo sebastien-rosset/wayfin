@@ -15,6 +15,7 @@ workspace = true
 ingest.workspace = true
 serialport.workspace = true
 flate2.workspace = true
+socket2.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 socketcan.workspace = true
