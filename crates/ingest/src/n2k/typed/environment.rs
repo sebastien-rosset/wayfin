@@ -3,7 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero.
 
-use super::{Decoded, code, number};
+use super::Typed;
+use super::messages::{Message, Named};
 
 /// Where a temperature was measured (the database's `TEMPERATURE_SOURCE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,70 +219,56 @@ pub(super) fn bounded(value: Option<f64>, low: f64, high: f64) -> Option<f64> {
     }
 }
 
-/// A relative humidity as a ratio: from 0 to 1, else absent (Decision 2).
-fn ratio(value: Option<f64>) -> Option<f64> {
-    bounded(value, 0.0, 1.0)
+fn instance(sent: Option<u64>) -> Option<u8> {
+    sent.and_then(|n| u8::try_from(n).ok())
 }
 
-fn instance(d: &Decoded<'_>) -> Option<u8> {
-    number(d, "instance").and_then(|n| u8::try_from(n as u64).ok())
+fn source<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-fn source<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
-    code(d, id).and_then(from)
-}
-
-pub(super) fn environment(d: &Decoded<'_>) -> Environment {
-    Environment {
-        temperature_source: source(d, "temperatureSource", TemperatureSource::from_code),
-        temperature: number(d, "temperature"),
-        humidity_source: source(d, "humiditySource", HumiditySource::from_code),
-        humidity: ratio(number(d, "humidity")),
-        pressure: number(d, "atmosphericPressure"),
-    }
-}
-
-pub(super) fn environment_obsolete(d: &Decoded<'_>) -> EnvironmentObsolete {
-    EnvironmentObsolete {
-        water_temperature: number(d, "waterTemperature"),
-        air_temperature: number(d, "outsideAmbientAirTemperature"),
-        pressure: number(d, "atmosphericPressure"),
-    }
-}
-
-pub(super) fn temperature(d: &Decoded<'_>) -> Temperature {
-    Temperature {
-        instance: instance(d),
-        source: source(d, "source", TemperatureSource::from_code),
-        actual: number(d, "actualTemperature"),
-        set: number(d, "setTemperature"),
-    }
-}
-
-pub(super) fn humidity(d: &Decoded<'_>) -> Humidity {
-    Humidity {
-        instance: instance(d),
-        source: source(d, "source", HumiditySource::from_code),
-        actual: ratio(number(d, "actualHumidity")),
-        set: ratio(number(d, "setHumidity")),
-    }
-}
-
-pub(super) fn pressure(d: &Decoded<'_>) -> Pressure {
-    Pressure {
-        instance: instance(d),
-        source: source(d, "source", PressureSource::from_code),
-        pressure: number(d, "pressure"),
-    }
-}
-
-pub(super) fn temperature_extended(d: &Decoded<'_>) -> TemperatureExtended {
-    TemperatureExtended {
-        instance: instance(d),
-        source: source(d, "source", TemperatureSource::from_code),
-        temperature: number(d, "temperature"),
-        set: number(d, "setTemperature"),
-    }
+/// The typed value of an environment message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::EnvironmentalParameters(m) => Typed::Environment(Environment {
+            temperature_source: source(m.temperature_source, TemperatureSource::from_code),
+            temperature: m.temperature,
+            humidity_source: source(m.humidity_source, HumiditySource::from_code),
+            humidity: m.humidity,
+            pressure: m.atmospheric_pressure,
+        }),
+        Message::EnvironmentalParametersObsolete(m) => {
+            Typed::EnvironmentObsolete(EnvironmentObsolete {
+                water_temperature: m.water_temperature,
+                air_temperature: m.outside_ambient_air_temperature,
+                pressure: m.atmospheric_pressure,
+            })
+        }
+        Message::Temperature(m) => Typed::Temperature(Temperature {
+            instance: instance(m.instance),
+            source: source(m.source, TemperatureSource::from_code),
+            actual: m.actual_temperature,
+            set: m.set_temperature,
+        }),
+        Message::Humidity(m) => Typed::Humidity(Humidity {
+            instance: instance(m.instance),
+            source: source(m.source, HumiditySource::from_code),
+            actual: m.actual_humidity,
+            set: m.set_humidity,
+        }),
+        Message::ActualPressure(m) => Typed::Pressure(Pressure {
+            instance: instance(m.instance),
+            source: source(m.source, PressureSource::from_code),
+            pressure: m.pressure,
+        }),
+        Message::TemperatureExtendedRange(m) => Typed::TemperatureExtended(TemperatureExtended {
+            instance: instance(m.instance),
+            source: source(m.source, TemperatureSource::from_code),
+            temperature: m.temperature,
+            set: m.set_temperature,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
