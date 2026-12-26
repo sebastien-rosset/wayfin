@@ -14,6 +14,17 @@ use crate::{Angle, Distance, Leg, Position};
 const DEGREES: [(usize, f64, f64); 2] = [(12, 0.26, 5_417.0), (133, 0.25, 5_205.0)];
 /// The highest of them.
 const MOST_DEGREE: usize = 133;
+/// NOAA's error model of a model: that of its degree, and for the degree 12 models before 2025 the
+/// one published with them.
+fn error_model(epoch: f64, degree: usize) -> (f64, f64) {
+    match () {
+        () if degree > DEGREES[0].0 => (DEGREES[1].1, DEGREES[1].2),
+        () if epoch < 2020.0 => (0.23, 5_430.0),
+        () if epoch < 2025.0 => (0.26, 5_625.0),
+        () => (DEGREES[0].1, DEGREES[0].2),
+    }
+}
+
 /// How long a model holds from its epoch, in years.
 const YEARS_VALID: f64 = 5.0;
 /// NOAA's blackout zone: under this horizontal field a compass is useless, in nT.
@@ -323,8 +334,7 @@ impl Model {
             variation: Angle::from_radians(east.atan2(north)),
             horizontal_intensity: horizontal * 1e-9,
             uncertainty: {
-                // NOAA's error model of the model of this degree.
-                let (_, fixed, over) = DEGREES[usize::from(self.degree > DEGREES[0].0)];
+                let (fixed, over) = error_model(self.epoch, self.degree);
                 Angle::from_degrees(fixed.hypot(over / horizontal))
             },
             out_of_date: date.year() > self.valid_until(),
@@ -432,6 +442,38 @@ impl Model {
         // Back to north along the ellipsoid.
         let tilt = geocentric - latitude;
         (north * tilt.cos() - down * tilt.sin(), east)
+    }
+}
+
+/// Models of different years, of which each date has one that answers.
+#[derive(Debug, Clone, Default)]
+pub struct Models(
+    /// By epoch, and among equal epochs in the order they were added.
+    Vec<Model>,
+);
+
+impl Models {
+    /// The built-in models: the current one, and those of the years before it from 2015.
+    pub fn built_in() -> Result<Self, ModelError> {
+        Ok(Self::default()
+            .with(Model::read(include_bytes!("../data/WMM2015v2.COF"))?)
+            .with(Model::read(include_bytes!("../data/WMM2020.COF"))?)
+            .with(Model::built_in()?))
+    }
+
+    /// With one more model. It answers in place of one of the same epoch.
+    #[must_use]
+    pub fn with(mut self, model: Model) -> Self {
+        let place = self.0.partition_point(|held| held.epoch <= model.epoch);
+        self.0.insert(place, model);
+        self
+    }
+
+    /// The model of a date: the one with the latest epoch not after it, or else the earliest,
+    /// which says that the date is before it. `None` when there is no model.
+    pub fn on(&self, date: Date) -> Option<&Model> {
+        let after = self.0.partition_point(|model| model.epoch <= date.year());
+        self.0.get(after.saturating_sub(1))
     }
 }
 

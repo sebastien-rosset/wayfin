@@ -20,16 +20,22 @@ Deviation is the error of the boat's own compass, which no Earth model predicts.
 variation and the horizontal field strength at a position, height and date. Its coefficient file is in the
 `geodesy` crate and built into the program. The engine uses height 0.
 
+**Earlier years.** WMM2015v2 (2015.0) and WMM2020 (2020.0) are built in too, so that a recording from those
+years has the variation of its time. Each date is answered by the model with the latest epoch not after it,
+among these, the current built-in model and the file of the data directory. The date of a recording is the
+one its receiver sent; a recording that sends none is computed for the date of the system clock. Before 2015
+there is no value, and what instruments recorded stands.
+
 | Case | Result |
 |---|---|
-| Date before the model's epoch | no value |
+| Date before the earliest model's epoch | no value |
 | Date in the five years from the epoch | value |
 | Date after them | value, marked out of date |
 | Horizontal field under 6000 nT | value, marked unreliable for a compass (NOAA's caution zone) |
 | Horizontal field under 2000 nT | no value (NOAA's blackout zone) |
 
 The uncertainty of the variation, one standard deviation, is `sqrt(0.26² + (5417 / H)²)` degrees with `H`
-the horizontal field in nT.
+the horizontal field in nT. The models of 2015 and 2020 have the figures NOAA published with them: `0.23` and `5430`, `0.26` and `5625`.
 
 **As a library.** `geodesy::magnetic` needs no engine, live input, clock, data directory or network. A
 model is made from the built-in coefficients or from the bytes of a file, does not change after, and may be
@@ -117,12 +123,16 @@ the uncertainty, the model and any mark. The default date is today.
 16. **Given** a `WMMHR.COF`, a `WMM.COF` or both in the data directory, **then** of them and the built-in
     model the one with the latest epoch is used, and among equal epochs the higher degree, a file before
     the built-in one.
+17. **Given** a date, **then** the model with the latest epoch not after it answers. **Given** a date from
+    2015.0 to 2025.0, **then** its variation is that of WMM2015v2 (before 2020.0) or WMM2020, meeting their
+    published test values; **given** an earlier one, there is no value. A file for later years leaves the
+    years before it to the built-in models.
 
 ## Design
 
 No screen. `geodesy::magnetic` holds the evaluation and the file reader (pure, no new dependency). The
 engine publishes the value and gives the file from the data directory. The settings schema gains
-`navigation.variation_source`. The coefficient file and test values are copied unchanged from NOAA, with a
+`navigation.variation_source`. The coefficient and test value files are copied unchanged from NOAA (the 2015 values are the text of its PDF), with a
 note of their source, date and checksum beside them. They are not under `third-party-data/`, which never
 ships.
 
@@ -146,13 +156,15 @@ development machine, or 9 044 terms, about 80 µs, with the high resolution mode
 | 14 | `geodesy::magnetic::tests`, `crates/engine/tests` | unit, property, integration |
 | 15 | `geodesy::magnetic::tests` | unit |
 | 16 | `engine::magnetic::tests` | unit |
+| 17 | `geodesy::magnetic::tests`, `engine::magnetic::tests` | unit |
 
 ## Out of scope
 
 - Downloading a newer model from inside the app: #544.
 - A true or magnetic display setting and labels on screens: #545.
 - Magnetic bearings in the active course and in output sentences: #546.
-- Variation for dates before 2025: #548.
+- Variation for dates before 2015: instruments only. IGRF goes back to 1900 but needs a second file format
+  and interpolation between its five-year sets, which old recordings do not yet justify.
 - Compass deviation, a deviation card or swinging the compass: #15.
 - Local magnetic anomalies: no global model resolves them. Where a chart notes one, showing it is chart
   portrayal.

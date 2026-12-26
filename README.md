@@ -80,7 +80,8 @@ cargo run -p cli -- variation 48.1 -4.5              # today; or add a date, 202
 
 A newer World Magnetic Model coefficient file, `WMM.COF`, or NOAA's high resolution one, `WMMHR.COF`,
 put in the data directory, replaces
-the built-in model (WMM2025, valid to 2030), when its epoch is the same or later.
+the built-in model (WMM2025, valid to 2030), when its epoch is the same or later. WMM2015v2 and
+WMM2020 are built in too, so that a recording from 2015 on has the variation of its own time.
 
 ## Licence
 
