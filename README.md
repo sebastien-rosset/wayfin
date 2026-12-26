@@ -72,6 +72,15 @@ cargo run -p cli -- track > season.gpx   # where the boat was (--from, --to, --g
 
 Each takes `--data-dir PATH` first; without it they use your data directory.
 
+## Magnetic variation
+
+```sh
+cargo run -p cli -- variation 48.1 -4.5              # today; or add a date, 2027-06-01
+```
+
+A newer World Magnetic Model coefficient file, named `WMM.COF` and put in the data directory, replaces
+the built-in model. The built-in model is not in yet, so for now that file is what gives a model.
+
 ## Licence
 
 [Mozilla Public License 2.0](LICENSE). See [ADR-0001](adr/0001-licence-mpl-2.0.md).

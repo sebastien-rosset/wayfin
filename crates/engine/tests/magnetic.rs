@@ -60,3 +60,17 @@ fn with_no_model_the_client_is_told() {
         Err(MagneticError::NoModel)
     );
 }
+
+#[test]
+fn a_started_engine_says_that_a_model_file_is_not_used() {
+    let data = folder("said", false);
+    std::fs::write(data.join("WMM.COF"), "nonsense").expect("written");
+    let engine = engine::start(&data).expect("started");
+    let notices = engine_api::Engine::notices(&engine, 0);
+    assert!(
+        notices
+            .iter()
+            .any(|notice| format!("{:?}", notice.event).contains("WMM.COF")),
+        "{notices:?}"
+    );
+}
