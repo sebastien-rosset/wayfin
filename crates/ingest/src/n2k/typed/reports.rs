@@ -3,6 +3,7 @@
 //! Typed reports: one struct for each definition that `data/nmea2000/reports.json` chooses,
 //! written from the database (SPEC-0128). A value that is not known is `None`, as in `typed`.
 
+mod audio;
 mod comfort;
 mod equipment;
 mod gnss;
@@ -14,6 +15,7 @@ mod route_service;
 mod sensors;
 
 use super::Decoded;
+pub use audio::*;
 pub use comfort::*;
 pub use equipment::*;
 pub use gnss::*;
@@ -27,6 +29,154 @@ pub use sensors::*;
 /// A typed report of one definition.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
+    /// PGN 126720.
+    FusionMediaControl(FusionMediaControl),
+    /// PGN 126720.
+    FusionSiriusControl(FusionSiriusControl),
+    /// PGN 126720.
+    FusionSetSource(FusionSetSource),
+    /// PGN 126720.
+    FusionSetMute(FusionSetMute),
+    /// PGN 126720.
+    FusionSetZoneVolume(FusionSetZoneVolume),
+    /// PGN 126720.
+    FusionSetAllVolumes(FusionSetAllVolumes),
+    /// PGN 126720.
+    FusionSetPower(FusionSetPower),
+    /// PGN 126720.
+    FusionMenuActionCommand(FusionMenuActionCommand),
+    /// PGN 126720.
+    FusionRequestMenuCount(FusionRequestMenuCount),
+    /// PGN 126720.
+    FusionRequestMenuItems(FusionRequestMenuItems),
+    /// PGN 126720.
+    FusionRequestMenuLockId(FusionRequestMenuLockId),
+    /// PGN 126720.
+    FusionSetSetting(FusionSetSetting),
+    /// PGN 126720.
+    FusionTunerCommand(FusionTunerCommand),
+    /// PGN 126720.
+    FusionSetAuxGain(FusionSetAuxGain),
+    /// PGN 126720.
+    FusionSetBalance(FusionSetBalance),
+    /// PGN 126720.
+    FusionSetLowPassFilter(FusionSetLowPassFilter),
+    /// PGN 126720.
+    FusionSetSublevel(FusionSetSublevel),
+    /// PGN 126720.
+    FusionSetVolumeLimit(FusionSetVolumeLimit),
+    /// PGN 126720.
+    FusionSetZoneName(FusionSetZoneName),
+    /// PGN 126720.
+    FusionSetEqualizer(FusionSetEqualizer),
+    /// PGN 126720.
+    FusionSetAllSublevels(FusionSetAllSublevels),
+    /// PGN 126720.
+    FusionSetDeviceName(FusionSetDeviceName),
+    /// PGN 130820.
+    FusionVersions(FusionVersions),
+    /// PGN 130820.
+    FusionSource(FusionSource),
+    /// PGN 130820.
+    FusionSourceCount(FusionSourceCount),
+    /// PGN 130820.
+    FusionMedia(FusionMedia),
+    /// PGN 130820.
+    FusionTrackName(FusionTrackName),
+    /// PGN 130820.
+    FusionArtistName(FusionArtistName),
+    /// PGN 130820.
+    FusionAlbumName(FusionAlbumName),
+    /// PGN 130820.
+    FusionDeviceName(FusionDeviceName),
+    /// PGN 130820.
+    FusionZoneName(FusionZoneName),
+    /// PGN 130820.
+    FusionSpeedVolumeCurrentSpeed(FusionSpeedVolumeCurrentSpeed),
+    /// PGN 130820.
+    FusionIgnitionSwitchState(FusionIgnitionSwitchState),
+    /// PGN 130820.
+    FusionMenuLockId(FusionMenuLockId),
+    /// PGN 130820.
+    FusionRdsData(FusionRdsData),
+    /// PGN 130820.
+    FusionMultiroom(FusionMultiroom),
+    /// PGN 130820.
+    FusionMultiroomStatus(FusionMultiroomStatus),
+    /// PGN 130820.
+    FusionProcessingBypass(FusionProcessingBypass),
+    /// PGN 130820.
+    FusionMono(FusionMono),
+    /// PGN 130820.
+    FusionTrackPosition(FusionTrackPosition),
+    /// PGN 130820.
+    FusionTuner(FusionTuner),
+    /// PGN 130820.
+    FusionMarineTuner(FusionMarineTuner),
+    /// PGN 130820.
+    FusionMarineSquelch(FusionMarineSquelch),
+    /// PGN 130820.
+    FusionMarineScanMode(FusionMarineScanMode),
+    /// PGN 130820.
+    FusionMenuItem(FusionMenuItem),
+    /// PGN 130820.
+    FusionAuxGain(FusionAuxGain),
+    /// PGN 130820.
+    FusionUsbRepeatStatus(FusionUsbRepeatStatus),
+    /// PGN 130820.
+    FusionSetting(FusionSetting),
+    /// PGN 130820.
+    FusionSettings(FusionSettings),
+    /// PGN 130820.
+    FusionMute(FusionMute),
+    /// PGN 130820.
+    FusionBalance(FusionBalance),
+    /// PGN 130820.
+    FusionLowPassFilter(FusionLowPassFilter),
+    /// PGN 130820.
+    FusionSublevels(FusionSublevels),
+    /// PGN 130820.
+    FusionEq(FusionEq),
+    /// PGN 130820.
+    FusionVolumeLimits(FusionVolumeLimits),
+    /// PGN 130820.
+    FusionVolumes(FusionVolumes),
+    /// PGN 130820.
+    FusionCapabilities(FusionCapabilities),
+    /// PGN 130820.
+    FusionLineLevelControl(FusionLineLevelControl),
+    /// PGN 130820.
+    FusionPowerState(FusionPowerState),
+    /// PGN 130820.
+    FusionSiriusxm(FusionSiriusxm),
+    /// PGN 130820.
+    FusionSiriusxmChannel(FusionSiriusxmChannel),
+    /// PGN 130820.
+    FusionSiriusxmTitle(FusionSiriusxmTitle),
+    /// PGN 130820.
+    FusionSiriusxmArtist(FusionSiriusxmArtist),
+    /// PGN 130820.
+    FusionSiriusxmContentInfo(FusionSiriusxmContentInfo),
+    /// PGN 130820.
+    FusionSiriusxmCategory(FusionSiriusxmCategory),
+    /// PGN 130820.
+    FusionSiriusxmSignal(FusionSiriusxmSignal),
+    /// PGN 130820.
+    FusionSiriusxmPresets(FusionSiriusxmPresets),
+    /// PGN 130820.
+    FusionMenuActionStatus(FusionMenuActionStatus),
+    /// PGN 130820.
+    FusionMenuCount(FusionMenuCount),
+    /// PGN 130820.
+    FusionLoudness(FusionLoudness),
+    /// PGN 130820.
+    FusionZoneCapabilitiesExtended(FusionZoneCapabilitiesExtended),
+    /// PGN 130820.
+    FusionExternalAmpGain(FusionExternalAmpGain),
+    /// PGN 130820.
+    FusionInternalAmpGain(FusionInternalAmpGain),
+    /// PGN 130820.
+    FusionSystemCapabilities(FusionSystemCapabilities),
     /// PGN 128538.
     ElevatorCarStatus(ElevatorCarStatus),
     /// PGN 128768.
@@ -697,6 +847,376 @@ pub type Entry = (u32, &'static str, &'static [(u16, u16, u64)]);
 
 /// Every report.
 pub const REPORTS: &[Entry] = &[
+    (
+        126720,
+        "fusionMediaControl",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 3)],
+    ),
+    (
+        126720,
+        "fusionSiriusControl",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 30)],
+    ),
+    (
+        126720,
+        "fusionSetSource",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 2)],
+    ),
+    (
+        126720,
+        "fusionSetMute",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 17)],
+    ),
+    (
+        126720,
+        "fusionSetZoneVolume",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 24)],
+    ),
+    (
+        126720,
+        "fusionSetAllVolumes",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 25)],
+    ),
+    (
+        126720,
+        "fusionSetPower",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 28)],
+    ),
+    (
+        126720,
+        "fusionMenuActionCommand",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 9)],
+    ),
+    (
+        126720,
+        "fusionRequestMenuCount",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 10)],
+    ),
+    (
+        126720,
+        "fusionRequestMenuItems",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 11)],
+    ),
+    (
+        126720,
+        "fusionRequestMenuLockId",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 12)],
+    ),
+    (
+        126720,
+        "fusionSetSetting",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 15)],
+    ),
+    (
+        126720,
+        "fusionTunerCommand",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 5)],
+    ),
+    (
+        126720,
+        "fusionSetAuxGain",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 13)],
+    ),
+    (
+        126720,
+        "fusionSetBalance",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 18)],
+    ),
+    (
+        126720,
+        "fusionSetLowPassFilter",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 19)],
+    ),
+    (
+        126720,
+        "fusionSetSublevel",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 20)],
+    ),
+    (
+        126720,
+        "fusionSetVolumeLimit",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 23)],
+    ),
+    (
+        126720,
+        "fusionSetZoneName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 34)],
+    ),
+    (
+        126720,
+        "fusionSetEqualizer",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 22)],
+    ),
+    (
+        126720,
+        "fusionSetAllSublevels",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 21)],
+    ),
+    (
+        126720,
+        "fusionSetDeviceName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 29)],
+    ),
+    (
+        130820,
+        "fusionVersions",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32769)],
+    ),
+    (
+        130820,
+        "fusionSource",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32770)],
+    ),
+    (
+        130820,
+        "fusionSourceCount",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32771)],
+    ),
+    (
+        130820,
+        "fusionMedia",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32772)],
+    ),
+    (
+        130820,
+        "fusionTrackName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32773)],
+    ),
+    (
+        130820,
+        "fusionArtistName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32774)],
+    ),
+    (
+        130820,
+        "fusionAlbumName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32775)],
+    ),
+    (
+        130820,
+        "fusionDeviceName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32801)],
+    ),
+    (
+        130820,
+        "fusionZoneName",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32813)],
+    ),
+    (
+        130820,
+        "fusionSpeedVolumeCurrentSpeed",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32863)],
+    ),
+    (
+        130820,
+        "fusionIgnitionSwitchState",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32859)],
+    ),
+    (
+        130820,
+        "fusionMenuLockId",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32786)],
+    ),
+    (
+        130820,
+        "fusionRdsData",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32850)],
+    ),
+    (
+        130820,
+        "fusionMultiroom",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32824)],
+    ),
+    (
+        130820,
+        "fusionMultiroomStatus",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32825)],
+    ),
+    (
+        130820,
+        "fusionProcessingBypass",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32832)],
+    ),
+    (
+        130820,
+        "fusionMono",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32862)],
+    ),
+    (
+        130820,
+        "fusionTrackPosition",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32777)],
+    ),
+    (
+        130820,
+        "fusionTuner",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32779)],
+    ),
+    (
+        130820,
+        "fusionMarineTuner",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32780)],
+    ),
+    (
+        130820,
+        "fusionMarineSquelch",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32781)],
+    ),
+    (
+        130820,
+        "fusionMarineScanMode",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32782)],
+    ),
+    (
+        130820,
+        "fusionMenuItem",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32785)],
+    ),
+    (
+        130820,
+        "fusionAuxGain",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32787)],
+    ),
+    (
+        130820,
+        "fusionUsbRepeatStatus",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32788), (32, 32, 9)],
+    ),
+    (
+        130820,
+        "fusionSetting",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32788)],
+    ),
+    (
+        130820,
+        "fusionSettings",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32789)],
+    ),
+    (
+        130820,
+        "fusionMute",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32791)],
+    ),
+    (
+        130820,
+        "fusionBalance",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32792)],
+    ),
+    (
+        130820,
+        "fusionLowPassFilter",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32793)],
+    ),
+    (
+        130820,
+        "fusionSublevels",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32794)],
+    ),
+    (
+        130820,
+        "fusionEq",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32795)],
+    ),
+    (
+        130820,
+        "fusionVolumeLimits",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32796)],
+    ),
+    (
+        130820,
+        "fusionVolumes",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32797)],
+    ),
+    (
+        130820,
+        "fusionCapabilities",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32798)],
+    ),
+    (
+        130820,
+        "fusionLineLevelControl",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32799)],
+    ),
+    (
+        130820,
+        "fusionPowerState",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32800)],
+    ),
+    (
+        130820,
+        "fusionSiriusxm",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32802)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmChannel",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32804)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmTitle",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32805)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmArtist",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32806)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmContentInfo",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32807)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmCategory",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32808)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmSignal",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32809)],
+    ),
+    (
+        130820,
+        "fusionSiriusxmPresets",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32812)],
+    ),
+    (
+        130820,
+        "fusionMenuActionStatus",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32783)],
+    ),
+    (
+        130820,
+        "fusionMenuCount",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32784)],
+    ),
+    (
+        130820,
+        "fusionLoudness",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32831)],
+    ),
+    (
+        130820,
+        "fusionZoneCapabilitiesExtended",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32865)],
+    ),
+    (
+        130820,
+        "fusionExternalAmpGain",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32860)],
+    ),
+    (
+        130820,
+        "fusionInternalAmpGain",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32861)],
+    ),
+    (
+        130820,
+        "fusionSystemCapabilities",
+        &[(0, 11, 419), (13, 3, 4), (16, 16, 32829)],
+    ),
     (128538, "elevatorCarStatus", &[]),
     (128768, "elevatorMotorControl", &[]),
     (128769, "elevatorDeckPushButton", &[]),
@@ -1928,6 +2448,154 @@ pub const REPORTS: &[Entry] = &[
 /// The report of a decoded message, when its definition has one.
 pub(crate) fn report(d: &Decoded<'_>) -> Option<Report> {
     Some(match (d.definition.pgn, d.definition.id) {
+        (126720, "fusionMediaControl") => {
+            Report::FusionMediaControl(audio::fusion_media_control(d))
+        }
+        (126720, "fusionSiriusControl") => {
+            Report::FusionSiriusControl(audio::fusion_sirius_control(d))
+        }
+        (126720, "fusionSetSource") => Report::FusionSetSource(audio::fusion_set_source(d)),
+        (126720, "fusionSetMute") => Report::FusionSetMute(audio::fusion_set_mute(d)),
+        (126720, "fusionSetZoneVolume") => {
+            Report::FusionSetZoneVolume(audio::fusion_set_zone_volume(d))
+        }
+        (126720, "fusionSetAllVolumes") => {
+            Report::FusionSetAllVolumes(audio::fusion_set_all_volumes(d))
+        }
+        (126720, "fusionSetPower") => Report::FusionSetPower(audio::fusion_set_power(d)),
+        (126720, "fusionMenuActionCommand") => {
+            Report::FusionMenuActionCommand(audio::fusion_menu_action_command(d))
+        }
+        (126720, "fusionRequestMenuCount") => {
+            Report::FusionRequestMenuCount(audio::fusion_request_menu_count(d))
+        }
+        (126720, "fusionRequestMenuItems") => {
+            Report::FusionRequestMenuItems(audio::fusion_request_menu_items(d))
+        }
+        (126720, "fusionRequestMenuLockId") => {
+            Report::FusionRequestMenuLockId(audio::fusion_request_menu_lock_id(d))
+        }
+        (126720, "fusionSetSetting") => Report::FusionSetSetting(audio::fusion_set_setting(d)),
+        (126720, "fusionTunerCommand") => {
+            Report::FusionTunerCommand(audio::fusion_tuner_command(d))
+        }
+        (126720, "fusionSetAuxGain") => Report::FusionSetAuxGain(audio::fusion_set_aux_gain(d)),
+        (126720, "fusionSetBalance") => Report::FusionSetBalance(audio::fusion_set_balance(d)),
+        (126720, "fusionSetLowPassFilter") => {
+            Report::FusionSetLowPassFilter(audio::fusion_set_low_pass_filter(d))
+        }
+        (126720, "fusionSetSublevel") => Report::FusionSetSublevel(audio::fusion_set_sublevel(d)),
+        (126720, "fusionSetVolumeLimit") => {
+            Report::FusionSetVolumeLimit(audio::fusion_set_volume_limit(d))
+        }
+        (126720, "fusionSetZoneName") => Report::FusionSetZoneName(audio::fusion_set_zone_name(d)),
+        (126720, "fusionSetEqualizer") => {
+            Report::FusionSetEqualizer(audio::fusion_set_equalizer(d))
+        }
+        (126720, "fusionSetAllSublevels") => {
+            Report::FusionSetAllSublevels(audio::fusion_set_all_sublevels(d))
+        }
+        (126720, "fusionSetDeviceName") => {
+            Report::FusionSetDeviceName(audio::fusion_set_device_name(d))
+        }
+        (130820, "fusionVersions") => Report::FusionVersions(audio::fusion_versions(d)),
+        (130820, "fusionSource") => Report::FusionSource(audio::fusion_source(d)),
+        (130820, "fusionSourceCount") => Report::FusionSourceCount(audio::fusion_source_count(d)),
+        (130820, "fusionMedia") => Report::FusionMedia(audio::fusion_media(d)),
+        (130820, "fusionTrackName") => Report::FusionTrackName(audio::fusion_track_name(d)),
+        (130820, "fusionArtistName") => Report::FusionArtistName(audio::fusion_artist_name(d)),
+        (130820, "fusionAlbumName") => Report::FusionAlbumName(audio::fusion_album_name(d)),
+        (130820, "fusionDeviceName") => Report::FusionDeviceName(audio::fusion_device_name(d)),
+        (130820, "fusionZoneName") => Report::FusionZoneName(audio::fusion_zone_name(d)),
+        (130820, "fusionSpeedVolumeCurrentSpeed") => {
+            Report::FusionSpeedVolumeCurrentSpeed(audio::fusion_speed_volume_current_speed(d))
+        }
+        (130820, "fusionIgnitionSwitchState") => {
+            Report::FusionIgnitionSwitchState(audio::fusion_ignition_switch_state(d))
+        }
+        (130820, "fusionMenuLockId") => Report::FusionMenuLockId(audio::fusion_menu_lock_id(d)),
+        (130820, "fusionRdsData") => Report::FusionRdsData(audio::fusion_rds_data(d)),
+        (130820, "fusionMultiroom") => Report::FusionMultiroom(audio::fusion_multiroom(d)),
+        (130820, "fusionMultiroomStatus") => {
+            Report::FusionMultiroomStatus(audio::fusion_multiroom_status(d))
+        }
+        (130820, "fusionProcessingBypass") => {
+            Report::FusionProcessingBypass(audio::fusion_processing_bypass(d))
+        }
+        (130820, "fusionMono") => Report::FusionMono(audio::fusion_mono(d)),
+        (130820, "fusionTrackPosition") => {
+            Report::FusionTrackPosition(audio::fusion_track_position(d))
+        }
+        (130820, "fusionTuner") => Report::FusionTuner(audio::fusion_tuner(d)),
+        (130820, "fusionMarineTuner") => Report::FusionMarineTuner(audio::fusion_marine_tuner(d)),
+        (130820, "fusionMarineSquelch") => {
+            Report::FusionMarineSquelch(audio::fusion_marine_squelch(d))
+        }
+        (130820, "fusionMarineScanMode") => {
+            Report::FusionMarineScanMode(audio::fusion_marine_scan_mode(d))
+        }
+        (130820, "fusionMenuItem") => Report::FusionMenuItem(audio::fusion_menu_item(d)),
+        (130820, "fusionAuxGain") => Report::FusionAuxGain(audio::fusion_aux_gain(d)),
+        (130820, "fusionUsbRepeatStatus") => {
+            Report::FusionUsbRepeatStatus(audio::fusion_usb_repeat_status(d))
+        }
+        (130820, "fusionSetting") => Report::FusionSetting(audio::fusion_setting(d)),
+        (130820, "fusionSettings") => Report::FusionSettings(audio::fusion_settings(d)),
+        (130820, "fusionMute") => Report::FusionMute(audio::fusion_mute(d)),
+        (130820, "fusionBalance") => Report::FusionBalance(audio::fusion_balance(d)),
+        (130820, "fusionLowPassFilter") => {
+            Report::FusionLowPassFilter(audio::fusion_low_pass_filter(d))
+        }
+        (130820, "fusionSublevels") => Report::FusionSublevels(audio::fusion_sublevels(d)),
+        (130820, "fusionEq") => Report::FusionEq(audio::fusion_eq(d)),
+        (130820, "fusionVolumeLimits") => {
+            Report::FusionVolumeLimits(audio::fusion_volume_limits(d))
+        }
+        (130820, "fusionVolumes") => Report::FusionVolumes(audio::fusion_volumes(d)),
+        (130820, "fusionCapabilities") => Report::FusionCapabilities(audio::fusion_capabilities(d)),
+        (130820, "fusionLineLevelControl") => {
+            Report::FusionLineLevelControl(audio::fusion_line_level_control(d))
+        }
+        (130820, "fusionPowerState") => Report::FusionPowerState(audio::fusion_power_state(d)),
+        (130820, "fusionSiriusxm") => Report::FusionSiriusxm(audio::fusion_siriusxm(d)),
+        (130820, "fusionSiriusxmChannel") => {
+            Report::FusionSiriusxmChannel(audio::fusion_siriusxm_channel(d))
+        }
+        (130820, "fusionSiriusxmTitle") => {
+            Report::FusionSiriusxmTitle(audio::fusion_siriusxm_title(d))
+        }
+        (130820, "fusionSiriusxmArtist") => {
+            Report::FusionSiriusxmArtist(audio::fusion_siriusxm_artist(d))
+        }
+        (130820, "fusionSiriusxmContentInfo") => {
+            Report::FusionSiriusxmContentInfo(audio::fusion_siriusxm_content_info(d))
+        }
+        (130820, "fusionSiriusxmCategory") => {
+            Report::FusionSiriusxmCategory(audio::fusion_siriusxm_category(d))
+        }
+        (130820, "fusionSiriusxmSignal") => {
+            Report::FusionSiriusxmSignal(audio::fusion_siriusxm_signal(d))
+        }
+        (130820, "fusionSiriusxmPresets") => {
+            Report::FusionSiriusxmPresets(audio::fusion_siriusxm_presets(d))
+        }
+        (130820, "fusionMenuActionStatus") => {
+            Report::FusionMenuActionStatus(audio::fusion_menu_action_status(d))
+        }
+        (130820, "fusionMenuCount") => Report::FusionMenuCount(audio::fusion_menu_count(d)),
+        (130820, "fusionLoudness") => Report::FusionLoudness(audio::fusion_loudness(d)),
+        (130820, "fusionZoneCapabilitiesExtended") => {
+            Report::FusionZoneCapabilitiesExtended(audio::fusion_zone_capabilities_extended(d))
+        }
+        (130820, "fusionExternalAmpGain") => {
+            Report::FusionExternalAmpGain(audio::fusion_external_amp_gain(d))
+        }
+        (130820, "fusionInternalAmpGain") => {
+            Report::FusionInternalAmpGain(audio::fusion_internal_amp_gain(d))
+        }
+        (130820, "fusionSystemCapabilities") => {
+            Report::FusionSystemCapabilities(audio::fusion_system_capabilities(d))
+        }
         (128538, "elevatorCarStatus") => Report::ElevatorCarStatus(comfort::elevator_car_status(d)),
         (128768, "elevatorMotorControl") => {
             Report::ElevatorMotorControl(comfort::elevator_motor_control(d))
