@@ -15,6 +15,7 @@
 pub mod cpa;
 pub mod geodesic;
 mod leg;
+pub mod magnetic;
 mod position;
 pub mod rhumb_line;
 mod units;
