@@ -494,8 +494,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 129284
         | 130576
         | 130577
-        | 129540
-        | 129044
         | 59904
         | 59392
         | 60928
@@ -528,28 +526,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         | 126986
         | 126987
         | 126988
-        | 127503
-        | 127504
-        | 127744
-        | 127745
-        | 127746
-        | 127747
-        | 127748
-        | 127749
-        | 127750
-        | 127751
-        | 127507
-        | 127509
-        | 127510
-        | 127511
-        | 127512
-        | 127513
-        | 127514
-        | 130320
-        | 130321
-        | 130322
-        | 130323
-        | 130324
         | 65001..=65030 => decode(pgn, payload)?,
         127252 | 128000 | 128001 | 129291 | 130578 => {
             return motion::typed(&judged(pgn, payload)?);
@@ -568,6 +544,18 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         }
         128776..=128778 => {
             return windlass::typed(&judged(pgn, payload)?);
+        }
+        127503 | 127504 | 127744..=127751 => {
+            return electrical::typed(&judged(pgn, payload)?);
+        }
+        127507 | 127509..=127514 => {
+            return chargers::typed(&judged(pgn, payload)?);
+        }
+        129044 | 129540 => {
+            return satellites::typed(&judged(pgn, payload)?);
+        }
+        130320..=130324 => {
+            return stations::typed(&judged(pgn, payload)?);
         }
         130310..=130314 | 130316 => {
             return environment::typed(&judged(pgn, payload)?);
@@ -605,8 +593,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         129284 => Typed::NavigationData(steering::navigation_data(&d)),
         130576 => Typed::SmallCraftStatus(steering::small_craft_status(&d)),
         130577 => Typed::DirectionData(steering::direction_data(&d)),
-        129540 => Typed::SatellitesInView(satellites::satellites_in_view(&d)),
-        129044 => Typed::Datum(satellites::datum(&d)),
         59904 => Typed::IsoRequest(network::iso_request(&d)),
         59392 => Typed::IsoAcknowledgement(network::iso_acknowledgement(&d)),
         60928 => Typed::AddressClaim(network::address_claim(&d, payload)),
@@ -639,28 +625,6 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         126986 => Typed::AlertConfiguration(alerts::alert_configuration(&d)),
         126987 => Typed::AlertThreshold(alerts::alert_threshold(&d)),
         126988 => Typed::AlertValue(alerts::alert_value(&d)),
-        127503 => Typed::AcInputStatus(electrical::ac_input(&d)),
-        127504 => Typed::AcOutputStatus(electrical::ac_output(&d)),
-        127744 => Typed::AcPower(electrical::ac_power(&d, AcPhase::A)),
-        127745 => Typed::AcPower(electrical::ac_power(&d, AcPhase::B)),
-        127746 => Typed::AcPower(electrical::ac_power(&d, AcPhase::C)),
-        127747 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::A)),
-        127748 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::B)),
-        127749 => Typed::AcVoltage(electrical::ac_voltage(&d, AcPhase::C)),
-        127750 => Typed::ConverterStatus(electrical::converter_status(&d)),
-        127751 => Typed::DcVoltageCurrent(electrical::dc_voltage_current(&d)),
-        127507 => Typed::ChargerStatus(chargers::charger_status(&d)),
-        127509 => Typed::InverterStatus(chargers::inverter_status(&d)),
-        127510 => Typed::ChargerConfiguration(chargers::charger_configuration(&d)),
-        127511 => Typed::InverterConfiguration(chargers::inverter_configuration(&d)),
-        127512 => Typed::AgsConfiguration(chargers::ags_configuration(&d)),
-        127513 => Typed::BatteryConfiguration(chargers::battery_configuration(&d)),
-        127514 => Typed::AgsStatus(chargers::ags_status(&d)),
-        130320 => Typed::TideStation(stations::tide(&d)),
-        130321 => Typed::SalinityStation(stations::salinity(&d)),
-        130322 => Typed::CurrentStation(stations::current(&d)),
-        130323 => Typed::MeteorologicalStation(stations::meteorological(&d)),
-        130324 => Typed::MooredBuoyStation(stations::moored_buoy(&d)),
         65001 | 65002 | 65003 | 65004 | 65008 | 65011 | 65014 | 65017 | 65021 | 65024 | 65027
         | 65030 => Typed::AcBasicQuantities(ac_quantities::basic(&d, pgn)),
         65007 | 65010 | 65013 | 65016 | 65020 | 65023 | 65026 | 65029 => {

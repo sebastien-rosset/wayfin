@@ -3,10 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. These are values read from the bus: nothing is switched and nothing raises an alarm.
 
-use super::gnss::{at, byte, lookup};
-use super::power::instance;
-use super::{Decoded, number};
-use crate::n2k::pgn::Value;
+use super::messages::{Message, Named};
+use super::{Typed, small};
 
 /// An AC line (the database's `AC_LINE` and `LINE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,112 +244,113 @@ pub struct DcVoltageCurrent {
 }
 
 /// A field of one repetition as a quantity.
-fn value_at(d: &Decoded<'_>, id: &str, n: usize) -> Option<f64> {
-    match at(d, id, n) {
-        Some(Value::Number(v)) => Some(*v),
-        _ => None,
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-/// A field of one repetition as a lookup.
-fn lookup_at<T>(d: &Decoded<'_>, id: &str, n: usize, from: fn(u64) -> Option<T>) -> Option<T> {
-    match at(d, id, n) {
-        Some(Value::Code(c)) => from(*c),
-        _ => None,
-    }
-}
-
-/// A power factor: from -1 to 1 (SPEC-0052 Decision 3).
-fn power_factor(d: &Decoded<'_>, n: usize) -> Option<f64> {
-    value_at(d, "powerFactor", n).filter(|p| (-1.0..=1.0).contains(p))
-}
-
-/// How many lines `pgn::decode` returned.
-fn line_total(d: &Decoded<'_>) -> usize {
-    d.fields.iter().filter(|f| f.info.id == "line").count()
-}
-
-pub(super) fn ac_input(d: &Decoded<'_>) -> AcInputStatus {
-    AcInputStatus {
-        instance: instance(d),
-        line_count: byte(d, "numberOfLines"),
-        lines: (0..line_total(d))
-            .map(|n| AcInputLine {
-                line: lookup_at(d, "line", n, AcLine::from_code),
-                acceptability: lookup_at(d, "acceptability", n, Acceptability::from_code),
-                voltage: value_at(d, "voltage", n),
-                current: value_at(d, "current", n),
-                frequency: value_at(d, "frequency", n),
-                breaker_size: value_at(d, "breakerSize", n),
-                real_power: value_at(d, "realPower", n),
-                reactive_power: value_at(d, "reactivePower", n),
-                power_factor: power_factor(d, n),
-            })
-            .collect(),
-    }
-}
-
-pub(super) fn ac_output(d: &Decoded<'_>) -> AcOutputStatus {
-    AcOutputStatus {
-        instance: instance(d),
-        line_count: byte(d, "numberOfLines"),
-        lines: (0..line_total(d))
-            .map(|n| AcOutputLine {
-                line: lookup_at(d, "line", n, AcLine::from_code),
-                waveform: lookup_at(d, "waveform", n, Waveform::from_code),
-                voltage: value_at(d, "voltage", n),
-                current: value_at(d, "current", n),
-                frequency: value_at(d, "frequency", n),
-                breaker_size: value_at(d, "breakerSize", n),
-                real_power: value_at(d, "realPower", n),
-                reactive_power: value_at(d, "reactivePower", n),
-                power_factor: power_factor(d, n),
-            })
-            .collect(),
-    }
-}
-
-pub(super) fn ac_power(d: &Decoded<'_>, phase: AcPhase) -> AcPower {
-    AcPower {
-        phase,
-        sid: byte(d, "sid"),
-        connection: byte(d, "connectionNumber"),
-        rms_current: number(d, "acRmsCurrent"),
-        power: number(d, "power"),
-    }
-}
-
-pub(super) fn ac_voltage(d: &Decoded<'_>, phase: AcPhase) -> AcVoltage {
-    AcVoltage {
-        phase,
-        sid: byte(d, "sid"),
-        connection: byte(d, "connectionNumber"),
-        line_to_neutral: number(d, "acVoltageLineToNeutral"),
-        line_to_line: number(d, "acVoltageLineToLine"),
-        frequency: number(d, "frequency"),
-    }
-}
-
-pub(super) fn converter_status(d: &Decoded<'_>) -> ConverterStatus {
-    let condition = |id: &str| lookup(d, id, ConverterCondition::from_code);
-    ConverterStatus {
-        sid: byte(d, "sid"),
-        connection: byte(d, "connectionNumber"),
-        state: lookup(d, "operatingState", ConverterState::from_code),
-        temperature: condition("temperatureState"),
-        overload: condition("overloadState"),
-        low_dc_voltage: condition("lowDcVoltageState"),
-        ripple: condition("rippleState"),
-    }
-}
-
-pub(super) fn dc_voltage_current(d: &Decoded<'_>) -> DcVoltageCurrent {
-    DcVoltageCurrent {
-        sid: byte(d, "sid"),
-        connection: byte(d, "connectionNumber"),
-        voltage: number(d, "dcVoltage"),
-        current: number(d, "dcCurrent"),
-    }
+/// The typed value of an AC, converter or DC message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::AcInputStatus(m) => Typed::AcInputStatus(AcInputStatus {
+            instance: small(m.instance),
+            line_count: small(m.number_of_lines),
+            lines: m
+                .items
+                .iter()
+                .map(|i| AcInputLine {
+                    line: lookup(i.line, AcLine::from_code),
+                    acceptability: lookup(i.acceptability, Acceptability::from_code),
+                    voltage: i.voltage,
+                    current: i.current,
+                    frequency: i.frequency,
+                    breaker_size: i.breaker_size,
+                    real_power: i.real_power,
+                    reactive_power: i.reactive_power,
+                    power_factor: i.power_factor,
+                })
+                .collect(),
+        }),
+        Message::AcOutputStatus(m) => Typed::AcOutputStatus(AcOutputStatus {
+            instance: small(m.instance),
+            line_count: small(m.number_of_lines),
+            lines: m
+                .items
+                .iter()
+                .map(|i| AcOutputLine {
+                    line: lookup(i.line, AcLine::from_code),
+                    waveform: lookup(i.waveform, Waveform::from_code),
+                    voltage: i.voltage,
+                    current: i.current,
+                    frequency: i.frequency,
+                    breaker_size: i.breaker_size,
+                    real_power: i.real_power,
+                    reactive_power: i.reactive_power,
+                    power_factor: i.power_factor,
+                })
+                .collect(),
+        }),
+        Message::AcPowerCurrentPhaseA(m) => Typed::AcPower(AcPower {
+            phase: AcPhase::A,
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            rms_current: m.ac_rms_current,
+            power: m.power,
+        }),
+        Message::AcVoltageFrequencyPhaseA(m) => Typed::AcVoltage(AcVoltage {
+            phase: AcPhase::A,
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            line_to_neutral: m.ac_voltage_line_to_neutral,
+            line_to_line: m.ac_voltage_line_to_line,
+            frequency: m.frequency,
+        }),
+        Message::AcPowerCurrentPhaseB(m) => Typed::AcPower(AcPower {
+            phase: AcPhase::B,
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            rms_current: m.ac_rms_current,
+            power: m.power,
+        }),
+        Message::AcVoltageFrequencyPhaseB(m) => Typed::AcVoltage(AcVoltage {
+            phase: AcPhase::B,
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            line_to_neutral: m.ac_voltage_line_to_neutral,
+            line_to_line: m.ac_voltage_line_to_line,
+            frequency: m.frequency,
+        }),
+        Message::AcPowerCurrentPhaseC(m) => Typed::AcPower(AcPower {
+            phase: AcPhase::C,
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            rms_current: m.ac_rms_current,
+            power: m.power,
+        }),
+        Message::AcVoltageFrequencyPhaseC(m) => Typed::AcVoltage(AcVoltage {
+            phase: AcPhase::C,
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            line_to_neutral: m.ac_voltage_line_to_neutral,
+            line_to_line: m.ac_voltage_line_to_line,
+            frequency: m.frequency,
+        }),
+        Message::ConverterStatus(m) => Typed::ConverterStatus(ConverterStatus {
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            state: lookup(m.operating_state, ConverterState::from_code),
+            temperature: lookup(m.temperature_state, ConverterCondition::from_code),
+            overload: lookup(m.overload_state, ConverterCondition::from_code),
+            low_dc_voltage: lookup(m.low_dc_voltage_state, ConverterCondition::from_code),
+            ripple: lookup(m.ripple_state, ConverterCondition::from_code),
+        }),
+        Message::DcVoltageCurrent(m) => Typed::DcVoltageCurrent(DcVoltageCurrent {
+            sid: small(m.sid),
+            connection: small(m.connection_number),
+            voltage: m.dc_voltage,
+            current: m.dc_current,
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

@@ -3,12 +3,8 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. These are values read from the bus: nothing is configured, switched, started or stopped.
 
-use super::Decoded;
-use super::environment::bounded;
-use super::gnss::{byte, lookup};
-use super::number;
-use super::power::instance;
-use super::steering::yes_no;
+use super::messages::{Message, Named};
+use super::{Typed, small};
 
 /// What a charger is doing (the database's `CHARGER_STATE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -612,87 +608,83 @@ fn nominal_volts(code: u64) -> Option<f64> {
         .copied()
 }
 
-pub(super) fn charger_status(d: &Decoded<'_>) -> ChargerStatus {
-    ChargerStatus {
-        instance: instance(d),
-        battery_instance: byte(d, "batteryInstance"),
-        state: lookup(d, "operatingState", ChargerState::from_code),
-        mode: lookup(d, "chargeMode", ChargerMode::from_code),
-        enabled: yes_no(d, "enabled"),
-        equalization_pending: yes_no(d, "equalizationPending"),
-        equalization_time_remaining: number(d, "equalizationTimeRemaining"),
-    }
+fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
+    sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn inverter_status(d: &Decoded<'_>) -> InverterStatus {
-    InverterStatus {
-        instance: instance(d),
-        ac_instance: byte(d, "acInstance"),
-        dc_instance: byte(d, "dcInstance"),
-        state: lookup(d, "operatingState", InverterState::from_code),
-        enabled: yes_no(d, "inverterEnable"),
-    }
-}
-
-pub(super) fn charger_configuration(d: &Decoded<'_>) -> ChargerConfiguration {
-    ChargerConfiguration {
-        instance: instance(d),
-        battery_instance: byte(d, "batteryInstance"),
-        enabled: yes_no(d, "chargerEnableDisable"),
-        charge_current_limit: bounded(number(d, "chargeCurrentLimit"), 0.0, 1.0),
-        algorithm: lookup(d, "chargingAlgorithm", ChargingAlgorithm::from_code),
-        mode: lookup(d, "chargerMode", ChargerMode::from_code),
-        temperature: lookup(d, "estimatedTemperature", DeviceTemperature::from_code),
-        equalize_once: yes_no(d, "equalizeOneTimeEnableDisable"),
-        overcharge: yes_no(d, "overChargeEnableDisable"),
-        equalize_time: number(d, "equalizeTime"),
-    }
-}
-
-pub(super) fn inverter_configuration(d: &Decoded<'_>) -> InverterConfiguration {
-    InverterConfiguration {
-        instance: instance(d),
-        ac_instance: byte(d, "acInstance"),
-        dc_instance: byte(d, "dcInstance"),
-        enabled: yes_no(d, "inverterEnableDisable"),
-        mode: lookup(d, "inverterMode", InverterMode::from_code),
-        load_sense: yes_no(d, "loadSenseEnableDisable"),
-        load_sense_threshold: number(d, "loadSensePowerThreshold"),
-        load_sense_interval: number(d, "loadSenseInterval"),
-    }
-}
-
-pub(super) fn ags_configuration(d: &Decoded<'_>) -> AgsConfiguration {
-    AgsConfiguration {
-        instance: instance(d),
-        generator_instance: byte(d, "generatorInstance"),
-        mode: lookup(d, "agsMode", AgsMode::from_code),
-    }
-}
-
-pub(super) fn battery_configuration(d: &Decoded<'_>) -> BatteryConfiguration {
-    BatteryConfiguration {
-        instance: instance(d),
-        battery_type: lookup(d, "batteryType", BatteryType::from_code),
-        supports_equalization: yes_no(d, "supportsEqualization"),
-        nominal_voltage: lookup(d, "nominalVoltage", nominal_volts),
-        chemistry: lookup(d, "chemistry", BatteryChemistry::from_code),
-        capacity: number(d, "capacity"),
-        temperature_coefficient: number(d, "temperatureCoefficient"),
-        peukert_exponent: number(d, "peukertExponent"),
-        charge_efficiency: bounded(number(d, "chargeEfficiencyFactor"), 0.0, 1.0),
-    }
-}
-
-pub(super) fn ags_status(d: &Decoded<'_>) -> AgsStatus {
-    AgsStatus {
-        instance: instance(d),
-        generator_instance: byte(d, "generatorInstance"),
-        state: lookup(d, "agsOperatingState", AgsOperatingState::from_code),
-        generator: lookup(d, "generatorState", GeneratorState::from_code),
-        on_reason: lookup(d, "generatorOnReason", GeneratorOnReason::from_code),
-        off_reason: lookup(d, "generatorOffReason", GeneratorOffReason::from_code),
-    }
+/// The typed value of a charger, inverter or generator start message. The rules have judged it (SPEC-0140).
+pub(super) fn typed(message: &Message) -> Option<Typed> {
+    Some(match message {
+        Message::ChargerStatus(m) => Typed::ChargerStatus(ChargerStatus {
+            instance: small(m.instance),
+            battery_instance: small(m.battery_instance),
+            state: lookup(m.operating_state, ChargerState::from_code),
+            mode: lookup(m.charge_mode, ChargerMode::from_code),
+            enabled: m.enabled,
+            equalization_pending: m.equalization_pending,
+            equalization_time_remaining: m.equalization_time_remaining,
+        }),
+        Message::InverterStatus(m) => Typed::InverterStatus(InverterStatus {
+            instance: small(m.instance),
+            ac_instance: small(m.ac_instance),
+            dc_instance: small(m.dc_instance),
+            state: lookup(m.operating_state, InverterState::from_code),
+            enabled: m.inverter_enable,
+        }),
+        Message::ChargerConfigurationStatus(m) => {
+            Typed::ChargerConfiguration(ChargerConfiguration {
+                instance: small(m.instance),
+                battery_instance: small(m.battery_instance),
+                enabled: m.charger_enable_disable,
+                charge_current_limit: m.charge_current_limit,
+                algorithm: lookup(m.charging_algorithm, ChargingAlgorithm::from_code),
+                mode: lookup(m.charger_mode, ChargerMode::from_code),
+                temperature: lookup(m.estimated_temperature, DeviceTemperature::from_code),
+                equalize_once: m.equalize_one_time_enable_disable,
+                overcharge: m.over_charge_enable_disable,
+                equalize_time: m.equalize_time,
+            })
+        }
+        Message::InverterConfigurationStatus(m) => {
+            Typed::InverterConfiguration(InverterConfiguration {
+                instance: small(m.instance),
+                ac_instance: small(m.ac_instance),
+                dc_instance: small(m.dc_instance),
+                enabled: m.inverter_enable_disable,
+                mode: lookup(m.inverter_mode, InverterMode::from_code),
+                load_sense: m.load_sense_enable_disable,
+                load_sense_threshold: m.load_sense_power_threshold,
+                load_sense_interval: m.load_sense_interval,
+            })
+        }
+        Message::AgsConfigurationStatus(m) => Typed::AgsConfiguration(AgsConfiguration {
+            instance: small(m.instance),
+            generator_instance: small(m.generator_instance),
+            mode: lookup(m.ags_mode, AgsMode::from_code),
+        }),
+        Message::BatteryConfigurationStatus(m) => {
+            Typed::BatteryConfiguration(BatteryConfiguration {
+                instance: small(m.instance),
+                battery_type: lookup(m.battery_type, BatteryType::from_code),
+                supports_equalization: m.supports_equalization,
+                nominal_voltage: lookup(m.nominal_voltage, nominal_volts),
+                chemistry: lookup(m.chemistry, BatteryChemistry::from_code),
+                capacity: m.capacity,
+                temperature_coefficient: m.temperature_coefficient,
+                peukert_exponent: m.peukert_exponent,
+                charge_efficiency: m.charge_efficiency_factor,
+            })
+        }
+        Message::AgsStatus(m) => Typed::AgsStatus(AgsStatus {
+            instance: small(m.instance),
+            generator_instance: small(m.generator_instance),
+            state: lookup(m.ags_operating_state, AgsOperatingState::from_code),
+            generator: lookup(m.generator_state, GeneratorState::from_code),
+            on_reason: lookup(m.generator_on_reason, GeneratorOnReason::from_code),
+            off_reason: lookup(m.generator_off_reason, GeneratorOffReason::from_code),
+        }),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
