@@ -179,6 +179,12 @@ fn a_date_is_the_year_and_the_part_of_it_gone() {
     assert!((Date::from_unix_seconds(1_782_993_600).year() - 2026.5).abs() < 1e-9);
 }
 
+#[test]
+fn a_count_of_seconds_beyond_all_dates_is_still_a_date() {
+    assert!(Date::from_unix_seconds(i64::MAX).year() > 10_000.0);
+    assert!(Date::from_unix_seconds(i64::MIN).year() < -10_000.0);
+}
+
 // Criterion 14.
 #[test]
 fn a_leg_has_a_true_and_a_magnetic_course_at_each_distance() {

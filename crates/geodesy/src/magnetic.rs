@@ -63,10 +63,12 @@ impl Date {
         Some(Date(f64::from(year) + f64::from(gone) / days))
     }
 
-    /// The moment that many seconds after 1970 began (UTC).
+    /// The moment that many seconds after 1970 began (UTC), held within some 30 000 years of it.
     pub fn from_unix_seconds(seconds: i64) -> Self {
         // The mean year of the calendar is exact enough: the field moves in a day by nothing.
         const YEAR: f64 = 365.2425 * 86_400.0;
+        // So that no sum below can overflow.
+        let seconds = seconds.clamp(-1_000_000_000_000, 1_000_000_000_000);
         let mut year = 1970 + (seconds as f64 / YEAR).floor() as i64;
         let start = |year: i64| {
             let before = year - 1;
