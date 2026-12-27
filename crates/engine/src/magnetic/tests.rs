@@ -112,3 +112,5 @@ fn each_date_is_answered_by_the_model_of_its_years() {
     assert_eq!(on(2027.0), "WMM-2025");
     assert_eq!(on(2030.5), "NEXT");
 }
+
+mod update;

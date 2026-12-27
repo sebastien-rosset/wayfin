@@ -15,6 +15,8 @@ pub enum Command {
     Variation(Position, Option<Date>),
     /// Local time and the time zone file (SPEC-0155).
     Time(crate::time::Request),
+    /// The magnetic model and its update (SPEC-0174).
+    Magnetic(crate::variation::Model),
     Waypoints,
     Routes,
     Tracks,
@@ -37,6 +39,9 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
             .ok_or_else(wrong),
         Some("variation") => crate::variation::request(&rest)
             .map(|(position, date)| Command::Variation(position, date))
+            .ok_or_else(wrong),
+        Some("magnetic") => crate::variation::model_request(&rest)
+            .map(Command::Magnetic)
             .ok_or_else(wrong),
         Some("time") => crate::time::request(&rest)
             .map(Command::Time)
@@ -133,7 +138,11 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
             let report = library.import(&bytes).map_err(|error| at(&error))?;
             write_report(&mut out, &report)
         }
-        Command::Export(_) | Command::Values(_) | Command::Variation(..) | Command::Time(_) => {
+        Command::Export(_)
+        | Command::Values(_)
+        | Command::Variation(..)
+        | Command::Time(_)
+        | Command::Magnetic(_) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

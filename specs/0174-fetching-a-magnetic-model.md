@@ -29,27 +29,30 @@ command line. Nothing is fetched by itself.
 do not read as a model (SPEC-0148 criterion 5), when the degree is not the one asked for, and when the model
 is older than what it would replace: the file of that name in the data directory, or the built-in model. Older
 means an earlier epoch, or the same epoch and an earlier release date, which the first line of the file gives.
-A file in the data directory that cannot be read is replaced.
+Release dates are compared only between files of the same degree, as NOAA releases each on its own day, and
+a file whose date cannot be read counts as neither older nor newer. A file in the data directory that cannot be read is replaced.
 
 **Installing.** The file is written beside its place in the data directory and renamed over it. A request whose
 model is the one already there, or is the built-in one with no file there, succeeds as up to date and writes
 nothing. A failed request leaves the data directory and the model in force as they were.
 
-**Taking effect.** A running engine uses the new model at once: the published variation, the magnetic courses
+**Taking effect.** An engine that is asked uses the new model at once: the published variation, the magnetic courses
 and every later answer follow it. Which of the files and the built-in model answers is chosen as in SPEC-0148,
-so a standard model fetched beside a high resolution one of the same epoch is saved and does not answer. The
-result says which model is then in force.
+so a standard model fetched beside a high resolution one of the same epoch is saved and does not answer, and
+a model whose epoch has not come does not answer yet. The result names the model saved and the one that
+answers today. An engine that another process fetched for, such as the command line's, reads the file at its
+next start, as one copied by hand.
 
 ## Acceptance criteria
 
 1. **Given** a published standard model newer than the one in force, **when** it is asked for, **then** it is
-   saved as `WMM.COF` in the data directory and the result names it as the model in force.
+   saved as `WMM.COF` in the data directory and the result names it, and the model that answers today.
 2. **Given** a request for the high resolution model, **then** it is saved as `WMMHR.COF`, and a `WMM.COF`
    there is unchanged.
 3. **Given** a fetch that fails (no network, not found, over 1 MiB), **then** the request says why, and the
    data directory and the model in force are unchanged.
 4. **Given** bytes that do not read as a model, a model of the other degree, or one older than what it would
-   replace (by epoch, or by release date within an epoch), **then** it is refused with the reason, and nothing
+   replace (by epoch, or by release date within an epoch and degree), **then** it is refused with the reason, and nothing
    changes.
 5. **Given** the published model is the one in the data directory, or the built-in one with no file there,
    **then** the request succeeds as up to date and writes nothing.
@@ -77,15 +80,17 @@ No entry of `goals/budgets.toml` changes. The program grows by the download's fe
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5, 8 | `engine::magnetic::tests` with a local test server | integration |
+| 1 to 5, 8 | `engine::magnetic::tests::update` with a local test server | integration |
 | 4 | `geodesy::magnetic::tests` (release date) | unit |
-| 6 | `engine::inputs::tests`, `crates/engine/tests` | unit, integration |
-| 7 | `engine::magnetic::tests` | unit |
+| 6 | `engine::magnetic::tests::update`, a running engine | integration |
+| 7 | `engine::magnetic::tests::update` | unit |
 | 9 | `crates/cli` binary tests | integration |
 
 ## Out of scope
 
 - A screen that offers the update: #629.
+- A running engine reading a model that another process fetched, and keeping the model of the present
+  years when one of later years replaces its file: #669.
 - Telling a client that a newer model is published: nothing is asked of the network unasked. A model past its
   years raises the caution of SPEC-0148.
 - Fetching from NOAA itself: see decision 1.

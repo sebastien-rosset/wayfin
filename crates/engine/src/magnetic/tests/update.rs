@@ -1,0 +1,343 @@
+//! SPEC-0174: fetching a newer magnetic model.
+
+use std::io::Write as _;
+use std::net::TcpListener;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use engine_api::{
+    Engine, Key, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Position, Value,
+};
+
+use super::*;
+use crate::download::serve;
+
+const STANDARD: &str = include_str!("../../../../geodesy/data/WMM.COF");
+const HIGH: &str = include_str!("../../../../geodesy/data/WMMHR.COF");
+
+/// A degree 12 model of a tilted dipole, so that it has a variation.
+fn model(epoch: f64, name: &str, released: &str) -> String {
+    let mut text = format!("{epoch:.1} {name} {released}\n");
+    for n in 1..=12 {
+        for m in 0..=n {
+            let g = if (n, m) == (1, 0) { -29_000 } else { 0 };
+            let h = if (n, m) == (1, 1) { 3_000 } else { 0 };
+            text.push_str(&format!("{n} {m} {g} {h} 0 0\n"));
+        }
+    }
+    text + "999999\n"
+}
+
+fn store(data: &std::path::Path, body: &str) -> (Store, Receiver<String>) {
+    let (address, asked) = serve("200 OK", body.as_bytes().to_vec());
+    (Store::load(data).0.fetching_from(address, false), asked)
+}
+
+fn held(data: &std::path::Path) -> usize {
+    std::fs::read_dir(data).expect("directory").count()
+}
+
+fn date(year: f64) -> Date {
+    Date::from_year(year).expect("a date")
+}
+
+#[test]
+fn a_newer_model_is_saved_and_in_force_at_once() {
+    let data = folder("update-newer");
+    let body = model(2030.0, "NEXT", "11/13/2029");
+    let (store, asked) = store(&data, &body);
+    let mut applied = None;
+    let done = store
+        .update_and(ModelKind::Standard, date(2026.0), |models| {
+            applied = models.on(date(2031.0)).map(|m| m.name().to_owned());
+        })
+        .expect("updated");
+    let ModelUpdated::Replaced { saved, today } = done else {
+        panic!("{done:?}")
+    };
+    assert_eq!(saved.name, "NEXT");
+    assert!((saved.valid_until - 2035.0).abs() < 1e-9);
+    // Its years have not begun.
+    assert_eq!(today.name, "WMM-2025");
+    assert_eq!(applied.as_deref(), Some("NEXT"));
+    assert_eq!(
+        std::fs::read_to_string(data.join(FILE)).expect("saved"),
+        body
+    );
+    assert_eq!(store.model(date(2031.0)).expect("a model").name, "NEXT");
+    assert!(
+        asked
+            .recv()
+            .expect("a request")
+            .starts_with("GET /WMM.COF ")
+    );
+}
+
+#[test]
+fn the_high_resolution_model_is_saved_beside_the_standard_one() {
+    let data = folder("update-high");
+    let standard = model(2025.0, "COARSE", "11/13/2024");
+    std::fs::write(data.join(FILE), &standard).expect("written");
+    let (store, asked) = store(&data, HIGH);
+    let done = store
+        .update_magnetic_model(ModelKind::High)
+        .expect("updated");
+    let ModelUpdated::Replaced { saved, today } = done else {
+        panic!("{done:?}")
+    };
+    assert_eq!(saved.name, "WMMHR-2025");
+    assert_eq!(today.name, "WMMHR-2025");
+    assert_eq!(
+        std::fs::read_to_string(data.join(HIGH_FILE)).expect("saved"),
+        HIGH
+    );
+    assert_eq!(
+        std::fs::read_to_string(data.join(FILE)).expect("kept"),
+        standard
+    );
+    assert!(
+        asked
+            .recv()
+            .expect("a request")
+            .starts_with("GET /WMMHR.COF ")
+    );
+}
+
+#[test]
+fn a_fetch_that_fails_changes_nothing() {
+    let cases = [
+        ("missing", serve("404 Not Found", Vec::new()).0),
+        // Nothing listens on port 1.
+        ("unreachable", "http://127.0.0.1:1".to_owned()),
+        ("long", serve("200 OK", vec![b' '; 1_048_577]).0),
+    ];
+    for (name, address) in cases {
+        let data = folder(&format!("update-{name}"));
+        let store = Store::load(&data).0.fetching_from(address, false);
+        let mut applied = false;
+        let error = store
+            .update_and(ModelKind::Standard, date(2026.0), |_| applied = true)
+            .expect_err(name);
+        assert!(
+            matches!(error, ModelUpdateError::Fetch(_)),
+            "{name}: {error}"
+        );
+        assert!(!applied, "{name}");
+        assert_eq!(held(&data), 0, "{name}");
+        assert_eq!(store.model(date(2026.0)).expect("a model").name, "WMM-2025");
+    }
+}
+
+#[test]
+fn what_is_not_the_model_asked_for_is_refused() {
+    let next = model(2030.0, "NEXT", "11/13/2029");
+    for (name, kind, body) in [
+        ("nonsense", ModelKind::Standard, "nonsense"),
+        ("cut", ModelKind::Standard, &next[..next.len() / 2]),
+        ("high-as-standard", ModelKind::Standard, HIGH),
+        ("standard-as-high", ModelKind::High, next.as_str()),
+    ] {
+        let data = folder(&format!("update-{name}"));
+        let (store, _asked) = store(&data, body);
+        let error = store.update_magnetic_model(kind).expect_err(name);
+        assert!(
+            matches!(error, ModelUpdateError::Refused(_)),
+            "{name}: {error}"
+        );
+        assert_eq!(held(&data), 0, "{name}");
+    }
+}
+
+#[test]
+fn a_model_older_than_what_it_would_replace_is_refused() {
+    let early = model(2020.0, "EARLY", "12/10/2019");
+    let first = model(2025.0, "FIRST", "01/01/2024");
+    let next = model(2030.0, "NEXT", "11/13/2029");
+    let second = model(2030.0, "SECOND", "06/01/2030");
+    for (name, there, body) in [
+        ("epoch-built-in", None, &early),
+        ("release-built-in", None, &first),
+        (
+            "epoch-file",
+            Some(&next),
+            &model(2025.0, "NOW", "12/01/2026"),
+        ),
+        ("release-file", Some(&second), &next),
+    ] {
+        let data = folder(&format!("update-{name}"));
+        if let Some(there) = there {
+            std::fs::write(data.join(FILE), there).expect("written");
+        }
+        let (store, _asked) = store(&data, body);
+        let error = store
+            .update_magnetic_model(ModelKind::Standard)
+            .expect_err(name);
+        assert_eq!(error, ModelUpdateError::Older, "{name}");
+        assert_eq!(held(&data), usize::from(there.is_some()), "{name}");
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_read_or_is_out_of_use_is_replaced() {
+    for (name, there) in [
+        ("bad", "nonsense".to_owned()),
+        ("old", model(2020.0, "OLD", "12/10/2019")),
+    ] {
+        let data = folder(&format!("update-replace-{name}"));
+        std::fs::write(data.join(FILE), there).expect("written");
+        let (store, _asked) = store(&data, STANDARD);
+        let done = store
+            .update_magnetic_model(ModelKind::Standard)
+            .expect("updated");
+        assert!(
+            matches!(done, ModelUpdated::Replaced { .. }),
+            "{name}: {done:?}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).expect("saved"),
+            STANDARD
+        );
+        assert_eq!(store.problem(), None, "{name}");
+    }
+}
+
+#[test]
+fn the_model_already_there_is_up_to_date_and_nothing_is_written() {
+    let data = folder("update-built-in");
+    let (held_store, _asked) = store(&data, STANDARD);
+    assert_eq!(
+        held_store.update_magnetic_model(ModelKind::Standard),
+        Ok(ModelUpdated::UpToDate)
+    );
+    assert_eq!(held(&data), 0);
+
+    let next = model(2030.0, "NEXT", "11/13/2029");
+    std::fs::write(data.join(FILE), &next).expect("written");
+    // Writing would fail, so up to date means nothing was written.
+    std::fs::create_dir(data.join(format!("{FILE}.new"))).expect("directory");
+    let (held_store, _asked) = store(&data, &next);
+    assert_eq!(
+        held_store.update_magnetic_model(ModelKind::Standard),
+        Ok(ModelUpdated::UpToDate)
+    );
+}
+
+#[test]
+fn a_model_that_cannot_be_saved_is_said_and_not_used() {
+    let data = folder("update-unwritable");
+    std::fs::create_dir(data.join(format!("{FILE}.new"))).expect("directory");
+    let (store, _asked) = store(&data, &model(2030.0, "NEXT", "11/13/2029"));
+    let error = store
+        .update_magnetic_model(ModelKind::Standard)
+        .expect_err("not saved");
+    assert!(matches!(error, ModelUpdateError::NotSaved(_)), "{error}");
+    assert_eq!(store.model(date(2031.0)).expect("a model").name, "WMM-2025");
+}
+
+// Criterion 7.
+#[test]
+fn with_no_engine_the_next_load_uses_the_fetched_model() {
+    let data = folder("update-next-start");
+    let (store, _asked) = store(&data, &model(2030.0, "NEXT", "11/13/2029"));
+    store
+        .update_magnetic_model(ModelKind::Standard)
+        .expect("updated");
+    let again = Store::load(&data).0;
+    assert_eq!(again.model(date(2031.0)).expect("a model").name, "NEXT");
+}
+
+// Criterion 8.
+#[test]
+fn an_engine_that_is_asked_for_no_update_opens_no_connection_for_one() {
+    let data = folder("update-unasked");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let address = format!("http://{}", listener.local_addr().expect("address"));
+    let mut engine = crate::start(&data).expect("started");
+    engine.magnetic = engine.magnetic.clone().fetching_from(address, false);
+    let place = Position::from_degrees(48.0, 11.0).expect("a place");
+    let _ = engine.variation(place, date(2026.0));
+    let _ = engine.problem();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(listener.accept().is_err());
+}
+
+#[test]
+fn the_published_addresses_are_of_the_repository_and_https() {
+    assert!(super::super::PUBLISHED.starts_with("https://"));
+    assert!(super::super::PUBLISHED.ends_with("/releases/download/magnetic-v1"));
+}
+
+/// A connection that sends a position, with no date, as long as the engine reads it.
+fn receiver(data: &std::path::Path) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("the engine");
+        let body = "GPGLL,4807.038,N,01131.000,E,123519,A,A";
+        let sum = body.bytes().fold(0, |sum, byte| sum ^ byte);
+        while stream
+            .write_all(format!("${body}*{sum:02X}\r\n").as_bytes())
+            .is_ok()
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+    std::fs::create_dir_all(data.join("connections")).expect("directory");
+    std::fs::write(
+        data.join("connections/gps.toml"),
+        format!("schema = 1\nkind = \"tcp\"\nhost = \"127.0.0.1\"\nport = {port}\n"),
+    )
+    .expect("written");
+}
+
+// Criterion 6.
+#[test]
+fn a_running_engine_publishes_the_variation_of_the_fetched_model() {
+    let data = folder("update-running");
+    receiver(&data);
+    let mut engine = crate::start(&data).expect("started");
+    let path = Key::own("navigation.magneticVariation").expect("a path");
+    let published = |engine: &crate::Handle| match engine.read().get(&path)?.value {
+        Value::Number(radians) => Some(radians),
+        _ => None,
+    };
+    let wait = |found: &dyn Fn() -> Option<f64>| {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(value) = found() {
+                return value;
+            }
+            assert!(Instant::now() < until, "no variation");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let before = wait(&|| published(&engine));
+    // East positive: the tilted dipole gives a variation far from the built-in one.
+    let body = model(2025.0, "TILTED", "01/01/2026");
+    let (address, _asked) = serve("200 OK", body.into_bytes());
+    engine.magnetic = engine.magnetic.clone().fetching_from(address, false);
+    engine
+        .update_magnetic_model(ModelKind::Standard)
+        .expect("updated");
+    let place = Position::from_degrees(48.1173, 11.516_666).expect("a place");
+    let answered = engine
+        .variation(place, date(2026.9))
+        .expect("a variation")
+        .variation
+        .radians();
+    assert!((answered - before).abs() > 0.05, "{answered} {before}");
+    wait(&|| published(&engine).filter(|now| (now - before).abs() > 0.05));
+}
+
+#[test]
+fn a_file_that_is_not_used_is_said_by_the_store_and_the_running_engine() {
+    let data = folder("update-problem");
+    assert_eq!(Store::load(&data).0.problem(), None);
+    std::fs::write(data.join(FILE), "nonsense").expect("written");
+    let engine = crate::start(&data).expect("started");
+    for problem in [Store::load(&data).0.problem(), engine.problem()] {
+        let problem = problem.expect("a problem");
+        assert!(problem.starts_with(FILE), "{problem}");
+    }
+}
