@@ -9,13 +9,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
-    DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES, KEPT_TRANSITIONS, Known,
-    LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint, Magnetic, MagneticError,
-    MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Monotonic,
-    NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed, Safety, Sample,
-    SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated, View, ZoneFileStatus,
-    ZoneUpdate,
+    ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Arrivals, ArrivalsRefused, Connection,
+    CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES,
+    KEPT_TRANSITIONS, Known, LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint,
+    Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
+    ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed,
+    Route, Safety, Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated,
+    View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Models, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -318,6 +318,11 @@ enum Ask {
         SyncSender<Vec<Sample>>,
     ),
     Known(Tracked, Monotonic, SyncSender<Known>),
+    Route(
+        Id,
+        SyncSender<Result<engine_api::Saved<Route>, ArrivalsRefused>>,
+    ),
+    CourseArrivals(Option<f64>, SyncSender<Result<Arrivals, ArrivalsRefused>>),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -329,6 +334,8 @@ fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
         let _ = to.send(result);
     })
 }
+
+mod arrivals;
 
 impl LocalTimes for Handle {
     fn display_zone(&self) -> DisplayZone {
@@ -801,6 +808,8 @@ impl Running {
                     let history = self.inputs.pipeline().history();
                     answer(to, history.values(&path, from, until))
                 }
+                Ask::Route(id, to) => answer(to, self.saved_route(&id)),
+                Ask::CourseArrivals(speed, to) => answer(to, self.course_arrivals(speed)),
                 Ask::Known(of, at, to) => {
                     let now = self.inputs.now();
                     answer(to, self.inputs.pipeline().history().known(of, at, now))

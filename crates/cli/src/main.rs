@@ -95,6 +95,18 @@ fn main() -> ExitCode {
         }
         if let Some((safety, lines)) = &typed {
             for line in lines.try_iter().take(typed::AT_ONCE) {
+                match typed::eta(&engine, &line) {
+                    Some(Ok(printed)) => {
+                        // A closed output is noticed at the next print.
+                        let _ = write!(io::stdout(), "{printed}");
+                        continue;
+                    }
+                    Some(Err(why)) => {
+                        say(&why);
+                        continue;
+                    }
+                    None => {}
+                }
                 match typed::take(safety, &line) {
                     Ok(Some(note)) | Err(note) => say(&note),
                     Ok(None) => {}

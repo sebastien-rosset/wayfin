@@ -115,13 +115,31 @@ when the chunk reaches 64 points or its segment ends. Until then all its points 
     are not returned.
 13. **Given** the current track, **when** it grows, **then** its new legs are found by area at once, the
     points of its unfinished chunk are all returned, and criteria 10 and 11 hold for its complete chunks.
+14. **Given** a track of up to 5,000,000 points that is being added, **when** another writer logs the current
+    track, **then** no point is refused.
+15. **Given** a track that is being added or deleted, **then** no operation lists, reads or changes it; it
+    appears whole, and is gone from the start of its deletion.
+16. **Given** an add or a delete that is cut short by the process ending, **then** no client sees the track,
+    and what was written of it is taken away later, while what another is still writing is left.
+17. **Given** a long track that is deleted, **when** another writer logs the current track, **then** no point is
+    refused.
+18. **Given** a saved track, **then** a point takes less than 60 bytes in `library.db`, boxes and indexes
+    included.
 
 ## Storage
 
 In `library.db`, with a new schema version (ADR-0030): an R*-tree `extent_box` (south, north, west, east) with a table `extent`
 that says which thing each box belongs to and, for a line, its first and last point; tables `track` and
-`track_point` (position, time, segment, and the tolerance value). All are written in the same transaction
-as the thing. SQLite's R*-tree
+`track_point` (position, time, segment, and the tolerance value). The key of a point is the number of its
+track times 2^32 plus its place in the track, so a point holds no id of its track and needs no other index.
+All are written in the same transaction as the thing, but for a long track: it is added, and deleted, in
+parts of about 20,000 points (an add takes whole chunks; a delete removes at most 20,000 points and 20,000 boxes), each a transaction of its own with a pause of 110 ms after it (longer than
+SQLite's longest wait between two tries, 100 ms). Until the track is whole, and from the start of its
+deletion, a column says so and no operation knows of it. Whoever writes or removes parts holds the file
+`library.lock` shared. A track that is not whole while nobody holds it was left behind: the daily copy,
+which also runs when an engine starts, notes which those are while it has the lock alone, then removes them
+as a delete does, so that it holds nobody out. A track is deleted once it is hidden: what cannot be removed
+then is left for that. SQLite's R*-tree
 keeps 32-bit numbers rounded outward, so a box only ever grows, by under 2 m.
 
 ## Design
@@ -141,9 +159,15 @@ A track of 1,000,000 points on the same machine, one row a point in a file: 45 M
 
 The implementation, in a release build on an x86 cloud machine (2026-12-27), with 10,000 waypoints and a track of
 1,000,000 points: `within` 0.3 ms for a small area and 44 ms for the whole world, all 10,000 waypoints
-listed; `track_lines` 1.2 ms for a small area in full, 100 ms for all of it at 1,000 m (15,874 points);
-adding the track 4.8 s; a point added to the current track 0.2 ms. The file is 140 MB, not the 45 MB above,
-as each row of the track as saved since SPEC-0166 also holds its own id and the track's, and is indexed.
+listed.
+
+Measured again on 2026-12-27 with the points keyed as above, on the same kind of machine, a track of
+1,000,000 points: `within` 0.3 ms for a small area; `track_lines` 1.3 ms for a small area in full, 60 ms for
+all of it at 1,000 m (15,874 points); a point added to the current track 0.2 ms (the median of 200); adding the track 6.4 s and
+deleting it 6.1 s, about 5.4 s of each being pauses in which others write; `library.db` 49 MB (140 MB when each
+row also held its own id and the track's 32 characters, both indexed). A track of 5,000,000 points: added
+in 34 s and deleted in 30 s, while 1,500 points were logged to the current track, the longest wait 36 ms. A
+track of 100,000 segments of one point, with a box each: deleted in 1.2 s, no part and its pause over 270 ms.
 
 ## Decisions
 
@@ -171,6 +195,14 @@ Ordered by cost of changing later. Merging accepts them as written.
    million. The limit keeps a hostile import from filling the card. Cost if wrong: one constant.
 8. **No `cli` command.** The users of this are screens and tools through `engine-api`. Cost if wrong: an
    option on `waypoints` and `routes`.
+9. **A long track is written in parts and hidden until it is whole.** Alternative: one transaction, simpler,
+   which holds other writers out for as long as it takes. Cost if wrong: every new query of `track` must ask
+   for whole ones.
+10. **20,000 points a part, 110 ms between parts.** A part holds the database about 50 ms on x86, so a
+    machine 50 times slower stays within the 5 s that a writer waits. Larger parts add fewer pauses: 50,000
+    would take a 5,000,000 point track about 16 s, not 33 s, and hold it about 125 ms. A track of no more than
+    20,000 points has no pause. Recommended as is, as long tracks are added rarely. Cost if wrong: two
+    constants.
 
 ## Tests
 
@@ -180,11 +212,11 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 10, 11 | `route::simplify::tests` | unit, property |
 | 13 | `crates/database/tests/extent.rs` | integration (temporary directory) |
 | 2, 4 to 9, 12 | `crates/database/tests/extent.rs` | integration (temporary directory) |
+| 14 to 18 | `crates/database/tests/long_track.rs` | integration (temporary directory); the largest size is run in release, by hand |
 
 ## Out of scope
 
 - Saving a track from a recording, listing, renaming and GPX import and export of saved tracks: #408. A
   GPX file is limited to 100,000 points (SPEC-0103), which long tracks pass; #408 settles that.
 - The boat's track that is only in recordings: #605. Vessel history (#505) is not indexed.
-- The room a very long track takes, and the time the store is locked while one is added: #660.
 - The chart layer itself, and a screen: they come with charts and a head.

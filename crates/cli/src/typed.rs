@@ -5,9 +5,12 @@ use std::io::{self, BufRead, Read};
 use std::sync::mpsc::{self, Receiver};
 
 use engine_api::{
-    AlertId, AnchorRefused, CoursePoint, CourseRefused, Id, NotAcknowledged, NotEnded, NotRaised,
-    NotSilenced, Placed, Position, Safety,
+    AlertId, AnchorRefused, ArrivalTimes, ArrivalsRefused, CoursePoint, CourseRefused, Id,
+    NotAcknowledged, NotEnded, NotRaised, NotSilenced, Placed, Position, Safety,
 };
+
+/// Speeds are typed in knots; the engine takes metres a second.
+const METRES_A_SECOND_A_KNOT: f64 = 1852.0 / 3600.0;
 
 /// The longest line that is looked at; a command is a word and a number.
 const MAX_LINE: u64 = 80;
@@ -50,7 +53,44 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
     Ok(Some(line))
 }
 
-const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous and apply";
+const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous, apply and eta [KNOTS]";
+
+/// What `eta` or `eta KNOTS` prints (SPEC-0173); `None` for any other line.
+///
+/// # Errors
+///
+/// The line to print: why nothing is answered.
+pub fn eta(times: &impl ArrivalTimes, line: &str) -> Option<Result<String, String>> {
+    let mut words = line.split_whitespace();
+    if words.next() != Some("eta") {
+        return None;
+    }
+    let unknown = || format!("not a command: {line}; the commands are {COMMANDS}");
+    let speed = match (words.next(), words.next()) {
+        (None, _) => Ok(None),
+        (Some(knots), None) => knots
+            .parse::<f64>()
+            .map(|knots| Some(knots * METRES_A_SECOND_A_KNOT))
+            .map_err(|_| unknown()),
+        _ => Err(unknown()),
+    };
+    Some(speed.and_then(|speed| {
+        let arrivals = times.course_arrivals(speed).map_err(|why| {
+            let why = match why {
+                ArrivalsRefused::NoCourse => "there is no course".to_owned(),
+                ArrivalsRefused::UnknownRoute => "there is no such route".to_owned(),
+                ArrivalsRefused::Speed => "the speed is from 0.5 to 97 knots".to_owned(),
+                ArrivalsRefused::Library(why) => format!("the library cannot be read: {why}"),
+                ArrivalsRefused::EngineStopped => "the engine stopped".to_owned(),
+            };
+            format!("{line}: {why}")
+        })?;
+        let mut printed = Vec::new();
+        crate::report::write_arrivals(&mut printed, &arrivals)
+            .map_err(|error| error.to_string())?;
+        Ok(String::from_utf8_lossy(&printed).into_owned())
+    }))
+}
 
 /// Does what a typed line says, or says why not. What is to be said of what was done is returned.
 ///
