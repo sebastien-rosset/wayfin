@@ -2,7 +2,7 @@
 
 #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::float_cmp)]
 
-use engine_api::{Leg, LegMethod, Pace, Route, RoutePoint};
+use engine_api::{Leg, LegMethod, Monotonic, Pace, Route, RoutePoint};
 use geodesy::{Position, geodesic, rhumb_line};
 use proptest::prelude::*;
 
@@ -155,10 +155,18 @@ fn a_speed_is_usable_from_a_quarter_to_fifty_metres_a_second() {
 }
 
 #[test]
-fn the_average_is_of_the_numbers() {
-    assert_eq!(average([2.0, 4.0, f64::NAN]), Some(3.0));
-    assert_eq!(average([f64::NAN]), None);
-    assert_eq!(average([]), None);
+fn the_average_is_of_the_numbers_of_the_last_ten_minutes() {
+    let second = Monotonic::from_secs;
+    let now = second(1000);
+    let speeds = [
+        (second(399), 100.0),
+        (second(400), 2.0),
+        (second(999), 4.0),
+        (second(1000), f64::NAN),
+    ];
+    assert_eq!(average(speeds, now), Some(3.0));
+    assert_eq!(average([(second(999), f64::NAN)], now), None);
+    assert_eq!(average([], now), None);
 }
 
 proptest! {
