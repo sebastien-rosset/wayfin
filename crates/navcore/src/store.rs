@@ -119,7 +119,8 @@ pub struct PathConfig {
 }
 
 impl PathConfig {
-    /// A key that goes stale after `timeout` (not zero) and takes sources in order of first arrival.
+    /// A key that goes stale after `timeout` (not zero) and takes sources as a key with no settings
+    /// does: by connection ([`Config::with_devices`]), then in order of first arrival.
     pub fn new(timeout: Duration) -> Result<Self, ZeroDuration> {
         if timeout.is_zero() {
             return Err(ZeroDuration);
@@ -230,7 +231,8 @@ impl Config {
     }
 
     /// The devices, each as the start of the names of its sources (`nmea0183:gps1:`). A source belongs
-    /// to the longest prefix that its name starts with; with none, it is a device of its own.
+    /// to the longest prefix that its name starts with; with none, it is a device of its own. A key with
+    /// no priority list takes the sources in the order of this list (SPEC-0171).
     pub fn with_devices(mut self, prefixes: Vec<Arc<str>>) -> Self {
         self.devices = prefixes;
         self
@@ -614,6 +616,8 @@ struct Track {
     /// Since when it has been usable without a break.
     usable_since: Option<Monotonic>,
     device: Device,
+    /// The place of its connection among the connections (`Config::device_rank`).
+    connection: usize,
     /// It stopped serving this key, and has not been selected for it since.
     lost: bool,
     /// Its recovery has been told and has not broken since.
@@ -646,11 +650,12 @@ struct Entry {
 }
 
 impl Entry {
-    /// The position of a source in the order of preference: its place in the priority list, or its
-    /// order of arrival when the key has no list. `None`: never selected.
+    /// The position of a source in the order of preference: its place in the priority list, or that
+    /// of its connection when the key has no list (SPEC-0171). Sources of one position are taken in
+    /// order of arrival. `None`: never selected.
     fn rank(&self, index: usize) -> Option<usize> {
         if self.priority.is_empty() {
-            return Some(index);
+            return Some(self.tracks.get(index)?.connection);
         }
         let id = &self.shared.sources.get(index)?.id;
         self.priority.iter().position(|listed| listed.matches(id))
@@ -682,9 +687,9 @@ impl Entry {
 
     /// Removes one source that is not selected to make room for `newcomer`: the one silent the
     /// longest for more than the timeout at `now` (the latest tick), else one with no valid data,
-    /// else the worst of those that the priority list places after the newcomer. The others keep
-    /// their order. `false`: every source stays.
-    fn make_room(&mut self, now: Monotonic, newcomer: &SourceId) -> bool {
+    /// else the worst of those placed after the newcomer, by the priority list or, without one, by
+    /// its `connection`. The others keep their order. `false`: every source stays.
+    fn make_room(&mut self, now: Monotonic, newcomer: &SourceId, connection: usize) -> bool {
         let timeout = self.shared.timeout;
         let selected = self.shared.selected;
         let others = || {
@@ -702,9 +707,17 @@ impl Entry {
         let lesser = || {
             let place = |id: &SourceId| self.priority.iter().position(|listed| listed.matches(id));
             // No place in the list comes after every place.
-            let new = place(newcomer)?;
+            let listed = !self.priority.is_empty();
+            let new = if listed { place(newcomer)? } else { connection };
             others()
-                .map(|(index, source)| (place(&source.id).unwrap_or(usize::MAX), source, index))
+                .map(|(index, source)| {
+                    let held = if listed {
+                        place(&source.id)
+                    } else {
+                        self.tracks.get(index).map(|track| track.connection)
+                    };
+                    (held.unwrap_or(usize::MAX), source, index)
+                })
                 .filter(|&(rank, _, _)| rank > new)
                 .max_by_key(|&(rank, source, _)| (rank, Reverse(source.last_arrival)))
                 .map(|(_, _, index)| index)
@@ -1072,6 +1085,7 @@ impl Store {
             entry.role = role(&self.config, &self.leaders, key);
             for (track, source) in entry.tracks.iter_mut().zip(&entry.shared.sources) {
                 track.device = self.config.device(&source.id);
+                track.connection = self.config.device_rank(&source.id);
             }
             // Only a change between sources that have a place in both orders: one that comes or goes
             // moves nobody past anybody.
@@ -1266,7 +1280,8 @@ impl Store {
             return;
         }
         if position.is_none() && entry.shared.sources.len() >= MAX_SOURCES_PER_KEY {
-            if !entry.make_room(self.last_tick, source) {
+            let connection = self.config.device_rank(source);
+            if !entry.make_room(self.last_tick, source, connection) {
                 self.refused = self.refused.saturating_add(1);
                 return;
             }
@@ -1284,6 +1299,7 @@ impl Store {
             entry.tracks.push(Track {
                 usable_since: None,
                 device: self.config.device(source),
+                connection: self.config.device_rank(source),
                 lost: false,
                 told: false,
             });
