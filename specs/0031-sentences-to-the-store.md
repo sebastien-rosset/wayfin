@@ -176,7 +176,8 @@ sentences carry it: 1 is preferred.
 - **Staleness.** The timeout of a path is the one of its rows (the table); `store_config` sets it. The default
   of the store (5 s) applies to a path without a row.
 - **Priority.** `store_config` gives each path a priority list from the ranks of the rows, for the origins it
-  is given: all the sources of rank 1 (one for each origin, in the order given), then rank 2, and so on. The
+  is given: the origins of equal priority are taken together, and for them all the sources of rank 1 (one for each
+  origin, in the order given), then rank 2, and so on (SPEC-0169). The
   talker is not known before a sentence arrives, so each place of the list is a pattern that
   stands for any talker (SPEC-0006, criterion 19; Decision 9). A source on a connection that was not given is
   kept as a reading and never selected (SPEC-0006, criterion 12).
@@ -230,8 +231,8 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
     `methodQuality` (SPEC-0053).
 14. **Given** a store built from `store_config`, **then** a sentence from any talker on a given connection
     (`GPRMC`, `GNRMC`, `IIRMC`) can be selected with the rank of its type; two talkers of one type on one
-    connection are taken in order of first arrival; the first connection given is preferred to the
-    second at the same rank; and a sentence on a connection that was not given is never selected.
+    connection are taken in order of first arrival; of two connections of equal priority the first given is preferred at the
+    same rank; and a sentence on a connection that was not given is never selected.
 15. **Given** an MWV with an angle of 315 degrees, **then** its angle entry is -45 degrees in radians, equal to the one of
     a VWR of 45 degrees to port; 180 degrees stays pi, and 0 stays 0. The same holds for the reference `T` and a VWT.
 16. **Given** a GGA, GLL or GNS whose position is empty and whose quality or mode is not live, **then** the

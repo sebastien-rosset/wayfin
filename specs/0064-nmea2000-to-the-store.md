@@ -15,7 +15,7 @@ device's address claim, its NAME stands for the address (SPEC-0081), here and wh
 
 ### Table
 
-Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 0183 ones. Units are SI.
+Within a path, a lower rank is preferred. The connection's priority comes before the rank, and at equal rank NMEA 2000 comes before NMEA 0183 (SPEC-0169). Units are SI.
 
 | PGN | Field | Path | Timeout | Rank |
 |---|---|---|---|---|
@@ -105,7 +105,7 @@ Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 01
 2. Each row's field reaches its path with the right unit; unknown fields give no entry.
 3. The method and reference rules above hold.
 4. A not-live fix voids the same device's 129025 and 129026, for 10 s, and no other device's.
-5. An NMEA 2000 position takes over from a silent NMEA 0183 one, and gives it back (store test).
+5. A position takes over from a silent preferred one of the other protocol, and gives it back (store test).
 6. No payload panics; no value is infinite or NaN.
 8. A 128267 offset gives the depth rows above, 128259 the ground speed after 129026's, and boat-referenced
    true wind the ground paths.

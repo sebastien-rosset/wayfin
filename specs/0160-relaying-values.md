@@ -48,8 +48,9 @@ Sentences have the talker `EC`. Messages are sent with the gateway's address (AD
 4. **Given** a value heard on the connection itself, on another place of its server or on a connection
    that hears what is sent there, **then** it is not written to it.
 5. **Given** an NMEA 2000 input and an NMEA 2000 output, **then** nothing is written: they may be one bus.
-6. **Given** a path written to a connection in the last 3 s, **then** what that connection (and what hears
-   it) says of that path is not taken: it is the engine's own, coming back.
+6. **Given** a value written to a connection in the last 3 s, **then** the same value from that connection
+   (and what hears it) is not taken: it is the engine's own, coming back. What is written to a gateway is
+   also not taken back from any NMEA 2000 source (SPEC-0169).
 7. **Given** no new report, **then** nothing is written again. A report is written at most once, and at
    most 10 times a second for one kind.
 8. **Given** `heading` or `wind` (autopilot data), **then** they are off unless named, and are watched
@@ -70,10 +71,10 @@ SPEC-0164; routes are never relayed. Values with no row above; true wind, since 
 
 Ordered by cost of changing later.
 
-1. **A path the engine just wrote to a connection is not taken from there.** The alternative is to read
+1. **What the engine just wrote to a connection is not taken back from there** (changed by SPEC-0169,
+   Decision 6: by value). The alternative is to read
    everything and never relay from a connection that is a target, which makes two-way relaying of one
-   kind impossible. Cost if wrong: a real sensor on a target connection is ignored while another source of
-   the same value is being relayed to it.
+   kind impossible. Cost if wrong: see SPEC-0169.
 2. **Nothing goes from NMEA 2000 to NMEA 2000.** The engine cannot tell whether two gateways are on one
    bus. Cost if wrong: two separate buses are not bridged.
 3. **Eight kinds.** The ones instruments and autopilots read. More are a row each.

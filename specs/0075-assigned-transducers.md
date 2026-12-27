@@ -52,8 +52,8 @@ The type says what kind of quantity it is, and the path must be one for that qua
 - The value is that of the first group of the sentence with this type and name whose unit and value are good
   (SPEC-0033). A group of another quantity, or one with no good value, gives nothing: the earlier value ages.
 - On a connection where a path is assigned, no other group of an XDR fills it.
-- The source is that of the sentence, `nmea0183:<connection>:<talker>XDR`. On a path that sentences fill too, they
-  come first (SPEC-0031, ranks), and an assigned source after them.
+- The source is that of the sentence, `nmea0183:<connection>:<talker>XDR`. On a path that messages fill too, an
+  assigned source has the last rank: it comes after them on connections of equal priority (SPEC-0169).
 - A connection has at most 64 assignments. A path, and a type with a name, are assigned once on a connection.
 
 ## Acceptance criteria
