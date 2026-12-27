@@ -1018,3 +1018,62 @@ fn a_replayed_distress_call_is_printed_with_its_alert() {
     }
     let _ = std::fs::remove_file(log);
 }
+
+/// SPEC-0165, criteria 1, 2 and 5: nothing is served unless asked, and options that would open the
+/// boat to anyone stop the start.
+#[test]
+fn signal_k_is_served_when_it_is_asked_for() {
+    let arguments = with("signalk", &[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .args(&arguments)
+        .args(["--signalk", "127.0.0.1:0", "--signalk-course"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the binary");
+    let errors = BufReader::new(child.stderr.take().expect("stderr"));
+    let address = errors
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| {
+            line.strip_prefix("Signal K on http://")
+                .and_then(|rest| rest.strip_suffix("/signalk"))
+                .map(str::to_owned)
+        })
+        .expect("says where it serves");
+    let mut stream = TcpStream::connect(&address).expect("connected");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("a timeout");
+    write!(stream, "GET /signalk HTTP/1.1\r\nHost: {address}\r\n\r\n").expect("sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an answer");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.contains("signalk-ws"), "{answer}");
+}
+
+#[test]
+fn signal_k_options_that_do_not_hold_together_stop_the_start() {
+    let directory = with("signalk-refused", &[]);
+    for (options, why) in [
+        (&["--signalk", "0.0.0.0:0"][..], "--signalk-allow"),
+        (&["--signalk-course"][..], "need --signalk"),
+        (&["--signalk", "boat"][..], "ADDRESS:PORT"),
+        (
+            &["--signalk", "127.0.0.1:0", "routes"][..],
+            "not an argument",
+        ),
+        (
+            &["--signalk", "127.0.0.1:0", "--signalk-relay", "dsc"][..],
+            "no kind dsc",
+        ),
+    ] {
+        let mut arguments = directory.clone();
+        arguments.extend(options.iter().map(|option| (*option).to_owned()));
+        let (status, _, errors) = run(&arguments, Duration::from_secs(20));
+        assert!(!status.success(), "{options:?}");
+        assert!(errors.contains(why), "{options:?}: {errors}");
+    }
+}
