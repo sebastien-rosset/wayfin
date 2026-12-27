@@ -1,7 +1,9 @@
 //! Fewer points in tracks and routes, keeping their shape (SPEC-0172).
 
-use engine_api::LegMethod;
-use geodesy::Position;
+use std::f64::consts::{PI, TAU};
+
+pub use engine_api::LegMethod;
+use geodesy::{Distance, Position, geodesic, rhumb_line};
 
 /// The most points of the line that one new leg of [`simplify`] replaces.
 pub const MAX_SPAN: usize = 1000;
@@ -25,14 +27,443 @@ pub struct Line<'a> {
     pub legs: Option<&'a [LegMethod]>,
 }
 
+/// Metres in one radian of latitude, and of longitude at the equator, near enough for a distance
+/// that is compared with a tolerance.
+const RADIUS: f64 = 6_371_008.8;
+/// A route leg shorter than this is one straight piece.
+const SHORT: f64 = 2_000.0;
+/// The most pieces that one route leg is cut into.
+const PIECES: f64 = 1_000.0;
+/// A mark nearer than this to a new leg is on it, and no side.
+const ON_LEG: f64 = 0.5;
+/// Sums of squared errors this close are the same, in square metres.
+const TIE: f64 = 1e-6;
+/// How far a point may be for the direction to it to rule out later legs.
+const NEAR: f64 = 20_000.0;
+
+fn wrapped(mut angle: f64) -> f64 {
+    while angle > PI {
+        angle -= TAU;
+    }
+    while angle < -PI {
+        angle += TAU;
+    }
+    angle
+}
+
+/// Where `of` is from `from` on a flat map about `from`: metres east and north.
+fn offset(from: Position, of: Position) -> (f64, f64) {
+    let east = wrapped(of.longitude_radians() - from.longitude_radians());
+    let north = of.latitude_radians() - from.latitude_radians();
+    (
+        east * from.latitude_radians().cos() * RADIUS,
+        north * RADIUS,
+    )
+}
+
+/// The distance from `p` to the piece from `a` to `b`, straight in latitude and longitude.
+fn from_piece(p: Position, a: Position, b: Position) -> f64 {
+    let (ax, ay) = offset(p, a);
+    let east = wrapped(b.longitude_radians() - a.longitude_radians());
+    let dx = east * p.latitude_radians().cos() * RADIUS;
+    let dy = (b.latitude_radians() - a.latitude_radians()) * RADIUS;
+    let square = dx * dx + dy * dy;
+    let along = if square > 0.0 {
+        (-(ax * dx + ay * dy) / square).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (ax + along * dx).hypot(ay + along * dy)
+}
+
+/// The position a part of the way from `a` to `b`.
+fn between(a: Position, b: Position, part: f64) -> Position {
+    let latitude = a.latitude_radians() + (b.latitude_radians() - a.latitude_radians()) * part;
+    let longitude =
+        a.longitude_radians() + wrapped(b.longitude_radians() - a.longitude_radians()) * part;
+    Position::from_radians(latitude, longitude).unwrap_or(a)
+}
+
+/// The places of a leg from its start to its end, both included: its ends for a straight one, and
+/// for a route leg enough of them that straight pieces between them follow it.
+fn places(from: Position, to: Position, method: Option<LegMethod>) -> Vec<Position> {
+    let mut found = vec![from];
+    if let Some(method) = method {
+        let (length, course) = match method {
+            LegMethod::Rhumb => {
+                let inverse = rhumb_line::inverse(from, to);
+                (inverse.distance.metres(), inverse.course)
+            }
+            LegMethod::GreatCircle => {
+                let inverse = geodesic::inverse(from, to);
+                (inverse.distance.metres(), inverse.initial_azimuth)
+            }
+        };
+        if length > SHORT {
+            let pieces = (length / SHORT)
+                .min(50.0)
+                .max(length / 20_000.0)
+                .clamp(16.0, PIECES)
+                .ceil();
+            let mut piece = 1.0;
+            while piece < pieces {
+                let along = Distance::from_metres(length * piece / pieces);
+                let place = match method {
+                    LegMethod::Rhumb => rhumb_line::direct(from, course, along).ok(),
+                    LegMethod::GreatCircle => {
+                        geodesic::direct(from, course, along).ok().map(|d| d.end)
+                    }
+                };
+                found.extend(place);
+                piece += 1.0;
+            }
+        }
+    }
+    found.push(to);
+    found
+}
+
+/// A line with its legs cut into places.
+struct Cut<'a> {
+    line: &'a Line<'a>,
+    /// Every place of the line in order, the points among them.
+    path: Vec<Position>,
+    /// Where each point is in `path`.
+    at: Vec<usize>,
+}
+
+/// The errors of the places that one new leg leaves out.
+struct Errors {
+    /// The largest, and the point it is at or nearest to.
+    worst: f64,
+    point: usize,
+    /// The sum of the squares of those at points.
+    squares: f64,
+}
+
+impl<'a> Cut<'a> {
+    fn new(line: &'a Line<'a>) -> Self {
+        let mut path = Vec::new();
+        let mut at = Vec::with_capacity(line.points.len());
+        for (i, point) in line.points.iter().enumerate() {
+            at.push(path.len());
+            match line.points.get(i + 1) {
+                Some(next) => {
+                    let mut leg = places(point.position, next.position, method(line, i));
+                    leg.pop();
+                    path.append(&mut leg);
+                }
+                None => path.push(point.position),
+            }
+        }
+        Self { line, path, at }
+    }
+
+    fn position(&self, i: usize) -> Position {
+        self.line.points[i].position
+    }
+
+    /// The points that stay whatever the tolerance, in order.
+    fn forced(&self, keep: &[usize]) -> Vec<usize> {
+        let count = self.line.points.len();
+        if count == 0 {
+            return Vec::new();
+        }
+        let mut forced: Vec<usize> = keep.iter().copied().filter(|&i| i < count).collect();
+        forced.extend([0, count - 1]);
+        forced.extend((1..count - 1).filter(|&i| method(self.line, i - 1) != method(self.line, i)));
+        forced.sort_unstable();
+        forced.dedup();
+        forced
+    }
+
+    /// The new leg from point `a` to point `b`, as places.
+    fn leg(&self, a: usize, b: usize) -> Vec<Position> {
+        places(self.position(a), self.position(b), method(self.line, a))
+    }
+
+    /// The error of point `m` against the new leg from `a` to `b`.
+    fn point_error(&self, a: usize, b: usize, leg: &[Position], m: usize) -> f64 {
+        let p = self.position(m);
+        let shape = from_leg(p, leg);
+        let times = (
+            self.line.points[a].time,
+            self.line.points[m].time,
+            self.line.points[b].time,
+        );
+        let (Some(start), Some(time), Some(end)) = times else {
+            return shape;
+        };
+        let whole = end as f64 - start as f64;
+        if whole <= 0.0 {
+            return shape;
+        }
+        let part = ((time as f64 - start as f64) / whole).clamp(0.0, 1.0);
+        let pieces = leg.len() - 1;
+        let along = part * pieces as f64;
+        let piece = (along.floor() as usize).min(pieces.saturating_sub(1));
+        let there = between(
+            leg[piece],
+            leg[(piece + 1).min(pieces)],
+            along - piece as f64,
+        );
+        let (east, north) = offset(p, there);
+        shape.max(east.hypot(north))
+    }
+
+    /// The errors of the new leg from `a` to `b`; `None` as soon as one is above `most`, or the
+    /// squares reach `budget`. `first` is a point to try before the others, and takes the one that
+    /// failed.
+    fn errors(
+        &self,
+        a: usize,
+        b: usize,
+        leg: &[Position],
+        most: f64,
+        budget: f64,
+        first: &mut usize,
+    ) -> Option<Errors> {
+        if *first > a && *first < b && self.point_error(a, b, leg, *first) > most {
+            return None;
+        }
+        let mut found = Errors {
+            worst: 0.0,
+            point: a + 1,
+            squares: 0.0,
+        };
+        for k in a..b {
+            for place in self.at[k]..self.at[k + 1] {
+                let vertex = place == self.at[k];
+                if place == self.at[a] {
+                    continue;
+                }
+                let error = if vertex {
+                    self.point_error(a, b, leg, k)
+                } else {
+                    from_leg(self.path[place], leg)
+                };
+                // The point itself, or for a place along a leg its end that is left out.
+                let point = if vertex || k + 1 == b { k } else { k + 1 };
+                if error > most {
+                    *first = point.max(a + 1);
+                    return None;
+                }
+                if vertex {
+                    found.squares += error * error;
+                    if found.squares >= budget {
+                        return None;
+                    }
+                }
+                if error > found.worst {
+                    found.worst = error;
+                    found.point = point.max(a + 1);
+                }
+            }
+        }
+        Some(found)
+    }
+
+    /// Whether the new leg passes every mark on the side that the part it replaces does.
+    fn passes(&self, a: usize, b: usize, leg: &[Position], marks: &[Position]) -> bool {
+        marks.iter().all(|&mark| {
+            if leg
+                .windows(2)
+                .any(|p| from_piece(mark, p[0], p[1]) < ON_LEG)
+            {
+                return false;
+            }
+            let ring = self.path[self.at[a]..=self.at[b]]
+                .iter()
+                .chain(leg.iter().rev());
+            winding(mark, ring) == 0
+        })
+    }
+
+    /// The fewest points from `from` to `to`, `from` left out.
+    fn shortest(
+        &self,
+        from: usize,
+        to: usize,
+        tolerance: f64,
+        marks: &[Position],
+        allowed: &mut dyn FnMut(usize, usize) -> bool,
+    ) -> Vec<usize> {
+        // For each point: the legs that reach it, the sum of squared errors, and the one before.
+        let mut best = vec![(usize::MAX, f64::INFINITY, from); to - from + 1];
+        best[0] = (0, 0.0, from);
+        for i in from..to {
+            let (count, squares, _) = best[i - from];
+            let mut wedge = Wedge::default();
+            let mut first = i;
+            for j in i + 1..=to.min(i + MAX_SPAN) {
+                let so_far = best[j - from];
+                // As few legs as the best so far only counts if the squares can be smaller.
+                let budget = if count + 1 == so_far.0 {
+                    so_far.1 - squares - TIE
+                } else {
+                    f64::INFINITY
+                };
+                if count < so_far.0 && budget > 0.0 {
+                    let new = if j == i + 1 {
+                        Some(0.0)
+                    } else {
+                        let leg = self.leg(i, j);
+                        self.errors(i, j, &leg, tolerance, budget, &mut first)
+                            .filter(|_| self.passes(i, j, &leg, marks) && allowed(i, j))
+                            .map(|errors| errors.squares)
+                    };
+                    if let Some(new) = new {
+                        let reached = (count + 1, squares + new, i);
+                        if reached.0 < so_far.0 || reached.1 < so_far.1 {
+                            best[j - from] = reached;
+                        }
+                    }
+                }
+                // No leg of a track from `i` can go on once no direction passes all its points.
+                if self.line.legs.is_none() {
+                    let (east, north) = offset(self.position(i), self.position(j));
+                    if !wedge.narrow(east, north, tolerance * 1.02 + 0.01) {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        let mut point = to;
+        while point > from {
+            found.push(point);
+            point = best[point - from].2;
+        }
+        found.reverse();
+        found
+    }
+}
+
+/// The directions from a point in which a straight leg passes near enough to the points so far.
+#[derive(Default)]
+struct Wedge(Option<(f64, f64, f64)>);
+
+impl Wedge {
+    /// Takes in a point; false once no direction is left.
+    fn narrow(&mut self, east: f64, north: f64, tolerance: f64) -> bool {
+        let distance = east.hypot(north);
+        if distance <= tolerance || distance > NEAR {
+            return true;
+        }
+        let direction = north.atan2(east);
+        let half = (tolerance / distance).asin();
+        let (base, low, high) = self.0.unwrap_or((direction, -PI, PI));
+        let turned = wrapped(direction - base);
+        let (low, high) = (low.max(turned - half), high.min(turned + half));
+        self.0 = Some((base, low, high));
+        low <= high
+    }
+}
+
+fn method(line: &Line<'_>, leg: usize) -> Option<LegMethod> {
+    line.legs
+        .map(|legs| legs.get(leg).copied().unwrap_or_default())
+}
+
+/// The distance from `p` to a leg given as places.
+fn from_leg(p: Position, leg: &[Position]) -> f64 {
+    leg.windows(2)
+        .map(|piece| from_piece(p, piece[0], piece[1]))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// How often the closed ring goes round the mark.
+fn winding<'a>(mark: Position, ring: impl Iterator<Item = &'a Position>) -> i64 {
+    let mut ring = ring.copied();
+    let Some(start) = ring.next() else {
+        return 0;
+    };
+    let place = |p: Position, before: f64| {
+        let east = wrapped(p.longitude_radians() - mark.longitude_radians());
+        (
+            before + wrapped(east - before),
+            p.latitude_radians() - mark.latitude_radians(),
+        )
+    };
+    let first = place(start, 0.0);
+    let mut last = first;
+    let mut turns = 0;
+    let mut edge = |(ax, ay): (f64, f64), (bx, by): (f64, f64)| {
+        // Positive when the mark, at the origin, is left of the edge.
+        let left = ax * by - ay * bx;
+        if ay <= 0.0 && by > 0.0 && left > 0.0 {
+            turns += 1;
+        } else if ay > 0.0 && by <= 0.0 && left < 0.0 {
+            turns -= 1;
+        }
+    };
+    for p in ring {
+        let next = place(p, last.0);
+        edge(last, next);
+        last = next;
+    }
+    edge(last, first);
+    turns
+}
+
+/// A tolerance as it is used: none, or a number of metres.
+fn metres(tolerance: f64) -> f64 {
+    if tolerance > 0.0 { tolerance } else { 0.0 }
+}
+
 /// For each point, the tolerance in metres below which it is needed; infinite for a kept one.
+/// No value is above that of the point it was split from, so that a larger tolerance takes a
+/// subset.
 pub fn rank(line: &Line<'_>, keep: &[usize]) -> Vec<f64> {
-    let _ = keep;
-    vec![0.0; line.points.len()]
+    let cut = Cut::new(line);
+    let mut values = vec![0.0; line.points.len()];
+    let forced = cut.forced(keep);
+    for &i in &forced {
+        values[i] = f64::INFINITY;
+    }
+    let mut work: Vec<(usize, usize, f64)> = forced
+        .windows(2)
+        .map(|pair| (pair[0], pair[1], f64::INFINITY))
+        .collect();
+    while let Some((a, b, most)) = work.pop() {
+        if b - a < 2 {
+            continue;
+        }
+        let leg = cut.leg(a, b);
+        let mut first = a;
+        let Some(errors) = cut.errors(a, b, &leg, f64::INFINITY, f64::INFINITY, &mut first) else {
+            continue;
+        };
+        // Nothing to take: every point between is on the leg.
+        if errors.worst <= 0.0 {
+            continue;
+        }
+        let split = errors.point.clamp(a + 1, b - 1);
+        let value = errors.worst.min(most);
+        values[split] = value;
+        work.extend([(a, split, value), (split, b, value)]);
+    }
+    values
+}
+
+fn fewest(
+    cut: &Cut<'_>,
+    forced: &[usize],
+    tolerance: f64,
+    marks: &[Position],
+    allowed: &mut dyn FnMut(usize, usize) -> bool,
+) -> Vec<usize> {
+    let mut kept: Vec<usize> = forced.first().copied().into_iter().collect();
+    for pair in forced.windows(2) {
+        kept.extend(cut.shortest(pair[0], pair[1], tolerance, marks, allowed));
+    }
+    kept
 }
 
 /// The indexes of the fewest points that stay within `tolerance` metres of the line, keeping the
 /// points of `keep`, passing `marks` on the same side and using no new leg that `allowed` refuses.
+/// Among choices of as few points, the one with the smallest sum of squared errors. A tolerance
+/// that is not above 0 is 0.
 pub fn simplify(
     line: &Line<'_>,
     tolerance: f64,
@@ -40,12 +471,12 @@ pub fn simplify(
     marks: &[Position],
     allowed: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Vec<usize> {
-    let _ = (tolerance, keep, marks, allowed);
-    (0..line.points.len()).collect()
+    let cut = Cut::new(line);
+    fewest(&cut, &cut.forced(keep), metres(tolerance), marks, allowed)
 }
 
-/// The points of the smallest tolerance found that gives at most `count` of them, with that
-/// tolerance; `None` when it cannot be done.
+/// The points of the smallest tolerance found, within 1% or half a metre, that gives at most
+/// `count` of them, with that tolerance; `None` when it cannot be done.
 pub fn limit(
     line: &Line<'_>,
     count: usize,
@@ -53,8 +484,39 @@ pub fn limit(
     marks: &[Position],
     allowed: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Option<(Vec<usize>, f64)> {
-    let _ = (line, count, keep, marks, allowed);
-    None
+    let cut = Cut::new(line);
+    let forced = cut.forced(keep);
+    if forced.len() > count {
+        return None;
+    }
+    let mut at = |tolerance| fewest(&cut, &forced, tolerance, marks, allowed);
+    let kept = at(0.0);
+    if kept.len() <= count {
+        return Some((kept, 0.0));
+    }
+    // Upwards from small, because a search at a large tolerance takes longer.
+    let (mut low, mut high) = (0.0, 1.0);
+    let mut kept = at(high);
+    while kept.len() > count {
+        // Further than any two places are apart: what is left cannot go.
+        if high > PI * RADIUS {
+            return None;
+        }
+        low = high;
+        high *= 4.0;
+        kept = at(high);
+    }
+    while high - low > (high * 0.01).max(0.5) {
+        let middle = f64::midpoint(low, high);
+        let found = at(middle);
+        if found.len() <= count {
+            high = middle;
+            kept = found;
+        } else {
+            low = middle;
+        }
+    }
+    Some((kept, high))
 }
 
 #[cfg(test)]
