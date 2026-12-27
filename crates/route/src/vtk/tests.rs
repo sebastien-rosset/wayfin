@@ -101,7 +101,12 @@ fn angles(q: [f64; 4]) -> [f64; 3] {
 
 #[test]
 fn heading_heel_and_pitch_read_back() {
-    for (heading, heel, pitch) in [(0.0, 0.0, 0.0), (135.0, 20.0, -3.0), (300.0, -35.0, 8.0)] {
+    for (heading, heel, pitch) in [
+        (0.0, 0.0, 0.0),
+        (135.0, 20.0, -3.0),
+        (300.0, -35.0, 8.0),
+        (45.0, 50.0, 40.0),
+    ] {
         let mut out = Vec::new();
         let attitude = Attitude {
             heading: f64::to_radians(heading),
@@ -121,5 +126,19 @@ fn heading_heel_and_pitch_read_back() {
             let off = (read - written + 180.0).rem_euclid(360.0) - 180.0;
             assert!(off.abs() < 0.3, "{read} for {written}");
         }
+    }
+}
+
+#[test]
+fn a_varint_is_seven_bits_a_byte_low_bits_first() {
+    for (value, bytes) in [
+        (0, &[0x00][..]),
+        (127, &[0x7f]),
+        (128, &[0x80, 0x01]),
+        (300, &[0xac, 0x02]),
+    ] {
+        let mut out = Vec::new();
+        super::varint(value, &mut out);
+        assert_eq!(out, bytes, "{value}");
     }
 }
