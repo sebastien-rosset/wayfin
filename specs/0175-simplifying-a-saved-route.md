@@ -86,6 +86,9 @@ under 1 s, and to 50 in under 2 s. With it, measured the same way:
 A track of a night at anchor (960 points within 40 m, to a tolerance of 100 m, where nothing can stop
 early) takes 0.02 s.
 
+These figures are for a line that stays below 75° of latitude. Above it there is no early stop, and a route
+of 2,000 points takes about a minute to cut to 250 (#679).
+
 ## Acceptance criteria
 
 1. **Given** a saved route and `Within`, **then** every point of the route is within the tolerance of the
@@ -156,4 +159,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - Checking the new legs against land and depth: #667.
+- The same speed above 75° of latitude: #679.
 - Simplifying and re-timing a weather route: #655.

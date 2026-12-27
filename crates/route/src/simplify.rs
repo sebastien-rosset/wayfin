@@ -484,7 +484,11 @@ impl<'a> Cut<'a> {
                 // is further than a new leg of a route reaches.
                 if flat {
                     let near = tolerance * 1.02 + 0.01;
-                    if route.is_some() && distance > (MAX_NEW_LEG + near) * STRETCH {
+                    // (A tolerance as large as that leg is compared across too far for two such maps.)
+                    if route.is_some()
+                        && near <= MAX_NEW_LEG
+                        && distance > (MAX_NEW_LEG + near) * STRETCH
+                    {
                         break;
                     }
                     if !wedge.narrow(east, north, near, spread) {
