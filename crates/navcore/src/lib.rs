@@ -7,6 +7,7 @@ pub mod actions;
 pub mod active_course;
 pub mod alerts;
 pub mod anchor;
+pub mod arrivals;
 pub mod beacons;
 pub mod collision;
 pub mod contract;
