@@ -175,3 +175,18 @@ fn a_file_that_cannot_be_read_is_reported_and_left() {
         b"not a database"
     );
 }
+
+// Criterion 11: a part is full at the most values, not one short of it.
+#[test]
+fn moments_that_fill_a_part_exactly_are_in_one() {
+    let data = data("full");
+    let mut store = ValuesStore::open(&data).expect("opens");
+    for time in 0..3 {
+        store
+            .add(time, &numbers(MAX_VALUES / 2, 0.0))
+            .expect("added");
+    }
+    let page = store.page(&ValuesRequest::default()).expect("read");
+    assert_eq!(page.moments.len(), 2);
+    assert!(page.next.is_some());
+}
