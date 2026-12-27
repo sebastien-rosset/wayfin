@@ -19,9 +19,9 @@ Two values that receivers send and the engine reads, but does not keep today:
 | Path | From | Value | Age limit | Rank |
 | --- | --- | --- | --- | --- |
 | `navigation.gnss.verticalDilution` | GSA VDOP, with a fix mode of 2 or 3 | the number | 10 s | 1 |
-| `navigation.gnss.verticalDilution` | PGN 129539 VDOP | the number | 10 s | 2 |
+| `navigation.gnss.verticalDilution` | PGN 129539 VDOP | the number | 10 s | 1 |
 | `navigation.gnss.fixDimension` | GSA fix mode | `2D` for 2, `3D` for 3 | 10 s | 1 |
-| `navigation.gnss.fixDimension` | PGN 129539 actual mode | `2D`, `3D` | 10 s | 2 |
+| `navigation.gnss.fixDimension` | PGN 129539 actual mode | `2D`, `3D` | 10 s | 1 |
 
 A GSA with a fix mode of 1 or none gives no valid data on both, as its other dilutions do. A 129539 whose
 actual mode is 1D or "automatic" gives no valid data on `fixDimension`, and one without the field gives
