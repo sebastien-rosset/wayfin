@@ -33,6 +33,7 @@ fn fix(position: Position) -> Option<Fix> {
         position,
         speed: None,
         course: None,
+        variation: None,
     })
 }
 
@@ -129,6 +130,7 @@ fn a_go_to_gives_the_leg_from_where_the_boat_was() {
             position: boat,
             speed: Some(5.0),
             course: Some(Angle::from_degrees(0.0)),
+            variation: None,
         }),
     );
     assert_eq!(shown.leg_start, start);
@@ -153,6 +155,7 @@ fn going_away_has_no_time_to_go_and_no_speed_no_closing_speed() {
         position: here(48.02, -4.0),
         speed: Some(3.0),
         course: Some(Angle::from_degrees(180.0)),
+        variation: None,
     });
     let values = tick(&mut course, &mut alerts, 1, away)
         .values
@@ -700,3 +703,5 @@ fn after_a_restart_nothing_is_corrected() {
         assert_eq!(activated(&again), before.millis);
     }
 }
+
+mod magnetic;

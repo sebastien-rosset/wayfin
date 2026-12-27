@@ -276,6 +276,7 @@ fn course(method: LegMethod, steer: SteerTo, name: &str) -> ActiveCourse {
             steer: Some(steer),
             closing_speed: Some(2.0),
             time_to_go: None,
+            magnetic: None,
         }),
     }
 }

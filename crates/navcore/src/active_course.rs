@@ -34,6 +34,8 @@ pub struct Fix {
     pub speed: Option<f64>,
     /// Course over ground, true.
     pub course: Option<Angle>,
+    /// The variation at the boat, radians, east positive (SPEC-0148), when a fresh one is known.
+    pub variation: Option<f64>,
 }
 
 /// A point of the course, with the settings of the leg that ends there.
@@ -195,6 +197,7 @@ fn values(leg: &Leg, method: LegMethod, fix: Fix) -> LegValues {
         steer,
         closing_speed,
         time_to_go,
+        magnetic: None,
     }
 }
 
