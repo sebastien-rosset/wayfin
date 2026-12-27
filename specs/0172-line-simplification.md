@@ -61,6 +61,30 @@ stay is a matter of chart and profile, so it is part of `allowed`.
 Simplification only takes points of the line. It does not make a turn wider or move it off a mark: that is
 the work of whoever made the line.
 
+## Hard constraints
+
+The tolerance says how much shape may be lost. It never says that a leg is safe or can be sailed: a new leg
+that `allowed` refuses is not used at any tolerance, and `limit` says it cannot be done before it uses one.
+Offshore, where nothing is refused, long runs of computed points go; near land the test keeps what it needs.
+
+For a route that will be followed, the caller's test covers every hard limit of the route (ADR-0018,
+ADR-0020), among them:
+
+| Constraint | Why the shortcut can break it |
+| --- | --- |
+| land, depth with the tide at that time, air draft, clearances, areas, traffic rules | the new leg crosses water the old one avoided |
+| course marks, gates, lines and their order | marks are also given as marks |
+| what the boat can sail: wind angle, sea state and wind limits at that time | a beat straightened within a wide tolerance is a course into the wind |
+| time: tide gates, opening hours, night margins | a shorter leg arrives at another time |
+
+The test judges one leg at a time, so it takes the times of the line: the new leg leaves `from` at its time
+and must reach `to` close enough to its time, by the caller's allowance. Then legs do not depend on each
+other. The whole result is still re-timed and route checked (ADR-0020); if that fails, the caller refuses
+that leg too and simplifies again.
+
+`rank` takes no test, so it is for drawing only. A route that will be followed is made with `simplify` or
+`limit`.
+
 ## The operations
 
 | Operation | Gives |
@@ -94,6 +118,8 @@ the work of whoever made the line.
 11. **Given** a line that rounds a mark more closely than the tolerance, **then** the result passes the mark
     on the same side, for a mark left to port and to starboard, and for a mark rounded twice (property: the
     mark is never inside the area between a new leg and what it replaces).
+12. **Given** a test that refuses some legs, at any tolerance and in `simplify` and `limit` alike, **then**
+    no leg of the result is a new leg that it refuses (property, random tests).
 
 ## Design
 
@@ -145,7 +171,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 8, 10, 11 | `route::simplify::tests` | unit, property |
+| 1 to 8, 10 to 12 | `route::simplify::tests` | unit, property |
 | 9 | `crates/route/fuzz` (`simplify`) | fuzz |
 
 ## Out of scope
