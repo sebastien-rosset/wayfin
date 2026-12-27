@@ -728,9 +728,9 @@ fn the_frames_of_a_fast_packet_give_its_message_once() {
     assert_eq!(last, sentences().receive(at(1), whole.as_bytes()));
 }
 
-// SPEC-0094 Decision 2.
+// SPEC-0094 Decision 2, SPEC-0169: the carried 129025 has a better rank than the GLL.
 #[test]
-fn a_position_in_nmea0183_ranks_before_the_one_carried() {
+fn the_position_carried_ranks_before_a_gll_of_the_same_connection() {
     let mut store = Store::new(crate::mapping::store_config(&[origin()]));
     let mut lines = sentences();
     let gll = sentence("GPGLL,4807.038,N,01131.000,E,123519,A,A");
@@ -751,7 +751,7 @@ fn a_position_in_nmea0183_ranks_before_the_one_carried() {
         .get(&key, Monotonic::from_millis(1000))
         .expect("a position");
     assert!(
-        reading.source.as_str().starts_with("nmea0183:"),
+        reading.source.as_str().starts_with("nmea2000:"),
         "{reading:?}"
     );
 }

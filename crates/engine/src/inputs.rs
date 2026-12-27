@@ -153,6 +153,8 @@ pub struct Source {
     pub server: Option<String>,
     /// The port a UDP connection listens on, and the one it sends to.
     pub udp: Option<(u16, Option<u16>)>,
+    /// How preferred it is, a lower one coming first (SPEC-0169).
+    pub tier: u32,
 }
 
 /// A connection with what reads the lines of each of its senders (SPEC-0115).
@@ -371,11 +373,20 @@ impl Pipeline {
         self.arrange();
     }
 
-    /// Says the order of preference; connections that are not named come after, as they were.
-    pub fn prefer(&mut self, connections: &[ConnectionId]) {
+    /// Says the order of preference, each connection with its tier (SPEC-0169); connections that
+    /// are not named come after, as they were.
+    pub fn prefer(&mut self, connections: &[(ConnectionId, u32)]) {
+        let mut changed = false;
+        for &(id, tier) in connections {
+            let slot = self.slots.get_mut(usize::from(id)).and_then(Option::as_mut);
+            if let Some(slot) = slot {
+                changed |= slot.source.tier != tier;
+                slot.source.tier = tier;
+            }
+        }
         let mut order: Vec<usize> = connections
             .iter()
-            .map(|&id| usize::from(id))
+            .map(|&(id, _)| usize::from(id))
             .filter(|index| self.order.contains(index))
             .collect();
         let rest: Vec<usize> = self
@@ -385,7 +396,7 @@ impl Pipeline {
             .filter(|index| !order.contains(index))
             .collect();
         order.extend(rest);
-        if order != self.order {
+        if changed || order != self.order {
             self.order = order;
             self.arrange();
         }
@@ -1237,7 +1248,10 @@ fn config_of(slots: &[Option<Slot>], order: &[usize], model_first: bool) -> navc
         .iter()
         .filter_map(|&index| Some(&slots.get(index)?.as_ref()?.source))
         .collect();
-    let origins: Vec<Origin> = sources.iter().map(|s| Origin::new(&s.name)).collect();
+    let origins: Vec<Origin> = sources
+        .iter()
+        .map(|s| Origin::new(&s.name).with_tier(s.tier))
+        .collect();
     let assigned: Vec<Assignment> = sources
         .iter()
         .flat_map(|s| s.transducers.iter().cloned())
@@ -1363,10 +1377,13 @@ impl Inputs {
         }
         self.unopened = !problems.is_empty();
         let open: Vec<Connection> = self.running.iter().map(|r| r.connection.clone()).collect();
-        let order: Vec<ConnectionId> = preference(&open)
+        let order: Vec<(ConnectionId, u32)> = preference(&open)
             .into_iter()
             .filter_map(|c| self.running.iter().find(|r| r.connection.id == c.id))
-            .flat_map(|r| r.ids.iter().copied())
+            .flat_map(|r| {
+                let tier = documents::tier(r.connection.priority, r.connection.late);
+                r.ids.iter().map(move |&id| (id, tier))
+            })
             .collect();
         self.pipeline.prefer(&order);
         self.apply_course_output(&wanted, &mut problems);
@@ -1434,6 +1451,7 @@ impl Inputs {
                 format: connection.format,
                 interface: connection.interface.clone(),
                 late: connection.late,
+                tier: documents::tier(connection.priority, connection.late),
                 transducers: connection.transducers.clone(),
                 log: matches!(connection.kind, Kind::Log(_)),
                 server: matches!(connection.kind, Kind::Listen(..)).then(|| connection.id.clone()),
