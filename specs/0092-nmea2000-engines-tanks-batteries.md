@@ -14,8 +14,8 @@ The paths are those of Signal K, as `n2k-signalk` uses them, except for the name
 Values are SI: revolutions in Hz, pressures in Pa, temperatures in K, fuel rate in m^3/s, times in s,
 capacity in m^3, and level, load, torque, trim and charge as ratios. Only instances 0 to 15 fill a path.
 
-A path that only NMEA 2000 fills has the store's default timeout and no priority between devices: the first
-to speak is used until it stops. A path under `propulsion`, `tanks` or `electrical.batteries` that sentences
+A path that only NMEA 2000 fills has the store's default timeout. Its sources are ordered by their
+connection (SPEC-0171); between devices of one connection, the first to speak is used until it stops. A path under `propulsion`, `tanks` or `electrical.batteries` that sentences
 or an assigned transducer (SPEC-0075) fill too keeps their timeout, and orders its sources as SPEC-0169
 says.
 
@@ -69,6 +69,6 @@ it says it is about a battery.
    all 253 and reserve keys for the fixed paths, a change to the store. Cost if wrong: a battery numbered 16
    or more is not shown.
    In the public recordings, 47 of 2 million values carry such an instance.
-3. **No priority between devices and the default timeout of 5 s** on paths that only NMEA 2000 fills.
+3. **No priority between devices of one connection (SPEC-0171 orders connections) and the default timeout of 5 s** on paths that only NMEA 2000 fills.
    Listing every possible path to rank them would add hundreds of entries. The slowest of these messages
-   comes every 2.5 s. Cost if wrong: of two devices reporting one tank, the user cannot choose which.
+   comes every 2.5 s. Cost if wrong: of two devices on one connection reporting one tank, the user cannot choose which.

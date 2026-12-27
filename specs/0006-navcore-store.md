@@ -81,8 +81,8 @@ Examples are hand-built. Times are `Monotonic` values from a `ManualClock`; a te
     with its age. (Amended while implementing: the first wording returned the old value as `Stale`
     from `get`; criterion 10 and "no stale value shown as live" decide it, Decision 9.)
 12. **Given** a report from a source that is not in the key's priority list, **then** it is kept as
-    a source reading and never selected; a key with no list takes sources in order of first arrival
-    (Decisions).
+    a source reading and never selected; a key with no list takes sources in order of first arrival,
+    by connection first in a store with connections (SPEC-0171; Decisions).
 
 **Publication**
 
