@@ -159,12 +159,13 @@ fn add_parts(
         // Worked out before the database is held.
         let mut part = Vec::new();
         let mut points = 0;
-        while points < PART
-            && let Some(chunk) = parts.next()
-        {
+        for chunk in parts.by_ref() {
             let chunk = chunk?;
             points += chunk.points.len();
             part.push(chunk);
+            if points >= PART {
+                break;
+            }
         }
         let last = parts.peek().is_none();
         store::change(connection, |change| -> Result<_, Failure> {
@@ -197,11 +198,17 @@ fn remove_part(change: &Transaction<'_>, line: &TrackRows<'_>) -> Result<(usize,
         params![low, high, number(PART)?],
     )?;
     // A track of many short segments has as many boxes as points.
-    let boxes = change.execute(
+    change.execute(
         "DELETE FROM extent WHERE id IN (SELECT id FROM extent WHERE track = ?1 LIMIT ?2)",
         params![line.id, number(PART)?],
     )?;
-    let done = points < PART && boxes < PART;
+    let more: bool = change.query_row(
+        "SELECT EXISTS(SELECT 1 FROM track_point WHERE id BETWEEN ?1 AND ?2)
+             OR EXISTS(SELECT 1 FROM extent WHERE track = ?3)",
+        params![low, high, line.id],
+        |row| row.get(0),
+    )?;
+    let done = !more;
     if done {
         change.execute("DELETE FROM track WHERE n = ?1", [line.n])?;
     }

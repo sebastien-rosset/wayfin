@@ -200,7 +200,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    for whole ones.
 10. **20,000 points a part, 110 ms between parts.** A part holds the database about 50 ms on x86, so a
     machine 50 times slower stays within the 5 s that a writer waits. Larger parts add fewer pauses: 50,000
-    would take a 5,000,000 point track about 16 s, not 33 s, and hold it about 125 ms. A track of fewer than
+    would take a 5,000,000 point track about 16 s, not 33 s, and hold it about 125 ms. A track of no more than
     20,000 points has no pause. Recommended as is, as long tracks are added rarely. Cost if wrong: two
     constants.
 

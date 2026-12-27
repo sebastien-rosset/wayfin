@@ -87,7 +87,13 @@ fn another_writer_logs_while_a_long_track_is_added() {
     let track = long(100_000);
     let mut steps = 0;
     let saved = adding
-        .add_track_in_steps(&track, &mut |_| {
+        .add_track_in_steps(&track, &mut |written| {
+            // Parts of 20,000 points, each of whole chunks of at most 64.
+            let parts = u64::try_from(steps + 1).expect("fits");
+            assert!(
+                (20_000 * parts..=20_064 * parts).contains(&written),
+                "{written} points after {parts} parts"
+            );
             other.log_point(&point(steps), false).expect("logged");
             steps += 1;
             assert_eq!(other.tracks().expect("tracks").len(), 1);
@@ -186,7 +192,9 @@ fn a_long_track_is_deleted_in_parts() {
     library.log_point(&point(0), false).expect("logged");
     let mut steps = 0;
     library
-        .delete_in_steps(&saved.id, &mut |_| {
+        .delete_in_steps(&saved.id, &mut |removed| {
+            let parts = u64::try_from(steps + 1).expect("fits");
+            assert_eq!(removed, 20_000 * parts);
             other.log_point(&point(steps), false).expect("logged");
             steps += 1;
             assert_eq!(names(&other.tracks().expect("tracks")).len(), 1);
