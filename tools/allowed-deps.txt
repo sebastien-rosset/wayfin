@@ -16,3 +16,6 @@ ureq               # ADR-0038: downloads (engine crate), default features off
 rustls             # ADR-0038: gives ureq the ring provider (engine crate)
 rustls-native-certs # ADR-0038: the system's root certificates (engine crate)
 socket2            # ADR-0036: bounding what TCP holds back (transport crate)
+tungstenite        # ADR-0039: the WebSocket of the Signal K server (signalk crate), handshake only
+httparse           # ADR-0039: request heads of the Signal K server (signalk crate)
+serde_json         # ADR-0039: the JSON of Signal K (signalk crate)
