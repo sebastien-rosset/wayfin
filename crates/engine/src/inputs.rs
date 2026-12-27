@@ -734,7 +734,11 @@ impl Pipeline {
                         .apply_group(at, engine_api::StatementOrigin::Input, values);
                 }
                 for statement in records {
-                    if let Content::Record(record) = statement.content {
+                    if let Content::Record(record) = statement.content
+                        && self
+                            .relay
+                            .hear_record(index, at, &statement.source, &record)
+                    {
                         self.apply_record(index, at, &statement.source, *record);
                     }
                 }
@@ -823,8 +827,14 @@ impl Pipeline {
         self.step_course(position, now);
         self.send_course(now);
         let data = self.store.cell().load();
-        self.relay
-            .step(&data, self.replaying, &mut self.alerts, now);
+        let store = &self.store;
+        self.relay.step(
+            &data,
+            |mmsi| store.is_own_mmsi(mmsi),
+            self.replaying,
+            &mut self.alerts,
+            now,
+        );
         self.own_mmsi.withdraw(&self.withdrawn);
         self.own_mmsi.step(&mut self.alerts, now);
         self.datums.withdraw(&self.withdrawn, &mut self.alerts, now);

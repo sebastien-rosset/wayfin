@@ -9,7 +9,9 @@ use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
 
+mod records;
 mod relay;
+pub use records::{RelayRecord, Written};
 pub use relay::{Protocol, RelayKind, RelayValue};
 
 /// The sentences that can be sent.
@@ -93,7 +95,9 @@ impl OutputKind {
 
     /// Whether silence on it raises a caution (ADR-0013 rule 4).
     fn watched(self) -> bool {
-        self.autopilot() || matches!(self, OutputKind::Relay(_))
+        // Ships and calls come when they come: silence on them says nothing.
+        self.autopilot()
+            || matches!(self, OutputKind::Relay(kind) if !matches!(kind, RelayKind::Ais | RelayKind::Dsc))
     }
 
     /// Its place in [`OutputKind::ALL`], which the guard keeps a channel by.
@@ -336,7 +340,7 @@ impl Channel {
 #[derive(Debug, Clone)]
 pub struct OutputGuard {
     policy: OutputPolicy,
-    channels: [Channel; 18],
+    channels: [Channel; 20],
 }
 
 impl OutputGuard {
@@ -347,7 +351,7 @@ impl OutputGuard {
         }
         Ok(Self {
             policy,
-            channels: [Channel::default(); 18],
+            channels: [Channel::default(); 20],
         })
     }
 

@@ -348,3 +348,219 @@ fn an_unsent_value_is_said_for_a_while() {
     tick(&mut p, 150);
     assert!(!cautioned(&p));
 }
+
+/// A position report of another station (SPEC-0164).
+const AIS_REPORT: &str = "!AIVDM,1,1,,A,13u?etPv2;0n:dDPwUM1U1Cb069D,0*24";
+
+fn kept(said: &[(ConnectionId, String)], start: &str) -> usize {
+    said.iter().filter(|(_, s)| s.starts_with(start)).count()
+}
+
+// SPEC-0164 criteria 1 to 4: an AIS report is passed on once, only when asked.
+#[test]
+fn an_ais_report_is_passed_on_once() {
+    let mut p = pipeline();
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 1);
+    assert_eq!(kept(&tick(&mut p, 2000), "!AIVDM"), 0);
+    // A second receiver hears the same report.
+    raw(&mut p, 2, 2100, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 2100), "!AIVDM"), 0);
+}
+
+// SPEC-0164 criterion 4: it is not passed back, and what comes back is not taken.
+#[test]
+fn an_ais_report_is_not_passed_back() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 1, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+}
+
+// SPEC-0164 criterion 5: the own vessel is not relayed.
+#[test]
+fn a_report_of_the_own_vessel_is_not_passed_on() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    p.set_own_mmsi(Some(265_547_250));
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+}
+
+// SPEC-0164 criteria 6 and 7: a call goes once, and never to a radio.
+#[test]
+fn a_call_is_passed_on_and_never_to_a_radio() {
+    let distress = "CVDSC,12,3660000070,12,05,00,1440412268,1627,,,S,";
+    let mut p = relaying(&[RelayKind::Dsc]);
+    line(&mut p, 0, 1000, distress);
+    assert_eq!(kept(&tick(&mut p, 1000), "$ECDSC"), 1);
+    // The connection that is written to has given a call itself: it is a radio.
+    let mut p = relaying(&[RelayKind::Dsc]);
+    line(&mut p, 1, 1000, distress);
+    line(&mut p, 0, 9000, distress);
+    assert_eq!(kept(&tick(&mut p, 9000), "$ECDSC"), 0);
+}
+
+// SPEC-0164 criteria 3 and 4: what a connection was sent is not taken back from it, for as long as
+// an echo may take, and the same report counts again once it is no longer the same moment.
+#[test]
+fn a_relayed_report_that_comes_back_is_left_out_for_a_while() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 1);
+    // It comes back from where it went: not passed on again, even after the report may repeat.
+    raw(&mut p, 1, 7000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 7000), "!AIVDM"), 0);
+    // Much later the other receiver hears it again.
+    raw(&mut p, 0, 40_000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 40_000), "!AIVDM"), 1);
+}
+
+#[test]
+fn the_same_report_counts_once_for_five_seconds() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    for (millis, written) in [(1000, 1), (6000, 0), (7000, 1)] {
+        raw(&mut p, 0, millis, AIS_REPORT);
+        assert_eq!(kept(&tick(&mut p, millis), "!AIVDM"), written, "{millis}");
+    }
+}
+
+// SPEC-0164 criterion 4: what another station's report says is not an echo of this one.
+#[test]
+fn only_what_was_sent_there_is_an_echo() {
+    let distress = "CVDSC,12,3660000070,12,05,00,1440412268,1627,,,S,";
+    let mut p = relaying(&[RelayKind::Ais, RelayKind::Dsc]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 1);
+    // A call from the connection the report went to is heard.
+    line(&mut p, 1, 2000, distress);
+    assert_eq!(kept(&tick(&mut p, 2000), "$ECDSC"), 0);
+    line(&mut p, 0, 9000, distress);
+    assert_eq!(kept(&tick(&mut p, 9000), "$ECDSC"), 0, "1 is a radio");
+}
+
+// Messages in several sentences are numbered in turn, from 1 to 9 and round again.
+#[test]
+fn messages_in_parts_are_numbered_in_turn() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    let mut ids = Vec::new();
+    for turn in 0..11_u64 {
+        let millis = 10_000 * (turn + 1);
+        raw(&mut p, 0, millis, AIS_STATIC_1);
+        raw(&mut p, 0, millis + 10, AIS_STATIC_2);
+        let said = tick(&mut p, millis + 10);
+        let first = said.iter().find(|(_, s)| s.starts_with("!AIVDM,2,1,"));
+        let id = first.and_then(|(_, s)| s.split(',').nth(3));
+        ids.push(id.expect("two sentences").to_owned());
+    }
+    assert_eq!(ids, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1"]);
+}
+
+// SPEC-0164: a connection that goes takes its waiting reports, and what it was sent, with it.
+#[test]
+fn a_removed_connection_is_forgotten() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    p.remove(0);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+}
+
+const AIS_STATIC_1: &str =
+    "!AIVDM,2,1,3,B,55P5TL01VIaAL@7WKO@mBplU@<PDhh000000001S;AJ::4A80?4i@E53,0*3E";
+const AIS_STATIC_2: &str = "!AIVDM,2,2,3,B,1@0000000000000,2*55";
+
+/// A class A position report of this MMSI, at 0 N 0 E.
+fn report_of(mmsi: u32) -> String {
+    let mut bits = [false; 168];
+    let mut put = |from: usize, width: usize, value: u32| {
+        for i in 0..width {
+            bits[from + i] = value >> (width - 1 - i) & 1 == 1;
+        }
+    };
+    put(0, 6, 1);
+    put(8, 30, mmsi);
+    let payload: String = bits
+        .chunks(6)
+        .map(|chunk| {
+            let value = chunk.iter().fold(0u8, |v, bit| v * 2 + u8::from(*bit));
+            char::from(value + if value < 40 { 48 } else { 56 })
+        })
+        .collect();
+    let body = format!("AIVDM,1,1,,A,{payload},0");
+    format!("!{body}*{:02X}", checksum(&body))
+}
+
+/// AIS passed to connections 1 and 2.
+fn relaying_to_two() -> Pipeline {
+    let mut p = pipeline();
+    let ais = vec![RelayKind::Ais];
+    p.set_relay(&[(1, ais.clone()), (2, ais)], false).unwrap();
+    p
+}
+
+// SPEC-0164 criterion 4: what a station is said to do by the connection it was sent to is an echo
+// for 3 s, and goes nowhere else either.
+#[test]
+fn an_echo_is_not_passed_to_another_connection() {
+    // The station of `AIS_REPORT`, saying something else.
+    let other = report_of(265_547_250);
+    for (after, passed) in [(3000, 0), (3100, 1)] {
+        let mut p = relaying_to_two();
+        raw(&mut p, 0, 1000, AIS_REPORT);
+        assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 2);
+        raw(&mut p, 1, 1000 + after, &other);
+        assert_eq!(
+            kept(&tick(&mut p, 1000 + after), "!AIVDM"),
+            passed,
+            "{after}"
+        );
+    }
+    // Another station's report from there is no echo.
+    let mut p = relaying_to_two();
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    tick(&mut p, 1000);
+    raw(&mut p, 1, 1100, &report_of(235_000_007));
+    assert_eq!(kept(&tick(&mut p, 1100), "!AIVDM"), 1);
+}
+
+#[test]
+fn removing_one_connection_keeps_what_the_others_were_sent() {
+    let mut p = relaying_to_two();
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 2);
+    p.remove(2);
+    raw(&mut p, 0, 2000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 2000), "!AIVDM"), 0);
+}
+
+#[test]
+fn what_was_sent_is_forgotten_when_nothing_is_passed_on_any_more() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 1);
+    p.set_relay(&[], false).unwrap();
+    p.set_relay(&[(1, vec![RelayKind::Ais])], false).unwrap();
+    raw(&mut p, 0, 2000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 2000), "!AIVDM"), 1);
+}
+
+#[test]
+fn a_flood_of_reports_waits_no_more_than_five_hundred() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    for mmsi in 0..600 {
+        raw(&mut p, 0, 1000, &report_of(235_000_000 + mmsi));
+    }
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 500);
+}
+
+#[test]
+fn a_report_from_an_nmea_0183_device_goes_to_a_gateway() {
+    let names = ["old".to_owned(), "n2k".to_owned()];
+    let formats = [None, Some(GatewayFormat::ActisenseBinary)];
+    let mut p = Pipeline::with_formats(&names, &formats);
+    p.set_relay(&[(1, vec![RelayKind::Ais])], false).unwrap();
+    raw(&mut p, 0, 100, AIS_REPORT);
+    assert_eq!(tick(&mut p, 150), [(1, "129038".to_owned())]);
+}

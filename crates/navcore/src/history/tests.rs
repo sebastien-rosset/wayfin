@@ -40,6 +40,7 @@ fn moving(latitude: Option<f64>, speed: Option<f64>, course: Option<f64>) -> Tar
                 ..Motion::new(Duration::from_secs(60))
             },
             outdated: false,
+            second: None,
             replaces: Replaces::Always,
         }),
         ..TargetReport::default()

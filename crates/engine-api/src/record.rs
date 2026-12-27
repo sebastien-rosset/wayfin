@@ -50,6 +50,8 @@ pub struct MotionReport {
     pub motion: Motion,
     /// Whether the position is said not to be where the station is now.
     pub outdated: bool,
+    /// The second of the minute at which the position was fixed, when the report gives one.
+    pub second: Option<u8>,
     /// Which motions it replaces.
     pub replaces: Replaces,
 }
