@@ -40,17 +40,34 @@ For route legs the bound holds along the whole of each leg left out, not only at
 ## Which points stay
 
 The first and last point; every point the caller marks to keep; every point where the kind of leg changes.
-Between two kept points, the point with the largest error against the leg joining them is added, and both
-halves are done the same way (Douglas-Peucker) until no error is above the tolerance. The corners that
-matter most are therefore taken first.
+Between those, two methods, for two needs:
+
+- **Fewest points, for one tolerance** (`simplify`, `limit`): of all the ways to join points of the line by
+  legs that pass, the one with the fewest points, and among those the one with the smallest sum of squared
+  errors, which puts the turns where the line turns. This is Imai and Iri's shortest path over the allowed
+  shortcuts. One new leg replaces at most 1,000 points.
+- **One value a point, for every tolerance** (`rank`): between two kept points, the point with the largest
+  error against the leg joining them is added, and both halves are done the same way (Douglas-Peucker). It
+  keeps more points than needed, but a larger tolerance always takes from a smaller one's points, so it is
+  worked out once and stored.
+
+## Passing marks on the same side
+
+The caller may give **marks**: positions, such as a buoy to be rounded or a small danger, that the result
+must pass as the line does. A new leg is refused when a mark lies inside the area closed by the leg and the
+part of the line it replaces: the new leg would pass it on the other side. How far off the mark the leg must
+stay is a matter of chart and profile, so it is part of `allowed`.
+
+Simplification only takes points of the line. It does not make a turn wider or move it off a mark: that is
+the work of whoever made the line.
 
 ## The operations
 
 | Operation | Gives |
 | --- | --- |
-| `rank(line, keep)` | for each point, the tolerance below which it is needed; never more than that of the point it was split from, so one pass serves every tolerance. Kept points have no limit |
-| `simplify(line, tolerance, keep, allowed)` | the points that stay. `allowed(from, to)` is the caller's test of a new leg; a leg it refuses is split again, whatever the error |
-| `limit(line, count, keep, allowed)` | the points of the smallest tolerance found that gives at most `count`, with that tolerance; or that it cannot be done |
+| `rank(line, keep)` | for each point, the tolerance below which it is needed; never more than that of the point it was split from. Kept points have no limit |
+| `simplify(line, tolerance, keep, marks, allowed)` | the fewest points. `allowed(from, to)`, given as indexes of the line, is the caller's test of a new leg, so that it can see what the leg replaces |
+| `limit(line, count, keep, marks, allowed)` | the points of the smallest tolerance found that gives at most `count`, with that tolerance; or that it cannot be done |
 
 `allowed` is not asked about a leg the line already has. The tolerance is in metres, 0 or more.
 
@@ -72,6 +89,11 @@ matter most are therefore taken first.
    criteria 1 to 5 hold.
 9. **Given** any line of valid positions and times, equal or out of order times included, **then** nothing
    panics and the call ends.
+10. **Given** a line of up to 12 points, **then** `simplify` gives as few points as the best found by trying
+    every choice of points (property).
+11. **Given** a line that rounds a mark more closely than the tolerance, **then** the result passes the mark
+    on the same side, for a mark left to port and to starboard, and for a mark rounded twice (property: the
+    mark is never inside the area between a new leg and what it replaces).
 
 ## Design
 
@@ -79,8 +101,10 @@ No UI. `route` core crate, distances from `geodesy`. No new dependency. A leg un
 on a flat projection; longer ones are measured on the ellipsoid and sampled. The work list is explicit, not
 recursion, so a long line cannot overflow the stack.
 
-The time taken grows with the points times the depth of splitting, and with the square of the points in the
-worst case. A caller with a very long line gives it in windows, whose ends stay (SPEC-0163 uses 64 points).
+`rank` takes, in the worst case, the square of the points. `simplify` can take their cube on a long straight
+run, which the limit of 1,000 points a new leg bounds; an implementation may test a flat leg's errors
+incrementally to do better. A caller with a very long line may give it in windows, whose ends stay
+(SPEC-0163 uses 64 points).
 
 ## Budgets
 
@@ -90,17 +114,27 @@ None in `goals/budgets.toml`. The implementation adds a benchmark and reports it
 
 Ordered by cost of changing later. Merging accepts them as written.
 
-1. **The promise is a largest distance in metres.** Alternative: Visvalingam-Whyatt, which drops the point
-   with the smallest triangle and gives smoother lines, but no bound. In a trial on a made-up beating track
-   (2,013 points, 59 tacks, 3 m of noise) both kept every tack; at the same 124 points the largest error was
-   25 m against 35 m, and at 61 points 81 m against 59 m. A bound is what a route check and thinning, which
-   deletes, can rely on. Cost if wrong: a second method beside this one.
+1. **The promise is a largest distance in metres, with the fewest points for it.** Alternatives:
+   Douglas-Peucker alone, which is simpler and faster but keeps more points and can put a turn beside the
+   corner; Visvalingam-Whyatt, which gives smooth lines and no bound. A trial on a made-up beating track
+   (2,013 points, 59 tacks, 3 m of noise):
+
+   | Tolerance | Douglas-Peucker | Fewest points | Furthest a tack moved (D-P / fewest) |
+   | --- | --- | --- | --- |
+   | 10 m | 512 points | 366 | 0 / 0 m |
+   | 25 m | 124 | 98 | 0 / 0 m |
+   | 100 m | 61 | 61 | 88 / 0 m |
+
+   The fewest-points search took about 0.07 s in Python against 0.02 s. Without the tie-break on squared
+   errors it moved a tack by 100 m. Cost if wrong: `rank` alone does everything, with more points.
 2. **No rule by turn angle.** A turn smaller than the tolerance is left out, however sharp. Alternative:
    also keep every turn above some angle, but position noise at anchor or at low speed is all sharp turns,
    so most of those points would stay. A turn that matters regardless, such as a tack in a computed route,
    is marked by the caller. Cost if wrong: one more option.
-3. **A route's safety is the caller's test.** A shortcut within a small distance can still cross a shoal,
-   so the module asks before it uses a new leg and knows nothing of charts. The route check of the whole
+3. **The side of a mark is checked here; safety of a leg is the caller's test.** A shortcut within a small
+   distance can still cross a shoal or cut inside a buoy. The side is geometry, so the module does it from
+   the marks it is given; clearance needs the chart and the profile, so the module asks before it uses a new
+   leg. The route check of the whole
    result still runs (ADR-0020). Cost if wrong: an argument changes.
 4. **Time is the only extra error.** Alternative: heel, depth or speed also count. Values along a track are
    kept by time (SPEC-0167), and thinning them is #635's. Cost if wrong: a third kind of error.
@@ -111,7 +145,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 8 | `route::simplify::tests` | unit, property |
+| 1 to 8, 10, 11 | `route::simplify::tests` | unit, property |
 | 9 | `crates/route/fuzz` (`simplify`) | fuzz |
 
 ## Out of scope
