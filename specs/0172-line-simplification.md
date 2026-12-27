@@ -45,7 +45,8 @@ Between those, two methods, for two needs:
 - **Fewest points, for one tolerance** (`simplify`, `limit`): of all the ways to join points of the line by
   legs that pass, the one with the fewest points, and among those the one with the smallest sum of squared
   errors, which puts the turns where the line turns. This is Imai and Iri's shortest path over the allowed
-  shortcuts. One new leg replaces at most 1,000 points.
+  shortcuts. One new leg replaces at most 1,000 points, and a new leg of a route is at most 100 km
+  (SPEC-0175).
 - **One value a point, for every tolerance** (`rank`): between two kept points, the point with the largest
   error against the leg joining them is added, and both halves are done the same way (Douglas-Peucker). It
   keeps more points than needed, but a larger tolerance always takes from a smaller one's points, so it is
