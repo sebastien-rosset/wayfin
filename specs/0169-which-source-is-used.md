@@ -77,7 +77,7 @@ No new entry. The order is built only when the connections change.
 ## Out of scope
 
 - A priority for each path or each device, set by a client: #275 is where connections become settable.
-- Paths that only NMEA 2000 fills (engines, tanks, batteries) have no source order yet: #641.
+- Paths that only NMEA 2000 fills (engines, tanks, batteries) are not of the tables: SPEC-0171 orders them.
 
 ## Decisions
 
