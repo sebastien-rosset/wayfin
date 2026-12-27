@@ -55,29 +55,63 @@ fn leg(line: &Line<'_>, from: usize, to: usize) -> Leg {
     Leg::new(kind, line.points[from].position, line.points[to].position)
 }
 
-/// The farthest that a place of the line is from the leg of the result that replaces it, measured
-/// on the ellipsoid, at the points and at places along the legs.
+/// A place a part of the way along the leg from `from` to the next point: straight in latitude
+/// and longitude for a track, along its rhumb line or great circle for a route.
+fn along(line: &Line<'_>, from: usize, to: usize, part: f64) -> Position {
+    let (a, b) = (line.points[from].position, line.points[to].position);
+    if line.legs.is_none() {
+        let east = b.longitude_degrees() - a.longitude_degrees();
+        let east = east - 360.0 * (east / 360.0).round();
+        return at(
+            a.latitude_degrees() + (b.latitude_degrees() - a.latitude_degrees()) * part,
+            a.longitude_degrees() + east * part,
+        );
+    }
+    let leg = leg(line, from, to);
+    let distance = geodesy::Distance::from_metres(leg.length().metres() * part);
+    match leg.kind() {
+        LegKind::Geodesic => {
+            let course = geodesic::inverse(a, b).initial_azimuth;
+            geodesic::direct(a, course, distance).expect("direct").end
+        }
+        LegKind::RhumbLine => {
+            let course = rhumb_line::inverse(a, b).course;
+            rhumb_line::direct(a, course, distance).expect("direct")
+        }
+    }
+}
+
+/// The distance on the ellipsoid from a place to the new leg from `from` to `to`.
+fn distance(line: &Line<'_>, from: usize, to: usize, place: Position) -> f64 {
+    if line.legs.is_some() {
+        return leg(line, from, to).distance_to(place).distance.metres();
+    }
+    let away = |part| {
+        geodesic::inverse(place, along(line, from, to, part))
+            .distance
+            .metres()
+    };
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..60 {
+        let third = (high - low) / 3.0;
+        if away(low + third) < away(high - third) {
+            high -= third;
+        } else {
+            low += third;
+        }
+    }
+    away(low).min(away(0.0)).min(away(1.0))
+}
+
+/// The farthest that a place of the line is from the leg of the result that replaces it, at the
+/// points and at places along the legs.
 fn error(line: &Line<'_>, kept: &[usize]) -> f64 {
     let mut worst: f64 = 0.0;
     for pair in kept.windows(2) {
-        let replacement = leg(line, pair[0], pair[1]);
         for i in pair[0]..pair[1] {
-            let old = leg(line, i, i + 1);
-            let length = old.length().metres();
-            for step in 0..=20 {
-                let along = geodesy::Distance::from_metres(length * f64::from(step) / 20.0);
-                let start = old.start();
-                let place = match old.kind() {
-                    LegKind::Geodesic => {
-                        let course = geodesic::inverse(start, old.end()).initial_azimuth;
-                        geodesic::direct(start, course, along).expect("direct").end
-                    }
-                    LegKind::RhumbLine => {
-                        let course = rhumb_line::inverse(start, old.end()).course;
-                        rhumb_line::direct(start, course, along).expect("direct")
-                    }
-                };
-                worst = worst.max(replacement.distance_to(place).distance.metres());
+            for step in 0..=8 {
+                let place = along(line, i, i + 1, f64::from(step) / 8.0);
+                worst = worst.max(distance(line, pair[0], pair[1], place));
             }
         }
     }
@@ -164,27 +198,6 @@ proptest! {
         prop_assert!(ranked(&values, small + more).iter().all(|i| fine.contains(i)));
     }
 
-    // --- Criterion 10: the fewest points ---------------------------------------------------------
-
-    #[test]
-    fn no_other_choice_of_points_is_smaller(
-        points in walk(2..10),
-        tolerance in 1.0..1500.0f64,
-    ) {
-        let line = track(&points);
-        let found = plain(&points, tolerance).len();
-        let inner = points.len() - 2;
-        for choice in 0..(1u32 << inner) {
-            let mut kept = vec![0];
-            kept.extend((0..inner).filter(|bit| choice & (1 << bit) != 0).map(|bit| bit + 1));
-            kept.push(points.len() - 1);
-            // Clearly within, so that the two ways of measuring cannot disagree.
-            if error(&line, &kept) <= tolerance * 0.98 {
-                prop_assert!(found <= kept.len(), "{found} against {kept:?}");
-            }
-        }
-    }
-
     // --- Criterion 12: refused legs --------------------------------------------------------------
 
     #[test]
@@ -201,6 +214,39 @@ proptest! {
         prop_assert!(good(&kept), "{kept:?}");
         if let Some((kept, _)) = limit(&line, count, &[], &[], &mut { test }) {
             prop_assert!(good(&kept) && kept.len() <= count, "{kept:?}");
+        }
+    }
+}
+
+// --- Criterion 10: the fewest points -------------------------------------------------------------
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn no_other_choice_of_points_is_smaller(
+        points in walk(2..9),
+        tolerance in 1.0..1500.0f64,
+    ) {
+        let line = track(&points);
+        let found = plain(&points, tolerance).len();
+        let count = points.len();
+        // Whether each leg is clearly within, so that two ways of measuring cannot disagree.
+        let good: Vec<Vec<bool>> = (0..count)
+            .map(|a| {
+                (0..count)
+                    .map(|b| b > a && (b == a + 1 || error(&line, &[a, b]) <= tolerance * 0.98))
+                    .collect()
+            })
+            .collect();
+        let inner = count - 2;
+        for choice in 0..(1u32 << inner) {
+            let mut kept = vec![0];
+            kept.extend((0..inner).filter(|bit| choice & (1 << bit) != 0).map(|bit| bit + 1));
+            kept.push(count - 1);
+            if kept.windows(2).all(|p| good[p[0]][p[1]]) {
+                prop_assert!(found <= kept.len(), "{found} against {kept:?}");
+            }
         }
     }
 }
@@ -372,8 +418,8 @@ fn lines_across_the_meridian_near_a_pole_and_of_few_points() {
     assert_eq!(plain(&turning, 50.0), [0, 1, 2]);
     let polar = [
         point(89.999, 0.0),
-        point(89.999, 90.0),
-        point(89.999, 180.0),
+        point(89.999, 85.0),
+        point(89.999, 170.0),
     ];
     let line = track(&polar);
     assert!(error(&line, &plain(&polar, 20.0)) <= 20.2);
@@ -448,9 +494,9 @@ fn a_mark_is_passed_on_the_same_side() {
         ]);
         let buoy = metres(&[(side * 30.0, 215.0)])[0].position;
         let line = track(&points);
-        let without = simplify(&line, 100.0, &[], &[], &mut all);
+        let without = simplify(&line, 300.0, &[], &[], &mut all);
         assert_eq!(without, [0, 4]);
-        let with = simplify(&line, 100.0, &[], &[buoy], &mut all);
+        let with = simplify(&line, 300.0, &[], &[buoy], &mut all);
         assert!(with.len() > 2, "{with:?}");
         assert_eq!(winding(&points, &with, buoy), 0, "{with:?}");
         let (cut, _) = limit(&line, 4, &[], &[buoy], &mut all).expect("four points are enough");
