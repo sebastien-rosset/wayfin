@@ -4,7 +4,7 @@
 //! panics: a field that does not fit in the payload is `Unknown`, and the number of repetitions of a
 //! repeating set is bounded by the payload and by [`MAX_REPEATS`].
 
-use super::{Definition, FieldInfo, FieldKind, Names, definitions};
+use super::{Definition, FieldInfo, FieldKind, Names, Repeat, definitions};
 
 pub(super) mod j1939;
 
@@ -56,6 +56,8 @@ pub struct DecodedField<'a> {
     pub info: &'static FieldInfo,
     /// 0 outside a repeating set; inside it, the index of the repetition.
     pub repetition: usize,
+    /// 0 outside a set inside a repeating set; inside it, the index in that repetition (SPEC-0177).
+    pub inner: usize,
     /// What the field holds.
     pub value: Value<'a>,
     /// The unit of a [`Value::Number`] after conversion; the database's unit otherwise.
@@ -242,6 +244,9 @@ pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> De
     if definition.is_variable() {
         return read_variable(definition, payload);
     }
+    if let Some(inner) = definition.repeat.and_then(|r| r.inner) {
+        return read_nested(definition, inner, payload);
+    }
     let mut fields = Vec::new();
     let (plain, set, _) = split(definition);
     for info in plain {
@@ -275,6 +280,74 @@ pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> De
         j1939::apply(&mut decoded, payload);
     }
     decoded
+}
+
+/// Reads a definition with a set inside its repeating set (SPEC-0177), repetition by repetition: each
+/// is as long as its count says. A record or a count that is cut ends the walk, and so does a count
+/// that is no number or more than [`MAX_REPEATS`] records, which leave the next start unknown.
+fn read_nested<'a>(
+    definition: &'static Definition,
+    inner: &'static Repeat,
+    payload: &'a [u8],
+) -> Decoded<'a> {
+    let mut fields = Vec::new();
+    let (plain, set, _) = split(definition);
+    for info in plain {
+        push(&mut fields, info, payload, 0, 0);
+    }
+    let in_head = definition.repeat.map_or(0, |outer| {
+        usize::from(inner.start_field.saturating_sub(outer.start_field))
+    });
+    let (head, record) = set.split_at(in_head.min(set.len()));
+    let width = |part: &[FieldInfo]| {
+        part.iter()
+            .map(|f| usize::from(f.bit_length))
+            .sum::<usize>()
+    };
+    let (head_width, record_width) = (width(head), width(record));
+    let start = head.first().map_or(0, |f| usize::from(f.bit_offset));
+    let counter = inner
+        .count_field
+        .and_then(|order| definition.fields.get(usize::from(order).checked_sub(1)?));
+    let Some(counter) = counter else {
+        return Decoded { definition, fields };
+    };
+    let end = payload.len().saturating_mul(8);
+    let mut bit = start;
+    for repetition in 0..MAX_REPEATS {
+        if bit + head_width > end {
+            break;
+        }
+        let Raw::Number(count) = raw_value(counter, payload, bit - start) else {
+            break;
+        };
+        let Ok(count) = usize::try_from(count) else {
+            break;
+        };
+        for info in head {
+            push(&mut fields, info, payload, bit - start, repetition);
+        }
+        bit += head_width;
+        for index in 0..count.min(MAX_REPEATS) {
+            if bit + record_width > end {
+                return Decoded { definition, fields };
+            }
+            // The fields of the first record are at their offsets after the head of the first table.
+            let shift = bit - start - head_width;
+            for info in record {
+                let before = fields.len();
+                push(&mut fields, info, payload, shift, repetition);
+                if let Some(field) = fields.get_mut(before) {
+                    field.inner = index;
+                }
+            }
+            bit += record_width;
+        }
+        if count > MAX_REPEATS {
+            break;
+        }
+    }
+    Decoded { definition, fields }
 }
 
 /// The fields before the repeating set, the fields of the set and the fields after it.
@@ -510,6 +583,7 @@ fn read_group<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded
                 fields.push(DecodedField {
                     info: field_or_value,
                     repetition,
+                    inner: 0,
                     value,
                     unit,
                 });
@@ -597,6 +671,7 @@ fn step<'a>(
         out.push(DecodedField {
             info: described,
             repetition,
+            inner: 0,
             value,
             unit,
         });
@@ -786,6 +861,7 @@ fn push<'a>(
     out.push(DecodedField {
         info,
         repetition,
+        inner: 0,
         value,
         unit,
     });

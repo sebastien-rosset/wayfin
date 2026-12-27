@@ -40,6 +40,11 @@ pub fn check_values(pgn: u32, bytes: &[u8]) {
             Some(FieldValue {
                 id: info.id,
                 repetition: usize::from(repetition % 4),
+                // Only a set inside a set has places of its own.
+                inner: match definition.repeat.and_then(|r| r.inner) {
+                    Some(_) => usize::from(repetition / 4 % 4),
+                    None => 0,
+                },
                 value,
             })
         })
@@ -87,6 +92,7 @@ fn values_of<'a>(decoded: &Decoded<'a>) -> Vec<FieldValue<'a>> {
             FieldValue {
                 id,
                 repetition: f.repetition,
+                inner: f.inner,
                 value: f.value.clone(),
             }
         })

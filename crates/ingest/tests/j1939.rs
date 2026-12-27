@@ -287,6 +287,7 @@ fn given<'a>(id: &'a str, repetition: usize, value: Value<'a>) -> FieldValue<'a>
     FieldValue {
         id,
         repetition,
+        inner: 0,
         value,
     }
 }
