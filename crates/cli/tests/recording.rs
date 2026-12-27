@@ -1,4 +1,4 @@
-//! Tests for SPEC-0095, criteria 1, 5 and 12, with the headless binary.
+//! Tests for SPEC-0095, criteria 1 and 5, with the headless binary.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -28,7 +28,7 @@ fn connect(data: &Path, text: &str, format: &str) {
 
 fn record(data: &Path, id: &str, body: &str) {
     let file = data.join("recordings").join(format!("{id}.toml"));
-    std::fs::write(file, format!("schema = 1\n{body}\n")).expect("document");
+    std::fs::write(file, format!("schema = 1\ncompress = false\n{body}\n")).expect("document");
 }
 
 /// Runs the engine until its log has ended; what it printed and said.
@@ -79,28 +79,20 @@ fn sentence(body: &str) -> String {
     format!("${body}*{:02X}\r\n", checksum(body))
 }
 
+// SPEC-0167, criterion 16.
 #[test]
-fn a_track_is_recorded_with_nothing_set_up() {
+fn nothing_is_recorded_with_nothing_set_up() {
     let data = directory("default");
     connect(&data, &sentence("SDDPT,10.5,0.5"), "nmea0183");
     run(&data);
-    let csv = recorded(&data, "default");
-    assert!(
-        csv.starts_with("time,navigation.position.latitude,"),
-        "{csv}"
-    );
-    assert!(csv.contains(",10.5000,"), "{csv}");
+    assert!(!data.join("recorded").exists());
 }
 
 #[test]
-fn a_default_document_turns_it_off() {
+fn a_disabled_document_records_nothing() {
     let data = directory("off");
     connect(&data, &sentence("SDDPT,10.5,0.5"), "nmea0183");
-    record(
-        &data,
-        "default",
-        "detail = \"track\"\nformat = \"csv\"\nenabled = false",
-    );
+    record(&data, "all", "format = \"nmea0183\"\nenabled = false");
     run(&data);
     assert!(!data.join("recorded").exists());
 }
@@ -114,7 +106,7 @@ fn sentences_are_recorded_as_received() {
         &format!("{}{bad}\r\n", sentence("SDDPT,10.5,0.5")),
         "nmea0183",
     );
-    record(&data, "all", "detail = \"full\"\nformat = \"nmea0183\"");
+    record(&data, "all", "format = \"nmea0183\"");
     run(&data);
     let text = recorded(&data, "all");
     let lines: Vec<&str> = text.lines().collect();
@@ -127,20 +119,19 @@ fn sentences_are_recorded_as_received() {
 fn a_wrong_recording_document_is_said() {
     let data = directory("wrong");
     connect(&data, &sentence("SDDPT,10.5,0.5"), "nmea0183");
-    record(&data, "bad", "detail = \"full\"\nformat = \"csv\"");
+    record(&data, "bad", "format = \"csv\"");
     let (_, errors) = run(&data);
     assert!(errors.contains("recordings/bad.toml: format"), "{errors}");
 }
 
 #[test]
-fn with_an_unreadable_recordings_folder_the_default_still_records_and_it_is_said() {
+fn an_unreadable_recordings_folder_is_said() {
     let data = directory("folder");
     std::fs::remove_dir(data.join("recordings")).expect("folder");
     std::fs::write(data.join("recordings"), "").expect("in the way");
     connect(&data, &sentence("SDDPT,10.5,0.5"), "nmea0183");
     let (_, errors) = run(&data);
     assert!(errors.contains("recordings: "), "{errors}");
-    assert!(recorded(&data, "default").contains(",10.5000,"));
 }
 
 #[test]
@@ -152,7 +143,7 @@ fn what_was_recorded_is_there_after_a_kill() {
         .port();
     let document = format!("schema = 1\nkind = \"udp\"\nhost = \"127.0.0.1\"\nport = {port}\n");
     std::fs::write(data.join("connections/gps.toml"), document).expect("document");
-    record(&data, "all", "detail = \"full\"\nformat = \"nmea0183\"");
+    record(&data, "all", "format = \"nmea0183\"");
     let mut engine = Command::new(env!("CARGO_BIN_EXE_engine"))
         .arg("--data-dir")
         .arg(&data)
@@ -194,7 +185,7 @@ fn recordings_of_two_gateways_replay_to_the_same_values() {
     for (format, log) in [("ydraw", yacht_devices()), ("actisense", actisense())] {
         let data = directory(format);
         connect(&data, &log, format);
-        record(&data, "all", "detail = \"full\"\nformat = \"candump\"");
+        record(&data, "all", "format = \"candump\"");
         let (live, _) = run(&data);
         let candump = recorded(&data, "all");
         assert_eq!(candump.lines().count(), 2, "{candump}");

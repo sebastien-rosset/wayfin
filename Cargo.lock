@@ -383,6 +383,7 @@ dependencies = [
  "route",
  "rustls",
  "rustls-native-certs",
+ "serde_json",
  "timezones",
  "transport",
  "ureq",

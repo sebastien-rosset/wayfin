@@ -117,7 +117,10 @@ fn a_track_is_added_renamed_exported_and_deleted() {
     }
 
     let gpx = library
-        .export(std::slice::from_ref(&saved.id))
+        .export(
+            std::slice::from_ref(&saved.id),
+            engine_api::Times::default(),
+        )
         .expect("GPX");
     assert!(gpx.contains("<trk><name>Home</name>"), "{gpx}");
     assert_eq!(gpx.matches("<trkseg>").count(), 2, "{gpx}");
@@ -131,7 +134,9 @@ fn a_track_is_added_renamed_exported_and_deleted() {
             note: String::new(),
         })
         .expect("a waypoint");
-    let all = library.export(&[]).expect("GPX");
+    let all = library
+        .export(&[], engine_api::Times::default())
+        .expect("GPX");
     assert!(all.contains("<wpt") && !all.contains("<trk"), "{all}");
 
     library.delete(&saved.id).expect("deleted");
@@ -141,5 +146,58 @@ fn a_track_is_added_renamed_exported_and_deleted() {
         library.track(&gone),
         Err(LibraryError::NotFound(gone.clone()))
     );
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// SPEC-0167, criterion 10: only the points the boat added, and only those of the rows given.
+#[test]
+fn re_dating_moves_the_rows_given_of_what_the_boat_made() {
+    let data = data("retime");
+    let mut library = Library::open(&data).expect("a library");
+    let added = library
+        .add_track(&Track {
+            name: "Imported".to_owned(),
+            segments: vec![vec![point(48.0, 0)]],
+        })
+        .expect("added");
+    let first = library.log_point(&point(48.0, 0), true).expect("saved");
+    let last = library.log_point(&point(48.1, 30), false).expect("saved");
+    library.log_point(&point(48.2, 60), false).expect("saved");
+    library.retime_points(1, last, 1000).expect("moved");
+    assert!(first > 1, "the added point has a row before these");
+    assert_eq!(
+        library.track(&added.id).expect("kept").data.segments,
+        [vec![point(48.0, 0)]]
+    );
+    let made = library.tracks().expect("tracks");
+    let made = made.iter().find(|t| t.current).expect("the current one");
+    assert_eq!(
+        library.track(&made.id).expect("made").data.segments,
+        [vec![point(48.0, 1), point(48.1, 31), point(48.2, 60)]]
+    );
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// SPEC-0167, criterion 14: only the points in the times, and no segment without one.
+#[test]
+fn a_part_of_a_track_is_exported() {
+    let data = data("part");
+    let mut library = Library::open(&data).expect("a library");
+    let saved = library
+        .add_track(&Track {
+            name: "Home".to_owned(),
+            segments: vec![vec![point(48.0, 0)], vec![point(48.1, 30), point(48.2, 60)]],
+        })
+        .expect("added");
+    let times = engine_api::Times {
+        from: Some(NOW + 30_000),
+        to: Some(NOW + 30_000),
+    };
+    let gpx = library
+        .export(std::slice::from_ref(&saved.id), times)
+        .expect("GPX");
+    assert_eq!(gpx.matches("<trkseg>").count(), 1, "{gpx}");
+    assert_eq!(gpx.matches("<trkpt").count(), 1, "{gpx}");
+    assert!(gpx.contains("lat=\"48.1"), "{gpx}");
     let _ = std::fs::remove_dir_all(data);
 }

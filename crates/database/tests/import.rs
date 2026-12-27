@@ -27,7 +27,9 @@ fn filled(name: &str) -> Library {
 }
 
 fn all(library: &Library) -> String {
-    library.export(&[]).expect("export")
+    library
+        .export(&[], engine_api::Times::default())
+        .expect("export")
 }
 
 fn import(library: &mut Library, text: &str) -> engine_api::Report {
@@ -88,7 +90,9 @@ fn a_link_to_a_waypoint_that_is_nowhere_is_dropped() {
     let mut target = library("unlinked");
     import(
         &mut target,
-        &source.export(std::slice::from_ref(&id)).expect("export"),
+        &source
+            .export(std::slice::from_ref(&id), engine_api::Times::default())
+            .expect("export"),
     );
     assert_eq!(
         target.route(&id).expect("get").data.points[0].waypoint,
@@ -112,7 +116,7 @@ fn an_export_of_an_unknown_id_fails() {
     let library = library("unknown");
     let id = Id::parse(&"a".repeat(32)).expect("id");
     assert_eq!(
-        library.export(std::slice::from_ref(&id)),
+        library.export(std::slice::from_ref(&id), engine_api::Times::default()),
         Err(LibraryError::NotFound(id))
     );
 }
@@ -155,9 +159,20 @@ fn what_is_exported_can_always_be_imported() {
             .add_route(&route(&n.to_string(), &points))
             .expect("route");
     }
-    assert_eq!(library.export(&[]), Err(LibraryError::TooLarge));
+    assert_eq!(
+        library.export(&[], engine_api::Times::default()),
+        Err(LibraryError::TooLarge)
+    );
     let one = library.routes().expect("list")[0].id.clone();
-    assert!(gpx::read(library.export(&[one]).expect("one").as_bytes()).is_ok());
+    assert!(
+        gpx::read(
+            library
+                .export(&[one], engine_api::Times::default())
+                .expect("one")
+                .as_bytes()
+        )
+        .is_ok()
+    );
 
     let mut library = Library::open(&directory("too-long")).expect("open");
     let mut mark = waypoint("M", 1.0, 2.0);
@@ -166,7 +181,10 @@ fn what_is_exported_can_always_be_imported() {
         mark.name = n.to_string();
         library.add_waypoint(&mark).expect("waypoint");
     }
-    assert_eq!(library.export(&[]), Err(LibraryError::TooLarge));
+    assert_eq!(
+        library.export(&[], engine_api::Times::default()),
+        Err(LibraryError::TooLarge)
+    );
 }
 
 #[test]

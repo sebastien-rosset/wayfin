@@ -4,8 +4,8 @@
 mod library;
 mod report;
 mod time;
-mod track;
 mod typed;
+mod values;
 mod variation;
 
 use std::ffi::OsString;
@@ -29,8 +29,9 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
-commands: waypoints | routes | tracks | import FILE | export [ID...] | delete ID
-          track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
+commands: waypoints | routes | tracks | import FILE | delete ID
+          export [--deltas | --vtk] [--from TIME] [--to TIME] [ID...]
+          values [--from TIME] [--to TIME] [PATH...]
           variation LAT LON [YYYY-MM-DD]
           time [LAT LON] | timezones status | timezones update
 with no command, the engine runs and prints the live values
@@ -51,7 +52,8 @@ fn main() -> ExitCode {
     let interactive = match run {
         Run::Command(command) => {
             let done = match &command {
-                Command::Track(request) => track::run(&data, request),
+                Command::Values(request) => values::print(&data, request),
+                Command::Export(asked) => values::write(&data, asked),
                 Command::Variation(position, date) => variation::run(&data, *position, *date),
                 Command::Time(request) => time::run(&data, request),
                 command => library::run(&data, command),

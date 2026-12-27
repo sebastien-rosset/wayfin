@@ -5,6 +5,8 @@ use std::fmt;
 
 use geodesy::Position;
 
+use crate::Times;
+
 /// The largest GPX document that is imported or exported, in bytes.
 pub const MAX_GPX_BYTES: usize = 100_000_000;
 
@@ -122,6 +124,8 @@ pub struct TrackSummary {
     pub to: Option<i64>,
     /// Whether the boat is adding to it.
     pub current: bool,
+    /// Whether the boat made it, rather than a client adding it.
+    pub recorded: bool,
 }
 
 /// A thing as it is saved.
@@ -273,11 +277,12 @@ pub trait LibraryRead {
     fn track(&self, id: &Id) -> Result<Saved<Track>, LibraryError>;
 
     /// The GPX document of the chosen things, or of all waypoints and routes when none is chosen.
+    /// Of a track only the points within `times` are written.
     ///
     /// # Errors
     ///
     /// When there is nothing with one of the ids, or the document would be too large to import.
-    fn export(&self, ids: &[Id]) -> Result<String, LibraryError>;
+    fn export(&self, ids: &[Id], times: Times) -> Result<String, LibraryError>;
 }
 
 /// The operations that change a library (ADR-0003, the change group).

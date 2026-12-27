@@ -1,0 +1,24 @@
+[package]
+name = "database-fuzz"
+description = "Any bytes as a file of kept values (SPEC-0167). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+database = { path = ".." }
+engine-api = { path = "../../engine-api" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "values_file"
+path = "fuzz_targets/values_file.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

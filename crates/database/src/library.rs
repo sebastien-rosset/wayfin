@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Points,
-    Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Track, TrackSummary,
+    Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Times, Track, TrackSummary,
     Waypoint,
 };
 use geodesy::Position;
@@ -23,7 +23,8 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 4,
+    version: 5,
+    shrinks: false,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -76,15 +77,18 @@ const STORE: Store = Store {
             id TEXT PRIMARY KEY,
             revision INTEGER NOT NULL,
             name TEXT NOT NULL,
-            current INTEGER NOT NULL);
+            current INTEGER NOT NULL,
+            recorded INTEGER NOT NULL);
         CREATE TABLE track_point(
+            -- Never used again, so that a row that was noted stays that point or none.
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             track TEXT NOT NULL REFERENCES track(id) ON DELETE CASCADE,
             seq INTEGER NOT NULL,
             segment INTEGER NOT NULL,
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
             time INTEGER,
-            PRIMARY KEY (track, seq));",
+            UNIQUE (track, seq));",
 };
 
 /// The library of one data directory.
@@ -401,7 +405,8 @@ fn summaries(connection: &Connection) -> Result<Vec<TrackSummary>, Failure> {
          (SELECT time FROM track_point WHERE track = track.id AND time IS NOT NULL
           ORDER BY seq LIMIT 1),
          (SELECT time FROM track_point WHERE track = track.id AND time IS NOT NULL
-          ORDER BY seq DESC LIMIT 1)
+          ORDER BY seq DESC LIMIT 1),
+         recorded
          FROM track ORDER BY rowid",
     )?;
     let rows = statement.query_map([], |row| {
@@ -413,11 +418,12 @@ fn summaries(connection: &Connection) -> Result<Vec<TrackSummary>, Failure> {
             row.get::<_, i64>(4)?,
             row.get(5)?,
             row.get(6)?,
+            row.get(7)?,
         ))
     })?;
     let mut found = Vec::new();
     for row in rows {
-        let (key, revision, name, current, points, from, to) = row?;
+        let (key, revision, name, current, points, from, to, recorded) = row?;
         found.push(TrackSummary {
             id: id(&key)?,
             revision: u64::try_from(revision).map_err(|_| damaged("revision"))?,
@@ -426,6 +432,7 @@ fn summaries(connection: &Connection) -> Result<Vec<TrackSummary>, Failure> {
             from,
             to,
             current,
+            recorded,
         });
     }
     Ok(found)
@@ -476,10 +483,11 @@ fn insert_track(
     key: &Id,
     name: &str,
     current: bool,
+    recorded: bool,
 ) -> Result<(), Failure> {
     change.execute(
-        "INSERT INTO track (id, revision, name, current) VALUES (?1, 1, ?2, ?3)",
-        params![key.as_str(), name, current],
+        "INSERT INTO track (id, revision, name, current, recorded) VALUES (?1, 1, ?2, ?3, ?4)",
+        params![key.as_str(), name, current, recorded],
     )?;
     Ok(())
 }
@@ -515,8 +523,19 @@ fn new_name(time: Option<i64>) -> String {
     }
 }
 
+/// The points of a track within the times, without the segments that have none.
+fn within(mut track: Track, times: Times) -> Track {
+    if !times.is_open() {
+        for segment in &mut track.segments {
+            segment.retain(|point| point.time.is_some_and(|time| times.holds(time)));
+        }
+        track.segments.retain(|segment| !segment.is_empty());
+    }
+    track
+}
+
 /// Adds a point to the current track, which is made when there is none.
-fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Result<(), Failure> {
+fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Result<i64, Failure> {
     let current: Option<String> = change
         .query_row("SELECT id FROM track WHERE current LIMIT 1", [], |row| {
             row.get(0)
@@ -526,7 +545,7 @@ fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Resu
         Some(track) => track,
         None => {
             let key = new_id(change)?;
-            insert_track(change, &key, &new_name(point.time), true)?;
+            insert_track(change, &key, &new_name(point.time), true, true)?;
             key.as_str().to_owned()
         }
     };
@@ -540,7 +559,8 @@ fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Resu
     let (seq, segment) = last.map_or((0, 0), |(seq, segment)| {
         (seq + 1, segment + i64::from(new_segment))
     });
-    insert_point(change, &track, seq, segment, point)
+    insert_point(change, &track, seq, segment, point)?;
+    Ok(change.last_insert_rowid())
 }
 
 /// That the saved revision is the one the caller saw.
@@ -716,7 +736,7 @@ impl Library {
     }
 
     /// Adds where the boat is to the current track, in a new segment if asked; a track is made
-    /// when there is none (SPEC-0166).
+    /// when there is none (SPEC-0166). Says which row the point is.
     ///
     /// # Errors
     ///
@@ -725,9 +745,27 @@ impl Library {
         &mut self,
         point: &LoggedPoint,
         new_segment: bool,
-    ) -> Result<(), LibraryError> {
+    ) -> Result<i64, LibraryError> {
         store::change(&mut self.connection, |change| {
             log(change, point, new_segment)
+        })
+        .map_err(LibraryError::from)
+    }
+
+    /// Moves the time of the points the boat added from row `first` to row `last` by `shift`
+    /// milliseconds (SPEC-0167).
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be written.
+    pub fn retime_points(&mut self, first: i64, last: i64, shift: i64) -> Result<(), LibraryError> {
+        store::change(&mut self.connection, |change| -> Result<_, Failure> {
+            change.execute(
+                "UPDATE track_point SET time = time + ?3 WHERE id BETWEEN ?1 AND ?2
+                 AND track IN (SELECT id FROM track WHERE recorded)",
+                [first, last, shift],
+            )?;
+            Ok(())
         })
         .map_err(LibraryError::from)
     }
@@ -792,7 +830,7 @@ impl LibraryRead for Library {
         find_track(&read, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
     }
 
-    fn export(&self, ids: &[Id]) -> Result<String, LibraryError> {
+    fn export(&self, ids: &[Id], times: Times) -> Result<String, LibraryError> {
         let read = self
             .connection
             .unchecked_transaction()
@@ -841,7 +879,7 @@ impl LibraryRead for Library {
             return Err(LibraryError::TooLarge);
         }
         // Tracks are not imported, so no limit of an import is theirs.
-        let tracks: Vec<Track> = tracks.into_iter().map(|t| t.data).collect();
+        let tracks: Vec<Track> = tracks.into_iter().map(|t| within(t.data, times)).collect();
         Ok(gpx::with_tracks(text, &tracks))
     }
 }
@@ -959,7 +997,7 @@ impl LibraryChange for Library {
             &mut self.connection,
             |change| -> Result<_, Failure> {
                 let id = new_id(change)?;
-                insert_track(change, &id, &data.name, false)?;
+                insert_track(change, &id, &data.name, false, false)?;
                 let points = data
                     .segments
                     .iter()

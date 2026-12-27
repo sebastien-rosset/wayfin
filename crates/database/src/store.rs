@@ -22,6 +22,8 @@ pub struct Store {
     pub backup: &'static str,
     /// Its schema version.
     pub version: i64,
+    /// Whether its file gives back the room of what is deleted.
+    pub shrinks: bool,
     /// What makes an empty one.
     pub schema: &'static str,
 }
@@ -85,6 +87,10 @@ fn open_once(data: &Path, store: &Store) -> Result<Connection, Unusable> {
     connection.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     // Nothing is written before the file is known to be this store's, or empty.
     if number(&connection, "PRAGMA user_version")? != store.version {
+        // It can only be chosen before the first table, outside a transaction.
+        if store.shrinks && number(&connection, "SELECT count(*) FROM sqlite_schema")? == 0 {
+            connection.execute_batch("PRAGMA auto_vacuum = INCREMENTAL")?;
+        }
         let making = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = number(&making, "PRAGMA user_version")?;
         let empty = number(&making, "SELECT count(*) FROM sqlite_schema")? == 0;
