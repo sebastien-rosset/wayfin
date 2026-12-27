@@ -88,6 +88,7 @@
 129029 navigation.gnss.positionDilution 649
 129029 navigation.gnss.satellites 862
 129029 navigation.position 850
+129033 environment.time.timezoneOffset 114
 129033 navigation.datetime 138
 129291 environment.current.drift 57
 129291 environment.current.setTrue 57

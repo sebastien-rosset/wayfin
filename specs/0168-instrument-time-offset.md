@@ -71,7 +71,7 @@ No entry of `goals/budgets.toml` changes.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5 | `ingest::mapping::n2k::tests::datetime` | unit, table-driven |
+| 1 to 5 | `ingest::mapping::n2k::tests::offset` | unit, table-driven |
 | 6, 8 | `crates/engine/tests` | integration, replayed input |
 | 7 | `crates/signalk/tests` | integration |
 

@@ -101,6 +101,11 @@ const PATHS: &[(&str, Contract)] = &[
     ("navigation.gnss.satellites", POSITIVE),
     ("navigation.gnss.methodQuality", Contract::Word(METHODS)),
     ("navigation.gnss.integrity", Contract::Word(INTEGRITY)),
+    // Seconds ahead of UTC, -12 h to +14 h (SPEC-0168).
+    (
+        "environment.time.timezoneOffset",
+        Contract::Number(-43_200.0, 50_400.0),
+    ),
     ("environment.wind.angleApparent", SIDES),
     ("environment.wind.angleTrueWater", SIDES),
     ("environment.wind.angleTrueGround", SIDES),

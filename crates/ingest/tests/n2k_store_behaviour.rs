@@ -149,7 +149,7 @@ fn the_table_of_paths_is_unchanged() {
     }
     assert_eq!(
         format!("{digest:016x}"),
-        "65f681e28e271985",
+        "8f2efa6188a73ca3",
         "{} rows",
         ROWS.len()
     );

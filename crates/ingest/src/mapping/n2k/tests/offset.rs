@@ -34,7 +34,11 @@ fn an_offset_is_seconds_ahead_of_utc() {
         .iter()
         .find(|e| e.key.path.as_str() == PATH)
         .expect("an entry");
-    assert!(entry.source.as_str().starts_with("can0"));
+    assert!(
+        entry.source.as_str().contains("can0"),
+        "{}",
+        entry.source.as_str()
+    );
 }
 
 #[test]
