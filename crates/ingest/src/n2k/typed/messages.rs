@@ -786,9 +786,11 @@ pub enum Message {
     /// PGN 130822.
     NavicoUdbDatabaseShortReport5(Box<NavicoUdbDatabaseShortReport5>),
     /// PGN 130822.
-    NavicoUdbDatabaseObjectDump(Box<NavicoUdbDatabaseObjectDump>),
+    NavicoUdbDatabaseSettingsDump(Box<NavicoUdbDatabaseSettingsDump>),
     /// PGN 130822.
     NavicoUdbDatabaseShortReport7(Box<NavicoUdbDatabaseShortReport7>),
+    /// PGN 130822.
+    NavicoUdbDatabaseObjectDump(Box<NavicoUdbDatabaseObjectDump>),
     /// PGN 130823.
     NavicoDataTypeSourceDirectory(Box<NavicoDataTypeSourceDirectory>),
     /// PGN 130823.
@@ -854,6 +856,8 @@ pub enum Message {
     /// PGN 130850.
     SimnetCommandApFollowUp(Box<SimnetCommandApFollowUp>),
     /// PGN 130850.
+    SimnetCommandApNonFollowUp(Box<SimnetCommandApNonFollowUp>),
+    /// PGN 130850.
     SimnetCommandApChangeCourse(Box<SimnetCommandApChangeCourse>),
     /// PGN 130850.
     SimnetEventCommandTimer(Box<SimnetEventCommandTimer>),
@@ -865,6 +869,8 @@ pub enum Message {
     SimnetEvent(Box<SimnetEvent>),
     /// PGN 130851.
     SimnetApCommandReplyChangeCourse(Box<SimnetApCommandReplyChangeCourse>),
+    /// PGN 130851.
+    SimnetApCommandReplyNonFollowUp(Box<SimnetApCommandReplyNonFollowUp>),
     /// PGN 130851.
     SimnetApCommandReply(Box<SimnetApCommandReply>),
     /// PGN 130852.
@@ -936,9 +942,19 @@ pub enum Message {
     /// PGN 130824.
     MercuryEngineKeyValueData(Box<MercuryEngineKeyValueData>),
     /// PGN 130825.
+    MercuryActiveTrimStatus(Box<MercuryActiveTrimStatus>),
+    /// PGN 130825.
     BepMarineProprietaryPgn130825(Box<BepMarineProprietaryPgn130825>),
     /// PGN 130825.
     MercuryCruiseControlData(Box<MercuryCruiseControlData>),
+    /// PGN 130825.
+    MercuryMaintenanceResetCommand(Box<MercuryMaintenanceResetCommand>),
+    /// PGN 130825.
+    MercuryMaintenanceResetResponse(Box<MercuryMaintenanceResetResponse>),
+    /// PGN 130825.
+    MercuryOilLevelCheckCommand(Box<MercuryOilLevelCheckCommand>),
+    /// PGN 130825.
+    MercuryOilLevelResetResponse(Box<MercuryOilLevelResetResponse>),
     /// PGN 130825.
     MercuryCommandResponse(Box<MercuryCommandResponse>),
     /// PGN 130826.
@@ -2331,13 +2347,18 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130822,
-        "navicoUdbDatabaseObjectDump",
-        &[(0, 11, 275), (13, 3, 4), (24, 6, 6)],
+        "navicoUdbDatabaseSettingsDump",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 10)],
     ),
     (
         130822,
         "navicoUdbDatabaseShortReport7",
         &[(0, 11, 275), (13, 3, 4), (24, 6, 7)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseObjectDump",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6)],
     ),
     (
         130823,
@@ -2469,6 +2490,11 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130850,
+        "simnetCommandApNonFollowUp",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 13)],
+    ),
+    (
+        130850,
         "simnetCommandApChangeCourse",
         &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 26)],
     ),
@@ -2492,6 +2518,11 @@ pub const MESSAGES: &[Entry] = &[
         130851,
         "simnetApCommandReplyChangeCourse",
         &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 26)],
+    ),
+    (
+        130851,
+        "simnetApCommandReplyNonFollowUp",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 13)],
     ),
     (
         130851,
@@ -2618,6 +2649,11 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130825,
+        "mercuryActiveTrimStatus",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 7)],
+    ),
+    (
+        130825,
         "bepMarineProprietaryPgn130825",
         &[(0, 11, 295), (13, 3, 4)],
     ),
@@ -2625,6 +2661,26 @@ pub const MESSAGES: &[Entry] = &[
         130825,
         "mercuryCruiseControlData",
         &[(0, 11, 144), (13, 3, 4), (16, 8, 4)],
+    ),
+    (
+        130825,
+        "mercuryMaintenanceResetCommand",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 1)],
+    ),
+    (
+        130825,
+        "mercuryMaintenanceResetResponse",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 2)],
+    ),
+    (
+        130825,
+        "mercuryOilLevelCheckCommand",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 12)],
+    ),
+    (
+        130825,
+        "mercuryOilLevelResetResponse",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 13)],
     ),
     (
         130825,
@@ -3922,12 +3978,15 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130822, "navicoUdbDatabaseShortReport5") => Message::NavicoUdbDatabaseShortReport5(
             Box::new(navigators::navico_udb_database_short_report5(d)),
         ),
-        (130822, "navicoUdbDatabaseObjectDump") => Message::NavicoUdbDatabaseObjectDump(Box::new(
-            navigators::navico_udb_database_object_dump(d),
-        )),
+        (130822, "navicoUdbDatabaseSettingsDump") => Message::NavicoUdbDatabaseSettingsDump(
+            Box::new(navigators::navico_udb_database_settings_dump(d)),
+        ),
         (130822, "navicoUdbDatabaseShortReport7") => Message::NavicoUdbDatabaseShortReport7(
             Box::new(navigators::navico_udb_database_short_report7(d)),
         ),
+        (130822, "navicoUdbDatabaseObjectDump") => Message::NavicoUdbDatabaseObjectDump(Box::new(
+            navigators::navico_udb_database_object_dump(d),
+        )),
         (130823, "navicoDataTypeSourceDirectory") => Message::NavicoDataTypeSourceDirectory(
             Box::new(navigators::navico_data_type_source_directory(d)),
         ),
@@ -4034,6 +4093,9 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130850, "simnetCommandApFollowUp") => {
             Message::SimnetCommandApFollowUp(Box::new(navigators::simnet_command_ap_follow_up(d)))
         }
+        (130850, "simnetCommandApNonFollowUp") => Message::SimnetCommandApNonFollowUp(Box::new(
+            navigators::simnet_command_ap_non_follow_up(d),
+        )),
         (130850, "simnetCommandApChangeCourse") => Message::SimnetCommandApChangeCourse(Box::new(
             navigators::simnet_command_ap_change_course(d),
         )),
@@ -4047,6 +4109,9 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130850, "simnetEvent") => Message::SimnetEvent(Box::new(navigators::simnet_event(d))),
         (130851, "simnetApCommandReplyChangeCourse") => Message::SimnetApCommandReplyChangeCourse(
             Box::new(navigators::simnet_ap_command_reply_change_course(d)),
+        ),
+        (130851, "simnetApCommandReplyNonFollowUp") => Message::SimnetApCommandReplyNonFollowUp(
+            Box::new(navigators::simnet_ap_command_reply_non_follow_up(d)),
         ),
         (130851, "simnetApCommandReply") => {
             Message::SimnetApCommandReply(Box::new(navigators::simnet_ap_command_reply(d)))
@@ -4153,12 +4218,27 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130824, "mercuryEngineKeyValueData") => {
             Message::MercuryEngineKeyValueData(Box::new(power::mercury_engine_key_value_data(d)))
         }
+        (130825, "mercuryActiveTrimStatus") => {
+            Message::MercuryActiveTrimStatus(Box::new(power::mercury_active_trim_status(d)))
+        }
         (130825, "bepMarineProprietaryPgn130825") => Message::BepMarineProprietaryPgn130825(
             Box::new(power::bep_marine_proprietary_pgn130825(d)),
         ),
         (130825, "mercuryCruiseControlData") => {
             Message::MercuryCruiseControlData(Box::new(power::mercury_cruise_control_data(d)))
         }
+        (130825, "mercuryMaintenanceResetCommand") => Message::MercuryMaintenanceResetCommand(
+            Box::new(power::mercury_maintenance_reset_command(d)),
+        ),
+        (130825, "mercuryMaintenanceResetResponse") => Message::MercuryMaintenanceResetResponse(
+            Box::new(power::mercury_maintenance_reset_response(d)),
+        ),
+        (130825, "mercuryOilLevelCheckCommand") => Message::MercuryOilLevelCheckCommand(Box::new(
+            power::mercury_oil_level_check_command(d),
+        )),
+        (130825, "mercuryOilLevelResetResponse") => Message::MercuryOilLevelResetResponse(
+            Box::new(power::mercury_oil_level_reset_response(d)),
+        ),
         (130825, "mercuryCommandResponse") => {
             Message::MercuryCommandResponse(Box::new(power::mercury_command_response(d)))
         }
