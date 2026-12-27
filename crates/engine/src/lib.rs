@@ -29,6 +29,7 @@ mod anchor;
 mod config;
 mod copies;
 mod data_directory;
+mod download;
 mod handle;
 mod inputs;
 mod limits;

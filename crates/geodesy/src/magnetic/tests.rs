@@ -473,3 +473,30 @@ fn an_earlier_model_has_its_own_uncertainty() {
         );
     }
 }
+
+// SPEC-0174 criterion 4.
+#[test]
+fn a_model_is_older_by_its_epoch_then_by_its_release_date() {
+    let released = |epoch: f64, date: &str| {
+        let text = file(epoch, &[]).replace("01/01/2025", date);
+        Model::read(text.as_bytes()).unwrap()
+    };
+    let first = released(2025.0, "11/13/2024");
+    assert!(released(2020.0, "12/10/2025").older_than(&first));
+    assert!(!released(2030.0, "01/01/2020").older_than(&first));
+    // Year, then month, then day.
+    for earlier in ["12/31/2023", "10/30/2024", "11/12/2024"] {
+        assert!(released(2025.0, earlier).older_than(&first), "{earlier}");
+    }
+    for not_earlier in ["11/13/2024", "01/01/2025", "soon"] {
+        assert!(
+            !released(2025.0, not_earlier).older_than(&first),
+            "{not_earlier}"
+        );
+    }
+    assert!(!first.older_than(&released(2025.0, "soon")));
+    // The two degrees are released on their own days: only their epochs are compared.
+    let high = Model::read(include_bytes!("../../data/WMMHR.COF")).unwrap();
+    assert!(!released(2025.0, "01/01/2020").older_than(&high));
+    assert!(released(2020.0, "12/10/2019").older_than(&high));
+}
