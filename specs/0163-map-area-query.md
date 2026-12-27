@@ -186,4 +186,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 - Saving a track from a recording, listing, renaming and GPX import and export of saved tracks: #408. A
   GPX file is limited to 100,000 points (SPEC-0103), which long tracks pass; #408 settles that.
 - The boat's track that is only in recordings: #605. Vessel history (#505) is not indexed.
+- The room a very long track takes, and the time the store is locked while one is added: #660.
 - The chart layer itself, and a screen: they come with charts and a head.
