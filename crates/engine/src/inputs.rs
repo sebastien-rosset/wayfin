@@ -41,6 +41,7 @@ use navcore::datum::Datums;
 use navcore::device_alerts::{DeviceAlerts, Refused};
 use navcore::dsc_calls::DscCalls;
 use navcore::engine_warnings::EngineWarnings;
+use navcore::history::History;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
 use navcore::store::{ChangeReason, SnapshotCell, Store};
@@ -1132,6 +1133,11 @@ impl Pipeline {
     /// The alert transitions since the last call, in order.
     pub fn drain_alert_transitions(&mut self) -> Vec<Transition> {
         self.alerts.drain_transitions()
+    }
+
+    /// The last hour of positions and values (SPEC-0161).
+    pub fn history(&self) -> &History {
+        self.store.history()
     }
 
     /// Where readers load snapshots.
