@@ -48,15 +48,17 @@ fn a_newer_model_is_saved_and_in_force_at_once() {
     let (store, asked) = store(&data, &body);
     let mut applied = None;
     let done = store
-        .update_and(ModelKind::Standard, |models| {
+        .update_and(ModelKind::Standard, date(2026.0), |models| {
             applied = models.on(date(2031.0)).map(|m| m.name().to_owned());
         })
         .expect("updated");
-    let ModelUpdated::Replaced(in_force) = done else {
+    let ModelUpdated::Replaced { saved, today } = done else {
         panic!("{done:?}")
     };
-    assert_eq!(in_force.name, "NEXT");
-    assert!((in_force.valid_until - 2035.0).abs() < 1e-9);
+    assert_eq!(saved.name, "NEXT");
+    assert!((saved.valid_until - 2035.0).abs() < 1e-9);
+    // Its years have not begun.
+    assert_eq!(today.name, "WMM-2025");
     assert_eq!(applied.as_deref(), Some("NEXT"));
     assert_eq!(
         std::fs::read_to_string(data.join(FILE)).expect("saved"),
@@ -80,10 +82,11 @@ fn the_high_resolution_model_is_saved_beside_the_standard_one() {
     let done = store
         .update_magnetic_model(ModelKind::High)
         .expect("updated");
-    let ModelUpdated::Replaced(in_force) = done else {
+    let ModelUpdated::Replaced { saved, today } = done else {
         panic!("{done:?}")
     };
-    assert_eq!(in_force.name, "WMMHR-2025");
+    assert_eq!(saved.name, "WMMHR-2025");
+    assert_eq!(today.name, "WMMHR-2025");
     assert_eq!(
         std::fs::read_to_string(data.join(HIGH_FILE)).expect("saved"),
         HIGH
@@ -113,7 +116,7 @@ fn a_fetch_that_fails_changes_nothing() {
         let store = Store::load(&data).0.fetching_from(address, false);
         let mut applied = false;
         let error = store
-            .update_and(ModelKind::Standard, |_| applied = true)
+            .update_and(ModelKind::Standard, date(2026.0), |_| applied = true)
             .expect_err(name);
         assert!(
             matches!(error, ModelUpdateError::Fetch(_)),
@@ -187,7 +190,7 @@ fn a_file_that_cannot_be_read_or_is_out_of_use_is_replaced() {
             .update_magnetic_model(ModelKind::Standard)
             .expect("updated");
         assert!(
-            matches!(done, ModelUpdated::Replaced(_)),
+            matches!(done, ModelUpdated::Replaced { .. }),
             "{name}: {done:?}"
         );
         assert_eq!(
@@ -243,16 +246,19 @@ fn with_no_engine_the_next_load_uses_the_fetched_model() {
     assert_eq!(again.model(date(2031.0)).expect("a model").name, "NEXT");
 }
 
+// Criterion 8.
 #[test]
-fn nothing_is_fetched_unless_asked() {
+fn an_engine_that_is_asked_for_no_update_opens_no_connection_for_one() {
     let data = folder("update-unasked");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");
     let address = format!("http://{}", listener.local_addr().expect("address"));
-    let store = Store::load(&data).0.fetching_from(address, false);
-    let _ = store.model(date(2026.0));
-    let _ = store.problem();
-    std::thread::sleep(Duration::from_millis(100));
+    let mut engine = crate::start(&data).expect("started");
+    engine.magnetic = engine.magnetic.clone().fetching_from(address, false);
+    let place = Position::from_degrees(48.0, 11.0).expect("a place");
+    let _ = engine.variation(place, date(2026.0));
+    let _ = engine.problem();
+    std::thread::sleep(Duration::from_millis(300));
     assert!(listener.accept().is_err());
 }
 

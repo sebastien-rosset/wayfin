@@ -19,6 +19,9 @@ fn run(data: &PathBuf, arguments: &[&str]) -> Output {
         .args(arguments)
         // A proxy that nothing listens on: the fetch fails without leaving this computer.
         .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        // These would be taken before `HTTPS_PROXY`.
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
         .env_remove("NO_PROXY")
         .env_remove("no_proxy")
         .output()

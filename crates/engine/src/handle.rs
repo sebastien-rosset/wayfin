@@ -405,10 +405,15 @@ impl Magnetic for Handle {
 impl MagneticUpdate for Handle {
     fn update_magnetic_model(&self, kind: ModelKind) -> Result<ModelUpdated, ModelUpdateError> {
         // Fetched on the caller's thread: the input goes on meanwhile.
-        self.magnetic.update_and(kind, |models| {
-            // Nothing to do when the engine has stopped: the file is saved.
-            let _ = self.question(|reply| Ask::Models(models, reply));
-        })
+        let millis = Engine::read(self)
+            .date()
+            .millis
+            .unwrap_or_else(crate::inputs::computer_clock);
+        self.magnetic
+            .update_and(kind, magnetic::date_of(millis), |models| {
+                // Nothing to do when the engine has stopped: the file is saved.
+                let _ = self.question(|reply| Ask::Models(models, reply));
+            })
     }
 }
 

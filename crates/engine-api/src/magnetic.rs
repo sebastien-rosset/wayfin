@@ -75,9 +75,14 @@ pub enum ModelKind {
 pub enum ModelUpdated {
     /// The published model is the one there: nothing was written.
     UpToDate,
-    /// The published model was saved. This is the newest model now in force, which is a finer one
-    /// of the same epoch where there is one.
-    Replaced(MagneticModel),
+    /// The published model was saved.
+    Replaced {
+        /// The model that was saved.
+        saved: MagneticModel,
+        /// The model that answers today: not the saved one before its epoch, or beside a finer
+        /// one of the same epoch.
+        today: MagneticModel,
+    },
 }
 
 /// Why a magnetic model was not updated. The data directory and the model in force are unchanged.

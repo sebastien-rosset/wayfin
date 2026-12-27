@@ -142,6 +142,11 @@ impl Magnetic for InForce {
     }
 }
 
+/// The date of an instant in milliseconds since 1970.
+pub fn date_of(millis: i64) -> Date {
+    Date::from_unix_seconds(millis.div_euclid(1000))
+}
+
 fn described(model: &Model) -> MagneticModel {
     MagneticModel {
         name: model.name().to_owned(),
@@ -190,11 +195,12 @@ impl Store {
         self.in_use().models.clone()
     }
 
-    /// Fetches a published model, checks it whole, saves it and uses it (SPEC-0174). `apply` is
-    /// given the models when they change, before another update can start.
+    /// Fetches a published model, checks it whole, saves it and uses it (SPEC-0174). `today` is
+    /// the date whose model the result names. `apply` is given the models when they change, before another update can start.
     pub fn update_and(
         &self,
         kind: ModelKind,
+        today: Date,
         apply: impl FnOnce(Models),
     ) -> Result<ModelUpdated, ModelUpdateError> {
         let _one = self.updating.lock().unwrap_or_else(PoisonError::into_inner);
@@ -239,12 +245,13 @@ impl Store {
         download::save(&path, &bytes)
             .map_err(|error| ModelUpdateError::NotSaved(format!("{}: {error}", path.display())))?;
         let (current, problem) = load(&self.data, built_in);
-        let in_force = described(current.as_ref().unwrap_or(&found));
+        let saved = described(&found);
         let in_use = InForce::new((current, problem));
+        let today = in_use.model(today).unwrap_or_else(|| saved.clone());
         let models = in_use.models.clone();
         *self.in_use.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(in_use);
         apply(models);
-        Ok(ModelUpdated::Replaced(in_force))
+        Ok(ModelUpdated::Replaced { saved, today })
     }
 }
 
@@ -273,7 +280,7 @@ impl Magnetic for Store {
 
 impl MagneticUpdate for Store {
     fn update_magnetic_model(&self, kind: ModelKind) -> Result<ModelUpdated, ModelUpdateError> {
-        self.update_and(kind, |_| {})
+        self.update_and(kind, date_of(crate::inputs::computer_clock()), |_| {})
     }
 }
 
