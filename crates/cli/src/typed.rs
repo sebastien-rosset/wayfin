@@ -5,8 +5,8 @@ use std::io::{self, BufRead, Read};
 use std::sync::mpsc::{self, Receiver};
 
 use engine_api::{
-    AlertId, AnchorRefused, CoursePoint, CourseRefused, Id, NotAcknowledged, NotEnded, NotRaised,
-    NotSilenced, Placed, Position, Safety,
+    AlertId, AnchorRefused, ArrivalTimes, CoursePoint, CourseRefused, Id, NotAcknowledged,
+    NotEnded, NotRaised, NotSilenced, Placed, Position, Safety,
 };
 
 /// The longest line that is looked at; a command is a word and a number.
@@ -51,6 +51,16 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Option<String>> {
 }
 
 const COMMANDS: &str = "ack N, silence N, mob, end N, anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous and apply";
+
+/// What `eta` or `eta KNOTS` prints (SPEC-0173); `None` for any other line.
+///
+/// # Errors
+///
+/// The line to print: why nothing is answered.
+pub fn eta(times: &impl ArrivalTimes, line: &str) -> Option<Result<String, String>> {
+    let _ = (times, line);
+    None
+}
 
 /// Does what a typed line says, or says why not. What is to be said of what was done is returned.
 ///

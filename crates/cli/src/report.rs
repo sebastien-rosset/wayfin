@@ -3,9 +3,9 @@
 use std::io::{self, Write};
 
 use engine_api::{
-    AidCourse, AidLine, Alert, BeaconState, Call, CallCategory, CallFormat, Change, Condition,
-    Context, DateSource, DistressBeacon, DistressNature, Expansion, Extent, Freshness, Kind,
-    Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View, utc_text,
+    AidCourse, AidLine, Alert, Arrivals, BeaconState, Call, CallCategory, CallFormat, Change,
+    Condition, Context, DateSource, DistressBeacon, DistressNature, Expansion, Extent, Freshness,
+    Kind, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View, utc_text,
 };
 
 /// One line for each path of the own vessel that has a value: the selected one, or else the newest,
@@ -565,6 +565,16 @@ pub fn write_course(out: &mut impl Write, view: &View) -> io::Result<()> {
         Some(seconds) => writeln!(out, ", {:.0} min to go", seconds / 60.0),
         None => writeln!(out),
     }
+}
+
+/// One line for each point ahead (SPEC-0173).
+///
+/// # Errors
+///
+/// What `out` says when it cannot be written to.
+pub fn write_arrivals(out: &mut impl Write, arrivals: &Arrivals) -> io::Result<()> {
+    let _ = (out, arrivals);
+    Ok(())
 }
 
 /// The anchor watch, if there is one (SPEC-0106).

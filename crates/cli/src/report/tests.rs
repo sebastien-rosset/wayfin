@@ -764,3 +764,40 @@ fn the_date_its_source_and_the_computers_difference_are_one_line() {
     );
     assert_eq!(line(None, DateSource::Unknown, None), "date unknown\n");
 }
+
+// SPEC-0173, criterion 11.
+#[test]
+fn each_point_ahead_has_its_distance_and_arrival_in_utc_and_local_time() {
+    let point = |name: &str| engine_api::PointArrival {
+        position: Position::from_degrees(48.0, 11.0).expect("a position"),
+        name: name.to_owned(),
+        distance: Some(1234.4),
+        seconds: Some(720.0),
+        // 2027-01-15 12:00:00 UTC.
+        at: Some(1_800_014_400_000),
+        local: Some(engine_api::LocalTime {
+            zone: "Europe/Berlin".to_owned(),
+            offset: 3600,
+            local_millis: 1_800_018_000_000,
+        }),
+    };
+    let mut dateless = point("");
+    (dateless.at, dateless.local) = (None, None);
+    let mut none = dateless.clone();
+    none.seconds = None;
+    let mut lost = none.clone();
+    lost.distance = None;
+    let arrivals = engine_api::Arrivals {
+        pace: engine_api::Pace::Given(3.0),
+        points: vec![point("One"), dateless, none, lost],
+    };
+    let mut out = Vec::new();
+    write_arrivals(&mut out, &arrivals).expect("written");
+    assert_eq!(
+        String::from_utf8(out).expect("text"),
+        "eta One: 1234 m, 2027-01-15T12:00:00Z, 2027-01-15 13:00 UTC+1\n\
+         eta point 2: 1234 m, in 12 min\n\
+         eta point 3: 1234 m, no estimate\n\
+         eta point 4: no position\n"
+    );
+}
