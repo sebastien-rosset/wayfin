@@ -12,6 +12,7 @@ use super::*;
 
 mod datetime;
 mod more;
+mod offset;
 
 use engine_api::DeviceSays;
 use engine_api::EnginePart;
