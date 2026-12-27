@@ -118,7 +118,7 @@ pub fn news(events: Vec<CallEvent>) -> Vec<CallNews> {
         .collect()
 }
 
-/// What PGN 129808 says of a call a radio received (SPEC-0163). The codes are those of the
+/// What PGN 129808 says of a call a radio received (SPEC-0164). The codes are those of the
 /// sentences plus 100, and the MMSIs are followed by a 0 as theirs are.
 pub fn said_n2k(message: &Message) -> Option<CallNews> {
     let decoded = messages::decode(message.pgn, &message.data)?;

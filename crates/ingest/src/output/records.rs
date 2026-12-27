@@ -1,4 +1,4 @@
-//! Writing a relayed record to another network (SPEC-0163): an AIS report of another station, or a
+//! Writing a relayed record to another network (SPEC-0164): an AIS report of another station, or a
 //! DSC call that was received. The engine writes a message of its own from what it decoded and fills
 //! in nothing: what the other protocol cannot carry is left out, and a report or call that would be
 //! misread without it is not written.

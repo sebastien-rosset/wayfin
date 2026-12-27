@@ -1,4 +1,4 @@
-//! SPEC-0163: writing what was decoded from any input never panics. The input is used as the bits of
+//! SPEC-0164: writing what was decoded from any input never panics. The input is used as the bits of
 //! an AIS message, as a DSC sentence and as the payload of PGN 129808.
 
 #![no_main]

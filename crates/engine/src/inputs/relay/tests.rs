@@ -349,14 +349,14 @@ fn an_unsent_value_is_said_for_a_while() {
     assert!(!cautioned(&p));
 }
 
-/// A position report of another station (SPEC-0163).
+/// A position report of another station (SPEC-0164).
 const AIS_REPORT: &str = "!AIVDM,1,1,,A,13u?etPv2;0n:dDPwUM1U1Cb069D,0*24";
 
 fn kept(said: &[(ConnectionId, String)], start: &str) -> usize {
     said.iter().filter(|(_, s)| s.starts_with(start)).count()
 }
 
-// SPEC-0163 criteria 1 to 4: an AIS report is passed on once, only when asked.
+// SPEC-0164 criteria 1 to 4: an AIS report is passed on once, only when asked.
 #[test]
 fn an_ais_report_is_passed_on_once() {
     let mut p = pipeline();
@@ -372,7 +372,7 @@ fn an_ais_report_is_passed_on_once() {
     assert_eq!(kept(&tick(&mut p, 2100), "!AIVDM"), 0);
 }
 
-// SPEC-0163 criterion 4: it is not passed back, and what comes back is not taken.
+// SPEC-0164 criterion 4: it is not passed back, and what comes back is not taken.
 #[test]
 fn an_ais_report_is_not_passed_back() {
     let mut p = relaying(&[RelayKind::Ais]);
@@ -380,7 +380,7 @@ fn an_ais_report_is_not_passed_back() {
     assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
 }
 
-// SPEC-0163 criterion 5: the own vessel is not relayed.
+// SPEC-0164 criterion 5: the own vessel is not relayed.
 #[test]
 fn a_report_of_the_own_vessel_is_not_passed_on() {
     let mut p = relaying(&[RelayKind::Ais]);
@@ -389,7 +389,7 @@ fn a_report_of_the_own_vessel_is_not_passed_on() {
     assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
 }
 
-// SPEC-0163 criteria 6 and 7: a call goes once, and never to a radio.
+// SPEC-0164 criteria 6 and 7: a call goes once, and never to a radio.
 #[test]
 fn a_call_is_passed_on_and_never_to_a_radio() {
     let distress = "CVDSC,12,3660000070,12,05,00,1440412268,1627,,,S,";

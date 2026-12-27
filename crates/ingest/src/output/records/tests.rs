@@ -1,4 +1,4 @@
-//! Tests for SPEC-0163: what is written reads back to what was said.
+//! Tests for SPEC-0164: what is written reads back to what was said.
 
 use std::time::Duration;
 

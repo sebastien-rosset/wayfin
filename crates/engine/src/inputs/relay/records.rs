@@ -1,4 +1,4 @@
-//! Passing AIS reports and received DSC calls to another network (SPEC-0163): which go where, each
+//! Passing AIS reports and received DSC calls to another network (SPEC-0164): which go where, each
 //! once, and what comes back is left out.
 
 use std::collections::{BTreeMap, BTreeSet};
