@@ -340,6 +340,7 @@ fn message(value: RelayValue) -> Option<OutputMessage> {
         .map(|(id, value)| FieldValue {
             id,
             repetition: 0,
+            inner: 0,
             value,
         })
         .collect();

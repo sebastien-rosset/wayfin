@@ -10,7 +10,9 @@ use ingest::n2k::typed::messages::{self, Message};
 /// A dump of `section`: what comes before the first table, then `tables`.
 fn dump(section: u8, tables: &[u8]) -> Vec<u8> {
     let mut payload = vec![
-        0x13, 0x99, 0xff, 0x06, 0, section, 0, 1, 0, 0, 0, 0, 0x34, 0x12,
+        // Who sends it, a marker, the command with its reserved bits and the address.
+        0x13, 0x99, 0xff, 0xc6, 0, section, // The item, its value, `sub` and the token.
+        1, 0, 0, 0, 0, 0, 0x34, 0x12,
     ];
     payload.extend_from_slice(tables);
     payload
@@ -156,7 +158,6 @@ fn written(extra: &[FieldValue<'_>]) -> Result<Vec<u8>, EncodeError> {
     let fixed = [
         ("manufacturerCode", Value::Code(275)),
         ("industryCode", Value::Code(4)),
-        ("marker", Value::Number(255.0)),
         ("command", Value::Number(6.0)),
         ("address", Value::Number(0.0)),
         ("section", Value::Number(11.0)),
@@ -213,7 +214,7 @@ fn a_wrong_count_or_a_gap_is_refused() {
     assert_eq!(written(&gap), Err(EncodeError::Gap(1)));
     assert_eq!(
         written(&[given("token", 0, 1, Value::Number(1.0))]),
-        Err(EncodeError::Twice("token".to_owned()))
+        Err(EncodeError::NoSuchField("token".to_owned()))
     );
 }
 

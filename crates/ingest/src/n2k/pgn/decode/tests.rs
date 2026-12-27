@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 679);
+    assert_eq!(all.len(), 685);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 385);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5478);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5568);
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn a_repeating_set_is_the_last_fields_or_counted_and_followed_by_fields() {
             }
         }
     }
-    assert_eq!(repeating, 49);
+    assert_eq!(repeating, 55);
 }
 
 #[test]
@@ -1419,6 +1419,7 @@ fn a_repetition_that_does_not_move_the_cursor_ends_the_set() {
             start_field: 2,
             size: 1,
             count_field: None,
+            inner: None,
         }),
     };
     let payload = lau(b"a");
@@ -1503,6 +1504,7 @@ fn a_count_that_is_negative_gives_no_repetition() {
             start_field: 3,
             size: 1,
             count_field: Some(1),
+            inner: None,
         }),
     };
     let mut payload = vec![0xFFu8];

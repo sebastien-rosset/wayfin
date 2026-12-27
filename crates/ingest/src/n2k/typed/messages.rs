@@ -868,6 +868,18 @@ pub enum Message {
     /// PGN 130822.
     NavicoUdbDatabaseShortReport7(Box<NavicoUdbDatabaseShortReport7>),
     /// PGN 130822.
+    NavicoUdbDatabaseTableDump11(Box<NavicoUdbDatabaseTableDump11>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump12(Box<NavicoUdbDatabaseTableDump12>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump13(Box<NavicoUdbDatabaseTableDump13>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump14(Box<NavicoUdbDatabaseTableDump14>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump15(Box<NavicoUdbDatabaseTableDump15>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump18(Box<NavicoUdbDatabaseTableDump18>),
+    /// PGN 130822.
     NavicoUdbDatabaseObjectDump(Box<NavicoUdbDatabaseObjectDump>),
     /// PGN 130823.
     NavicoDataTypeSourceDirectory(Box<NavicoDataTypeSourceDirectory>),
@@ -2471,6 +2483,36 @@ pub const MESSAGES: &[Entry] = &[
         130822,
         "navicoUdbDatabaseShortReport7",
         &[(0, 11, 275), (13, 3, 4), (24, 6, 7)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump11",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 11)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump12",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 12)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump13",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 13)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump14",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 14)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump15",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 15)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump18",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 18)],
     ),
     (
         130822,
@@ -4199,6 +4241,24 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         ),
         (130822, "navicoUdbDatabaseShortReport7") => Message::NavicoUdbDatabaseShortReport7(
             Box::new(navigators::navico_udb_database_short_report7(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump11") => Message::NavicoUdbDatabaseTableDump11(
+            Box::new(navigators::navico_udb_database_table_dump11(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump12") => Message::NavicoUdbDatabaseTableDump12(
+            Box::new(navigators::navico_udb_database_table_dump12(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump13") => Message::NavicoUdbDatabaseTableDump13(
+            Box::new(navigators::navico_udb_database_table_dump13(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump14") => Message::NavicoUdbDatabaseTableDump14(
+            Box::new(navigators::navico_udb_database_table_dump14(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump15") => Message::NavicoUdbDatabaseTableDump15(
+            Box::new(navigators::navico_udb_database_table_dump15(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump18") => Message::NavicoUdbDatabaseTableDump18(
+            Box::new(navigators::navico_udb_database_table_dump18(d)),
         ),
         (130822, "navicoUdbDatabaseObjectDump") => Message::NavicoUdbDatabaseObjectDump(Box::new(
             navigators::navico_udb_database_object_dump(d),

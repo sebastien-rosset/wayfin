@@ -44,6 +44,7 @@ fn one<'a>(info: &'static FieldInfo, value: Value<'a>) -> Decoded<'a> {
     decoded(vec![DecodedField {
         info,
         repetition: 0,
+        inner: 0,
         value,
         unit: "",
     }])
@@ -142,6 +143,7 @@ fn the_repetitions_are_counted_to_the_last_one_that_is_there() {
     let at = |repetition| DecodedField {
         info: &SET,
         repetition,
+        inner: 0,
         value: Value::Code(1),
         unit: "",
     };

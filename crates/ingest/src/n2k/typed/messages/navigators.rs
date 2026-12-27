@@ -2111,6 +2111,384 @@ pub(super) fn navico_udb_database_short_report7(d: &Decoded<'_>) -> NavicoUdbDat
     }
 }
 
+/// One record of [`NavicoUdbDatabaseTableDump11Item`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump11Record {
+    /// Length.
+    pub length: Option<u64>,
+    /// Value.
+    pub value: Option<f64>,
+}
+
+/// One repetition of [`NavicoUdbDatabaseTableDump11`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump11Item {
+    /// Count.
+    pub count: Option<u64>,
+    /// The inner repeating set, in order.
+    pub records: Vec<NavicoUdbDatabaseTableDump11Record>,
+}
+
+/// PGN 130822: Navico: UDB Database, Table Dump.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump11 {
+    /// Marker.
+    pub marker: Option<u64>,
+    /// Address.
+    pub address: Option<u64>,
+    /// Item.
+    pub item: Option<u64>,
+    /// Object Value.
+    pub object_value: Option<u64>,
+    /// Sub.
+    pub sub: Option<Vec<u8>>,
+    /// Token.
+    pub token: Option<u64>,
+    /// The repeating set, in order.
+    pub items: Vec<NavicoUdbDatabaseTableDump11Item>,
+}
+
+pub(super) fn navico_udb_database_table_dump11(d: &Decoded<'_>) -> NavicoUdbDatabaseTableDump11 {
+    NavicoUdbDatabaseTableDump11 {
+        marker: count(d, "marker", 0),
+        address: count(d, "address", 0),
+        item: count(d, "item", 0),
+        object_value: count(d, "objectValue", 0),
+        sub: bytes(d, "sub", 0),
+        token: count(d, "token", 0),
+        items: (0..repetitions(d, &["count"]))
+            .map(|n| {
+                let d = &table(d, n);
+                let n = 0;
+                NavicoUdbDatabaseTableDump11Item {
+                    count: count(d, "count", n),
+                    records: (0..repetitions(d, &["length", "value"]))
+                        .map(|m| NavicoUdbDatabaseTableDump11Record {
+                            length: count(d, "length", m),
+                            value: quantity(d, "value", m),
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// One record of [`NavicoUdbDatabaseTableDump12Item`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump12Record {
+    /// Length.
+    pub length: Option<u64>,
+    /// Value.
+    pub value: Option<f64>,
+}
+
+/// One repetition of [`NavicoUdbDatabaseTableDump12`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump12Item {
+    /// Count.
+    pub count: Option<u64>,
+    /// The inner repeating set, in order.
+    pub records: Vec<NavicoUdbDatabaseTableDump12Record>,
+}
+
+/// PGN 130822: Navico: UDB Database, Table Dump.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump12 {
+    /// Marker.
+    pub marker: Option<u64>,
+    /// Address.
+    pub address: Option<u64>,
+    /// Item.
+    pub item: Option<u64>,
+    /// Object Value.
+    pub object_value: Option<u64>,
+    /// Sub.
+    pub sub: Option<Vec<u8>>,
+    /// Token.
+    pub token: Option<u64>,
+    /// The repeating set, in order.
+    pub items: Vec<NavicoUdbDatabaseTableDump12Item>,
+}
+
+pub(super) fn navico_udb_database_table_dump12(d: &Decoded<'_>) -> NavicoUdbDatabaseTableDump12 {
+    NavicoUdbDatabaseTableDump12 {
+        marker: count(d, "marker", 0),
+        address: count(d, "address", 0),
+        item: count(d, "item", 0),
+        object_value: count(d, "objectValue", 0),
+        sub: bytes(d, "sub", 0),
+        token: count(d, "token", 0),
+        items: (0..repetitions(d, &["count"]))
+            .map(|n| {
+                let d = &table(d, n);
+                let n = 0;
+                NavicoUdbDatabaseTableDump12Item {
+                    count: count(d, "count", n),
+                    records: (0..repetitions(d, &["length", "value"]))
+                        .map(|m| NavicoUdbDatabaseTableDump12Record {
+                            length: count(d, "length", m),
+                            value: quantity(d, "value", m),
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// One record of [`NavicoUdbDatabaseTableDump13Item`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump13Record {
+    /// Length.
+    pub length: Option<u64>,
+    /// Value.
+    pub value: Option<f64>,
+}
+
+/// One repetition of [`NavicoUdbDatabaseTableDump13`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump13Item {
+    /// Count.
+    pub count: Option<u64>,
+    /// The inner repeating set, in order.
+    pub records: Vec<NavicoUdbDatabaseTableDump13Record>,
+}
+
+/// PGN 130822: Navico: UDB Database, Table Dump.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump13 {
+    /// Marker.
+    pub marker: Option<u64>,
+    /// Address.
+    pub address: Option<u64>,
+    /// Item.
+    pub item: Option<u64>,
+    /// Object Value.
+    pub object_value: Option<u64>,
+    /// Sub.
+    pub sub: Option<Vec<u8>>,
+    /// Token.
+    pub token: Option<u64>,
+    /// The repeating set, in order.
+    pub items: Vec<NavicoUdbDatabaseTableDump13Item>,
+}
+
+pub(super) fn navico_udb_database_table_dump13(d: &Decoded<'_>) -> NavicoUdbDatabaseTableDump13 {
+    NavicoUdbDatabaseTableDump13 {
+        marker: count(d, "marker", 0),
+        address: count(d, "address", 0),
+        item: count(d, "item", 0),
+        object_value: count(d, "objectValue", 0),
+        sub: bytes(d, "sub", 0),
+        token: count(d, "token", 0),
+        items: (0..repetitions(d, &["count"]))
+            .map(|n| {
+                let d = &table(d, n);
+                let n = 0;
+                NavicoUdbDatabaseTableDump13Item {
+                    count: count(d, "count", n),
+                    records: (0..repetitions(d, &["length", "value"]))
+                        .map(|m| NavicoUdbDatabaseTableDump13Record {
+                            length: count(d, "length", m),
+                            value: quantity(d, "value", m),
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// One record of [`NavicoUdbDatabaseTableDump14Item`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump14Record {
+    /// Length.
+    pub length: Option<u64>,
+    /// Value.
+    pub value: Option<f64>,
+}
+
+/// One repetition of [`NavicoUdbDatabaseTableDump14`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump14Item {
+    /// Count.
+    pub count: Option<u64>,
+    /// The inner repeating set, in order.
+    pub records: Vec<NavicoUdbDatabaseTableDump14Record>,
+}
+
+/// PGN 130822: Navico: UDB Database, Table Dump.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump14 {
+    /// Marker.
+    pub marker: Option<u64>,
+    /// Address.
+    pub address: Option<u64>,
+    /// Item.
+    pub item: Option<u64>,
+    /// Object Value.
+    pub object_value: Option<u64>,
+    /// Sub.
+    pub sub: Option<Vec<u8>>,
+    /// Token.
+    pub token: Option<u64>,
+    /// The repeating set, in order.
+    pub items: Vec<NavicoUdbDatabaseTableDump14Item>,
+}
+
+pub(super) fn navico_udb_database_table_dump14(d: &Decoded<'_>) -> NavicoUdbDatabaseTableDump14 {
+    NavicoUdbDatabaseTableDump14 {
+        marker: count(d, "marker", 0),
+        address: count(d, "address", 0),
+        item: count(d, "item", 0),
+        object_value: count(d, "objectValue", 0),
+        sub: bytes(d, "sub", 0),
+        token: count(d, "token", 0),
+        items: (0..repetitions(d, &["count"]))
+            .map(|n| {
+                let d = &table(d, n);
+                let n = 0;
+                NavicoUdbDatabaseTableDump14Item {
+                    count: count(d, "count", n),
+                    records: (0..repetitions(d, &["length", "value"]))
+                        .map(|m| NavicoUdbDatabaseTableDump14Record {
+                            length: count(d, "length", m),
+                            value: quantity(d, "value", m),
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// One record of [`NavicoUdbDatabaseTableDump15Item`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump15Record {
+    /// Length.
+    pub length: Option<u64>,
+    /// Value.
+    pub value: Option<f64>,
+}
+
+/// One repetition of [`NavicoUdbDatabaseTableDump15`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump15Item {
+    /// Count.
+    pub count: Option<u64>,
+    /// The inner repeating set, in order.
+    pub records: Vec<NavicoUdbDatabaseTableDump15Record>,
+}
+
+/// PGN 130822: Navico: UDB Database, Table Dump.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump15 {
+    /// Marker.
+    pub marker: Option<u64>,
+    /// Address.
+    pub address: Option<u64>,
+    /// Item.
+    pub item: Option<u64>,
+    /// Object Value.
+    pub object_value: Option<u64>,
+    /// Sub.
+    pub sub: Option<Vec<u8>>,
+    /// Token.
+    pub token: Option<u64>,
+    /// The repeating set, in order.
+    pub items: Vec<NavicoUdbDatabaseTableDump15Item>,
+}
+
+pub(super) fn navico_udb_database_table_dump15(d: &Decoded<'_>) -> NavicoUdbDatabaseTableDump15 {
+    NavicoUdbDatabaseTableDump15 {
+        marker: count(d, "marker", 0),
+        address: count(d, "address", 0),
+        item: count(d, "item", 0),
+        object_value: count(d, "objectValue", 0),
+        sub: bytes(d, "sub", 0),
+        token: count(d, "token", 0),
+        items: (0..repetitions(d, &["count"]))
+            .map(|n| {
+                let d = &table(d, n);
+                let n = 0;
+                NavicoUdbDatabaseTableDump15Item {
+                    count: count(d, "count", n),
+                    records: (0..repetitions(d, &["length", "value"]))
+                        .map(|m| NavicoUdbDatabaseTableDump15Record {
+                            length: count(d, "length", m),
+                            value: quantity(d, "value", m),
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
+}
+
+/// One record of [`NavicoUdbDatabaseTableDump18Item`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump18Record {
+    /// Length.
+    pub length: Option<u64>,
+    /// Value.
+    pub value: Option<f64>,
+}
+
+/// One repetition of [`NavicoUdbDatabaseTableDump18`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump18Item {
+    /// Count.
+    pub count: Option<u64>,
+    /// The inner repeating set, in order.
+    pub records: Vec<NavicoUdbDatabaseTableDump18Record>,
+}
+
+/// PGN 130822: Navico: UDB Database, Table Dump.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavicoUdbDatabaseTableDump18 {
+    /// Marker.
+    pub marker: Option<u64>,
+    /// Address.
+    pub address: Option<u64>,
+    /// Item.
+    pub item: Option<u64>,
+    /// Object Value.
+    pub object_value: Option<u64>,
+    /// Sub.
+    pub sub: Option<Vec<u8>>,
+    /// Token.
+    pub token: Option<u64>,
+    /// The repeating set, in order.
+    pub items: Vec<NavicoUdbDatabaseTableDump18Item>,
+}
+
+pub(super) fn navico_udb_database_table_dump18(d: &Decoded<'_>) -> NavicoUdbDatabaseTableDump18 {
+    NavicoUdbDatabaseTableDump18 {
+        marker: count(d, "marker", 0),
+        address: count(d, "address", 0),
+        item: count(d, "item", 0),
+        object_value: count(d, "objectValue", 0),
+        sub: bytes(d, "sub", 0),
+        token: count(d, "token", 0),
+        items: (0..repetitions(d, &["count"]))
+            .map(|n| {
+                let d = &table(d, n);
+                let n = 0;
+                NavicoUdbDatabaseTableDump18Item {
+                    count: count(d, "count", n),
+                    records: (0..repetitions(d, &["length", "value"]))
+                        .map(|m| NavicoUdbDatabaseTableDump18Record {
+                            length: count(d, "length", m),
+                            value: quantity(d, "value", m),
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+    }
+}
+
 /// One repetition of [`NavicoUdbDatabaseObjectDump`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct NavicoUdbDatabaseObjectDumpItem {

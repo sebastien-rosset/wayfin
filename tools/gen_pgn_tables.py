@@ -544,6 +544,26 @@ def has_no_width(field: dict) -> bool:
     return field.get("FieldType") in STRING_TYPES | {"DYNAMIC_FIELD_VALUE", "VARIABLE"} or is_counted_binary(field)
 
 
+def is_nested(entry: dict) -> bool:
+    """Whether the second repeating set is inside the first (SPEC-0177)."""
+    return bool(entry.get("RepeatingFieldSet2Size")) and entry.get("RepeatingFieldSet2Parent") == 1
+
+
+def check_nested(entry: dict) -> None:
+    """The reader walks an inner set that ends the outer one and is counted by a field of it before the
+    inner set, all of fixed width (SPEC-0177)."""
+    where = f"PGN {entry['PGN']} {entry.get('Id')}: the inner repeating set"
+    first, size = entry.get("RepeatingFieldSet1StartField"), entry.get("RepeatingFieldSet1Size") or 0
+    start, inner = entry.get("RepeatingFieldSet2StartField"), entry["RepeatingFieldSet2Size"]
+    count = entry.get("RepeatingFieldSet2CountField")
+    if first is None or start is None or start <= first or start + inner != first + size:
+        raise GeneratorError(f"{where} is not the end of the outer one")
+    if count is None or not first <= count < start:
+        raise GeneratorError(f"{where} has no count in the outer set before it")
+    if any(has_no_width(f) or f.get("Condition") for f in entry["Fields"]):
+        raise GeneratorError(f"{where} is in a definition whose fields are not of fixed width")
+
+
 def left_out_reason(entry: dict):
     """Why a definition cannot be read generically, or None when it can. Fails on a type never seen."""
     fields = entry.get("Fields") or []
@@ -574,7 +594,7 @@ def left_out_reason(entry: dict):
     size = entry.get("RepeatingFieldSet1Size")
     if group:
         pass  # The sets are pairs that the decoder walks by their counts.
-    elif entry.get("RepeatingFieldSet2Size"):
+    elif entry.get("RepeatingFieldSet2Size") and entry.get("RepeatingFieldSet2Parent") != 1:
         reasons.append("second repeating set")
     elif size:
         count = entry.get("RepeatingFieldSet1CountField")
@@ -778,9 +798,17 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
         size = entry.get("RepeatingFieldSet1Size")
         if size and not is_group(entry):
             count = entry.get("RepeatingFieldSet1CountField")
+            inner = "None"
+            if is_nested(entry):
+                check_nested(entry)
+                inner = (
+                    f"Some(&Repeat {{ start_field: {entry['RepeatingFieldSet2StartField']}, "
+                    f"size: {entry['RepeatingFieldSet2Size']}, "
+                    f"count_field: {option(entry['RepeatingFieldSet2CountField'])}, inner: None }})"
+                )
             repeat = (
                 f"Some(Repeat {{ start_field: {entry['RepeatingFieldSet1StartField']}, size: {size}, "
-                f"count_field: {option(count)} }})"
+                f"count_field: {option(count)}, inner: {inner} }})"
             )
         else:
             repeat = "None"
