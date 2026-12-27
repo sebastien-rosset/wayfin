@@ -561,6 +561,140 @@ proptest! {
     }
 }
 
+#[test]
+fn a_very_large_tolerance_is_not_stopped_early() {
+    // Thousands of kilometres apart, where the flat maps about two points differ widely.
+    let points = [point(30.0, 0.0), point(70.0, 60.0), point(30.5, 0.0)];
+    let legs = [LegMethod::Rhumb; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    for tolerance in [5_100_000.0, 6_000_000.0] {
+        assert_eq!(
+            simplify(&line, tolerance, &[], &[], &mut all),
+            exhaustive(&line, tolerance, &[], &[], &mut all),
+            "{tolerance}"
+        );
+    }
+}
+
+#[test]
+fn a_bending_leg_is_not_ruled_out_by_direction() {
+    // A point, then 13 along one great circle at 70° N: the long leg bends away from the
+    // directions of its first points.
+    let (from, to) = (at(70.0, 0.0), at(70.0, 2.3));
+    let ends = [
+        Point {
+            position: from,
+            time: None,
+        },
+        Point {
+            position: to,
+            time: None,
+        },
+    ];
+    let circle = [LegMethod::GreatCircle];
+    let whole = Line {
+        points: &ends,
+        legs: Some(&circle),
+    };
+    let mut points = vec![point(69.95, -0.01)];
+    points.extend((0..13).map(|i| Point {
+        position: along(&whole, 0, 1, f64::from(i) / 12.0),
+        time: None,
+    }));
+    let legs = vec![LegMethod::GreatCircle; 13];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    for tolerance in [2.0, 5.0] {
+        assert_eq!(simplify(&line, tolerance, &[], &[], &mut all), [0, 1, 13]);
+    }
+    // The middle of the arc is hundreds of metres from the straight line between its ends, so
+    // that line must not rule the leg out.
+    let cut = Cut::new(&line);
+    assert!(!cut.ruled_out(LegMethod::GreatCircle, 1, 13, 7, 2.0));
+}
+
+#[test]
+fn the_limit_on_a_new_leg_is_exact_far_north() {
+    // Two halves of a leg just under and just over 100 km, going east at 74° N.
+    for (length, expected) in [(99_990.0, vec![0, 2]), (100_010.0, vec![0, 1, 2])] {
+        let start = at(74.0, 10.0);
+        let east = geodesy::Angle::from_degrees(90.0);
+        let place = |metres| Point {
+            position: rhumb_line::direct(start, east, geodesy::Distance::from_metres(metres))
+                .expect("direct"),
+            time: None,
+        };
+        let points = [place(0.0), place(length / 2.0), place(length)];
+        let legs = [LegMethod::Rhumb; 2];
+        let line = Line {
+            points: &points,
+            legs: Some(&legs),
+        };
+        assert_eq!(simplify(&line, 1000.0, &[], &[], &mut all), expected);
+    }
+}
+
+/// A smooth course: legs of 2 to 40 km, each turning a little from the one before, so that new
+/// legs near 100 km and bends near the tolerance are common.
+fn curve() -> impl Strategy<Value = Vec<Point>> {
+    (
+        -73.0..73.0f64,
+        -180.0..180.0f64,
+        0.0..360.0f64,
+        -3.0..3.0f64,
+        prop::collection::vec((2_000.0..40_000.0f64, -0.3..0.3f64), 2..24),
+    )
+        .prop_map(|(latitude, longitude, mut course, turn, steps)| {
+            let mut here = at(latitude, longitude);
+            let mut points = vec![Point {
+                position: here,
+                time: None,
+            }];
+            for (length, wobble) in steps {
+                course += turn + wobble;
+                let next = geodesic::direct(
+                    here,
+                    geodesy::Angle::from_degrees(course),
+                    geodesy::Distance::from_metres(length),
+                )
+                .expect("direct")
+                .end;
+                if next.latitude_degrees().abs() > 74.5 {
+                    break;
+                }
+                here = next;
+                points.push(Point {
+                    position: here,
+                    time: None,
+                });
+            }
+            points
+        })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(96))]
+
+    #[test]
+    fn stopping_early_changes_no_result_on_long_curves(
+        points in curve(),
+        circle in any::<bool>(),
+        tolerance in 1.0..3_000.0f64,
+    ) {
+        let method = if circle { LegMethod::GreatCircle } else { LegMethod::Rhumb };
+        let legs = vec![method; points.len().saturating_sub(1)];
+        let line = Line { points: &points, legs: Some(&legs) };
+        let kept = simplify(&line, tolerance, &[], &[], &mut all);
+        prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[], &mut all));
+        assert_new_legs_are_short(&line, &kept);
+    }
+}
+
 // --- Criterion 3: time ---------------------------------------------------------------------------
 
 #[test]
