@@ -24,11 +24,12 @@ fn the_version_is_the_pinned_one() {
 
 #[test]
 fn the_table_has_the_rows_of_the_database() {
-    // 654 definitions in the file, 8 of them fallbacks for ranges: 646 rows, for 346 numbers.
-    assert_eq!(entries().len(), 646);
+    // 654 definitions in the file, 8 of them fallbacks for ranges: 646 rows for 346 numbers, and 39
+    // of J1939 (SPEC-0176).
+    assert_eq!(entries().len(), 685);
     let mut numbers: Vec<u32> = entries().iter().map(|e| e.pgn).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), 346);
+    assert_eq!(numbers.len(), 385);
 }
 
 #[test]
