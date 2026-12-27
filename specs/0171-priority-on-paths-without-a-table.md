@@ -78,4 +78,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    (SPEC-0169, rule 4), so two gateways left at 100 give the same choice after every start. The alternative
    keeps first arrival between connections of equal priority. Cost if wrong: one key.
 3. **Devices of one connection stay in order of arrival.** `priority` is a setting of a connection, so it
-   says nothing between two devices on one bus. A choice between devices is #275.
+   says nothing between two devices on one bus. The alternative, the lower address first, is stable across
+   starts, but an address can change when a device claims it again. Recommendation: arrival. Cost if wrong:
+   of two devices on one bus reporting one tank, which is used can differ from one start to the next, until
+   #275 makes it settable.
