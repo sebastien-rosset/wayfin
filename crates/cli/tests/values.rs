@@ -75,6 +75,11 @@ fn nothing_kept_and_wrong_arguments_are_said() {
     assert_eq!(out(&data, &["values"]), "");
     assert!(refused(&data, &["export", "--deltas"]).contains("nothing to export"));
     assert!(refused(&data, &["export", "--vtk"]).contains("wrong arguments"));
+    // One form at most.
+    for forms in [["--deltas", "--vtk"], ["--vtk", "--deltas"]] {
+        let [first, second] = forms;
+        assert!(refused(&data, &["export", first, second]).contains("wrong arguments"));
+    }
     assert!(refused(&data, &["values", "--from", "noon"]).contains("wrong arguments"));
     assert!(refused(&data, &["track"]).contains("not an argument"));
     assert!(!data.join("values.db").exists(), "a read makes no file");

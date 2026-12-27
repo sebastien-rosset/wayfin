@@ -148,3 +148,32 @@ fn a_track_is_added_renamed_exported_and_deleted() {
     );
     let _ = std::fs::remove_dir_all(data);
 }
+
+// SPEC-0167, criterion 10: only the points the boat added, and only those of the rows given.
+#[test]
+fn re_dating_moves_the_rows_given_of_what_the_boat_made() {
+    let data = data("retime");
+    let mut library = Library::open(&data).expect("a library");
+    let added = library
+        .add_track(&Track {
+            name: "Imported".to_owned(),
+            segments: vec![vec![point(48.0, 0)]],
+        })
+        .expect("added");
+    let first = library.log_point(&point(48.0, 0), true).expect("saved");
+    let last = library.log_point(&point(48.1, 30), false).expect("saved");
+    library.log_point(&point(48.2, 60), false).expect("saved");
+    library.retime_points(1, last, 1000).expect("moved");
+    assert!(first > 1, "the added point has a row before these");
+    assert_eq!(
+        library.track(&added.id).expect("kept").data.segments,
+        [vec![point(48.0, 0)]]
+    );
+    let made = library.tracks().expect("tracks");
+    let made = made.iter().find(|t| t.current).expect("the current one");
+    assert_eq!(
+        library.track(&made.id).expect("made").data.segments,
+        [vec![point(48.0, 1), point(48.1, 31), point(48.2, 60)]]
+    );
+    let _ = std::fs::remove_dir_all(data);
+}

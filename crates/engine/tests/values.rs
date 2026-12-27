@@ -140,6 +140,7 @@ fn live_values_are_kept_with_the_track_and_exported() {
             assert!(line.contains(&source) && line.contains(&path), "{line}");
         }
         assert_eq!(line.matches(r#""path":"#).count(), moment.values.len());
+        assert!(!line.contains(r#""value":null"#), "{line}");
     }
 
     let mut of_track = Vec::new();
