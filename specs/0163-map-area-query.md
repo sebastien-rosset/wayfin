@@ -115,6 +115,16 @@ when the chunk reaches 64 points or its segment ends. Until then all its points 
     are not returned.
 13. **Given** the current track, **when** it grows, **then** its new legs are found by area at once, the
     points of its unfinished chunk are all returned, and criteria 10 and 11 hold for its complete chunks.
+14. **Given** a track of up to 5,000,000 points that is being added, **when** another writer logs the current
+    track, **then** no point is refused.
+15. **Given** a track that is being added or deleted, **then** no operation lists, reads or changes it; it
+    appears whole, and is gone from the start of its deletion.
+16. **Given** an add or a delete that is cut short by the process ending, **then** no client sees the track,
+    and what was written of it is taken away later, while what another is still writing is left.
+17. **Given** a long track that is deleted, **when** another writer logs the current track, **then** no point is
+    refused.
+18. **Given** a saved track, **then** a point takes less than 60 bytes in `library.db`, boxes and indexes
+    included.
 
 ## Storage
 
@@ -180,6 +190,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | 10, 11 | `route::simplify::tests` | unit, property |
 | 13 | `crates/database/tests/extent.rs` | integration (temporary directory) |
 | 2, 4 to 9, 12 | `crates/database/tests/extent.rs` | integration (temporary directory) |
+| 14 to 18 | `crates/database/tests/long_track.rs` | integration (temporary directory); the largest size is run in release, by hand |
 
 ## Out of scope
 
