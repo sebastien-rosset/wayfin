@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ea881e3e7a45c16225ff84ce51c0e5ab49f7653ee2d86954b153ae305eb107d6 # shrinks to points = [Point { position: Position { lat: 0.0, lon: 0.0, lat_deg: 0.0, lon_deg: 0.0 }, time: None }], tolerance = 0.0, keep = []
+cc 8353b926c50f97d9705270ac7c508845597474baf6574a1db84c57978404186e # shrinks to points = [Point { position: Position { lat: 0.0, lon: 0.0, lat_deg: 0.0, lon_deg: 0.0 }, time: None }, Point { position: Position { lat: 0.0, lon: 0.0, lat_deg: 0.0, lon_deg: 0.0 }, time: None }, Point { position: Position { lat: 0.0, lon: 0.0, lat_deg: 0.0, lon_deg: 0.0 }, time: None }], tolerance = 1.0

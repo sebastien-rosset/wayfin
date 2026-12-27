@@ -1,6 +1,6 @@
 [package]
 name = "route-fuzz"
-description = "Fuzz target for the GPX reader (SPEC-0103). Not part of the workspace."
+description = "Fuzz targets for the GPX reader (SPEC-0103) and line simplification (SPEC-0172). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -12,10 +12,18 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 route = { path = ".." }
+geodesy = { path = "../../geodesy" }
 
 [[bin]]
 name = "gpx"
 path = "fuzz_targets/gpx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "simplify"
+path = "fuzz_targets/simplify.rs"
 test = false
 doc = false
 bench = false

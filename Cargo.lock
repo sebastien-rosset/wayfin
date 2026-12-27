@@ -978,6 +978,7 @@ name = "route"
 version = "0.0.0"
 dependencies = [
  "chart",
+ "criterion",
  "engine-api",
  "envstore",
  "geodesy",

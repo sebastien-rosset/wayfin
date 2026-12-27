@@ -5,4 +5,5 @@
 
 pub mod gpx;
 pub mod library;
+pub mod simplify;
 pub mod vtk;
