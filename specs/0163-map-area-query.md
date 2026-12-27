@@ -1,4 +1,4 @@
-# SPEC-0163: Which waypoints and routes are in a map area
+# SPEC-0163: Which waypoints, routes and tracks are in a map area
 
 - **Charter job:** Plan, Navigate
 - **Owner:** product owner
@@ -8,8 +8,8 @@
 
 ## User story
 
-As a skipper with years of waypoints and routes, I want the chart to show what is in front of me without
-delay, so that panning and zooming do not slow down as my library grows.
+As a skipper with years of waypoints, routes and tracks, I want the chart to show what is in front of me
+without delay, so that panning and zooming do not slow down as my library grows.
 
 ## The idea
 
@@ -18,24 +18,44 @@ drawn. A screen asks which things have a box that meets the area it shows, and r
 test may answer yes for a thing that turns out to be just outside (a long diagonal leg), which costs a
 little drawing. It never answers no for a thing that is inside.
 
-## The operation
+A track is like a route in shape but can have millions of points, so it is also read in part: only the
+pieces near the area, with only the detail that the zoom can show.
+
+## Saved tracks
+
+| Thing | Fields |
+| --- | --- |
+| Track | id, revision, name (1 to 200 characters), segments in order, 1 to 5,000,000 points in all |
+| Track point | position, time (UTC, may be absent) |
+
+A gap starts a new segment (ADR-0032), and nothing is drawn across it. The points of a saved track do not
+change: it is added whole, renamed or deleted. This spec gives the store what drawing needs, adding and
+deleting in `database`; how a user saves, lists, renames and imports tracks is #408, built on it.
+
+## The operations
 
 In `engine-api`, in `LibraryRead` (ADR-0003, **read**):
 
-`within(area)` gives the waypoints and the routes that may be drawn in the area.
+`within(area)` gives the waypoints, routes and tracks that may be drawn in the area.
 
 | | |
 | --- | --- |
 | Area | south, north, west, east in degrees, WGS84. South is not above north. West greater than east means the area crosses the 180° meridian. West −180 and east 180 is every longitude |
 | Waypoints | each as `waypoints` lists them (id, revision, position, name, note) |
 | Routes | id, revision and name; the points are read with `route`, and a client may keep them until the revision changes |
+| Tracks | id, revision and name; the points are read with `track_lines` |
 
-The order is that of `waypoints` and `routes`, and nothing is listed twice. The edges are part of the area.
+The order is that in which things were added, and nothing is listed twice. The edges are part of the area.
 The client adds its own margin for symbols and labels, and asks again when the view leaves what it asked.
+
+`track_lines(id, area, tolerance)` gives the lines to draw for one track: each a list of track points in
+order, from every chunk whose box meets the area, chunks that follow each other joined into one line. The
+tolerance is in metres, 0 or more: points that move the line by no more than that are left out. A screen
+passes about what one pixel covers, so that the answer grows with what is seen, not with the track.
 
 ## Boxes
 
-A waypoint has one box of no size. A route is cut into **chunks** of at most 64 points, each starting
+A waypoint has one box of no size. A route, and each segment of a track, is cut into **chunks** of at most 64 points, each starting
 with the last point of the one before, so that every leg is wholly in one chunk. Each chunk has a box:
 
 - **Longitude:** each leg takes the shorter way round, as it is drawn and steered. A box that crosses
@@ -47,7 +67,16 @@ with the last point of the one before, so that every leg is wholly in one chunk.
   sampling the leg.
 - A leg whose ends are 180° of longitude apart, to within 1e-9°, takes every longitude.
 
-A route of one point has one box of no size.
+A route or segment of one point has one box of no size. A track leg is straight between its points, so its
+box is that of its ends.
+
+## Less detail when zoomed out
+
+Routes are returned whole: their points are the plan. Tracks are simplified, without keeping copies. When
+a track is added, each point gets the largest tolerance at which it is still needed (Douglas-Peucker,
+within its chunk, distance to the leg in metres on a flat projection around the chunk, never more than the
+value of the point it was split from). The first and last point of each chunk are always kept. `track_lines`
+reads the points whose value is above the tolerance.
 
 ## What is not in the query
 
@@ -72,18 +101,28 @@ A route of one point has one box of no size.
 6. **Given** any change (add, replace, delete, import, a waypoint replaced so that route points move with
    it), **then** the next answer is that of the new content. A change that is refused or cut short leaves
    the boxes as they were.
-7. **Given** an area with south above north, or a value that is not a number or is out of range, **then**
-   it is refused and says so.
+7. **Given** an area with south above north, or a value that is not a number or is out of range, or a
+   tolerance that is negative or not a number, **then** it is refused and says so.
+8. **Given** a track, **when** an area is asked, **then** it is listed when any of its legs passes through
+   the area, and `track_lines` returns every such leg at tolerance 0, with positions and times as added.
+9. **Given** a track with a gap, **then** no returned line crosses it.
+10. **Given** a tolerance, **then** every point left out of a returned chunk is within it of the returned
+    line (property, chunks under 100 km across, 1% allowed for the flat projection).
+11. **Given** a larger tolerance, **then** the points returned are among those of a smaller one.
+12. **Given** a track, **when** an area holds only part of it, **then** points of chunks away from the area
+    are not returned.
 
 ## Storage
 
 In `library.db`, with a new schema version (ADR-0030): an R*-tree `extent_box` (south, north, west, east) with a table `extent`
-that says which thing each box belongs to, written in the same transaction as the thing. SQLite's R*-tree
+that says which thing each box belongs to and, for a line, its first and last point; tables `track` and
+`track_point` (position, time, segment, and the tolerance value). All are written in the same transaction
+as the thing. SQLite's R*-tree
 keeps 32-bit numbers rounded outward, so a box only ever grows, by under 2 m.
 
 ## Design
 
-No UI. The boxes are computed in `route` (pure, ADR-0014), from `geodesy`; `database` stores and searches
+No UI. The boxes and the simplification are computed in `route` (pure, ADR-0014), from `geodesy`; `database` stores and searches
 them. No new dependency: the bundled SQLite of `rusqlite` has the R*-tree.
 
 ## Budgets
@@ -91,6 +130,10 @@ them. No new dependency: the bundled SQLite of `rusqlite` has the R*-tree.
 None of `goals/budgets.toml` applies. Measured on 2026-12-26 on an x86 cloud machine with SQLite 3.55.0
 in memory, one area holding about 0.2% of the boxes: the R*-tree answers in 0.002, 0.009 and 0.05 ms for
 1,000, 10,000 and 100,000 boxes; a scan of a plain table takes 0.035, 0.36 and 3.7 ms.
+
+A track of 1,000,000 points on the same machine, one row a point in a file: 45 MB; all points read in
+360 ms; all of it at a coarse tolerance (15,874 points) in 43 ms; 100 chunks in full (6,301 points) in
+1.7 ms. A slower computer such as a Raspberry Pi was not measured.
 
 ## Decisions
 
@@ -105,9 +148,18 @@ Ordered by cost of changing later. Merging accepts them as written.
 3. **Route points are read with `route`, not returned by the query.** A screen reads a route once and
    keeps it while panning. Cost if wrong: one more field.
 4. **64 points a chunk.** A route of ordinary length is one box. The longest route (10,000 points) is 159,
-   and a season of saved track at a million points would be about 16,000, well inside the measurements
-   above. Smaller chunks reject more and store more. Cost if wrong: one constant and a rebuild.
-5. **No `cli` command.** The users of this are screens and tools through `engine-api`. Cost if wrong: an
+   and a track of a million points is 15,873, well inside the measurements above. Smaller chunks reject
+   more and store more. Cost if wrong: one constant and a rebuild.
+5. **Simplification is worked out when a track is added, within each chunk.** Alternative: simplify at each
+   query, which reads every point each time the zoom changes. Within a chunk, at least one point in 63 stays
+   (79,366 for the longest track seen whole); simplifying a whole segment would go lower, but a track that
+   jitters at anchor can make that very slow, and clipping to an area gets harder. Cost if wrong: the values
+   are worked out again.
+6. **One row a track point.** Alternative: each chunk packed into one value, 32 MB instead of 45 MB in the
+   measurement, but no longer readable with SQLite tools. Cost if wrong: a new table.
+7. **5,000,000 points a track.** A boat that records every 10 s without stopping for half a year has 1.6
+   million. The limit keeps a hostile import from filling the card. Cost if wrong: one constant.
+8. **No `cli` command.** The users of this are screens and tools through `engine-api`. Cost if wrong: an
    option on `waypoints` and `routes`.
 
 ## Tests
@@ -115,13 +167,12 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 5 | `route::extent::tests` | unit, property |
-| 2, 4 to 7 | `crates/database/tests/extent.rs` | integration (temporary directory) |
+| 10, 11 | `route::simplify::tests` | unit, property |
+| 2, 4 to 9, 12 | `crates/database/tests/extent.rs` | integration (temporary directory) |
 
 ## Out of scope
 
-- **Saved tracks** do not exist yet (#408). Their spec adds them to this query with the same chunks and
-  boxes, and draws them simplified: the client gives a tolerance in metres, and each track point keeps,
-  from when it was saved, the largest tolerance at which it is still needed (Douglas-Peucker), so that
-  one copy of the track serves every zoom.
-- Tracks read from recordings and vessel history (#505) are not indexed.
+- Saving a track from a recording, listing, renaming and GPX import and export of saved tracks: #408. A
+  GPX file is limited to 100,000 points (SPEC-0103), which long tracks pass; #408 settles that.
+- The boat's track that is only in recordings: #605. Vessel history (#505) is not indexed.
 - The chart layer itself, and a screen: they come with charts and a head.
