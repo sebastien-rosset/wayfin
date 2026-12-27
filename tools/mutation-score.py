@@ -155,8 +155,6 @@ def main(argv: list[str]) -> int:
         return 2
     text, ok = report(tally(merge(runs)), budgets, allow_empty, min_tested)
     print(text)
-    if not ok:  # temporary: the job log cannot be read from here, annotations can
-        print("::error::" + text[:60000].replace("%", "%25").replace("\n", "%0A"))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as handle:
