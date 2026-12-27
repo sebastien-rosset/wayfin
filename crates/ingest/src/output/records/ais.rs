@@ -319,7 +319,7 @@ fn bits(mmsi: u32, message: &Message<'_>) -> Vec<bool> {
             b.put(heading(motion), 9);
             b.put(time_stamp(report), 6);
             // Regional bits, unit flags all off (not carrier sense), mode, RAIM and radio state.
-            b.put(0, 2 + 7 + 1 + 20);
+            b.put(0, 2 + 6 + 1 + 20);
             b.0
         }
         Message::ClassBExtended(report, name, data) => {
