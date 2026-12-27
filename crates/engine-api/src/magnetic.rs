@@ -1,5 +1,5 @@
 //! Magnetic variation as a client asks for it (SPEC-0148): at any place and date, with no network
-//! and no live input.
+//! and no live input; and the fetching of a newer model (SPEC-0174).
 
 use std::fmt;
 
@@ -46,7 +46,7 @@ pub trait Magnetic {
     fn model(&self, date: Date) -> Option<MagneticModel>;
 
     /// What is wrong with a model file of the data directory that is not used.
-    fn problem(&self) -> Option<&str>;
+    fn problem(&self) -> Option<String>;
 
     /// The variation at a position on a date.
     fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError>;
@@ -58,4 +58,61 @@ pub trait Magnetic {
         distance: Distance,
         date: Date,
     ) -> Result<LegCourse, MagneticError>;
+}
+
+/// Which of the published models.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModelKind {
+    /// The World Magnetic Model, of degree 12.
+    #[default]
+    Standard,
+    /// The high resolution one, of degree 133.
+    High,
+}
+
+/// What an update of a magnetic model did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelUpdated {
+    /// The published model is the one there: nothing was written.
+    UpToDate,
+    /// The published model was saved. This is the newest model now in force, which is a finer one
+    /// of the same epoch where there is one.
+    Replaced(MagneticModel),
+}
+
+/// Why a magnetic model was not updated. The data directory and the model in force are unchanged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelUpdateError {
+    /// The published file could not be fetched, and why.
+    Fetch(String),
+    /// What came is not the model that was asked for, and why.
+    Refused(String),
+    /// The published model is older than what it would replace.
+    Older,
+    /// The file could not be saved, and why.
+    NotSaved(String),
+}
+
+impl fmt::Display for ModelUpdateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fetch(why) => write!(f, "the magnetic model could not be fetched: {why}"),
+            Self::Refused(why) => write!(f, "what was fetched is refused: {why}"),
+            Self::Older => f.write_str("the published magnetic model is older than the one there"),
+            Self::NotSaved(why) => write!(f, "the magnetic model could not be saved: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for ModelUpdateError {}
+
+/// Fetching a newer magnetic model: an operation of the **change** group (ADR-0003). Nothing is
+/// fetched unless it is asked.
+pub trait MagneticUpdate {
+    /// Fetches the published model, checks it whole, saves it in the data directory and uses it.
+    ///
+    /// # Errors
+    ///
+    /// See [`ModelUpdateError`].
+    fn update_magnetic_model(&self, kind: ModelKind) -> Result<ModelUpdated, ModelUpdateError>;
 }

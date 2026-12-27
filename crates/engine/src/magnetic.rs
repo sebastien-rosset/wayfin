@@ -1,18 +1,32 @@
-//! The magnetic model in force (SPEC-0148).
+//! The magnetic model in force (SPEC-0148), and fetching a newer one (SPEC-0174).
 
 use std::io::{ErrorKind, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use engine_api::{Magnetic, MagneticError, MagneticModel};
+use engine_api::{
+    Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
+    ModelUpdated,
+};
 use geodesy::magnetic::{Date, LegCourse, Model, Models, Variation};
 use geodesy::{Distance, Leg, Position};
+
+use crate::download;
 
 /// The file of a newer model in the data directory.
 pub const FILE: &str = "WMM.COF";
 /// The file of a high resolution model there.
 pub const HIGH_FILE: &str = "WMMHR.COF";
+/// The degree of the standard model; a high resolution one is higher.
+const STANDARD_DEGREE: usize = 12;
 /// Twice the file of a degree 133 model.
 const MOST_BYTES: u64 = 1_048_576;
+/// Where the models are published (SPEC-0174): the assets of a fixed release of the repository, the
+/// number being that of the file format.
+const PUBLISHED: &str = concat!(
+    env!("CARGO_PKG_REPOSITORY"),
+    "/releases/download/magnetic-v1"
+);
 
 /// Whether the model comes before the instruments, by the value of the setting.
 pub fn model_first(source: Option<&str>) -> bool {
@@ -99,14 +113,11 @@ impl InForce {
 
 impl Magnetic for InForce {
     fn model(&self, date: Date) -> Option<MagneticModel> {
-        self.models.on(date).map(|model| MagneticModel {
-            name: model.name().to_owned(),
-            valid_until: model.valid_until(),
-        })
+        self.models.on(date).map(described)
     }
 
-    fn problem(&self) -> Option<&str> {
-        self.problem.as_deref()
+    fn problem(&self) -> Option<String> {
+        self.problem.clone()
     }
 
     fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
@@ -128,6 +139,141 @@ impl Magnetic for InForce {
             .ok_or(MagneticError::NoModel)?
             .course_at(leg, distance, Distance::ZERO, date)
             .map_err(MagneticError::NoCourse)
+    }
+}
+
+fn described(model: &Model) -> MagneticModel {
+    MagneticModel {
+        name: model.name().to_owned(),
+        valid_until: model.valid_until(),
+    }
+}
+
+/// The models of a data directory, which an update replaces while they are asked.
+#[derive(Debug, Clone)]
+pub struct Store {
+    in_use: Arc<Mutex<Arc<InForce>>>,
+    data: PathBuf,
+    /// Where an update fetches from, and whether only HTTPS is followed.
+    from: (String, bool),
+    /// Held while an update runs, so that two do not write or apply at once.
+    updating: Arc<Mutex<()>>,
+}
+
+impl Store {
+    /// The models of a data directory, and what is wrong with a file there that is not used.
+    pub fn load(data: &Path) -> (Self, Option<String>) {
+        let found = load(data, Model::built_in().ok());
+        let problem = found.1.clone();
+        let store = Self {
+            in_use: Arc::new(Mutex::new(Arc::new(InForce::new(found)))),
+            data: data.to_owned(),
+            from: (PUBLISHED.to_owned(), true),
+            updating: Arc::default(),
+        };
+        (store, problem)
+    }
+
+    /// Fetches from another address, as the tests do.
+    #[cfg(test)]
+    pub(crate) fn fetching_from(mut self, address: String, https_only: bool) -> Self {
+        self.from = (address, https_only);
+        self
+    }
+
+    fn in_use(&self) -> Arc<InForce> {
+        Arc::clone(&self.in_use.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The models in force now.
+    pub fn models(&self) -> Models {
+        self.in_use().models.clone()
+    }
+
+    /// Fetches a published model, checks it whole, saves it and uses it (SPEC-0174). `apply` is
+    /// given the models when they change, before another update can start.
+    pub fn update_and(
+        &self,
+        kind: ModelKind,
+        apply: impl FnOnce(Models),
+    ) -> Result<ModelUpdated, ModelUpdateError> {
+        let _one = self.updating.lock().unwrap_or_else(PoisonError::into_inner);
+        let (name, high) = match kind {
+            ModelKind::Standard => (FILE, false),
+            ModelKind::High => (HIGH_FILE, true),
+        };
+        let address = format!("{}/{name}", self.from.0);
+        let bytes =
+            download::fetch(&address, self.from.1, MOST_BYTES).map_err(ModelUpdateError::Fetch)?;
+        let found =
+            Model::read(&bytes).map_err(|error| ModelUpdateError::Refused(error.to_string()))?;
+        if (found.degree() > STANDARD_DEGREE) != high {
+            return Err(ModelUpdateError::Refused(format!(
+                "a model of degree {}",
+                found.degree()
+            )));
+        }
+        let path = self.data.join(name);
+        // A file that cannot be read is no model to compare with: it is replaced.
+        let there = read(&path);
+        let built_in = Model::built_in().ok();
+        let replaced = [
+            there.as_ref().ok().and_then(Option::as_ref),
+            built_in.as_ref(),
+        ];
+        if replaced
+            .into_iter()
+            .flatten()
+            .any(|held| found.older_than(held))
+        {
+            return Err(ModelUpdateError::Older);
+        }
+        let same = match &there {
+            Ok(Some(held)) => *held == found,
+            Ok(None) => built_in.as_ref() == Some(&found),
+            Err(_) => false,
+        };
+        if same {
+            return Ok(ModelUpdated::UpToDate);
+        }
+        download::save(&path, &bytes)
+            .map_err(|error| ModelUpdateError::NotSaved(format!("{}: {error}", path.display())))?;
+        let (current, problem) = load(&self.data, built_in);
+        let in_force = described(current.as_ref().unwrap_or(&found));
+        let in_use = InForce::new((current, problem));
+        let models = in_use.models.clone();
+        *self.in_use.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(in_use);
+        apply(models);
+        Ok(ModelUpdated::Replaced(in_force))
+    }
+}
+
+impl Magnetic for Store {
+    fn model(&self, date: Date) -> Option<MagneticModel> {
+        self.in_use().model(date)
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.in_use().problem()
+    }
+
+    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
+        self.in_use().variation(position, date)
+    }
+
+    fn course_at(
+        &self,
+        leg: &Leg,
+        distance: Distance,
+        date: Date,
+    ) -> Result<LegCourse, MagneticError> {
+        self.in_use().course_at(leg, distance, date)
+    }
+}
+
+impl MagneticUpdate for Store {
+    fn update_magnetic_model(&self, kind: ModelKind) -> Result<ModelUpdated, ModelUpdateError> {
+        self.update_and(kind, |_| {})
     }
 }
 

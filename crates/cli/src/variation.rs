@@ -1,11 +1,78 @@
-//! The `variation` command (SPEC-0148, criterion 12).
+//! The `variation` command (SPEC-0148, criterion 12) and the `magnetic` ones (SPEC-0174).
 
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use engine_api::{Date, Magnetic, Position};
+use engine_api::{Date, Magnetic, MagneticUpdate, ModelKind, ModelUpdated, Position};
+
+/// What is asked about the magnetic model.
+pub enum Model {
+    /// The model that answers today.
+    Status,
+    /// Fetch a newer one.
+    Update(ModelKind),
+}
+
+/// `magnetic status` or `magnetic update [high]`.
+pub fn model_request(arguments: &[OsString]) -> Option<Model> {
+    let words: Vec<&str> = arguments
+        .iter()
+        .map(|a| a.to_str())
+        .collect::<Option<_>>()?;
+    match words.as_slice() {
+        ["status"] => Some(Model::Status),
+        ["update"] => Some(Model::Update(ModelKind::Standard)),
+        ["update", "high"] => Some(Model::Update(ModelKind::High)),
+        _ => None,
+    }
+}
+
+/// Today, by the computer's clock.
+fn today() -> Date {
+    let since = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    Date::from_unix_seconds(i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn print(line: &str) -> Result<(), String> {
+    match writeln!(io::stdout(), "{line}") {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+            Err(format!("the output could not be written: {error}"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Prints the model in force, or what an update did.
+pub fn run_model(data: &Path, request: &Model) -> Result<(), String> {
+    let magnetic = engine::magnetic(data);
+    if let Some(problem) = magnetic.problem() {
+        crate::say(&problem);
+    }
+    let line = match request {
+        Model::Status => {
+            let model = magnetic
+                .model(today())
+                .ok_or("there is no magnetic model")?;
+            format!(
+                "magnetic model {}, until {:.0}",
+                model.name, model.valid_until
+            )
+        }
+        Model::Update(kind) => match magnetic.update_magnetic_model(*kind) {
+            Ok(ModelUpdated::UpToDate) => "the magnetic model is up to date".to_owned(),
+            Ok(ModelUpdated::Replaced(model)) => format!(
+                "magnetic model updated: in force {}, until {:.0}",
+                model.name, model.valid_until
+            ),
+            Err(error) => return Err(error.to_string()),
+        },
+    };
+    print(&line)
+}
 
 /// The position and date asked for; no date means today.
 pub fn request(arguments: &[OsString]) -> Option<(Position, Option<Date>)> {
@@ -34,15 +101,10 @@ fn day(text: &str) -> Option<Date> {
 
 /// Prints the variation at the position on the date.
 pub fn run(data: &Path, position: Position, date: Option<Date>) -> Result<(), String> {
-    let date = date.unwrap_or_else(|| {
-        let since = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        Date::from_unix_seconds(i64::try_from(since.as_secs()).unwrap_or(i64::MAX))
-    });
+    let date = date.unwrap_or_else(today);
     let magnetic = engine::magnetic(data);
     if let Some(problem) = magnetic.problem() {
-        crate::say(problem);
+        crate::say(&problem);
     }
     let found = magnetic
         .variation(position, date)
@@ -63,10 +125,5 @@ pub fn run(data: &Path, position: Position, date: Option<Date>) -> Result<(), St
     if found.compass_unreliable {
         line.push_str(", compass unreliable here");
     }
-    match writeln!(io::stdout(), "{line}") {
-        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
-            Err(format!("the output could not be written: {error}"))
-        }
-        _ => Ok(()),
-    }
+    print(&line)
 }

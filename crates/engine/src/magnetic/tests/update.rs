@@ -6,8 +6,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    Engine, Key, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Position, Subject,
-    Value,
+    Engine, Key, MagneticUpdate, ModelKind, ModelUpdateError, ModelUpdated, Position, Value,
 };
 
 use super::*;
@@ -292,7 +291,7 @@ fn a_running_engine_publishes_the_variation_of_the_fetched_model() {
     let data = folder("update-running");
     receiver(&data);
     let mut engine = crate::start(&data).expect("started");
-    let path = Key::new(Subject::OwnVessel, "navigation.magneticVariation").expect("a path");
+    let path = Key::own("navigation.magneticVariation").expect("a path");
     let published = |engine: &crate::Handle| match engine.read().get(&path)?.value {
         Value::Number(radians) => Some(radians),
         _ => None,
