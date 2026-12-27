@@ -241,3 +241,71 @@ fn with_no_variation_navigation_data_stops_and_cross_track_goes_on() {
     assert_eq!(pgns, [129_283]);
     assert!(cautioned);
 }
+
+#[test]
+fn navigation_data_is_magnetic_when_nothing_is_said_and_true_needs_no_variation() {
+    let mut out = output(None);
+    out.output
+        .choose_gateway((0, vec![CourseSentence::Navigation]));
+    assert_eq!(reference(&mut out, &leg(true), 1000), Some(1));
+
+    let (found, _, cautioned) = navigation(CourseBearings::True, false);
+    assert_eq!(found.expect("navigation data").0, 0);
+    assert!(!cautioned);
+}
+
+#[test]
+fn navigation_data_comes_back_with_the_variation() {
+    let mut out = output(None);
+    out.output
+        .choose_gateway((0, vec![CourseSentence::Navigation]));
+    assert_eq!(reference(&mut out, &leg(false), 1000), None);
+    assert!(out.cautioned());
+    for millis in [2000, 6000, 10_000, 14_000] {
+        assert_eq!(reference(&mut out, &leg(true), millis), Some(1));
+    }
+    assert!(!out.cautioned());
+}
+
+/// The reference code of the navigation data of one step.
+fn reference(out: &mut Alone, course: &ActiveCourse, millis: u64) -> Option<u64> {
+    out.output.step(
+        Some(course),
+        Some(Duration::ZERO),
+        false,
+        &mut out.alerts,
+        ms(millis),
+    );
+    out.output.take().into_iter().find_map(|ready| {
+        let Outgoing::Message(message) = ready.outgoing else {
+            panic!("not a message");
+        };
+        let decoded = decode(message.pgn(), message.data()).expect("decodes");
+        decoded.fields.iter().find_map(|f| match f.value {
+            Value::Code(code) if f.info.id == "courseBearingReference" => Some(code),
+            _ => None,
+        })
+    })
+}
+
+#[test]
+fn a_great_circle_leg_has_both_bearings_in_bwc() {
+    let mut course = leg(true);
+    course.method = LegMethod::GreatCircle;
+    let said = output(None).step(&course, Some(0), 1000);
+    let bwc = said.into_iter().find_map(|sentence| match sentence {
+        Said::Bwc(bwc) => Some(bwc),
+        _ => None,
+    });
+    let Validity::Valid(data) = bwc.expect("bwc").status else {
+        panic!("void");
+    };
+    assert!(
+        data.bearing_true
+            .is_some_and(|b| (b.degrees() - 45.0).abs() < 0.1)
+    );
+    assert!(
+        data.bearing_magnetic
+            .is_some_and(|b| (b.degrees() - 35.0).abs() < 0.1)
+    );
+}
