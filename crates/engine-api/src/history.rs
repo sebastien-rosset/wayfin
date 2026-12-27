@@ -50,6 +50,20 @@ pub struct Sample {
     pub quality: Quality,
     /// How it was come by.
     pub basis: Basis,
+    /// For an older sample that stands for a minute of numbers (SPEC-0166): the value is the last
+    /// one, and this is what the minute held.
+    pub spread: Option<Spread>,
+}
+
+/// The least, the greatest and the mean of the numbers of a minute.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spread {
+    /// The least.
+    pub min: f64,
+    /// The greatest.
+    pub max: f64,
+    /// The mean.
+    pub mean: f64,
 }
 
 /// Where a subject is expected to be. It is worked out when asked and never kept.

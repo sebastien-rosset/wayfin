@@ -34,8 +34,36 @@ pub const DISPLAY_TIME_ZONE: &str = "display.time_zone";
 /// The key of the offset of `display.time_zone = "fixed"`, in minutes ahead of UTC.
 pub const DISPLAY_TIME_OFFSET: &str = "display.time_offset";
 
+/// The key of how long history is kept as it was recorded (SPEC-0166).
+pub const HISTORY_RECENT: &str = "history.recent";
+
+/// The key of how long history is kept at a point a minute, and saved.
+pub const HISTORY_OLDER: &str = "history.older";
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
+    Definition {
+        key: HISTORY_OLDER,
+        kind: Kind::Number {
+            unit: "s",
+            min: 0.0,
+            max: 604_800.0,
+        },
+        default: Some(Literal::Number(86_400.0)),
+        applies: Applies::AfterRestart,
+        description: "How long tracks and values are kept at a point a minute, and saved.",
+    },
+    Definition {
+        key: HISTORY_RECENT,
+        kind: Kind::Number {
+            unit: "s",
+            min: 600.0,
+            max: 14_400.0,
+        },
+        default: Some(Literal::Number(3_600.0)),
+        applies: Applies::AfterRestart,
+        description: "How long tracks and values are kept as they were recorded.",
+    },
     Definition {
         key: ALARM_CPA,
         kind: Kind::Number {
