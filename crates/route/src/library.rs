@@ -1,7 +1,9 @@
 //! The limits of waypoints and routes and what is computed from them (ADR-0032, SPEC-0103). Pure:
 //! the types are in `engine-api`, and the `database` crate stores them.
 
-use engine_api::{Invalid, Leg, LegMethod, Route, Track, Waypoint};
+use engine_api::{
+    Invalid, Leg, LegMethod, LibraryError, Route, Saved, Simplified, Simplify, Track, Waypoint,
+};
 use geodesy::{Leg as Line, LegKind};
 
 /// The most characters of a name.
@@ -101,6 +103,16 @@ pub fn check_track(track: &Track) -> Result<(), Invalid> {
 /// It is empty or too long.
 pub fn check_track_name(text: &str) -> Result<(), Invalid> {
     name(text)
+}
+
+/// The route that `saved` is with fewer points, as `request` asks (SPEC-0175).
+///
+/// # Errors
+///
+/// A field of the request is not valid, or the route cannot be cut to as few points as asked.
+pub fn simplified(saved: &Saved<Route>, request: &Simplify) -> Result<Simplified, LibraryError> {
+    let _ = (saved, request);
+    Err(LibraryError::Failed("not done yet".to_owned()))
 }
 
 /// The length of a route's legs, in metres.

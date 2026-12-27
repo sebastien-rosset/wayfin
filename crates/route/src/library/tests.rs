@@ -110,3 +110,5 @@ fn the_length_follows_the_method_of_each_leg() {
     r.points.truncate(1);
     assert!(length(&r).abs() < 1e-9);
 }
+
+mod simplified;
