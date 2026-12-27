@@ -771,9 +771,11 @@ fn the_distance_to_a_piece_is_to_its_nearest_place() {
     near(from_piece(at(60.0, 13.0), a, b), DEGREE * 0.5);
     // A piece that runs north east: the foot is inside it.
     let (a, b) = (at(0.0, 0.0), at(1.0, 1.0));
+    // East and west shrink with the cosine of the latitude of the place measured.
+    let narrow = 1f64.to_radians().cos();
     near(
         from_piece(at(1.0, 0.0), a, b),
-        DEGREE * 0.999_923_85 * 0.707_133,
+        DEGREE * narrow / narrow.hypot(1.0),
     );
     // A piece of no length.
     near(from_piece(at(1.0, 0.0), a, a), DEGREE);
