@@ -3,7 +3,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -35,7 +35,9 @@ impl Copies {
             .name("copies".to_owned())
             .spawn(move || {
                 loop {
-                    if let Some(problem) = copy(&data) {
+                    // Nothing is ever sent: the sender going is what says to stop.
+                    let mut go_on = || stopped.try_recv() != Err(TryRecvError::Disconnected);
+                    if let Some(problem) = copy(&data, &mut go_on) {
                         say(problem);
                     }
                     // Anything but a time that ran out means that the sender is gone.
@@ -63,14 +65,14 @@ impl Drop for Copies {
 
 /// Checks the library, tidies it and copies it if it changed; gives what went wrong. A directory with no
 /// library gets none.
-fn copy(data: &Path) -> Option<String> {
+fn copy(data: &Path, go_on: &mut dyn FnMut() -> bool) -> Option<String> {
     if !data.join(FILE).exists() && !data.join(BACKUP).exists() {
         return None;
     }
     Library::open(data)
         .and_then(|mut library| {
             // What a process that ended left of a long track; the copy is made either way.
-            let tidied = library.tidy();
+            let tidied = library.tidy_while(go_on);
             library.backup().and(tidied)
         })
         .err()

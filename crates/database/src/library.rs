@@ -857,7 +857,17 @@ impl Library {
     ///
     /// The library cannot be written.
     pub fn tidy(&mut self) -> Result<(), LibraryError> {
-        Ok(long::tidy(&mut self.connection, &self.data)?)
+        self.tidy_while(&mut || true)
+    }
+
+    /// [`Library::tidy`], which stops between two parts once `go_on` says no. A later one takes up
+    /// what is left.
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be written.
+    pub fn tidy_while(&mut self, go_on: &mut dyn FnMut() -> bool) -> Result<(), LibraryError> {
+        Ok(long::tidy(&mut self.connection, &self.data, go_on)?)
     }
 
     /// Replaces the copy with the library as it is, if it changed since the last one.
