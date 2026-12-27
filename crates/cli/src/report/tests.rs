@@ -789,7 +789,7 @@ fn each_point_ahead_has_its_distance_and_arrival_in_utc_and_local_time() {
     lost.distance = None;
     let arrivals = engine_api::Arrivals {
         pace: engine_api::Pace::Given(3.0),
-        points: vec![point("One"), dateless, none, lost],
+        points: vec![point("O\n\u{1b}ne"), dateless, none, lost],
     };
     let mut out = Vec::new();
     write_arrivals(&mut out, &arrivals).expect("written");

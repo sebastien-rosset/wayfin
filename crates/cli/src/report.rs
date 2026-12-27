@@ -575,7 +575,9 @@ pub fn write_course(out: &mut impl Write, view: &View) -> io::Result<()> {
 /// What `out` says when it cannot be written to.
 pub fn write_arrivals(out: &mut impl Write, arrivals: &Arrivals) -> io::Result<()> {
     for (number, point) in (1..).zip(&arrivals.points) {
-        match point.name.as_str() {
+        // A name is the user's or a file's: it must not forge or corrupt a line.
+        let name: String = point.name.chars().filter(|c| !c.is_control()).collect();
+        match name.as_str() {
             "" => write!(out, "eta point {number}: ")?,
             name => write!(out, "eta {name}: ")?,
         }
