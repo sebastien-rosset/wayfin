@@ -4,7 +4,7 @@
 - **Owner:** product owner
 - **Decision records:** ADR-0032, ADR-0003, ADR-0014, ADR-0030
 - **Issues:** #599
-- **Builds on:** SPEC-0103 (route library), SPEC-0143 (active course), SPEC-0004 (geodesy)
+- **Builds on:** SPEC-0103 (route library), SPEC-0143 (active course), SPEC-0004 (geodesy), SPEC-0172 (simplification)
 
 ## User story
 
@@ -72,11 +72,13 @@ box is that of its ends.
 
 ## Less detail when zoomed out
 
-Routes are returned whole: their points are the plan. Tracks are simplified, without keeping copies. When
-a track is added, each point gets the largest tolerance at which it is still needed (Douglas-Peucker,
-within its chunk, distance to the leg in metres on a flat projection around the chunk, never more than the
-value of the point it was split from). The first and last point of each chunk are always kept. `track_lines`
-reads the points whose value is above the tolerance.
+Routes are returned whole: their points are the plan. Tracks are simplified, without keeping copies. Each
+point of a chunk gets its value from `rank` (SPEC-0172, shape error), the chunk being the line, so the first
+and last point of each chunk are always kept. `track_lines` reads the points whose value is above the
+tolerance.
+
+The values of a chunk are worked out when it is complete: when a track is added, and for the current track
+when the chunk reaches 64 points or its segment ends. Until then all its points are returned.
 
 ## What is not in the query
 
@@ -111,6 +113,8 @@ reads the points whose value is above the tolerance.
 11. **Given** a larger tolerance, **then** the points returned are among those of a smaller one.
 12. **Given** a track, **when** an area holds only part of it, **then** points of chunks away from the area
     are not returned.
+13. **Given** the current track, **when** it grows, **then** its new legs are found by area at once, the
+    points of its unfinished chunk are all returned, and criteria 10 and 11 hold for its complete chunks.
 
 ## Storage
 
@@ -150,7 +154,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **64 points a chunk.** A route of ordinary length is one box. The longest route (10,000 points) is 159,
    and a track of a million points is 15,873, well inside the measurements above. Smaller chunks reject
    more and store more. Cost if wrong: one constant and a rebuild.
-5. **Simplification is worked out when a track is added, within each chunk.** Alternative: simplify at each
+5. **Simplification is worked out once, within each chunk.** Alternative: simplify at each
    query, which reads every point each time the zoom changes. Within a chunk, at least one point in 63 stays
    (79,366 for the longest track seen whole); simplifying a whole segment would go lower, but a track that
    jitters at anchor can make that very slow, and clipping to an area gets harder. Cost if wrong: the values
@@ -168,6 +172,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 5 | `route::extent::tests` | unit, property |
 | 10, 11 | `route::simplify::tests` | unit, property |
+| 13 | `crates/database/tests/extent.rs` | integration (temporary directory) |
 | 2, 4 to 9, 12 | `crates/database/tests/extent.rs` | integration (temporary directory) |
 
 ## Out of scope
