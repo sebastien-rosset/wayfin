@@ -49,6 +49,18 @@ class NestedTests(unittest.TestCase):
             with self.assertRaises(gen.GeneratorError):
                 generate(nested(RepeatingFieldSet2CountField=count))
 
+    def test_a_third_level_fails(self):
+        with self.assertRaises(gen.GeneratorError):
+            generate(nested(RepeatingFieldSet3Size=1))
+
+    def test_a_counted_outer_set_fails(self):
+        entry = nested(RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
+                       RepeatingFieldSet2StartField=3, RepeatingFieldSet2CountField=2)
+        entry["Fields"] = [field("tables", 1, 0, 8), field("count", 2, 8, 16), field("length", 3, 24, 8),
+                           field("value", 4, 32, 32)]
+        with self.assertRaises(gen.GeneratorError):
+            generate(entry)
+
     def test_two_sets_that_are_not_nested_are_still_left_out(self):
         self.assertIn("130000 dump: second repeating set", generate(nested(RepeatingFieldSet2Parent=None)))
 

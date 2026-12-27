@@ -556,6 +556,10 @@ def check_nested(entry: dict) -> None:
     first, size = entry.get("RepeatingFieldSet1StartField"), entry.get("RepeatingFieldSet1Size") or 0
     start, inner = entry.get("RepeatingFieldSet2StartField"), entry["RepeatingFieldSet2Size"]
     count = entry.get("RepeatingFieldSet2CountField")
+    if entry.get("RepeatingFieldSet3Size"):
+        raise GeneratorError(f"{where} has another set, a third level is not read")
+    if entry.get("RepeatingFieldSet1CountField") is not None:
+        raise GeneratorError(f"{where} is inside a counted set, which is not read")
     if first is None or start is None or start <= first or start + inner != first + size:
         raise GeneratorError(f"{where} is not the end of the outer one")
     if count is None or not first <= count < start:
