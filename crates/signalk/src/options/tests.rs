@@ -2,6 +2,8 @@
 
 use super::*;
 
+const BOAT: &str = "vessels.urn:mrn:signalk:uuid:cd5ee89b-c6d7-477b-9599-5cd0029f1c29";
+
 fn admits(allow: &str, address: &str) -> bool {
     Options {
         allow: Network::parse(allow).into_iter().collect(),
@@ -70,4 +72,34 @@ fn the_own_vessel_is_named_alike_on_every_start() {
     assert_eq!(parts, [8, 4, 4, 4, 12]);
     assert_eq!(uuid.as_bytes()[14], b'4');
     assert!(matches!(uuid.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
+}
+
+#[test]
+fn a_name_is_made_from_its_seed_alone() {
+    let options = Options {
+        seed: "boat".to_owned(),
+        ..Options::default()
+    };
+    // Pinned: a client that remembers the vessel must find it again after an update.
+    assert_eq!(options.self_context(), BOAT);
+}
+
+#[test]
+fn only_thirty_two_digits_are_written_as_a_uuid() {
+    assert_eq!(
+        uuid("0123456789abcdef0123456789abcdef"),
+        "01234567-89ab-cdef-0123-456789abcdef"
+    );
+    assert_eq!(uuid("short"), "short");
+    let other = "é123456789abcdef0123456789abcde";
+    assert_eq!(other.len(), 32);
+    assert_eq!(uuid(other), other);
+}
+
+#[test]
+fn a_block_of_six_ends_where_its_length_says() {
+    assert!(admits("fd00::/16", "fd00:1::1"));
+    assert!(!admits("fd00::/16", "fd01::1"));
+    assert!(!admits("fd00::1", "fd00::2"));
+    assert!(admits("::/0", "fe80::1"));
 }
