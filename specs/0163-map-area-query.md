@@ -50,7 +50,7 @@ The client adds its own margin for symbols and labels, and asks again when the v
 
 `track_lines(id, area, tolerance)` gives the lines to draw for one track: each a list of track points in
 order, from every chunk whose box meets the area, chunks that follow each other joined into one line. The
-tolerance is in metres, 0 or more: points that move the line by no more than that are left out. A screen
+tolerance is in metres, 0 or more: points that move the line by no more than that are left out. At 0 none is, so that positions and times come as they were added. A screen
 passes about what one pixel covers, so that the answer grows with what is seen, not with the track.
 
 ## Boxes
@@ -139,6 +139,12 @@ A track of 1,000,000 points on the same machine, one row a point in a file: 45 M
 360 ms; all of it at a coarse tolerance (15,874 points) in 43 ms; 100 chunks in full (6,301 points) in
 1.7 ms. A slower computer such as a Raspberry Pi was not measured.
 
+The implementation, in a release build on an x86 cloud machine (2026-12-27), with 10,000 waypoints and a track of
+1,000,000 points: `within` 0.3 ms for a small area and 44 ms for the whole world, all 10,000 waypoints
+listed; `track_lines` 1.2 ms for a small area in full, 100 ms for all of it at 1,000 m (15,874 points);
+adding the track 4.8 s; a point added to the current track 0.2 ms. The file is 140 MB, not the 45 MB above,
+as each row of the track as saved since SPEC-0166 also holds its own id and the track's, and is indexed.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
@@ -180,4 +186,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 - Saving a track from a recording, listing, renaming and GPX import and export of saved tracks: #408. A
   GPX file is limited to 100,000 points (SPEC-0103), which long tracks pass; #408 settles that.
 - The boat's track that is only in recordings: #605. Vessel history (#505) is not indexed.
+- The room a very long track takes, and the time the store is locked while one is added: #660.
 - The chart layer itself, and a screen: they come with charts and a head.
