@@ -93,6 +93,7 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("navigation.gnss.horizontalDilution", ""),
         ("navigation.gnss.positionDilution", ""),
         ("navigation.gnss.satellites", ""),
+        ("navigation.gnss.verticalDilution", ""),
         ("navigation.headingMagnetic", "rad"),
         ("navigation.headingTrue", "rad"),
         ("navigation.log", "m"),
@@ -110,6 +111,7 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         "navigation.datetime",
         "navigation.gnss.methodQuality",
         "navigation.gnss.integrity",
+        "navigation.gnss.fixDimension",
     ];
     for row in ROWS {
         assert!(
@@ -135,6 +137,7 @@ fn a_code_is_printed_as_it_is_with_no_unit() {
     for (path, word) in [
         ("navigation.gnss.methodQuality", "Estimated (DR) mode"),
         ("navigation.gnss.integrity", "no Integrity checking"),
+        ("navigation.gnss.fixDimension", "3D"),
     ] {
         let mut store = Store::new(Config::new());
         let value = Report::good(Value::Code(word.into()));

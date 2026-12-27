@@ -113,6 +113,8 @@ const POSITION: &str = "navigation.position";
 const ALTITUDE: &str = "navigation.gnss.antennaAltitude";
 const METHOD: &str = "navigation.gnss.methodQuality";
 const INTEGRITY: &str = "navigation.gnss.integrity";
+const VDOP: &str = "navigation.gnss.verticalDilution";
+const DIMENSION: &str = "navigation.gnss.fixDimension";
 
 /// One row of the spec's table and what it reads in an example.
 struct Case {
@@ -154,6 +156,9 @@ fn cases() -> Vec<Case> {
         case(GNS, "navigation.gnss.horizontalDilution", 10, 2, &[7], Num(0.9)),
         case(GSA, "navigation.gnss.horizontalDilution", 10, 3, &[15], Num(1.2)),
         case(GSA, "navigation.gnss.positionDilution", 10, 1, &[14], Num(2.1)),
+        // SPEC-0177.
+        case(GSA, VDOP, 10, 1, &[16], Num(1.7)),
+        case(GSA, DIMENSION, 10, 1, &[1], Code("3D")),
         case(GGA, "navigation.gnss.antennaAltitude", 10, 1, &[8], Num(545.4)),
         case(GNS, "navigation.gnss.antennaAltitude", 10, 2, &[8], Num(545.4)),
         case(GGA, "navigation.gnss.geoidalSeparation", 10, 1, &[10], Num(46.9)),
@@ -618,6 +623,10 @@ fn an_absent_field_gives_no_entry() {
         if case.path == METHOD && case.body == GNS {
             others = all_no_data("GNS");
         }
+        // A GSA without a fix mode has no fix (criterion 18).
+        if case.path == DIMENSION {
+            others = all_no_data("GSA");
+        }
         assert_entries(&with_fields(case.body, case.fields, ""), others);
     }
 }
@@ -772,6 +781,20 @@ fn a_gsa_without_a_fix_gives_no_valid_dilution() {
     }
     for fix in ["1", ""] {
         assert_entries(&with_fields(GSA, &[1], fix), all_no_data("GSA"));
+    }
+}
+
+// SPEC-0177, criterion 1.
+#[test]
+fn a_gsa_says_whether_the_fix_has_two_or_three_dimensions() {
+    for (mode, word) in [("2", "2D"), ("3", "3D")] {
+        let found = entries_of(&with_fields(GSA, &[1], mode));
+        for (path, want) in [(DIMENSION, Code(word)), (VDOP, Num(1.7))] {
+            let key = own(path);
+            let entry = found.iter().find(|entry| entry.key == key);
+            let report = entry.expect(path).report.clone();
+            assert!(agrees(&report, want), "{mode}, {path}: {report:?}");
+        }
     }
 }
 
@@ -1243,9 +1266,13 @@ fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
         bodies.push(with_fields(RMC, &[12], status));
         bodies.push(with_fields(GNS, &[12], status));
     }
+    for mode in 0..=4 {
+        bodies.push(with_fields(GSA, &[1], &mode.to_string()));
+    }
     let mut seen: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for body in &bodies {
-        for (path, key) in [(METHOD, own(METHOD)), (INTEGRITY, own(INTEGRITY))] {
+        let codes = [METHOD, INTEGRITY, DIMENSION];
+        for (path, key) in codes.map(|path| (path, own(path))) {
             for entry in entries_of(body)
                 .into_iter()
                 .filter(|entry| entry.key == key)
@@ -1263,6 +1290,7 @@ fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
     let words = |all: &[&str]| all.iter().map(|word| (*word).to_owned()).collect();
     assert_eq!(seen.get(METHOD), Some(&words(&METHOD_WORDS)));
     assert_eq!(seen.get(INTEGRITY), Some(&words(&INTEGRITY_WORDS)));
+    assert_eq!(seen.get(DIMENSION), Some(&words(&["2D", "3D"])));
 }
 
 // --- The figures of the fix follow the position (SPEC-0063) -----------------------------------------
@@ -1272,7 +1300,7 @@ const HDOP: &str = "navigation.gnss.horizontalDilution";
 const SEPARATION: &str = "navigation.gnss.geoidalSeparation";
 
 /// The paths that say something about one fix, as the spec lists them.
-const OF_THE_FIX: [&str; 9] = [
+const OF_THE_FIX: [&str; 11] = [
     METHOD,
     INTEGRITY,
     SATELLITES,
@@ -1282,9 +1310,11 @@ const OF_THE_FIX: [&str; 9] = [
     SEPARATION,
     "navigation.gnss.differentialAge",
     "navigation.gnss.differentialReference",
+    VDOP,
+    DIMENSION,
 ];
 
-/// A receiver with a fix sends these every second; together they fill the position and all nine.
+/// A receiver with a fix sends these every second; together they fill the position and all eleven.
 const WITH_FIX: [&str; 4] = [GGA, GNS, GSA, RMC];
 
 /// What a receiver sends without a fix: a GGA of quality 0, and the others void.
