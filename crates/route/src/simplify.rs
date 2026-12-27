@@ -413,12 +413,12 @@ impl<'a> Cut<'a> {
                 }
             }
         }
-        let mut found = Vec::new();
-        let mut point = to;
-        while point > from {
-            found.push(point);
-            point = best[point - from].2;
-        }
+        // Back from the end, at most as many steps as there are points.
+        let before = |point: usize| (point > from).then(|| best[point - from].2);
+        let mut found: Vec<usize> = std::iter::successors(Some(to), |&point| before(point))
+            .take(to - from + 1)
+            .filter(|&point| point > from)
+            .collect();
         found.reverse();
         found
     }

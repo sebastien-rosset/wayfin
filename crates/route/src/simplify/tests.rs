@@ -2,6 +2,8 @@ use engine_api::LegMethod;
 use geodesy::{Leg, LegKind, Position, geodesic, rhumb_line};
 use proptest::prelude::*;
 
+use std::f64::consts::{PI, TAU};
+
 use super::*;
 
 fn at(latitude: f64, longitude: f64) -> Position {
@@ -721,4 +723,121 @@ fn winding(points: &[Point], kept: &[usize], mark: Position) -> i32 {
         total += (turned / std::f64::consts::TAU).round().abs() as i32;
     }
     total
+}
+
+// --- The geometry underneath ---------------------------------------------------------------------
+
+/// Metres in a degree of latitude on the sphere that distances are measured on.
+const DEGREE: f64 = RADIUS * PI / 180.0;
+
+fn near(found: f64, expected: f64) {
+    assert!(
+        (found - expected).abs() < 0.01,
+        "{found} against {expected}"
+    );
+}
+
+#[test]
+fn an_angle_is_brought_within_half_a_turn() {
+    for (angle, expected) in [
+        (0.5, 0.5),
+        (-0.5, -0.5),
+        (PI, PI),
+        (-PI, -PI),
+        (PI + 0.5, 0.5 - PI),
+        (-PI - 0.5, PI - 0.5),
+        (2.0 * TAU + 0.25, 0.25),
+    ] {
+        near(wrapped(angle), expected);
+    }
+}
+
+#[test]
+fn places_are_measured_on_a_flat_map_about_the_first() {
+    let (east, north) = offset(at(60.0, 10.0), at(61.0, 12.0));
+    near(east, 2.0 * DEGREE * 0.5);
+    near(north, DEGREE);
+    let (east, _) = offset(at(0.0, 179.0), at(0.0, -179.0));
+    near(east, 2.0 * DEGREE);
+}
+
+#[test]
+fn the_distance_to_a_piece_is_to_its_nearest_place() {
+    let (a, b) = (at(60.0, 10.0), at(60.0, 12.0));
+    // Beside the middle, before the start and past the end.
+    near(from_piece(at(60.0, 11.0), a, b), 0.0);
+    near(from_piece(at(59.0, 11.0), a, b), DEGREE);
+    near(from_piece(at(60.0, 9.0), a, b), DEGREE * 0.5);
+    near(from_piece(at(60.0, 13.0), a, b), DEGREE * 0.5);
+    // A piece that runs north east: the foot is inside it.
+    let (a, b) = (at(0.0, 0.0), at(1.0, 1.0));
+    near(
+        from_piece(at(1.0, 0.0), a, b),
+        DEGREE * 0.999_923_85 * 0.707_133,
+    );
+    // A piece of no length.
+    near(from_piece(at(1.0, 0.0), a, a), DEGREE);
+}
+
+#[test]
+fn a_route_leg_is_cut_into_pieces_by_its_length() {
+    let from = at(0.0, 0.0);
+    let pieces = |degrees: f64, method| places(from, at(0.0, degrees), method).len() - 1;
+    let along = |metres: f64| metres / 111_319.49;
+    for method in [LegMethod::Rhumb, LegMethod::GreatCircle] {
+        assert_eq!(pieces(along(1_500.0), Some(method)), 1);
+        assert_eq!(pieces(along(10_000.0), Some(method)), 16);
+        assert_eq!(pieces(along(61_000.0), Some(method)), 31);
+        assert_eq!(pieces(along(301_000.0), Some(method)), 50);
+        assert_eq!(pieces(along(1_990_000.0), Some(method)), 100);
+    }
+    assert_eq!(pieces(10.0, None), 1);
+    // The places are evenly along the leg.
+    let found = places(from, at(0.0, along(10_000.0)), Some(LegMethod::Rhumb));
+    near(found[4].longitude_degrees() * 111_319.49, 2_500.0);
+}
+
+#[test]
+fn a_route_is_judged_between_its_points_too() {
+    // Great circles far north leave the rhumb line between their ends.
+    let points = [point(60.0, 0.0), point(60.0, 40.0), point(60.0, 80.0)];
+    let legs = [LegMethod::GreatCircle; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    let values = rank(&line, &[]);
+    let found = error(&line, &[0, 2]);
+    assert!(
+        (values[1] - found).abs() <= found * 0.01,
+        "{values:?} {found}"
+    );
+}
+
+#[test]
+fn time_along_a_route_leg_goes_evenly() {
+    // Halfway in time, the boat is halfway along the new leg and not where it was.
+    let mut points = [point(0.0, 0.0), point(0.0, 0.3), point(0.0, 1.0)];
+    for (point, seconds) in points.iter_mut().zip([0, 500, 1000]) {
+        point.time = Some(seconds * 1000);
+    }
+    let legs = [LegMethod::Rhumb; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    let values = rank(&line, &[]);
+    near(values[1] / (0.2 * DEGREE), 1.0);
+}
+
+#[test]
+fn a_point_that_stays_is_not_one_where_the_kind_stays() {
+    let points = metres(&[(0.0, 0.0), (0.0, 100.0), (0.0, 200.0), (0.0, 300.0)]);
+    let legs = [LegMethod::Rhumb; 3];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    assert_eq!(Cut::new(&line).forced(&[]), [0, 3]);
+    assert_eq!(Cut::new(&line).forced(&[2, 9]), [0, 2, 3]);
 }
