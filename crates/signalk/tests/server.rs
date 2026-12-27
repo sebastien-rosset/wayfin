@@ -8,13 +8,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    SignalKKind, SignalKServer,
     ActiveCourse, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
     FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMethod, LegValues, LibraryError,
     LibraryRead, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality, Reading,
-    ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, Size, Snapshot, SourceId,
-    SourceReading, StatementOrigin, Static, Summary, Target, TargetDetails, Transition, TurnRate,
-    Value, View, Voyage, Waypoint,
+    ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind, SignalKServer, Size,
+    Snapshot, SourceId, SourceReading, StatementOrigin, Static, Summary, Target, TargetDetails,
+    Transition, TurnRate, Value, View, Voyage, Waypoint,
 };
 use serde_json::{Value as Json, json};
 use signalk::{Network, Options, Server};

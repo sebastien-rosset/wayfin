@@ -1,5 +1,7 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
+use engine_api::{SignalKKind, SignalKServer};
+
 use super::*;
 
 const BOAT: &str = "vessels.urn:mrn:signalk:uuid:cd5ee89b-c6d7-477b-9599-5cd0029f1c29";

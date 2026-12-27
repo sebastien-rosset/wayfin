@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use engine_api::{
-    Context, Freshness, Kind, Monotonic, NavigationStatus, Position, Quality, Size,
+    Context, Freshness, Kind, Monotonic, NavigationStatus, Position, Quality, SignalKKind, Size,
     StatementOrigin, Target, TurnRate, Value, View, utc_text,
 };
 use serde_json::{Map, Value as Json, json};
 
-use crate::options::{Options, RelayKind, uuid};
+use crate::options::{Options, kind_of, uuid};
 
 /// One value that is served.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +32,7 @@ pub(crate) fn items(view: &View, options: &Options) -> Vec<Item> {
     if options.course {
         course(view, options, &mut items);
     }
-    if options.relay.contains(&RelayKind::Ais) {
+    if options.relay.contains(&SignalKKind::Ais) {
         for target in view.targets().filter(|target| !target.is_own()) {
             station(view, target, &mut items);
         }
@@ -72,7 +72,7 @@ fn own(view: &View, options: &Options, items: &mut Vec<Item>) {
         }
         let allowed = match reading.origin {
             StatementOrigin::Engine => true,
-            StatementOrigin::Input => options.relay.contains(&RelayKind::of(key.path.as_str())),
+            StatementOrigin::Input => options.relay.contains(&kind_of(key.path.as_str())),
             StatementOrigin::Plugin | StatementOrigin::Ai | StatementOrigin::Replay => false,
         };
         if !allowed {
