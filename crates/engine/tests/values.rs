@@ -132,6 +132,16 @@ fn live_values_are_kept_with_the_track_and_exported() {
         "{last}"
     );
 
+    // Criterion 12: every value and source of each moment.
+    for (line, moment) in deltas.lines().zip(&found) {
+        for measured in &moment.values {
+            let source = format!(r#""$source":"{}""#, measured.source.as_str());
+            let path = format!(r#""path":"{}""#, measured.path.as_str());
+            assert!(line.contains(&source) && line.contains(&path), "{line}");
+        }
+        assert_eq!(line.matches(r#""path":"#).count(), moment.values.len());
+    }
+
     let mut of_track = Vec::new();
     values
         .export_deltas(
@@ -197,5 +207,36 @@ fn a_track_that_a_client_added_has_no_values_of_its_own() {
     assert_eq!(
         values.export_deltas(&asked, &mut Vec::new()),
         Err(ValuesError::NotMadeByBoat(added.id))
+    );
+}
+
+// Criterion 8.
+#[test]
+fn a_values_file_that_cannot_be_read_does_not_stop_the_track() {
+    use engine_api::Engine;
+    let data = data("damaged");
+    std::fs::write(data.join("values.db"), b"not a database").expect("write");
+    let listener = connect(&data);
+    let engine = engine::start(&data).expect("it starts");
+    let mut stream = accept(&listener);
+    wait("a point and a notice", || {
+        stream.write_all(sentence(RMC).as_bytes()).expect("written");
+        let library = engine::library(&data).expect("library");
+        let saved = library
+            .tracks()
+            .expect("tracks")
+            .first()
+            .map_or(0, |t| t.points)
+            >= 2;
+        let said = engine
+            .notices(0)
+            .iter()
+            .any(|n| format!("{:?}", n.event).contains("values are not kept"));
+        (saved && said).then_some(())
+    });
+    drop(engine);
+    assert_eq!(
+        std::fs::read(data.join("values.db")).expect("there"),
+        b"not a database"
     );
 }

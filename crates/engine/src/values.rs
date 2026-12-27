@@ -78,22 +78,36 @@ pub fn collect(snapshot: &Snapshot, now: Monotonic) -> Vec<Measured> {
     found
 }
 
-/// What this run wrote, by row, with how far its times were from the monotonic clock: what is
-/// needed to correct them once the date is known (SPEC-0156).
+/// How far the written times are ahead of the monotonic clock. It is one for points and moments,
+/// so that those of one instant are moved by the same, and it follows only a step of the
+/// computer's clock, not the milliseconds by which two clocks differ from reading to reading.
+#[derive(Debug, Default)]
+pub struct Offset(Option<i64>);
+
+impl Offset {
+    /// The offset of an instant `at`, in milliseconds on the monotonic clock, written as `time`.
+    pub fn of(&mut self, time: i64, at: i64) -> i64 {
+        let now = time.saturating_sub(at);
+        match self.0 {
+            Some(held) if held.abs_diff(now) <= STEP.unsigned_abs() => held,
+            _ => {
+                self.0 = Some(now);
+                now
+            }
+        }
+    }
+}
+
+/// What this run wrote, by row, with the offset of its times: what is needed to correct them once
+/// the date is known (SPEC-0156). Rows are never used again.
 #[derive(Debug, Default)]
 pub struct Spans(Vec<(i64, i64, i64)>);
 
 impl Spans {
-    /// Takes that row `row` was written with the time `time` for the instant `at`, in
-    /// milliseconds on the monotonic clock.
-    pub fn note(&mut self, row: i64, time: i64, at: i64) {
-        let offset = time.saturating_sub(at);
+    /// Takes that row `row` was written with a time of this offset.
+    pub fn note(&mut self, row: i64, offset: i64) {
         match self.0.last_mut() {
-            Some((_, last, held))
-                if *last < row && held.abs_diff(offset) <= STEP.unsigned_abs() =>
-            {
-                *last = row;
-            }
+            Some((_, last, held)) if *held == offset => *last = row,
             _ => self.0.push((row, row, offset)),
         }
     }
@@ -114,7 +128,7 @@ impl Spans {
 enum Message {
     Add {
         time: i64,
-        at: i64,
+        offset: i64,
         values: Vec<Measured>,
     },
     /// The date is this far ahead of the monotonic clock.
@@ -155,8 +169,12 @@ impl ValuesLog {
     }
 
     /// Takes the values of one instant. Never waits.
-    pub fn add(&mut self, time: i64, at: i64, values: Vec<Measured>) {
-        let message = Message::Add { time, at, values };
+    pub fn add(&mut self, time: i64, offset: i64, values: Vec<Measured>) {
+        let message = Message::Add {
+            time,
+            offset,
+            values,
+        };
         if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) =
             self.sender.try_send(message)
         {
@@ -211,6 +229,8 @@ struct Writer {
     store: Option<ValuesStore>,
     /// What was written before the date was known; `None` once it is.
     run: Option<Spans>,
+    /// What is still to be moved: tried again until it is done.
+    unmoved: Vec<(i64, i64, i64)>,
     /// A failure was said; until a write succeeds.
     failing: bool,
     problems: Arc<Mutex<Vec<String>>>,
@@ -223,6 +243,7 @@ impl Writer {
             limit,
             store: None,
             run: Some(Spans::default()),
+            unmoved: Vec::new(),
             failing: false,
             problems,
         }
@@ -236,7 +257,12 @@ impl Writer {
         }
         while let Ok(message) = receiver.recv() {
             match message {
-                Message::Add { time, at, values } => {
+                Message::Add {
+                    time,
+                    offset,
+                    values,
+                } => {
+                    self.correct();
                     let done = self.with(|store, limit| {
                         store.trim(limit)?;
                         let row = store.add(time, &values)?;
@@ -244,18 +270,27 @@ impl Writer {
                         Ok(row)
                     });
                     if let (Ok(row), Some(run)) = (&done, &mut self.run) {
-                        run.note(*row, time, at);
+                        run.note(*row, offset);
                     }
                     self.said(done.map(drop));
                 }
                 Message::Dated(ahead) => {
-                    for (first, last, shift) in self.run.take().unwrap_or_default().shifts(ahead) {
-                        let done = self.with(|store, _| store.retime(first, last, shift));
-                        self.said(done);
-                    }
+                    self.unmoved = self.run.take().unwrap_or_default().shifts(ahead);
+                    self.correct();
                 }
                 Message::End => break,
             }
+        }
+    }
+
+    /// Moves what is still to be moved; what fails stays for the next time.
+    fn correct(&mut self) {
+        for (first, last, shift) in std::mem::take(&mut self.unmoved) {
+            let done = self.with(|store, _| store.retime(first, last, shift));
+            if done.is_err() {
+                self.unmoved.push((first, last, shift));
+            }
+            self.said(done);
         }
     }
 
