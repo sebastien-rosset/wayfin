@@ -4,16 +4,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Points,
-    Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Times, Track, TrackSummary,
-    Waypoint,
+    Area, Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint,
+    Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Times, Track,
+    TrackSummary, Waypoint, Within,
 };
 use geodesy::Position;
+use route::extent::{check_area, check_tolerance};
 use route::gpx::{self, Item};
 use route::library::{check_route, check_track, check_track_name, check_waypoint, length};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
+
+mod extent;
 
 /// The file of the library in the data directory.
 pub const FILE: &str = "library.db";
@@ -23,7 +26,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 5,
+    version: 6,
     shrinks: false,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -88,7 +91,26 @@ const STORE: Store = Store {
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
             time INTEGER,
-            UNIQUE (track, seq));",
+            -- The tolerance in metres below which the point is drawn (SPEC-0163); not yet worked
+            -- out while its chunk is being made.
+            tolerance REAL,
+            UNIQUE (track, seq));
+        -- Which thing each box holds part of, and for a line the first and last point of it
+        -- (SPEC-0163).
+        CREATE TABLE extent(
+            id INTEGER PRIMARY KEY,
+            waypoint TEXT REFERENCES waypoint(id) ON DELETE CASCADE,
+            route TEXT REFERENCES route(id) ON DELETE CASCADE,
+            track TEXT REFERENCES track(id) ON DELETE CASCADE,
+            first INTEGER,
+            last INTEGER);
+        CREATE INDEX extent_waypoint ON extent(waypoint);
+        CREATE INDEX extent_route ON extent(route);
+        CREATE INDEX extent_track ON extent(track, first);
+        CREATE VIRTUAL TABLE extent_box USING rtree(id, south, north, west, east);
+        CREATE TRIGGER extent_gone AFTER DELETE ON extent BEGIN
+            DELETE FROM extent_box WHERE id = old.id;
+        END;",
 };
 
 /// The library of one data directory.
@@ -262,7 +284,7 @@ fn insert_waypoint(change: &Transaction<'_>, key: &Id, data: &Waypoint) -> Resul
             data.note
         ],
     )?;
-    Ok(())
+    extent::waypoint(change, key, data.position)
 }
 
 fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(), Failure> {
@@ -287,7 +309,7 @@ fn insert_points(change: &Transaction<'_>, route: &Id, data: &Route) -> Result<(
             point.leg.cross_track_limit,
         ])?;
     }
-    Ok(())
+    extent::route(change, route, &data.points)
 }
 
 fn insert_route(change: &Transaction<'_>, key: &Id, data: &Route) -> Result<(), Failure> {
@@ -560,7 +582,9 @@ fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Resu
         (seq + 1, segment + i64::from(new_segment))
     });
     insert_point(change, &track, seq, segment, point)?;
-    Ok(change.last_insert_rowid())
+    let row = change.last_insert_rowid();
+    extent::grow(change, &track, seq, new_segment)?;
+    Ok(row)
 }
 
 /// That the saved revision is the one the caller saw.
@@ -830,6 +854,30 @@ impl LibraryRead for Library {
         find_track(&read, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
     }
 
+    fn within(&self, area: &Area) -> Result<Within, LibraryError> {
+        check_area(area).map_err(LibraryError::Invalid)?;
+        let read = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Failure::from)?;
+        Ok(extent::within(&read, area)?)
+    }
+
+    fn track_lines(
+        &self,
+        id: &Id,
+        area: &Area,
+        tolerance: f64,
+    ) -> Result<Vec<Vec<LoggedPoint>>, LibraryError> {
+        check_area(area).map_err(LibraryError::Invalid)?;
+        check_tolerance(tolerance).map_err(LibraryError::Invalid)?;
+        let read = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Failure::from)?;
+        Ok(extent::track_lines(&read, id, area, tolerance)?)
+    }
+
     fn export(&self, ids: &[Id], times: Times) -> Result<String, LibraryError> {
         let read = self
             .connection
@@ -940,6 +988,7 @@ impl LibraryChange for Library {
                  longitude = ?4, note = ?5 WHERE id = ?1",
                     params![id.as_str(), data.name, latitude, longitude, data.note],
                 )?;
+                extent::waypoint(change, id, data.position)?;
                 if points == Points::Move {
                     // Only the routes of which a point changes.
                     change.execute(
@@ -953,6 +1002,7 @@ impl LibraryChange for Library {
                      WHERE waypoint = ?1",
                         params![id.as_str(), data.name, latitude, longitude],
                     )?;
+                    extent::routes_of(change, id)?;
                 }
                 Ok(Saved {
                     id: id.clone(),
@@ -1007,6 +1057,7 @@ impl LibraryChange for Library {
                     let segment = i64::try_from(segment).map_err(|_| damaged("track"))?;
                     insert_point(change, id.as_str(), seq, segment, point)?;
                 }
+                extent::track(change, id.as_str(), &data.segments)?;
                 Ok(Saved {
                     id,
                     revision: 1,
@@ -1044,6 +1095,7 @@ impl LibraryChange for Library {
 
     fn finish_track(&mut self) -> Result<(), LibraryError> {
         store::change(&mut self.connection, |change| -> Result<_, Failure> {
+            extent::close(change)?;
             change.execute("UPDATE track SET current = 0 WHERE current", [])?;
             Ok(())
         })

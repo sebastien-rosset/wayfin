@@ -155,7 +155,7 @@ fn great_circle_and_rhumb_legs_are_found_where_they_go() {
         .expect("route");
     assert_eq!(
         within(&library, area(69.0, 72.0, 60.0, 70.0)).1,
-        [arctic.id.clone()]
+        std::slice::from_ref(&arctic.id)
     );
     // The arctic box also holds what is below it, which costs only a little drawing.
     assert_eq!(
@@ -190,7 +190,7 @@ fn both_sides_of_180_are_one_place_and_nothing_is_listed_twice() {
     );
     assert_eq!(
         within(&library, area(-1.0, 1.0, 172.0, 173.0)).1,
-        [plan.id.clone()]
+        std::slice::from_ref(&plan.id)
     );
     assert_eq!(
         within(&library, area(-1.0, 1.0, -173.0, -172.0)).1,
@@ -221,7 +221,7 @@ fn an_area_inside_a_long_route_but_away_from_it_does_not_list_it() {
     for place in [(0.0, 9.9), (10.0, 0.0), (0.0, 6.35), (10.0, 6.35)] {
         assert_eq!(
             within(&library, near(place.0, place.1)).1,
-            [plan.id.clone()]
+            std::slice::from_ref(&plan.id)
         );
     }
 }
@@ -241,7 +241,10 @@ fn every_change_is_seen_by_the_next_question() {
     let mark = library
         .replace_waypoint(&mark.id, 1, &waypoint("Mark", 5.0, 5.0), Points::Keep)
         .expect("replace");
-    assert_eq!(within(&library, near(5.0, 5.0)).0, [mark.id.clone()]);
+    assert_eq!(
+        within(&library, near(5.0, 5.0)).0,
+        std::slice::from_ref(&mark.id)
+    );
     assert_eq!(
         within(&library, near(1.0, 1.0)),
         (vec![], vec![plan.id.clone()], vec![])
@@ -261,7 +264,10 @@ fn every_change_is_seen_by_the_next_question() {
     library
         .replace_route(&plan.id, revision, &route("Plan", &[(-3.0, -3.0)]))
         .expect("replace");
-    assert_eq!(within(&library, near(-3.0, -3.0)).1, [plan.id.clone()]);
+    assert_eq!(
+        within(&library, near(-3.0, -3.0)).1,
+        std::slice::from_ref(&plan.id)
+    );
     assert_eq!(within(&library, near(2.0, 2.0)), nothing());
 
     // Refused changes leave the boxes as they were.
@@ -295,7 +301,10 @@ fn every_change_is_seen_by_the_next_question() {
     let sail = library
         .add_track(&track(vec![zigzag(40.0, 0.0, 200)]))
         .expect("track");
-    assert_eq!(within(&library, near(40.0, 0.0)).2, [sail.id.clone()]);
+    assert_eq!(
+        within(&library, near(40.0, 0.0)).2,
+        std::slice::from_ref(&sail.id)
+    );
     library.rename_track(&sail.id, 1, "Home").expect("rename");
     assert_eq!(
         library.within(&near(40.0, 0.0)).expect("within").tracks[0].name,
@@ -307,6 +316,39 @@ fn every_change_is_seen_by_the_next_question() {
         library.track_lines(&sail.id, &WHOLE, 0.0),
         Err(LibraryError::NotFound(sail.id))
     );
+}
+
+// What is deleted or replaced leaves no box behind to be searched.
+#[test]
+fn no_box_stays_without_its_thing() {
+    let data = directory("boxes");
+    let mut library = Library::open(&data).expect("open");
+    let file = rusqlite::Connection::open(data.join(database::library::FILE)).expect("file");
+    let count = |table: &str| -> i64 {
+        file.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .expect("count")
+    };
+    let mark = library
+        .add_waypoint(&waypoint("Mark", 1.0, 1.0))
+        .expect("waypoint");
+    let plan = library
+        .add_route(&route("Plan", &[(0.0, 170.0), (1.0, -170.0)]))
+        .expect("route");
+    let sail = library
+        .add_track(&track(vec![zigzag(2.0, 2.0, 100)]))
+        .expect("track");
+    // One, two for the leg over 180, and two chunks.
+    assert_eq!((count("extent"), count("extent_box")), (5, 5));
+    library
+        .replace_route(&plan.id, 1, &route("Plan", &[(3.0, 3.0)]))
+        .expect("replace");
+    assert_eq!((count("extent"), count("extent_box")), (4, 4));
+    for id in [&mark.id, &plan.id, &sail.id] {
+        library.delete(id).expect("delete");
+    }
+    assert_eq!((count("extent"), count("extent_box")), (0, 0));
 }
 
 // Criterion 7.
@@ -351,7 +393,10 @@ fn a_track_is_read_where_it_is_asked_for() {
         lines(&library, &sail.id, area(0.6, 0.7, -1.0, 1.0), 0.0),
         vec![points[..127].to_vec()]
     );
-    assert_eq!(within(&library, near(1.5, 0.0005)).2, [sail.id.clone()]);
+    assert_eq!(
+        within(&library, near(1.5, 0.0005)).2,
+        std::slice::from_ref(&sail.id)
+    );
     assert_eq!(
         lines(&library, &sail.id, near(1.5, 0.0005), 0.0),
         vec![points[126..190].to_vec()]
