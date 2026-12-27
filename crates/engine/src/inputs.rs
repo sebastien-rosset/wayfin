@@ -1052,7 +1052,7 @@ impl Pipeline {
             position,
             speed: number("navigation.speedOverGround"),
             course: number("navigation.courseOverGroundTrue").map(Angle::from_radians),
-            variation: None,
+            variation: number("navigation.magneticVariation"),
         });
         if self.replaying {
             self.navigator.unconfirm();

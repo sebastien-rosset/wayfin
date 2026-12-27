@@ -5,8 +5,8 @@ use std::borrow::Cow;
 
 use engine_api::{
     ActiveCourse, CoursePoint, CourseRefused, DateSource, Details, EngineDate, FollowedRoute, Id,
-    Identity, LegMethod, LegValues, Monotonic, Origin, Priority, Route, RoutePoint, Saved,
-    SavedCourse, SavedRoute, SteerTo, Subject,
+    Identity, LegMethod, LegValues, MagneticLeg, Monotonic, Origin, Priority, Route, RoutePoint,
+    Saved, SavedCourse, SavedRoute, SteerTo, Subject,
 };
 use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
 
@@ -189,15 +189,22 @@ fn values(leg: &Leg, method: LegMethod, fix: Fix) -> LegValues {
     let time_to_go = closing_speed
         .filter(|closing| *closing > 0.0)
         .map(|closing| distance / closing);
+    let bearing = direction(bearing);
+    let track = direction(track(leg, method, offsets.along_track.metres()));
+    let magnetic = fix.variation.map(|variation| MagneticLeg {
+        variation: Angle::from_radians(variation),
+        bearing: direction(Angle::from_radians(bearing.radians() - variation)),
+        track: direction(Angle::from_radians(track.radians() - variation)),
+    });
     LegValues {
         distance,
-        bearing: direction(bearing),
-        track: direction(track(leg, method, offsets.along_track.metres())),
+        bearing,
+        track,
         cross_track: off.abs(),
         steer,
         closing_speed,
         time_to_go,
-        magnetic: None,
+        magnetic,
     }
 }
 
