@@ -2,7 +2,7 @@
 
 use geodesy::Position;
 
-use crate::LocalTime;
+use crate::{Id, LocalTime};
 
 /// The speeds an estimate is made with, in metres a second.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,4 +42,43 @@ pub struct Arrivals {
     pub pace: Pace,
     /// The points.
     pub points: Vec<PointArrival>,
+}
+
+/// Why there is no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArrivalsRefused {
+    /// There is no active course.
+    NoCourse,
+    /// The route is not saved.
+    UnknownRoute,
+    /// The given speed is not one an estimate is made with.
+    Speed,
+    /// The library cannot be read, and why.
+    Library(String),
+    /// The engine no longer runs.
+    EngineStopped,
+}
+
+/// Arrival estimates, worked out when asked (SPEC-0173). Both are read operations.
+pub trait ArrivalTimes {
+    /// The points still ahead on the active course. With no `speed`, from what the boat is doing.
+    ///
+    /// # Errors
+    ///
+    /// With no active course, or a speed that is not usable.
+    fn course_arrivals(&self, speed: Option<f64>) -> Result<Arrivals, ArrivalsRefused>;
+
+    /// All the points of a saved route, leaving at `departure` (milliseconds since 1970 UTC, the
+    /// engine's date without one) at `speed` metres a second.
+    ///
+    /// # Errors
+    ///
+    /// For a route that is not saved or cannot be read, or a speed that is not usable.
+    fn route_arrivals(
+        &self,
+        route: &Id,
+        reversed: bool,
+        departure: Option<i64>,
+        speed: f64,
+    ) -> Result<Arrivals, ArrivalsRefused>;
 }
