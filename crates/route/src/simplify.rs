@@ -8,6 +8,9 @@ use geodesy::{Distance, Leg, LegKind, Position, geodesic, rhumb_line};
 
 /// The most points of the line that one new leg of [`simplify`] replaces.
 pub const MAX_SPAN: usize = 1000;
+/// The longest leg of a route that [`simplify`] or [`limit`] makes, in metres (SPEC-0175). A leg
+/// that the route already has stays, however long.
+pub const MAX_NEW_LEG: f64 = 100_000.0;
 
 /// A point of a line.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,6 +40,9 @@ const SHORT: f64 = 2_000.0;
 const PIECES: f64 = 1_000.0;
 /// A mark nearer than this to a new leg is on it, and no side.
 const ON_LEG: f64 = 0.5;
+/// A flat map about one end of a leg no longer than [`MAX_NEW_LEG`] gets its length wrong by less
+/// than this factor, below [`POLAR`].
+const STRETCH: f64 = 1.2;
 /// Above this latitude, 75°, no leg is ruled out by direction.
 const POLAR: f64 = 1.309;
 /// Sums of squared errors this close are the same, in square metres.
@@ -124,6 +130,46 @@ fn places(from: Position, to: Position, method: Option<LegMethod>) -> Vec<Positi
     found
 }
 
+/// The most that the direction from a route point to a place of a new leg from it differs, in
+/// radians, from the direction to the leg's end, on a flat map about the point. A rhumb line or
+/// great circle bends on that map by at most `bend · tan φ / R` a metre, and a curve of length L
+/// that bends by at most κ leaves its start within κL/2 of the direction to its end. A rhumb line
+/// bends by at most 0.4 and a great circle by at most 1.1 times `tan φ / R`; both are taken larger,
+/// and the latitude a degree and a half further from the equator than the point, which is as far
+/// as such a leg goes.
+fn bend(method: LegMethod, latitude: f64) -> f64 {
+    let bend = match method {
+        LegMethod::Rhumb => 0.5,
+        LegMethod::GreatCircle => 1.5,
+    };
+    let furthest = (latitude.abs() + 1.5f64.to_radians()).min(POLAR + 0.03);
+    bend * furthest.tan() * MAX_NEW_LEG / (2.0 * RADIUS)
+}
+
+/// How far a leg that leaves its ends at [`bend`] from the straight line between them, about
+/// `length` metres long, can be from that line: a curve that leaves its ends within an angle of it
+/// stays within that angle times a quarter of its length, and the angle grows with the length.
+fn sag(method: LegMethod, latitude: f64, length: f64) -> f64 {
+    bend(method, latitude) * length * length / (4.0 * MAX_NEW_LEG)
+}
+
+/// The tolerance with the margin for measuring on a flat map about another place.
+fn slack(tolerance: f64) -> f64 {
+    tolerance * 1.02 + 0.01
+}
+
+/// Whether a point this far, on a flat map about the start of a route leg, is too far for any new
+/// leg to end there.
+fn too_far(distance: f64) -> bool {
+    distance > MAX_NEW_LEG * STRETCH
+}
+
+/// Whether no new leg of a route can pass within `near` of a point this far from its start. A
+/// tolerance as large as a new leg is compared across too far for two flat maps.
+fn out_of_reach(distance: f64, near: f64) -> bool {
+    near <= MAX_NEW_LEG && distance > (MAX_NEW_LEG + near) * STRETCH
+}
+
 /// A line with its legs cut into places.
 struct Cut<'a> {
     line: &'a Line<'a>,
@@ -131,6 +177,11 @@ struct Cut<'a> {
     path: Vec<Position>,
     /// Where each point is in `path`.
     at: Vec<usize>,
+    /// Whether a search may stop before the last point it could reach; only tests say no.
+    early: bool,
+    /// Whether the whole line is below [`POLAR`], so that the flat map about one point is near
+    /// enough the map about another.
+    flat: bool,
 }
 
 /// What has been found of one new leg.
@@ -168,7 +219,14 @@ impl<'a> Cut<'a> {
                 None => path.push(point.position),
             }
         }
-        Self { line, path, at }
+        let flat = path.iter().all(|p| p.latitude_radians().abs() < POLAR);
+        Self {
+            line,
+            path,
+            at,
+            early: true,
+            flat,
+        }
     }
 
     fn position(&self, i: usize) -> Position {
@@ -297,6 +355,44 @@ impl<'a> Cut<'a> {
         })
     }
 
+    /// Whether the route leg from `a` to `b` would be longer than a new one may be.
+    fn too_long(&self, method: LegMethod, a: usize, b: usize) -> bool {
+        let (from, to) = (self.position(a), self.position(b));
+        let (east, north) = offset(from, to);
+        // Most are far shorter, which the flat map tells without measuring.
+        if self.flat && east.hypot(north) * STRETCH < MAX_NEW_LEG {
+            return false;
+        }
+        let kind = match method {
+            LegMethod::Rhumb => LegKind::RhumbLine,
+            LegMethod::GreatCircle => LegKind::Geodesic,
+        };
+        Leg::new(kind, from, to).length().metres() > MAX_NEW_LEG
+    }
+
+    /// Whether the new route leg from `a` to `b` can be refused without cutting it into places,
+    /// which takes long: it is too long, or the point `first`, which refused the leg before, is
+    /// further from the straight line to its end than the leg can bend towards it.
+    fn ruled_out(
+        &self,
+        method: LegMethod,
+        a: usize,
+        b: usize,
+        first: usize,
+        tolerance: f64,
+    ) -> bool {
+        if self.too_long(method, a, b) {
+            return true;
+        }
+        if !(self.flat && self.early && first > a && first < b) {
+            return false;
+        }
+        let (from, to) = (self.position(a), self.position(b));
+        let (east, north) = offset(from, to);
+        let sag = sag(method, from.latitude_radians(), east.hypot(north) * STRETCH);
+        from_piece(self.position(first), from, to) > slack(tolerance) + sag
+    }
+
     /// The sum of squared errors of the new leg from `a` to `b` if it may be used, `None` if not.
     /// `known` keeps what was found, for another tolerance.
     #[allow(clippy::too_many_arguments)]
@@ -323,22 +419,15 @@ impl<'a> Cut<'a> {
         // point that refused the one before, which the ellipsoid tells from the ends alone. The
         // margin is what the two ways of measuring may differ by.
         if let Some(method) = method(self.line, a)
-            && *first > a
-            && *first < b
+            && self.ruled_out(method, a, b, *first, tolerance)
         {
-            let kind = match method {
-                LegMethod::Rhumb => LegKind::RhumbLine,
-                LegMethod::GreatCircle => LegKind::Geodesic,
-            };
-            let straight = Leg::new(kind, self.position(a), self.position(b));
-            if straight
-                .distance_to(self.position(*first))
-                .distance
-                .metres()
-                > tolerance * 1.01
+            // Too long whatever the tolerance; otherwise only for this one.
+            if let Some(known) = known
+                && self.too_long(method, a, b)
             {
-                return None;
+                known.insert((a, b), Known::Refused);
             }
+            return None;
         }
         let leg = self.leg(a, b);
         // Without a memory, errors can stop at the budget; with one, they are taken whole.
@@ -376,12 +465,16 @@ impl<'a> Cut<'a> {
         let mut best = vec![(usize::MAX, f64::INFINITY, from); to - from + 1];
         best[0] = (0, 0.0, from);
         // Near a pole the flat map about one point is not the one about another.
-        let wedged = self.line.legs.is_none()
-            && self.path.iter().all(|p| p.latitude_radians().abs() < POLAR);
+        let flat = self.early && self.flat;
+        let route = method(self.line, from);
         for i in from..to {
             let (count, squares, _) = best[i - from];
             let mut wedge = Wedge::default();
             let mut first = i;
+            // How much a new leg of a route can bend away from the straight line to its end.
+            let spread = route.map_or(0.0, |method| {
+                bend(method, self.position(i).latitude_radians())
+            });
             for j in i + 1..=to.min(i + MAX_SPAN) {
                 let so_far = best[j - from];
                 // As few legs as the best so far only counts if the squares can be smaller.
@@ -390,7 +483,11 @@ impl<'a> Cut<'a> {
                 } else {
                     f64::INFINITY
                 };
-                if count < so_far.0 && budget > 0.0 {
+                let (east, north) = offset(self.position(i), self.position(j));
+                // A point too far for any new leg of a route to reach, told without measuring.
+                let distance = east.hypot(north);
+                let beyond = route.is_some() && flat && too_far(distance);
+                if count < so_far.0 && budget > 0.0 && (j == i + 1 || !beyond) {
                     let new = if j == i + 1 {
                         Some(0.0)
                     } else {
@@ -404,10 +501,14 @@ impl<'a> Cut<'a> {
                         }
                     }
                 }
-                // No leg of a track from `i` can go on once no direction passes all its points.
-                if wedged {
-                    let (east, north) = offset(self.position(i), self.position(j));
-                    if !wedge.narrow(east, north, tolerance * 1.02 + 0.01) {
+                // No leg from `i` can go on once no direction passes all its points, or once one
+                // is further than a new leg of a route reaches.
+                if flat {
+                    let near = slack(tolerance);
+                    if route.is_some() && out_of_reach(distance, near) {
+                        break;
+                    }
+                    if !wedge.narrow(east, north, near, spread) {
                         break;
                     }
                 }
@@ -430,13 +531,15 @@ struct Wedge(Option<(f64, f64, f64)>);
 
 impl Wedge {
     /// Takes in a point; false once no direction is left.
-    fn narrow(&mut self, east: f64, north: f64, tolerance: f64) -> bool {
+    ///
+    /// `spread` is how far the direction to a place of a leg may be from the direction to its end.
+    fn narrow(&mut self, east: f64, north: f64, tolerance: f64, spread: f64) -> bool {
         let distance = east.hypot(north);
         if distance <= tolerance || distance > NEAR {
             return true;
         }
         let direction = north.atan2(east);
-        let half = (tolerance / distance).asin();
+        let half = (tolerance / distance).asin() + spread;
         let (base, low, high) = self.0.unwrap_or((direction, -PI, PI));
         let turned = wrapped(direction - base);
         let (low, high) = (low.max(turned - half), high.min(turned + half));
@@ -583,6 +686,21 @@ pub fn simplify(
         allowed,
         None,
     )
+}
+
+/// [`simplify`] without stopping early, which the tests compare it with.
+#[cfg(test)]
+fn exhaustive(
+    line: &Line<'_>,
+    tolerance: f64,
+    keep: &[usize],
+    marks: &[Position],
+    allowed: &mut dyn FnMut(usize, usize) -> bool,
+) -> Vec<usize> {
+    let mut cut = Cut::new(line);
+    cut.early = false;
+    let forced = cut.forced(keep);
+    fewest(&cut, &forced, metres(tolerance), marks, allowed, None)
 }
 
 /// The points of the smallest tolerance found, within 1% or half a metre, that gives at most

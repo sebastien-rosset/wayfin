@@ -167,6 +167,11 @@ pub enum LibraryError {
     Refused(String),
     /// The export would be larger than a file that can be imported.
     TooLarge,
+    /// The route cannot be cut to as few points as asked.
+    CannotFit {
+        /// The fewest it can be cut to.
+        fewest: usize,
+    },
     /// The library cannot be read; it is left as it is.
     Unreadable(String),
     /// The database failed.
@@ -181,6 +186,9 @@ impl fmt::Display for LibraryError {
             Self::NotFound(id) => write!(f, "nothing has the id {id}"),
             Self::Refused(why) => write!(f, "not imported: {why}"),
             Self::TooLarge => f.write_str("too much for one file: export fewer at a time"),
+            Self::CannotFit { fewest } => {
+                write!(f, "it cannot be cut to fewer than {fewest} points")
+            }
             Self::Unreadable(why) => write!(f, "the library cannot be read: {why}"),
             Self::Failed(why) => write!(f, "the library failed: {why}"),
         }
@@ -230,6 +238,46 @@ pub struct Report {
     pub tracks: usize,
     /// Other elements that are not kept.
     pub dropped: usize,
+}
+
+/// The most marks of a [`Simplify`].
+pub const MAX_MARKS: usize = 1000;
+
+/// How far a route is to be cut down (SPEC-0175).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// The fewest points that stay within this many metres of the route.
+    Within(f64),
+    /// At most this many points, at the smallest tolerance found.
+    AtMost(usize),
+}
+
+/// What is asked of a route with fewer points.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Simplify {
+    /// How far to cut it down.
+    pub fit: Fit,
+    /// Whether points that have a name or came from a waypoint stay.
+    pub keep_named: bool,
+    /// Indexes of other points that stay.
+    pub keep: Vec<usize>,
+    /// Positions that the result passes on the same side as the route does, at most
+    /// [`MAX_MARKS`].
+    pub marks: Vec<Position>,
+}
+
+/// A saved route with fewer points. It is not saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Simplified {
+    /// The name and note of the saved route, and the points that stay, unchanged. A new leg is
+    /// not checked against the chart.
+    pub route: Route,
+    /// The revision of the saved route it was made from.
+    pub revision: u64,
+    /// The index in the saved route of each point that stays.
+    pub kept: Vec<usize>,
+    /// The tolerance in metres: the one asked for, or the one found for [`Fit::AtMost`].
+    pub tolerance: f64,
 }
 
 /// A part of the world, in degrees, WGS84 (SPEC-0163). Its edges are part of it.
@@ -299,6 +347,14 @@ pub trait LibraryRead {
     ///
     /// When there is none with this id.
     fn route(&self, id: &Id) -> Result<Saved<Route>, LibraryError>;
+
+    /// One route with fewer points, keeping its shape (SPEC-0175). Nothing is saved.
+    ///
+    /// # Errors
+    ///
+    /// When there is none with this id, a field of the request is not valid, or it cannot be cut
+    /// to as few points as asked.
+    fn simplified_route(&self, id: &Id, request: &Simplify) -> Result<Simplified, LibraryError>;
 
     /// The tracks, in the order they were added.
     ///
