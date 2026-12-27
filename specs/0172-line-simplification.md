@@ -24,8 +24,8 @@ This spec is the simplification itself, a pure module `route::simplify`. It read
 
 ## The line
 
-Points in order, each a position and, if the caller wants time to count, a time. Each leg is straight
-(track), rhumb line or great circle (route). A gap is not part of a line: each segment is a line of its own.
+Points in order, each a position and, if the caller wants time to count, a time. Each leg is straight in
+latitude and longitude (track, as it is drawn and boxed in SPEC-0163), rhumb line or great circle (route). A gap is not part of a line: each segment is a line of its own.
 
 The **error** of a point that is left out:
 
@@ -123,8 +123,9 @@ that leg too and simplifies again.
 
 ## Design
 
-No UI. `route` core crate, distances from `geodesy`. No new dependency. A leg under 100 km may be measured
-on a flat projection; longer ones are measured on the ellipsoid and sampled. The work list is explicit, not
+No UI. `route` core crate, rhumb lines and great circles from `geodesy`. No new dependency. A route leg is
+cut into straight pieces (at most 2 km for legs up to 100 km, then at most 20 km), and distances are
+measured on a flat map about the place measured, within the 1% of criterion 2. The work list is explicit, not
 recursion, so a long line cannot overflow the stack.
 
 `rank` takes, in the worst case, the square of the points. `simplify` can take their cube on a long straight
