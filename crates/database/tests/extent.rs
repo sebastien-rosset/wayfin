@@ -351,6 +351,38 @@ fn no_box_stays_without_its_thing() {
     assert_eq!((count("extent"), count("extent_box")), (0, 0));
 }
 
+// Criterion 6: a change that fails after it has begun on the boxes leaves them as they were.
+#[test]
+fn a_change_cut_short_leaves_the_boxes_as_they_were() {
+    let data = directory("cut");
+    let mut library = Library::open(&data).expect("open");
+    let plan = library
+        .add_route(&route("Plan", &[(1.0, 1.0)]))
+        .expect("route");
+    library.log_point(&point(2.0, 2.0, 0), false).expect("log");
+    let file = rusqlite::Connection::open(data.join(database::library::FILE)).expect("file");
+    file.execute_batch(
+        "CREATE TRIGGER cut AFTER INSERT ON extent BEGIN SELECT RAISE(ABORT, 'cut'); END;",
+    )
+    .expect("trigger");
+
+    assert!(
+        library
+            .replace_route(&plan.id, 1, &route("Plan", &[(5.0, 5.0)]))
+            .is_err()
+    );
+    assert!(library.log_point(&point(2.1, 2.0, 30), false).is_err());
+
+    assert_eq!(
+        within(&library, near(1.0, 1.0)).1,
+        std::slice::from_ref(&plan.id)
+    );
+    assert_eq!(within(&library, near(2.0, 2.0)).2.len(), 1);
+    assert_eq!(within(&library, near(5.0, 5.0)), nothing());
+    assert_eq!(within(&library, near(2.1, 2.0)), nothing());
+    assert_eq!(library.tracks().expect("tracks")[0].points, 1);
+}
+
 // Criterion 7.
 #[test]
 fn an_area_or_a_tolerance_that_is_no_such_thing_is_refused() {
