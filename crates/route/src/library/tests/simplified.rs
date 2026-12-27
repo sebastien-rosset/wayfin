@@ -84,6 +84,27 @@ fn at_most_a_count_says_the_tolerance_it_took() {
 }
 
 #[test]
+fn a_route_that_is_short_enough_keeps_every_point() {
+    // A point twice, and points on a straight line, which a tolerance of 0 would leave out.
+    let mut twice = saved(&[0.0, 0.0, 0.0]);
+    twice.data.points[1].position = twice.data.points[0].position;
+    let meridian = {
+        let mut route = saved(&[0.0, 0.0, 0.0]);
+        for (i, point) in route.data.points.iter_mut().enumerate() {
+            point.position = at(40.0 + i as f64 * 0.001, -70.0);
+        }
+        route
+    };
+    for route in [twice, meridian] {
+        for count in [3, 10] {
+            let found = done(&route, &request(Fit::AtMost(count)));
+            assert_eq!(found.kept, [0, 1, 2]);
+            assert!(found.tolerance.abs() < f64::EPSILON);
+        }
+    }
+}
+
+#[test]
 fn named_points_and_points_from_waypoints_stay_when_asked() {
     let mut route = bent();
     route.data.points[2].name = "Gate".to_owned();
@@ -123,7 +144,13 @@ fn a_mark_is_passed_on_the_same_side() {
     // The mark is inside the corner: a straight line would pass it on the other side.
     let mut asked = request(Fit::Within(1000.0));
     asked.marks = vec![at(40.0 + 100.0 / 111_035.0, -70.0 + 400.0 / 85_394.0)];
-    assert!(done(&bent(), &asked).kept.len() > 2);
+    assert_eq!(done(&bent(), &asked).kept, [0, 4, 8]);
+    // What the mark holds is also the fewest that can be asked for.
+    asked.fit = Fit::AtMost(2);
+    assert_eq!(
+        simplified(&bent(), &asked),
+        Err(LibraryError::CannotFit { fewest: 3 })
+    );
 }
 
 #[test]
