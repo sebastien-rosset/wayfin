@@ -139,8 +139,14 @@ fn a_lower_limit_shrinks_the_files_when_writing_starts() {
     drop(store);
     let size = || std::fs::metadata(data.join(FILE)).expect("there").len();
     assert!(size() > 3_000_000, "{}", size());
-    drop(ValuesLog::start(&data, 2_000_000).expect("starts"));
+    let log = ValuesLog::start(&data, 2_000_000).expect("starts");
+    // Not by dropping the log: that gives up on a slow disk, and a busy machine is one.
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while size() > 2_000_000 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(size() <= 2_000_000, "{}", size());
+    drop(log);
 }
 
 // Criterion 3.
