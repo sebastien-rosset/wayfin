@@ -50,7 +50,7 @@ The client adds its own margin for symbols and labels, and asks again when the v
 
 `track_lines(id, area, tolerance)` gives the lines to draw for one track: each a list of track points in
 order, from every chunk whose box meets the area, chunks that follow each other joined into one line. The
-tolerance is in metres, 0 or more: points that move the line by no more than that are left out. A screen
+tolerance is in metres, 0 or more: points that move the line by no more than that are left out. At 0 none is, so that positions and times come as they were added. A screen
 passes about what one pixel covers, so that the answer grows with what is seen, not with the track.
 
 ## Boxes

@@ -153,6 +153,63 @@ fn an_area_or_a_tolerance_that_is_no_such_thing_is_refused() {
     }
 }
 
+/// Places along a leg, its ends among them.
+fn along(from: Position, to: Position, method: LegMethod) -> Vec<Position> {
+    (0..=100)
+        .map(|k| {
+            let part = f64::from(k) / 100.0;
+            if method == LegMethod::GreatCircle {
+                let line = geodesic::inverse(from, to);
+                let along = Distance::from_metres(line.distance.metres() * part);
+                geodesic::direct(from, line.initial_azimuth, along)
+                    .expect("on the leg")
+                    .end
+            } else {
+                let line = rhumb_line::inverse(from, to);
+                let along = Distance::from_metres(line.distance.metres() * part);
+                rhumb_line::direct(from, line.course, along).expect("on the leg")
+            }
+        })
+        .collect()
+}
+
+// Criteria 1, 3 and 4, where the geodesic is at its strangest.
+#[test]
+fn nearly_opposite_places_and_the_poles_are_held_too() {
+    for (from, to) in [
+        ((0.0, 0.0), (0.5, 179.5)),
+        ((0.0, 0.0), (-0.5, -179.5)),
+        ((-30.0, 0.0), (30.1, 179.9)),
+        ((89.9, 10.0), (89.9, -100.0)),
+        ((90.0, 0.0), (10.0, 50.0)),
+        ((-10.0, 50.0), (-90.0, 0.0)),
+    ] {
+        let (from, to) = (at(from.0, from.1), at(to.0, to.1));
+        for method in [LegMethod::Rhumb, LegMethod::GreatCircle] {
+            // A rhumb line to a pole has no course that ends there.
+            let polar = from
+                .latitude_degrees()
+                .abs()
+                .max(to.latitude_degrees().abs())
+                >= 90.0;
+            if polar && method == LegMethod::Rhumb {
+                continue;
+            }
+            let boxes = extents(&[from, to], Some(&[method]));
+            // At a pole itself a longitude says nothing.
+            for p in along(from, to, method)
+                .into_iter()
+                .filter(|p| p.latitude_degrees().abs() < 89.999_999)
+            {
+                assert!(
+                    holds(&boxes, p),
+                    "{p:?} of {boxes:?} from {from:?} to {to:?}"
+                );
+            }
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(300))]
 
@@ -166,17 +223,7 @@ proptest! {
         let (from, to) = (at(a.0, a.1), at(b.0, b.1));
         let method = if great_circle { LegMethod::GreatCircle } else { LegMethod::Rhumb };
         let boxes = extents(&[from, to], Some(&[method]));
-        for k in 0..=100 {
-            let part = f64::from(k) / 100.0;
-            let p = if great_circle {
-                let line = geodesic::inverse(from, to);
-                let along = Distance::from_metres(line.distance.metres() * part);
-                geodesic::direct(from, line.initial_azimuth, along).expect("on the leg").end
-            } else {
-                let line = rhumb_line::inverse(from, to);
-                let along = Distance::from_metres(line.distance.metres() * part);
-                rhumb_line::direct(from, line.course, along).expect("on the leg")
-            };
+        for p in along(from, to, method) {
             prop_assert!(holds(&boxes, p), "{p:?} of {boxes:?}");
         }
     }
