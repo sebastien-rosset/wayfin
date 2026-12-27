@@ -46,6 +46,18 @@ fn print(line: &str) -> Result<(), String> {
     }
 }
 
+/// What an update did, as it is printed.
+fn done(updated: &ModelUpdated) -> String {
+    match updated {
+        ModelUpdated::UpToDate => "the magnetic model is up to date".to_owned(),
+        ModelUpdated::Replaced { saved, today } => format!(
+            "magnetic model {} saved, until {:.0}; today's is {}; a running engine reads it at \
+             its next start",
+            saved.name, saved.valid_until, today.name
+        ),
+    }
+}
+
 /// Prints the model in force, or what an update did.
 pub fn run_model(data: &Path, request: &Model) -> Result<(), String> {
     let magnetic = engine::magnetic(data);
@@ -62,14 +74,11 @@ pub fn run_model(data: &Path, request: &Model) -> Result<(), String> {
                 model.name, model.valid_until
             )
         }
-        Model::Update(kind) => match magnetic.update_magnetic_model(*kind) {
-            Ok(ModelUpdated::UpToDate) => "the magnetic model is up to date".to_owned(),
-            Ok(ModelUpdated::Replaced(model)) => format!(
-                "magnetic model updated: in force {}, until {:.0}",
-                model.name, model.valid_until
-            ),
-            Err(error) => return Err(error.to_string()),
-        },
+        Model::Update(kind) => done(
+            &magnetic
+                .update_magnetic_model(*kind)
+                .map_err(|error| error.to_string())?,
+        ),
     };
     print(&line)
 }
@@ -126,4 +135,30 @@ pub fn run(data: &Path, position: Position, date: Option<Date>) -> Result<(), St
         line.push_str(", compass unreliable here");
     }
     print(&line)
+}
+
+#[cfg(test)]
+mod tests {
+    use engine_api::{MagneticModel, ModelUpdated};
+
+    // SPEC-0174 criterion 9.
+    #[test]
+    fn what_an_update_did_is_said() {
+        assert_eq!(
+            super::done(&ModelUpdated::UpToDate),
+            "the magnetic model is up to date"
+        );
+        let model = |name: &str, valid_until| MagneticModel {
+            name: name.to_owned(),
+            valid_until,
+        };
+        let said = super::done(&ModelUpdated::Replaced {
+            saved: model("WMM-2030", 2035.0),
+            today: model("WMM-2025", 2030.0),
+        });
+        assert!(
+            said.starts_with("magnetic model WMM-2030 saved, until 2035; today's is WMM-2025;"),
+            "{said}"
+        );
+    }
 }
