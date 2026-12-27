@@ -146,6 +146,30 @@ fn bend(method: LegMethod, latitude: f64) -> f64 {
     bend * furthest.tan() * MAX_NEW_LEG / (2.0 * RADIUS)
 }
 
+/// How far a leg that leaves its ends at [`bend`] from the straight line between them, about
+/// `length` metres long, can be from that line: a curve that leaves its ends within an angle of it
+/// stays within that angle times a quarter of its length, and the angle grows with the length.
+fn sag(method: LegMethod, latitude: f64, length: f64) -> f64 {
+    bend(method, latitude) * length * length / (4.0 * MAX_NEW_LEG)
+}
+
+/// The tolerance with the margin for measuring on a flat map about another place.
+fn slack(tolerance: f64) -> f64 {
+    tolerance * 1.02 + 0.01
+}
+
+/// Whether a point this far, on a flat map about the start of a route leg, is too far for any new
+/// leg to end there.
+fn too_far(distance: f64) -> bool {
+    distance > MAX_NEW_LEG * STRETCH
+}
+
+/// Whether no new leg of a route can pass within `near` of a point this far from its start. A
+/// tolerance as large as a new leg is compared across too far for two flat maps.
+fn out_of_reach(distance: f64, near: f64) -> bool {
+    near <= MAX_NEW_LEG && distance > (MAX_NEW_LEG + near) * STRETCH
+}
+
 /// A line with its legs cut into places.
 struct Cut<'a> {
     line: &'a Line<'a>,
@@ -365,11 +389,8 @@ impl<'a> Cut<'a> {
         }
         let (from, to) = (self.position(a), self.position(b));
         let (east, north) = offset(from, to);
-        // A curve of length L that leaves its ends within an angle of the line between them
-        // stays within that angle times L/4 of it.
-        let length = east.hypot(north) * STRETCH;
-        let sag = bend(method, from.latitude_radians()) * length * length / (4.0 * MAX_NEW_LEG);
-        from_piece(self.position(first), from, to) > tolerance * 1.02 + 0.01 + sag
+        let sag = sag(method, from.latitude_radians(), east.hypot(north) * STRETCH);
+        from_piece(self.position(first), from, to) > slack(tolerance) + sag
     }
 
     /// The sum of squared errors of the new leg from `a` to `b` if it may be used, `None` if not.
@@ -465,8 +486,8 @@ impl<'a> Cut<'a> {
                 let (east, north) = offset(self.position(i), self.position(j));
                 // A point too far for any new leg of a route to reach, told without measuring.
                 let distance = east.hypot(north);
-                let too_far = route.is_some() && flat && distance > MAX_NEW_LEG * STRETCH;
-                if count < so_far.0 && budget > 0.0 && (j == i + 1 || !too_far) {
+                let beyond = route.is_some() && flat && too_far(distance);
+                if count < so_far.0 && budget > 0.0 && (j == i + 1 || !beyond) {
                     let new = if j == i + 1 {
                         Some(0.0)
                     } else {
@@ -483,12 +504,8 @@ impl<'a> Cut<'a> {
                 // No leg from `i` can go on once no direction passes all its points, or once one
                 // is further than a new leg of a route reaches.
                 if flat {
-                    let near = tolerance * 1.02 + 0.01;
-                    // (A tolerance as large as that leg is compared across too far for two such maps.)
-                    if route.is_some()
-                        && near <= MAX_NEW_LEG
-                        && distance > (MAX_NEW_LEG + near) * STRETCH
-                    {
+                    let near = slack(tolerance);
+                    if route.is_some() && out_of_reach(distance, near) {
                         break;
                     }
                     if !wedge.narrow(east, north, near, spread) {
