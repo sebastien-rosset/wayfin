@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::io::Cursor;
 
 use super::*;
+use engine_api::{ArrivalTimes, Arrivals, ArrivalsRefused, Pace, PointArrival};
 
 /// Refuses every number but 1, and keeps what it was asked.
 #[derive(Default)]
@@ -307,4 +308,73 @@ fn the_course_is_typed() {
         take(&refusing, "next"),
         Err("next: there is no position".to_owned())
     );
+}
+
+/// Answers with one point, and keeps the speed it was asked with.
+#[derive(Default)]
+struct Times {
+    asked: RefCell<Vec<Option<f64>>>,
+    refuses: Option<ArrivalsRefused>,
+}
+
+impl ArrivalTimes for Times {
+    fn course_arrivals(&self, speed: Option<f64>) -> Result<Arrivals, ArrivalsRefused> {
+        self.asked.borrow_mut().push(speed);
+        if let Some(why) = &self.refuses {
+            return Err(why.clone());
+        }
+        Ok(Arrivals {
+            pace: Pace::Given(1.0),
+            points: vec![PointArrival {
+                position: Position::from_degrees(1.0, 2.0).expect("a position"),
+                name: "Two".to_owned(),
+                distance: Some(100.0),
+                seconds: None,
+                at: None,
+                local: None,
+            }],
+        })
+    }
+
+    fn route_arrivals(
+        &self,
+        _: &Id,
+        _: bool,
+        _: Option<i64>,
+        _: f64,
+    ) -> Result<Arrivals, ArrivalsRefused> {
+        Err(ArrivalsRefused::UnknownRoute)
+    }
+}
+
+// SPEC-0173, criterion 11.
+#[test]
+fn eta_asks_for_the_course_at_what_the_boat_does_or_at_a_speed_in_knots() {
+    let times = Times::default();
+    let printed = eta(&times, "eta").expect("eta").expect("lines");
+    assert!(printed.starts_with("eta Two: 100 m"), "{printed}");
+    assert!(eta(&times, "  eta   7.2 ").expect("eta").is_ok());
+    let asked = times.asked.borrow().clone();
+    assert_eq!(asked[0], None);
+    let speed = asked[1].expect("a speed");
+    assert!((speed - 7.2 * 1852.0 / 3600.0).abs() < 1e-9, "{speed}");
+    assert_eq!(eta(&times, "next"), None);
+    assert_eq!(eta(&times, "etas"), None);
+    assert!(eta(&times, "eta fast").expect("eta").is_err());
+    assert!(eta(&times, "eta 5 6").expect("eta").is_err());
+}
+
+#[test]
+fn eta_says_why_there_is_no_answer() {
+    for (why, words) in [
+        (ArrivalsRefused::NoCourse, "there is no course"),
+        (ArrivalsRefused::Speed, "the speed is from 0.5 to 97 knots"),
+        (ArrivalsRefused::EngineStopped, "the engine stopped"),
+    ] {
+        let times = Times {
+            refuses: Some(why),
+            ..Times::default()
+        };
+        assert_eq!(eta(&times, "eta"), Some(Err(format!("eta: {words}"))));
+    }
 }
