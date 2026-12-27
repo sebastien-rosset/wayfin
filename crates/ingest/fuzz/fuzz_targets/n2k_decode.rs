@@ -26,7 +26,10 @@ fuzz_target!(|data: &[u8]| {
         let Some(decoded) = decode(number, payload) else {
             continue;
         };
-        assert!(decoded.fields.len() <= decoded.definition.fields.len() * (MAX_REPEATS + 1));
+        // A set inside a set repeats in each repetition of it (SPEC-0177).
+        let inner = decoded.definition.repeat.and_then(|r| r.inner);
+        let times = inner.map_or(1, |_| MAX_REPEATS);
+        assert!(decoded.fields.len() <= decoded.definition.fields.len() * (MAX_REPEATS + 1) * times);
         for field in &decoded.fields {
             let _ = to_si(field.unit);
             let _ = decoded.name(field);

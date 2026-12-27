@@ -108,7 +108,9 @@ fn same(pgn: u32, id: &str, values: &[FieldValue<'_>], written: &[u8]) {
         let read = second.and_then(|d| {
             ids.iter()
                 .zip(&d.fields)
-                .find(|(v, _)| v.id == wrote.id && v.repetition == wrote.repetition)
+                .find(|(v, _)| {
+                    v.id == wrote.id && v.repetition == wrote.repetition && v.inner == wrote.inner
+                })
                 .map(|(_, f)| f)
         });
         let equal = read.is_some_and(|read| match (&wrote.value, &read.value) {
