@@ -93,7 +93,7 @@ No entry of `goals/budgets.toml` changes. Nothing is computed until asked.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 7, 10 | `navcore::arrivals::tests` | unit, property |
-| 3, 4, 8, 9 | `crates/engine/tests/api.rs` | integration |
+| 3, 4, 7 to 9 | `crates/engine/tests/arrivals.rs` | integration |
 | 11 | `cli` `typed::tests`, `report::tests` | unit |
 
 ## Decisions
@@ -119,6 +119,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 6. **10 minutes** is long enough to cover a tack or a lull and short enough to follow a change of wind.
    **0.25 m/s** is above the speed a still receiver reports, so an anchored boat gets no arrival weeks
    away. **50 m/s** (97 kn) is above any boat this serves and catches a speed given in the wrong unit.
+   Alternative: settings for the three. Cost if wrong: a number.
 
 ## Out of scope
 
