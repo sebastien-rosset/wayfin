@@ -61,7 +61,8 @@ The other fields belong to a kind, and a field of another kind is refused:
 ## Rules
 
 **Order of preference.** Connections are preferred by `priority`, then by id. A late connection comes after
-every one that is not late, whatever its `priority` says (this replaces SPEC-0074's refusal).
+every one that is not late, whatever its `priority` says (this replaces SPEC-0074's refusal). SPEC-0169 says
+how this order combines with the messages' ranks.
 
 **A wrong document.** A file that is not TOML, has an unknown key, a refused value or a missing field, or
 takes a name that another has (the places of a server are `<id>-1` to `<id>-4`; the earlier id keeps it), is
