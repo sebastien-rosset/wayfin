@@ -14,7 +14,7 @@ use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
 use ingest::n2k::stream::GatewayFormat;
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
-use super::course_output::CourseSentence;
+use super::course_output::{CourseBearings, CourseSentence};
 use ingest::output::RelayKind;
 
 /// The folder of the documents in the data directory.
@@ -78,6 +78,8 @@ pub struct Connection {
     pub transducers: Vec<Assignment>,
     /// The sentences of the active course to write to it; none for most (SPEC-0147).
     pub course_output: Vec<CourseSentence>,
+    /// The reference of the bearings written with it (SPEC-0170).
+    pub course_bearings: CourseBearings,
     /// Where a UDP connection sends them (SPEC-0157).
     pub send_to: Option<SocketAddr>,
     /// The measured values of other connections to write to it (SPEC-0160).
@@ -364,6 +366,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             late: Duration::from_secs(late.unwrap_or_default()),
             transducers,
             course_output,
+            course_bearings: CourseBearings::default(),
             send_to,
             relay,
         }),
