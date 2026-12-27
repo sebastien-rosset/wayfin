@@ -285,3 +285,16 @@ fn the_version_of_a_file() {
         assert!(found.problems[0].contains("schema"), "{text}");
     }
 }
+
+// SPEC-0165: a setting can be a list of texts.
+#[test]
+fn a_list_of_texts_is_one_value_of_a_section() {
+    let found =
+        parse_section("a", "schema = 1\nwords = [\"x\", \"y\"]\nnone = []\n").expect("TOML");
+    assert!(found.problems.is_empty(), "{:?}", found.problems);
+    let list = |texts: &[&str]| Value::List(texts.iter().map(|t| (*t).to_owned()).collect());
+    for expected in [("a.words", list(&["x", "y"])), ("a.none", list(&[]))] {
+        let (key, value) = expected;
+        assert!(found.values.contains(&(key.to_owned(), value)), "{key}");
+    }
+}

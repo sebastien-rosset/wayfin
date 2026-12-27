@@ -55,3 +55,24 @@ fn only_addresses_and_local_names_from_this_server_are_answered() {
         assert!(!check(&get(bad)), "{bad}");
     }
 }
+
+#[test]
+fn each_answer_names_its_status() {
+    for (status, line) in [
+        (200, "200 OK"),
+        (400, "400 Bad Request"),
+        (403, "403 Forbidden"),
+        (404, "404 Not Found"),
+        (405, "405 Method Not Allowed"),
+        (500, "500 Internal Server Error"),
+    ] {
+        let answer = String::from_utf8(response(status, "{}")).expect("text");
+        assert!(
+            answer.starts_with(&format!("HTTP/1.1 {line}\r\n")),
+            "{answer}"
+        );
+        assert!(answer.ends_with(
+            "Content-Length: 2\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}"
+        ));
+    }
+}

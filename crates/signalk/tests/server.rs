@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 use engine_api::{
     ActiveCourse, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
     FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMethod, LegValues, LibraryError,
-    LibraryRead, Monotonic, Motion, Notice, Path, Position, Quality, Reading, ReceivedCourse,
-    Route, RoutePoint, SafetyMessage, Saved, Snapshot, SourceId, SourceReading, StatementOrigin,
-    Static, Summary, Target, TargetDetails, Transition, Value, View, Waypoint,
+    LibraryRead, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality, Reading,
+    ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind, SignalKServer, Size,
+    Snapshot, SourceId, SourceReading, StatementOrigin, Static, Summary, Target, TargetDetails,
+    Transition, TurnRate, Value, View, Voyage, Waypoint,
 };
 use serde_json::{Value as Json, json};
-use signalk::{Network, Options, RelayKind, Server};
+use signalk::{Network, Options, Server};
 use tungstenite::{Message, WebSocket};
 
 const NOW: Monotonic = Monotonic::from_secs(100);
@@ -98,6 +99,9 @@ impl Engine for Held {
     }
     fn has_failed(&self) -> bool {
         false
+    }
+    fn signal_k(&self) -> Option<SignalKServer> {
+        None
     }
 }
 
@@ -254,6 +258,7 @@ fn boat() -> Boat {
                 name: "Home".to_owned(),
                 revision: 1,
                 reversed: false,
+                activated: Some(1_766_996_400_000),
                 index: 1,
                 points: 2,
                 differs: false,
@@ -276,10 +281,10 @@ fn boat() -> Boat {
 fn everything() -> Options {
     Options {
         relay: [
-            RelayKind::Position,
-            RelayKind::CogSog,
-            RelayKind::Ais,
-            RelayKind::Other,
+            SignalKKind::Position,
+            SignalKKind::CogSog,
+            SignalKKind::Ais,
+            SignalKKind::Other,
         ]
         .into_iter()
         .collect(),
@@ -515,6 +520,7 @@ fn the_course_is_served_and_its_values_end() {
     );
     assert_eq!(course["nextPoint"]["position"]["latitude"], 49.0);
     assert_eq!(course["previousPoint"]["position"]["latitude"], 48.0);
+    assert_eq!(course["startTime"], "2025-12-29T08:20:00.000Z");
     assert_eq!(course["calcValues"]["crossTrackError"], -12.0);
     assert!(course["calcValues"].get("timeToGo").is_none());
 
@@ -603,4 +609,175 @@ fn no_more_than_sixteen_connections_are_held() {
         rig.poll();
     }
     assert_eq!(rig.get("/signalk").0, 200);
+}
+
+#[test]
+fn all_that_a_station_reports_is_served() {
+    let mut rig = Rig::new(everything());
+    {
+        let mut boat = rig.engine.0.lock().expect("the boat");
+        let mut full = station(211_000_002, Kind::ClassA, false);
+        let motion = full.motion.as_mut().expect("motion");
+        motion.value.course = Some(engine_api::Angle::from_radians(1.0));
+        motion.value.heading = Some(engine_api::Angle::from_radians(1.5));
+        motion.value.turn_rate = Some(TurnRate::Rate(0.1));
+        motion.value.altitude = Some(30.0);
+        motion.value.status = Some(NavigationStatus::Moored);
+        let details = Arc::make_mut(&mut full.details);
+        details.data = Some(group(Static {
+            ship_type: Some(36),
+            size: Some(Size::Dimensions {
+                to_bow: 10,
+                to_stern: 4,
+                to_port: 5,
+                to_starboard: 2,
+            }),
+            ..Static::default()
+        }));
+        details.voyage = Some(group(Voyage {
+            destination: Some("BREST".into()),
+            arrival: engine_api::Arrival {
+                month: None,
+                day: None,
+                hour: None,
+                minute: None,
+            },
+            draught: Some(2.5),
+        }));
+        let mut partial = station(211_000_003, Kind::Aircraft, false);
+        Arc::make_mut(&mut partial.details).data = Some(group(Static {
+            size: Some(Size::Dimensions {
+                to_bow: 0,
+                to_stern: 4,
+                to_port: 0,
+                to_starboard: 2,
+            }),
+            ..Static::default()
+        }));
+        boat.targets = vec![
+            full,
+            partial,
+            station(992_000_001, Kind::AidToNavigation, false),
+        ];
+    }
+    let (_, all) = rig.get("/signalk/v1/api/");
+    let ship = &all["vessels"]["urn:mrn:imo:mmsi:211000002"];
+    let value = |path: &str| path.split('.').fold(ship, |node, name| &node[name])["value"].clone();
+    for (path, expected) in [
+        ("navigation.courseOverGroundTrue", json!(1.0)),
+        ("navigation.headingTrue", json!(1.5)),
+        ("navigation.rateOfTurn", json!(0.1)),
+        ("navigation.state", json!("moored")),
+        ("design.aisShipType", json!({ "id": 36 })),
+        ("design.length", json!({ "overall": 14 })),
+        ("design.beam", json!(7)),
+        ("design.draft", json!({ "current": 2.5 })),
+        ("sensors.ais.fromBow", json!(10)),
+        ("sensors.ais.fromCenter", json!(1.5)),
+        ("navigation.destination.commonName", json!("BREST")),
+    ] {
+        assert_eq!(value(path), expected, "{path}");
+    }
+    assert_eq!(value("navigation.position")["altitude"], 30.0);
+    let partial = &all["aircraft"]["urn:mrn:imo:mmsi:211000003"];
+    assert!(partial["mmsi"].is_string());
+    assert!(partial.get("design").is_none() && partial.get("sensors").is_none());
+    assert!(all["atons"]["urn:mrn:imo:mmsi:992000001"].is_object());
+}
+
+#[test]
+fn the_values_of_the_course_and_all_waypoints_have_their_own_requests() {
+    let mut rig = Rig::new(everything());
+    let (status, values) = rig.get("/signalk/v2/api/vessels/self/navigation/course/calcValues");
+    assert_eq!(status, 200);
+    assert_eq!(values["distance"], 1000.0);
+    let (_, waypoints) = rig.get("/signalk/v2/api/resources/waypoints");
+    assert_eq!(waypoints[UUID]["name"], "Buoy");
+}
+
+#[test]
+fn a_value_of_the_course_that_changes_is_sent_again() {
+    let mut rig = Rig::new(everything());
+    let mut socket = rig.stream("");
+    rig.messages(&mut socket, Duration::from_millis(400));
+    if let Some(course) = &mut rig.engine.0.lock().expect("the boat").course
+        && let Some(values) = &mut course.values
+    {
+        values.distance = 1001.0;
+    }
+    let messages = rig.messages(&mut socket, Duration::from_millis(1500));
+    let path = "navigation.course.calcValues.distance";
+    assert_eq!(value(&messages, SELF, path), Some(&json!(1001.0)));
+}
+
+#[test]
+fn a_request_that_comes_in_pieces_is_waited_for_and_then_given_up() {
+    let mut rig = Rig::new(everything());
+    let mut stream = rig.connect();
+    stream
+        .write_all(b"GET /signalk HTTP/1.1\r\n")
+        .expect("sent");
+    for _ in 0..50 {
+        rig.poll();
+    }
+    write!(stream, "Host: {}\r\n\r\n", rig.address).expect("sent");
+    let mut answer = Vec::new();
+    let started = Instant::now();
+    loop {
+        rig.poll();
+        let mut bytes = [0; 4096];
+        match stream.read(&mut bytes) {
+            Ok(0) => break,
+            Ok(count) => answer.extend_from_slice(&bytes[..count]),
+            Err(_) => {}
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "no close");
+    }
+    assert!(answer.starts_with(b"HTTP/1.1 200"));
+
+    let started = Instant::now();
+    assert_eq!(rig.answer(b"GET /signalk HTTP/1.1\r\n"), "");
+    assert!(started.elapsed() >= Duration::from_secs(5));
+}
+
+#[test]
+fn a_head_and_a_message_within_their_limits_are_taken() {
+    let mut rig = Rig::new(everything());
+    let head = |padding: usize| {
+        format!(
+            "GET /signalk HTTP/1.1\r\nHost: {}\r\nX: {}\r\n\r\n",
+            rig.address,
+            "a".repeat(padding)
+        )
+    };
+    let (within, over) = (head(8000), head(8200));
+    assert!(rig.answer(within.as_bytes()).starts_with("HTTP/1.1 200"));
+    assert_eq!(rig.answer(over.as_bytes()), "");
+
+    let mut socket = rig.stream("?subscribe=none");
+    let long = format!(
+        r#"{{"requestId":"long","padding":"{}"}}"#,
+        "a".repeat(15 * 1024)
+    );
+    socket.send(Message::text(long)).expect("sent");
+    let messages = rig.messages(&mut socket, Duration::from_millis(500));
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["requestId"] == "long")
+    );
+}
+
+#[test]
+fn an_answer_too_large_for_one_write_arrives_whole() {
+    let mut rig = Rig::new(everything());
+    rig.engine.0.lock().expect("the boat").targets = (0..20_000)
+        .map(|n| station(300_000_000 + n, Kind::ClassB, false))
+        .collect();
+    let (status, all) = rig.get("/signalk/v1/api/");
+    assert_eq!(status, 200);
+    assert_eq!(
+        all["vessels"].as_object().map(serde_json::Map::len),
+        Some(20_001)
+    );
 }

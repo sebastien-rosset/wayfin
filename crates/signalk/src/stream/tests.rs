@@ -153,3 +153,71 @@ fn a_star_stands_for_any_text() {
         assert!(!matches(pattern, text), "{pattern} {text}");
     }
 }
+
+#[test]
+fn a_pattern_goes_back_as_often_as_it_must() {
+    for (pattern, text) in [("a*bc", "abbbc"), ("*ab*ab", "aabxab"), ("a*a*a", "aaaa")] {
+        assert!(matches(pattern, text), "{pattern} {text}");
+    }
+    for (pattern, text) in [("a*bc", "abbb"), ("*ab*ab", "abxa")] {
+        assert!(!matches(pattern, text), "{pattern} {text}");
+    }
+}
+
+fn subscribe(client: &mut Client, context: &str, path: &str) {
+    client.message(&format!(
+        r#"{{"context":"{context}","subscribe":[{{"path":"{path}"}}]}}"#
+    ));
+}
+
+#[test]
+fn patterns_up_to_the_longest_are_taken() {
+    let mut client = Client::new("subscribe=none");
+    let longest = "a".repeat(LONGEST_PATTERN);
+    subscribe(&mut client, &longest, &longest);
+    assert_eq!(client.subscriptions.len(), 1);
+    subscribe(&mut client, "*", &format!("{longest}a"));
+    subscribe(&mut client, &format!("{longest}a"), "*");
+    assert_eq!(client.subscriptions.len(), 1);
+}
+
+#[test]
+fn only_what_is_named_is_unsubscribed_or_replaced() {
+    let mut client = Client::new("subscribe=none");
+    let held = |client: &Client| {
+        client
+            .subscriptions
+            .iter()
+            .map(|held| format!("{} {}", held.context, held.path))
+            .collect::<Vec<_>>()
+    };
+    for context in ["x", "y"] {
+        for path in ["a", "b"] {
+            subscribe(&mut client, context, path);
+        }
+    }
+    // Asked for again, it is held once.
+    subscribe(&mut client, "x", "a");
+    assert_eq!(held(&client), ["x b", "y a", "y b", "x a"]);
+    client.message(r#"{"context":"x","unsubscribe":[{"path":"a"}]}"#);
+    assert_eq!(held(&client), ["x b", "y a", "y b"]);
+    client.message(r#"{"context":"y","unsubscribe":[{"path":"*"}]}"#);
+    assert_eq!(held(&client), ["x b"]);
+    client.message(r#"{"context":"*","unsubscribe":[{"path":"b"}]}"#);
+    assert_eq!(held(&client), [""; 0]);
+}
+
+#[test]
+fn an_update_names_its_source_and_time_when_it_has_them() {
+    let mut client = Client::new("");
+    let mut one = item(OWN, "a", 1);
+    one.time = Some(0);
+    let delta = client.deltas(&[one], OWN, seconds(1)).remove(0);
+    let delta: Json = serde_json::from_str(&delta).expect("JSON");
+    assert_eq!(delta["updates"][0]["$source"], "gps");
+    assert_eq!(delta["updates"][0]["timestamp"], utc_text(0));
+    let delta = client.deltas(&[], OWN, seconds(2)).remove(0);
+    let delta: Json = serde_json::from_str(&delta).expect("JSON");
+    assert!(delta["updates"][0].get("$source").is_none());
+    assert!(delta["updates"][0].get("timestamp").is_none());
+}
