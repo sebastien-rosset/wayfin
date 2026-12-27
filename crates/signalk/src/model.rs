@@ -79,6 +79,7 @@ fn own(view: &View, options: &Options, items: &mut Vec<Item>) {
             continue;
         }
         let value = match &reading.value {
+            Value::Number(value) if key.path.as_str() == TIME_OFFSET => number(hhmm(*value)),
             Value::Number(value) => number(*value),
             Value::Position(value) => Some(position(*value)),
             Value::Code(code) => Some(Json::from(code.as_ref())),
@@ -96,6 +97,15 @@ fn own(view: &View, options: &Options, items: &mut Vec<Item>) {
             report: reading.received.as_nanos(),
         });
     }
+}
+
+/// The path that Signal K writes as `(-)hhmm` and the store holds in seconds (SPEC-0168).
+const TIME_OFFSET: &str = "environment.time.timezoneOffset";
+
+/// Seconds ahead of UTC as `(-)hhmm`: -12 600 s is -330.
+fn hhmm(seconds: f64) -> f64 {
+    let minutes = (seconds / 60.0).trunc();
+    (minutes / 60.0).trunc() * 100.0 + minutes % 60.0
 }
 
 /// The source of what the engine itself says of the course.

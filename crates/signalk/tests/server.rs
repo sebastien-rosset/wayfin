@@ -457,6 +457,26 @@ fn the_document_holds_what_may_be_served_and_nothing_else() {
 }
 
 #[test]
+fn a_time_offset_is_served_as_signal_k_writes_it() {
+    for (seconds, hhmm) in [
+        (10_800.0, 300),
+        (-12_600.0, -330),
+        (19_800.0, 530),
+        (0.0, 0),
+    ] {
+        let mut rig = Rig::new(everything());
+        rig.engine.0.lock().expect("the boat").values.push((
+            "environment.time.timezoneOffset",
+            reading(Value::Number(seconds), StatementOrigin::Input),
+        ));
+        let (status, body) = rig.get("/signalk/v1/api/vessels/self");
+        assert_eq!(status, 200);
+        let served = &body["environment"]["time"]["timezoneOffset"]["value"];
+        assert_eq!(served.as_f64(), Some(f64::from(hhmm)), "{seconds}");
+    }
+}
+
+#[test]
 fn without_a_kind_only_what_the_engine_computed_is_served() {
     let mut rig = Rig::new(Options::default());
     let (_, body) = rig.get("/signalk/v1/api/");
