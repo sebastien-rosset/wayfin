@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 use engine_api::{Known, Monotonic, Path, Predicted, Sample, TrackPoint, Tracked};
-use geodesy::Distance;
 use geodesy::geodesic::direct;
+use geodesy::{Angle, Distance, Position};
 
 /// How long a point or sample is kept.
 pub const KEPT_FOR: Duration = Duration::from_secs(3600);
@@ -127,7 +127,38 @@ impl Track {
     }
 }
 
-/// Where the vessel of a report is expected to be at `at`: along its course, at its speed.
+/// How long a reported turn is taken to go on. Held longer, it would draw circles.
+pub const TURN_FOR: Duration = Duration::from_secs(60);
+/// The longest piece of a turn that is drawn as a straight line.
+const TURN_STEP: f64 = 5.0;
+
+/// Where a vessel that turns at `rate` for [`TURN_FOR`] and then holds its course is, after
+/// `seconds` at `speed`: the position and the time still to run straight, with the course for it.
+fn turned(
+    mut position: Position,
+    mut course: Angle,
+    rate: f64,
+    speed: f64,
+    seconds: f64,
+) -> Option<(Position, Angle, f64)> {
+    let turning = seconds.min(TURN_FOR.as_secs_f64());
+    let steps = (turning / TURN_STEP).ceil();
+    let mut done = 0.0;
+    while done < steps {
+        let step = turning / steps;
+        // The course halfway through the piece.
+        let halfway = Angle::from_radians(course.radians() + rate * step / 2.0);
+        position = direct(position, halfway, Distance::from_metres(speed * step))
+            .ok()?
+            .end;
+        course = Angle::from_radians(course.radians() + rate * step);
+        done += 1.0;
+    }
+    Some((position, course, seconds - turning))
+}
+
+/// Where the vessel of a report is expected to be at `at`: along its course, at its speed, turning
+/// as it was for a short time.
 fn predict(from: &TrackPoint, at: Monotonic) -> Option<Predicted> {
     let after = at.since(from.at);
     let speed = from.speed.filter(|speed| speed.is_finite())?;
@@ -136,8 +167,14 @@ fn predict(from: &TrackPoint, at: Monotonic) -> Option<Predicted> {
     }
     let position = match from.course {
         Some(course) => {
-            let run = Distance::from_metres(speed * after.as_secs_f64());
-            direct(from.position, course, run).ok()?.end
+            let seconds = after.as_secs_f64();
+            let (position, course, rest) = match from.turn.filter(|rate| rate.is_finite()) {
+                Some(rate) => turned(from.position, course, rate, speed, seconds)?,
+                None => (from.position, course, seconds),
+            };
+            direct(position, course, Distance::from_metres(speed * rest))
+                .ok()?
+                .end
         }
         None if speed < STILL => from.position,
         None => return None,

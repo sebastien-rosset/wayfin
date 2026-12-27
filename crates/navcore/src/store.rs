@@ -22,7 +22,7 @@ use std::time::Duration;
 use engine_api::{
     Angle, Basis, Content, Context, Freshness, Key, Monotonic, Path, Quality, Reading,
     ReceivedCourse, SafetyMessage, Sample as Recorded, SourceHealth, SourceId, SourceReading,
-    Statement, StatementOrigin, Target, TrackPoint, Valid, Value,
+    Statement, StatementOrigin, Target, TrackPoint, TurnRate, Valid, Value,
 };
 
 use crate::contract;
@@ -939,6 +939,10 @@ impl Store {
                 position,
                 speed: motion.value.speed,
                 course: motion.value.course,
+                turn: match motion.value.turn_rate {
+                    Some(TurnRate::Rate(rate)) => Some(rate),
+                    _ => None,
+                },
                 source: motion.source.clone(),
                 quality: motion.quality,
                 basis: Basis::Measured,
@@ -976,6 +980,7 @@ impl Store {
                     position,
                     speed: number("navigation.speedOverGround"),
                     course: number("navigation.courseOverGroundTrue").map(Angle::from_radians),
+                    turn: number("navigation.rateOfTurn"),
                     source: reading.source,
                     quality: reading.quality,
                     basis: reading.basis,
