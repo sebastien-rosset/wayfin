@@ -125,7 +125,7 @@ fn a_sentence_reads_back_as_the_value_it_was_written_from() {
                 engine_api::Content::Value { path, value, .. } => {
                     Some((path.as_str().to_owned(), value))
                 }
-                engine_api::Content::NoValidData { .. } => None,
+                engine_api::Content::NoValidData { .. } | engine_api::Content::Record(_) => None,
             })
             .collect();
         check(value, &said, sentence.as_str());

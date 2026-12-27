@@ -12,8 +12,8 @@ use crate::mapping::statement::as_entry;
 use crate::mapping::{Origin, entries};
 use crate::nmea0183::checksum;
 use crate::nmea0183::parse::{Sentence, parse};
+use engine_api::DeviceSays;
 use engine_api::Key;
-use navcore::device_alerts::Says;
 use navcore::store::Store;
 
 const RMC: &str = "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W";
@@ -379,7 +379,7 @@ fn at(seconds: u64) -> Duration {
     Duration::from_secs(seconds)
 }
 
-fn target(received: Result<Received, Rejection>) -> (String, u32, navcore::targets::TargetReport) {
+fn target(received: Result<Received, Rejection>) -> (String, u32, engine_api::TargetReport) {
     match received {
         Ok(Received::Ais(source, Said::Target { mmsi, report })) => {
             (source.as_str().to_owned(), mmsi, *report)
@@ -772,10 +772,10 @@ fn an_alr_says_its_alarm_or_nothing() {
         (report.device.as_str(), report.number),
         ("nmea0183:gps:II", 51)
     );
-    let acknowledged = |says: &Says| {
+    let acknowledged = |says: &DeviceSays| {
         matches!(
             says,
-            Says::Active {
+            DeviceSays::Active {
                 acknowledged: true,
                 ..
             }
@@ -789,4 +789,49 @@ fn an_alr_says_its_alarm_or_nothing() {
     for body in ["IIALR,123519,,A,V,Bilge", "IIALR,123519,051,,V,Bilge"] {
         assert_eq!(receive(body), Err(Rejection::NoValues), "{body}");
     }
+}
+
+// SPEC-0162, criteria 1 and 2: each record is a statement, with its subject and its source.
+#[test]
+fn every_kind_of_record_is_a_statement() {
+    use engine_api::{Content, Context, Record, SourceId};
+
+    let connection = SourceId::new("bus");
+    let of = |received: Received| received.into_statements(&connection);
+    let kinds = |line: &str| {
+        let line = sentence(line);
+        let received = Sentences::new(Origin::new("bus"))
+            .receive(std::time::Duration::ZERO, line.as_bytes())
+            .expect("read");
+        of(received)
+            .into_iter()
+            .filter_map(|statement| match statement.content {
+                Content::Record(record) => Some((statement.subject, statement.source, *record)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let said = kinds("IIALR,123519,051,A,V,Bilge");
+    assert!(matches!(
+        said.as_slice(),
+        [(Context::SelfVessel, _, Record::DeviceAlert(_))]
+    ));
+    assert!(of(Received::Waiting).is_empty());
+    assert!(of(Received::Incomplete).is_empty());
+    assert!(of(Received::Withdraw(vec!["a".to_owned()])).is_empty());
+
+    let ship = Said::Target {
+        mmsi: 211_000_001,
+        report: Box::default(),
+    };
+    let station = of(Received::Ais(connection.clone(), ship));
+    let station = station.first().expect("a statement");
+    let name = "urn:mrn:imo:mmsi:211000001";
+    assert_eq!(station.subject, Context::Other(name.into()));
+    assert!(matches!(
+        &station.content,
+        Content::Record(record) if matches!(**record, Record::Station { mmsi: 211_000_001, .. })
+    ));
+    assert!(of(Received::Ais(connection.clone(), Said::Nothing)).is_empty());
 }

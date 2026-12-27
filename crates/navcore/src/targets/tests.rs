@@ -11,6 +11,7 @@ use crate::store::Report;
 use crate::store::Snapshot;
 use crate::store::Store;
 use engine_api::{Key, Value};
+use engine_api::{Motion, Position, SafetyText, Static};
 
 const SHIP: u32 = 211_000_001;
 const MOB: u32 = 972_000_001;

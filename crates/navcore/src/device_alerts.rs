@@ -1,6 +1,7 @@
 //! Alerts that other devices raise (SPEC-0111): from what a device says of its alerts, and the time,
 //! to what is to be raised or ended. Pure.
 
+use engine_api::{DeviceReport, DeviceSays};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -18,39 +19,6 @@ pub const MAX_LIVE: usize = 32;
 pub const MAX_FOLLOWED: usize = 512;
 /// The most characters of a text that are kept.
 pub const MAX_TEXT: usize = 200;
-
-/// What a device says of one of its alerts.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Says {
-    /// It is so.
-    Active {
-        /// How urgent.
-        priority: Priority,
-        /// In the device's words, if this message has them.
-        text: Option<String>,
-        /// Whether the device says someone there has acknowledged it.
-        acknowledged: bool,
-    },
-    /// It is over.
-    Over,
-    /// Its words.
-    Text(String),
-    /// Nothing that changes it, such as a test.
-    Nothing,
-}
-
-/// One message about an alert.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DeviceReport {
-    /// The device, as the names of its sources start.
-    pub device: String,
-    /// What of the device it is about.
-    pub about: String,
-    /// The device's number for the alert.
-    pub number: u32,
-    /// What it says.
-    pub says: Says,
-}
 
 /// What is remembered of one alert.
 #[derive(Debug)]
@@ -149,15 +117,15 @@ impl DeviceAlerts {
         }
         let key = (device, about, number);
         let (priority, text, acknowledged) = match says {
-            Says::Nothing => return None,
-            Says::Over => {
+            DeviceSays::Nothing => return None,
+            DeviceSays::Over => {
                 if let Some(followed) = self.followed.get_mut(&key) {
                     followed.live = false;
                 }
                 alerts.end(&identity(&key), at);
                 return None;
             }
-            Says::Text(text) => {
+            DeviceSays::Text(text) => {
                 let text = clean(&text);
                 let followed = self.follow(&key, at)?;
                 followed.text = Some(text);
@@ -167,7 +135,7 @@ impl DeviceAlerts {
                 }
                 return None;
             }
-            Says::Active {
+            DeviceSays::Active {
                 priority,
                 text,
                 acknowledged,

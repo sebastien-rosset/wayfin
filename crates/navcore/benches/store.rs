@@ -24,10 +24,15 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use engine_api::KindReport;
+use engine_api::MotionReport;
+use engine_api::Replaces;
+use engine_api::StaticReport;
+use engine_api::TargetReport;
+use engine_api::{CourseReport, CourseSays};
 use engine_api::{Key, SourceId, Value};
 use engine_api::{Kind, Motion, Static};
 use geodesy::Position;
-use navcore::received_course::{Says, Statement};
 use navcore::store::Clock;
 use navcore::store::Config;
 use navcore::store::PathConfig;
@@ -35,11 +40,6 @@ use navcore::store::Report;
 use navcore::store::SourcePattern;
 use navcore::store::Store;
 use navcore::store::SystemClock;
-use navcore::targets::KindReport;
-use navcore::targets::MotionReport;
-use navcore::targets::Replaces;
-use navcore::targets::StaticReport;
-use navcore::targets::TargetReport;
 
 /// A position report of an AIS target.
 fn motion(sent: u64) -> TargetReport {
@@ -59,16 +59,16 @@ fn motion(sent: u64) -> TargetReport {
 }
 
 /// One of ten types of sentence about the course of a plotter.
-fn statement(sent: u64) -> Statement {
+fn statement(sent: u64) -> CourseReport {
     let kind = sent % 10;
-    Statement {
+    CourseReport {
         source: SourceId::new(&format!("nmea0183:gps2:GP{kind}")),
-        says: Some(Says {
+        says: Some(CourseSays {
             names_destination: true,
             destination: Some("WAYPOINT1".into()),
             leg: (kind < 4).then_some(kind as u8),
             closing_speed: Some((kind as u8, 3.0)),
-            ..Says::default()
+            ..CourseSays::default()
         }),
     }
 }

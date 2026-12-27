@@ -1,10 +1,10 @@
 //! What an NMEA 2000 AIS message says about the station that sent it (SPEC-0072).
 
+use engine_api::KindReport;
+use engine_api::Replaces;
+use engine_api::StaticReport;
+use engine_api::TargetReport;
 use engine_api::{Aid, Arrival, Kind, Motion, Size, Static, TurnRate, Voyage};
-use navcore::targets::KindReport;
-use navcore::targets::Replaces;
-use navcore::targets::StaticReport;
-use navcore::targets::TargetReport;
 
 use super::{
     OFTEN, SELDOM, Said, class_a_fresh_for, class_b_fresh_for, fix, known, long_range_motion,

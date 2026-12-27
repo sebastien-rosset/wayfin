@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use engine_api::CallNews;
 use engine_api::{Call, CallCategory, CallFormat};
-use navcore::dsc_calls::CallNews;
 
 use crate::mapping::Origin;
 use crate::receive::{Received, Sentences};
