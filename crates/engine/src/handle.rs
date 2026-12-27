@@ -37,7 +37,7 @@ use crate::limits;
 use crate::magnetic;
 use crate::recording::{self, Recorder};
 use crate::track_log::Pace;
-use crate::values::{self, Spans, ValuesLog};
+use crate::values::{self, Offset, Spans, ValuesLog};
 
 /// How often the documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
@@ -144,7 +144,9 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         keeper,
         pace: Pace::new(interval),
         values,
+        offset: Offset::default(),
         run: Spans::default(),
+        unmoved: Vec::new(),
         dated: Dated::No,
     };
     running.publish(Said::default());
@@ -554,8 +556,12 @@ struct Running {
     pace: Pace,
     /// Where the values are kept.
     values: ValuesLog,
+    /// Of the times that are written.
+    offset: Offset,
     /// The points added before the date was known.
     run: Spans,
+    /// Those that are still to be corrected, as (first, last, by how much).
+    unmoved: Vec<(i64, i64, i64)>,
     dated: Dated,
 }
 
@@ -599,17 +605,23 @@ impl Running {
         let at = i64::try_from(now.as_nanos() / 1_000_000).unwrap_or(i64::MAX);
         self.correct(at, said);
         let time = self.inputs.pipeline().date(now).millis;
+        let offset = time.map(|time| self.offset.of(time, at));
         let point = self.pace.due(position, replaying, now);
+        if point.is_some() {
+            self.move_points(said);
+        }
         if let Some((position, new_segment)) = point {
             let logged = LoggedPoint { position, time };
             if let Some(problem) = self.keeper.log_point(&logged, new_segment) {
                 said.push(Event::Problem(problem));
             }
-            if let (Dated::No, Some(row), Some(time)) = (self.dated, self.keeper.last_row(), time) {
-                self.run.note(row, time, at);
+            if let (Dated::No, Some(row), Some(offset)) =
+                (self.dated, self.keeper.last_row(), offset)
+            {
+                self.run.note(row, offset);
             }
         }
-        if let Some(time) = time
+        if let (Some(time), Some(offset)) = (time, offset)
             && !replaying
             && self
                 .pace
@@ -617,12 +629,24 @@ impl Running {
         {
             let found = values::collect(&self.inputs.pipeline().cell().load(), now);
             if !found.is_empty() {
-                self.values.add(time, at, found);
+                self.values.add(time, offset, found);
                 self.pace.moment_taken(now);
             }
         }
         for problem in self.values.take_problems() {
             said.push(Event::Problem(problem));
+        }
+    }
+
+    /// Corrects the points that are still to be; what fails is tried again with the next point.
+    fn move_points(&mut self, said: &mut Said) {
+        for (first, last, shift) in std::mem::take(&mut self.unmoved) {
+            if let Err(problem) = self.keeper.retime_points(first, last, shift) {
+                self.unmoved.push((first, last, shift));
+                if let Some(problem) = problem {
+                    said.push(Event::Problem(problem));
+                }
+            }
         }
     }
 
@@ -632,11 +656,8 @@ impl Running {
             && let Some(truth) = self.inputs.satellite_date()
         {
             let ahead = truth.saturating_sub(at);
-            for (first, last, shift) in self.run.shifts(ahead) {
-                if let Some(problem) = self.keeper.retime_points(first, last, shift) {
-                    said.push(Event::Problem(problem));
-                }
-            }
+            self.unmoved = self.run.shifts(ahead);
+            self.move_points(said);
             self.dated = Dated::Points(ahead);
         }
         if let Dated::Points(ahead) = self.dated

@@ -36,6 +36,7 @@ fn moments_and_points_get_the_right_time() {
     .expect("document");
     let engine = engine::start(&data).expect("it starts");
     let mut stream = listener.accept().expect("a connection").0;
+    let depth = sentence("SDDPT,10.5,0.5");
     let position = sentence("GPGGA,120000.00,4807.038,N,01131.000,E,1,08,0.9,0.0,M,0.0,M,,");
     let deadline = Instant::now() + Duration::from_secs(20);
     let times = || -> Vec<i64> {
@@ -47,7 +48,21 @@ fn moments_and_points_get_the_right_time() {
             .map(|m| m.time)
             .collect()
     };
+    // Values alone first, so that moments start before points do.
     while times().is_empty() {
+        stream.write_all(depth.as_bytes()).expect("written");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(Instant::now() < deadline, "no moment");
+    }
+    let points_so_far = || {
+        let library = engine::library(&data).expect("library");
+        library
+            .tracks()
+            .expect("tracks")
+            .first()
+            .map_or(0, |t| t.points)
+    };
+    while points_so_far() < 2 {
         stream.write_all(position.as_bytes()).expect("written");
         std::thread::sleep(Duration::from_millis(100));
         assert!(Instant::now() < deadline, "no moment");
@@ -69,7 +84,13 @@ fn moments_and_points_get_the_right_time() {
             .filter_map(|p| p.time)
             .collect();
         let near = |t: &i64| (*t - IN_2100).abs() < 60_000;
-        if !points.is_empty() && points.iter().all(near) && times().iter().all(near) {
+        let moments = times();
+        if !points.is_empty() && points.iter().all(near) && moments.iter().all(near) {
+            // Criterion 4 holds after the correction.
+            assert!(
+                points.iter().all(|point| moments.contains(point)),
+                "{points:?} {moments:?}"
+            );
             break;
         }
         assert!(Instant::now() < deadline, "{points:?} {:?}", times());

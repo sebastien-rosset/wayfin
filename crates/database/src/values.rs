@@ -44,6 +44,9 @@ const STORE: Store = Store {
             PRIMARY KEY (moment, series)) WITHOUT ROWID;",
 };
 
+/// How many values are read before the database is let go again.
+const BATCH: usize = 2000;
+
 const NUMBER: i64 = 0;
 const POSITION: i64 = 1;
 const CODE: i64 = 2;
@@ -180,7 +183,9 @@ impl ValuesStore {
     }
 
     /// Gives `take` each moment within the times, oldest first, after `after`, until it says to
-    /// stop. A moment with none of the paths is passed over.
+    /// stop. A moment with none of the paths is passed over. Nothing is held on the database
+    /// while `take` runs: an output that stalls would otherwise keep the log from being emptied,
+    /// and the files would pass their limit.
     ///
     /// # Errors
     ///
@@ -192,7 +197,28 @@ impl ValuesStore {
         after: Option<Cursor>,
         mut take: impl FnMut(Cursor, Moment) -> Result<bool, ValuesError>,
     ) -> Result<(), ValuesError> {
-        // One view of the database, whatever is written meanwhile.
+        let mut after = after;
+        loop {
+            let batch = self.batch(times, paths, after)?;
+            let Some(&(last, _)) = batch.last() else {
+                return Ok(());
+            };
+            for (cursor, moment) in batch {
+                if !moment.values.is_empty() && !take(cursor, moment)? {
+                    return Ok(());
+                }
+            }
+            after = Some(last);
+        }
+    }
+
+    /// The next moments, about [`BATCH`] values of them, seen at one instant of the database.
+    fn batch(
+        &self,
+        times: Times,
+        paths: &[Path],
+        after: Option<Cursor>,
+    ) -> Result<Vec<(Cursor, Moment)>, ValuesError> {
         let _read = self.connection.unchecked_transaction().map_err(failed)?;
         let mut statement = self
             .connection
@@ -210,21 +236,23 @@ impl ValuesStore {
                 after.1
             ])
             .map_err(failed)?;
-        while let Some(row) = rows.next().map_err(failed)? {
+        let (mut batch, mut count) = (Vec::new(), 0);
+        while count < BATCH
+            && let Some(row) = rows.next().map_err(failed)?
+        {
             let cursor = Cursor {
                 moment: row.get(0).map_err(failed)?,
                 time: row.get(1).map_err(failed)?,
             };
             let values = self.of(cursor.moment, paths)?;
+            count += values.len().max(1);
             let moment = Moment {
                 time: cursor.time,
                 values,
             };
-            if !moment.values.is_empty() && !take(cursor, moment)? {
-                break;
-            }
+            batch.push((cursor, moment));
         }
-        Ok(())
+        Ok(batch)
     }
 
     /// A part of the values, as `engine-api` gives it.

@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use engine_api::{Monotonic, SourceId};
 
+use database::values::ValuesStore;
+
 use super::*;
 
 fn directory(name: &str) -> PathBuf {
@@ -56,11 +58,11 @@ fn a_stale_value_is_not_collected() {
 fn what_waits_is_written_at_the_end_and_dated_once() {
     let data = directory("dated");
     let mut log = ValuesLog::start(&data, 1_000_000_000).expect("starts");
-    log.add(10_000, 10_000, value(1.0));
-    log.add(20_000, 20_000, value(2.0));
+    log.add(10_000, 0, value(1.0));
+    log.add(20_000, 0, value(2.0));
     // The date is a million ahead of the monotonic clock.
     assert!(log.dated(1_000_000));
-    log.add(1_030_000, 30_000, value(3.0));
+    log.add(1_030_000, 1_000_000, value(3.0));
     assert!(log.dated(9_000_000));
     drop(log);
     assert_eq!(times(&data), [1_010_000, 1_020_000, 1_030_000]);
@@ -110,11 +112,73 @@ fn a_hung_disk_holds_up_nothing_and_is_said_once() {
 
 #[test]
 fn only_times_that_are_off_are_moved() {
-    let mut spans = Spans::default();
-    spans.note(1, 1_000, 0);
-    spans.note(2, 2_000, 1_000);
+    let (mut offset, mut spans) = (Offset::default(), Spans::default());
+    spans.note(1, offset.of(1_000, 0));
+    // A millisecond between the two clocks is the same offset.
+    spans.note(2, offset.of(2_001, 1_000));
     // The computer's clock is set.
-    spans.note(3, 50_000, 2_000);
+    spans.note(3, offset.of(50_000, 2_000));
     assert_eq!(spans.shifts(49_000), [(1, 2, 48_000)]);
     assert_eq!(spans.shifts(0), []);
+}
+
+// Criterion 7, at the next start.
+#[test]
+fn a_lower_limit_shrinks_the_files_when_writing_starts() {
+    let data = directory("lower");
+    let mut store = ValuesStore::open(&data).expect("opens");
+    let many: Vec<Measured> = (0..200)
+        .map(|n| Measured {
+            path: Path::new(&format!("a.p{n}")).expect("a path"),
+            ..value(1.0).remove(0)
+        })
+        .collect();
+    for time in 0..1_500 {
+        store.add(time, &many).expect("added");
+    }
+    drop(store);
+    let size = || std::fs::metadata(data.join(FILE)).expect("there").len();
+    assert!(size() > 3_000_000, "{}", size());
+    drop(ValuesLog::start(&data, 2_000_000).expect("starts"));
+    assert!(size() <= 2_000_000, "{}", size());
+}
+
+// Criterion 3.
+#[test]
+fn a_withdrawn_value_and_another_vessels_are_not_collected() {
+    let mut pipeline = crate::inputs::Pipeline::new(&["a".to_owned()]);
+    let hear = |pipeline: &mut crate::inputs::Pipeline, body: &str, at: u64| {
+        let mark = if body.starts_with("AI") { '!' } else { '$' };
+        pipeline.handle(&transport::Event::Line {
+            connection: 0,
+            at: Duration::from_secs(at),
+            sender: None,
+            bytes: format!("{mark}{body}*{:02X}", ingest::nmea0183::checksum(body)).into_bytes(),
+        });
+        pipeline.tick(Monotonic::from_millis(at * 1000));
+        collect(&pipeline.cell().load(), Monotonic::from_millis(at * 1000))
+    };
+    // A class A position report of another vessel.
+    hear(
+        &mut pipeline,
+        "AIVDM,1,1,,A,13aEOK?P00PD2wVMdLDRhgvL289?,0",
+        1,
+    );
+    let live = hear(&mut pipeline, "SDDPT,10.5,0.5", 2);
+    assert!(
+        live.iter()
+            .all(|v| !v.path.as_str().starts_with("navigation"))
+    );
+    assert!(!live.is_empty());
+    // Heard no more, it is stale.
+    pipeline.tick(Monotonic::from_millis(60_000));
+    let stale = collect(&pipeline.cell().load(), Monotonic::from_millis(60_000));
+    assert!(stale.is_empty(), "{stale:?}");
+    // Its connection is gone, which withdraws it at once.
+    hear(&mut pipeline, "SDDPT,10.5,0.5", 61);
+    pipeline.remove(0);
+    // A second on, so that a snapshot is published, and well before it would be stale.
+    pipeline.tick(Monotonic::from_millis(62_000));
+    let gone = collect(&pipeline.cell().load(), Monotonic::from_millis(62_000));
+    assert!(gone.is_empty(), "{gone:?}");
 }

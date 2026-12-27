@@ -35,6 +35,8 @@ pub struct Keeper {
     said: bool,
     /// The same of the track.
     said_of_track: bool,
+    /// The same of its correction.
+    said_of_retime: bool,
     /// The row of the last point that was added.
     row: Option<i64>,
 }
@@ -51,6 +53,7 @@ impl Keeper {
             said: false,
             said_of_track: false,
             row: None,
+            said_of_retime: false,
         };
         let mut problem = None;
         if keeper.exists() {
@@ -163,15 +166,25 @@ impl Keeper {
     }
 
     /// Moves the time of the points of rows `first` to `last` by `shift` milliseconds.
-    pub fn retime_points(&mut self, first: i64, last: i64, shift: i64) -> Option<String> {
+    pub fn retime_points(
+        &mut self,
+        first: i64,
+        last: i64,
+        shift: i64,
+    ) -> Result<(), Option<String>> {
         let moved = self.library().and_then(|library| {
             library
                 .retime_points(first, last, shift)
                 .map_err(|error| error.to_string())
         });
-        moved
-            .err()
-            .map(|why| format!("the track is not corrected: {why}"))
+        match moved {
+            Ok(()) => {
+                self.said_of_retime = false;
+                Ok(())
+            }
+            Err(why) => Err((!std::mem::replace(&mut self.said_of_retime, true))
+                .then(|| format!("the track is not corrected: {why}"))),
+        }
     }
 
     /// Saves what a tick changed, such as an advance; says once that it cannot.

@@ -80,13 +80,15 @@ const STORE: Store = Store {
             current INTEGER NOT NULL,
             recorded INTEGER NOT NULL);
         CREATE TABLE track_point(
+            -- Never used again, so that a row that was noted stays that point or none.
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
             track TEXT NOT NULL REFERENCES track(id) ON DELETE CASCADE,
             seq INTEGER NOT NULL,
             segment INTEGER NOT NULL,
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
             time INTEGER,
-            PRIMARY KEY (track, seq));",
+            UNIQUE (track, seq));",
 };
 
 /// The library of one data directory.
@@ -759,7 +761,7 @@ impl Library {
     pub fn retime_points(&mut self, first: i64, last: i64, shift: i64) -> Result<(), LibraryError> {
         store::change(&mut self.connection, |change| -> Result<_, Failure> {
             change.execute(
-                "UPDATE track_point SET time = time + ?3 WHERE rowid BETWEEN ?1 AND ?2
+                "UPDATE track_point SET time = time + ?3 WHERE id BETWEEN ?1 AND ?2
                  AND track IN (SELECT id FROM track WHERE recorded)",
                 [first, last, shift],
             )?;
