@@ -37,8 +37,8 @@ only them is a good source of them.
   timeouts and the failback time of each path apply as usual.
 - **No position.** While the position has no selected source, a following path selects as any path does. The word
   shown is then usually the reason there is no position (`no GPS`).
-- **The position itself** is selected as today: by sentence type first, then by the order of the connections
-  (SPEC-0031). A preferred receiver is preferred only between sentences of the same type.
+- **The position itself** is selected as any path is: by the connections' priority first, then by message
+  rank (SPEC-0169).
 
 ## Acceptance criteria
 

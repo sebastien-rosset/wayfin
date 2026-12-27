@@ -49,7 +49,8 @@ Sentences have the talker `EC`. Messages are sent with the gateway's address (AD
    that hears what is sent there, **then** it is not written to it.
 5. **Given** an NMEA 2000 input and an NMEA 2000 output, **then** nothing is written: they may be one bus.
 6. **Given** a path written to a connection in the last 3 s, **then** what that connection (and what hears
-   it) says of that path is not taken: it is the engine's own, coming back.
+   it) says of that path is not taken: it is the engine's own, coming back. For a gateway
+   connection that is written to, every gateway connection hears it (SPEC-0169).
 7. **Given** no new report, **then** nothing is written again. A report is written at most once, and at
    most 10 times a second for one kind.
 8. **Given** `heading` or `wind` (autopilot data), **then** they are off unless named, and are watched

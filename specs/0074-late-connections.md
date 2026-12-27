@@ -65,9 +65,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    reading but must be honoured by every head and alarm. Recommendation: moved, because the freshness rules then
    work unchanged. Cost if wrong: the pipeline changes, and readers learn a flag.
 3. **May a late connection be preferred?** No: it is ranked after the live ones (SPEC-0077, Decision 4).
-   Debt: values are ranked by sentence before connection (SPEC-0031), so a late source a few seconds old can
-   still be selected over a live one of a lower sentence rank. Its age is shown, and it never is when the delay is
-   longer than the path's limit.
+   A late connection also comes after every live one whatever the message ranks (SPEC-0169).
 4. **What happens at the start?** Now: a line that would be from before the engine started is not taken, so a
    feed 300 s late gives nothing for 300 s. Alternative: start the engine's clock at an offset, which shows it at
    once but changes every time in the engine. Recommendation: not taken. Cost if wrong: one offset.
