@@ -1085,7 +1085,10 @@ fn a_signal_k_port_that_is_taken_does_not_stop_the_app() {
     let running = child.try_wait().expect("wait").is_none();
     let _ = child.kill();
     let _ = child.wait();
-    assert!(said.iter().any(|line| line.contains("signalk.address")), "{said:?}");
+    assert!(
+        said.iter().any(|line| line.contains("signalk.address")),
+        "{said:?}"
+    );
     assert!(running, "{said:?}");
 }
 

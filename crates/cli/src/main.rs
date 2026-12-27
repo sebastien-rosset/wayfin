@@ -3,7 +3,6 @@
 
 mod library;
 mod report;
-mod serve;
 mod time;
 mod track;
 mod typed;
@@ -22,7 +21,6 @@ use report::{
     transition_words, write_alerts, write_anchor, write_course, write_date, write_received_course,
     write_targets, write_values,
 };
-use serve::Serve;
 
 /// How often the values are printed.
 const PRINT_EVERY: Duration = Duration::from_secs(1);
@@ -30,8 +28,7 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 /// How often the engine is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-const USAGE: &str = "usage: engine [--data-dir PATH] [SIGNAL K] [--interactive | COMMAND]
-Signal K: --signalk ADDRESS:PORT [--signalk-allow CIDR]... [--signalk-relay KINDS] [--signalk-course]
+const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
 commands: waypoints | routes | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
           variation LAT LON [YYYY-MM-DD]
@@ -51,7 +48,7 @@ fn main() -> ExitCode {
         Ok(data) => data,
         Err(error) => return fail(&error),
     };
-    let (interactive, serve) = match run {
+    let interactive = match run {
         Run::Command(command) => {
             let done = match &command {
                 Command::Track(request) => track::run(&data, request),
@@ -64,16 +61,18 @@ fn main() -> ExitCode {
                 Err(error) => fail(&error),
             };
         }
-        Run::Engine { interactive, serve } => (interactive, serve),
+        Run::Engine { interactive } => interactive,
     };
     let engine = match engine::start(&data) {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
     };
-    let mut served = match serve.map(|serve| signal_k(serve, &data)).transpose() {
-        Ok(served) => served,
-        Err(error) => return fail(&error),
-    };
+    // An output that cannot be served does not stop the app, which watches the boat.
+    let mut served = engine.signal_k().and_then(|server| {
+        signal_k(&server, &data)
+            .map_err(|error| say(&format!("signalk.address {}: {error}", server.address)))
+            .ok()
+    });
     // Only when asked for: a program that reads its terminal is stopped when it is put in the
     // background, and this one watches the boat.
     let typed = interactive.then(|| (engine.safety(CLIENT), typed::lines()));
@@ -121,16 +120,16 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The Signal K server, with the library that its resources are read from.
+/// The Signal K server that the settings ask for, with the library that its resources are read
+/// from.
 fn signal_k(
-    mut serve: Serve,
+    server: &engine_api::SignalKServer,
     data: &std::path::Path,
 ) -> Result<(signalk::Server, impl engine_api::LibraryRead + use<>), String> {
     let library = engine::library(data).map_err(|error| error.to_string())?;
     // The same data directory is the same boat to a client.
-    serve.options.seed = data.display().to_string();
-    let server = signalk::Server::bind(serve.address, serve.options)
-        .map_err(|error| format!("--signalk {}: {error}", serve.address))?;
+    let options = signalk::Options::new(server, data.display().to_string())?;
+    let server = signalk::Server::bind(server.address, options).map_err(|why| why.to_string())?;
     if let Ok(address) = server.address() {
         say(&format!("Signal K on http://{address}/signalk"));
     }
@@ -164,10 +163,7 @@ fn words(event: &Event) -> String {
 /// What the arguments ask for.
 enum Run {
     /// Run the engine, taking typed commands about alerts or not.
-    Engine {
-        interactive: bool,
-        serve: Option<Serve>,
-    },
+    Engine { interactive: bool },
     /// One command on the library.
     Command(Command),
 }
@@ -183,28 +179,10 @@ fn arguments(
         data = Some(path.into());
         next = arguments.next();
     }
-    let mut given = serve::Given::default();
-    while let Some(name) = &next {
-        if !given.take(name, &mut arguments)? {
-            break;
-        }
-        next = arguments.next();
-    }
-    let serve = given.serve()?;
     let run = match next {
-        None => Run::Engine {
-            interactive: false,
-            serve,
-        },
-        Some(name) if name == "--interactive" && arguments.next().is_none() => Run::Engine {
-            interactive: true,
-            serve,
-        },
-        Some(name) if serve.is_some() => {
-            return Err(format!(
-                "not an argument while serving: {}\n{USAGE}",
-                name.to_string_lossy()
-            ));
+        None => Run::Engine { interactive: false },
+        Some(name) if name == "--interactive" && arguments.next().is_none() => {
+            Run::Engine { interactive: true }
         }
         Some(name) => Run::Command(library::command(&name, arguments.collect())?),
     };

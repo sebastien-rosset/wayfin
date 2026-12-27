@@ -14,7 +14,12 @@ use navcore::settings::{
 
 /// Every definition of the app.
 pub fn registry() -> Result<Registry, DefinitionError> {
-    Registry::new(navcore::settings::DEFINITIONS.iter().copied())
+    Registry::new(
+        navcore::settings::DEFINITIONS
+            .iter()
+            .chain(crate::signal_k::DEFINITIONS)
+            .copied(),
+    )
 }
 
 #[cfg(test)]

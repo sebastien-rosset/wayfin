@@ -3,66 +3,20 @@
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 
-/// A kind of measured data that is passed on only when the user turns it on (ADR-0013, rule 6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RelayKind {
-    /// Where the boat is.
-    Position,
-    /// Course and speed over ground.
-    CogSog,
-    /// Heading, true or magnetic.
-    Heading,
-    /// Depths.
-    Depth,
-    /// Speed through the water.
-    Speed,
-    /// Wind.
-    Wind,
-    /// The temperature of the water.
-    WaterTemperature,
-    /// The rudder angle.
-    Rudder,
-    /// What AIS says of other stations.
-    Ais,
-    /// Every other measured path.
-    Other,
-}
+use engine_api::{SignalKKind, SignalKServer};
 
-const KINDS: [(&str, RelayKind); 10] = [
-    ("position", RelayKind::Position),
-    ("cog-sog", RelayKind::CogSog),
-    ("heading", RelayKind::Heading),
-    ("depth", RelayKind::Depth),
-    ("speed", RelayKind::Speed),
-    ("wind", RelayKind::Wind),
-    ("water-temperature", RelayKind::WaterTemperature),
-    ("rudder", RelayKind::Rudder),
-    ("ais", RelayKind::Ais),
-    ("other", RelayKind::Other),
-];
-
-impl RelayKind {
-    /// The kind of a name.
-    pub fn parse(name: &str) -> Option<Self> {
-        KINDS
-            .iter()
-            .find(|(known, _)| *known == name)
-            .map(|(_, kind)| *kind)
-    }
-
-    /// The kind that a path of the own vessel is of.
-    pub(crate) fn of(path: &str) -> Self {
-        match path {
-            "navigation.position" => Self::Position,
-            "navigation.courseOverGroundTrue" | "navigation.speedOverGround" => Self::CogSog,
-            "navigation.headingTrue" | "navigation.headingMagnetic" => Self::Heading,
-            "navigation.speedThroughWater" => Self::Speed,
-            "environment.water.temperature" => Self::WaterTemperature,
-            "steering.rudderAngle" => Self::Rudder,
-            _ if path.starts_with("environment.depth.") => Self::Depth,
-            _ if path.starts_with("environment.wind.") => Self::Wind,
-            _ => Self::Other,
-        }
+/// The kind that a path of the own vessel is of.
+pub(crate) fn kind_of(path: &str) -> SignalKKind {
+    match path {
+        "navigation.position" => SignalKKind::Position,
+        "navigation.courseOverGroundTrue" | "navigation.speedOverGround" => SignalKKind::CogSog,
+        "navigation.headingTrue" | "navigation.headingMagnetic" => SignalKKind::Heading,
+        "navigation.speedThroughWater" => SignalKKind::Speed,
+        "environment.water.temperature" => SignalKKind::WaterTemperature,
+        "steering.rudderAngle" => SignalKKind::Rudder,
+        _ if path.starts_with("environment.depth.") => SignalKKind::Depth,
+        _ if path.starts_with("environment.wind.") => SignalKKind::Wind,
+        _ => SignalKKind::Other,
     }
 }
 
@@ -114,7 +68,7 @@ pub struct Options {
     /// Who may connect besides this computer.
     pub allow: Vec<Network>,
     /// The measured data that is passed on.
-    pub relay: BTreeSet<RelayKind>,
+    pub relay: BTreeSet<SignalKKind>,
     /// Whether the active course is served.
     pub course: bool,
     /// What the own vessel is named after: the same text gives the same name.
@@ -122,6 +76,25 @@ pub struct Options {
 }
 
 impl Options {
+    /// The options of the settings, for a vessel named after `seed`.
+    ///
+    /// # Errors
+    ///
+    /// A block of the list is none.
+    pub fn new(server: &SignalKServer, seed: String) -> Result<Self, String> {
+        let allow = server
+            .allow
+            .iter()
+            .map(|text| Network::parse(text).ok_or_else(|| format!("{text} is no CIDR block")))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            allow,
+            relay: server.relay.clone(),
+            course: server.course,
+            seed,
+        })
+    }
+
     pub(crate) fn admits(&self, address: IpAddr) -> bool {
         address.to_canonical().is_loopback()
             || self.allow.iter().any(|network| network.contains(address))
