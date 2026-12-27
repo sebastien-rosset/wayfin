@@ -129,7 +129,11 @@ fn without_an_average_of_a_quarter_metre_a_second_only_the_first_has_an_estimate
 fn with_no_distance_to_the_first_there_is_neither_distance_nor_estimate() {
     let found = estimate(&points(), None, Pace::Given(5.0), Some(START));
     assert_eq!(found.len(), 3);
-    assert!(found.iter().all(|a| a.distance.is_none() && a.seconds.is_none()));
+    assert!(
+        found
+            .iter()
+            .all(|a| a.distance.is_none() && a.seconds.is_none())
+    );
 }
 
 #[test]
