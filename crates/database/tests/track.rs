@@ -5,9 +5,7 @@
 use std::path::PathBuf;
 
 use database::library::Library;
-use engine_api::{
-    Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Track, Waypoint,
-};
+use engine_api::{Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Track, Waypoint};
 use geodesy::Position;
 
 /// 2026-12-27 00:00:00 UTC.
@@ -49,14 +47,20 @@ fn the_current_track_grows_is_finished_and_is_there_again() {
     let saved = library.track(&id).expect("the track");
     assert_eq!(
         saved.data.segments,
-        [vec![point(48.0, 0), point(48.1, 30)], vec![point(48.2, 600)]]
+        [
+            vec![point(48.0, 0), point(48.1, 30)],
+            vec![point(48.2, 600)]
+        ]
     );
 
     library.finish_track().expect("finished");
     library.log_point(&point(48.3, 700), false).expect("saved");
     let tracks = library.tracks().expect("tracks");
     assert_eq!(
-        tracks.iter().map(|t| (t.points, t.current)).collect::<Vec<_>>(),
+        tracks
+            .iter()
+            .map(|t| (t.points, t.current))
+            .collect::<Vec<_>>(),
         [(3, false), (1, true)]
     );
     library.delete(&tracks[1].id).expect("deleted");
@@ -112,7 +116,9 @@ fn a_track_is_added_renamed_exported_and_deleted() {
         ));
     }
 
-    let gpx = library.export(std::slice::from_ref(&saved.id)).expect("GPX");
+    let gpx = library
+        .export(std::slice::from_ref(&saved.id))
+        .expect("GPX");
     assert!(gpx.contains("<trk><name>Home</name>"), "{gpx}");
     assert_eq!(gpx.matches("<trkseg>").count(), 2, "{gpx}");
     assert_eq!(gpx.matches("<trkpt").count(), 3, "{gpx}");
@@ -131,6 +137,9 @@ fn a_track_is_added_renamed_exported_and_deleted() {
     library.delete(&saved.id).expect("deleted");
     assert!(library.tracks().expect("tracks").is_empty());
     let gone = Id::parse(saved.id.as_str()).expect("an id");
-    assert_eq!(library.track(&gone), Err(LibraryError::NotFound(gone.clone())));
+    assert_eq!(
+        library.track(&gone),
+        Err(LibraryError::NotFound(gone.clone()))
+    );
     let _ = std::fs::remove_dir_all(data);
 }

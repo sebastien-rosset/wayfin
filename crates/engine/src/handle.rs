@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
     DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES, KEPT_TRANSITIONS, Known,
-    LinkState, LocalTime, LocalTimeError, LocalTimes, Monotonic, NotAcknowledged, NotEnded,
-    NotRaised, NotSilenced, Notice, Placed, Safety, Sample, SignalKServer, TrackPoint, Tracked,
-    Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
+    LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint, Monotonic, NotAcknowledged,
+    NotEnded, NotRaised, NotSilenced, Notice, Placed, Safety, Sample, SignalKServer, TrackPoint,
+    Tracked, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::Position;
 use geodesy::magnetic::Model;
@@ -36,6 +36,7 @@ use crate::inputs::documents::{Files, read_directory, read_folder};
 use crate::limits;
 use crate::magnetic;
 use crate::recording::{self, Recorder};
+use crate::track_log::Pace;
 
 /// How often the documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
@@ -77,6 +78,11 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     {
         inputs.set_arrival_radius(*metres);
     }
+    let interval = match saved.get(navcore::settings::TRACK_INTERVAL) {
+        Some((::config::Value::Integer(seconds), _)) => u64::try_from(*seconds).unwrap_or(1),
+        _ => navcore::settings::DEFAULT_TRACK_INTERVAL.unsigned_abs(),
+    };
+    let interval = Duration::from_secs(interval);
     let (zones, problem) = local_time::Zones::load(data);
     if let Some(problem) = problem {
         said.push(Event::Problem(problem));
@@ -128,6 +134,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         asked,
         from_bow,
         keeper,
+        pace: Pace::new(interval),
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -532,6 +539,8 @@ struct Running {
     from_bow: Option<f64>,
     /// The active course in the library.
     keeper: Keeper,
+    /// When the track gets its next point.
+    pace: Pace,
 }
 
 impl Running {
@@ -551,9 +560,22 @@ impl Running {
             if let Some(problem) = self.keeper.keep(&self.inputs) {
                 said.push(Event::Problem(problem));
             }
+            if let Some(problem) = self.log_track() {
+                said.push(Event::Problem(problem));
+            }
             self.publish(said);
             answers.into_iter().for_each(|give| give());
         }
+    }
+
+    /// Adds a point to the current track when one is due (SPEC-0166).
+    fn log_track(&mut self) -> Option<String> {
+        let (position, replaying) = (self.inputs.fresh_position(), self.inputs.is_replaying());
+        let now = self.inputs.now();
+        let (position, new_segment) = self.pace.due(position, replaying, now)?;
+        let time = self.inputs.pipeline().date(now).millis;
+        let point = LoggedPoint { position, time };
+        self.keeper.log_point(&point, new_segment)
     }
 
     fn set_anchor(

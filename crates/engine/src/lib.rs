@@ -36,6 +36,7 @@ mod local_time;
 mod magnetic;
 mod recording;
 mod signal_k;
+mod track_log;
 
 use std::path::{Path, PathBuf};
 

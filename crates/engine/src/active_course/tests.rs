@@ -32,6 +32,7 @@ fn stuck() -> (Keeper, Inputs) {
         kept: Some(course),
         failed: false,
         said: false,
+        said_of_track: false,
     };
     (keeper, inputs)
 }
@@ -42,4 +43,17 @@ fn a_course_is_stopped_even_when_that_cannot_be_saved() {
     let done = keeper.act(CourseOp::Stop, &mut inputs);
     assert!(matches!(done, Err(CourseRefused::NotSaved(_))), "{done:?}");
     assert_eq!(inputs.course().0, None);
+}
+
+// SPEC-0166, criterion 10.
+#[test]
+fn a_track_that_cannot_be_saved_is_said_once() {
+    let (mut keeper, _) = stuck();
+    let point = engine_api::LoggedPoint {
+        position: engine_api::Position::from_degrees(48.0, -4.0).expect("a position"),
+        time: None,
+    };
+    let said = keeper.log_point(&point, true).expect("said");
+    assert!(said.starts_with("the track is not saved"), "{said}");
+    assert_eq!(keeper.log_point(&point, false), None);
 }

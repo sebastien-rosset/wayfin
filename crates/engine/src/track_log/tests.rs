@@ -42,7 +42,14 @@ fn a_time_without_a_position_starts_a_segment() {
     let mut pace = Pace::new(Duration::from_secs(30));
     assert_eq!(added(&mut pace, [(0, true)]), [(0, true)]);
     // Lost and found again within the interval: still one point an interval.
-    let lost = [(5, false), (10, true), (30, true), (60, true), (61, false), (300, true)];
+    let lost = [
+        (5, false),
+        (10, true),
+        (30, true),
+        (60, true),
+        (61, false),
+        (300, true),
+    ];
     assert_eq!(
         added(&mut pace, lost),
         [(30, true), (60, false), (300, true)]

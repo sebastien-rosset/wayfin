@@ -1101,3 +1101,37 @@ fn signal_k_has_no_command_line_option() {
     assert!(!status.success());
     assert!(!errors.contains("Signal K on"), "{errors}");
 }
+
+/// SPEC-0166: the tracks of the library are listed, exported and deleted.
+#[test]
+fn tracks_are_listed_and_exported() {
+    let arguments = with("tracks", &[]);
+    let with_command = |command: &[&str]| {
+        let mut all = arguments.clone();
+        all.extend(command.iter().map(|word| (*word).to_owned()));
+        run(&all, Duration::from_secs(20))
+    };
+    let mut library = engine::library(std::path::Path::new(&arguments[1])).expect("a library");
+    let point = engine_api::LoggedPoint {
+        position: engine_api::Position::from_degrees(48.0, -4.0).expect("a position"),
+        time: Some(1_798_329_600_000),
+    };
+    let track = engine_api::Track {
+        name: "Home".to_owned(),
+        segments: vec![vec![point]],
+    };
+    engine_api::LibraryChange::add_track(&mut library, &track).expect("saved");
+    let (status, listed, _) = with_command(&["tracks"]);
+    assert!(status.success());
+    assert!(
+        listed
+            .trim_end()
+            .ends_with("1 point 2026-12-27T00:00:00.000Z Home"),
+        "{listed}"
+    );
+    let id = listed.split(' ').next().expect("an id").to_owned();
+    let (status, gpx, _) = with_command(&["export", &id]);
+    assert!(status.success() && gpx.contains("<trkpt"), "{gpx}");
+    assert!(with_command(&["delete", &id]).0.success());
+    assert_eq!(with_command(&["tracks"]).1, "");
+}
