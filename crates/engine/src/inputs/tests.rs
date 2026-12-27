@@ -12,6 +12,7 @@ use engine_api::Subject;
 use super::*;
 
 mod course_date;
+mod course_magnetic;
 mod date;
 mod datum;
 mod magnetic;
