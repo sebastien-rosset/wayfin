@@ -61,14 +61,18 @@ impl Drop for Copies {
     }
 }
 
-/// Checks the library and copies it if it changed; gives what went wrong. A directory with no
+/// Checks the library, tidies it and copies it if it changed; gives what went wrong. A directory with no
 /// library gets none.
 fn copy(data: &Path) -> Option<String> {
     if !data.join(FILE).exists() && !data.join(BACKUP).exists() {
         return None;
     }
     Library::open(data)
-        .and_then(|library| library.backup())
+        .and_then(|mut library| {
+            // What a process that ended left of a long track; the copy is made either way.
+            let tidied = library.tidy();
+            library.backup().and(tidied)
+        })
         .err()
         .map(|error| error.to_string())
 }
