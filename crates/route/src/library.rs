@@ -1,7 +1,7 @@
 //! The limits of waypoints and routes and what is computed from them (ADR-0032, SPEC-0103). Pure:
 //! the types are in `engine-api`, and the `database` crate stores them.
 
-use engine_api::{Invalid, Leg, LegMethod, Route, Waypoint};
+use engine_api::{Invalid, Leg, LegMethod, Route, Track, Waypoint};
 use geodesy::{Leg as Line, LegKind};
 
 /// The most characters of a name.
@@ -72,6 +72,35 @@ pub fn check_route(route: &Route) -> Result<(), Invalid> {
         distance(point.leg.cross_track_limit, "cross-track limit")?;
     }
     Ok(())
+}
+
+/// The most points of a track.
+pub const MAX_TRACK_POINTS: usize = 5_000_000;
+
+/// Whether a track may be saved.
+///
+/// # Errors
+///
+/// The first field that is outside the limits of SPEC-0166.
+pub fn check_track(track: &Track) -> Result<(), Invalid> {
+    check_track_name(&track.name)?;
+    let points: usize = track.segments.iter().map(Vec::len).sum();
+    if track.segments.is_empty()
+        || track.segments.iter().any(Vec::is_empty)
+        || points > MAX_TRACK_POINTS
+    {
+        return Err(Invalid("points"));
+    }
+    Ok(())
+}
+
+/// Whether a track may have this name.
+///
+/// # Errors
+///
+/// It is empty or too long.
+pub fn check_track_name(text: &str) -> Result<(), Invalid> {
+    name(text)
 }
 
 /// The length of a route's legs, in metres.

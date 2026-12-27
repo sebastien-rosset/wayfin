@@ -1,0 +1,145 @@
+//! SPEC-0166: tracks in the library.
+
+#![allow(clippy::expect_used, clippy::panic)]
+
+use std::path::PathBuf;
+
+use database::library::Library;
+use engine_api::{Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Track, Waypoint};
+use geodesy::Position;
+
+/// 2026-12-27 00:00:00 UTC.
+const NOW: i64 = 1_798_329_600_000;
+
+fn data(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("track-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("a directory");
+    directory
+}
+
+fn point(latitude: f64, seconds: i64) -> LoggedPoint {
+    LoggedPoint {
+        position: Position::from_degrees(latitude, -4.0).expect("a position"),
+        time: Some(NOW + seconds * 1000),
+    }
+}
+
+// Criteria 3, 5, 6 and 7.
+#[test]
+fn the_current_track_grows_is_finished_and_is_there_again() {
+    let data = data("grows");
+    let mut library = Library::open(&data).expect("a library");
+    assert!(library.tracks().expect("tracks").is_empty());
+    library.log_point(&point(48.0, 0), true).expect("saved");
+    library.log_point(&point(48.1, 30), false).expect("saved");
+    library.log_point(&point(48.2, 600), true).expect("saved");
+    drop(library);
+
+    let mut library = Library::open(&data).expect("a library");
+    let [first] = &library.tracks().expect("tracks")[..] else {
+        panic!("one track");
+    };
+    assert_eq!(first.name, "Track 2026-12-27");
+    assert_eq!((first.points, first.current), (3, true));
+    assert_eq!((first.from, first.to), (Some(NOW), Some(NOW + 600_000)));
+    let id = first.id.clone();
+    let saved = library.track(&id).expect("the track");
+    assert_eq!(
+        saved.data.segments,
+        [
+            vec![point(48.0, 0), point(48.1, 30)],
+            vec![point(48.2, 600)]
+        ]
+    );
+
+    library.finish_track().expect("finished");
+    library.log_point(&point(48.3, 700), false).expect("saved");
+    let tracks = library.tracks().expect("tracks");
+    assert_eq!(
+        tracks
+            .iter()
+            .map(|t| (t.points, t.current))
+            .collect::<Vec<_>>(),
+        [(3, false), (1, true)]
+    );
+    library.delete(&tracks[1].id).expect("deleted");
+    library.log_point(&point(48.4, 800), false).expect("saved");
+    let tracks = library.tracks().expect("tracks");
+    assert_eq!(tracks.len(), 2);
+    assert_eq!((tracks[1].points, tracks[1].current), (1, true));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// Criteria 8 and 9.
+#[test]
+fn a_track_is_added_renamed_exported_and_deleted() {
+    let data = data("changes");
+    let mut library = Library::open(&data).expect("a library");
+    let mut untimed = point(49.0, 0);
+    untimed.time = None;
+    let track = Track {
+        name: "To the island".to_owned(),
+        segments: vec![vec![point(48.0, 0), point(48.1, 30)], vec![untimed]],
+    };
+    let saved = library.add_track(&track).expect("added");
+    assert_eq!(library.track(&saved.id).expect("the track").data, track);
+    assert!(!library.tracks().expect("tracks")[0].current);
+
+    assert_eq!(library.rename_track(&saved.id, 1, "Home"), Ok(2));
+    assert_eq!(
+        library.rename_track(&saved.id, 1, "Away"),
+        Err(LibraryError::Changed { revision: 2 })
+    );
+    for name in [String::new(), "x".repeat(201)] {
+        assert!(matches!(
+            library.rename_track(&saved.id, 2, &name),
+            Err(LibraryError::Invalid(_))
+        ));
+        let bad = Track {
+            name,
+            ..track.clone()
+        };
+        assert!(matches!(
+            library.add_track(&bad),
+            Err(LibraryError::Invalid(_))
+        ));
+    }
+    for segments in [Vec::new(), vec![Vec::new()]] {
+        let empty = Track {
+            segments,
+            ..track.clone()
+        };
+        assert!(matches!(
+            library.add_track(&empty),
+            Err(LibraryError::Invalid(_))
+        ));
+    }
+
+    let gpx = library
+        .export(std::slice::from_ref(&saved.id))
+        .expect("GPX");
+    assert!(gpx.contains("<trk><name>Home</name>"), "{gpx}");
+    assert_eq!(gpx.matches("<trkseg>").count(), 2, "{gpx}");
+    assert_eq!(gpx.matches("<trkpt").count(), 3, "{gpx}");
+    assert_eq!(gpx.matches("<time>2026-12-27T00:00:30").count(), 1, "{gpx}");
+    // Everything is waypoints and routes; a track is asked for.
+    library
+        .add_waypoint(&Waypoint {
+            name: "Buoy".to_owned(),
+            position: point(48.0, 0).position,
+            note: String::new(),
+        })
+        .expect("a waypoint");
+    let all = library.export(&[]).expect("GPX");
+    assert!(all.contains("<wpt") && !all.contains("<trk"), "{all}");
+
+    library.delete(&saved.id).expect("deleted");
+    assert!(library.tracks().expect("tracks").is_empty());
+    let gone = Id::parse(saved.id.as_str()).expect("an id");
+    assert_eq!(
+        library.track(&gone),
+        Err(LibraryError::NotFound(gone.clone()))
+    );
+    let _ = std::fs::remove_dir_all(data);
+}

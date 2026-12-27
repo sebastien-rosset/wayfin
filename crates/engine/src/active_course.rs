@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use database::library::{BACKUP, FILE, Library};
 use engine_api::{
-    CoursePoint, CourseRefused, Id, LibraryError, LibraryRead, Route, Saved, SavedCourse,
+    CoursePoint, CourseRefused, Id, LibraryError, LibraryRead, LoggedPoint, Route, Saved,
+    SavedCourse,
 };
 
 use crate::inputs::Inputs;
@@ -32,6 +33,8 @@ pub struct Keeper {
     failed: bool,
     /// That it failed has been said, until it succeeds again.
     said: bool,
+    /// The same of the track.
+    said_of_track: bool,
 }
 
 impl Keeper {
@@ -44,6 +47,7 @@ impl Keeper {
             kept: None,
             failed: false,
             said: false,
+            said_of_track: false,
         };
         let mut problem = None;
         if keeper.exists() {
@@ -130,6 +134,23 @@ impl Keeper {
             .map_err(|error| error.to_string())?;
         self.kept = course;
         Ok(())
+    }
+
+    /// Adds where the boat is to the current track (SPEC-0166); says once that it cannot.
+    pub fn log_point(&mut self, point: &LoggedPoint, new_segment: bool) -> Option<String> {
+        let saved = self.library().and_then(|library| {
+            library
+                .log_point(point, new_segment)
+                .map_err(|error| error.to_string())
+        });
+        match saved {
+            Ok(()) => {
+                self.said_of_track = false;
+                None
+            }
+            Err(why) => (!std::mem::replace(&mut self.said_of_track, true))
+                .then(|| format!("the track is not saved: {why}")),
+        }
     }
 
     /// Saves what a tick changed, such as an advance; says once that it cannot.

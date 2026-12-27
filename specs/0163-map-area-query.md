@@ -28,8 +28,8 @@ pieces near the area, with only the detail that the zoom can show.
 | Track | id, revision, name (1 to 200 characters), segments in order, 1 to 5,000,000 points in all |
 | Track point | position, time (UTC, may be absent) |
 
-A gap starts a new segment (ADR-0032), and nothing is drawn across it. The points of a saved track do not
-change: it is added whole, renamed or deleted. This spec gives the store what drawing needs, adding and
+A gap starts a new segment (ADR-0032), and nothing is drawn across it. A saved point does not change: a track is
+added whole or grows point by point while it is the current track (SPEC-0166), and is renamed or deleted. This spec gives the store what drawing needs, adding and
 deleting in `database`; how a user saves, lists, renames and imports tracks is #408, built on it.
 
 ## The operations

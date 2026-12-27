@@ -4,12 +4,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, Points, Report, Route,
-    RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Waypoint,
+    Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Points,
+    Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Track, TrackSummary,
+    Waypoint,
 };
 use geodesy::Position;
 use route::gpx::{self, Item};
-use route::library::{check_route, check_waypoint, length};
+use route::library::{check_route, check_track, check_track_name, check_waypoint, length};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
@@ -22,7 +23,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 3,
+    version: 4,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
         INSERT INTO meta VALUES (0);
@@ -70,7 +71,20 @@ const STORE: Store = Store {
             name TEXT NOT NULL,
             great_circle INTEGER NOT NULL,
             arrival_radius REAL,
-            cross_track_limit REAL);",
+            cross_track_limit REAL);
+        CREATE TABLE track(
+            id TEXT PRIMARY KEY,
+            revision INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            current INTEGER NOT NULL);
+        CREATE TABLE track_point(
+            track TEXT NOT NULL REFERENCES track(id) ON DELETE CASCADE,
+            seq INTEGER NOT NULL,
+            segment INTEGER NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            time INTEGER,
+            PRIMARY KEY (track, seq));",
 };
 
 /// The library of one data directory.
@@ -378,6 +392,157 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
     Ok(())
 }
 
+// --- Tracks (SPEC-0166) -------------------------------------------------------------------------
+
+fn summaries(connection: &Connection) -> Result<Vec<TrackSummary>, Failure> {
+    let mut statement = connection.prepare(
+        "SELECT id, revision, name, current,
+         (SELECT count(*) FROM track_point WHERE track = track.id),
+         (SELECT time FROM track_point WHERE track = track.id AND time IS NOT NULL
+          ORDER BY seq LIMIT 1),
+         (SELECT time FROM track_point WHERE track = track.id AND time IS NOT NULL
+          ORDER BY seq DESC LIMIT 1)
+         FROM track ORDER BY rowid",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get::<_, i64>(4)?,
+            row.get(5)?,
+            row.get(6)?,
+        ))
+    })?;
+    let mut found = Vec::new();
+    for row in rows {
+        let (key, revision, name, current, points, from, to) = row?;
+        found.push(TrackSummary {
+            id: id(&key)?,
+            revision: u64::try_from(revision).map_err(|_| damaged("revision"))?,
+            name,
+            points: u64::try_from(points).map_err(|_| damaged("track"))?,
+            from,
+            to,
+            current,
+        });
+    }
+    Ok(found)
+}
+
+fn find_track(connection: &Connection, key: &Id) -> Result<Option<Saved<Track>>, Failure> {
+    let found: Option<(i64, String)> = connection
+        .query_row(
+            "SELECT revision, name FROM track WHERE id = ?1",
+            [key.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((revision, name)) = found else {
+        return Ok(None);
+    };
+    let mut statement = connection.prepare(
+        "SELECT segment, latitude, longitude, time FROM track_point WHERE track = ?1 ORDER BY seq",
+    )?;
+    let rows = statement.query_map([key.as_str()], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    let mut segments: Vec<Vec<LoggedPoint>> = Vec::new();
+    let mut last = None;
+    for row in rows {
+        let (segment, latitude, longitude, time) = row?;
+        if last != Some(segment) {
+            segments.push(Vec::new());
+            last = Some(segment);
+        }
+        let point = LoggedPoint {
+            position: position(latitude, longitude)?,
+            time,
+        };
+        if let Some(points) = segments.last_mut() {
+            points.push(point);
+        }
+    }
+    Ok(Some(Saved {
+        id: key.clone(),
+        revision: u64::try_from(revision).map_err(|_| damaged("revision"))?,
+        data: Track { name, segments },
+    }))
+}
+
+fn insert_track(
+    change: &Transaction<'_>,
+    key: &Id,
+    name: &str,
+    current: bool,
+) -> Result<(), Failure> {
+    change.execute(
+        "INSERT INTO track (id, revision, name, current) VALUES (?1, 1, ?2, ?3)",
+        params![key.as_str(), name, current],
+    )?;
+    Ok(())
+}
+
+fn insert_point(
+    change: &Transaction<'_>,
+    track: &str,
+    seq: i64,
+    segment: i64,
+    point: &LoggedPoint,
+) -> Result<(), Failure> {
+    change.execute(
+        "INSERT INTO track_point (track, seq, segment, latitude, longitude, time)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            track,
+            seq,
+            segment,
+            point.position.latitude_degrees(),
+            point.position.longitude_degrees(),
+            point.time
+        ],
+    )?;
+    Ok(())
+}
+
+/// The name of a track that the boat starts.
+fn new_name(time: Option<i64>) -> String {
+    let day = time.map(engine_api::utc_text);
+    match day.as_deref().and_then(|text| text.get(..10)) {
+        Some(date) => format!("Track {date}"),
+        None => "Track".to_owned(),
+    }
+}
+
+/// Adds a point to the current track, which is made when there is none.
+fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Result<(), Failure> {
+    let current: Option<String> = change
+        .query_row("SELECT id FROM track WHERE current LIMIT 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let track = match current {
+        Some(track) => track,
+        None => {
+            let key = new_id(change)?;
+            insert_track(change, &key, &new_name(point.time), true)?;
+            key.as_str().to_owned()
+        }
+    };
+    let last: Option<(i64, i64)> = change
+        .query_row(
+            "SELECT seq, segment FROM track_point WHERE track = ?1 ORDER BY seq DESC LIMIT 1",
+            [&track],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (seq, segment) = last.map_or((0, 0), |(seq, segment)| {
+        (seq + 1, segment + i64::from(new_segment))
+    });
+    insert_point(change, &track, seq, segment, point)
+}
+
 /// That the saved revision is the one the caller saw.
 fn seen(revision: u64, saved: u64) -> Result<(), Failure> {
     (revision == saved)
@@ -399,7 +564,8 @@ fn touch_routes(change: &Transaction<'_>, waypoint: &Id) -> Result<(), Failure> 
 fn taken(connection: &Connection, key: &Id) -> Result<bool, Failure> {
     Ok(connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM waypoint WHERE id = ?1)
-             OR EXISTS(SELECT 1 FROM route WHERE id = ?1)",
+             OR EXISTS(SELECT 1 FROM route WHERE id = ?1)
+             OR EXISTS(SELECT 1 FROM track WHERE id = ?1)",
         [key.as_str()],
         |row| row.get(0),
     )?)
@@ -549,6 +715,23 @@ impl Library {
             .map_err(LibraryError::from)
     }
 
+    /// Adds where the boat is to the current track, in a new segment if asked; a track is made
+    /// when there is none (SPEC-0166).
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be written.
+    pub fn log_point(
+        &mut self,
+        point: &LoggedPoint,
+        new_segment: bool,
+    ) -> Result<(), LibraryError> {
+        store::change(&mut self.connection, |change| {
+            log(change, point, new_segment)
+        })
+        .map_err(LibraryError::from)
+    }
+
     /// Replaces the copy with the library as it is, if it changed since the last one.
     ///
     /// # Errors
@@ -597,12 +780,25 @@ impl LibraryRead for Library {
         find_route(&read, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
     }
 
+    fn tracks(&self) -> Result<Vec<TrackSummary>, LibraryError> {
+        Ok(summaries(&self.connection)?)
+    }
+
+    fn track(&self, id: &Id) -> Result<Saved<Track>, LibraryError> {
+        let read = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Failure::from)?;
+        find_track(&read, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
+    }
+
     fn export(&self, ids: &[Id]) -> Result<String, LibraryError> {
         let read = self
             .connection
             .unchecked_transaction()
             .map_err(Failure::from)?;
         let (mut waypoints, mut routes) = (Vec::new(), Vec::new());
+        let mut tracks = Vec::new();
         if ids.is_empty() {
             waypoints = all_waypoints(&read)?;
             for key in route_ids(&read)? {
@@ -612,9 +808,11 @@ impl LibraryRead for Library {
         for key in ids {
             if let Some(waypoint) = find_waypoint(&read, key)? {
                 waypoints.push(waypoint);
+            } else if let Some(route) = find_route(&read, key)? {
+                routes.push(route);
             } else {
-                routes.push(
-                    find_route(&read, key)?.ok_or_else(|| LibraryError::NotFound(key.clone()))?,
+                tracks.push(
+                    find_track(&read, key)?.ok_or_else(|| LibraryError::NotFound(key.clone()))?,
                 );
             }
         }
@@ -639,9 +837,12 @@ impl LibraryRead for Library {
                 })
                 .collect::<Vec<_>>(),
         );
-        (text.len() <= gpx::MAX_BYTES)
-            .then_some(text)
-            .ok_or(LibraryError::TooLarge)
+        if text.len() > gpx::MAX_BYTES {
+            return Err(LibraryError::TooLarge);
+        }
+        // Tracks are not imported, so no limit of an import is theirs.
+        let tracks: Vec<Track> = tracks.into_iter().map(|t| t.data).collect();
+        Ok(gpx::with_tracks(text, &tracks))
     }
 }
 
@@ -752,10 +953,72 @@ impl LibraryChange for Library {
         )?)
     }
 
+    fn add_track(&mut self, data: &Track) -> Result<Saved<Track>, LibraryError> {
+        check_track(data).map_err(LibraryError::Invalid)?;
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let id = new_id(change)?;
+                insert_track(change, &id, &data.name, false)?;
+                let points = data
+                    .segments
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(segment, points)| points.iter().map(move |p| (segment, p)));
+                for (seq, (segment, point)) in (0..).zip(points) {
+                    let segment = i64::try_from(segment).map_err(|_| damaged("track"))?;
+                    insert_point(change, id.as_str(), seq, segment, point)?;
+                }
+                Ok(Saved {
+                    id,
+                    revision: 1,
+                    data: data.clone(),
+                })
+            },
+        )?)
+    }
+
+    fn rename_track(&mut self, id: &Id, revision: u64, name: &str) -> Result<u64, LibraryError> {
+        check_track_name(name).map_err(LibraryError::Invalid)?;
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                let saved: Option<i64> = change
+                    .query_row(
+                        "SELECT revision FROM track WHERE id = ?1",
+                        [id.as_str()],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                let saved = saved.ok_or_else(|| LibraryError::NotFound(id.clone()))?;
+                seen(
+                    revision,
+                    u64::try_from(saved).map_err(|_| damaged("revision"))?,
+                )?;
+                change.execute(
+                    "UPDATE track SET revision = revision + 1, name = ?2 WHERE id = ?1",
+                    params![id.as_str(), name],
+                )?;
+                Ok(revision + 1)
+            },
+        )?)
+    }
+
+    fn finish_track(&mut self) -> Result<(), LibraryError> {
+        store::change(&mut self.connection, |change| -> Result<_, Failure> {
+            change.execute("UPDATE track SET current = 0 WHERE current", [])?;
+            Ok(())
+        })
+        .map_err(LibraryError::from)
+    }
+
     fn delete(&mut self, id: &Id) -> Result<(), LibraryError> {
         Ok(store::change(
             &mut self.connection,
             |change| -> Result<_, Failure> {
+                if change.execute("DELETE FROM track WHERE id = ?1", [id.as_str()])? > 0 {
+                    return Ok(());
+                }
                 if change.execute("DELETE FROM route WHERE id = ?1", [id.as_str()])? > 0 {
                     return Ok(());
                 }

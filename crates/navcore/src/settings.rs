@@ -34,6 +34,12 @@ pub const DISPLAY_TIME_ZONE: &str = "display.time_zone";
 /// The key of the offset of `display.time_zone = "fixed"`, in minutes ahead of UTC.
 pub const DISPLAY_TIME_OFFSET: &str = "display.time_offset";
 
+/// The key of the seconds between the points of the current track (SPEC-0166).
+pub const TRACK_INTERVAL: &str = "track.interval";
+
+/// The seconds between the points of the current track when the settings say none.
+pub const DEFAULT_TRACK_INTERVAL: i64 = 30;
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
     Definition {
@@ -120,6 +126,13 @@ pub const DEFINITIONS: &[Definition] = &[
         default: None,
         applies: Applies::AtOnce,
         description: "How far the GNSS antenna is behind the bow. An anchor watch puts the anchor that far ahead.",
+    },
+    Definition {
+        key: TRACK_INTERVAL,
+        kind: Kind::Integer { min: 1, max: 3600 },
+        default: Some(Literal::Integer(DEFAULT_TRACK_INTERVAL)),
+        applies: Applies::AfterRestart,
+        description: "Seconds between the points of the current track.",
     },
     Definition {
         key: VARIATION_SOURCE,
