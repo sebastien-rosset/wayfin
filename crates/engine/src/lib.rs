@@ -37,10 +37,11 @@ mod magnetic;
 mod recording;
 mod signal_k;
 mod track_log;
+mod values;
 
 use std::path::{Path, PathBuf};
 
-use engine_api::{LibraryChange, LibraryError, LibraryRead, Tracks};
+use engine_api::{LibraryChange, LibraryError, LibraryRead};
 
 pub use handle::{ClientSafety, Handle, start};
 
@@ -56,10 +57,10 @@ pub fn library(
     database::library::Library::open(data)
 }
 
-/// The tracks of what was recorded in a data directory (SPEC-0105). It starts no connection,
-/// changes nothing, and works beside an engine that records.
-pub fn tracks(data: &Path) -> impl Tracks + std::fmt::Debug + use<> {
-    recording::track::Recorded::new(data)
+/// The values kept with the track in a data directory (SPEC-0167). It starts no connection,
+/// changes nothing, and works beside an engine that writes them.
+pub fn values(data: &Path) -> impl engine_api::KeptValues + std::fmt::Debug + use<> {
+    values::Kept::new(data)
 }
 
 /// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It
@@ -108,9 +109,9 @@ pub mod fuzz {
         let _ = crate::recording::documents::read(id, text);
     }
 
-    /// Reads a file of a track recording.
-    pub fn track_file(bytes: &[u8]) {
-        crate::recording::track::fuzz(bytes);
+    /// Corrects the times in bytes as a recorded file (SPEC-0156).
+    pub fn recorded_file(bytes: &[u8]) {
+        crate::recording::redate::fuzz(bytes);
     }
 
     /// Reads the document of the anchor watch.

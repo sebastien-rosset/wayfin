@@ -35,6 +35,8 @@ pub struct Keeper {
     said: bool,
     /// The same of the track.
     said_of_track: bool,
+    /// The row of the last point that was added.
+    row: Option<i64>,
 }
 
 impl Keeper {
@@ -48,6 +50,7 @@ impl Keeper {
             failed: false,
             said: false,
             said_of_track: false,
+            row: None,
         };
         let mut problem = None;
         if keeper.exists() {
@@ -143,14 +146,32 @@ impl Keeper {
                 .log_point(point, new_segment)
                 .map_err(|error| error.to_string())
         });
+        self.row = saved.as_ref().ok().copied();
         match saved {
-            Ok(()) => {
+            Ok(_) => {
                 self.said_of_track = false;
                 None
             }
             Err(why) => (!std::mem::replace(&mut self.said_of_track, true))
                 .then(|| format!("the track is not saved: {why}")),
         }
+    }
+
+    /// The row of the point that [`Keeper::log_point`] last added, if it was.
+    pub fn last_row(&self) -> Option<i64> {
+        self.row
+    }
+
+    /// Moves the time of the points of rows `first` to `last` by `shift` milliseconds.
+    pub fn retime_points(&mut self, first: i64, last: i64, shift: i64) -> Option<String> {
+        let moved = self.library().and_then(|library| {
+            library
+                .retime_points(first, last, shift)
+                .map_err(|error| error.to_string())
+        });
+        moved
+            .err()
+            .map(|why| format!("the track is not corrected: {why}"))
     }
 
     /// Saves what a tick changed, such as an advance; says once that it cannot.

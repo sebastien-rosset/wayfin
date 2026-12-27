@@ -43,26 +43,11 @@ fn what_was_written_before_the_date_was_known_takes_it() {
     let data = directory("redate");
     let mut writer = Writer::new(&data);
     writer.configure(&[
-        recording("log", Detail::Candump),
-        recording("nmea", Detail::Nmea0183),
-        recording(
-            "track",
-            Detail::Track {
-                interval: secs(10),
-                paths: Vec::new(),
-            },
-        ),
+        recording("log", Format::Candump),
+        recording("nmea", Format::Nmea0183),
     ]);
-    writer.write("log", early(10), secs(10), log(10).as_bytes(), None);
-    writer.write(
-        "nmea",
-        early(10),
-        secs(10),
-        nmea(early(10)).as_bytes(),
-        None,
-    );
-    let row = b"1970-01-01T00:00:10Z,1";
-    writer.write("track", early(10), secs(10), row, Some("time,a"));
+    writer.write("log", early(10), secs(10), log(10).as_bytes());
+    writer.write("nmea", early(10), secs(10), nmea(early(10)).as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
     // Criterion 1 and 2: the right time, under the right name.
@@ -80,13 +65,6 @@ fn what_was_written_before_the_date_was_known_takes_it() {
             format!("{}\n", nmea(truth(10)))
         )]
     );
-    assert_eq!(
-        files(&data, "track"),
-        [(
-            "20231114T221330Z.csv".to_owned(),
-            "time,a\n2023-11-14T22:13:30Z,1\n".to_owned()
-        )]
-    );
     assert!(writer.take_problems().is_empty());
 }
 
@@ -94,12 +72,12 @@ fn what_was_written_before_the_date_was_known_takes_it() {
 fn later_lines_go_to_a_new_file_and_nothing_is_corrected_twice() {
     let data = directory("redate-later");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.configure(&[recording("a", Format::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
     let later = log(1_700_000_030);
-    writer.write("a", truth(30), secs(30), later.as_bytes(), None);
+    writer.write("a", truth(30), secs(30), later.as_bytes());
     // Criterion 10.
     writer.redate(truth(5000), secs(40));
     finish(&mut writer);
@@ -119,9 +97,9 @@ fn later_lines_go_to_a_new_file_and_nothing_is_corrected_twice() {
 fn a_clock_within_two_seconds_changes_nothing() {
     let data = directory("redate-close");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
+    writer.configure(&[recording("a", Format::Candump)]);
     let line = log(1_700_000_012);
-    writer.write("a", truth(12), secs(10), line.as_bytes(), None);
+    writer.write("a", truth(12), secs(10), line.as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
     assert_eq!(
@@ -134,10 +112,10 @@ fn a_clock_within_two_seconds_changes_nothing() {
 fn a_clock_that_was_set_right_changes_only_what_came_before() {
     let data = directory("redate-step");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.configure(&[recording("a", Format::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
     let right = log(1_700_000_012);
-    writer.write("a", truth(12), secs(12), right.as_bytes(), None);
+    writer.write("a", truth(12), secs(12), right.as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
     let [(name, text)] = files(&data, "a").try_into().expect("one file");
@@ -149,12 +127,12 @@ fn a_clock_that_was_set_right_changes_only_what_came_before() {
 fn a_compressed_file_is_corrected_and_stays_compressed() {
     let data = directory("redate-gz");
     let mut writer = Writer::new(&data);
-    let mut packed = recording("a", Detail::Candump);
+    let mut packed = recording("a", Format::Candump);
     packed.compress = true;
     writer.configure(&[packed]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
     // A new segment closes the file, which is then compressed.
-    writer.write("a", early(100), secs(100), log(100).as_bytes(), None);
+    writer.write("a", early(100), secs(100), log(100).as_bytes());
     let folder = data.join("recorded/a");
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while folder.join("19700101T000010Z.log").exists() || writer.compressing() {
@@ -181,8 +159,8 @@ fn files_of_an_earlier_run_are_not_changed() {
     let old = folder.join("19700101T000001Z.log");
     std::fs::write(&old, "(0000000001.000000) gps 09F80102#01\n").expect("old");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.configure(&[recording("a", Format::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
     assert_eq!(
@@ -205,7 +183,7 @@ fn what_a_kill_left_of_a_correction_is_removed_at_the_next_start() {
     std::fs::write(folder.join("20231114T221340Z.log.gz"), packed).expect("file");
     std::fs::write(folder.join("20231114T221340Z.log.gz.part"), "ha").expect("half");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
+    writer.configure(&[recording("a", Format::Candump)]);
     writer.tend();
     assert!(!folder.join("20231114T221330Z.log.part").exists());
     assert!(!folder.join("20231114T221340Z.log.gz.part").exists());
@@ -218,11 +196,11 @@ fn a_file_that_cannot_be_rewritten_keeps_its_lines_and_is_told() {
     let data = directory("redate-full");
     let mut writer = Writer::new(&data);
     writer.configure(&[
-        recording("a", Detail::Candump),
-        recording("b", Detail::Candump),
+        recording("a", Format::Candump),
+        recording("b", Format::Candump),
     ]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
-    writer.write("b", early(10), secs(10), log(10).as_bytes(), None);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
+    writer.write("b", early(10), secs(10), log(10).as_bytes());
     // Where the new text of `a` would go.
     std::fs::create_dir(data.join("recorded/a/20231114T221330Z.log.part")).expect("in the way");
     writer.redate(truth(20), secs(20));
@@ -232,7 +210,7 @@ fn a_file_that_cannot_be_rewritten_keeps_its_lines_and_is_told() {
     assert_eq!(files(&data, "b")[0].1, format!("{}\n", log(1_700_000_010)));
     let problems = writer.take_problems();
     assert_eq!(problems.len(), 1, "{problems:?}");
-    writer.write("a", truth(30), secs(30), b"more", None);
+    writer.write("a", truth(30), secs(30), b"more");
     assert_eq!(writer.lost(), 0);
 }
 
@@ -240,12 +218,12 @@ fn a_file_that_cannot_be_rewritten_keeps_its_lines_and_is_told() {
 fn a_file_that_a_write_failed_in_is_still_corrected() {
     let data = directory("redate-failed-write");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.configure(&[recording("a", Format::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
     writer.flush();
     break_disk(&mut writer, &data, "a");
     // Longer than what is held, so the write itself fails.
-    writer.write("a", early(11), secs(11), &[b'x'; 100_000], None);
+    writer.write("a", early(11), secs(11), &[b'x'; 100_000]);
     assert_eq!(writer.lost(), 1);
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
@@ -263,9 +241,9 @@ fn a_file_that_a_write_failed_in_is_still_corrected() {
 fn a_line_with_a_time_of_its_own_is_left() {
     let data = directory("redate-own");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     let theirs = nmea(early(10));
-    writer.write("a", early(10), secs(10), nmea(early(10)).as_bytes(), None);
+    writer.write("a", early(10), secs(10), nmea(early(10)).as_bytes());
     writer.write_theirs("a", early(10), secs(10), theirs.as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
@@ -279,12 +257,12 @@ fn a_line_with_a_time_of_its_own_is_left() {
 fn a_name_held_by_a_clock_that_was_ahead_is_corrected_too() {
     let data = directory("redate-ahead");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
+    writer.configure(&[recording("a", Format::Candump)]);
     // The clock is a day ahead, then set right before the next segment.
     let ahead = truth(10) + secs(86_400);
-    writer.write("a", ahead, secs(10), log(1_700_086_410).as_bytes(), None);
+    writer.write("a", ahead, secs(10), log(1_700_086_410).as_bytes());
     let right = log(1_700_000_100);
-    writer.write("a", truth(100), secs(100), right.as_bytes(), None);
+    writer.write("a", truth(100), secs(100), right.as_bytes());
     writer.redate(truth(110), secs(110));
     finish(&mut writer);
     assert_eq!(
@@ -307,8 +285,8 @@ fn a_corrected_file_stays_newer_than_those_of_an_earlier_run() {
     // Named by an earlier run whose clock was far ahead.
     std::fs::write(folder.join("20400101T000000Z.log"), "old\n").expect("old");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Candump)]);
-    writer.write("a", early(10), secs(10), log(10).as_bytes(), None);
+    writer.configure(&[recording("a", Format::Candump)]);
+    writer.write("a", early(10), secs(10), log(10).as_bytes());
     writer.redate(truth(20), secs(20));
     finish(&mut writer);
     assert_eq!(

@@ -16,12 +16,11 @@ every tool.
 
 The engine takes the first satellite time of a run (SPEC-0153). Whatever this run had recorded with a
 time that is more than 2 s from that time is corrected **in the files**: the lines and rows get the right
-time and the files get the right names. So every reader is right: the GPX export, a replay, and other
-programs that read `candump`, NMEA 0183 or CSV files.
+time and the files get the right names. So every reader is right: a replay and other programs that
+read `candump` or NMEA 0183 files. The kept values and the track are corrected too (SPEC-0167).
 
 | Form | What is corrected |
 | --- | --- |
-| `csv` | the `time` column |
 | `candump` | the time of each line |
 | `nmea0183` | the `c:` of the tag block that the recorder added |
 
@@ -39,7 +38,7 @@ file that replaces the old one in one step. A file is only ever its old or its n
 ## Acceptance criteria
 
 1. **Given** a recording started with a wrong computer clock, **when** satellite time is accepted, **then**
-   the lines and rows received before it read back with the right time, in `csv`, `candump` and `nmea0183`.
+   the lines and rows received before it read back with the right time, in `candump` and `nmea0183`.
 2. **Given** such a recording, **then** each corrected file is named by the right time of its first line,
    and no file is lost or made twice.
 3. **Given** a computer clock within 2 s of satellite time, **then** no file is changed.
@@ -57,7 +56,7 @@ file that replaces the old one in one step. A file is only ever its old or its n
 
 ## Design
 
-The rewriting of a line is pure: `ingest::record` for the two line forms, `engine` for a CSV row. The
+The rewriting of a line is pure: `ingest::record` for the two line forms. The
 recorder keeps, for each file of this run, the offset between the times it wrote and the monotonic clock,
 a new one only where that offset moves by more than 1 s. It keeps them until the first satellite time, so
 they are a few bytes for each file. No dependency is added. No screen.
@@ -72,7 +71,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 
 1. **The files are rewritten.** Alternative: leave them and keep the offset beside them, for readers to
    apply (the clock anchor of ADR-0016). That never touches recorded data, but only this project's readers
-   would be right: a `candump` or CSV file taken to another program would still say 1970. Recommendation:
+   would be right: a `candump` or NMEA 0183 file taken to another program would still say 1970. Recommendation:
    rewrite; only the recorder's own times change, and each file is replaced in one step. The full
    recording (#122) is append-only and keeps anchors instead. Cost if wrong: a fault in the rewriting can
    damage the first minutes of a run.
@@ -97,7 +96,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 | 1, 5, 11 | `ingest::record::tests` | unit, property |
 | 1 to 4, 6 to 10 | `engine::recording::writer::tests` | unit (temporary directory) |
 | 1, 2 | `crates/engine/tests/redate.rs` | integration |
-| 11 | `crates/ingest/fuzz` (`record`), `crates/engine/fuzz` (`track_file`) | fuzz |
+| 11 | `crates/ingest/fuzz` (`record`), `crates/engine/fuzz` (`recorded_file`) | fuzz |
 
 ## Out of scope
 

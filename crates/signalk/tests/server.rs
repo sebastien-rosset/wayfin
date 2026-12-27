@@ -13,7 +13,7 @@ use engine_api::{
     LibraryRead, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality, Reading,
     ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind, SignalKServer, Size,
     Snapshot, SourceId, SourceReading, StatementOrigin, Static, Summary, Target, TargetDetails,
-    Track, TrackSummary, Transition, TurnRate, Value, View, Voyage, Waypoint,
+    Times, Track, TrackSummary, Transition, TurnRate, Value, View, Voyage, Waypoint,
 };
 use serde_json::{Value as Json, json};
 use signalk::{Network, Options, Server};
@@ -166,7 +166,7 @@ impl LibraryRead for Library {
     fn route(&self, _: &Id) -> Result<Saved<Route>, LibraryError> {
         Ok(route())
     }
-    fn export(&self, _: &[Id]) -> Result<String, LibraryError> {
+    fn export(&self, _: &[Id], _: Times) -> Result<String, LibraryError> {
         Ok(String::new())
     }
 }

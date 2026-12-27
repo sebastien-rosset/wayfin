@@ -12,7 +12,6 @@ use flate2::write::GzEncoder;
 use ingest::record::retimed;
 
 use crate::recording::compress::{GZ, PART, sync_folder};
-use crate::recording::row;
 
 /// A written time that is this close to the date is left (as SPEC-0153 takes a clock to be right).
 const CLOSE: i64 = 2000;
@@ -26,7 +25,7 @@ fn millis(time: Duration) -> i64 {
 /// Lines of a file, one after the other, whose times are off by the same.
 #[derive(Debug, Clone)]
 struct Span {
-    /// The number of its first line, from 0; a header is a line.
+    /// The number of its first line, from 0.
     first: u64,
     /// What the written time was ahead of the monotonic clock.
     offset: i64,
@@ -106,13 +105,7 @@ impl Stamps {
     }
 
     /// Copies the lines of a file with the extension `extension`, each with its right time.
-    fn copy(
-        &self,
-        ahead: i64,
-        extension: &str,
-        from: &mut dyn BufRead,
-        to: &mut dyn Write,
-    ) -> io::Result<()> {
+    fn copy(&self, ahead: i64, from: &mut dyn BufRead, to: &mut dyn Write) -> io::Result<()> {
         let mut spans = self.spans.iter().peekable();
         let mut current = None;
         let mut line = Vec::new();
@@ -127,13 +120,10 @@ impl Stamps {
             let ended = line.pop_if(|&mut b| b == b'\n').is_some();
             let moved = current.and_then(|span| {
                 let shift = span.shift(ahead);
-                match extension {
-                    _ if shift == 0 || self.left(number) => None,
-                    "csv" => std::str::from_utf8(&line)
-                        .ok()
-                        .and_then(|text| row::retimed(text, shift))
-                        .map(String::into_bytes),
-                    _ => retimed(&line, shift),
+                if shift == 0 || self.left(number) {
+                    None
+                } else {
+                    retimed(&line, shift)
                 }
             });
             to.write_all(moved.as_deref().unwrap_or(&line))?;
@@ -170,7 +160,6 @@ impl Stamps {
 
     fn write_part(&self, ahead: i64, path: &Path, name: &str, part: &Path) -> io::Result<u64> {
         let plain = name.strip_suffix(GZ);
-        let extension = plain.unwrap_or(name).rsplit('.').next().unwrap_or_default();
         let input = BufReader::new(File::open(path)?);
         let mut input: Box<dyn Read> = Box::new(input);
         if plain.is_some() {
@@ -180,11 +169,11 @@ impl Stamps {
         let output = BufWriter::new(File::create(part)?);
         let output = if plain.is_some() {
             let mut packed = GzEncoder::new(output, Compression::default());
-            self.copy(ahead, extension, &mut input, &mut packed)?;
+            self.copy(ahead, &mut input, &mut packed)?;
             packed.finish()?
         } else {
             let mut output = output;
-            self.copy(ahead, extension, &mut input, &mut output)?;
+            self.copy(ahead, &mut input, &mut output)?;
             output
         };
         let file = output
@@ -202,8 +191,6 @@ pub(crate) fn fuzz(bytes: &[u8]) {
     let ahead = bytes
         .first_chunk()
         .map_or(0, |&first| i64::from_le_bytes(first));
-    for extension in ["csv", "log", "nmea"] {
-        // Writing to nowhere does not fail.
-        let _ = stamps.copy(ahead, extension, &mut &bytes[..], &mut io::sink());
-    }
+    // Writing to nowhere does not fail.
+    let _ = stamps.copy(ahead, &mut &bytes[..], &mut io::sink());
 }

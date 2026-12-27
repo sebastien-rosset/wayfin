@@ -62,3 +62,19 @@ fn a_replayed_log_adds_nothing() {
     assert_eq!(pace.due(here(), true, at(0)), None);
     assert_eq!(pace.due(here(), true, at(100)), None);
 }
+
+// SPEC-0167, criteria 1 and 4.
+#[test]
+fn a_moment_comes_with_a_point_and_alone_while_there_is_no_position() {
+    let mut pace = Pace::new(Duration::from_secs(30));
+    let mut moments = Vec::new();
+    for second in 0..=130 {
+        let position = here().filter(|_| second < 40);
+        let point = pace.due(position, false, at(second)).is_some();
+        if pace.moment_due(position.is_some(), point, at(second)) {
+            moments.push(second);
+            pace.moment_taken(at(second));
+        }
+    }
+    assert_eq!(moments, [0, 30, 60, 90, 120]);
+}

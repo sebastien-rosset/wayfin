@@ -5,9 +5,7 @@
 use std::path::{Path as File, PathBuf};
 
 use database::values::{FILE, ValuesStore};
-use engine_api::{
-    Measured, Path, SourceId, Times, Value, ValuesError, ValuesRequest, MAX_VALUES,
-};
+use engine_api::{MAX_VALUES, Measured, Path, SourceId, Times, Value, ValuesError, ValuesRequest};
 
 fn data(name: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("values-{}-{name}", std::process::id()));
@@ -112,7 +110,10 @@ fn parts_miss_and_repeat_nothing_and_never_cut_a_moment() {
     assert!(first.next.is_some());
     let found = all(&store, ValuesRequest::default());
     let seen: Vec<Value> = found.iter().map(|m| m.values[0].value.clone()).collect();
-    assert_eq!(seen, (0..7).map(|n| Value::Number(n as f64)).collect::<Vec<_>>());
+    assert_eq!(
+        seen,
+        (0..7).map(|n| Value::Number(n as f64)).collect::<Vec<_>>()
+    );
     assert!(found.iter().all(|m| m.values.len() == per));
 }
 

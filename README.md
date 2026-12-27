@@ -65,12 +65,24 @@ tools in `mise.toml`. Claude Code hooks need `jq` installed.
 ```sh
 cargo run -p cli -- import plans.gpx     # keep the waypoints and routes of a GPX file
 cargo run -p cli -- routes               # list them with their ids (also: waypoints)
-cargo run -p cli -- export > all.gpx     # all as GPX, or name the ids to export
+cargo run -p cli -- export > all.gpx     # all waypoints and routes as GPX, or name the ids
 cargo run -p cli -- delete ID
-cargo run -p cli -- track > season.gpx   # where the boat was (--from, --to, --gap)
+cargo run -p cli -- tracks               # where the boat has been; export one by its id
 ```
 
 Each takes `--data-dir PATH` first; without it they use your data directory.
+
+## What the boat measured
+
+While the engine runs, it keeps every live value of the boat with the track, at the track interval, in
+`values.db`. Its size is limited by `limit` in `values.toml`, 1 GB when absent.
+
+```sh
+cargo run -p cli -- values                        # every value (--from, --to, or name paths)
+cargo run -p cli -- export --deltas > values.jsonl  # Signal K deltas, one a line
+cargo run -p cli -- export --vtk ID > track.vtk     # a track for Velocitek tools
+cargo run -p cli -- export --from 2026-12-24 ID > day.gpx
+```
 
 ## Magnetic variation
 

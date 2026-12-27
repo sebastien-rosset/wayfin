@@ -7,7 +7,7 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
-use engine_api::{LibraryRead, Values, ValuesRequest};
+use engine_api::{KeptValues, LibraryRead, ValuesRequest};
 
 fn sentence(body: &str) -> String {
     let sum = body.bytes().fold(0u8, |sum, byte| sum ^ byte);
