@@ -3,10 +3,9 @@
 //! The same rules as the rest of `typed`: anything absent, unknown, reserved or out of range is `None`,
 //! never zero. Nothing here sends a request or claims an address: these are values read from the bus.
 
-use super::gnss::lookup;
 use super::messages::{Message, Named};
 use super::satellites::non_empty;
-use super::{Decoded, Typed, code, number, small};
+use super::{Typed, small};
 
 /// The answer of an acknowledgement (the database's `ISO_CONTROL`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,31 +278,32 @@ pub struct ProductInformation {
 /// The largest PGN number: 18 bits (Decision 4).
 const PGN_LIMIT: u64 = 262_143;
 
-pub(super) fn whole<T: TryFrom<u64>>(d: &Decoded<'_>, id: &str) -> Option<T> {
-    number(d, id).and_then(|n| T::try_from(n as u64).ok())
-}
-
-pub(super) fn address_claim(d: &Decoded<'_>, payload: &[u8]) -> AddressClaim {
+pub(super) fn address_claim(message: &Message, payload: &[u8]) -> Option<AddressClaim> {
+    let Message::IsoAddressClaim(m) = message else {
+        return None;
+    };
     let name = payload
         .get(..8)
         .and_then(|b| <[u8; 8]>::try_from(b).ok())
         .map(u64::from_le_bytes);
-    AddressClaim {
+    let byte = |n: Option<u64>| n.and_then(|n| u8::try_from(n).ok());
+    let named = |n: Option<Named>| n.map(|n| n.code);
+    Some(AddressClaim {
         name,
-        unique_number: whole(d, "uniqueNumber"),
-        manufacturer_code: code(d, "manufacturerCode").and_then(|c| u16::try_from(c).ok()),
-        ecu_instance: whole(d, "deviceInstanceLower"),
-        function_instance: whole(d, "deviceInstanceUpper"),
-        device_function: code(d, "deviceFunction").and_then(|c| u8::try_from(c).ok()),
-        device_class: lookup(d, "deviceClass", DeviceClass::from_code),
-        system_instance: whole(d, "systemInstance"),
-        industry_group: lookup(d, "industryGroup", IndustryGroup::from_code),
-        arbitrary_address_capable: match code(d, "arbitraryAddressCapable") {
+        unique_number: m.unique_number.and_then(|n| u32::try_from(n).ok()),
+        manufacturer_code: named(m.manufacturer_code).and_then(|c| u16::try_from(c).ok()),
+        ecu_instance: byte(m.device_instance_lower),
+        function_instance: byte(m.device_instance_upper),
+        device_function: byte(named(m.device_function)),
+        device_class: named(m.device_class).and_then(DeviceClass::from_code),
+        system_instance: byte(m.system_instance),
+        industry_group: named(m.industry_group).and_then(IndustryGroup::from_code),
+        arbitrary_address_capable: match named(m.arbitrary_address_capable) {
             Some(0) => Some(false),
             Some(1) => Some(true),
             _ => None,
         },
-    }
+    })
 }
 
 fn pgn_number(sent: Option<u64>) -> Option<u32> {
