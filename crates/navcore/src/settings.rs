@@ -40,6 +40,12 @@ pub const TRACK_INTERVAL: &str = "track.interval";
 /// The seconds between the points of the current track when the settings say none.
 pub const DEFAULT_TRACK_INTERVAL: i64 = 30;
 
+/// The key of the most bytes that the file of kept values takes (SPEC-0167).
+pub const VALUES_LIMIT: &str = "values.limit";
+
+/// The bytes of that file when the settings say none.
+pub const DEFAULT_VALUES_LIMIT: i64 = 1_000_000_000;
+
 /// The definitions of this crate.
 pub const DEFINITIONS: &[Definition] = &[
     Definition {
@@ -133,6 +139,16 @@ pub const DEFINITIONS: &[Definition] = &[
         default: Some(Literal::Integer(DEFAULT_TRACK_INTERVAL)),
         applies: Applies::AfterRestart,
         description: "Seconds between the points of the current track.",
+    },
+    Definition {
+        key: VALUES_LIMIT,
+        kind: Kind::Integer {
+            min: 10_000_000,
+            max: 1_000_000_000_000,
+        },
+        default: Some(Literal::Integer(DEFAULT_VALUES_LIMIT)),
+        applies: Applies::AfterRestart,
+        description: "The most bytes the kept values take; the oldest go first.",
     },
     Definition {
         key: VARIATION_SOURCE,

@@ -35,8 +35,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "track_file"
-path = "fuzz_targets/track_file.rs"
+name = "recorded_file"
+path = "fuzz_targets/recorded_file.rs"
 test = false
 doc = false
 bench = false

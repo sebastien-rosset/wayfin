@@ -3,11 +3,9 @@
 use engine_api::{Id, Route, Waypoint};
 
 mod reader;
-mod track;
 mod writer;
 
 pub use reader::read;
-pub use track::TrackWriter;
 pub use writer::{with_tracks, write};
 
 /// The largest file that is read, in bytes.

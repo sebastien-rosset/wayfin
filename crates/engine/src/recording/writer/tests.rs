@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, SyncSender};
 
 use super::*;
 use crate::recording::compress::{Compressor, Done, Job};
-use crate::recording::documents::{Detail, Recording};
+use crate::recording::documents::{Format, Recording};
 
 const WALL: Duration = Duration::from_secs(1_700_000_000);
 
@@ -18,7 +18,7 @@ fn directory(name: &str) -> PathBuf {
     path
 }
 
-fn recording(id: &str, detail: Detail) -> Recording {
+fn recording(id: &str, format: Format) -> Recording {
     Recording {
         id: id.to_owned(),
         label: id.to_owned(),
@@ -27,7 +27,7 @@ fn recording(id: &str, detail: Detail) -> Recording {
         segment: Duration::from_secs(60),
         limit: 10_000_000,
         compress: false,
-        detail,
+        format,
     }
 }
 
@@ -60,11 +60,11 @@ fn each_recording_has_its_own_files() {
     let data = directory("own");
     let mut writer = Writer::new(&data);
     writer.configure(&[
-        recording("a", Detail::Nmea0183),
-        recording("b", Detail::Candump),
+        recording("a", Format::Nmea0183),
+        recording("b", Format::Candump),
     ]);
-    writer.write("a", WALL, secs(0), b"one", None);
-    writer.write("b", WALL, secs(0), b"two", None);
+    writer.write("a", WALL, secs(0), b"one");
+    writer.write("b", WALL, secs(0), b"two");
     writer.flush();
     assert_eq!(
         files(&data, "a"),
@@ -77,33 +77,27 @@ fn each_recording_has_its_own_files() {
 }
 
 #[test]
-fn a_new_file_starts_after_the_segment_and_takes_the_header() {
+fn a_new_file_starts_after_the_segment() {
     let data = directory("segment");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     for (at, line) in [(0, "one"), (59, "two"), (60, "three")] {
-        writer.write(
-            "a",
-            WALL + secs(at),
-            secs(at),
-            line.as_bytes(),
-            Some("head"),
-        );
+        writer.write("a", WALL + secs(at), secs(at), line.as_bytes());
     }
     writer.flush();
     let found = files(&data, "a");
     assert_eq!(found.len(), 2);
-    assert_eq!(found[0].1, "head\none\ntwo\n");
-    assert_eq!(found[1].1, "head\nthree\n");
+    assert_eq!(found[0].1, "one\ntwo\n");
+    assert_eq!(found[1].1, "three\n");
 }
 
 #[test]
 fn two_files_of_one_second_do_not_overwrite_each_other() {
     let data = directory("same");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", WALL, secs(0), b"one", None);
-    writer.write("a", WALL, secs(60), b"two", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one");
+    writer.write("a", WALL, secs(60), b"two");
     writer.flush();
     assert_eq!(files(&data, "a").len(), 2);
 }
@@ -115,11 +109,11 @@ fn the_oldest_files_go_at_the_limit_and_other_files_stay() {
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::write(folder.join("notes.txt"), "mine").expect("a file of the crew");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     let line = vec![b'x'; 100_000];
     // 30 MB into a limit of 10 MB, all within one segment.
     for n in 0..300 {
-        writer.write("a", WALL + secs(n / 10), secs(n / 10), &line, None);
+        writer.write("a", WALL + secs(n / 10), secs(n / 10), &line);
     }
     writer.flush();
     let found = files(&data, "a");
@@ -145,13 +139,13 @@ fn a_disk_that_fails_is_counted_said_once_and_taken_up_again() {
     // A file where the folder of the recordings should be.
     std::fs::write(data.join("recorded"), "").expect("in the way");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", WALL, secs(0), b"one", None);
-    writer.write("a", WALL, secs(1), b"two", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one");
+    writer.write("a", WALL, secs(1), b"two");
     assert_eq!(writer.lost(), 2);
     assert_eq!(writer.take_problems().len(), 1);
     std::fs::remove_file(data.join("recorded")).expect("out of the way");
-    writer.write("a", WALL, secs(10), b"three", None);
+    writer.write("a", WALL, secs(10), b"three");
     writer.flush();
     assert_eq!(files(&data, "a")[0].1, "three\n");
     assert_eq!(writer.lost(), 2);
@@ -174,19 +168,19 @@ fn break_disk(writer: &mut Writer, data: &Path, id: &str) {
 fn lines_held_when_a_flush_fails_are_counted_and_it_waits_before_trying_again() {
     let data = directory("flush");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", WALL, secs(0), b"one", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one");
     writer.flush();
     break_disk(&mut writer, &data, "a");
-    writer.write("a", WALL, secs(1), b"two", None);
-    writer.write("a", WALL, secs(2), b"three", None);
+    writer.write("a", WALL, secs(1), b"two");
+    writer.write("a", WALL, secs(2), b"three");
     writer.flush();
     assert_eq!(writer.lost(), 2);
     assert_eq!(writer.take_problems().len(), 1);
-    writer.write("a", WALL, secs(3), b"four", None);
+    writer.write("a", WALL, secs(3), b"four");
     assert_eq!(writer.lost(), 3);
     assert_eq!(files(&data, "a").len(), 1);
-    writer.write("a", WALL + secs(10), secs(10), b"five", None);
+    writer.write("a", WALL + secs(10), secs(10), b"five");
     writer.flush();
     assert_eq!(files(&data, "a")[1].1, "five\n");
     assert!(writer.take_problems().is_empty());
@@ -196,11 +190,11 @@ fn lines_held_when_a_flush_fails_are_counted_and_it_waits_before_trying_again() 
 fn a_disabled_or_removed_recording_writes_nothing() {
     let data = directory("off");
     let mut writer = Writer::new(&data);
-    let mut off = recording("a", Detail::Nmea0183);
+    let mut off = recording("a", Format::Nmea0183);
     off.enabled = false;
     writer.configure(&[off]);
-    writer.write("a", WALL, secs(0), b"one", None);
-    writer.write("b", WALL, secs(0), b"one", None);
+    writer.write("a", WALL, secs(0), b"one");
+    writer.write("b", WALL, secs(0), b"one");
     writer.flush();
     assert!(files(&data, "a").is_empty());
     assert!(!data.join("recorded").join("b").exists());
@@ -209,7 +203,7 @@ fn a_disabled_or_removed_recording_writes_nothing() {
 #[test]
 fn only_names_that_the_writer_makes_are_its_files() {
     assert_eq!(
-        order("20231114T221320Z.csv"),
+        order("20231114T221320Z.nmea"),
         Some(("20231114T221320Z".to_owned(), 1))
     );
     assert_eq!(
@@ -218,6 +212,7 @@ fn only_names_that_the_writer_makes_are_its_files() {
     );
     for name in [
         "20231114T221320Z.txt",
+        "20231114T221320Z.csv",
         "20231114T221320Z",
         "20231114X221320Z.nmea",
         "20231114T221320X.nmea",
@@ -235,10 +230,10 @@ fn only_names_that_the_writer_makes_are_its_files() {
 fn files_of_one_second_are_numbered_and_their_sizes_are_counted() {
     let data = directory("numbers");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     for at in [0, 60, 120] {
-        writer.write("a", WALL, secs(at), b"four", Some("head"));
-        writer.write("a", WALL, secs(at), b"four", Some("head"));
+        writer.write("a", WALL, secs(at), b"four");
+        writer.write("a", WALL, secs(at), b"four");
     }
     writer.flush();
     let names: Vec<String> = files(&data, "a").into_iter().map(|f| f.0).collect();
@@ -251,25 +246,25 @@ fn files_of_one_second_are_numbered_and_their_sizes_are_counted() {
         ]
     );
     let track = &writer.tracks["a"];
-    assert_eq!(track.open.as_ref().map(|o| o.size), Some(15));
+    assert_eq!(track.open.as_ref().map(|o| o.size), Some(10));
     let closed: Vec<u64> = track.closed.iter().flatten().map(|c| c.1).collect();
-    assert_eq!(closed, [15, 15]);
+    assert_eq!(closed, [10, 10]);
 }
 
 #[test]
 fn a_file_takes_less_than_an_eighth_of_the_limit() {
     let data = directory("part");
     let mut writer = Writer::new(&data);
-    let mut small = recording("a", Detail::Nmea0183);
+    let mut small = recording("a", Format::Nmea0183);
     small.limit = 800;
     writer.configure(&[small]);
     // 10 bytes, then 89 more make 99, one under the part of 100.
-    writer.write("a", WALL, secs(0), &[b'x'; 9], None);
-    writer.write("a", WALL, secs(0), &[b'x'; 89], None);
+    writer.write("a", WALL, secs(0), &[b'x'; 9]);
+    writer.write("a", WALL, secs(0), &[b'x'; 89]);
     writer.flush();
     assert_eq!(files(&data, "a").len(), 1);
-    writer.write("a", WALL, secs(0), &[b'x'; 99], None);
-    writer.write("a", WALL, secs(0), &[b'x'; 98], None);
+    writer.write("a", WALL, secs(0), &[b'x'; 99]);
+    writer.write("a", WALL, secs(0), &[b'x'; 98]);
     writer.flush();
     assert_eq!(files(&data, "a").len(), 3);
 }
@@ -278,11 +273,11 @@ fn a_file_takes_less_than_an_eighth_of_the_limit() {
 fn eight_files(name: &str) -> (PathBuf, Writer, Recording) {
     let data = directory(name);
     let mut writer = Writer::new(&data);
-    let mut small = recording("a", Detail::Nmea0183);
+    let mut small = recording("a", Format::Nmea0183);
     small.limit = 80;
     writer.configure(std::slice::from_ref(&small));
     for n in 0..8 {
-        writer.write("a", WALL + secs(n), secs(n), b"123456789", None);
+        writer.write("a", WALL + secs(n), secs(n), b"123456789");
     }
     writer.flush();
     (data, writer, small)
@@ -292,13 +287,13 @@ fn eight_files(name: &str) -> (PathBuf, Writer, Recording) {
 fn files_that_fill_the_limit_exactly_are_kept_and_no_more() {
     let (data, mut writer, mut small) = eight_files("exact");
     assert_eq!(files(&data, "a").len(), 8);
-    writer.write("a", WALL + secs(8), secs(8), b"123456789", None);
+    writer.write("a", WALL + secs(8), secs(8), b"123456789");
     writer.flush();
     assert_eq!(files(&data, "a").len(), 8);
     // A lower limit deletes as many as it takes.
     small.limit = 50;
     writer.configure(&[small]);
-    writer.write("a", WALL + secs(9), secs(9), b"123456789", None);
+    writer.write("a", WALL + secs(9), secs(9), b"123456789");
     writer.flush();
     assert_eq!(files(&data, "a").len(), 5);
 }
@@ -309,13 +304,13 @@ fn a_file_the_crew_removed_is_no_failure_and_one_that_cannot_be_removed_is() {
     let folder = data.join("recorded").join("a");
     let oldest = folder.join(&files(&data, "a")[0].0);
     std::fs::remove_file(&oldest).expect("removed");
-    writer.write("a", WALL + secs(8), secs(8), b"123456789", None);
+    writer.write("a", WALL + secs(8), secs(8), b"123456789");
     assert_eq!(writer.lost(), 0);
     assert!(writer.take_problems().is_empty());
     let next = folder.join(&files(&data, "a")[0].0);
     std::fs::remove_file(&next).expect("removed");
     std::fs::create_dir(&next).expect("in the way");
-    writer.write("a", WALL + secs(9), secs(9), b"123456789", None);
+    writer.write("a", WALL + secs(9), secs(9), b"123456789");
     assert_eq!(writer.take_problems().len(), 1);
 }
 
@@ -323,13 +318,13 @@ fn a_file_the_crew_removed_is_no_failure_and_one_that_cannot_be_removed_is() {
 fn a_recording_keeps_its_file_until_its_form_changes() {
     let data = directory("form");
     let mut writer = Writer::new(&data);
-    let nmea = recording("a", Detail::Nmea0183);
+    let nmea = recording("a", Format::Nmea0183);
     writer.configure(std::slice::from_ref(&nmea));
-    writer.write("a", WALL, secs(0), b"one", None);
+    writer.write("a", WALL, secs(0), b"one");
     writer.configure(std::slice::from_ref(&nmea));
-    writer.write("a", WALL, secs(1), b"two", None);
-    writer.configure(&[recording("a", Detail::Candump)]);
-    writer.write("a", WALL, secs(2), b"three", None);
+    writer.write("a", WALL, secs(1), b"two");
+    writer.configure(&[recording("a", Format::Candump)]);
+    writer.write("a", WALL, secs(2), b"three");
     writer.flush();
     let found: Vec<(String, String)> = files(&data, "a");
     assert_eq!(found.len(), 2, "{found:?}");
@@ -342,11 +337,11 @@ fn it_tries_again_as_soon_as_the_wait_is_over() {
     let data = directory("wait");
     std::fs::write(data.join("recorded"), "").expect("in the way");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", WALL, secs(0), b"one", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one");
     std::fs::remove_file(data.join("recorded")).expect("out of the way");
-    writer.write("a", WALL, secs(4), b"two", None);
-    writer.write("a", WALL, secs(5), b"three", None);
+    writer.write("a", WALL, secs(4), b"two");
+    writer.write("a", WALL, secs(5), b"three");
     writer.flush();
     assert_eq!(files(&data, "a")[0].1, "three\n");
 }
@@ -358,10 +353,10 @@ fn files_written_after_the_clock_went_back_are_not_the_first_to_go() {
     let line = vec![b'x'; 1_000_000];
     let write = |wall: Duration, count: u64| {
         let mut writer = Writer::new(&data);
-        writer.configure(&[recording("a", Detail::Nmea0183)]);
+        writer.configure(&[recording("a", Format::Nmea0183)]);
         for n in 0..count {
             // One file each: a new segment.
-            writer.write("a", wall + secs(n * 60), secs(n * 60), &line, None);
+            writer.write("a", wall + secs(n * 60), secs(n * 60), &line);
         }
         writer.flush();
     };
@@ -403,8 +398,8 @@ fn a_thousand_taken_names_are_passed_over_and_one_more_is_given_up() {
         let data = directory(&format!("taken-{taken}"));
         take_names(&data, taken);
         let mut writer = Writer::new(&data);
-        writer.configure(&[recording("a", Detail::Nmea0183)]);
-        writer.write("a", WALL, secs(0), b"one", None);
+        writer.configure(&[recording("a", Format::Nmea0183)]);
+        writer.write("a", WALL, secs(0), b"one");
         writer.flush();
         assert_eq!(writer.lost() == 0, written, "{taken} taken");
     }
@@ -418,8 +413,8 @@ fn a_taken_name_after_a_high_number_is_passed_over() {
     std::fs::create_dir_all(folder.join("20231114T221320Z-1501.nmea")).expect("in the way");
     std::fs::write(folder.join("20231114T221320Z-1500.nmea"), "old\n").expect("a file");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", secs(5), secs(0), b"one", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", secs(5), secs(0), b"one");
     writer.flush();
     assert_eq!(writer.lost(), 0);
     let new = folder.join("20231114T221320Z-1502.nmea");
@@ -431,7 +426,7 @@ fn a_taken_name_after_a_high_number_is_passed_over() {
 fn packing(id: &str) -> Recording {
     Recording {
         compress: true,
-        ..recording(id, Detail::Nmea0183)
+        ..recording(id, Format::Nmea0183)
     }
 }
 
@@ -484,8 +479,8 @@ fn a_closed_file_is_compressed_and_the_open_one_is_not() {
     let data = directory("packed");
     let mut writer = Writer::new(&data);
     writer.configure(&[packing("a")]);
-    writer.write("a", WALL, secs(0), b"one", None);
-    writer.write("a", WALL + secs(60), secs(60), b"two", None);
+    writer.write("a", WALL, secs(0), b"one");
+    writer.write("a", WALL + secs(60), secs(60), b"two");
     writer.flush();
     settle(&mut writer);
     assert_eq!(
@@ -502,9 +497,9 @@ fn nothing_is_compressed_when_it_is_off_and_what_was_stays() {
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::write(folder.join("20220101T000000Z.nmea.gz"), "kept").expect("old");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", WALL, secs(0), b"one", None);
-    writer.write("a", WALL + secs(60), secs(60), b"two", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one");
+    writer.write("a", WALL + secs(60), secs(60), b"two");
     writer.flush();
     settle(&mut writer);
     assert_eq!(
@@ -537,7 +532,7 @@ fn a_compression_that_hangs_holds_up_no_line() {
     let (taken, _finish) = held(&mut writer);
     writer.configure(&[packing("a")]);
     for n in 0..5 {
-        writer.write("a", WALL + secs(n * 60), secs(n * 60), b"line", None);
+        writer.write("a", WALL + secs(n * 60), secs(n * 60), b"line");
         writer.tend();
     }
     writer.flush();
@@ -554,12 +549,12 @@ fn a_file_deleted_while_it_was_compressed_does_not_come_back() {
     let mut small = packing("a");
     small.limit = 40;
     writer.configure(&[small]);
-    writer.write("a", WALL, secs(0), b"123456789012345", None);
-    writer.write("a", WALL + secs(60), secs(60), b"123456789012345", None);
+    writer.write("a", WALL, secs(0), b"123456789012345");
+    writer.write("a", WALL + secs(60), secs(60), b"123456789012345");
     writer.tend();
     let job = taken.try_recv().expect("a job");
     // The limit takes the oldest, which is the one being compressed.
-    writer.write("a", WALL + secs(120), secs(120), b"123456789012345", None);
+    writer.write("a", WALL + secs(120), secs(120), b"123456789012345");
     writer.flush();
     let folder = data.join("recorded").join("a");
     std::fs::write(folder.join(format!("{FIRST}.gz")), "packed").expect("finished late");
@@ -575,19 +570,19 @@ fn a_compression_that_fails_is_said_once_and_tried_at_the_next_close() {
     let in_the_way = folder.join(format!("{FIRST}.gz.part"));
     let mut writer = Writer::new(&data);
     writer.configure(&[packing("a")]);
-    writer.write("a", WALL, secs(0), b"one", None);
+    writer.write("a", WALL, secs(0), b"one");
     std::fs::create_dir(&in_the_way).expect("in the way");
-    writer.write("a", WALL + secs(60), secs(60), b"two", None);
+    writer.write("a", WALL + secs(60), secs(60), b"two");
     writer.flush();
     settle(&mut writer);
     settle(&mut writer);
     assert_eq!(writer.take_problems().len(), 1);
     assert!(folder.join(FIRST).exists());
-    writer.write("a", WALL + secs(120), secs(120), b"three", None);
+    writer.write("a", WALL + secs(120), secs(120), b"three");
     settle(&mut writer);
     assert!(writer.take_problems().is_empty());
     std::fs::remove_dir(&in_the_way).expect("out of the way");
-    writer.write("a", WALL + secs(180), secs(180), b"four", None);
+    writer.write("a", WALL + secs(180), secs(180), b"four");
     writer.flush();
     settle(&mut writer);
     assert_eq!(unpacked(&data, "a", &format!("{FIRST}.gz")), "one\n");
@@ -608,7 +603,7 @@ fn compressed_files_count_at_their_size_on_disk_and_go_oldest_first() {
     // 1 MB each, which gzip makes a few kilobytes: far more than 10 MB of text stays.
     let line = vec![b'x'; 1_000_000];
     for n in 0..30 {
-        writer.write("a", WALL + secs(n * 60), secs(n * 60), &line, None);
+        writer.write("a", WALL + secs(n * 60), secs(n * 60), &line);
         writer.flush();
         settle(&mut writer);
     }
@@ -616,7 +611,7 @@ fn compressed_files_count_at_their_size_on_disk_and_go_oldest_first() {
     let mut small = packing("a");
     small.limit = 1_005_000;
     writer.configure(&[small]);
-    writer.write("a", WALL + secs(30 * 60), secs(30 * 60), b"x", None);
+    writer.write("a", WALL + secs(30 * 60), secs(30 * 60), b"x");
     writer.flush();
     let left = names(&data, "a");
     assert!(left.len() < 30, "{left:?}");
@@ -630,8 +625,8 @@ fn a_compressed_file_keeps_its_name_and_its_rank() {
         order("20231114T221320Z-3.log")
     );
     assert_eq!(
-        order("20231114T221320Z.csv.gz"),
-        order("20231114T221320Z.csv")
+        order("20231114T221320Z.nmea.gz"),
+        order("20231114T221320Z.nmea")
     );
     assert_eq!(order("20231114T221320Z.log.gz.part"), None);
     assert_eq!(order("20231114T221320Z.gz"), None);
@@ -640,12 +635,12 @@ fn a_compressed_file_keeps_its_name_and_its_rank() {
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::write(folder.join(format!("{FIRST}.gz")), "old").expect("old");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", WALL, secs(0), b"one", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", WALL, secs(0), b"one");
     // And after the clock went back.
     writer.configure(&[]);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
-    writer.write("a", secs(5), secs(1), b"two", None);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
+    writer.write("a", secs(5), secs(1), b"two");
     writer.flush();
     assert_eq!(
         names(&data, "a"),
@@ -660,7 +655,7 @@ fn a_compressed_file_keeps_its_name_and_its_rank() {
 /// One file a minute, from the minute `from` to before `to`.
 fn minutes(writer: &mut Writer, from: u64, to: u64) {
     for n in from..to {
-        writer.write("a", WALL + secs(n * 60), secs(n * 60), b"line", None);
+        writer.write("a", WALL + secs(n * 60), secs(n * 60), b"line");
     }
     writer.flush();
 }
@@ -735,14 +730,14 @@ fn a_compressed_file_that_fits_is_kept_before_its_result_is_taken() {
     let mut small = packing("a");
     small.limit = 40;
     writer.configure(&[small]);
-    writer.write("a", WALL, secs(0), b"123456789012345", None);
-    writer.write("a", WALL + secs(60), secs(60), b"123456789012345", None);
+    writer.write("a", WALL, secs(0), b"123456789012345");
+    writer.write("a", WALL + secs(60), secs(60), b"123456789012345");
     writer.tend();
     let job = taken.try_recv().expect("a job");
     // The thread has finished; its result still waits.
     std::fs::write(folder.join(format!("{FIRST}.gz")), "packed").expect("packed");
     std::fs::remove_file(folder.join(FIRST)).expect("removed");
-    writer.write("a", WALL + secs(120), secs(120), b"123456789012345", None);
+    writer.write("a", WALL + secs(120), secs(120), b"123456789012345");
     writer.flush();
     finish.send(Done { job, result: Ok(6) }).expect("sent");
     writer.tend();
@@ -759,7 +754,7 @@ fn what_a_kill_left_is_tidied_when_the_recording_runs_again() {
     std::fs::write(folder.join(format!("{FIRST}.gz")), "whole").expect("left");
     std::fs::write(folder.join(format!("{SECOND}.gz.part")), "half").expect("left");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     writer.tend();
     assert_eq!(names(&data, "a"), [format!("{FIRST}.gz")]);
 }
@@ -777,10 +772,10 @@ fn a_folder_read_again_leaves_what_is_being_compressed() {
     let part = folder.join(format!("{FIRST}.gz.part"));
     std::fs::write(&part, "half").expect("being written");
     break_disk(&mut writer, &data, "a");
-    writer.write("a", WALL + secs(61), secs(61), b"lost", None);
+    writer.write("a", WALL + secs(61), secs(61), b"lost");
     writer.flush();
     // After the wait the folder is read again.
-    writer.write("a", WALL + secs(70), secs(70), b"line", None);
+    writer.write("a", WALL + secs(70), secs(70), b"line");
     assert!(part.exists());
     // It finished while the folder was not yet known to hold it.
     std::fs::rename(&part, folder.join(format!("{FIRST}.gz"))).expect("renamed");
@@ -801,7 +796,7 @@ fn a_folder_read_again_leaves_what_is_being_compressed() {
 fn compression_turned_on_or_off_applies_to_a_running_recording() {
     let data = directory("turned");
     let mut writer = Writer::new(&data);
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     minutes(&mut writer, 0, 2);
     writer.configure(&[packing("a")]);
     settle(&mut writer);
@@ -809,7 +804,7 @@ fn compression_turned_on_or_off_applies_to_a_running_recording() {
         names(&data, "a"),
         [format!("{FIRST}.gz"), SECOND.to_owned()]
     );
-    writer.configure(&[recording("a", Detail::Nmea0183)]);
+    writer.configure(&[recording("a", Format::Nmea0183)]);
     minutes(&mut writer, 2, 3);
     settle(&mut writer);
     assert_eq!(

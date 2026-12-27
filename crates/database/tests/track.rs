@@ -117,7 +117,10 @@ fn a_track_is_added_renamed_exported_and_deleted() {
     }
 
     let gpx = library
-        .export(std::slice::from_ref(&saved.id))
+        .export(
+            std::slice::from_ref(&saved.id),
+            engine_api::Times::default(),
+        )
         .expect("GPX");
     assert!(gpx.contains("<trk><name>Home</name>"), "{gpx}");
     assert_eq!(gpx.matches("<trkseg>").count(), 2, "{gpx}");
@@ -131,7 +134,9 @@ fn a_track_is_added_renamed_exported_and_deleted() {
             note: String::new(),
         })
         .expect("a waypoint");
-    let all = library.export(&[]).expect("GPX");
+    let all = library
+        .export(&[], engine_api::Times::default())
+        .expect("GPX");
     assert!(all.contains("<wpt") && !all.contains("<trk"), "{all}");
 
     library.delete(&saved.id).expect("deleted");

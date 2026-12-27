@@ -120,7 +120,7 @@ impl fmt::Display for ValuesError {
 impl std::error::Error for ValuesError {}
 
 /// The values of one data directory (ADR-0003, the read group).
-pub trait Values {
+pub trait KeptValues {
     /// A part of the values, oldest first.
     ///
     /// # Errors

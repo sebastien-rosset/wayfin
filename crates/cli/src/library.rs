@@ -5,15 +5,13 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use engine_api::{
-    Date, Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, TrackRequest, utc_text,
-};
+use engine_api::{Date, Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, utc_text};
 
 use crate::{USAGE, say};
 
 /// What to do with the data directory instead of running the engine.
 pub enum Command {
-    Track(TrackRequest),
+    Values(crate::values::Request),
     Variation(Position, Option<Date>),
     /// Local time and the time zone file (SPEC-0155).
     Time(crate::time::Request),
@@ -21,8 +19,7 @@ pub enum Command {
     Routes,
     Tracks,
     Import(PathBuf),
-    /// The chosen things, or all when none is.
-    Export(Vec<Id>),
+    Export(crate::values::Export),
     Delete(Id),
 }
 
@@ -35,8 +32,8 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
         _ => Err(wrong()),
     };
     match name.to_str() {
-        Some("track") => crate::track::request(&rest)
-            .map(Command::Track)
+        Some("values") => crate::values::request(&rest)
+            .map(Command::Values)
             .ok_or_else(wrong),
         Some("variation") => crate::variation::request(&rest)
             .map(|(position, date)| Command::Variation(position, date))
@@ -53,11 +50,14 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
         Some("routes") => none(Command::Routes),
         Some("tracks") => none(Command::Tracks),
         Some("import") => Ok(Command::Import(one()?.into())),
-        Some("export") => rest
-            .iter()
-            .map(|text| id(text))
-            .collect::<Result<_, _>>()
-            .map(Command::Export),
+        Some("export") => {
+            crate::values::export(&rest)
+                .map(Command::Export)
+                .map_err(|why| match why {
+                    crate::values::Wrong::Arguments => wrong(),
+                    crate::values::Wrong::Id(text) => format!("not an id: {text}"),
+                })
+        }
         Some("delete") => Ok(Command::Delete(id(one()?)?)),
         _ => Err(format!(
             "not an argument: {}\n{USAGE}",
@@ -133,11 +133,7 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
             let report = library.import(&bytes).map_err(|error| at(&error))?;
             write_report(&mut out, &report)
         }
-        Command::Export(ids) => {
-            let file = library.export(ids).map_err(failed)?;
-            out.write_all(file.as_bytes())
-        }
-        Command::Track(_) | Command::Variation(..) | Command::Time(_) => {
+        Command::Export(_) | Command::Values(_) | Command::Variation(..) | Command::Time(_) => {
             return Err("not a command of the library".to_owned());
         }
         Command::Delete(id) => {

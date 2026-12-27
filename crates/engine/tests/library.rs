@@ -46,7 +46,7 @@ fn a_client_saves_exports_and_imports_without_starting_a_connection() {
     add(&from, "Buoy");
     let file = engine::library(&from)
         .expect("opens")
-        .export(&[])
+        .export(&[], engine_api::Times::default())
         .expect("exported");
     let mut library = engine::library(&to).expect("opens");
     let report = library.import(file.as_bytes()).expect("imported");

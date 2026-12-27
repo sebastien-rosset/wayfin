@@ -1,74 +1,29 @@
-//! Recording documents (SPEC-0095): one file for each recording in the data directory, and the built-in
-//! recording that runs without one. Pure but for what [`crate::inputs::documents`] reads.
+//! Recording documents (SPEC-0095): one file for each recording in the data directory. Pure but for what [`crate::inputs::documents`] reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use config::document::DocumentType;
 use config::{Kind as Holds, Literal};
-use engine_api::Path;
 
 pub use crate::inputs::documents::Reading;
 use crate::inputs::documents::{MAX_DOCUMENTS, Settled, field, label, or, required, text};
 
-/// The path that every track records.
-const POSITION: &str = "navigation.position";
-
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "recordings";
 
-/// The id of the recording that runs without a file.
-pub const DEFAULT_ID: &str = "default";
-
-/// The interval of a track that says none.
-const INTERVAL: i64 = 10;
 /// The time in one file that says none.
 const SEGMENT: i64 = 3600;
 /// The bytes of a recording that says no limit.
 const LIMIT: i64 = 1_000_000_000;
 
-/// The paths of a track that names none.
-const DEFAULT_PATHS: [&str; 14] = [
-    POSITION,
-    "navigation.courseOverGroundTrue",
-    "navigation.speedOverGround",
-    "navigation.headingTrue",
-    "navigation.headingMagnetic",
-    "navigation.speedThroughWater",
-    "environment.depth.belowTransducer",
-    "environment.wind.angleApparent",
-    "environment.wind.speedApparent",
-    "environment.wind.angleTrueWater",
-    "environment.wind.speedTrue",
-    "environment.wind.directionTrue",
-    "environment.wind.speedOverGround",
-    "navigation.courseRhumbline.crossTrackError",
-];
-
-/// The interval of a track that says none.
-pub fn default_interval() -> Duration {
-    Duration::from_secs(INTERVAL.unsigned_abs())
-}
-
-/// [`DEFAULT_PATHS`].
-pub fn default_paths() -> Vec<String> {
-    DEFAULT_PATHS.iter().map(|&path| path.to_owned()).collect()
-}
-
-/// What a recording keeps, and in which form.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Detail {
+/// In which form a recording keeps what was received.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
     /// Every NMEA 2000 frame, as a `candump` log.
     Candump,
     /// Every sentence, behind a tag block.
     Nmea0183,
-    /// The values of these paths, at this interval, as CSV; the position always among them.
-    Track {
-        /// Between two rows.
-        interval: Duration,
-        /// The columns.
-        paths: Vec<String>,
-    },
 }
 
 /// One recording.
@@ -89,24 +44,7 @@ pub struct Recording {
     /// Whether its closed files are compressed.
     pub compress: bool,
     /// What it keeps.
-    pub detail: Detail,
-}
-
-/// The recording that runs when no file has its id.
-pub fn default_recording() -> Recording {
-    Recording {
-        id: DEFAULT_ID.to_owned(),
-        label: DEFAULT_ID.to_owned(),
-        enabled: true,
-        connections: None,
-        segment: Duration::from_secs(SEGMENT.unsigned_abs()),
-        limit: LIMIT.unsigned_abs(),
-        compress: false,
-        detail: Detail::Track {
-            interval: Duration::from_secs(INTERVAL.unsigned_abs()),
-            paths: default_paths(),
-        },
-    }
+    pub format: Format,
 }
 
 pub fn connection_id(text: &str) -> bool {
@@ -116,24 +54,15 @@ pub fn connection_id(text: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn path(text: &str) -> bool {
-    Path::new(text).is_ok()
-}
-
 /// What a recording document is made of.
 pub const DOCUMENT: DocumentType = DocumentType {
     title: "recording",
     fields: &[
         field("name", text("^.{1,64}$", label), "What the crew calls it."),
         required(
-            "detail",
-            Holds::Choice(&["full", "track"]),
-            "Everything received, or values at an interval.",
-        ),
-        required(
             "format",
-            Holds::Choice(&["candump", "nmea0183", "csv"]),
-            "full: candump or nmea0183; track: csv.",
+            Holds::Choice(&["candump", "nmea0183"]),
+            "candump for NMEA 2000, nmea0183 for sentences.",
         ),
         or(
             Literal::Bool(true),
@@ -147,20 +76,6 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 max: 64,
             },
             "The connections it records; all when absent.",
-        ),
-        field(
-            "interval",
-            Holds::Integer { min: 1, max: 3600 },
-            "track: seconds between rows, 10 when absent.",
-        ),
-        field(
-            "paths",
-            Holds::List {
-                pattern: "^[A-Za-z0-9_.]+$",
-                check: path,
-                max: 256,
-            },
-            "track: the Signal K paths recorded besides the position; a navigation set when absent.",
         ),
         or(
             Literal::Integer(SEGMENT),
@@ -187,7 +102,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "compress",
             Holds::Bool,
-            "Whether closed files are gzip; yes for full and no for a track when absent.",
+            "Whether closed files are gzip; yes when absent.",
         ),
     ],
     tables: &[],
@@ -203,58 +118,27 @@ pub fn read(id: &str, text: &str) -> Result<Recording, Vec<String>> {
     }
     let document = DOCUMENT.parse(text)?;
     let fields = &document.fields;
-    let mut problems = Vec::new();
-    let seconds = |name: &str, or: i64| {
-        Duration::from_secs(fields.integer(name).unwrap_or(or).unsigned_abs())
+    let format = match fields.text("format") {
+        Some("candump") => Format::Candump,
+        _ => Format::Nmea0183,
     };
-    let track = fields.text("detail") == Some("track");
-    let detail = match (track, fields.text("format")) {
-        (false, Some("candump")) => Some(Detail::Candump),
-        (false, Some("nmea0183")) => Some(Detail::Nmea0183),
-        (true, Some("csv")) => {
-            let mut paths = fields
-                .list("paths")
-                .map_or_else(default_paths, <[String]>::to_vec);
-            // A track without the position would be none.
-            if !paths.iter().any(|p| p == POSITION) {
-                paths.insert(0, POSITION.to_owned());
-            }
-            Some(Detail::Track {
-                interval: seconds("interval", INTERVAL),
-                paths,
-            })
-        }
-        _ => {
-            problems.push("format: not a format of this detail".to_owned());
-            None
-        }
-    };
-    if !track {
-        for name in ["interval", "paths"] {
-            if fields.given().contains(&name) {
-                problems.push(format!("{name}: only for a track"));
-            }
-        }
-    }
-    match detail {
-        Some(detail) if problems.is_empty() => Ok(Recording {
-            id: id.to_owned(),
-            label: fields.text("name").unwrap_or(id).to_owned(),
-            enabled: fields.yes("enabled").unwrap_or(true),
-            connections: fields.list("connections").map(<[String]>::to_vec),
-            segment: seconds("segment", SEGMENT),
-            limit: fields.integer("limit").unwrap_or(LIMIT).unsigned_abs(),
-            compress: fields.yes("compress").unwrap_or(!track),
-            detail,
-        }),
-        _ => Err(problems),
-    }
+    let segment = fields.integer("segment").unwrap_or(SEGMENT);
+    Ok(Recording {
+        id: id.to_owned(),
+        label: fields.text("name").unwrap_or(id).to_owned(),
+        enabled: fields.yes("enabled").unwrap_or(true),
+        connections: fields.list("connections").map(<[String]>::to_vec),
+        segment: Duration::from_secs(segment.unsigned_abs()),
+        limit: fields.integer("limit").unwrap_or(LIMIT).unsigned_abs(),
+        compress: fields.yes("compress").unwrap_or(true),
+        format,
+    })
 }
 
 /// What is in force after a reading.
 #[derive(Debug, Default, PartialEq)]
 pub struct Update {
-    /// The recordings, by id, the built-in one included unless a file has its id.
+    /// The recordings, by id.
     pub recordings: Vec<Recording>,
     /// What is wrong now and was not said after the reading before.
     pub problems: Vec<String>,
@@ -303,11 +187,7 @@ impl Files {
                 }
             }
         }
-        let mut recordings: Vec<Recording> = self.good.values().cloned().collect();
-        if !self.good.contains_key(DEFAULT_ID) {
-            recordings.push(default_recording());
-            recordings.sort_by(|a, b| a.id.cmp(&b.id));
-        }
+        let recordings: Vec<Recording> = self.good.values().cloned().collect();
         let new = problems
             .iter()
             .filter(|p| !self.said.contains(*p))

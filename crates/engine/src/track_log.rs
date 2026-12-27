@@ -1,4 +1,5 @@
-//! When a running engine adds where the boat is to the current track (SPEC-0166).
+//! When a running engine adds where the boat is to the current track (SPEC-0166) and keeps the
+//! values of the instant (SPEC-0167).
 
 use std::time::Duration;
 
@@ -13,6 +14,8 @@ pub struct Pace {
     last: Option<Monotonic>,
     /// There has been a time without a position since.
     broken: bool,
+    /// When the last values were kept.
+    moment: Option<Monotonic>,
 }
 
 impl Pace {
@@ -22,6 +25,7 @@ impl Pace {
             interval,
             last: None,
             broken: true,
+            moment: None,
         }
     }
 
@@ -45,6 +49,21 @@ impl Pace {
         }
         self.last = Some(now);
         Some((position, std::mem::take(&mut self.broken)))
+    }
+
+    /// Whether the values are to be kept now: with each point, and at each interval while there is
+    /// no position.
+    pub fn moment_due(&self, position: bool, point: bool, now: Monotonic) -> bool {
+        point
+            || (!position
+                && self
+                    .moment
+                    .is_none_or(|last| now.since(last) >= self.interval))
+    }
+
+    /// Takes that the values were kept now.
+    pub fn moment_taken(&mut self, now: Monotonic) {
+        self.moment = Some(now);
     }
 }
 

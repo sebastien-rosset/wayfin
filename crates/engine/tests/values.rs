@@ -7,9 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine_api::{
-    Exported, LibraryRead, Moment, Times, Values, ValuesRequest, ValuesError,
-};
+use engine_api::{Exported, KeptValues, LibraryRead, Moment, Times, ValuesError, ValuesRequest};
 
 fn data(name: &str) -> PathBuf {
     let directory = std::env::temp_dir().join(format!("kept-{}-{name}", std::process::id()));
@@ -89,19 +87,30 @@ fn live_values_are_kept_with_the_track_and_exported() {
     wait("two moments with a position", || {
         stream.write_all(sentence(RMC).as_bytes()).expect("written");
         let found = moments(&data);
-        (found.iter().filter(|m| has(m, "navigation.position")).count() >= 2).then_some(())
+        (found
+            .iter()
+            .filter(|m| has(m, "navigation.position"))
+            .count()
+            >= 2)
+            .then_some(())
     });
     drop(engine);
 
     let found = moments(&data);
-    assert!(found.windows(2).all(|pair| pair[0].time < pair[1].time), "one a time");
+    assert!(
+        found.windows(2).all(|pair| pair[0].time < pair[1].time),
+        "one a time"
+    );
     let library = engine::library(&data).expect("library");
     let track = &library.tracks().expect("tracks")[0];
     assert!(track.recorded);
     let points = library.track(&track.id).expect("track").data.segments;
     for point in points.iter().flatten() {
         let time = point.time.expect("a time");
-        assert!(found.iter().any(|m| m.time == time), "a moment for each point");
+        assert!(
+            found.iter().any(|m| m.time == time),
+            "a moment for each point"
+        );
     }
 
     let values = engine::values(&data);
@@ -113,26 +122,38 @@ fn live_values_are_kept_with_the_track_and_exported() {
     assert_eq!(lines as usize, found.len());
     assert_eq!(deltas.lines().count(), found.len());
     let last = deltas.lines().last().expect("a line");
-    assert!(last.starts_with(r#"{"context":"vessels.self","updates":[{"#), "{last}");
-    assert!(last.contains(r#""$source":"gps"#), "{last}");
-    assert!(last.contains(r#""path":"navigation.speedOverGround""#), "{last}");
+    assert!(
+        last.starts_with(r#"{"context":"vessels.self","updates":[{"#),
+        "{last}"
+    );
+    assert!(last.contains(r#""$source":"nmea0183:gps:"#), "{last}");
+    assert!(
+        last.contains(r#""path":"navigation.speedOverGround""#),
+        "{last}"
+    );
 
     let mut of_track = Vec::new();
     values
-        .export_deltas(&Exported::Track(track.id.clone(), Times::default()), &mut of_track)
+        .export_deltas(
+            &Exported::Track(track.id.clone(), Times::default()),
+            &mut of_track,
+        )
         .expect("deltas of the track");
     let from_first = found
         .iter()
         .filter(|m| Some(m.time) >= track.from && Some(m.time) <= track.to)
         .count();
-    assert_eq!(String::from_utf8(of_track).expect("text").lines().count(), from_first);
+    assert_eq!(
+        String::from_utf8(of_track).expect("text").lines().count(),
+        from_first
+    );
 
     let mut vtk = Vec::new();
     let points = values
         .export_vtk(&track.id, Times::default(), &mut vtk)
         .expect("vtk");
     assert!(points >= 2);
-    assert_eq!(usize::from(u16::from_le_bytes([vtk[0], vtk[1]])) > 10, true);
+    assert!(usize::from(u16::from_le_bytes([vtk[0], vtk[1]])) > 10);
 }
 
 #[test]
@@ -143,7 +164,10 @@ fn a_replayed_log_adds_nothing() {
     std::fs::write(&file, log).expect("write");
     std::fs::write(
         data.join("connections/trip.toml"),
-        format!("schema = 1\nkind = \"log\"\nfile = {:?}\n", file.display().to_string()),
+        format!(
+            "schema = 1\nkind = \"log\"\nfile = {:?}\n",
+            file.display().to_string()
+        ),
     )
     .expect("document");
     let engine = engine::start(&data).expect("it starts");

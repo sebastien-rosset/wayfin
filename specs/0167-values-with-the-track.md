@@ -105,7 +105,7 @@ button, hardware and declination records are not written.
     to `export_deltas`.
 16. **Given** a recording document with `detail`, `interval`, `paths` or `csv`, **then** it is reported as
     wrong; **given** no document, **then** nothing is recorded.
-17. **Given** a season of moments, **then** an export's memory does not grow with their number.
+17. **Given** a season of moments, **then** an export's memory does not grow with the values kept.
 18. **Given** any bytes as `values.db`, **then** nothing panics.
 
 ## Budgets
@@ -148,11 +148,11 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5 | `engine::values::tests` | unit, manual clock |
-| 6, 7, 8 | `database::values::tests`, `crates/database/tests/values.rs` | unit (temporary directory) |
+| 1 to 5 | `engine::values::tests`, `engine::track_log::tests`, `crates/engine/tests/values.rs` | unit, integration |
+| 6, 7, 8 | `crates/database/tests/values.rs`, `engine::values::tests`, `crates/cli/tests/values.rs` | unit (temporary directory) |
 | 9 | `engine::values::tests` (a disk that hangs) | unit |
-| 10 | `crates/engine/tests/redate.rs` | integration |
-| 11, 14, 15 | `database::values::tests`, `database::library::tests` | unit, property |
+| 10 | `crates/engine/tests/redate_values.rs` | integration |
+| 11, 14, 15 | `crates/database/tests/values.rs`, `crates/cli/tests/values.rs`, `crates/engine/tests/values.rs` | unit, integration |
 | 12, 17 | `crates/engine/tests/values.rs` | integration |
 | 13 | `route::vtk::tests` | unit, property |
 | 16 | `engine::recording::documents::tests` | unit |
