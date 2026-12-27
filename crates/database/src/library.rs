@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 
 use engine_api::{
     Area, Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint,
-    Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Summary, Times, Track,
-    TrackSummary, Waypoint, Within,
+    Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Simplified, Simplify,
+    Summary, Times, Track, TrackSummary, Waypoint, Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
 use route::gpx::{self, Item};
-use route::library::{check_route, check_track, check_track_name, check_waypoint, length};
+use route::library::{
+    check_route, check_track, check_track_name, check_waypoint, length, simplified,
+};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
@@ -916,6 +918,10 @@ impl LibraryRead for Library {
             .unchecked_transaction()
             .map_err(Failure::from)?;
         find_route(&read, id)?.ok_or_else(|| LibraryError::NotFound(id.clone()))
+    }
+
+    fn simplified_route(&self, id: &Id, request: &Simplify) -> Result<Simplified, LibraryError> {
+        simplified(&self.route(id)?, request)
     }
 
     fn tracks(&self) -> Result<Vec<TrackSummary>, LibraryError> {

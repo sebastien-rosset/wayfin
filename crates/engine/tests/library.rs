@@ -135,3 +135,49 @@ fn an_unreadable_library_is_said_left_as_it_is_and_the_engine_runs() {
     );
     assert!(!data.join(COPY).exists());
 }
+
+#[test]
+fn a_client_gets_a_saved_route_with_fewer_points_and_nothing_changes() {
+    let data = directory("simplified");
+    let mut library = engine::library(&data).expect("opens");
+    let points = (0..5)
+        .map(|i| engine_api::RoutePoint {
+            position: Position::from_degrees(48.0, -4.5 + f64::from(i) * 0.01).expect("position"),
+            name: String::new(),
+            waypoint: None,
+            leg: engine_api::Leg::default(),
+        })
+        .collect();
+    let saved = library
+        .add_route(&engine_api::Route {
+            name: "Home".to_owned(),
+            note: String::new(),
+            points,
+        })
+        .expect("saved");
+    let mut request = engine_api::Simplify {
+        fit: engine_api::Fit::AtMost(2),
+        keep_named: true,
+        keep: Vec::new(),
+        marks: Vec::new(),
+    };
+    let found = library
+        .simplified_route(&saved.id, &request)
+        .expect("simplified");
+    assert_eq!((found.revision, found.kept), (saved.revision, vec![0, 4]));
+    assert_eq!(library.route(&saved.id).expect("read"), saved);
+    library
+        .replace_route(&saved.id, found.revision, &found.route)
+        .expect("it can be saved over the one it was made from");
+
+    let unknown = engine_api::Id::parse(&"f".repeat(32)).expect("id");
+    assert_eq!(
+        library.simplified_route(&unknown, &request),
+        Err(LibraryError::NotFound(unknown.clone()))
+    );
+    request.fit = engine_api::Fit::AtMost(1);
+    assert_eq!(
+        library.simplified_route(&saved.id, &request),
+        Err(LibraryError::CannotFit { fewest: 2 })
+    );
+}
