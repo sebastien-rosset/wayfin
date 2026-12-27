@@ -32,9 +32,10 @@ What is ordered by connection alone stays so: AIS targets, another device's cour
 ## Relaying
 
 Because an NMEA 2000 source can now come before the NMEA 0183 one it was copied from, a value that the
-engine relays to NMEA 2000 must not be taken back from any NMEA 2000 connection: two gateways may be on one
-bus (SPEC-0160, criterion 5). So for criterion 6 of SPEC-0160, every gateway connection hears what is
-written to a gateway connection.
+engine relays to NMEA 2000 must not be taken back from NMEA 2000 on any connection: two gateways, or a
+multiplexer that carries the bus in sentences (SPEC-0094), may be on one bus (SPEC-0160, criterion 5). So
+for criterion 6 of SPEC-0160, what any NMEA 2000 source says of a path just written to a gateway is the
+engine's own.
 
 ## Acceptance criteria
 
@@ -51,8 +52,8 @@ written to a gateway connection.
 6. **Given** the preferred source stops, **then** the next one takes over, and gives way again after the
    failback time.
 7. **Given** a changed `priority`, **then** the selection follows without reopening a connection.
-8. **Given** a path relayed to a gateway connection, **then** what another gateway connection says of it in
-   the next 3 s is not taken.
+8. **Given** a path relayed to a gateway connection, **then** what an NMEA 2000 source of another
+   connection says of it in the next 3 s is not taken.
 
 ## Budgets
 
@@ -88,6 +89,6 @@ Ordered by cost of changing later. Merging accepts them as written.
 5. **An assigned transducer on a preferred connection comes before the messages of a less preferred one.** It
    was after all of them (SPEC-0075). The alternative keeps that exception, against the rule that `priority`
    decides. Cost if wrong: one key.
-6. **A gateway's value is ignored for 3 s after the same path was relayed to any gateway.** A second bus with
+6. **An NMEA 2000 value is ignored for 3 s after the same path was relayed to any gateway.** A second bus with
    its own sensor for that path is not read while the relay runs. The alternative is a setting that says which
    gateways share a bus. Cost if wrong: that sensor is not a fallback while relaying.
