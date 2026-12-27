@@ -90,7 +90,7 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 1. **The chosen offset is not sent.** Alternative: send PGN 129033 with it, switched on for each output, so
    that instruments show the app's clock and follow it when the zone changes. Trade-off: ADR-0013 rule 1
    allows values computed from sensor data and routes, and relayed ones, so an offset that comes from a
-   setting needs a change to it. Our 129033 would be a second one beside the GNSS's. Displays list the PGN
+   setting needs a change to it. Our 129033 would be a second one beside the GNSS's. Raymarine lists the PGN
    as received ([Raymarine](https://docs.raymarine.com/81432/en-US/latest/NMEA2000PGNSupport-946047B8.html)),
    but I found nothing that says they set their clock from its offset. Recommendation: do not send; the crew
    sets the instruments' offset as they do today. If you want one clock on board from the app, the next step
