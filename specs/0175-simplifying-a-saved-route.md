@@ -120,7 +120,8 @@ route and calls it.
 
 ## Budgets
 
-None in `goals/budgets.toml`. The benchmark of `route::simplify` gains the cases of the table above.
+None in `goals/budgets.toml`. The benchmark of `route::simplify` gains the cases of the table above up to 2,000 points, and the night at
+anchor; the cases of 10,000 take too long to repeat and were timed once.
 
 ## Decisions
 
@@ -150,13 +151,16 @@ Ordered by cost of changing later. Merging accepts them as written.
    (2,000 to 250: 160 m against 122 m; 10,000 to 250: 902 m against 583 m) and does not look at marks. The
    search still takes tens of seconds for 10,000 points to 50, which no device asks often. Cost if wrong:
    the method changes behind the same operation.
+8. **The answer comes from one call.** Alternative: a job with progress and cancel (ADR-0003, run jobs).
+   A route of a few hundred points answers in well under a second; 10,000 points can take a minute, which
+   the caller cannot stop. There is no job machinery yet. Cost if wrong: the operation becomes a job.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 6, 8 | `crates/route/src/library/tests.rs`, `crates/engine/tests/library.rs` | unit, integration |
-| 7 | `crates/engine/tests/library.rs` | integration |
+| 1 to 8 | `crates/route/src/library/tests/simplified.rs` | unit |
+| 1, 2, 6 to 8 | `crates/engine/tests/library.rs` | integration |
 | 9, 10 | `route::simplify::tests` | property |
 
 ## Out of scope

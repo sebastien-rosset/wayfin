@@ -161,6 +161,8 @@ pub fn simplified(saved: &Saved<Route>, request: &Simplify) -> Result<Simplified
             simplify::simplify(&line, tolerance, &keep, marks, &mut all),
             tolerance,
         ),
+        // Short enough already: nothing is taken out, not even what lies on the line.
+        Fit::AtMost(count) if points.len() <= count => ((0..points.len()).collect(), 0.0),
         Fit::AtMost(count) => match simplify::limit(&line, count, &keep, marks, &mut all) {
             Some(found) => found,
             None => {
