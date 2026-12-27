@@ -329,3 +329,15 @@ fn a_running_engine_publishes_the_variation_of_the_fetched_model() {
     assert!((answered - before).abs() > 0.05, "{answered} {before}");
     wait(&|| published(&engine).filter(|now| (now - before).abs() > 0.05));
 }
+
+#[test]
+fn a_file_that_is_not_used_is_said_by_the_store_and_the_running_engine() {
+    let data = folder("update-problem");
+    assert_eq!(Store::load(&data).0.problem(), None);
+    std::fs::write(data.join(FILE), "nonsense").expect("written");
+    let engine = crate::start(&data).expect("started");
+    for problem in [Store::load(&data).0.problem(), engine.problem()] {
+        let problem = problem.expect("a problem");
+        assert!(problem.starts_with(FILE), "{problem}");
+    }
+}
