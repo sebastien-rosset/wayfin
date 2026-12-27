@@ -1,6 +1,6 @@
 # ADR-0032: Routes, waypoints, tracks and the active course
 
-- **Date:** 2026-12-24
+- **Date:** 2026-12-24; sensor values kept with the track 2026-12-27
 - **Decider:** product owner
 
 ## Context
@@ -21,6 +21,7 @@ they are kept, or how they map to GPX.
 | **Active course** | What the engine is navigating to now; at most one | nothing, a position (*go to*), or an **active route** |
 | **Active route** | A route being followed | a copy of one revision of the route, direction, index of the next point, where the leg began, when it was activated |
 | **Track** | Where a boat has been | name, segments of positions with times; a gap starts a new segment. The *current track* is the one the boat is adding to |
+| **Track value** | What the boat measured along the way | time, Signal K path, source, value in SI units |
 
 The **received course** (SPEC-0069) stays what it is: what another device says it is doing. It is never
 the active course, and a route received from a device is a route only after the user accepts it (#257).
@@ -63,6 +64,17 @@ What the active route is:
   while it runs (by default one every 30 seconds, a setting), so the track is there after a restart and
   is read like routes and waypoints. It is not a separate "history" kept in memory or in another file.
   A recording still holds what was received, for other tools. Thinning old tracks is not decided here.
+- **Sensor values are kept with the track, in SQLite.** When a point is due, the engine also adds every
+  live value of the own boat, from each source that has one. There is no list of paths fixed in
+  advance: a sensor that comes online later is new rows. A value that is not live is not written and
+  never repeated. High-rate paths (ADR-0016) are left out. Values are kept also while there is no
+  position.
+- **The values have a database file of their own.** They grow far faster than the rest, and the backup
+  copy of the library must not rewrite them each time. They have a size limit, and the oldest go first;
+  track points are never removed by it. They have no backup copy of their own.
+- **Other formats are exports, not stores:** Signal K deltas, one JSON object a line, hold every value
+  and its source; GPX holds the track; Velocitek VTK holds only position, speed, course, attitude and
+  its own timer and button events.
 - **The active route is a copy.** Editing the saved route leaves it as it is, and the difference is
   shown. Applying the edit to the active route is a **safety** operation, as activating is.
 - **The active course is saved** and restored after a restart, shown as restored. Outputs that the
