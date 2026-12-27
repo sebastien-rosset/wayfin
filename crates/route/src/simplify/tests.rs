@@ -1,0 +1,512 @@
+use engine_api::LegMethod;
+use geodesy::{Leg, LegKind, Position, geodesic, rhumb_line};
+use proptest::prelude::*;
+
+use super::*;
+
+fn at(latitude: f64, longitude: f64) -> Position {
+    Position::from_degrees(latitude, longitude).expect("position")
+}
+
+fn point(latitude: f64, longitude: f64) -> Point {
+    Point {
+        position: at(latitude, longitude),
+        time: None,
+    }
+}
+
+/// Points by metres north and east of a place at 40° N.
+fn metres(offsets: &[(f64, f64)]) -> Vec<Point> {
+    offsets
+        .iter()
+        .map(|&(north, east)| point(40.0 + north / 111_035.0, -70.0 + east / 85_394.0))
+        .collect()
+}
+
+fn track(points: &[Point]) -> Line<'_> {
+    Line { points, legs: None }
+}
+
+fn all(_: usize, _: usize) -> bool {
+    true
+}
+
+fn plain(points: &[Point], tolerance: f64) -> Vec<usize> {
+    simplify(&track(points), tolerance, &[], &[], &mut all)
+}
+
+fn ranked(values: &[f64], tolerance: f64) -> Vec<usize> {
+    (0..values.len())
+        .filter(|&i| values[i] > tolerance)
+        .collect()
+}
+
+fn method(line: &Line<'_>, i: usize) -> LegMethod {
+    line.legs
+        .and_then(|legs| legs.get(i).copied())
+        .unwrap_or_default()
+}
+
+fn leg(line: &Line<'_>, from: usize, to: usize) -> Leg {
+    let kind = match line.legs {
+        Some(_) if method(line, from) == LegMethod::Rhumb => LegKind::RhumbLine,
+        _ => LegKind::Geodesic,
+    };
+    Leg::new(kind, line.points[from].position, line.points[to].position)
+}
+
+/// The farthest that a place of the line is from the leg of the result that replaces it, measured
+/// on the ellipsoid, at the points and at places along the legs.
+fn error(line: &Line<'_>, kept: &[usize]) -> f64 {
+    let mut worst: f64 = 0.0;
+    for pair in kept.windows(2) {
+        let replacement = leg(line, pair[0], pair[1]);
+        for i in pair[0]..pair[1] {
+            let old = leg(line, i, i + 1);
+            let length = old.length().metres();
+            for step in 0..=20 {
+                let along = geodesy::Distance::from_metres(length * f64::from(step) / 20.0);
+                let start = old.start();
+                let place = match old.kind() {
+                    LegKind::Geodesic => {
+                        let course = geodesic::inverse(start, old.end()).initial_azimuth;
+                        geodesic::direct(start, course, along).expect("direct").end
+                    }
+                    LegKind::RhumbLine => {
+                        let course = rhumb_line::inverse(start, old.end()).course;
+                        rhumb_line::direct(start, course, along).expect("direct")
+                    }
+                };
+                worst = worst.max(replacement.distance_to(place).distance.metres());
+            }
+        }
+    }
+    worst
+}
+
+fn assert_shape(points: usize, keep: &[usize], kept: &[usize]) {
+    assert!(kept.windows(2).all(|p| p[0] < p[1]), "{kept:?}");
+    assert!(kept.iter().all(|&i| i < points));
+    if points > 0 {
+        assert_eq!(kept.first(), Some(&0));
+        assert_eq!(kept.last(), Some(&(points - 1)));
+    }
+    assert!(keep.iter().all(|i| kept.contains(i)), "{keep:?} {kept:?}");
+}
+
+/// A walk of small steps from a start, so that neighbouring points make a plausible line.
+fn walk(length: std::ops::Range<usize>) -> impl Strategy<Value = Vec<Point>> {
+    (
+        -60.0..60.0f64,
+        -180.0..180.0f64,
+        prop::collection::vec((-0.01..0.01f64, -0.01..0.01f64), length),
+    )
+        .prop_map(|(mut latitude, mut longitude, steps)| {
+            steps
+                .into_iter()
+                .map(|(north, east)| {
+                    latitude += north;
+                    longitude += east;
+                    if longitude > 180.0 {
+                        longitude -= 360.0;
+                    } else if longitude < -180.0 {
+                        longitude += 360.0;
+                    }
+                    point(latitude, longitude)
+                })
+                .collect()
+        })
+}
+
+// --- Criterion 1: order, ends, kept points ------------------------------------------------------
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn the_result_is_of_the_line_with_its_ends_and_kept_points(
+        points in walk(1..30),
+        tolerance in 0.0..2000.0f64,
+        keep in prop::collection::vec(0..30usize, 0..4),
+    ) {
+        let keep: Vec<usize> = keep.into_iter().filter(|&i| i < points.len()).collect();
+        let line = track(&points);
+        assert_shape(points.len(), &keep, &simplify(&line, tolerance, &keep, &[], &mut all));
+        assert_shape(points.len(), &keep, &ranked(&rank(&line, &keep), tolerance));
+        let values = rank(&line, &keep);
+        prop_assert!(keep.iter().all(|&i| values[i].is_infinite()));
+    }
+
+    // --- Criterion 2: the bound ------------------------------------------------------------------
+
+    #[test]
+    fn every_place_of_a_track_is_within_the_tolerance(
+        points in walk(2..30),
+        tolerance in 1.0..2000.0f64,
+    ) {
+        let line = track(&points);
+        for kept in [plain(&points, tolerance), ranked(&rank(&line, &[]), tolerance)] {
+            let found = error(&line, &kept);
+            prop_assert!(found <= tolerance * 1.01, "{found} of {tolerance}");
+        }
+    }
+
+    // --- Criterion 5: nesting --------------------------------------------------------------------
+
+    #[test]
+    fn a_larger_tolerance_ranks_in_a_subset(
+        points in walk(2..40),
+        small in 0.0..500.0f64,
+        more in 0.0..500.0f64,
+    ) {
+        let values = rank(&track(&points), &[]);
+        let fine = ranked(&values, small);
+        prop_assert!(ranked(&values, small + more).iter().all(|i| fine.contains(i)));
+    }
+
+    // --- Criterion 10: the fewest points ---------------------------------------------------------
+
+    #[test]
+    fn no_other_choice_of_points_is_smaller(
+        points in walk(2..10),
+        tolerance in 1.0..1500.0f64,
+    ) {
+        let line = track(&points);
+        let found = plain(&points, tolerance).len();
+        let inner = points.len() - 2;
+        for choice in 0..(1u32 << inner) {
+            let mut kept = vec![0];
+            kept.extend((0..inner).filter(|bit| choice & (1 << bit) != 0).map(|bit| bit + 1));
+            kept.push(points.len() - 1);
+            // Clearly within, so that the two ways of measuring cannot disagree.
+            if error(&line, &kept) <= tolerance * 0.98 {
+                prop_assert!(found <= kept.len(), "{found} against {kept:?}");
+            }
+        }
+    }
+
+    // --- Criterion 12: refused legs --------------------------------------------------------------
+
+    #[test]
+    fn a_refused_leg_is_never_made(
+        points in walk(2..25),
+        tolerance in 0.0..5000.0f64,
+        refused in any::<u64>(),
+        count in 2..25usize,
+    ) {
+        let line = track(&points);
+        let test = |from: usize, to: usize| (refused >> ((from * 7 + to) % 64)) & 1 == 0;
+        let good = |kept: &[usize]| kept.windows(2).all(|p| p[1] == p[0] + 1 || test(p[0], p[1]));
+        let kept = simplify(&line, tolerance, &[], &[], &mut { test });
+        prop_assert!(good(&kept), "{kept:?}");
+        if let Some((kept, _)) = limit(&line, count, &[], &[], &mut { test }) {
+            prop_assert!(good(&kept) && kept.len() <= count, "{kept:?}");
+        }
+    }
+}
+
+#[test]
+fn route_legs_stay_within_the_tolerance_along_their_whole_length() {
+    for leg_method in [LegMethod::Rhumb, LegMethod::GreatCircle] {
+        let points: Vec<Point> = (0..12)
+            .map(|i| {
+                let i = f64::from(i);
+                point(45.0 + 0.3 * (i * 1.7).sin(), -60.0 + 3.0 * i)
+            })
+            .collect();
+        let legs = vec![leg_method; 11];
+        let line = Line {
+            points: &points,
+            legs: Some(&legs),
+        };
+        for tolerance in [2_000.0, 20_000.0, 80_000.0] {
+            for kept in [
+                simplify(&line, tolerance, &[], &[], &mut all),
+                ranked(&rank(&line, &[]), tolerance),
+            ] {
+                let found = error(&line, &kept);
+                assert!(found <= tolerance * 1.01, "{found} of {tolerance}");
+            }
+        }
+        assert!(simplify(&line, 200_000.0, &[], &[], &mut all).len() < 12);
+    }
+}
+
+#[test]
+fn a_point_where_the_kind_of_leg_changes_stays() {
+    let points = metres(&[
+        (0.0, 0.0),
+        (0.0, 100.0),
+        (0.0, 200.0),
+        (0.0, 300.0),
+        (0.0, 400.0),
+    ]);
+    let legs = [
+        LegMethod::Rhumb,
+        LegMethod::Rhumb,
+        LegMethod::GreatCircle,
+        LegMethod::GreatCircle,
+    ];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    assert_eq!(simplify(&line, 1000.0, &[], &[], &mut all), [0, 2, 4]);
+    assert_eq!(ranked(&rank(&line, &[]), 1000.0), [0, 2, 4]);
+}
+
+// --- Criterion 3: time ---------------------------------------------------------------------------
+
+#[test]
+fn a_boat_that_stops_keeps_the_stop() {
+    let mut points = metres(&[(0.0, 0.0), (0.0, 1000.0), (0.0, 1000.0), (0.0, 2000.0)]);
+    for (point, seconds) in points.iter_mut().zip([0, 100, 900, 1000]) {
+        point.time = Some(seconds * 1000);
+    }
+    assert_eq!(plain(&points, 50.0), [0, 1, 2, 3]);
+    assert_eq!(ranked(&rank(&track(&points), &[]), 50.0), [0, 1, 2, 3]);
+    let shape: Vec<Point> = points.iter().map(|p| Point { time: None, ..*p }).collect();
+    assert_eq!(plain(&shape, 50.0), [0, 3]);
+}
+
+#[test]
+fn a_steady_run_needs_only_its_ends_with_time_too() {
+    let mut points = metres(&[(0.0, 0.0), (0.0, 300.0), (0.0, 600.0), (0.0, 900.0)]);
+    for (i, point) in (0..).zip(points.iter_mut()) {
+        point.time = Some(i * 30_000);
+    }
+    assert_eq!(plain(&points, 5.0), [0, 3]);
+}
+
+// --- Criterion 4: corners ------------------------------------------------------------------------
+
+#[test]
+fn a_corner_and_the_far_end_of_a_way_out_and_back_stay() {
+    let corner = metres(&[
+        (0.0, 0.0),
+        (0.0, 500.0),
+        (0.0, 1000.0),
+        (500.0, 1000.0),
+        (1000.0, 1000.0),
+    ]);
+    assert_eq!(plain(&corner, 20.0), [0, 2, 4]);
+    let back = metres(&[
+        (0.0, 0.0),
+        (0.0, 500.0),
+        (0.0, 1000.0),
+        (0.0, 500.0),
+        (0.0, 100.0),
+    ]);
+    assert_eq!(plain(&back, 20.0), [0, 2, 4]);
+    assert_eq!(ranked(&rank(&track(&back), &[]), 20.0), [0, 2, 4]);
+}
+
+#[test]
+fn a_turn_is_put_where_the_line_turns() {
+    // Every leg is far longer than the tolerance, and many choices give three points.
+    let points = metres(&[
+        (0.0, 0.0),
+        (90.0, 90.0),
+        (180.0, 180.0),
+        (270.0, 270.0),
+        (180.0, 360.0),
+        (90.0, 450.0),
+        (0.0, 540.0),
+    ]);
+    assert_eq!(plain(&points, 100.0), [0, 3, 6]);
+}
+
+// --- Criterion 7: a number of points -------------------------------------------------------------
+
+#[test]
+fn a_line_is_cut_to_a_number_of_points() {
+    let points: Vec<Point> = metres(
+        &(0..60)
+            .map(|i| {
+                let i = f64::from(i);
+                (400.0 * (i / 5.0).sin() + 3.0 * (i * 7.0).sin(), i * 100.0)
+            })
+            .collect::<Vec<_>>(),
+    );
+    let line = track(&points);
+    let mut last = 0.0;
+    for count in [40, 20, 10, 5] {
+        let (kept, tolerance) = limit(&line, count, &[], &[], &mut all).expect("can be done");
+        assert_shape(points.len(), &[], &kept);
+        assert!(kept.len() <= count, "{kept:?}");
+        assert!(tolerance >= last);
+        assert!(error(&line, &kept) <= tolerance * 1.01 + 0.01);
+        // The smallest tolerance found: clearly less needs more points.
+        assert!(plain(&points, tolerance * 0.9 - 1.0).len() > count);
+        last = tolerance;
+    }
+}
+
+#[test]
+fn a_number_that_the_kept_and_checked_points_pass_is_refused() {
+    let points = metres(&[(0.0, 0.0), (0.0, 100.0), (0.0, 200.0), (0.0, 300.0)]);
+    let line = track(&points);
+    assert_eq!(limit(&line, 2, &[1], &[], &mut all), None);
+    assert_eq!(limit(&line, 3, &[], &[], &mut |_, _| false), None);
+    assert_eq!(limit(&line, 1, &[], &[], &mut all), None);
+    let (kept, _) = limit(&line, 2, &[], &[], &mut all).expect("a straight line");
+    assert_eq!(kept, [0, 3]);
+}
+
+// --- Criterion 8: awkward places -----------------------------------------------------------------
+
+#[test]
+fn lines_across_the_meridian_near_a_pole_and_of_few_points() {
+    let across = [
+        point(10.0, 179.99),
+        point(10.0, 179.999),
+        point(10.0, -179.99),
+        point(10.0, -179.98),
+    ];
+    assert_eq!(plain(&across, 50.0), [0, 3]);
+    let turning = [
+        point(10.0, 179.99),
+        point(10.01, -180.0),
+        point(10.0, -179.99),
+    ];
+    assert_eq!(plain(&turning, 50.0), [0, 1, 2]);
+    let polar = [
+        point(89.999, 0.0),
+        point(89.999, 90.0),
+        point(89.999, 180.0),
+    ];
+    let line = track(&polar);
+    assert!(error(&line, &plain(&polar, 20.0)) <= 20.2);
+    let still = [point(1.0, 1.0); 5];
+    assert_eq!(plain(&still, 0.0), [0, 4]);
+    for few in [&still[..0], &still[..1], &still[..2]] {
+        let expected: Vec<usize> = (0..few.len()).collect();
+        assert_eq!(plain(few, 10.0), expected);
+        assert_eq!(rank(&track(few), &[]).len(), few.len());
+    }
+}
+
+#[test]
+fn a_tolerance_that_is_none_leaves_nothing_out_that_matters() {
+    let points = metres(&[(0.0, 0.0), (10.0, 100.0), (0.0, 200.0)]);
+    for tolerance in [0.0, -5.0, f64::NAN] {
+        assert_eq!(plain(&points, tolerance), [0, 1, 2]);
+    }
+}
+
+#[test]
+fn one_new_leg_replaces_at_most_the_span() {
+    let points = metres(
+        &(0..2500)
+            .map(|i| (0.0, f64::from(i) * 2.0))
+            .collect::<Vec<_>>(),
+    );
+    let kept = plain(&points, 10.0);
+    assert_eq!(kept.len(), 4, "{kept:?}");
+    assert!(kept.windows(2).all(|p| p[1] - p[0] <= MAX_SPAN));
+}
+
+// --- Criterion 9: anything goes in ---------------------------------------------------------------
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn any_line_ends_without_a_panic(
+        raw in prop::collection::vec(
+            (-90.0..=90.0f64, -180.0..=180.0f64, prop::option::of(any::<i64>())),
+            0..12,
+        ),
+        tolerance in any::<f64>(),
+        count in 0..12usize,
+        keep in prop::collection::vec(any::<usize>(), 0..3),
+    ) {
+        let points: Vec<Point> = raw
+            .iter()
+            .map(|&(latitude, longitude, time)| Point { position: at(latitude, longitude), time })
+            .collect();
+        let line = track(&points);
+        let marks: Vec<Position> = points.iter().step_by(3).map(|p| p.position).collect();
+        rank(&line, &keep);
+        simplify(&line, tolerance, &keep, &marks, &mut all);
+        limit(&line, count, &keep, &marks, &mut all);
+    }
+}
+
+// --- Criterion 11: marks -------------------------------------------------------------------------
+
+#[test]
+fn a_mark_is_passed_on_the_same_side() {
+    // Round a buoy 20 m inside the turn, with a tolerance that would cut it off.
+    for side in [1.0, -1.0] {
+        let points = metres(&[
+            (0.0, 0.0),
+            (side * 0.0, 200.0),
+            (side * 30.0, 240.0),
+            (side * 60.0, 200.0),
+            (side * 60.0, 0.0),
+        ]);
+        let buoy = metres(&[(side * 30.0, 215.0)])[0].position;
+        let line = track(&points);
+        let without = simplify(&line, 100.0, &[], &[], &mut all);
+        assert_eq!(without, [0, 4]);
+        let with = simplify(&line, 100.0, &[], &[buoy], &mut all);
+        assert!(with.len() > 2, "{with:?}");
+        assert_eq!(winding(&points, &with, buoy), 0, "{with:?}");
+        let (cut, _) = limit(&line, 4, &[], &[buoy], &mut all).expect("four points are enough");
+        assert_eq!(winding(&points, &cut, buoy), 0, "{cut:?}");
+    }
+}
+
+#[test]
+fn a_mark_far_from_the_turn_costs_no_points() {
+    let points = metres(&[(0.0, 0.0), (30.0, 500.0), (0.0, 1000.0)]);
+    let mark = metres(&[(-200.0, 500.0)])[0].position;
+    assert_eq!(
+        simplify(&track(&points), 50.0, &[], &[mark], &mut all),
+        [0, 2]
+    );
+}
+
+#[test]
+fn a_mark_rounded_twice_keeps_both_roundings() {
+    let lap = [
+        (0.0, 0.0),
+        (0.0, 300.0),
+        (40.0, 340.0),
+        (80.0, 300.0),
+        (80.0, 0.0),
+        (40.0, -40.0),
+    ];
+    let points = metres(&[&lap[..], &lap[..], &[(0.0, 0.0)]].concat());
+    let buoy = metres(&[(40.0, 310.0)])[0].position;
+    let kept = simplify(&track(&points), 1000.0, &[], &[buoy], &mut all);
+    for pair in kept.windows(2) {
+        assert_eq!(winding(&points, &[pair[0], pair[1]], buoy), 0, "{kept:?}");
+    }
+    assert!(kept.iter().any(|&i| (1..=3).contains(&i)));
+    assert!(kept.iter().any(|&i| (7..=9).contains(&i)));
+}
+
+/// How often the loop of each new leg and the part it replaces goes round the mark, on a flat map.
+fn winding(points: &[Point], kept: &[usize], mark: Position) -> i32 {
+    let flat = |i: usize| {
+        let p = points[i].position;
+        (
+            p.longitude_degrees() - mark.longitude_degrees(),
+            p.latitude_degrees() - mark.latitude_degrees(),
+        )
+    };
+    let mut total = 0;
+    for pair in kept.windows(2) {
+        let mut ring: Vec<(f64, f64)> = (pair[0]..=pair[1]).map(flat).collect();
+        ring.push(flat(pair[0]));
+        let mut turned = 0.0;
+        for edge in ring.windows(2) {
+            let ((ax, ay), (bx, by)) = (edge[0], edge[1]);
+            turned += (ax * by - ay * bx).atan2(ax * bx + ay * by);
+        }
+        total += (turned / std::f64::consts::TAU).round().abs() as i32;
+    }
+    total
+}
