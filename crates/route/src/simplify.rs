@@ -41,14 +41,13 @@ const TIE: f64 = 1e-6;
 /// How far a point may be for the direction to it to rule out later legs.
 const NEAR: f64 = 20_000.0;
 
-fn wrapped(mut angle: f64) -> f64 {
-    while angle > PI {
-        angle -= TAU;
+fn wrapped(angle: f64) -> f64 {
+    // Kept as it is within half a turn, so that half a turn east stays east.
+    if angle.abs() <= PI {
+        angle
+    } else {
+        angle - TAU * (angle / TAU).round()
     }
-    while angle < -PI {
-        angle += TAU;
-    }
-    angle
 }
 
 /// Where `of` is from `from` on a flat map about `from`: metres east and north.
@@ -105,18 +104,17 @@ fn places(from: Position, to: Position, method: Option<LegMethod>) -> Vec<Positi
                 .max(length / 20_000.0)
                 .clamp(16.0, PIECES)
                 .ceil();
-            let mut piece = 1.0;
-            while piece < pieces {
-                let along = Distance::from_metres(length * piece / pieces);
-                let place = match method {
+            let pieces = pieces as u32;
+            found.extend((1..pieces).filter_map(|piece| {
+                let part = f64::from(piece) / f64::from(pieces);
+                let along = Distance::from_metres(length * part);
+                match method {
                     LegMethod::Rhumb => rhumb_line::direct(from, course, along).ok(),
                     LegMethod::GreatCircle => {
                         geodesic::direct(from, course, along).ok().map(|d| d.end)
                     }
-                };
-                found.extend(place);
-                piece += 1.0;
-            }
+                }
+            }));
         }
     }
     found.push(to);
@@ -494,19 +492,25 @@ pub fn limit(
     if kept.len() <= count {
         return Some((kept, 0.0));
     }
-    // Upwards from small, because a search at a large tolerance takes longer.
+    // Upwards from small, because a search at a large tolerance takes longer. Sixteen steps of
+    // four pass the distance between any two places, after which what is left cannot go.
     let (mut low, mut high) = (0.0, 1.0);
     let mut kept = at(high);
-    while kept.len() > count {
-        // Further than any two places are apart: what is left cannot go.
-        if high > PI * RADIUS {
-            return None;
+    for _ in 0..16 {
+        if kept.len() <= count {
+            break;
         }
         low = high;
         high *= 4.0;
         kept = at(high);
     }
-    while high - low > (high * 0.01).max(0.5) {
+    if kept.len() > count {
+        return None;
+    }
+    for _ in 0..64 {
+        if high - low <= (high * 0.01).max(0.5) {
+            break;
+        }
         let middle = f64::midpoint(low, high);
         let found = at(middle);
         if found.len() <= count {
