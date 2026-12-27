@@ -58,7 +58,7 @@ fn a_client_reads_the_offset_and_nothing_else_follows_it() {
         "schema = 1\ntime_zone = \"utc\"\n",
     )
     .expect("settings");
-    let heard = connection(&data, "bus", "");
+    let heard = connection(&data, "bus", "format = \"ydraw\"\n");
     let written = connection(&data, "old", "relay = [\"position\"]\n");
     let engine = engine::start(&data).expect("it starts");
     let mut bus = accept(&heard);

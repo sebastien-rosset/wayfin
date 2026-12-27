@@ -79,6 +79,12 @@ fn datetime(utc: UtcStamp) -> Read {
     ))
 }
 
+/// Seconds that local time is ahead of UTC (SPEC-0168). One that no zone has, below -12 h or above
+/// +14 h, is none.
+fn zone_offset(seconds: Option<f64>) -> Read {
+    number(seconds.filter(|s| (-43_200.0..=50_400.0).contains(s)))
+}
+
 /// A row's reader: the value of one typed message.
 macro_rules! read {
     ($variant:ident, |$v:ident| $value:expr) => {
@@ -97,6 +103,7 @@ pub const ROWS: &[Row] = &[
     row(129029, "date and time", "navigation.datetime", 5, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), datetime(v.utc)))),
     row(126992, "date and time", "navigation.datetime", 5, 2, read!(SystemTime, |v| if v.source == Some(TimeSource::LocalCrystalClock) { Read::Absent } else { datetime(v.utc) })),
     row(129033, "date and time", "navigation.datetime", 5, 3, read!(TimeDate, |v| datetime(v.utc))),
+    row(129033, "local offset", "environment.time.timezoneOffset", 5, 1, read!(TimeDate, |v| zone_offset(v.local_offset))),
     row(129026, "SOG", "navigation.speedOverGround", 5, 1, read!(CogSog, |v| number(v.speed))),
     row(129026, "COG, reference true", "navigation.courseOverGroundTrue", 5, 1, read!(CogSog, |v| referenced(v.reference, DirectionReference::True, v.course))),
     row(129026, "COG, reference magnetic", "navigation.courseOverGroundMagnetic", 5, 1, read!(CogSog, |v| referenced(v.reference, DirectionReference::Magnetic, v.course))),
