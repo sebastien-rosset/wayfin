@@ -1931,3 +1931,44 @@ fn a_plugin_ai_or_replay_statement_does_not_reach_the_live_value() {
     assert_eq!((read.value, read.received), (Value::Number(1.0), secs(0)));
     assert_eq!(store.outside_origin(), 3);
 }
+
+// --- SPEC-0171: a key with no list, in a store with connections ----------------------------------
+
+/// A store of two connections, `one` preferred, with no settings for any key.
+fn two_connections() -> Store {
+    Store::new(Config::new().with_devices(vec!["one:".into(), "two:".into()]))
+}
+
+// Criterion 7.
+#[test]
+fn a_preferred_source_takes_a_place_on_a_full_key_without_a_list() {
+    let mut store = two_connections();
+    for n in 0..MAX_SOURCES_PER_KEY {
+        store.apply(
+            ms(n as u64),
+            &sog(),
+            &source(&format!("two:s{n}")),
+            number(1.0),
+        );
+    }
+    store.apply(secs(1), &sog(), &source("one:new"), number(2.0));
+    assert_eq!((store.refused(), store.evicted()), (0, 1));
+    store.tick(secs(1));
+    assert_eq!(snapshot(&store).selected(&sog()), Some(&source("one:new")));
+    // One of the same connection takes no place from the others.
+    store.apply(secs(1), &sog(), &source("two:late"), number(3.0));
+    assert_eq!((store.refused(), store.evicted()), (1, 1));
+}
+
+// Criterion 8.
+#[test]
+fn a_source_of_a_connection_comes_before_one_of_none_on_a_key_without_a_list() {
+    for names in [["computed", "two:gps"], ["two:gps", "computed"]] {
+        let mut store = two_connections();
+        for name in names {
+            store.apply(secs(1), &sog(), &source(name), number(1.0));
+        }
+        store.tick(secs(1));
+        assert_eq!(snapshot(&store).selected(&sog()), Some(&source("two:gps")));
+    }
+}
