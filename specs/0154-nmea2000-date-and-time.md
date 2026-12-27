@@ -11,7 +11,7 @@ that my instruments get a time of arrival.
 
 ## The rows
 
-They fill `navigation.datetime`, fresh for 5 s, after the NMEA 0183 sentences as every NMEA 2000 row is.
+They fill `navigation.datetime`, fresh for 5 s, ordered among NMEA 0183 sentences as SPEC-0169 says.
 
 | PGN | Field | Rank |
 | --- | --- | --- |

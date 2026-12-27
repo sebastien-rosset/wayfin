@@ -54,7 +54,7 @@ before it changes nothing.
    mostly out of range.
 2. **On without a setting.** The sentences say what they are. The alternative is a setting per connection,
    which nobody would know to turn on. Cost if wrong: a user who receives the same instruments both ways
-   sees two sources; NMEA 0183 ranks first.
+   sees two sources; at equal priority and rank NMEA 2000 comes first (SPEC-0169).
 3. **What the sentences leave out.** `$PCDIN` carries no priority or destination: it is read as priority 6,
    the usual one for device information, sent to everybody. An `$MXPGN` frame of an addressed group has no
    destination in its attribute word: it is read as sent to everybody too. The alternative is to refuse

@@ -15,7 +15,7 @@ device's address claim, its NAME stands for the address (SPEC-0081), here and wh
 
 ### Table
 
-Within a path, a lower rank is preferred. NMEA 2000 ranks all come after NMEA 0183 ones. Units are SI.
+Within a path, a lower rank is preferred. The connection's priority comes before the rank, and at equal rank NMEA 2000 comes before NMEA 0183 (SPEC-0169). Units are SI.
 
 | PGN | Field | Path | Timeout | Rank |
 |---|---|---|---|---|

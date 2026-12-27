@@ -16,8 +16,8 @@ capacity in m^3, and level, load, torque, trim and charge as ratios. Only instan
 
 A path that only NMEA 2000 fills has the store's default timeout and no priority between devices: the first
 to speak is used until it stops. A path under `propulsion`, `tanks` or `electrical.batteries` that sentences
-or an assigned transducer (SPEC-0075) fill too keeps their timeout, and ranks NMEA 2000 after the sentences
-and before the assigned transducer.
+or an assigned transducer (SPEC-0075) fill too keeps their timeout, and orders its sources as SPEC-0169
+says.
 
 | PGN | Field | Path |
 |---|---|---|
