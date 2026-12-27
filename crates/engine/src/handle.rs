@@ -325,6 +325,8 @@ fn answer<T: Send + 'static>(to: SyncSender<T>, result: T) -> Answer {
     })
 }
 
+mod arrivals;
+
 impl LocalTimes for Handle {
     fn display_zone(&self) -> DisplayZone {
         // Read first: an engine that stopped has no fresh position.
