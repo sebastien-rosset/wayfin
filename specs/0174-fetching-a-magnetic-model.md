@@ -36,12 +36,18 @@ a file whose date cannot be read counts as neither older nor newer. A file in th
 model is the one already there, or is the built-in one with no file there, succeeds as up to date and writes
 nothing. A failed request leaves the data directory and the model in force as they were.
 
+**Keeping the years before.** Before an update writes over a readable file of an earlier epoch, it saves that
+file beside it under its epoch, as `WMM-2025.COF` or `WMMHR-2025.COF`, so that those years keep their model
+(SPEC-0148 criterion 16). A later release for the same epoch replaces the file and nothing is kept.
+
 **Taking effect.** An engine that is asked uses the new model at once: the published variation, the magnetic courses
-and every later answer follow it. Which of the files and the built-in model answers is chosen as in SPEC-0148,
-so a standard model fetched beside a high resolution one of the same epoch is saved and does not answer, and
-a model whose epoch has not come does not answer yet. The result names the model saved and the one that
-answers today. An engine that another process fetched for, such as the command line's, reads the file at its
-next start, as one copied by hand.
+and every later answer follow it. Which model answers a date is chosen as in SPEC-0148, so a standard model
+fetched beside a high resolution one of the same epoch is saved and does not answer, and a model whose epoch has
+not come does not answer yet. The result names the model saved and the one that answers today.
+
+**Files from outside.** A running engine looks at the model files of the data directory about once a second. When
+one is added, changed or removed, as by `magnetic update` on the command line or a copy by hand, it reads them
+again and uses them as it would at a start, and reports what is wrong with a file that is not used.
 
 ## Acceptance criteria
 
@@ -65,6 +71,11 @@ next start, as one copied by hand.
 9. **Given** `magnetic status`, **then** the tool prints the model that answers today, the last year it holds
    for and any model file that is not used; **given** `magnetic update [high]`, **then** it prints what was
    done, and a failure is a failing exit.
+10. **Given** a readable file of an earlier epoch than the fetched model, **then** it is kept under its epoch and
+    answers its years, also after a restart; **given** one of the same epoch, nothing else is written.
+11. **Given** a running engine, **when** another process adds, changes or removes a model file, **then** the
+    published variation and the answers of `engine-api` follow it without a restart, and a file that is not used
+    is reported.
 
 ## Design
 
@@ -85,12 +96,11 @@ No entry of `goals/budgets.toml` changes. The program grows by the download's fe
 | 6 | `engine::magnetic::tests::update`, a running engine | integration |
 | 7 | `engine::magnetic::tests::update` | unit |
 | 9 | `crates/cli` binary tests | integration |
+| 10, 11 | `engine::magnetic::tests::update`, also with a running engine | integration |
 
 ## Out of scope
 
 - A screen that offers the update: #629.
-- A running engine reading a model that another process fetched, and keeping the model of the present
-  years when one of later years replaces its file: #669.
 - Telling a client that a newer model is published: nothing is asked of the network unasked. A model past its
   years raises the caution of SPEC-0148.
 - Fetching from NOAA itself: see decision 1.

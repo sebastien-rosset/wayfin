@@ -500,3 +500,13 @@ fn a_model_is_older_by_its_epoch_then_by_its_release_date() {
     assert!(!released(2025.0, "01/01/2020").older_than(&high));
     assert!(released(2020.0, "12/10/2019").older_than(&high));
 }
+
+// SPEC-0148 criterion 16.
+#[test]
+fn a_coarser_model_of_an_epoch_does_not_displace_a_finer_one() {
+    let high = Model::read(include_bytes!("../../data/WMMHR.COF")).unwrap();
+    let models = Models::default()
+        .with(high)
+        .with(Model::built_in().unwrap());
+    assert_eq!(models.on(date(2026.0)).unwrap().degree(), 133);
+}
