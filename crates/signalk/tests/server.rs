@@ -279,6 +279,7 @@ fn boat() -> Boat {
                 steer: None,
                 closing_speed: Some(3.0),
                 time_to_go: None,
+                magnetic: None,
             }),
         }),
     }
