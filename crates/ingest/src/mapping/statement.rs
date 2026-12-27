@@ -8,7 +8,7 @@ use crate::n2k::typed::{Typed, UtcStamp, typed};
 use navcore::store::Report;
 
 /// What is always worked out from other measurements or from a model.
-const COMPUTED: [&str; 12] = [
+const COMPUTED: [&str; 15] = [
     "environment.wind.angleTrueWater",
     "environment.wind.speedTrue",
     "environment.wind.speedOverGround",
@@ -21,6 +21,9 @@ const COMPUTED: [&str; 12] = [
     "navigation.magneticVariation",
     "navigation.courseOverGroundMagnetic",
     "navigation.gnss.geoidalSeparation",
+    "environment.outside.apparentWindChillTemperature",
+    "environment.outside.theoreticalWindChillTemperature",
+    "environment.outside.heatIndexTemperature",
 ];
 
 /// The same for paths with an instance: how the paths of an engine or a battery end.

@@ -54,6 +54,25 @@ const METHODS: &[&str] = &[
 ];
 const INTEGRITY: &[&str] = &["no Integrity checking", "Safe", "Caution", "Unsafe"];
 const GEARS: &[&str] = &["Forward", "Neutral", "Reverse"];
+const CHARGING: &[&str] = &[
+    "not charging",
+    "bulk",
+    "absorption",
+    "overcharge",
+    "equalise",
+    "float",
+    "no float",
+    "constant VI",
+    "disabled",
+    "fault",
+];
+const INVERTING: &[&str] = &[
+    "invert",
+    "ac passthrough",
+    "load sense",
+    "fault",
+    "disabled",
+];
 
 /// The paths and their contracts. A `*` stands for one segment: an instance or a zone.
 const PATHS: &[(&str, Contract)] = &[
@@ -110,6 +129,14 @@ const PATHS: &[(&str, Contract)] = &[
     ("environment.inside.*.temperature", POSITIVE),
     ("environment.inside.*.pressure", POSITIVE),
     ("environment.inside.*.relativeHumidity", RATIO),
+    ("navigation.leewayAngle", SIDES),
+    ("environment.heave", ANY),
+    ("environment.outside.apparentWindChillTemperature", POSITIVE),
+    (
+        "environment.outside.theoreticalWindChillTemperature",
+        POSITIVE,
+    ),
+    ("environment.outside.heatIndexTemperature", POSITIVE),
     ("steering.rudderAngle", SIDES),
     ("steering.trimTab.port", ANY),
     ("steering.trimTab.starboard", ANY),
@@ -147,6 +174,20 @@ const PATHS: &[(&str, Contract)] = &[
     ("electrical.alternators.*.current", ANY),
     ("electrical.alternators.*.regulatorTemperature", POSITIVE),
     ("electrical.inverters.*.ac.frequency", POSITIVE),
+    (
+        "electrical.inverters.*.inverterMode",
+        Contract::Word(INVERTING),
+    ),
+    (
+        "electrical.chargers.*.chargingMode",
+        Contract::Word(CHARGING),
+    ),
+    ("electrical.switches.bank.*.*.state", RATIO),
+    ("electrical.ac.*.phase.*.voltage", POSITIVE),
+    ("electrical.ac.*.phase.*.current", ANY),
+    ("electrical.ac.*.phase.*.realPower", ANY),
+    ("electrical.ac.*.phase.*.reactivePower", ANY),
+    ("electrical.ac.*.phase.*.powerFactor", SIGNED_RATIO),
     ("electrical.ac.*.phase.*.frequency", POSITIVE),
 ];
 
