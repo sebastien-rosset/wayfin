@@ -26,6 +26,7 @@ route = { path = "crates/route" }
 timezones = { path = "crates/timezones" }
 engine = { path = "crates/engine" }
 transport = { path = "crates/transport" }
+signalk = { path = "crates/signalk" }
 # External crates (tools/allowed-deps.txt).
 # ADR-0022: geodesic direct and inverse (geodesy crate). Default features off (area calculations).
 geographiclib-rs = { version = "0.2", default-features = false }
@@ -53,6 +54,10 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 # netlink, no dump reader, no async runtime).
 socketcan = { version = "4", default-features = false }
 socket2 = { version = "0.6", features = ["all"] }
+# ADR-0039: the Signal K server (signalk). WebSocket with its handshake only, request heads and JSON.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+httparse = "1.10"
+serde_json = "1"
 # ADR-0033: reading and writing GPX (route crate). Default features off (no encodings, no serde).
 quick-xml = { version = "0.43", default-features = false }
 

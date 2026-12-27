@@ -19,6 +19,7 @@ path = "src/main.rs"
 [dependencies]
 engine-api.workspace = true
 engine.workspace = true
+signalk.workspace = true
 
 # Only to make the data that the tests print.
 [dev-dependencies]

@@ -1,0 +1,22 @@
+[package]
+name = "signalk"
+description = "Serves what the engine knows as Signal K, to chart apps and displays: a client of the engine API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+engine-api.workspace = true
+httparse.workspace = true
+serde_json.workspace = true
+tungstenite.workspace = true
+
+# The test's client of the stream.
+[dev-dependencies]
+tungstenite = { workspace = true, features = ["handshake"] }
