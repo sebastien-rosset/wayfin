@@ -232,6 +232,44 @@ pub struct Report {
     pub dropped: usize,
 }
 
+/// A part of the world, in degrees, WGS84 (SPEC-0163). Its edges are part of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    /// Its southern edge, not above `north`.
+    pub south: f64,
+    /// Its northern edge.
+    pub north: f64,
+    /// Its western edge; above `east` when the area crosses the 180° meridian.
+    pub west: f64,
+    /// Its eastern edge. West -180 and east 180 is every longitude.
+    pub east: f64,
+}
+
+/// A saved thing by name, without what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    /// Its id.
+    pub id: Id,
+    /// Its revision. The points of a route are still right while it is the same. Of the current
+    /// track they are not: the boat adds points, and may set their time right, without changing
+    /// it, so that track is read again as it grows.
+    pub revision: u64,
+    /// Its name.
+    pub name: String,
+}
+
+/// What may be drawn in an area (SPEC-0163), each list in the order things were added. Some may
+/// turn out to be just outside; none that is inside is left out.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Within {
+    /// The waypoints.
+    pub waypoints: Vec<Saved<Waypoint>>,
+    /// The routes, whose points are read with [`LibraryRead::route`].
+    pub routes: Vec<Named>,
+    /// The tracks, whose lines are read with [`LibraryRead::track_lines`].
+    pub tracks: Vec<Named>,
+}
+
 /// The library of one data directory, as far as reading goes (ADR-0003, the read group).
 pub trait LibraryRead {
     /// The waypoints, in the order they were added.
@@ -275,6 +313,28 @@ pub trait LibraryRead {
     ///
     /// When there is none with this id.
     fn track(&self, id: &Id) -> Result<Saved<Track>, LibraryError>;
+
+    /// The waypoints, routes and tracks that may be drawn in the area.
+    ///
+    /// # Errors
+    ///
+    /// When the area is not one, or the library fails.
+    fn within(&self, area: &Area) -> Result<Within, LibraryError>;
+
+    /// The lines to draw of one track in an area: each the points in order of a part of it that
+    /// is near, and nothing is drawn from one line to the next. Points that move a line by no
+    /// more than `tolerance` metres are left out, though not of the part of the current track
+    /// that is still being made; at 0 none is.
+    ///
+    /// # Errors
+    ///
+    /// When there is no track with this id, or the area or the tolerance is not one.
+    fn track_lines(
+        &self,
+        id: &Id,
+        area: &Area,
+        tolerance: f64,
+    ) -> Result<Vec<Vec<LoggedPoint>>, LibraryError>;
 
     /// The GPX document of the chosen things, or of all waypoints and routes when none is chosen.
     /// Of a track only the points within `times` are written.

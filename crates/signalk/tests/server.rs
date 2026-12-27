@@ -8,12 +8,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine_api::{
-    ActiveCourse, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
+    ActiveCourse, Area, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
     FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMethod, LegValues, LibraryError,
-    LibraryRead, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality, Reading,
-    ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind, SignalKServer, Size,
-    Snapshot, SourceId, SourceReading, StatementOrigin, Static, Summary, Target, TargetDetails,
-    Times, Track, TrackSummary, Transition, TurnRate, Value, View, Voyage, Waypoint,
+    LibraryRead, LoggedPoint, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality,
+    Reading, ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind, SignalKServer,
+    Size, Snapshot, SourceId, SourceReading, StatementOrigin, Static, Summary, Target,
+    TargetDetails, Times, Track, TrackSummary, Transition, TurnRate, Value, View, Voyage, Waypoint,
+    Within,
 };
 use serde_json::{Value as Json, json};
 use signalk::{Network, Options, Server};
@@ -130,6 +131,18 @@ fn route() -> Saved<Route> {
 }
 
 impl LibraryRead for Library {
+    // Signal K asks for no area.
+    fn within(&self, _: &Area) -> Result<Within, LibraryError> {
+        Ok(Within::default())
+    }
+    fn track_lines(
+        &self,
+        id: &Id,
+        _: &Area,
+        _: f64,
+    ) -> Result<Vec<Vec<LoggedPoint>>, LibraryError> {
+        Err(LibraryError::NotFound(id.clone()))
+    }
     fn tracks(&self) -> Result<Vec<TrackSummary>, LibraryError> {
         Ok(Vec::new())
     }

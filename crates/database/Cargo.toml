@@ -18,4 +18,5 @@ route.workspace = true
 rusqlite.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 rusqlite.workspace = true
