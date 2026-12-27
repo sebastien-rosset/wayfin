@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use database::library::{FILE, Library};
 use engine_api::{
-    Area, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Times, Track, TrackSummary,
+    Area, Id, LibraryChange, LibraryError, LibraryRead, LoggedPoint, Times, Track, TrackSummary,
 };
 use geodesy::Position;
 
@@ -52,6 +52,15 @@ fn long(count: usize) -> Track {
     }
 }
 
+/// The id of the track that is not whole.
+fn hidden(data: &Path) -> Id {
+    let connection = rusqlite::Connection::open(data.join(FILE)).expect("opens");
+    let text: String = connection
+        .query_row("SELECT id FROM track WHERE NOT whole", [], |row| row.get(0))
+        .expect("one");
+    Id::parse(&text).expect("an id")
+}
+
 fn rows(data: &Path) -> (i64, i64, i64) {
     let connection = rusqlite::Connection::open(data.join(FILE)).expect("opens");
     let count = |table: &str| {
@@ -83,6 +92,11 @@ fn another_writer_logs_while_a_long_track_is_added() {
             steps += 1;
             assert_eq!(other.tracks().expect("tracks").len(), 1);
             assert_eq!(other.within(&WORLD).expect("within").tracks.len(), 1);
+            let hidden = hidden(&data);
+            assert_eq!(
+                other.track_lines(&hidden, &WORLD, 0.0),
+                Err(LibraryError::NotFound(hidden.clone()))
+            );
         })
         .expect("added");
     assert!(steps >= 4, "{steps} steps");
@@ -116,7 +130,9 @@ fn a_writer_on_its_own_thread_is_never_refused() {
         });
         adding.add_track(&track).expect("added");
         done.store(true, Ordering::Release);
-        assert!(logging.join().expect("no panic") > 0);
+        // Held out for the whole add, it would get in a point or two.
+        let logged = logging.join().expect("no panic");
+        assert!(logged > 50, "{logged} points logged");
     });
     let _ = std::fs::remove_dir_all(data);
 }
@@ -174,6 +190,11 @@ fn a_long_track_is_deleted_in_parts() {
             other.log_point(&point(steps), false).expect("logged");
             steps += 1;
             assert_eq!(names(&other.tracks().expect("tracks")).len(), 1);
+            assert_eq!(other.within(&WORLD).expect("within").tracks.len(), 1);
+            assert_eq!(
+                other.track_lines(&saved.id, &WORLD, 0.0),
+                Err(LibraryError::NotFound(saved.id.clone()))
+            );
             assert_eq!(
                 other.track(&saved.id),
                 Err(LibraryError::NotFound(saved.id.clone()))
@@ -198,6 +219,75 @@ fn a_long_track_is_deleted_in_parts() {
         (tracks, points),
         (1, i64::try_from(steps + 1).expect("fits"))
     );
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// Criterion 16: the same of a delete.
+#[test]
+fn a_delete_that_is_cut_short_is_finished_later() {
+    let data = data("cut-delete");
+    let mut library = Library::open(&data).expect("a library");
+    let saved = library.add_track(&long(100_000)).expect("added");
+    let cut = catch_unwind(AssertUnwindSafe(|| {
+        library.delete_in_steps(&saved.id, &mut |_| panic!("cut here"))
+    }));
+    assert!(cut.is_err());
+    drop(library);
+
+    let mut library = Library::open(&data).expect("a library");
+    assert!(library.tracks().expect("tracks").is_empty());
+    assert!(rows(&data).1 > 0, "some is left");
+    // Told to stop, it leaves the rest for another time.
+    let mut asked = 0;
+    library
+        .tidy_while(&mut || {
+            asked += 1;
+            asked < 2
+        })
+        .expect("tidied");
+    assert!(rows(&data).1 > 0, "some is left");
+    library.tidy().expect("tidied");
+    assert_eq!(rows(&data), (0, 0, 0));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// Criterion 15: a delete that cannot go on has still deleted the track.
+#[test]
+fn a_track_is_deleted_once_it_is_hidden() {
+    let data = data("busy");
+    let mut library = Library::open(&data).expect("a library");
+    let saved = library.add_track(&long(100_000)).expect("added");
+    let holder = rusqlite::Connection::open(data.join(FILE)).expect("opens");
+    library
+        .delete_in_steps(&saved.id, &mut |_| {
+            holder.execute_batch("BEGIN IMMEDIATE").expect("held");
+        })
+        .expect("deleted");
+    holder.execute_batch("ROLLBACK").expect("let go");
+    assert!(library.tracks().expect("tracks").is_empty());
+    assert!(rows(&data).1 > 0, "some is left");
+    library.tidy().expect("tidied");
+    assert_eq!(rows(&data), (0, 0, 0));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// Criteria 14 and 17: many short segments, each with a box of its own, take no more parts than
+// their points do.
+#[test]
+fn a_track_of_short_segments_is_deleted_in_few_parts() {
+    let data = data("short");
+    let mut library = Library::open(&data).expect("a library");
+    let track = Track {
+        name: "Gaps".to_owned(),
+        segments: (0..50_000).map(|i| vec![point(i)]).collect(),
+    };
+    let saved = library.add_track(&track).expect("added");
+    let mut steps = 0;
+    library
+        .delete_in_steps(&saved.id, &mut |_| steps += 1)
+        .expect("deleted");
+    assert_eq!(steps, 2);
+    assert_eq!(rows(&data), (0, 0, 0));
     let _ = std::fs::remove_dir_all(data);
 }
 

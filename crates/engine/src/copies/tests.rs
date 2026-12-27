@@ -99,9 +99,10 @@ fn what_is_left_of_a_long_track_is_tidied() {
         let _ = said.send(problem);
     })
     .expect("starts");
-    until("the copy", || data.join(BACKUP).exists());
+    // Opening the library copies it as it is; the copy after tidying has no trace of the track.
+    until("a copy without it", || {
+        data.join(BACKUP).exists() && !named(BACKUP)
+    });
     drop(copies);
     assert_eq!(problems.try_iter().count(), 0);
-    // The copy is made afresh of what is in the library, so the name is in neither.
-    assert!(!named(BACKUP));
 }

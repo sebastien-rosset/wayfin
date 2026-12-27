@@ -5,8 +5,9 @@
 //! part a change of its own. Until it is whole, and from the moment it is being taken away,
 //! `track.whole` is 0 and no operation knows of it.
 //!
-//! Whoever writes or removes parts holds [`LOCK`] shared. What the lock's holders left behind, when
-//! their process ended, is removed by [`tidy`] once it can take the lock alone.
+//! Whoever writes or removes parts holds [`LOCK`] shared. A track that is not whole while nobody
+//! holds it was left by a process that ended or a delete that could not finish: [`tidy`] notes which
+//! those are while it has the lock alone, and then removes them as any delete does.
 
 use std::fs::{File, TryLockError};
 use std::path::Path;
@@ -24,8 +25,9 @@ use crate::store;
 /// The file, in the data directory, that is locked while parts are written or removed.
 const LOCK: &str = "library.lock";
 
-/// The most points that one change writes or removes: about 0.1 s of holding the database on an x86
-/// cloud machine, so that a machine many times slower stays within the busy timeout.
+/// About the most points that one change writes or removes (an add takes whole chunks), and the most
+/// boxes that one removes: about 50 ms of holding the database on an x86 cloud machine, so that a
+/// machine many times slower stays within the busy timeout.
 const PART: usize = 20_000;
 
 /// The time between two parts. It is longer than the longest sleep of a writer that SQLite has
@@ -133,16 +135,14 @@ pub(super) fn add(
     track: &Track,
     between: &mut dyn FnMut(u64),
 ) -> Result<Id, Failure> {
-    // What was left costs room only, so it does not stop this add.
-    let _ = tidy(connection, data);
     let working = working(data)?;
     let id = new_id(connection)?;
     let added = add_parts(connection, &id, track, between);
-    drop(working);
     if added.is_err() {
         // What cannot be removed now is removed later.
-        let _ = tidy(connection, data);
+        let _ = discard(connection, &id);
     }
+    drop(working);
     added.map(|()| id)
 }
 
@@ -188,7 +188,7 @@ fn add_parts(
 }
 
 /// Removes up to one part of a track, and the track itself once nothing is left of it. Says how many
-/// points went, and whether that was all.
+/// points and boxes went, and whether that was all.
 fn remove_part(change: &Transaction<'_>, line: &TrackRows<'_>) -> Result<(usize, bool), Failure> {
     let (low, high) = line.rows();
     let points = change.execute(
@@ -196,45 +196,53 @@ fn remove_part(change: &Transaction<'_>, line: &TrackRows<'_>) -> Result<(usize,
          (SELECT id FROM track_point WHERE id BETWEEN ?1 AND ?2 LIMIT ?3)",
         params![low, high, number(PART)?],
     )?;
-    let boxes = PART / route::extent::CHUNK;
-    let removed = change.execute(
+    // A track of many short segments has as many boxes as points.
+    let boxes = change.execute(
         "DELETE FROM extent WHERE id IN (SELECT id FROM extent WHERE track = ?1 LIMIT ?2)",
-        params![line.id, number(boxes)?],
+        params![line.id, number(PART)?],
     )?;
-    let done = points < PART && removed < boxes;
+    let done = points < PART && boxes < PART;
     if done {
         change.execute("DELETE FROM track WHERE n = ?1", [line.n])?;
     }
     Ok((points, done))
 }
 
-/// Takes away a track that is not whole, a part at a time, after `first` has had its say in the
-/// first change. The caller holds the lock.
+/// Takes away what is left of a track that is not whole, a part at a time, while `between` says to
+/// go on.
 fn remove(
     connection: &mut Connection,
     line: &TrackRows<'_>,
-    first: impl FnOnce(&Transaction<'_>) -> Result<(), Failure>,
-    between: &mut dyn FnMut(u64),
+    between: &mut dyn FnMut(u64) -> bool,
 ) -> Result<(), Failure> {
-    let mut first = Some(first);
     let mut removed = 0;
     loop {
-        let (points, done) = store::change(connection, |change| -> Result<_, Failure> {
-            if let Some(first) = first.take() {
-                first(change)?;
-            }
-            remove_part(change, line)
-        })?;
-        if done {
+        let (points, done) = store::change(connection, |change| remove_part(change, line))?;
+        removed += points;
+        if done || !between(u64::try_from(removed).unwrap_or(u64::MAX)) {
             return Ok(());
         }
-        removed += points;
-        between(u64::try_from(removed).unwrap_or(u64::MAX));
         std::thread::sleep(PAUSE);
     }
 }
 
-/// Deletes the track with the id, if there is one, and says whether there was.
+/// Takes away what an add that failed had written.
+fn discard(connection: &mut Connection, id: &Id) -> Result<(), Failure> {
+    let found: Option<i64> = connection
+        .query_row(
+            "SELECT n FROM track WHERE id = ?1 AND NOT whole",
+            [id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match found {
+        Some(n) => remove(connection, &TrackRows::new(id.as_str(), n), &mut |_| true),
+        None => Ok(()),
+    }
+}
+
+/// Deletes the track with the id, if there is one, and says whether there was. It is deleted from
+/// the moment it is hidden: what cannot be removed after that is left for [`tidy`].
 pub(super) fn delete(
     connection: &mut Connection,
     data: &Path,
@@ -252,40 +260,66 @@ pub(super) fn delete(
         return Ok(false);
     };
     let _working = working(data)?;
-    let hide = |change: &Transaction<'_>| {
+    let line = TrackRows::new(id.as_str(), n);
+    // The first part goes with the hiding, so that a short track is gone in one change.
+    let (removed, done) = store::change(connection, |change| -> Result<_, Failure> {
         let hidden = change.execute(
             "UPDATE track SET whole = 0, current = 0 WHERE n = ?1 AND whole",
             [n],
         )?;
-        (hidden == 1)
-            .then_some(())
-            .ok_or_else(|| LibraryError::NotFound(id.clone()).into())
-    };
-    remove(connection, &TrackRows::new(id.as_str(), n), hide, between)?;
+        if hidden != 1 {
+            return Err(LibraryError::NotFound(id.clone()).into());
+        }
+        remove_part(change, &line)
+    })?;
+    if !done {
+        let removed = u64::try_from(removed).unwrap_or(u64::MAX);
+        between(removed);
+        std::thread::sleep(PAUSE);
+        let _ = remove(connection, &line, &mut |more| {
+            between(removed.saturating_add(more));
+            true
+        });
+    }
     Ok(true)
 }
 
-/// Removes what an add or a delete left when its process ended. Does nothing while one is running.
-pub(super) fn tidy(connection: &mut Connection, data: &Path) -> Result<(), Failure> {
-    const LEFT: &str = "SELECT n, id FROM track WHERE NOT whole LIMIT 1";
-    let left = |connection: &Connection| {
-        connection
-            .query_row(LEFT, [], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-            })
-            .optional()
-    };
-    if left(connection)?.is_none() {
-        return Ok(());
+/// The tracks that nobody is writing or removing and that are not whole.
+fn left(connection: &Connection, data: &Path) -> Result<Vec<(i64, String)>, Failure> {
+    const LEFT: &str = "SELECT n, id FROM track WHERE NOT whole";
+    if !connection.prepare(LEFT)?.exists([])? {
+        return Ok(Vec::new());
     }
     let alone = lock_file(data)?;
     match alone.try_lock() {
         Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Ok(()),
+        Err(TryLockError::WouldBlock) => return Ok(Vec::new()),
         Err(TryLockError::Error(error)) => return Err(failed(&error)),
     }
-    while let Some((n, id)) = left(connection)? {
-        remove(connection, &TrackRows::new(&id, n), |_| Ok(()), &mut |_| {})?;
+    // Read while nobody else is at work; nobody takes these up again.
+    let mut statement = connection.prepare(LEFT)?;
+    let found = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(found)
+}
+
+/// Removes what an add or a delete left when its process ended, while `go_on` says so.
+pub(super) fn tidy(
+    connection: &mut Connection,
+    data: &Path,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<(), Failure> {
+    let left = left(connection, data)?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    let _working = working(data)?;
+    for (n, id) in left {
+        if !go_on() {
+            break;
+        }
+        remove(connection, &TrackRows::new(&id, n), &mut |_| go_on())?;
     }
     Ok(())
 }

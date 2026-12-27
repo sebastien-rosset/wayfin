@@ -133,11 +133,13 @@ that says which thing each box belongs to and, for a line, its first and last po
 `track_point` (position, time, segment, and the tolerance value). The key of a point is the number of its
 track times 2^32 plus its place in the track, so a point holds no id of its track and needs no other index.
 All are written in the same transaction as the thing, but for a long track: it is added, and deleted, in
-parts of at most 20,000 points, each a transaction of its own with a pause of 110 ms after it (longer than
+parts of about 20,000 points (an add takes whole chunks; a delete removes at most 20,000 points and 20,000 boxes), each a transaction of its own with a pause of 110 ms after it (longer than
 SQLite's longest wait between two tries, 100 ms). Until the track is whole, and from the start of its
 deletion, a column says so and no operation knows of it. Whoever writes or removes parts holds the file
-`library.lock` shared; what a process that ended left is removed, by whoever next adds a track and by the
-daily copy, once the lock can be taken alone. SQLite's R*-tree
+`library.lock` shared. A track that is not whole while nobody holds it was left behind: the daily copy,
+which also runs when an engine starts, notes which those are while it has the lock alone, then removes them
+as a delete does, so that it holds nobody out. A track is deleted once it is hidden: what cannot be removed
+then is left for that. SQLite's R*-tree
 keeps 32-bit numbers rounded outward, so a box only ever grows, by under 2 m.
 
 ## Design
@@ -161,10 +163,11 @@ listed.
 
 Measured again on 2026-12-27 with the points keyed as above, on the same kind of machine, a track of
 1,000,000 points: `within` 0.3 ms for a small area; `track_lines` 1.3 ms for a small area in full, 60 ms for
-all of it at 1,000 m (15,874 points); a point added to the current track 0.7 ms; adding the track 6.4 s and
+all of it at 1,000 m (15,874 points); a point added to the current track 0.2 ms (the median of 200); adding the track 6.4 s and
 deleting it 6.1 s, about 5.4 s of each being pauses in which others write; `library.db` 49 MB (140 MB when each
 row also held its own id and the track's 32 characters, both indexed). A track of 5,000,000 points: added
-in 33 s and deleted in 30 s, while 1,496 points were logged to the current track, the longest wait 35 ms.
+in 34 s and deleted in 30 s, while 1,500 points were logged to the current track, the longest wait 36 ms. A
+track of 100,000 segments of one point, with a box each: deleted in 1.2 s, no part and its pause over 270 ms.
 
 ## Decisions
 
@@ -197,8 +200,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    for whole ones.
 10. **20,000 points a part, 110 ms between parts.** A part holds the database about 50 ms on x86, so a
     machine 50 times slower stays within the 5 s that a writer waits. Larger parts add fewer pauses: 50,000
-    would take a 5,000,000 point track about 16 s, not 33 s, and hold it about 125 ms. Tracks of 20,000
-    points or less have no pause. Cost if wrong: two constants.
+    would take a 5,000,000 point track about 16 s, not 33 s, and hold it about 125 ms. A track of fewer than
+    20,000 points has no pause. Recommended as is, as long tracks are added rarely. Cost if wrong: two
+    constants.
 
 ## Tests
 
