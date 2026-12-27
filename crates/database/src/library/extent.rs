@@ -32,6 +32,34 @@ impl Kind {
     }
 }
 
+/// A saved track: its id, and its `n`, from which the rows of its points are numbered.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TrackRows<'a> {
+    pub(super) id: &'a str,
+    pub(super) n: i64,
+}
+
+impl<'a> TrackRows<'a> {
+    pub(super) fn new(id: &'a str, n: i64) -> Self {
+        Self { id, n }
+    }
+
+    /// The row of point `seq`.
+    pub(super) fn row(self, seq: i64) -> i64 {
+        (self.n << 32) + seq
+    }
+
+    /// Which point of the track a row is.
+    pub(super) fn seq(self, row: i64) -> i64 {
+        row - (self.n << 32)
+    }
+
+    /// The first and last row that can be a point of the track.
+    pub(super) fn rows(self) -> (i64, i64) {
+        (self.row(0), self.row(i64::from(u32::MAX)))
+    }
+}
+
 /// Saves the boxes of one chunk of a thing, or of a waypoint.
 fn add(
     change: &Transaction<'_>,
@@ -118,7 +146,7 @@ pub(super) fn routes_of(change: &Transaction<'_>, waypoint: &Id) -> Result<(), F
 }
 
 /// The tolerance of each point of one chunk of a track, the chunk being the line.
-fn tolerances(places: &[Position]) -> Vec<f64> {
+pub(super) fn tolerances(places: &[Position]) -> Vec<f64> {
     let points: Vec<Point> = places
         .iter()
         .map(|&position| Point {
@@ -136,50 +164,38 @@ fn tolerances(places: &[Position]) -> Vec<f64> {
 /// Works out the tolerances of a chunk that is complete, whose first point is `first`.
 fn value(
     change: &Transaction<'_>,
-    track: &str,
+    line: &TrackRows<'_>,
     first: i64,
     places: &[Position],
 ) -> Result<(), Failure> {
     // A shared end keeps no limit, which it has from either chunk.
-    let mut set =
-        change.prepare("UPDATE track_point SET tolerance = ?3 WHERE track = ?1 AND seq = ?2")?;
+    let mut set = change.prepare("UPDATE track_point SET tolerance = ?2 WHERE id = ?1")?;
     for (seq, tolerance) in (first..).zip(tolerances(places)) {
-        set.execute(params![track, seq, tolerance])?;
+        set.execute(params![line.row(seq), tolerance])?;
     }
     Ok(())
 }
 
-/// Saves the boxes and tolerances of a whole track that was added.
-pub(super) fn track(
+/// Saves the boxes of a chunk of a track, from point `range.0` to point `range.1`.
+pub(super) fn chunk(
     change: &Transaction<'_>,
-    key: &str,
-    segments: &[Vec<LoggedPoint>],
+    track: &str,
+    range: (i64, i64),
+    places: &[Position],
 ) -> Result<(), Failure> {
-    let mut before = 0;
-    for segment in segments {
-        let places: Vec<Position> = segment.iter().map(|point| point.position).collect();
-        for (first, last) in chunks(places.len()) {
-            let range = (number(before + first)?, number(before + last)?);
-            let chunk = &places[first..=last];
-            add(change, Kind::Track, key, Some(range), chunk, None)?;
-            value(change, key, range.0, chunk)?;
-        }
-        before += places.len();
-    }
-    Ok(())
+    add(change, Kind::Track, track, Some(range), places, None)
 }
 
 /// The positions of the points of a track from `first` to `last`.
 fn places(
     connection: &Connection,
-    track: &str,
+    line: &TrackRows<'_>,
     (first, last): (i64, i64),
 ) -> Result<Vec<Position>, Failure> {
     let mut statement = connection.prepare(
-        "SELECT latitude, longitude FROM track_point
-         WHERE track = ?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq",
+        "SELECT latitude, longitude FROM track_point WHERE id BETWEEN ?1 AND ?2 ORDER BY id",
     )?;
-    let mut rows = statement.query(params![track, first, last])?;
+    let mut rows = statement.query(params![line.row(first), line.row(last)])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         found.push(position(row.get(0)?, row.get(1)?)?);
@@ -206,16 +222,17 @@ fn full((first, last): (i64, i64)) -> Result<bool, Failure> {
 /// Takes point `seq`, which was just added to the current track, into its boxes.
 pub(super) fn grow(
     change: &Transaction<'_>,
-    track: &str,
+    line: &TrackRows<'_>,
     seq: i64,
     new_segment: bool,
 ) -> Result<(), Failure> {
+    let track = line.id;
     let first = match last_chunk(change, track)? {
         None => seq,
         // The chunk before ends with its segment.
         Some(chunk) if new_segment => {
             if !full(chunk)? {
-                value(change, track, chunk.0, &places(change, track, chunk)?)?;
+                value(change, line, chunk.0, &places(change, line, chunk)?)?;
             }
             seq
         }
@@ -228,25 +245,26 @@ pub(super) fn grow(
             first
         }
     };
-    let chunk = places(change, track, (first, seq))?;
+    let chunk = places(change, line, (first, seq))?;
     add(change, Kind::Track, track, Some((first, seq)), &chunk, None)?;
     if full((first, seq))? {
-        value(change, track, first, &chunk)?;
+        value(change, line, first, &chunk)?;
     }
     Ok(())
 }
 
 /// Ends the chunk of the current track that is being made.
 pub(super) fn close(change: &Transaction<'_>) -> Result<(), Failure> {
-    let current: Option<String> = change
-        .query_row("SELECT id FROM track WHERE current LIMIT 1", [], |row| {
-            row.get(0)
+    let current: Option<(String, i64)> = change
+        .query_row("SELECT id, n FROM track WHERE current LIMIT 1", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
         })
         .optional()?;
-    if let Some(track) = current
+    if let Some((track, n)) = current
         && let Some(chunk) = last_chunk(change, &track)?
     {
-        value(change, &track, chunk.0, &places(change, &track, chunk)?)?;
+        let line = TrackRows::new(&track, n);
+        value(change, &line, chunk.0, &places(change, &line, chunk)?)?;
     }
     Ok(())
 }
@@ -274,10 +292,14 @@ fn hits(area: &Area) -> (String, Vec<Value>) {
 fn named(connection: &Connection, kind: Kind, area: &Area) -> Result<Vec<Named>, Failure> {
     let (hits, values) = hits(area);
     let table = kind.column();
+    let whole = match kind {
+        Kind::Track => "whole AND",
+        Kind::Waypoint | Kind::Route => "",
+    };
     // `+rowid` keeps the database from reading every row in order to have them in order.
     let mut statement = connection.prepare(&format!(
         "SELECT id, revision, name FROM {table}
-         WHERE id IN (SELECT {table} FROM extent WHERE id IN ({hits}))
+         WHERE {whole} id IN (SELECT {table} FROM extent WHERE id IN ({hits}))
          ORDER BY +rowid"
     ))?;
     let mut rows = statement.query(params_from_iter(values))?;
@@ -315,14 +337,17 @@ pub(super) fn track_lines(
     area: &Area,
     tolerance: f64,
 ) -> Result<Vec<Vec<LoggedPoint>>, Failure> {
-    let known: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM track WHERE id = ?1)",
-        [key.as_str()],
-        |row| row.get(0),
-    )?;
-    if !known {
+    let n: Option<i64> = connection
+        .query_row(
+            "SELECT n FROM track WHERE id = ?1 AND whole",
+            [key.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(n) = n else {
         return Err(LibraryError::NotFound(key.clone()).into());
-    }
+    };
+    let line = TrackRows::new(key.as_str(), n);
     let (hits, mut values) = hits(area);
     values.push(Value::Text(key.as_str().to_owned()));
     let mut statement = connection.prepare(&format!(
@@ -345,23 +370,23 @@ pub(super) fn track_lines(
     }
     let mut statement = connection.prepare(
         "SELECT latitude, longitude, time FROM track_point
-         WHERE track = ?1 AND seq BETWEEN ?2 AND ?3
-         AND (?4 = 0 OR tolerance IS NULL OR tolerance > ?4)
-         ORDER BY seq",
+         WHERE id BETWEEN ?1 AND ?2
+         AND (?3 = 0 OR tolerance IS NULL OR tolerance > ?3)
+         ORDER BY id",
     )?;
     // The ends of a chunk have no limit, and stay at any tolerance.
     let tolerance = tolerance.min(f64::MAX);
     let mut lines = Vec::new();
     for (first, last) in runs {
-        let mut rows = statement.query(params![key.as_str(), first, last, tolerance])?;
-        let mut line = Vec::new();
+        let mut rows = statement.query(params![line.row(first), line.row(last), tolerance])?;
+        let mut found = Vec::new();
         while let Some(row) = rows.next()? {
-            line.push(LoggedPoint {
+            found.push(LoggedPoint {
                 position: position(row.get(0)?, row.get(1)?)?,
                 time: row.get(2)?,
             });
         }
-        lines.push(line);
+        lines.push(found);
     }
     Ok(lines)
 }
