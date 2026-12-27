@@ -90,10 +90,11 @@ cargo run -p cli -- export --from 2026-12-24 ID > day.gpx
 cargo run -p cli -- variation 48.1 -4.5              # today; or add a date, 2027-06-01
 ```
 
-A newer World Magnetic Model coefficient file, `WMM.COF`, or NOAA's high resolution one, `WMMHR.COF`,
-put in the data directory, replaces
-the built-in model (WMM2025, valid to 2030), when its epoch is the same or later. WMM2015v2 and
-WMM2020 are built in too, so that a recording from 2015 on has the variation of its own time.
+A newer World Magnetic Model coefficient file, `WMM.COF`, or NOAA's high resolution one, `WMMHR.COF`, put in
+the data directory, or fetched with `magnetic update [high]`, answers the dates from its epoch on; a running
+engine takes it without a restart. Any file named `WMM*.COF` there is read, and each date is answered by the
+model of its years. WMM2025 (valid to 2030), WMM2015v2 and WMM2020 are built in, so that a recording from 2015
+on has the variation of its own time.
 
 ## Licence
 

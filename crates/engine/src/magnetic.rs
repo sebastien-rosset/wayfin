@@ -1,7 +1,6 @@
 //! The magnetic models in force (SPEC-0148), following their files, and fetching a newer one
 //! (SPEC-0174).
 
-use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -51,23 +50,18 @@ pub fn load(directory: &Path, built_in: Models) -> (Models, Option<String>) {
         match read(&directory.join(&name)) {
             // Removed since it was listed.
             Ok(None) => {}
-            Ok(Some(model)) if built_in.supersedes(&model) => {
+            Ok(Some((model, _))) if built_in.supersedes(&model) => {
                 problems.push(format!("{shown}: older than the built-in model"));
             }
-            Ok(Some(model)) => found.push((model, name == FILE || name == HIGH_FILE)),
+            Ok(Some((model, _))) => found.push((model, name == FILE || name == HIGH_FILE)),
             Err(why) => problems.push(format!("{shown}: {why}")),
         }
     }
-    // The one that is to answer comes last.
+    // The one that is to answer comes last: one without a release date before those with one.
     found.sort_by(|(a, a_usual), (b, b_usual)| {
-        a.epoch()
-            .total_cmp(&b.epoch())
-            .then(a.degree().cmp(&b.degree()))
-            .then(match (a.older_than(b), b.older_than(a)) {
-                (true, _) => Ordering::Less,
-                (_, true) => Ordering::Greater,
-                _ => a_usual.cmp(b_usual),
-            })
+        a.epoch().total_cmp(&b.epoch()).then_with(|| {
+            (a.degree(), a.released(), a_usual).cmp(&(b.degree(), b.released(), b_usual))
+        })
     });
     let models = found
         .into_iter()
@@ -100,17 +94,24 @@ fn model_files(directory: &Path) -> std::io::Result<Files> {
     Ok(files)
 }
 
-/// The model of a file, `None` when there is no file.
-fn read(path: &Path) -> Result<Option<Model>, String> {
+/// The model of a file and the bytes it was read from, `None` when there is no file.
+fn read(path: &Path) -> Result<Option<(Model, Vec<u8>)>, String> {
     let mut bytes = Vec::new();
-    let read = std::fs::File::open(path)
-        .and_then(|file| file.take(MOST_BYTES + 1).read_to_end(&mut bytes));
+    // Only a regular file: opening a pipe would wait for someone to write to it.
+    let read = std::fs::metadata(path).and_then(|held| {
+        if !held.is_file() {
+            return Err(std::io::Error::other("not a regular file"));
+        }
+        std::fs::File::open(path)?
+            .take(MOST_BYTES + 1)
+            .read_to_end(&mut bytes)
+    });
     match read {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
         Ok(_) if bytes.len() as u64 > MOST_BYTES => Err("too long for a model".to_owned()),
         Ok(_) => Model::read(&bytes)
-            .map(Some)
+            .map(|model| Some((model, bytes)))
             .map_err(|error| error.to_string()),
     }
 }
@@ -270,10 +271,8 @@ impl Store {
         // A file that cannot be read is no model to compare with: it is replaced.
         let there = read(&path);
         let built_in = Model::built_in().ok();
-        let replaced = [
-            there.as_ref().ok().and_then(Option::as_ref),
-            built_in.as_ref(),
-        ];
+        let held = there.as_ref().ok().and_then(Option::as_ref);
+        let replaced = [held.map(|(model, _)| model), built_in.as_ref()];
         if replaced
             .into_iter()
             .flatten()
@@ -282,35 +281,41 @@ impl Store {
             return Err(ModelUpdateError::Older);
         }
         let same = match &there {
-            Ok(Some(held)) => *held == found,
+            Ok(Some((held, _))) => *held == found,
             Ok(None) => built_in.as_ref() == Some(&found),
             Err(_) => false,
         };
         if same {
             return Ok(ModelUpdated::UpToDate);
         }
-        // A file of earlier years stays, under its epoch (SPEC-0174 criterion 10).
-        let kept = match &there {
-            Ok(Some(held)) if held.epoch() < found.epoch() => {
-                Some(self.data.join(format!("{stem}-{}.COF", held.epoch())))
-            }
-            _ => None,
-        };
+        // A file of earlier years stays, under its epoch (SPEC-0174 criterion 10), unless a later
+        // release of it is kept already. It is the bytes that were judged that are kept.
+        let kept = held
+            .filter(|(held, _)| held.epoch() < found.epoch())
+            .map(|(held, bytes)| {
+                let path = self.data.join(format!("{stem}-{}.COF", held.epoch()));
+                (path, held, bytes)
+            })
+            .filter(|(path, held, _)| {
+                !matches!(read(path), Ok(Some((already, _))) if held.older_than(&already))
+            });
         let not_saved = |path: &Path, error: std::io::Error| {
             ModelUpdateError::NotSaved(format!("{}: {error}", path.display()))
         };
-        let mut added = None;
-        if let Some(kept) = &kept {
-            let new = !kept.exists();
-            std::fs::read(&path)
-                .and_then(|held| download::save(kept, &held))
-                .map_err(|error| not_saved(kept, error))?;
-            added = new.then_some(kept);
+        // What the kept file held before, to put it back.
+        let mut before = None;
+        if let Some((kept, _, bytes)) = kept {
+            let held = read(&kept).ok().flatten().map(|(_, bytes)| bytes);
+            download::save(&kept, bytes).map_err(|error| not_saved(&kept, error))?;
+            before = Some((kept, held));
         }
         if let Err(error) = download::save(&path, &bytes) {
-            // A failed update leaves the directory as it was; what cannot be removed stays.
-            if let Some(added) = added {
-                let _ = std::fs::remove_file(added);
+            // A failed update leaves the directory as it was; what cannot be undone stays.
+            if let Some((kept, held)) = before {
+                let _ = match held {
+                    Some(held) => download::save(&kept, &held),
+                    None => std::fs::remove_file(&kept),
+                };
             }
             return Err(not_saved(&path, error));
         }
