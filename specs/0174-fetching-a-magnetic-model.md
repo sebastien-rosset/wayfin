@@ -77,10 +77,10 @@ No entry of `goals/budgets.toml` changes. The program grows by the download's fe
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5, 8 | `engine::magnetic::tests` with a local test server | integration |
+| 1 to 5, 8 | `engine::magnetic::tests::update` with a local test server | integration |
 | 4 | `geodesy::magnetic::tests` (release date) | unit |
-| 6 | `engine::inputs::tests`, `crates/engine/tests` | unit, integration |
-| 7 | `engine::magnetic::tests` | unit |
+| 6 | `engine::magnetic::tests::update`, a running engine | integration |
+| 7 | `engine::magnetic::tests::update` | unit |
 | 9 | `crates/cli` binary tests | integration |
 
 ## Out of scope

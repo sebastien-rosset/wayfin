@@ -415,6 +415,11 @@ impl Pipeline {
         self.arrange();
     }
 
+    /// Takes newer magnetic models into use (SPEC-0174).
+    pub fn set_models(&mut self, models: Models) {
+        self.variation.set_models(models);
+    }
+
     /// What the computer's clock showed at `at`, in milliseconds since 1970.
     pub fn set_computer_clock(&mut self, millis: i64, at: Monotonic) {
         self.computer = Some((millis, at));
@@ -1558,6 +1563,11 @@ impl Inputs {
     /// The magnetic model in force, and whether it is used before an instrument (SPEC-0148).
     pub fn set_variation(&mut self, models: Models, model_first: bool) {
         self.pipeline.set_variation(models, model_first);
+    }
+
+    /// Takes newer magnetic models into use (SPEC-0174).
+    pub fn set_models(&mut self, models: Models) {
+        self.pipeline.set_models(models);
     }
 
     /// The own MMSI as the skipper set it (SPEC-0076).

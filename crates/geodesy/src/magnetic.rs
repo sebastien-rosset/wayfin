@@ -207,11 +207,22 @@ impl fmt::Display for ModelError {
 
 impl std::error::Error for ModelError {}
 
+/// The year, month and day of a date written `MM/DD/YYYY`.
+fn release_date(text: &str) -> Option<(u16, u8, u8)> {
+    let mut parts = text.split('/');
+    let month = parts.next()?.parse().ok()?;
+    let day = parts.next()?.parse().ok()?;
+    let year = parts.next()?.parse().ok()?;
+    parts.next().is_none().then_some((year, month, day))
+}
+
 /// A World Magnetic Model, of degree 12 or the high resolution one of degree 133.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     name: String,
     epoch: f64,
+    /// Year, month and day, where the file's first line gives them.
+    released: Option<(u16, u8, u8)>,
     degree: usize,
     /// By [`at_term`].
     terms: Vec<Term>,
@@ -236,6 +247,7 @@ impl Model {
             .filter(|year| (1900.0..=2200.0).contains(year))
             .ok_or(ModelError::Header)?;
         let name = words.next().ok_or(ModelError::Header)?.to_owned();
+        let released = words.next().and_then(release_date);
         let mut terms = vec![None; at_term(MOST_DEGREE + 1, 0)];
         let (mut degree, mut read) = (0, 0);
         for (index, line) in lines {
@@ -252,6 +264,7 @@ impl Model {
                 return Ok(Model {
                     name,
                     epoch,
+                    released,
                     degree,
                     terms: terms.into_iter().map(Option::unwrap_or_default).collect(),
                 });
@@ -307,6 +320,15 @@ impl Model {
     /// The year the coefficients are for.
     pub fn epoch(&self) -> f64 {
         self.epoch
+    }
+
+    /// Whether the model was made before another: of an earlier epoch, or of the same epoch and
+    /// degree and released on an earlier day.
+    pub fn older_than(&self, other: &Model) -> bool {
+        self.epoch < other.epoch
+            || (self.epoch == other.epoch
+                && self.degree == other.degree
+                && matches!((self.released, other.released), (Some(own), Some(its)) if own < its))
     }
 
     /// The last year the model holds for.

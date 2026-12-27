@@ -1,10 +1,9 @@
 //! Which time zone is shown, and the local time at a place (SPEC-0155).
 
 use std::cmp::Ordering;
-use std::io::{ErrorKind, Read as _, Write as _};
+use std::io::{ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use database::library::{FILE, Library};
 use engine_api::{
@@ -13,7 +12,8 @@ use engine_api::{
 };
 use navcore::date::DateKeeper;
 use timezones::{BUILT_IN, MOST_BYTES, ZoneFile};
-use ureq::tls::{Certificate, RootCerts, TlsConfig};
+
+use crate::download;
 
 /// The name of the file of the data directory.
 const ZONE_FILE: &str = "timezones.tzf";
@@ -24,12 +24,6 @@ const PUBLISHED: &str = concat!(
     env!("CARGO_PKG_REPOSITORY"),
     "/releases/download/timezones-v1/timezones.tzf"
 );
-
-/// The longest a fetch may take: the file is small, and a boat's link slow.
-const FETCH_FOR: Duration = Duration::from_secs(300);
-
-/// The longest a connection may take to open.
-const CONNECT_FOR: Duration = Duration::from_secs(20);
 
 /// The settings `display.time_zone` and `display.time_offset`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -224,7 +218,8 @@ impl Zones {
     /// Fetches the published file, checks it whole, saves it and uses it (SPEC-0155).
     pub fn update(&self) -> Result<Updated, UpdateError> {
         let _one = self.updating.lock().unwrap_or_else(PoisonError::into_inner);
-        let bytes = fetch(&self.from.0, self.from.1).map_err(UpdateError::Fetch)?;
+        let bytes = download::fetch(&self.from.0, self.from.1, MOST_BYTES as u64)
+            .map_err(UpdateError::Fetch)?;
         let file =
             ZoneFile::read(&bytes).map_err(|error| UpdateError::Refused(error.to_string()))?;
         match file.made().cmp(&self.in_use().file.made()) {
@@ -232,19 +227,8 @@ impl Zones {
             Ordering::Equal => return Ok(Updated::UpToDate),
             Ordering::Greater => {}
         }
-        // Written beside it and renamed, so that a file cut short never takes its place.
         let path = self.data.join(ZONE_FILE);
-        let new = self.data.join(format!("{ZONE_FILE}.new"));
-        std::fs::File::create(&new)
-            .and_then(|mut out| {
-                out.write_all(&bytes)?;
-                out.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&new, &path))
-            .inspect_err(|_| {
-                // What was half written is not left; what cannot be removed stays.
-                let _ = std::fs::remove_file(&new);
-            })
+        download::save(&path, &bytes)
             .map_err(|error| UpdateError::NotSaved(format!("{}: {error}", path.display())))?;
         let in_use = InUse {
             file,
@@ -312,42 +296,6 @@ impl std::ops::Deref for FileInUse {
     fn deref(&self) -> &ZoneFile {
         &self.0.file
     }
-}
-
-/// The bytes at an address, at most [`MOST_BYTES`] of them.
-fn fetch(address: &str, https_only: bool) -> Result<Vec<u8>, String> {
-    let found = rustls_native_certs::load_native_certs();
-    let roots: Vec<_> = found
-        .certs
-        .iter()
-        .map(|certificate| Certificate::from_der(certificate.as_ref()).to_owned())
-        .collect();
-    // Deprecated for having no post-quantum key exchange: what is fetched is public, and the other
-    // provider brings a licence that `deny.toml` does not allow (ADR-0038).
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let tls = TlsConfig::builder()
-        .root_certs(RootCerts::new_with_certs(&roots))
-        .unversioned_rustls_crypto_provider(provider)
-        .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .https_only(https_only)
-        .timeout_connect(Some(CONNECT_FOR))
-        .timeout_global(Some(FETCH_FOR))
-        .tls_config(tls)
-        .build()
-        .into();
-    agent
-        .get(address)
-        .call()
-        .and_then(|mut response| {
-            response
-                .body_mut()
-                .with_config()
-                .limit(MOST_BYTES as u64)
-                .read_to_vec()
-        })
-        .map_err(|error| error.to_string())
 }
 
 /// The file at a path, `None` when there is none.

@@ -1,0 +1,40 @@
+name: Magnetic model files
+
+# Publishes the coefficient files that `magnetic update` fetches (SPEC-0174), as the assets of the
+# release tagged `magnetic-v1`, the number being that of the file format. They are the files of
+# `crates/geodesy/data/`, unchanged from NOAA and tested against its published values, so they are
+# published when a change to them reaches `main`.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/geodesy/data/WMM.COF"
+      - "crates/geodesy/data/WMMHR.COF"
+      - ".github/workflows/magnetic.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: magnetic
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: magnetic-v1
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish
+        run: |
+          notes="World Magnetic Model coefficient files, unchanged from NOAA's National Centers for Environmental Information. NOAA states that the model is in the public domain."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false --target "$GITHUB_SHA" --title "Magnetic model files" --notes "$notes"
+          gh release upload "$TAG" crates/geodesy/data/WMM.COF crates/geodesy/data/WMMHR.COF --clobber
