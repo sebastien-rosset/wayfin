@@ -6,7 +6,7 @@
 use geodesy::Position;
 
 use super::messages::{Message, Named};
-use super::{Decoded, Typed, code, position_in_range, small};
+use super::{Typed, position_in_range, small};
 
 /// Where the system time comes from (the database's `SYSTEM_TIME`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -291,10 +291,6 @@ fn named<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
     sent.and_then(|s| from(s.code))
 }
 
-pub(super) fn lookup<T>(d: &Decoded<'_>, id: &str, from: fn(u64) -> Option<T>) -> Option<T> {
-    code(d, id).and_then(from)
-}
-
 /// A mode or a method: one that the database does not list, or a sentinel other than "not
 /// available", is unrecognised and not live (#500).
 pub(super) fn recognised<T>(
@@ -310,7 +306,7 @@ pub(super) fn recognised<T>(
 }
 
 /// The typed value of a time or position message. The rules have judged it (SPEC-0140).
-pub(super) fn typed(message: &Message, method_sentinel: bool) -> Option<Typed> {
+pub(super) fn typed(message: &Message) -> Option<Typed> {
     Some(match message {
         Message::SystemTime(m) => Typed::SystemTime(SystemTime {
             sid: small(m.sid),
@@ -332,7 +328,7 @@ pub(super) fn typed(message: &Message, method_sentinel: bool) -> Option<Typed> {
             gnss_type: named(m.gnss_type, GnssType::from_code),
             method: recognised(
                 m.method,
-                method_sentinel,
+                m.method_sentinel,
                 GnssMethod::from_code,
                 GnssMethod::Unrecognised,
             ),

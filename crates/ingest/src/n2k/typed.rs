@@ -7,7 +7,7 @@ use core::f64::consts::PI;
 
 use geodesy::{Angle, Position};
 
-use super::pgn::{Decoded, Value, decode};
+use super::pgn::{Decoded, decode};
 
 mod ac_quantities;
 mod ais;
@@ -459,31 +459,26 @@ pub enum Typed {
 
 /// Whether an AIS message says that the own transponder sends it, as VDO does in NMEA 0183.
 pub fn ais_transmitted(pgn: u32, payload: &[u8]) -> bool {
-    match pgn {
-        129795 | 129797 => ais::is_own(ais_binary::transceiver(payload)),
-        _ => decode(pgn, payload).is_some_and(|d| ais::transmitted(&d)),
-    }
+    judged(pgn, payload).is_some_and(|message| ais::transmitted(&message))
 }
 
 /// Decodes a payload of one of the PGNs of SPEC-0028, SPEC-0035, SPEC-0036, SPEC-0037, SPEC-0038, SPEC-0039, SPEC-0040, SPEC-0041, SPEC-0043, SPEC-0044, SPEC-0045, SPEC-0046, SPEC-0047, SPEC-0048, SPEC-0049, SPEC-0050, SPEC-0052, SPEC-0054, SPEC-0055, SPEC-0056, SPEC-0059, SPEC-0062, SPEC-0080 and SPEC-0088 into typed values.
 pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
     match pgn {
-        // These two have a field of variable length, which `decode` does not read.
-        129795 => Some(Typed::AisBinary(ais_binary::addressed(payload))),
-        129797 => Some(Typed::AisBinary(ais_binary::broadcast(payload))),
-        // The NAME and the manufacturer of an address claim are not fields of its message.
-        60928 => {
-            let claim = network::address_claim(&decode(pgn, payload)?, payload);
-            Some(Typed::AddressClaim(claim))
-        }
+        129795 | 129797 => ais_binary::typed(&judged(pgn, payload)?),
+        // The NAME is the payload's eight bytes as one identity, reserved bit and "not available"
+        // codes included, so it is not put together again from the fields.
+        60928 => Some(Typed::AddressClaim(network::address_claim(
+            &judged(pgn, payload)?,
+            payload,
+        )?)),
         59392 | 59904 | 126993 | 126996 => network::typed(&judged(pgn, payload)?),
         129025 | 129026 | 127250 | 127251 | 127257 | 127258 | 128259 | 128267 | 130306 => {
             core_typed(&judged(pgn, payload)?)
         }
         127233 | 129027 | 129028 | 129301 | 129302 => navigation::typed(&judged(pgn, payload)?),
         127245 | 127493 | 128275 | 129283 | 129284 | 130576 | 130577 => {
-            let (message, sentinel) = judged_with_sentinel(pgn, payload, "xteMode")?;
-            steering::typed(&message, sentinel)
+            steering::typed(&judged(pgn, payload)?)
         }
         129038 | 129039 => ais::typed(&judged(pgn, payload)?),
         129040 | 129041 => ais_extra::typed(&judged(pgn, payload)?),
@@ -494,10 +489,7 @@ pub fn typed(pgn: u32, payload: &[u8]) -> Option<Typed> {
         126983 | 126984 | 126986..=126988 => alerts::typed(&judged(pgn, payload)?),
         127237 => control::typed(&judged(pgn, payload)?),
         129285 => route::typed(&judged(pgn, payload)?),
-        126992 | 129029 | 129033 | 129539 => {
-            let (message, sentinel) = judged_with_sentinel(pgn, payload, "method")?;
-            gnss::typed(&message, sentinel)
-        }
+        126992 | 129029 | 129033 | 129539 => gnss::typed(&judged(pgn, payload)?),
         127252 | 128000 | 128001 | 129291 | 130578 => motion::typed(&judged(pgn, payload)?),
         127490 | 127491 | 127494 | 127495 => drive::typed(&judged(pgn, payload)?),
         127496 | 127497 => trip::typed(&judged(pgn, payload)?),
@@ -599,25 +591,6 @@ fn core_typed(message: &messages::Message) -> Option<Typed> {
     })
 }
 
-/// A message, and whether the named field was sent as a value that says neither a code nor "not
-/// available".
-fn judged_with_sentinel(
-    pgn: u32,
-    payload: &[u8],
-    field: &str,
-) -> Option<(messages::Message, bool)> {
-    let mut decoded = decode(pgn, payload)?;
-    crate::n2k::rules::apply(&mut decoded);
-    let sentinel = decoded.fields.iter().any(|f| {
-        f.info.id == field
-            && matches!(
-                f.value,
-                crate::n2k::pgn::Value::OutOfRange | crate::n2k::pgn::Value::Reserved
-            )
-    });
-    Some((messages::from_decoded(&decoded)?, sentinel))
-}
-
 /// A whole number from a message, if the typed field can hold it.
 fn small<T: TryFrom<u64>>(sent: Option<u64>) -> Option<T> {
     sent.and_then(|n| T::try_from(n).ok())
@@ -632,22 +605,6 @@ fn judged(pgn: u32, payload: &[u8]) -> Option<messages::Message> {
 
 /// What the rounding of a conversion from degrees may add to an angle at its limit, radians.
 const RANGE_SLACK: f64 = 1.0 / 1_099_511_627_776.0; // 2^-40, about 9e-13: exact in a sum with π or π/2
-
-/// A field's quantity, when the message has one (not unknown, out of range or reserved).
-fn number(d: &Decoded<'_>, id: &str) -> Option<f64> {
-    match d.fields.iter().find(|f| f.info.id == id)?.value {
-        Value::Number(n) => Some(n),
-        _ => None,
-    }
-}
-
-/// A field's code, when the message has one.
-fn code(d: &Decoded<'_>, id: &str) -> Option<u64> {
-    match d.fields.iter().find(|f| f.info.id == id)?.value {
-        Value::Code(c) => Some(c),
-        _ => None,
-    }
-}
 
 /// An angle of a full turn at most, from 0 up to but not including 2π (Decision 2).
 fn unsigned_angle(radians: Option<f64>) -> Option<Angle> {

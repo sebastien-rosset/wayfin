@@ -26,6 +26,11 @@ OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "typed"
 HEADER_IDS = {"manufacturerCode", "industryCode"}
 SKIPPED_KINDS = {"RESERVED", "SPARE"}
 BOOLEAN_TABLES = {"OFF_ON", "YES_NO"}
+# Fields whose "out of range" and "reserved" mean something of their own (#500): the message says so
+# beside the value, which is absent for them.
+KEEPS_SENTINEL = {(129029, "method"), (129283, "xteMode")}
+# Numbers whose manufacturer field is a value, not the header that says which definition it is.
+MAKER_IS_A_VALUE = {60928}
 KEYWORDS = {"type", "move", "match", "ref", "mod", "loop", "use", "in", "box", "final", "yield", "override", "priv"}
 
 # The Rust type and the reader of each form a field takes.
@@ -59,7 +64,9 @@ def carried(entry: dict) -> list:
     return [
         f
         for f in entry.get("Fields", [])
-        if f["FieldType"] not in SKIPPED_KINDS and f["Id"] not in HEADER_IDS and f.get("Match") is None
+        if f["FieldType"] not in SKIPPED_KINDS
+        and (f["Id"] not in HEADER_IDS or entry["PGN"] in MAKER_IS_A_VALUE)
+        and f.get("Match") is None
     ]
 
 
@@ -191,10 +198,15 @@ def members(fields: list) -> list:
     return out
 
 
-def render_struct(name: str, what: str, fields: list, item: str) -> list:
+def render_struct(name: str, what: str, fields: list, item: str, pgn: int = 0) -> list:
     lines = [f"/// {what}", "#[derive(Debug, Clone, PartialEq)]", f"pub struct {name} {{"]
     for member, field in members(fields):
         lines += [f"    /// {doc(field)}", f"    pub {member}: {FORMS[form(field)][0]},"]
+        if (pgn, field["Id"]) in KEEPS_SENTINEL:
+            lines += [
+                f"    /// Whether `{member}` was sent as \"out of range\" or \"reserved\".",
+                f"    pub {member}_sentinel: bool,",
+            ]
     if item:
         lines += ["    /// The repeating set, in order.", f"    pub items: Vec<{item}>,"]
     return lines + ["}", ""]
@@ -219,13 +231,15 @@ def render_group(group: str, entries: list, sha256: str) -> str:
         title = " ".join(re.sub(r"[^ -~]|[\[\]<>`*]", " ", entry["Description"]).split())
         if item:
             lines += render_struct(item, f"One repetition of [`{name}`].", repeated, "")
-        lines += render_struct(name, f"PGN {entry['PGN']}: {title}.", plain, item)
+        lines += render_struct(name, f"PGN {entry['PGN']}: {title}.", plain, item, entry["PGN"])
         lines += [f"pub(super) fn {snake(entry['Id'])}(d: &Decoded<'_>) -> {name} {{"]
         if not plain and not item:
             raise tables.GeneratorError(f"{entry['Id']}: nothing to hold")
         lines += [f"    {name} {{"]
         for member, field in members(plain):
             lines.append(f"        {member}: {FORMS[form(field)][1]}(d, \"{field['Id']}\", 0),")
+            if (entry["PGN"], field["Id"]) in KEEPS_SENTINEL:
+                lines.append(f"        {member}_sentinel: sentinel(d, \"{field['Id']}\"),")
         if item:
             ids = ", ".join(f"\"{f['Id']}\"" for f in repeated)
             lines += [f"        items: (0..repetitions(d, &[{ids}]))", f"            .map(|n| {item} {{"]
