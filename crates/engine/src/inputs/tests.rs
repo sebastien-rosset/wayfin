@@ -653,7 +653,7 @@ fn a_new_order_is_followed_at_once() {
     line(&mut p, 1, 0, gll());
     p.tick(ms(100));
     assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGLL"));
-    p.prefer(&[1, 0]);
+    p.prefer(&[(1, 0), (0, 1)]);
     p.tick(ms(200));
     assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
 }
@@ -685,7 +685,7 @@ fn a_connection_that_comes_back_under_its_name_is_heard_even_when_later() {
     p.remove(0);
     let again = added(&mut p, "a");
     p.set_late(again, Duration::from_secs(2));
-    p.prefer(&[again]);
+    p.prefer(&[(again, 0)]);
     line(&mut p, again, 20_100, gll());
     p.tick(ms(20_100));
     assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGLL"));
@@ -737,7 +737,7 @@ fn a_receiver_that_was_opened_anew_does_not_hold_the_ships_it_moved() {
     ship_at(&mut p, 0, 1_000, 53.5);
     p.remove(0);
     let again = added(&mut p, "a");
-    p.prefer(&[again, 1]);
+    p.prefer(&[(again, 0), (1, 1)]);
     ship_at(&mut p, 1, 2_000, 54.0);
     p.tick(ms(2_100));
     let target = p.cell().load().target(211_000_001).cloned().expect("ship");
@@ -769,7 +769,7 @@ fn a_new_order_is_followed_at_once_by_the_received_course() {
     line(&mut p, 0, 0, rmb("ONE"));
     line(&mut p, 1, 0, rmb("TWO"));
     p.tick(ms(100));
-    p.prefer(&[1, 0]);
+    p.prefer(&[(1, 0), (0, 1)]);
     p.tick(ms(200));
     let course = p.cell().load().received_course(ms(200)).expect("a course");
     assert_eq!(course.sender.as_str(), "nmea0183:b:GP");
@@ -880,7 +880,7 @@ fn the_order_of_the_connections_picks_the_course_of_either_network() {
         }
         p.tick(ms(100));
         assert_eq!(shown_course(&p, 100).as_deref(), Some(first));
-        p.prefer(&[1, 0]);
+        p.prefer(&[(1, 0), (0, 1)]);
         p.tick(ms(200));
         assert_eq!(shown_course(&p, 200).as_deref(), Some(second));
     }
@@ -1490,4 +1490,22 @@ fn a_distress_call_is_ended_by_hand() {
     let id = p.alerts().load()[0].id;
     assert_eq!(p.end_alert(id, "crew", ms(2000)), Ok(()));
     assert_eq!(p.alerts().load()[0].condition, Condition::Ended);
+}
+
+// SPEC-0169, criteria 5 and 7: a late connection comes after a live one, whatever the numbers and
+// the messages say, and a new priority is followed at once.
+#[test]
+fn a_late_connection_comes_after_a_live_one() {
+    let live = documents::tier(100, Duration::ZERO);
+    let late = documents::tier(1, Duration::from_secs(5));
+    assert!(live < late);
+    let mut p = pipeline(&["a", "b"]);
+    p.prefer(&[(1, live), (0, late)]);
+    line(&mut p, 0, 0, gll());
+    line(&mut p, 1, 0, gll());
+    p.tick(ms(100));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
+    p.prefer(&[(0, documents::tier(1, Duration::ZERO)), (1, live)]);
+    p.tick(ms(200));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGLL"));
 }
