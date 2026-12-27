@@ -148,3 +148,6 @@ pub trait KeptValues {
         out: &mut dyn io::Write,
     ) -> Result<u64, ValuesError>;
 }
+
+#[cfg(test)]
+mod tests;

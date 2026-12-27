@@ -33,7 +33,12 @@ pub struct Trackpoint {
 }
 
 fn varint(mut value: u64, out: &mut Vec<u8>) {
-    while value >= 0x80 {
+    // Seven bits a byte, so ten bytes hold 64 bits. The bound also ends the loop when a mutation
+    // run breaks the test below, which would otherwise take all the memory of the machine.
+    for _ in 0..9 {
+        if value < 0x80 {
+            break;
+        }
         out.push((value & 0x7f) as u8 | 0x80);
         value >>= 7;
     }
