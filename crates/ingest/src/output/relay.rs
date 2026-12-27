@@ -32,11 +32,15 @@ pub enum RelayKind {
     WaterTemperature,
     /// Rudder angle.
     Rudder,
+    /// AIS reports of other stations (SPEC-0163).
+    Ais,
+    /// DSC calls that a radio received (SPEC-0163).
+    Dsc,
 }
 
 impl RelayKind {
     /// Every kind.
-    pub const ALL: [RelayKind; 8] = [
+    pub const ALL: [RelayKind; 10] = [
         RelayKind::Position,
         RelayKind::CogSog,
         RelayKind::Heading,
@@ -45,6 +49,8 @@ impl RelayKind {
         RelayKind::Wind,
         RelayKind::WaterTemperature,
         RelayKind::Rudder,
+        RelayKind::Ais,
+        RelayKind::Dsc,
     ];
 
     /// The name a connection document uses.
@@ -58,6 +64,8 @@ impl RelayKind {
             RelayKind::Wind => "wind",
             RelayKind::WaterTemperature => "water-temperature",
             RelayKind::Rudder => "rudder",
+            RelayKind::Ais => "ais",
+            RelayKind::Dsc => "dsc",
         }
     }
 

@@ -45,6 +45,7 @@ fn motion(latitude: f64) -> MotionReport {
             ..Motion::new(Duration::from_secs(60))
         },
         outdated: false,
+        second: None,
         replaces: Replaces::Always,
     }
 }
@@ -889,6 +890,7 @@ fn any_report() -> impl Strategy<Value = TargetReport> {
                 ..Motion::new(Duration::from_secs(limit))
             },
             outdated,
+            second: None,
             replaces,
         },
     );

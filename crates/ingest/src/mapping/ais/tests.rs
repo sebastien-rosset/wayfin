@@ -218,6 +218,7 @@ fn always(motion: Motion) -> Option<MotionReport> {
     Some(MotionReport {
         motion,
         outdated: false,
+        second: Some(7),
         replaces: Replaces::Always,
     })
 }
@@ -341,7 +342,13 @@ fn base_station_and_answer_fill_position_and_accuracy() {
     };
     let expected = TargetReport {
         kind: Some(KindReport::Is(Kind::BaseStation)),
-        motion: always(motion),
+        // A base station report has no time stamp.
+        motion: Some(MotionReport {
+            motion,
+            outdated: false,
+            second: None,
+            replaces: Replaces::Always,
+        }),
         ..TargetReport::default()
     };
     assert_eq!(of(&AisMessage::BaseStation(base(4))), expected);
@@ -349,6 +356,7 @@ fn base_station_and_answer_fill_position_and_accuracy() {
         motion: Some(MotionReport {
             motion,
             outdated: false,
+            second: None,
             replaces: Replaces::NotFresh,
         }),
         ..TargetReport::default()
@@ -548,6 +556,7 @@ fn a_long_range_message_is_coarse() {
             ..expected_motion(540)
         },
         outdated: false,
+        second: None,
         replaces: Replaces::Coarse,
     };
     let report = of(&AisMessage::LongRange(long_range()));

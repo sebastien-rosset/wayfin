@@ -1004,6 +1004,11 @@ impl Store {
         self.history.expire(now);
     }
 
+    /// Whether this MMSI is the own vessel's, as set or as the transponder sends it.
+    pub fn is_own_mmsi(&self, mmsi: u32) -> bool {
+        self.targets.is_own(mmsi)
+    }
+
     /// The own MMSI as the skipper set it (SPEC-0076); `None` to learn it from the transponder.
     pub fn set_own_mmsi(&mut self, mmsi: Option<u32>) {
         self.targets.set_own(mmsi);
