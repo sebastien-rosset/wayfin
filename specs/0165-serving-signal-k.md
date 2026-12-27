@@ -60,7 +60,7 @@ The kinds are those of SPEC-0160 that are values, with two more:
 | `GET /signalk/v2/api/resources/routes`, `/waypoints`, `/…/{id}` | the saved routes and waypoints |
 | `GET /signalk/v2/api/vessels/self/navigation/course` | the active course |
 
-Units are SI and angles radians, as in the store. A time is written `2026-12-27T10:00:00Z`, and a
+Units are SI and angles radians, as in the store. A time is written `2026-12-27T10:00:00.000Z`, and a
 `timestamp` is left out while the engine has no date. The own vessel is
 `vessels.urn:mrn:signalk:uuid:…`, the same on every start of one data directory. A library id is written as
 a UUID.
@@ -103,7 +103,7 @@ than 200 ms.
 11. **Given** `ais` is relayed, **then** other stations are served while their motion is fresh, and the own
     vessel's reports are not among them. A position that is no longer current is not served.
 12. **Given** no `signalk.course`, **then** the course is not served and its request answers 404.
-13. **Given** `signalk.course` and an active course, **then** the v2 request gives the route, the next and
+13. **Given** `signalk.course` and an active course, **then** the v2 request gives the route, when it was activated (`startTime`), the next and
     previous points, and the stream gives `navigation.course.*`, with `calcValues` (cross-track error,
     bearing, distance, closing speed, time to go) as `null` once they are no longer computed.
 14. **Given** saved routes and waypoints, **then** the resources requests give them as GeoJSON features.

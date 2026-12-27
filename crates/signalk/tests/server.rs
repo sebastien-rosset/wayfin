@@ -258,6 +258,7 @@ fn boat() -> Boat {
                 name: "Home".to_owned(),
                 revision: 1,
                 reversed: false,
+                activated: Some(1_766_996_400_000),
                 index: 1,
                 points: 2,
                 differs: false,
@@ -519,6 +520,7 @@ fn the_course_is_served_and_its_values_end() {
     );
     assert_eq!(course["nextPoint"]["position"]["latitude"], 49.0);
     assert_eq!(course["previousPoint"]["position"]["latitude"], 48.0);
+    assert_eq!(course["startTime"], "2025-12-29T08:20:00.000Z");
     assert_eq!(course["calcValues"]["crossTrackError"], -12.0);
     assert!(course["calcValues"].get("timeToGo").is_none());
 
