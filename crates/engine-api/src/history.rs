@@ -24,6 +24,9 @@ pub struct TrackPoint {
     pub speed: Option<f64>,
     /// Its course over ground, from true north.
     pub course: Option<Angle>,
+    /// How fast it was turning, in radians per second, positive to starboard. `None` when not
+    /// reported, or only said to be faster than the sensor can say.
+    pub turn: Option<f64>,
     /// Who reported the position.
     pub source: SourceId,
     /// How far it can be trusted.

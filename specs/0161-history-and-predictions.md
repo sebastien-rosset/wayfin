@@ -32,7 +32,8 @@ In memory, on the engine's monotonic clock, for one hour.
   - `at` in the past or now: the latest report at or before `at` (the last one heard, or a recorded
     point), if it was still fresh at `at`; otherwise nothing.
   - `at` in the future: a predicted position, worked out when asked from the last motion: the geodesic
-    from the position, along the course over ground, at the speed over ground. Only while the report is
+    from the position, along the course over ground, at the speed over ground, turning at the reported rate
+    of turn for the first minute and holding the course it then has. Only while the report is
     fresh, and at most one hour after it. A motion with no speed gives nothing; one with no course gives
     a prediction only if its speed is below 0.1 m/s, at the same place.
 
@@ -54,6 +55,18 @@ A predicted position is a type of its own that names the report it came from. It
    a stale report or beyond one hour.
 8. Asking for a prediction changes no track and no value of the store.
 9. A client of a running engine can ask all three.
+10. A reported rate of turn bends the prediction for one minute, after which it runs straight. A rate
+    that is not reported, or only said to be faster than the sensor can say, leaves the line straight.
+    Track points keep the rate.
+
+## Decisions
+
+1. **A turn is taken to go on for one minute.** A rate of turn holds for the manoeuvre in progress, not for
+   the hour the prediction may reach: at 20 degrees a minute, 18 minutes would close a circle. Longer
+   bends predictions further than ships turn; shorter misses a large ship's course change. Cost if wrong:
+   one number.
+2. **Collision assessment stays on the straight line.** SPEC-0066's closest approach does not use the
+   rate. Changing alarms wants its own spec.
 
 ## Out of scope
 

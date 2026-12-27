@@ -120,6 +120,7 @@ fn point(second: u64) -> Point {
             position: place(50.0),
             speed: None,
             course: None,
+            turn: None,
             source: ais(),
             quality: Quality::Good,
             basis: Basis::Measured,
@@ -405,4 +406,48 @@ fn a_position_that_is_void_is_neither_current_nor_predicted() {
     assert!(matches!(known(101), Known::Recorded(_)));
     assert_eq!(known(104), Known::Nothing);
     assert_eq!(known(103), Known::Nothing);
+}
+
+/// A target at 50 degrees north heading north at 10 m/s, turning `rate` radians a second.
+fn turning(rate: Option<f64>) -> History {
+    let mut history = History::default();
+    let mut report = point(100);
+    report.point.speed = Some(10.0);
+    report.point.course = Some(Angle::from_radians(0.0));
+    report.point.turn = rate;
+    report.until = secs(100 + HOUR);
+    history.target(secs(100), SHIP, Some(report));
+    history
+}
+
+fn expected(history: &History, after: u64) -> Position {
+    match history.known(OF_SHIP, secs(100 + after), secs(100)) {
+        Known::Predicted(predicted) => predicted.position,
+        other => panic!("{other:?}"),
+    }
+}
+
+// Criterion 10: a turn to starboard takes the prediction east, and it ends after a minute.
+#[test]
+fn a_reported_turn_bends_the_prediction_for_a_minute() {
+    // A quarter turn in a minute.
+    let history = turning(Some(std::f64::consts::FRAC_PI_2 / 60.0));
+    let straight = turning(None);
+    let at = expected(&history, 60);
+    assert!(at.longitude_degrees() > expected(&straight, 60).longitude_degrees());
+    assert!(at.latitude_degrees() < expected(&straight, 60).latitude_degrees());
+    // A quarter circle of 600 m of arc ends about 382 m north and east of the start.
+    let north = (at.latitude_degrees() - 50.0) * 111_229.0;
+    assert!((north - 382.0).abs() < 5.0, "{north}");
+    // After the minute it runs straight east: no more north, more east.
+    let later = expected(&history, 120);
+    assert!((later.latitude_degrees() - at.latitude_degrees()).abs() < 1e-4);
+    assert!(later.longitude_degrees() > at.longitude_degrees() + 0.005);
+}
+
+// Criterion 10: without a rate the line is straight, as before.
+#[test]
+fn no_rate_is_a_straight_line() {
+    let at = expected(&turning(None), 600);
+    assert!((at.longitude_degrees() - place(50.0).longitude_degrees()).abs() < 1e-9);
 }
