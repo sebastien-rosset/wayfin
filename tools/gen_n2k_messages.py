@@ -77,6 +77,9 @@ def eligible(entry: dict) -> bool:
     as this one; and not a group function, whose values are fields of another definition (SPEC-0093)."""
     if entry.get("Fallback") or all(f["Id"] == "data" for f in carried(entry)):
         return False
+    # A definition the field tables leave out has no message: nothing could fill it.
+    if entry.get("RepeatingFieldSet2Size"):
+        return False
     if is_proprietary(entry["PGN"]) and manufacturer_of(entry) is None:
         return False
     return not any(f["FieldType"] == "VARIABLE" for f in entry["Fields"])

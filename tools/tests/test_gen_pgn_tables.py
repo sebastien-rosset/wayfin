@@ -708,8 +708,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 632]", out)
-        self.assertEqual(out.count("\n    FieldInfo {"), 5167)
+        self.assertIn("[Definition; 640]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5242)
 
 
 class CheckedInTests(unittest.TestCase):
@@ -721,7 +721,7 @@ class CheckedInTests(unittest.TestCase):
     def test_the_vendored_data_is_the_pinned_one(self):
         manifest = json.loads((ROOT / "third-party-data" / "sources.json").read_text(encoding="utf-8"))
         entry = next(e for e in manifest["sources"] if e["id"] == "canboat-pgn-database")
-        self.assertIn("/v9.2.0/", entry["files"][0]["url"])
+        self.assertIn("/v10.1.0/", entry["files"][0]["url"])
         self.assertEqual(gen.SOURCE.parent.as_posix(), (ROOT / entry["dest"]).as_posix())
 
 

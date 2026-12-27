@@ -13,7 +13,7 @@ pub use decode::{Decoded, DecodedField, MAX_REPEATS, Refusal, Value, decode, rea
 pub use encode::{EncodeError, FieldValue, encode};
 
 /// The version of the database the catalogue was generated from.
-pub const DATABASE_VERSION: &str = "9.2.0";
+pub const DATABASE_VERSION: &str = "10.1.0";
 
 /// How a PGN is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

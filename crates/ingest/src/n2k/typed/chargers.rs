@@ -612,6 +612,15 @@ fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
     sent.and_then(|s| from(s.code))
 }
 
+/// An off or on setting; the codes for "reserved" and "leave as it is" say neither.
+fn switched_on(sent: Option<Named>) -> Option<bool> {
+    match sent?.code {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
 /// The typed value of a charger, inverter or generator start message. The rules have judged it (SPEC-0140).
 pub(super) fn typed(message: &Message) -> Option<Typed> {
     Some(match message {
@@ -635,13 +644,13 @@ pub(super) fn typed(message: &Message) -> Option<Typed> {
             Typed::ChargerConfiguration(ChargerConfiguration {
                 instance: small(m.instance),
                 battery_instance: small(m.battery_instance),
-                enabled: m.charger_enable_disable,
+                enabled: switched_on(m.charger_enable_disable),
                 charge_current_limit: m.charge_current_limit,
                 algorithm: lookup(m.charging_algorithm, ChargingAlgorithm::from_code),
                 mode: lookup(m.charger_mode, ChargerMode::from_code),
                 temperature: lookup(m.estimated_temperature, DeviceTemperature::from_code),
-                equalize_once: m.equalize_one_time_enable_disable,
-                overcharge: m.over_charge_enable_disable,
+                equalize_once: switched_on(m.equalize_one_time_enable_disable),
+                overcharge: switched_on(m.over_charge_enable_disable),
                 equalize_time: m.equalize_time,
             })
         }
@@ -650,9 +659,9 @@ pub(super) fn typed(message: &Message) -> Option<Typed> {
                 instance: small(m.instance),
                 ac_instance: small(m.ac_instance),
                 dc_instance: small(m.dc_instance),
-                enabled: m.inverter_enable_disable,
+                enabled: switched_on(m.inverter_enable_disable),
                 mode: lookup(m.inverter_mode, InverterMode::from_code),
-                load_sense: m.load_sense_enable_disable,
+                load_sense: switched_on(m.load_sense_enable_disable),
                 load_sense_threshold: m.load_sense_power_threshold,
                 load_sense_interval: m.load_sense_interval,
             })
