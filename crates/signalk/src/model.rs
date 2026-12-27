@@ -129,6 +129,9 @@ fn course(view: &View, options: &Options, items: &mut Vec<Item>) {
                 "reverse": route.reversed,
             }),
         );
+        if let Some(millis) = route.activated {
+            add("startTime", utc_text(millis).into());
+        }
     }
     let kind = if course.route.is_some() {
         "RoutePoint"
