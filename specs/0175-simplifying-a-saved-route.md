@@ -40,6 +40,9 @@ circle); and those where the cross-track limit changes. A point that stays is un
 name, waypoint link and leg settings. So a new leg has the method and cross-track limit of every leg it
 replaces, and the arrival radius of the point it ends at. The first point has no leg.
 
+**No new leg is longer than 100 km.** A leg that the saved route already has stays as it is, however long.
+So a 6,000 km route keeps at least 60 points, and `AtMost` below what this allows is `CannotFit`.
+
 ## The result is not checked against the chart
 
 The engine has no route check yet. A new leg can cross land or shoal water that the saved route goes
@@ -68,8 +71,8 @@ build, a coastal route with rhumb legs of about 450 m, the same line as a route 
 | 10,000 to 250 | not finished | 8.6 s |
 | 10,000 to 50 | not finished | 55 s |
 
-The implementation therefore gives short route legs the early stop too, with the same result as without
-it. Target on such a machine: 2,000 points to 250 in under 1 s, and to 50 in under 2 s.
+The implementation therefore gives route legs the early stop too, with a margin for how far a leg of up to
+100 km bends, and with the same result as without it. Target on such a machine: 2,000 points to 250 in under 1 s, and to 50 in under 2 s.
 
 ## Acceptance criteria
 
@@ -86,7 +89,9 @@ it. Target on such a machine: 2,000 points to 250 in under 1 s, and to 50 in und
    that many succeeds.
 7. **Given** each refusal of the table, **then** that answer.
 8. **Given** any answer, **then** the library is unchanged, and the answer's route can be saved.
-9. **Given** any route of rhumb and great circle legs, **then** the early stop changes no result (property,
+9. **Given** any route and fit, **then** no leg of the answer that the saved route does not have is longer
+   than 100 km.
+10. **Given** any route of rhumb and great circle legs, **then** the early stop changes no result (property,
    against the search without it).
 
 ## Design
@@ -119,7 +124,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 5. **A change of cross-track limit keeps a point.** Alternative: the new leg takes the smallest limit it
    replaces, which removes more points but applies a limit where nobody set it. Cost if wrong: a few more
    points.
-6. **`AtMost` uses the fewest-points search, made faster.** Alternative: Douglas-Peucker (`rank`), which
+6. **A new leg is at most 100 km.** Alternative: no limit, which lets a long ocean route shrink to a
+   handful of points, with legs that bend far from a straight line on a chart. 100 km is about half a day's
+   sail; a longer route keeps more points, one for each 100 km at least. Cost if wrong: one constant.
+7. **`AtMost` uses the fewest-points search, made faster.** Alternative: Douglas-Peucker (`rank`), which
    takes 13 ms for 10,000 points but needs a tolerance 1.0 to 1.9 times as large for the same count
    (2,000 to 250: 160 m against 122 m; 10,000 to 250: 902 m against 583 m) and does not look at marks. The
    search still takes tens of seconds for 10,000 points to 50, which no device asks often. Cost if wrong:
@@ -131,7 +139,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 6, 8 | `crates/route/src/library/tests.rs`, `crates/engine/tests/library.rs` | unit, integration |
 | 7 | `crates/engine/tests/library.rs` | integration |
-| 9 | `route::simplify::tests` | property |
+| 9, 10 | `route::simplify::tests` | property |
 
 ## Out of scope
 
