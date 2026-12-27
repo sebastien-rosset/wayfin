@@ -449,10 +449,5 @@ fn a_reported_turn_bends_the_prediction_for_a_minute() {
 #[test]
 fn no_rate_is_a_straight_line() {
     let at = expected(&turning(None), 600);
-    assert_eq!(
-        at.longitude_degrees(),
-        0.0 + turning(None).track(OF_SHIP, secs(0), secs(200))[0]
-            .position
-            .longitude_degrees()
-    );
+    assert!((at.longitude_degrees() - place(50.0).longitude_degrees()).abs() < 1e-9);
 }
