@@ -182,3 +182,48 @@ fn a_withdrawn_value_and_another_vessels_are_not_collected() {
     let gone = collect(&pipeline.cell().load(), Monotonic::from_millis(62_000));
     assert!(gone.is_empty(), "{gone:?}");
 }
+
+// Criterion 13: what turns a moment into an orientation.
+#[test]
+fn an_orientation_needs_heading_roll_and_pitch() {
+    let measured = |path: &str, number: f64, selected: bool| Measured {
+        path: Path::new(path).expect("a path"),
+        source: SourceId::new("s"),
+        value: Value::Number(number),
+        selected,
+    };
+    let of = |values: &[(&str, f64)]| {
+        attitude(&Moment {
+            time: 0,
+            values: values
+                .iter()
+                .map(|&(path, number)| measured(path, number, true))
+                .collect(),
+        })
+    };
+    let turned = [
+        ("navigation.attitude.roll", 0.2),
+        ("navigation.attitude.pitch", 0.1),
+    ];
+    let with = |more: &[(&str, f64)]| of(&[&turned[..], more].concat());
+    let expected = |heading| {
+        Some(Attitude {
+            heading,
+            roll: 0.2,
+            pitch: 0.1,
+        })
+    };
+    assert_eq!(with(&[("navigation.headingMagnetic", 1.5)]), expected(1.5));
+    let true_heading = ("navigation.headingTrue", 2.0);
+    let variation = ("navigation.magneticVariation", 0.25);
+    assert_eq!(with(&[true_heading, variation]), expected(1.75));
+    assert_eq!(with(&[true_heading]), None);
+    assert_eq!(with(&[]), None);
+    assert_eq!(of(&[("navigation.headingMagnetic", 1.5), turned[0]]), None);
+    // The source the boat's value came from, wherever it stands.
+    let two = Moment {
+        time: 0,
+        values: vec![measured("a.b", 1.0, false), measured("a.b", 2.0, true)],
+    };
+    assert_eq!(number(&two, "a.b"), Some(2.0));
+}
