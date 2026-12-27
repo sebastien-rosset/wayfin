@@ -455,10 +455,7 @@ fn messages_in_parts_are_numbered_in_turn() {
         let id = first.and_then(|(_, s)| s.split(',').nth(3));
         ids.push(id.expect("two sentences").to_owned());
     }
-    assert_eq!(
-        ids,
-        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1"]
-    );
+    assert_eq!(ids, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "1"]);
 }
 
 // SPEC-0164: a connection that goes takes its waiting reports, and what it was sent, with it.
