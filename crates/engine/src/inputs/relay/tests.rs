@@ -470,3 +470,97 @@ fn a_removed_connection_is_forgotten() {
 const AIS_STATIC_1: &str =
     "!AIVDM,2,1,3,B,55P5TL01VIaAL@7WKO@mBplU@<PDhh000000001S;AJ::4A80?4i@E53,0*3E";
 const AIS_STATIC_2: &str = "!AIVDM,2,2,3,B,1@0000000000000,2*55";
+
+/// A class A position report of this MMSI, at 0 N 0 E.
+fn report_of(mmsi: u32) -> String {
+    let mut bits = vec![false; 168];
+    let mut put = |from: usize, width: usize, value: u32| {
+        for i in 0..width {
+            bits[from + i] = value >> (width - 1 - i) & 1 == 1;
+        }
+    };
+    put(0, 6, 1);
+    put(8, 30, mmsi);
+    let payload: String = bits
+        .chunks(6)
+        .map(|chunk| {
+            let value = chunk.iter().fold(0u8, |v, bit| v * 2 + u8::from(*bit));
+            char::from(value + if value < 40 { 48 } else { 56 })
+        })
+        .collect();
+    let body = format!("AIVDM,1,1,,A,{payload},0");
+    format!("!{body}*{:02X}", checksum(&body))
+}
+
+/// AIS passed to connections 1 and 2.
+fn relaying_to_two() -> Pipeline {
+    let mut p = pipeline();
+    let ais = vec![RelayKind::Ais];
+    p.set_relay(&[(1, ais.clone()), (2, ais)], false).unwrap();
+    p
+}
+
+// SPEC-0164 criterion 4: what a station is said to do by the connection it was sent to is an echo
+// for 3 s, and goes nowhere else either.
+#[test]
+fn an_echo_is_not_passed_to_another_connection() {
+    // The station of `AIS_REPORT`, saying something else.
+    let other = report_of(265_547_250);
+    for (after, passed) in [(3000, 0), (3100, 1)] {
+        let mut p = relaying_to_two();
+        raw(&mut p, 0, 1000, AIS_REPORT);
+        assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 2);
+        raw(&mut p, 1, 1000 + after, &other);
+        assert_eq!(
+            kept(&tick(&mut p, 1000 + after), "!AIVDM"),
+            passed,
+            "{after}"
+        );
+    }
+    // Another station's report from there is no echo.
+    let mut p = relaying_to_two();
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    tick(&mut p, 1000);
+    raw(&mut p, 1, 1100, &report_of(235_000_007));
+    assert_eq!(kept(&tick(&mut p, 1100), "!AIVDM"), 1);
+}
+
+#[test]
+fn removing_one_connection_keeps_what_the_others_were_sent() {
+    let mut p = relaying_to_two();
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 2);
+    p.remove(2);
+    raw(&mut p, 0, 2000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 2000), "!AIVDM"), 0);
+}
+
+#[test]
+fn what_was_sent_is_forgotten_when_nothing_is_passed_on_any_more() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 1);
+    p.set_relay(&[], false).unwrap();
+    p.set_relay(&[(1, vec![RelayKind::Ais])], false).unwrap();
+    raw(&mut p, 0, 2000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 2000), "!AIVDM"), 1);
+}
+
+#[test]
+fn a_flood_of_reports_waits_no_more_than_five_hundred() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    for mmsi in 0..600 {
+        raw(&mut p, 0, 1000, &report_of(235_000_000 + mmsi));
+    }
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 500);
+}
+
+#[test]
+fn a_report_from_an_nmea_0183_device_goes_to_a_gateway() {
+    let names = ["old".to_owned(), "n2k".to_owned()];
+    let formats = [None, Some(GatewayFormat::ActisenseBinary)];
+    let mut p = Pipeline::with_formats(&names, &formats);
+    p.set_relay(&[(1, vec![RelayKind::Ais])], false).unwrap();
+    raw(&mut p, 0, 100, AIS_REPORT);
+    assert_eq!(tick(&mut p, 150), [(1, "129038".to_owned())]);
+}
