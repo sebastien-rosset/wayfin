@@ -35,6 +35,7 @@ mod limits;
 mod local_time;
 mod magnetic;
 mod recording;
+mod saved_history;
 
 use std::path::{Path, PathBuf};
 

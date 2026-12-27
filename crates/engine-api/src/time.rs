@@ -2,43 +2,60 @@
 
 use std::time::Duration;
 
-/// A point on a monotonic clock, in nanoseconds from an arbitrary start.
+/// A point on a monotonic clock, in nanoseconds from an arbitrary start, the engine's own. What was
+/// restored from before the engine started lies before it (SPEC-0166).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Monotonic(u64);
+pub struct Monotonic(i64);
+
+fn signed(nanos: u128) -> i64 {
+    i64::try_from(nanos).unwrap_or(i64::MAX)
+}
 
 impl Monotonic {
     /// The start of the clock.
     pub const ZERO: Monotonic = Monotonic(0);
 
-    /// An instant from nanoseconds.
+    /// The earliest instant: what to ask from for all that is known.
+    pub const MIN: Monotonic = Monotonic(i64::MIN);
+
+    /// An instant from nanoseconds after the start.
     pub const fn from_nanos(nanos: u64) -> Self {
-        Self(nanos)
+        if nanos > i64::MAX as u64 {
+            Self(i64::MAX)
+        } else {
+            Self(nanos as i64)
+        }
     }
 
-    /// An instant from milliseconds, saturating at the largest instant.
+    /// An instant from milliseconds after the start, saturating at the largest instant.
     pub const fn from_millis(millis: u64) -> Self {
-        Self(millis.saturating_mul(1_000_000))
+        Self::from_nanos(millis.saturating_mul(1_000_000))
     }
 
-    /// An instant from whole seconds, saturating at the largest instant.
+    /// An instant from whole seconds after the start, saturating at the largest instant.
     pub const fn from_secs(secs: u64) -> Self {
-        Self(secs.saturating_mul(1_000_000_000))
+        Self::from_nanos(secs.saturating_mul(1_000_000_000))
     }
 
-    /// Nanoseconds from the start of the clock.
+    /// Nanoseconds from the start of the clock; zero for an instant before it.
     pub const fn as_nanos(self) -> u64 {
-        self.0
+        if self.0 < 0 { 0 } else { self.0 as u64 }
     }
 
     /// This instant plus a duration, saturating at the largest instant.
     pub fn plus(self, duration: Duration) -> Self {
-        let nanos = u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
-        Self(self.0.saturating_add(nanos))
+        Self(self.0.saturating_add(signed(duration.as_nanos())))
+    }
+
+    /// This instant less a duration, which may lie before the start.
+    pub fn minus(self, duration: Duration) -> Self {
+        Self(self.0.saturating_sub(signed(duration.as_nanos())))
     }
 
     /// The time from `earlier` to this instant; zero if `earlier` is later.
     pub fn since(self, earlier: Monotonic) -> Duration {
-        Duration::from_nanos(self.0.saturating_sub(earlier.0))
+        let nanos = i128::from(self.0) - i128::from(earlier.0);
+        Duration::from_nanos(u64::try_from(nanos).unwrap_or(0))
     }
 }
 
