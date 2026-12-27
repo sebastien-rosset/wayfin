@@ -1,14 +1,18 @@
 //! When the boat is expected at each point ahead (SPEC-0173): distances over speeds. Pure.
 
 use std::ops::RangeInclusive;
+use std::time::Duration;
 
-use engine_api::{Leg, Pace, PointArrival, Route, RoutePoint};
+use engine_api::{Leg, Monotonic, Pace, PointArrival, Route, RoutePoint};
 
 use crate::active_course::{range, stops};
 
 /// The speeds an estimate is made with, in metres a second: below, a still receiver reports as much;
 /// above is no boat this serves.
 const SPEEDS: RangeInclusive<f64> = 0.25..=50.0;
+
+/// How far back the average speed over ground goes.
+const AVERAGED: Duration = Duration::from_secs(600);
 
 /// The instants a calendar has, in milliseconds since 1970 UTC.
 const CALENDAR: RangeInclusive<i64> = -377_705_023_201_000..=253_402_207_200_000;
@@ -35,11 +39,12 @@ pub fn usable(speed: f64) -> bool {
     SPEEDS.contains(&speed)
 }
 
-/// The average of the speeds that are numbers.
-pub fn average(speeds: impl IntoIterator<Item = f64>) -> Option<f64> {
+/// The average of the speeds of the 10 minutes up to `now` that are numbers.
+pub fn average(speeds: impl IntoIterator<Item = (Monotonic, f64)>, now: Monotonic) -> Option<f64> {
     let (sum, count) = speeds
         .into_iter()
-        .filter(|speed| speed.is_finite())
+        .filter(|(at, speed)| now.since(*at) <= AVERAGED && speed.is_finite())
+        .map(|(_, speed)| speed)
         .fold((0.0, 0.0), |(sum, count), speed| (sum + speed, count + 1.0));
     (count > 0.0).then(|| sum / count)
 }
