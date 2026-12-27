@@ -42,6 +42,62 @@ fn ocean(count: u32) -> Vec<Point> {
         .collect()
 }
 
+/// A coastal route: a point every 450 m or so, bending slowly with small wiggles.
+fn coastal(count: u32) -> Vec<Point> {
+    (0..count)
+        .filter_map(|i| {
+            let i = f64::from(i);
+            let latitude = 40.0 + 0.0015 * i + 0.001 * (i * 0.9).sin() + 0.1 * (i / 40.0).sin();
+            Some(Point {
+                position: Position::from_degrees(latitude, -60.0 + 0.005 * i).ok()?,
+                time: None,
+            })
+        })
+        .collect()
+}
+
+/// A night at anchor: a point every 30 s for eight hours, all within 40 m of one place, so that
+/// no direction rules out a leg at a tolerance above that.
+fn anchored(count: u32) -> Vec<Point> {
+    (0..count)
+        .filter_map(|i| {
+            let angle = (f64::from(i) / 50.0).sin() * 2.0;
+            let noise = f64::from(i * 7919 % 7) - 3.0;
+            Some(Point {
+                position: Position::from_degrees(
+                    40.0 + (35.0 * angle.cos() + noise) / 111_035.0,
+                    -70.0 + (35.0 * angle.sin() - noise) / 85_394.0,
+                )
+                .ok()?,
+                time: None,
+            })
+        })
+        .collect()
+}
+
+fn coast(c: &mut Criterion) {
+    for (points, count) in [(500, 50), (2000, 250), (2000, 50)] {
+        let route = coastal(points);
+        let legs = vec![LegMethod::Rhumb; route.len() - 1];
+        let line = Line {
+            points: &route,
+            legs: Some(&legs),
+        };
+        c.bench_function(
+            &format!("limit a coastal route of {points} to {count} points"),
+            |b| b.iter(|| limit(&line, count, &[], &[], &mut |_, _| true)),
+        );
+    }
+    let track = anchored(960);
+    let line = Line {
+        points: &track,
+        legs: None,
+    };
+    c.bench_function("simplify a night at anchor of 960 to 100 m", |b| {
+        b.iter(|| simplify(&line, 100.0, &[], &[], &mut |_, _| true));
+    });
+}
+
 fn bench(c: &mut Criterion) {
     let track = beating(2000, 30);
     let line = Line {
@@ -90,6 +146,6 @@ fn bench(c: &mut Criterion) {
 criterion_group! {
     name = benches;
     config = Criterion::default().sample_size(10);
-    targets = bench
+    targets = bench, coast
 }
 criterion_main!(benches);
