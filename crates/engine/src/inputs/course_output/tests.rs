@@ -15,6 +15,7 @@ use super::*;
 use crate::inputs::Pipeline;
 
 mod gateway;
+mod magnetic;
 
 const ALL: [CourseSentence; 6] = [
     CourseSentence::Apb,
@@ -71,6 +72,7 @@ fn go_to(p: &mut Pipeline, name: &str, at: u64) {
 /// A boat going to a point, with every sentence chosen.
 fn steering() -> Pipeline {
     let mut p = boat();
+    p.set_course_bearings(CourseBearings::True);
     p.set_course_output(Some((0, ALL.to_vec()))).unwrap();
     go_to(&mut p, "MARK", 0);
     p
@@ -290,6 +292,7 @@ struct Alone {
 impl Alone {
     fn new(chosen: &[CourseSentence]) -> Self {
         let mut output = CourseOutput::default();
+        output.set_bearings(CourseBearings::True);
         output.choose(Some((0, chosen.to_vec())));
         Self {
             output,
