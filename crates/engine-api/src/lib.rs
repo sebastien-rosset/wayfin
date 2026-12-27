@@ -7,6 +7,7 @@
 mod active_course;
 mod alert;
 mod anchor;
+mod arrivals;
 mod beacons;
 mod course;
 mod date;
@@ -29,6 +30,7 @@ pub use active_course::*;
 pub use alert::*;
 // A client that gives a position makes it with this, and needs no other crate.
 pub use anchor::*;
+pub use arrivals::*;
 pub use beacons::*;
 pub use course::*;
 pub use date::*;
