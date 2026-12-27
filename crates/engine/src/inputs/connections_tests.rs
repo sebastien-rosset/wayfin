@@ -1116,11 +1116,14 @@ fn the_document_of_a_connection_changes_the_bearings_of_its_output() {
         course_bearings,
         ..connection("pilot", Kind::Tcp(pilot_address.clone()))
     };
-    let mut inputs = Inputs::start(&[gps_connection.clone(), with(CourseBearings::True)]);
+    let off = connection("pilot", Kind::Tcp(pilot_address.clone()));
+    let mut inputs = Inputs::start(&[gps_connection.clone(), off]);
     let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
     let mut pilot = accept(&mut inputs, &pilot_listener, Duration::from_secs(3));
     run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
     steer(&mut inputs);
+    let on = with(CourseBearings::True);
+    assert!(inputs.apply(&[gps_connection.clone(), on]).is_empty());
     run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
     let mut heard = [0; 512];
     pilot
@@ -1139,7 +1142,8 @@ fn the_document_of_a_connection_changes_the_bearings_of_its_output() {
     let mut heard_magnetic = false;
     for _ in 0..6 {
         run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(600));
-        let read = pilot.read(&mut heard).expect("sentences");
+        // A sentence is due once a second, so a round may bring none.
+        let read = pilot.read(&mut heard).unwrap_or(0);
         heard_magnetic |= String::from_utf8_lossy(&heard[..read]).contains(",M,MARK,");
     }
     assert!(heard_magnetic);

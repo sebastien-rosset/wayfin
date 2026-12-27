@@ -1859,6 +1859,7 @@ impl Inputs {
                     self.pipeline.lose_course_output();
                     return;
                 };
+                self.pipeline.set_course_bearings(first.course_bearings);
                 Some((id, first.course_output.clone()))
             }
         };

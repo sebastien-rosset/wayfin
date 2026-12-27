@@ -95,7 +95,7 @@ None of `goals/budgets.toml` applies.
 | Criterion | Test module | Kind |
 | --- | --- | --- |
 | 1, 2 | `navcore::active_course::tests::magnetic`, `engine::inputs::tests::course_magnetic` | unit, property |
-| 3 to 7 | `engine::inputs::course_output::tests` and `tests::gateway` | unit |
+| 3 to 7 | `engine::inputs::course_output::tests::magnetic` | unit |
 | 8 | `engine::inputs::connections_tests` | unit |
 | 9 | `engine::inputs::documents::tests` | unit |
 | 10 | `crates/ingest/tests/encode_roundtrip.rs`, `n2k::course::tests` | unit, property |

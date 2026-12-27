@@ -128,6 +128,10 @@ fn course_sentence(text: &str) -> bool {
     CourseSentence::named(text).is_some()
 }
 
+fn bearings_reference(text: &str) -> bool {
+    CourseBearings::named(text).is_some()
+}
+
 fn relay_kind(text: &str) -> bool {
     RelayKind::named(text).is_some()
 }
@@ -268,6 +272,11 @@ pub const DOCUMENT: DocumentType = DocumentType {
             "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary on tcp and serial: xte, navigation, route); none when absent.",
         ),
         field(
+            "course_bearings",
+            text("^(magnetic|true)$", bearings_reference),
+            "with course_output: the reference of the bearings that can say only one; magnetic when absent.",
+        ),
+        field(
             "relay",
             Holds::List {
                 pattern: "^(position|cog-sog|heading|depth|speed|wind|water-temperature|rudder)$",
@@ -347,6 +356,11 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     let transducers = transducers(&document, format.is_some(), &mut problems);
     let send_to = fields.text("send_to").and_then(destination);
     let course_output = course_output(&document, kind.as_ref(), format, &mut problems);
+    let course_bearings = fields.text("course_bearings");
+    if course_bearings.is_some() && !fields.given().contains(&"course_output") {
+        problems.push("course_bearings: only with course_output".to_owned());
+    }
+    let course_bearings = course_bearings.and_then(CourseBearings::named);
     let relay = relay(&document, kind.as_ref(), format, &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
@@ -366,7 +380,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             late: Duration::from_secs(late.unwrap_or_default()),
             transducers,
             course_output,
-            course_bearings: CourseBearings::default(),
+            course_bearings: course_bearings.unwrap_or_default(),
             send_to,
             relay,
         }),

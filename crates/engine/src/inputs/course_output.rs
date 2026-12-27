@@ -9,6 +9,7 @@ use std::time::Duration;
 use engine_api::{
     ActiveCourse, Details, Identity, LegMethod, Monotonic, Priority, SteerTo, Subject,
 };
+use geodesy::Angle;
 use ingest::n2k::course::{Arrival, Calculation, CourseValues, Navigation, Waypoint};
 use ingest::nmea0183::encode::{self, EncodeError};
 use ingest::nmea0183::parse::{
@@ -46,6 +47,17 @@ pub enum CourseBearings {
     #[default]
     Magnetic,
     True,
+}
+
+impl CourseBearings {
+    /// The reference that a connection document names so.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "magnetic" => Some(CourseBearings::Magnetic),
+            "true" => Some(CourseBearings::True),
+            _ => None,
+        }
+    }
 }
 
 /// What is to be written, and where.
@@ -300,14 +312,15 @@ impl CourseOutput {
                 self.stopped.retain(|&stopped| stopped != kind);
                 continue;
             }
+            let bearings = self.bearings;
             let outcome = if messages {
                 let (sid, utc) = (self.sid, self.utc);
                 guard.submit_message(at, kind, Origin::Engine, age, || {
-                    message(kind, sid, utc, course)
+                    message(kind, sid, utc, course, bearings)
                 })
             } else {
                 guard.submit(at, kind, Origin::Engine, age, |talker| {
-                    sentence(kind, talker, course)
+                    sentence(kind, talker, course, bearings)
                 })
             };
             notices.extend(outcome.notice);
@@ -380,7 +393,13 @@ fn name(text: &str) -> Option<WaypointId> {
 }
 
 /// The values of one of the three messages.
-fn message(kind: OutputKind, sid: u8, utc: Option<i64>, course: &ActiveCourse) -> CourseValues<'_> {
+fn message(
+    kind: OutputKind,
+    sid: u8,
+    utc: Option<i64>,
+    course: &ActiveCourse,
+    bearings: CourseBearings,
+) -> CourseValues<'_> {
     let destination = Waypoint {
         name: &course.destination.name,
         position: course.destination.position,
@@ -410,6 +429,18 @@ fn message(kind: OutputKind, sid: u8, utc: Option<i64>, course: &ActiveCourse) -
         };
         return CourseValues::CrossTrack { sid, to_port };
     }
+    // Without a variation there is nothing to say in magnetic: an angle that is not a number is
+    // refused, so that nothing true is sent in its place.
+    let (reference, track, bearing) = match (bearings, values.magnetic) {
+        (CourseBearings::True, _) => (BearingReference::True, values.track, values.bearing),
+        (CourseBearings::Magnetic, Some(magnetic)) => {
+            (BearingReference::Magnetic, magnetic.track, magnetic.bearing)
+        }
+        (CourseBearings::Magnetic, None) => {
+            let none = Angle::from_radians(f64::NAN);
+            (BearingReference::Magnetic, none, none)
+        }
+    };
     CourseValues::Navigation {
         sid,
         leg: Navigation {
@@ -419,9 +450,9 @@ fn message(kind: OutputKind, sid: u8, utc: Option<i64>, course: &ActiveCourse) -
                 LegMethod::GreatCircle => Calculation::GreatCircle,
             },
             arrived: course.arrived,
-            reference: BearingReference::True,
-            leg_bearing: values.track,
-            bearing: values.bearing,
+            reference,
+            leg_bearing: track,
+            bearing,
             destination: course.destination.position,
             closing_speed: values.closing_speed,
             arrival: utc
@@ -447,6 +478,7 @@ fn sentence(
     kind: OutputKind,
     talker: Talker,
     course: &ActiveCourse,
+    bearings: CourseBearings,
 ) -> Result<String, EncodeError> {
     // The guard does not call this for a value too old, and without values the age is that.
     let Some(values) = course.values else {
@@ -467,13 +499,27 @@ fn sentence(
             reference: BearingReference::True,
         })
     };
+    let magnetic_bearing = values.magnetic.map(|magnetic| magnetic.bearing);
+    let magnetic_track = values.magnetic.map(|magnetic| magnetic.track);
+    // The one reference of the fields that have only one (SPEC-0170).
+    let in_reference = |true_angle, magnetic_angle: Option<Angle>| match bearings {
+        CourseBearings::True => Ok(true_bearing(true_angle)),
+        CourseBearings::Magnetic => magnetic_angle
+            .map(|angle| {
+                Some(Bearing {
+                    angle,
+                    reference: BearingReference::Magnetic,
+                })
+            })
+            .ok_or(EncodeError::Void),
+    };
     let mode = Some(PositionMode::Autonomous);
     let waypoint_bearing = || {
         Validity::Valid(WaypointBearingData {
             time: None,
             position,
             bearing_true: Some(values.bearing),
-            bearing_magnetic: None,
+            bearing_magnetic: magnetic_bearing,
             distance: Some(values.distance),
             waypoint: destination.clone(),
             mode,
@@ -488,10 +534,10 @@ fn sentence(
                     cross_track,
                     arrival_circle_entered: Some(course.arrived),
                     perpendicular_passed: Some(course.arrived),
-                    bearing_origin_to_destination: true_bearing(values.track),
+                    bearing_origin_to_destination: in_reference(values.track, magnetic_track)?,
                     destination,
-                    bearing_to_destination: true_bearing(values.bearing),
-                    heading_to_steer: true_bearing(values.bearing),
+                    bearing_to_destination: in_reference(values.bearing, magnetic_bearing)?,
+                    heading_to_steer: in_reference(values.bearing, magnetic_bearing)?,
                     mode,
                 }),
             },
@@ -525,7 +571,7 @@ fn sentence(
             &Bod {
                 talker,
                 bearing_true: Some(values.track),
-                bearing_magnetic: None,
+                bearing_magnetic: magnetic_track,
                 destination,
                 origin: None,
             },
