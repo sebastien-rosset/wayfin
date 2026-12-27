@@ -422,10 +422,11 @@ proptest! {
 #[test]
 fn route_legs_stay_within_the_tolerance_along_their_whole_length() {
     for leg_method in [LegMethod::Rhumb, LegMethod::GreatCircle] {
+        // Legs of about 30 km, so that a new leg can replace some of them (SPEC-0175).
         let points: Vec<Point> = (0..12)
             .map(|i| {
                 let i = f64::from(i);
-                point(45.0 + 0.3 * (i * 1.7).sin(), -60.0 + 3.0 * i)
+                point(45.0 + 0.03 * (i * 1.7).sin(), -60.0 + 0.4 * i)
             })
             .collect();
         let legs = vec![leg_method; 11];
@@ -433,7 +434,7 @@ fn route_legs_stay_within_the_tolerance_along_their_whole_length() {
             points: &points,
             legs: Some(&legs),
         };
-        for tolerance in [2_000.0, 20_000.0, 80_000.0] {
+        for tolerance in [200.0, 2_000.0, 20_000.0] {
             for kept in [
                 simplify(&line, tolerance, &[], &[], &mut all),
                 ranked(&rank(&line, &[]), tolerance),
@@ -442,7 +443,7 @@ fn route_legs_stay_within_the_tolerance_along_their_whole_length() {
                 assert!(found <= tolerance * 1.01, "{found} of {tolerance}");
             }
         }
-        assert!(simplify(&line, 200_000.0, &[], &[], &mut all).len() < 12);
+        assert!(simplify(&line, 20_000.0, &[], &[], &mut all).len() < 12);
     }
 }
 
@@ -467,6 +468,97 @@ fn a_point_where_the_kind_of_leg_changes_stays() {
     };
     assert_eq!(simplify(&line, 1000.0, &[], &[], &mut all), [0, 2, 4]);
     assert_eq!(ranked(&rank(&line, &[]), 1000.0), [0, 2, 4]);
+}
+
+// --- SPEC-0175: new legs of a route ---------------------------------------------------------------
+
+/// The length of the leg of a result from point `from` to point `to`, in metres.
+fn length(line: &Line<'_>, from: usize, to: usize) -> f64 {
+    leg(line, from, to).length().metres()
+}
+
+fn assert_new_legs_are_short(line: &Line<'_>, kept: &[usize]) {
+    for pair in kept.windows(2).filter(|p| p[1] > p[0] + 1) {
+        let found = length(line, pair[0], pair[1]);
+        assert!(found <= 100_000.0, "{found} m in {kept:?}");
+    }
+}
+
+#[test]
+fn a_new_leg_of_a_route_is_at_most_100_km() {
+    // Straight up a meridian, a point every 33 km: 660 km in all.
+    let points: Vec<Point> = (0..21)
+        .map(|i| point(30.0 + 0.3 * f64::from(i), -60.0))
+        .collect();
+    for method in [LegMethod::Rhumb, LegMethod::GreatCircle] {
+        let legs = vec![method; 20];
+        let line = Line {
+            points: &points,
+            legs: Some(&legs),
+        };
+        let kept = simplify(&line, 1000.0, &[], &[], &mut all);
+        assert_new_legs_are_short(&line, &kept);
+        // Three legs of 33 km are 99.8 km.
+        assert_eq!(kept.len(), 8, "{kept:?}");
+        assert!(limit(&line, 7, &[], &[], &mut all).is_none());
+        let (cut, _) = limit(&line, 8, &[], &[], &mut all).expect("eight are enough");
+        assert_new_legs_are_short(&line, &cut);
+    }
+    assert_eq!(plain(&points, 1000.0), [0, 20], "a track has no such limit");
+}
+
+#[test]
+fn a_leg_that_the_route_has_stays_however_long() {
+    let points = [point(30.0, -60.0), point(35.0, -60.0), point(35.1, -60.0)];
+    let legs = [LegMethod::Rhumb; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    assert_eq!(simplify(&line, 1000.0, &[], &[], &mut all), [0, 1, 2]);
+}
+
+/// A walk made into a route: scaled about its start and set down at a latitude, so that legs of
+/// all lengths up to beyond 100 km and both kinds are tried.
+fn scaled(points: &[Point], latitude: f64, scale: f64) -> Vec<Point> {
+    let first = points[0].position;
+    points
+        .iter()
+        .map(|p| {
+            let north = p.position.latitude_degrees() - first.latitude_degrees();
+            let east = p.position.longitude_degrees() - first.longitude_degrees();
+            let east = east - 360.0 * (east / 360.0).round();
+            let east = first.longitude_degrees() + east * scale;
+            point(
+                latitude + north * scale,
+                east - 360.0 * (east / 360.0).round(),
+            )
+        })
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn stopping_early_changes_no_result(
+        points in walk(2..60),
+        latitude in -70.0..70.0f64,
+        scale in 0.05..10.0f64,
+        circle in any::<bool>(),
+        tolerance in 1.0..5_000.0f64,
+        marked in any::<prop::sample::Index>(),
+    ) {
+        let points = scaled(&points, latitude, scale);
+        let method = if circle { LegMethod::GreatCircle } else { LegMethod::Rhumb };
+        let legs = vec![method; points.len() - 1];
+        let line = Line { points: &points, legs: Some(&legs) };
+        let beside = points[marked.index(points.len())].position;
+        let mark = at(beside.latitude_degrees() + 0.001, beside.longitude_degrees());
+        let kept = simplify(&line, tolerance, &[], &[mark], &mut all);
+        prop_assert_eq!(&kept, &exhaustive(&line, tolerance, &[], &[mark], &mut all));
+        assert_new_legs_are_short(&line, &kept);
+    }
 }
 
 // --- Criterion 3: time ---------------------------------------------------------------------------
