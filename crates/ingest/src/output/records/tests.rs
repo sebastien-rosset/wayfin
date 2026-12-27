@@ -502,7 +502,10 @@ fn every_other_position_report_carries_its_fields() {
         base.replaces = replaces;
         let read = read_back(&of(Kind::BaseStation, Some(base)), 168);
         let read = read.motion.expect("a motion");
-        assert_eq!(read.replaces == Replaces::NotFresh, replaces == Replaces::NotFresh);
+        assert_eq!(
+            read.replaces == Replaces::NotFresh,
+            replaces == Replaces::NotFresh
+        );
         same_place(&read, &base);
     }
     let mut answer = motion;
@@ -619,7 +622,14 @@ fn what_seldom_changes_is_carried_whole() {
     assert_eq!(length(&lines), 424);
     // Two sentences, numbered alike, and only the last one is filled.
     let fields: Vec<Vec<&str>> = lines.iter().map(|l| l.split(',').collect()).collect();
-    let part = |at: usize| (fields[at][1], fields[at][2], fields[at][3], &fields[at][6][..1]);
+    let part = |at: usize| {
+        (
+            fields[at][1],
+            fields[at][2],
+            fields[at][3],
+            &fields[at][6][..1],
+        )
+    };
     assert_eq!(fields.len(), 2);
     assert_eq!(part(0), ("2", "1", "3", "0"));
     assert_eq!(part(1), ("2", "2", "3", "2"));
@@ -629,7 +639,10 @@ fn what_seldom_changes_is_carried_whole() {
     assert_eq!(data, report.data.expect("data").data);
     let voyage = read.voyage.expect("a voyage");
     let sent = report.voyage.expect("a voyage");
-    assert_eq!((voyage.arrival, voyage.destination), (sent.arrival, sent.destination));
+    assert_eq!(
+        (voyage.arrival, voyage.destination),
+        (sent.arrival, sent.destination)
+    );
     assert!(near(voyage.draught, sent.draught, 0.01));
 
     let name = TargetReport {
@@ -647,7 +660,11 @@ fn what_seldom_changes_is_carried_whole() {
             data: Some(static_data(size)),
             ..TargetReport::default()
         };
-        let mmsi = if size == Some(SIZE) { MMSI } else { 982_350_001 };
+        let mmsi = if size == Some(SIZE) {
+            MMSI
+        } else {
+            982_350_001
+        };
         let lines = encoded(&report, mmsi);
         assert_eq!(length(&lines), 168);
         let read = heard(&lines).expect("read back").1;
@@ -729,18 +746,21 @@ fn a_message_carries_what_a_sentence_does() {
         (voyage.arrival.hour, voyage.arrival.minute),
         (Some(13), Some(45))
     );
-    assert_eq!(read.data.expect("data").data, report.data.expect("data").data);
+    assert_eq!(
+        read.data.expect("data").data,
+        report.data.expect("data").data
+    );
 
     // The fields a message cannot be without are at what claims nothing.
     let mut coarse = motion;
     coarse.motion.coarse = true;
     let cases = [
-        (of(Kind::Aircraft, Some(motion)), 129_798, vec!["raim", "dte"]),
         (
-            of(Kind::BaseStation, Some(motion)),
-            129_793,
-            vec!["raim"],
+            of(Kind::Aircraft, Some(motion)),
+            129_798,
+            vec!["raim", "dte"],
         ),
+        (of(Kind::BaseStation, Some(motion)), 129_793, vec!["raim"]),
         (aid_to_navigation("NUN 4", Some(9)), 129_041, vec!["raim"]),
         (
             TargetReport {
