@@ -480,3 +480,82 @@ fn a_running_engine_says_what_is_wrong_with_a_file_that_appears() {
     put(&data, FILE, "nonsense");
     until(|| engine.problem().is_some_and(|why| why.starts_with(FILE)));
 }
+
+// SPEC-0174 criterion 10: a kept file of a later release is not overwritten.
+#[test]
+fn a_later_release_that_was_kept_stays() {
+    let data = folder("update-kept-later");
+    let later = model(2025.0, "LATER", "12/02/2026");
+    put(&data, "WMM-2025.COF", &later);
+    put(&data, FILE, &model(2025.0, "FIRST", "12/01/2026"));
+    let (store, _asked) = store(&data, &model(2030.0, "NEXT", "11/13/2029"));
+    store
+        .update_magnetic_model(ModelKind::Standard)
+        .expect("updated");
+    let kept = std::fs::read_to_string(data.join("WMM-2025.COF")).expect("kept");
+    assert_eq!(kept, later);
+}
+
+// SPEC-0174 criterion 3, with a file to keep.
+#[test]
+fn a_save_that_fails_leaves_the_kept_files_as_they_were() {
+    let there = model(2025.0, "NOW", "12/02/2026");
+    let older = model(2025.0, "BEFORE", "12/01/2026");
+    for kept in [None, Some(&older)] {
+        let data = folder(&format!("update-unsaved-{}", kept.is_some()));
+        put(&data, FILE, &there);
+        if let Some(kept) = kept {
+            put(&data, "WMM-2025.COF", kept);
+        }
+        std::fs::create_dir(data.join(format!("{FILE}.new"))).expect("directory");
+        let (store, _asked) = store(&data, &model(2030.0, "NEXT", "11/13/2029"));
+        store
+            .update_magnetic_model(ModelKind::Standard)
+            .expect_err("not saved");
+        assert_eq!(
+            std::fs::read_to_string(data.join("WMM-2025.COF")).ok(),
+            kept.cloned()
+        );
+    }
+}
+
+// SPEC-0148 criterion 16: of one epoch and degree the latest release answers, whatever the names.
+#[test]
+fn of_one_epoch_the_latest_release_answers() {
+    let data = folder("releases");
+    put(&data, FILE, &model(2025.0, "OLD", "12/01/2026"));
+    put(&data, "WMM-a.COF", &model(2025.0, "UNDATED", "-"));
+    put(&data, "WMM-b.COF", &model(2025.0, "NEW", "12/03/2026"));
+    put(&data, "WMM-c.COF", &model(2025.0, "BETWEEN", "12/02/2026"));
+    assert_eq!(named(&Store::load(&data).0, 2026.0), "NEW");
+}
+
+// SPEC-0174 criterion 11.
+#[test]
+fn a_running_engine_takes_a_file_that_changed() {
+    let data = folder("update-changed");
+    put(&data, FILE, &model(2025.0, "ONE", "12/01/2026"));
+    let engine = crate::start(&data).expect("started");
+    assert_eq!(engine.model(date(2026.0)).expect("a model").name, "ONE");
+    put(&data, FILE, &model(2025.0, "OTHER", "12/02/2026"));
+    until(|| engine.model(date(2026.0)).is_some_and(|m| m.name == "OTHER"));
+}
+
+// A pipe would hold up whoever reads it, which is also the running engine.
+#[cfg(unix)]
+#[test]
+fn what_is_no_regular_file_is_not_read() {
+    let data = folder("update-pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(data.join(FILE))
+        .status()
+        .expect("mkfifo");
+    assert!(made.success());
+    let (said, problem) = std::sync::mpsc::channel();
+    std::thread::spawn(move || said.send(Store::load(&data).0.problem()));
+    let problem = problem
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the load returns")
+        .expect("a problem");
+    assert!(problem.starts_with(FILE), "{problem}");
+}
