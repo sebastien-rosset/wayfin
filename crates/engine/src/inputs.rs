@@ -1718,6 +1718,11 @@ impl Inputs {
         self.pipeline.end_alert(id, client, now)
     }
 
+    /// Whether a log is being replayed, whose positions are not where the boat is now.
+    pub fn is_replaying(&self) -> bool {
+        self.pipeline.replaying
+    }
+
     /// The position that can be relied on now.
     pub fn fresh_position(&self) -> Option<Position> {
         self.pipeline.fresh_position(self.now())

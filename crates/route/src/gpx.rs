@@ -8,7 +8,7 @@ mod writer;
 
 pub use reader::read;
 pub use track::TrackWriter;
-pub use writer::write;
+pub use writer::{with_tracks, write};
 
 /// The largest file that is read, in bytes.
 pub const MAX_BYTES: usize = engine_api::MAX_GPX_BYTES;

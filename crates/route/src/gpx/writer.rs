@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use geodesy::Position;
 
 use super::{Item, NAMESPACE};
-use engine_api::{Leg, LegMethod, Route, Waypoint};
+use engine_api::{Leg, LegMethod, Route, Track, Waypoint, utc_text};
 
 /// Text as the content of an element. A carriage return is written as a reference, or a reader
 /// would take it for a line end.
@@ -110,4 +110,33 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
     }
     out.push_str("</gpx>\n");
     out
+}
+
+/// A document that [`write`] made, with these tracks after what it holds (SPEC-0166): a `trk` each,
+/// with a `trkseg` for each segment.
+pub fn with_tracks(mut document: String, tracks: &[Track]) -> String {
+    if tracks.is_empty() {
+        return document;
+    }
+    const END: &str = "</gpx>";
+    let at = document.rfind(END).unwrap_or(document.len());
+    document.truncate(at);
+    for track in tracks {
+        let _ = writeln!(document, "<trk><name>{}</name>", escaped(&track.name));
+        for segment in &track.segments {
+            document.push_str("<trkseg>\n");
+            for point in segment {
+                open(&mut document, "trkpt", point.position);
+                if let Some(time) = point.time {
+                    let _ = write!(document, "<time>{}</time>", utc_text(time));
+                }
+                document.push_str("</trkpt>\n");
+            }
+            document.push_str("</trkseg>\n");
+        }
+        document.push_str("</trk>\n");
+    }
+    document.push_str(END);
+    document.push('\n');
+    document
 }

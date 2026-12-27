@@ -29,7 +29,7 @@ const PRINT_EVERY: Duration = Duration::from_secs(1);
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
 const USAGE: &str = "usage: engine [--data-dir PATH] [--interactive | COMMAND]
-commands: waypoints | routes | import FILE | export [ID...] | delete ID
+commands: waypoints | routes | tracks | import FILE | export [ID...] | delete ID
           track [--from TIME] [--to TIME] [--gap SECONDS] [RECORDING]
           variation LAT LON [YYYY-MM-DD]
           time [LAT LON] | timezones status | timezones update

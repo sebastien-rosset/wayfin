@@ -87,6 +87,43 @@ pub struct Route {
     pub points: Vec<RoutePoint>,
 }
 
+/// Where the boat was.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoggedPoint {
+    /// Where.
+    pub position: Position,
+    /// When, in milliseconds since 1970-01-01 UTC; `None` when the engine had no date.
+    pub time: Option<i64>,
+}
+
+/// What a track holds (SPEC-0166).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Track {
+    /// Its name.
+    pub name: String,
+    /// Its points in order. Nothing is drawn from one segment to the next.
+    pub segments: Vec<Vec<LoggedPoint>>,
+}
+
+/// A track in a list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackSummary {
+    /// Its id.
+    pub id: Id,
+    /// Its revision; points added by the engine do not change it.
+    pub revision: u64,
+    /// Its name.
+    pub name: String,
+    /// How many points it has.
+    pub points: u64,
+    /// The time of its first point that has one.
+    pub from: Option<i64>,
+    /// The time of its last point that has one.
+    pub to: Option<i64>,
+    /// Whether the boat is adding to it.
+    pub current: bool,
+}
+
 /// A thing as it is saved.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Saved<T> {
@@ -221,7 +258,21 @@ pub trait LibraryRead {
     /// When there is none with this id.
     fn route(&self, id: &Id) -> Result<Saved<Route>, LibraryError>;
 
-    /// The GPX document of the chosen things, or of all when none is chosen.
+    /// The tracks, in the order they were added.
+    ///
+    /// # Errors
+    ///
+    /// When the library fails.
+    fn tracks(&self) -> Result<Vec<TrackSummary>, LibraryError>;
+
+    /// One track.
+    ///
+    /// # Errors
+    ///
+    /// When there is none with this id.
+    fn track(&self, id: &Id) -> Result<Saved<Track>, LibraryError>;
+
+    /// The GPX document of the chosen things, or of all waypoints and routes when none is chosen.
     ///
     /// # Errors
     ///
@@ -270,7 +321,29 @@ pub trait LibraryChange {
         data: &Route,
     ) -> Result<Saved<Route>, LibraryError>;
 
-    /// Deletes a waypoint or a route. Route points that came from a waypoint stay, without the link.
+    /// Saves a whole new track.
+    ///
+    /// # Errors
+    ///
+    /// When a field is not valid, or it has no point.
+    fn add_track(&mut self, data: &Track) -> Result<Saved<Track>, LibraryError>;
+
+    /// Gives a track another name, and says its new revision.
+    ///
+    /// # Errors
+    ///
+    /// When `revision` is not the saved one, or the name is not valid.
+    fn rename_track(&mut self, id: &Id, revision: u64, name: &str) -> Result<u64, LibraryError>;
+
+    /// Ends the current track: the next point of the boat starts a new one. Nothing happens when
+    /// there is none.
+    ///
+    /// # Errors
+    ///
+    /// When the library fails.
+    fn finish_track(&mut self) -> Result<(), LibraryError>;
+
+    /// Deletes a waypoint, a route or a track. Route points that came from a waypoint stay, without the link.
     ///
     /// # Errors
     ///

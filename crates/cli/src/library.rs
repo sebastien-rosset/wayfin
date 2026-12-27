@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
-    Date, Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, TrackRequest,
+    Date, Id, LibraryChange, LibraryRead, MAX_GPX_BYTES, Position, Report, TrackRequest, utc_text,
 };
 
 use crate::{USAGE, say};
@@ -19,6 +19,7 @@ pub enum Command {
     Time(crate::time::Request),
     Waypoints,
     Routes,
+    Tracks,
     Import(PathBuf),
     /// The chosen things, or all when none is.
     Export(Vec<Id>),
@@ -50,6 +51,7 @@ pub fn command(name: &OsStr, rest: Vec<OsString>) -> Result<Command, String> {
         },
         Some("waypoints") => none(Command::Waypoints),
         Some("routes") => none(Command::Routes),
+        Some("tracks") => none(Command::Tracks),
         Some("import") => Ok(Command::Import(one()?.into())),
         Some("export") => rest
             .iter()
@@ -103,6 +105,21 @@ pub fn run(data: &Path, command: &Command) -> Result<(), String> {
                     count(route.points, "point"),
                     route.length,
                     shown(&route.name)
+                )
+            }),
+        Command::Tracks => library
+            .tracks()
+            .map_err(failed)?
+            .iter()
+            .try_for_each(|track| {
+                writeln!(
+                    out,
+                    "{} {} {} {}{}",
+                    track.id,
+                    count(usize::try_from(track.points).unwrap_or(usize::MAX), "point"),
+                    track.from.map_or_else(|| "-".to_owned(), utc_text),
+                    shown(&track.name),
+                    if track.current { " (current)" } else { "" }
                 )
             }),
         Command::Import(path) => {
