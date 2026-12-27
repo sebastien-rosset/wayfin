@@ -262,6 +262,60 @@ fn a_go_to_that_has_arrived_has_no_estimate() {
     });
     assert_eq!(found.points.len(), 1);
     assert!(found.points[0].distance.is_some());
+    assert_eq!(found.pace, Pace::Given(5.0));
     assert_eq!(found.points[0].seconds, None);
     assert_eq!(found.points[0].at, None);
+}
+
+// Criterion 7: nothing that is not fresh is used.
+#[test]
+fn with_no_fresh_position_the_points_are_listed_with_no_distance_or_estimate() {
+    let data = data("no-position");
+    let (id, _) = route(&data);
+    let (engine, _peer) = under_way(&data);
+    engine
+        .safety("deck")
+        .follow(&id, false, 0)
+        .expect("followed");
+    drop(engine);
+    std::fs::remove_dir_all(data.join("connections")).expect("removed");
+    let engine = engine::start(&data).expect("it starts again");
+    let found = engine.course_arrivals(Some(5.0)).expect("estimates");
+    assert_eq!(found.points.len(), 3);
+    assert!(
+        found
+            .points
+            .iter()
+            .all(|p| p.distance.is_none() && p.seconds.is_none() && p.at.is_none())
+    );
+}
+
+#[test]
+fn with_a_position_and_no_speed_there_is_a_distance_and_no_estimate() {
+    let data = data("no-speed");
+    let (id, _) = route(&data);
+    let (server, address) = listener();
+    connect(&data, "gps", &tcp(&address));
+    let engine = engine::start(&data).expect("it starts");
+    let mut peer = accept(&server);
+    let line = sentence(
+        '$',
+        "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,",
+    );
+    let position = Key::own("navigation.position").expect("a path");
+    wait("a position", Duration::from_secs(5), || {
+        peer.write_all(line.as_bytes()).expect("written");
+        engine.read().get(&position).map(|_| ())
+    });
+    engine
+        .safety("deck")
+        .follow(&id, false, 0)
+        .expect("followed");
+    let found = engine.course_arrivals(None).expect("estimates");
+    assert!(
+        found
+            .points
+            .iter()
+            .all(|p| p.distance.is_some() && p.seconds.is_none())
+    );
 }
