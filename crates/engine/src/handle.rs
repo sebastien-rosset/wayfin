@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 
 use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
-    DisplayZone, DownReason, Engine, Event, Id, KEPT_NOTICES, KEPT_TRANSITIONS, LinkState,
-    LocalTime, LocalTimeError, LocalTimes, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    Notice, Placed, Safety, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
+    DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES, KEPT_TRANSITIONS, Known,
+    LinkState, LocalTime, LocalTimeError, LocalTimes, Monotonic, NotAcknowledged, NotEnded,
+    NotRaised, NotSilenced, Notice, Placed, Safety, Sample, TrackPoint, Tracked, Transition,
+    UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::Position;
 use geodesy::magnetic::Model;
@@ -277,6 +278,14 @@ enum Ask {
     Course(CourseOp, SyncSender<Result<(), CourseRefused>>),
     RaiseMob(String, SyncSender<Result<(), NotRaised>>),
     EndAlert(AlertId, String, SyncSender<Result<(), NotEnded>>),
+    Track(Tracked, Monotonic, Monotonic, SyncSender<Vec<TrackPoint>>),
+    Values(
+        engine_api::Path,
+        Monotonic,
+        Monotonic,
+        SyncSender<Vec<Sample>>,
+    ),
+    Known(Tracked, Monotonic, SyncSender<Known>),
 }
 
 /// An answer that is ready, to be given once what it did can be read.
@@ -335,6 +344,32 @@ impl ZoneUpdate for Handle {
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         // On the caller's thread: the input goes on while the file is fetched.
         self.zones.update()
+    }
+}
+
+impl Handle {
+    /// Asks the engine's thread and waits; `None` when it has stopped.
+    fn question<T>(&self, ask: impl FnOnce(SyncSender<T>) -> Ask) -> Option<T> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.asks.send(ask(reply)).ok()?;
+        answer.recv().ok()
+    }
+}
+
+impl History for Handle {
+    fn track(&self, of: Tracked, from: Monotonic, to: Monotonic) -> Vec<TrackPoint> {
+        self.question(|reply| Ask::Track(of, from, to, reply))
+            .unwrap_or_default()
+    }
+
+    fn values(&self, path: &engine_api::Path, from: Monotonic, to: Monotonic) -> Vec<Sample> {
+        self.question(|reply| Ask::Values(path.clone(), from, to, reply))
+            .unwrap_or_default()
+    }
+
+    fn known(&self, of: Tracked, at: Monotonic) -> Known {
+        self.question(|reply| Ask::Known(of, at, reply))
+            .unwrap_or(Known::Nothing)
     }
 }
 
@@ -589,6 +624,18 @@ impl Running {
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
+                Ask::Track(of, from, until, to) => {
+                    let history = self.inputs.pipeline().history();
+                    answer(to, history.track(of, from, until))
+                }
+                Ask::Values(path, from, until, to) => {
+                    let history = self.inputs.pipeline().history();
+                    answer(to, history.values(&path, from, until))
+                }
+                Ask::Known(of, at, to) => {
+                    let now = self.inputs.now();
+                    answer(to, self.inputs.pipeline().history().known(of, at, now))
+                }
             });
         }
         answers
