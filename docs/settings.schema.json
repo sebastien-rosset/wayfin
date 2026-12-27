@@ -9,8 +9,6 @@
     "alarm.tcpa": {"type": "number", "minimum": 60, "maximum": 3600, "x-unit": "s", "default": 900, "description": "How far ahead a close pass is an alarm.", "x-applies": "at-once"},
     "display.time_offset": {"type": "integer", "minimum": -720, "maximum": 840, "default": 0, "description": "Minutes ahead of UTC of the fixed time zone.", "x-applies": "at-once"},
     "display.time_zone": {"enum": ["computer", "utc", "arrival", "position", "fixed"], "default": "computer", "description": "Which time zone screens show times in.", "x-applies": "at-once"},
-    "history.older": {"type": "number", "minimum": 0, "maximum": 604800, "x-unit": "s", "default": 86400, "description": "How long tracks and values are kept at a point a minute, and saved.", "x-applies": "after-restart"},
-    "history.recent": {"type": "number", "minimum": 600, "maximum": 14400, "x-unit": "s", "default": 3600, "description": "How long tracks and values are kept as they were recorded.", "x-applies": "after-restart"},
     "navigation.arrival_radius": {"type": "number", "minimum": 10, "maximum": 2000, "x-unit": "m", "default": 185.2, "description": "How near a point of the course counts as arrived, where its leg says nothing.", "x-applies": "after-restart"},
     "navigation.variation_source": {"enum": ["model", "instruments"], "default": "model", "description": "Whether the magnetic variation of the built-in model or of an instrument is used when there are both.", "x-applies": "after-restart"},
     "signalk.address": {"type": "string", "pattern": "^\\S+:[0-9]{1,5}$", "description": "The IP address and port to serve Signal K on. With no value nothing is served.", "x-applies": "after-restart"},

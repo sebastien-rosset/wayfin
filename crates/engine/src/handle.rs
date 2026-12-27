@@ -36,7 +36,6 @@ use crate::inputs::documents::{Files, read_directory, read_folder};
 use crate::limits;
 use crate::magnetic;
 use crate::recording::{self, Recorder};
-use crate::saved_history::Saver;
 
 /// How often the documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
@@ -86,13 +85,6 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     if let Some(problem) = problem {
         said.push(Event::Problem(problem));
     }
-    let seconds = |key| match saved.get(key) {
-        Some((::config::Value::Number(seconds), _)) => Duration::try_from_secs_f64(*seconds).ok(),
-        _ => None,
-    };
-    let recent = seconds(navcore::settings::HISTORY_RECENT).unwrap_or(navcore::history::KEPT_FOR);
-    let older = seconds(navcore::settings::HISTORY_OLDER).unwrap_or_default();
-    inputs.history_mut().set_lengths(recent, older);
     match Recorder::start(data) {
         Ok(recorder) => inputs.record_with(recorder),
         Err(error) => said.push(Event::NotRecording(error.to_string())),
@@ -126,16 +118,6 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         lock(&problems).said.push(Event::Problem(problem));
     })
     .map_err(|error| format!("the engine could not start: {error}"))?;
-    let history = if older.is_zero() {
-        None
-    } else {
-        inputs.history_mut().save_older();
-        let problems = Arc::clone(&shared);
-        let saver = Saver::start(data.to_owned(), older, move |problem| {
-            lock(&problems).said.push(Event::Problem(problem));
-        });
-        Some(saver.map_err(|error| format!("the engine could not start: {error}"))?)
-    };
     let stop = Arc::new(AtomicBool::new(false));
     let mut running = Running {
         inputs,
@@ -146,7 +128,6 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         asked,
         from_bow,
         keeper,
-        history,
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -551,8 +532,6 @@ struct Running {
     from_bow: Option<f64>,
     /// The active course in the library.
     keeper: Keeper,
-    /// The history that is saved; `None` when no older tier is kept.
-    history: Option<Saver>,
 }
 
 impl Running {
@@ -572,24 +551,8 @@ impl Running {
             if let Some(problem) = self.keeper.keep(&self.inputs) {
                 said.push(Event::Problem(problem));
             }
-            self.save_history(false);
             self.publish(said);
             answers.into_iter().for_each(|give| give());
-        }
-        self.save_history(true);
-    }
-
-    fn save_history(&mut self, last: bool) {
-        let Some(saver) = &mut self.history else {
-            return;
-        };
-        let now = self.inputs.now();
-        let date = self.inputs.pipeline().date(now);
-        let history = self.inputs.history_mut();
-        if last {
-            saver.finish(history, now, &date);
-        } else {
-            saver.look(history, now, &date);
         }
     }
 

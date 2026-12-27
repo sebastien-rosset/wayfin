@@ -1122,14 +1122,9 @@ impl Pipeline {
         self.alerts.drain_transitions()
     }
 
-    /// The recent positions and values, and the older tier of them (SPEC-0161, SPEC-0166).
+    /// The last hour of positions and values (SPEC-0161).
     pub fn history(&self) -> &History {
         self.store.history()
-    }
-
-    /// The history, to set its lengths, save it and put it back.
-    pub fn history_mut(&mut self) -> &mut History {
-        self.store.history_mut()
     }
 
     /// Where readers load snapshots.
@@ -1962,11 +1957,6 @@ impl Inputs {
     /// The pipeline.
     pub fn pipeline(&self) -> &Pipeline {
         &self.pipeline
-    }
-
-    /// The history of the pipeline.
-    pub fn history_mut(&mut self) -> &mut History {
-        self.pipeline.history_mut()
     }
 
     /// The open connections, each place of a server by itself, in order of id.
