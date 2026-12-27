@@ -31,11 +31,15 @@ What is ordered by connection alone stays so: AIS targets, another device's cour
 
 ## Relaying
 
-Because an NMEA 2000 source can now come before the NMEA 0183 one it was copied from, a value that the
-engine relays to NMEA 2000 must not be taken back from NMEA 2000 on any connection: two gateways, or a
-multiplexer that carries the bus in sentences (SPEC-0094), may be on one bus (SPEC-0160, criterion 5). So
-for criterion 6 of SPEC-0160, what any NMEA 2000 source says of a path just written to a gateway is the
-engine's own.
+Because an NMEA 2000 source can now come before the NMEA 0183 one it was copied from, and a relayed value
+that came back could then be taken for a sensor, two things change in criterion 6 of SPEC-0160:
+
+- Only what **repeats** what was written is the engine's own: a report whose value is the one written, within
+  the resolution it can be written with, in the 3 s after (ADR-0013, rule 3). A sensor that says something
+  else is taken, also on the connection that is written to.
+- All of NMEA 2000 may be one bus (SPEC-0160, criterion 5): two gateways, or a multiplexer that carries it
+  in sentences (SPEC-0094). So what any NMEA 2000 source repeats of what a gateway was given is the engine's
+  own.
 
 ## Acceptance criteria
 
@@ -52,8 +56,11 @@ engine's own.
 6. **Given** the preferred source stops, **then** the next one takes over, and gives way again after the
    failback time.
 7. **Given** a changed `priority`, **then** the selection follows without reopening a connection.
-8. **Given** a path relayed to a gateway connection, **then** what an NMEA 2000 source of another
-   connection says of it in the next 3 s is not taken.
+8. **Given** a value relayed to a gateway connection, **then** the same value from an NMEA 2000 source of
+   another connection in the next 3 s is not taken.
+9. **Given** a value relayed again and again to a gateway connection whose bus has a sensor of its own for
+   that path, saying something else, **then** the sensor is heard, is selected as the order says, and the
+   relaying stops while it is.
 
 ## Budgets
 
@@ -63,8 +70,9 @@ No new entry. The order is built only when the connections change.
 
 | Criterion | Test | Kind |
 | --- | --- | --- |
-| 1 to 4, 6 | `ingest::mapping::tests` | unit, manual clock |
-| 5, 7, 8 | `engine::inputs::tests` | unit |
+| 1 to 4, 6 | `ingest::mapping::n2k::tests::order` | unit, manual clock |
+| 5, 7 | `engine::inputs::tests` | unit |
+| 8, 9 | `engine::inputs::relay::tests` | unit |
 
 ## Out of scope
 
@@ -76,19 +84,24 @@ No new entry. The order is built only when the connections change.
 Ordered by cost of changing later. Merging accepts them as written.
 
 1. **Priority, then rank, then protocol.** The alternative is rank first, then priority, which keeps a GGA
-   ahead of a GLL on a preferred connection, but lets a connection the skipper put last win. Cost if wrong:
-   on a preferred connection a poorer message (a GLL) is used instead of a richer one (a GGA) elsewhere.
+   ahead of a GLL on a preferred connection, but lets a connection the skipper put last win. Recommendation:
+   priority first, since it is the only one of the three the skipper says. Cost if wrong: on a preferred
+   connection a poorer message (a GLL) is used instead of a richer one (a GGA) elsewhere.
 2. **With no priorities set, all connections have 100**, so rank and then NMEA 2000 decide, not the id. The
-   alternative, the id before the rank, would make a file name decide the protocol. Cost if wrong: one key.
+   alternative, the id before the rank, would make a file name decide the protocol. Recommendation: the id
+   last. Cost if wrong: one key.
 3. **Ranks of the two protocols are compared as one scale.** Each table numbers its own messages from 1, so
-   a GGA (1) comes before a 129025 (2). The alternative is one hand-made table for both. Cost if wrong: some
-   numbers in the tables.
+   a GGA (1) comes before a 129025 (2). The alternative is one hand-made table for both. Recommendation: one
+   scale until a real boat shows a wrong choice. Cost if wrong: some numbers in the tables.
 4. **A converted copy can still win.** A box that converts NMEA 0183 to NMEA 2000 now gives a copy that comes
    before the original at equal priority, and one that converts the other way wins when its sentence has the
-   better rank. The engine cannot tell a copy from a sensor. The remedy is `priority`.
+   better rank. The engine cannot tell a copy from a sensor. The alternative is to keep NMEA 0183 first,
+   which is wrong for the more common conversion. Recommendation: accept; the remedy is `priority`.
 5. **An assigned transducer on a preferred connection comes before the messages of a less preferred one.** It
    was after all of them (SPEC-0075). The alternative keeps that exception, against the rule that `priority`
-   decides. Cost if wrong: one key.
-6. **An NMEA 2000 value is ignored for 3 s after the same path was relayed to any gateway.** A second bus with
-   its own sensor for that path is not read while the relay runs. The alternative is a setting that says which
-   gateways share a bus. Cost if wrong: that sensor is not a fallback while relaying.
+   decides. Recommendation: no exception. Cost if wrong: one key.
+6. **An echo is known by its value.** The alternative, every report of the path for 3 s, silences a real
+   sensor for good while the relaying to its bus goes on. Recommendation: by value, as ADR-0013 rule 3 says
+   ("repeats what the engine sent"). Costs: a sensor that says exactly what was written is not taken that
+   time, and a box that converts an echo beyond the resolution makes it look like a sensor, which is then
+   selected until it stops.
