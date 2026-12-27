@@ -305,6 +305,8 @@ fn a_fast_packet_reaches_the_store_with_its_last_frame() {
 fn a_gateway_takes_over_from_a_silent_nmea0183_connection() {
     let rapid = b"17:33:21.108 R 09F80123 80 74 D2 1A 00 17 5B CA".to_vec();
     let mut p = gateways(&["gps", "n2k"], &[None, RAW]);
+    // The sentences are preferred, though the gateway's message has the better rank (SPEC-0169).
+    p.prefer(&[(0, 0), (1, 1)]);
     line(&mut p, 0, 0, gll());
     line(&mut p, 1, 0, rapid.clone());
     p.tick(ms(0));

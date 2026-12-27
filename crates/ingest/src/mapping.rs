@@ -40,6 +40,8 @@ pub struct Origin {
     /// Which further sender of the connection this is, as it is written in a source's name
     /// (SPEC-0115); `None` for the sender that has the plain name.
     sender: Option<Arc<str>>,
+    /// How preferred the connection is: a lower one comes first, and equal ones are alike.
+    tier: u32,
 }
 
 impl Origin {
@@ -48,7 +50,16 @@ impl Origin {
         Self {
             name: Arc::from(name),
             sender: None,
+            tier: 0,
         }
+    }
+
+    /// The same connection with this preference, a lower one coming first (SPEC-0169). It decides
+    /// before the rank of a message and the protocol; connections of one tier are alike in it.
+    #[must_use]
+    pub fn with_tier(mut self, tier: u32) -> Self {
+        self.tier = tier;
+        self
     }
 
     /// The name.
@@ -68,6 +79,7 @@ impl Origin {
         Self {
             name: Arc::clone(&self.name),
             sender: Some(tag.into()),
+            tier: self.tier,
         }
     }
 
@@ -574,8 +586,9 @@ pub fn source_prefixes(origin: &Origin) -> [String; 2] {
 }
 
 /// The store settings for these connections: the timeout of each path of the tables and the order of
-/// its sources. All NMEA 0183 sources come before all NMEA 2000 ones; within each, by rank, then by
-/// connection in the order given (whoever the talker or the device is).
+/// its sources (SPEC-0169). By the tier of the connection, then the rank of the message, then NMEA
+/// 2000 before NMEA 0183, then the connection in the order given (whoever the talker or the device
+/// is).
 ///
 /// Each NMEA 0183 connection is a device, as is each address on an NMEA 2000 one (SPEC-0064), and the
 /// paths about the fix follow the position (SPEC-0063).
@@ -619,39 +632,39 @@ pub fn store_config_ranked(
     }
     let mut config = Config::new().with_contracts();
     for (path, (timeout, mut sources)) in by_path {
-        // A path that engines, tanks or batteries can fill too (SPEC-0092) takes them after the
-        // sentences and before an assigned transducer, which has the last rank there is.
+        // Numbered places that NMEA 2000 fills without a row, on paths that sentences or an assigned
+        // transducer fill too (SPEC-0092, SPEC-0159).
         if n2k::power::may_fill(path) {
             sources.extend(n2k::power::PGNS.map(|pgn| (true, 1, format!(":{pgn}"))));
-            // And the temperatures of the numbered places (SPEC-0159).
             sources.extend([130_316, 130_312].map(|pgn| (true, 1, format!(":{pgn}"))));
-            sources.sort_by_key(|&(second, rank, _)| (rank == u8::MAX, second, rank));
         } else if path.starts_with("environment.inside.")
             && !n2k::ROWS.iter().any(|row| row.path == path)
         {
-            // A numbered place inside, which NMEA 2000 fills without a row (SPEC-0159).
             sources.extend([130_316, 130_312, 130_313].map(|pgn| (true, 1, format!(":{pgn}"))));
-            sources.sort_by_key(|&(second, rank, _)| (rank == u8::MAX, second, rank));
-        } else {
-            sources.sort_by_key(|&(second, rank, _)| (second, rank));
         }
         // The paths and timeouts of the tables are valid (tested), so nothing is dropped here.
         let (Ok(key), Ok(settings)) = (Key::own(path), PathConfig::new(timeout)) else {
             continue;
         };
-        let priority = sources
+        let mut ordered: Vec<_> = sources
             .iter()
-            .flat_map(|(second, _, suffix)| {
-                origins.iter().map(move |origin| SourcePattern::Between {
-                    prefix: if *second {
-                        n2k::source_prefix(origin).into()
-                    } else {
-                        source_prefix(origin).into()
-                    },
-                    suffix: suffix.as_str().into(),
+            .flat_map(|(second, rank, suffix)| {
+                origins.iter().enumerate().map(move |(place, origin)| {
+                    let order = (origin.tier, *rank, !*second, place);
+                    let pattern = SourcePattern::Between {
+                        prefix: if *second {
+                            n2k::source_prefix(origin).into()
+                        } else {
+                            source_prefix(origin).into()
+                        },
+                        suffix: suffix.as_str().into(),
+                    };
+                    (order, pattern)
                 })
             })
-            .collect::<Vec<_>>();
+            .collect();
+        ordered.sort_by_key(|&(order, _)| order);
+        let priority: Vec<_> = ordered.into_iter().map(|(_, pattern)| pattern).collect();
         // A computed wind comes after every instrument (SPEC-0098). With no origins there is no
         // list, and a list of the computed source alone would shut every instrument out.
         let derived = match path {
