@@ -168,12 +168,8 @@ pub fn extents(points: &[Position], legs: Option<&[LegMethod]>) -> Vec<Extent> {
     if around || width >= 360.0 {
         return vec![boxed(-180.0, 180.0)];
     }
-    // Back into -180 to 180. What is already there is not touched, so that it stays exact.
-    let turns = if (-180.0..=180.0).contains(&low) {
-        0.0
-    } else {
-        ((low + 180.0) / 360.0).floor()
-    };
+    // The western edge back into -180 to 180. No turn leaves it exactly as it was.
+    let turns = ((low + 180.0) / 360.0).floor();
     let (west, east) = (low - turns * 360.0, high - turns * 360.0);
     if east <= 180.0 {
         vec![boxed(west, east)]

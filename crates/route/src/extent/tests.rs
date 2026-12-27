@@ -153,6 +153,64 @@ fn an_area_or_a_tolerance_that_is_no_such_thing_is_refused() {
     }
 }
 
+#[test]
+fn a_leg_over_180_has_the_same_boxes_either_way() {
+    let want = |west, east| Extent {
+        south: 10.0,
+        north: 12.0,
+        west,
+        east,
+    };
+    let two = [want(170.0, 180.0), want(-180.0, -170.0)];
+    assert_eq!(leg((10.0, 170.0), (12.0, -170.0), LegMethod::Rhumb), two);
+    assert_eq!(leg((12.0, -170.0), (10.0, 170.0), LegMethod::Rhumb), two);
+}
+
+#[test]
+fn the_other_side_of_180_is_searched_only_where_an_area_just_touches_it() {
+    let sides = |west, east| {
+        spans(&area(0.0, 1.0, west, east))
+            .iter()
+            .map(|s| (s.west, s.east))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sides(10.0, 20.0), [(10.0, 20.0)]);
+    assert_eq!(sides(170.0, 180.0), [(170.0, 180.0), (-180.0, -180.0)]);
+    assert_eq!(sides(-180.0, -170.0), [(-180.0, -170.0), (180.0, 180.0)]);
+    assert_eq!(sides(170.0, -170.0), [(170.0, 180.0), (-180.0, -170.0)]);
+    assert_eq!(sides(-180.0, 180.0), [(-180.0, 180.0)]);
+}
+
+// Criterion 3: the edge is where the leg turns back, no further, and only a leg that turns back
+// has more than its ends.
+#[test]
+fn a_great_circle_leg_reaches_as_far_as_it_goes() {
+    for (from, to) in [
+        ((51.5, -0.1), (35.7, 139.7)),
+        ((-34.0, 151.0), (-33.0, -70.0)),
+    ] {
+        let (from, to) = (at(from.0, from.1), at(to.0, to.1));
+        let found = extents(&[from, to], Some(&[LegMethod::GreatCircle]))[0];
+        let line = geodesic::inverse(from, to);
+        let places = (0..=20_000).map(|k| {
+            let along = Distance::from_metres(line.distance.metres() * f64::from(k) / 20_000.0);
+            geodesic::direct(from, line.initial_azimuth, along)
+                .expect("on the leg")
+                .end
+                .latitude_degrees()
+        });
+        let (low, high) = places.fold((90.0f64, -90.0f64), |(low, high), latitude| {
+            (low.min(latitude), high.max(latitude))
+        });
+        assert!((found.south - low).abs() < 1e-5, "{found:?} and {low}");
+        assert!((found.north - high).abs() < 1e-5, "{found:?} and {high}");
+    }
+    for (from, to) in [((0.0, 0.0), (40.0, 60.0)), ((40.0, 60.0), (0.0, 0.0))] {
+        let found = leg(from, to, LegMethod::GreatCircle)[0];
+        assert_eq!((found.south, found.north), (0.0, 40.0));
+    }
+}
+
 /// Places along a leg, its ends among them.
 fn along(from: Position, to: Position, method: LegMethod) -> Vec<Position> {
     (0..=100)

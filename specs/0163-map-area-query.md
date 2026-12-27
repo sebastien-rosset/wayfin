@@ -139,6 +139,12 @@ A track of 1,000,000 points on the same machine, one row a point in a file: 45 M
 360 ms; all of it at a coarse tolerance (15,874 points) in 43 ms; 100 chunks in full (6,301 points) in
 1.7 ms. A slower computer such as a Raspberry Pi was not measured.
 
+The implementation, in a release build on an x86 cloud machine (2026-12-27), with 10,000 waypoints and a track of
+1,000,000 points: `within` 0.3 ms for a small area and 44 ms for the whole world, all 10,000 waypoints
+listed; `track_lines` 1.2 ms for a small area in full, 100 ms for all of it at 1,000 m (15,874 points);
+adding the track 4.8 s; a point added to the current track 0.2 ms. The file is 140 MB, not the 45 MB above,
+as each row of the track as saved since SPEC-0166 also holds its own id and the track's, and is indexed.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.

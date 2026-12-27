@@ -250,8 +250,9 @@ pub struct Area {
 pub struct Named {
     /// Its id.
     pub id: Id,
-    /// Its revision: what was read of it is still right while this is the same. Points that the
-    /// boat adds to a track do not change it.
+    /// Its revision. The points of a route are still right while it is the same. Of the current
+    /// track they are not: the boat adds points, and may set their time right, without changing
+    /// it, so that track is read again as it grows.
     pub revision: u64,
     /// Its name.
     pub name: String,
