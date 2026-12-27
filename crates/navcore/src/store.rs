@@ -922,11 +922,6 @@ impl Store {
         &self.history
     }
 
-    /// The history, to set its lengths, save its older tier and put it back.
-    pub fn history_mut(&mut self) -> &mut History {
-        &mut self.history
-    }
-
     /// Adds the motion of a target to its track, if it was taken just now.
     fn remember_target(&mut self, at: Monotonic, mmsi: u32) {
         let Some(target) = self.targets.get(mmsi) else {
@@ -1008,7 +1003,6 @@ impl Store {
                 source: reading.source,
                 quality: reading.quality,
                 basis: reading.basis,
-                spread: None,
             };
             self.history.value(&key.path, sample);
         }
