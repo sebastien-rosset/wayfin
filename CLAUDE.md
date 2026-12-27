@@ -121,6 +121,14 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
     duplicate, close it with a comment that links the merged pull request, spec or issue that
     settles it. When you start a task, glance at the open issues it touches. Never close an issue
     that still has an unrecorded gap.
+- **Backend and UI are separate issues.** Current focus (maintainer, 2026-12-27, for the next couple
+  of months): the library, `engine-api` and the engine. No UI work until the maintainer says so.
+  - An issue is backend or UI, never both. A feature that needs both is two or more issues, and the UI
+    one names the backend issues it depends on.
+  - A UI issue (anything a crew sees or operates on a screen) has the label `ui` and a title starting
+    `UI:`.
+  - A backend issue says what a client of the library or `engine-api` can read, change or subscribe
+    to. It does not use words such as "show" or "display", and asks for nothing on a screen.
 - **Protected files** (blocked by hooks; need a human): `CHARTER.md`, `goals/budgets.toml`, `wit/`,
   the hooks and their configuration (`.claude/hooks/`, `.claude/settings.json`) and the files that
   gate merging (`.github/CODEOWNERS`, `.github/workflows/ci.yml`, `.github/workflows/pr-rules.yml`).
