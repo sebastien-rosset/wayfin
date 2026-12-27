@@ -663,6 +663,7 @@ fn the_course_is_printed_with_its_leg() {
             steer: Some(engine_api::SteerTo::Port),
             closing_speed: Some(3.0),
             time_to_go: Some(600.0),
+            magnetic: None,
         }),
     };
     let print = |course: engine_api::ActiveCourse| {

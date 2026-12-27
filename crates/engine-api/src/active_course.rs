@@ -35,6 +35,17 @@ pub struct FollowedRoute {
     pub activated: Option<i64>,
 }
 
+/// The bearings of a leg as a magnetic compass reads them (SPEC-0170).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MagneticLeg {
+    /// The variation at the boat that they were made with, east positive, within half a turn.
+    pub variation: Angle,
+    /// From the boat to the point.
+    pub bearing: Angle,
+    /// The direction of the leg at the boat.
+    pub track: Angle,
+}
+
 /// What is computed for the leg from a fresh position.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LegValues {
@@ -52,6 +63,8 @@ pub struct LegValues {
     pub closing_speed: Option<f64>,
     /// Seconds to the point at that speed; absent unless closing.
     pub time_to_go: Option<f64>,
+    /// Absent with no fresh variation.
+    pub magnetic: Option<MagneticLeg>,
 }
 
 /// The active course.
