@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use engine_api::{
+    SignalKKind, SignalKServer,
     ActiveCourse, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
     FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMethod, LegValues, LibraryError,
     LibraryRead, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality, Reading,
@@ -16,7 +17,7 @@ use engine_api::{
     Value, View, Voyage, Waypoint,
 };
 use serde_json::{Value as Json, json};
-use signalk::{Network, Options, RelayKind, Server};
+use signalk::{Network, Options, Server};
 use tungstenite::{Message, WebSocket};
 
 const NOW: Monotonic = Monotonic::from_secs(100);
@@ -99,6 +100,9 @@ impl Engine for Held {
     }
     fn has_failed(&self) -> bool {
         false
+    }
+    fn signal_k(&self) -> Option<SignalKServer> {
+        None
     }
 }
 
@@ -277,10 +281,10 @@ fn boat() -> Boat {
 fn everything() -> Options {
     Options {
         relay: [
-            RelayKind::Position,
-            RelayKind::CogSog,
-            RelayKind::Ais,
-            RelayKind::Other,
+            SignalKKind::Position,
+            SignalKKind::CogSog,
+            SignalKKind::Ais,
+            SignalKKind::Other,
         ]
         .into_iter()
         .collect(),
