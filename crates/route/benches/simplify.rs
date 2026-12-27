@@ -2,7 +2,7 @@
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use geodesy::Position;
-use route::simplify::{LegMethod, Line, Point, rank, simplify};
+use route::simplify::{LegMethod, Line, Point, limit, rank, simplify};
 
 /// A beating track: a tack every `length` points, a point every 90 m, a few metres of noise.
 fn beating(count: u32, length: u32) -> Vec<Point> {
@@ -65,6 +65,25 @@ fn bench(c: &mut Criterion) {
     };
     c.bench_function("simplify an ocean route of 200 to 1 NM", |b| {
         b.iter(|| simplify(&line, 1852.0, &[], &[], &mut |_, _| true));
+    });
+    c.bench_function("limit an ocean route of 200 to 20 points", |b| {
+        b.iter(|| limit(&line, 20, &[], &[], &mut |_, _| true));
+    });
+    let route = ocean(400);
+    let legs = vec![LegMethod::GreatCircle; 399];
+    let line = Line {
+        points: &route,
+        legs: Some(&legs),
+    };
+    c.bench_function("simplify an ocean route of 400 to 1 NM", |b| {
+        b.iter(|| simplify(&line, 1852.0, &[], &[], &mut |_, _| true));
+    });
+    let line = Line {
+        points: &track[..1000],
+        legs: None,
+    };
+    c.bench_function("limit a track of 1000 to 20 points", |b| {
+        b.iter(|| limit(&line, 20, &[], &[], &mut |_, _| true));
     });
 }
 

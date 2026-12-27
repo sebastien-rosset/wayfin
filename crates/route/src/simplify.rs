@@ -1,9 +1,10 @@
 //! Fewer points in tracks and routes, keeping their shape (SPEC-0172).
 
+use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 pub use engine_api::LegMethod;
-use geodesy::{Distance, Position, geodesic, rhumb_line};
+use geodesy::{Distance, Leg, LegKind, Position, geodesic, rhumb_line};
 
 /// The most points of the line that one new leg of [`simplify`] replaces.
 pub const MAX_SPAN: usize = 1000;
@@ -36,6 +37,8 @@ const SHORT: f64 = 2_000.0;
 const PIECES: f64 = 1_000.0;
 /// A mark nearer than this to a new leg is on it, and no side.
 const ON_LEG: f64 = 0.5;
+/// Above this latitude, 75°, no leg is ruled out by direction.
+const POLAR: f64 = 1.309;
 /// Sums of squared errors this close are the same, in square metres.
 const TIE: f64 = 1e-6;
 /// How far a point may be for the direction to it to rule out later legs.
@@ -130,6 +133,17 @@ struct Cut<'a> {
     at: Vec<usize>,
 }
 
+/// What has been found of one new leg.
+#[derive(Clone, Copy)]
+enum Known {
+    /// A mark or the caller refuses it.
+    Refused,
+    /// Its largest error is above this.
+    Above(f64),
+    /// Its largest error and the sum of squares, and it may be used.
+    Within(f64, f64),
+}
+
 /// The errors of the places that one new leg leaves out.
 struct Errors {
     /// The largest, and the point it is at or nearest to.
@@ -181,9 +195,9 @@ impl<'a> Cut<'a> {
     }
 
     /// The error of point `m` against the new leg from `a` to `b`.
-    fn point_error(&self, a: usize, b: usize, leg: &[Position], m: usize) -> f64 {
+    fn point_error(&self, a: usize, b: usize, leg: &[Position], m: usize, near: &mut usize) -> f64 {
         let p = self.position(m);
-        let shape = from_leg(p, leg);
+        let shape = from_leg(p, leg, near);
         let times = (
             self.line.points[a].time,
             self.line.points[m].time,
@@ -221,7 +235,12 @@ impl<'a> Cut<'a> {
         budget: f64,
         first: &mut usize,
     ) -> Option<Errors> {
-        if *first > a && *first < b && self.point_error(a, b, leg, *first) > most {
+        if *first > a
+            && *first < b
+            && self.point_error(a, b, leg, *first, &mut {
+                (leg.len() - 1) * (self.at[*first] - self.at[a]) / (self.at[b] - self.at[a]).max(1)
+            }) > most
+        {
             return None;
         }
         let mut found = Errors {
@@ -229,6 +248,7 @@ impl<'a> Cut<'a> {
             point: a + 1,
             squares: 0.0,
         };
+        let mut near = 0;
         for k in a..b {
             for place in self.at[k]..self.at[k + 1] {
                 let vertex = place == self.at[k];
@@ -236,9 +256,9 @@ impl<'a> Cut<'a> {
                     continue;
                 }
                 let error = if vertex {
-                    self.point_error(a, b, leg, k)
+                    self.point_error(a, b, leg, k, &mut near)
                 } else {
-                    from_leg(self.path[place], leg)
+                    from_leg(self.path[place], leg, &mut near)
                 };
                 // The point itself, or for a place along a leg its end that is left out.
                 let point = if vertex || k + 1 == b { k } else { k + 1 };
@@ -277,6 +297,71 @@ impl<'a> Cut<'a> {
         })
     }
 
+    /// The sum of squared errors of the new leg from `a` to `b` if it may be used, `None` if not.
+    /// `known` keeps what was found, for another tolerance.
+    #[allow(clippy::too_many_arguments)]
+    fn judge(
+        &self,
+        (a, b): (usize, usize),
+        tolerance: f64,
+        budget: f64,
+        first: &mut usize,
+        marks: &[Position],
+        allowed: &mut dyn FnMut(usize, usize) -> bool,
+        known: Option<&mut HashMap<(usize, usize), Known>>,
+    ) -> Option<f64> {
+        let found = known.as_ref().and_then(|known| known.get(&(a, b)).copied());
+        match found {
+            Some(Known::Refused) => return None,
+            Some(Known::Above(most)) if tolerance <= most => return None,
+            Some(Known::Within(worst, squares)) => {
+                return (worst <= tolerance).then_some(squares);
+            }
+            _ => {}
+        }
+        // A route leg takes long to cut into places. Most that are refused are refused for the
+        // point that refused the one before, which the ellipsoid tells from the ends alone. The
+        // margin is what the two ways of measuring may differ by.
+        if let Some(method) = method(self.line, a)
+            && *first > a
+            && *first < b
+        {
+            let kind = match method {
+                LegMethod::Rhumb => LegKind::RhumbLine,
+                LegMethod::GreatCircle => LegKind::Geodesic,
+            };
+            let straight = Leg::new(kind, self.position(a), self.position(b));
+            if straight
+                .distance_to(self.position(*first))
+                .distance
+                .metres()
+                > tolerance * 1.01
+            {
+                return None;
+            }
+        }
+        let leg = self.leg(a, b);
+        // Without a memory, errors can stop at the budget; with one, they are taken whole.
+        let stop = if known.is_some() {
+            f64::INFINITY
+        } else {
+            budget
+        };
+        let errors = self.errors(a, b, &leg, tolerance, stop, first);
+        let (result, learnt) = match errors {
+            None => (None, Known::Above(tolerance)),
+            Some(errors) if self.passes(a, b, &leg, marks) && allowed(a, b) => (
+                Some(errors.squares),
+                Known::Within(errors.worst, errors.squares),
+            ),
+            Some(_) => (None, Known::Refused),
+        };
+        if let Some(known) = known {
+            known.insert((a, b), learnt);
+        }
+        result
+    }
+
     /// The fewest points from `from` to `to`, `from` left out.
     fn shortest(
         &self,
@@ -285,10 +370,14 @@ impl<'a> Cut<'a> {
         tolerance: f64,
         marks: &[Position],
         allowed: &mut dyn FnMut(usize, usize) -> bool,
+        mut known: Option<&mut HashMap<(usize, usize), Known>>,
     ) -> Vec<usize> {
         // For each point: the legs that reach it, the sum of squared errors, and the one before.
         let mut best = vec![(usize::MAX, f64::INFINITY, from); to - from + 1];
         best[0] = (0, 0.0, from);
+        // Near a pole the flat map about one point is not the one about another.
+        let wedged = self.line.legs.is_none()
+            && self.path.iter().all(|p| p.latitude_radians().abs() < POLAR);
         for i in from..to {
             let (count, squares, _) = best[i - from];
             let mut wedge = Wedge::default();
@@ -305,10 +394,8 @@ impl<'a> Cut<'a> {
                     let new = if j == i + 1 {
                         Some(0.0)
                     } else {
-                        let leg = self.leg(i, j);
-                        self.errors(i, j, &leg, tolerance, budget, &mut first)
-                            .filter(|_| self.passes(i, j, &leg, marks) && allowed(i, j))
-                            .map(|errors| errors.squares)
+                        let known = known.as_deref_mut();
+                        self.judge((i, j), tolerance, budget, &mut first, marks, allowed, known)
                     };
                     if let Some(new) = new {
                         let reached = (count + 1, squares + new, i);
@@ -318,7 +405,7 @@ impl<'a> Cut<'a> {
                     }
                 }
                 // No leg of a track from `i` can go on once no direction passes all its points.
-                if self.line.legs.is_none() {
+                if wedged {
                     let (east, north) = offset(self.position(i), self.position(j));
                     if !wedge.narrow(east, north, tolerance * 1.02 + 0.01) {
                         break;
@@ -363,11 +450,27 @@ fn method(line: &Line<'_>, leg: usize) -> Option<LegMethod> {
         .map(|legs| legs.get(leg).copied().unwrap_or_default())
 }
 
-/// The distance from `p` to a leg given as places.
-fn from_leg(p: Position, leg: &[Position]) -> f64 {
-    leg.windows(2)
-        .map(|piece| from_piece(p, piece[0], piece[1]))
-        .fold(f64::INFINITY, f64::min)
+/// The distance from `p` to a leg given as places, walking from the piece `near`, which takes the
+/// one found. Places come in their order along the line, so the next one is near the last: this
+/// looks at a few pieces and not at all of them. It can only find a distance too large, which keeps
+/// a point that could have gone and never breaks the bound.
+fn from_leg(p: Position, leg: &[Position], near: &mut usize) -> f64 {
+    let last = leg.len() - 2;
+    let at = |i: usize| from_piece(p, leg[i], leg[i + 1]);
+    let mut here = (*near).min(last);
+    let mut best = at(here);
+    for step in [1isize, -1] {
+        let mut i = here;
+        while let Some(next) = i.checked_add_signed(step).filter(|&next| next <= last) {
+            let distance = at(next);
+            if distance > best {
+                break;
+            }
+            (best, here, i) = (distance, next, next);
+        }
+    }
+    *near = here;
+    best
 }
 
 /// How often the closed ring goes round the mark.
@@ -450,10 +553,12 @@ fn fewest(
     tolerance: f64,
     marks: &[Position],
     allowed: &mut dyn FnMut(usize, usize) -> bool,
+    mut known: Option<&mut HashMap<(usize, usize), Known>>,
 ) -> Vec<usize> {
     let mut kept: Vec<usize> = forced.first().copied().into_iter().collect();
     for pair in forced.windows(2) {
-        kept.extend(cut.shortest(pair[0], pair[1], tolerance, marks, allowed));
+        let known = known.as_deref_mut();
+        kept.extend(cut.shortest(pair[0], pair[1], tolerance, marks, allowed, known));
     }
     kept
 }
@@ -470,7 +575,14 @@ pub fn simplify(
     allowed: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Vec<usize> {
     let cut = Cut::new(line);
-    fewest(&cut, &cut.forced(keep), metres(tolerance), marks, allowed)
+    fewest(
+        &cut,
+        &cut.forced(keep),
+        metres(tolerance),
+        marks,
+        allowed,
+        None,
+    )
 }
 
 /// The points of the smallest tolerance found, within 1% or half a metre, that gives at most
@@ -487,7 +599,9 @@ pub fn limit(
     if forced.len() > count {
         return None;
     }
-    let mut at = |tolerance| fewest(&cut, &forced, tolerance, marks, allowed);
+    // One leg is judged at many tolerances, and need be measured only once.
+    let mut known = HashMap::new();
+    let mut at = |tolerance| fewest(&cut, &forced, tolerance, marks, allowed, Some(&mut known));
     let kept = at(0.0);
     if kept.len() <= count {
         return Some((kept, 0.0));
