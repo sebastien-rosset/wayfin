@@ -192,7 +192,8 @@ impl Relay {
         }
         statements.retain(|statement| {
             let path = statement.content.path();
-            !path.is_some_and(|path| self.is_echo(from, at, path.as_str()))
+            let from_2000 = statement.source.as_str().starts_with("nmea2000:");
+            !path.is_some_and(|path| self.is_echo(from, from_2000, at, path.as_str()))
         });
         for statement in statements.iter() {
             let Content::Value { path, .. } = &statement.content else {
@@ -221,10 +222,15 @@ impl Relay {
         self.records.hear(&self.channels, from, at, source, record)
     }
 
-    fn is_echo(&self, from: usize, at: Monotonic, path: &str) -> bool {
+    /// Whether what connection `from` says of `path` may be what was written to another. All of
+    /// NMEA 2000 may be one bus, so any of it hears what a gateway is given (SPEC-0169).
+    fn is_echo(&self, from: usize, from_2000: bool, at: Monotonic, path: &str) -> bool {
         self.channels
             .iter()
-            .filter(|channel| channel.target.hearers.contains(&from))
+            .filter(|channel| {
+                channel.target.hearers.contains(&from)
+                    || (from_2000 && channel.target.protocol == Protocol::Nmea2000)
+            })
             .any(|channel| {
                 self.sent.iter().any(|(&(to, sent), &when)| {
                     to == channel.target.connection && sent == path && at.since(when) <= ECHO

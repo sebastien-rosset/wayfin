@@ -578,18 +578,24 @@ fn what_another_gateway_says_of_a_relayed_path_is_left_out_for_a_while() {
     let mut p = Pipeline::with_formats(&names, &formats);
     p.set_relay(&[(1, vec![RelayKind::Depth])], false).unwrap();
     let echo = "17:33:21.141 R 0DF50B23 00 A4 01 00 00 00 00 FF";
-    let selected = |p: &Pipeline| {
-        let key = engine_api::Key::own("environment.depth.belowTransducer").unwrap();
-        let source = p.cell().load().selected(&key).cloned();
-        source.map(|source| source.as_str().to_owned())
+    let key = engine_api::Key::own("environment.depth.belowTransducer").unwrap();
+    let heard = |p: &Pipeline, millis: u64| {
+        let sources = p.cell().load().sources(&key, ms(millis));
+        sources
+            .iter()
+            .map(|reading| reading.source.as_str().to_owned())
+            .collect::<Vec<_>>()
     };
     depth(&mut p, 0, 100, "4.2");
     assert_eq!(tick(&mut p, 150).len(), 1);
     raw(&mut p, 2, 200, echo);
     assert!(tick(&mut p, 250).is_empty());
-    assert_eq!(selected(&p).as_deref(), Some("nmea0183:old:SDDPT"));
-    // Later it is a sensor of that bus, which comes first at the same priority and rank.
+    assert_eq!(heard(&p, 250), ["nmea0183:old:SDDPT"]);
+    // After the echo time it is a sensor of that bus again.
     raw(&mut p, 2, 4000, echo);
     tick(&mut p, 4050);
-    assert_eq!(selected(&p).as_deref(), Some("nmea2000:bus:35:128267"));
+    assert_eq!(
+        heard(&p, 4050),
+        ["nmea0183:old:SDDPT", "nmea2000:bus:35:128267"]
+    );
 }
