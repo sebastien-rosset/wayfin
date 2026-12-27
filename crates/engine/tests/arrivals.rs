@@ -196,7 +196,7 @@ fn what_cannot_be_answered_is_refused_with_the_reason() {
 fn an_active_route_lists_the_points_still_ahead_from_the_boat() {
     let data = data("active");
     let (id, points) = route(&data);
-    let (engine, _peer) = under_way(&data);
+    let (engine, mut peer) = under_way(&data);
     engine
         .safety("deck")
         .follow(&id, false, 1)
@@ -217,7 +217,20 @@ fn an_active_route_lists_the_points_still_ahead_from_the_boat() {
     assert!((seconds - first / 5.0).abs() < 1e-6);
     assert!(given.points[0].local.is_some());
 
-    let doing = engine.course_arrivals(None).expect("estimates");
+    // The speed is in the history from the next second on.
+    let line = sentence('$', RMC);
+    let doing = wait("a recorded speed", Duration::from_secs(5), || {
+        peer.write_all(line.as_bytes()).expect("written");
+        let doing = engine.course_arrivals(None).expect("estimates");
+        matches!(
+            doing.pace,
+            Pace::UnderWay {
+                average: Some(_),
+                ..
+            }
+        )
+        .then_some(doing)
+    });
     let Pace::UnderWay {
         closing: Some(closing),
         average: Some(average),
