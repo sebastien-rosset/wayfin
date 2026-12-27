@@ -574,8 +574,14 @@ fn transducers(document: &Document, gateway: bool, problems: &mut Vec<String>) -
 /// by id.
 pub fn preference(connections: &[Connection]) -> Vec<&Connection> {
     let mut order: Vec<&Connection> = connections.iter().collect();
-    order.sort_by_key(|c| (!c.late.is_zero(), c.priority, &c.id));
+    order.sort_by_key(|c| (tier(c.priority, c.late), &c.id));
     order
+}
+
+/// How preferred a connection with this `priority` and lateness is, a lower one coming first: one
+/// that is not late before one that is, then by the number (SPEC-0169).
+pub(crate) fn tier(priority: u16, late: Duration) -> u32 {
+    (u32::from(!late.is_zero()) << 16) | u32::from(priority)
 }
 
 /// The files of one reading: for each id its text, or why it cannot be read.

@@ -13,6 +13,7 @@ use super::*;
 mod datetime;
 mod more;
 mod offset;
+mod order;
 
 use engine_api::DeviceSays;
 use engine_api::EnginePart;
@@ -564,6 +565,8 @@ fn an_nmea2000_position_takes_over_from_a_silent_nmea0183_one_and_back() {
     let key = Key::own("navigation.position").unwrap();
 
     let mut rig = Rig::new();
+    let preferred = [Origin::new("gps"), Origin::new("can0").with_tier(1)];
+    rig.store = Store::new(store_config(&preferred));
     // Both every second; the RMC is silent after 3 s and back at 12 s: stale after 8 s, and selected
     // again after it has been back for the failback time (5 s).
     for millis in (0..=20_000_u64).step_by(100) {

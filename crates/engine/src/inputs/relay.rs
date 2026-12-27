@@ -3,7 +3,8 @@
 //! Pure: writing is the caller's.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::f64::consts::TAU;
 use std::time::Duration;
 
 use engine_api::{
@@ -36,6 +37,15 @@ const TROUBLE_HOLDS: Duration = Duration::from_secs(11);
 /// How long after a path was written to a connection what that connection says of it is taken to be
 /// the engine's own.
 const ECHO: Duration = Duration::from_secs(3);
+
+/// How far a value may be from the one written and still repeat it: a little over what the coarsest
+/// sentence or message of its kind rounds it by (a tenth of a degree or of a knot, 0.0001 of a
+/// minute), and a tenth of a foot for a depth that a box writes in feet.
+const ANGLE_WITHIN: f64 = 0.002;
+const SPEED_WITHIN: f64 = 0.06;
+const DEPTH_WITHIN: f64 = 0.05;
+const KELVIN_WITHIN: f64 = 0.11;
+const DEGREES_WITHIN: f64 = 0.000_005;
 
 const POSITION: &str = "navigation.position";
 const COURSE: &str = "navigation.courseOverGroundTrue";
@@ -123,8 +133,8 @@ pub struct Relay {
     heard: Vec<Heard>,
     /// AIS reports and calls (SPEC-0164).
     records: Records,
-    /// When a path was last written to a connection.
-    sent: BTreeMap<(ConnectionId, &'static str), Monotonic>,
+    /// What was written to which connection in the last [`ECHO`].
+    sent: Vec<(ConnectionId, Monotonic, RelayValue)>,
     /// A connection that is wanted is not there.
     orphaned: bool,
     /// When something was last wrong.
@@ -178,7 +188,7 @@ impl Relay {
         for channel in &mut self.channels {
             channel.target.hearers.retain(|&other| other != index);
         }
-        self.sent.retain(|&(to, _), _| to != connection);
+        self.sent.retain(|&(to, _, _)| to != connection);
         self.records.removed(connection);
         self.heard.retain(|heard| heard.from != index);
         self.ready.retain(|ready| ready.connection != connection);
@@ -190,10 +200,7 @@ impl Relay {
         if self.channels.is_empty() {
             return;
         }
-        statements.retain(|statement| {
-            let path = statement.content.path();
-            !path.is_some_and(|path| self.is_echo(from, at, path.as_str()))
-        });
+        self.drop_echo(from, at, statements);
         for statement in statements.iter() {
             let Content::Value { path, .. } = &statement.content else {
                 continue;
@@ -221,15 +228,28 @@ impl Relay {
         self.records.hear(&self.channels, from, at, source, record)
     }
 
-    fn is_echo(&self, from: usize, at: Monotonic, path: &str) -> bool {
-        self.channels
+    /// Leaves out what repeats a value written in the last [`ECHO`] where `from` may hear it. All
+    /// of NMEA 2000 may be one bus, so any of it hears what a gateway is given (SPEC-0169).
+    fn drop_echo(&mut self, from: usize, at: Monotonic, statements: &mut Vec<Statement>) {
+        self.sent.retain(|&(_, when, _)| at.since(when) <= ECHO);
+        let from_2000 = statements
             .iter()
-            .filter(|channel| channel.target.hearers.contains(&from))
-            .any(|channel| {
-                self.sent.iter().any(|(&(to, sent), &when)| {
-                    to == channel.target.connection && sent == path && at.since(when) <= ECHO
-                })
-            })
+            .any(|statement| statement.source.as_str().starts_with("nmea2000:"));
+        let mut echoed: Vec<&str> = Vec::new();
+        for &(to, _, value) in &self.sent {
+            let heard = self.channels.iter().any(|channel| {
+                channel.target.connection == to
+                    && (channel.target.hearers.contains(&from)
+                        || (from_2000 && channel.target.protocol == Protocol::Nmea2000))
+            });
+            if heard && repeats(value, statements) {
+                echoed.extend(echoes(value.kind()));
+            }
+        }
+        statements.retain(|statement| {
+            let path = statement.content.path();
+            !path.is_some_and(|path| echoed.contains(&path.as_str()))
+        });
     }
 
     /// Passes on what is new, and says what has stopped.
@@ -314,9 +334,7 @@ impl Relay {
                 Decision::Message(message) => Outgoing::from(message),
                 Decision::Hold(_) => continue,
             };
-            for &path in echoes(kind) {
-                self.sent.insert((target.connection, path), now);
-            }
+            self.sent.push((target.connection, now, value));
             self.ready.push(Ready {
                 connection: target.connection,
                 outgoing,
@@ -385,6 +403,50 @@ fn measured(data: &Snapshot, key: &Key, now: Monotonic) -> Option<Reading> {
             && reading.quality == Quality::Good
             && reading.basis == Basis::Measured
     })
+}
+
+/// Whether the statements of one line say `value` again, within the resolution that it can be
+/// written with.
+fn repeats(value: RelayValue, statements: &[Statement]) -> bool {
+    let said = |wanted: &str| {
+        statements
+            .iter()
+            .find_map(|statement| match &statement.content {
+                Content::Value { path, value, .. } if path.as_str() == wanted => Some(value),
+                _ => None,
+            })
+    };
+    let near = |path: &str, expected: f64, within: f64| matches!(said(path), Some(Value::Number(number)) if (number - expected).abs() <= within);
+    let turned = |path: &str, expected: Angle| {
+        matches!(said(path), Some(Value::Number(number)) if {
+            let apart = (number - expected.radians()).rem_euclid(TAU);
+            apart.min(TAU - apart) <= ANGLE_WITHIN
+        })
+    };
+    match value {
+        RelayValue::Position(position) => matches!(said(POSITION), Some(Value::Position(other))
+            if (other.latitude_degrees() - position.latitude_degrees()).abs() <= DEGREES_WITHIN
+                && (other.longitude_degrees() - position.longitude_degrees()).abs()
+                    <= DEGREES_WITHIN),
+        RelayValue::CogSog { course, speed } => {
+            turned(COURSE, course) && near(SPEED_OVER_GROUND, speed, SPEED_WITHIN)
+        }
+        RelayValue::Heading { angle, magnetic } => {
+            let path = if magnetic {
+                HEADING_MAGNETIC
+            } else {
+                HEADING_TRUE
+            };
+            turned(path, angle)
+        }
+        RelayValue::Depth { below, .. } => near(DEPTH, below, DEPTH_WITHIN),
+        RelayValue::Speed(speed) => near(SPEED_THROUGH_WATER, speed, SPEED_WITHIN),
+        RelayValue::Wind { angle, speed } => {
+            turned(WIND_ANGLE, angle) && near(WIND_SPEED, speed, SPEED_WITHIN)
+        }
+        RelayValue::WaterTemperature(kelvin) => near(WATER_TEMPERATURE, kelvin, KELVIN_WITHIN),
+        RelayValue::Rudder(angle) => turned(RUDDER, angle),
+    }
 }
 
 /// What to write for a new reading of `key`, with the second value of a pair from the same source.
