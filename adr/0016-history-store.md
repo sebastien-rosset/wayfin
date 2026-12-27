@@ -1,6 +1,6 @@
 # ADR-0016: History store, raw recording and high-rate data
 
-- **Date:** 2026-12-20; recordings made configurable (format and detail) 2026-12-24
+- **Date:** 2026-12-20; recordings made configurable (format and detail) 2026-12-24; summaries kept in the track database 2026-12-27
 - **Decider:** product owner
 
 ## Context
@@ -24,7 +24,7 @@ Option 2.
 
 - **Voyage data recorder.** What is recorded is the user's choice (ADR-0029): which connections, in
   what detail and format, and how much disk it may use. Several recordings can run at once, for
-  example everything for the last week and a summary for the whole season.
+  example everything for the last week on one connection and on another what an exchange form holds.
   - **Lossless** keeps every input as received.
     - The **full recording** (below) is the project's own form and the only one that promises a
       deterministic replay.
@@ -32,9 +32,9 @@ Option 2.
       other tools read. They hold one kind of input and only its data and time. Where a gateway gives
       whole NMEA 2000 messages and no frames, the frames written are rebuilt: the message is the one
       received, the frames are not.
-  - **Summarized** keeps values from the store at a chosen interval, not the inputs. It is far
-    smaller and cannot be replayed through the parsers. A value that was not live at that moment is
-    left empty, never repeated.
+  - **Summarized** values, taken from the store at an interval and not from the inputs, are not a
+    recording file: they are the track values of ADR-0032, in SQLite. They are far smaller and cannot
+    be replayed through the parsers.
   - Recording never delays the input path: what cannot be written in time is dropped, counted and
     shown to the crew, as is a recording that stops.
 - **Full recording.** A recording is an append-only, compressed, segmented file holding everything
@@ -67,10 +67,10 @@ Option 2.
 ## Consequences
 
 - Integration tests use recordings; recordings from real boats become regression fixtures.
-- A user who keeps only summaries or exchange forms cannot replay the session exactly.
+- A user who keeps only track values or exchange forms cannot replay the session exactly.
 - High-rate processing (wave estimation) is testable offline on recorded data.
 - Storage format and segment size need a spec before the dock alpha gate. Exchange forms and
-  summaries are specified first and do not wait for it.
+  track values are specified first and do not wait for it.
 
 ## Open
 
