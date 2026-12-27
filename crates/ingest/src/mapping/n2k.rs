@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use engine_api::{Key, Monotonic, Priority, SourceId, Value};
 
-use crate::n2k::typed::{AlertState, AlertTrigger, AlertType};
+use crate::n2k::typed::{AlertState, AlertTrigger, AlertType, GnssMode};
 use engine_api::{DeviceReport, DeviceSays};
 use engine_api::{EnginePart, StatusReport};
 use geodesy::Angle;
@@ -110,6 +110,8 @@ pub const ROWS: &[Row] = &[
     row(129029, "satellites", "navigation.gnss.satellites", 10, 1, read!(GnssPosition, |v| number(v.satellites))),
     row(129029, "HDOP", "navigation.gnss.horizontalDilution", 10, 1, read!(GnssPosition, |v| number(v.hdop))),
     row(129539, "HDOP", "navigation.gnss.horizontalDilution", 10, 2, read!(GnssDops, |v| number(v.hdop))),
+    row(129539, "VDOP", "navigation.gnss.verticalDilution", 10, 1, read!(GnssDops, |v| number(v.vdop))),
+    row(129539, "actual mode", "navigation.gnss.fixDimension", 10, 1, read!(GnssDops, |v| mode_dimension(v.actual_mode))),
     row(129029, "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(GnssPosition, |v| number(v.pdop))),
     row(129029, "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(GnssPosition, |v| if_live(fix_is_live(v.method), number(v.altitude)))),
     row(129029, "geoidal separation", "navigation.gnss.geoidalSeparation", 10, 1, read!(GnssPosition, |v| number(v.geoidal_separation))),
@@ -640,6 +642,16 @@ fn method_word_of(method: Option<GnssMethod>) -> Read {
         // No word says it, and the word held before no longer holds.
         GnssMethod::Unrecognised => return Read::NotLive,
     })
+}
+
+/// 2D or 3D, as the receiver says it works; one dimension and "automatic" are neither.
+fn mode_dimension(mode: Option<GnssMode>) -> Read {
+    match mode {
+        None => Read::Absent,
+        Some(GnssMode::TwoD) => code("2D"),
+        Some(GnssMode::ThreeD) => code("3D"),
+        Some(GnssMode::OneD | GnssMode::Auto) => Read::NotLive,
+    }
 }
 
 fn integrity_word(integrity: Option<GnssIntegrity>) -> Read {

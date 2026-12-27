@@ -92,7 +92,9 @@
 129033 navigation.datetime 138
 129291 environment.current.drift 57
 129291 environment.current.setTrue 57
+129539 navigation.gnss.fixDimension 514
 129539 navigation.gnss.horizontalDilution 523
+129539 navigation.gnss.verticalDilution 523
 130306 environment.wind.angleApparent 3710
 130306 environment.wind.angleTrueWater 811
 130306 environment.wind.directionTrue 944

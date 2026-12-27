@@ -69,6 +69,8 @@ sentences carry it: 1 is preferred.
 | GGA | HDOP | `navigation.gnss.horizontalDilution` | 10 s | 1 |
 | GNS | HDOP | `navigation.gnss.horizontalDilution` | 10 s | 2 |
 | GSA | PDOP | `navigation.gnss.positionDilution` | 10 s | 1 |
+| GSA | VDOP (SPEC-0177) | `navigation.gnss.verticalDilution` | 10 s | 1 |
+| GSA | fix mode, `2D` or `3D` (SPEC-0177) | `navigation.gnss.fixDimension` | 10 s | 1 |
 | GGA | altitude | `navigation.gnss.antennaAltitude` | 10 s | 1 |
 | GNS | altitude | `navigation.gnss.antennaAltitude` | 10 s | 2 |
 | GGA | geoid separation | `navigation.gnss.geoidalSeparation` | 10 s | 1 |

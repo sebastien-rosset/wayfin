@@ -201,6 +201,8 @@ pub const ROWS: &[Row] = &[
     row("GNS", "HDOP", "navigation.gnss.horizontalDilution", 10, 2, read!(valid Gns, |d| number(d.hdop))),
     row("GSA", "HDOP", "navigation.gnss.horizontalDilution", 10, 3, read!(plain Gsa, |d| if_live(matches!(d.fix, Some(GsaFix::Fix2d | GsaFix::Fix3d)), number(d.hdop)))),
     row("GSA", "PDOP", "navigation.gnss.positionDilution", 10, 1, read!(plain Gsa, |d| if_live(matches!(d.fix, Some(GsaFix::Fix2d | GsaFix::Fix3d)), number(d.pdop)))),
+    row("GSA", "VDOP", "navigation.gnss.verticalDilution", 10, 1, read!(plain Gsa, |d| if_live(matches!(d.fix, Some(GsaFix::Fix2d | GsaFix::Fix3d)), number(d.vdop)))),
+    row("GSA", "fix mode", "navigation.gnss.fixDimension", 10, 1, read!(plain Gsa, |d| gsa_dimension(d.fix))),
     row("GGA", "altitude", "navigation.gnss.antennaAltitude", 10, 1, read!(plain Gga, |d| if_live(gga_live(d.quality), number(d.altitude)))),
     row("GNS", "altitude", "navigation.gnss.antennaAltitude", 10, 2, read!(valid Gns, |d| if_live(gns_live(&d.modes), number(d.altitude)))),
     row("GGA", "geoid separation", "navigation.gnss.geoidalSeparation", 10, 1, read!(plain Gga, |d| number(d.geoid_separation))),
@@ -293,7 +295,7 @@ pub const ROWS: &[Row] = &[
 
 /// The paths that say something about one fix, and so follow `navigation.position`: their values come
 /// from the connection that the position comes from (SPEC-0063).
-const FOLLOW_THE_POSITION: [&str; 9] = [
+const FOLLOW_THE_POSITION: [&str; 11] = [
     "navigation.gnss.methodQuality",
     "navigation.gnss.integrity",
     "navigation.gnss.satellites",
@@ -303,6 +305,8 @@ const FOLLOW_THE_POSITION: [&str; 9] = [
     "navigation.gnss.geoidalSeparation",
     "navigation.gnss.differentialAge",
     "navigation.gnss.differentialReference",
+    "navigation.gnss.verticalDilution",
+    "navigation.gnss.fixDimension",
 ];
 
 // --- What the rows are made of --------------------------------------------------------------------
@@ -315,6 +319,15 @@ fn number(value: Option<impl Into<f64>>) -> Read {
 /// no age.
 fn station(station: Option<u16>, age: Option<f64>) -> Read {
     number(age.and(station))
+}
+
+/// Whether the fix of a GSA has two or three dimensions; without a fix it has neither.
+fn gsa_dimension(fix: Option<GsaFix>) -> Read {
+    match fix {
+        Some(GsaFix::Fix2d) => code("2D"),
+        Some(GsaFix::Fix3d) => code("3D"),
+        Some(GsaFix::NoFix) | None => Read::NotLive,
+    }
 }
 
 /// Days since 1970-01-01.

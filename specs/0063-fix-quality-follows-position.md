@@ -20,7 +20,8 @@ about one fix. Today the first receiver can lose its satellites, the position mo
 ## The paths that follow `navigation.position`
 
 `navigation.gnss.` followed by: `methodQuality`, `integrity`, `satellites`, `horizontalDilution`,
-`positionDilution`, `antennaAltitude`, `geoidalSeparation`, `differentialAge`, `differentialReference`.
+`positionDilution`, `antennaAltitude`, `geoidalSeparation`, `differentialAge`, `differentialReference`,
+`verticalDilution`, `fixDimension` (SPEC-0177).
 
 Speed and course over the ground do not follow: they are quantities of their own, and a receiver that sends
 only them is a good source of them.
@@ -45,7 +46,7 @@ only them is a good source of them.
 Two receivers, `gps1` (listed first) and `gps2`, on a store built by `store_config`, with a manual clock. Unless a
 criterion says otherwise, each sends GGA, GNS, GSA and RMC once a second with a good fix and every field filled.
 
-1. **Given** both have a fix, **then** the position and the nine following paths come from `gps1`.
+1. **Given** both have a fix, **then** the position and the eleven following paths come from `gps1`.
 2. **Given** `gps1` then sends a GGA of quality 0 and voids its other sentences, **when** the store ticks, **then** in that
    same tick the position is that of `gps2` and `methodQuality` is `GNSS Fix` from `gps2`, not `no GPS`.
 3. **Given** `gps1` recovers, **then** the position returns after the failback time, and every following path for which
@@ -104,7 +105,7 @@ In `engine::report`, the mark `not used` (criterion 12).
 The implementation pull request edits these with the code:
 
 - SPEC-0006: following paths, and the reason `Followed`.
-- SPEC-0031: a "follows" mark on the nine paths.
+- SPEC-0031: a "follows" mark on the eleven paths.
 - SPEC-0051: the mark `not used` in criterion 12.
 - SPEC-0053: #220 is no longer out of scope.
 

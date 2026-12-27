@@ -27,6 +27,8 @@ Within a path, a lower rank is preferred. The connection's priority comes before
 | 129029 | satellites | `navigation.gnss.satellites` | 10 s | 1 |
 | 129029 | HDOP | `navigation.gnss.horizontalDilution` | 10 s | 1 |
 | 129539 | HDOP | `navigation.gnss.horizontalDilution` | 10 s | 2 |
+| 129539 | VDOP (SPEC-0177) | `navigation.gnss.verticalDilution` | 10 s | 1 |
+| 129539 | actual mode, `2D` or `3D` (SPEC-0177) | `navigation.gnss.fixDimension` | 10 s | 1 |
 | 129029 | PDOP | `navigation.gnss.positionDilution` | 10 s | 1 |
 | 129029 | altitude | `navigation.gnss.antennaAltitude` | 10 s | 1 |
 | 129029 | geoidal separation | `navigation.gnss.geoidalSeparation` | 10 s | 1 |

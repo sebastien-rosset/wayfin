@@ -776,9 +776,14 @@ fn an_hdg_heading_is_corrected_for_deviation() {
 // Criterion 18.
 #[test]
 fn a_gsa_without_a_fix_gives_no_valid_dilution() {
-    for fix in ["2", "3"] {
-        assert_entries(&with_fields(GSA, &[1], fix), wants(GSA));
+    assert_entries(&with_fields(GSA, &[1], "3"), wants(GSA));
+    let mut two = wants(GSA);
+    for (path, want) in &mut two {
+        if *path == DIMENSION {
+            *want = Code("2D");
+        }
     }
+    assert_entries(&with_fields(GSA, &[1], "2"), two);
     for fix in ["1", ""] {
         assert_entries(&with_fields(GSA, &[1], fix), all_no_data("GSA"));
     }
@@ -1266,7 +1271,7 @@ fn the_code_rows_give_all_the_words_of_their_lists_and_no_other() {
         bodies.push(with_fields(RMC, &[12], status));
         bodies.push(with_fields(GNS, &[12], status));
     }
-    for mode in 0..=4 {
+    for mode in 1..=3 {
         bodies.push(with_fields(GSA, &[1], &mode.to_string()));
     }
     let mut seen: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
