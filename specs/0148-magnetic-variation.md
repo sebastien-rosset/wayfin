@@ -161,7 +161,7 @@ development machine, or 9 044 terms, about 80 µs, with the high resolution mode
 
 ## Out of scope
 
-- Downloading a newer model from inside the app: #544.
+- Fetching a newer model: #544 (SPEC-0174).
 - A true or magnetic display setting and labels on screens: #545.
 - Magnetic bearings in the active course and in output sentences: #546.
 - Variation for dates before 2015: instruments only. IGRF goes back to 1900 but needs a second file format
