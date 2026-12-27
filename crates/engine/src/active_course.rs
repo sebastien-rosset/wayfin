@@ -82,7 +82,7 @@ impl Keeper {
         Ok(self.library.insert(library))
     }
 
-    fn route(&mut self, id: &Id) -> Result<Saved<Route>, CourseRefused> {
+    pub fn route(&mut self, id: &Id) -> Result<Saved<Route>, CourseRefused> {
         if !self.exists() {
             return Err(CourseRefused::UnknownRoute);
         }

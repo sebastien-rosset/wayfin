@@ -36,7 +36,7 @@ pub fn request(arguments: &[OsString]) -> Option<Request> {
 }
 
 /// A local time, as milliseconds of a clock showing it, as `YYYY-MM-DD HH:MM`.
-fn written(local_millis: i64) -> String {
+pub(crate) fn written(local_millis: i64) -> String {
     let text = utc_text(local_millis);
     let (date, time) = text.split_once('T').unwrap_or((&text, ""));
     let minutes = time.get(..5).unwrap_or(time);

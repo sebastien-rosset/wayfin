@@ -40,11 +40,11 @@ pub struct Fix {
 
 /// A point of the course, with the settings of the leg that ends there.
 #[derive(Debug, Clone)]
-struct Stop {
-    point: CoursePoint,
-    method: LegMethod,
-    radius: Option<f64>,
-    cross_track_limit: Option<f64>,
+pub(crate) struct Stop {
+    pub(crate) point: CoursePoint,
+    pub(crate) method: LegMethod,
+    pub(crate) radius: Option<f64>,
+    pub(crate) cross_track_limit: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -99,7 +99,7 @@ impl State {
 }
 
 /// The points of a route in the order followed, each with the settings of the leg that ends there.
-fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
+pub(crate) fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
     let n = route.points.len();
     (0..n)
         .filter_map(|i| {
@@ -141,7 +141,7 @@ fn leg(from: Position, to: Position, method: LegMethod) -> Leg {
 }
 
 /// The distance and bearing from `from` to `to` along this kind of path.
-fn range(from: Position, to: Position, method: LegMethod) -> (f64, Angle) {
+pub(crate) fn range(from: Position, to: Position, method: LegMethod) -> (f64, Angle) {
     match method {
         LegMethod::Rhumb => {
             let found = rhumb_line::inverse(from, to);
