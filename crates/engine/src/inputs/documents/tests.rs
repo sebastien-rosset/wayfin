@@ -515,3 +515,35 @@ fn relay_is_read_where_it_can_be_written_and_refused_elsewhere() {
         );
     }
 }
+
+// --- SPEC-0170 criterion 9: course_bearings --------------------------------------------------------
+
+#[test]
+fn the_bearings_of_a_course_output_are_magnetic_unless_it_says_true() {
+    use crate::inputs::course_output::CourseBearings;
+
+    let on = "kind = \"tcp\"\nhost = \"h\"\nport = 1\ncourse_output = [\"apb\"]";
+    assert_eq!(good("a", on).course_bearings, CourseBearings::Magnetic);
+    for (name, want) in [
+        ("magnetic", CourseBearings::Magnetic),
+        ("true", CourseBearings::True),
+    ] {
+        let body = format!("{on}\ncourse_bearings = \"{name}\"");
+        assert_eq!(good("a", &body).course_bearings, want);
+    }
+}
+
+#[test]
+fn bearings_are_refused_when_unknown_or_with_nothing_to_send() {
+    let tcp = "kind = \"tcp\"\nhost = \"h\"\nport = 1";
+    for body in [
+        format!("{tcp}\ncourse_output = [\"apb\"]\ncourse_bearings = \"grid\""),
+        format!("{tcp}\ncourse_bearings = \"true\""),
+    ] {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert!(
+            problems.iter().any(|p| p.starts_with("course_bearings")),
+            "{body}: {problems:?}"
+        );
+    }
+}

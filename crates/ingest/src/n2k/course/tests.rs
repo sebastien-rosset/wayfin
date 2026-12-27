@@ -7,12 +7,14 @@ use super::{
     Waypoint, cross_track_error, navigation_data, route_information,
 };
 use crate::n2k::pgn::{Value, decode};
+use crate::nmea0183::parse::BearingReference;
 
 fn leg() -> Navigation {
     Navigation {
         distance: 1852.0,
         calculation: Calculation::Rhumbline,
         arrived: false,
+        reference: BearingReference::True,
         leg_bearing: Angle::from_degrees(90.0),
         bearing: Angle::from_degrees(95.0),
         destination: Position::from_degrees(48.2, -11.6).expect("position"),
@@ -176,4 +178,22 @@ fn a_long_name_is_cut_and_the_message_still_fits() {
     let payload = route_information("A@", &end("B\0", 48.0), &end("", 48.2)).expect("written");
     assert_eq!(texts(&payload, "routeName"), ["A"]);
     assert_eq!(texts(&payload, "wpName"), ["B", ""]);
+}
+
+// SPEC-0170 criterion 10.
+#[test]
+fn navigation_data_names_the_reference_of_its_bearings() {
+    for (reference, code) in [(BearingReference::True, 0), (BearingReference::Magnetic, 1)] {
+        let mut said = leg();
+        said.reference = reference;
+        let payload = navigation_data(0, &said).expect("written");
+        let read = value(NAVIGATION_DATA, &payload, "courseBearingReference");
+        assert_eq!(read, Value::Code(code));
+        let bearing = number(
+            NAVIGATION_DATA,
+            &payload,
+            "bearingPositionToDestinationWaypoint",
+        );
+        assert!((bearing - 95.0_f64.to_radians()).abs() < 0.0001);
+    }
 }

@@ -5,6 +5,7 @@ use core::f64::consts::TAU;
 use geodesy::{Angle, Position};
 
 use crate::n2k::pgn::{EncodeError, FieldValue, Value, definitions, encode};
+use crate::nmea0183::parse::BearingReference;
 
 /// Cross track error.
 pub const CROSS_TRACK_ERROR: u32 = 129_283;
@@ -45,7 +46,7 @@ pub enum Calculation {
     Rhumbline,
 }
 
-/// What navigation data says. Angles are true.
+/// What navigation data says. The two angles are of the reference it names.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Navigation {
     /// From the boat to the destination, metres.
@@ -54,6 +55,8 @@ pub struct Navigation {
     pub calculation: Calculation,
     /// Both the perpendicular and the arrival circle.
     pub arrived: bool,
+    /// What the two angles are measured from.
+    pub reference: BearingReference,
     /// The direction of the leg.
     pub leg_bearing: Angle,
     /// From the boat to the destination.

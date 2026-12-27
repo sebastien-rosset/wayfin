@@ -39,6 +39,15 @@ pub enum CourseSentence {
     Route,
 }
 
+/// The reference of the bearings that can say only one (SPEC-0170).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CourseBearings {
+    /// As a magnetic compass reads them.
+    #[default]
+    Magnetic,
+    True,
+}
+
 /// What is to be written, and where.
 #[derive(Debug)]
 pub struct Ready {
@@ -110,6 +119,7 @@ pub struct CourseOutput {
     to: Option<(ConnectionId, Vec<CourseSentence>)>,
     /// The connection is a gateway that takes messages.
     messages: bool,
+    bearings: CourseBearings,
     /// The sequence identifier of the messages that go together.
     sid: u8,
     /// The date and time now, in milliseconds since 1970 UTC, as the boat's sources say.
@@ -133,6 +143,7 @@ impl Default for CourseOutput {
         Self {
             to: None,
             messages: false,
+            bearings: CourseBearings::default(),
             sid: 0,
             utc: None,
             guard: OutputGuard::new(OutputPolicy::default()).ok(),
@@ -180,6 +191,11 @@ impl CourseOutput {
             // Another choice takes back nothing of what is wrong.
             self.reset();
         }
+    }
+
+    /// Chooses the reference of the bearings. Takes effect at the next step.
+    pub fn set_bearings(&mut self, bearings: CourseBearings) {
+        self.bearings = bearings;
     }
 
     /// The connection that is wanted is not there: nothing is sent, and what was being sent is
@@ -403,6 +419,7 @@ fn message(kind: OutputKind, sid: u8, utc: Option<i64>, course: &ActiveCourse) -
                 LegMethod::GreatCircle => Calculation::GreatCircle,
             },
             arrived: course.arrived,
+            reference: BearingReference::True,
             leg_bearing: values.track,
             bearing: values.bearing,
             destination: course.destination.position,

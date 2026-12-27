@@ -21,6 +21,7 @@ fn steering(chosen: &[CourseSentence]) -> Pipeline {
     );
     moving(&mut p, 0);
     p.tick(ms(0));
+    p.set_course_bearings(CourseBearings::True);
     p.set_course_output(Some((1, chosen.to_vec()))).unwrap();
     go_to(&mut p, "MARK", 0);
     p

@@ -33,6 +33,7 @@ fn connection(name: &str, kind: Kind) -> Connection {
         late: Duration::ZERO,
         transducers: Vec::new(),
         course_output: Vec::new(),
+        course_bearings: Default::default(),
         relay: Vec::new(),
         send_to: None,
     }
@@ -1100,4 +1101,46 @@ fn a_server_sends_the_course_to_every_client_and_cautions_when_there_is_none() {
     run_until(&mut inputs, Duration::from_secs(2), "a course", |i| {
         received_courses(i) == 1
     });
+}
+
+/// SPEC-0170 criterion 8: the reference changes with the document, on a connection that stays open.
+#[test]
+fn the_document_of_a_connection_changes_the_bearings_of_its_output() {
+    use crate::inputs::course_output::{CourseBearings, CourseSentence};
+
+    let (gps_listener, gps_address) = listener();
+    let (pilot_listener, pilot_address) = listener();
+    let gps_connection = connection("gps", Kind::Tcp(gps_address));
+    let with = |course_bearings| Connection {
+        course_output: vec![CourseSentence::Apb],
+        course_bearings,
+        ..connection("pilot", Kind::Tcp(pilot_address.clone()))
+    };
+    let mut inputs = Inputs::start(&[gps_connection.clone(), with(CourseBearings::True)]);
+    let mut gps = accept(&mut inputs, &gps_listener, Duration::from_secs(3));
+    let mut pilot = accept(&mut inputs, &pilot_listener, Duration::from_secs(3));
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(300));
+    steer(&mut inputs);
+    run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(1500));
+    let mut heard = [0; 512];
+    pilot
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("timeout");
+    let read = pilot.read(&mut heard).expect("sentences");
+    let first = String::from_utf8_lossy(&heard[..read]).into_owned();
+    assert!(first.contains(",T,MARK,"), "{first}");
+
+    // The instruments' variation, for want of a model here.
+    assert!(
+        inputs
+            .apply(&[gps_connection, with(CourseBearings::Magnetic)])
+            .is_empty()
+    );
+    let mut heard_magnetic = false;
+    for _ in 0..6 {
+        run_with_fixes(&mut inputs, &mut gps, Duration::from_millis(600));
+        let read = pilot.read(&mut heard).expect("sentences");
+        heard_magnetic |= String::from_utf8_lossy(&heard[..read]).contains(",M,MARK,");
+    }
+    assert!(heard_magnetic);
 }
