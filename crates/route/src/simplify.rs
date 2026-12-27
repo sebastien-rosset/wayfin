@@ -585,6 +585,18 @@ pub fn simplify(
     )
 }
 
+/// [`simplify`] without stopping early, which the tests compare it with.
+#[cfg(test)]
+fn exhaustive(
+    line: &Line<'_>,
+    tolerance: f64,
+    keep: &[usize],
+    marks: &[Position],
+    allowed: &mut dyn FnMut(usize, usize) -> bool,
+) -> Vec<usize> {
+    simplify(line, tolerance, keep, marks, allowed)
+}
+
 /// The points of the smallest tolerance found, within 1% or half a metre, that gives at most
 /// `count` of them, with that tolerance; `None` when it cannot be done.
 pub fn limit(
