@@ -16,6 +16,7 @@ use flate2::write::GzEncoder;
 use timezones::{BUILT_IN, ZoneFile};
 
 use super::{Facts, Standalone, Zones, computer_zone, display};
+use crate::download::serve;
 
 /// 2026-12-26T16:00:00Z.
 const WINTER: i64 = 1_798_300_800_000;
@@ -216,22 +217,9 @@ fn made(later: i64) -> Vec<u8> {
     encoder.finish().expect("packed")
 }
 
-/// A server that answers one request with a status and a body; its address.
-fn serve(status: &'static str, body: Vec<u8>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let address = listener.local_addr().expect("address");
-    std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("a request");
-        let mut request = [0; 4096];
-        let _ = stream.read(&mut request);
-        let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        let _ = stream.write_all(head.as_bytes());
-        let _ = stream.write_all(&body);
-    });
-    format!("http://{address}/timezones.tzf")
+/// The address of a server that answers one request.
+fn served(status: &'static str, body: Vec<u8>) -> String {
+    format!("{}/timezones.tzf", serve(status, body).0)
 }
 
 fn folder(name: &str) -> PathBuf {
@@ -248,7 +236,7 @@ fn zones(data: &Path, address: String) -> Zones {
 #[test]
 fn a_later_file_is_taken_saved_and_used_at_once() {
     let data = folder("later");
-    let zones = zones(&data, serve("200 OK", made(60)));
+    let zones = zones(&data, served("200 OK", made(60)));
     let before = zones.status().made;
     let held = zones.clone();
     let done = zones.update().expect("updated");
@@ -261,7 +249,7 @@ fn a_later_file_is_taken_saved_and_used_at_once() {
 #[test]
 fn the_same_file_is_up_to_date_and_nothing_is_written() {
     let data = folder("same");
-    let zones = zones(&data, serve("200 OK", BUILT_IN.to_vec()));
+    let zones = zones(&data, served("200 OK", BUILT_IN.to_vec()));
     assert_eq!(zones.update(), Ok(Updated::UpToDate));
     assert_eq!(std::fs::read_dir(&data).expect("directory").count(), 0);
 }
@@ -270,9 +258,9 @@ fn the_same_file_is_up_to_date_and_nothing_is_written() {
 fn a_failed_update_says_why_and_changes_nothing() {
     let half = BUILT_IN[..BUILT_IN.len() / 2].to_vec();
     let cases = [
-        ("older", serve("200 OK", made(-60)), "older"),
-        ("damaged", serve("200 OK", half), "refused"),
-        ("missing", serve("404 Not Found", Vec::new()), "fetched"),
+        ("older", served("200 OK", made(-60)), "older"),
+        ("damaged", served("200 OK", half), "refused"),
+        ("missing", served("404 Not Found", Vec::new()), "fetched"),
         // Nothing listens on port 1.
         ("unreachable", "http://127.0.0.1:1/x".to_owned(), "fetched"),
     ];
@@ -296,14 +284,14 @@ fn a_directory_that_cannot_be_written_is_said() {
     let data = folder("unwritable");
     // A directory where the new file would go.
     std::fs::create_dir(data.join("timezones.tzf.new")).expect("directory");
-    let zones = zones(&data, serve("200 OK", made(60)));
+    let zones = zones(&data, served("200 OK", made(60)));
     assert!(matches!(zones.update(), Err(UpdateError::NotSaved(_))));
 }
 
 #[test]
 fn a_save_that_fails_leaves_nothing_behind() {
     let data = folder("no-rename");
-    let zones = zones(&data, serve("200 OK", made(60)));
+    let zones = zones(&data, served("200 OK", made(60)));
     // A directory with something in it cannot be renamed over.
     std::fs::create_dir_all(data.join("timezones.tzf/kept")).expect("directory");
     assert!(matches!(zones.update(), Err(UpdateError::NotSaved(_))));

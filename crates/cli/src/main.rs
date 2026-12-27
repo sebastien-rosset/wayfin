@@ -34,6 +34,7 @@ commands: waypoints | routes | tracks | import FILE | delete ID
           values [--from TIME] [--to TIME] [PATH...]
           variation LAT LON [YYYY-MM-DD]
           time [LAT LON] | timezones status | timezones update
+          magnetic status | magnetic update [high]
 with no command, the engine runs and prints the live values
 with --interactive, it also reads commands about alerts, the anchor watch and the course from the input";
 
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
                 Command::Export(asked) => values::write(&data, asked),
                 Command::Variation(position, date) => variation::run(&data, *position, *date),
                 Command::Time(request) => time::run(&data, request),
+                Command::Magnetic(request) => variation::run_model(&data, request),
                 command => library::run(&data, command),
             };
             return match done {

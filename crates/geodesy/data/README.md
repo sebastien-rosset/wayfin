@@ -15,6 +15,9 @@ SHA-256:
 The program is built with `WMM.COF` in it. It is valid from 2025.0 to 2030.0; when NOAA publishes the next
 model, add it and keep this one for the recordings of its years.
 
+`WMM.COF` and `WMMHR.COF` are also what `magnetic update` fetches (SPEC-0174):
+`.github/workflows/magnetic.yml` publishes them when a change to them reaches `main`.
+
 ## High resolution model
 
 `WMMHR.COF` (degree 133) and `WMMHR2025_TEST_VALUES.txt` are copied unchanged from `WMMHR2025COF.zip`:

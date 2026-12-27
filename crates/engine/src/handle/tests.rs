@@ -38,6 +38,7 @@ fn stopped() -> Handle {
         origin: Instant::now(),
         shared: Arc::new(Mutex::new(shared)),
         zones: local_time::Zones::load(&std::env::temp_dir().join("no-such-directory")).0,
+        magnetic: magnetic::Store::load(&std::env::temp_dir().join("no-such-directory")).0,
         stop: Arc::default(),
         signal_k: None,
         thread: Some(thread),

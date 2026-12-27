@@ -29,6 +29,7 @@ mod anchor;
 mod config;
 mod copies;
 mod data_directory;
+mod download;
 mod handle;
 mod inputs;
 mod limits;
@@ -64,12 +65,12 @@ pub fn values(data: &Path) -> impl engine_api::KeptValues + std::fmt::Debug + us
 }
 
 /// The magnetic variation at any place and date (SPEC-0148), from the model of a data directory. It
-/// starts no connection. A model file there that is not used is in [`engine_api::Magnetic::problem`].
-pub fn magnetic(data: &Path) -> impl engine_api::Magnetic + std::fmt::Debug + use<> {
-    magnetic::InForce::new(magnetic::load(
-        data,
-        geodesy::magnetic::Model::built_in().ok(),
-    ))
+/// starts no connection unless asked to fetch a newer model (SPEC-0174). A model file there that is
+/// not used is in [`engine_api::Magnetic::problem`].
+pub fn magnetic(
+    data: &Path,
+) -> impl engine_api::Magnetic + engine_api::MagneticUpdate + std::fmt::Debug + use<> {
+    magnetic::Store::load(data).0
 }
 
 /// Local time for a data directory (SPEC-0155), with no connection started: the display zone of its

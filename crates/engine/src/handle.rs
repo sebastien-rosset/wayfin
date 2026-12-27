@@ -12,12 +12,13 @@ use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Arrivals, ArrivalsRefused, Connection,
     CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES,
     KEPT_TRANSITIONS, Known, LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint,
-    Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed, Route, Safety,
-    Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated, View,
-    ZoneFileStatus, ZoneUpdate,
+    Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
+    ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed,
+    Route, Safety, Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated,
+    View, ZoneFileStatus, ZoneUpdate,
 };
-use geodesy::Position;
-use geodesy::magnetic::Model;
+use geodesy::magnetic::{Date, LegCourse, Models, Variation};
+use geodesy::{Distance, Leg, Position};
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
@@ -66,12 +67,12 @@ pub fn start(data: &Path) -> Result<Handle, String> {
             .text(navcore::settings::OWN_MMSI)
             .and_then(navcore::settings::mmsi),
     );
-    let (model, problem) = magnetic::load(data, Model::built_in().ok());
+    let (magnetic, problem) = magnetic::Store::load(data);
     if let Some(problem) = problem {
         said.push(Event::Problem(problem));
     }
     let model_first = magnetic::model_first(saved.text(navcore::settings::VARIATION_SOURCE));
-    inputs.set_variation(magnetic::models(model), model_first);
+    inputs.set_variation(magnetic.models(), model_first);
     let from_bow = match saved.get(navcore::settings::GNSS_FROM_BOW) {
         Some((::config::Value::Number(metres), _)) => Some(*metres),
         _ => None,
@@ -165,6 +166,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         origin,
         shared,
         zones,
+        magnetic,
         stop,
         thread: Some(thread),
     })
@@ -181,6 +183,7 @@ pub struct Handle {
     origin: Instant,
     shared: Arc<Mutex<Shared>>,
     zones: local_time::Zones,
+    pub(crate) magnetic: magnetic::Store,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     copies: Option<Copies>,
@@ -293,6 +296,7 @@ impl Safety for ClientSafety {
 /// What a client asks of the engine's thread, with where the answer goes.
 #[derive(Debug)]
 enum Ask {
+    Models(Models, SyncSender<()>),
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
     Silence(AlertId, String, SyncSender<Result<(), NotSilenced>>),
     SetAnchor(
@@ -379,6 +383,44 @@ impl ZoneUpdate for Handle {
     fn update_zone_file(&self) -> Result<Updated, UpdateError> {
         // On the caller's thread: the input goes on while the file is fetched.
         self.zones.update()
+    }
+}
+
+impl Magnetic for Handle {
+    fn model(&self, date: Date) -> Option<MagneticModel> {
+        self.magnetic.model(date)
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.magnetic.problem()
+    }
+
+    fn variation(&self, position: Position, date: Date) -> Result<Variation, MagneticError> {
+        self.magnetic.variation(position, date)
+    }
+
+    fn course_at(
+        &self,
+        leg: &Leg,
+        distance: Distance,
+        date: Date,
+    ) -> Result<LegCourse, MagneticError> {
+        self.magnetic.course_at(leg, distance, date)
+    }
+}
+
+impl MagneticUpdate for Handle {
+    fn update_magnetic_model(&self, kind: ModelKind) -> Result<ModelUpdated, ModelUpdateError> {
+        // Fetched on the caller's thread: the input goes on meanwhile.
+        let millis = Engine::read(self)
+            .date()
+            .millis
+            .unwrap_or_else(crate::inputs::computer_clock);
+        self.magnetic
+            .update_and(kind, magnetic::date_of(millis), |models| {
+                // Nothing to do when the engine has stopped: the file is saved.
+                let _ = self.question(|reply| Ask::Models(models, reply));
+            })
     }
 }
 
@@ -754,6 +796,10 @@ impl Running {
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
+                Ask::Models(models, to) => {
+                    self.inputs.set_models(models);
+                    answer(to, ())
+                }
                 Ask::Track(of, from, until, to) => {
                     let history = self.inputs.pipeline().history();
                     answer(to, history.track(of, from, until))
