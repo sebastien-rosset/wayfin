@@ -3,14 +3,14 @@
 use std::time::Duration;
 
 use crate::nmea0183::parse::Alr;
+use engine_api::CallNews;
+use engine_api::CourseReport as CourseStatement;
+use engine_api::DatumReport;
+use engine_api::MobReport;
 use engine_api::Priority;
-use engine_api::{Monotonic, SourceId, Statement};
+use engine_api::{Basis, Content, Context, Monotonic, Record, SourceId, Statement};
+use engine_api::{DeviceReport, DeviceSays};
 use geodesy::Angle;
-use navcore::beacons::MobReport;
-use navcore::datum::DatumReport;
-use navcore::device_alerts::{DeviceReport, Says};
-use navcore::dsc_calls::CallNews;
-use navcore::received_course::Statement as CourseStatement;
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
@@ -29,7 +29,7 @@ use crate::nmea0183::message::{AisAssembler, Assembled};
 use crate::nmea0183::parse::{Sentence, parse};
 use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
-use navcore::engine_warnings::StatusReport;
+use engine_api::StatusReport;
 
 pub mod senders;
 
@@ -113,6 +113,56 @@ pub enum Received {
     /// An address claim renamed a device (SPEC-0081): the sources whose names start like these are
     /// nobody's now.
     Withdraw(Vec<String>),
+}
+
+impl Received {
+    /// What it says, as statements (SPEC-0162). `connection` names the source of what does not name
+    /// its own.
+    pub fn into_statements(self, connection: &SourceId) -> Vec<Statement> {
+        let record = |source: SourceId, subject: Context, record: Record| Statement {
+            subject,
+            content: Content::Record(Box::new(record)),
+            source,
+            basis: Basis::Measured,
+            valid: None,
+        };
+        let own = |source: SourceId, said: Record| record(source, Context::SelfVessel, said);
+        match self {
+            Self::Values(statements) => statements,
+            Self::Ais(source, Said::Target { mmsi, report }) => {
+                let name = format!("urn:mrn:imo:mmsi:{mmsi:09}");
+                let subject = Context::Other(name.into());
+                vec![record(source, subject, Record::Station { mmsi, report })]
+            }
+            Self::Ais(source, Said::OwnMmsi(mmsi)) => vec![own(source, Record::OwnMmsi(mmsi))],
+            Self::Course(sender, report) => {
+                let source = report.source.clone();
+                vec![own(source, Record::Course { sender, report })]
+            }
+            Self::Calls(news) => news
+                .into_iter()
+                .map(|news| own(connection.clone(), Record::Call(Box::new(news))))
+                .collect(),
+            Self::Mob(report) => vec![own(connection.clone(), Record::ManOverboard(report))],
+            Self::Datum(report) => vec![own(report.source.clone(), Record::Datum(report))],
+            Self::Status {
+                device,
+                report,
+                mut entries,
+            } => {
+                let source = SourceId::new(&device);
+                entries.push(own(source, Record::EngineStatus { device, report }));
+                entries
+            }
+            Self::Alert(report) => {
+                let source = SourceId::new(&report.device);
+                vec![own(source, Record::DeviceAlert(report))]
+            }
+            Self::Ais(_, Said::Nothing) | Self::Waiting | Self::Incomplete | Self::Withdraw(_) => {
+                Vec::new()
+            }
+        }
+    }
 }
 
 /// The lines of one NMEA 0183 connection: it joins the sentences of an AIS message (SPEC-0066), and
@@ -231,14 +281,14 @@ fn device_alert(alr: &Alr, origin: &Origin) -> Result<Received, Rejection> {
         return Err(Rejection::NoValues);
     };
     let says = if exceeded {
-        Says::Active {
+        DeviceSays::Active {
             // It states no priority.
             priority: Priority::Alarm,
             text: alr.text.clone(),
             acknowledged: alr.acknowledged == Some(true),
         }
     } else {
-        Says::Over
+        DeviceSays::Over
     };
     let device = source(origin, alr.talker.as_str(), "").as_str().to_owned();
     Ok(Received::Alert(Box::new(DeviceReport {

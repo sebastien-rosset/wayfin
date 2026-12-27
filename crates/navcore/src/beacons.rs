@@ -1,6 +1,7 @@
 //! Man overboard and distress beacons (SPEC-0114): from what is heard, pressed and ended, and the
 //! time, to the alerts. Pure.
 
+use engine_api::{MobReport, MobSays};
 use std::time::Duration;
 
 use std::borrow::Cow;
@@ -20,28 +21,6 @@ pub const SILENT_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// Most beacons and emitters followed at once; the one heard longest ago makes room.
 pub const MAX_FOLLOWED: usize = crate::targets::MAX_TARGETS + 64;
-
-/// What an emitter on the bus says (PGN 127233).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Says {
-    /// Someone is overboard: activated, the button, or nothing about its state.
-    Overboard,
-    /// It is being tested.
-    Test,
-    /// It is not active.
-    Over,
-}
-
-/// One man overboard notification.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MobReport {
-    /// The emitter, as it numbers itself.
-    pub emitter: Option<u32>,
-    /// Its state.
-    pub says: Says,
-    /// Where it is.
-    pub position: Option<Position>,
-}
 
 /// What one AIS distress beacon was last heard to say.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -186,10 +165,10 @@ impl Beacons {
         };
         let identity = identity(MOB, Subject::Instance(subject.into()));
         let state = match report.says {
-            Says::Overboard => State::Needs,
+            MobSays::Overboard => State::Needs,
             // A test says nothing about what is live, unlike a beacon's.
-            Says::Test => return,
-            Says::Over => State::Over,
+            MobSays::Test => return,
+            MobSays::Over => State::Over,
         };
         let value = report.emitter.map(|emitter| ("emitter", emitter));
         self.take(identity, state, value, report.position, alerts, at);

@@ -8,22 +8,21 @@
 // Indexing can panic; this module goes through `get` and iterators (criterion 12).
 #![deny(clippy::indexing_slicing)]
 
+use engine_api::{ExtentReport, KindReport, MotionReport, Replaces, StaticReport, TargetReport};
 use std::collections::BTreeMap;
 
 use engine_api::{
     Aid, BeaconState, DistressBeacon, EXTENT_KEPT_FOR, Extent, ExtentPart, Fix, Group, Kind,
-    LastPosition, Motion, NavigationStatus, Static, Target, TargetDetails, Voyage,
+    LastPosition, NavigationStatus, Target, TargetDetails, Voyage,
 };
 use std::sync::Arc;
 use std::time::Duration;
-
-use geodesy::Position;
 
 use engine_api::{Monotonic, Quality, SourceId};
 
 mod messages;
 pub(crate) use messages::Messages;
-pub use messages::{KEPT_MESSAGES_FOR, MAX_MESSAGES, SafetyText};
+pub use messages::{KEPT_MESSAGES_FOR, MAX_MESSAGES};
 
 /// Most targets the store holds.
 pub const MAX_TARGETS: usize = 2000;
@@ -40,101 +39,9 @@ const MAX_OWN: usize = 64;
 
 // --- What a target says -------------------------------------------------------------------------
 
-/// What a report says about the kind of its sender.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KindReport {
-    /// It is this.
-    Is(Kind),
-    /// It is this if nothing else has said what it is.
-    Perhaps(Kind),
-}
-
-/// One part as a source tells it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ExtentReport {
-    /// The part.
-    pub extent: Extent,
-    /// The position of its message.
-    pub position: Option<Position>,
-    /// Whether other messages carry more parts.
-    pub more: bool,
-}
-
 /// Most parts one target holds.
 pub const MAX_EXTENTS: usize = 20;
 // --- What a source tells ------------------------------------------------------------------------
-
-/// When a motion replaces the one the target has.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Replaces {
-    /// Always.
-    Always,
-    /// Only one that is not fresh, has no current position or is itself coarse.
-    Coarse,
-    /// Only one that is not fresh.
-    NotFresh,
-    /// Only one that is not fresh, has no current position or is at the same place: the position is one
-    /// of several that belong to the target, such as the corners of an area.
-    Part,
-}
-
-/// A motion as a source tells it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MotionReport {
-    /// The motion, with the position it gives.
-    pub motion: Motion,
-    /// Whether the position is said not to be where the station is now.
-    pub outdated: bool,
-    /// Which motions it replaces.
-    pub replaces: Replaces,
-}
-
-/// The static data as a source tells them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StaticReport {
-    /// The data.
-    pub data: Static,
-    /// Whether the message has a field for the call sign. If not, the one that is known stays.
-    pub has_call_sign: bool,
-}
-
-/// What one message says about its sender. With no group and no kind it says only that the sender was
-/// heard, and makes no target.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct TargetReport {
-    /// The kind of station.
-    pub kind: Option<KindReport>,
-    /// Where it is and how it moves.
-    pub motion: Option<MotionReport>,
-    /// Its name; the inner `None` when it has none.
-    pub name: Option<Option<Arc<str>>>,
-    /// Its static data.
-    pub data: Option<StaticReport>,
-    /// Its voyage.
-    pub voyage: Option<Voyage>,
-    /// What it is as an aid to navigation.
-    pub aid: Option<Aid>,
-    /// What it says as a distress beacon; nothing for any other MMSI.
-    pub beacon: Option<BeaconState>,
-    /// The size, movement or area of a mobile aid, or one part of it.
-    pub extent: Option<ExtentReport>,
-    /// A safety message it sent; it is kept apart from the target.
-    pub safety: Option<SafetyText>,
-}
-
-impl TargetReport {
-    /// Whether it says anything about a station with this MMSI.
-    fn says_something(&self, beacon: Option<DistressBeacon>) -> bool {
-        self.kind.is_some()
-            || self.motion.is_some()
-            || self.name.is_some()
-            || self.data.is_some()
-            || self.voyage.is_some()
-            || self.aid.is_some()
-            || self.extent.is_some()
-            || (self.beacon.is_some() && beacon.is_some())
-    }
-}
 
 // --- What readers see ---------------------------------------------------------------------------
 

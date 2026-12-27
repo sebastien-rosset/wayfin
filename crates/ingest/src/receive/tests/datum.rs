@@ -1,6 +1,6 @@
 //! Tests for SPEC-0126: what the messages that name a datum give.
 
-use navcore::datum::DatumReport;
+use engine_api::DatumReport;
 
 use super::*;
 

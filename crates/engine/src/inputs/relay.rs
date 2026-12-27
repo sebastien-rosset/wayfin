@@ -181,7 +181,10 @@ impl Relay {
         if self.channels.is_empty() {
             return;
         }
-        statements.retain(|statement| !self.is_echo(from, at, statement.content.path().as_str()));
+        statements.retain(|statement| {
+            let path = statement.content.path();
+            !path.is_some_and(|path| self.is_echo(from, at, path.as_str()))
+        });
         for statement in statements.iter() {
             let Content::Value { path, .. } = &statement.content else {
                 continue;

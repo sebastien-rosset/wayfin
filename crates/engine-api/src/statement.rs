@@ -1,6 +1,6 @@
 //! What a codec tells the engine, whichever protocol it read (ADR-0035, SPEC-0139).
 
-use crate::{Context, Path, Quality, SourceId, Value};
+use crate::{Context, Path, Quality, Record, SourceId, Value};
 
 /// How a value was come by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,13 +46,16 @@ pub enum Content {
         /// The path.
         path: Path,
     },
+    /// Parts that are only true together.
+    Record(Box<Record>),
 }
 
 impl Content {
-    /// The path it speaks of.
-    pub fn path(&self) -> &Path {
+    /// The path it speaks of; a record has none.
+    pub fn path(&self) -> Option<&Path> {
         match self {
-            Content::Value { path, .. } | Content::NoValidData { path } => path,
+            Content::Value { path, .. } | Content::NoValidData { path } => Some(path),
+            Content::Record(_) => None,
         }
     }
 }

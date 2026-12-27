@@ -81,7 +81,7 @@ fn an_offset_or_a_deviation_that_the_mapping_adds_is_computed() {
     let basis = |body: &str, path: &str| {
         said(body)
             .into_iter()
-            .find(|s| s.content.path().as_str() == path)
+            .find(|s| s.content.path().is_some_and(|p| p.as_str() == path))
             .map(|s| s.basis)
     };
     let surface = "environment.depth.belowSurface";

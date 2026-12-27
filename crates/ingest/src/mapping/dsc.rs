@@ -1,7 +1,7 @@
 //! A DSC call as the alerts read it (SPEC-0109).
 
+use engine_api::CallNews;
 use engine_api::{Call, CallCategory, CallFormat, DistressNature, Expansion, Position};
-use navcore::dsc_calls::CallNews;
 
 use crate::nmea0183::dsc::{
     CallEvent, Category, Dsc, Format, Nature, PositionFix, Telecommand, TimeFix, address_mmsi,

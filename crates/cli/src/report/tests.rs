@@ -3,6 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_api::CourseReport;
+use engine_api::CourseSays;
+use engine_api::ExtentReport;
+use engine_api::KindReport;
+use engine_api::MotionReport;
+use engine_api::Replaces;
+use engine_api::SafetyText;
+use engine_api::TargetReport;
 use engine_api::{Acknowledgement, Alert, AlertId, Change, Condition, Details, Identity, Origin};
 use engine_api::{CrossTrackError, Method, Range, SteerTo};
 use engine_api::{Extent, Motion};
@@ -10,19 +18,11 @@ use engine_api::{Key, Monotonic, Quality, SourceId, Value};
 use engine_api::{Priority, Silence, Subject, Transition};
 use geodesy::{Angle, Position};
 use ingest::mapping::ROWS;
-use navcore::received_course::Says;
-use navcore::received_course::Statement;
 use navcore::store::Config;
 use navcore::store::PathConfig;
 use navcore::store::Report;
 use navcore::store::SourcePattern;
 use navcore::store::Store;
-use navcore::targets::ExtentReport;
-use navcore::targets::KindReport;
-use navcore::targets::MotionReport;
-use navcore::targets::Replaces;
-use navcore::targets::SafetyText;
-use navcore::targets::TargetReport;
 
 use engine_api::{DateSource, EngineDate, View};
 
@@ -389,25 +389,25 @@ fn a_received_course_is_printed_with_what_it_has() {
             },
         ))
     };
-    let whole = Says {
+    let whole = CourseSays {
         names_destination: true,
         destination: Some("WPT1".into()),
         position: Position::from_degrees(53.5, -9.25).ok(),
         leg: Some(1),
         range: range(Some(4630.0), direction(90.0), direction(45.0)),
         cross_track_error: error(Some(SteerTo::Port)),
-        ..Says::default()
+        ..CourseSays::default()
     };
-    let other = Says {
+    let other = CourseSays {
         position: None,
         destination: None,
         range: None,
         cross_track_error: error(Some(SteerTo::Starboard)),
         ..whole.clone()
     };
-    let alone = Says {
+    let alone = CourseSays {
         cross_track_error: error(None),
-        ..Says::default()
+        ..CourseSays::default()
     };
     let cases = [
         (
@@ -423,7 +423,7 @@ fn a_received_course_is_printed_with_what_it_has() {
     ];
     for (says, expected) in cases {
         let mut store = Store::new(Config::new());
-        let statement = Statement {
+        let statement = CourseReport {
             source: SourceId::new("aRMB"),
             says: Some(says),
         };
