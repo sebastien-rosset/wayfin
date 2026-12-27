@@ -463,7 +463,11 @@ fn a_running_engine_takes_a_file_that_another_process_wrote() {
 
     // And when the file is taken away.
     std::fs::remove_file(data.join(FILE)).expect("removed");
-    until(|| engine.model(date(2026.0)).is_some_and(|m| m.name == "WMM-2025"));
+    until(|| {
+        engine
+            .model(date(2026.0))
+            .is_some_and(|m| m.name == "WMM-2025")
+    });
     until(|| published().is_some_and(|now| (now - before).abs() < 0.01));
 }
 

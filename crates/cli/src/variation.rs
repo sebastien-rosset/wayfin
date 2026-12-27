@@ -51,8 +51,7 @@ fn done(updated: &ModelUpdated) -> String {
     match updated {
         ModelUpdated::UpToDate => "the magnetic model is up to date".to_owned(),
         ModelUpdated::Replaced { saved, today } => format!(
-            "magnetic model {} saved, until {:.0}; today's is {}; a running engine reads it at \
-             its next start",
+            "magnetic model {} saved, until {:.0}; today's is {}; a running engine reads it too",
             saved.name, saved.valid_until, today.name
         ),
     }
