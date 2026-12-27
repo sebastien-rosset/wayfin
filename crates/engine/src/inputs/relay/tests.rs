@@ -348,3 +348,57 @@ fn an_unsent_value_is_said_for_a_while() {
     tick(&mut p, 150);
     assert!(!cautioned(&p));
 }
+
+/// A position report of another station (SPEC-0163).
+const AIS_REPORT: &str = "!AIVDM,1,1,,A,13u?etPv2;0n:dDPwUM1U1Cb069D,0*24";
+
+fn kept(said: &[(ConnectionId, String)], start: &str) -> usize {
+    said.iter().filter(|(_, s)| s.starts_with(start)).count()
+}
+
+// SPEC-0163 criteria 1 to 4: an AIS report is passed on once, only when asked.
+#[test]
+fn an_ais_report_is_passed_on_once() {
+    let mut p = pipeline();
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 1);
+    assert_eq!(kept(&tick(&mut p, 2000), "!AIVDM"), 0);
+    // A second receiver hears the same report.
+    raw(&mut p, 2, 2100, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 2100), "!AIVDM"), 0);
+}
+
+// SPEC-0163 criterion 4: it is not passed back, and what comes back is not taken.
+#[test]
+fn an_ais_report_is_not_passed_back() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    raw(&mut p, 1, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+}
+
+// SPEC-0163 criterion 5: the own vessel is not relayed.
+#[test]
+fn a_report_of_the_own_vessel_is_not_passed_on() {
+    let mut p = relaying(&[RelayKind::Ais]);
+    p.set_own_mmsi(Some(265_547_250));
+    raw(&mut p, 0, 1000, AIS_REPORT);
+    assert_eq!(kept(&tick(&mut p, 1000), "!AIVDM"), 0);
+}
+
+// SPEC-0163 criteria 6 and 7: a call goes once, and never to a radio.
+#[test]
+fn a_call_is_passed_on_and_never_to_a_radio() {
+    let distress = "CVDSC,12,3660000070,12,05,00,1440412268,1627,,,S,";
+    let mut p = relaying(&[RelayKind::Dsc]);
+    line(&mut p, 0, 1000, distress);
+    assert_eq!(kept(&tick(&mut p, 1000), "$ECDSC"), 1);
+    // The connection that is written to has given a call itself: it is a radio.
+    let mut p = relaying(&[RelayKind::Dsc]);
+    line(&mut p, 1, 1000, distress);
+    line(&mut p, 0, 9000, distress);
+    assert_eq!(kept(&tick(&mut p, 9000), "$ECDSC"), 0);
+}

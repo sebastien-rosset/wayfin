@@ -65,17 +65,20 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
     let mmsi = match message {
         AisMessage::PositionReport(m) => {
             report.kind = Some(KindReport::Is(Kind::ClassA));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                heading: m.heading,
-                turn_rate: m.rate_of_turn.map(turn_rate),
-                status: status(m.status),
-                high_accuracy: m.high_accuracy,
-                fix: fix(m.time_stamp),
-                ..Motion::new(class_a_fresh_for(m.header.mmsi.0, m.status, m.speed))
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    heading: m.heading,
+                    turn_rate: m.rate_of_turn.map(turn_rate),
+                    status: status(m.status),
+                    high_accuracy: m.high_accuracy,
+                    fix: fix(m.time_stamp),
+                    ..Motion::new(class_a_fresh_for(m.header.mmsi.0, m.status, m.speed))
+                }),
+                m.time_stamp,
+            ));
             m.header.mmsi
         }
         AisMessage::BaseStation(m) => {
@@ -120,28 +123,34 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
         }
         AisMessage::ClassBPosition(m) => {
             report.kind = Some(KindReport::Is(Kind::ClassB));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                heading: m.heading,
-                high_accuracy: m.high_accuracy,
-                fix: fix(m.time_stamp),
-                ..Motion::new(class_b_fresh_for(m.header.mmsi.0, m.speed, m.carrier_sense))
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    heading: m.heading,
+                    high_accuracy: m.high_accuracy,
+                    fix: fix(m.time_stamp),
+                    ..Motion::new(class_b_fresh_for(m.header.mmsi.0, m.speed, m.carrier_sense))
+                }),
+                m.time_stamp,
+            ));
             m.header.mmsi
         }
         AisMessage::ClassBExtended(m) => {
             report.kind = Some(KindReport::Is(Kind::ClassB));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                heading: m.heading,
-                high_accuracy: m.high_accuracy,
-                fix: fix(m.time_stamp),
-                ..Motion::new(class_b_fresh_for(m.header.mmsi.0, m.speed, false))
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    heading: m.heading,
+                    high_accuracy: m.high_accuracy,
+                    fix: fix(m.time_stamp),
+                    ..Motion::new(class_b_fresh_for(m.header.mmsi.0, m.speed, false))
+                }),
+                m.time_stamp,
+            ));
             report.name = Some(text(&m.name));
             report.data = Some(StaticReport {
                 data: Static {
@@ -155,12 +164,15 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
         }
         AisMessage::AidToNavigation(m) => {
             report.kind = Some(KindReport::Is(Kind::AidToNavigation));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                high_accuracy: m.high_accuracy,
-                fix: fix(m.time_stamp),
-                ..Motion::new(SELDOM)
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    high_accuracy: m.high_accuracy,
+                    fix: fix(m.time_stamp),
+                    ..Motion::new(SELDOM)
+                }),
+                m.time_stamp,
+            ));
             report.name = Some(text(&m.name));
             report.data = Some(StaticReport {
                 data: Static {
@@ -232,15 +244,18 @@ pub fn said(message: &AisMessage, own: bool, talker: Talker) -> Said {
         }
         AisMessage::SarAircraft(m) => {
             report.kind = Some(KindReport::Is(Kind::Aircraft));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                altitude: m.altitude,
-                high_accuracy: m.high_accuracy,
-                fix: fix(m.time_stamp),
-                ..Motion::new(OFTEN)
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    altitude: m.altitude,
+                    high_accuracy: m.high_accuracy,
+                    fix: fix(m.time_stamp),
+                    ..Motion::new(OFTEN)
+                }),
+                m.time_stamp,
+            ));
             m.header.mmsi
         }
         AisMessage::SafetyBroadcast(m) => {
@@ -290,6 +305,7 @@ fn motion(motion: Motion) -> MotionReport {
     MotionReport {
         motion,
         outdated: false,
+        second: None,
         replaces: Replaces::Always,
     }
 }
@@ -302,6 +318,7 @@ fn long_range_motion(motion: Motion, current: bool) -> MotionReport {
             ..motion
         },
         outdated: !current,
+        second: None,
         replaces: Replaces::Coarse,
     }
 }
@@ -346,6 +363,7 @@ fn mobile_aid_motion(aid: &ais::SlotAidToNavigation) -> MotionReport {
             ..Motion::new(if moves { SOMETIMES } else { SELDOM })
         },
         outdated: aid.status == ais::AidStatus::OffStationUnknown,
+        second: second(aid.time_stamp),
         replaces: match aid.extent {
             AidExtent::PolygonCorner { .. } | AidExtent::Line { .. } => Replaces::Part,
             _ => Replaces::Always,
@@ -450,6 +468,21 @@ fn turn_rate(rate: RateOfTurn) -> TurnRate {
         RateOfTurn::Rate(rate) => TurnRate::Rate(rate),
         RateOfTurn::RightBeyondRange => TurnRate::ToStarboard,
         RateOfTurn::LeftBeyondRange => TurnRate::ToPort,
+    }
+}
+
+/// The report with the second its position was fixed at.
+fn timed(report: MotionReport, time_stamp: TimeStamp) -> MotionReport {
+    MotionReport {
+        second: second(time_stamp),
+        ..report
+    }
+}
+
+fn second(time_stamp: TimeStamp) -> Option<u8> {
+    match time_stamp {
+        TimeStamp::Second(second) => Some(second),
+        _ => None,
     }
 }
 

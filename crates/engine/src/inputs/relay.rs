@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use engine_api::{
     Basis, Content, Details, Freshness, Identity, Key, Monotonic, Path, Priority, Quality, Reading,
-    SourceHealth, SourceId, Statement, Subject, Value,
+    Record, SourceHealth, SourceId, Statement, Subject, Value,
 };
 use geodesy::Angle;
 use ingest::output::{
@@ -20,6 +20,9 @@ use navcore::store::Snapshot;
 use transport::ConnectionId;
 
 use super::course_output::Ready;
+use records::Records;
+
+mod records;
 
 /// The kind of the caution for a relay that stopped.
 pub const RELAY_STOPPED: &str = "relay.stopped";
@@ -81,6 +84,8 @@ fn echoes(kind: RelayKind) -> &'static [&'static str] {
         RelayKind::Wind => &[WIND_ANGLE, WIND_SPEED],
         RelayKind::WaterTemperature => &[WATER_TEMPERATURE],
         RelayKind::Rudder => &[RUDDER],
+        // Records, not paths.
+        RelayKind::Ais | RelayKind::Dsc => &[],
     }
 }
 
@@ -116,6 +121,8 @@ struct Heard {
 pub struct Relay {
     channels: Vec<Channel>,
     heard: Vec<Heard>,
+    /// AIS reports and calls (SPEC-0163).
+    records: Records,
     /// When a path was last written to a connection.
     sent: BTreeMap<(ConnectionId, &'static str), Monotonic>,
     /// A connection that is wanted is not there.
@@ -155,6 +162,7 @@ impl Relay {
         self.orphaned = orphaned;
         if self.channels.is_empty() {
             self.heard.clear();
+            self.records.clear();
             self.sent.clear();
             self.ready.clear();
             self.trouble = None;
@@ -171,6 +179,7 @@ impl Relay {
             channel.target.hearers.retain(|&other| other != index);
         }
         self.sent.retain(|&(to, _), _| to != connection);
+        self.records.removed(connection);
         self.heard.retain(|heard| heard.from != index);
         self.ready.retain(|ready| ready.connection != connection);
     }
@@ -200,6 +209,18 @@ impl Relay {
         }
     }
 
+    /// Takes a record of a line of connection `from`. Returns whether it is to be kept: one that
+    /// is the engine's own coming back is not.
+    pub fn hear_record(
+        &mut self,
+        from: usize,
+        at: Monotonic,
+        source: &SourceId,
+        record: &Record,
+    ) -> bool {
+        self.records.hear(&self.channels, from, at, source, record)
+    }
+
     fn is_echo(&self, from: usize, at: Monotonic, path: &str) -> bool {
         self.channels
             .iter()
@@ -212,7 +233,14 @@ impl Relay {
     }
 
     /// Passes on what is new, and says what has stopped.
-    pub fn step(&mut self, data: &Snapshot, replaying: bool, alerts: &mut Alerts, now: Monotonic) {
+    pub fn step(
+        &mut self,
+        data: &Snapshot,
+        own: impl Fn(u32) -> bool,
+        replaying: bool,
+        alerts: &mut Alerts,
+        now: Monotonic,
+    ) {
         // What the snapshot does not have yet waits for the tick that publishes it.
         let (heard, later): (Vec<Heard>, Vec<Heard>) = std::mem::take(&mut self.heard)
             .into_iter()
@@ -238,6 +266,8 @@ impl Relay {
                 self.pass(new, data, now);
             }
         }
+        self.records
+            .pass(&mut self.channels, &mut self.ready, own, replaying, now);
         for channel in &mut self.channels {
             let Some(guard) = &mut channel.guard else {
                 continue;

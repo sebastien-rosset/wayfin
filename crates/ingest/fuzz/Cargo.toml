@@ -165,3 +165,10 @@ path = "fuzz_targets/n2k_messages.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "relay_records"
+path = "fuzz_targets/relay_records.rs"
+test = false
+doc = false
+bench = false
