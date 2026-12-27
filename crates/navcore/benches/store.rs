@@ -52,6 +52,7 @@ fn motion(sent: u64) -> TargetReport {
                 ..Motion::new(Duration::from_secs(60))
             },
             outdated: false,
+            second: None,
             replaces: Replaces::Always,
         }),
         ..TargetReport::default()

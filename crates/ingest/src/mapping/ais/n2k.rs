@@ -8,11 +8,11 @@ use engine_api::{Aid, Arrival, Kind, Motion, Size, Static, TurnRate, Voyage};
 
 use super::{
     OFTEN, SELDOM, Said, class_a_fresh_for, class_b_fresh_for, fix, known, long_range_motion,
-    motion, safety, safety_broadcast, size, status, text,
+    motion, safety, safety_broadcast, size, status, text, timed,
 };
 use crate::n2k::Message;
 use crate::n2k::typed::{AisDimensions, Typed, UtcStamp, ais_transmitted, typed};
-use crate::nmea0183::ais::{Dimensions, Mmsi, NavStatus};
+use crate::nmea0183::ais::{Dimensions, Mmsi, NavStatus, TimeStamp};
 
 /// Whether this PGN is an AIS message that fills targets.
 pub fn is_ais(pgn: u32) -> bool {
@@ -62,46 +62,55 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
             let mmsi = m.header.mmsi?;
             let status_sent = m.nav_status.unwrap_or(NavStatus::Undefined);
             report.kind = Some(KindReport::Is(Kind::ClassA));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                heading: m.heading,
-                turn_rate: m.rate_of_turn.map(TurnRate::Rate),
-                status: status(status_sent),
-                high_accuracy: m.high_accuracy == Some(true),
-                fix: m.time_stamp.and_then(fix),
-                ..Motion::new(class_a_fresh_for(mmsi.0, status_sent, m.speed))
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    heading: m.heading,
+                    turn_rate: m.rate_of_turn.map(TurnRate::Rate),
+                    status: status(status_sent),
+                    high_accuracy: m.high_accuracy == Some(true),
+                    fix: m.time_stamp.and_then(fix),
+                    ..Motion::new(class_a_fresh_for(mmsi.0, status_sent, m.speed))
+                }),
+                m.time_stamp.unwrap_or(TimeStamp::NotAvailable),
+            ));
             mmsi
         }
         Typed::AisClassBPosition(m) => {
             let mmsi = m.header.mmsi?;
             let carrier_sense = m.carrier_sense == Some(true);
             report.kind = Some(KindReport::Is(Kind::ClassB));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                heading: m.heading,
-                high_accuracy: m.high_accuracy == Some(true),
-                fix: m.time_stamp.and_then(fix),
-                ..Motion::new(class_b_fresh_for(mmsi.0, m.speed, carrier_sense))
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    heading: m.heading,
+                    high_accuracy: m.high_accuracy == Some(true),
+                    fix: m.time_stamp.and_then(fix),
+                    ..Motion::new(class_b_fresh_for(mmsi.0, m.speed, carrier_sense))
+                }),
+                m.time_stamp.unwrap_or(TimeStamp::NotAvailable),
+            ));
             mmsi
         }
         Typed::AisClassBExtended(m) => {
             let mmsi = m.header.mmsi?;
             report.kind = Some(KindReport::Is(Kind::ClassB));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                heading: m.heading,
-                high_accuracy: m.high_accuracy == Some(true),
-                fix: m.time_stamp.and_then(fix),
-                ..Motion::new(class_b_fresh_for(mmsi.0, m.speed, false))
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    heading: m.heading,
+                    high_accuracy: m.high_accuracy == Some(true),
+                    fix: m.time_stamp.and_then(fix),
+                    ..Motion::new(class_b_fresh_for(mmsi.0, m.speed, false))
+                }),
+                m.time_stamp.unwrap_or(TimeStamp::NotAvailable),
+            ));
             report.name = Some(text(&m.name));
             report.data = Some(StaticReport {
                 data: Static {
@@ -116,12 +125,15 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
         Typed::AisAtonReport(m) => {
             let mmsi = m.header.mmsi?;
             report.kind = Some(KindReport::Is(Kind::AidToNavigation));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                high_accuracy: m.high_accuracy == Some(true),
-                fix: m.time_stamp.and_then(fix),
-                ..Motion::new(SELDOM)
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    high_accuracy: m.high_accuracy == Some(true),
+                    fix: m.time_stamp.and_then(fix),
+                    ..Motion::new(SELDOM)
+                }),
+                m.time_stamp.unwrap_or(TimeStamp::NotAvailable),
+            ));
             report.name = Some(text(&m.name));
             report.data = Some(StaticReport {
                 data: Static {
@@ -205,15 +217,18 @@ fn target(value: &Typed) -> Option<(Mmsi, TargetReport)> {
         Typed::AisSarPosition(m) => {
             let mmsi = m.header.mmsi?;
             report.kind = Some(KindReport::Is(Kind::Aircraft));
-            report.motion = Some(motion(Motion {
-                position: m.position,
-                speed: m.speed,
-                course: m.course,
-                altitude: m.altitude,
-                high_accuracy: m.high_accuracy == Some(true),
-                fix: m.time_stamp.and_then(fix),
-                ..Motion::new(OFTEN)
-            }));
+            report.motion = Some(timed(
+                motion(Motion {
+                    position: m.position,
+                    speed: m.speed,
+                    course: m.course,
+                    altitude: m.altitude,
+                    high_accuracy: m.high_accuracy == Some(true),
+                    fix: m.time_stamp.and_then(fix),
+                    ..Motion::new(OFTEN)
+                }),
+                m.time_stamp.unwrap_or(TimeStamp::NotAvailable),
+            ));
             mmsi
         }
         Typed::AisAddressedSafety(m) => {

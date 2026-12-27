@@ -500,7 +500,7 @@ impl Targets {
 
     /// Whether this is the MMSI of the own vessel: the one that was set, or else one that a
     /// transponder says (SPEC-0076).
-    fn is_own(&self, mmsi: u32) -> bool {
+    pub(crate) fn is_own(&self, mmsi: u32) -> bool {
         match self.set_own {
             Some(set) => set == mmsi,
             None => self.own.iter().any(|own| own.mmsi == mmsi),

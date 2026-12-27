@@ -14,6 +14,7 @@ use geodesy::Angle;
 
 use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
+use crate::mapping::dsc::said_n2k as said_n2k_call;
 use crate::mapping::fix::Measuring;
 use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
 use crate::mapping::statement::{carried, carried_n2k, statements};
@@ -33,6 +34,8 @@ use engine_api::StatusReport;
 
 pub mod senders;
 
+/// The NMEA 2000 DSC call message (SPEC-0164).
+const DSC: u32 = 129_808;
 /// The NMEA 2000 datum message.
 const DATUM: u32 = 129_044;
 
@@ -88,6 +91,8 @@ pub enum Received {
     Ais(SourceId, Said),
     /// What this sender, a connection and a talker, says about the course it is steering (SPEC-0069).
     Course(SourceId, Box<CourseStatement>),
+    /// A DSC call from the bus, with the device that sent it.
+    BusCall(SourceId, CallNews),
     /// What came of a DSC or DSE sentence (SPEC-0109), never none.
     Calls(Vec<CallNews>),
     /// A man overboard notification (SPEC-0114).
@@ -143,6 +148,7 @@ impl Received {
                 .into_iter()
                 .map(|news| own(connection.clone(), Record::Call(Box::new(news))))
                 .collect(),
+            Self::BusCall(source, news) => vec![own(source, Record::Call(Box::new(news)))],
             Self::Mob(report) => vec![own(connection.clone(), Record::ManOverboard(report))],
             Self::Datum(report) => vec![own(report.source.clone(), Record::Datum(report))],
             Self::Status {
@@ -376,6 +382,10 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     if is_ais(message.pgn) {
         let said = said_n2k(&message).ok_or(Rejection::NoValues)?;
         return Ok(Received::Ais(mapper.source(&message), said));
+    }
+    if message.pgn == DSC {
+        let news = said_n2k_call(&message).ok_or(Rejection::NoValues)?;
+        return Ok(Received::BusCall(mapper.source(&message), news));
     }
     if message.pgn == DATUM {
         return message_datum(mapper, &message);

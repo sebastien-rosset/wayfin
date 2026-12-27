@@ -258,6 +258,7 @@ fn moving() -> MotionReport {
             ..Motion::new(Duration::from_secs(60))
         },
         outdated: false,
+        second: None,
         replaces: Replaces::Always,
     }
 }
@@ -270,6 +271,7 @@ fn a_target_is_printed_with_what_is_known_and_how_far_it_is_live() {
         name: Some(Some("ANNA".into())),
         motion: Some(MotionReport {
             outdated,
+            second: None,
             ..moving()
         }),
         ..TargetReport::default()
