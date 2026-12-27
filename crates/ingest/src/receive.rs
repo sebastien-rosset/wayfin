@@ -34,7 +34,7 @@ use engine_api::StatusReport;
 
 pub mod senders;
 
-/// The NMEA 2000 DSC call message (SPEC-0163).
+/// The NMEA 2000 DSC call message (SPEC-0164).
 const DSC: u32 = 129_808;
 /// The NMEA 2000 datum message.
 const DATUM: u32 = 129_044;

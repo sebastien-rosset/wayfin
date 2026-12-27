@@ -32,9 +32,9 @@ pub enum RelayKind {
     WaterTemperature,
     /// Rudder angle.
     Rudder,
-    /// AIS reports of other stations (SPEC-0163).
+    /// AIS reports of other stations (SPEC-0164).
     Ais,
-    /// DSC calls that a radio received (SPEC-0163).
+    /// DSC calls that a radio received (SPEC-0164).
     Dsc,
 }
 

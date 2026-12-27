@@ -121,7 +121,7 @@ struct Heard {
 pub struct Relay {
     channels: Vec<Channel>,
     heard: Vec<Heard>,
-    /// AIS reports and calls (SPEC-0163).
+    /// AIS reports and calls (SPEC-0164).
     records: Records,
     /// When a path was last written to a connection.
     sent: BTreeMap<(ConnectionId, &'static str), Monotonic>,
