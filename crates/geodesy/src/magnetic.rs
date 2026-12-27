@@ -322,6 +322,11 @@ impl Model {
         self.epoch
     }
 
+    /// Year, month and day of its release, where the file gives them.
+    pub fn released(&self) -> Option<(u16, u8, u8)> {
+        self.released
+    }
+
     /// Whether the model was made before another: of an earlier epoch, or of the same epoch and
     /// degree and released on an earlier day.
     pub fn older_than(&self, other: &Model) -> bool {

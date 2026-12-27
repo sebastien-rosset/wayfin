@@ -538,7 +538,11 @@ fn a_running_engine_takes_a_file_that_changed() {
     let engine = crate::start(&data).expect("started");
     assert_eq!(engine.model(date(2026.0)).expect("a model").name, "ONE");
     put(&data, FILE, &model(2025.0, "OTHER", "12/02/2026"));
-    until(|| engine.model(date(2026.0)).is_some_and(|m| m.name == "OTHER"));
+    until(|| {
+        engine
+            .model(date(2026.0))
+            .is_some_and(|m| m.name == "OTHER")
+    });
 }
 
 // A pipe would hold up whoever reads it, which is also the running engine.

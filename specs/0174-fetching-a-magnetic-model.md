@@ -38,7 +38,8 @@ nothing. A failed request leaves the data directory and the model in force as th
 
 **Keeping the years before.** Before an update writes over a readable file of an earlier epoch, it saves that
 file beside it under its epoch, as `WMM-2025.COF` or `WMMHR-2025.COF`, so that those years keep their model
-(SPEC-0148 criterion 16). A later release for the same epoch replaces the file and nothing is kept.
+(SPEC-0148 criterion 16). A later release for the same epoch replaces the file and nothing is kept. A file
+kept before is not written over by an earlier release of the same model.
 
 **Taking effect.** An engine that is asked uses the new model at once: the published variation, the magnetic courses
 and every later answer follow it. Which model answers a date is chosen as in SPEC-0148, so a standard model
@@ -47,7 +48,8 @@ not come does not answer yet. The result names the model saved and the one that 
 
 **Files from outside.** A running engine looks at the model files of the data directory about once a second. When
 one is added, changed or removed, as by `magnetic update` on the command line or a copy by hand, it reads them
-again and uses them as it would at a start, and reports what is wrong with a file that is not used.
+again and uses them as it would at a start, and reports what is wrong with a file that is not used. A copy
+by hand that is read half written is reported as cut short, and its model is missing until the next look.
 
 ## Acceptance criteria
 
@@ -122,9 +124,12 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 3. **The high resolution model is fetched only when asked for.** It is over 100 times the size and about 80
    times as long to evaluate (SPEC-0148 decision 5). The alternative is to fetch both at each update. Cost if
    wrong: one default.
-4. **A fetched model is used at once.** The alternative is at the next start, as a file copied by hand is.
+4. **A fetched model is used at once.** The alternative is at the next start.
    Variation then changes under way by the difference of the two models, only when someone asked for it. Cost
    if wrong: a restart is needed again.
 5. **Limits:** 1 MiB (twice the high resolution file, the limit for a file in the data directory), 20 s to
    connect and 300 s in all, as for the time zone file: enough for 540 KB at 2 KB/s. A later model of a higher
    degree needs a new reader and a higher limit.
+6. **The replaced model of earlier years is kept as `WMM-<year>.COF` or `WMMHR-<year>.COF`.** The files stay:
+   one of each kind for each five years, 4 KB or 540 KB. The alternative is to build each model into the
+   program when the next one appears, which covers the standard model only, and not until the app is updated.
