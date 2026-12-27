@@ -341,3 +341,138 @@ fn a_file_that_is_not_used_is_said_by_the_store_and_the_running_engine() {
         assert!(problem.starts_with(FILE), "{problem}");
     }
 }
+
+fn put(data: &std::path::Path, name: &str, content: &str) {
+    std::fs::write(data.join(name), content).expect("written");
+}
+
+fn named(store: &Store, year: f64) -> String {
+    store.model(date(year)).expect("a model").name
+}
+
+// SPEC-0148 criterion 16: files of two epochs each answer their years.
+#[test]
+fn a_model_of_later_years_leaves_the_present_ones_to_the_other_file() {
+    let data = folder("two-epochs");
+    put(&data, HIGH_FILE, HIGH);
+    put(&data, FILE, &model(2030.0, "NEXT", "11/13/2029"));
+    let store = Store::load(&data).0;
+    assert_eq!(named(&store, 2026.0), "WMMHR-2025");
+    assert_eq!(named(&store, 2031.0), "NEXT");
+    assert_eq!(store.problem(), None);
+}
+
+// SPEC-0148 criterion 16.
+#[test]
+fn a_model_file_under_any_name_of_its_family_is_read() {
+    let data = folder("kept-names");
+    put(&data, "WMM-2025.COF", &model(2025.0, "NOW", "12/01/2026"));
+    put(&data, FILE, &model(2030.0, "NEXT", "11/13/2029"));
+    put(&data, "other.COF", "nonsense");
+    let store = Store::load(&data).0;
+    assert_eq!(named(&store, 2027.0), "NOW");
+    assert_eq!(named(&store, 2031.0), "NEXT");
+    assert_eq!(store.problem(), None);
+}
+
+// SPEC-0148 criterion 6.
+#[test]
+fn a_file_of_earlier_years_answers_them_only() {
+    let data = folder("earlier-years");
+    put(&data, FILE, &model(2020.0, "EARLY", "12/01/2021"));
+    let store = Store::load(&data).0;
+    assert_eq!(named(&store, 2022.0), "EARLY");
+    assert_eq!(named(&store, 2026.0), "WMM-2025");
+    assert_eq!(store.problem(), None);
+}
+
+// SPEC-0174 criterion 10.
+#[test]
+fn the_model_that_an_update_replaces_keeps_answering_its_years() {
+    for (kind, file, kept) in [
+        (ModelKind::Standard, FILE, "WMM-2025.COF"),
+        (ModelKind::High, HIGH_FILE, "WMMHR-2025.COF"),
+    ] {
+        let data = folder(&format!("update-keeps-{kept}"));
+        let (there, next) = match kind {
+            ModelKind::Standard => (
+                model(2025.0, "NOW", "12/01/2026"),
+                model(2030.0, "NEXT", "11/13/2029"),
+            ),
+            ModelKind::High => (
+                HIGH.to_owned(),
+                HIGH.replacen("2025.0", "2030.0", 1)
+                    .replacen("WMMHR-2025", "WMMHR-2030", 1),
+            ),
+        };
+        put(&data, file, &there);
+        let (store, _asked) = store(&data, &next);
+        let before = named(&store, 2027.0);
+        store.update_magnetic_model(kind).expect("updated");
+        assert_eq!(named(&store, 2027.0), before);
+        assert_ne!(named(&store, 2031.0), before);
+        assert_eq!(
+            std::fs::read_to_string(data.join(kept)).expect("kept"),
+            there
+        );
+        assert_eq!(named(&Store::load(&data).0, 2027.0), before);
+    }
+}
+
+// SPEC-0174 criterion 10: a new release for the same years leaves nothing behind.
+#[test]
+fn a_newer_release_of_the_same_years_replaces_the_file() {
+    let data = folder("update-release");
+    put(&data, FILE, &model(2025.0, "FIRST", "12/01/2026"));
+    let (store, _asked) = store(&data, &model(2025.0, "SECOND", "12/02/2026"));
+    store
+        .update_magnetic_model(ModelKind::Standard)
+        .expect("updated");
+    assert_eq!(held(&data), 1);
+}
+
+fn until(what: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !what() {
+        assert!(Instant::now() < end, "it did not happen");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+// SPEC-0174 criterion 11.
+#[test]
+fn a_running_engine_takes_a_file_that_another_process_wrote() {
+    let data = folder("update-followed");
+    receiver(&data);
+    let engine = crate::start(&data).expect("started");
+    let path = Key::own("navigation.magneticVariation").expect("a path");
+    let published = || match engine.read().get(&path)?.value {
+        Value::Number(radians) => Some(radians),
+        _ => None,
+    };
+    until(|| published().is_some());
+    let before = published().expect("a variation");
+
+    // As `magnetic update` on the command line does.
+    let (other, _asked) = store(&data, &model(2025.0, "TILTED", "01/01/2026"));
+    other
+        .update_magnetic_model(ModelKind::Standard)
+        .expect("updated");
+    until(|| published().is_some_and(|now| (now - before).abs() > 0.05));
+    assert_eq!(engine.model(date(2026.0)).expect("a model").name, "TILTED");
+
+    // And when the file is taken away.
+    std::fs::remove_file(data.join(FILE)).expect("removed");
+    until(|| engine.model(date(2026.0)).is_some_and(|m| m.name == "WMM-2025"));
+    until(|| published().is_some_and(|now| (now - before).abs() < 0.01));
+}
+
+// SPEC-0174 criterion 11.
+#[test]
+fn a_running_engine_says_what_is_wrong_with_a_file_that_appears() {
+    let data = folder("update-followed-bad");
+    let engine = crate::start(&data).expect("started");
+    assert_eq!(engine.problem(), None);
+    put(&data, FILE, "nonsense");
+    until(|| engine.problem().is_some_and(|why| why.starts_with(FILE)));
+}
