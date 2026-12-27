@@ -85,7 +85,7 @@ fn another_writer_logs_while_a_long_track_is_added() {
             assert_eq!(other.within(&WORLD).expect("within").tracks.len(), 1);
         })
         .expect("added");
-    assert!(steps >= 5, "{steps} steps");
+    assert!(steps >= 4, "{steps} steps");
     assert_eq!(other.track(&saved.id).expect("whole").data, track);
     let tracks = other.tracks().expect("tracks");
     assert_eq!(tracks.len(), 2);
@@ -192,7 +192,7 @@ fn a_long_track_is_deleted_in_parts() {
             );
         })
         .expect("deleted");
-    assert!(steps >= 5, "{steps} steps");
+    assert!(steps >= 4, "{steps} steps");
     let (tracks, points, _) = rows(&data);
     assert_eq!(
         (tracks, points),

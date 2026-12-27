@@ -17,6 +17,9 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use crate::store::{self, Store, Unusable};
 
 mod extent;
+mod long;
+
+use extent::TrackRows;
 
 /// The file of the library in the data directory.
 pub const FILE: &str = "library.db";
@@ -26,7 +29,7 @@ pub const BACKUP: &str = "library.backup.db";
 const STORE: Store = Store {
     file: FILE,
     backup: BACKUP,
-    version: 6,
+    version: 7,
     shrinks: false,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -77,24 +80,27 @@ const STORE: Store = Store {
             arrival_radius REAL,
             cross_track_limit REAL);
         CREATE TABLE track(
-            id TEXT PRIMARY KEY,
+            -- Never used again, so that a row of `track_point` that was noted stays that point or
+            -- none.
+            n INTEGER PRIMARY KEY AUTOINCREMENT,
+            id TEXT NOT NULL UNIQUE,
             revision INTEGER NOT NULL,
             name TEXT NOT NULL,
             current INTEGER NOT NULL,
-            recorded INTEGER NOT NULL);
+            recorded INTEGER NOT NULL,
+            -- 0 while it is being added or deleted, when no operation knows of it.
+            whole INTEGER NOT NULL);
         CREATE TABLE track_point(
-            -- Never used again, so that a row that was noted stays that point or none.
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            track TEXT NOT NULL REFERENCES track(id) ON DELETE CASCADE,
-            seq INTEGER NOT NULL,
+            -- The track's `n` times 2^32, plus where the point is in the track, from 0: one key,
+            -- with no other index, to keep a point small.
+            id INTEGER PRIMARY KEY,
             segment INTEGER NOT NULL,
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
             time INTEGER,
             -- The tolerance in metres below which the point is drawn (SPEC-0163); not yet worked
             -- out while its chunk is being made.
-            tolerance REAL,
-            UNIQUE (track, seq));
+            tolerance REAL);
         -- Which thing each box holds part of, and for a line the first and last point of it
         -- (SPEC-0163).
         CREATE TABLE extent(
@@ -423,13 +429,16 @@ fn save_course(change: &Transaction<'_>, course: Option<&SavedCourse>) -> Result
 fn summaries(connection: &Connection) -> Result<Vec<TrackSummary>, Failure> {
     let mut statement = connection.prepare(
         "SELECT id, revision, name, current,
-         (SELECT count(*) FROM track_point WHERE track = track.id),
-         (SELECT time FROM track_point WHERE track = track.id AND time IS NOT NULL
-          ORDER BY seq LIMIT 1),
-         (SELECT time FROM track_point WHERE track = track.id AND time IS NOT NULL
-          ORDER BY seq DESC LIMIT 1),
+         (SELECT count(*) FROM track_point
+          WHERE id BETWEEN (n << 32) AND (n << 32 | 0xFFFFFFFF)),
+         (SELECT time FROM track_point
+          WHERE id BETWEEN (n << 32) AND (n << 32 | 0xFFFFFFFF) AND time IS NOT NULL
+          ORDER BY id LIMIT 1),
+         (SELECT time FROM track_point
+          WHERE id BETWEEN (n << 32) AND (n << 32 | 0xFFFFFFFF) AND time IS NOT NULL
+          ORDER BY id DESC LIMIT 1),
          recorded
-         FROM track ORDER BY rowid",
+         FROM (SELECT * FROM track WHERE whole) ORDER BY n",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
@@ -461,20 +470,21 @@ fn summaries(connection: &Connection) -> Result<Vec<TrackSummary>, Failure> {
 }
 
 fn find_track(connection: &Connection, key: &Id) -> Result<Option<Saved<Track>>, Failure> {
-    let found: Option<(i64, String)> = connection
+    let found: Option<(i64, String, i64)> = connection
         .query_row(
-            "SELECT revision, name FROM track WHERE id = ?1",
+            "SELECT revision, name, n FROM track WHERE id = ?1 AND whole",
             [key.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((revision, name)) = found else {
+    let Some((revision, name, n)) = found else {
         return Ok(None);
     };
     let mut statement = connection.prepare(
-        "SELECT segment, latitude, longitude, time FROM track_point WHERE track = ?1 ORDER BY seq",
+        "SELECT segment, latitude, longitude, time FROM track_point
+         WHERE id BETWEEN ?1 AND ?2 ORDER BY id",
     )?;
-    let rows = statement.query_map([key.as_str()], |row| {
+    let rows = statement.query_map(TrackRows::new(key.as_str(), n).rows(), |row| {
         Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
     })?;
     let mut segments: Vec<Vec<LoggedPoint>> = Vec::new();
@@ -500,40 +510,21 @@ fn find_track(connection: &Connection, key: &Id) -> Result<Option<Saved<Track>>,
     }))
 }
 
+/// Adds a track with no point, and gives its `n`. It is whole when it is the boat's, which grows a
+/// point at a time.
 fn insert_track(
     change: &Transaction<'_>,
     key: &Id,
     name: &str,
     current: bool,
     recorded: bool,
-) -> Result<(), Failure> {
+) -> Result<i64, Failure> {
     change.execute(
-        "INSERT INTO track (id, revision, name, current, recorded) VALUES (?1, 1, ?2, ?3, ?4)",
+        "INSERT INTO track (id, revision, name, current, recorded, whole)
+         VALUES (?1, 1, ?2, ?3, ?4, ?3)",
         params![key.as_str(), name, current, recorded],
     )?;
-    Ok(())
-}
-
-fn insert_point(
-    change: &Transaction<'_>,
-    track: &str,
-    seq: i64,
-    segment: i64,
-    point: &LoggedPoint,
-) -> Result<(), Failure> {
-    change.execute(
-        "INSERT INTO track_point (track, seq, segment, latitude, longitude, time)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            track,
-            seq,
-            segment,
-            point.position.latitude_degrees(),
-            point.position.longitude_degrees(),
-            point.time
-        ],
-    )?;
-    Ok(())
+    Ok(change.last_insert_rowid())
 }
 
 /// The name of a track that the boat starts.
@@ -558,32 +549,44 @@ fn within(mut track: Track, times: Times) -> Track {
 
 /// Adds a point to the current track, which is made when there is none.
 fn log(change: &Transaction<'_>, point: &LoggedPoint, new_segment: bool) -> Result<i64, Failure> {
-    let current: Option<String> = change
-        .query_row("SELECT id FROM track WHERE current LIMIT 1", [], |row| {
-            row.get(0)
+    let current: Option<(String, i64)> = change
+        .query_row("SELECT id, n FROM track WHERE current LIMIT 1", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
         })
         .optional()?;
-    let track = match current {
+    let (track, n) = match current {
         Some(track) => track,
         None => {
             let key = new_id(change)?;
-            insert_track(change, &key, &new_name(point.time), true, true)?;
-            key.as_str().to_owned()
+            let n = insert_track(change, &key, &new_name(point.time), true, true)?;
+            (key.as_str().to_owned(), n)
         }
     };
+    let line = TrackRows::new(&track, n);
     let last: Option<(i64, i64)> = change
         .query_row(
-            "SELECT seq, segment FROM track_point WHERE track = ?1 ORDER BY seq DESC LIMIT 1",
-            [&track],
+            "SELECT id, segment FROM track_point WHERE id BETWEEN ?1 AND ?2
+             ORDER BY id DESC LIMIT 1",
+            line.rows(),
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let (seq, segment) = last.map_or((0, 0), |(seq, segment)| {
-        (seq + 1, segment + i64::from(new_segment))
+    let (seq, segment) = last.map_or((0, 0), |(row, segment)| {
+        (line.seq(row) + 1, segment + i64::from(new_segment))
     });
-    insert_point(change, &track, seq, segment, point)?;
-    let row = change.last_insert_rowid();
-    extent::grow(change, &track, seq, new_segment)?;
+    let row = line.row(seq);
+    change.execute(
+        "INSERT INTO track_point (id, segment, latitude, longitude, time)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            row,
+            segment,
+            point.position.latitude_degrees(),
+            point.position.longitude_degrees(),
+            point.time
+        ],
+    )?;
+    extent::grow(change, &line, seq, new_segment)?;
     Ok(row)
 }
 
@@ -786,12 +789,75 @@ impl Library {
         store::change(&mut self.connection, |change| -> Result<_, Failure> {
             change.execute(
                 "UPDATE track_point SET time = time + ?3 WHERE id BETWEEN ?1 AND ?2
-                 AND track IN (SELECT id FROM track WHERE recorded)",
+                 AND (id >> 32) IN (SELECT n FROM track WHERE recorded)",
                 [first, last, shift],
             )?;
             Ok(())
         })
         .map_err(LibraryError::from)
+    }
+
+    /// [`LibraryChange::add_track`], written in parts so that other writers get in between them.
+    /// After each part but the last, `between` is called with the number of points written so far.
+    ///
+    /// # Errors
+    ///
+    /// As `add_track`.
+    pub fn add_track_in_steps(
+        &mut self,
+        data: &Track,
+        between: &mut dyn FnMut(u64),
+    ) -> Result<Saved<Track>, LibraryError> {
+        check_track(data).map_err(LibraryError::Invalid)?;
+        let id = long::add(&mut self.connection, &self.data, data, between)?;
+        Ok(Saved {
+            id,
+            revision: 1,
+            data: data.clone(),
+        })
+    }
+
+    /// [`LibraryChange::delete`], which takes a long track away in parts. After each part but the
+    /// last, `between` is called with the number of points removed so far.
+    ///
+    /// # Errors
+    ///
+    /// As `delete`.
+    pub fn delete_in_steps(
+        &mut self,
+        id: &Id,
+        between: &mut dyn FnMut(u64),
+    ) -> Result<(), LibraryError> {
+        if long::delete(&mut self.connection, &self.data, id, between)? {
+            return Ok(());
+        }
+        Ok(store::change(
+            &mut self.connection,
+            |change| -> Result<_, Failure> {
+                if change.execute("DELETE FROM route WHERE id = ?1", [id.as_str()])? > 0 {
+                    return Ok(());
+                }
+                touch_routes(change, id)?;
+                change.execute(
+                    "UPDATE route_point SET waypoint = NULL WHERE waypoint = ?1",
+                    [id.as_str()],
+                )?;
+                if change.execute("DELETE FROM waypoint WHERE id = ?1", [id.as_str()])? == 0 {
+                    return Err(LibraryError::NotFound(id.clone()).into());
+                }
+                Ok(())
+            },
+        )?)
+    }
+
+    /// Removes what an add or a delete of a track left when its process ended. No client sees it
+    /// either way; this gives back the room.
+    ///
+    /// # Errors
+    ///
+    /// The library cannot be written.
+    pub fn tidy(&mut self) -> Result<(), LibraryError> {
+        Ok(long::tidy(&mut self.connection, &self.data)?)
     }
 
     /// Replaces the copy with the library as it is, if it changed since the last one.
@@ -1042,29 +1108,7 @@ impl LibraryChange for Library {
     }
 
     fn add_track(&mut self, data: &Track) -> Result<Saved<Track>, LibraryError> {
-        check_track(data).map_err(LibraryError::Invalid)?;
-        Ok(store::change(
-            &mut self.connection,
-            |change| -> Result<_, Failure> {
-                let id = new_id(change)?;
-                insert_track(change, &id, &data.name, false, false)?;
-                let points = data
-                    .segments
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(segment, points)| points.iter().map(move |p| (segment, p)));
-                for (seq, (segment, point)) in (0..).zip(points) {
-                    let segment = i64::try_from(segment).map_err(|_| damaged("track"))?;
-                    insert_point(change, id.as_str(), seq, segment, point)?;
-                }
-                extent::track(change, id.as_str(), &data.segments)?;
-                Ok(Saved {
-                    id,
-                    revision: 1,
-                    data: data.clone(),
-                })
-            },
-        )?)
+        self.add_track_in_steps(data, &mut |_| {})
     }
 
     fn rename_track(&mut self, id: &Id, revision: u64, name: &str) -> Result<u64, LibraryError> {
@@ -1074,7 +1118,7 @@ impl LibraryChange for Library {
             |change| -> Result<_, Failure> {
                 let saved: Option<i64> = change
                     .query_row(
-                        "SELECT revision FROM track WHERE id = ?1",
+                        "SELECT revision FROM track WHERE id = ?1 AND whole",
                         [id.as_str()],
                         |row| row.get(0),
                     )
@@ -1103,26 +1147,7 @@ impl LibraryChange for Library {
     }
 
     fn delete(&mut self, id: &Id) -> Result<(), LibraryError> {
-        Ok(store::change(
-            &mut self.connection,
-            |change| -> Result<_, Failure> {
-                if change.execute("DELETE FROM track WHERE id = ?1", [id.as_str()])? > 0 {
-                    return Ok(());
-                }
-                if change.execute("DELETE FROM route WHERE id = ?1", [id.as_str()])? > 0 {
-                    return Ok(());
-                }
-                touch_routes(change, id)?;
-                change.execute(
-                    "UPDATE route_point SET waypoint = NULL WHERE waypoint = ?1",
-                    [id.as_str()],
-                )?;
-                if change.execute("DELETE FROM waypoint WHERE id = ?1", [id.as_str()])? == 0 {
-                    return Err(LibraryError::NotFound(id.clone()).into());
-                }
-                Ok(())
-            },
-        )?)
+        self.delete_in_steps(id, &mut |_| {})
     }
 
     fn import(&mut self, gpx: &[u8]) -> Result<Report, LibraryError> {
