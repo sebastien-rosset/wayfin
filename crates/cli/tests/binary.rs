@@ -1018,3 +1018,86 @@ fn a_replayed_distress_call_is_printed_with_its_alert() {
     }
     let _ = std::fs::remove_file(log);
 }
+
+/// The arguments of an engine whose Signal K settings are these lines.
+fn signal_k_with(name: &str, settings: &str) -> Vec<String> {
+    let arguments = with(name, &[]);
+    let directory = std::path::Path::new(&arguments[1]);
+    std::fs::write(
+        directory.join("signalk.toml"),
+        format!("schema = 1\n{settings}\n"),
+    )
+    .expect("the settings");
+    arguments
+}
+
+/// The engine with these arguments, and the lines it says until one starts with `until`.
+fn say_until(arguments: &[String], until: &str) -> (Child, Vec<String>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_engine"))
+        .args(arguments)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start the binary");
+    let errors = BufReader::new(child.stderr.take().expect("stderr"));
+    let mut said = Vec::new();
+    for line in errors.lines().map_while(Result::ok) {
+        let last = line.contains(until);
+        said.push(line);
+        if last {
+            break;
+        }
+    }
+    (child, said)
+}
+
+/// SPEC-0165, criteria 1 and 5: the settings of the data directory start the server.
+#[test]
+fn signal_k_is_served_when_the_settings_ask_for_it() {
+    let arguments = signal_k_with("signalk", "address = \"127.0.0.1:0\"\ncourse = true");
+    let (mut child, said) = say_until(&arguments, "Signal K on http://");
+    let address = said
+        .last()
+        .and_then(|line| line.strip_prefix("Signal K on http://"))
+        .and_then(|rest| rest.strip_suffix("/signalk"))
+        .expect("says where it serves");
+    let mut stream = TcpStream::connect(address).expect("connected");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("a timeout");
+    write!(stream, "GET /signalk HTTP/1.1\r\nHost: {address}\r\n\r\n").expect("sent");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an answer");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.contains("signalk-ws"), "{answer}");
+}
+
+/// SPEC-0165, criterion 2: a port that cannot be opened is said, and the app goes on.
+#[test]
+fn a_signal_k_port_that_is_taken_does_not_stop_the_app() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = taken.local_addr().expect("an address");
+    let arguments = signal_k_with("signalk-taken", &format!("address = \"{address}\""));
+    let (mut child, said) = say_until(&arguments, "signalk.address");
+    std::thread::sleep(Duration::from_millis(500));
+    let running = child.try_wait().expect("wait").is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        said.iter().any(|line| line.contains("signalk.address")),
+        "{said:?}"
+    );
+    assert!(running, "{said:?}");
+}
+
+/// SPEC-0165, criteria 1 and 2: the command line says nothing about it.
+#[test]
+fn signal_k_has_no_command_line_option() {
+    let mut arguments = with("signalk-argument", &[]);
+    arguments.extend(["--signalk".to_owned(), "127.0.0.1:0".to_owned()]);
+    let (status, _, errors) = run(&arguments, Duration::from_secs(20));
+    assert!(!status.success());
+    assert!(!errors.contains("Signal K on"), "{errors}");
+}

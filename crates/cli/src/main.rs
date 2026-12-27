@@ -67,6 +67,12 @@ fn main() -> ExitCode {
         Ok(engine) => engine,
         Err(error) => return fail(&error),
     };
+    // An output that cannot be served does not stop the app, which watches the boat.
+    let mut served = engine.signal_k().and_then(|server| {
+        signal_k(&server, &data)
+            .map_err(|error| say(&format!("signalk.address {}: {error}", server.address)))
+            .ok()
+    });
     // Only when asked for: a program that reads its terminal is stopped when it is put in the
     // background, and this one watches the boat.
     let typed = interactive.then(|| (engine.safety(CLIENT), typed::lines()));
@@ -91,6 +97,9 @@ fn main() -> ExitCode {
                 }
             }
         }
+        if let Some((server, library)) = &mut served {
+            server.poll(&engine, library);
+        }
         if tell(&engine, &mut told).is_err() {
             return ExitCode::SUCCESS;
         }
@@ -109,6 +118,22 @@ fn main() -> ExitCode {
     // A closed output at the very end is no failure either.
     let _ = print(&engine);
     ExitCode::SUCCESS
+}
+
+/// The Signal K server that the settings ask for, with the library that its resources are read
+/// from.
+fn signal_k(
+    server: &engine_api::SignalKServer,
+    data: &std::path::Path,
+) -> Result<(signalk::Server, impl engine_api::LibraryRead + use<>), String> {
+    let library = engine::library(data).map_err(|error| error.to_string())?;
+    // The same data directory is the same boat to a client.
+    let options = signalk::Options::new(server, data.display().to_string())?;
+    let server = signalk::Server::bind(server.address, options).map_err(|why| why.to_string())?;
+    if let Ok(address) = server.address() {
+        say(&format!("Signal K on http://{address}/signalk"));
+    }
+    Ok((server, library))
 }
 
 /// Prints what happened to the alerts since the transition `told`.
