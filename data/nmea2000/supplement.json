@@ -78,6 +78,106 @@
         "reference": "https://github.com/fliuzzi02/nmealib/blob/ab1e47987e34aa8edee1b4163835139eaacdb020/docs/PROTOCOL_SUPPORT.md",
         "date": "2026-12-24"
       }
+    },
+    {
+      "pgn": 65266,
+      "definition": "fuelEconomy",
+      "field": "instantaneousFuelEconomy",
+      "key": "Unit",
+      "was": null,
+      "now": "km/L",
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://bodybuilder.scania.com/content/dam/bodybuilder/local-page/thailand/CAN_Communication_Specification_for_FMS.PDF",
+        "date": "2026-12-27"
+      }
+    },
+    {
+      "pgn": 65266,
+      "definition": "fuelEconomy",
+      "field": "averageFuelEconomy",
+      "key": "Unit",
+      "was": null,
+      "now": "km/L",
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://bodybuilder.scania.com/content/dam/bodybuilder/local-page/thailand/CAN_Communication_Specification_for_FMS.PDF",
+        "date": "2026-12-27"
+      }
+    }
+  ],
+  "fields": [
+    {
+      "pgn": 65269,
+      "definition": "ambientConditions",
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://bodybuilder.scania.com/content/dam/bodybuilder/local-page/thailand/CAN_Communication_Specification_for_FMS.PDF",
+        "date": "2026-12-27"
+      },
+      "fields": [
+        {
+          "Id": "cabTemperature",
+          "Name": "Cab Interior Temperature",
+          "FieldType": "NUMBER",
+          "BitOffset": 8,
+          "BitLength": 16,
+          "Unit": "K",
+          "Resolution": 0.03125,
+          "Offset": 0.15
+        },
+        {
+          "Id": "ambientAirTemperature",
+          "Name": "Ambient Air Temperature",
+          "FieldType": "NUMBER",
+          "BitOffset": 24,
+          "BitLength": 16,
+          "Unit": "K",
+          "Resolution": 0.03125,
+          "Offset": 0.15
+        },
+        {
+          "Id": "airInletTemperature",
+          "Name": "Air Inlet Temperature",
+          "FieldType": "NUMBER",
+          "BitOffset": 40,
+          "BitLength": 8,
+          "Unit": "K",
+          "Resolution": 1,
+          "Offset": 233.15
+        },
+        {
+          "Id": "roadSurfaceTemperature",
+          "Name": "Road Surface Temperature",
+          "FieldType": "NUMBER",
+          "BitOffset": 48,
+          "BitLength": 16,
+          "Unit": "K",
+          "Resolution": 0.03125,
+          "Offset": 0.15
+        }
+      ]
+    },
+    {
+      "pgn": 65271,
+      "definition": "vehicleElectricalPower",
+      "source": {
+        "kind": "manual",
+        "reference": "https://dsp.hatz.com/images/docu-files/SPNFMI-CAN/H50_CAN-Protokoll.pdf",
+        "date": "2026-12-27"
+      },
+      "fields": [
+        {
+          "Id": "keyswitchBatteryPotential",
+          "Name": "Keyswitch Battery Potential",
+          "FieldType": "NUMBER",
+          "BitOffset": 48,
+          "BitLength": 16,
+          "Unit": "V",
+          "Resolution": 0.05,
+          "Offset": 0
+        }
+      ]
     }
   ]
 }

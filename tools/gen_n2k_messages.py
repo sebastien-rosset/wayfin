@@ -66,6 +66,8 @@ def carried(entry: dict) -> list:
         for f in entry.get("Fields", [])
         if f["FieldType"] not in SKIPPED_KINDS
         and (f["Id"] not in HEADER_IDS or entry["PGN"] in MAKER_IS_A_VALUE)
+        # The decoder joins it to `spn` (SPEC-0176).
+        and not (entry.get(tables.J1939_MARK) and f["Id"] == "spnHigh")
         and f.get("Match") is None
     ]
 
@@ -339,9 +341,7 @@ def rustfmt_order(text: str) -> str:
 
 def outputs() -> list:
     """(path, text) of every generated file."""
-    data = tables.SOURCE.read_bytes()
-    sha256 = tables.hashlib.sha256(data).hexdigest()
-    database = tables.merge(json.loads(data), json.loads(tables.SUPPLEMENT.read_bytes()))
+    database, (sha256, _) = tables.load(tables.SOURCE, tables.SUPPLEMENT, tables.J1939_SOURCE)
     choice = json.loads(CHOICE.read_text(encoding="utf-8"))
     groups, out = [], []
     for name, entries in grouped(database, choice):

@@ -18,7 +18,8 @@ log that calls for it.
 ## Acceptance criteria
 
 1. `data/nmea2000/supplement.json` holds two lists, `definitions` (whole definitions, with canboat's key
-   names) and `corrections`. Both start empty, and with both empty the generated tables do not change.
+   names) and `corrections`. Both start empty, and with both empty the generated tables do not change. SPEC-0176 adds a
+   third list, `fields`, for reserved bits of J1939 definitions.
 2. Every entry has a `source`: `kind` (`manual`, `public-reference` or `capture`), `reference` (a URL, or the
    device's make, model and firmware for a capture) and `date`. `tools/gen_pgn_tables.py` fails on an entry
    without them.

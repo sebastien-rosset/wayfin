@@ -44,31 +44,139 @@ fn near(got: f64, wanted: f64) {
 fn every_message_of_the_issue_is_read_in_si_units_and_has_a_message() {
     // Criterion 3.
     let cases: &[(u32, &[u8], &str, f64)] = &[
-        (61443, &[0xff, 0xff, 80, 0xff, 0xff, 0xff, 0xff, 0xff], "engineLoadAtCurrentSpeed", 0.8),
-        (61444, &[0xf0, 125, 150, 0x40, 0x1f, 0xff, 0xff, 100], "engineRpm", 1000.0 * RPM),
-        (61444, &[0xf0, 125, 150, 0x40, 0x1f, 0xff, 0xff, 100], "actualEnginePercentTorque", 0.25),
-        (64776, &[0x80, 0x0c, 0xcd, 0x6c, 0xff, 0xff, 0x65, 0x2d], "engineOilViscosity", 0.05),
-        (64776, &[0x80, 0x0c, 0xcd, 0x6c, 0xff, 0xff, 0x65, 0x2d], "engineOilDensity", 27_853.0 * 3.051_757_81e-5 * 1000.0),
-        (64946, &[6, 0, 0, 0, 1, 2, 0xb9, 0x0c], "aftertreatment1DieselParticulateFilterDifferentialPressure", 51_300.0),
-        (65188, &[0xff, 0xff, 0xff, 0xff, 0x40, 0x7d, 0xff, 0xff], "engineExhaustGasRecirculation1DifferentialPressure", 500.0),
-        (65201, &[0x20, 0x03, 0, 0, 100, 0, 0, 0], "totalEcuDistance", 100_000.0),
-        (65201, &[0x20, 0x03, 0, 0, 100, 0, 0, 0], "totalEcuRunTime", 18_000.0),
-        (65214, &[0x20, 0x03, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], "engineRatedPower", 400_000.0),
-        (65253, &[0x7e, 0xc4, 0x03, 0, 0x40, 0xe2, 0x01, 0], "engineTotalHoursOfOperation", 246_910.0 * 180.0),
-        (65253, &[0x7e, 0xc4, 0x03, 0, 0x40, 0xe2, 0x01, 0], "engineTotalRevolutions", 123_456.0 * 1000.0 * 2.0 * PI),
-        (65262, &[0x5a, 0, 0xa0, 0x2e, 0xff, 0xff, 0xff, 0xff], "engineCoolantTemp", 323.15),
-        (65262, &[0x5a, 0, 0xa0, 0x2e, 0xff, 0xff, 0xff, 0xff], "engineOilTemp", 373.15),
-        (65263, &[0xff, 0xff, 0xff, 80, 0xff, 0xff, 0xff, 0xff], "engineOilPressure", 320_000.0),
-        (65266, &[0xfa, 0, 0, 5, 0xff, 0xff, 0xff, 0xff], "fuelRate", 12.5 * LITRES_PER_HOUR),
-        (65269, &[200, 0xe0, 0x24, 0x40, 0x24, 60, 0x60, 0x24], "barometricPressure", 100_000.0),
-        (65270, &[0xff, 0xff, 100, 0xff, 0xff, 0xff, 0xff, 0xff], "intakeManifoldTemp", 333.15),
-        (65271, &[0xff, 0xff, 0xff, 0xff, 0x18, 0x01, 0x0e, 0x01], "batteryVoltage", 14.0),
-        (65272, &[0xff, 0xff, 0xff, 20, 0xff, 0xff, 0xff, 0xff], "transmission1OilPressure", 320_000.0),
-        (65276, &[0xff, 60, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], "fuelLevel1", 0.24),
+        (
+            61443,
+            &[0xff, 0xff, 80, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "engineLoadAtCurrentSpeed",
+            0.8,
+        ),
+        (
+            61444,
+            &[0xf0, 125, 150, 0x40, 0x1f, 0xff, 0xff, 100],
+            "engineRpm",
+            1000.0 * RPM,
+        ),
+        (
+            61444,
+            &[0xf0, 125, 150, 0x40, 0x1f, 0xff, 0xff, 100],
+            "actualEnginePercentTorque",
+            0.25,
+        ),
+        (
+            64776,
+            &[0x80, 0x0c, 0xcd, 0x6c, 0xff, 0xff, 0x65, 0x2d],
+            "engineOilViscosity",
+            0.05,
+        ),
+        (
+            64776,
+            &[0x80, 0x0c, 0xcd, 0x6c, 0xff, 0xff, 0x65, 0x2d],
+            "engineOilDensity",
+            27_853.0 * 3.051_757_81e-5 * 1000.0,
+        ),
+        (
+            64946,
+            &[6, 0, 0, 0, 1, 2, 0xb9, 0x0c],
+            "aftertreatment1DieselParticulateFilterDifferentialPressure",
+            51_300.0,
+        ),
+        (
+            65188,
+            &[0xff, 0xff, 0xff, 0xff, 0x40, 0x7d, 0xff, 0xff],
+            "engineExhaustGasRecirculation1DifferentialPressure",
+            500.0,
+        ),
+        (
+            65201,
+            &[0x20, 0x03, 0, 0, 100, 0, 0, 0],
+            "totalEcuDistance",
+            100_000.0,
+        ),
+        (
+            65201,
+            &[0x20, 0x03, 0, 0, 100, 0, 0, 0],
+            "totalEcuRunTime",
+            18_000.0,
+        ),
+        (
+            65214,
+            &[0x20, 0x03, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "engineRatedPower",
+            400_000.0,
+        ),
+        (
+            65253,
+            &[0x7e, 0xc4, 0x03, 0, 0x40, 0xe2, 0x01, 0],
+            "engineTotalHoursOfOperation",
+            246_910.0 * 180.0,
+        ),
+        (
+            65253,
+            &[0x7e, 0xc4, 0x03, 0, 0x40, 0xe2, 0x01, 0],
+            "engineTotalRevolutions",
+            123_456.0 * 1000.0 * 2.0 * PI,
+        ),
+        (
+            65262,
+            &[0x5a, 0, 0xa0, 0x2e, 0xff, 0xff, 0xff, 0xff],
+            "engineCoolantTemp",
+            323.15,
+        ),
+        (
+            65262,
+            &[0x5a, 0, 0xa0, 0x2e, 0xff, 0xff, 0xff, 0xff],
+            "engineOilTemp",
+            373.15,
+        ),
+        (
+            65263,
+            &[0xff, 0xff, 0xff, 80, 0xff, 0xff, 0xff, 0xff],
+            "engineOilPressure",
+            320_000.0,
+        ),
+        (
+            65266,
+            &[0xfa, 0, 0, 5, 0xff, 0xff, 0xff, 0xff],
+            "fuelRate",
+            12.5 * LITRES_PER_HOUR,
+        ),
+        (
+            65269,
+            &[200, 0xe0, 0x24, 0x40, 0x24, 60, 0x60, 0x24],
+            "barometricPressure",
+            100_000.0,
+        ),
+        (
+            65270,
+            &[0xff, 0xff, 100, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "intakeManifoldTemp",
+            333.15,
+        ),
+        (
+            65271,
+            &[0xff, 0xff, 0xff, 0xff, 0x18, 0x01, 0x0e, 0x01],
+            "batteryVoltage",
+            14.0,
+        ),
+        (
+            65272,
+            &[0xff, 0xff, 0xff, 20, 0xff, 0xff, 0xff, 0xff],
+            "transmission1OilPressure",
+            320_000.0,
+        ),
+        (
+            65276,
+            &[0xff, 60, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            "fuelLevel1",
+            0.24,
+        ),
     ];
     for (pgn, payload, id, wanted) in cases {
         near(number(*pgn, payload, id), *wanted);
-        assert!(matches!(typed(*pgn, payload), Some(Typed::Message(_))), "{pgn}");
+        assert!(
+            matches!(typed(*pgn, payload), Some(Typed::Message(_))),
+            "{pgn}"
+        );
     }
     assert!(matches!(typed(65226, &[0; 8]), Some(Typed::Message(_))));
 }
@@ -86,7 +194,10 @@ fn the_fields_canboat_leaves_reserved_are_named() {
         near(number(65269, &ambient, id), wanted);
     }
     let electrical = [0xff, 0xff, 0xff, 0xff, 0x18, 0x01, 0x0e, 0x01];
-    near(number(65271, &electrical, "keyswitchBatteryPotential"), 13.5);
+    near(
+        number(65271, &electrical, "keyswitchBatteryPotential"),
+        13.5,
+    );
 }
 
 #[test]
@@ -111,18 +222,73 @@ fn a_top_byte_from_fb_up_is_no_value() {
         assert_eq!(value(&decoded, "engineCoolantTemp", 0), wanted, "{byte:#x}");
         assert_eq!(value(&decoded, "engineOilTemp", 0), wanted, "{byte:#x} 00");
     }
-    near(number(65262, &[0xfa; 8], "engineCoolantTemp"), 250.0 + 233.15);
     near(
-        number(65262, &[0xff, 0xff, 0xff, 0xfa, 0xff, 0xff, 0xff, 0xff], "engineOilTemp"),
+        number(65262, &[0xfa; 8], "engineCoolantTemp"),
+        250.0 + 233.15,
+    );
+    near(
+        number(
+            65262,
+            &[0xff, 0xff, 0xff, 0xfa, 0xff, 0xff, 0xff, 0xff],
+            "engineOilTemp",
+        ),
         64_255.0 / 32.0 + 0.15,
     );
     let hours = read(65253, &[0, 0, 0, 0xfb, 0, 0, 0, 0xfe]);
-    assert_eq!(value(&hours, "engineTotalHoursOfOperation", 0), Value::Reserved);
-    assert_eq!(value(&hours, "engineTotalRevolutions", 0), Value::OutOfRange);
+    assert_eq!(
+        value(&hours, "engineTotalHoursOfOperation", 0),
+        Value::Reserved
+    );
+    assert_eq!(
+        value(&hours, "engineTotalRevolutions", 0),
+        Value::OutOfRange
+    );
+}
+
+#[test]
+fn park_is_a_gear_and_a_source_address_is_no_measurement() {
+    // Criterion 4: canboat's range of a gear reaches 126, sent as 0xFB.
+    let gears = [0xfb, 0xff, 0xff, 0xfb, 0xff, 0xff, 0xff, 0xff];
+    for id in ["transmissionSelectedGear", "transmissionCurrentGear"] {
+        near(number(61445, &gears, id), 126.0);
+    }
+    let engine = [0xff, 0xff, 0xff, 0xff, 0xff, 0xfb, 0xff, 0xff];
+    near(
+        number(
+            61444,
+            &engine,
+            "sourceAddressOfControllingDeviceForEngineControl",
+        ),
+        251.0,
+    );
+}
+
+#[test]
+fn a_short_field_has_an_error_code_too() {
+    // Criterion 4: a 4-bit measurement and a 2-bit state.
+    let torque = [0xef, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    let id = "actualEnginePercentTorqueHighResolution";
+    assert_eq!(value(&read(61444, &torque), id, 0), Value::OutOfRange);
+    let gearbox = [0b1111_1110, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    let state = value(&read(61442, &gearbox), "transmissionDrivelineEngaged", 0);
+    assert_eq!(state, Value::OutOfRange);
+}
+
+#[test]
+fn a_group_function_reads_no_value_the_same_way() {
+    // Criterion 4: a command (function 1) for PGN 65262 whose third field, the oil temperature,
+    // is `05 FE`.
+    let payload = [1, 0xee, 0xfe, 0x00, 0xf8, 1, 3, 0x05, 0xfe];
+    let command = read(126_208, &payload);
+    assert_eq!(value(&command, "engineOilTemp", 0), Value::OutOfRange);
 }
 
 fn given<'a>(id: &'a str, repetition: usize, value: Value<'a>) -> FieldValue<'a> {
-    FieldValue { id, repetition, value }
+    FieldValue {
+        id,
+        repetition,
+        value,
+    }
 }
 
 fn definition(pgn: u32) -> &'static ingest::n2k::pgn::Definition {
@@ -141,7 +307,10 @@ fn the_encoder_writes_no_value_as_ones_and_refuses_the_band() {
     let hot = encode(engine, &[given("engineOilTemp", 0, Value::Number(2040.0))]);
     assert_eq!(hot, Err(EncodeError::Range("engineOilTemp")));
     let failed = encode(engine, &[given("engineOilTemp", 0, Value::OutOfRange)]).expect("an error");
-    assert_eq!(value(&read(65262, &failed), "engineOilTemp", 0), Value::OutOfRange);
+    assert_eq!(
+        value(&read(65262, &failed), "engineOilTemp", 0),
+        Value::OutOfRange
+    );
 }
 
 fn spn(decoded: &Decoded<'_>, repetition: usize) -> Value<'static> {
@@ -157,11 +326,19 @@ fn a_fault_code_has_its_whole_number_and_name() {
     // Criterion 6.
     let one = read(65226, &[0x00, 0xff, 0x64, 0x00, 0x03, 0x01, 0xc8, 0x00]);
     assert_eq!(spn(&one, 0), Value::Code(100));
-    let field = one.fields.iter().find(|f| f.info.id == "spn").expect("an SPN");
+    let field = one
+        .fields
+        .iter()
+        .find(|f| f.info.id == "spn")
+        .expect("an SPN");
     assert_eq!(one.name(field), Some("Engine Oil Pressure"));
     assert_eq!(value(&one, "fmi", 0), Value::Number(3.0));
     assert_eq!(value(&one, "oc", 0), Value::Number(1.0));
-    assert!(one.fields.iter().all(|f| f.repetition == 0 && f.info.id != "spnHigh"));
+    assert!(
+        one.fields
+            .iter()
+            .all(|f| f.repetition == 0 && f.info.id != "spnHigh")
+    );
 
     // The three high bits of the SPN sit above the failure mode.
     let high = read(65226, &[0, 0xff, 0x00, 0x00, 0xa2, 0x01, 0xff, 0xff]);
@@ -200,6 +377,11 @@ fn every_fault_code_of_a_long_payload_is_read_and_written_back() {
         ],
     )
     .expect("two codes");
+    let part = encode(
+        definition(65226),
+        &[given("spnHigh", 0, Value::Number(1.0))],
+    );
+    assert_eq!(part, Err(EncodeError::NoSuchField("spnHigh".to_owned())));
     let back = read(65226, &written);
     assert_eq!(spn(&back, 1), Value::Code((5 << 16) + 110));
     assert_eq!(value(&back, "oc", 1), Value::Number(2.0));
@@ -212,12 +394,18 @@ fn recorded() -> Vec<(u32, Vec<u8>)> {
         "/../../third-party-data/nmea2000/canboat/analyzer/tests"
     );
     let bytes = |parts: &[&str]| -> Option<Vec<u8>> {
-        parts.iter().map(|p| u8::from_str_radix(p, 16).ok()).collect()
+        parts
+            .iter()
+            .map(|p| u8::from_str_radix(p, 16).ok())
+            .collect()
     };
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder).expect("the recordings") {
         let path = entry.expect("an entry").path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         if !(name.contains("j1939") && name.ends_with(".in")) {
             continue;
         }

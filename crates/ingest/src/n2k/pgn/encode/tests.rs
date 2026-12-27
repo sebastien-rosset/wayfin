@@ -237,6 +237,8 @@ fn every_definition_writes_what_it_reads() {
         let values: Vec<FieldValue<'_>> = definition
             .fields
             .iter()
+            // Part of `spn`, which is written whole (SPEC-0176).
+            .filter(|info| !(definition.pgn == 65_226 && info.id == "spnHigh"))
             .filter_map(|info| {
                 let value = match info.match_value {
                     Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),
@@ -244,6 +246,8 @@ fn every_definition_writes_what_it_reads() {
                     None if definition.id == "mercuryCommandResponse" && info.id == "opcode" => {
                         Value::Code(200)
                     }
+                    // A fault code of the older layout has no number to write (SPEC-0176).
+                    None if definition.pgn == 65_226 && info.id == "cm" => Value::Number(0.0),
                     None => match info.kind {
                         // A key the table has, and a value as that key says.
                         FieldKind::DynamicKey => Value::Code(keyed::first_key(definition)?.0),
