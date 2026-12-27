@@ -293,6 +293,34 @@ fn the_rapid_position_and_the_dilutions() {
     ));
 }
 
+// SPEC-0177, criterion 2.
+#[test]
+fn the_dilutions_say_the_vertical_one_and_the_dimension() {
+    const VDOP: &str = "navigation.gnss.verticalDilution";
+    const DIMENSION: &str = "navigation.gnss.fixDimension";
+    for (raw, expected) in [(1, "2D"), (2, "3D")] {
+        let mut p = Payload::new(129539);
+        p.set("vdop", 1.7).raw("actualMode", raw);
+        let r = reports(&p);
+        assert!(close(number(&r, VDOP), 1.7), "{raw}");
+        assert_eq!(word(&r, DIMENSION), expected);
+    }
+    // One dimension and automatic say neither.
+    for raw in [0, 3] {
+        let mut p = Payload::new(129539);
+        p.raw("actualMode", raw);
+        let r = reports(&p);
+        assert!(
+            matches!(r.get(DIMENSION), Some(Report::NoValidData)),
+            "{raw}: {r:?}"
+        );
+    }
+    let mut p = Payload::new(129539);
+    p.set("hdop", 1.1);
+    let r = reports(&p);
+    assert!(!r.contains_key(DIMENSION) && !r.contains_key(VDOP), "{r:?}");
+}
+
 #[test]
 fn course_and_heading_follow_their_reference() {
     for (raw, cog, other) in [
