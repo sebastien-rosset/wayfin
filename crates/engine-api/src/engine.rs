@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{Transition, View};
+use crate::{SignalKServer, Transition, View};
 
 /// A running engine. Dropping the handle that implements it stops an engine in process.
 pub trait Engine {
@@ -28,6 +28,10 @@ pub trait Engine {
     /// Whether the engine has stopped by itself, which is a fault: nothing more is read or ticked.
     /// It then has no connections, and what [`Engine::read`] gives only grows older.
     fn has_failed(&self) -> bool;
+
+    /// The Signal K server that the settings ask for, as they were when the engine started; none
+    /// when nothing is to be served (SPEC-0165).
+    fn signal_k(&self) -> Option<SignalKServer>;
 }
 
 /// The most notices that are kept; the oldest goes first. A wrong document, a lost connection or a

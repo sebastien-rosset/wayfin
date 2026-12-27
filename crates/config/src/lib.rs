@@ -386,6 +386,13 @@ impl Section {
                     self.take(&key, table);
                     continue;
                 }
+                // A list is one value when it is of texts.
+                toml::Value::Array(items) if items.iter().all(toml::Value::is_str) => Value::List(
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect(),
+                ),
                 _ => {
                     self.problems.push(format!("{key}: not a single value"));
                     continue;

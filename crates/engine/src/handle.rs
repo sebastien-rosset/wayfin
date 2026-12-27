@@ -12,8 +12,8 @@ use engine_api::{
     ActiveCourse, AlertId, AnchorRefused, AnchorWatch, Connection, CoursePoint, CourseRefused,
     DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES, KEPT_TRANSITIONS, Known,
     LinkState, LocalTime, LocalTimeError, LocalTimes, Monotonic, NotAcknowledged, NotEnded,
-    NotRaised, NotSilenced, Notice, Placed, Safety, Sample, TrackPoint, Tracked, Transition,
-    UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
+    NotRaised, NotSilenced, Notice, Placed, Safety, Sample, SignalKServer, TrackPoint, Tracked,
+    Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::Position;
 use geodesy::magnetic::Model;
@@ -53,6 +53,10 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let mut said = Said::default();
     for problem in saved.problems.iter() {
         said.push(Event::Problem(problem.clone()));
+    }
+    let (signal_k, problem) = crate::signal_k::asked(&saved);
+    if let Some(problem) = problem {
+        said.push(Event::Problem(problem));
     }
     let mut inputs = Inputs::start(&[]);
     inputs.set_own_mmsi(
@@ -151,6 +155,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         .spawn(move || running.run(&stopped))
         .map_err(|error| format!("the engine could not start: {error}"))?;
     Ok(Handle {
+        signal_k,
         copies: Some(copies),
         cell,
         alerts,
@@ -166,6 +171,8 @@ pub fn start(data: &Path) -> Result<Handle, String> {
 /// A running engine. Dropping it stops the engine and every connection.
 #[derive(Debug)]
 pub struct Handle {
+    /// What the settings ask of a Signal K server.
+    signal_k: Option<SignalKServer>,
     cell: SnapshotCell,
     alerts: AlertsCell,
     asks: Sender<Ask>,
@@ -455,6 +462,10 @@ impl Engine for Handle {
     fn has_failed(&self) -> bool {
         // The thread ends only when the handle is dropped, so one that has ended has panicked.
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    fn signal_k(&self) -> Option<SignalKServer> {
+        self.signal_k.clone()
     }
 }
 

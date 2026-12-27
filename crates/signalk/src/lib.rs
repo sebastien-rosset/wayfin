@@ -10,7 +10,7 @@ mod rest;
 mod server;
 mod stream;
 
-pub use options::{Network, Options, RelayKind};
+pub use options::{Network, Options};
 pub use server::Server;
 
 /// What request heads and messages of a client are made of, for the fuzz target.

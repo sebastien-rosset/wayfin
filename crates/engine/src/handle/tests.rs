@@ -39,6 +39,7 @@ fn stopped() -> Handle {
         shared: Arc::new(Mutex::new(shared)),
         zones: local_time::Zones::load(&std::env::temp_dir().join("no-such-directory")).0,
         stop: Arc::default(),
+        signal_k: None,
         thread: Some(thread),
         copies: None,
     }
