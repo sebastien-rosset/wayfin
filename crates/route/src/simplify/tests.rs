@@ -109,8 +109,8 @@ fn error(line: &Line<'_>, kept: &[usize]) -> f64 {
     let mut worst: f64 = 0.0;
     for pair in kept.windows(2) {
         for i in pair[0]..pair[1] {
-            for step in 0..=8 {
-                let place = along(line, i, i + 1, f64::from(step) / 8.0);
+            for step in 0..=20 {
+                let place = along(line, i, i + 1, f64::from(step) / 20.0);
                 worst = worst.max(distance(line, pair[0], pair[1], place));
             }
         }
@@ -218,24 +218,97 @@ proptest! {
     }
 }
 
-// --- Criterion 10: the fewest points -------------------------------------------------------------
+// --- Criteria 3, 10 and 11, checked on a plane ---------------------------------------------------
+
+/// Metres north and east, and seconds since the one before.
+type Step = (f64, f64, i64);
+
+/// A walk of steps of up to a few hundred metres, at uneven times, with the plane places.
+fn plane(
+    length: std::ops::Range<usize>,
+) -> impl Strategy<Value = (Vec<(f64, f64, f64)>, Vec<Point>)> {
+    prop::collection::vec((-300.0..300.0f64, -300.0..300.0f64, 1..600i64), length).prop_map(
+        |steps: Vec<Step>| {
+            let (mut north, mut east, mut time) = (0.0, 0.0, 0);
+            let places: Vec<(f64, f64, f64)> = steps
+                .into_iter()
+                .map(|(n, e, t)| {
+                    (north, east, time) = (north + n, east + e, time + t);
+                    (north, east, time as f64)
+                })
+                .collect();
+            let mut points = metres(&places.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>());
+            for (point, place) in points.iter_mut().zip(&places) {
+                point.time = Some(place.2 as i64 * 1000);
+            }
+            (places, points)
+        },
+    )
+}
+
+/// The largest error of the leg from `a` to `b`, worked out on the plane, with or without time.
+fn flat_error(places: &[(f64, f64, f64)], a: usize, b: usize, timed: bool) -> f64 {
+    let (start, end) = (places[a], places[b]);
+    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+    let square = dx * dx + dy * dy;
+    (a + 1..b)
+        .map(|m| {
+            let p = places[m];
+            let along = |part: f64| {
+                let part = part.clamp(0.0, 1.0);
+                (start.0 + part * dx - p.0).hypot(start.1 + part * dy - p.1)
+            };
+            let shape = if square > 0.0 {
+                along(((p.0 - start.0) * dx + (p.1 - start.1) * dy) / square)
+            } else {
+                along(0.0)
+            };
+            if timed {
+                shape.max(along((p.2 - start.2) / (end.2 - start.2)))
+            } else {
+                shape
+            }
+        })
+        .fold(0.0, f64::max)
+}
+
+fn untimed(points: &[Point]) -> Vec<Point> {
+    points.iter().map(|p| Point { time: None, ..*p }).collect()
+}
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn every_point_is_near_where_the_result_has_the_boat_then(
+        (places, points) in plane(2..40),
+        tolerance in 1.0..800.0f64,
+    ) {
+        let values = rank(&track(&points), &[]);
+        for kept in [plain(&points, tolerance), ranked(&values, tolerance)] {
+            for pair in kept.windows(2) {
+                let found = flat_error(&places, pair[0], pair[1], true);
+                prop_assert!(found <= tolerance * 1.01, "{found} of {tolerance}");
+            }
+        }
+    }
 
     #[test]
     fn no_other_choice_of_points_is_smaller(
-        points in walk(2..9),
-        tolerance in 1.0..1500.0f64,
+        (places, points) in plane(2..13),
+        tolerance in 1.0..800.0f64,
+        timed in any::<bool>(),
     ) {
-        let line = track(&points);
+        let points = if timed { points } else { untimed(&points) };
         let found = plain(&points, tolerance).len();
         let count = points.len();
-        // Whether each leg is clearly within, so that two ways of measuring cannot disagree.
+        // Clearly within, so that two ways of measuring cannot disagree.
         let good: Vec<Vec<bool>> = (0..count)
             .map(|a| {
                 (0..count)
-                    .map(|b| b > a && (b == a + 1 || error(&line, &[a, b]) <= tolerance * 0.98))
+                    .map(|b| {
+                        b > a && (b == a + 1 || flat_error(&places, a, b, timed) <= tolerance * 0.99)
+                    })
                     .collect()
             })
             .collect();
@@ -247,6 +320,99 @@ proptest! {
             if kept.windows(2).all(|p| good[p[0]][p[1]]) {
                 prop_assert!(found <= kept.len(), "{found} against {kept:?}");
             }
+        }
+    }
+
+    #[test]
+    fn no_new_leg_puts_a_mark_on_its_other_side(
+        (_, points) in plane(2..25),
+        marks in prop::collection::vec((-1500.0..1500.0f64, -1500.0..1500.0f64), 1..6),
+        tolerance in 0.0..3000.0f64,
+        count in 2..25usize,
+    ) {
+        let points = untimed(&points);
+        let marks: Vec<Position> = metres(&marks).iter().map(|p| p.position).collect();
+        let line = track(&points);
+        let mut results = vec![simplify(&line, tolerance, &[], &marks, &mut all)];
+        results.extend(limit(&line, count, &[], &marks, &mut all).map(|(kept, _)| kept));
+        for kept in results {
+            for pair in kept.windows(2).filter(|p| p[1] > p[0] + 1) {
+                for &mark in &marks {
+                    prop_assert_eq!(winding(&points, pair, mark), 0, "{:?} {:?}", &kept, mark);
+                }
+            }
+        }
+    }
+
+    // --- Criterion 2 for routes ------------------------------------------------------------------
+
+    #[test]
+    fn every_place_of_a_route_is_within_the_tolerance(
+        points in walk(2..10),
+        methods in prop::collection::vec(any::<bool>(), 9),
+        scale in 1.0..30.0f64,
+        tolerance in 10.0..20_000.0f64,
+    ) {
+        // Longer legs than the walk's, so that rhumb lines and great circles differ.
+        let first = points[0].position;
+        let points: Vec<Point> = points
+            .iter()
+            .map(|p| {
+                let north = p.position.latitude_degrees() - first.latitude_degrees();
+                let east = p.position.longitude_degrees() - first.longitude_degrees();
+                let east = east - 360.0 * (east / 360.0).round();
+                point(
+                    first.latitude_degrees() + north * scale,
+                    first.longitude_degrees() + east * scale,
+                )
+            })
+            .collect();
+        let legs: Vec<LegMethod> = methods
+            .iter()
+            .map(|&circle| if circle { LegMethod::GreatCircle } else { LegMethod::Rhumb })
+            .collect();
+        let line = Line { points: &points, legs: Some(&legs) };
+        let values = rank(&line, &[]);
+        for kept in [
+            simplify(&line, tolerance, &[], &[], &mut all),
+            ranked(&values, tolerance),
+        ] {
+            let found = error(&line, &kept);
+            prop_assert!(found <= tolerance * 1.01, "{found} of {tolerance}");
+        }
+    }
+
+    // --- Criterion 8 -----------------------------------------------------------------------------
+
+    #[test]
+    fn the_criteria_hold_across_the_meridian_and_far_north_and_south(
+        points in walk(2..20),
+        place in 0..3usize,
+        small in 1.0..500.0f64,
+        more in 0.0..500.0f64,
+    ) {
+        // The same walk set down on the 180th meridian, at 85° north and at 85° south.
+        let (latitude, longitude) = [(10.0, 180.0), (85.0, 0.0), (-85.0, 180.0)][place];
+        let first = points[0].position;
+        let points: Vec<Point> = points
+            .iter()
+            .map(|p| {
+                let east = p.position.longitude_degrees() - first.longitude_degrees();
+                let east = longitude + east - 360.0 * (east / 360.0).round();
+                point(
+                    latitude + p.position.latitude_degrees() - first.latitude_degrees(),
+                    east - 360.0 * (east / 360.0).round(),
+                )
+            })
+            .collect();
+        let line = track(&points);
+        let values = rank(&line, &[]);
+        let fine = ranked(&values, small);
+        prop_assert!(ranked(&values, small + more).iter().all(|i| fine.contains(i)));
+        for kept in [plain(&points, small), fine] {
+            assert_shape(points.len(), &[], &kept);
+            let found = error(&line, &kept);
+            prop_assert!(found <= small * 1.01, "{found} of {small}");
         }
     }
 }
