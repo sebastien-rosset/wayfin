@@ -2,9 +2,12 @@
 //! the types are in `engine-api`, and the `database` crate stores them.
 
 use engine_api::{
-    Invalid, Leg, LegMethod, LibraryError, Route, Saved, Simplified, Simplify, Track, Waypoint,
+    Fit, Invalid, Leg, LegMethod, LibraryError, MAX_MARKS, Route, Saved, Simplified, Simplify,
+    Track, Waypoint,
 };
 use geodesy::{Leg as Line, LegKind};
+
+use crate::simplify::{self, Point};
 
 /// The most characters of a name.
 pub const MAX_NAME: usize = 200;
@@ -111,8 +114,73 @@ pub fn check_track_name(text: &str) -> Result<(), Invalid> {
 ///
 /// A field of the request is not valid, or the route cannot be cut to as few points as asked.
 pub fn simplified(saved: &Saved<Route>, request: &Simplify) -> Result<Simplified, LibraryError> {
-    let _ = (saved, request);
-    Err(LibraryError::Failed("not done yet".to_owned()))
+    let points = &saved.data.points;
+    let invalid = |field| Err(LibraryError::Invalid(Invalid(field)));
+    match request.fit {
+        Fit::Within(tolerance) if tolerance.is_nan() || tolerance < 0.0 => {
+            return invalid("tolerance");
+        }
+        Fit::AtMost(0) => return invalid("count"),
+        _ => {}
+    }
+    if request.keep.iter().any(|&i| i >= points.len()) {
+        return invalid("keep");
+    }
+    if request.marks.len() > MAX_MARKS {
+        return invalid("marks");
+    }
+    let mut keep = request.keep.clone();
+    if request.keep_named {
+        keep.extend(
+            (0..points.len())
+                .filter(|&i| !points[i].name.is_empty() || points[i].waypoint.is_some()),
+        );
+    }
+    // Where the limit of the leg that ends at a point is not that of the leg that begins there.
+    keep.extend(
+        (1..points.len().saturating_sub(1))
+            .filter(|&i| points[i].leg.cross_track_limit != points[i + 1].leg.cross_track_limit),
+    );
+    let places: Vec<Point> = points
+        .iter()
+        .map(|point| Point {
+            position: point.position,
+            time: None,
+        })
+        .collect();
+    let legs: Vec<LegMethod> = points.iter().skip(1).map(|p| p.leg.method).collect();
+    let line = simplify::Line {
+        points: &places,
+        legs: Some(&legs),
+    };
+    let marks = &request.marks;
+    // Nothing is refused yet: there is no route check (#667).
+    let mut all = |_, _| true;
+    let (kept, tolerance) = match request.fit {
+        Fit::Within(tolerance) => (
+            simplify::simplify(&line, tolerance, &keep, marks, &mut all),
+            tolerance,
+        ),
+        Fit::AtMost(count) => match simplify::limit(&line, count, &keep, marks, &mut all) {
+            Some(found) => found,
+            None => {
+                let fewest = simplify::simplify(&line, f64::INFINITY, &keep, marks, &mut all);
+                return Err(LibraryError::CannotFit {
+                    fewest: fewest.len(),
+                });
+            }
+        },
+    };
+    Ok(Simplified {
+        route: Route {
+            name: saved.data.name.clone(),
+            note: saved.data.note.clone(),
+            points: kept.iter().map(|&i| points[i].clone()).collect(),
+        },
+        revision: saved.revision,
+        kept,
+        tolerance,
+    })
 }
 
 /// The length of a route's legs, in metres.

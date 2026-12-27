@@ -86,6 +86,9 @@ under 1 s, and to 50 in under 2 s. With it, measured the same way:
 A track of a night at anchor (960 points within 40 m, to a tolerance of 100 m, where nothing can stop
 early) takes 0.02 s.
 
+Refusing a count that is too low takes longer than meeting one, since the search has to try every tolerance:
+17 s for 2,000 points to 5, where the fewest is 11.
+
 These figures are for a line that stays below 75° of latitude. Above it there is no early stop, and a route
 of 2,000 points takes about a minute to cut to 250 (#679).
 
