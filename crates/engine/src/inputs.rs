@@ -56,7 +56,7 @@ use transport::{
     BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, send_to_all, spawn,
 };
 
-use course_output::{CourseOutput, CourseSentence, Ready};
+use course_output::{CourseBearings, CourseOutput, CourseSentence, Ready};
 use documents::{Baud, Connection, Kind, preference};
 use ingest::output::{Protocol, RelayKind};
 use relay::{Relay, Target};
@@ -497,6 +497,11 @@ impl Pipeline {
         } else {
             self.sends_course.remove(&index);
         }
+    }
+
+    /// The reference of the bearings of the course that is sent (SPEC-0170).
+    pub fn set_course_bearings(&mut self, bearings: CourseBearings) {
+        self.output.set_bearings(bearings);
     }
 
     /// Chooses where the active course is sent, and as what; `None` sends nothing (SPEC-0145).
@@ -1854,6 +1859,7 @@ impl Inputs {
                     self.pipeline.lose_course_output();
                     return;
                 };
+                self.pipeline.set_course_bearings(first.course_bearings);
                 Some((id, first.course_output.clone()))
             }
         };

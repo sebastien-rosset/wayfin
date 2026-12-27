@@ -21,6 +21,7 @@ fn steering(chosen: &[CourseSentence]) -> Pipeline {
     );
     moving(&mut p, 0);
     p.tick(ms(0));
+    p.set_course_bearings(CourseBearings::True);
     p.set_course_output(Some((1, chosen.to_vec()))).unwrap();
     go_to(&mut p, "MARK", 0);
     p
@@ -176,6 +177,7 @@ fn the_side_of_the_cross_track_error_is_that_of_the_boat() {
 /// An output of its own on a gateway, stepped once with this course at this date and time.
 fn alone(course: &ActiveCourse, utc: Option<i64>) -> Vec<OutputMessage> {
     let mut output = CourseOutput::default();
+    output.set_bearings(CourseBearings::True);
     output.choose_gateway((1, MESSAGES.to_vec()));
     output.set_clock(utc);
     let mut alerts = Alerts::default();
