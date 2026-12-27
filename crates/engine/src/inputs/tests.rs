@@ -1503,11 +1503,14 @@ fn a_late_connection_comes_after_a_live_one() {
     assert!(live < late);
     let mut p = pipeline(&["a", "b"]);
     p.prefer(&[(1, live), (0, late)]);
-    line(&mut p, 0, 0, gll());
+    // The late one has the better sentence.
+    let gga = "GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,5.0,M,46.9,M,,";
+    let gga = format!("${gga}*{:02X}", checksum(gga)).into_bytes();
+    line(&mut p, 0, 0, gga.clone());
     line(&mut p, 1, 0, gll());
     p.tick(ms(100));
     assert_eq!(selected(&p).as_deref(), Some("nmea0183:b:GPGLL"));
     p.prefer(&[(0, documents::tier(1, Duration::ZERO)), (1, live)]);
     p.tick(ms(200));
-    assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGLL"));
+    assert_eq!(selected(&p).as_deref(), Some("nmea0183:a:GPGGA"));
 }

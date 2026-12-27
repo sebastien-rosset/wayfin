@@ -599,3 +599,43 @@ fn what_another_gateway_says_of_a_relayed_path_is_left_out_for_a_while() {
         ["nmea0183:old:SDDPT", "nmea2000:bus:35:128267"]
     );
 }
+
+// SPEC-0169, criterion 9: a sensor on the bus that is written to says something else, and is heard,
+// however often the other instrument is relayed there.
+#[test]
+fn a_sensor_on_the_bus_that_is_relayed_to_is_heard_and_takes_over() {
+    let names = ["old".to_owned(), "n2k".to_owned(), "bus".to_owned()];
+    let formats = [
+        None,
+        Some(GatewayFormat::ActisenseBinary),
+        Some(GatewayFormat::YachtDevicesRaw),
+    ];
+    // Another gateway on the same bus hears the sensor.
+    let mut p = Pipeline::with_formats(&names, &formats);
+    p.set_relay(&[(1, vec![RelayKind::Depth])], false).unwrap();
+    // 4.5 m, while 4.2 m is relayed.
+    let sensor = "17:33:21.141 R 0DF50B23 00 C2 01 00 00 00 00 FF";
+    let mut written = 0;
+    for millis in (1000..=20_000).step_by(1000) {
+        depth(&mut p, 0, millis, "4.2");
+        written += tick(&mut p, millis + 10).len();
+        raw(&mut p, 2, millis + 100, sensor);
+        written += tick(&mut p, millis + 150).len();
+    }
+    let key = engine_api::Key::own("environment.depth.belowTransducer").unwrap();
+    let selected = p.cell().load().selected(&key).cloned().unwrap();
+    assert_eq!(selected.as_str(), "nmea2000:bus:35:128267");
+    assert!(written < 10, "the relaying stops: {written}");
+}
+
+// SPEC-0169, criterion 9: also on the connection that is written to.
+#[test]
+fn another_value_from_the_connection_that_is_written_to_is_taken() {
+    let mut p = relaying(&[RelayKind::Depth]);
+    depth(&mut p, 0, 100, "4.2");
+    tick(&mut p, 150);
+    depth(&mut p, 1, 200, "4.5");
+    tick(&mut p, 250);
+    let key = engine_api::Key::own("environment.depth.belowTransducer").unwrap();
+    assert_eq!(p.cell().load().sources(&key, ms(250)).len(), 2);
+}
