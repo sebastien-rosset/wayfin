@@ -473,7 +473,7 @@ const AIS_STATIC_2: &str = "!AIVDM,2,2,3,B,1@0000000000000,2*55";
 
 /// A class A position report of this MMSI, at 0 N 0 E.
 fn report_of(mmsi: u32) -> String {
-    let mut bits = vec![false; 168];
+    let mut bits = [false; 168];
     let mut put = |from: usize, width: usize, value: u32| {
         for i in 0..width {
             bits[from + i] = value >> (width - 1 - i) & 1 == 1;
