@@ -23,8 +23,12 @@ fuzz_target!(|data: &[u8]| {
             129_038, 129_039, 129_040, 129_041, 129_793, 129_794, 129_809, 129_810, 129_798,
             129_801, 129_802, 129_813,
         ];
-        // Then those of engines, tanks and batteries (SPEC-0092).
-        const POWER: [u32; 6] = [127_488, 127_489, 127_493, 127_505, 127_506, 127_508];
+        // Then those of engines, tanks and batteries (SPEC-0092), and of AC lines, chargers, inverters
+        // and switches (SPEC-0159).
+        const POWER: [u32; 11] = [
+            127_488, 127_489, 127_493, 127_505, 127_506, 127_508, 127_501, 127_503, 127_504, 127_507,
+            127_509,
+        ];
         // One past all of them is an address claim (SPEC-0081).
         let pick = usize::from(*row) % (ROWS.len() + AIS.len() + POWER.len() + 1);
         let pgn = ROWS
