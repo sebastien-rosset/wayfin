@@ -20,7 +20,7 @@ they are kept, or how they map to GPX.
 | **Passage plan** | When the boat would be where: a computed result (ADR-0018) | route id and revision, departure, time at each point, the data used |
 | **Active course** | What the engine is navigating to now; at most one | nothing, a position (*go to*), or an **active route** |
 | **Active route** | A route being followed | a copy of one revision of the route, direction, index of the next point, where the leg began, when it was activated |
-| **Track** | Where a boat has been | name, segments of positions with times; a gap starts a new segment |
+| **Track** | Where a boat has been | name, segments of positions with times; a gap starts a new segment. The *current track* is the one the boat is adding to |
 
 The **received course** (SPEC-0069) stays what it is: what another device says it is doing. It is never
 the active course, and a route received from a device is a route only after the user accepts it (#257).
@@ -58,8 +58,11 @@ What the active route is:
   The engine keeps a backup copy, and everything in it can be exported as GPX. A database that cannot be
   read is reported and left as it is, never replaced by an empty one.
 - **Files stay where they are the better fit:** settings and documents (ADR-0029), which are few and are
-  edited by hand, and recordings (ADR-0016), which other tools read as they are. A track of the boat's
-  own passage is made from a recording, and is in the database only when the user saves it.
+  edited by hand, and recordings (ADR-0016), which other tools read as they are.
+- **Tracks are kept as they are made.** The engine adds points to the current track in the database
+  while it runs (by default one every 30 seconds, a setting), so the track is there after a restart and
+  is read like routes and waypoints. It is not a separate "history" kept in memory or in another file.
+  A recording still holds what was received, for other tools. Thinning old tracks is not decided here.
 - **The active route is a copy.** Editing the saved route leaves it as it is, and the difference is
   shown. Applying the edit to the active route is a **safety** operation, as activating is.
 - **The active course is saved** and restored after a restart, shown as restored. Outputs that the
