@@ -20,7 +20,9 @@ cross-track error is among them, as `navigation.courseRhumbline.crossTrackError`
 
 - No list of paths is set in advance. A path or source that appears later is kept from then on.
 - A value that is not fresh is not written, and nothing is repeated from an earlier moment.
-- A moment with a track point has that point's time. Moments go on while there is no position.
+- A moment with a track point has that point's time. Moments go on while there is no position. A point is
+  added as soon as SPEC-0166 has it due, so when a position comes back inside an interval, that interval
+  has two moments.
 - A replayed log adds nothing. Neither does an engine with no date (SPEC-0153), or with no live value.
 - Values of other vessels are not kept.
 
@@ -80,7 +82,7 @@ button, hardware and declination records are not written.
 ## Acceptance criteria
 
 1. **Given** live values from several sources, **then** each `track.interval` adds one moment with each of
-   them and its source, and no more.
+   them and its source, and no more, but for a position that comes back inside one.
 2. **Given** a path or source that appears later, **then** it is in the moments from then on.
 3. **Given** a stale value, one that its source withdrew, or another vessel's, **then** it is not written.
 4. **Given** no position, **then** moments are still written; **given** a track point, **then** its moment has
@@ -105,7 +107,7 @@ button, hardware and declination records are not written.
     to `export_deltas`.
 16. **Given** a recording document with `detail`, `interval`, `paths` or `csv`, **then** it is reported as
     wrong; **given** no document, **then** nothing is recorded.
-17. **Given** a season of moments, **then** an export's memory does not grow with their number.
+17. **Given** a season of moments, **then** an export's memory does not grow with the values kept.
 18. **Given** any bytes as `values.db`, **then** nothing panics.
 
 ## Budgets
@@ -148,12 +150,13 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5 | `engine::values::tests` | unit, manual clock |
-| 6, 7, 8 | `database::values::tests`, `crates/database/tests/values.rs` | unit (temporary directory) |
+| 1 to 5 | `engine::values::tests`, `engine::track_log::tests`, `crates/engine/tests/values.rs` | unit, integration |
+| 6, 7, 8 | `crates/database/tests/values.rs`, `engine::values::tests`, `crates/cli/tests/values.rs` | unit (temporary directory) |
 | 9 | `engine::values::tests` (a disk that hangs) | unit |
-| 10 | `crates/engine/tests/redate.rs` | integration |
-| 11, 14, 15 | `database::values::tests`, `database::library::tests` | unit, property |
-| 12, 17 | `crates/engine/tests/values.rs` | integration |
+| 10 | `crates/engine/tests/redate_values.rs` | integration |
+| 11, 14, 15 | `crates/database/tests/values.rs`, `crates/cli/tests/values.rs`, `crates/engine/tests/values.rs` | unit, integration |
+| 12 | `crates/engine/tests/values.rs` | integration |
+| 17 | by construction: `database::values::ValuesStore::each` reads in parts | review |
 | 13 | `route::vtk::tests` | unit, property |
 | 16 | `engine::recording::documents::tests` | unit |
 | 18 | `crates/database/fuzz` (`values_file`) | fuzz |

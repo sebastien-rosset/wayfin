@@ -56,8 +56,7 @@ fn a_client_sees_the_date_change_to_satellite_time_and_recordings_follow() {
     std::fs::create_dir_all(data.join("recordings")).expect("directory");
     std::fs::write(
         data.join("recordings/default.toml"),
-        "schema = 1\ndetail = \"track\"\nformat = \"csv\"\ninterval = 1\n\
-         paths = [\"navigation.datetime\"]\n",
+        "schema = 1\nformat = \"nmea0183\"\ncompress = false\n",
     )
     .expect("document");
     let engine = engine::start(&data).expect("it starts");
@@ -81,10 +80,10 @@ fn a_client_sees_the_date_change_to_satellite_time_and_recordings_follow() {
     let key = Key::own("navigation.datetime").expect("a path");
     assert_eq!(view.get(&key).expect("read").freshness, Freshness::Fresh);
 
-    // A recording's row carries the engine's date.
+    // What is recorded carries the engine's date.
     let folder = data.join("recorded/default");
     let mut second = 2;
-    wait("a row dated 2100", || {
+    wait("a line dated 2100", || {
         stream
             .write_all(zda(second % 60).as_bytes())
             .expect("written");
@@ -93,10 +92,8 @@ fn a_client_sees_the_date_change_to_satellite_time_and_recordings_follow() {
         let files = std::fs::read_dir(&folder).ok()?;
         files
             .filter_map(|file| std::fs::read_to_string(file.ok()?.path()).ok())
-            .any(|text| {
-                text.lines()
-                    .any(|line| line.starts_with("2100-06-01T12:00:"))
-            })
+            // 2100-06-01T12:00:00Z is 4115534400 s after 1970.
+            .any(|text| text.lines().any(|line| line.contains("c:41155")))
             .then_some(())
     });
 }

@@ -33,6 +33,8 @@ fn stuck() -> (Keeper, Inputs) {
         failed: false,
         said: false,
         said_of_track: false,
+        row: None,
+        said_of_retime: false,
     };
     (keeper, inputs)
 }

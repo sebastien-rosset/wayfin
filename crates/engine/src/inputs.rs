@@ -1192,6 +1192,16 @@ fn dated(computer: Duration, date: &EngineDate) -> Duration {
         .map_or(computer, Duration::from_millis)
 }
 
+/// The date in milliseconds, if the satellites said it or agree with it.
+fn satellite_date(date: &EngineDate) -> Option<i64> {
+    matches!(
+        date.source,
+        DateSource::Satellites | DateSource::ComputerChecked
+    )
+    .then_some(date.millis)
+    .flatten()
+}
+
 /// What satellite time is ahead of the time since the engine started, in milliseconds, while it is
 /// the date; [`NO_OFFSET`] otherwise.
 fn satellite_offset(date: &EngineDate, now: Monotonic) -> i64 {
@@ -1658,25 +1668,11 @@ impl Inputs {
             Some(actions) => actions.step(&mut self.pipeline, now),
             None => self.pipeline.drain_alert_transitions(),
         };
-        if let Some(recorder) = &mut self.recorder {
-            let running = &self.running;
-            let names = |id: &str| {
-                running
-                    .iter()
-                    .filter(|r| r.connection.id == id)
-                    .flat_map(|r| r.connection.names())
-                    .collect()
-            };
-            let date = self.pipeline.date(now);
-            if matches!(
-                date.source,
-                DateSource::Satellites | DateSource::ComputerChecked
-            ) && let Some(truth) = date.millis.and_then(|m| u64::try_from(m).ok())
-            {
-                recorder.dated(Duration::from_millis(truth), now);
-            }
-            let wall = dated(wall_clock(), &date);
-            recorder.sample(&self.pipeline.cell().load(), now, wall, &names);
+        let date = self.pipeline.date(now);
+        if let Some(recorder) = &mut self.recorder
+            && let Some(truth) = satellite_date(&date).and_then(|m| u64::try_from(m).ok())
+        {
+            recorder.dated(Duration::from_millis(truth), now);
         }
         self.finished = ended && idle;
     }
@@ -1716,6 +1712,11 @@ impl Inputs {
     pub fn end_alert(&mut self, id: AlertId, client: &str) -> Result<(), NotEnded> {
         let now = self.now();
         self.pipeline.end_alert(id, client, now)
+    }
+
+    /// The date, once it is one that the satellites have confirmed.
+    pub fn satellite_date(&self) -> Option<i64> {
+        satellite_date(&self.pipeline.date(self.now()))
     }
 
     /// Whether a log is being replayed, whose positions are not where the boat is now.

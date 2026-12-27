@@ -70,7 +70,7 @@ In `engine-api`, beside those for waypoints and routes (ADR-0003):
 
 - Thinning old tracks, and reading a track by area with less detail (SPEC-0163, #599).
 - Importing GPX tracks (#408).
-- Tracks of other vessels, and other values over time.
+- Tracks of other vessels. Other values over time are SPEC-0167.
 - A screen.
 
 ## Decisions
@@ -84,5 +84,4 @@ Ordered by cost of changing later. Merging accepts them as written.
 3. **A point by time only**, also at anchor: 2 880 a day, about a million a year (45 MB, as measured for
    SPEC-0163). Alternative: skip points while the boat does not move. Cost if wrong: thinning removes them.
 4. **Only the boat's own track.** Alternative: other vessels too, which grows with the traffic.
-5. **Recordings stay** as they are (SPEC-0095). Alternative: drop the track recording. Cost: the position
-   is written twice.
+5. **The track recording is gone** (SPEC-0167): the track and the values along it are kept in SQLite.

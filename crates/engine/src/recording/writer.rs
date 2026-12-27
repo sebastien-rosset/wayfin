@@ -10,7 +10,7 @@ use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use crate::recording::compress::{Compressor, GZ, Job, tidy};
-use crate::recording::documents::{Detail, Recording};
+use crate::recording::documents::{Format, Recording};
 use crate::recording::redate::Stamps;
 use engine_api::utc_text;
 
@@ -31,7 +31,6 @@ struct Open {
     /// When it was started, on the clock that never steps.
     started: Duration,
     size: u64,
-    header: Option<String>,
     /// How many lines it has.
     lines: u64,
     /// The times written into it, while the date may show them to be wrong.
@@ -76,7 +75,7 @@ struct Track {
 pub(crate) fn order(name: &str) -> Option<(String, u32)> {
     let name = name.strip_suffix(GZ).unwrap_or(name);
     let (stem, extension) = name.rsplit_once('.')?;
-    if !matches!(extension, "log" | "nmea" | "csv") {
+    if !matches!(extension, "log" | "nmea") {
         return None;
     }
     let (time, number) = match stem.split_once('-') {
@@ -130,7 +129,7 @@ impl Track {
         Ok(())
     }
 
-    fn start(&mut self, wall: Duration, at: Duration, header: Option<&str>) -> io::Result<Open> {
+    fn start(&mut self, wall: Duration, at: Duration) -> io::Result<Open> {
         std::fs::create_dir_all(&self.folder)?;
         self.load()?;
         // Files are ordered by name, so none is named earlier than the newest there is: a clock
@@ -168,22 +167,15 @@ impl Track {
                 Err(error) => return Err(error),
             }
         };
-        let mut open = Open {
+        Ok(Open {
             file: BufWriter::new(file),
             name,
             started: at,
             size: 0,
-            header: header.map(str::to_owned),
             lines: 0,
             stamps: Stamps::default(),
             held: 0,
-        };
-        if let Some(header) = header {
-            writeln!(open.file, "{header}")?;
-            open.size += header.len() as u64 + 1;
-            open.lines += 1;
-        }
-        Ok(open)
+        })
     }
 
     fn close(&mut self) -> io::Result<()> {
@@ -214,26 +206,17 @@ impl Track {
         Ok(())
     }
 
-    fn write(
-        &mut self,
-        wall: Duration,
-        at: Duration,
-        line: &[u8],
-        header: Option<&str>,
-        theirs: bool,
-    ) -> io::Result<()> {
+    fn write(&mut self, wall: Duration, at: Duration, line: &[u8], theirs: bool) -> io::Result<()> {
         let part = self.limit / PARTS;
         let over = self.open.as_ref().is_some_and(|open| {
-            at.saturating_sub(open.started) >= self.segment
-                || open.size + line.len() as u64 >= part
-                || open.header.as_deref() != header
+            at.saturating_sub(open.started) >= self.segment || open.size + line.len() as u64 >= part
         });
         if over {
             self.close()?;
         }
         let mut open = match self.open.take() {
             Some(open) => open,
-            None => self.start(wall, at, header)?,
+            None => self.start(wall, at)?,
         };
         if let Err(error) = open
             .file
@@ -484,10 +467,9 @@ impl Writer {
             keep
         });
         for recording in recordings.iter().filter(|r| r.enabled) {
-            let extension = match recording.detail {
-                Detail::Candump => "log",
-                Detail::Nmea0183 => "nmea",
-                Detail::Track { .. } => "csv",
+            let extension = match recording.format {
+                Format::Candump => "log",
+                Format::Nmea0183 => "nmea",
             };
             let track = self
                 .tracks
@@ -519,34 +501,18 @@ impl Writer {
         }
     }
 
-    /// Writes one line of a recording, at `wall` since 1970 and `at` on a clock that never steps. A
-    /// new file starts with `header`.
-    pub fn write(
-        &mut self,
-        id: &str,
-        wall: Duration,
-        at: Duration,
-        line: &[u8],
-        header: Option<&str>,
-    ) {
-        self.put(id, wall, at, line, header, false);
+    /// Writes one line of a recording, at `wall` since 1970 and `at` on a clock that never steps.
+    pub fn write(&mut self, id: &str, wall: Duration, at: Duration, line: &[u8]) {
+        self.put(id, wall, at, line, false);
     }
 
     /// Writes a line that says a time of its own (a tag block of a device), which is never
     /// corrected.
     pub fn write_theirs(&mut self, id: &str, wall: Duration, at: Duration, line: &[u8]) {
-        self.put(id, wall, at, line, None, true);
+        self.put(id, wall, at, line, true);
     }
 
-    fn put(
-        &mut self,
-        id: &str,
-        wall: Duration,
-        at: Duration,
-        line: &[u8],
-        header: Option<&str>,
-        theirs: bool,
-    ) {
+    fn put(&mut self, id: &str, wall: Duration, at: Duration, line: &[u8], theirs: bool) {
         let Some(track) = self.tracks.get_mut(id) else {
             return;
         };
@@ -555,7 +521,7 @@ impl Writer {
             self.lost += 1;
             return;
         }
-        if let Err(error) = track.write(wall, at, line, header, theirs) {
+        if let Err(error) = track.write(wall, at, line, theirs) {
             // The line itself, unless it is among those held.
             let held = track.open.as_ref().map_or(0, |open| open.held);
             self.lost += u64::from(held == 0);

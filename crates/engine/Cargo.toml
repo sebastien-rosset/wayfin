@@ -28,6 +28,7 @@ iana-time-zone.workspace = true
 rustls.workspace = true
 ureq.workspace = true
 rustls-native-certs.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

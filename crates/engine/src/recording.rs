@@ -1,11 +1,9 @@
-//! The voyage data recorder (SPEC-0095). The engine's loop hands it lines and samples the store; its
-//! own thread formats and writes, so that a slow disk never delays the input path.
+//! The voyage data recorder (SPEC-0095). The engine's loop hands it lines; its own
+//! thread formats and writes, so that a slow disk never delays the input path.
 
 pub mod compress;
 pub mod documents;
 pub mod redate;
-pub mod row;
-pub mod track;
 pub mod writer;
 
 use std::collections::BTreeMap;
@@ -20,9 +18,8 @@ use engine_api::Monotonic;
 use ingest::n2k::candump::MAX_INTERFACE_LEN;
 use ingest::n2k::stream::GatewayFormat;
 use ingest::record::{Candump, tagged};
-use navcore::store::Snapshot;
 
-use documents::{Detail, Recording};
+use documents::{Format, Recording};
 use writer::Writer;
 
 /// Lines that may wait for the disk; more are dropped and counted.
@@ -65,13 +62,6 @@ enum Message {
         at: Duration,
         bytes: Vec<u8>,
     },
-    Row {
-        id: String,
-        wall: Duration,
-        at: Duration,
-        header: String,
-        row: String,
-    },
     /// The date is `truth` since 1970 at `at` (SPEC-0156).
     Date {
         truth: Duration,
@@ -100,10 +90,6 @@ pub struct Recorder {
     told: Arc<Told>,
     /// The recordings in force.
     recordings: Vec<Recording>,
-    /// When the next row of each track recording is due.
-    due: BTreeMap<String, Monotonic>,
-    /// The snapshot in which a due track recording found nothing live: it is not looked at again.
-    empty: BTreeMap<String, u64>,
     dropped: u64,
     said_lost: bool,
     /// Whether the writer was told the date.
@@ -129,8 +115,6 @@ impl Recorder {
             thread: Some(thread),
             told,
             recordings: Vec::new(),
-            due: BTreeMap::new(),
-            empty: BTreeMap::new(),
             dropped: 0,
             said_lost: false,
             dated: false,
@@ -148,14 +132,6 @@ impl Recorder {
             return;
         }
         self.recordings = recordings.to_vec();
-        self.due
-            .retain(|id, _| recordings.iter().any(|r| &r.id == id && r.enabled));
-        self.empty.clear();
-    }
-
-    /// Whether any recordings are in force.
-    pub fn is_configured(&self) -> bool {
-        !self.recordings.is_empty()
     }
 
     /// Takes one received line, read at `wall` since 1970. Never waits.
@@ -163,8 +139,8 @@ impl Recorder {
         let wanted = self.recordings.iter().any(|r| {
             takes(r, line.connection)
                 && matches!(
-                    (&r.detail, line.format),
-                    (Detail::Candump, Some(_)) | (Detail::Nmea0183, None)
+                    (r.format, line.format),
+                    (Format::Candump, Some(_)) | (Format::Nmea0183, None)
                 )
         });
         if wanted {
@@ -177,48 +153,6 @@ impl Recorder {
                 at: elapsed(line.read),
                 bytes: line.bytes.to_vec(),
             });
-        }
-    }
-
-    /// Writes the row of each track recording that is due. An interval with nothing live stays due, so that
-    /// the first value is written when it comes. `names` are what the sources of a connection are
-    /// called by.
-    pub fn sample(
-        &mut self,
-        snapshot: &Snapshot,
-        now: Monotonic,
-        wall: Duration,
-        names: &dyn Fn(&str) -> Vec<String>,
-    ) {
-        let mut rows = Vec::new();
-        for recording in self.recordings.iter().filter(|r| r.enabled) {
-            let Detail::Track { interval, paths } = &recording.detail else {
-                continue;
-            };
-            if self.due.get(&recording.id).is_some_and(|&due| now < due)
-                || self.empty.get(&recording.id) == Some(&snapshot.sequence())
-            {
-                continue;
-            }
-            let from: Option<Vec<String>> = recording
-                .connections
-                .as_ref()
-                .map(|ids| ids.iter().flat_map(|id| names(id)).collect());
-            let Some(row) = row::row(snapshot, now, wall, paths, from.as_deref()) else {
-                self.empty.insert(recording.id.clone(), snapshot.sequence());
-                continue;
-            };
-            self.due.insert(recording.id.clone(), now.plus(*interval));
-            rows.push(Message::Row {
-                id: recording.id.clone(),
-                wall,
-                at: elapsed(now),
-                header: row::header(paths),
-                row,
-            });
-        }
-        for row in rows {
-            self.send(row);
         }
     }
 
@@ -240,7 +174,7 @@ impl Recorder {
         }
     }
 
-    /// Lines and rows that were not recorded.
+    /// Lines that were not recorded.
     pub fn lost(&self) -> u64 {
         self.dropped + self.told.lost.load(Ordering::Relaxed)
     }
@@ -339,12 +273,12 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                 match format {
                     None => {
                         let line = tagged(wall, &name, &bytes);
-                        for r in takers.filter(|r| r.detail == Detail::Nmea0183) {
+                        for r in takers.filter(|r| r.format == Format::Nmea0183) {
                             // It has a tag block of its own, which was kept.
                             if bytes.starts_with(b"\\") {
                                 writer.write_theirs(&r.id, wall, at, &line);
                             } else {
-                                writer.write(&r.id, wall, at, &line, None);
+                                writer.write(&r.id, wall, at, &line);
                             }
                         }
                     }
@@ -361,9 +295,9 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                         }
                         match entry.2.lines(wall, &interface_name(&name), &bytes) {
                             Ok(lines) => {
-                                for r in takers.filter(|r| r.detail == Detail::Candump) {
+                                for r in takers.filter(|r| r.format == Format::Candump) {
                                     for line in &lines {
-                                        writer.write(&r.id, wall, at, line.as_bytes(), None);
+                                        writer.write(&r.id, wall, at, line.as_bytes());
                                     }
                                 }
                             }
@@ -372,13 +306,6 @@ fn run(mut writer: Writer, receiver: &Receiver<Message>, told: &Told) {
                     }
                 }
             }
-            Ok(Message::Row {
-                id,
-                wall,
-                at,
-                header,
-                row,
-            }) => writer.write(&id, wall, at, row.as_bytes(), Some(&header)),
             Ok(Message::Date { truth, at }) => writer.redate(truth, at),
             Ok(Message::End) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
@@ -421,8 +348,6 @@ mod tests {
             thread: None,
             told: Arc::default(),
             recordings: Vec::new(),
-            due: BTreeMap::new(),
-            empty: BTreeMap::new(),
             dropped: 0,
             said_lost: false,
             dated: false,
@@ -433,10 +358,7 @@ mod tests {
     #[test]
     fn a_hung_disk_never_holds_up_a_line_and_the_loss_is_said_once() {
         let (mut recorder, _receiver) = hung();
-        recorder.recordings = vec![Recording {
-            detail: Detail::Nmea0183,
-            ..documents::default_recording()
-        }];
+        recorder.recordings = vec![full(Format::Nmea0183)];
         let line = Line {
             connection: "gps",
             name: "gps",
@@ -455,10 +377,17 @@ mod tests {
         assert!(recorder.take_problems().is_empty());
     }
 
-    fn full(detail: Detail) -> Recording {
+    /// A recording with the id `default`, which nothing limits the connections of.
+    fn full(format: Format) -> Recording {
         Recording {
-            detail,
-            ..documents::default_recording()
+            id: "default".to_owned(),
+            label: "default".to_owned(),
+            enabled: true,
+            connections: None,
+            segment: Duration::from_secs(3600),
+            limit: 1_000_000_000,
+            compress: false,
+            format,
         }
     }
 
@@ -501,7 +430,7 @@ mod tests {
 
     #[test]
     fn a_recording_takes_its_connections_while_it_is_enabled() {
-        let mut recording = full(Detail::Nmea0183);
+        let mut recording = full(Format::Nmea0183);
         assert!(takes(&recording, "gps"));
         recording.connections = Some(vec!["gps".to_owned()]);
         assert!(takes(&recording, "gps"));
@@ -513,7 +442,7 @@ mod tests {
     #[test]
     fn only_a_line_that_a_recording_keeps_is_queued() {
         let (mut recorder, receiver) = hung();
-        recorder.recordings = vec![full(Detail::Candump)];
+        recorder.recordings = vec![full(Format::Candump)];
         recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         assert!(receiver.try_recv().is_err());
         recorder.line(&line(Some(GatewayFormat::Candump), b"x"), Duration::ZERO);
@@ -524,30 +453,25 @@ mod tests {
     #[test]
     fn unchanged_recordings_are_not_sent_again_and_a_change_is() {
         let (mut recorder, receiver) = hung();
-        let first = [full(Detail::Nmea0183)];
+        let first = [full(Format::Nmea0183)];
         recorder.configure(&first);
-        assert!(recorder.is_configured());
         assert!(receiver.try_recv().is_ok());
         recorder.configure(&first);
         assert!(receiver.try_recv().is_err());
-        recorder
-            .due
-            .insert("default".to_owned(), Monotonic::from_millis(1));
-        recorder.configure(&[full(Detail::Candump)]);
+        recorder.configure(&[full(Format::Candump)]);
         assert!(receiver.try_recv().is_ok());
-        assert_eq!(recorder.due.len(), 1);
         let off = Recording {
             enabled: false,
-            ..full(Detail::Candump)
+            ..full(Format::Candump)
         };
         recorder.configure(&[off]);
-        assert!(recorder.due.is_empty());
+        assert!(receiver.try_recv().is_ok());
     }
 
     #[test]
     fn what_the_queue_and_the_thread_lose_is_added_up() {
         let (mut recorder, _receiver) = hung();
-        recorder.recordings = vec![full(Detail::Nmea0183)];
+        recorder.recordings = vec![full(Format::Nmea0183)];
         for _ in 0..3 {
             recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         }
@@ -558,7 +482,7 @@ mod tests {
     #[test]
     fn an_end_waits_two_seconds_for_a_hung_disk() {
         let (mut recorder, _receiver) = hung();
-        recorder.recordings = vec![full(Detail::Nmea0183)];
+        recorder.recordings = vec![full(Format::Nmea0183)];
         recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         let started = Instant::now();
         drop(recorder);
@@ -571,7 +495,7 @@ mod tests {
     fn what_waits_is_written_at_the_end() {
         let data = directory("end");
         let mut recorder = Recorder::start(&data).expect("a recorder");
-        recorder.configure(&[full(Detail::Nmea0183)]);
+        recorder.configure(&[full(Format::Nmea0183)]);
         for _ in 0..1000 {
             recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         }
@@ -583,7 +507,7 @@ mod tests {
     fn what_is_written_reaches_the_file_while_it_runs() {
         let data = directory("flush");
         let mut recorder = Recorder::start(&data).expect("a recorder");
-        recorder.configure(&[full(Detail::Nmea0183)]);
+        recorder.configure(&[full(Format::Nmea0183)]);
         recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         until(|| recorded(&data).contains("$GPGLL"));
     }
@@ -598,7 +522,7 @@ mod tests {
         let mut recorder = Recorder::start(&data).expect("a recorder");
         recorder.configure(&[Recording {
             compress: true,
-            ..full(Detail::Nmea0183)
+            ..full(Format::Nmea0183)
         }]);
         until(|| {
             folder.join("20231114T221320Z.nmea.gz").exists()
@@ -610,7 +534,7 @@ mod tests {
     fn a_connection_that_changes_its_format_is_read_anew() {
         let data = directory("format");
         let mut recorder = Recorder::start(&data).expect("a recorder");
-        recorder.configure(&[full(Detail::Candump)]);
+        recorder.configure(&[full(Format::Candump)]);
         let raw = line(
             Some(GatewayFormat::YachtDevicesRaw),
             b"00:00:01.000 R 09F80102 01",
@@ -629,7 +553,7 @@ mod tests {
     fn a_message_that_cannot_be_written_and_a_disk_that_fails_are_told() {
         let data = directory("told");
         let mut recorder = Recorder::start(&data).expect("a recorder");
-        recorder.configure(&[full(Detail::Candump)]);
+        recorder.configure(&[full(Format::Candump)]);
         // Twelve bytes in a group of one frame.
         let long = line(
             Some(GatewayFormat::ActisenseAscii),
@@ -642,7 +566,7 @@ mod tests {
 
         std::fs::write(data.join("recorded"), "").expect("in the way");
         let mut recorder = Recorder::start(&data).expect("a recorder");
-        recorder.configure(&[full(Detail::Nmea0183)]);
+        recorder.configure(&[full(Format::Nmea0183)]);
         recorder.line(&line(None, b"$GPGLL"), Duration::ZERO);
         let mut problems = Vec::new();
         until(|| {
@@ -650,43 +574,6 @@ mod tests {
             problems.len() == 2
         });
         assert_eq!(recorder.lost(), 1);
-    }
-
-    #[test]
-    fn a_track_writes_a_row_at_each_interval() {
-        let (mut recorder, receiver) = {
-            let (sender, receiver) = mpsc::sync_channel(8);
-            let (mut recorder, _) = hung();
-            recorder.sender = sender;
-            (recorder, receiver)
-        };
-        recorder.recordings = vec![full(Detail::Track {
-            interval: Duration::from_secs(2),
-            paths: documents::default_paths(),
-        })];
-        let mut pipeline = crate::inputs::Pipeline::new(&["a".to_owned()]);
-        let body = "SDDPT,10.5,0.5";
-        pipeline.handle(&transport::Event::Line {
-            connection: 0,
-            at: Duration::from_secs(1),
-            sender: None,
-            bytes: format!("${body}*{:02X}", ingest::nmea0183::checksum(body)).into_bytes(),
-        });
-        pipeline.tick(Monotonic::from_millis(1000));
-        let snapshot = pipeline.cell().load();
-        let names = |_: &str| Vec::new();
-        let mut rows = |millis: u64| {
-            recorder.sample(
-                &snapshot,
-                Monotonic::from_millis(millis),
-                Duration::ZERO,
-                &names,
-            );
-            receiver.try_iter().count()
-        };
-        assert_eq!(rows(1000), 1);
-        assert_eq!(rows(2999), 0);
-        assert_eq!(rows(3000), 1);
     }
 
     #[test]

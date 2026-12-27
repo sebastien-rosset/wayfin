@@ -37,6 +37,7 @@ use crate::limits;
 use crate::magnetic;
 use crate::recording::{self, Recorder};
 use crate::track_log::Pace;
+use crate::values::{self, Offset, Spans, ValuesLog};
 
 /// How often the documents are read.
 const READ_EVERY: Duration = Duration::from_secs(1);
@@ -83,6 +84,13 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         _ => navcore::settings::DEFAULT_TRACK_INTERVAL.unsigned_abs(),
     };
     let interval = Duration::from_secs(interval);
+    let limit = match saved.get(navcore::settings::VALUES_LIMIT) {
+        Some((::config::Value::Integer(bytes), _)) => u64::try_from(*bytes).ok(),
+        _ => None,
+    }
+    .unwrap_or(navcore::settings::DEFAULT_VALUES_LIMIT.unsigned_abs());
+    let values = ValuesLog::start(data, limit)
+        .map_err(|error| format!("the engine could not start: {error}"))?;
     let (zones, problem) = local_time::Zones::load(data);
     if let Some(problem) = problem {
         said.push(Event::Problem(problem));
@@ -135,6 +143,11 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         from_bow,
         keeper,
         pace: Pace::new(interval),
+        values,
+        offset: Offset::default(),
+        run: Spans::default(),
+        unmoved: Vec::new(),
+        dated: Dated::No,
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -541,6 +554,24 @@ struct Running {
     keeper: Keeper,
     /// When the track gets its next point.
     pace: Pace,
+    /// Where the values are kept.
+    values: ValuesLog,
+    /// Of the times that are written.
+    offset: Offset,
+    /// The points added before the date was known.
+    run: Spans,
+    /// Those that are still to be corrected, as (first, last, by how much).
+    unmoved: Vec<(i64, i64, i64)>,
+    dated: Dated,
+}
+
+/// How far the correction of this run's times is (SPEC-0156).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dated {
+    No,
+    /// The points are corrected; the values are still to be told.
+    Points(i64),
+    Yes,
 }
 
 impl Running {
@@ -560,22 +591,80 @@ impl Running {
             if let Some(problem) = self.keeper.keep(&self.inputs) {
                 said.push(Event::Problem(problem));
             }
-            if let Some(problem) = self.log_track() {
-                said.push(Event::Problem(problem));
-            }
+            self.log_track(&mut said);
             self.publish(said);
             answers.into_iter().for_each(|give| give());
         }
     }
 
-    /// Adds a point to the current track when one is due (SPEC-0166).
-    fn log_track(&mut self) -> Option<String> {
+    /// Adds a point to the current track when one is due (SPEC-0166), and keeps the values of the
+    /// instant (SPEC-0167).
+    fn log_track(&mut self, said: &mut Said) {
         let (position, replaying) = (self.inputs.fresh_position(), self.inputs.is_replaying());
         let now = self.inputs.now();
-        let (position, new_segment) = self.pace.due(position, replaying, now)?;
+        let at = i64::try_from(now.as_nanos() / 1_000_000).unwrap_or(i64::MAX);
+        self.correct(at, said);
         let time = self.inputs.pipeline().date(now).millis;
-        let point = LoggedPoint { position, time };
-        self.keeper.log_point(&point, new_segment)
+        let offset = time.map(|time| self.offset.of(time, at));
+        let point = self.pace.due(position, replaying, now);
+        if point.is_some() {
+            self.move_points(said);
+        }
+        if let Some((position, new_segment)) = point {
+            let logged = LoggedPoint { position, time };
+            if let Some(problem) = self.keeper.log_point(&logged, new_segment) {
+                said.push(Event::Problem(problem));
+            }
+            if let (Dated::No, Some(row), Some(offset)) =
+                (self.dated, self.keeper.last_row(), offset)
+            {
+                self.run.note(row, offset);
+            }
+        }
+        if let (Some(time), Some(offset)) = (time, offset)
+            && !replaying
+            && self
+                .pace
+                .moment_due(position.is_some(), point.is_some(), now)
+        {
+            let found = values::collect(&self.inputs.pipeline().cell().load(), now);
+            if !found.is_empty() {
+                self.values.add(time, offset, found);
+                self.pace.moment_taken(now);
+            }
+        }
+        for problem in self.values.take_problems() {
+            said.push(Event::Problem(problem));
+        }
+    }
+
+    /// Corrects the points that are still to be; what fails is tried again with the next point.
+    fn move_points(&mut self, said: &mut Said) {
+        for (first, last, shift) in std::mem::take(&mut self.unmoved) {
+            if let Err(problem) = self.keeper.retime_points(first, last, shift) {
+                self.unmoved.push((first, last, shift));
+                if let Some(problem) = problem {
+                    said.push(Event::Problem(problem));
+                }
+            }
+        }
+    }
+
+    /// Gives what this run wrote before the satellites said the date its right time, once.
+    fn correct(&mut self, at: i64, said: &mut Said) {
+        if self.dated == Dated::No
+            && let Some(truth) = self.inputs.satellite_date()
+        {
+            let ahead = truth.saturating_sub(at);
+            self.unmoved = self.run.shifts(ahead);
+            self.move_points(said);
+            self.dated = Dated::Points(ahead);
+        }
+        if let Dated::Points(ahead) = self.dated
+            && self.values.dated(ahead)
+        {
+            self.dated = Dated::Yes;
+        }
     }
 
     fn set_anchor(
@@ -965,7 +1054,7 @@ impl Documents {
     }
 
     /// Reads the recording documents and makes the recorder what they say. A folder that cannot be
-    /// read leaves it as it is; at the start that is the default recording.
+    /// read leaves it as it is.
     fn look_at_recordings(&mut self, inputs: &mut Inputs, said: &mut Said) {
         let Some(recorder) = inputs.recorder() else {
             return;
@@ -987,9 +1076,6 @@ impl Documents {
                         recording::documents::DIRECTORY
                     )));
                     self.unreadable = true;
-                }
-                if !recorder.is_configured() {
-                    recorder.configure(&[recording::documents::default_recording()]);
                 }
             }
         }
