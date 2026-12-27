@@ -1069,3 +1069,81 @@ fn a_point_that_stays_is_not_one_where_the_kind_stays() {
     assert_eq!(Cut::new(&line).forced(&[]), [0, 3]);
     assert_eq!(Cut::new(&line).forced(&[2, 9]), [0, 2, 3]);
 }
+
+// --- The margins of stopping early (SPEC-0175) ---------------------------------------------------
+
+#[test]
+fn a_route_leg_bends_more_further_north_and_as_a_great_circle() {
+    // 0.5 (rhumb line) or 1.5 (great circle) × tan(φ + 1.5°) × 100 km / 2R.
+    let expected = |factor: f64, degrees: f64| {
+        factor * degrees.to_radians().tan() * 100_000.0 / (2.0 * 6_371_008.8)
+    };
+    for (latitude, at_most) in [(0.0, 1.5), (45.0, 46.5), (-45.0, 46.5)] {
+        let latitude = f64::to_radians(latitude);
+        let rhumb = bend(LegMethod::Rhumb, latitude);
+        assert!((rhumb - expected(0.5, at_most)).abs() < 1e-12, "{rhumb}");
+        let circle = bend(LegMethod::GreatCircle, latitude);
+        assert!((circle - expected(1.5, at_most)).abs() < 1e-12, "{circle}");
+    }
+    // No further than a little past the latitude where the flat map stops being used.
+    let far = bend(LegMethod::Rhumb, f64::to_radians(80.0));
+    assert!((far - expected(0.5, (POLAR + 0.03).to_degrees())).abs() < 1e-12);
+    // At 45°, a leg of 100 km stays within 206 m of its chord, and one half as long a quarter.
+    let whole = sag(LegMethod::Rhumb, f64::to_radians(45.0), 100_000.0);
+    assert!((whole - 103.4).abs() < 0.5, "{whole}");
+    let half = sag(LegMethod::Rhumb, f64::to_radians(45.0), 50_000.0);
+    assert!((half - whole / 4.0).abs() < 1e-9, "{half}");
+}
+
+#[test]
+fn the_margins_of_measuring_and_of_reach() {
+    near(slack(100.0), 102.01);
+    near(slack(0.0), 0.01);
+    assert!(!too_far(120_000.0));
+    assert!(too_far(120_001.0));
+    // Within reach up to the longest new leg and the tolerance, stretched.
+    assert!(!out_of_reach(132_000.0, 10_000.0));
+    assert!(out_of_reach(132_001.0, 10_000.0));
+    assert!(!out_of_reach(1_000_000.0, 100_001.0));
+    assert!(out_of_reach(240_001.0, 100_000.0));
+}
+
+#[test]
+fn a_leg_is_ruled_out_by_one_point_only_where_that_is_sure() {
+    // 3 km going east at 40° N, with the middle point 500 m north.
+    let points = metres(&[(0.0, 0.0), (500.0, 1500.0), (0.0, 3000.0)]);
+    let legs = [LegMethod::Rhumb; 2];
+    let line = Line {
+        points: &points,
+        legs: Some(&legs),
+    };
+    let mut cut = Cut::new(&line);
+    let ruled_out =
+        |cut: &Cut<'_>, first, tolerance| cut.ruled_out(LegMethod::Rhumb, 0, 2, first, tolerance);
+    assert!(ruled_out(&cut, 1, 400.0));
+    assert!(!ruled_out(&cut, 1, 600.0));
+    // Only a point between the ends says anything.
+    assert!(!ruled_out(&cut, 0, 400.0));
+    assert!(!ruled_out(&cut, 2, 400.0));
+    cut.early = false;
+    assert!(!ruled_out(&cut, 1, 400.0));
+    cut.early = true;
+    cut.flat = false;
+    assert!(!ruled_out(&cut, 1, 400.0));
+}
+
+#[test]
+fn how_long_a_new_leg_is_does_not_depend_on_the_flat_map() {
+    for (length, long) in [(90_000.0, false), (110_000.0, true), (500_000.0, true)] {
+        let points = metres(&[(0.0, 0.0), (0.0, length)]);
+        let legs = [LegMethod::Rhumb];
+        let line = Line {
+            points: &points,
+            legs: Some(&legs),
+        };
+        let mut cut = Cut::new(&line);
+        assert_eq!(cut.too_long(LegMethod::Rhumb, 0, 1), long);
+        cut.flat = false;
+        assert_eq!(cut.too_long(LegMethod::Rhumb, 0, 1), long);
+    }
+}
