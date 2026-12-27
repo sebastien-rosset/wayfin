@@ -114,6 +114,10 @@ pub fn cross_track_error(sid: u8, to_port: f64) -> Result<Vec<u8>, EncodeError> 
 /// Navigation data.
 pub fn navigation_data(sid: u8, leg: &Navigation) -> Result<Vec<u8>, EncodeError> {
     let arrived = Value::Code(u64::from(leg.arrived));
+    let reference = match leg.reference {
+        BearingReference::True => 0,
+        BearingReference::Magnetic => 1,
+    };
     let calculation = match leg.calculation {
         Calculation::GreatCircle => 0,
         Calculation::Rhumbline => 1,
@@ -121,7 +125,7 @@ pub fn navigation_data(sid: u8, leg: &Navigation) -> Result<Vec<u8>, EncodeError
     let mut values = vec![
         ("sid", number(sid)),
         ("distanceToWaypoint", Value::Number(leg.distance)),
-        ("courseBearingReference", Value::Code(0)),
+        ("courseBearingReference", Value::Code(reference)),
         ("perpendicularCrossed", arrived.clone()),
         ("arrivalCircleEntered", arrived),
         ("calculationType", Value::Code(calculation)),
