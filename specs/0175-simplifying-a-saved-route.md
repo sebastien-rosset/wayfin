@@ -72,7 +72,22 @@ build, a coastal route with rhumb legs of about 450 m, the same line as a route 
 | 10,000 to 50 | not finished | 55 s |
 
 The implementation therefore gives route legs the early stop too, with a margin for how far a leg of up to
-100 km bends, and with the same result as without it. Target on such a machine: 2,000 points to 250 in under 1 s, and to 50 in under 2 s.
+100 km bends, and with the same result as without it. Target on such a machine: 2,000 points to 250 in
+under 1 s, and to 50 in under 2 s. With it, measured the same way:
+
+| Points, cut to | As a route |
+| --- | --- |
+| 500 to 50 | 0.12 s |
+| 2,000 to 250 | 0.54 s |
+| 2,000 to 50 | 1.5 s |
+| 10,000 to 250 | 8.3 s |
+| 10,000 to 50 | 57 s |
+
+A track of a night at anchor (960 points within 40 m, to a tolerance of 100 m, where nothing can stop
+early) takes 0.02 s.
+
+These figures are for a line that stays below 75° of latitude. Above it there is no early stop, and a route
+of 2,000 points takes about a minute to cut to 250 (#679).
 
 ## Acceptance criteria
 
@@ -144,4 +159,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - Checking the new legs against land and depth: #667.
+- The same speed above 75° of latitude: #679.
 - Simplifying and re-timing a weather route: #655.
