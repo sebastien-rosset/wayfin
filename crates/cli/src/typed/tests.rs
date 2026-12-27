@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::io::Cursor;
 
 use super::*;
-use engine_api::{ArrivalTimes, Arrivals, ArrivalsRefused, Pace, PointArrival};
+use engine_api::{Arrivals, Pace, PointArrival};
 
 /// Refuses every number but 1, and keeps what it was asked.
 #[derive(Default)]
@@ -109,7 +109,7 @@ fn the_two_commands_are_done_and_nothing_else() {
             Err(format!(
                 "not a command: {line}; the commands are ack N, silence N, mob, end N, \
                  anchor RADIUS [LATITUDE LONGITUDE], anchor radius METRES, anchor off, \
-                 goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous and apply"
+                 goto LATITUDE LONGITUDE, goto off, follow ROUTE, next, previous, apply and eta [KNOTS]"
             ))
         );
     }

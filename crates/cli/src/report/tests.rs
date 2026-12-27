@@ -795,7 +795,7 @@ fn each_point_ahead_has_its_distance_and_arrival_in_utc_and_local_time() {
     write_arrivals(&mut out, &arrivals).expect("written");
     assert_eq!(
         String::from_utf8(out).expect("text"),
-        "eta One: 1234 m, 2027-01-15T12:00:00Z, 2027-01-15 13:00 UTC+1\n\
+        "eta One: 1234 m, 2027-01-15T12:00:00.000Z, 2027-01-15 13:00 UTC+1\n\
          eta point 2: 1234 m, in 12 min\n\
          eta point 3: 1234 m, no estimate\n\
          eta point 4: no position\n"

@@ -5,7 +5,8 @@ use std::io::{self, Write};
 use engine_api::{
     AidCourse, AidLine, Alert, Arrivals, BeaconState, Call, CallCategory, CallFormat, Change,
     Condition, Context, DateSource, DistressBeacon, DistressNature, Expansion, Extent, Freshness,
-    Kind, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View, utc_text,
+    Kind, Priority, Quality, SourceHealth, SteerTo, Subject, Transition, Value, View, offset_label,
+    utc_text,
 };
 
 /// One line for each path of the own vessel that has a value: the selected one, or else the newest,
@@ -573,7 +574,29 @@ pub fn write_course(out: &mut impl Write, view: &View) -> io::Result<()> {
 ///
 /// What `out` says when it cannot be written to.
 pub fn write_arrivals(out: &mut impl Write, arrivals: &Arrivals) -> io::Result<()> {
-    let _ = (out, arrivals);
+    for (number, point) in (1..).zip(&arrivals.points) {
+        match point.name.as_str() {
+            "" => write!(out, "eta point {number}: ")?,
+            name => write!(out, "eta {name}: ")?,
+        }
+        let Some(distance) = point.distance else {
+            writeln!(out, "no position")?;
+            continue;
+        };
+        write!(out, "{distance:.0} m, ")?;
+        match (point.at, point.seconds) {
+            (Some(at), _) => {
+                write!(out, "{}", utc_text(at))?;
+                if let Some(there) = &point.local {
+                    let time = crate::time::written(there.local_millis);
+                    write!(out, ", {time} {}", offset_label(there.offset))?;
+                }
+                writeln!(out)?;
+            }
+            (None, Some(seconds)) => writeln!(out, "in {:.0} min", seconds / 60.0)?,
+            (None, None) => writeln!(out, "no estimate")?,
+        }
+    }
     Ok(())
 }
 
