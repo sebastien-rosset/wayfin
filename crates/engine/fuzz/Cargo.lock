@@ -88,6 +88,7 @@ name = "chart"
 version = "0.0.0"
 dependencies = [
  "engine-api",
+ "geodesy",
  "navcore",
 ]
 
