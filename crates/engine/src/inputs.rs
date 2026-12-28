@@ -621,7 +621,6 @@ impl Pipeline {
             targets.push(alert_output::Target {
                 connection: *connection,
                 formats: formats.clone(),
-                hearers: self.hearers(usize::from(*connection)),
             });
         }
         self.alert_output.choose(targets, orphaned);
@@ -857,7 +856,7 @@ impl Pipeline {
             }
             Record::DeviceAlert(report) => {
                 // What was written here and is heard again is no alert of a device (SPEC-0189).
-                if self.alert_output.is_echo(index, &report) {
+                if self.alert_output.is_echo(&report) {
                     return;
                 }
                 let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at) else {

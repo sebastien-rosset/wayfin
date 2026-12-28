@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use engine_api::{
-    Alert, AlertId, Condition, Details, DeviceReport, Identity, Monotonic, Origin, Priority,
-    Subject,
+    Alert, AlertId, Condition, Details, DeviceReport, DeviceSays, Identity, Monotonic, Origin,
+    Priority, Subject,
 };
 use ingest::output::{
     AlertFormat, AlertLevel, AlertReport, Origin as ValueOrigin, OutputGuard, OutputPolicy,
+    Protocol, carried_text,
 };
 use navcore::alerts::{Alerts, Raise};
 use transport::ConnectionId;
@@ -39,8 +40,6 @@ const HIGHEST_NUMBER: u16 = 999;
 pub struct Target {
     pub connection: ConnectionId,
     pub formats: Vec<AlertFormat>,
-    /// The connections on which what is written here may be heard, itself among them.
-    pub hearers: Vec<usize>,
 }
 
 /// What a report says of an alert.
@@ -150,14 +149,10 @@ impl AlertOutput {
 
     /// Forgets a connection that is gone: its id may be given to another.
     pub fn removed(&mut self, connection: ConnectionId) {
-        let index = usize::from(connection);
         let wanted = self.targets.len();
         self.targets
             .retain(|target| target.connection != connection);
         self.orphaned |= self.targets.len() != wanted;
-        for target in &mut self.targets {
-            target.hearers.retain(|&other| other != index);
-        }
         self.ready.retain(|ready| ready.connection != connection);
     }
 
@@ -304,23 +299,30 @@ impl AlertOutput {
         }
     }
 
-    /// Whether what a device reports on the connection `index` is what was written here, come back.
-    pub fn is_echo(&self, index: usize, report: &DeviceReport) -> bool {
-        let heard = self
+    /// Whether what a device reports is what was written here, come back on any connection: all of
+    /// NMEA 2000 may be one bus, and a multiplexer may give a sentence back anywhere.
+    pub fn is_echo(&self, report: &DeviceReport) -> bool {
+        // The talker of what is written, or the fields of the message, which gives no ISO NAME.
+        let protocol = match report.about.as_str() {
+            "alr" | "alf::" if report.device.ends_with(":EC") => Protocol::Nmea0183,
+            "0/0/0/0/-" => Protocol::Nmea2000,
+            _ => return false,
+        };
+        let written = self
             .targets
             .iter()
-            .any(|target| target.hearers.contains(&index));
-        // The talker of what is written, or the fields of the message.
-        let ours = match report.about.as_str() {
-            "alr" | "alf::" => report.device.contains(":EC"),
-            about => about.starts_with("0/0/0/0/"),
+            .any(|target| target.formats.iter().any(|f| f.protocol() == protocol));
+        // A text that is not ours is another device's alert with the same number.
+        let text = match &report.says {
+            DeviceSays::Active { text, .. } => text.as_deref(),
+            DeviceSays::Text(text) => Some(text.as_str()),
+            _ => None,
         };
-        heard
-            && ours
-            && self
-                .tracked
-                .values()
-                .any(|tracked| u32::from(tracked.number) == report.number)
+        written
+            && self.tracked.values().any(|tracked| {
+                u32::from(tracked.number) == report.number
+                    && text.is_none_or(|heard| carried_text(&tracked.said.text).starts_with(heard))
+            })
     }
 }
 
