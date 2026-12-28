@@ -129,6 +129,11 @@ impl OutputGuard {
     }
 }
 
+/// `text` as a report carries it, before it is cut to fit.
+pub fn carried_text(text: &str) -> String {
+    carried(text, usize::MAX)
+}
+
 /// `text` as printable ASCII with nothing that frames or separates, at most `longest` characters.
 fn carried(text: &str, longest: usize) -> String {
     text.chars()
