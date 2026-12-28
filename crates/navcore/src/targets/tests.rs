@@ -1349,3 +1349,14 @@ mod safety_alerts {
         assert!(watch.alerts().is_empty());
     }
 }
+
+// SPEC-0184, criterion 8.
+#[test]
+fn a_shape_is_gone_nine_minutes_after_its_part() {
+    let mut store = store();
+    store.apply_target(secs(10), SHIP, &first(), part(circle(1.0), false));
+    let snapshot = at(&mut store, 11);
+    let aid = snapshot.target(SHIP).expect("the aid");
+    assert_eq!(aid.areas(secs(10 + 9 * MINUTE)).len(), 1);
+    assert!(aid.areas(secs(11 + 9 * MINUTE)).is_empty());
+}
