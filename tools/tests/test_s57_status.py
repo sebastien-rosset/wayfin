@@ -1,0 +1,55 @@
+"""The report of which S-57 object classes and attributes the engine supports."""
+
+import contextlib
+import importlib.util
+import io
+import pathlib
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+spec = importlib.util.spec_from_file_location("s57_status", ROOT / "tools" / "s57-status.py")
+status = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(status)
+
+
+class SupportTests(unittest.TestCase):
+    def support(self, text):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "support.txt"
+            path.write_text(text, encoding="utf-8")
+            return status.read_support(path, {"DEPARE", "LIGHTS"})
+
+    def test_a_line_gives_a_stage_to_the_classes_it_names(self):
+        stages, errors = self.support("# comment\nread DEPARE LIGHTS\ndrawn DEPARE\n")
+        self.assertEqual(stages, {"DEPARE": {"read", "drawn"}, "LIGHTS": {"read"}})
+        self.assertEqual(errors, [])
+
+    def test_an_unknown_stage_or_class_is_an_error(self):
+        _, errors = self.support("painted DEPARE\nread ROCKS\n")
+        self.assertEqual(len(errors), 2)
+
+
+class RepositoryTests(unittest.TestCase):
+    def test_the_catalogue_has_every_class_and_attribute_of_the_reference_charts(self):
+        classes, attributes = status.catalogue(ROOT)
+        used, used_attributes = status.chart_counts(ROOT)
+        self.assertGreater(len(used), 100)
+        self.assertEqual(set(used) - set(classes), set())
+        self.assertLess(len(set(used_attributes) - set(attributes)), 4)
+
+    def test_the_report_lists_every_class_of_the_catalogue(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(status.main([]), 0)
+        classes, _ = status.catalogue(ROOT)
+        listed = {line.split()[1] for line in out.getvalue().splitlines() if line[:5].strip().isdigit()}
+        self.assertEqual(listed, {acronym for acronym, _ in classes.values()})
+
+    def test_the_support_file_is_valid(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(status.main(["--check"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
