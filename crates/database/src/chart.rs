@@ -6,12 +6,16 @@ mod tests;
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 
 use chart::model::{Behind, Cell, Class, Header, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};
 use chart::record::{self, Record};
 use engine_api::Area;
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use route::extent::{check_area, spans};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -26,7 +30,8 @@ const STORE: Store = Store {
     backup: "charts.db.backup",
     // 2: piles, marine farms, oil barriers and log ponds have classes of their own.
     // 3: cancellations are kept.
-    version: 3,
+    // 4: the files of each cell are kept.
+    version: 4,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -57,6 +62,12 @@ const STORE: Store = Store {
             month INTEGER NOT NULL,
             day INTEGER NOT NULL,
             PRIMARY KEY (name, agency)) WITHOUT ROWID;
+        -- The files the cell was read from, compressed: 0 is the base, then its updates.
+        CREATE TABLE source(
+            cell INTEGER NOT NULL REFERENCES cell(id),
+            number INTEGER NOT NULL,
+            bytes BLOB NOT NULL,
+            PRIMARY KEY (cell, number)) WITHOUT ROWID;
         CREATE TABLE feature(
             cell INTEGER NOT NULL REFERENCES cell(id),
             place INTEGER NOT NULL,
@@ -72,6 +83,32 @@ const STORE: Store = Store {
         CREATE INDEX piece_feature ON piece(cell, place);
         CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);",
 };
+
+/// The files a cell was read from: 0 is the base file, the others its updates.
+pub type Sources = BTreeMap<u32, Vec<u8>>;
+
+/// The most one kept file may unpack to, so that a damaged store cannot take all the memory.
+const MAX_SOURCE: u64 = 1 << 28;
+
+fn pack(bytes: &[u8]) -> Result<Vec<u8>, ChartError> {
+    let mut packer = GzEncoder::new(Vec::new(), Compression::default());
+    packer
+        .write_all(bytes)
+        .and_then(|()| packer.finish())
+        .map_err(|_| damaged("source"))
+}
+
+fn unpack(packed: &[u8], most: u64) -> Result<Vec<u8>, ChartError> {
+    let mut bytes = Vec::new();
+    GzDecoder::new(packed)
+        .take(most + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| damaged("source"))?;
+    if bytes.len() as u64 > most {
+        return Err(damaged("source"));
+    }
+    Ok(bytes)
+}
 
 /// Why the chart store did not do what was asked.
 #[derive(Debug)]
@@ -268,6 +305,7 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
         "DELETE FROM box WHERE id IN (SELECT id FROM piece WHERE cell = ?1)",
         "DELETE FROM piece WHERE cell = ?1",
         "DELETE FROM feature WHERE cell = ?1",
+        "DELETE FROM source WHERE cell = ?1",
         "DELETE FROM cell WHERE id = ?1",
     ] {
         connection.execute(sql, [id])?;
@@ -303,6 +341,7 @@ fn insert(
     cell: &Cell,
     header: &Header,
     newest: u32,
+    sources: &Sources,
 ) -> Result<(), ChartError> {
     connection.execute(
         "INSERT INTO cell(name, agency, edition, updated, year, month, day, behind_next, \
@@ -326,6 +365,11 @@ fn insert(
         ],
     )?;
     let id = connection.last_insert_rowid();
+    let mut source_row =
+        connection.prepare("INSERT INTO source(cell, number, bytes) VALUES (?1, ?2, ?3)")?;
+    for (number, bytes) in sources {
+        source_row.execute(params![id, number, pack(bytes)?])?;
+    }
     let mut feature_row = connection
         .prepare("INSERT INTO feature(cell, place, class, record) VALUES (?1,?2,?3,?4)")?;
     let mut piece_row = connection
@@ -487,20 +531,21 @@ impl Charts {
         let _ = self.connection.execute_batch("PRAGMA incremental_vacuum");
     }
 
-    /// Adds the cell, or replaces the one of its name unless that is newer. A newer stored cell is
+    /// Adds the cell, or replaces the one of its name unless that is newer, and keeps the files it
+    /// was read from, so that later updates can be applied to them. A newer stored cell is
     /// marked behind when the older one says what the stored one lacks.
     ///
     /// # Errors
     ///
     /// The stored cell of the name is another agency's, or the database failed. Nothing is changed.
-    pub fn add(&mut self, cell: &Cell) -> Result<Added, ChartError> {
+    pub fn add(&mut self, cell: &Cell, sources: &Sources) -> Result<Added, ChartError> {
         let added = store::change(&mut self.connection, |change| {
             let mut header = cell.header().clone();
             if withdrawn(change, &header)? {
                 return Ok(Added::Cancelled);
             }
             let Some(old) = header_in(change, &header.name)? else {
-                insert(change, cell, &header, known_to(&header))?;
+                insert(change, cell, &header, known_to(&header), sources)?;
                 return Ok(Added::New);
             };
             if old.agency != header.agency {
@@ -537,7 +582,7 @@ impl Charts {
                 }
             }
             delete(change, &header.name)?;
-            insert(change, cell, &header, newest)?;
+            insert(change, cell, &header, newest, sources)?;
             Ok::<_, ChartError>(Added::Replaced)
         })?;
         self.shrink();
@@ -604,6 +649,27 @@ impl Charts {
         store::change(&mut self.connection, |change| {
             set_behind(change, name, behind, known)
         })
+    }
+
+    /// The files the stored cell of the name was read from; none if there is no such cell.
+    ///
+    /// # Errors
+    ///
+    /// A kept file is damaged, or the database failed.
+    pub fn sources(&self, name: &str) -> Result<Sources, ChartError> {
+        let mut rows = self.connection.prepare(
+            "SELECT number, source.bytes FROM source JOIN cell ON cell.id = source.cell \
+             WHERE name = ?1",
+        )?;
+        let mut sources = Sources::new();
+        let kept = rows.query_map([name], |row| {
+            Ok((row.get::<_, u32>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        for row in kept {
+            let (number, packed) = row?;
+            sources.insert(number, unpack(&packed, MAX_SOURCE)?);
+        }
+        Ok(sources)
     }
 
     /// What the stored cell of the name says of itself.
