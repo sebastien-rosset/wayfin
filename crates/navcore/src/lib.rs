@@ -19,6 +19,7 @@ pub mod engine_warnings;
 pub mod history;
 pub mod limits;
 pub mod own_mmsi;
+pub mod radar;
 pub mod received_course;
 pub mod receivers;
 pub mod settings;

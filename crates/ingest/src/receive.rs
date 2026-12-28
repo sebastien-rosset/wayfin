@@ -33,6 +33,7 @@ use crate::nmea0183::{ais, assemble};
 use engine_api::StatusReport;
 
 mod alerts;
+mod radar;
 pub mod senders;
 mod sky;
 
@@ -42,6 +43,8 @@ const DSC: u32 = 129_808;
 const DATUM: u32 = 129_044;
 /// The NMEA 2000 satellites message.
 const SATELLITES: u32 = 129_540;
+/// The NMEA 2000 tracked target message.
+const TRACKED_TARGET: u32 = 128_520;
 
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,6 +238,21 @@ impl Sentences {
                     sky::Part::Waiting => Ok(Received::Waiting),
                     sky::Part::Invalid => Err(Rejection::Invalid),
                 };
+            }
+            Sentence::Ttm(ttm) => {
+                let source = source(&self.origin, ttm.talker.as_str(), "TTM");
+                let report = radar::track(&ttm).ok_or(Rejection::NoValues)?;
+                return Ok(said_of(source, Record::Radar(Box::new(report))));
+            }
+            Sentence::Tll(tll) => {
+                let source = source(&self.origin, tll.talker.as_str(), "TLL");
+                let report = radar::position(&tll).ok_or(Rejection::NoValues)?;
+                return Ok(said_of(source, Record::Radar(Box::new(report))));
+            }
+            Sentence::Tlb(tlb) => {
+                let source = source(&self.origin, tlb.talker.as_str(), "TLB");
+                let report = radar::names(&tlb).ok_or(Rejection::NoValues)?;
+                return Ok(said_of(source, Record::Radar(Box::new(report))));
             }
             Sentence::Txt(txt) => {
                 let source = source(&self.origin, txt.talker.as_str(), "TXT");
@@ -455,6 +473,13 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     if message.pgn == DSC {
         let news = said_n2k_call(&message).ok_or(Rejection::NoValues)?;
         return Ok(Received::BusCall(mapper.source(&message), news));
+    }
+    if message.pgn == TRACKED_TARGET {
+        let report = radar::track_2000(&message.data).ok_or(Rejection::NoValues)?;
+        return Ok(said_of(
+            mapper.source(&message),
+            Record::Radar(Box::new(report)),
+        ));
     }
     if message.pgn == SATELLITES {
         let report = sky::in_view_2000(&message.data).ok_or(Rejection::NoValues)?;

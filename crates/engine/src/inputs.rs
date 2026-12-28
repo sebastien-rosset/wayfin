@@ -43,6 +43,7 @@ use navcore::engine_warnings::EngineWarnings;
 use navcore::history::History;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
+use navcore::radar::{Radar, RadarCell};
 use navcore::receivers::{Receivers, ReceiversCell};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::variation::MagneticVariation;
@@ -223,6 +224,7 @@ pub struct Pipeline {
     course: Option<engine_api::ActiveCourse>,
     device_alerts: DeviceAlerts,
     receivers: Receivers,
+    radar: Radar,
     /// The connections that dropped since the last tick, as the names of their sources start.
     dropped: Vec<String>,
     /// Devices with more alerts than are kept, to be said.
@@ -304,6 +306,7 @@ impl Pipeline {
             course: None,
             device_alerts: DeviceAlerts::default(),
             receivers: Receivers::default(),
+            radar: Radar::default(),
             dropped: Vec::new(),
             device_problems: Vec::new(),
             own_mmsi: Check::default(),
@@ -792,6 +795,7 @@ impl Pipeline {
             }
             Record::Call(news) => self.dsc_calls.take(*news, &mut self.alerts, at),
             Record::Sky(report) => self.receivers.sky(source, report, at),
+            Record::Radar(report) => self.radar.take(source, *report, at),
             Record::ReceiverText(text) => {
                 self.receivers.text(source, &text, &mut self.alerts, at);
             }
@@ -852,6 +856,9 @@ impl Pipeline {
         self.receivers.lost(&self.withdrawn, &mut self.alerts, now);
         self.receivers.lost(&dropped, &mut self.alerts, now);
         self.receivers.tick(now);
+        self.radar.lost(&self.withdrawn);
+        self.radar.lost(&dropped);
+        self.radar.tick(now);
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
@@ -1121,6 +1128,11 @@ impl Pipeline {
     /// Where readers load the alerts (SPEC-0099).
     pub fn alerts(&self) -> AlertsCell {
         self.alerts.cell()
+    }
+
+    /// Where readers load the radar targets (SPEC-0182).
+    pub fn radar(&self) -> RadarCell {
+        self.radar.cell()
     }
 
     /// Where readers load what the GNSS receivers say (SPEC-0181).
