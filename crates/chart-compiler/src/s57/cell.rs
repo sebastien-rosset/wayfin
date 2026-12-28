@@ -478,27 +478,30 @@ fn vector<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Vector
         attributes: field(fields, b"ATTV"),
     };
     for part in fields {
-        let mut data = Subfields(part.data);
+        let data = Subfields(part.data);
         match part.tag {
             b"SG2D" => {
-                while !data.is_empty() {
+                data.each(stuck, |data| {
                     vector.points.push((short(data.i32())?, short(data.i32())?));
-                }
+                    Ok(())
+                })?;
             }
             b"SG3D" => {
-                while !data.is_empty() {
+                data.each(stuck, |data| {
                     let point = (short(data.i32())?, short(data.i32())?, short(data.i32())?);
                     vector.soundings.push(point);
-                }
+                    Ok(())
+                })?;
             }
             b"VRPT" => {
-                while !data.is_empty() {
-                    let node = name(&mut data)?;
+                data.each(stuck, |data| {
+                    let node = name(data)?;
                     short(data.bytes(2))?; // Orientation and usage.
                     let topology = short(data.u8())?;
                     short(data.u8())?; // Mask.
                     vector.ends.push((node, topology));
-                }
+                    Ok(())
+                })?;
             }
             _ => {}
         }
@@ -541,10 +544,10 @@ fn object<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Object
         spatial: Vec::new(),
     };
     for part in fields {
-        let mut data = Subfields(part.data);
+        let data = Subfields(part.data);
         match part.tag {
             b"FFPT" => {
-                while !data.is_empty() {
+                data.each(stuck, |data| {
                     let target = FeatureId {
                         agency: short(data.u16())?,
                         number: short(data.u32())?,
@@ -558,18 +561,20 @@ fn object<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Object
                     };
                     short(data.text())?; // Comment.
                     object.links.push(Link { target, relation });
-                }
+                    Ok(())
+                })?;
             }
             b"FSPT" => {
-                while !data.is_empty() {
-                    let name = name(&mut data)?;
+                data.each(stuck, |data| {
+                    let name = name(data)?;
                     object.spatial.push(Pointer {
                         name,
                         orientation: short(data.u8())?,
                         usage: short(data.u8())?,
                         mask: short(data.u8())?,
                     });
-                }
+                    Ok(())
+                })?;
             }
             _ => {}
         }
@@ -577,14 +582,20 @@ fn object<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Object
     Ok(object)
 }
 
+/// An entry of a repeating field that takes none of it.
+fn stuck() -> Bad {
+    Bad::Damaged(Damage::Field)
+}
+
 /// The attributes of a field, as code and text.
 fn pairs(data: &[u8], level: u8) -> Result<Vec<(u16, String)>, Bad> {
-    let mut data = Subfields(data);
+    let data = Subfields(data);
     let mut pairs = Vec::new();
-    while !data.is_empty() {
+    data.each(stuck, |data| {
         let code = short(data.u16())?;
         pairs.push((code, short(data.text_at(level))?));
-    }
+        Ok(())
+    })?;
     Ok(pairs)
 }
 
