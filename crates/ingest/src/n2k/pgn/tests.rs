@@ -19,13 +19,13 @@ fn one(pgn: u32) -> PgnInfo {
 
 #[test]
 fn the_version_is_the_pinned_one() {
-    assert_eq!(DATABASE_VERSION, "9.2.0");
+    assert_eq!(DATABASE_VERSION, "10.1.0");
 }
 
 #[test]
 fn the_table_has_the_rows_of_the_database() {
-    // 640 definitions in the file, 8 of them fallbacks for ranges: 632 rows, for 346 numbers.
-    assert_eq!(entries().len(), 632);
+    // 654 definitions in the file, 8 of them fallbacks for ranges: 646 rows, for 346 numbers.
+    assert_eq!(entries().len(), 646);
     let mut numbers: Vec<u32> = entries().iter().map(|e| e.pgn).collect();
     numbers.dedup();
     assert_eq!(numbers.len(), 346);
