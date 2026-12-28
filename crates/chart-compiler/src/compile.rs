@@ -12,7 +12,7 @@ use chart::model::{Behind, Staleness};
 use database::chart::{Added, ChartError, Charts};
 
 use crate::s57::{
-    CatalogueEntry, MAX_BYTES, Read, Refusal, Update, Warning, read_catalogue, read_cell,
+    CatalogueEntry, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue, read_cell,
 };
 
 /// Why a cell of the set was not taken.
@@ -182,23 +182,59 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
     cells
 }
 
-/// Marks the stored cell of the name as lacking the update after its last, unless it is already
-/// known to have a new edition. Whether there was one to mark.
-fn mark(charts: &mut Charts, name: &str, why: Staleness) -> Result<bool, ChartError> {
+/// Marks the stored cell of the name as lacking the update after its last. `newest` is the
+/// highest update known to exist, if one later than the stored cell's is. Whether there was a
+/// cell to mark.
+fn mark(
+    charts: &mut Charts,
+    name: &str,
+    why: Staleness,
+    newest: Option<u32>,
+) -> Result<bool, ChartError> {
     let Some(stored) = charts.header(name)? else {
         return Ok(false);
     };
-    if stored
-        .behind
-        .is_some_and(|b| b.why == Staleness::NewEdition)
-    {
-        return Ok(true);
-    }
     let behind = Behind {
         next: stored.update.saturating_add(1),
         why,
     };
-    charts.mark_behind(name, behind)
+    charts.mark_behind(name, behind, newest.unwrap_or(stored.update))
+}
+
+/// What the updates of a cell without its base say of the stored one: they cannot be applied, but
+/// they may withdraw it or show that it is old.
+fn updates_only(
+    charts: &mut Charts,
+    root: &Path,
+    name: String,
+    files: &Files,
+) -> Result<Entry, ChartError> {
+    let Some(stored) = charts.header(&name)? else {
+        return Ok(entry(name, Outcome::UpdatesOnly { marked: false }));
+    };
+    let (mut cancelled, mut new_edition, mut newest) = (false, false, None);
+    for (&number, listed) in &files.updates {
+        let identity = read(root, &listed.file).and_then(|b| identity(&b, listed.checksum));
+        match identity {
+            // Another producer's cell of the same name.
+            Some((_, agency, _)) if agency != stored.agency => {}
+            Some((_, _, 0)) => cancelled = true,
+            Some((_, _, edition)) if edition > stored.edition => new_edition = true,
+            Some((_, _, edition)) if edition < stored.edition => {}
+            // Of this edition, or not to be read, which may be of this edition.
+            _ if number > stored.update => newest = Some(number),
+            _ => {}
+        }
+    }
+    if cancelled && charts.remove(&name)? {
+        return Ok(entry(name, Outcome::Removed));
+    }
+    let marked = if new_edition {
+        mark(charts, &name, Staleness::NewEdition, None)?
+    } else {
+        newest.is_some() && mark(charts, &name, Staleness::Missing, newest)?
+    };
+    Ok(entry(name, Outcome::UpdatesOnly { marked }))
 }
 
 fn entry(name: String, outcome: Outcome) -> Entry {
@@ -211,7 +247,7 @@ fn entry(name: String, outcome: Outcome) -> Entry {
 }
 
 fn refused(charts: &mut Charts, name: String, why: Why) -> Result<Entry, ChartError> {
-    let marked = mark(charts, &name, Staleness::Damaged)?;
+    let marked = mark(charts, &name, Staleness::Damaged, None)?;
     Ok(entry(name, Outcome::Refused { why, marked }))
 }
 
@@ -222,12 +258,7 @@ fn compile_cell(
     files: &Files,
 ) -> Result<Entry, ChartError> {
     let Some(base) = &files.base else {
-        let newest = files.updates.keys().next_back().copied();
-        let older = charts
-            .header(&name)?
-            .is_some_and(|stored| newest.is_some_and(|newest| newest > stored.update));
-        let marked = older && mark(charts, &name, Staleness::Missing)?;
-        return Ok(entry(name, Outcome::UpdatesOnly { marked }));
+        return updates_only(charts, root, name, files);
     };
     let Some(bytes) = read(root, &base.file) else {
         return refused(charts, name, Why::NoFile);
@@ -248,7 +279,7 @@ fn compile_cell(
     match read_cell(&bytes, base.checksum, &updates) {
         Ok(Read { cell, warnings }) => {
             let header = cell.header();
-            let (name, behind) = (header.name.clone(), header.behind);
+            let (name, mut behind) = (header.name.clone(), header.behind);
             let outcome = match charts.add(&cell) {
                 Ok(Added::New) => Outcome::Added,
                 Ok(Added::Replaced) => Outcome::Replaced,
@@ -260,6 +291,10 @@ fn compile_cell(
                 },
                 Err(error) => return Err(error),
             };
+            // The store may know of an update that this set does not.
+            if matches!(outcome, Outcome::Added | Outcome::Replaced) {
+                behind = charts.header(&name)?.and_then(|stored| stored.behind);
+            }
             Ok(Entry {
                 name,
                 outcome,
@@ -268,14 +303,23 @@ fn compile_cell(
             })
         }
         Err(Refusal::Cancelled) => {
-            // The base beside the cancellation says which edition is withdrawn.
+            // The base beside the cancellation says whose edition is withdrawn.
             let withdrawn = read_cell(&bytes, base.checksum, &[])
                 .ok()
-                .map(|read| read.cell.header().edition);
-            let stored = charts.header(&name)?.map(|header| header.edition);
-            let later = stored.zip(withdrawn).is_some_and(|(s, w)| s > w);
-            let removed = !later && charts.remove(&name)?;
-            let outcome = if removed {
+                .map(|read| (read.cell.header().agency, read.cell.header().edition));
+            let stored = charts
+                .header(&name)?
+                .map(|header| (header.agency, header.edition));
+            if let (Some((theirs, edition)), Some((ours, stored))) = (withdrawn, stored) {
+                if theirs != ours {
+                    let why = Why::OtherAgency;
+                    return Ok(entry(name, Outcome::Refused { why, marked: false }));
+                }
+                if stored > edition {
+                    return Ok(entry(name, Outcome::Cancelled));
+                }
+            }
+            let outcome = if charts.remove(&name)? {
                 Outcome::Removed
             } else {
                 Outcome::Cancelled
