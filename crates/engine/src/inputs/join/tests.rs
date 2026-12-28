@@ -10,6 +10,7 @@ use transport::{Event, State};
 
 use crate::inputs::Pipeline;
 use crate::inputs::course_output::OUTPUT_STOPPED;
+use crate::inputs::join::Joins;
 
 fn ms(millis: u64) -> Monotonic {
     Monotonic::from_millis(millis)
@@ -287,4 +288,49 @@ fn a_gateway_that_stays_down_is_said() {
     }
     tick(&mut p, 52_000);
     assert!(!cautioned(&p));
+}
+
+/// Criterion 9: only the very frame that was written proves that it reached the bus.
+#[test]
+fn a_frame_of_other_data_proves_nothing() {
+    let mut p = relaying();
+    join(&mut p);
+    depth(&mut p, 2100);
+    let mut values = tick(&mut p, 2100);
+    let last = values[0].pop().unwrap();
+    values[0].push(if last == '0' { '1' } else { '0' });
+    echo(&mut p, 2200, &values);
+    tick(&mut p, 4200);
+    assert!(cautioned(&p));
+}
+
+/// Criterion 9: the caution ends once all has been well for 11 s.
+#[test]
+fn the_caution_ends_after_eleven_seconds_of_being_well() {
+    let mut p = relaying();
+    join(&mut p);
+    depth(&mut p, 2100);
+    tick(&mut p, 2100);
+    tick(&mut p, 4200);
+    let again = tick(&mut p, 9300);
+    echo(&mut p, 9300, &again);
+    tick(&mut p, 20_299);
+    assert!(cautioned(&p));
+    tick(&mut p, 20_300);
+    assert!(!cautioned(&p));
+}
+
+/// Criteria 10 and 11: the engine has no NAME until it joins, and what waited for a connection that
+/// is lost is not written when another is.
+#[test]
+fn only_the_lost_connections_frames_are_dropped() {
+    let mut joins = Joins::default();
+    assert_eq!(joins.own().name, None);
+    joins.choose(&[1, 2].into());
+    assert!(joins.own().name.is_some());
+    let mut alerts = navcore::alerts::Alerts::default();
+    joins.step(false, |_| true, &mut alerts, ms(0));
+    joins.lost(1);
+    let to: Vec<u16> = joins.take().iter().map(|r| r.connection).collect();
+    assert_eq!(to, [2]);
 }
