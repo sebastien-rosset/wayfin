@@ -10,6 +10,7 @@ fn at<'a>(id: &'a str, repetition: usize, value: Value<'static>) -> FieldValue<'
     FieldValue {
         id,
         repetition,
+        inner: 0,
         value,
     }
 }

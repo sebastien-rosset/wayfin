@@ -80,7 +80,7 @@ def eligible(entry: dict) -> bool:
     if entry.get("Fallback") or all(f["Id"] == "data" for f in carried(entry)):
         return False
     # A definition the field tables leave out has no message: nothing could fill it.
-    if entry.get("RepeatingFieldSet2Size"):
+    if entry.get("RepeatingFieldSet2Size") and not tables.is_nested(entry):
         return False
     if is_proprietary(entry["PGN"]) and manufacturer_of(entry) is None:
         return False
@@ -166,19 +166,26 @@ def form(field: dict) -> str:
 
 
 def split(entry: dict) -> tuple:
-    """The plain fields of a definition and the fields of its repeating set."""
+    """The plain fields of a definition, the fields of its repeating set, and those of them that are in a
+    set inside it."""
     start = entry.get("RepeatingFieldSet1StartField")
     size = entry.get("RepeatingFieldSet1Size") or 0
     everything = entry.get("Fields", [])
-    if entry.get("RepeatingFieldSet2Size"):
+    if entry.get("RepeatingFieldSet2Size") and not tables.is_nested(entry):
         raise tables.GeneratorError(f"{entry['Id']}: a second repeating set has no typed form")
     variable = any(f["FieldType"].startswith(("STRING_L", "DYNAMIC", "VARIABLE")) or f.get("BitLengthVariable")
                    for f in everything)
     if start and not variable and start - 1 + size < len(everything):
         raise tables.GeneratorError(f"{entry['Id']}: fields after a repeating set of fixed layout are not read")
     in_set = {f["Id"] for f in everything[start - 1 : start - 1 + size]} if start else set()
+    deeper = entry.get("RepeatingFieldSet2StartField") if tables.is_nested(entry) else None
+    in_records = {f["Id"] for f in everything[deeper - 1 : start - 1 + size]} if deeper else set()
     fields = carried(entry)
-    return [f for f in fields if f["Id"] not in in_set], [f for f in fields if f["Id"] in in_set]
+    return (
+        [f for f in fields if f["Id"] not in in_set],
+        [f for f in fields if f["Id"] in in_set and f["Id"] not in in_records],
+        [f for f in fields if f["Id"] in in_records],
+    )
 
 
 def doc(field: dict) -> str:
@@ -203,7 +210,7 @@ def members(fields: list) -> list:
     return out
 
 
-def render_struct(name: str, what: str, fields: list, item: str, pgn: int = 0) -> list:
+def render_struct(name: str, what: str, fields: list, item: str, pgn: int = 0, record: str = "") -> list:
     lines = [f"/// {what}", "#[derive(Debug, Clone, PartialEq)]", f"pub struct {name} {{"]
     for member, field in members(fields):
         lines += [f"    /// {doc(field)}", f"    pub {member}: {FORMS[form(field)][0]},"]
@@ -214,6 +221,8 @@ def render_struct(name: str, what: str, fields: list, item: str, pgn: int = 0) -
             ]
     if item:
         lines += ["    /// The repeating set, in order.", f"    pub items: Vec<{item}>,"]
+    if record:
+        lines += ["    /// The inner repeating set, in order.", f"    pub records: Vec<{record}>,"]
     return lines + ["}", ""]
 
 
@@ -231,11 +240,14 @@ def render_group(group: str, entries: list, sha256: str) -> str:
     ]
     for entry in entries:
         name = pascal(entry["Id"])
-        plain, repeated = split(entry)
+        plain, repeated, records = split(entry)
         item = f"{name}Item" if repeated else ""
+        record = f"{name}Record" if records else ""
         title = " ".join(re.sub(r"[^ -~]|[\[\]<>`*]", " ", entry["Description"]).split())
+        if record:
+            lines += render_struct(record, f"One record of [`{item}`].", records, "")
         if item:
-            lines += render_struct(item, f"One repetition of [`{name}`].", repeated, "")
+            lines += render_struct(item, f"One repetition of [`{name}`].", repeated, "", record=record)
         lines += render_struct(name, f"PGN {entry['PGN']}: {title}.", plain, item, entry["PGN"])
         lines += [f"pub(super) fn {snake(entry['Id'])}(d: &Decoded<'_>) -> {name} {{"]
         if not plain and not item:
@@ -247,10 +259,24 @@ def render_group(group: str, entries: list, sha256: str) -> str:
                 lines.append(f"        {member}_sentinel: sentinel(d, \"{field['Id']}\"),")
         if item:
             ids = ", ".join(f"\"{f['Id']}\"" for f in repeated)
-            lines += [f"        items: (0..repetitions(d, &[{ids}]))", f"            .map(|n| {item} {{"]
+            lines += [f"        items: (0..repetitions(d, &[{ids}]))"]
+            if record:
+                lines += ["            .map(|n| {", "                let d = &table(d, n);",
+                          "                let n = 0;", f"                {item} {{"]
+            else:
+                lines += [f"            .map(|n| {item} {{"]
             for member, field in members(repeated):
                 lines.append(f"                {member}: {FORMS[form(field)][1]}(d, \"{field['Id']}\", n),")
-            lines += ["            })", "            .collect(),"]
+            if record:
+                ids = ", ".join(f"\"{f['Id']}\"" for f in records)
+                lines += [f"                records: (0..repetitions(d, &[{ids}]))",
+                          f"                    .map(|m| {record} {{"]
+                for member, field in members(records):
+                    lines.append(f"                        {member}: {FORMS[form(field)][1]}(d, \"{field['Id']}\", m),")
+                lines += ["                    })", "                    .collect(),", "                }"]
+                lines += ["            })", "            .collect(),"]
+            else:
+                lines += ["            })", "            .collect(),"]
         lines += ["    }", "}", ""]
     return "\n".join(lines).rstrip() + "\n"
 
