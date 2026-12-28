@@ -240,6 +240,10 @@ fn every_definition_writes_what_it_reads() {
             .filter_map(|info| {
                 let value = match info.match_value {
                     Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),
+                    // Its opcodes with a definition of their own are read as that one.
+                    None if definition.id == "mercuryCommandResponse" && info.id == "opcode" => {
+                        Value::Code(200)
+                    }
                     None => match info.kind {
                         // A key the table has, and a value as that key says.
                         FieldKind::DynamicKey => Value::Code(keyed::first_key(definition)?.0),

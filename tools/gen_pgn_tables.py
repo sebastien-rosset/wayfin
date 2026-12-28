@@ -4,7 +4,7 @@
     python3 tools/gen_pgn_tables.py            # write catalogue.rs and fields.rs in crates/ingest/src/n2k/pgn/
     python3 tools/gen_pgn_tables.py --check    # fail if either file is not what would be written
 
-The database is `third-party-data/canboat/canboat-9.2.0/canboat.json` (ADR-0026, option 4). The output is
+The database is `third-party-data/canboat/canboat-10.1.0/canboat.json` (ADR-0026, option 4). The output is
 the same for the same input: rows sorted by PGN and, within a number, in the database's order; no dates.
 The eight "fallback" definitions describe a range of numbers, not a PGN: they are not rows, but the
 script checks that each is there and has the type the hand-written ranges of `pgn.rs` assume, so a new
@@ -27,7 +27,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-9.2.0" / "canboat.json"
+SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-10.1.0" / "canboat.json"
 OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "pgn" / "catalogue.rs"
 FIELDS_OUTPUT = OUTPUT.with_name("fields.rs")
 SUPPLEMENT = ROOT / "data" / "nmea2000" / "supplement.json"
