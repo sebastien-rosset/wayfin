@@ -6,6 +6,7 @@
 //! clock: the caller applies the entries at the time it received the line.
 
 use std::collections::BTreeMap;
+use std::f64::consts::{PI, TAU};
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,7 +29,7 @@ pub mod n2k;
 pub(crate) mod statement;
 
 use crate::nmea0183::parse::{
-    Date, Dpt, FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, RpmSource,
+    Date, FixQuality, GsaFix, Hdg, HeadingMode, NavigationStatus, PositionMode, RpmSource,
     Sentence, UtcTime, Validity, WindReference, Xdr,
 };
 use crate::nmea0183::transducer::{Measurement, Quantity, Role, measure};
@@ -240,6 +241,25 @@ pub const ROWS: &[Row] = &[
     row("VBW", "water speed along the hull", "navigation.speedThroughWater", 2, 2, read!(plain Vbw, |d| number(d.water_longitudinal))),
     row("VBW", "water speed across the hull", "navigation.speedThroughWaterTransverse", 2, 1, read!(plain Vbw, |d| number(d.water_transverse))),
     row("VBW", "ground speed", "navigation.speedOverGround", 5, 3, read!(plain Vbw, |d| number(d.ground_longitudinal.zip(d.ground_transverse).map(|(ahead, across)| ahead.hypot(across))))),
+    // Sentences of one maker (SPEC-0183). PHTRO and PSXN say roll positive port up, and PSXN heave
+    // positive down: both are turned here.
+    row("HTRO", "pitch", "navigation.attitude.pitch", 2, 2, read!(plain Phtro, |d| angle(d.pitch))),
+    row("HTRO", "roll", "navigation.attitude.roll", 2, 2, read!(plain Phtro, |d| number(d.roll.map(|roll| -roll.radians())))),
+    row("SXN,23", "pitch", "navigation.attitude.pitch", 2, 3, read!(plain Psxn23, |d| angle(d.pitch))),
+    row("SXN,23", "roll", "navigation.attitude.roll", 2, 3, read!(plain Psxn23, |d| number(d.roll.map(|roll| -roll.radians())))),
+    row("SXN,23", "heave", "environment.heave", 2, 1, read!(plain Psxn23, |d| number(d.heave.map(|down| -down)))),
+    row("SXN,23", "true heading", "navigation.headingTrue", 2, 4, read!(plain Psxn23, |d| angle(d.heading))),
+    row("RDID", "true heading", "navigation.headingTrue", 2, 5, read!(plain Prdid, |d| angle(d.heading))),
+    row("FEC,GPatt", "heading", "navigation.headingTrue", 2, 6, read!(plain Pfecatt, |d| angle(d.heading))),
+    row("SKPDPT", "depth", "environment.depth.belowTransducer", 5, 3, read!(plain Pskpdpt, |d| number(d.depth))),
+    row("SKPDPT", "depth and offset to the surface", "environment.depth.belowSurface", 5, 3, read!(plain Pskpdpt, |d| number(d.depth.zip(to_surface(d.offset)).map(|(depth, offset)| depth + offset)))),
+    row("SKPDPT", "depth and offset to the keel", "environment.depth.belowKeel", 5, 3, read!(plain Pskpdpt, |d| number(d.depth.zip(to_keel(d.offset)).map(|(depth, offset)| depth - offset)))),
+    row("SKPDPT", "offset to the surface", "environment.depth.surfaceToTransducer", 5, 2, read!(plain Pskpdpt, |d| number(to_surface(d.offset)))),
+    row("SKPDPT", "offset to the keel", "environment.depth.transducerToKeel", 5, 2, read!(plain Pskpdpt, |d| number(to_keel(d.offset)))),
+    row("NKEP,01", "target speed", "performance.targetSpeed", 5, 1, read!(plain Pnkep01, |d| number(d.target_speed))),
+    row("NKEP,02", "course on the next tack", "performance.tackMagnetic", 5, 1, read!(plain Pnkep02, |d| angle(d.next_tack_course))),
+    row("NKEP,03", "optimum angle", "performance.targetAngle", 5, 1, read!(plain Pnkep03, |d| number(d.optimum_angle.map(to_either_side)))),
+    row("VPW", "speed parallel to the wind", "performance.velocityMadeGood", 5, 1, read!(plain Vpw, |d| number(d.speed))),
     row("VLW", "total (water)", "navigation.log", 30, 1, read!(plain Vlw, |d| number(d.water_total))),
     row("VLW", "since reset (water)", "navigation.trip.log", 30, 1, read!(plain Vlw, |d| number(d.water_since_reset))),
     // Depth.
@@ -248,10 +268,10 @@ pub const ROWS: &[Row] = &[
     row("DBK", "depth", "environment.depth.belowKeel", 5, 1, read!(plain Dbk, |d| number(d.depth))),
     row("DBS", "depth", "environment.depth.belowSurface", 5, 1, read!(plain Dbs, |d| number(d.depth))),
     // SPEC-0068.
-    row("DPT", "depth and offset to the surface", "environment.depth.belowSurface", 5, 2, read!(plain Dpt, |d| number(d.depth.zip(to_surface(d)).map(|(depth, offset)| depth + offset)))),
-    row("DPT", "depth and offset to the keel", "environment.depth.belowKeel", 5, 2, read!(plain Dpt, |d| number(d.depth.zip(to_keel(d)).map(|(depth, offset)| depth - offset)))),
-    row("DPT", "offset to the surface", "environment.depth.surfaceToTransducer", 5, 1, read!(plain Dpt, |d| number(to_surface(d)))),
-    row("DPT", "offset to the keel", "environment.depth.transducerToKeel", 5, 1, read!(plain Dpt, |d| number(to_keel(d)))),
+    row("DPT", "depth and offset to the surface", "environment.depth.belowSurface", 5, 2, read!(plain Dpt, |d| number(d.depth.zip(to_surface(d.offset)).map(|(depth, offset)| depth + offset)))),
+    row("DPT", "depth and offset to the keel", "environment.depth.belowKeel", 5, 2, read!(plain Dpt, |d| number(d.depth.zip(to_keel(d.offset)).map(|(depth, offset)| depth - offset)))),
+    row("DPT", "offset to the surface", "environment.depth.surfaceToTransducer", 5, 1, read!(plain Dpt, |d| number(to_surface(d.offset)))),
+    row("DPT", "offset to the keel", "environment.depth.transducerToKeel", 5, 1, read!(plain Dpt, |d| number(to_keel(d.offset)))),
     // Current (SPEC-0068).
     row("VDR", "set (true)", "environment.current.setTrue", 5, 1, read!(plain Vdr, |d| angle(d.set_true))),
     row("VDR", "set (magnetic)", "environment.current.setMagnetic", 5, 1, read!(plain Vdr, |d| angle(d.set_magnetic))),
@@ -370,14 +390,20 @@ fn rmc_time(sentence: &Sentence) -> Read {
     }
 }
 
-/// The offset of a DPT when it is to the surface: positive.
-fn to_surface(dpt: &Dpt) -> Option<f64> {
-    dpt.offset.filter(|offset| *offset > 0.0)
+/// The offset below a transducer (DPT, PSKPDPT) when it is to the surface: positive.
+fn to_surface(offset: Option<f64>) -> Option<f64> {
+    offset.filter(|offset| *offset > 0.0)
 }
 
-/// The offset of a DPT when it is to the keel, without its sign.
-fn to_keel(dpt: &Dpt) -> Option<f64> {
-    dpt.offset.filter(|offset| *offset < 0.0).map(f64::abs)
+/// The offset below a transducer (DPT, PSKPDPT) when it is to the keel, without its sign.
+fn to_keel(offset: Option<f64>) -> Option<f64> {
+    offset.filter(|offset| *offset < 0.0).map(f64::abs)
+}
+
+/// An angle off the bow in -π to π: above 180° is to port.
+fn to_either_side(angle: Angle) -> f64 {
+    let radians = angle.radians();
+    if radians > PI { radians - TAU } else { radians }
 }
 
 /// The first group of an XDR that measures what is wanted.

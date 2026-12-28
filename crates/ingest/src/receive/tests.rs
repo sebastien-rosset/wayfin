@@ -7,6 +7,7 @@ use super::*;
 
 mod alerts;
 mod datum;
+mod maker;
 mod radar;
 mod sky;
 
