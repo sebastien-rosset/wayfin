@@ -400,7 +400,7 @@ fn a_course_output_is_refused_where_it_cannot_be_written_or_is_not_a_sentence() 
     let refused = [
         format!("{UDP}\n{on}"),
         format!("kind = \"log\"\nfile = \"f\"\n{on}"),
-        format!("kind = \"tcp\"\nhost = \"h\"\nport = 1\nformat = \"ydraw\"\n{on}"),
+        format!("kind = \"tcp\"\nhost = \"h\"\nport = 1\nformat = \"actisense\"\n{on}"),
         "kind = \"tcp\"\nhost = \"h\"\nport = 1\ncourse_output = [\"gll\"]".to_owned(),
     ];
     for body in refused {
@@ -502,10 +502,13 @@ fn relay_is_read_where_it_can_be_written_and_refused_elsewhere() {
     assert_eq!(good("a", &body).relay, [Depth, Wind]);
     let gateway = format!("{tcp}\nformat = \"actisense-binary\"\nrelay = [\"wind\"]");
     assert_eq!(good("a", &gateway).relay, [Wind]);
+    // SPEC-0190: a gateway that takes frames is written to as well.
+    let frames = format!("{tcp}\nformat = \"ydraw\"\nrelay = [\"wind\"]");
+    assert_eq!(good("a", &frames).relay, [Wind]);
     for body in [
         format!("{UDP}\nrelay = [\"depth\"]"),
         "kind = \"log\"\nfile = \"f\"\nrelay = [\"depth\"]".to_owned(),
-        format!("{tcp}\nformat = \"ydraw\"\nrelay = [\"depth\"]"),
+        format!("{tcp}\nformat = \"actisense\"\nrelay = [\"depth\"]"),
         format!("{tcp}\nrelay = [\"sonar\"]"),
     ] {
         let problems = read("a", &document(&body)).expect_err(&body);
@@ -572,6 +575,7 @@ fn alert_output_is_refused_where_it_cannot_be_written_or_is_not_a_format() {
         format!("{tcp}\nalert_output = [\"alert\"]"),
         format!("{tcp}\nformat = \"actisense-binary\"\nalert_output = [\"alr\"]"),
         format!("{tcp}\nformat = \"ydraw\"\nalert_output = [\"alert\"]"),
+        format!("{tcp}\nformat = \"ydraw\"\nalert_output = [\"alr\"]"),
         format!("{UDP}\nalert_output = [\"alr\"]"),
         "kind = \"log\"\nfile = \"x\"\nalert_output = [\"alr\"]".to_owned(),
     ] {

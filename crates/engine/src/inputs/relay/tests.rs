@@ -50,6 +50,7 @@ fn tick(p: &mut Pipeline, millis: u64) -> Vec<(ConnectionId, String)> {
         .map(|ready| match ready.outgoing {
             Outgoing::Sentence(sentence) => (ready.connection, sentence.as_str().to_owned()),
             Outgoing::Message(message) => (ready.connection, message.pgn().to_string()),
+            Outgoing::Frames(frames) => panic!("frames: {frames:?}"),
         })
         .collect()
 }
@@ -196,11 +197,17 @@ fn a_connection_that_is_removed_takes_nothing_with_it() {
 
 #[test]
 fn a_gateway_is_given_messages_of_sentences_and_nothing_of_messages() {
-    let names = ["old".to_owned(), "n2k".to_owned(), "bus".to_owned()];
+    let names = [
+        "old".to_owned(),
+        "n2k".to_owned(),
+        "bus".to_owned(),
+        "ascii".to_owned(),
+    ];
     let formats = [
         None,
         Some(GatewayFormat::ActisenseBinary),
         Some(GatewayFormat::YachtDevicesRaw),
+        Some(GatewayFormat::ActisenseAscii),
     ];
     let mut p = Pipeline::with_formats(&names, &formats);
     p.set_relay(&[(1, vec![RelayKind::Depth])], false).unwrap();
@@ -215,7 +222,7 @@ fn a_gateway_is_given_messages_of_sentences_and_nothing_of_messages() {
     );
     assert!(tick(&mut p, 5050).is_empty());
     assert!(
-        p.set_relay(&[(2, vec![RelayKind::Depth])], false).is_err(),
+        p.set_relay(&[(3, vec![RelayKind::Depth])], false).is_err(),
         "a gateway that takes no messages"
     );
 }

@@ -4,10 +4,12 @@
 pub mod alert_output;
 pub mod course_output;
 pub mod documents;
+pub mod join;
 pub mod relay;
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -26,6 +28,7 @@ use geodesy::magnetic::{Date, Models};
 use geodesy::{Angle, Position};
 use ingest::mapping::assigned::Assignment;
 use ingest::mapping::{Origin, source_prefixes, store_config_ranked};
+use ingest::n2k::claim::Identity as BusIdentity;
 use ingest::n2k::stream::GatewayFormat;
 use ingest::output::OutputPolicy;
 use ingest::receive::senders::Senders;
@@ -64,7 +67,8 @@ use transport::{
 use alert_output::AlertOutput;
 use course_output::{CourseBearings, CourseOutput, CourseSentence, Ready};
 use documents::{Baud, Connection, Kind, preference};
-use ingest::output::{AlertFormat, Protocol, RelayKind};
+use ingest::output::{AlertFormat, Outgoing, Protocol, RelayKind};
+use join::Joins;
 use relay::{Relay, Target};
 
 use crate::actions::Service;
@@ -250,6 +254,10 @@ pub struct Pipeline {
     /// The measured values passed on to other connections (SPEC-0160).
     relay: Relay,
     alert_output: AlertOutput,
+    /// The engine as a device on the buses of its frame gateways (SPEC-0190).
+    joins: Joins,
+    /// The time of the last tick.
+    ticked: Monotonic,
     /// A log is being read: its positions must not steer anything.
     replaying: bool,
 }
@@ -327,6 +335,8 @@ impl Pipeline {
             output: CourseOutput::default(),
             relay: Relay::default(),
             alert_output: AlertOutput::default(),
+            joins: Joins::default(),
+            ticked: Monotonic::ZERO,
             replaying: false,
         }
     }
@@ -380,6 +390,7 @@ impl Pipeline {
         self.output.removed(connection);
         self.relay.removed(connection);
         self.alert_output.removed(connection);
+        self.joins.lost(connection);
         if self.output.connection().is_none() {
             self.forget_output();
         }
@@ -546,7 +557,7 @@ impl Pipeline {
             let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
             messages = match slot.source.format {
                 None => false,
-                Some(GatewayFormat::ActisenseBinary) => true,
+                Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw) => true,
                 Some(_) => return Err(NotAnOutput),
             };
             if !chosen.iter().all(|sentence| sentence.carried_by(messages)) {
@@ -584,7 +595,9 @@ impl Pipeline {
             let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
             let protocol = match slot.source.format {
                 None => Protocol::Nmea0183,
-                Some(GatewayFormat::ActisenseBinary) => Protocol::Nmea2000,
+                Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw) => {
+                    Protocol::Nmea2000
+                }
                 Some(_) => return Err(NotAnOutput),
             };
             targets.push(Target {
@@ -690,12 +703,67 @@ impl Pipeline {
         self.replaying = replaying;
     }
 
-    /// The sentences to be written since the last call.
+    /// What is to be written since the last call. A message for a gateway that takes frames
+    /// becomes the frames from the engine's address, or nothing while it holds none.
     pub fn take_output(&mut self) -> Vec<Ready> {
-        let mut ready = self.output.take();
-        ready.extend(self.relay.take());
-        ready.extend(self.alert_output.take());
+        let mut said = self.output.take();
+        said.extend(self.relay.take());
+        said.extend(self.alert_output.take());
+        let mut ready = self.joins.take();
+        for Ready {
+            connection,
+            outgoing,
+        } in said
+        {
+            let outgoing = match outgoing {
+                Outgoing::Message(message) if self.takes_frames(usize::from(connection)) => {
+                    let frames = self.joins.carry(self.ticked, connection, message);
+                    frames.map(Outgoing::from)
+                }
+                other => Some(other),
+            };
+            ready.extend(outgoing.map(|outgoing| Ready {
+                connection,
+                outgoing,
+            }));
+        }
         ready
+    }
+
+    /// Whether the connection is a gateway that takes CAN frames, on whose bus the engine is a
+    /// device.
+    fn takes_frames(&self, index: usize) -> bool {
+        let slot = self.slots.get(index).and_then(Option::as_ref);
+        slot.is_some_and(|slot| slot.source.format == Some(GatewayFormat::YachtDevicesRaw))
+    }
+
+    /// Says who the engine is on a bus.
+    pub fn set_identity(&mut self, identity: BusIdentity) {
+        self.joins.set_identity(identity);
+    }
+
+    /// Who the engine is with the address it holds, to be kept.
+    pub fn held_identity(&self) -> Option<BusIdentity> {
+        self.joins.held()
+    }
+
+    /// Joins the buses of the connections that something is switched on for, and no others.
+    fn step_joins(&mut self, now: Monotonic) {
+        let wanted = self
+            .output
+            .connection()
+            .into_iter()
+            .chain(self.relay.connections())
+            .filter(|&id| self.takes_frames(usize::from(id)))
+            .collect();
+        self.joins.choose(&wanted);
+        let statuses = &self.statuses;
+        let connected = |id: ConnectionId| {
+            let status = statuses.get(usize::from(id));
+            status.is_some_and(|status| status.state == Some(State::Connected))
+        };
+        self.joins
+            .step(self.replaying, connected, &mut self.alerts, now);
     }
 
     /// Says that a sentence could not be handed to its connection or written.
@@ -737,6 +805,7 @@ impl Pipeline {
                     status.state = Some(*state);
                     match *state {
                         State::Disconnected(reason) => {
+                            self.joins.lost(*connection);
                             status.down = Some(reason);
                             if let Some(Some(slot)) = self.slots.get(index) {
                                 let origin = Origin::new(&slot.source.name);
@@ -783,6 +852,16 @@ impl Pipeline {
             self.withdrawn.extend(turn.withdraw);
         }
         let connection = SourceId::new(&slot.source.name);
+        let own = self.joins.own();
+        match turn.reader {
+            Reader::Sentences(sentences) => sentences.set_own(&own),
+            Reader::Gateway(gateway) => gateway.set_own(&own),
+        }
+        if slot.source.format == Some(GatewayFormat::YachtDevicesRaw)
+            && let Ok(id) = ConnectionId::try_from(index)
+        {
+            self.joins.line(id, bytes, at);
+        }
         match turn.reader.receive(read, bytes) {
             Ok(Received::Waiting) => status.used += 1,
             Ok(Received::Incomplete) => {}
@@ -936,6 +1015,8 @@ impl Pipeline {
         self.dsc_calls.tick(&mut self.alerts, now);
         self.assess(position, now);
         self.alerts.tick(now);
+        self.ticked = now;
+        self.step_joins(now);
         // Last, so that everything raised at this tick is written at it.
         self.alert_output
             .step(self.replaying, &mut self.alerts, now);
@@ -1405,6 +1486,8 @@ pub struct Inputs {
     /// The same for the connections that are passed values.
     relay_lost: u64,
     alert_lost: u64,
+    /// Where who the engine is on the buses is kept, and what was last written there.
+    identity: Option<(PathBuf, Option<BusIdentity>)>,
 }
 
 impl Inputs {
@@ -1430,6 +1513,7 @@ impl Inputs {
             output_lost: 0,
             relay_lost: 0,
             alert_lost: 0,
+            identity: None,
         };
         inputs.apply(connections);
         inputs
@@ -1784,6 +1868,7 @@ impl Inputs {
         self.pipeline.set_replaying(replaying);
         self.pipeline.tick(now);
         self.write_output(now);
+        self.keep_identity();
         // Only the last tick's: whoever wants them takes them after each.
         self.transitions = match &mut self.actions {
             Some(actions) => actions.step(&mut self.pipeline, now),
@@ -2062,6 +2147,29 @@ impl Inputs {
         })
     }
 
+    /// Takes who the engine is on the buses from `data`, and keeps it there (SPEC-0190).
+    pub fn identify(&mut self, data: &Path) {
+        self.pipeline.set_identity(join::read_identity(data));
+        self.identity = Some((data.to_owned(), None));
+    }
+
+    /// Writes who the engine is once it holds an address, and when that changes.
+    fn keep_identity(&mut self) {
+        let Some((data, kept)) = &mut self.identity else {
+            return;
+        };
+        let held = self.pipeline.held_identity();
+        if held.is_none() || held == *kept {
+            return;
+        }
+        *kept = held;
+        if let Some(Err(error)) = held.map(|identity| join::write_identity(data, identity)) {
+            self.pipeline
+                .device_problems
+                .push(format!("the address on the bus was not kept: {error}"));
+        }
+    }
+
     /// Hands the sentences of this tick to their connection, and says what did not get out.
     fn write_output(&mut self, now: Monotonic) {
         let lost = self.output_failures(self.pipeline.course_output());
@@ -2116,14 +2224,15 @@ impl Inputs {
             .and_then(|running| running.ids.first())
             .copied()
             .filter(|_| document.enabled);
+        let joining = |id| self.pipeline.joins.state(id);
         let course = |sentence: CourseSentence| match id {
             None => OutputState::NotOpen,
             Some(id) if self.pipeline.course_output() != Some(id) => OutputState::NotChosen,
-            Some(_) => self.pipeline.output.state(sentence),
+            Some(id) => joining(id).unwrap_or_else(|| self.pipeline.output.state(sentence)),
         };
         let relay = |kind: RelayKind| match id {
             None => OutputState::NotOpen,
-            Some(id) => self.pipeline.relay.state(id, kind),
+            Some(id) => joining(id).unwrap_or_else(|| self.pipeline.relay.state(id, kind)),
         };
         Output {
             connection: document.id.clone(),
