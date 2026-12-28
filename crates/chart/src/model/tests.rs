@@ -1,4 +1,4 @@
-//! SPEC-0185, the model's part of criteria 2, 3, 4 and 9.
+//! The model's part of SPEC-0185, criteria 2, 3, 4 and 9.
 
 use super::*;
 
@@ -54,10 +54,10 @@ fn header() -> Header {
         edition: 1,
         update: 0,
         issued: (2026, 12, 1),
-        usage: 5,
-        scale: 12_000,
-        vertical_datum: 16,
-        sounding_datum: 12,
+        usage: Value::Given(5),
+        scale: Value::Given(12_000),
+        vertical_datum: Value::Given(16),
+        sounding_datum: Value::Given(12),
     }
 }
 
@@ -345,5 +345,28 @@ fn each_class_has_its_group() {
         (C::Other, Group::Other),
     ] {
         assert_eq!(class.group(), group, "{class:?}");
+    }
+}
+
+#[test]
+fn an_edge_used_twice_by_one_feature_is_refused() {
+    // So that walking a feature never costs more than its own size.
+    let twice = vec![along(0, false), along(0, true)];
+    for geometry in [
+        area(twice.clone(), Vec::new()),
+        feature(1, Geometry::Lines(vec![vec![along(1, false)], vec![along(1, false)]])),
+        feature(1, Geometry::Soundings(vec![0, 0])),
+    ] {
+        let cell = Cell::new(
+            header(),
+            vec![node(0.0, 0.0), node(0.0, 1.0), node(1.0, 0.0)],
+            vec![edge(0, 1, &[]), edge(1, 2, &[]), edge(2, 0, &[])],
+            vec![SoundingGroup {
+                soundings: Vec::new(),
+                quality: Quality::default(),
+            }],
+            vec![geometry],
+        );
+        assert_eq!(cell.unwrap_err().fault, Fault::Repeated);
     }
 }
