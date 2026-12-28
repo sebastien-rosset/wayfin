@@ -80,8 +80,8 @@ What counts, and the depth it gives:
 | unsurveyed area | unsurveyed |
 
 A negative depth dries. A depth that is absent or unknown is **unknown**: it is never left out and
-never read as deep. A place that a cell covers with no depth area, dredged area, land or unsurveyed
-area under it (distance 0) is unknown too. So is one that only a cell without any of these covers.
+never read as deep. A covered place that no depth area, dredged area, land or unsurveyed area holds,
+in any cell, is unknown too. Of the soundings of one feature, the shallowest that counts is given.
 
 The answer is one of, the first that applies:
 
