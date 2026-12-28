@@ -384,6 +384,30 @@ proptest! {
         }
     }
 
+    /// Columns side by side make edges along the lines the cuts are made on, and across the gaps
+    /// between them.
+    #[test]
+    fn a_cut_of_columns_and_holes_is_exact(
+        heights in prop::collection::vec(1..40_i32, 80..200),
+        holes in prop::collection::btree_set(0..80_i32, 0..20),
+        probes in prop::collection::vec((0..2_000_i32, 0..42_i32), 300),
+    ) {
+        let mut outer = vec![p(0, -2)];
+        for (i, &height) in heights.iter().enumerate() {
+            let x = i32::try_from(i).unwrap() * 10;
+            outer.extend([p(x, height), p(x + 10, height)]);
+        }
+        outer.push(p(i32::try_from(heights.len()).unwrap() * 10, -2));
+        outer.dedup();
+        let mut rings = vec![outer];
+        rings.extend(holes.iter().map(|&i| square(i * 10 + 2, -1, 1, 1)));
+        let pieces = cut_area(rings.clone());
+        for (x, y) in probes {
+            let at = p(x, y - 2);
+            prop_assert_eq!(in_any(&pieces, at), covers(&rings, at), "{:?}", at);
+        }
+    }
+
     #[test]
     fn no_bytes_make_the_decoder_panic(bytes in prop::collection::vec(any::<u8>(), 0..200)) {
         let _ = decode(&bytes);

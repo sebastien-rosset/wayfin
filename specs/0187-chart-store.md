@@ -70,20 +70,25 @@ east crosses 180°. `find` may give a piece that is just outside the area; it ne
 is in it. Its results are in the order of cell name and place.
 
 **What `add` keeps.** A cell replaces the stored one unless it is older: a lower edition, or the same
-edition with a lower update number. An older cell changes nothing, except that when it says an update
-the stored cell does not hold is missing or bad, or that there is a new edition, the stored cell is
-marked behind in the same way. A mark that says there is a new edition stays until a later edition is
-compiled. A cell of the same name from another agency is refused.
+edition with a lower update number. An older cell changes nothing, except that one of the same edition
+which says an update the stored cell does not hold is missing or bad, or that there is a new edition,
+marks the stored cell behind in the same way. A cell of the same name from another agency is refused.
+
+The store remembers the highest update of the edition known to exist. A cell added without it is marked
+behind, also when it says nothing is missing. News of a new edition stays until a later edition is
+compiled.
 
 **Compiling.** `chart-compiler compile <exchange set folder> <data directory>` reads the catalogue, then
 each cell with its updates, and adds it to `charts.db` in the data directory. A listed update that is
 not there is passed to the reader as absent. A file name that leads out of the folder is not read. Then:
 
 - A **cancelled** cell is removed from the store, unless the stored edition is higher than that of the
-  base cell beside the cancellation.
+  base cell beside the cancellation. Another agency cannot cancel it.
 - A **refused** cell leaves the stored cell of that name, marked behind as damaged.
-- Updates **without their base cell** in the set cannot be applied to a stored cell. If they are newer
-  than it, it is marked behind (#737).
+- Updates **without their base cell** in the set cannot be applied to a stored cell (#737). Their
+  headers are read: a cancellation removes the stored cell, a higher edition marks it behind with a
+  new edition, and a later update of its edition marks it behind. Those of another agency or an
+  earlier edition do nothing.
 - Each cell is one transaction. The command reports what was added, replaced, removed, marked and
   refused, with the warnings, and fails if any cell was refused or left behind.
 

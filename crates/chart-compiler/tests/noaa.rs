@@ -200,6 +200,7 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
     // Each area of each cell, from the reader itself.
     let mut areas = Vec::new();
     let mut places = Vec::new();
+    let mut placeless = Vec::new();
     let (mut features, mut soundings) = (0, 0);
     for set in exchange_sets() {
         for cell in read_set(&set) {
@@ -211,6 +212,9 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
                 .map(|group| group.soundings.len())
                 .sum::<usize>();
             for (place, feature) in cell.features().iter().enumerate() {
+                if feature.geometry == Geometry::None {
+                    placeless.push((name.clone(), place));
+                }
                 if let Some(rings) = rings(&cell, &feature.geometry) {
                     // With its box, so that most places are passed over at once.
                     let bounds = Shape::Area(rings.clone()).bounds().unwrap();
@@ -245,18 +249,21 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
         })
         .sum();
     assert_eq!(held, 93_176);
-    // The features, from the store and not the reader.
-    let stored: usize = charts
-        .cells()
-        .unwrap()
+
+    // The features, from the store and not the reader: those that are somewhere by one search,
+    // those that are nowhere one by one.
+    let everywhere = Area {
+        south: -90.0,
+        north: 90.0,
+        west: -180.0,
+        east: 180.0,
+    };
+    let somewhere = charts.find(&everywhere, None).unwrap().len();
+    let nowhere = placeless
         .iter()
-        .map(|header| {
-            (0..)
-                .take_while(|&place| charts.feature(&header.name, place).unwrap().is_some())
-                .count()
-        })
-        .sum();
-    assert_eq!(stored, 143_671);
+        .filter(|(cell, place)| charts.feature(cell, *place).unwrap().is_some())
+        .count();
+    assert_eq!(somewhere + nowhere, 143_671);
 
     let step = (places.len() / 1000).max(1);
     let (mut asked, mut inside) = (0, 0);
