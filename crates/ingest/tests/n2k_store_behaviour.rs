@@ -20,6 +20,15 @@ use n2k_payloads::{NUMBERS, Random, hash, payloads, set};
 
 const GNSS_POSITION: u32 = 129_029;
 
+/// The J1939 numbers that fill paths (SPEC-0196), locked beside the others.
+const J1939_STORED: [u32; 10] = [
+    61_443, 61_444, 61_445, 65_253, 65_262, 65_263, 65_266, 65_270, 65_271, 65_272,
+];
+
+fn locked() -> impl Iterator<Item = u32> {
+    NUMBERS.iter().copied().chain(J1939_STORED)
+}
+
 fn message(pgn: u32, source: u8, data: &[u8]) -> Message {
     Message {
         priority: 3,
@@ -86,9 +95,8 @@ fn behaviour(pgn: u32) -> u64 {
 #[test]
 fn what_reaches_the_store_is_unchanged() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/n2k_store_behaviour.txt");
-    let now: String = NUMBERS
-        .iter()
-        .map(|&pgn| format!("{pgn} {:016x}\n", behaviour(pgn)))
+    let now: String = locked()
+        .map(|pgn| format!("{pgn} {:016x}\n", behaviour(pgn)))
         .collect();
     if std::env::var("N2K_BEHAVIOUR").is_ok_and(|v| v == "write") {
         let _ = std::fs::write(path, &now);
@@ -97,7 +105,7 @@ fn what_reaches_the_store_is_unchanged() {
     let held: Vec<&str> = held.lines().collect();
     let changed: Vec<&str> = now.lines().filter(|l| !held.contains(l)).collect();
     assert!(changed.is_empty(), "behaviour changed for: {changed:#?}");
-    assert_eq!(held.len(), NUMBERS.len());
+    assert_eq!(held.len(), locked().count());
 }
 
 /// Only the numbers with a hand-written decoder say anything. One of the others that starts to is a new
@@ -108,7 +116,10 @@ fn a_number_without_a_hand_written_decoder_tells_the_store_nothing() {
     let mut text = String::new();
     say(&mut text, &mut mapper, &message(0, 8, &[]), Monotonic::ZERO);
     let nothing = text.clone();
-    for entry in entries().iter().filter(|e| !NUMBERS.contains(&e.pgn)) {
+    for entry in entries()
+        .iter()
+        .filter(|e| !locked().any(|pgn| pgn == e.pgn))
+    {
         for definition in definitions(entry.pgn) {
             let mut base = [0x11_u8; 64];
             for f in definition.fields {

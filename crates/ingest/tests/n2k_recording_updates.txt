@@ -122,3 +122,14 @@
 130316 environment.water.temperature 103
 130576 steering.trimTab.port 1
 130576 steering.trimTab.starboard 1
+61444 propulsion.*.engineTorque 1
+61444 propulsion.*.revolutions 497
+65253 propulsion.*.runTime 1
+65262 propulsion.*.oilTemperature 3
+65262 propulsion.*.temperature 12
+65263 propulsion.*.coolantPressure 1
+65263 propulsion.*.fuel.pressure 1
+65263 propulsion.*.oilPressure 1
+65266 propulsion.*.fuel.rate 1
+65270 propulsion.*.intakeManifoldTemperature 20
+65272 propulsion.*.transmission.oilPressure 1

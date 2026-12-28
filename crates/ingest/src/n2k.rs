@@ -13,6 +13,7 @@ pub mod gateway;
 pub mod pgn;
 pub mod rules;
 pub mod stream;
+pub mod transport;
 pub mod typed;
 pub mod wrapped;
 

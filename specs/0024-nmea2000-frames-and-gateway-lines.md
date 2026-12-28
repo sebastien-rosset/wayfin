@@ -70,7 +70,8 @@ Reading what other devices send. Nothing here transmits, and nothing reaches the
    after the total (the padding) are dropped.
 6. **Given** a first frame whose total is 6 or less, **then** the message completes at once.
 7. **Given** a PGN that is not fast-packet, **then** the frame is a complete message whose payload is
-   its data as sent (no byte removed).
+   its data as sent (no byte removed). The two PGNs of the transport protocol are the exception
+   (SPEC-0192).
 8. **Given** frames of different sources, PGNs or destinations interleaved, **then** each is
    reassembled by itself.
 9. **Given** a first frame while a message of the same source, PGN and destination is open, **then**

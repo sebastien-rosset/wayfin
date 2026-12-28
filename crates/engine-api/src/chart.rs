@@ -6,7 +6,7 @@ use std::path::Path;
 
 use geodesy::{Angle, Distance, Position};
 
-use crate::{Area, CheckLimits, CheckPoint, RouteCheck};
+use crate::{Area, BoatDimensions, CheckPoint, CheckedRoute, RouteTiming};
 
 /// The most features that one query of an area gives.
 pub const MAX_CHART_FEATURES: usize = 50_000;
@@ -45,16 +45,20 @@ pub trait ChartRead {
     /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
     fn depth(&self, position: Position, within: Distance) -> Result<DepthAnswer, ChartQueryError>;
 
-    /// Checks a line of points against the chart at the limits (SPEC-0193).
+    /// Checks a line of points against the chart for a boat, with the margins of a routing profile
+    /// (SPEC-0193, SPEC-0194). No profile means Standard. The timing says which legs keep the
+    /// night margins (SPEC-0197).
     ///
     /// # Errors
     ///
-    /// The line or the limits are not allowed, or the store cannot be read.
+    /// The line, the boat or the timing is not allowed, the profile cannot be used, or the store cannot be read.
     fn check_route(
         &self,
         points: &[CheckPoint],
-        limits: &CheckLimits,
-    ) -> Result<RouteCheck, ChartQueryError>;
+        boat: &BoatDimensions,
+        profile: Option<&str>,
+        timing: &RouteTiming,
+    ) -> Result<CheckedRoute, ChartQueryError>;
 }
 
 /// Adding and removing charts (SPEC-0198).
@@ -168,6 +172,8 @@ pub enum ChartQueryError {
     Unreadable(String),
     /// Reading it failed.
     Failed(String),
+    /// The routing profile asked for cannot be used; the text says why.
+    Profile(String),
 }
 
 impl fmt::Display for ChartQueryError {
@@ -177,6 +183,7 @@ impl fmt::Display for ChartQueryError {
             Self::TooMany => f.write_str("the area holds too many features"),
             Self::Unreadable(why) => write!(f, "the chart store cannot be read: {why}"),
             Self::Failed(why) => write!(f, "reading the chart store failed: {why}"),
+            Self::Profile(why) => write!(f, "the routing profile cannot be used: {why}"),
         }
     }
 }

@@ -8,7 +8,7 @@ use crate::n2k::typed::{DcType, FluidType, Gear, Typed};
 
 /// Instances from this one on fill nothing: they come from the bus, and the store's keys are limited
 /// (SPEC-0092, Decision 2).
-const INSTANCES: u8 = 16;
+pub(super) const INSTANCES: u8 = 16;
 
 /// Whether these messages can fill a path that begins like this one.
 pub(in crate::mapping) fn may_fill(path: &str) -> bool {

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use super::transport::{self, TransportAssembler};
 use super::{CanId, Frame, MAX_FRAME_LEN, MAX_PAYLOAD_LEN, Message};
 
 /// Bounds of an assembler.
@@ -75,13 +76,15 @@ struct Open {
 /// Which messages are apart: the sender, the group and who it is for.
 type Key = (u8, u32, Option<u8>);
 
-/// Joins the frames of fast-packet messages into whole messages; one per input.
+/// Joins the frames of fast-packet messages, and of transport protocol transfers (SPEC-0192), into
+/// whole messages; one per input.
 #[derive(Debug)]
 pub struct FastPacketAssembler {
     limits: Limits,
     is_fast: fn(u32) -> bool,
     open: Vec<Open>,
     counters: Counters,
+    transport: TransportAssembler,
 }
 
 impl FastPacketAssembler {
@@ -92,6 +95,7 @@ impl FastPacketAssembler {
             is_fast,
             open: Vec::new(),
             counters: Counters::default(),
+            transport: TransportAssembler::new(limits.max_messages),
         }
     }
 
@@ -100,6 +104,9 @@ impl FastPacketAssembler {
         self.expire(now);
         let id = frame.id();
         let pgn = id.pgn();
+        if pgn == transport::CONNECTION || pgn == transport::DATA {
+            return self.transport.push(now, frame);
+        }
         let whole = |data: Vec<u8>| Message {
             pgn,
             priority: id.priority(),
@@ -185,17 +192,30 @@ impl FastPacketAssembler {
             .retain(|open| now.saturating_sub(open.since) <= timeout);
         let dropped = before - self.open.len();
         self.counters.expired += dropped as u64;
-        dropped
+        dropped + self.transport.expire(now)
     }
 
-    /// How many messages are open.
+    /// How many transport protocol transfers are open.
+    pub fn transport_open(&self) -> usize {
+        self.transport.open()
+    }
+
+    /// How many fast-packet messages are open.
     pub fn open(&self) -> usize {
         self.open.len()
     }
 
     /// The counters.
     pub fn counters(&self) -> Counters {
-        self.counters
+        let transport = self.transport.counters();
+        Counters {
+            restarted: self.counters.restarted + transport.restarted,
+            out_of_order: self.counters.out_of_order + transport.out_of_order,
+            orphans: self.counters.orphans + transport.orphans,
+            invalid: self.counters.invalid + transport.invalid,
+            expired: self.counters.expired + transport.expired,
+            evicted: self.counters.evicted + transport.evicted,
+        }
     }
 
     fn remove(&mut self, key: Key) -> Option<Open> {
