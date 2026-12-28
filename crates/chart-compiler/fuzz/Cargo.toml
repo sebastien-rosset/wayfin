@@ -34,4 +34,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "s57_updates"
+path = "fuzz_targets/s57_updates.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

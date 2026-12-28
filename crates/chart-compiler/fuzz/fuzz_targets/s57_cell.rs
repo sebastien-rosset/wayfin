@@ -5,6 +5,6 @@
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|bytes: &[u8]| {
-    let first = chart_compiler::s57::read_cell(bytes, None);
-    assert_eq!(first, chart_compiler::s57::read_cell(bytes, None));
+    let first = chart_compiler::s57::read_cell(bytes, None, &[]);
+    assert_eq!(first, chart_compiler::s57::read_cell(bytes, None, &[]));
 });
