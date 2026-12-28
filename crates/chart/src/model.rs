@@ -10,6 +10,8 @@ mod values;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use geodesy::Position;
 
 pub use class::{Class, Group};
@@ -181,13 +183,13 @@ pub struct Header {
     /// The issue date as year, month and day.
     pub issued: (u16, u8, u8),
     /// The intended usage (navigational purpose), 1 to 6.
-    pub usage: u8,
+    pub usage: Value<u8>,
     /// The compilation scale's denominator.
-    pub scale: u32,
+    pub scale: Value<u32>,
     /// The datum of heights, as a `VERDAT` code.
-    pub vertical_datum: u8,
+    pub vertical_datum: Value<u8>,
     /// The datum of depths, as a `VERDAT` code.
-    pub sounding_datum: u8,
+    pub sounding_datum: Value<u8>,
 }
 
 /// Why the parts do not make a cell.
@@ -197,6 +199,8 @@ pub enum Fault {
     Missing,
     /// Edges of a line or ring that do not meet at the same node, or a ring that does not close.
     Open,
+    /// One feature uses an edge or a sounding group twice.
+    Repeated,
 }
 
 /// The parts do not make a cell.
@@ -219,8 +223,9 @@ pub struct Cell {
 }
 
 impl Cell {
-    /// A cell of these parts, if every index is of a part that is there, every line is connected and
-    /// every ring closes. Edges are connected by naming the same node, not by equal positions.
+    /// A cell of these parts, if every index is of a part that is there, every line is connected,
+    /// every ring closes and no feature uses a part twice. Edges are connected by naming the same
+    /// node, not by equal positions.
     pub fn new(
         header: Header,
         nodes: Vec<Node>,
@@ -256,6 +261,9 @@ impl Cell {
     }
 
     fn check(&self, geometry: &Geometry) -> Result<(), Fault> {
+        if repeats(geometry) {
+            return Err(Fault::Repeated);
+        }
         match geometry {
             Geometry::None => Ok(()),
             Geometry::Point(node) => self.nodes.get(*node).map(|_| ()).ok_or(Fault::Missing),
@@ -363,5 +371,19 @@ impl Cell {
             at = Some(to);
         }
         positions
+    }
+}
+
+/// Whether the geometry names an edge or sounding group twice.
+fn repeats(geometry: &Geometry) -> bool {
+    let mut seen = HashSet::new();
+    match geometry {
+        Geometry::None | Geometry::Point(_) => false,
+        Geometry::Soundings(groups) => !groups.iter().all(|&group| seen.insert(group)),
+        Geometry::Lines(lines) => !lines.iter().flatten().all(|used| seen.insert(used.edge)),
+        Geometry::Area { outer, holes } => !outer
+            .iter()
+            .chain(holes.iter().flatten())
+            .all(|used| seen.insert(used.edge)),
     }
 }
