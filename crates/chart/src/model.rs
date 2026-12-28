@@ -181,13 +181,13 @@ pub struct Header {
     /// The issue date as year, month and day.
     pub issued: (u16, u8, u8),
     /// The intended usage (navigational purpose), 1 to 6.
-    pub usage: u8,
+    pub usage: Value<u8>,
     /// The compilation scale's denominator.
-    pub scale: u32,
+    pub scale: Value<u32>,
     /// The datum of heights, as a `VERDAT` code.
-    pub vertical_datum: u8,
+    pub vertical_datum: Value<u8>,
     /// The datum of depths, as a `VERDAT` code.
-    pub sounding_datum: u8,
+    pub sounding_datum: Value<u8>,
 }
 
 /// Why the parts do not make a cell.
@@ -197,6 +197,8 @@ pub enum Fault {
     Missing,
     /// Edges of a line or ring that do not meet at the same node, or a ring that does not close.
     Open,
+    /// One feature uses an edge or a sounding group twice.
+    Repeated,
 }
 
 /// The parts do not make a cell.
