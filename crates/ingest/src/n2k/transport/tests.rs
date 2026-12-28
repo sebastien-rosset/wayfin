@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use proptest::prelude::*;
+
 use super::*;
 use crate::n2k::fast::{FastPacketAssembler, Limits, Reject};
 use crate::n2k::{CanId, Message};
@@ -229,4 +231,26 @@ fn a_quiet_transfer_is_dropped_and_the_number_is_bounded() {
     let first = data(0, 255, &payload(14))[0];
     assert_eq!(a.push(at(70), first), Reassembled::Rejected(Reject::Orphan));
     assert_eq!(a.expire(at(5000)), 64);
+}
+
+proptest! {
+    // SPEC-0192, criterion 9; the fuzz target `n2k_lines` goes further.
+    #[test]
+    fn any_frames_of_the_protocol_keep_the_bounds(
+        frames in prop::collection::vec(
+            (any::<bool>(), 0..4u8, 0..4u8, prop::collection::vec(any::<u8>(), 0..=8)),
+            0..200,
+        )
+    ) {
+        let mut a = assembler();
+        for (connection, source, destination, bytes) in frames {
+            let pgn = if connection { CONNECTION } else { DATA };
+            if let Reassembled::Message(message) =
+                a.push(at(0), frame(pgn, source, destination, &bytes))
+            {
+                prop_assert!(message.data.len() <= MAX_TRANSPORT_LEN);
+            }
+            prop_assert!(a.transport_open() <= 64);
+        }
+    }
 }
