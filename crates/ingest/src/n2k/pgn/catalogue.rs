@@ -26,14 +26,14 @@
 // With the J1939 definitions of canboat's J1939 database, version 10.1.0, SHA-256 d4128abb62ebd2a9420dc12136a3fc73e50a1d083f4ec2cb12f0800c9b23275a,
 // under the same licence.
 //
-// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 251685cd74dddedabc37cc70c64e319f30183dc2a6960006799e89bc35c21099.
+// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 36d349eca2f423196c02fa51a22d9f3d6887e64dbe71a75f27b537e04cd97875.
 // Its entries are under the project's licence, and each is marked with its source.
 
 use super::PgnInfo;
 use super::Transmission::{Fast, Iso, Single};
 
 #[rustfmt::skip]
-pub(super) static ENTRIES: [PgnInfo; 685] = [
+pub(super) static ENTRIES: [PgnInfo; 690] = [
     PgnInfo { pgn: 59392, id: "isoAcknowledgement", description: "ISO Acknowledgement", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
     PgnInfo { pgn: 59904, id: "isoRequest", description: "ISO Request", transmission: Single, priority: Some(6), length: Some(3), min_length: None, complete: true },
     PgnInfo { pgn: 60160, id: "isoTransportProtocolDataTransfer", description: "ISO Transport Protocol, Data Transfer", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
@@ -185,11 +185,15 @@ pub(super) static ENTRIES: [PgnInfo; 685] = [
     PgnInfo { pgn: 65305, id: "simnetPilotMode", description: "Simnet: Pilot Mode", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65305, id: "simnetDeviceModeRequest", description: "Simnet: Device Mode Request", transmission: Single, priority: None, length: Some(8), min_length: None, complete: true },
     PgnInfo { pgn: 65305, id: "simnetSailingProcessorStatus", description: "Simnet: Sailing Processor Status", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
+    // supplement: public-reference, https://github.com/johansolve/signalk-navico-autopilot-bridge/blob/main/PROTOCOL-REFERENCE.md (2026-12-27)
+    PgnInfo { pgn: 65305, id: "simnetPilotModeChange", description: "Simnet: Pilot Mode Change", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65306, id: "bepMarineProprietaryPgn65306", description: "BEP Marine: Proprietary PGN 65306", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65308, id: "bepMarineProprietaryPgn65308", description: "BEP Marine: Proprietary PGN 65308", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65309, id: "navicoWirelessBatteryStatus", description: "Navico: Wireless Battery Status", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65310, id: "bepMarineProprietaryPgn65310", description: "BEP Marine: Proprietary PGN 65310", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65311, id: "bepMarineProprietaryPgn65311", description: "BEP Marine: Proprietary PGN 65311", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
+    // supplement: capture, https://github.com/SignalK/signalk-server/blob/57e9dc5058a5/samples/aava-n2k.data and https://github.com/OpenSkipper/SampleLogs/blob/60a7eb103d10/: equals the variation of PGN 127250 from the same device (2026-12-27)
+    PgnInfo { pgn: 65311, id: "seatalkMagneticVariation", description: "Seatalk: Magnetic Variation", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65312, id: "navicoWirelessSignalStatus", description: "Navico: Wireless Signal Status", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65313, id: "navicoDepthQuality", description: "Navico: Depth Quality", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65314, id: "bepMarineProprietaryPgn65314", description: "BEP Marine: Proprietary PGN 65314", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
@@ -219,6 +223,8 @@ pub(super) static ENTRIES: [PgnInfo; 685] = [
     PgnInfo { pgn: 65371, id: "seatalkKeypadMessage", description: "Seatalk: Keypad Message", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65374, id: "seatalkKeypadHeartbeat", description: "SeaTalk: Keypad Heartbeat", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65379, id: "seatalkPilotMode", description: "Seatalk: Pilot Mode", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
+    // supplement: public-reference, https://github.com/SignalK/signalk-autopilot/blob/master/src/raymarinen2k.ts (2026-12-27)
+    PgnInfo { pgn: 65384, id: "seatalkKeepAlive", description: "Seatalk: Keep Alive", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65403, id: "lumishoreLightStatus", description: "Lumishore: Light Status", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65408, id: "airmarDepthQualityFactor", description: "Airmar: Depth Quality Factor", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65409, id: "airmarSpeedPulseCount", description: "Airmar: Speed Pulse Count", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
@@ -306,6 +312,8 @@ pub(super) static ENTRIES: [PgnInfo; 685] = [
     PgnInfo { pgn: 126720, id: "fusionSetEqualizer", description: "Fusion: Set Equalizer", transmission: Fast, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 126720, id: "fusionSetAllSublevels", description: "Fusion: Set All Sublevels", transmission: Fast, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 126720, id: "fusionSetDeviceName", description: "Fusion: Set Device Name", transmission: Fast, priority: None, length: None, min_length: Some(4), complete: false },
+    // supplement: public-reference, https://www.plaisance-pratique.com/IMG/pdf/Thomas_Knauf_SeaTalk_Technical_Reference.pdf (2026-12-27)
+    PgnInfo { pgn: 126720, id: "seatalk1HeadingAndRudder", description: "Seatalk1: Compass Heading and Rudder", transmission: Fast, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 126983, id: "alert", description: "Alert", transmission: Fast, priority: None, length: Some(28), min_length: None, complete: false },
     PgnInfo { pgn: 126984, id: "alertResponse", description: "Alert Response", transmission: Fast, priority: None, length: Some(25), min_length: None, complete: false },
     PgnInfo { pgn: 126985, id: "alertText", description: "Alert Text", transmission: Fast, priority: None, length: None, min_length: Some(17), complete: false },
@@ -698,6 +706,8 @@ pub(super) static ENTRIES: [PgnInfo; 685] = [
     PgnInfo { pgn: 130851, id: "simnetApCommandReplyChangeCourse", description: "Simnet: AP command Reply: Change Course", transmission: Fast, priority: Some(7), length: Some(12), min_length: None, complete: false },
     PgnInfo { pgn: 130851, id: "simnetApCommandReplyNonFollowUp", description: "Simnet: AP command Reply Non Follow Up", transmission: Fast, priority: Some(7), length: Some(12), min_length: None, complete: false },
     PgnInfo { pgn: 130851, id: "simnetApCommandReply", description: "Simnet: AP command Reply", transmission: Fast, priority: Some(7), length: Some(12), min_length: None, complete: false },
+    // supplement: capture, https://github.com/canboat/canboat/blob/c94a019a4e03/samples/maneuvers.raw: the layout of the reply of command type 10 (2026-12-27)
+    PgnInfo { pgn: 130851, id: "simnetApCommandReplyChangeCourseType2", description: "Simnet: AP command Reply: Change Course (command type 2)", transmission: Fast, priority: Some(7), length: Some(12), min_length: None, complete: false },
     PgnInfo { pgn: 130852, id: "navicoDiagnosticData", description: "Navico: Diagnostic Data", transmission: Fast, priority: None, length: None, min_length: Some(3), complete: false },
     PgnInfo { pgn: 130856, id: "simnetAlarmMessage", description: "Simnet: Alarm Message", transmission: Fast, priority: None, length: Some(229), min_length: None, complete: false },
     PgnInfo { pgn: 130860, id: "simnetApUnknown4", description: "Simnet: AP Unknown 4", transmission: Fast, priority: Some(7), length: Some(23), min_length: None, complete: false },

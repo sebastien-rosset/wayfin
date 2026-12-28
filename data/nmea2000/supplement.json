@@ -1,5 +1,467 @@
 {
-  "definitions": [],
+  "definitions": [
+    {
+      "PGN": 65311,
+      "Id": "seatalkMagneticVariation",
+      "Description": "Seatalk: Magnetic Variation",
+      "Type": "Single",
+      "Priority": 7,
+      "Length": 8,
+      "Complete": false,
+      "Fields": [
+        {
+          "Id": "manufacturerCode",
+          "Name": "Manufacturer Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 0,
+          "BitLength": 11,
+          "Match": 1851,
+          "LookupEnumeration": "MANUFACTURER_CODE"
+        },
+        {
+          "Id": "reserved",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 11,
+          "BitLength": 2
+        },
+        {
+          "Id": "industryCode",
+          "Name": "Industry Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 13,
+          "BitLength": 3,
+          "Match": 4,
+          "LookupEnumeration": "INDUSTRY_CODE"
+        },
+        {
+          "Id": "reserved4",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 16,
+          "BitLength": 8
+        },
+        {
+          "Id": "variation",
+          "Name": "Variation",
+          "FieldType": "NUMBER",
+          "BitOffset": 24,
+          "BitLength": 16,
+          "Signed": true,
+          "Resolution": 0.0001,
+          "Unit": "rad",
+          "UnknownValue": 32767,
+          "OutOfRangeValue": 32766,
+          "ReservedValue": 32765
+        },
+        {
+          "Id": "reserved6",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 40,
+          "BitLength": 24
+        }
+      ],
+      "source": {
+        "kind": "capture",
+        "reference": "https://github.com/SignalK/signalk-server/blob/57e9dc5058a5/samples/aava-n2k.data and https://github.com/OpenSkipper/SampleLogs/blob/60a7eb103d10/: equals the variation of PGN 127250 from the same device",
+        "date": "2026-12-27"
+      }
+    },
+    {
+      "PGN": 65384,
+      "Id": "seatalkKeepAlive",
+      "Description": "Seatalk: Keep Alive",
+      "Type": "Single",
+      "Priority": 7,
+      "Length": 8,
+      "Complete": false,
+      "Fields": [
+        {
+          "Id": "manufacturerCode",
+          "Name": "Manufacturer Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 0,
+          "BitLength": 11,
+          "Match": 1851,
+          "LookupEnumeration": "MANUFACTURER_CODE"
+        },
+        {
+          "Id": "reserved",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 11,
+          "BitLength": 2
+        },
+        {
+          "Id": "industryCode",
+          "Name": "Industry Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 13,
+          "BitLength": 3,
+          "Match": 4,
+          "LookupEnumeration": "INDUSTRY_CODE"
+        },
+        {
+          "Id": "reserved4",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 16,
+          "BitLength": 48
+        }
+      ],
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/SignalK/signalk-autopilot/blob/master/src/raymarinen2k.ts",
+        "date": "2026-12-27"
+      }
+    },
+    {
+      "PGN": 65305,
+      "Id": "simnetPilotModeChange",
+      "Description": "Simnet: Pilot Mode Change",
+      "Type": "Single",
+      "Priority": 7,
+      "Length": 8,
+      "Complete": false,
+      "Fields": [
+        {
+          "Id": "manufacturerCode",
+          "Name": "Manufacturer Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 0,
+          "BitLength": 11,
+          "Match": 1857,
+          "LookupEnumeration": "MANUFACTURER_CODE"
+        },
+        {
+          "Id": "reserved",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 11,
+          "BitLength": 2
+        },
+        {
+          "Id": "industryCode",
+          "Name": "Industry Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 13,
+          "BitLength": 3,
+          "Match": 4,
+          "LookupEnumeration": "INDUSTRY_CODE"
+        },
+        {
+          "Id": "model",
+          "Name": "Model",
+          "FieldType": "LOOKUP",
+          "BitOffset": 16,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SIMNET_DEVICE_MODEL",
+          "UnknownValue": 255,
+          "OutOfRangeValue": 254,
+          "ReservedValue": 253
+        },
+        {
+          "Id": "report",
+          "Name": "Report",
+          "FieldType": "LOOKUP",
+          "BitOffset": 24,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SIMNET_DEVICE_REPORT",
+          "Match": 29
+        },
+        {
+          "Id": "value",
+          "Name": "Value",
+          "FieldType": "NUMBER",
+          "BitOffset": 32,
+          "BitLength": 8,
+          "Signed": false
+        },
+        {
+          "Id": "reserved7",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 40,
+          "BitLength": 24
+        }
+      ],
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://github.com/johansolve/signalk-navico-autopilot-bridge/blob/main/PROTOCOL-REFERENCE.md",
+        "date": "2026-12-27"
+      }
+    },
+    {
+      "PGN": 126720,
+      "Id": "seatalk1HeadingAndRudder",
+      "Description": "Seatalk1: Compass Heading and Rudder",
+      "Type": "Fast",
+      "Priority": 7,
+      "Length": 8,
+      "Complete": false,
+      "Fields": [
+        {
+          "Id": "manufacturerCode",
+          "Name": "Manufacturer Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 0,
+          "BitLength": 11,
+          "Match": 1851,
+          "LookupEnumeration": "MANUFACTURER_CODE"
+        },
+        {
+          "Id": "reserved",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 11,
+          "BitLength": 2
+        },
+        {
+          "Id": "industryCode",
+          "Name": "Industry Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 13,
+          "BitLength": 3,
+          "Match": 4,
+          "LookupEnumeration": "INDUSTRY_CODE"
+        },
+        {
+          "Id": "proprietaryId",
+          "Name": "Proprietary ID",
+          "FieldType": "LOOKUP",
+          "BitOffset": 16,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SEATALK_MESSAGE_ID",
+          "Match": 240
+        },
+        {
+          "Id": "command",
+          "Name": "Command",
+          "FieldType": "LOOKUP",
+          "BitOffset": 24,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SEATALK_COMMAND",
+          "Match": 129
+        },
+        {
+          "Id": "seatalk1Command",
+          "Name": "Seatalk1 Command",
+          "FieldType": "LOOKUP",
+          "BitOffset": 32,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SEATALK1_COMMAND",
+          "Match": 156
+        },
+        {
+          "Id": "reserved7",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 40,
+          "BitLength": 4
+        },
+        {
+          "Id": "headingQuadrant",
+          "Name": "Heading Quadrant",
+          "FieldType": "NUMBER",
+          "BitOffset": 44,
+          "BitLength": 2,
+          "Resolution": 1.570796326794897,
+          "Unit": "rad",
+          "RangeMin": 0,
+          "RangeMax": 4.712388980384691,
+          "Signed": false
+        },
+        {
+          "Id": "headingOneDegree",
+          "Name": "Heading One Degree",
+          "FieldType": "NUMBER",
+          "BitOffset": 46,
+          "BitLength": 1,
+          "Resolution": 0.0174532925199433,
+          "Unit": "rad",
+          "RangeMin": 0,
+          "RangeMax": 0.0174532925199433,
+          "Signed": false
+        },
+        {
+          "Id": "turningRightAndOneDegree",
+          "Name": "Turning Right And One Degree",
+          "FieldType": "NUMBER",
+          "BitOffset": 47,
+          "BitLength": 1,
+          "Resolution": 0.0174532925199433,
+          "Unit": "rad",
+          "RangeMin": 0,
+          "RangeMax": 0.0174532925199433,
+          "Signed": false
+        },
+        {
+          "Id": "headingTwoDegrees",
+          "Name": "Heading Two Degree Steps",
+          "FieldType": "NUMBER",
+          "BitOffset": 48,
+          "BitLength": 6,
+          "Resolution": 0.0349065850398866,
+          "Unit": "rad",
+          "Signed": false
+        },
+        {
+          "Id": "reserved12",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 54,
+          "BitLength": 2
+        },
+        {
+          "Id": "rudderPosition",
+          "Name": "Rudder Position",
+          "FieldType": "NUMBER",
+          "BitOffset": 56,
+          "BitLength": 8,
+          "Signed": true,
+          "Resolution": 0.0174532925199433,
+          "Unit": "rad"
+        }
+      ],
+      "source": {
+        "kind": "public-reference",
+        "reference": "https://www.plaisance-pratique.com/IMG/pdf/Thomas_Knauf_SeaTalk_Technical_Reference.pdf",
+        "date": "2026-12-27"
+      }
+    },
+    {
+      "PGN": 130851,
+      "Id": "simnetApCommandReplyChangeCourseType2",
+      "Description": "Simnet: AP command Reply: Change Course (command type 2)",
+      "Type": "Fast",
+      "Priority": 7,
+      "Length": 12,
+      "Complete": false,
+      "Fields": [
+        {
+          "Id": "manufacturerCode",
+          "Name": "Manufacturer Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 0,
+          "BitLength": 11,
+          "Match": 1857,
+          "LookupEnumeration": "MANUFACTURER_CODE"
+        },
+        {
+          "Id": "reserved",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 11,
+          "BitLength": 2
+        },
+        {
+          "Id": "industryCode",
+          "Name": "Industry Code",
+          "FieldType": "LOOKUP",
+          "BitOffset": 13,
+          "BitLength": 3,
+          "Match": 4,
+          "LookupEnumeration": "INDUSTRY_CODE"
+        },
+        {
+          "Id": "address",
+          "Name": "Address",
+          "FieldType": "ADDRESS",
+          "BitOffset": 16,
+          "BitLength": 8
+        },
+        {
+          "Id": "reserved5",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 24,
+          "BitLength": 8
+        },
+        {
+          "Id": "networkGroup",
+          "Name": "Network Group",
+          "FieldType": "LOOKUP",
+          "BitOffset": 32,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SIMNET_NETWORK_GROUP",
+          "UnknownValue": 255,
+          "OutOfRangeValue": 254,
+          "ReservedValue": 253
+        },
+        {
+          "Id": "commandType",
+          "Name": "Command Type",
+          "FieldType": "LOOKUP",
+          "BitOffset": 40,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SIMNET_EVENT_TYPE",
+          "Match": 2
+        },
+        {
+          "Id": "event",
+          "Name": "Event",
+          "FieldType": "LOOKUP",
+          "BitOffset": 48,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SIMNET_AP_EVENTS",
+          "Match": 26
+        },
+        {
+          "Id": "spare9",
+          "Name": "Spare",
+          "FieldType": "SPARE",
+          "BitOffset": 56,
+          "BitLength": 8
+        },
+        {
+          "Id": "direction",
+          "Name": "Direction",
+          "FieldType": "LOOKUP",
+          "BitOffset": 64,
+          "BitLength": 8,
+          "Signed": false,
+          "LookupEnumeration": "SIMNET_DIRECTION",
+          "UnknownValue": 255,
+          "OutOfRangeValue": 254,
+          "ReservedValue": 253
+        },
+        {
+          "Id": "angle",
+          "Name": "Angle",
+          "FieldType": "NUMBER",
+          "BitOffset": 72,
+          "BitLength": 16,
+          "Resolution": 0.0001,
+          "Unit": "rad",
+          "UnknownValue": 65535,
+          "OutOfRangeValue": 65534,
+          "ReservedValue": 65533,
+          "Signed": false
+        },
+        {
+          "Id": "reserved12",
+          "Name": "Reserved",
+          "FieldType": "RESERVED",
+          "BitOffset": 88,
+          "BitLength": 8
+        }
+      ],
+      "source": {
+        "kind": "capture",
+        "reference": "https://github.com/canboat/canboat/blob/c94a019a4e03/samples/maneuvers.raw: the layout of the reply of command type 10",
+        "date": "2026-12-27"
+      }
+    }
+  ],
   "corrections": [
     {
       "pgn": 128001,

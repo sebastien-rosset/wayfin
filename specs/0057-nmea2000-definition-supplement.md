@@ -28,6 +28,8 @@ log that calls for it.
    definition. The generator fails when the database or the supplement already has a definition with that PGN
    that it cannot be told apart from: two definitions are told apart only when some bit position has a match
    value in both and the values differ. It also fails on a repeated id within a PGN.
+   An added field may take the names of one of the database's tables (`LookupEnumeration`); the generator
+   fails on a table that the database does not have.
 4. **Corrections.** A correction names the PGN, the definition id, the field id, the key (`Unit`,
    `Resolution`, `Offset`, `Signed` or `Name`), the value it replaces (`was`) and the new one (`now`). The
    generator fails when the target does not exist, when canboat's value is not `was`, or when two corrections
@@ -54,7 +56,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 3. **JSON, in `data/nmea2000/`.** Alternative: TOML, which allows comments. Trade-off: the generator already
    reads canboat as JSON, and `source` carries what a comment would. Recommendation: JSON. Cost if wrong: a
    rename and a parser line.
-4. **No new value names (lookups) yet.** Names for lookup values are #161, for canboat's fields too.
+4. **No new tables of value names (lookups) yet.** An added field may use one of canboat's. Names for lookup values are #161, for canboat's fields too.
    Recommendation: add them to the supplement when #161 is designed. Cost if wrong: a later key.
 
 ## Design
@@ -74,7 +76,7 @@ and 7, an added definition in both tables, each correctable key, and unchanged o
 ## Out of scope
 
 - Loading definitions at run time (#227).
-- Value names for lookups (#161).
+- New tables of value names (#161).
 - Sending findings to canboat: done by hand, entry by entry.
 
 ## Sources

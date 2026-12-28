@@ -699,8 +699,12 @@ pub enum Message {
     SimnetDeviceModeRequest(Box<SimnetDeviceModeRequest>),
     /// PGN 65305.
     SimnetSailingProcessorStatus(Box<SimnetSailingProcessorStatus>),
+    /// PGN 65305.
+    SimnetPilotModeChange(Box<SimnetPilotModeChange>),
     /// PGN 65309.
     NavicoWirelessBatteryStatus(Box<NavicoWirelessBatteryStatus>),
+    /// PGN 65311.
+    SeatalkMagneticVariation(Box<SeatalkMagneticVariation>),
     /// PGN 65312.
     NavicoWirelessSignalStatus(Box<NavicoWirelessSignalStatus>),
     /// PGN 65313.
@@ -789,6 +793,8 @@ pub enum Message {
     GarminNightMode(Box<GarminNightMode>),
     /// PGN 126720.
     GarminColorMode(Box<GarminColorMode>),
+    /// PGN 126720.
+    Seatalk1HeadingAndRudder(Box<Seatalk1HeadingAndRudder>),
     /// PGN 130816.
     SonichubInit2(Box<SonichubInit2>),
     /// PGN 130816.
@@ -963,6 +969,8 @@ pub enum Message {
     SimnetApCommandReplyNonFollowUp(Box<SimnetApCommandReplyNonFollowUp>),
     /// PGN 130851.
     SimnetApCommandReply(Box<SimnetApCommandReply>),
+    /// PGN 130851.
+    SimnetApCommandReplyChangeCourseType2(Box<SimnetApCommandReplyChangeCourseType2>),
     /// PGN 130852.
     NavicoDiagnosticData(Box<NavicoDiagnosticData>),
     /// PGN 130856.
@@ -1949,9 +1957,19 @@ pub const MESSAGES: &[Entry] = &[
         &[(0, 11, 1857), (13, 3, 4), (24, 8, 23)],
     ),
     (
+        65305,
+        "simnetPilotModeChange",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 29)],
+    ),
+    (
         65309,
         "navicoWirelessBatteryStatus",
         &[(0, 11, 275), (13, 3, 4)],
+    ),
+    (
+        65311,
+        "seatalkMagneticVariation",
+        &[(0, 11, 1851), (13, 3, 4)],
     ),
     (
         65312,
@@ -2315,6 +2333,17 @@ pub const MESSAGES: &[Entry] = &[
             (32, 8, 5),
             (40, 8, 5),
             (64, 8, 13),
+        ],
+    ),
+    (
+        126720,
+        "seatalk1HeadingAndRudder",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 240),
+            (24, 8, 129),
+            (32, 8, 156),
         ],
     ),
     (
@@ -2687,6 +2716,11 @@ pub const MESSAGES: &[Entry] = &[
         130851,
         "simnetApCommandReply",
         &[(0, 11, 1857), (13, 3, 4), (40, 8, 10)],
+    ),
+    (
+        130851,
+        "simnetApCommandReplyChangeCourseType2",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 26)],
     ),
     (130852, "navicoDiagnosticData", &[(0, 11, 275), (13, 3, 4)]),
     (130856, "simnetAlarmMessage", &[(0, 11, 1857), (13, 3, 4)]),
@@ -3995,9 +4029,15 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (65305, "simnetSailingProcessorStatus") => Message::SimnetSailingProcessorStatus(Box::new(
             navigators::simnet_sailing_processor_status(d),
         )),
+        (65305, "simnetPilotModeChange") => {
+            Message::SimnetPilotModeChange(Box::new(navigators::simnet_pilot_mode_change(d)))
+        }
         (65309, "navicoWirelessBatteryStatus") => Message::NavicoWirelessBatteryStatus(Box::new(
             navigators::navico_wireless_battery_status(d),
         )),
+        (65311, "seatalkMagneticVariation") => {
+            Message::SeatalkMagneticVariation(Box::new(navigators::seatalk_magnetic_variation(d)))
+        }
         (65312, "navicoWirelessSignalStatus") => Message::NavicoWirelessSignalStatus(Box::new(
             navigators::navico_wireless_signal_status(d),
         )),
@@ -4124,6 +4164,9 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         }
         (126720, "garminColorMode") => {
             Message::GarminColorMode(Box::new(navigators::garmin_color_mode(d)))
+        }
+        (126720, "seatalk1HeadingAndRudder") => {
+            Message::Seatalk1HeadingAndRudder(Box::new(navigators::seatalk1_heading_and_rudder(d)))
         }
         (130816, "sonichubInit2") => {
             Message::SonichubInit2(Box::new(navigators::sonichub_init2(d)))
@@ -4391,6 +4434,11 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         ),
         (130851, "simnetApCommandReply") => {
             Message::SimnetApCommandReply(Box::new(navigators::simnet_ap_command_reply(d)))
+        }
+        (130851, "simnetApCommandReplyChangeCourseType2") => {
+            Message::SimnetApCommandReplyChangeCourseType2(Box::new(
+                navigators::simnet_ap_command_reply_change_course_type2(d),
+            ))
         }
         (130852, "navicoDiagnosticData") => {
             Message::NavicoDiagnosticData(Box::new(navigators::navico_diagnostic_data(d)))
