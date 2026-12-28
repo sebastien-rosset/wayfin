@@ -8,8 +8,8 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use chart::model::{Behind, Staleness};
-use database::chart::{Added, ChartError, Charts};
+use chart::model::{Behind, Header, Staleness};
+use database::chart::{Added, ChartError, Charts, Sources};
 
 use crate::s57::{
     CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue,
@@ -52,7 +52,7 @@ pub enum Outcome {
         /// Whether the stored cell was marked behind.
         marked: bool,
     },
-    /// The set has updates of it and no base cell, so they cannot be applied.
+    /// The set has updates of it and no base cell, and they brought nothing to the stored one.
     UpdatesOnly {
         /// Whether the stored cell was marked behind, as they are newer than it.
         marked: bool,
@@ -204,8 +204,75 @@ fn mark(
     charts.mark_behind(name, behind, newest.unwrap_or(stored.update))
 }
 
-/// What the updates of a cell without its base say of the stored one: they cannot be applied, but
-/// they may withdraw it or show that it is old.
+/// The files to keep with a cell: its base and the updates it holds.
+fn kept(base: Vec<u8>, updates: Vec<(u32, Option<Vec<u8>>)>, to: u32) -> Sources {
+    let held = updates
+        .into_iter()
+        .filter(|&(number, _)| number <= to)
+        .filter_map(|(number, bytes)| Some((number, bytes?)));
+    std::iter::once((0, base)).chain(held).collect()
+}
+
+/// Applies the set's later updates to the files kept of a stored cell. The entry of the cell that
+/// they make, if they bring it further than it is.
+fn applied(
+    charts: &mut Charts,
+    root: &Path,
+    stored: &Header,
+    later: &[(u32, &Listed)],
+) -> Result<Option<Entry>, ChartError> {
+    let mut sources = charts.sources(&stored.name)?;
+    let Some(base) = sources.remove(&0) else {
+        return Ok(None);
+    };
+    let new: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = later
+        .iter()
+        .map(|&(number, listed)| (number, read(root, &listed.file), listed.checksum))
+        .collect();
+    let held = sources
+        .range(..=stored.update)
+        .map(|(&number, bytes)| Update {
+            number,
+            bytes: Some(bytes),
+            checksum: None,
+        });
+    let updates: Vec<Update<'_>> = held
+        .chain(new.iter().map(|(number, bytes, checksum)| Update {
+            number: *number,
+            bytes: bytes.as_deref(),
+            checksum: *checksum,
+        }))
+        .collect();
+    // A base that no longer reads cannot take updates.
+    let Ok(Read { cell, warnings }) = read_cell(&base, None, &updates) else {
+        return Ok(None);
+    };
+    let to = cell.header().update;
+    if to <= stored.update {
+        return Ok(None);
+    }
+    sources.extend(
+        new.into_iter()
+            .filter_map(|(number, bytes, _)| Some((number, bytes?))),
+    );
+    sources.retain(|&number, _| number <= to);
+    sources.insert(0, base);
+    let outcome = match charts.add(&cell, &sources)? {
+        Added::Replaced => Outcome::Replaced,
+        Added::New => Outcome::Added,
+        Added::Older { marked } => Outcome::Older { marked },
+        Added::Cancelled => Outcome::Withdrawn,
+    };
+    Ok(Some(Entry {
+        name: stored.name.clone(),
+        outcome,
+        behind: None,
+        warnings,
+    }))
+}
+
+/// What the updates of a cell without its base do to the stored one: they are applied to it, they
+/// withdraw it, or they show that it is old.
 fn updates_only(
     charts: &mut Charts,
     root: &Path,
@@ -236,23 +303,36 @@ fn updates_only(
     let Some(stored) = stored else {
         return Ok(entry(name, Outcome::UpdatesOnly { marked: false }));
     };
-    let (mut new_edition, mut newest) = (false, None);
-    for (number, identity) in &identities {
+    let (mut new_edition, mut later) = (false, Vec::new());
+    for ((number, identity), listed) in identities.iter().zip(files.updates.values()) {
         match identity {
             Some(identity) if identity.agency != stored.agency || identity.edition == 0 => {}
             Some(identity) if identity.edition > stored.edition => new_edition = true,
             Some(identity) if identity.edition < stored.edition => {}
             // Of this edition, or not to be read, which may be of this edition.
-            _ if *number > stored.update => newest = Some(*number),
+            _ if *number > stored.update => later.push((*number, listed)),
             _ => {}
         }
     }
+    let newest = later.last().map(|&(number, _)| number);
+    let done = if later.is_empty() {
+        None
+    } else {
+        applied(charts, root, &stored, &later)?
+    };
+    // What the cell still lacks of this set.
+    let reached = charts.header(&name)?.map_or(0, |header| header.update);
     let marked = if new_edition {
         mark(charts, &name, Staleness::NewEdition, None)?
     } else {
-        newest.is_some() && mark(charts, &name, Staleness::Missing, newest)?
+        newest.is_some_and(|newest| newest > reached)
+            && mark(charts, &name, Staleness::Missing, newest)?
     };
-    Ok(entry(name, Outcome::UpdatesOnly { marked }))
+    let Some(mut done) = done else {
+        return Ok(entry(name, Outcome::UpdatesOnly { marked }));
+    };
+    done.behind = charts.header(&name)?.and_then(|header| header.behind);
+    Ok(done)
 }
 
 fn entry(name: String, outcome: Outcome) -> Entry {
@@ -298,7 +378,9 @@ fn compile_cell(
         Ok(Read { cell, warnings }) => {
             let header = cell.header();
             let (name, mut behind) = (header.name.clone(), header.behind);
-            let outcome = match charts.add(&cell) {
+            let update = header.update;
+            let held = held.into_iter().map(|(number, bytes, _)| (number, bytes));
+            let outcome = match charts.add(&cell, &kept(bytes, held.collect(), update)) {
                 Ok(Added::New) => Outcome::Added,
                 Ok(Added::Replaced) => Outcome::Replaced,
                 Ok(Added::Older { marked }) => Outcome::Older { marked },
