@@ -35,7 +35,7 @@ fn pipeline() -> Pipeline {
 
 fn line(p: &mut Pipeline, connection: u16, millis: u64, text: &str) {
     p.handle(&Event::Line {
-        connection: connection.try_into().unwrap(),
+        connection,
         at: Duration::from_millis(millis),
         sender: None,
         bytes: text.as_bytes().to_vec(),
@@ -152,7 +152,9 @@ fn without_a_line_sent_back_it_stops_until_a_claim_comes_back() {
     assert_eq!(again.iter().map(|w| pgn(w)).collect::<Vec<_>>(), [60_928]);
     echo(&mut p, 9300, &again);
     depth(&mut p, 9400);
-    assert_eq!(pgn(&tick(&mut p, 9400)[0]), 128_267);
+    let values = tick(&mut p, 9400);
+    assert_eq!(pgn(&values[0]), 128_267);
+    echo(&mut p, 9500, &values);
     tick(&mut p, 21_000);
     assert!(!cautioned(&p));
 }
@@ -190,11 +192,16 @@ fn its_own_frames_are_no_input() {
     };
     // Another engine takes the value; the one that wrote it does not.
     let theirs = {
-        line(&mut other, 0, 2200, &format!("12:00:00.000 R {}", values[0]));
+        line(
+            &mut other,
+            0,
+            2200,
+            &format!("12:00:00.000 R {}", values[0]),
+        );
         other.tick(ms(2200));
         other.cell().load()
     };
-    assert!(theirs.sources().next().is_some());
+    assert!(!theirs.is_empty());
     let mut own = Pipeline::with_formats(
         &["a".to_owned(), "bus".to_owned()],
         &[
@@ -211,9 +218,10 @@ fn its_own_frames_are_no_input() {
         at: Duration::ZERO,
         state: State::Connected,
     });
-    own.set_relay(&[(1, vec![RelayKind::Depth])], false).unwrap();
+    own.set_relay(&[(1, vec![RelayKind::Depth])], false)
+        .unwrap();
     join(&mut own);
-    assert!(heard(&mut own).sources().next().is_none());
+    assert!(heard(&mut own).is_empty());
 }
 
 /// Criterion 11.

@@ -49,6 +49,7 @@ fn tick(p: &mut Pipeline, millis: u64) -> Vec<String> {
         .map(|ready| match ready.outgoing {
             Outgoing::Sentence(sentence) => sentence.as_str().to_owned(),
             Outgoing::Message(message) => message.pgn().to_string(),
+            Outgoing::Frames(frames) => panic!("frames: {frames:?}"),
         })
         .collect()
 }

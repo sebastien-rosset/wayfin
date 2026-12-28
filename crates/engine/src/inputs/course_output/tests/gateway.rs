@@ -45,6 +45,7 @@ fn said(p: &mut Pipeline, millis: u64) -> Vec<OutputMessage> {
             match ready.outgoing {
                 Outgoing::Message(message) => message,
                 Outgoing::Sentence(sentence) => panic!("{}", sentence.as_str()),
+                Outgoing::Frames(frames) => panic!("{frames:?}"),
             }
         })
         .collect()
@@ -194,6 +195,7 @@ fn alone(course: &ActiveCourse, utc: Option<i64>) -> Vec<OutputMessage> {
         .map(|ready| match ready.outgoing {
             Outgoing::Message(message) => message,
             Outgoing::Sentence(sentence) => panic!("{}", sentence.as_str()),
+            Outgoing::Frames(frames) => panic!("{frames:?}"),
         })
         .collect()
 }

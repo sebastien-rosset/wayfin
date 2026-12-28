@@ -93,7 +93,7 @@ pub struct Connection {
 impl Connection {
     /// What can be written to it (SPEC-0147, SPEC-0152, SPEC-0157).
     pub fn carries(&self) -> Carries {
-        let messages = self.format == Some(GatewayFormat::ActisenseBinary);
+        let messages = takes_messages(self.format);
         let cable = matches!(self.kind, Kind::Tcp(_) | Kind::Serial(..));
         let network = matches!(self.kind, Kind::Udp(_) if self.send_to.is_some())
             || matches!(self.kind, Kind::Listen(..));
@@ -290,7 +290,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 check: course_sentence,
                 max: 16,
             },
-            "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary on tcp and serial: xte, navigation, route); none when absent.",
+            "tcp, serial, udp, listen: what of the active course to write to it (sentences, or with format actisense-binary or ydraw on tcp and serial: xte, navigation, route); none when absent.",
         ),
         field(
             "course_bearings",
@@ -585,11 +585,11 @@ fn unwritable(
     kind: Option<&Kind>,
     format: Option<GatewayFormat>,
 ) -> Option<&'static str> {
-    let messages = format == Some(GatewayFormat::ActisenseBinary);
+    let messages = takes_messages(format);
     // What a UDP address or a server's clients are sent is sentences only (SPEC-0157).
     match kind {
         Some(Kind::Tcp(_) | Kind::Serial(..)) => (format.is_some() && !messages)
-            .then_some("only for a connection that carries NMEA 0183 or actisense-binary"),
+            .then_some("only for a connection that carries NMEA 0183, actisense-binary or ydraw"),
         Some(Kind::Udp(_)) if !document.fields.given().contains(&"send_to") => {
             Some("a udp connection needs send_to")
         }
@@ -598,6 +598,15 @@ fn unwritable(
             .then_some("only NMEA 0183 is sent on udp and listen connections"),
         _ => Some("only for a tcp, serial, udp or listen connection"),
     }
+}
+
+/// Whether NMEA 2000 is written to a gateway of this format: whole messages (SPEC-0152), or frames
+/// from the engine's own address (SPEC-0190).
+fn takes_messages(format: Option<GatewayFormat>) -> bool {
+    matches!(
+        format,
+        Some(GatewayFormat::ActisenseBinary | GatewayFormat::YachtDevicesRaw)
+    )
 }
 
 /// The values to pass on to this connection (SPEC-0160), each once.
@@ -649,7 +658,9 @@ fn alert_output(
     } else {
         Protocol::Nmea0183
     };
-    let refused = unwritable(document, kind, format).or_else(|| {
+    let frames = (format == Some(GatewayFormat::YachtDevicesRaw))
+        .then_some("alerts are not written to a ydraw gateway");
+    let refused = unwritable(document, kind, format).or(frames).or_else(|| {
         (!chosen.iter().all(|named| named.protocol() == protocol)).then_some(
             "alr and alf are NMEA 0183; alert is for actisense-binary, which takes only it",
         )
@@ -679,11 +690,11 @@ fn course_output(
             chosen.push(sentence);
         }
     }
-    let messages = format == Some(GatewayFormat::ActisenseBinary);
+    let messages = takes_messages(format);
     let refused = unwritable(document, kind, format);
     let refused = refused.or_else(|| {
         (!chosen.iter().all(|sentence| sentence.carried_by(messages))).then_some(
-            "navigation and route are for actisense-binary, which takes only them and xte",
+            "navigation and route are for actisense-binary and ydraw, which take only them and xte",
         )
     });
     if let Some(why) = refused.filter(|_| !chosen.is_empty()) {

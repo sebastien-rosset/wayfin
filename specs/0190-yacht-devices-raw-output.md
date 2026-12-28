@@ -57,8 +57,6 @@ its address while it holds it, is not used or relayed.
 
 ## Acceptance criteria
 
-Not implemented: #74
-
 1. **Given** a `ydraw` connection with nothing switched on, **then** nothing is written to it.
 2. **Given** something switched on, **then** the request, the claim and then the output are written, with
    the waits above.
