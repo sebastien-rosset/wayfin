@@ -101,11 +101,11 @@ fn read_bits_gives_the_widest_unsigned_and_signed_values() {
 #[test]
 fn the_table_has_the_definitions_the_generator_reported() {
     let all = all_definitions();
-    assert_eq!(all.len(), 632);
+    assert_eq!(all.len(), 690);
     let mut numbers: Vec<u32> = all.iter().map(|d| d.pgn).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), 346);
-    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5167);
+    assert_eq!(numbers.len(), 386);
+    assert_eq!(all.iter().map(|d| d.fields.len()).sum::<usize>(), 5610);
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn a_repeating_set_is_the_last_fields_or_counted_and_followed_by_fields() {
             }
         }
     }
-    assert_eq!(repeating, 47);
+    assert_eq!(repeating, 55);
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn a_definition_is_variable_when_a_field_has_no_width_and_the_fields_after_it_ha
         .iter()
         .filter(|d| d.is_variable())
         .collect();
-    assert_eq!(variable.len(), 95);
+    assert_eq!(variable.len(), 96);
     for d in &variable {
         let first = d
             .fields
@@ -1419,6 +1419,7 @@ fn a_repetition_that_does_not_move_the_cursor_ends_the_set() {
             start_field: 2,
             size: 1,
             count_field: None,
+            inner: None,
         }),
     };
     let payload = lau(b"a");
@@ -1503,6 +1504,7 @@ fn a_count_that_is_negative_gives_no_repetition() {
             start_field: 3,
             size: 1,
             count_field: Some(1),
+            inner: None,
         }),
     };
     let mut payload = vec![0xFFu8];

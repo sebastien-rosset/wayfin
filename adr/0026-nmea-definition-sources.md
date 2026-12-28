@@ -1,7 +1,8 @@
 # ADR-0026: Where NMEA definitions come from
 
-- **Open:** a legal view on the canboat database, because its README says NMEA holds the copyright on the database it was reverse engineered from (see Context). Needed before the repository is made public (#40), not before the prototype.
-- **Date:** 2026-12-21
+- **Open:** a legal view on the canboat database, because its README says NMEA holds the copyright on the database it was reverse engineered from (see Context). Needed before the repository is made public (#40), not before the prototype. The same view has to
+  cover canboat's J1939 database (decision 6), whose definitions describe SAE J1939.
+- **Date:** 2026-12-21; J1939 definitions added 2026-12-27
 - **Decider:** product owner
 
 ## Context
@@ -91,10 +92,22 @@ For NMEA 2000:
    decoded from a file they added from one the project vouches for, and no owner has asked: a device that is
    missing is added to the supplement, where it is reviewed and tested for everybody (#227).
 
+6. **SAE J1939 definitions come from canboat's J1939 database.** An engine gateway can put J1939 messages
+   on the NMEA 2000 bus as they are (#491), and canboat's NMEA 2000 database does not define them. canboat
+   publishes them in a second database, `docs/canboat-j1939.json`, under the same Apache-2.0 licence, from
+   release 10.0.0. It is vendored at a pinned release like the first one, and the generator takes from it
+   the definitions of the numbers that the NMEA 2000 database does not define. Both databases are taken
+   from the same canboat release. The supplement of decision 5 covers J1939 too,
+   including a field that canboat leaves as reserved in a message it defines only in part. Nothing is copied
+   from SAE's standards or its Digital Annex.
+
 ## Consequences
 
 - #68 is answered. #80 can proceed one spec per group. #81 and #82 can be scheduled once the
   generator exists, as a spec of its own: its first pull request builds the generator and one PGN.
+- J1939 marks a number that is not a measurement differently from NMEA 2000: the whole top byte, not only
+  the top two raw values. The decoder has to treat J1939 definitions by J1939's rule, or a sensor fault
+  would read as a very high temperature.
 - A supplement entry is under the project's licence, not canboat's. If the legal view removes canboat, the
   whole definitions in the supplement remain usable.
 - The Apache-2.0 attribution is added to the NOTICE file when the first canboat-derived file lands
@@ -106,7 +119,7 @@ For NMEA 2000:
 
 ## Revisit when
 
-A legal view on the canboat database arrives; canboat's licence or its stated origin changes; the
+A legal view on the canboat databases arrives; canboat's licence or its stated origin changes; the
 NMEA standards become available under terms that allow open-source use; or a hand-written sentence
 turns out to be wrong in a way that a vendored table would have prevented. Loading definition files at run
 time is reconsidered when an owner has a device that cannot wait for a release, or whose definition may not be

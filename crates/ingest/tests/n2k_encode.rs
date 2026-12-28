@@ -37,3 +37,16 @@ fn what_is_read_from_random_bytes_is_written_back() {
         }
     }
 }
+
+#[test]
+fn a_dump_with_several_records_is_written_back_record_by_record() {
+    // SPEC-0177: two records of one table differ, so each is compared with its own.
+    let mut payload = vec![
+        0x13, 0x99, 0xff, 0xc6, 0, 11, 1, 0, 0, 0, 0, 0, 0x34, 0x12, 2, 0,
+    ];
+    for value in [1.5_f32, -0.25] {
+        payload.push(4);
+        payload.extend_from_slice(&value.to_le_bytes());
+    }
+    oracle::check(130_822, &payload);
+}

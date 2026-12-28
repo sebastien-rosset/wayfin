@@ -9,7 +9,7 @@ Never edit these files. What canboat lacks or has wrong goes in the project's su
 
 | Folder | Entry in `sources.json` | What | Source |
 | --- | --- | --- | --- |
-| `canboat-9.2.0/` | `canboat-pgn-database` | `canboat.json` (the database as JSON, schema 2.8.0, 640 entries for 348 PGN numbers) and `LICENSE` (the project's notice) | https://github.com/canboat/canboat, tag `v9.2.0`, commit `5add9cefe5711d3d3ab600ea4b37caa95a17f2f6`, files `docs/canboat.json` and `LICENSE`, fetched 2026-12-21 |
+| `canboat-10.1.0/` | `canboat-pgn-database` | `canboat.json` (the database as JSON, schema 2.9.0, 654 entries for 348 PGN numbers) and `LICENSE` (the project's notice) | https://github.com/canboat/canboat, tag `v10.1.0`, commit `f0d6d4e89cdb260b4cb8a5d12168eb77b96f4eac`, files `docs/canboat.json` and `LICENSE`, fetched 2026-12-27 |
 
 **Terms.** The repository is licensed Apache-2.0 (its `LICENSE` file is the licence notice; the licence
 text is at https://www.apache.org/licenses/LICENSE-2.0), which is compatible with MPL-2.0 when the
