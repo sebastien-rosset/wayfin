@@ -1,22 +1,23 @@
 //! The route and waypoint library, `library.db` (SPEC-0103).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_api::{
     Area, Id, Invalid, Leg, LegMethod, LibraryChange, LibraryError, LibraryRead, LoggedPoint,
-    Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Simplified, Simplify,
-    Summary, Times, Track, TrackSummary, Waypoint, Within,
+    Path as Signal, Points, Report, Route, RoutePoint, Saved, SavedCourse, SavedRoute, Simplified,
+    Simplify, Summary, Times, Track, TrackSummary, Waypoint, Within,
 };
 use geodesy::Position;
 use route::extent::{check_area, check_tolerance};
-use route::gpx::{self, Item};
+use route::gpx::{self, Item, PointFix};
 use route::library::{
     check_route, check_track, check_track_name, check_waypoint, length, simplified,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::store::{self, Store, Unusable};
+use crate::values::{self, ValuesStore};
 
 mod extent;
 mod long;
@@ -538,6 +539,42 @@ fn new_name(time: Option<i64>) -> String {
     }
 }
 
+/// What the kept values say of the positions of a track, by the time of the point (SPEC-0179).
+/// Nothing when they cannot be read, whatever the reason: the track is exported all the same, and
+/// an engine that records says what is wrong with the file.
+fn fixes(store: &ValuesStore, track: &Track) -> BTreeMap<i64, PointFix> {
+    let wanted: BTreeSet<i64> = track
+        .segments
+        .iter()
+        .flatten()
+        .filter_map(|point| point.time)
+        .collect();
+    let mut found = BTreeMap::new();
+    let (Some(&first), Some(&last)) = (wanted.first(), wanted.last()) else {
+        return found;
+    };
+    let paths: Vec<Signal> = gpx::FIX_PATHS
+        .iter()
+        .filter_map(|path| Signal::new(path).ok())
+        .collect();
+    let times = Times {
+        from: Some(first),
+        to: Some(last),
+    };
+    let read = store.each(times, &paths, None, |_, moment| {
+        if wanted.contains(&moment.time) {
+            found
+                .entry(moment.time)
+                .or_insert_with(|| PointFix::of(&moment.values));
+        }
+        Ok(true)
+    });
+    if read.is_err() {
+        found.clear();
+    }
+    found
+}
+
 /// The points of a track within the times, without the segments that have none.
 fn within(mut track: Track, times: Times) -> Track {
     if !times.is_open() {
@@ -1009,8 +1046,33 @@ impl LibraryRead for Library {
             return Err(LibraryError::TooLarge);
         }
         // Tracks are not imported, so no limit of an import is theirs.
-        let tracks: Vec<Track> = tracks.into_iter().map(|t| within(t.data, times)).collect();
-        Ok(gpx::with_tracks(text, &tracks))
+        let mut with_fixes = Vec::with_capacity(tracks.len());
+        // Opened once, and only for a track of the boat: opening checks the whole file.
+        let mut values: Option<Option<ValuesStore>> = None;
+        for saved in tracks {
+            let made_by_boat: bool = read
+                .query_row(
+                    "SELECT recorded FROM track WHERE id = ?1",
+                    [saved.id.as_str()],
+                    |row| row.get(0),
+                )
+                .map_err(Failure::from)?;
+            let track = within(saved.data, times);
+            // The values that are kept are the boat's own, so no other track has them.
+            let store = if made_by_boat {
+                values
+                    .get_or_insert_with(|| {
+                        let kept = self.data.join(values::FILE).exists();
+                        kept.then(|| ValuesStore::open(&self.data).ok()).flatten()
+                    })
+                    .as_ref()
+            } else {
+                None
+            };
+            let fixes = store.map_or_else(BTreeMap::new, |store| fixes(store, &track));
+            with_fixes.push((track, fixes));
+        }
+        Ok(gpx::with_tracks(text, &with_fixes))
     }
 }
 

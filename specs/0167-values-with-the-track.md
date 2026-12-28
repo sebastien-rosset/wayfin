@@ -164,7 +164,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 - Thinning old tracks, and the values with them: #635.
-- Speed, course, depth and fix quality in GPX: #386, #477.
+- Speed, course and depth in GPX: #386. The quality of a fix is SPEC-0179.
 - Changing settings through `engine-api`: #275.
 - The full recording and its replay: #122, #123.
 - Reading values back into the engine or a chart.
