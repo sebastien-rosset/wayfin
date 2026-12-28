@@ -29,6 +29,9 @@ pub trait ChartRead {
 
     /// How deep the charts say it is within `within` of the position.
     ///
+    /// The distance is what things are looked for in. Coverage, and that there is a depth area, are
+    /// judged at the position only: the answer does not say that all within the distance is charted.
+    ///
     /// # Errors
     ///
     /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
