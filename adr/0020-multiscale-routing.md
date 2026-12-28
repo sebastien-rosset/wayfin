@@ -200,12 +200,14 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 
 ### Leg checks that do not depend on step size
 
-- **Hazard distance fields** are built when charts are compiled: signed distance to the nearest
-  hazard, per clearance class, and for depth at a fixed series of depth thresholds (a place is
-  tested against the deepest threshold not deeper than the required depth, rounding towards
-  shallower). Stored distances are reduced by the field's own resolution error, so they never
-  over-state clearance.
-- Every leg is tested as a whole segment against these fields and the dynamic hazard index,
+- **Hazard distances are computed from the chart geometry** when they are needed: the distance
+  from a whole leg to the nearest hazard, per clearance class, and for depth against the required
+  depth itself. The hazard geometry of the passage area is loaded from the chart store into a spatial
+  index in memory. No distance fields are built when charts are compiled.
+- A precomputed structure may be added later to speed the search up, if it never over-states
+  clearance and what it refuses is still tested against the geometry, so that it never closes water
+  by its own resolution.
+- Every leg is tested as a whole segment against the chart hazards and the dynamic hazard index,
   never only at its end point. A leg that comes within a clearance is split and retried, so a
   large step can cost accuracy but cannot cross land, a shoal or an obstruction.
 - After the search, local optimisation in a corridor removes grid artefacts, then the full engine
@@ -228,9 +230,9 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 
 ### Where the code lives
 
-- The routing index (mesh, portals, gates, distance fields, feature index, coverage and quality)
-  is defined and built by pure code in the `chart` core crate. `chart-compiler` calls it when
-  compiling; tests call it directly on hand-built features.
+- The routing index (mesh, portals, gates, feature index, coverage and quality) and the in-memory
+  hazard index are defined and built by pure code in the `chart` core crate. `chart-compiler` calls
+  it when compiling the routing index; tests call both directly on hand-built features.
 
 ## Consequences
 
