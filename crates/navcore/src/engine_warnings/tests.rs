@@ -352,3 +352,23 @@ fn a_red_lamp_raises_the_priority_of_a_live_code() {
         [("engine.fault".to_owned(), Priority::Alarm)]
     );
 }
+
+// SPEC-0193, criteria 4 and 5: the engine that a device's codes are of can change while it runs.
+#[test]
+fn codes_that_move_to_another_engine_leave_none_behind() {
+    use Condition::{Active, Ended};
+    let other = |listed: &[u32]| FaultReport {
+        instance: 1,
+        ..codes(listed)
+    };
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.faults("nmea2000:a:0", &codes(&[1]), &mut alerts, secs(1));
+    warnings.faults("nmea2000:a:0", &other(&[1]), &mut alerts, secs(2));
+    assert_eq!(
+        texts(&alerts),
+        [("code 1".to_owned(), Ended), ("code 1".to_owned(), Active)]
+    );
+    warnings.faults("nmea2000:a:0", &other(&[]), &mut alerts, secs(3));
+    assert!(list(&alerts).iter().all(|a| a.condition == Ended));
+}
