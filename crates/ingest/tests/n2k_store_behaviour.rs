@@ -20,7 +20,7 @@ use n2k_payloads::{NUMBERS, Random, hash, payloads, set};
 
 const GNSS_POSITION: u32 = 129_029;
 
-/// The J1939 numbers that fill paths (SPEC-0193), locked beside the others.
+/// The J1939 numbers that fill paths (SPEC-0196), locked beside the others.
 const J1939_STORED: [u32; 10] = [
     61_443, 61_444, 61_445, 65_253, 65_262, 65_263, 65_266, 65_270, 65_271, 65_272,
 ];

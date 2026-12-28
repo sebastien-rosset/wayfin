@@ -246,7 +246,7 @@ pub struct StatusReport {
     pub words: [Option<u16>; 2],
 }
 
-/// One active fault code of an engine or its transmission (SPEC-0193).
+/// One active fault code of an engine or its transmission (SPEC-0196).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fault {
     /// The code, the same while the fault is the same: SPN and failure mode.
@@ -315,7 +315,7 @@ pub enum Record {
         /// What it says.
         report: StatusReport,
     },
-    /// The fault codes of an engine or its transmission (SPEC-0193).
+    /// The fault codes of an engine or its transmission (SPEC-0196).
     EngineFaults {
         /// The device, as the names of its sources start.
         device: String,

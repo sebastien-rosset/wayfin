@@ -45,7 +45,7 @@ const DSC: u32 = 129_808;
 const DATUM: u32 = 129_044;
 /// The NMEA 2000 satellites message.
 const SATELLITES: u32 = 129_540;
-/// The J1939 message that lists fault codes (SPEC-0193).
+/// The J1939 message that lists fault codes (SPEC-0196).
 const FAULT_CODES: u32 = 65_226;
 /// The NMEA 2000 tracked target message.
 const TRACKED_TARGET: u32 = 128_520;
@@ -120,7 +120,7 @@ pub enum Received {
         /// Values for the store.
         entries: Vec<Statement>,
     },
-    /// The fault codes of an engine or its transmission (SPEC-0193).
+    /// The fault codes of an engine or its transmission (SPEC-0196).
     Faults {
         /// The device, as the names of its sources start.
         device: String,

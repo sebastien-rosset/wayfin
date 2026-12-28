@@ -1,4 +1,4 @@
-//! SPEC-0193, criteria 1 and 2: J1939 values in the store's paths.
+//! SPEC-0196, criteria 1 and 2: J1939 values in the store's paths.
 
 use super::*;
 use crate::n2k::pgn::{FieldValue, Value as Given, encode};
@@ -213,7 +213,7 @@ fn fault_codes_say_their_engine_lamp_and_name() {
     );
 }
 
-// SPEC-0193, criterion 5: only a whole list ends codes.
+// SPEC-0196, criterion 5: only a whole list ends codes.
 #[test]
 fn a_message_that_lists_nothing_readable_is_not_a_list() {
     let mapper = Mapper::new(Origin::new("can0"));
@@ -235,7 +235,7 @@ fn a_message_that_lists_nothing_readable_is_not_a_list() {
     assert!(none.faults.is_empty());
 }
 
-// SPEC-0193, criterion 3: FMI 0 and SPN 0 are each a code unless both are there.
+// SPEC-0196, criterion 3: FMI 0 and SPN 0 are each a code unless both are there.
 #[test]
 fn a_zero_in_one_part_of_a_code_is_still_a_fault() {
     let message = Message {
@@ -253,7 +253,7 @@ fn a_zero_in_one_part_of_a_code_is_still_a_fault() {
     assert_eq!(codes, [100 * 32, 3]);
 }
 
-// SPEC-0193, criterion 1: each of these reaches a caller as values.
+// SPEC-0196, criterion 1: each of these reaches a caller as values.
 #[test]
 fn every_message_that_has_a_path_is_said_to_fill_one() {
     let j1939 = crate::mapping::n2k::j1939::PGNS;
@@ -263,7 +263,7 @@ fn every_message_that_has_a_path_is_said_to_fill_one() {
     assert!(!fills_paths(65_226));
 }
 
-// SPEC-0193, criterion 2: every NMEA 2000 engine message names the engine.
+// SPEC-0196, criterion 2: every NMEA 2000 engine message names the engine.
 #[test]
 fn an_engine_is_named_by_any_of_its_messages() {
     for pgn in [127_488, 127_489, 127_493] {
@@ -275,7 +275,7 @@ fn an_engine_is_named_by_any_of_its_messages() {
     }
 }
 
-// SPEC-0193, criterion 2: the engines remembered are bounded, and an instance past them is none.
+// SPEC-0196, criterion 2: the engines remembered are bounded, and an instance past them is none.
 #[test]
 fn the_engines_remembered_are_bounded() {
     let mut mapper = Mapper::new(Origin::new("can0"));
@@ -295,7 +295,7 @@ fn the_engines_remembered_are_bounded() {
     assert_eq!(mapper.engines.len(), MAX_NAMES);
 }
 
-// SPEC-0193, criterion 7.
+// SPEC-0196, criterion 7.
 #[test]
 fn at_most_32_codes_of_a_message_are_taken() {
     let mut data = vec![0, 0xFF];
@@ -317,7 +317,7 @@ fn at_most_32_codes_of_a_message_are_taken() {
 }
 
 proptest! {
-    // SPEC-0193, criterion 9; the `receive_n2k` fuzz target goes further.
+    // SPEC-0196, criterion 9; the `receive_n2k` fuzz target goes further.
     #[test]
     fn no_payload_panics(data in prop::collection::vec(any::<u8>(), 0..64), source: u8) {
         let mut mapper = Mapper::new(Origin::new("can0"));

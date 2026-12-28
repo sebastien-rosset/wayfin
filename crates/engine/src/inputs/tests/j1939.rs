@@ -1,4 +1,4 @@
-//! SPEC-0193, criteria 3 and 8: a J1939 engine behind a gateway that passes CAN frames.
+//! SPEC-0196, criteria 3 and 8: a J1939 engine behind a gateway that passes CAN frames.
 
 use engine_api::Condition::{Active, Ended};
 use engine_api::{Priority, Value};
