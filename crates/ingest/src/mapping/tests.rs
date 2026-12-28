@@ -60,6 +60,8 @@ const SHAFTS: [&str; 5] = [
 const DBT: &str = "SDDBT,34.4,f,10.5,M,5.7,F";
 const DBK: &str = "SDDBK,34.4,f,10.5,M,5.7,F";
 const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
+const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
+const PGRME: &str = "PGRME,15.0,M,22.0,M,26.0,M";
 const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 /// The apparent wind.
 const MWV_R: &str = "WIMWV,045.0,R,12.5,N,A";
@@ -73,9 +75,8 @@ const MTA: &str = "WIMTA,21.5,C";
 const MDA: &str = "WIMDA,29.92,I,1.013,B,21.5,C,18.2,C,65,,14.3,C,270,T,265,M,12.0,N,6.2,M";
 
 /// Sentences that decode and have no row.
-const WITHOUT_ROWS: [&str; 7] = [
+const WITHOUT_ROWS: [&str; 6] = [
     "GPGBS,123519.00,1.4,1.3,3.1,03,,-21.4,3.8",
-    "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9",
     // The angle of a propeller, which has no name that says what it is.
     "IIXDR,A,12.0,D,PROP",
     "IIOSD,274.1,A,270.5,W,5.5,W,090.0,0.8,N",
@@ -129,7 +130,9 @@ struct Case {
 
 impl Case {
     fn sentence(&self) -> &'static str {
-        &self.body[2..5]
+        // A proprietary address is a P and four letters (PGRME, SPEC-0181).
+        let start = if self.body.starts_with('P') { 1 } else { 2 };
+        &self.body[start..self.body.find(',').unwrap_or(start)]
     }
 }
 
@@ -158,6 +161,9 @@ fn cases() -> Vec<Case> {
         case(GSA, "navigation.gnss.positionDilution", 10, 1, &[14], Num(2.1)),
         // SPEC-0179.
         case(GSA, VDOP, 10, 1, &[16], Num(1.7)),
+        // The error of the position (SPEC-0181).
+        case(GST, "navigation.gnss.positionError", 10, 1, &[5, 6], Num(2.701_851_217_221_259)),
+        case(PGRME, "navigation.gnss.positionError", 10, 2, &[0], Num(15.0)),
         case(GSA, DIMENSION, 10, 1, &[1], Code("3D")),
         case(GGA, "navigation.gnss.antennaAltitude", 10, 1, &[8], Num(545.4)),
         case(GNS, "navigation.gnss.antennaAltitude", 10, 2, &[8], Num(545.4)),
@@ -460,10 +466,12 @@ fn the_table_is_well_formed() {
             "twice in the table: {row:?}"
         );
         // A supported type may reject an empty sentence, but it is never `Unsupported`.
-        let body = format!("GP{},", row.sentence);
+        // A proprietary address is a P and four letters.
+        let talker = if row.sentence.len() == 4 { "P" } else { "GP" };
+        let body = format!("{talker}{},", row.sentence);
         let parsed = parse(&format!("${body}*{:02X}", checksum(&body)));
         assert!(
-            row.sentence.len() == 3 && !matches!(parsed, Ok(Sentence::Unsupported(_))),
+            matches!(row.sentence.len(), 3 | 4) && !matches!(parsed, Ok(Sentence::Unsupported(_))),
             "not a supported sentence: {row:?}"
         );
         by_path.entry(row.path).or_default().push(row);
@@ -891,7 +899,7 @@ proptest! {
             for entry in entries(&parsed, &Origin::new("gps1")) {
                 let path = entry.key.path.as_str();
                 prop_assert!(
-                    ROWS.iter().any(|row| row.sentence == &body[2..5] && row.path == path),
+                    ROWS.iter().any(|row| body[..body.find(',').unwrap_or(0)].ends_with(row.sentence) && row.path == path),
                     "{} gave {}, which is not in its rows", edited, path
                 );
             }
@@ -1305,7 +1313,7 @@ const HDOP: &str = "navigation.gnss.horizontalDilution";
 const SEPARATION: &str = "navigation.gnss.geoidalSeparation";
 
 /// The paths that say something about one fix, as the spec lists them.
-const OF_THE_FIX: [&str; 11] = [
+const OF_THE_FIX: [&str; 12] = [
     METHOD,
     INTEGRITY,
     SATELLITES,
@@ -1317,10 +1325,11 @@ const OF_THE_FIX: [&str; 11] = [
     "navigation.gnss.differentialReference",
     VDOP,
     DIMENSION,
+    "navigation.gnss.positionError",
 ];
 
-/// A receiver with a fix sends these every second; together they fill the position and all eleven.
-const WITH_FIX: [&str; 4] = [GGA, GNS, GSA, RMC];
+/// A receiver with a fix sends these every second; together they fill the position and all twelve.
+const WITH_FIX: [&str; 5] = [GGA, GNS, GSA, GST, RMC];
 
 /// What a receiver sends without a fix: a GGA of quality 0, and the others void.
 fn no_fix() -> Vec<String> {
@@ -1679,14 +1688,14 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Mta(_)
         | Sentence::Vwt(_)
         | Sentence::Vdr(_)
-        | Sentence::Xdr(_) => true,
-        // Errors of the fix and satellites (#255), and texts.
+        | Sentence::Xdr(_)
+        | Sentence::Gst(_)
+        | Sentence::Pgrme(_) => true,
+        // Residuals of the fix (#255), satellites and texts, which fill no path.
         Sentence::Gbs(_)
         | Sentence::Grs(_)
-        | Sentence::Gst(_)
         | Sentence::Gsv(_)
         | Sentence::Txt(_)
-        | Sentence::Pgrme(_)
         | Sentence::Pgrmz(_)
         | Sentence::Pashr(_)
         | Sentence::Pgrmm(_)
