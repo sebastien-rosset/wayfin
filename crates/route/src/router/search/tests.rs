@@ -1,0 +1,95 @@
+//! SPEC-0199, criterion 2: the parts of the search, on graphs made by hand.
+
+use std::cell::RefCell;
+
+use chart::index::Water as At;
+
+use super::*;
+
+fn at(east: f64, north: f64) -> Position {
+    Position::from_degrees(north / 1000.0, east / 1000.0).unwrap()
+}
+
+#[test]
+fn a_triangle_holds_what_is_inside_it_also_across_180_degrees() {
+    let place = |longitude, latitude| Position::from_degrees(latitude, longitude).unwrap();
+    let triangle = |west: f64, east: f64| Triangle {
+        corners: [place(west, 10.0), place(east, 10.0), place(west, 12.0)],
+        water: At::Depth(5.0),
+        neighbours: [None; 3],
+    };
+    let plain = triangle(20.0, 22.0);
+    assert!(holds(&plain, place(20.5, 10.5)));
+    assert!(holds(&plain, place(21.0, 10.0)));
+    assert!(!holds(&plain, place(21.8, 11.8)));
+    assert!(!holds(&plain, place(19.5, 10.5)));
+    let across = triangle(179.0, -179.0);
+    assert!(holds(&across, place(-179.6, 10.2)));
+    assert!(!holds(&across, place(178.5, 10.2)));
+}
+
+/// Two ways round: over place 2, which is shorter, and over place 3.
+fn graph() -> Graph {
+    Graph {
+        places: vec![at(0.0, 0.0), at(20.0, 0.0), at(10.0, 1.0), at(10.0, 8.0)],
+        around: vec![vec![(0, 3), (2, 0), (3, 1)], vec![(2, 0), (3, 1), (1, 3)]],
+        borders: vec![vec![0], vec![1], vec![0, 1], vec![0, 1]],
+    }
+}
+
+#[test]
+fn the_shorter_way_is_taken_and_each_leg_knows_how_far_was_sailed() {
+    let graph = graph();
+    let seen = RefCell::new(Vec::new());
+    let way = shortest(&graph, &|from, to, sailed| {
+        seen.borrow_mut().push((from, to, sailed));
+        // The straight line is blocked.
+        !(from == graph.places[0] && to == graph.places[1])
+    })
+    .unwrap();
+    assert_eq!(way, [graph.places[0], graph.places[2], graph.places[1]]);
+    let first = length(graph.places[0], graph.places[2]);
+    for &(from, to, sailed) in seen.borrow().iter() {
+        let expected = if from == graph.places[0] { 0.0 } else { first };
+        assert!((sailed - expected).abs() < 1e-6, "{from:?} {to:?} {sailed}");
+    }
+    // Where no leg into the goal is clear there is no way.
+    assert!(shortest(&graph, &|_, to, _| to != graph.places[1]).is_none());
+}
+
+#[test]
+fn the_distance_along_a_way_adds_up() {
+    let way = [at(0.0, 0.0), at(10.0, 0.0), at(10.0, 10.0)];
+    let along = sailed(&way);
+    let (one, two) = (length(way[0], way[1]), length(way[1], way[2]));
+    assert_eq!(along.len(), 3);
+    assert!((along[1] - one).abs() < 1e-6 && (along[2] - one - two).abs() < 1e-6);
+}
+
+#[test]
+fn places_that_are_not_needed_are_left_out() {
+    let way: Vec<Position> = (0..20).map(|n| at(f64::from(n), 0.0)).collect();
+    assert_eq!(shortened(&way, &|_, _, _| true), [way[0], way[19]]);
+    assert_eq!(shortened(&way, &|_, _, _| false), way);
+    // Legs of at most 7 steps are clear: each goes as far as it can, and knows how far in it is.
+    let reach = length(way[0], way[7]) + 0.01;
+    let kept = shortened(&way, &|from, to, before| {
+        assert!((before - length(way[0], from)).abs() < 1e-6, "{before}");
+        length(from, to) < reach
+    });
+    assert_eq!(kept, [way[0], way[7], way[14], way[19]]);
+}
+
+#[test]
+fn a_corner_is_pulled_towards_the_straight_line() {
+    let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
+    pulled(&mut way, &|_, _, _| true);
+    assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
+    // Not past what is in the way: here nothing south of 4 m north.
+    let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
+    let low = at(0.0, 4.0).latitude_degrees();
+    pulled(&mut way, &|from, to, _| {
+        from.latitude_degrees().max(to.latitude_degrees()) >= low
+    });
+    assert!((way[1].latitude_degrees() - low).abs() < 1e-4, "{way:?}");
+}

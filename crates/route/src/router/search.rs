@@ -1,5 +1,8 @@
 //! The way through the water: A* over places on the edges of the mesh, then pulled straight.
 
+#[cfg(test)]
+mod tests;
+
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
