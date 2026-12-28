@@ -111,7 +111,7 @@ those left out blocks.
     above and the findings say they rest on it.
 11. **Given** a long leg, a great circle and a leg across 180°, **then** what is on the path is found
     and what is only in the box around it is not.
-12. **Given** more than 1,000 findings, **then** the answer says so and is not clear.
+12. **Given** more than 1,000 findings, **then** the answer says so, and is not clear when any blocks.
 13. **Given** a compiled store, **when** a client checks a route through `engine-api`, **then** the
     findings are those above; a directory without a store blocks with no coverage.
 

@@ -108,10 +108,17 @@ fn distance_to(plane: &Plane, shape: &Shape) -> f64 {
     }
 }
 
-/// The lowest usage that decides the depth and the land within `within` of the origin: the highest
-/// whose cells, with those above it, cover all of that. 0 when none does.
-fn deciding_usage(plane: &Plane, features: &[Stored<'_>], cells: &[Header], within: f64) -> u8 {
-    let origin = Xy { x: 0.0, y: 0.0 };
+/// The lowest usage that decides the depth and the land within `within` of the leg from `from` to
+/// `to`: the highest whose cells, with those above it, cover all of that. 0 when none does.
+#[must_use]
+pub fn deciding_usage(
+    plane: &Plane,
+    features: &[Stored<'_>],
+    cells: &[Header],
+    from: Xy,
+    to: Xy,
+    within: f64,
+) -> u8 {
     let mut usages: Vec<u8> = cells.iter().filter_map(|cell| given(&cell.usage)).collect();
     usages.sort_unstable_by(|a, b| b.cmp(a));
     usages.dedup();
@@ -131,12 +138,14 @@ fn deciding_usage(plane: &Plane, features: &[Stored<'_>], cells: &[Header], with
                     _ => None,
                 })
                 .collect();
-            holds_all(plane, &areas, origin, origin, within)
+            holds_all(plane, &areas, from, to, within)
         })
         .unwrap_or(0)
 }
 
-fn usage_of(cells: &[Header], name: &str) -> Option<u8> {
+/// The usage of the cell of the name, when it states one.
+#[must_use]
+pub fn usage_of(cells: &[Header], name: &str) -> Option<u8> {
     cells
         .iter()
         .find(|cell| cell.name == name)
@@ -240,7 +249,8 @@ pub fn depth(
             .unwrap_or_default()
     };
 
-    let level = deciding_usage(&plane, features, cells, within.metres());
+    let origin = Xy { x: 0.0, y: 0.0 };
+    let level = deciding_usage(&plane, features, cells, origin, origin, within.metres());
     // Whether the cell gives the depth and the land: a cell that states no usage always does.
     let decides = |cell: &str| usage_of(cells, cell).is_none_or(|usage| usage >= level);
 
