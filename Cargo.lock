@@ -138,6 +138,7 @@ dependencies = [
  "engine-api",
  "geodesy",
  "navcore",
+ "proptest",
 ]
 
 [[package]]
