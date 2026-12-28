@@ -127,6 +127,13 @@ impl TransportAssembler {
             self.open.remove(index);
             return self.invalid();
         };
+        // A broadcast is never sent again, so a skipped number is a lost frame. Waiting for it
+        // would let a later broadcast, whose announcement was lost too, fill the hole.
+        if to == EVERYBODY && slot > transfer.heard.len() - transfer.missing {
+            self.open.remove(index);
+            self.counters.out_of_order += 1;
+            return Reassembled::Rejected(Reject::OutOfOrder);
+        }
         for (target, byte) in transfer.data.iter_mut().skip(slot * 7).zip(rest) {
             *target = byte;
         }

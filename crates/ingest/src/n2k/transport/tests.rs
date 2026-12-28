@@ -115,6 +115,25 @@ fn frames_again_and_out_of_order_still_join() {
     assert_eq!(got[0].data, payload(20));
 }
 
+// Criterion 3.
+#[test]
+fn a_broadcast_that_lost_a_frame_is_not_filled_from_the_next() {
+    let mut a = assembler();
+    let first = data(3, 255, &[1; 21]);
+    let next = data(3, 255, &[2; 21]);
+    // The second frame and the next announcement are lost.
+    let frames = [
+        announce(BAM, 3, 255, DM1, 21),
+        first[0],
+        first[2],
+        next[0],
+        next[1],
+    ];
+    assert!(feed(&mut a, 0, frames).is_empty());
+    assert_eq!(a.counters().out_of_order, 1);
+    assert_eq!(a.transport_open(), 0);
+}
+
 #[test]
 fn transfers_are_apart_and_a_new_announcement_replaces_one() {
     let mut a = assembler();
