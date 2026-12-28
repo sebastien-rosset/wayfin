@@ -6,7 +6,7 @@
 
 Charts are compiled once by `chart-compiler` into SQLite (3.54+, never below 3.53, WAL mode), in one
 file for all cells. The store has the features that queries and checks read, and will have the display
-tiles and the routing index beside them. Mariner settings are applied at render time as shader
+tiles beside them. Mariner settings are applied at render time as shader
 inputs. ADR-0014 splits this: `chart` defines each settings-dependent style rule and its CPU
 reference; `chart-render` evaluates it on the GPU. Raster charts are stored as WebP tile pyramids.
 
@@ -22,9 +22,9 @@ reference; `chart-render` evaluates it on the GPU. Raster charts are stored as W
 - **Code.** The store's schema, writing and reading are in `database` with the other SQLite stores
   (ADR-0032). `chart-compiler` may use that crate, as `engine` does.
 
-The routing index (ADR-0020), built by the `chart` crate, holds the navigable mesh and a feature
-index with the attributes routing needs. Hazard distances are not stored: they are computed from the
-features when a leg is tested. Display quilting and routing source selection are independent.
+The routing index (ADR-0020) is not stored: the `chart` crate builds it from these features for the
+passage area when a route is solved, and hazard distances are computed from the features when a leg
+is tested. Display quilting and routing source selection are independent.
 
 ## Open
 
