@@ -34,8 +34,9 @@ applied them by the rules below:
 
 ## Operation
 
-`read_cell` of SPEC-0185 also takes the cell's updates, in order. Each is its bytes, or nothing when
-the catalogue lists a file that is not there, and the catalogue's checksum if there is one.
+`read_cell` of SPEC-0185 also takes the cell's updates, in order. Each is its number (the file's extension), its bytes,
+or nothing when the catalogue lists a file that is not there, and the catalogue's checksum if there is
+one.
 
 The cell states the number and issue date of the **last update applied**, and whether it is **behind**:
 
@@ -51,7 +52,8 @@ The cell states the number and issue date of the **last update applied**, and wh
 A cell that is behind holds the base and every update **before** the one that stopped it. No update
 after it is applied. An update is applied **whole or not at all**.
 
-- **Cancellation** (edition number 0): the cell is **refused** as cancelled.
+- **Cancellation** (edition number 0): the cell is **refused** as cancelled, also when an update before
+  the cancellation cannot be applied.
 - **Re-issue:** a base file with update number *n* already holds updates 1 to *n*. Those files are
   passed over, and *n* + 1 is next.
 
@@ -70,9 +72,14 @@ Records keep their names (RCNM, RCID) from the base. Within a file they apply in
     added to an edge that has none between its nodes come without SGCC.
 
 An update is **damaged** when a record breaks a rule above, an index or count does not fit its target,
-its records are not as many as its DSSI declares, it holds a field that an update file may not, or the
-cell that results would be refused by SPEC-0185 (a missing pointer target, a ring that does not close,
-a coordinate out of range). Its warnings are those of SPEC-0185.
+its records are not as many as its DSSI declares, or it holds a field that an update file may not. It is
+also damaged when the cell that results would be refused by SPEC-0185 (a missing pointer target, a ring
+that does not close, a coordinate out of range), **unless a later update given puts it right**: the
+cell is checked once all have been applied, and after each one only to find where to stop when that
+fails. Its warnings are those of SPEC-0185.
+
+An update is also damaged when the updates together would make the reader go over more than about 30
+million list entries again. NOAA's need a few thousand.
 
 ## Acceptance criteria
 
@@ -92,7 +99,8 @@ a coordinate out of range). Its warnings are those of SPEC-0185.
 8. **Given** a re-issued base with update number *n*, **then** updates up to *n* are passed over and
    *n* + 1 applies.
 9. **Given** any bytes as base or update, **then** there is no panic, and the time and memory used grow
-   in proportion to the size of the files, also when one long edge is changed thousands of times.
+   in proportion to the size of the files and, at worst, to their number times the size of the base. One
+   long edge can be changed thousands of times, and a long list rewritten without end is refused.
 10. **Given** the NOAA cells with their updates, **then** none is behind or refused, each states its
     last update number, and there are 143,671 features and 93,176 soundings in all (a new snapshot
     updates these figures).
@@ -125,6 +133,15 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **The caller lists the updates, including absent ones.** The reader takes bytes and does no I/O, so
    it cannot know of a last update that nobody mentions. Alternative: the reader walks the exchange
    set folder. Cost if wrong: the walking code moves into the reader.
+
+5. **The cell is checked when all updates have been applied.** Alternative: after every update, which
+   an earlier draft asked for. That reads the whole cell once for each update: 999 empty updates of the
+   largest NOAA cell took 31 seconds. A cell that a later update puts right is the one the producer
+   meant. When the final cell is bad, each step is still checked, so the slow path is only for damaged
+   sets.
+6. **A limit on repeated work** (2^25 entries). Alternative: none. Without it a 9 MB update took 101
+   seconds. Cost if wrong: a producer with very long lists and very many updates is left behind until
+   the limit is raised.
 
 ## Tests
 
