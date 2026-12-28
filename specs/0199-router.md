@@ -90,6 +90,9 @@ The same problem on the same store gives the same answer.
     goal, out through the Golden Gate and round the peninsula.
 13. **Given** a bridge, a cable, a lane or a closed area of a less detailed chart where a more
     detailed one covers, **then** it does not bar the way, as in the route check (SPEC-0193).
+14. **Given** an area solved before and no chart changed since, **then** its routing index is not
+    built again and the answer is the same as without it; **given** a chart added, changed or
+    removed, **then** it is built again. What is kept has a limit, the longest unused going first.
 
 ## Design
 
@@ -126,7 +129,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11, 13 | `route::router::tests` | unit, on features built in the test |
+| 1 to 11, 13, 14 | `route::router::tests` | unit, on features built in the test |
 | 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
 | 12 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 

@@ -14,7 +14,7 @@ use engine_api::{
     CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
     PlannedRoute, Position, ProfileEntry, ProfileRead, RouteAnswer, RouteTiming, RoutingProblem,
 };
-use route::check::{Source, check_legs};
+use route::check::{Revision, Source, check_legs};
 
 use crate::routing_profiles;
 
@@ -23,6 +23,7 @@ use crate::routing_profiles;
 pub(crate) struct Charts {
     store: database::chart::Charts,
     data: PathBuf,
+    kept: route::router::Kept,
 }
 
 impl Charts {
@@ -30,6 +31,7 @@ impl Charts {
         Ok(Self {
             store: database::chart::Charts::open(data).map_err(told)?,
             data: data.to_path_buf(),
+            kept: route::router::Kept::default(),
         })
     }
 }
@@ -59,6 +61,10 @@ fn stored(found: &[Found]) -> Vec<Stored<'_>> {
 }
 
 impl Source for Charts {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        self.store.revision().map_err(told)
+    }
+
     fn near(
         &self,
         area: &Area,
@@ -113,7 +119,7 @@ impl ChartRead for Charts {
             night: route::profile::limits(&problem.boat, &profile.night),
             timing: problem.timing,
         };
-        Ok(match route::router::solve(&wanted, self)? {
+        Ok(match route::router::solve(&wanted, self, &self.kept)? {
             route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
             route::router::Solved::Route {
                 points,

@@ -1,6 +1,7 @@
 //! The router (SPEC-0199): the shortest way over the routing index that keeps the margins of the
 //! boat's profile, checked as any route is. Pure.
 
+mod kept;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ use geodesy::{Distance, Position, rhumb_line, sun};
 
 use crate::check::{Source, check_legs};
 use crate::timing;
+pub use kept::Kept;
 use water::Water;
 
 /// The widest area that is looked at, in degrees, as the routing index takes.
@@ -183,7 +185,11 @@ fn area(start: Position, goal: Position, times: f64) -> Option<Area> {
 /// # Errors
 ///
 /// The limits or the timing are not allowed, or the source cannot be read.
-pub fn solve(problem: &Problem, source: &dyn Source) -> Result<Solved, ChartQueryError> {
+pub fn solve(
+    problem: &Problem,
+    source: &dyn Source,
+    _kept: &Kept,
+) -> Result<Solved, ChartQueryError> {
     let Problem { start, goal, .. } = *problem;
     let direct = length(start, goal);
     if area(start, goal, 1.0).is_none() {

@@ -548,6 +548,16 @@ impl Charts {
         })
     }
 
+    /// Another pair once anything in the store has been changed, by this connection or another.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn revision(&self) -> Result<(i64, i64), ChartError> {
+        // The stub: always the same.
+        Ok((0, 0))
+    }
+
     /// Gives back the room of what a change removed. Failing to is no harm.
     fn shrink(&self) {
         let _ = self.connection.execute_batch("PRAGMA incremental_vacuum");

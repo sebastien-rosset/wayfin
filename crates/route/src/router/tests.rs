@@ -1,6 +1,8 @@
 //! SPEC-0199, criteria 1 to 11. The passage runs 2 km east from 50° N 10° E over 20 m of water
 //! charted to zone of confidence A1. The boat needs 2.5 m of water and 50 m from land by day.
 
+use std::cell::Cell;
+
 use chart::model::{Attribute, Class, Code, FeatureId, Header, Value, Values};
 use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy};
@@ -10,6 +12,7 @@ use engine_api::Area;
 use geodesy::sun;
 
 use super::*;
+use crate::check::Revision;
 
 const DAY: CheckLimits = CheckLimits {
     draft: 2.0,
@@ -136,6 +139,10 @@ fn with(things: impl IntoIterator<Item = Thing>) -> Chart {
 struct Chart(Vec<Thing>);
 
 impl Source for Chart {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((0, 0))
+    }
+
     fn near(
         &self,
         area: &Area,
@@ -217,7 +224,7 @@ fn by_day() -> Problem {
 
 /// The route's places and length; it must be clear.
 fn route(problem: &Problem, chart: &Chart) -> (Vec<Position>, f64) {
-    match solve(problem, chart).unwrap() {
+    match solve(problem, chart, &Kept::default()).unwrap() {
         Solved::Route {
             points,
             length,
@@ -236,7 +243,7 @@ fn route(problem: &Problem, chart: &Chart) -> (Vec<Position>, f64) {
 }
 
 fn none(problem: &Problem, chart: &Chart) -> NoRoute {
-    match solve(problem, chart).unwrap() {
+    match solve(problem, chart, &Kept::default()).unwrap() {
         Solved::NoRoute(why) => why,
         Solved::Route { points, .. } => panic!("a route: {points:?}"),
     }
@@ -424,7 +431,7 @@ fn a_speed_that_is_not_allowed_is_refused() {
         speed: 0.0,
     };
     assert!(matches!(
-        solve(&problem(timing), &with([])),
+        solve(&problem(timing), &with([]), &Kept::default()),
         Err(ChartQueryError::BadRequest)
     ));
 }
@@ -598,4 +605,89 @@ fn the_area_reaches_a_quarter_of_the_way_beyond_both_ends() {
     assert!(area(place(0.0, 0.0), place(0.0, 3.0), 1.0).is_some());
     assert!(area(place(0.0, 0.0), place(3.1, 0.0), 1.0).is_none());
     assert!(area(place(0.0, 0.0), place(0.0, 3.1), 1.0).is_none());
+}
+
+/// A chart that counts what it is asked for, and whose revision a test moves.
+struct Counted {
+    chart: Chart,
+    reads: Cell<usize>,
+    revision: Cell<i64>,
+}
+
+impl Source for Counted {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((self.revision.get(), 0))
+    }
+
+    fn near(
+        &self,
+        area: &Area,
+        then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
+    ) -> Result<(), ChartQueryError> {
+        self.reads.set(self.reads.get() + 1);
+        self.chart.near(area, then)
+    }
+}
+
+impl Counted {
+    fn new(chart: Chart) -> Self {
+        Self {
+            chart,
+            reads: Cell::new(0),
+            revision: Cell::new(0),
+        }
+    }
+
+    /// The answer, and how often the chart was read for it.
+    fn solved(&self, problem: &Problem, kept: &Kept) -> (Solved, usize) {
+        let before = self.reads.get();
+        let solved = solve(problem, self, kept).unwrap();
+        (solved, self.reads.get() - before)
+    }
+}
+
+/// Criterion 14.
+#[test]
+fn the_same_area_is_not_built_twice() {
+    let chart = Counted::new(with([]));
+    let kept = Kept::default();
+    let (first, reads) = chart.solved(&by_day(), &kept);
+    // One read less: the area is not read to build it again.
+    assert_eq!(chart.solved(&by_day(), &kept), (first.clone(), reads - 1));
+    // The area is that of the ends, so another boat takes the same.
+    let mut deeper = by_day();
+    deeper.day.draft += 1.0;
+    assert_eq!(chart.solved(&deeper, &kept).1, reads - 1);
+    let mut elsewhere = by_day();
+    elsewhere.goal = at(2000.0, 500.0);
+    assert_eq!(chart.solved(&elsewhere, &kept).1, reads);
+    // The first is still kept beside it.
+    assert_eq!(chart.solved(&by_day(), &kept), (first, reads - 1));
+}
+
+/// Criterion 14.
+#[test]
+fn a_changed_chart_is_built_again() {
+    let mut chart = Counted::new(with([]));
+    let kept = Kept::default();
+    let (first, reads) = chart.solved(&by_day(), &kept);
+    let island = square(900.0, -300.0, 1100.0, 300.0);
+    chart.chart.0.push(thing("B", Class::Land, island));
+    chart.revision.set(1);
+    let (second, again) = chart.solved(&by_day(), &kept);
+    assert_ne!(first, second);
+    assert_eq!(
+        (second, again),
+        Counted::new(chart.chart).solved(&by_day(), &Kept::default())
+    );
+    assert!(again >= reads);
+}
+
+/// Criterion 14.
+#[test]
+fn no_more_triangles_are_kept_than_allowed() {
+    let chart = Counted::new(with([]));
+    let kept = Kept::holding(0);
+    let (first, reads) = chart.solved(&by_day(), &kept);
+    assert_eq!(chart.solved(&by_day(), &kept), (first, reads));
 }
