@@ -72,6 +72,11 @@ description = "Refresh NOAA snapshots (all, or the ids given). The third-party-d
 usage = 'arg "[ids]..." var=#true'
 run = "python3 tools/fetch_third_party_data.py snapshot ${usage_ids:-}"
 
+[tasks.s57-status]
+description = "Which S-57 object classes (or --attributes) the engine supports, against the full catalogue"
+usage = 'arg "[args]..." var=#true'
+run = "python3 tools/s57-status.py ${usage_args:-}"
+
 [tasks.deny]
 description = "Licences and advisories for the workspace and every fuzz package (ADR-0023)"
 run = [
