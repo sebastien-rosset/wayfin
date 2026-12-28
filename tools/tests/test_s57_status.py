@@ -38,6 +38,14 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(set(used) - set(classes), set())
         self.assertLess(len(set(used_attributes) - set(attributes)), 4)
 
+    def test_the_catalogue_has_all_of_edition_3_1(self):
+        # IHO S-57 Appendix A, edition 3.1, names 181 object classes and 196 attributes with a code.
+        classes, attributes = status.catalogue(ROOT)
+        self.assertEqual(len(status.S57_CLASSES), 181)
+        self.assertEqual(len(status.S57_ATTRIBUTES), 196)
+        self.assertLessEqual(status.S57_CLASSES, set(classes))
+        self.assertLessEqual(status.S57_ATTRIBUTES, set(attributes))
+
     def test_the_report_lists_every_class_of_the_catalogue(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
