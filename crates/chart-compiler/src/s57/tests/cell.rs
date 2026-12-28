@@ -1,9 +1,9 @@
-//! SPEC-0185: base cells (criteria 1 to 9 and 11).
+//! SPEC-0185, criteria 1 to 9 and 11: base cells.
 
 use chart::model::{Class, Code, EdgeUse, Feature as Charted, Geometry, Relation, Value};
 use geodesy::Position;
 
-use super::build::{CONNECTED, CellFile, EDGE, Feature, ISOLATED, Vector};
+use super::build::{self, CONNECTED, CellFile, EDGE, FT, Feature, ISOLATED, UT, Vector};
 use super::*;
 
 fn at(latitude: f64, longitude: f64) -> Position {
@@ -76,8 +76,10 @@ fn the_cell_says_what_it_is() {
     assert_eq!(header.name, "XX5TEST1");
     assert_eq!((header.agency, header.edition, header.update), (550, 3, 0));
     assert_eq!(header.issued, (2026, 12, 2));
-    assert_eq!((header.usage, header.scale), (5, 12_000));
-    assert_eq!((header.vertical_datum, header.sounding_datum), (16, 12));
+    assert_eq!(header.usage, Value::Given(5));
+    assert_eq!(header.scale, Value::Given(12_000));
+    assert_eq!(header.vertical_datum, Value::Given(16));
+    assert_eq!(header.sounding_datum, Value::Given(12));
     assert!(read.warnings.is_empty());
 }
 
@@ -549,7 +551,7 @@ fn what_another_reader_reads_is_refused_as_such() {
 #[test]
 fn each_kind_of_damage_refuses_the_cell() {
     type Change = fn(&mut CellFile);
-    let cases: [(Change, Damage); 17] = [
+    let cases: [(Change, Damage); 16] = [
         (|c| c.miscount = 1, Damage::Counts),
         (|c| c.dspm.comf = 0, Damage::Factor),
         (|c| c.dspm.somf = 0, Damage::Factor),
@@ -568,7 +570,6 @@ fn each_kind_of_damage_refuses_the_cell() {
         (|c| c.features[0].spatial.clear(), Damage::Pointer),
         (|c| c.features[0].primitive = 9, Damage::Field),
         (|c| c.features[0].attributes.push((87, "2")), Damage::Field),
-        (|c| c.features[0].id = 0, Damage::Field),
     ];
     for (index, (change, damage)) in cases.into_iter().enumerate() {
         let mut cell = water();
@@ -577,16 +578,183 @@ fn each_kind_of_damage_refuses_the_cell() {
             along(2, 1, 1),
             along(3, 1, 2),
         ]));
-        if index == 16 {
-            // Two features with one record name.
-            cell.feature(depth_area(vec![along(1, 1, 1), along(2, 1, 1)]));
-            cell.features[1].id = cell.features[0].id;
-            assert_eq!(damage_of(&cell), Damage::DuplicateName);
-            continue;
-        }
         change(&mut cell);
         assert_eq!(damage_of(&cell), damage, "case {index}");
     }
+}
+
+#[test]
+fn two_feature_records_with_one_name_refuse_the_cell() {
+    let mut cell = water();
+    cell.feature(depth_area(vec![along(1, 1, 1), along(2, 1, 1)]));
+    cell.feature(depth_area(vec![along(1, 1, 1), along(2, 1, 1)]));
+    cell.features[1].id = cell.features[0].id;
+    assert_eq!(damage_of(&cell), Damage::DuplicateName);
+}
+
+/// A square of water with one depth area on it.
+fn charted() -> CellFile {
+    let mut cell = water();
+    cell.feature(depth_area(vec![along(1, 1, 1), along(2, 1, 1)]));
+    cell
+}
+
+#[test]
+fn a_field_the_reader_does_not_know_refuses_the_cell() {
+    // Passing over it could lose a depth, or the points of a boundary.
+    for tag in ["ATTX", "AR2D", "ARCC", "SG2X"] {
+        let mut feature = charted();
+        feature.features[0].extra = vec![(tag, vec![FT])];
+        assert_eq!(damage_of(&feature), Damage::Field, "{tag}");
+        let mut vector = charted();
+        vector.vectors[3].extra = vec![(tag, vec![FT])];
+        assert_eq!(damage_of(&vector), Damage::Field, "{tag}");
+    }
+    let mut record = charted();
+    record.extra = vec![build::record(
+        b'D',
+        &[("0001", &[9, 0, FT]), ("CATD", &[FT])],
+    )];
+    assert_eq!(damage_of(&record), Damage::Field);
+}
+
+#[test]
+fn a_field_or_header_record_written_twice_refuses_the_cell() {
+    let mut twice = charted();
+    twice.features[0].extra = vec![("ATTF", vec![FT])];
+    assert_eq!(damage_of(&twice), Damage::Field);
+    let mut points = charted();
+    points.vectors[3].extra = vec![("SG2D", vec![FT])];
+    assert_eq!(damage_of(&points), Damage::Field);
+    let mut header = charted();
+    header.extra = vec![build::record(
+        b'D',
+        &[("0001", &[9, 0, FT]), ("DSPM", &[0; 23])],
+    )];
+    assert!(matches!(refused(&header), Refusal::Damaged { .. }));
+    let mut again = charted();
+    let bytes = again.bytes();
+    // The parameter record, a second time.
+    let records = iso8211::records(&bytes).unwrap();
+    let dspm = records[2].iter().find(|f| f.tag == b"DSPM").unwrap();
+    let mut data = dspm.data.to_vec();
+    data.push(FT);
+    again.extra = vec![build::record(
+        b'D',
+        &[("0001", &[9, 0, FT]), ("DSPM", &data)],
+    )];
+    assert_eq!(damage_of(&again), Damage::Field);
+}
+
+#[test]
+fn each_mandatory_record_is_missed() {
+    for tag in ["DSID", "DSSI", "DSPM"] {
+        let mut cell = charted();
+        cell.omit = vec![tag];
+        assert_eq!(damage_of(&cell), Damage::MissingRecord, "{tag}");
+    }
+}
+
+#[test]
+fn a_vector_record_holds_points_or_soundings_and_an_edge_only_points() {
+    let mut node = charted();
+    node.vectors[0].soundings = vec![(48.0, -123.0, 2.0)];
+    assert_eq!(damage_of(&node), Damage::Field);
+    let mut edge = charted();
+    edge.vectors[3].soundings = vec![(48.0, -123.0, 2.0)];
+    assert_eq!(damage_of(&edge), Damage::Field);
+}
+
+#[test]
+fn position_quality_written_twice_refuses_and_unreadable_warns() {
+    for attributes in [vec![(401, "500"), (401, "1")], vec![(402, "4"), (402, "1")]] {
+        let mut cell = charted();
+        cell.vectors[0].attributes = attributes;
+        assert_eq!(damage_of(&cell), Damage::Field);
+    }
+    for code in [401, 402] {
+        let mut cell = charted();
+        cell.vectors[0].attributes = vec![(code, "x")];
+        let read = read(&cell);
+        let quality = &read.cell.nodes()[0].quality;
+        assert!(quality.accuracy == Value::Unknown || quality.position == Value::Unknown);
+        assert_eq!(
+            read.warnings,
+            [Warning::Unreadable {
+                record: 3,
+                attribute: code
+            }]
+        );
+    }
+}
+
+#[test]
+fn an_undefined_orientation_usage_or_mask_refuses_the_cell() {
+    type Change = fn(&mut (u8, u32, u8, u8, u8));
+    let cases: [Change; 5] = [
+        |p| p.2 = 255,
+        |p| p.2 = 0,
+        |p| p.3 = 0,
+        |p| p.3 = 255,
+        |p| p.4 = 3,
+    ];
+    for (index, change) in cases.into_iter().enumerate() {
+        let mut cell = charted();
+        change(&mut cell.features[0].spatial[0]);
+        assert_eq!(damage_of(&cell), Damage::Field, "case {index}");
+    }
+    // A mask that is not said is no mask.
+    let mut cell = charted();
+    cell.features[0].spatial[0].4 = 255;
+    assert!(read_cell(&cell.bytes(), None).is_ok());
+}
+
+#[test]
+fn a_header_code_the_standard_does_not_define_is_unknown_with_a_warning() {
+    let mut cell = charted();
+    cell.dsid.usage = 9;
+    cell.dspm.scale = 0;
+    cell.dspm.vertical_datum = 0;
+    cell.dspm.sounding_datum = 99;
+    let read = read(&cell);
+    let header = read.cell.header();
+    assert_eq!(header.usage, Value::Unknown);
+    assert_eq!(header.scale, Value::Unknown);
+    assert_eq!(header.vertical_datum, Value::Unknown);
+    assert_eq!(header.sounding_datum, Value::Unknown);
+    assert_eq!(
+        read.warnings,
+        [
+            Warning::UnreadableHeader { record: 1 },
+            Warning::UnreadableHeader { record: 2 },
+        ]
+    );
+}
+
+#[test]
+fn the_update_number_and_the_factors_are_the_cells_own() {
+    let mut cell = CellFile::default();
+    cell.dsid.update = "7";
+    cell.dspm.comf = 10_000;
+    cell.dspm.somf = 100;
+    cell.vectors.push(Vector {
+        kind: ISOLATED,
+        id: 1,
+        soundings: vec![(48.1234, -122.5678, 3.45)],
+        instruction: 1,
+        ..Vector::default()
+    });
+    cell.feature(Feature {
+        primitive: 1,
+        class: 129,
+        spatial: vec![point(ISOLATED, 1)],
+        ..Feature::default()
+    });
+    let read = read(&cell);
+    assert_eq!(read.cell.header().update, 7);
+    let sounding = read.cell.sounding_groups()[0].soundings[0];
+    assert_eq!(sounding.position, at(48.1234, -122.5678));
+    assert_eq!(sounding.depth, 3.45);
 }
 
 #[test]
@@ -643,4 +811,16 @@ fn any_cut_or_changed_byte_is_read_or_refused_without_a_panic() {
             assert_eq!(first, read_cell(&changed, None), "byte {at}");
         }
     }
+}
+
+#[test]
+fn a_feature_that_names_an_edge_twice_refuses_the_cell() {
+    let mut cell = water();
+    cell.feature(Feature {
+        primitive: 2,
+        class: 43,
+        spatial: vec![along(1, 1, 255), along(1, 2, 255)],
+        ..Feature::default()
+    });
+    assert_eq!(damage_of(&cell), Damage::Repeated);
 }
