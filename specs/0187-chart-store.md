@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0006, ADR-0014, ADR-0020, ADR-0023, ADR-0030, ADR-0032
 - **Issues:** #706 (tracker #715). Builds on SPEC-0185 and SPEC-0186.
 
-Not implemented: #706
-
 ## User story
 
 As a skipper or racer, I want my charts compiled once into a store that finds what is near a place at
@@ -74,7 +72,8 @@ is in it. Its results are in the order of cell name and place.
 **What `add` keeps.** A cell replaces the stored one unless it is older: a lower edition, or the same
 edition with a lower update number. An older cell changes nothing, except that when it says an update
 the stored cell does not hold is missing or bad, or that there is a new edition, the stored cell is
-marked behind in the same way. A cell of the same name from another agency is refused.
+marked behind in the same way. A mark that says there is a new edition stays until a later edition is
+compiled. A cell of the same name from another agency is refused.
 
 **Compiling.** `chart-compiler compile <exchange set folder> <data directory>` reads the catalogue, then
 each cell with its updates, and adds it to `charts.db` in the data directory. A listed update that is
