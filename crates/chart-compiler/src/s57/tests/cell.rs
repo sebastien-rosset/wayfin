@@ -824,3 +824,88 @@ fn a_feature_that_names_an_edge_twice_refuses_the_cell() {
     });
     assert_eq!(damage_of(&cell), Damage::Repeated);
 }
+
+#[test]
+fn any_one_kind_of_record_that_is_missing_refuses_the_cell() {
+    // Each count of DSSI is checked by itself, not only all of them together.
+    let extra = |kind| {
+        build::record(
+            b'D',
+            &[
+                ("0001", &[9, 0, FT]),
+                ("VRID", &[kind, 99, 0, 0, 0, 1, 0, 1, FT]),
+                ("SG2D", &[0, 0, 0, 0, 0, 0, 0, 0, FT]),
+            ],
+        )
+    };
+    for kind in [ISOLATED, CONNECTED] {
+        let mut cell = charted();
+        cell.extra = vec![extra(kind)];
+        assert_eq!(damage_of(&cell), Damage::Counts, "{kind}");
+    }
+    let mut edge = charted();
+    edge.extra = vec![build::record(
+        b'D',
+        &[
+            ("0001", &[9, 0, FT]),
+            ("VRID", &[EDGE, 99, 0, 0, 0, 1, 0, 1, FT]),
+        ],
+    )];
+    assert_eq!(damage_of(&edge), Damage::Counts);
+}
+
+#[test]
+fn an_attribute_level_the_standard_does_not_allow_refuses_the_cell() {
+    for (attribute, national) in [(2, 1), (1, 3)] {
+        let mut cell = charted();
+        cell.dsid.attribute_level = attribute;
+        cell.dsid.national_level = national;
+        assert_eq!(damage_of(&cell), Damage::Field, "{attribute} {national}");
+    }
+}
+
+#[test]
+fn each_header_code_is_checked_by_itself() {
+    type Change = fn(&mut CellFile);
+    let cases: [Change; 3] = [
+        |c| c.dspm.scale = 0,
+        |c| c.dspm.vertical_datum = 31,
+        |c| c.dspm.sounding_datum = 31,
+    ];
+    for (index, change) in cases.into_iter().enumerate() {
+        let mut cell = charted();
+        change(&mut cell);
+        assert_eq!(
+            read(&cell).warnings,
+            [Warning::UnreadableHeader { record: 2 }],
+            "case {index}"
+        );
+    }
+}
+
+#[test]
+fn an_edge_ends_at_connected_nodes_and_a_point_is_one_node() {
+    let mut cell = charted();
+    cell.node(ISOLATED, 50, 48.0, -123.0);
+    cell.vectors[3].ends[0] = (ISOLATED, 50, 1);
+    assert_eq!(damage_of(&cell), Damage::Pointer);
+    let mut two = water();
+    two.node(ISOLATED, 50, 48.0, -123.0);
+    two.node(ISOLATED, 51, 48.1, -123.0);
+    two.feature(Feature {
+        primitive: 1,
+        class: 129,
+        spatial: vec![point(ISOLATED, 50), point(ISOLATED, 51)],
+        ..Feature::default()
+    });
+    assert_eq!(damage_of(&two), Damage::Pointer);
+}
+
+#[test]
+fn a_file_of_exactly_the_limit_is_not_too_large() {
+    let at_limit = vec![b'0'; crate::s57::MAX_BYTES];
+    assert!(matches!(
+        read_cell(&at_limit, None),
+        Err(Refusal::Damaged { .. })
+    ));
+}
