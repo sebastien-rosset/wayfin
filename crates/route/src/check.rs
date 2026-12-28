@@ -51,6 +51,9 @@ const DETAILED: u8 = 4;
 /// The widest margin of position that data quality adds.
 const WIDEST: f64 = 500.0;
 
+/// The largest clearance that a limit may ask for.
+const LARGEST_CLEARANCE: f64 = 1_000.0;
+
 /// How far apart a light and its mark may be charted.
 const SAME_PLACE: f64 = 1.0;
 
@@ -94,7 +97,7 @@ fn valid(limits: &CheckLimits) -> bool {
             limits.structures,
         ]
         .into_iter()
-        .all(|clearance| from(clearance, 1.0, 5_000.0))
+        .all(|clearance| from(clearance, 1.0, LARGEST_CLEARANCE))
 }
 
 /// The length of a leg in metres and its course where it starts.
@@ -239,6 +242,11 @@ fn areas<'a>(features: &[Stored<'a>], of: impl Fn(&Stored<'_>) -> bool) -> Vec<R
         .collect()
 }
 
+/// Whether the feature says where its chart has data.
+fn is_coverage(feature: &Stored<'_>) -> bool {
+    feature.class == Class::Coverage && feature.record.values.coverage_category == Value::Given(1)
+}
+
 /// The codes of a list, or none when one cannot be read.
 fn codes(text: &str) -> Option<Vec<u8>> {
     text.split(',').map(|one| one.trim().parse().ok()).collect()
@@ -251,6 +259,8 @@ struct Around<'a, 'b> {
     a: Xy,
     b: Xy,
     cells: &'a [Header],
+    /// The areas that state the quality of data.
+    quality: Vec<&'a Stored<'b>>,
     /// The usage that decides what is not a danger.
     level: u8,
     /// The zone of confidence of each cell near the piece.
@@ -282,8 +292,9 @@ impl<'b> Around<'_, 'b> {
             })
     }
 
-    /// The margin of position for the thing: what it states, else what its zone does.
-    fn position_margin(&self, feature: &Stored<'_>) -> f64 {
+    /// The margin of position for a thing `distance` from the leg at the part `at`: what it states,
+    /// up to the widest margin, else what the worst zone of its cell that near does.
+    fn position_margin(&self, feature: &Stored<'_>, at: f64, distance: f64) -> f64 {
         let stated = feature
             .record
             .qualities
@@ -291,7 +302,25 @@ impl<'b> Around<'_, 'b> {
             .filter_map(|quality| given(&quality.accuracy))
             .chain(given(&feature.record.values.position_accuracy))
             .reduce(f64::max);
-        stated.unwrap_or_else(|| margins(self.zone(feature.cell)).0)
+        if let Some(stated) = stated {
+            return stated.min(WIDEST);
+        }
+        let mut zone = self.zone(feature.cell);
+        if distance <= WIDEST + self.limits.beam / 2.0 + LARGEST_CLEARANCE {
+            let here = between(self.a, self.b, at);
+            for quality in &self.quality {
+                if quality.cell == feature.cell
+                    && quality.pieces.iter().any(|piece| {
+                        nearest(&self.plane, &piece.shape, here, here).0 <= distance + 1.0
+                    })
+                {
+                    zone = zone.max(
+                        given(&quality.record.values.zone_of_confidence).unwrap_or(UNASSESSED),
+                    );
+                }
+            }
+        }
+        margins(zone).0
     }
 
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
@@ -337,9 +366,10 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
     } else {
         match feature.class {
             Class::Soundings => {
-                // The shallowest sounding within reach, and the nearest of those.
-                let reach = limits.beam / 2.0 + limits.dangers + around.position_margin(feature);
-                let mut found: Option<(f64, f64, f64, bool)> = None;
+                // The shallowest sounding within the clearance, and the nearest of those; else one
+                // near enough to matter on a coarse chart.
+                let clear_by = limits.beam / 2.0 + limits.dangers;
+                let mut found: Option<(f64, f64, f64, bool, bool)> = None;
                 for piece in feature.pieces {
                     let Shape::Soundings(soundings) = &piece.shape else {
                         continue;
@@ -350,15 +380,17 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                         };
                         let (distance, at) =
                             nearest(&around.plane, &Shape::Point(point), around.a, around.b);
-                        let worse = found.is_none_or(|(d, _, far, by)| {
-                            (by_depth, depth, distance) < (by, d, far)
+                        let margin = around.position_margin(feature, at, distance);
+                        let beyond = distance > clear_by + margin;
+                        let worse = found.is_none_or(|(d, _, far, by, out)| {
+                            (beyond, by_depth, depth, distance) < (out, by, d, far)
                         });
-                        if distance <= reach && worse {
-                            found = Some((depth, at, distance, by_depth));
+                        if distance <= (clear_by + margin).max(NEAR_HAZARDS) && worse {
+                            found = Some((depth, at, distance, by_depth, beyond));
                         }
                     }
                 }
-                let (depth, at, distance, by_depth) = found?;
+                let (depth, at, distance, by_depth, _) = found?;
                 (
                     FindingKind::Shallow { depth },
                     limits.dangers,
@@ -389,7 +421,11 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
             | Class::Gate
             | Class::MooringFacility
             | Class::OffshorePlatform
-            | Class::FishingFacility => (
+            | Class::FishingFacility
+            | Class::Pile
+            | Class::MarineFarm
+            | Class::OilBarrier
+            | Class::LogPond => (
                 FindingKind::Structure,
                 limits.structures,
                 false,
@@ -487,34 +523,45 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
         .iter()
         .find(|a| a.code == chart::model::Code::Number(RESTRICTION))
         .map(|a| codes(&a.text));
-    match &restrictions {
-        Some(Some(codes)) if codes.contains(&7) => return Some(FindingKind::EntryProhibited),
-        Some(Some(codes)) if codes.contains(&8) || codes.contains(&14) => {
-            return Some(FindingKind::Restricted);
-        }
-        Some(None) => return Some(FindingKind::Restricted),
-        _ => {}
+    let (prohibited, noted) = match &restrictions {
+        Some(Some(codes)) => (
+            codes.contains(&7),
+            codes.contains(&8) || codes.contains(&14),
+        ),
+        Some(None) => (false, true),
+        None => (false, false),
+    };
+    if prohibited {
+        return Some(FindingKind::EntryProhibited);
     }
-    match feature.class {
+    let by_class = match feature.class {
         Class::CautionArea | Class::MilitaryPracticeArea => Some(FindingKind::Restricted),
         Class::TrafficSeparationZone | Class::TrafficSeparationLine => {
             Some(FindingKind::TrafficZone)
         }
-        Class::TrafficLane => {
-            let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
-                return Some(FindingKind::LaneAngle);
-            };
-            let turn = (course - orientation.degrees()).rem_euclid(360.0);
-            let turn = turn.min(360.0 - turn);
-            if turn >= 150.0 {
-                Some(FindingKind::AgainstLane)
-            } else if turn <= 30.0 || (60.0..=120.0).contains(&turn) {
-                None
-            } else {
-                Some(FindingKind::LaneAngle)
-            }
-        }
+        Class::TrafficLane => lane(feature, course),
         _ => None,
+    };
+    // A note of a restriction never takes the place of what blocks.
+    match by_class {
+        Some(kind) if kind.blocks() || !noted => Some(kind),
+        by_class => noted.then_some(FindingKind::Restricted).or(by_class),
+    }
+}
+
+/// What taking a traffic lane on the course is.
+fn lane(feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
+    let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
+        return Some(FindingKind::LaneAngle);
+    };
+    let turn = (course - orientation.degrees()).rem_euclid(360.0);
+    let turn = turn.min(360.0 - turn);
+    if turn >= 150.0 {
+        Some(FindingKind::AgainstLane)
+    } else if turn <= 30.0 || (60.0..=120.0).contains(&turn) {
+        None
+    } else {
+        Some(FindingKind::LaneAngle)
     }
 }
 
@@ -570,6 +617,10 @@ fn look(
         a,
         b,
         cells,
+        quality: features
+            .iter()
+            .filter(|f| f.class == Class::DataQuality)
+            .collect(),
         level,
         zones,
     };
@@ -607,16 +658,22 @@ fn look(
     let bearing = (b.x.atan2(b.y)).to_degrees().rem_euclid(360.0);
     // The nearest hazard, for a chart too coarse to show all of them.
     let mut coarse: Option<(f64, f64)> = None;
+    // A thing of a less detailed cell is left out where the detailed coverage reaches it: always
+    // within the widest clearance, which the deciding usage covers, and beyond it only when that
+    // coverage holds all as far out as the thing is.
+    let detailed = areas(features, |f| {
+        is_coverage(f) && usage_of(cells, f.cell).is_some_and(|usage| usage >= level)
+    });
+    let superseded =
+        |distance: f64| distance <= reach || holds_all(&plane, &detailed, a, b, distance);
     for feature in features {
         let danger = matches!(
             feature.class,
             Class::UnderwaterRock | Class::Wreck | Class::Obstruction
         );
-        if !danger && !around.decides(feature.cell) {
-            continue;
-        }
+        let less_detailed = !danger && !around.decides(feature.cell);
         if let Some(hazard) = hazard(&around, feature, &lit) {
-            let margin = around.position_margin(feature);
+            let margin = around.position_margin(feature, hazard.at, hazard.distance);
             let clear_by = hull + hazard.clearance;
             let hazardous = matches!(
                 hazard.kind,
@@ -625,13 +682,15 @@ fn look(
                     | FindingKind::UnknownDepth
                     | FindingKind::Unsurveyed
             );
-            if hazardous
-                && hazard.distance <= hull + NEAR_HAZARDS
-                && coarse.is_none_or(|(d, _)| hazard.distance < d)
-            {
+            let near = hazardous && hazard.distance <= hull + NEAR_HAZARDS;
+            let within = hazard.distance <= clear_by + margin;
+            if !(near || within) || (less_detailed && superseded(hazard.distance)) {
+                continue;
+            }
+            if near && coarse.is_none_or(|(d, _)| hazard.distance < d) {
                 coarse = Some((hazard.distance, hazard.at));
             }
-            if hazard.distance <= clear_by + margin {
+            if within {
                 let data = hazard.by_depth || hazard.distance > clear_by;
                 if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
                     found.cell(cell);
@@ -647,8 +706,9 @@ fn look(
             continue;
         }
         let (distance, at) = around.distance(feature);
-        let margin = around.position_margin(feature);
+        let margin = around.position_margin(feature, at, distance);
         if distance <= hull + margin
+            && !(less_detailed && superseded(distance))
             && let Some(kind) = under(&around, feature, bearing)
         {
             let data = distance > hull;
@@ -663,10 +723,7 @@ fn look(
         }
     }
 
-    let coverage = |f: &Stored<'_>| {
-        f.class == Class::Coverage && f.record.values.coverage_category == Value::Given(1)
-    };
-    let covering = areas(features, coverage);
+    let covering = areas(features, is_coverage);
     if !holds_all(&plane, &covering, a, b, reach) {
         found.add(finding(FindingKind::NoCoverage, 0.0, 0.0, None, false));
     } else {
@@ -689,7 +746,7 @@ fn look(
     for cell in cells {
         let near = features.iter().any(|f| {
             f.cell == cell.name
-                && coverage(f)
+                && is_coverage(f)
                 && f.pieces
                     .iter()
                     .any(|p| nearest(&plane, &p.shape, a, b).0 <= reach)

@@ -125,7 +125,7 @@ struct Chart(Vec<Thing>);
 impl Source for Chart {
     fn near(
         &self,
-        _area: &Area,
+        area: &Area,
         then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
     ) -> Result<(), ChartQueryError> {
         let pieces: Vec<[Piece; 1]> = self
@@ -138,11 +138,22 @@ impl Source for Chart {
                 }]
             })
             .collect();
+        let unit = |degrees: f64| (degrees * 1e7) as i32;
+        let meets = |t: &Thing| {
+            t.shape.bounds().is_some_and(|b| {
+                b.south <= unit(area.north)
+                    && b.north >= unit(area.south)
+                    // No test here has an area across 180° that needs both sides told apart.
+                    && (area.west > area.east
+                        || (b.west <= unit(area.east) && b.east >= unit(area.west)))
+            })
+        };
         let stored: Vec<Stored<'_>> = self
             .0
             .iter()
             .zip(&pieces)
             .enumerate()
+            .filter(|(_, (t, _))| meets(t))
             .map(|(place, (t, pieces))| Stored {
                 cell: t.cell,
                 place,
@@ -652,4 +663,88 @@ fn more_findings_than_are_given_are_told() {
     assert!(answer.truncated);
     assert!(!answer.clear);
     assert_eq!(answer.findings.len(), MAX_FINDINGS);
+}
+
+#[test]
+fn piles_farms_booms_and_log_ponds_are_structures() {
+    // Criterion 4.
+    for class in [
+        Class::Pile,
+        Class::MarineFarm,
+        Class::OilBarrier,
+        Class::LogPond,
+    ] {
+        let found = one(thing("B", class, point(1000.0, 0.0))).unwrap();
+        assert_eq!(found.kind, FindingKind::Structure, "{class:?}");
+    }
+}
+
+#[test]
+fn a_restriction_on_a_lane_does_not_hide_its_direction() {
+    // Criterion 6.
+    let lane = thing(
+        "B",
+        Class::TrafficLane,
+        square(900.0, -100.0, 1100.0, 100.0),
+    )
+    .attribute(117, "270")
+    .attribute(131, "14");
+    assert_eq!(one(lane).unwrap().kind, FindingKind::AgainstLane);
+}
+
+#[test]
+fn a_shoal_sounding_on_a_coarse_chart_alone_blocks_as_too_coarse() {
+    // Criterion 8.
+    let mut coarse = sea("A", 20.0, 1);
+    coarse.push(thing(
+        "A",
+        Class::Soundings,
+        Shape::Soundings(vec![(m(1000.0, 300.0), 0.5)]),
+    ));
+    let answer = run(coarse);
+    assert_eq!(blocking(&answer)[0].kind, FindingKind::CoarseChart);
+}
+
+#[test]
+fn a_stated_accuracy_counts_up_to_the_widest_margin() {
+    // Criterion 10: 42 m of clearance, and at most 500 m for the accuracy.
+    let rock = |y: f64| {
+        thing("B", Class::UnderwaterRock, point(1000.0, y))
+            .depth(1.0)
+            .values(|v| v.position_accuracy = Value::Given(5_000.0))
+    };
+    assert!(one(rock(540.0)).unwrap().from_data_quality);
+    assert_eq!(one(rock(545.0)), None);
+}
+
+#[test]
+fn a_coarse_thing_beyond_the_detailed_coverage_is_not_superseded() {
+    // Criteria 9 and 10: the harbour chart covers 200 m each side of the leg, and the coarse one,
+    // unassessed, has land 300 m off.
+    let strip = || square(-3000.0, -200.0, 6000.0, 200.0);
+    let mut things = sea("A", 20.0, 6);
+    things.push(thing("A", Class::Land, square(900.0, 300.0, 1100.0, 400.0)));
+    things.extend([
+        thing("B", Class::Coverage, strip()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DepthArea, strip()).depth(20.0),
+        thing("B", Class::DataQuality, strip()).values(|v| v.zone_of_confidence = Value::Given(1)),
+    ]);
+    let answer = run(things);
+    assert!(!answer.clear, "{:?}", answer.findings);
+}
+
+#[test]
+fn a_zone_at_a_hazard_widens_its_margin() {
+    // Criterion 10: A1 along the leg, unassessed where the land is.
+    let mut things = with([thing("B", Class::Land, square(900.0, 300.0, 1100.0, 400.0))]);
+    things.push(
+        thing(
+            "B",
+            Class::DataQuality,
+            square(-3000.0, 250.0, 6000.0, 3000.0),
+        )
+        .values(|v| v.zone_of_confidence = Value::Given(6)),
+    );
+    let answer = run(things);
+    assert!(!answer.clear, "{:?}", answer.findings);
 }
