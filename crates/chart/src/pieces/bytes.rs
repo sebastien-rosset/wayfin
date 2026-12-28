@@ -14,12 +14,14 @@ struct Writer {
 }
 
 impl Writer {
-    fn number(&mut self, mut n: u32) {
-        while n >= 0x80 {
-            self.bytes.push(n as u8 | 0x80);
-            n >>= 7;
-        }
-        self.bytes.push(n as u8);
+    fn number(&mut self, n: u32) {
+        // Counted before it is written: a loop that waits for the number to run out could, if
+        // wrong, write without end.
+        let bytes = (u32::BITS - n.leading_zeros()).div_ceil(7).max(1);
+        self.bytes.extend((0..bytes).map(|i| {
+            let more = if i + 1 < bytes { 0x80 } else { 0 };
+            (n >> (7 * i)) as u8 & 0x7f | more
+        }));
     }
 
     fn position(&mut self, at: Point) {
