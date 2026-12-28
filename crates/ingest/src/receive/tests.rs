@@ -5,6 +5,7 @@ use proptest::prelude::*;
 
 use super::*;
 
+mod alerts;
 mod datum;
 
 use crate::mapping::source_prefixes;
