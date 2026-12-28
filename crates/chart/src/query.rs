@@ -9,8 +9,10 @@ use engine_api::{
 };
 use geodesy::Position;
 
+use crate::cover::{Rings, holds_all};
 use crate::model::{Attribute, Class, Code, Header, Value};
 use crate::pieces::{Piece, Point, Shape, covers};
+use crate::plane::{Plane, Xy, point_to_edge};
 use crate::record::Record;
 
 /// A feature as the store gives it.
@@ -50,10 +52,6 @@ pub const AREA_CLASSES: [Class; 3] = [Class::Coverage, Class::UnsurveyedArea, Cl
 /// Units of a stored position in a degree.
 const UNITS: f64 = 1e7;
 
-/// The radius of WGS84 and the square of its eccentricity.
-const RADIUS: f64 = 6_378_137.0;
-const ECCENTRICITY_SQUARED: f64 = 0.006_694_379_990_14;
-
 /// An area that holds everything within `within` metres of the position, a little more where that
 /// is not exact.
 #[must_use]
@@ -82,89 +80,67 @@ pub fn search_box(position: Position, within: f64) -> Area {
     }
 }
 
-/// Metres east and north of a place, near it.
-struct Plane {
-    longitude: f64,
-    latitude: f64,
-    east: f64,
-    north: f64,
+/// The distance from the position, the origin of the plane, to a shape; soundings are taken one by
+/// one, not here.
+fn distance_to(plane: &Plane, shape: &Shape) -> f64 {
+    let origin = Xy { x: 0.0, y: 0.0 };
+    let point = |at: Point| {
+        let at = plane.xy(at);
+        at.x.hypot(at.y)
+    };
+    let edge = |a: Point, b: Point| {
+        let (a, b) = plane.edge(a, b);
+        point_to_edge(origin, a, b)
+    };
+    let nearest =
+        |distances: &mut dyn Iterator<Item = f64>| distances.fold(f64::INFINITY, f64::min);
+    match shape {
+        Shape::Point(at) => point(*at),
+        Shape::Soundings(soundings) => nearest(&mut soundings.iter().map(|(at, _)| point(*at))),
+        Shape::Line(line) if line.len() == 1 => point(line[0]),
+        Shape::Line(line) => nearest(&mut line.windows(2).map(|w| edge(w[0], w[1]))),
+        Shape::Area(rings) if plane.holds(rings, origin) => 0.0,
+        Shape::Area(rings) => nearest(&mut rings.iter().flat_map(|ring| {
+            ring.iter()
+                .zip(ring.iter().cycle().skip(1))
+                .map(|(&a, &b)| edge(a, b))
+        })),
+    }
 }
 
-/// The same angle from -180 to 180 degrees.
-fn turned(degrees: f64) -> f64 {
-    degrees - 360.0 * (degrees / 360.0).round()
+/// The lowest usage that decides the depth and the land within `within` of the origin: the highest
+/// whose cells, with those above it, cover all of that. 0 when none does.
+fn deciding_usage(plane: &Plane, features: &[Stored<'_>], cells: &[Header], within: f64) -> u8 {
+    let origin = Xy { x: 0.0, y: 0.0 };
+    let mut usages: Vec<u8> = cells.iter().filter_map(|cell| given(&cell.usage)).collect();
+    usages.sort_unstable_by(|a, b| b.cmp(a));
+    usages.dedup();
+    usages
+        .into_iter()
+        .find(|&usage| {
+            let areas: Vec<Rings<'_>> = features
+                .iter()
+                .filter(|f| {
+                    f.class == Class::Coverage
+                        && f.record.values.coverage_category == Value::Given(1)
+                        && usage_of(cells, f.cell).is_some_and(|of| of >= usage)
+                })
+                .flat_map(|f| f.pieces)
+                .filter_map(|piece| match &piece.shape {
+                    Shape::Area(rings) => Some(rings.as_slice()),
+                    _ => None,
+                })
+                .collect();
+            holds_all(plane, &areas, origin, origin, within)
+        })
+        .unwrap_or(0)
 }
 
-impl Plane {
-    fn at(position: Position) -> Self {
-        let (sin, cos) = position.latitude_radians().sin_cos();
-        let under = 1.0 - ECCENTRICITY_SQUARED * sin * sin;
-        let degree = std::f64::consts::PI / 180.0;
-        Self {
-            longitude: position.longitude_degrees(),
-            latitude: position.latitude_degrees(),
-            east: RADIUS / under.sqrt() * cos * degree,
-            north: RADIUS * (1.0 - ECCENTRICITY_SQUARED) / (under * under.sqrt()) * degree,
-        }
-    }
-
-    fn point(&self, at: Point) -> f64 {
-        let (longitude, latitude) = at.degrees();
-        (turned(longitude - self.longitude) * self.east)
-            .hypot((latitude - self.latitude) * self.north)
-    }
-
-    /// The distance to the edge from `a` to `b`, which takes the shorter way round.
-    fn edge(&self, a: Point, b: Point) -> f64 {
-        let (a_longitude, a_latitude) = a.degrees();
-        let (b_longitude, b_latitude) = b.degrees();
-        let ax = turned(a_longitude - self.longitude);
-        let bx = ax + turned(b_longitude - a_longitude);
-        let (ax, ay) = (ax * self.east, (a_latitude - self.latitude) * self.north);
-        let (bx, by) = (bx * self.east, (b_latitude - self.latitude) * self.north);
-        let (dx, dy) = (bx - ax, by - ay);
-        let length = dx * dx + dy * dy;
-        let along = if length > 0.0 {
-            (-(ax * dx + ay * dy) / length).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        (ax + along * dx).hypot(ay + along * dy)
-    }
-
-    /// The place itself as the store writes it, both ways at 180°.
-    fn units(&self) -> impl Iterator<Item = Point> {
-        let point = |longitude: f64| Point {
-            longitude: (longitude * UNITS).round() as i32,
-            latitude: (self.latitude * UNITS).round() as i32,
-        };
-        let other = (self.longitude.abs() >= 180.0).then(|| point(-self.longitude));
-        std::iter::once(point(self.longitude)).chain(other)
-    }
-
-    fn holds(&self, rings: &[Vec<Point>]) -> bool {
-        self.units().any(|at| covers(rings, at))
-    }
-
-    /// The distance to a shape; soundings are taken one by one, not here.
-    fn shape(&self, shape: &Shape) -> f64 {
-        let nearest =
-            |distances: &mut dyn Iterator<Item = f64>| distances.fold(f64::INFINITY, f64::min);
-        match shape {
-            Shape::Point(at) => self.point(*at),
-            Shape::Soundings(soundings) => {
-                nearest(&mut soundings.iter().map(|(at, _)| self.point(*at)))
-            }
-            Shape::Line(line) if line.len() == 1 => self.point(line[0]),
-            Shape::Line(line) => nearest(&mut line.windows(2).map(|w| self.edge(w[0], w[1]))),
-            Shape::Area(rings) if self.holds(rings) => 0.0,
-            Shape::Area(rings) => nearest(&mut rings.iter().flat_map(|ring| {
-                ring.iter()
-                    .zip(ring.iter().cycle().skip(1))
-                    .map(|(&a, &b)| self.edge(a, b))
-            })),
-        }
-    }
+fn usage_of(cells: &[Header], name: &str) -> Option<u8> {
+    cells
+        .iter()
+        .find(|cell| cell.name == name)
+        .and_then(|cell| given(&cell.usage))
 }
 
 fn given<T: Copy>(value: &Value<T>) -> Option<T> {
@@ -172,6 +148,11 @@ fn given<T: Copy>(value: &Value<T>) -> Option<T> {
         Value::Given(given) => Some(*given),
         Value::Absent | Value::Unknown => None,
     }
+}
+
+fn plane_distance(plane: &Plane, at: Point) -> f64 {
+    let at = plane.xy(at);
+    at.x.hypot(at.y)
 }
 
 /// How far a feature is, and the depth it gives there, if it is within reach.
@@ -191,7 +172,7 @@ fn counted(plane: &Plane, feature: &Stored<'_>, within: f64) -> Option<(f64, Opt
                     _ => None,
                 })
                 .flatten()
-                .map(|&(at, depth)| (plane.point(at), depth))
+                .map(|&(at, depth)| (plane_distance(plane, at), depth))
                 .filter(|&(distance, _)| distance <= within)
                 .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)))
                 .map(|(distance, depth)| (distance, Some(depth)));
@@ -201,7 +182,7 @@ fn counted(plane: &Plane, feature: &Stored<'_>, within: f64) -> Option<(f64, Opt
     let distance = feature
         .pieces
         .iter()
-        .map(|piece| plane.shape(&piece.shape))
+        .map(|piece| distance_to(plane, &piece.shape))
         .fold(f64::INFINITY, f64::min);
     (distance <= within).then_some((distance, depth))
 }
@@ -209,7 +190,7 @@ fn counted(plane: &Plane, feature: &Stored<'_>, within: f64) -> Option<(f64, Opt
 /// Whether the position is in an area of the feature.
 fn holds(plane: &Plane, feature: &Stored<'_>) -> bool {
     feature.pieces.iter().any(|piece| match &piece.shape {
-        Shape::Area(rings) => plane.holds(rings),
+        Shape::Area(rings) => plane.holds(rings, Xy { x: 0.0, y: 0.0 }),
         _ => false,
     })
 }
@@ -259,10 +240,21 @@ pub fn depth(
             .unwrap_or_default()
     };
 
+    let level = deciding_usage(&plane, features, cells, within.metres());
+    // Whether the cell gives the depth and the land: a cell that states no usage always does.
+    let decides = |cell: &str| usage_of(cells, cell).is_none_or(|usage| usage >= level);
+
     let mut sources = Vec::new();
     // Whether an area that says what is at the position holds it.
     let mut held = false;
     for feature in features {
+        let danger = matches!(
+            feature.class,
+            Class::UnderwaterRock | Class::Wreck | Class::Obstruction
+        );
+        if !danger && !decides(feature.cell) {
+            continue;
+        }
         let Some((distance, depth)) = counted(&plane, feature, within.metres()) else {
             continue;
         };
@@ -296,7 +288,7 @@ pub fn depth(
             .or_else(|| stated.iter().max_by_key(|zone| given(zone)))
             .cloned()
             .unwrap_or_default();
-        low_quality |= !matches!(zone, Value::Given(1..=3));
+        low_quality |= decides(cell) && !matches!(zone, Value::Given(1..=3));
         zones.push(((*cell).to_owned(), zone));
     }
 
