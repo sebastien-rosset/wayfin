@@ -147,6 +147,7 @@ version = "0.0.0"
 dependencies = [
  "chart",
  "criterion",
+ "database",
  "engine-api",
  "geodesy",
 ]

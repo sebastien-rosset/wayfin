@@ -124,17 +124,17 @@ fn ffpt(links: &[(u32, u8)]) -> Raw {
 
 /// An update file being built. Without records it is a cancellation or a new edition notice.
 #[derive(Clone)]
-struct Change {
-    number: u32,
-    exchange_purpose: u8,
-    file: &'static str,
-    agency: u16,
-    edition: &'static str,
-    miscount: u32,
-    records: Vec<Vec<u8>>,
+pub(crate) struct Change {
+    pub(crate) number: u32,
+    pub(crate) exchange_purpose: u8,
+    pub(crate) file: &'static str,
+    pub(crate) agency: u16,
+    pub(crate) edition: &'static str,
+    pub(crate) miscount: u32,
+    pub(crate) records: Vec<Vec<u8>>,
 }
 
-fn change(number: u32, records: &[&[Raw]]) -> Change {
+pub(crate) fn change(number: u32, records: &[&[Raw]]) -> Change {
     Change {
         number,
         exchange_purpose: 2,
@@ -147,7 +147,7 @@ fn change(number: u32, records: &[&[Raw]]) -> Change {
 }
 
 impl Change {
-    fn bytes(&self) -> Vec<u8> {
+    pub(crate) fn bytes(&self) -> Vec<u8> {
         let mut id = vec![10];
         id.extend(1_u32.to_le_bytes());
         id.extend([self.exchange_purpose, 5]);
@@ -195,7 +195,7 @@ impl Change {
 }
 
 /// A square of water with a depth area on it, and two soundings.
-fn base() -> CellFile {
+pub(crate) fn base() -> CellFile {
     let mut cell = CellFile::default();
     cell.node(CONNECTED, 1, 48.0, -123.0);
     cell.node(CONNECTED, 2, 48.1, -122.9);
@@ -259,7 +259,7 @@ fn behind(read: &Read) -> Option<(u32, Staleness)> {
 }
 
 /// Renames the area, so that a test can see whether an update was applied.
-fn rename(number: u32, version: u16, text: &'static str) -> Change {
+pub(crate) fn rename(number: u32, version: u16, text: &'static str) -> Change {
     change(
         number,
         &[&[
