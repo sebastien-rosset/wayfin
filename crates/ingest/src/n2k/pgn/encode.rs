@@ -3,10 +3,10 @@
 
 use core::ops::RangeInclusive;
 
-use super::decode::{between, is_proprietary, named_field, sized};
+use super::decode::{between, is_proprietary, j1939, named_field, sized};
 use super::{
-    Definition, FieldInfo, FieldKind, MAX_REPEATS, Names, Refusal, Transmission, Value, decode,
-    lookup, to_si,
+    Definition, FieldInfo, FieldKind, MAX_REPEATS, Names, Refusal, Repeat, Transmission, Value,
+    decode, lookup, to_si,
 };
 use crate::n2k::{MAX_PAYLOAD_LEN, rules};
 
@@ -25,6 +25,8 @@ pub struct FieldValue<'a> {
     pub id: &'a str,
     /// 0 outside a repeating set; inside it, the index of the repetition.
     pub repetition: usize,
+    /// 0 outside a set inside a repeating set; inside it, the index in that repetition (SPEC-0177).
+    pub inner: usize,
     /// What the field holds, a quantity in SI units.
     pub value: Value<'a>,
 }
@@ -42,7 +44,7 @@ pub enum EncodeError {
     Range(&'static str),
     /// The same field and repetition has two values.
     Twice(String),
-    /// A repetition before the last one has no value.
+    /// A repetition, or one of the set inside it, before the last one has no value.
     Gap(usize),
     /// The reader would not take the value (SPEC-0140).
     Refused(&'static str, Refusal),
@@ -63,11 +65,20 @@ pub fn encode(
 ) -> Result<Vec<u8>, EncodeError> {
     let fields = definition.fields;
     let mut seen = std::collections::BTreeSet::new();
-    if let Some(twice) = values.iter().find(|v| !seen.insert((v.id, v.repetition))) {
+    if let Some(twice) = values
+        .iter()
+        .find(|v| !seen.insert((v.id, v.repetition, v.inner)))
+    {
         return Err(EncodeError::Twice(twice.id.to_owned()));
     }
     if fields.iter().any(|f| f.kind == FieldKind::FieldIndex) {
         return encode_group(definition, values);
+    }
+    if let Some(inner) = definition.repeat.and_then(|r| r.inner) {
+        return encode_nested(definition, inner, values);
+    }
+    if let Some(deeper) = values.iter().find(|v| v.inner != 0) {
+        return Err(EncodeError::NoSuchField(deeper.id.to_owned()));
     }
     let (start, size) = match definition.repeat {
         Some(repeat) => {
@@ -80,6 +91,11 @@ pub fn encode(
     };
     let (plain, rest) = fields.split_at(start);
     let (set, after) = rest.split_at(size);
+    // The high bits of a fault code's SPN are part of the one value `spn` (SPEC-0176).
+    let split_spn = definition.pgn == j1939::FAULT_CODES;
+    if split_spn && values.iter().any(|v| v.id == "spnHigh") {
+        return Err(EncodeError::NoSuchField("spnHigh".to_owned()));
+    }
 
     let mut repetitions = 0;
     for value in values {
@@ -112,7 +128,12 @@ pub fn encode(
     for (group, repetition) in groups {
         let in_set = core::ptr::eq(group.as_ptr(), set.as_ptr()) && !set.is_empty();
         for (at, info) in group.iter().enumerate() {
-            let given = given_of(values, info.id, repetition);
+            let mut given = given_of(values, info.id, repetition);
+            let part;
+            if split_spn && matches!(info.id, "spn" | "spnHigh") {
+                part = spn_part(info.id, given_of(values, "spn", repetition))?;
+                given = part.as_ref();
+            }
             if info.kind == FieldKind::DynamicValue {
                 let bytes = keyed_value(group, values, repetition, given)?;
                 writer.put_bytes(&bytes);
@@ -147,6 +168,108 @@ pub fn encode(
         }
     }
     finish(definition, writer)
+}
+
+/// Writes a definition with a set inside its repeating set (SPEC-0177) as `decode` reads it. The count
+/// of each repetition is the number of its records.
+fn encode_nested(
+    definition: &'static Definition,
+    inner: &'static Repeat,
+    values: &[FieldValue<'_>],
+) -> Result<Vec<u8>, EncodeError> {
+    let fields = definition.fields;
+    let at = |order: u8| usize::from(order).saturating_sub(1).min(fields.len());
+    let outer_start = definition.repeat.map_or(0, |r| at(r.start_field));
+    let (plain, set) = fields.split_at(outer_start);
+    let (head, record) = set.split_at(at(inner.start_field).saturating_sub(outer_start));
+    let counter = inner.count_field.and_then(|order| fields.get(at(order)));
+
+    // For each repetition, how many records it has.
+    let mut records: Vec<usize> = Vec::new();
+    for value in values {
+        let written = |f: &FieldInfo| {
+            f.id == value.id && !matches!(f.kind, FieldKind::Reserved | FieldKind::Spare)
+        };
+        let deep = record.iter().any(written);
+        let shallow = head.iter().any(written);
+        let known = if deep {
+            value.repetition < MAX_REPEATS && value.inner < MAX_REPEATS
+        } else if shallow {
+            value.repetition < MAX_REPEATS && value.inner == 0
+        } else {
+            value.repetition == 0 && value.inner == 0 && plain.iter().any(written)
+        };
+        if !known {
+            return Err(EncodeError::NoSuchField(value.id.to_owned()));
+        }
+        if deep || shallow {
+            records.resize(records.len().max(value.repetition + 1), 0);
+        }
+        if let Some(count) = records.get_mut(value.repetition).filter(|_| deep) {
+            *count = (*count).max(value.inner + 1);
+        }
+    }
+    no_gaps(set, records.len(), values)?;
+
+    let mut writer = Writer {
+        bytes: Vec::new(),
+        cursor: 0,
+        walked: false,
+        over: false,
+    };
+    for info in plain {
+        writer.field(info, given_of(values, info.id, 0), None, 0)?;
+    }
+    let width = |part: &[FieldInfo]| {
+        part.iter()
+            .map(|f| usize::from(f.bit_length))
+            .sum::<usize>()
+    };
+    let (head_width, record_width) = (width(head), width(record));
+    let start = head.first().map_or(0, |f| usize::from(f.bit_offset));
+    let mut bit = start;
+    for (repetition, &count) in records.iter().enumerate() {
+        for info in head {
+            let counted = (counter == Some(info)).then(|| exactly(count));
+            let given = given_of(values, info.id, repetition);
+            writer.field(info, given, counted, bit - start)?;
+        }
+        bit += head_width;
+        for index in 0..count {
+            let given = |id: &str| {
+                values
+                    .iter()
+                    .find(|v| v.id == id && v.repetition == repetition && v.inner == index)
+                    .map(|v| &v.value)
+            };
+            if !record.iter().any(|f| given(f.id).is_some()) {
+                return Err(EncodeError::Gap(index));
+            }
+            for info in record {
+                writer.field(info, given(info.id), None, bit - start - head_width)?;
+            }
+            bit += record_width;
+        }
+        if writer.over {
+            break;
+        }
+    }
+    finish(definition, writer)
+}
+
+/// What one of the two fields of an SPN holds of the whole number.
+fn spn_part(id: &str, whole: Option<&Value<'_>>) -> Result<Option<Value<'static>>, EncodeError> {
+    let low = (1u64 << j1939::SPN_LOW_BITS) - 1;
+    let (of_low, of_high) = match whole {
+        Some(Value::Code(code)) if code >> j1939::SPN_LOW_BITS <= 7 => (
+            Value::Code(code & low),
+            Value::Number((code >> j1939::SPN_LOW_BITS) as f64),
+        ),
+        None | Some(Value::Unknown) => return Ok(None),
+        Some(Value::Code(_)) => return Err(EncodeError::Range("spn")),
+        Some(_) => return Err(EncodeError::WrongType("spn")),
+    };
+    Ok(Some(if id == "spn" { of_low } else { of_high }))
 }
 
 /// Pads to the definition's length, holds the payload to what its number carries and judges it.
