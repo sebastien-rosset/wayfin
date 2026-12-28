@@ -257,6 +257,84 @@ fn an_island_in_a_sea_and_the_edge_of_the_chart() {
 }
 
 #[test]
+fn a_sounding_is_a_shoal() {
+    // Criterion 2.
+    let sounding = thing(
+        "B",
+        Class::Soundings,
+        Shape::Soundings(vec![(p(50.0, 50.0), 0.5)]),
+    );
+    let index = build(&[covered("B"), sea("B", 20.0), sounding]);
+    let here = at(50.0, 50.0);
+    let required = |required| index.distance(here, here, Hazard::Shallow { required }, 100.0);
+    assert_eq!(required(2.0), Some(0.0));
+    assert_eq!(required(0.4), None);
+}
+
+#[test]
+fn a_coarse_shoal_ends_where_the_finer_chart_starts_and_not_before() {
+    // Criterion 4: the coarse cell says land everywhere, the harbour one has water in the
+    // middle.
+    let harbour = |west: f64, east: f64| {
+        [
+            thing("B", Class::Coverage, square(west, 20.0, east, 80.0))
+                .values(|v| v.coverage_category = Value::Given(1)),
+            thing("B", Class::DepthArea, square(west, 20.0, east, 80.0)).depth(10.0),
+        ]
+    };
+    let mut things = vec![
+        covered("A"),
+        thing("A", Class::Land, square(0.0, 0.0, 100.0, 100.0)),
+    ];
+    things.extend(harbour(10.0, 40.0));
+    things.extend(harbour(45.0, 80.0));
+    let index = build(&things);
+    // About 1 thousandth of a degree east inside the harbour cell: the coarse land is that near.
+    let inside = at(11.0, 50.0);
+    let found = index.distance(inside, inside, Hazard::Land, 500.0).unwrap();
+    assert!((60.0..80.0).contains(&found), "{found}");
+    // From one harbour cell to the other the coarse land lies between.
+    assert_eq!(
+        index.distance(at(30.0, 50.0), at(60.0, 50.0), Hazard::Land, 10.0),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn covered_water_of_no_charted_depth_is_a_shoal_of_unknown_depth() {
+    // Criterion 2: the depth area covers only the western half.
+    let half = thing("B", Class::DepthArea, square(0.0, 0.0, 50.0, 100.0)).depth(20.0);
+    let index = build(&[covered("B"), half]);
+    let required = Hazard::Shallow { required: 2.0 };
+    let (west, east) = (at(25.0, 50.0), at(75.0, 50.0));
+    assert_eq!(index.distance(west, west, required, 100.0), None);
+    assert_eq!(index.distance(east, east, required, 100.0), Some(0.0));
+}
+
+#[test]
+fn an_unlimited_reach_is_answered() {
+    let index = build(&[thing("B", Class::Pile, Shape::Point(p(10.0, 20.0)))]);
+    let here = at(10.0, 20.0);
+    assert_eq!(
+        index.distance(here, here, Hazard::Structure, f64::INFINITY),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn an_edge_that_reaches_round_the_world_is_taken_the_short_way() {
+    // An edge from 169° W to 171° W, seen from a map whose west is 10° E.
+    let point = |longitude: f64| Point {
+        longitude: (longitude * 1e7) as i32,
+        latitude: 500_500_000,
+    };
+    let line = Shape::Line(vec![point(-171.0), point(-169.0)]);
+    let index = build(&[thing("B", Class::Coastline, line)]);
+    let here = at(50.0, 50.0);
+    assert_eq!(index.distance(here, here, Hazard::Land, 10_000.0), None);
+}
+
+#[test]
 fn boundaries_that_cross_and_lie_on_each_other_are_meshed() {
     // Criterion 6.
     let index = build(&[
@@ -328,6 +406,28 @@ fn portals_are_where_constrained_water_opens() {
 }
 
 #[test]
+fn all_the_way_round_and_crowded_boundaries_are_refused() {
+    // Criterion 9.
+    let world = Area {
+        south: 0.0,
+        north: 1.0,
+        west: -180.0,
+        east: 180.0,
+    };
+    assert_eq!(try_build(&world, &[]).err(), Some(Refused::Area));
+    let ring = (0..30_000)
+        .map(|i| {
+            p(
+                50.0 + f64::from(i % 7) * 0.1,
+                50.0 + f64::from(i % 11) * 0.1,
+            )
+        })
+        .collect();
+    let crowd = thing("B", Class::Land, Shape::Area(vec![ring]));
+    assert_eq!(try_build(&AREA, &[crowd]).err(), Some(Refused::TooMuch));
+}
+
+#[test]
 fn too_wide_an_area_is_refused() {
     // Criterion 9.
     let wide = Area { east: 13.5, ..AREA };
@@ -385,7 +485,7 @@ proptest! {
     ) {
         let flat = super::flat::Flat::over(&AREA).unwrap();
         let ring: Vec<Point> = corners.iter().map(|&(x, y)| p(x, y)).collect();
-        let edges: Vec<_> = ring.iter().map(|&at| flat.stored(at)).collect();
+        let edges = flat.line(&ring);
         let at = flat.stored(p(east, north));
         let crossings = edges
             .iter()
