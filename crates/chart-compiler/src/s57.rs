@@ -8,7 +8,7 @@ mod iso8211;
 mod subfields;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use catalogue::{CatalogueEntry, read_catalogue};
 pub use cell::{Read, Update, Warning, read_cell};
