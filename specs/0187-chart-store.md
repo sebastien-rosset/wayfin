@@ -76,13 +76,15 @@ edition with a lower update number. An older cell changes nothing, except that w
 the stored cell does not hold is missing or bad, or that there is a new edition, the stored cell is
 marked behind in the same way. A cell of the same name from another agency is refused.
 
-**Compiling.** `chart-compiler compile <exchange set folder> <store file>` reads the catalogue, then
-each cell with its updates, and adds it. A listed update that is not there is passed to the reader as
-absent. Then:
+**Compiling.** `chart-compiler compile <exchange set folder> <data directory>` reads the catalogue, then
+each cell with its updates, and adds it to `charts.db` in the data directory. A listed update that is
+not there is passed to the reader as absent. A file name that leads out of the folder is not read. Then:
 
 - A **cancelled** cell is removed from the store, unless the stored edition is higher than that of the
   base cell beside the cancellation.
 - A **refused** cell leaves the stored cell of that name, marked behind as damaged.
+- Updates **without their base cell** in the set cannot be applied to a stored cell. If they are newer
+  than it, it is marked behind (#737).
 - Each cell is one transaction. The command reports what was added, replaced, removed, marked and
   refused, with the warnings, and fails if any cell was refused or left behind.
 
@@ -103,7 +105,7 @@ is left as it is and reported.
    piece in it and none of another class, in order.
 5. **Given** a newer, equal or older cell of a stored name, **then** it replaces, replaces, or changes
    nothing but the behind mark, as above. **Given** another agency, **then** it is refused.
-6. **Given** a cancelled or refused cell while its name is stored, or not stored, **then** the store is
+6. **Given** a cancelled or refused cell, or updates without their base, while its name is stored, or not stored, **then** the store is
    as above, and the report says what happened.
 7. **Given** a writer that stops in the middle of a cell, **then** the store holds the old cell or
    none, whole. **Given** a reader while a cell is replaced, **then** it sees the old or the new one.
