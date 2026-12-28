@@ -148,7 +148,11 @@ fn without_values_or_with_a_broken_file_the_track_is_still_exported() {
 fn a_values_file_that_cannot_be_opened_does_not_stop_the_export() {
     let data = data("unopened");
     let id = recorded(&data);
-    for name in [FILE.to_owned(), format!("{FILE}-wal"), format!("{FILE}-shm")] {
+    for name in [
+        FILE.to_owned(),
+        format!("{FILE}-wal"),
+        format!("{FILE}-shm"),
+    ] {
         let _ = std::fs::remove_file(data.join(name));
     }
     std::fs::create_dir(data.join(FILE)).expect("a directory");
