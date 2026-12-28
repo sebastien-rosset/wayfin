@@ -1,3 +1,5 @@
+//! Tests for SPEC-0172 (line simplification).
+
 use engine_api::LegMethod;
 use geodesy::{Leg, LegKind, Position, geodesic, rhumb_line};
 use proptest::prelude::*;
@@ -694,6 +696,8 @@ proptest! {
         assert_new_legs_are_short(&line, &kept);
     }
 }
+
+// --- SPEC-0172: the rest of its criteria ------------------------------------------------------
 
 // --- Criterion 3: time ---------------------------------------------------------------------------
 

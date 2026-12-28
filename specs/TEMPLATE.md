@@ -12,6 +12,11 @@ As a _who_, I want _what_, so that _why_.
 
 Each criterion becomes at least one test. Write them so a test can check them.
 
+A test says which criteria it covers in its comment (`SPEC-NNNN, criteria 1 and 2`, or `Criterion 2`
+in a file whose `//!` header names the spec). Until there is a test, a line here says which issue
+will bring it, or CI fails: `Not implemented: #N`, or `Not implemented: #N, criteria 3 to 5`. The pull
+request that implements them takes the line out.
+
 1. **Given** _context_, **when** _action_, **then** _observable result_.
 2. ...
 

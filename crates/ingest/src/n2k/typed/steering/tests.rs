@@ -404,7 +404,7 @@ fn a_yes_no_is_a_bool_and_anything_else_is_absent() {
     }
 }
 
-// ---- criterion 6
+// ---- SPEC-0038, criterion 6
 
 #[test]
 fn the_navigation_data_message() {

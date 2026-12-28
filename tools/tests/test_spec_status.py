@@ -58,6 +58,37 @@ class TagTests(Repo):
         self.write("crates/a/tests/t.rs", "//! SPEC-0001 and SPEC-0002.\n\n// Criterion 1.\n")
         self.assertEqual(self.states("0001"), {"1": "untracked"})
 
+    def test_a_section_names_the_spec_of_the_bare_criteria_below_it(self):
+        self.write("specs/0001-a.md", criteria(1, 2))
+        self.write("specs/0002-b.md", criteria(1, 2))
+        self.write(
+            "crates/a/tests/t.rs",
+            "//! SPEC-0001.\n\n// --- SPEC-0002 ---\nfn a() {}\n// Criterion 1.\nfn b() {}\n"
+            "// SPEC-0001, criterion 1.\nfn c() {}\n// Criterion 2.\n",
+        )
+        self.assertEqual(self.states("0001"), {"1": "tested", "2": "untracked"})
+        # A plain comment that starts with another spec leaves it unsure which the next one means.
+        self.assertEqual(self.states("0002"), {"1": "tested", "2": "untracked"})
+
+    def test_a_spec_named_after_the_criterion_wins(self):
+        self.write("specs/0001-a.md", criteria(1, 2))
+        self.write("specs/0002-b.md", criteria(1, 2))
+        self.write(
+            "crates/a/tests/t.rs",
+            "//! SPEC-0001.\n\n// Criterion 1 of SPEC-0002.\nfn a() {}\n// SPEC-0002's criterion 2.\n",
+        )
+        self.assertEqual(self.states("0001"), {"1": "untracked", "2": "untracked"})
+        self.assertEqual(self.states("0002"), {"1": "tested", "2": "tested"})
+
+    def test_a_comment_that_names_a_missing_criterion_is_an_error(self):
+        self.write("specs/0001-a.md", criteria(1))
+        self.write("crates/a/tests/t.rs", "// SPEC-0001, criterion 2.\n")
+        self.assertIn("criterion 2", status.report(self.root).errors[0])
+
+    def test_a_criterion_number_used_twice_is_an_error(self):
+        self.write("specs/0001-a.md", criteria(1, 1))
+        self.assertIn("twice", status.report(self.root).errors[0])
+
     def test_code_that_is_not_a_test_covers_nothing(self):
         self.write("specs/0001-a.md", criteria(1, 2))
         self.write(
@@ -89,14 +120,15 @@ class TableTests(Repo):
             ("7", "by hand"),
         )
         self.write("specs/0001-a.md", criteria(1, 2, 3, 4, 5, 6, 7) + rows)
+        self.write("crates/a/src/x/tests.rs", "#[test]\nfn works() {}\n")
         self.write(
             "crates/a/tests/t.rs",
             "#[test]\nfn works() {}\nfn helper() {}\n#[test]\nfn never_panics_on_x() {}\n",
         )
         self.assertEqual(
             self.states(),
-            {"1": "tested", "2": "untracked", "3": "tested", "4": "tested", "5": "untracked",
-             "6": "tested", "7": "untracked"},
+            {"1": "listed", "2": "untracked", "3": "listed", "4": "listed", "5": "untracked",
+             "6": "listed", "7": "untracked"},
         )
 
     def test_modules_benches_and_fuzz_targets_can_be_named(self):
@@ -105,12 +137,18 @@ class TableTests(Repo):
             ("2", "`crates/a/fuzz` (`gpx`)"),
             ("3", "`crates/a/benches/b.rs`"),
             ("4", "`a::y::tests`"),
+            ("5", "`a::x::tests::order`"),
+            ("6", "`a::gone::tests::works`"),
         )
-        self.write("specs/0001-a.md", criteria(1, 2, 3, 4) + rows)
+        self.write("specs/0001-a.md", criteria(1, 2, 3, 4, 5, 6) + rows)
         self.write("crates/a/src/x/tests.rs", "#[test]\nfn works() {}\n")
         self.write("crates/a/fuzz/fuzz_targets/gpx.rs", "")
         self.write("crates/a/benches/b.rs", "")
-        self.assertEqual(self.states(), {"1": "tested", "2": "tested", "3": "tested", "4": "untracked"})
+        self.write("crates/a/src/x/tests/order.rs", "")
+        self.assertEqual(
+            self.states(),
+            {"1": "listed", "2": "listed", "3": "listed", "4": "untracked", "5": "listed", "6": "untracked"},
+        )
 
 
 class DeferredTests(Repo):
@@ -143,7 +181,14 @@ class CheckTests(Repo):
         self.assertEqual(status.check(self.root), ["SPEC-0001 criterion 2"])
         self.assertEqual(status.main(["--check"], self.root), 1)
         self.write("crates/a/tests/t.rs", "// SPEC-0001, criterion 2.\n")
+        self.write("tools/spec-status-baseline.txt", "0001 1\n")
         self.assertEqual(status.main(["--check"], self.root), 0)
+
+    def test_an_entry_no_longer_needed_fails(self):
+        self.write("specs/0001-a.md", criteria(1))
+        self.write("tools/spec-status-baseline.txt", "0001 1\n")
+        self.write("crates/a/tests/t.rs", "// SPEC-0001, criterion 1.\n")
+        self.assertEqual(status.main(["--check"], self.root), 1)
 
     def test_update_only_takes_entries_out_of_the_baseline(self):
         self.write("specs/0001-a.md", criteria(1, 2, 3))
@@ -155,9 +200,8 @@ class CheckTests(Repo):
 
 
 class RepositoryTests(unittest.TestCase):
-    def test_every_criterion_is_tested_deferred_or_in_the_baseline(self):
-        self.assertEqual(status.check(ROOT), [])
-        self.assertEqual(status.report(ROOT).errors, [])
+    def test_the_repository_passes_its_own_check(self):
+        self.assertEqual(status.main(["--check"], ROOT), 0)
 
 
 if __name__ == "__main__":
