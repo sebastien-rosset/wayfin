@@ -1,4 +1,4 @@
-//! SPEC-0185: the records of a file and the catalogue (criteria 6, 7 and 9). Cells are in `cell`.
+//! SPEC-0185, criteria 6, 7 and 9: the records of a file and the catalogue. Cells are in `cell`.
 
 mod build;
 mod cell;

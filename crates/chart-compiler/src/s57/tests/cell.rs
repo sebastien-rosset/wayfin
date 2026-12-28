@@ -1,4 +1,4 @@
-//! SPEC-0185, criteria 1 to 9 and 11: base cells.
+//! SPEC-0185, criteria 1 to 9, 11 and 12: base cells.
 
 use chart::model::{Class, Code, EdgeUse, Feature as Charted, Geometry, Relation, Value};
 use geodesy::Position;
