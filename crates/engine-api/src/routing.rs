@@ -47,7 +47,7 @@ pub struct BoatDimensions {
     pub beam: f64,
 }
 
-/// The settings of a routing profile. All in metres; clearances are measured from the hull.
+/// The settings of a routing profile, in SI units. Clearances are measured from the hull.
 ///
 /// What each may be is declared once, by the `route` crate.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,6 +66,10 @@ pub struct ProfileSettings {
     pub unlit_marks: f64,
     /// From structures in the water.
     pub structures: f64,
+    /// The margin of position of zones of confidence C, D and U.
+    pub zone_margin: f64,
+    /// How far off a lane's direction, or off square to it, a course is not noted, in radians.
+    pub lane_angle: f64,
 }
 
 /// A routing profile.
