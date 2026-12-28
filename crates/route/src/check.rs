@@ -1,4 +1,4 @@
-//! The check of a line of points against the chart (SPEC-0192). Pure: the features near a part of
+//! The check of a line of points against the chart (SPEC-0193). Pure: the features near a part of
 //! the line come from a [`Source`], so that any route, however it was made, is checked the same.
 
 #[cfg(test)]

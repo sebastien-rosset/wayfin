@@ -37,7 +37,7 @@ pub trait ChartRead {
     /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
     fn depth(&self, position: Position, within: Distance) -> Result<DepthAnswer, ChartQueryError>;
 
-    /// Checks a line of points against the chart at the limits (SPEC-0192).
+    /// Checks a line of points against the chart at the limits (SPEC-0193).
     ///
     /// # Errors
     ///
