@@ -17,7 +17,7 @@ use toml_edit::{Array, DocumentMut, Item};
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
 use super::course_output::{CourseBearings, CourseSentence};
-use ingest::output::RelayKind;
+use ingest::output::{AlertFormat, Protocol, RelayKind};
 
 /// The folder of the documents in the data directory.
 pub const DIRECTORY: &str = "connections";
@@ -86,6 +86,8 @@ pub struct Connection {
     pub send_to: Option<SocketAddr>,
     /// The measured values of other connections to write to it (SPEC-0160).
     pub relay: Vec<RelayKind>,
+    /// What the engine's alerts are written to it as; none for most (SPEC-0189).
+    pub alert_output: Vec<AlertFormat>,
 }
 
 impl Connection {
@@ -149,6 +151,10 @@ fn bearings_reference(text: &str) -> bool {
 
 fn relay_kind(text: &str) -> bool {
     RelayKind::named(text).is_some()
+}
+
+fn alert_format(text: &str) -> bool {
+    AlertFormat::named(text).is_some()
 }
 
 /// An IP address and a port that can be sent to.
@@ -256,7 +262,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
         field(
             "send_to",
             text("^\\S+:[0-9]{1,5}$", destined),
-            "udp: the IP address and port that course_output and relay are sent to: a host, or a broadcast or multicast address.",
+            "udp: the IP address and port that course_output, relay and alert_output are sent to: a host, or a broadcast or multicast address.",
         ),
         field("path", text("^.+$", filled), "serial: the port."),
         field(
@@ -299,6 +305,15 @@ pub const DOCUMENT: DocumentType = DocumentType {
                 max: 16,
             },
             "tcp, serial, udp, listen: measured values of other connections to pass on to it; none when absent.",
+        ),
+        field(
+            "alert_output",
+            Holds::List {
+                pattern: "^(alr|alf|alert)$",
+                check: alert_format,
+                max: 16,
+            },
+            "tcp, serial, udp, listen: what to write alerts to it as (alr, alf, or with format actisense-binary on tcp and serial: alert); none when absent.",
         ),
     ],
     tables: &[TableField {
@@ -468,6 +483,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
     }
     let course_bearings = course_bearings.and_then(CourseBearings::named);
     let relay = relay(&document, kind.as_ref(), format, &mut problems);
+    let alert_output = alert_output(&document, kind.as_ref(), format, &mut problems);
     // The limits of the fields keep the numbers in range.
     let priority = fields
         .integer("priority")
@@ -489,6 +505,7 @@ pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
             course_bearings: course_bearings.unwrap_or_default(),
             send_to,
             relay,
+            alert_output,
         }),
         _ => Err(problems),
     }
@@ -604,6 +621,41 @@ fn relay(
     }
     if let Some(why) = unwritable(document, kind, format).filter(|_| !chosen.is_empty()) {
         problems.push(format!("relay: {why}"));
+    }
+    chosen
+}
+
+/// What alerts are written to this connection as (SPEC-0189), each once.
+fn alert_output(
+    document: &Document,
+    kind: Option<&Kind>,
+    format: Option<GatewayFormat>,
+    problems: &mut Vec<String>,
+) -> Vec<AlertFormat> {
+    let mut chosen = Vec::new();
+    for named in document
+        .fields
+        .list("alert_output")
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|name| AlertFormat::named(name))
+    {
+        if !chosen.contains(&named) {
+            chosen.push(named);
+        }
+    }
+    let protocol = if format == Some(GatewayFormat::ActisenseBinary) {
+        Protocol::Nmea2000
+    } else {
+        Protocol::Nmea0183
+    };
+    let refused = unwritable(document, kind, format).or_else(|| {
+        (!chosen.iter().all(|named| named.protocol() == protocol)).then_some(
+            "alr and alf are NMEA 0183; alert is for actisense-binary, which takes only it",
+        )
+    });
+    if let Some(why) = refused.filter(|_| !chosen.is_empty()) {
+        problems.push(format!("alert_output: {why}"));
     }
     chosen
 }
