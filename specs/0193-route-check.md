@@ -32,7 +32,7 @@ they are, and water is assumed not to rise above the datum of a clearance. Routi
 | air draft | above 0 to 100 m |
 | clearance overhead | 0.1 to 50 m |
 | beam | above 0 to 40 m |
-| clearances from land, dangers, lit marks, unlit marks and structures | each 1 to 5,000 m |
+| clearances from land, dangers, lit marks, unlit marks and structures | each 1 to 1,000 m |
 
 A value outside is refused. The **required depth** is draft plus the clearance under the keel. A
 clearance is measured from the hull: half the beam is added.
@@ -48,7 +48,7 @@ clearance is measured from the hull: half the beam is added.
 | underwater rock, wreck, obstruction | dangers | shallower than required |
 | any of the two rows above with no known depth | dangers | always |
 | unsurveyed area | dangers | always |
-| shoreline construction, pontoon, floating dock, hulk, pylon, dam, dyke, causeway, gate, mooring facility, offshore platform, fishing facility | structures | always |
+| shoreline construction, pontoon, floating dock, hulk, pile, pylon, dam, dyke, causeway, gate, mooring facility, offshore platform, fishing facility, marine farm, oil barrier, log pond | structures | always |
 | light float, light vessel, buoy or beacon with a light at its place, and a light with no mark | lit marks | always |
 | buoy or beacon with no light at its place | the larger of lit and unlit marks | always |
 
@@ -80,8 +80,10 @@ leg looked at, dangers from all.
 The clearance from a thing is made wider by the accuracy of its place: the accuracy it states, else
 that of the worst zone of confidence of its cell near the leg (A1 5 m, A2 20 m, B 50 m, C, D, U and
 none 500 m). The required depth is made deeper by that zone's accuracy of depth (A1 0.5 m + 1 %,
-A2 and B 1 m + 2 %, C, D, U and none 2 m + 5 %). A finding that would not be there without these says
-so. A cell with a zone C, D, U or none near the leg is named in a note of low quality.
+A2 and B 1 m + 2 %, C, D, U and none 2 m + 5 %). A stated accuracy counts up to 500 m. The zones of a cell near the leg are those within the
+widest clearance of it, and, for one thing, those as near the leg as it is. A thing of a less
+detailed cell beyond the widest clearance is left out only when the detailed coverage reaches it.
+A finding that would not be there without these says so. A cell with a zone C, D, U or none near the leg is named in a note of low quality.
 
 ## Faults
 
@@ -111,11 +113,9 @@ those left out blocks.
     above and the findings say they rest on it.
 11. **Given** a long leg, a great circle and a leg across 180°, **then** what is on the path is found
     and what is only in the box around it is not.
-12. **Given** more than 1,000 findings, **then** the answer says so and is not clear.
+12. **Given** more than 1,000 findings, **then** the answer says so, and is not clear when any blocks.
 13. **Given** a compiled store, **when** a client checks a route through `engine-api`, **then** the
     findings are those above; a directory without a store blocks with no coverage.
-
-Not implemented: #708
 
 ## Design
 
@@ -126,6 +126,9 @@ store, and a piece is split, down to 100 m, where the detailed coverage ends.
 
 None in `goals/budgets.toml`. The implementation records, on the NOAA cells, the time to check a
 route of 20 NM and the machine.
+
+Measured on 2026-12-28 on a 4-core 2.1 GHz Xeon VM, release build, on the Washington cells: a
+route of 20 NM up Puget Sound took 0.09 s with clearances of 50 m and 0.2 s with 1,000 m.
 
 ## Decisions
 
@@ -141,9 +144,14 @@ Ordered by cost of changing later. Merging accepts them as written.
    and revisit with real routes.
 3. **The client gives the limits**, not a profile (#397). Cost if wrong: an API change when profiles
    come.
-4. **Numbers chosen here:** floors of 1 m on clearances and 0.1 m under keel and overhead (ADR-0017
-   leaves floors open); 500 m as near hazards and usage 4 as detailed enough (ADR-0020 leaves both
-   open); 30° for a lane.
+4. **Numbers chosen here**, each a constant that is cheap to change. Floors of 1 m on clearances and
+   0.1 m under keel and overhead: not zero, as ADR-0017 asks, and small enough to stop no real use.
+   Clearances up to 1,000 m: the work of the coverage test grows with the area looked at. 500 m as
+   near hazards, about a quarter of a mile, and usage 4 (approach) as detailed enough: ADR-0020 leaves
+   both open. 500 m as the most that a stated accuracy counts: the widest zone margin, and it bounds
+   the box read; a thing stated to be worse than that can be missed. 30° either side of a lane's
+   direction and of square to it. 10,000 points and NM, and 1,000 findings: more than a passage needs.
+   Pieces of 2 NM keep each box tight.
 5. **No water level** means no rise above a clearance's datum. A spring tide above mean high water can
    make a bridge lower than charted. Every pass under is a note with the datum.
 6. **Rule 9 and crossing angles beyond 30°** are left to the router.
@@ -157,5 +165,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 ## Out of scope
 
-Water levels, tide credit and bridge opening times: #757. S-102: #76.
+Water levels, tide credit and bridge opening times: #757. S-102: #76. The cells of each leg,
+charts that disagree, road tunnels and one view of the store for a whole check: #764. A route that
+starts or ends in a berth is inside the clearances there and is not clear: #763.
 Warnings and protected areas: #23, #24. Routing profiles: #397. Racing marks and course sides: #711.

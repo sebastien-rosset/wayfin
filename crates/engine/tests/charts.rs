@@ -1,4 +1,5 @@
 //! SPEC-0191, criteria 1 to 3 and 10 to 12: queries of a compiled store through `engine-api`.
+//! SPEC-0193, criterion 13.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -11,8 +12,8 @@ use chart::model::{
 };
 use database::chart::Charts;
 use engine_api::{
-    Area, ChartQueryError, ChartRead, ChartShape, ChartedDepth, Distance, MAX_CHART_FEATURES,
-    Position,
+    Area, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckLimits, CheckPoint, Distance,
+    FindingKind, LegMethod, MAX_CHART_FEATURES, Position,
 };
 
 struct Dir(PathBuf);
@@ -461,4 +462,49 @@ fn a_bad_request_and_a_bad_store_are_told_apart() {
         engine::charts(&other.0),
         Err(ChartQueryError::Unreadable(_))
     ));
+}
+
+#[test]
+fn a_route_is_checked_against_a_compiled_store() {
+    // SPEC-0193, criterion 13. One cell of 20 m water from 10° to 11° E with a rock at its middle
+    // parallel.
+    let leg = |latitude: f64| {
+        [
+            CheckPoint {
+                position: at(10.001, latitude),
+                method: LegMethod::Rhumb,
+            },
+            CheckPoint {
+                position: at(10.02, latitude),
+                method: LegMethod::Rhumb,
+            },
+        ]
+    };
+    let limits = CheckLimits {
+        draft: 2.0,
+        under_keel: 0.5,
+        air_draft: 15.0,
+        overhead: 1.0,
+        beam: 4.0,
+        land: 50.0,
+        dangers: 40.0,
+        lit_marks: 30.0,
+        unlit_marks: 60.0,
+        structures: 20.0,
+    };
+    let dir = Dir::new();
+    let none = open(&dir).check_route(&leg(50.5), &limits).unwrap();
+    assert!(!none.clear);
+    assert_eq!(none.findings[0].kind, FindingKind::NoCoverage);
+
+    // Rocks every 7 m from 10° E.
+    dir.add(&cell("C1", 10.0, 50.0, 20.0, 100, None));
+    let charts = open(&dir);
+    let over = charts.check_route(&leg(50.5), &limits).unwrap();
+    assert!(!over.clear);
+    assert_eq!(over.findings[0].kind, FindingKind::Shallow { depth: 1.0 });
+    assert_eq!(over.findings[0].cell.as_deref(), Some("C1"));
+    assert_eq!(over.cells[0].name, "C1");
+    let away = charts.check_route(&leg(50.6), &limits).unwrap();
+    assert!(away.clear, "{:?}", away.findings);
 }

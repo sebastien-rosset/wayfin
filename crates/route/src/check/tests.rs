@@ -1,0 +1,752 @@
+//! SPEC-0193, criteria 1 to 12. The leg runs 2 km east from 50° N 10° E. "A" is a cell of usage
+//! 3, the others of usage 5. The limits need 2.5 m of water and 16 m overhead.
+
+use chart::model::{Attribute, Class, Code, FeatureId, Header, Value, Values};
+use chart::pieces::{Piece, Point, Shape};
+use chart::plane::{Plane, Xy};
+use chart::record::Record;
+use engine_api::{ChartValue, Finding, FindingKind, LegMethod, MAX_FINDINGS};
+use geodesy::Position;
+
+mod boundaries;
+
+use super::*;
+
+const LIMITS: CheckLimits = CheckLimits {
+    draft: 2.0,
+    under_keel: 0.5,
+    air_draft: 15.0,
+    overhead: 1.0,
+    beam: 4.0,
+    land: 50.0,
+    dangers: 40.0,
+    lit_marks: 30.0,
+    unlit_marks: 60.0,
+    structures: 20.0,
+};
+
+fn origin() -> Position {
+    Position::from_degrees(50.0, 10.0).unwrap()
+}
+
+/// The place `x` metres east and `y` metres north of the start of the leg.
+fn m(x: f64, y: f64) -> Point {
+    Plane::at(origin()).point(Xy { x, y })
+}
+
+fn at(x: f64, y: f64) -> Position {
+    let (longitude, latitude) = m(x, y).degrees();
+    Position::from_degrees(latitude, longitude).unwrap()
+}
+
+#[derive(Clone)]
+struct Thing {
+    cell: &'static str,
+    class: Class,
+    record: Record,
+    shape: Shape,
+}
+
+fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
+    Thing {
+        cell,
+        class,
+        record: Record {
+            id: FeatureId {
+                agency: 1,
+                number: 1,
+                subdivision: 0,
+            },
+            source: Code::Number(1),
+            values: Values::default(),
+            attributes: Vec::new(),
+            links: Vec::new(),
+            qualities: Vec::new(),
+        },
+        shape,
+    }
+}
+
+impl Thing {
+    fn values(mut self, set: impl FnOnce(&mut Values)) -> Self {
+        set(&mut self.record.values);
+        self
+    }
+
+    fn depth(self, metres: f64) -> Self {
+        self.values(|v| {
+            v.depth_from = Value::Given(metres);
+            v.sounding_depth = Value::Given(metres);
+            v.contour_depth = Value::Given(metres);
+        })
+    }
+
+    fn attribute(mut self, code: u16, text: &str) -> Self {
+        self.record.attributes.push(Attribute {
+            code: Code::Number(code),
+            text: text.to_owned(),
+            national: false,
+        });
+        self
+    }
+}
+
+fn square(west: f64, south: f64, east: f64, north: f64) -> Shape {
+    Shape::Area(vec![vec![
+        m(west, south),
+        m(east, south),
+        m(east, north),
+        m(west, north),
+    ]])
+}
+
+fn point(x: f64, y: f64) -> Shape {
+    Shape::Point(m(x, y))
+}
+
+/// A cell covering everything from -3 to 6 km, with water of the depth and a zone of confidence.
+fn sea(cell: &'static str, depth: f64, zone: u8) -> Vec<Thing> {
+    let all = || square(-3000.0, -3000.0, 6000.0, 3000.0);
+    vec![
+        thing(cell, Class::Coverage, all()).values(|v| v.coverage_category = Value::Given(1)),
+        thing(cell, Class::DepthArea, all()).depth(depth),
+        thing(cell, Class::DataQuality, all())
+            .values(|v| v.zone_of_confidence = Value::Given(zone)),
+    ]
+}
+
+/// Deep water of a harbour chart, zone A1, with the things in it.
+fn with(things: impl IntoIterator<Item = Thing>) -> Vec<Thing> {
+    let mut all = sea("B", 20.0, 1);
+    all.extend(things);
+    all
+}
+
+struct Chart(Vec<Thing>);
+
+impl Source for Chart {
+    fn near(
+        &self,
+        area: &Area,
+        then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
+    ) -> Result<(), ChartQueryError> {
+        let pieces: Vec<[Piece; 1]> = self
+            .0
+            .iter()
+            .map(|t| {
+                [Piece {
+                    shape: t.shape.clone(),
+                    quality: Default::default(),
+                }]
+            })
+            .collect();
+        let unit = |degrees: f64| (degrees * 1e7) as i32;
+        let meets = |t: &Thing| {
+            t.shape.bounds().is_some_and(|b| {
+                b.south <= unit(area.north)
+                    && b.north >= unit(area.south)
+                    // No test here has an area across 180° that needs both sides told apart.
+                    && (area.west > area.east
+                        || (b.west <= unit(area.east) && b.east >= unit(area.west)))
+            })
+        };
+        let stored: Vec<Stored<'_>> = self
+            .0
+            .iter()
+            .zip(&pieces)
+            .enumerate()
+            .filter(|(_, (t, _))| meets(t))
+            .map(|(place, (t, pieces))| Stored {
+                cell: t.cell,
+                place,
+                class: t.class,
+                record: &t.record,
+                pieces,
+            })
+            .collect();
+        let mut names: Vec<&str> = self.0.iter().map(|t| t.cell).collect();
+        names.sort_unstable();
+        names.dedup();
+        let cells: Vec<Header> = names
+            .iter()
+            .map(|&name| Header {
+                name: name.to_owned(),
+                agency: 1,
+                edition: 1,
+                update: 0,
+                issued: (2026, 1, 1),
+                behind: None,
+                usage: Value::Given(if name == "A" { 3 } else { 5 }),
+                scale: Value::Given(20_000),
+                vertical_datum: Value::Given(17),
+                sounding_datum: Value::Given(12),
+            })
+            .collect();
+        then(&stored, &cells);
+        Ok(())
+    }
+}
+
+fn line(points: &[Position]) -> Vec<CheckPoint> {
+    points
+        .iter()
+        .map(|&position| CheckPoint {
+            position,
+            method: LegMethod::Rhumb,
+        })
+        .collect()
+}
+
+fn run(things: Vec<Thing>) -> RouteCheck {
+    check(&line(&[origin(), at(2000.0, 0.0)]), &LIMITS, &Chart(things)).unwrap()
+}
+
+fn blocking(answer: &RouteCheck) -> Vec<&Finding> {
+    answer.findings.iter().filter(|f| f.kind.blocks()).collect()
+}
+
+/// The one blocking finding of the thing added to deep water, if any.
+fn one(thing: Thing) -> Option<Finding> {
+    let answer = run(with([thing]));
+    let found = blocking(&answer);
+    assert!(found.len() <= 1, "{found:?}");
+    assert_eq!(answer.clear, found.is_empty());
+    found.first().map(|&f| f.clone())
+}
+
+#[test]
+fn deep_open_water_is_clear() {
+    let answer = run(with([]));
+    assert!(answer.clear, "{:?}", answer.findings);
+    assert!(answer.findings.is_empty());
+    assert_eq!(answer.cells.len(), 1);
+}
+
+#[test]
+fn bad_lines_and_limits_are_refused() {
+    // Criterion 1.
+    let chart = Chart(with([]));
+    let two = line(&[origin(), at(100.0, 0.0)]);
+    for points in [&two[..1], &[][..]] {
+        assert_eq!(
+            check(points, &LIMITS, &chart),
+            Err(ChartQueryError::BadRequest)
+        );
+    }
+    let long = line(&[
+        origin(),
+        Position::from_degrees(-50.0, -170.0).unwrap(),
+        origin(),
+    ]);
+    assert_eq!(
+        check(&long, &LIMITS, &chart),
+        Err(ChartQueryError::BadRequest)
+    );
+    let bad: [fn(&mut CheckLimits); 8] = [
+        |l| l.draft = 0.0,
+        |l| l.under_keel = 0.05,
+        |l| l.air_draft = f64::NAN,
+        |l| l.overhead = 51.0,
+        |l| l.beam = -1.0,
+        |l| l.land = 0.5,
+        |l| l.dangers = 5001.0,
+        |l| l.structures = f64::INFINITY,
+    ];
+    for change in bad {
+        let mut limits = LIMITS;
+        change(&mut limits);
+        assert_eq!(
+            check(&two, &limits, &chart),
+            Err(ChartQueryError::BadRequest),
+            "{limits:?}"
+        );
+    }
+}
+
+#[test]
+fn land_within_the_clearance_blocks() {
+    // Criterion 2: 50 m, half the beam and 5 m of the zone.
+    let island = |y: f64| thing("B", Class::Land, square(900.0, y, 1100.0, y + 100.0));
+    let found = one(island(-50.0)).unwrap();
+    assert_eq!(found.kind, FindingKind::Land);
+    assert_eq!(found.distance.metres(), 0.0);
+    assert_eq!(found.cell.as_deref(), Some("B"));
+    assert!(!found.from_data_quality);
+    let near = one(island(30.0)).unwrap();
+    assert!((near.distance.metres() - 30.0).abs() < 0.5);
+    assert!((near.along.metres() - 900.0).abs() < 110.0);
+    assert!(!near.from_data_quality);
+    assert!(one(island(55.0)).unwrap().from_data_quality);
+    assert_eq!(one(island(59.0)), None);
+}
+
+#[test]
+fn shoals_and_dangers_block_when_shallower_than_needed() {
+    // Criteria 2 and 3: 2.5 m, and 3.025 m in zone A1.
+    let cases = |depth: f64, y: f64| {
+        [
+            thing("B", Class::DepthArea, square(900.0, y, 1100.0, y + 100.0)).depth(depth),
+            thing("B", Class::DredgedArea, square(900.0, y, 1100.0, y + 100.0)).depth(depth),
+            thing(
+                "B",
+                Class::DepthContour,
+                Shape::Line(vec![m(900.0, y), m(1100.0, y)]),
+            )
+            .depth(depth),
+            thing(
+                "B",
+                Class::Soundings,
+                Shape::Soundings(vec![(m(1000.0, y), depth)]),
+            ),
+            thing("B", Class::UnderwaterRock, point(1000.0, y)).depth(depth),
+            thing("B", Class::Wreck, point(1000.0, y)).depth(depth),
+            thing("B", Class::Obstruction, point(1000.0, y)).depth(depth),
+        ]
+    };
+    for shallow in cases(2.0, 30.0) {
+        let found = one(shallow).unwrap();
+        assert_eq!(found.kind, FindingKind::Shallow { depth: 2.0 });
+        assert!(!found.from_data_quality);
+    }
+    for by_quality in cases(2.8, 30.0) {
+        assert!(one(by_quality).unwrap().from_data_quality);
+    }
+    for deep in cases(3.1, 30.0) {
+        assert_eq!(one(deep), None);
+    }
+    for far in cases(2.0, 48.0) {
+        assert_eq!(one(far), None);
+    }
+}
+
+#[test]
+fn unknown_depth_and_unsurveyed_water_block() {
+    // Criterion 3.
+    for class in [Class::UnderwaterRock, Class::Wreck, Class::Obstruction] {
+        let found = one(thing("B", class, point(1000.0, 30.0))).unwrap();
+        assert_eq!(found.kind, FindingKind::UnknownDepth);
+    }
+    let area = thing("B", Class::DepthArea, square(900.0, 30.0, 1100.0, 130.0));
+    assert_eq!(one(area).unwrap().kind, FindingKind::UnknownDepth);
+    let unsurveyed = thing(
+        "B",
+        Class::UnsurveyedArea,
+        square(900.0, 30.0, 1100.0, 130.0),
+    );
+    assert_eq!(one(unsurveyed).unwrap().kind, FindingKind::Unsurveyed);
+}
+
+#[test]
+fn structures_and_marks_block_within_their_clearances() {
+    // Criterion 4.
+    for class in [
+        Class::Pontoon,
+        Class::Pylon,
+        Class::Dam,
+        Class::Gate,
+        Class::MooringFacility,
+        Class::OffshorePlatform,
+        Class::ShorelineConstruction,
+    ] {
+        let found = one(thing("B", class, point(1000.0, 26.0))).unwrap();
+        assert_eq!(found.kind, FindingKind::Structure);
+        assert_eq!(one(thing("B", class, point(1000.0, 28.0))), None);
+    }
+    // A buoy with no light takes the larger of 60 m and 30 m, plus 7 m.
+    let buoy = |y: f64| thing("B", Class::LateralBuoy, point(1000.0, y));
+    assert_eq!(one(buoy(66.0)).unwrap().kind, FindingKind::Mark);
+    assert_eq!(one(buoy(68.0)), None);
+    // With a light at its place it takes 30 m.
+    let lit = |y: f64| run(with([buoy(y), thing("B", Class::Light, point(1000.0, y))]));
+    assert!(lit(38.0).clear);
+    assert!(!lit(36.0).clear);
+    // A light with no mark is one of the lit.
+    assert!(one(thing("B", Class::Light, point(1000.0, 36.0))).is_some());
+    assert!(one(thing("B", Class::Light, point(1000.0, 38.0))).is_none());
+}
+
+#[test]
+fn something_overhead_is_passed_under_only_when_high_enough() {
+    // Criterion 5: 15 m of air draft and 1 m above.
+    let span = || Shape::Line(vec![m(1000.0, -100.0), m(1000.0, 100.0)]);
+    let bridge = |clearance: f64| {
+        thing("B", Class::Bridge, span()).values(|v| v.vertical_clearance = Value::Given(clearance))
+    };
+    let high = run(with([bridge(16.0)]));
+    assert!(high.clear);
+    assert_eq!(
+        high.findings[0].kind,
+        FindingKind::PassUnder {
+            clearance: 16.0,
+            datum: ChartValue::Given(17),
+        }
+    );
+    assert_eq!(
+        one(bridge(15.9)).unwrap().kind,
+        FindingKind::OverheadTooLow {
+            clearance: Some(15.9)
+        }
+    );
+    let unknown = FindingKind::OverheadTooLow { clearance: None };
+    assert_eq!(
+        one(thing("B", Class::Bridge, span())).unwrap().kind,
+        unknown
+    );
+    // An opening bridge counts as closed.
+    let opening = bridge(30.0).values(|v| v.closed_clearance = Value::Given(5.0));
+    assert!(one(opening).is_some());
+    // A cable states a safe clearance, or none that counts.
+    let cable = thing("B", Class::OverheadCable, span())
+        .values(|v| v.vertical_clearance = Value::Given(40.0));
+    assert_eq!(one(cable.clone()).unwrap().kind, unknown);
+    assert!(one(cable.values(|v| v.safe_clearance = Value::Given(20.0))).is_none());
+    // Beside the hull is not under it.
+    let beside = thing(
+        "B",
+        Class::Bridge,
+        Shape::Line(vec![m(1000.0, 8.0), m(1000.0, 100.0)]),
+    );
+    assert!(one(beside).is_none());
+}
+
+#[test]
+fn restricted_areas_and_traffic_schemes() {
+    // Criterion 6.
+    let over = || square(900.0, -100.0, 1100.0, 100.0);
+    let area = |class, restriction: &str| thing("B", class, over()).attribute(131, restriction);
+    assert_eq!(
+        one(area(Class::RestrictedArea, "1,7")).unwrap().kind,
+        FindingKind::EntryProhibited
+    );
+    for note in [
+        area(Class::RestrictedArea, "8"),
+        area(Class::CableArea, "14"),
+        area(Class::RestrictedArea, "x"),
+        thing("B", Class::CautionArea, over()),
+        thing("B", Class::MilitaryPracticeArea, over()),
+    ] {
+        let answer = run(with([note]));
+        assert!(answer.clear);
+        assert_eq!(answer.findings[0].kind, FindingKind::Restricted);
+    }
+    assert!(
+        run(with([area(Class::RestrictedArea, "1")]))
+            .findings
+            .is_empty()
+    );
+    let zone = run(with([thing("B", Class::TrafficSeparationZone, over())]));
+    assert_eq!(zone.findings[0].kind, FindingKind::TrafficZone);
+
+    // The leg runs east, 090.
+    let lane = |orient: &str| {
+        let answer = run(with([
+            thing("B", Class::TrafficLane, over()).attribute(117, orient)
+        ]));
+        answer.findings.first().map(|f| f.kind.clone())
+    };
+    assert_eq!(lane("90"), None);
+    assert_eq!(lane("119"), None);
+    assert_eq!(lane("180"), None);
+    assert_eq!(lane("0"), None);
+    assert_eq!(lane("270"), Some(FindingKind::AgainstLane));
+    assert_eq!(lane("245"), Some(FindingKind::AgainstLane));
+    assert_eq!(lane("135"), Some(FindingKind::LaneAngle));
+    assert_eq!(lane(""), Some(FindingKind::LaneAngle));
+}
+
+#[test]
+fn water_no_cell_covers_or_states_blocks() {
+    // Criterion 7.
+    let cover = |east: f64, north: f64| {
+        thing("B", Class::Coverage, square(-3000.0, -3000.0, east, north))
+            .values(|v| v.coverage_category = Value::Given(1))
+    };
+    let water = || {
+        thing(
+            "B",
+            Class::DepthArea,
+            square(-3000.0, -3000.0, 6000.0, 3000.0),
+        )
+        .depth(20.0)
+    };
+    let kinds = |things: Vec<Thing>| {
+        let answer = run(things);
+        assert!(!answer.clear);
+        blocking(&answer)
+            .iter()
+            .map(|f| f.kind.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        kinds(vec![cover(1500.0, 3000.0), water()]),
+        [FindingKind::NoCoverage]
+    );
+    // Only the margin is outside: 30 m north of the leg, where 62 m are looked at.
+    assert_eq!(
+        kinds(vec![cover(6000.0, 30.0), water()]),
+        [FindingKind::NoCoverage]
+    );
+    assert_eq!(
+        kinds(vec![cover(6000.0, 3000.0)]),
+        [FindingKind::UnknownDepth]
+    );
+    let hole = thing(
+        "B",
+        Class::DepthArea,
+        square(-3000.0, -3000.0, 1000.0, 3000.0),
+    )
+    .depth(20.0);
+    assert_eq!(
+        kinds(vec![cover(6000.0, 3000.0), hole]),
+        [FindingKind::UnknownDepth]
+    );
+    assert_eq!(kinds(Vec::new()), [FindingKind::NoCoverage]);
+}
+
+#[test]
+fn hazards_on_a_coarse_chart_alone_block() {
+    // Criterion 8.
+    let mut coarse = sea("A", 20.0, 1);
+    assert!(run(coarse.clone()).clear);
+    coarse.push(thing("A", Class::Land, square(900.0, 400.0, 1100.0, 600.0)));
+    let answer = run(coarse.clone());
+    assert_eq!(
+        blocking(&answer)
+            .iter()
+            .map(|f| f.kind.clone())
+            .collect::<Vec<_>>(),
+        [FindingKind::CoarseChart]
+    );
+    // The same beside a harbour chart is clear.
+    coarse.extend(sea("B", 20.0, 1));
+    assert!(run(coarse).clear);
+}
+
+#[test]
+fn a_coarse_chart_gives_no_shoal_where_a_harbour_chart_is_deep() {
+    // Criterion 9.
+    let mut things = sea("A", 0.0, 6);
+    things.extend(sea("B", 20.0, 1));
+    assert!(run(things.clone()).clear);
+    things.push(thing("A", Class::Wreck, point(1000.0, 10.0)).depth(1.0));
+    let answer = run(things);
+    let found = blocking(&answer);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, FindingKind::Shallow { depth: 1.0 });
+}
+
+#[test]
+fn zones_of_confidence_widen_the_margins() {
+    // Criterion 10: in C, 500 m and 2 m + 5 % deeper.
+    let mut things = sea("B", 20.0, 4);
+    things.push(thing("B", Class::Land, square(900.0, 400.0, 1100.0, 600.0)));
+    let answer = run(things);
+    assert!(!answer.clear);
+    let found = blocking(&answer);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].from_data_quality);
+    assert!(
+        answer
+            .findings
+            .iter()
+            .any(|f| f.kind == FindingKind::LowQuality)
+    );
+    // 2.5 m, and 2 m and 5 % of it: 4.625 m.
+    let shallow = run(sea("B", 4.65, 4));
+    assert!(shallow.clear, "{:?}", shallow.findings);
+    let shallow = run(sea("B", 4.5, 4));
+    assert!(blocking(&shallow)[0].from_data_quality);
+    // A cell that states no zone is as one unassessed.
+    let mut none = sea("B", 4.5, 1);
+    none.retain(|t| t.class != Class::DataQuality);
+    assert!(!run(none).clear);
+    // An accuracy that the feature states is used instead.
+    let mut stated = sea("B", 20.0, 4);
+    stated.push(
+        thing("B", Class::Land, square(900.0, 100.0, 1100.0, 200.0))
+            .values(|v| v.position_accuracy = Value::Given(10.0)),
+    );
+    assert!(run(stated).clear);
+}
+
+#[test]
+fn what_is_on_the_path_is_found_and_not_what_is_beside_it() {
+    // Criterion 11: a leg to the north-east passes (1000, 1000).
+    let rock = |x: f64, y: f64| thing("B", Class::UnderwaterRock, point(x, y)).depth(1.0);
+    let diagonal = |things: Vec<Thing>| {
+        check(
+            &line(&[origin(), at(2000.0, 2000.0)]),
+            &LIMITS,
+            &Chart(things),
+        )
+        .unwrap()
+    };
+    assert!(!diagonal(with([rock(1000.0, 1000.0)])).clear);
+    assert!(diagonal(with([rock(1500.0, 500.0)])).clear);
+    // A second leg is told as leg 1.
+    let answer = check(
+        &line(&[origin(), at(500.0, 0.0), at(2000.0, 0.0)]),
+        &LIMITS,
+        &Chart(with([rock(1000.0, 0.0)])),
+    )
+    .unwrap();
+    assert_eq!(answer.findings[0].leg, 1);
+    assert!((answer.findings[0].along.metres() - 500.0).abs() < 1.0);
+}
+
+#[test]
+fn a_great_circle_and_the_180th_meridian() {
+    // Criterion 11.
+    let start = Position::from_degrees(50.0, 179.9).unwrap();
+    let end = Position::from_degrees(50.0, -179.9).unwrap();
+    let plane = Plane::at(Position::from_degrees(50.0, 180.0).unwrap());
+    // Two areas, one on each side of the meridian, as the store cuts them.
+    let sides = |class| {
+        [(179.7, 180.0), (-180.0, -179.7)].map(|(west, east): (f64, f64)| {
+            let p = |longitude: f64, latitude: f64| Point {
+                longitude: (longitude * 1e7).round() as i32,
+                latitude: (latitude * 1e7).round() as i32,
+            };
+            thing(
+                "B",
+                class,
+                Shape::Area(vec![vec![
+                    p(west, 49.9),
+                    p(east, 49.9),
+                    p(east, 50.1),
+                    p(west, 50.1),
+                ]]),
+            )
+        })
+    };
+    let mut things: Vec<Thing> = sides(Class::Coverage)
+        .into_iter()
+        .map(|t| t.values(|v| v.coverage_category = Value::Given(1)))
+        .collect();
+    things.extend(sides(Class::DepthArea).map(|t| t.depth(20.0)));
+    let points = [
+        CheckPoint {
+            position: start,
+            method: LegMethod::Rhumb,
+        },
+        CheckPoint {
+            position: end,
+            method: LegMethod::GreatCircle,
+        },
+    ];
+    let clear = check(&points, &LIMITS, &Chart(things.clone())).unwrap();
+    assert!(
+        blocking(&clear)
+            .iter()
+            .all(|f| f.kind != FindingKind::NoCoverage),
+        "{:?}",
+        clear.findings
+    );
+    // The great circle runs north of the parallel: about 6 m at its middle.
+    let (x, y) = (0.0, 6.0);
+    things.push(
+        thing(
+            "B",
+            Class::UnderwaterRock,
+            Shape::Point(plane.point(Xy { x, y })),
+        )
+        .depth(1.0),
+    );
+    let found = check(&points, &LIMITS, &Chart(things)).unwrap();
+    assert!(blocking(&found).iter().any(|f| f.distance.metres() < 3.0));
+}
+
+#[test]
+fn more_findings_than_are_given_are_told() {
+    // Criterion 12.
+    let rocks = (0..=MAX_FINDINGS)
+        .map(|i| thing("B", Class::UnderwaterRock, point(i as f64, 10.0)).depth(1.0));
+    let answer = run(with(rocks));
+    assert!(answer.truncated);
+    assert!(!answer.clear);
+    assert_eq!(answer.findings.len(), MAX_FINDINGS);
+}
+
+#[test]
+fn piles_farms_booms_and_log_ponds_are_structures() {
+    // Criterion 4.
+    for class in [
+        Class::Pile,
+        Class::MarineFarm,
+        Class::OilBarrier,
+        Class::LogPond,
+    ] {
+        let found = one(thing("B", class, point(1000.0, 0.0))).unwrap();
+        assert_eq!(found.kind, FindingKind::Structure, "{class:?}");
+    }
+}
+
+#[test]
+fn a_restriction_on_a_lane_does_not_hide_its_direction() {
+    // Criterion 6.
+    let lane = thing(
+        "B",
+        Class::TrafficLane,
+        square(900.0, -100.0, 1100.0, 100.0),
+    )
+    .attribute(117, "270")
+    .attribute(131, "14");
+    assert_eq!(one(lane).unwrap().kind, FindingKind::AgainstLane);
+}
+
+#[test]
+fn a_shoal_sounding_on_a_coarse_chart_alone_blocks_as_too_coarse() {
+    // Criterion 8.
+    let mut coarse = sea("A", 20.0, 1);
+    coarse.push(thing(
+        "A",
+        Class::Soundings,
+        Shape::Soundings(vec![(m(1000.0, 300.0), 0.5)]),
+    ));
+    let answer = run(coarse);
+    assert_eq!(blocking(&answer)[0].kind, FindingKind::CoarseChart);
+}
+
+#[test]
+fn a_stated_accuracy_counts_up_to_the_widest_margin() {
+    // Criterion 10: 42 m of clearance, and at most 500 m for the accuracy.
+    let rock = |y: f64| {
+        thing("B", Class::UnderwaterRock, point(1000.0, y))
+            .depth(1.0)
+            .values(|v| v.position_accuracy = Value::Given(5_000.0))
+    };
+    assert!(one(rock(540.0)).unwrap().from_data_quality);
+    assert_eq!(one(rock(545.0)), None);
+}
+
+#[test]
+fn a_coarse_thing_beyond_the_detailed_coverage_is_not_superseded() {
+    // Criteria 9 and 10: the harbour chart covers 200 m each side of the leg, and the coarse one,
+    // unassessed, has land 300 m off.
+    let strip = || square(-3000.0, -200.0, 6000.0, 200.0);
+    let mut things = sea("A", 20.0, 6);
+    things.push(thing("A", Class::Land, square(900.0, 300.0, 1100.0, 400.0)));
+    things.extend([
+        thing("B", Class::Coverage, strip()).values(|v| v.coverage_category = Value::Given(1)),
+        thing("B", Class::DepthArea, strip()).depth(20.0),
+        thing("B", Class::DataQuality, strip()).values(|v| v.zone_of_confidence = Value::Given(1)),
+    ]);
+    let answer = run(things);
+    assert!(!answer.clear, "{:?}", answer.findings);
+}
+
+#[test]
+fn a_zone_at_a_hazard_widens_its_margin() {
+    // Criterion 10: A1 along the leg, unassessed where the land is.
+    let mut things = with([thing("B", Class::Land, square(900.0, 300.0, 1100.0, 400.0))]);
+    things.push(
+        thing(
+            "B",
+            Class::DataQuality,
+            square(-3000.0, 250.0, 6000.0, 3000.0),
+        )
+        .values(|v| v.zone_of_confidence = Value::Given(6)),
+    );
+    let answer = run(things);
+    assert!(!answer.clear, "{:?}", answer.findings);
+}
