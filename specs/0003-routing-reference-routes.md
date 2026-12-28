@@ -48,10 +48,11 @@ Built from hand-written chart features with the routing-index builder in the `ch
 | S19 | Same problem with a very short solve-time limit | Time limit: best checked route, flagged |
 | S20 | Dredged channel through shallows, solved for a deep-draft and a shallow-draft boat | Channel use from depth, not rules; Rule 9 starboard side |
 | S21 | Shoal deep enough for the boat, with forecast swell large enough to break on it for part of the period | Breaking seas on shoals |
-| S22 | Start in a slip 1 m wider than the boat, between charted pontoons, in a basin charted 0 to 1.8 m with zone of confidence B, for a boat that draws 2 m; the goal in open water | A route from where the boat is; end legs |
+| S22 | Start in a slip 1 m wider than the boat, between charted pontoons, in a basin charted 0 to 1.8 m with zone of confidence B, for a boat that draws 2 m; the goal in open water | A route from where the boat is, in close quarters |
 | S23 | S22 reversed; and the same slip with its basin closed by a charted breakwater | Arrival in a berth; no route where there is no way out |
+| S24 | Along a coast to a goal past a strait 1 NM wide, with a passage profile wanting 1 NM from land and accepting 100 m | Wanted and minimum clearances; the close-quarters set not used at sea |
 
-**Reference solutions** for S1 and S8 are analytic. For S2 to S14, S22 and S23 the checks are properties
+**Reference solutions** for S1 and S8 are analytic. For S2 to S14 and S22 to S24 the checks are properties
 (safety, constraints, convergence, determinism), not a stored arrival time.
 
 ### Real-world cases (in `crates/engine/tests/`, nightly)
@@ -79,8 +80,9 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
    route check (written separately from the router, in the test suite) finds every leg at least
    the effective clearance of its class from every hazard, deep enough by
    `charted depth + predicted level ≥ draft + under-keel clearance`, and passing under structures
-   only with `clearance − water rise ≥ air draft + overhead clearance`. The end legs of S22 and
-   S23 are held to criteria 27 and 28 instead.
+   only with `clearance − water rise ≥ air draft + overhead clearance`. In S22 to
+   S24 the effective clearance is that of the set and the warnings the result names (criteria 27
+   to 29).
 3. **Given** S2 with the largest time step forced on (test hook), **when** solved, **then** no leg
    crosses the islet or its clearance.
 4. **Given** S3, **when** solved, **then** the route passes every inferred gate in order, stays
@@ -140,7 +142,7 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     after dark.
 21. **Given** S19, **then** a result is returned within the profile's time limit plus 10 %; it is
     either a route that passes criterion 2's checks, flagged with its estimated accuracy when the
-    target was not met, or "no checked route found in time". Never an unchecked route; end legs (criterion 27) are marked as unverified.
+    target was not met, or "no checked route found in time". Never an unchecked route.
 22. **Given** R5, **when** solved, **then** the route ends at the anchorage inside the anchoring
     restrictions and depth limits for anchoring, and uses no traffic lane against
     its direction.
@@ -163,17 +165,20 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     The test reads the clearance and tide from the data and fails if the data no longer put a boat
     in the class above.
 27. **Given** S22, **when** solved, **then** a route is returned from the start to the goal; its
-    departure leg crosses no pontoon and no land, ends at the first water from which the rest keeps
-    the effective settings, and names what it gives up, with the charted depth and the draft; the
-    rest passes criterion 2's check; the result is not marked clear. The same holds from a wide
-    basin that keeps the settings but whose only entrance does not. **When** the route is activated,
-    no course along the departure leg is sent to the autopilot.
-28. **Given** S23, **when** solved, **then** the reversed case has an arrival leg that satisfies
-    criterion 27's conditions at the goal; a charted rock shallower than the draft on the shortest
-    way out is gone round, not over; with the basin closed there is no route and the result names
-    the breakwater; and from a start with a route that keeps the settings there is no departure leg.
+    departure leg crosses no pontoon and no land, is under the close-quarters set, ends at the
+    first water from which the passage set holds, and warns where even that set is not kept, with
+    the charted depth and the draft. The same holds from a wide basin whose only entrance is
+    narrower than the passage set allows. **When** the route is activated, no course along the
+    departure leg is sent to the autopilot.
+28. **Given** S23, **when** solved, **then** the reversed case arrives under the close-quarters set
+    as in criterion 27; a charted rock shallower than the draft on the shortest way out is gone
+    round, not over; with the basin closed there is no route and the result names the breakwater;
+    and from a start in open water no leg is under the close-quarters set.
+29. **Given** S24, **when** solved, **then** legs keep 1 NM from land except in the strait, where
+    they keep as far off as it allows and never less than 100 m, with a warning naming the place
+    and the distance; and no leg is under the close-quarters set.
 
-Not implemented: #815, criteria 27 and 28
+Not implemented: #815, criteria 27 to 29
 
 ## Design
 
@@ -216,7 +221,8 @@ These are engine performance targets; each profile's own solve-time limit is a u
 | 24 | `crates/route/tests/reference.rs::breaking_seas_on_shoals` | unit |
 | 25 | (withdrawn) | |
 | 26 | `crates/engine/tests/reference_routes.rs::bridge_by_air_draft` | nightly |
-| 27, 28 | `crates/route/tests/reference.rs::end_legs_from_and_to_a_berth` | unit |
+| 27, 28 | `crates/route/tests/reference.rs::close_quarters_from_and_to_a_berth` | unit |
+| 29 | `crates/route/tests/reference.rs::wanted_and_minimum_clearances` | unit |
 
 ## Out of scope
 
