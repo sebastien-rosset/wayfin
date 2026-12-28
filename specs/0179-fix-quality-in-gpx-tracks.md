@@ -1,4 +1,4 @@
-# SPEC-0177: The quality of a fix in GPX tracks
+# SPEC-0179: The quality of a fix in GPX tracks
 
 - **Charter job:** Review
 - **Owner:** product owner
