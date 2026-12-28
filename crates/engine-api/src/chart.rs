@@ -6,7 +6,9 @@ use std::path::Path;
 
 use geodesy::{Angle, Distance, Position};
 
-use crate::{Area, BoatDimensions, CheckPoint, CheckedRoute, RouteTiming};
+use crate::{
+    Area, BoatDimensions, CheckPoint, CheckedRoute, RouteAnswer, RouteTiming, RoutingProblem,
+};
 
 /// The most features that one query of an area gives.
 pub const MAX_CHART_FEATURES: usize = 50_000;
@@ -44,6 +46,15 @@ pub trait ChartRead {
     ///
     /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
     fn depth(&self, position: Position, within: Distance) -> Result<DepthAnswer, ChartQueryError>;
+
+    /// Finds a route for the problem that keeps the margins of its profile from everything the
+    /// chart shows (SPEC-0199).
+    ///
+    /// # Errors
+    ///
+    /// The boat or the timing is not allowed, the profile cannot be used, or the store cannot be
+    /// read.
+    fn plan_route(&self, problem: &RoutingProblem) -> Result<RouteAnswer, ChartQueryError>;
 
     /// Checks a line of points against the chart for a boat, with the margins of a routing profile
     /// (SPEC-0193, SPEC-0194). No profile means Standard. The timing says which legs keep the

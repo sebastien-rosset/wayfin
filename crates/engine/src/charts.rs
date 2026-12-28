@@ -12,7 +12,7 @@ use database::chart::{ChartError, Found};
 use engine_api::{
     Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
     CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
-    Position, ProfileEntry, ProfileRead, RouteTiming,
+    PlannedRoute, Position, ProfileEntry, ProfileRead, RouteAnswer, RouteTiming, RoutingProblem,
 };
 use route::check::{Source, check_legs};
 
@@ -97,6 +97,35 @@ impl ChartRead for Charts {
             .read(&area, Some(&DEPTH_CLASSES), &[], usize::MAX)
             .map_err(told)?;
         Ok(depth(position, within, &stored(&found), &cells))
+    }
+
+    fn plan_route(&self, problem: &RoutingProblem) -> Result<RouteAnswer, ChartQueryError> {
+        let profile = routing_profiles::resolve(&self.data, problem.profile.as_deref())
+            .map_err(ChartQueryError::Profile)?;
+        let wanted = route::router::Problem {
+            start: problem.start,
+            goal: problem.goal,
+            day: route::profile::limits(&problem.boat, &profile.settings),
+            night: route::profile::limits(&problem.boat, &profile.night),
+            timing: problem.timing,
+        };
+        Ok(match route::router::solve(&wanted, self)? {
+            route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
+            route::router::Solved::Route {
+                points,
+                length,
+                legs,
+                check,
+            } => RouteAnswer::Route(Box::new(PlannedRoute {
+                points,
+                length,
+                checked: CheckedRoute {
+                    profile,
+                    legs,
+                    check,
+                },
+            })),
+        })
     }
 
     fn check_route(

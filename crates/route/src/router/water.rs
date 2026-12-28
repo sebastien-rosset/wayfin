@@ -1,0 +1,427 @@
+//! What the search knows of an area: the routing index, what the check bars that the index does
+//! not know, and what the check blocked in an earlier search.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use chart::cover::{Rings, holds_all};
+use chart::index::{Hazard, Index, Refused, Triangle, Water as At};
+use chart::model::{Class, Value};
+use chart::pieces::{Point, Shape};
+use chart::plane::{Plane, Xy, between};
+use chart::query::{Stored, marks};
+use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
+use geodesy::{Position, rhumb_line};
+
+use super::{Problem, length};
+use crate::check::{Source, clearance_under, lane, margins, nearest, restrictions};
+
+/// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
+const ZONES_EVERY: f64 = 500.0;
+
+/// The most of them.
+const MOST_ZONES: f64 = 64.0;
+
+/// What is never passed under or through by some boats.
+enum Bar {
+    /// Something overhead with this clearance, if it is known.
+    Overhead(Option<f64>),
+    /// Entry is prohibited.
+    Prohibited,
+    /// A traffic lane, which is not taken against its direction.
+    Lane(Box<chart::record::Record>),
+}
+
+/// An area where a chart has data.
+struct Covered {
+    rings: Vec<Vec<Point>>,
+    /// Its box, when the area is that box.
+    rectangle: Option<Bounds>,
+}
+
+impl Covered {
+    fn new(rings: Vec<Vec<Point>>) -> Self {
+        let bounds = Bounds::of(&Shape::Area(rings.clone()));
+        let [low, .., high] = bounds.0;
+        // Every side of a rectangle runs along one side of its box.
+        let along = |a: &Point, b: &Point| {
+            [low.longitude, high.longitude]
+                .iter()
+                .any(|&side| a.longitude == side && b.longitude == side)
+                || [low.latitude, high.latitude]
+                    .iter()
+                    .any(|&side| a.latitude == side && b.latitude == side)
+        };
+        let rectangle = match rings.as_slice() {
+            [ring] => ring
+                .iter()
+                .zip(ring.iter().cycle().skip(1))
+                .all(|(a, b)| along(a, b)),
+            _ => false,
+        };
+        Self {
+            rectangle: rectangle.then_some(bounds),
+            rings,
+        }
+    }
+}
+
+/// The areas where charts have data.
+fn coverage(features: &[Stored<'_>]) -> Vec<Covered> {
+    features
+        .iter()
+        .filter(|f| {
+            f.class == Class::Coverage && f.record.values.coverage_category == Value::Given(1)
+        })
+        .flat_map(|f| f.pieces)
+        .filter_map(|piece| match &piece.shape {
+            Shape::Area(rings) => Some(Covered::new(rings.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A thing that bars some boats, with the cell that says so and the box it is in.
+struct Barrier {
+    cell: String,
+    bar: Bar,
+    shape: Shape,
+    bounds: Bounds,
+}
+
+/// A place the check blocked: nothing comes nearer than `radius` to it.
+struct Ruled {
+    at: Point,
+    radius: f64,
+}
+
+pub(super) struct Water {
+    index: Index,
+    bars: Vec<Barrier>,
+    /// The zone of confidence by square, as each was first asked for.
+    zones: RefCell<HashMap<(i64, i64), u8>>,
+    ruled: Vec<Ruled>,
+    coverage: Vec<Covered>,
+}
+
+/// The side of a square of the zone cache in degrees: about 11 m.
+const SQUARE: f64 = 1e-4;
+
+/// The box of places on a plane: the least and the most, east then north.
+#[derive(Clone, Copy)]
+struct Span(Xy, Xy);
+
+impl Span {
+    fn of(places: impl Iterator<Item = Xy>) -> Self {
+        let none = Self(
+            Xy {
+                x: f64::INFINITY,
+                y: f64::INFINITY,
+            },
+            Xy {
+                x: f64::NEG_INFINITY,
+                y: f64::NEG_INFINITY,
+            },
+        );
+        places.fold(none, |Self(low, high), at| {
+            Self(
+                Xy {
+                    x: low.x.min(at.x),
+                    y: low.y.min(at.y),
+                },
+                Xy {
+                    x: high.x.max(at.x),
+                    y: high.y.max(at.y),
+                },
+            )
+        })
+    }
+}
+
+/// The corners of the box of a shape.
+struct Bounds([Point; 4]);
+
+impl Bounds {
+    fn of(shape: &Shape) -> Self {
+        let points: Vec<Point> = match shape {
+            Shape::Point(at) => vec![*at],
+            Shape::Soundings(soundings) => soundings.iter().map(|&(at, _)| at).collect(),
+            Shape::Line(line) => line.clone(),
+            Shape::Area(rings) => rings.iter().flatten().copied().collect(),
+        };
+        let [mut west, mut south] = [i32::MAX; 2];
+        let [mut east, mut north] = [i32::MIN; 2];
+        for at in points {
+            west = west.min(at.longitude);
+            east = east.max(at.longitude);
+            south = south.min(at.latitude);
+            north = north.max(at.latitude);
+        }
+        let corner = |longitude, latitude| Point {
+            longitude,
+            latitude,
+        };
+        Self([
+            corner(west, south),
+            corner(west, north),
+            corner(east, south),
+            corner(east, north),
+        ])
+    }
+
+    /// Whether the box holds the box of the leg with `spare` metres around it.
+    fn holds(&self, plane: &Plane, leg: Span, spare: f64) -> bool {
+        let Span(low, high) = Span::of(self.0.iter().map(|&at| plane.xy(at)));
+        low.x + spare <= leg.0.x
+            && high.x - spare >= leg.1.x
+            && low.y + spare <= leg.0.y
+            && high.y - spare >= leg.1.y
+    }
+
+    /// Whether the box comes within `within` metres of the box of the leg.
+    fn near(&self, plane: &Plane, leg: Span, within: f64) -> bool {
+        let Span(low, high) = Span::of(self.0.iter().map(|&at| plane.xy(at)));
+        low.x - within <= leg.1.x
+            && high.x + within >= leg.0.x
+            && low.y - within <= leg.1.y
+            && high.y + within >= leg.0.y
+    }
+}
+
+fn point(at: Position) -> Point {
+    Point::new(at)
+}
+
+impl Water {
+    /// Reads the area. The inner error says why the router does not take it.
+    pub(super) fn read(
+        area: &Area,
+        source: &dyn Source,
+    ) -> Result<Result<Self, NoRoute>, ChartQueryError> {
+        let mut read = Err(NoRoute::NoWay);
+        source.near(area, &mut |features, cells| {
+            read = match Index::build(area, features, cells) {
+                Ok(index) => Ok(Self {
+                    index,
+                    bars: features.iter().flat_map(bars).collect(),
+                    zones: RefCell::default(),
+                    coverage: coverage(features),
+                    ruled: Vec::new(),
+                }),
+                Err(Refused::Area) => Err(NoRoute::TooFar),
+                Err(Refused::TooMuch) => Err(NoRoute::TooMuch),
+            };
+        })?;
+        Ok(read)
+    }
+
+    /// The zone of confidence at the middle of the square that holds the place.
+    fn zone(&self, at: Position) -> u8 {
+        let square = |degrees: f64| (degrees / SQUARE).floor() as i64;
+        let key = (
+            square(at.latitude_degrees()),
+            square(at.longitude_degrees()),
+        );
+        *self.zones.borrow_mut().entry(key).or_insert_with(|| {
+            let middle = |part: i64| (part as f64 + 0.5) * SQUARE;
+            let middle = Position::from_degrees(middle(key.0), middle(key.1)).unwrap_or(at);
+            self.index.zone(middle)
+        })
+    }
+
+    pub(super) fn triangles(&self) -> &[Triangle] {
+        self.index.triangles()
+    }
+
+    /// Whether the triangle is water that this boat might use.
+    pub(super) fn navigable(triangle: &Triangle, limits: &CheckLimits) -> bool {
+        matches!(triangle.water, At::Depth(depth) if depth >= limits.draft + limits.under_keel)
+    }
+
+    /// Whether the straight leg keeps everything it must, sailed from `from` to `to`.
+    pub(super) fn clear(&self, from: Position, to: Position, limits: &CheckLimits) -> bool {
+        let metres = length(from, to);
+        let inverse = rhumb_line::inverse(from, to);
+        let samples = (metres / ZONES_EVERY).ceil().clamp(1.0, MOST_ZONES);
+        let zone = (0..=samples as u32)
+            .filter_map(|sample| {
+                let along = metres * f64::from(sample) / samples;
+                let along = geodesy::Distance::from_metres(along);
+                rhumb_line::direct(from, inverse.course, along).ok()
+            })
+            .chain([to])
+            .map(|at| self.zone(at))
+            .max()
+            .unwrap_or(6);
+        let (position, fixed, part) = margins(zone);
+        let position = if zone >= 4 {
+            limits.zone_margin
+        } else {
+            position
+        };
+        let needed = limits.draft + limits.under_keel;
+        let required = needed + fixed + part * needed;
+        let hull = limits.beam / 2.0;
+        let marks = limits.lit_marks.max(limits.unlit_marks);
+        let widest = [
+            limits.land,
+            limits.dangers,
+            limits.lit_marks,
+            limits.unlit_marks,
+            limits.structures,
+        ]
+        .into_iter()
+        .fold(0.0, f64::max);
+        let plane = Plane::at(from);
+        let (a, b) = (Xy { x: 0.0, y: 0.0 }, plane.xy(point(to)));
+        [
+            (Hazard::Land, limits.land),
+            (Hazard::Shallow { required }, limits.dangers),
+            (Hazard::Unsurveyed, limits.dangers),
+            (Hazard::Structure, limits.structures),
+            (Hazard::LitMark, limits.lit_marks),
+            (Hazard::UnlitMark, marks),
+        ]
+        .into_iter()
+        .all(|(hazard, clearance)| {
+            let within = hull + clearance + position;
+            self.index.distance(from, to, hazard, within).is_none()
+        }) && !self.barred(&plane, a, b, inverse.course.degrees(), position, limits)
+            && !self
+                .ruled
+                .iter()
+                .any(|ruled| nearest(&plane, &Shape::Point(ruled.at), a, b).0 < ruled.radius)
+            && self.covered(&plane, a, b, hull + widest)
+    }
+
+    fn barred(
+        &self,
+        plane: &Plane,
+        a: Xy,
+        b: Xy,
+        course: f64,
+        margin: f64,
+        limits: &CheckLimits,
+    ) -> bool {
+        let hull = limits.beam / 2.0;
+        let leg = Span::of([a, b].into_iter());
+        self.bars.iter().any(|barrier| {
+            let Barrier {
+                cell,
+                bar,
+                shape,
+                bounds,
+            } = barrier;
+            // A thing whose box is out of reach is not looked at further.
+            if !bounds.near(plane, leg, hull + margin) {
+                return false;
+            }
+            let within = match bar {
+                Bar::Overhead(clearance) => {
+                    let needed = limits.air_draft + limits.overhead;
+                    if clearance.is_some_and(|clearance| clearance >= needed) {
+                        return false;
+                    }
+                    hull + margin
+                }
+                Bar::Prohibited => hull + margin,
+                Bar::Lane(record) => {
+                    let feature = Stored {
+                        cell: "",
+                        place: 0,
+                        class: Class::TrafficLane,
+                        record,
+                        pieces: &[],
+                    };
+                    if !lane(&feature, course, limits.lane_angle).is_some_and(|kind| kind.blocks())
+                    {
+                        return false;
+                    }
+                    hull
+                }
+            };
+            let (distance, part) = nearest(plane, shape, a, b);
+            // What a more detailed cell covers is that cell's to say, as in the route check.
+            distance <= within && {
+                let (longitude, latitude) = plane.point(between(a, b, part)).degrees();
+                Position::from_degrees(latitude, longitude)
+                    .map_or(true, |at| self.index.decides(cell, at))
+            }
+        })
+    }
+
+    /// Whether the charts cover the leg and all within `reach` of it, as the check needs.
+    fn covered(&self, plane: &Plane, a: Xy, b: Xy, reach: f64) -> bool {
+        let leg = Span::of([a, b].into_iter());
+        // Most legs lie well inside one cell's rectangle, which is quick to see.
+        let inside = self.coverage.iter().any(|one| {
+            one.rectangle
+                .as_ref()
+                .is_some_and(|bounds| bounds.holds(plane, leg, reach))
+        });
+        inside || {
+            let rings: Vec<Rings<'_>> = self.coverage.iter().map(|c| c.rings.as_slice()).collect();
+            holds_all(plane, &rings, a, b, reach)
+        }
+    }
+
+    /// Keeps the search off what the check blocked; whether there was anything new to keep off.
+    pub(super) fn rule_out(&mut self, findings: &[Finding], problem: &Problem) -> bool {
+        let hull = problem.day.beam / 2.0;
+        let before = self.ruled.len();
+        for finding in findings.iter().filter(|finding| finding.kind.blocks()) {
+            let radius = finding.distance.metres() + hull + 50.0;
+            let near = |end: Position| length(end, finding.position) <= radius;
+            let radius = if near(problem.start) || near(problem.goal) {
+                1.0
+            } else {
+                radius
+            };
+            self.ruled.push(Ruled {
+                at: point(finding.position),
+                radius,
+            });
+        }
+        self.ruled.len() > before
+    }
+}
+
+/// What the check bars of the feature.
+fn bars(feature: &Stored<'_>) -> Vec<Barrier> {
+    let overhead = clearance_under(feature.class, &feature.record.values).map(|clearance| {
+        Bar::Overhead(match clearance {
+            Value::Given(clearance) => Some(*clearance),
+            Value::Absent | Value::Unknown => None,
+        })
+    });
+    let kind = || {
+        if overhead.is_some() {
+            None
+        } else if restrictions(feature).0 {
+            Some(true)
+        } else {
+            let directed = marks(&feature.record.attributes).orientation;
+            let lane = feature.class == Class::TrafficLane && matches!(directed, Value::Given(_));
+            lane.then_some(false)
+        }
+    };
+    let kind = kind();
+    feature
+        .pieces
+        .iter()
+        .filter_map(|piece| {
+            let bar = match (&overhead, kind) {
+                (Some(Bar::Overhead(clearance)), _) => Bar::Overhead(*clearance),
+                (_, Some(true)) => Bar::Prohibited,
+                (_, Some(false)) => Bar::Lane(Box::new(feature.record.clone())),
+                _ => return None,
+            };
+            Some(Barrier {
+                cell: feature.cell.to_owned(),
+                bar,
+                shape: piece.shape.clone(),
+                bounds: Bounds::of(&piece.shape),
+            })
+        })
+        .collect()
+}

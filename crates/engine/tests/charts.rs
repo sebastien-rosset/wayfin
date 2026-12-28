@@ -19,6 +19,9 @@ use engine_api::{
 #[path = "charts/profiles.rs"]
 mod profiles;
 
+#[path = "charts/router.rs"]
+mod router;
+
 struct Dir(PathBuf);
 
 impl Dir {
