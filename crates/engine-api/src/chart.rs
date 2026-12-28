@@ -18,6 +18,15 @@ pub const MAX_DEPTH_RADIUS_METRES: f64 = 10_000.0;
 
 /// The chart store of a data directory, read.
 pub trait ChartRead {
+    /// The text or picture file that the features of the cell call `name`, the value of their
+    /// TXTDSC, NTXTDS or PICREP attribute, byte for byte; none if the store has no such file
+    /// (SPEC-0200).
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be read.
+    fn chart_file(&self, cell: &str, name: &str) -> Result<Option<Vec<u8>>, ChartQueryError>;
+
     /// Every installed cell, in the order of names (SPEC-0198).
     ///
     /// # Errors

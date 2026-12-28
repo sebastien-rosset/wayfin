@@ -197,6 +197,25 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
     let charts = Charts::open(&data).unwrap();
     assert_eq!(charts.cells().unwrap().len(), 183);
 
+    // SPEC-0200, criterion 7: every file that a feature names and its set carries is kept.
+    let mut kept = 0;
+    for set in exchange_sets() {
+        for cell in folders(&set) {
+            let name = cell.file_name().unwrap().to_str().unwrap().to_owned();
+            for file in charts.referred(&name).unwrap() {
+                if let Ok(disk) = std::fs::read(cell.join(&file)) {
+                    assert_eq!(
+                        charts.file(&name, &file).unwrap(),
+                        Some(disk),
+                        "{name} {file}"
+                    );
+                    kept += 1;
+                }
+            }
+        }
+    }
+    assert!(kept >= 400, "{kept}");
+
     // Each area of each cell, from the reader itself.
     let mut areas = Vec::new();
     let mut places = Vec::new();
