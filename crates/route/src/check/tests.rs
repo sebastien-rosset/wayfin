@@ -23,6 +23,8 @@ const LIMITS: CheckLimits = CheckLimits {
     lit_marks: 30.0,
     unlit_marks: 60.0,
     structures: 20.0,
+    zone_margin: 500.0,
+    lane_angle: std::f64::consts::FRAC_PI_6,
 };
 
 fn origin() -> Position {
@@ -749,4 +751,55 @@ fn a_zone_at_a_hazard_widens_its_margin() {
     );
     let answer = run(things);
     assert!(!answer.clear, "{:?}", answer.findings);
+}
+
+// SPEC-0194, criterion 10: the margin of position of zones C, D and U is what the limits say.
+#[test]
+fn a_smaller_zone_margin_narrows_only_the_zones_worse_than_b() {
+    for (zone, narrowed) in [(3, false), (4, true), (5, true), (6, true)] {
+        // A rock 200 m north of the leg, in a cell of this zone.
+        let found = |zone_margin| {
+            let limits = CheckLimits {
+                zone_margin,
+                ..LIMITS
+            };
+            let mut things = sea("B", 20.0, zone);
+            things.push(thing("B", Class::UnderwaterRock, point(1000.0, 200.0)).depth(1.0));
+            let answer = check(
+                &line(&[origin(), at(2000.0, 0.0)]),
+                &limits,
+                &Chart(things),
+            )
+            .unwrap();
+            !answer.clear
+        };
+        assert_eq!(found(500.0), narrowed, "zone {zone}");
+        assert!(!found(50.0), "zone {zone}");
+    }
+}
+
+// SPEC-0194, criterion 10: the angle says which courses through a lane are silent, and never
+// which are against it.
+#[test]
+fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
+    // The leg runs east, 090.
+    let lane = |lane_angle: f64, orient: &str| {
+        let limits = CheckLimits {
+            lane_angle: lane_angle.to_radians(),
+            ..LIMITS
+        };
+        let over = square(900.0, -100.0, 1100.0, 100.0);
+        let things = with([thing("B", Class::TrafficLane, over).attribute(117, orient)]);
+        let answer = check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &Chart(things)).unwrap();
+        answer.findings.first().map(|f| f.kind.clone())
+    };
+    // 20° off the lane's direction, and 20° off square to it.
+    for orient in ["110", "20"] {
+        assert_eq!(lane(30.0, orient), None, "{orient}");
+        assert_eq!(lane(10.0, orient), Some(FindingKind::LaneAngle), "{orient}");
+    }
+    assert_eq!(lane(45.0, "130"), None);
+    // 25° off the reverse stays against the lane however small the angle; 40° off never is.
+    assert_eq!(lane(5.0, "245"), Some(FindingKind::AgainstLane));
+    assert_eq!(lane(45.0, "230"), None);
 }
