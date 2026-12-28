@@ -370,3 +370,30 @@ fn a_piece_that_rounding_makes_cross_is_still_followed() {
         assert!(seen.contains(&to), "{a:?} to {b:?}");
     }
 }
+
+#[test]
+fn boundaries_too_long_to_compare_are_refused() {
+    // Criterion 9: a boundary that would fill the memory with squares of the grid.
+    let at = |x, y| Xy { x, y };
+    let across = (at(0.0, 0.0), at(1e12, 1e12));
+    assert!(uncrossed(&[across]).is_none());
+    let up = (at(0.0, 0.0), at(0.0, 1e12));
+    assert!(uncrossed(&[up]).is_none());
+}
+
+#[test]
+fn long_slanting_boundaries_are_cut_where_they_cross() {
+    // Criterion 7: only the squares along a boundary are searched, and the crossing is in one.
+    let at = |x, y| Xy { x, y };
+    let parts = uncrossed(&[
+        (at(0.0, 0.0), at(300_000.0, 300_000.0)),
+        (at(0.0, 300_000.0), at(300_000.0, 0.0)),
+    ])
+    .unwrap();
+    let meeting = parts
+        .iter()
+        .flat_map(|&(a, b)| [a, b])
+        .filter(|p| (p.x - 150_000.0).hypot(p.y - 150_000.0) < 0.01)
+        .count();
+    assert_eq!(meeting, 4);
+}
