@@ -58,6 +58,29 @@ pub fn statement(sentence: &Sentence, origin: &Origin) -> Option<(SourceId, Cour
                 ..to(d.destination.as_ref())
             }
         }),
+        // An APB without the bearings and the heading (SPEC-0183).
+        Sentence::Apa(s) => valid(&s.status, |d| CourseSays {
+            leg: Some(5),
+            cross_track_error: d.cross_track.map(|error| (4, cross_track(error))),
+            track: d
+                .bearing_origin_to_destination
+                .map(|bearing| (3, direction(bearing))),
+            arrived: arrived(d.arrival_circle_entered, d.perpendicular_passed, None)
+                .map(|arrived| (4, arrived)),
+            ..to(d.destination.as_ref())
+        }),
+        // It names no leg, so it only adds to one that another sentence gave.
+        Sentence::Hsc(d) => {
+            let direction = Direction {
+                from_true: d.heading_true,
+                from_magnetic: d.heading_magnetic,
+            };
+            let given = d.heading_true.or(d.heading_magnetic).is_some();
+            Some(CourseSays {
+                heading_to_steer: given.then_some((2, direction)),
+                ..CourseSays::default()
+            })
+        }
         Sentence::Bwc(s) => valid(&s.status, |d| waypoint(d, 3, 2, Method::GreatCircle)),
         Sentence::Bwr(s) => valid(&s.status, |d| waypoint(d, 4, 3, Method::RhumbLine)),
         Sentence::Xte(s) => valid(&s.status, |d| CourseSays {
