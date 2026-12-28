@@ -1,5 +1,6 @@
 //! SPEC-0187, criteria 1 and 8.
 
+use crate::model::SetValue as _;
 use proptest::prelude::*;
 
 use super::*;
