@@ -1,7 +1,7 @@
 # ADR-0013: Internal data model
 
 - **Date:** 2026-12-20; output rules extended 2026-12-22 to let the engine relay measured values;
-  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003); relaying AIS and DSC added 2026-12-26
+  records added 2026-12-23; AI clients under the user's policy 2026-12-23 (ADR-0003); relaying AIS and DSC added 2026-12-26; a watchdog timer for each output 2026-12-28
 
 ## Decision
 
@@ -46,7 +46,9 @@ autopilot, so they follow these rules:
    (ADR-0003) is not such a value: what engine code computes from it may be output.
 2. **Autopilot-relevant outputs** (heading, wind, cross-track error, bearing and distance to
    waypoint, the active leg: APB, RMB and their NMEA 2000 equivalents) are off by default, need
-   explicit enablement per output, by the user or a client the policy grants it (ADR-0003), and share the autopilot output watchdog.
+   explicit enablement per output, by the user or a client the policy grants it (ADR-0003), and each is
+   watched by the autopilot output watchdog with a timer of its own, so that one output that still sends
+   never hides another that has stopped.
 3. **Own identity.** Outputs use the engine's own source address and device identity, never one
    that impersonates a sensor.
    A gateway that takes whole NMEA 2000 messages, or that converts the engine's sentences to them, puts
