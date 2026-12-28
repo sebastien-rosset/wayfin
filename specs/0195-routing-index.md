@@ -26,7 +26,7 @@ no distance to water that no chart covers: the mesh says where that is, and the 
 
 **Mesh.** A triangulation whose edges follow the boundaries of land and depth areas of every cell.
 The boundaries are cut where they cross, and into pieces of at most 500 m. A piece that rounding to the
-centimetre would make cross an edge is left out, so a triangle can straddle a boundary there. The mesh
+centimetre makes cross an edge is split where they cross, so that no piece is left out. The mesh
 guides the search; the distances to hazards do not depend on it.
 Each triangle says what is at its middle, from the cells that decide there (SPEC-0191): land, water of
 a depth, water of unknown depth, unsurveyed, or no chart. It knows its neighbours. It depends on no
@@ -57,6 +57,8 @@ with more than 5,000 boundaries in one square of 200 m, is refused.
 8. **Given** a harbour opening onto open water, **then** there are portals at its mouth and none in the
    open sea.
 9. **Given** an area too large or with too many positions, **then** it is refused.
+10. **Given** boundaries that rounding to the centimetre makes cross, **then** edges of the mesh still
+    follow every piece of them.
 
 ## Design
 

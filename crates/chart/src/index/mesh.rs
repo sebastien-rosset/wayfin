@@ -237,7 +237,7 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
 /// after, so that no position is put into a triangulation that already has constraints. A part
 /// that rounding still makes cross an edge is left out: it is no longer than [`PIECE`]. None when
 /// boundaries are too crowded to compare.
-fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt> {
+pub(super) fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt> {
     let mut cdt = Cdt::new();
     // The corners of the area, so that water with no boundary near is meshed too.
     for corner in corners {
