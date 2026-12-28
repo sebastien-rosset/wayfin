@@ -19,12 +19,13 @@ The bytes are given as they are; the engine does not read or convert them.
 
 - A name is matched with the files that the set's catalogue lists in the cell's folder, without
   regard to case. A name is never used as a path.
-- After a cell of a set is added, replaced or updated, and after a set with only updates of it, the
-  kept files are: for each name the stored cell refers to, the set's file of that name if it has one,
+- After a cell of a set is added or replaced, also by a set with only updates of it, the kept
+  files are: for each name the stored cell refers to, the set's file of that name if it has one,
   else the one kept before. Files no longer referred to are dropped.
 - A file is kept when its catalogue checksum, if given, is right and it has at most 4 MiB. Otherwise
   the one kept before stays.
-- A set that changes nothing of a cell of another edition or update (an older one) changes no file.
+- A set that adds or replaces nothing of a cell (an older one, or updates already applied) changes
+  no file.
 - Removing or cancelling a cell removes its files.
 
 ## Acceptance criteria
@@ -43,7 +44,6 @@ The bytes are given as they are; the engine does not read or convert them.
    **then** the query says so and nothing panics.
 7. **Given** the NOAA cells, **then** every text file a feature names that the set carries is kept.
 
-Not implemented: #728
 
 ## Design
 
@@ -52,7 +52,8 @@ schema version goes up.
 
 ## Budgets
 
-The implementation records, on the NOAA cells, what the files add to the store.
+Measured on 2026-12-28: the NOAA cells name 500 files, which add 0.6 MB, compressed, to a store of
+133 MB.
 
 ## Decisions
 
@@ -69,9 +70,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 5 | `crates/chart-compiler/tests/files.rs` | integration |
-| 4, 6 | `database::chart::tests` | unit |
-| 7 | `crates/chart-compiler/tests/files.rs` | integration, on the NOAA cells |
+| 1, 3 to 5 | `crates/chart-compiler/tests/files.rs` | integration, on a NOAA set |
+| 2, 4, 6 | `database::chart::tests` | unit |
+| 7 | `crates/chart-compiler/tests/noaa.rs` | integration, on the NOAA cells |
 
 ## Out of scope
 
