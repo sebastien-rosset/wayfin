@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use engine_api::{
     ActiveCourse, Area, Basis, Connection, Context, CoursePoint, DateSource, Engine, EngineDate,
     FollowedRoute, Freshness, Group, Id, Key, Kind, Leg, LegMethod, LegValues, LibraryError,
-    LibraryRead, LoggedPoint, Monotonic, Motion, NavigationStatus, Notice, Path, Position, Quality,
+    LibraryRead, LoggedPoint, Monotonic, Motion, NavigationStatus, Notice, Output, Path, Position, Quality,
     Reading, ReceivedCourse, Route, RoutePoint, SafetyMessage, Saved, SignalKKind, SignalKServer,
     Simplified, Simplify, Size, Snapshot, SourceId, SourceReading, StatementOrigin, Static,
     Summary, Target, TargetDetails, Times, Track, TrackSummary, Transition, TurnRate, Value, View,
@@ -87,6 +87,9 @@ impl Engine for Held {
             .with_course(course)
     }
     fn connections(&self) -> Vec<Connection> {
+        Vec::new()
+    }
+    fn outputs(&self) -> Vec<Output> {
         Vec::new()
     }
     fn notices(&self, _: u64) -> Vec<Notice> {
