@@ -35,9 +35,17 @@ fn near(decoded: &Decoded<'_>, id: &str, wanted: f64) {
 fn raymarine_magnetic_variation_is_read_in_radians() {
     // Criterion 1.
     let east = [0x3b, 0x9f, 0xff, 0xe8, 0x03, 0xff, 0xff, 0xff];
-    near(&read(65311, &east, "seatalkMagneticVariation"), "variation", 0.1);
+    near(
+        &read(65311, &east, "seatalkMagneticVariation"),
+        "variation",
+        0.1,
+    );
     let west = [0x3b, 0x9f, 0xff, 0x18, 0xfc, 0xff, 0xff, 0xff];
-    near(&read(65311, &west, "seatalkMagneticVariation"), "variation", -0.1);
+    near(
+        &read(65311, &west, "seatalkMagneticVariation"),
+        "variation",
+        -0.1,
+    );
     let none = [0x3b, 0x9f, 0xff, 0xff, 0x7f, 0xff, 0xff, 0xff];
     let decoded = read(65311, &none, "seatalkMagneticVariation");
     assert_eq!(value(&decoded, "variation"), Value::Unknown);
@@ -50,7 +58,7 @@ fn raymarine_keep_alive_and_simrad_mode_change_are_named() {
     let change = [0x41, 0x9f, 0x00, 0x1d, 0x80, 0, 0, 0];
     let decoded = read(65305, &change, "simnetPilotModeChange");
     assert_eq!(value(&decoded, "model"), Value::Code(0));
-    assert_eq!(value(&decoded, "value"), Value::Code(0x80));
+    assert_eq!(value(&decoded, "value"), Value::Number(128.0));
 }
 
 #[test]
@@ -84,6 +92,12 @@ fn each_has_a_typed_message_when_it_carries_a_value() {
         (65311, &[0x3b, 0x9f, 0xff, 0xe8, 0x03, 0xff, 0xff, 0xff][..]),
         (65305, &[0x41, 0x9f, 0x00, 0x1d, 0x80, 0, 0, 0]),
         (126720, &[0x3b, 0x9f, 0xf0, 0x81, 0x9c, 0xd1, 0x0a, 0xfe]),
+        (
+            130851,
+            &[
+                0x41, 0x9f, 0x07, 0xff, 0xff, 0x02, 0x1a, 0x00, 0x03, 0xae, 0x00, 0xff,
+            ],
+        ),
     ] {
         assert!(typed(pgn, payload).is_some(), "{pgn}");
     }

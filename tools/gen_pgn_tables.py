@@ -56,7 +56,7 @@ DEFINITION_KEYS = REQUIRED_DEFINITION_KEYS | {
 }
 FIELD_KEYS = {
     "Id", "Name", "Description", "FieldType", "BitOffset", "BitLength", "Signed", "Resolution", "Offset", "Unit",
-    "Match", "UnknownValue", "OutOfRangeValue", "ReservedValue", "RangeMin", "RangeMax",
+    "Match", "UnknownValue", "OutOfRangeValue", "ReservedValue", "RangeMin", "RangeMax", "LookupEnumeration",
 }
 CORRECTION_KEYS = {"pgn", "definition", "field", "key", "was", "now", "source"}
 FILL_KEYS = {"pgn", "definition", "fields", "source"}
@@ -372,6 +372,9 @@ def merge(database: dict, supplement: dict) -> dict:
         for field in entry["Fields"]:
             check_keys(f"{what}, a field", field, {"Id", "FieldType"}, FIELD_KEYS)
             check_unit(what, field.get("Unit"), units)
+            table = field.get("LookupEnumeration")
+            if table is not None and not any(t["Name"] == table for t in database.get("LookupEnumerations", [])):
+                raise GeneratorError(f"{what}: the database has no table {table!r}")
         check_addition(entry, [e for e in merged["PGNs"] if not e.get("Fallback")])
         entry[MARK] = note
         merged["PGNs"].append(entry)

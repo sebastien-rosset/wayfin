@@ -409,6 +409,22 @@ pub(super) fn simnet_sailing_processor_status(d: &Decoded<'_>) -> SimnetSailingP
     }
 }
 
+/// PGN 65305: Simnet: Pilot Mode Change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimnetPilotModeChange {
+    /// Model.
+    pub model: Option<Named>,
+    /// Value.
+    pub value: Option<u64>,
+}
+
+pub(super) fn simnet_pilot_mode_change(d: &Decoded<'_>) -> SimnetPilotModeChange {
+    SimnetPilotModeChange {
+        model: named(d, "model", 0),
+        value: count(d, "value", 0),
+    }
+}
+
 /// PGN 65309: Navico: Wireless Battery Status.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NavicoWirelessBatteryStatus {
@@ -428,6 +444,19 @@ pub(super) fn navico_wireless_battery_status(d: &Decoded<'_>) -> NavicoWirelessB
         battery_status: quantity(d, "batteryStatus", 0),
         battery_charge_status: quantity(d, "batteryChargeStatus", 0),
         a: signed(d, "a", 0),
+    }
+}
+
+/// PGN 65311: Seatalk: Magnetic Variation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeatalkMagneticVariation {
+    /// Variation, rad.
+    pub variation: Option<f64>,
+}
+
+pub(super) fn seatalk_magnetic_variation(d: &Decoded<'_>) -> SeatalkMagneticVariation {
+    SeatalkMagneticVariation {
+        variation: quantity(d, "variation", 0),
     }
 }
 
@@ -1159,6 +1188,31 @@ pub struct GarminColorMode {
 pub(super) fn garmin_color_mode(d: &Decoded<'_>) -> GarminColorMode {
     GarminColorMode {
         color: named(d, "color", 0),
+    }
+}
+
+/// PGN 126720: Seatalk1: Compass Heading and Rudder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seatalk1HeadingAndRudder {
+    /// Heading Quadrant, rad.
+    pub heading_quadrant: Option<f64>,
+    /// Heading One Degree, rad.
+    pub heading_one_degree: Option<f64>,
+    /// Turning Right And One Degree, rad.
+    pub turning_right_and_one_degree: Option<f64>,
+    /// Heading Two Degree Steps, rad.
+    pub heading_two_degrees: Option<f64>,
+    /// Rudder Position, rad.
+    pub rudder_position: Option<f64>,
+}
+
+pub(super) fn seatalk1_heading_and_rudder(d: &Decoded<'_>) -> Seatalk1HeadingAndRudder {
+    Seatalk1HeadingAndRudder {
+        heading_quadrant: quantity(d, "headingQuadrant", 0),
+        heading_one_degree: quantity(d, "headingOneDegree", 0),
+        turning_right_and_one_degree: quantity(d, "turningRightAndOneDegree", 0),
+        heading_two_degrees: quantity(d, "headingTwoDegrees", 0),
+        rudder_position: quantity(d, "rudderPosition", 0),
     }
 }
 
@@ -3600,6 +3654,30 @@ pub(super) fn simnet_ap_command_reply(d: &Decoded<'_>) -> SimnetApCommandReply {
         event: named(d, "event", 0),
         d: count(d, "d", 0),
         value: count(d, "value", 0),
+    }
+}
+
+/// PGN 130851: Simnet: AP command Reply: Change Course (command type 2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SimnetApCommandReplyChangeCourseType2 {
+    /// Address.
+    pub address: Option<u64>,
+    /// Network Group.
+    pub network_group: Option<Named>,
+    /// Direction.
+    pub direction: Option<Named>,
+    /// Angle, rad.
+    pub angle: Option<f64>,
+}
+
+pub(super) fn simnet_ap_command_reply_change_course_type2(
+    d: &Decoded<'_>,
+) -> SimnetApCommandReplyChangeCourseType2 {
+    SimnetApCommandReplyChangeCourseType2 {
+        address: code(d, "address", 0),
+        network_group: named(d, "networkGroup", 0),
+        direction: named(d, "direction", 0),
+        angle: quantity(d, "angle", 0),
     }
 }
 

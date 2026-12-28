@@ -23,7 +23,7 @@ Each definition is in `data/nmea2000/supplement.json` (SPEC-0057). Bytes are cou
    count, east positive; 0x7FFF, 0x7FFE and 0x7FFD are not available, out of range and reserved.
 2. **65384, Raymarine: keep-alive.** The six bytes after the maker are zero and carry no value.
 3. **65305, Simrad (1857), report 0x1D: pilot mode change.** Byte 2 is the device model and byte 4 a value
-   whose meaning is not known (0x80 or 0x81).
+   whose meaning is not known (the recordings hold 0x81, and once 0x01; the reference also has 0x80).
 4. **126720, Raymarine, proprietary id 0xF0, command 0x81, SeaTalk datagram 0x9C: heading and rudder.** Byte 5
    is the datagram's `U1`: the two low bits of `U` are the heading quadrant (90° each), its third bit is one
    degree and its fourth is one degree and says the ship turns right. The six low bits of byte 6 are the
@@ -32,16 +32,17 @@ Each definition is in `data/nmea2000/supplement.json` (SPEC-0057). Bytes are cou
 5. **130851, Simrad, command type 2, event 26: change course reply.** The fields of canboat's reply of command
    type 10 with the same event.
 6. Each definition that carries a value has a typed message (SPEC-0137).
+7. Fields with known names use canboat's tables of names (SPEC-0057, criterion 3).
 
 ## Sources
 
 | Message | Kind | Source |
 | --- | --- | --- |
-| 65311 | capture | canboat's recordings, `third-party-data/nmea2000/signalk-server/samples/aava-n2k.data` (Apache-2.0): bytes 3 and 4 equal the variation that the same device sends in PGN 127250 |
+| 65311 | capture | <https://github.com/SignalK/signalk-server/blob/57e9dc5058a5/samples/aava-n2k.data> and <https://github.com/OpenSkipper/SampleLogs/blob/60a7eb103d10/>, recordings in `third-party-data/nmea2000/`: in the Signal K sample (+0.1414 rad) and the OpenSkipper one (-0.1740 rad), bytes 3 and 4 equal the variation that the same device sends in PGN 127250. The not-available codes are assumed to follow 127250: no recording holds one |
 | 65384 | public reference | <https://github.com/SignalK/signalk-autopilot/blob/master/src/raymarinen2k.ts> (Apache-2.0), which names these bytes a keep-alive |
 | 65305 | public reference | <https://github.com/johansolve/signalk-navico-autopilot-bridge/blob/main/PROTOCOL-REFERENCE.md> (MIT), which marks it as inferred, not captured from the maker's pilot |
 | 126720 | public reference | Thomas Knauf, SeaTalk Technical Reference, datagram 9C, <https://www.plaisance-pratique.com/IMG/pdf/Thomas_Knauf_SeaTalk_Technical_Reference.pdf> |
-| 130851 | capture | canboat's recordings, `samples/maneuvers.raw` (Apache-2.0): the same length, maker, event and field positions as canboat's reply of command type 10, with a direction of 2 or 3 and an angle of 1° |
+| 130851 | capture | <https://github.com/canboat/canboat/blob/c94a019a4e03/samples/maneuvers.raw> (Apache-2.0): the same length, maker, event and field positions as canboat's reply of command type 10, with a direction of 2 or 3 and an angle of 1° |
 
 ## Tests
 
@@ -52,6 +53,7 @@ Each definition is in `data/nmea2000/supplement.json` (SPEC-0057). Bytes are cou
 | 4 | `seatalk_heading_and_rudder_are_read` | unit |
 | 5 | `simrad_change_course_reply_of_command_type_2_is_read` | unit |
 | 6 | `each_has_a_typed_message_when_it_carries_a_value` | unit |
+| 7 | `tools/tests/test_gen_pgn_supplement.py::LookupTests` | unit |
 
 ## Budgets
 
