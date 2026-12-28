@@ -1,6 +1,7 @@
-//! SPEC-0185: the records of a file and the catalogue (criteria 6, 7, 9 and 11).
+//! SPEC-0185: the records of a file and the catalogue (criteria 6, 7 and 9). Cells are in `cell`.
 
 mod build;
+mod cell;
 
 use super::*;
 use build::{FT, UT, catd, file, record};
@@ -16,6 +17,12 @@ fn catalogue(entries: &[(&str, &str)]) -> Vec<u8> {
         .map(|(index, (name, crc))| catd(index, name, crc))
         .collect::<Vec<_>>();
     file(&records)
+}
+
+#[test]
+fn the_checksum_is_that_of_iso_3309() {
+    assert_eq!(crc::crc32(b"123456789"), 0xCBF4_3926);
+    assert_eq!(crc::crc32(b""), 0);
 }
 
 #[test]

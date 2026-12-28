@@ -14,3 +14,4 @@ workspace = true
 [dependencies]
 engine-api.workspace = true
 chart.workspace = true
+geodesy.workspace = true
