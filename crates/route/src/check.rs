@@ -4,9 +4,19 @@
 #[cfg(test)]
 mod tests;
 
-use chart::model::Header;
-use chart::query::Stored;
-use engine_api::{Area, ChartQueryError, CheckLimits, CheckPoint, RouteCheck};
+use std::collections::HashMap;
+use std::mem::discriminant;
+
+use chart::cover::{Rings, holds_all};
+use chart::model::{Class, Header, Value};
+use chart::pieces::{Point, Shape};
+use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
+use chart::query::{Stored, deciding_usage, marks, search_box, usage_of};
+use engine_api::{
+    Area, ChartCell, ChartQueryError, ChartValue, CheckLimits, CheckPoint, Finding, FindingKind,
+    LegMethod, MAX_CHECK_METRES, MAX_CHECK_POINTS, MAX_FINDINGS, RouteCheck,
+};
+use geodesy::{Distance, Position, geodesic, rhumb_line};
 
 /// Where the features of the chart come from.
 pub trait Source {
@@ -23,6 +33,679 @@ pub trait Source {
     ) -> Result<(), ChartQueryError>;
 }
 
+/// The longest piece of a leg that is looked at in one box: 2 NM.
+const PIECE: f64 = 3_704.0;
+
+/// The shortest that a piece is split to where detailed coverage ends.
+const SPLIT: f64 = 100.0;
+
+/// The most times a piece is halved: 2 NM comes under [`SPLIT`] in six.
+const HALVINGS: u8 = 6;
+
+/// How near a hazard must be for a chart of too little detail to matter.
+const NEAR_HAZARDS: f64 = 500.0;
+
+/// The lowest usage that shows all of the hazards: approach.
+const DETAILED: u8 = 4;
+
+/// The widest margin of position that data quality adds.
+const WIDEST: f64 = 500.0;
+
+/// How far apart a light and its mark may be charted.
+const SAME_PLACE: f64 = 1.0;
+
+/// The zone of confidence of a cell that states none: unassessed.
+const UNASSESSED: u8 = 6;
+
+/// The attribute of restrictions (RESTRN).
+const RESTRICTION: u16 = 131;
+
+/// What the zone of confidence adds: metres of position, and of depth as a fixed part and a part
+/// of the depth (S-57, CATZOC).
+fn margins(zone: u8) -> (f64, f64, f64) {
+    match zone {
+        1 => (5.0, 0.5, 0.01),
+        2 => (20.0, 1.0, 0.02),
+        3 => (50.0, 1.0, 0.02),
+        _ => (WIDEST, 2.0, 0.05),
+    }
+}
+
+fn given<T: Copy>(value: &Value<T>) -> Option<T> {
+    match value {
+        Value::Given(given) => Some(*given),
+        Value::Absent | Value::Unknown => None,
+    }
+}
+
+fn valid(limits: &CheckLimits) -> bool {
+    let above = |value: f64, most: f64| value > 0.0 && value <= most;
+    let from = |value: f64, least: f64, most: f64| value >= least && value <= most;
+    above(limits.draft, 30.0)
+        && above(limits.air_draft, 100.0)
+        && above(limits.beam, 40.0)
+        && from(limits.under_keel, 0.1, 50.0)
+        && from(limits.overhead, 0.1, 50.0)
+        && [
+            limits.land,
+            limits.dangers,
+            limits.lit_marks,
+            limits.unlit_marks,
+            limits.structures,
+        ]
+        .into_iter()
+        .all(|clearance| from(clearance, 1.0, 5_000.0))
+}
+
+/// The length of a leg in metres and its course where it starts.
+fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle) {
+    match method {
+        LegMethod::Rhumb => {
+            let inverse = rhumb_line::inverse(from, to);
+            (inverse.distance.metres(), inverse.course)
+        }
+        LegMethod::GreatCircle => {
+            let inverse = geodesic::inverse(from, to);
+            (inverse.distance.metres(), inverse.initial_azimuth)
+        }
+    }
+}
+
+/// The place `along` metres from the start of a leg.
+fn on(from: Position, course: geodesy::Angle, method: LegMethod, along: f64) -> Option<Position> {
+    let along = Distance::from_metres(along);
+    match method {
+        LegMethod::Rhumb => rhumb_line::direct(from, course, along).ok(),
+        LegMethod::GreatCircle => geodesic::direct(from, course, along).ok().map(|d| d.end),
+    }
+}
+
+/// The findings so far, one for each leg, kind and thing.
+#[derive(Default)]
+struct Found {
+    findings: Vec<Finding>,
+    known: HashMap<(usize, std::mem::Discriminant<FindingKind>, String, usize), usize>,
+    cells: Vec<ChartCell>,
+}
+
+impl Found {
+    /// Keeps the nearer of two findings of one thing, and one that data quality did not make.
+    fn add(&mut self, finding: Finding) {
+        let key = (
+            finding.leg,
+            discriminant(&finding.kind),
+            finding.cell.clone().unwrap_or_default(),
+            finding.place.unwrap_or(usize::MAX),
+        );
+        match self.known.get(&key) {
+            None => {
+                self.known.insert(key, self.findings.len());
+                self.findings.push(finding);
+            }
+            Some(&at) => {
+                if let Some(old) = self.findings.get_mut(at) {
+                    let better = (finding.from_data_quality, finding.distance.metres())
+                        < (old.from_data_quality, old.distance.metres());
+                    if better {
+                        *old = finding;
+                    }
+                }
+            }
+        }
+    }
+
+    fn cell(&mut self, cell: &ChartCell) {
+        if !self.cells.iter().any(|known| known.name == cell.name) {
+            self.cells.push(cell.clone());
+        }
+    }
+}
+
+/// A straight piece of a leg, on the plane at its start.
+struct Piece {
+    leg: usize,
+    from: Position,
+    to: Position,
+    /// How far along the leg it starts, and how long it is.
+    start: f64,
+    length: f64,
+    /// How many times it has been halved.
+    halved: u8,
+}
+
+/// The nearest a shape comes to the segment from `a` to `b`: the distance, and the part of the
+/// segment where it is.
+fn nearest(plane: &Plane, shape: &Shape, a: Xy, b: Xy) -> (f64, f64) {
+    let none = (f64::INFINITY, 0.0);
+    let least = |one: (f64, f64), other: (f64, f64)| {
+        // The first along the segment of those as near.
+        if (other.0, other.1) < (one.0, one.1) {
+            other
+        } else {
+            one
+        }
+    };
+    let point = |at: Point| {
+        let at = plane.xy(at);
+        (point_to_edge(at, a, b), along(at, a, b))
+    };
+    let edge = |from: Point, to: Point| {
+        let (from, to) = plane.edge(from, to);
+        if let Some(t) = crossing(a, b, from, to) {
+            return (0.0, t);
+        }
+        [
+            (point_to_edge(a, from, to), 0.0),
+            (point_to_edge(b, from, to), 1.0),
+            (point_to_edge(from, a, b), along(from, a, b)),
+            (point_to_edge(to, a, b), along(to, a, b)),
+        ]
+        .into_iter()
+        .fold(none, least)
+    };
+    match shape {
+        Shape::Point(at) => point(*at),
+        Shape::Soundings(soundings) => soundings.iter().map(|&(at, _)| point(at)).fold(none, least),
+        Shape::Line(line) if line.len() == 1 => line.first().map_or(none, |&at| point(at)),
+        Shape::Line(line) => line
+            .windows(2)
+            .filter_map(|pair| match pair {
+                &[from, to] => Some(edge(from, to)),
+                _ => None,
+            })
+            .fold(none, least),
+        Shape::Area(rings) => {
+            if plane.holds(rings, a) {
+                return (0.0, 0.0);
+            }
+            rings
+                .iter()
+                .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+                .map(|(&from, &to)| edge(from, to))
+                .fold(none, least)
+        }
+    }
+}
+
+fn areas<'a>(features: &[Stored<'a>], of: impl Fn(&Stored<'_>) -> bool) -> Vec<Rings<'a>> {
+    features
+        .iter()
+        .filter(|f| of(f))
+        .flat_map(|f| f.pieces)
+        .filter_map(|piece| match &piece.shape {
+            Shape::Area(rings) => Some(rings.as_slice()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The codes of a list, or none when one cannot be read.
+fn codes(text: &str) -> Option<Vec<u8>> {
+    text.split(',').map(|one| one.trim().parse().ok()).collect()
+}
+
+/// What is looked at around one piece.
+struct Around<'a, 'b> {
+    limits: &'a CheckLimits,
+    plane: Plane,
+    a: Xy,
+    b: Xy,
+    cells: &'a [Header],
+    /// The usage that decides what is not a danger.
+    level: u8,
+    /// The zone of confidence of each cell near the piece.
+    zones: HashMap<&'b str, u8>,
+}
+
+impl<'b> Around<'_, 'b> {
+    /// Whether the cell gives more than its dangers.
+    fn decides(&self, cell: &str) -> bool {
+        usage_of(self.cells, cell).is_none_or(|usage| usage >= self.level)
+    }
+
+    fn zone(&self, cell: &str) -> u8 {
+        self.zones.get(cell).copied().unwrap_or(UNASSESSED)
+    }
+
+    /// The nearest that the feature comes, over its pieces.
+    fn distance(&self, feature: &Stored<'_>) -> (f64, f64) {
+        feature
+            .pieces
+            .iter()
+            .map(|piece| nearest(&self.plane, &piece.shape, self.a, self.b))
+            .fold((f64::INFINITY, 0.0), |one, other| {
+                if (other.0, other.1) < (one.0, one.1) {
+                    other
+                } else {
+                    one
+                }
+            })
+    }
+
+    /// The margin of position for the thing: what it states, else what its zone does.
+    fn position_margin(&self, feature: &Stored<'_>) -> f64 {
+        let stated = feature
+            .record
+            .qualities
+            .iter()
+            .filter_map(|quality| given(&quality.accuracy))
+            .chain(given(&feature.record.values.position_accuracy))
+            .reduce(f64::max);
+        stated.unwrap_or_else(|| margins(self.zone(feature.cell)).0)
+    }
+
+    /// Whether the depth is too little, and whether only the margin of depth makes it so.
+    fn too_shallow(&self, cell: &str, depth: f64) -> Option<bool> {
+        let needed = self.limits.draft + self.limits.under_keel;
+        let (_, fixed, part) = margins(self.zone(cell));
+        (depth < needed + fixed + part * needed).then_some(depth >= needed)
+    }
+}
+
+/// What a thing near the leg counts as.
+struct Hazard {
+    kind: FindingKind,
+    /// The clearance it needs from the hull.
+    clearance: f64,
+    /// Whether only the depth margin makes it one.
+    by_depth: bool,
+    distance: f64,
+    at: f64,
+}
+
+/// The hazard of a feature for the classes that are kept off by a clearance, if it is one.
+fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Option<Hazard> {
+    let limits = around.limits;
+    let values = &feature.record.values;
+    let depth = match feature.class {
+        Class::DepthArea | Class::DredgedArea => Some(given(&values.depth_from)),
+        Class::DepthContour => Some(given(&values.contour_depth)),
+        Class::UnderwaterRock | Class::Wreck | Class::Obstruction => {
+            Some(given(&values.sounding_depth))
+        }
+        _ => None,
+    };
+    let (kind, clearance, by_depth, (distance, at)) = if let Some(depth) = depth {
+        let (kind, by_depth) = match depth {
+            None => (FindingKind::UnknownDepth, false),
+            Some(depth) => (
+                FindingKind::Shallow { depth },
+                around.too_shallow(feature.cell, depth)?,
+            ),
+        };
+        (kind, limits.dangers, by_depth, around.distance(feature))
+    } else {
+        match feature.class {
+            Class::Soundings => {
+                // The shallowest sounding within reach, and the nearest of those.
+                let reach = limits.beam / 2.0 + limits.dangers + around.position_margin(feature);
+                let mut found: Option<(f64, f64, f64, bool)> = None;
+                for piece in feature.pieces {
+                    let Shape::Soundings(soundings) = &piece.shape else {
+                        continue;
+                    };
+                    for &(point, depth) in soundings {
+                        let Some(by_depth) = around.too_shallow(feature.cell, depth) else {
+                            continue;
+                        };
+                        let (distance, at) =
+                            nearest(&around.plane, &Shape::Point(point), around.a, around.b);
+                        let worse = found.is_none_or(|(d, _, far, by)| {
+                            (by_depth, depth, distance) < (by, d, far)
+                        });
+                        if distance <= reach && worse {
+                            found = Some((depth, at, distance, by_depth));
+                        }
+                    }
+                }
+                let (depth, at, distance, by_depth) = found?;
+                (
+                    FindingKind::Shallow { depth },
+                    limits.dangers,
+                    by_depth,
+                    (distance, at),
+                )
+            }
+            Class::Land | Class::Coastline => (
+                FindingKind::Land,
+                limits.land,
+                false,
+                around.distance(feature),
+            ),
+            Class::UnsurveyedArea => (
+                FindingKind::Unsurveyed,
+                limits.dangers,
+                false,
+                around.distance(feature),
+            ),
+            Class::ShorelineConstruction
+            | Class::Pontoon
+            | Class::FloatingDock
+            | Class::Hulk
+            | Class::Pylon
+            | Class::Dam
+            | Class::Dyke
+            | Class::Causeway
+            | Class::Gate
+            | Class::MooringFacility
+            | Class::OffshorePlatform
+            | Class::FishingFacility => (
+                FindingKind::Structure,
+                limits.structures,
+                false,
+                around.distance(feature),
+            ),
+            Class::Light
+            | Class::LightFloat
+            | Class::LightVessel
+            | Class::LateralBuoy
+            | Class::CardinalBuoy
+            | Class::IsolatedDangerBuoy
+            | Class::SafeWaterBuoy
+            | Class::SpecialBuoy
+            | Class::LateralBeacon
+            | Class::CardinalBeacon
+            | Class::IsolatedDangerBeacon
+            | Class::SafeWaterBeacon
+            | Class::SpecialBeacon => {
+                let shows_light = matches!(feature.class, Class::Light)
+                    || feature.pieces.iter().any(|piece| match &piece.shape {
+                        Shape::Point(at) => lit.iter().any(|light| {
+                            let at = around.plane.xy(*at);
+                            let light = around.plane.xy(Point::new(*light));
+                            (at.x - light.x).hypot(at.y - light.y) <= SAME_PLACE
+                        }),
+                        _ => false,
+                    });
+                let clearance = if shows_light {
+                    limits.lit_marks
+                } else {
+                    limits.lit_marks.max(limits.unlit_marks)
+                };
+                (
+                    FindingKind::Mark,
+                    clearance,
+                    false,
+                    around.distance(feature),
+                )
+            }
+            _ => return None,
+        }
+    };
+    Some(Hazard {
+        kind,
+        clearance,
+        by_depth,
+        distance,
+        at,
+    })
+}
+
+/// The kind and whether it is found, of a thing that is passed under or through: within half the
+/// beam of the track, and the margin of its position.
+fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
+    let limits = around.limits;
+    let values = &feature.record.values;
+    let overhead = |clearance: &Value<f64>| {
+        let needed = limits.air_draft + limits.overhead;
+        match given(clearance) {
+            Some(clearance) if clearance >= needed => {
+                let own = &values.vertical_datum;
+                let cell = around
+                    .cells
+                    .iter()
+                    .find(|cell| cell.name == feature.cell)
+                    .map(|cell| cell.vertical_datum.clone());
+                let datum = match own {
+                    Value::Absent => cell.unwrap_or(ChartValue::Absent),
+                    own => own.clone(),
+                };
+                FindingKind::PassUnder { clearance, datum }
+            }
+            clearance => FindingKind::OverheadTooLow { clearance },
+        }
+    };
+    match feature.class {
+        Class::Bridge => {
+            // An opening bridge is taken as closed.
+            let closed = &values.closed_clearance;
+            let clearance = match closed {
+                Value::Absent => &values.vertical_clearance,
+                closed => closed,
+            };
+            return Some(overhead(clearance));
+        }
+        Class::OverheadCable | Class::OverheadPipe => {
+            return Some(overhead(&values.safe_clearance));
+        }
+        Class::Conveyor => return Some(overhead(&values.vertical_clearance)),
+        _ => {}
+    }
+    let restrictions = feature
+        .record
+        .attributes
+        .iter()
+        .find(|a| a.code == chart::model::Code::Number(RESTRICTION))
+        .map(|a| codes(&a.text));
+    match &restrictions {
+        Some(Some(codes)) if codes.contains(&7) => return Some(FindingKind::EntryProhibited),
+        Some(Some(codes)) if codes.contains(&8) || codes.contains(&14) => {
+            return Some(FindingKind::Restricted);
+        }
+        Some(None) => return Some(FindingKind::Restricted),
+        _ => {}
+    }
+    match feature.class {
+        Class::CautionArea | Class::MilitaryPracticeArea => Some(FindingKind::Restricted),
+        Class::TrafficSeparationZone | Class::TrafficSeparationLine => {
+            Some(FindingKind::TrafficZone)
+        }
+        Class::TrafficLane => {
+            let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
+                return Some(FindingKind::LaneAngle);
+            };
+            let turn = (course - orientation.degrees()).rem_euclid(360.0);
+            let turn = turn.min(360.0 - turn);
+            if turn >= 150.0 {
+                Some(FindingKind::AgainstLane)
+            } else if turn <= 30.0 || (60.0..=120.0).contains(&turn) {
+                None
+            } else {
+                Some(FindingKind::LaneAngle)
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Looks at one piece. Gives whether it should be split for a finer usage to decide part of it.
+fn look(
+    piece: &Piece,
+    limits: &CheckLimits,
+    features: &[Stored<'_>],
+    cells: &[Header],
+    found: &mut Found,
+) -> bool {
+    let plane = Plane::at(piece.from);
+    let a = Xy { x: 0.0, y: 0.0 };
+    let b = plane.xy(Point::new(piece.to));
+    let hull = limits.beam / 2.0;
+    let widest = [
+        limits.land,
+        limits.dangers,
+        limits.lit_marks,
+        limits.unlit_marks,
+        limits.structures,
+    ]
+    .into_iter()
+    .fold(0.0, f64::max);
+    let reach = hull + widest;
+
+    let level = deciding_usage(&plane, features, cells, a, b, reach);
+    if piece.length > SPLIT
+        && [a, between(a, b, 0.5), b]
+            .into_iter()
+            .any(|at| deciding_usage(&plane, features, cells, at, at, reach) > level)
+    {
+        return true;
+    }
+
+    let mut zones: HashMap<&str, u8> = HashMap::new();
+    for feature in features.iter().filter(|f| f.class == Class::DataQuality) {
+        let near = feature
+            .pieces
+            .iter()
+            .any(|p| nearest(&plane, &p.shape, a, b).0 <= reach);
+        if near {
+            let zone = given(&feature.record.values.zone_of_confidence).unwrap_or(UNASSESSED);
+            zones
+                .entry(feature.cell)
+                .and_modify(|worst| *worst = (*worst).max(zone))
+                .or_insert(zone);
+        }
+    }
+    let around = Around {
+        limits,
+        plane,
+        a,
+        b,
+        cells,
+        level,
+        zones,
+    };
+    let lit: Vec<Position> = features
+        .iter()
+        .filter(|f| f.class == Class::Light)
+        .flat_map(|f| f.pieces)
+        .filter_map(|p| match p.shape {
+            Shape::Point(at) => {
+                let (longitude, latitude) = at.degrees();
+                Position::from_degrees(latitude, longitude).ok()
+            }
+            _ => None,
+        })
+        .collect();
+
+    let place = |at: f64| {
+        let point = plane.point(between(a, b, at));
+        let (longitude, latitude) = point.degrees();
+        Position::from_degrees(latitude, longitude).unwrap_or(piece.from)
+    };
+    let finding = |kind, at: f64, distance: f64, feature: Option<&Stored<'_>>, data| Finding {
+        leg: piece.leg,
+        kind,
+        position: place(at),
+        along: Distance::from_metres(piece.start + at * piece.length),
+        distance: Distance::from_metres(distance),
+        cell: feature.map(|f| f.cell.to_owned()),
+        place: feature.map(|f| f.place),
+        class: feature.map(|f| f.class),
+        from_data_quality: data,
+    };
+
+    // A leg that crosses what it may not is not followed by the margin alone.
+    let bearing = (b.x.atan2(b.y)).to_degrees().rem_euclid(360.0);
+    // The nearest hazard, for a chart too coarse to show all of them.
+    let mut coarse: Option<(f64, f64)> = None;
+    for feature in features {
+        let danger = matches!(
+            feature.class,
+            Class::UnderwaterRock | Class::Wreck | Class::Obstruction
+        );
+        if !danger && !around.decides(feature.cell) {
+            continue;
+        }
+        if let Some(hazard) = hazard(&around, feature, &lit) {
+            let margin = around.position_margin(feature);
+            let clear_by = hull + hazard.clearance;
+            let hazardous = matches!(
+                hazard.kind,
+                FindingKind::Land
+                    | FindingKind::Shallow { .. }
+                    | FindingKind::UnknownDepth
+                    | FindingKind::Unsurveyed
+            );
+            if hazardous
+                && hazard.distance <= hull + NEAR_HAZARDS
+                && coarse.is_none_or(|(d, _)| hazard.distance < d)
+            {
+                coarse = Some((hazard.distance, hazard.at));
+            }
+            if hazard.distance <= clear_by + margin {
+                let data = hazard.by_depth || hazard.distance > clear_by;
+                if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
+                    found.cell(cell);
+                }
+                found.add(finding(
+                    hazard.kind,
+                    hazard.at,
+                    hazard.distance,
+                    Some(feature),
+                    data,
+                ));
+            }
+            continue;
+        }
+        let (distance, at) = around.distance(feature);
+        let margin = around.position_margin(feature);
+        if distance <= hull + margin
+            && let Some(kind) = under(&around, feature, bearing)
+        {
+            let data = distance > hull;
+            // A note from the margin alone is noise, and so is a lane the track only comes near.
+            if data && (!kind.blocks() || kind == FindingKind::AgainstLane) {
+                continue;
+            }
+            if let Some(cell) = cells.iter().find(|c| c.name == feature.cell) {
+                found.cell(cell);
+            }
+            found.add(finding(kind, at, distance, Some(feature), data));
+        }
+    }
+
+    let coverage = |f: &Stored<'_>| {
+        f.class == Class::Coverage && f.record.values.coverage_category == Value::Given(1)
+    };
+    let covering = areas(features, coverage);
+    if !holds_all(&plane, &covering, a, b, reach) {
+        found.add(finding(FindingKind::NoCoverage, 0.0, 0.0, None, false));
+    } else {
+        let stated = areas(features, |f| {
+            matches!(
+                f.class,
+                Class::DepthArea | Class::DredgedArea | Class::Land | Class::UnsurveyedArea
+            ) && around.decides(f.cell)
+        });
+        if !holds_all(&plane, &stated, a, b, reach) {
+            found.add(finding(FindingKind::UnknownDepth, 0.0, 0.0, None, false));
+        }
+    }
+    if level < DETAILED
+        && let Some((distance, at)) = coarse
+    {
+        found.add(finding(FindingKind::CoarseChart, at, distance, None, false));
+    }
+    // The covering cells near the leg that decide, and whether their data is good.
+    for cell in cells {
+        let near = features.iter().any(|f| {
+            f.cell == cell.name
+                && coverage(f)
+                && f.pieces
+                    .iter()
+                    .any(|p| nearest(&plane, &p.shape, a, b).0 <= reach)
+        });
+        if near && around.decides(&cell.name) {
+            found.cell(cell);
+            if around.zone(&cell.name) >= 4 {
+                let mut note = finding(FindingKind::LowQuality, 0.0, 0.0, None, false);
+                note.cell = Some(cell.name.clone());
+                found.add(note);
+            }
+        }
+    }
+    false
+}
+
 /// Checks the line of points against the chart at the limits.
 ///
 /// # Errors
@@ -33,6 +716,126 @@ pub fn check(
     limits: &CheckLimits,
     source: &dyn Source,
 ) -> Result<RouteCheck, ChartQueryError> {
-    let _ = (points, limits, source);
-    Ok(RouteCheck::default())
+    if !(2..=MAX_CHECK_POINTS).contains(&points.len()) || !valid(limits) {
+        return Err(ChartQueryError::BadRequest);
+    }
+    let legs: Vec<_> = points
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [from, to] => Some((
+                from.position,
+                to.position,
+                to.method,
+                leg(from.position, to.position, to.method),
+            )),
+            _ => None,
+        })
+        .collect();
+    let total: f64 = legs.iter().map(|(.., (length, _))| length).sum();
+    if total.is_nan() || total > MAX_CHECK_METRES {
+        return Err(ChartQueryError::BadRequest);
+    }
+
+    let hull = limits.beam / 2.0;
+    let widest = [
+        limits.land,
+        limits.dangers,
+        limits.lit_marks,
+        limits.unlit_marks,
+        limits.structures,
+    ]
+    .into_iter()
+    .fold(0.0, f64::max);
+    let looked = hull + widest.max(NEAR_HAZARDS) + WIDEST;
+
+    let mut found = Found::default();
+    for (index, &(from, to, method, (length, course))) in legs.iter().enumerate() {
+        let count = (length / PIECE).ceil().max(1.0);
+        let step = length / count;
+        let mut at = from;
+        for number in 1..=count as u32 {
+            let next = if f64::from(number) >= count {
+                to
+            } else {
+                on(from, course, method, step * f64::from(number)).unwrap_or(to)
+            };
+            // The piece, and the halves it is split into, deepest first.
+            let mut waiting = vec![Piece {
+                leg: index,
+                from: at,
+                to: next,
+                start: step * f64::from(number - 1),
+                length: step,
+                halved: 0,
+            }];
+            while let Some(piece) = waiting.pop() {
+                let area = around(piece.from, piece.to, looked);
+                let mut split = false;
+                source.near(&area, &mut |features, cells| {
+                    split = look(&piece, limits, features, cells, &mut found);
+                })?;
+                if split && piece.halved < HALVINGS {
+                    let half = piece.length / 2.0;
+                    let (length, course) = leg(piece.from, piece.to, method);
+                    let middle = on(piece.from, course, method, length / 2.0).unwrap_or(piece.to);
+                    waiting.push(Piece {
+                        leg: index,
+                        from: middle,
+                        to: piece.to,
+                        start: piece.start + half,
+                        length: half,
+                        halved: piece.halved + 1,
+                    });
+                    waiting.push(Piece {
+                        leg: index,
+                        from: piece.from,
+                        to: middle,
+                        start: piece.start,
+                        length: half,
+                        halved: piece.halved + 1,
+                    });
+                }
+            }
+            at = next;
+        }
+    }
+
+    let Found {
+        mut findings,
+        mut cells,
+        ..
+    } = found;
+    findings.sort_by(|a, b| {
+        (!a.kind.blocks(), a.leg, a.along.metres())
+            .partial_cmp(&(!b.kind.blocks(), b.leg, b.along.metres()))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let clear = !findings.iter().any(|f| f.kind.blocks());
+    let truncated = findings.len() > MAX_FINDINGS;
+    findings.truncate(MAX_FINDINGS);
+    cells.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(RouteCheck {
+        findings,
+        truncated,
+        clear,
+        cells,
+    })
+}
+
+/// A box that holds everything within `within` metres of the piece.
+fn around(from: Position, to: Position, within: f64) -> Area {
+    let (one, other) = (search_box(from, within), search_box(to, within));
+    // The shorter way round from the one to the other.
+    let east = (to.longitude_degrees() - from.longitude_degrees()).rem_euclid(360.0) <= 180.0;
+    let (west, eastern) = if east {
+        (one.west, other.east)
+    } else {
+        (other.west, one.east)
+    };
+    Area {
+        south: one.south.min(other.south),
+        north: one.north.max(other.north),
+        west,
+        east: eastern,
+    }
 }
