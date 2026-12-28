@@ -57,7 +57,7 @@ impl Flat {
         } else {
             (area.south.abs().min(area.north.abs()) - BEYOND).max(0.0)
         };
-        let degree = std::f64::consts::PI / 180.0;
+        let degree = 1.0_f64.to_radians();
         let under =
             |latitude: f64| 1.0 - ECCENTRICITY_SQUARED * latitude.to_radians().sin().powi(2);
         let mut flat = Self {
