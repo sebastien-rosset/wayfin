@@ -2,8 +2,10 @@
 
 mod catalogue;
 mod cell;
+mod codes;
 mod crc;
 mod iso8211;
+mod subfields;
 
 #[cfg(test)]
 mod tests;
