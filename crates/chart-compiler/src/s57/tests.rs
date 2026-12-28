@@ -137,3 +137,42 @@ fn fields_are_given_without_their_terminators() {
         ]
     );
 }
+
+#[test]
+fn directory_entries_must_cover_the_field_area_once() {
+    // Two entries over the same bytes: a small file that would be read many times over.
+    let shared = record(b'D', &[("0001", &[b'1', FT]), ("CATD", &[b'a', FT])]);
+    let text = String::from_utf8_lossy(&shared).into_owned();
+    let overlapping = text.replacen("CATD00002000002", "CATD00002000000", 1);
+    assert_ne!(text, overlapping);
+    let bytes = file(&[overlapping.into_bytes()]);
+    assert_eq!(
+        read_catalogue(&bytes),
+        Err(damaged(Some(1), Damage::Record))
+    );
+    // Bytes that no entry covers.
+    let mut longer = record(b'D', &[("0001", &[b'1', FT])]);
+    longer.extend_from_slice(b"x\x1e");
+    let length = format!("{:05}", longer.len());
+    longer[..5].copy_from_slice(length.as_bytes());
+    assert_eq!(
+        read_catalogue(&file(&[longer])),
+        Err(damaged(Some(1), Damage::Record))
+    );
+}
+
+#[test]
+fn a_record_that_lists_two_files_is_refused() {
+    let one = catd(0, "A.000", "");
+    let fields = iso8211::records(&file(&[one])).unwrap().remove(1);
+    let mut entry = fields[1].data.to_vec();
+    entry.push(FT);
+    let two = record(
+        b'D',
+        &[("0001", &[b'1', FT]), ("CATD", &entry), ("CATD", &entry)],
+    );
+    assert_eq!(
+        read_catalogue(&file(&[two])),
+        Err(damaged(Some(1), Damage::Field))
+    );
+}
