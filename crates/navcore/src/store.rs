@@ -20,9 +20,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_api::{
-    Angle, Basis, Content, Context, Freshness, Key, Monotonic, Path, Quality, Reading,
-    ReceivedCourse, SafetyMessage, Sample as Recorded, SourceHealth, SourceId, SourceReading,
-    Statement, StatementOrigin, Target, TrackPoint, TurnRate, Valid, Value,
+    Angle, Basis, BeaconState, Content, Context, DistressBeacon, Freshness, Key, Monotonic, Path,
+    Quality, Reading, ReceivedCourse, SafetyMessage, Sample as Recorded, SourceHealth, SourceId,
+    SourceReading, Statement, StatementOrigin, Target, TrackPoint, TurnRate, Valid, Value,
 };
 
 use crate::contract;
@@ -907,16 +907,28 @@ impl Store {
     /// Applies what one message says about the station that sent it (SPEC-0066). A report with a time
     /// too far ahead is ignored, and so is any part of one that is older than what it would replace;
     /// both are counted.
+    ///
+    /// Returns the text of a safety message that the crew is to be told of (SPEC-0184): a new one, for
+    /// everyone or for the own vessel, and not the state that a distress beacon says of itself.
     pub fn apply_target(
         &mut self,
         at: Monotonic,
         mmsi: u32,
         source: &SourceId,
         mut report: TargetReport,
-    ) {
+    ) -> Option<Arc<str>> {
+        let mut tell = None;
         let taken = !self.is_too_far_ahead(at) && {
             if let Some(said) = report.safety.take() {
-                self.messages.apply(at, mmsi, source, said);
+                let for_us = said.to.is_none_or(|to| self.is_own_mmsi(to));
+                let beacon_state = DistressBeacon::of(mmsi).is_some()
+                    && report
+                        .beacon
+                        .is_some_and(|state| state != BeaconState::Unknown);
+                let text = Arc::clone(&said.text);
+                if self.messages.apply(at, mmsi, source, said) && for_us && !beacon_state {
+                    tell = Some(text);
+                }
                 self.dirty = true;
             }
             let rank = self.config.device_rank(source);
@@ -928,6 +940,7 @@ impl Store {
             taken
         };
         self.count_ignored(taken);
+        tell
     }
 
     /// The last hour of positions and values (SPEC-0161).
