@@ -1,4 +1,4 @@
-//! The check of a route against the chart (SPEC-0192). SI units, WGS84.
+//! The check of a route against the chart (SPEC-0193). SI units, WGS84.
 
 use geodesy::{Distance, Position};
 

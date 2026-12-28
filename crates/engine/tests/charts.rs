@@ -1,5 +1,5 @@
 //! SPEC-0191, criteria 1 to 3 and 10 to 12: queries of a compiled store through `engine-api`.
-//! SPEC-0192, criterion 13.
+//! SPEC-0193, criterion 13.
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -466,7 +466,7 @@ fn a_bad_request_and_a_bad_store_are_told_apart() {
 
 #[test]
 fn a_route_is_checked_against_a_compiled_store() {
-    // SPEC-0192, criterion 13. One cell of 20 m water from 10° to 11° E with a rock at its middle
+    // SPEC-0193, criterion 13. One cell of 20 m water from 10° to 11° E with a rock at its middle
     // parallel.
     let leg = |latitude: f64| {
         [

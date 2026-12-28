@@ -1,4 +1,4 @@
-//! SPEC-0192, criteria 1 to 12. The leg runs 2 km east from 50° N 10° E. "A" is a cell of usage
+//! SPEC-0193, criteria 1 to 12. The leg runs 2 km east from 50° N 10° E. "A" is a cell of usage
 //! 3, the others of usage 5. The limits need 2.5 m of water and 16 m overhead.
 
 use chart::model::{Attribute, Class, Code, FeatureId, Header, Value, Values};
