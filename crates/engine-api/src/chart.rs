@@ -5,7 +5,7 @@ use std::fmt;
 
 use geodesy::{Angle, Distance, Position};
 
-use crate::Area;
+use crate::{Area, CheckLimits, CheckPoint, RouteCheck};
 
 /// The most features that one query of an area gives.
 pub const MAX_CHART_FEATURES: usize = 50_000;
@@ -36,6 +36,17 @@ pub trait ChartRead {
     ///
     /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
     fn depth(&self, position: Position, within: Distance) -> Result<DepthAnswer, ChartQueryError>;
+
+    /// Checks a line of points against the chart at the limits (SPEC-0193).
+    ///
+    /// # Errors
+    ///
+    /// The line or the limits are not allowed, or the store cannot be read.
+    fn check_route(
+        &self,
+        points: &[CheckPoint],
+        limits: &CheckLimits,
+    ) -> Result<RouteCheck, ChartQueryError>;
 }
 
 /// Why the charts gave no answer. No part of one is given.
@@ -347,6 +358,10 @@ pub enum ChartClass {
     MooringFacility,
     OffshorePlatform,
     FishingFacility,
+    Pile,
+    MarineFarm,
+    OilBarrier,
+    LogPond,
     Bridge,
     OverheadCable,
     OverheadPipe,
@@ -429,7 +444,7 @@ pub enum ChartGroup {
 
 impl ChartClass {
     /// Every class.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 76] = [
         Self::DepthArea,
         Self::DredgedArea,
         Self::DepthContour,
@@ -452,6 +467,10 @@ impl ChartClass {
         Self::MooringFacility,
         Self::OffshorePlatform,
         Self::FishingFacility,
+        Self::Pile,
+        Self::MarineFarm,
+        Self::OilBarrier,
+        Self::LogPond,
         Self::Bridge,
         Self::OverheadCable,
         Self::OverheadPipe,
@@ -536,7 +555,11 @@ impl ChartClass {
             | C::LockBasin
             | C::MooringFacility
             | C::OffshorePlatform
-            | C::FishingFacility => ChartGroup::Structure,
+            | C::FishingFacility
+            | C::Pile
+            | C::MarineFarm
+            | C::OilBarrier
+            | C::LogPond => ChartGroup::Structure,
             C::Bridge | C::OverheadCable | C::OverheadPipe | C::Conveyor => ChartGroup::Overhead,
             C::LateralBuoy
             | C::CardinalBuoy

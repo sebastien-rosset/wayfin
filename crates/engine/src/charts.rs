@@ -5,12 +5,14 @@ mod tests;
 
 use std::path::Path;
 
+use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, ChartClass, ChartFeatures, ChartQueryError, ChartRead, DepthAnswer, Distance,
-    MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position,
+    Area, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckLimits, CheckPoint,
+    DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position, RouteCheck,
 };
+use route::check::{Source, check};
 
 /// The chart store of one data directory.
 #[derive(Debug)]
@@ -50,6 +52,18 @@ fn stored(found: &[Found]) -> Vec<Stored<'_>> {
         .collect()
 }
 
+impl Source for Charts {
+    fn near(
+        &self,
+        area: &Area,
+        then: &mut dyn FnMut(&[Stored<'_>], &[Header]),
+    ) -> Result<(), ChartQueryError> {
+        let (found, cells) = self.store.read(area, None, &[], usize::MAX).map_err(told)?;
+        then(&stored(&found), &cells);
+        Ok(())
+    }
+}
+
 impl ChartRead for Charts {
     fn features(
         &self,
@@ -73,5 +87,13 @@ impl ChartRead for Charts {
             .read(&area, Some(&DEPTH_CLASSES), &[], usize::MAX)
             .map_err(told)?;
         Ok(depth(position, within, &stored(&found), &cells))
+    }
+
+    fn check_route(
+        &self,
+        points: &[CheckPoint],
+        limits: &CheckLimits,
+    ) -> Result<RouteCheck, ChartQueryError> {
+        check(points, limits, self)
     }
 }
