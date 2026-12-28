@@ -4,6 +4,8 @@ use engine_api::{Area, ChartValue};
 use geodesy::{Position, geodesic};
 use proptest::prelude::*;
 
+mod geometry;
+
 use super::*;
 use crate::model::{Attribute, Code, FeatureId, Value, Values};
 use crate::pieces::{Piece, Point};
