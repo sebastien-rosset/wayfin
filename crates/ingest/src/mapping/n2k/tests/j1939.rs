@@ -235,6 +235,66 @@ fn a_message_that_lists_nothing_readable_is_not_a_list() {
     assert!(none.faults.is_empty());
 }
 
+// SPEC-0193, criterion 3: FMI 0 and SPN 0 are each a code unless both are there.
+#[test]
+fn a_zero_in_one_part_of_a_code_is_still_a_fault() {
+    let message = Message {
+        pgn: 65_226,
+        priority: 6,
+        source: 0,
+        destination: None,
+        time: None,
+        data: vec![0, 0xFF, 100, 0, 0, 1, 0, 0, 3, 1],
+    };
+    let (_, report) = Mapper::new(Origin::new("can0"))
+        .faults(&message)
+        .expect("faults");
+    let codes: Vec<_> = report.faults.iter().map(|f| f.code).collect();
+    assert_eq!(codes, [100 * 32, 3]);
+}
+
+// SPEC-0193, criterion 1: each of these reaches a caller as values.
+#[test]
+fn every_message_that_has_a_path_is_said_to_fill_one() {
+    let j1939 = crate::mapping::n2k::j1939::PGNS;
+    for pgn in j1939.into_iter().chain([127_488, 130_312, 129_025]) {
+        assert!(fills_paths(pgn), "{pgn}");
+    }
+    assert!(!fills_paths(65_226));
+}
+
+// SPEC-0193, criterion 2: every NMEA 2000 engine message names the engine.
+#[test]
+fn an_engine_is_named_by_any_of_its_messages() {
+    for pgn in [127_488, 127_489, 127_493] {
+        let mut mapper = Mapper::new(Origin::new("can0"));
+        let mut p = Payload::new(pgn);
+        p.raw("instance", 1);
+        mapper.entries(&p.message(), Monotonic::ZERO);
+        assert_eq!(mapper.j1939_engine(35), 1, "{pgn}");
+    }
+}
+
+// SPEC-0193, criterion 2: the engines remembered are bounded, and an instance past them is none.
+#[test]
+fn the_engines_remembered_are_bounded() {
+    let mut mapper = Mapper::new(Origin::new("can0"));
+    mapper.note_engine(Device::Address(35), power::INSTANCES);
+    assert_eq!(mapper.j1939_engine(35), 0);
+    for name in 0..MAX_NAMES as u64 {
+        mapper.note_engine(Device::Name(name), 1);
+    }
+    mapper.note_engine(Device::Address(35), 1);
+    assert_eq!(mapper.j1939_engine(35), 0, "no room for another");
+    mapper.note_engine(Device::Name(0), 0);
+    assert_eq!(
+        mapper.engines[&Device::Name(0)],
+        None,
+        "one known is still followed"
+    );
+    assert_eq!(mapper.engines.len(), MAX_NAMES);
+}
+
 // SPEC-0193, criterion 7.
 #[test]
 fn at_most_32_codes_of_a_message_are_taken() {
