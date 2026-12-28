@@ -142,3 +142,74 @@ fn without_values_or_with_a_broken_file_the_track_is_still_exported() {
     );
     let _ = std::fs::remove_dir_all(data);
 }
+
+// Criterion 10: whatever keeps the file from being read, here a directory in its place.
+#[test]
+fn a_values_file_that_cannot_be_opened_does_not_stop_the_export() {
+    let data = data("unopened");
+    let id = recorded(&data);
+    for name in [FILE.to_owned(), format!("{FILE}-wal"), format!("{FILE}-shm")] {
+        let _ = std::fs::remove_file(data.join(name));
+    }
+    std::fs::create_dir(data.join(FILE)).expect("a directory");
+    let text = export(&data, &id, Times::default());
+    assert_eq!(counts(&text), [None, None, None]);
+    let _ = std::fs::remove_dir_all(data);
+}
+
+// Criteria 4 and 5: every element from the values file, and nothing for a point with no time.
+#[test]
+fn every_element_comes_from_the_values_file() {
+    let data = data("every");
+    let mut library = Library::open(&data).expect("a library");
+    library.log_point(&point(0), true).expect("saved");
+    let mut untimed = point(30);
+    untimed.time = None;
+    library.log_point(&untimed, false).expect("saved");
+    let measured = |path: &str, value: Value| Measured {
+        path: Path::new(path).expect("a path"),
+        source: SourceId::new("gps1"),
+        value,
+        selected: true,
+    };
+    let number = |path, value| measured(path, Value::Number(value));
+    let code = |path, word: &'static str| measured(path, Value::Code(word.into()));
+    ValuesStore::open(&data)
+        .expect("values")
+        .add(
+            NOW,
+            &[
+                number("navigation.gnss.antennaAltitude", 12.5),
+                number("navigation.magneticVariation", 0.1),
+                number("navigation.gnss.geoidalSeparation", -20.0),
+                code("navigation.gnss.methodQuality", "GNSS Fix"),
+                code("navigation.gnss.fixDimension", "3D"),
+                number("navigation.gnss.satellites", 9.0),
+                number("navigation.gnss.horizontalDilution", 0.8),
+                number("navigation.gnss.verticalDilution", 1.1),
+                number("navigation.gnss.positionDilution", 1.4),
+                number("navigation.gnss.differentialAge", 2.5),
+                number("navigation.gnss.differentialReference", 120.0),
+            ],
+        )
+        .expect("added");
+    let id = library.tracks().expect("tracks")[0].id.clone();
+    let text = export(&data, &id, Times::default());
+    let points: Vec<&str> = text.split("<trkpt ").skip(1).collect();
+    for name in [
+        "ele",
+        "magvar",
+        "geoidheight",
+        "fix",
+        "sat",
+        "hdop",
+        "vdop",
+        "pdop",
+        "ageofdgpsdata",
+        "dgpsid",
+    ] {
+        assert!(points[0].contains(&format!("<{name}>")), "{name}: {text}");
+        assert!(!points[1].contains(&format!("<{name}>")), "{name}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(data);
+}
