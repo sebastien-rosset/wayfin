@@ -53,6 +53,8 @@ pub enum Damage {
     EndNode,
     /// An area's ring does not close, or it has a second outer ring, or a line is not connected.
     Ring,
+    /// A feature names an edge or a sounding record twice.
+    Repeated,
     /// A coordinate is out of range.
     Coordinate,
     /// A multiplication factor is zero.

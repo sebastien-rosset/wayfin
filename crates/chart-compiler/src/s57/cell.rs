@@ -32,6 +32,11 @@ pub enum Warning {
         /// The attribute's code.
         attribute: u16,
     },
+    /// A code in the header is not one the standard defines. Its value is unknown.
+    UnreadableHeader {
+        /// The record it is in.
+        record: usize,
+    },
     /// A link to a feature that the cell does not hold.
     LinkToNothing {
         /// The record the link is in.
@@ -234,10 +239,10 @@ impl<'a> Records<'a> {
             edition: identification.edition,
             update: identification.update,
             issued: identification.issued,
-            usage: identification.usage,
-            scale: parameters.scale,
-            vertical_datum: parameters.vertical_datum,
-            sounding_datum: parameters.sounding_datum,
+            usage: Value::Given(identification.usage),
+            scale: Value::Given(parameters.scale),
+            vertical_datum: Value::Given(parameters.vertical_datum),
+            sounding_datum: Value::Given(parameters.sounding_datum),
         };
         let cell = Cell::new(
             header,
@@ -253,7 +258,7 @@ impl<'a> Records<'a> {
                 .map(|o| o.record),
             damage: match bad.fault {
                 Fault::Missing => Damage::Pointer,
-                Fault::Open => Damage::Ring,
+                Fault::Open | Fault::Repeated => Damage::Ring,
             },
         })?;
         Ok(Read { cell, warnings })

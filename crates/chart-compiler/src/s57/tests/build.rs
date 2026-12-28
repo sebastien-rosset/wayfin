@@ -74,6 +74,10 @@ pub struct CellFile {
     pub features: Vec<Feature>,
     /// Added to the counts that DSSI declares.
     pub miscount: u32,
+    /// Tags of the header fields to leave out.
+    pub omit: Vec<&'static str>,
+    /// Records put after the header as they are.
+    pub extra: Vec<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -83,6 +87,8 @@ pub struct Dsid {
     pub edition: &'static str,
     pub attribute_level: u8,
     pub national_level: u8,
+    pub update: &'static str,
+    pub usage: u8,
 }
 
 #[derive(Clone)]
@@ -94,6 +100,9 @@ pub struct Dspm {
     pub coordinate_units: u8,
     pub comf: u32,
     pub somf: u32,
+    pub vertical_datum: u8,
+    pub sounding_datum: u8,
+    pub scale: u32,
 }
 
 #[derive(Clone, Default)]
@@ -108,6 +117,8 @@ pub struct Vector {
     pub ends: Vec<(u8, u32, u8)>,
     pub attributes: Vec<(u16, &'static str)>,
     pub instruction: u8,
+    /// Fields added as they are.
+    pub extra: Vec<(&'static str, Vec<u8>)>,
 }
 
 #[derive(Clone, Default)]
@@ -125,6 +136,8 @@ pub struct Feature {
     /// Feature identifier number and relationship.
     pub links: Vec<(u32, u8)>,
     pub instruction: u8,
+    /// Fields added as they are.
+    pub extra: Vec<(&'static str, Vec<u8>)>,
 }
 
 impl Default for CellFile {
@@ -136,6 +149,8 @@ impl Default for CellFile {
                 edition: "03.1",
                 attribute_level: 1,
                 national_level: 1,
+                update: "0",
+                usage: 5,
             },
             dspm: Dspm {
                 horizontal_datum: 2,
@@ -145,10 +160,15 @@ impl Default for CellFile {
                 coordinate_units: 1,
                 comf: COMF,
                 somf: SOMF,
+                vertical_datum: 16,
+                sounding_datum: 12,
+                scale: 12_000,
             },
             vectors: Vec::new(),
             features: Vec::new(),
             miscount: 0,
+            omit: Vec::new(),
+            extra: Vec::new(),
         }
     }
 }
@@ -195,6 +215,8 @@ impl CellFile {
 
     pub fn bytes(&self) -> Vec<u8> {
         let mut records = vec![self.identification(), self.parameters()];
+        records.retain(|record| !record.is_empty());
+        records.extend(self.extra.iter().cloned());
         records.extend(self.vectors.iter().map(|v| vector(v, &self.dspm)));
         records.extend(
             self.features
@@ -208,8 +230,8 @@ impl CellFile {
         let d = &self.dsid;
         let mut id = vec![10];
         id.extend(1_u32.to_le_bytes());
-        id.extend([d.exchange_purpose, 5]);
-        for text in ["XX5TEST1.000", "3", "0"] {
+        id.extend([d.exchange_purpose, d.usage]);
+        for text in ["XX5TEST1.000", "3", d.update] {
             id.extend(text.bytes());
             id.push(UT);
         }
@@ -234,18 +256,21 @@ impl CellFile {
             structure.extend(count.to_le_bytes());
         }
         structure.push(FT);
-        record(
-            b'D',
-            &[("0001", &[1, 0, FT]), ("DSID", &id), ("DSSI", &structure)],
-        )
+        let mut fields: Vec<(&str, &[u8])> =
+            vec![("0001", &[1, 0, FT]), ("DSID", &id), ("DSSI", &structure)];
+        fields.retain(|(tag, _)| !self.omit.contains(tag));
+        record(b'D', &fields)
     }
 
     fn parameters(&self) -> Vec<u8> {
+        if self.omit.contains(&"DSPM") {
+            return Vec::new();
+        }
         let p = &self.dspm;
         let mut data = vec![20];
         data.extend(1_u32.to_le_bytes());
-        data.extend([p.horizontal_datum, 16, 12]);
-        data.extend(12_000_u32.to_le_bytes());
+        data.extend([p.horizontal_datum, p.vertical_datum, p.sounding_datum]);
+        data.extend(p.scale.to_le_bytes());
         data.extend([
             p.depth_units,
             p.height_units,
@@ -317,6 +342,7 @@ fn vector(v: &Vector, dspm: &Dspm) -> Vec<u8> {
         points.push(FT);
         fields.push(("SG3D", points));
     }
+    fields.extend(v.extra.iter().cloned());
     borrowed(&fields)
 }
 
@@ -374,5 +400,6 @@ fn feature(f: &Feature, national_level: u8) -> Vec<u8> {
         pointers.push(FT);
         fields.push(("FSPT", pointers));
     }
+    fields.extend(f.extra.iter().cloned());
     borrowed(&fields)
 }
