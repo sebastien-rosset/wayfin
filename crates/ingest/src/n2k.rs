@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 pub mod candump;
+pub mod claim;
 pub mod course;
 pub mod fast;
 pub mod gateway;

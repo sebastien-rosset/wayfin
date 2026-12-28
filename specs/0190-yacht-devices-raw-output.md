@@ -84,7 +84,7 @@ Not implemented: #74
 Ordered by cost of changing later. Merging accepts them as written.
 
 1. **Which manufacturer code is in the NAME.** A code is assigned by NMEA to members, and the project has
-   none. Proposed: 2046, chosen as unlikely to be in use, kept in one constant. canboatjs uses 999.
+   none. Proposed: 2040, chosen as unlikely to be in use, kept in one constant (the codes from 2045 up say "reserved", "out of range" and "not available"). canboatjs uses 999.
    Alternative: join only when the user types a code, which no user can obtain. Trade-off: some display may
    hide or misname an unknown maker, and nothing sent here is certified. Cost if wrong: a number, and
    devices that remembered the old NAME see a new device.

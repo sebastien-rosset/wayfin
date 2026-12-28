@@ -57,10 +57,13 @@ fn pgns(sent: &[Message]) -> Vec<u32> {
 fn it_asks_then_claims_then_holds_after_the_waits() {
     let mut claimer = Claimer::new(identity());
     let first = claimer.start(ms(0));
-    assert_eq!(first, [request(NO_ADDRESS, None, 60_928)].map(|mut m| {
-        m.priority = first[0].priority;
-        m
-    }));
+    assert_eq!(
+        first,
+        [request(NO_ADDRESS, None, 60_928)].map(|mut m| {
+            m.priority = first[0].priority;
+            m
+        })
+    );
     assert!(claimer.tick(ms(999)).is_empty());
     let claimed = claimer.tick(ms(1000));
     assert_eq!(pgns(&claimed), [60_928]);
@@ -141,9 +144,17 @@ fn requests_are_answered_when_for_the_engine_or_for_all() {
         let said = claimer.hear(ms(3000), &request(5, destination, 126_464));
         assert_eq!(pgns(&said), [126_464, 126_464]);
     }
-    assert!(claimer.hear(ms(3000), &request(5, Some(7), 60_928)).is_empty());
+    assert!(
+        claimer
+            .hear(ms(3000), &request(5, Some(7), 60_928))
+            .is_empty()
+    );
     // Anything else is refused only when it was asked of the engine.
-    assert!(claimer.hear(ms(3000), &request(5, None, 129_025)).is_empty());
+    assert!(
+        claimer
+            .hear(ms(3000), &request(5, None, 129_025))
+            .is_empty()
+    );
     let refused = claimer.hear(ms(3000), &request(5, Some(100), 129_025));
     assert_eq!(pgns(&refused), [59_392]);
     assert_eq!(refused[0].destination, Some(5));
