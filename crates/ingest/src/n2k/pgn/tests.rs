@@ -25,11 +25,11 @@ fn the_version_is_the_pinned_one() {
 #[test]
 fn the_table_has_the_rows_of_the_database() {
     // 654 definitions in the file, 8 of them fallbacks for ranges: 646 rows for 346 numbers, and 39
-    // of J1939 (SPEC-0176).
-    assert_eq!(entries().len(), 685);
+    // of J1939 (SPEC-0176), and 5 of the supplement (SPEC-0178).
+    assert_eq!(entries().len(), 690);
     let mut numbers: Vec<u32> = entries().iter().map(|e| e.pgn).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), 385);
+    assert_eq!(numbers.len(), 386);
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn the_rows_are_sorted_by_pgn() {
 #[test]
 fn lookup_gives_the_rows_of_a_number_and_nothing_for_another() {
     assert_eq!(lookup(126_208).len(), 7);
-    assert_eq!(lookup(126_720).len(), 69);
+    assert_eq!(lookup(126_720).len(), 70);
     assert_eq!(lookup(130_816).len(), 24);
     assert_eq!(lookup(60_416).len(), 5);
     assert!(lookup(126_208).iter().all(|e| e.pgn == 126_208));
