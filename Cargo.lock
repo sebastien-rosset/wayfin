@@ -986,6 +986,7 @@ name = "route"
 version = "0.0.0"
 dependencies = [
  "chart",
+ "config",
  "criterion",
  "engine-api",
  "envstore",

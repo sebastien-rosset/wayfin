@@ -55,7 +55,7 @@ land = 200.0
 that name is refused, since a template is not edited in place. A document with an unknown field, a
 value outside its limits or any other fault is refused as a whole; the check never falls back to
 Standard or to a part of the document. The documents are read when they are asked for, so a change
-takes effect at the next check. At most 64 are read. The committed JSON Schema is
+takes effect at the next check. A list gives at most 64 documents and says so of each one more. The committed JSON Schema is
 `docs/routing-profile.schema.json`.
 
 ## Through `engine-api`
@@ -123,7 +123,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1 to 5 | `route::profile::tests` | unit, property |
 | 6 | `engine::config::tests` | unit |
-| 7, 8, 9 | `crates/engine/tests/routing_profiles.rs` | integration |
+| 7, 8, 9 | `crates/engine/tests/charts/profiles.rs` | integration |
 
 ## Out of scope
 
