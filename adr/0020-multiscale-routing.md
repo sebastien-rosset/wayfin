@@ -240,14 +240,21 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 
 ### Where the code lives
 
-- The routing index (mesh, portals, gates, feature index, coverage and quality) and the in-memory
-  hazard index are defined and built by pure code in the `chart` core crate. `chart-compiler` calls
-  it when compiling the routing index; tests call both directly on hand-built features.
+- The routing index (mesh, portals, gates, coverage and quality) and the in-memory hazard index are
+  defined and built by pure code in the `chart` core crate, **from the chart store's features, for
+  the passage area, when a route is solved**. Tests call both directly on hand-built features.
+  Nothing of them is compiled or stored: charts overlap, and an index built per cell would need to
+  be stitched across cells and rebuilt whenever a rule for combining them changes. It may be kept in
+  memory between solves of the same area, and dropped when a chart changes.
+- The mesh is a constrained Delaunay triangulation (the `spade` crate, ADR-0041) of the boundaries
+  of land and depth areas, taken from the cells that decide at each place. It does not depend on a
+  boat: what a boat can use is chosen while searching.
 
 ## Consequences
 
-- The chart compiler writes the routing index next to the display tiles; recompiling charts
-  rebuilds it.
+- A solve spends part of its time budget building the index for its area. All 183 NOAA cells of
+  the test set triangulate in 3.7 s on a 4-core Xeon VM, so one passage area is a fraction of that;
+  it is not yet measured on a Pi.
 - Routes are deterministic for a given problem and data.
 - The first coastal and weather routing milestones (beta 1) implement this design directly;
   there is no interim fixed-step router.
