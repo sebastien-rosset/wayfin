@@ -43,6 +43,7 @@ fuzz_target!(|data: &[u8]| {
                 Outgoing::Message(message) => {
                     assert!(typed(message.pgn(), message.data()).is_some());
                 }
+                Outgoing::Frames(_) => panic!("the guard gives messages, never frames"),
             }
         }
     }
