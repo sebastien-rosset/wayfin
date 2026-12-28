@@ -547,3 +547,38 @@ fn bearings_are_refused_when_unknown_or_with_nothing_to_send() {
         );
     }
 }
+
+// --- SPEC-0189 criterion 12: alert_output --------------------------------------------------------------
+
+#[test]
+fn alert_output_is_read_where_its_format_can_be_written() {
+    use ingest::output::AlertFormat::{Alert, Alf, Alr};
+    let tcp = "kind = \"tcp\"\nhost = \"h\"\nport = 1";
+    assert!(good("a", tcp).alert_output.is_empty());
+    let chosen = good(
+        "a",
+        &format!("{tcp}\nalert_output = [\"alr\", \"alf\", \"alr\"]"),
+    );
+    assert_eq!(chosen.alert_output, [Alr, Alf]);
+    let gateway = format!("{tcp}\nformat = \"actisense-binary\"\nalert_output = [\"alert\"]");
+    assert_eq!(good("b", &gateway).alert_output, [Alert]);
+}
+
+#[test]
+fn alert_output_is_refused_where_it_cannot_be_written_or_is_not_a_format() {
+    let tcp = "kind = \"tcp\"\nhost = \"h\"\nport = 1";
+    for body in [
+        format!("{tcp}\nalert_output = [\"alarm\"]"),
+        format!("{tcp}\nalert_output = [\"alert\"]"),
+        format!("{tcp}\nformat = \"actisense-binary\"\nalert_output = [\"alr\"]"),
+        format!("{tcp}\nformat = \"ydraw\"\nalert_output = [\"alert\"]"),
+        format!("{UDP}\nalert_output = [\"alr\"]"),
+        "kind = \"log\"\nfile = \"x\"\nalert_output = [\"alr\"]".to_owned(),
+    ] {
+        let problems = read("a", &document(&body)).expect_err(&body);
+        assert!(
+            problems.iter().any(|p| p.starts_with("alert_output")),
+            "{body}: {problems:?}"
+        );
+    }
+}
