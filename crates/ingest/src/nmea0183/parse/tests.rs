@@ -7368,7 +7368,7 @@ fn a_gst_has_no_system_or_signal_id() {
     );
 }
 
-// OSD: criteria 7 to 11
+// --- SPEC-0011, OSD: criteria 7 to 11
 
 #[test]
 fn osd_example() {

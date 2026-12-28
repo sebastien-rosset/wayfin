@@ -41,6 +41,11 @@ A marine navigation engine and chartplotter for cruisers and racers. Read before
    spec change or a bug in the test as its reason. **Never weaken, delete or rewrite a test to make
    code or CI pass.** If an existing test looks wrong, say so and explain why first.
 5. **Refactor** (optional), with the tests green.
+
+   A test names the criteria it covers in its comment (`SPEC-0103, criteria 6 to 10`). A criterion
+   without a test names its issue in the spec (`Not implemented: #N, criteria 3 to 5`, or the line
+   without criteria for the whole spec), and the pull request that implements it removes the line.
+   CI checks this; `mise run spec-status` reports what is tested and what is not.
 6. Before marking the pull request ready, review the change against the spec, the ADRs and the
    definition of done in `CONTRIBUTING.md` (use the `reviewer` subagent for anything non-trivial) and
    run the checks below. **A pull request whose CI fails is never marked ready and never merged.**

@@ -59,6 +59,15 @@ run = "sh tools/check-unsafe.sh"
 description = "The working project name stays in its allowed places"
 run = "sh tools/check-name.sh"
 
+[tasks.spec-status]
+description = "Which acceptance criteria of the specs have tests; give spec numbers to list every criterion"
+usage = 'arg "[specs]..." var=#true'
+run = "python3 tools/spec-status.py ${usage_specs:-}"
+
+[tasks."spec-status:check"]
+description = "Every new acceptance criterion has a test or a `Not implemented: #N` line"
+run = "python3 tools/spec-status.py --check"
+
 [tasks."data:verify"]
 description = "Committed third-party data matches third-party-data/sources.json (offline)"
 run = "python3 tools/fetch_third_party_data.py verify"
@@ -89,6 +98,7 @@ run = [
   { task = "tools-test" },
   { task = "unsafe" },
   { task = "name" },
+  { task = "spec-status:check" },
   { task = "data:verify" },
   { task = "lock:check" },
 ]
