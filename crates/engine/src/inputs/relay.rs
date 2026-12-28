@@ -519,8 +519,8 @@ fn value_of(data: &Snapshot, key: &Key, reading: &Reading, now: Monotonic) -> Op
             below: first?,
             offset: beside(TO_SURFACE)
                 .as_ref()
-                .and_then(&number)
-                .or_else(|| beside(TO_KEEL).as_ref().and_then(&number).map(|m| -m)),
+                .and_then(number)
+                .or_else(|| beside(TO_KEEL).as_ref().and_then(number).map(|m| -m)),
         },
         SPEED_THROUGH_WATER => RelayValue::Speed(first?),
         WIND_ANGLE => RelayValue::Wind {
