@@ -98,6 +98,11 @@ impl Pairs {
             },
         };
         if alf.total_sentences == Some(2) && matches!(says, DeviceSays::Active { .. }) {
+            // Sent again, it takes the place of the one that waits.
+            self.0.retain(|first| {
+                (first.device.as_str(), first.message_id, first.number)
+                    != (device.as_str(), alf.message_id, number)
+            });
             if self.0.len() >= MAX_WAITING {
                 self.0.pop_front();
             }
