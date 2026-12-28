@@ -1,6 +1,6 @@
 //! SPEC-0189, criteria 2, 3, 13: each format reads back through our own decoder.
 
-use crate::n2k::typed::{AlertState, AlertType, Typed, typed};
+use crate::n2k::typed::{AlertState, AlertThresholdStatus, AlertType, Typed, typed};
 use crate::nmea0183::encode::MAX_OUTPUT_LEN;
 use crate::nmea0183::parse::{self, AlertPriority, Sentence, parse};
 use crate::output::{Origin, Outgoing, OutputGuard, OutputPolicy};
@@ -152,5 +152,30 @@ fn nothing_is_written_for_what_is_not_the_engines() {
     for origin in [Origin::Ai, Origin::Plugin, Origin::Replay] {
         let said = guard.submit_alert(AlertFormat::Alr, origin, &report("x"));
         assert!(said.is_none());
+    }
+}
+
+/// Criterion 1: the names that a connection document uses.
+#[test]
+fn each_format_has_its_name() {
+    assert_eq!(AlertFormat::named("alr"), Some(AlertFormat::Alr));
+    assert_eq!(AlertFormat::named("alf"), Some(AlertFormat::Alf));
+    assert_eq!(AlertFormat::named("alert"), Some(AlertFormat::Alert));
+    assert_eq!(AlertFormat::named("apb"), None);
+}
+
+/// Criterion 13: the message says whether the threshold is still crossed.
+#[test]
+fn the_threshold_status_says_whether_it_is_over() {
+    for (over, expected) in [
+        (false, AlertThresholdStatus::ThresholdExceeded),
+        (true, AlertThresholdStatus::Normal),
+    ] {
+        let mut told = report("Anchor drag");
+        told.over = over;
+        let (Typed::Alert(state), _) = messages(&told) else {
+            panic!("the state of an alert");
+        };
+        assert_eq!(state.threshold_status, Some(expected));
     }
 }
