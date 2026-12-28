@@ -30,8 +30,9 @@ The paths are those of SPEC-0092 and SPEC-0159, in SI units, from a source that 
 | 65271 | charging system potential | `.alternatorVoltage` |
 | 65272 | transmission oil pressure; temperature | `.transmission.oilPressure`; `.transmission.oilTemperature` |
 
-**Which engine.** A J1939 message names no engine. `{n}` is the instance that the same device last gave for
-its engine or transmission in NMEA 2000 (127488, 127489, 127493); without one, 1 for the source addresses
+**Which engine.** A J1939 message names no engine. `{n}` is the instance that the same device gives for
+its engine or transmission in NMEA 2000 (127488, 127489, 127493); without one, or when it has given two
+different ones (one gateway for two engines), 1 for the source addresses
 1 (engine 2) and 4 (transmission 2), and 0 for every other.
 
 **Not stored,** each because no path says what it is of, or the message does not say which tank or battery:
@@ -50,7 +51,10 @@ PGN 65226 lists every code that is active. Each is one alert.
   has no readable SPN: `Unknown code, FMI f`.
 - A code that a later message of the same device no longer lists is ended. A device that sends no 65226 for
   30 s leaves its alerts *unknown*, never ended (as SPEC-0112). A renamed device likewise.
-- At most 32 codes of one device are taken. SPN 0 with FMI 0 is "no fault". All ones is padding.
+- When a device's codes are now of another engine, those under the first are ended.
+- At most 32 codes of one device are taken, as for other devices' alerts (SPEC-0111), so that one faulty
+  device cannot fill the list. SPN 0 with FMI 0 is "no fault". All ones is padding.
+- A message with no readable code and no "no fault" (cut short, or nothing available) is ignored.
 
 ## Acceptance criteria
 
@@ -60,7 +64,8 @@ PGN 65226 lists every code that is active. Each is one alert.
    without one, the rule by address.
 3. **Given** a 65226 with codes, **then** one alert for each, with priority and text by the rules above.
 4. **Given** the same message again, nothing new; a code that is gone ends only its alert.
-5. **Given** no faults (SPN 0, FMI 0) after codes, **then** all of that device's codes end.
+5. **Given** no faults (SPN 0, FMI 0) after codes, **then** all of that device's codes end. **Given** a
+   message cut short or with nothing available, **then** nothing changes.
 6. **Given** 30 s of silence, or a renamed device, **then** its codes are unknown.
 7. **Given** 40 codes, **then** 32 alerts.
 8. **Given** a fault broadcast over several frames on a gateway connection, **then** the alerts appear in
