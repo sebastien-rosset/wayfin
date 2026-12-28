@@ -45,7 +45,13 @@ fn recorded(data: &std::path::Path) -> Id {
     library.log_point(&point(60), false).expect("saved");
     let mut values = ValuesStore::open(data).expect("values");
     values
-        .add(NOW, &[satellites(5.0, false, "gps2"), satellites(9.0, true, "gps1")])
+        .add(
+            NOW,
+            &[
+                satellites(5.0, false, "gps2"),
+                satellites(9.0, true, "gps1"),
+            ],
+        )
         .expect("added");
     values
         .add(NOW + 45_000, &[satellites(4.0, true, "gps1")])
@@ -58,7 +64,9 @@ fn recorded(data: &std::path::Path) -> Id {
 
 fn export(data: &std::path::Path, id: &Id, times: Times) -> String {
     let library = Library::open(data).expect("a library");
-    library.export(std::slice::from_ref(id), times).expect("exported")
+    library
+        .export(std::slice::from_ref(id), times)
+        .expect("exported")
 }
 
 /// The satellites of each track point, in order.
@@ -111,16 +119,26 @@ fn a_track_that_the_boat_did_not_make_gets_nothing() {
 fn without_values_or_with_a_broken_file_the_track_is_still_exported() {
     let data = data("broken");
     let id = recorded(&data);
-    for name in [FILE.to_owned(), format!("{FILE}-wal"), format!("{FILE}-shm")] {
+    for name in [
+        FILE.to_owned(),
+        format!("{FILE}-wal"),
+        format!("{FILE}-shm"),
+    ] {
         let _ = std::fs::remove_file(data.join(name));
     }
     let text = export(&data, &id, Times::default());
     assert_eq!(counts(&text), [None, None, None]);
     assert!(!data.join(FILE).exists(), "an export makes no values file");
-    std::fs::write(data.join(FILE), b"not a database, and long enough to be read as one")
-        .expect("written");
+    std::fs::write(
+        data.join(FILE),
+        b"not a database, and long enough to be read as one",
+    )
+    .expect("written");
     let text = export(&data, &id, Times::default());
     assert_eq!(counts(&text), [None, None, None]);
-    assert!(text.contains("<time>2026-12-27T00:01:00.000Z</time>"), "{text}");
+    assert!(
+        text.contains("<time>2026-12-27T00:01:00.000Z</time>"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(data);
 }
