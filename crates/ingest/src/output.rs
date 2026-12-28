@@ -10,6 +10,8 @@ use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
 
 mod alerts;
+mod frames;
+pub use frames::Frames;
 mod records;
 mod relay;
 pub use alerts::{AlertFormat, AlertLevel, AlertReport};
@@ -267,6 +269,14 @@ pub enum Outgoing {
     Sentence(Sentence),
     /// A message of NMEA 2000, for a gateway that takes whole messages.
     Message(OutputMessage),
+    /// Frames of NMEA 2000, for a gateway that takes frames.
+    Frames(Frames),
+}
+
+impl From<Frames> for Outgoing {
+    fn from(frames: Frames) -> Self {
+        Outgoing::Frames(frames)
+    }
 }
 
 impl From<Sentence> for Outgoing {
