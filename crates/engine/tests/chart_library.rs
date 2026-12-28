@@ -1,0 +1,157 @@
+//! SPEC-0198, criteria 1 to 5: adding, removing and listing charts through `engine-api`.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use chart::model::{Behind, Cell, Header, Staleness, Value};
+use database::chart::{Charts, Sources};
+use engine_api::{
+    ChartChange, ChartImportError, ChartImported, ChartOutcome, ChartQueryError, ChartRead,
+};
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("library-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn add(&self, name: &str, behind: Option<Behind>) {
+        let header = Header {
+            name: name.into(),
+            agency: 550,
+            edition: 3,
+            update: 1,
+            issued: (2026, 12, 1),
+            behind,
+            usage: Value::Given(5),
+            scale: Value::Given(20_000),
+            vertical_datum: Value::Absent,
+            sounding_datum: Value::Absent,
+        };
+        let cell = Cell::new(header, vec![], vec![], vec![], vec![]).unwrap();
+        Charts::open(&self.0)
+            .unwrap()
+            .add(&cell, &Sources::new())
+            .unwrap();
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn installed_cells_are_listed_and_removed() {
+    let dir = Dir::new();
+    assert_eq!(engine::charts(&dir.0).unwrap().installed(), Ok(vec![]));
+    let behind = Behind {
+        next: 2,
+        why: Staleness::Missing,
+    };
+    dir.add("B", Some(behind));
+    dir.add("A", None);
+    let cells = engine::charts(&dir.0).unwrap().installed().unwrap();
+    let listed: Vec<_> = cells
+        .iter()
+        .map(|c| (c.name.as_str(), c.edition, c.update, c.behind))
+        .collect();
+    assert_eq!(listed, [("A", 3, 1, None), ("B", 3, 1, Some(behind))]);
+    let mut library = engine::chart_library(&dir.0, None);
+    assert_eq!(library.remove("A"), Ok(true));
+    assert_eq!(library.remove("A"), Ok(false));
+    let cells = engine::charts(&dir.0).unwrap().installed().unwrap();
+    assert_eq!(cells.len(), 1);
+}
+
+#[test]
+fn a_store_that_cannot_be_used_is_said() {
+    let dir = Dir::new();
+    std::fs::write(dir.0.join("charts.db"), b"not a store").unwrap();
+    let mut library = engine::chart_library(&dir.0, None);
+    assert!(matches!(
+        library.remove("A"),
+        Err(ChartQueryError::Unreadable(_))
+    ));
+}
+
+#[test]
+fn a_compiler_that_is_not_there_is_said() {
+    let dir = Dir::new();
+    let missing = dir.0.join("no-compiler");
+    let mut library = engine::chart_library(&dir.0, Some(&missing));
+    assert!(matches!(
+        library.add_set(&dir.0),
+        Err(ChartImportError::NoCompiler(_))
+    ));
+}
+
+#[cfg(unix)]
+mod with_a_stand_in {
+    use super::*;
+
+    fn add(set: &str) -> Result<Vec<ChartImported>, ChartImportError> {
+        let dir = Dir::new();
+        let compiler = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stand-in-compiler.sh");
+        engine::chart_library(&dir.0, Some(&compiler)).add_set(&dir.0.join(set))
+    }
+
+    fn a() -> ChartImported {
+        ChartImported {
+            name: "A".into(),
+            outcome: ChartOutcome::Added,
+            behind: None,
+            warnings: vec![],
+        }
+    }
+
+    #[test]
+    fn the_answer_has_each_cell() {
+        let refused = ChartImported {
+            name: "B".into(),
+            outcome: ChartOutcome::Refused {
+                marked: true,
+                why: "Checksum".into(),
+            },
+            behind: None,
+            warnings: vec!["no good".into()],
+        };
+        assert_eq!(add("good"), Ok(vec![a(), refused]));
+    }
+
+    #[test]
+    fn a_compiler_that_dies_keeps_what_it_finished() {
+        let Err(ChartImportError::Stopped { done, why }) = add("dies") else {
+            panic!("not stopped");
+        };
+        assert_eq!(done, [a()]);
+        assert!(!why.is_empty());
+        for set in ["silent", "junk", "long"] {
+            let stopped = add(set);
+            assert!(
+                matches!(&stopped, Err(ChartImportError::Stopped { done, .. }) if done.is_empty()),
+                "{set}: {stopped:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_fails_as_a_whole_is_said() {
+        assert_eq!(
+            add("not-a-set"),
+            Err(ChartImportError::NotAnExchangeSet("no catalogue".into()))
+        );
+        assert_eq!(
+            add("no-store"),
+            Err(ChartImportError::Store("damaged".into()))
+        );
+    }
+}
