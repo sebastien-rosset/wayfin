@@ -10,6 +10,8 @@ mod values;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use geodesy::Position;
 
 pub use class::{Class, Group};
@@ -221,8 +223,9 @@ pub struct Cell {
 }
 
 impl Cell {
-    /// A cell of these parts, if every index is of a part that is there, every line is connected and
-    /// every ring closes. Edges are connected by naming the same node, not by equal positions.
+    /// A cell of these parts, if every index is of a part that is there, every line is connected,
+    /// every ring closes and no feature uses a part twice. Edges are connected by naming the same
+    /// node, not by equal positions.
     pub fn new(
         header: Header,
         nodes: Vec<Node>,
@@ -258,6 +261,9 @@ impl Cell {
     }
 
     fn check(&self, geometry: &Geometry) -> Result<(), Fault> {
+        if repeats(geometry) {
+            return Err(Fault::Repeated);
+        }
         match geometry {
             Geometry::None => Ok(()),
             Geometry::Point(node) => self.nodes.get(*node).map(|_| ()).ok_or(Fault::Missing),
@@ -365,5 +371,19 @@ impl Cell {
             at = Some(to);
         }
         positions
+    }
+}
+
+/// Whether the geometry names an edge or sounding group twice.
+fn repeats(geometry: &Geometry) -> bool {
+    let mut seen = HashSet::new();
+    match geometry {
+        Geometry::None | Geometry::Point(_) => false,
+        Geometry::Soundings(groups) => !groups.iter().all(|&group| seen.insert(group)),
+        Geometry::Lines(lines) => !lines.iter().flatten().all(|used| seen.insert(used.edge)),
+        Geometry::Area { outer, holes } => !outer
+            .iter()
+            .chain(holes.iter().flatten())
+            .all(|used| seen.insert(used.edge)),
     }
 }
