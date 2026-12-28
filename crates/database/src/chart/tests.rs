@@ -1,0 +1,442 @@
+//! SPEC-0187, criteria 1, 4 to 8 and 10.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use chart::model::{
+    Attribute, Code, Edge, EdgeUse, Feature, FeatureId, Geometry, Node, Quality, Sounding,
+    SoundingGroup, Staleness, Value, Values,
+};
+use chart::pieces::{Point, Shape, pieces, qualities};
+use geodesy::Position;
+
+use super::*;
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "charts-{}-{}",
+            std::process::id(),
+            MADE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn open(&self) -> Charts {
+        Charts::open(&self.0).unwrap()
+    }
+
+    fn sql(&self, sql: &str) {
+        Connection::open(self.0.join(FILE))
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn at(longitude: f64, latitude: f64) -> Position {
+    Position::from_degrees(latitude, longitude).unwrap()
+}
+
+fn header(name: &str, edition: u32, update: u32) -> Header {
+    Header {
+        name: name.into(),
+        agency: 550,
+        edition,
+        update,
+        issued: (2026, 12, 1),
+        behind: None,
+        usage: Value::Given(5),
+        scale: Value::Unknown,
+        vertical_datum: Value::Absent,
+        sounding_datum: Value::Given(12),
+    }
+}
+
+fn feature(number: u32, class: Class, geometry: Geometry) -> Feature {
+    let mut values = Values::default();
+    values.depth_from = Value::Given(f64::from(number));
+    Feature {
+        id: FeatureId {
+            agency: 550,
+            number,
+            subdivision: 1,
+        },
+        class,
+        source: Code::Number(42),
+        geometry,
+        values,
+        attributes: vec![Attribute {
+            code: Code::Number(116),
+            text: "name".into(),
+            national: false,
+        }],
+        links: Vec::new(),
+    }
+}
+
+/// An area of one degree from (`x`, 10), a point at its corner, soundings inside it and a
+/// feature that is nowhere.
+fn cell_at(header: Header, x: f64) -> Cell {
+    let node = |position| Node {
+        position,
+        quality: Quality::default(),
+    };
+    let edge = Edge {
+        start: 0,
+        end: 0,
+        between: vec![at(x + 1.0, 10.0), at(x + 1.0, 11.0), at(x, 11.0)],
+        quality: Quality {
+            position: Value::Given(4),
+            accuracy: Value::Absent,
+        },
+    };
+    let ring = vec![EdgeUse {
+        edge: 0,
+        reversed: false,
+        data_limit: false,
+        masked: false,
+    }];
+    let soundings = SoundingGroup {
+        soundings: vec![Sounding {
+            position: at(x + 0.5, 10.5),
+            depth: 3.25,
+        }],
+        quality: Quality::default(),
+    };
+    Cell::new(
+        header,
+        vec![node(at(x, 10.0))],
+        vec![edge],
+        vec![soundings],
+        vec![
+            feature(
+                1,
+                Class::DepthArea,
+                Geometry::Area {
+                    outer: ring,
+                    holes: Vec::new(),
+                },
+            ),
+            feature(2, Class::Wreck, Geometry::Point(0)),
+            feature(3, Class::Soundings, Geometry::Soundings(vec![0])),
+            feature(4, Class::Other, Geometry::None),
+        ],
+    )
+    .unwrap()
+}
+
+fn cell(name: &str, edition: u32, update: u32) -> Cell {
+    cell_at(header(name, edition, update), 20.0)
+}
+
+fn area(south: f64, north: f64, west: f64, east: f64) -> Area {
+    Area {
+        south,
+        north,
+        west,
+        east,
+    }
+}
+
+fn places(found: &[Found]) -> Vec<(&str, usize)> {
+    found.iter().map(|f| (f.cell.as_str(), f.place)).collect()
+}
+
+fn everywhere() -> Area {
+    area(-90.0, 90.0, -180.0, 180.0)
+}
+
+#[test]
+fn a_cell_comes_back_as_it_was_added() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    let added = cell("A", 2, 3);
+    assert_eq!(charts.add(&added).unwrap(), Added::New);
+    drop(charts);
+    let charts = dir.open();
+    assert_eq!(charts.cells().unwrap(), [added.header().clone()]);
+    assert_eq!(charts.header("A").unwrap().as_ref(), Some(added.header()));
+    assert_eq!(charts.header("B").unwrap(), None);
+    for (place, feature) in added.features().iter().enumerate() {
+        let got = charts.feature("A", place).unwrap().unwrap();
+        assert_eq!(got.class, feature.class);
+        assert_eq!(got.pieces, pieces(&added, feature));
+        assert_eq!(
+            got.record,
+            Record {
+                id: feature.id,
+                source: feature.source.clone(),
+                values: feature.values.clone(),
+                attributes: feature.attributes.clone(),
+                links: feature.links.clone(),
+                qualities: qualities(&added, feature),
+            }
+        );
+    }
+    assert_eq!(charts.feature("A", 4).unwrap(), None);
+    assert_eq!(charts.feature("B", 0).unwrap(), None);
+}
+
+#[test]
+fn find_gives_what_is_in_the_area_in_order() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("B", 1, 0)).unwrap();
+    charts.add(&cell("A", 1, 0)).unwrap();
+    charts.add(&cell_at(header("C", 1, 0), 40.0)).unwrap();
+    let inside = charts.find(&area(10.4, 10.6, 20.4, 20.6), None).unwrap();
+    // The area's box holds the place; the corner point's does not.
+    assert_eq!(places(&inside), [("A", 0), ("A", 2), ("B", 0), ("B", 2)]);
+    assert!(
+        inside[1]
+            .pieces
+            .iter()
+            .all(|p| matches!(p.shape, Shape::Soundings(_)))
+    );
+    let wrecks = charts.find(&everywhere(), Some(&[Class::Wreck])).unwrap();
+    assert_eq!(places(&wrecks), [("A", 1), ("B", 1), ("C", 1)]);
+    // The edges of the area belong to it, and so do those of a box.
+    let touching = charts.find(&area(9.0, 10.0, 19.0, 20.0), Some(&[Class::Wreck]));
+    assert_eq!(places(&touching.unwrap()), [("A", 1), ("B", 1)]);
+    assert!(
+        charts
+            .find(&area(0.0, 9.9, 0.0, 50.0), None)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        charts.find(&area(1.0, 0.0, 0.0, 1.0), None),
+        Err(ChartError::BadArea)
+    ));
+}
+
+#[test]
+fn an_area_across_180_degrees_finds_both_sides() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell_at(header("EAST", 1, 0), 178.0)).unwrap();
+    charts.add(&cell_at(header("WEST", 1, 0), -179.0)).unwrap();
+    charts.add(&cell_at(header("OVER", 1, 0), 179.5)).unwrap();
+    let found = charts
+        .find(&area(10.0, 11.0, 178.5, -178.5), Some(&[Class::DepthArea]))
+        .unwrap();
+    assert_eq!(places(&found), [("EAST", 0), ("OVER", 0), ("WEST", 0)]);
+    assert_eq!(found[1].pieces.len(), 2);
+    // Only the far side of the cell that lies across it.
+    let found = charts
+        .find(&area(10.0, 11.0, -179.9, -179.6), Some(&[Class::DepthArea]))
+        .unwrap();
+    assert_eq!(places(&found), [("OVER", 0)]);
+    assert_eq!(found[0].pieces.len(), 1);
+    // A wreck on the meridian is found from either side.
+    charts.add(&cell_at(header("LINE", 1, 0), 180.0)).unwrap();
+    for (west, east) in [(179.0, 180.0), (-180.0, -179.9)] {
+        let found = charts.find(&area(10.0, 10.0, west, east), Some(&[Class::Wreck]));
+        assert!(places(&found.unwrap()).contains(&("LINE", 1)));
+    }
+}
+
+#[test]
+fn a_newer_or_equal_cell_replaces_and_an_older_one_does_not() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 2, 3)).unwrap();
+    for (edition, update) in [(2, 3), (2, 4), (3, 0)] {
+        let newer = cell("A", edition, update);
+        assert_eq!(charts.add(&newer).unwrap(), Added::Replaced);
+        assert_eq!(charts.cells().unwrap(), [newer.header().clone()]);
+    }
+    assert_eq!(charts.find(&everywhere(), None).unwrap().len(), 3);
+    for (edition, update) in [(2, 9), (1, 0)] {
+        let older = cell_at(header("A", edition, update), 40.0);
+        assert_eq!(charts.add(&older).unwrap(), Added::Older { marked: false });
+    }
+    assert_eq!(charts.header("A").unwrap(), Some(header("A", 3, 0)));
+    let mut other = header("A", 9, 0);
+    other.agency = 540;
+    assert!(matches!(
+        charts.add(&cell_at(other, 20.0)),
+        Err(ChartError::OtherAgency)
+    ));
+}
+
+#[test]
+fn what_an_older_cell_says_is_missing_marks_the_stored_one() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 2, 3)).unwrap();
+    let behind = |update, next, why| {
+        let mut h = header("A", 2, update);
+        h.behind = Some(Behind { next, why });
+        cell_at(h, 20.0)
+    };
+    // The stored cell holds update 3.
+    let got = charts.add(&behind(2, 3, Staleness::Damaged)).unwrap();
+    assert_eq!(got, Added::Older { marked: false });
+    let got = charts.add(&behind(2, 4, Staleness::Missing)).unwrap();
+    assert_eq!(got, Added::Older { marked: false });
+    let got = charts.add(&behind(1, 5, Staleness::Damaged)).unwrap();
+    assert_eq!(got, Added::Older { marked: true });
+    let stored = charts.header("A").unwrap().unwrap();
+    assert_eq!((stored.update, stored.behind.map(|b| b.next)), (3, Some(5)));
+    let got = charts.add(&behind(0, 1, Staleness::NewEdition)).unwrap();
+    assert_eq!(got, Added::Older { marked: true });
+    let stored = charts.header("A").unwrap().unwrap();
+    assert_eq!(stored.behind.map(|b| b.why), Some(Staleness::NewEdition));
+}
+
+#[test]
+fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 2, 3)).unwrap();
+    let mark = |why| Behind { next: 4, why };
+    for why in [
+        Staleness::Missing,
+        Staleness::Sequence,
+        Staleness::Checksum,
+        Staleness::Damaged,
+        Staleness::OtherCell,
+    ] {
+        assert!(charts.mark_behind("A", mark(why)).unwrap());
+        assert_eq!(charts.header("A").unwrap().unwrap().behind, Some(mark(why)));
+        charts.add(&cell("A", 2, 3)).unwrap();
+        assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
+    }
+    charts
+        .mark_behind("A", mark(Staleness::NewEdition))
+        .unwrap();
+    charts.add(&cell("A", 2, 3)).unwrap();
+    assert_eq!(
+        charts.header("A").unwrap().unwrap().behind,
+        Some(mark(Staleness::NewEdition))
+    );
+    charts.add(&cell("A", 3, 0)).unwrap();
+    assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
+    assert!(!charts.mark_behind("B", mark(Staleness::Damaged)).unwrap());
+}
+
+#[test]
+fn a_removed_cell_leaves_nothing() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 1, 0)).unwrap();
+    charts.add(&cell("B", 1, 0)).unwrap();
+    assert!(charts.remove("A").unwrap());
+    assert!(!charts.remove("A").unwrap());
+    assert_eq!(charts.find(&everywhere(), None).unwrap().len(), 3);
+    assert!(charts.remove("B").unwrap());
+    let connection = Connection::open(dir.0.join(FILE)).unwrap();
+    for table in ["cell", "feature", "piece", "box"] {
+        let rows: i64 = connection
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0, "{table}");
+    }
+}
+
+#[test]
+fn a_cell_that_fails_half_way_leaves_the_old_one() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 1, 0)).unwrap();
+    let before = charts.find(&everywhere(), None).unwrap();
+    dir.sql(
+        "CREATE TRIGGER stop BEFORE INSERT ON feature WHEN new.place = 2
+         BEGIN SELECT RAISE(ABORT, 'stop'); END",
+    );
+    assert!(charts.add(&cell_at(header("A", 2, 0), 40.0)).is_err());
+    assert!(charts.add(&cell("B", 1, 0)).is_err());
+    assert_eq!(charts.cells().unwrap(), [header("A", 1, 0)]);
+    assert_eq!(charts.find(&everywhere(), None).unwrap(), before);
+}
+
+#[test]
+fn a_reader_sees_one_version_or_the_other() {
+    let dir = Dir::new();
+    let mut writer = dir.open();
+    writer.add(&cell("A", 1, 0)).unwrap();
+    let reader = dir.open();
+    let writing = std::thread::spawn(move || {
+        for edition in 2..40 {
+            let x = f64::from(edition % 2) * 20.0 + 20.0;
+            writer.add(&cell_at(header("A", edition, 0), x)).unwrap();
+        }
+    });
+    while !writing.is_finished() {
+        let found = reader.find(&everywhere(), None).unwrap();
+        assert_eq!(places(&found), [("A", 0), ("A", 1), ("A", 2)]);
+    }
+    writing.join().unwrap();
+}
+
+#[test]
+fn another_version_and_other_files_are_left_as_they_are() {
+    let dir = Dir::new();
+    drop(dir.open());
+    dir.sql("PRAGMA user_version = 99");
+    assert!(matches!(
+        Charts::open(&dir.0),
+        Err(ChartError::Unreadable(_))
+    ));
+    let other = Dir::new();
+    std::fs::write(
+        other.0.join(FILE),
+        b"not a database, and longer than a header",
+    )
+    .unwrap();
+    assert!(matches!(
+        Charts::open(&other.0),
+        Err(ChartError::Unreadable(_))
+    ));
+    assert_eq!(
+        std::fs::read(other.0.join(FILE)).unwrap(),
+        b"not a database, and longer than a header"
+    );
+}
+
+#[test]
+fn a_damaged_value_is_reported() {
+    for damage in [
+        "UPDATE piece SET shape = x'ff'",
+        "UPDATE piece SET quality = x'ff'",
+        "UPDATE feature SET record = x'ff'",
+        "UPDATE feature SET class = 'Reef'",
+        "UPDATE cell SET behind_next = 1, behind_why = 'asleep'",
+        "UPDATE cell SET usage = 1000",
+    ] {
+        let dir = Dir::new();
+        let mut charts = dir.open();
+        charts.add(&cell("A", 1, 0)).unwrap();
+        dir.sql(damage);
+        let got = charts
+            .cells()
+            .and_then(|_| charts.find(&everywhere(), None));
+        assert!(matches!(got, Err(ChartError::Unreadable(_))), "{damage}");
+    }
+}
+
+#[test]
+fn the_same_cells_give_the_same_results() {
+    let results = || {
+        let dir = Dir::new();
+        let mut charts = dir.open();
+        charts.add(&cell("B", 1, 0)).unwrap();
+        charts.add(&cell("A", 1, 0)).unwrap();
+        charts.find(&everywhere(), None).unwrap()
+    };
+    assert_eq!(results(), results());
+    assert_eq!(Point::new(at(20.0, 10.0)).degrees(), (20.0, 10.0));
+}
