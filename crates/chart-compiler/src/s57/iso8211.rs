@@ -66,13 +66,20 @@ fn record(bytes: &[u8], descriptive: bool) -> Option<(Vec<Field<'_>>, &[u8])> {
         return None;
     }
     let area = record.get(base..)?;
+    // Each byte of the field area belongs to one field, in the order of the directory, so that what
+    // is read is never more than the file.
+    let mut covered = 0;
     let fields = directory
         .chunks_exact(entry)
         .map(|entry| {
             let (tag, sizes) = entry.split_at(size_of_tag);
             let (length, position) = sizes.split_at(size_of_length);
             let start = number(position)?;
-            let data = area.get(start..start.checked_add(number(length)?)?)?;
+            if start != covered {
+                return None;
+            }
+            covered = start.checked_add(number(length)?)?;
+            let data = area.get(start..covered)?;
             // A text field at lexical level 2 ends with a two-byte terminator.
             let data = data
                 .strip_suffix(&[FIELD_END])
@@ -80,5 +87,5 @@ fn record(bytes: &[u8], descriptive: bool) -> Option<(Vec<Field<'_>>, &[u8])> {
             Some(Field { tag, data })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some((fields, after))
+    (covered == area.len()).then_some((fields, after))
 }
