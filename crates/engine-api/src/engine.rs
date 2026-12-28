@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{SignalKServer, Transition, View};
+use crate::{Output, SignalKServer, Transition, View};
 
 /// A running engine. Dropping the handle that implements it stops an engine in process.
 pub trait Engine {
@@ -12,6 +12,10 @@ pub trait Engine {
     /// Every connection that is open, in the order it was opened; a server has one for each of its
     /// places.
     fn connections(&self) -> Vec<Connection>;
+
+    /// What the connection documents say is written to the boat, and what each is doing, in order
+    /// of id (SPEC-0188), one for each document in force.
+    fn outputs(&self) -> Vec<Output>;
 
     /// What the engine had to say after the notice with this number, the oldest first; all that is
     /// kept, from 0. The engine keeps the last [`KEPT_NOTICES`].
