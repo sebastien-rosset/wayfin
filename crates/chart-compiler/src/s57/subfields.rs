@@ -11,6 +11,23 @@ impl<'a> Subfields<'a> {
         self.0.is_empty()
     }
 
+    /// Reads one entry after another until the field is used up. An entry that takes nothing is
+    /// `stuck`, so the loop ends within the length of the field whatever `read` does.
+    pub fn each<E>(
+        mut self,
+        stuck: impl Fn() -> E,
+        mut read: impl FnMut(&mut Self) -> Result<(), E>,
+    ) -> Result<(), E> {
+        while !self.is_empty() {
+            let before = self.0.len();
+            read(&mut self)?;
+            if self.0.len() >= before {
+                return Err(stuck());
+            }
+        }
+        Ok(())
+    }
+
     pub fn bytes(&mut self, count: usize) -> Option<&'a [u8]> {
         let (bytes, rest) = self.0.split_at_checked(count)?;
         self.0 = rest;
@@ -56,13 +73,16 @@ impl<'a> Subfields<'a> {
             1 => Some(self.text()?.iter().map(|&b| char::from(b)).collect()),
             2 => {
                 let mut units = Vec::new();
-                loop {
+                // Bounded by the units left, so that a field with no terminator ends it.
+                for _ in 0..self.0.len() / 2 {
                     match self.u16()? {
-                        unit if unit == u16::from(UNIT_END) => break,
+                        unit if unit == u16::from(UNIT_END) => {
+                            return String::from_utf16(&units).ok();
+                        }
                         unit => units.push(unit),
                     }
                 }
-                String::from_utf16(&units).ok()
+                None
             }
             _ => None,
         }
