@@ -1,0 +1,212 @@
+//! Tests for SPEC-0189, criteria 1 and 4 to 11, through the pipeline on a manual clock.
+
+use std::time::Duration;
+
+use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
+use ingest::output::{AlertFormat, Outgoing};
+use navcore::alerts::Raise;
+use transport::{ConnectionId, Event};
+
+use crate::inputs::course_output::OUTPUT_STOPPED;
+use crate::inputs::Pipeline;
+
+fn ms(millis: u64) -> Monotonic {
+    Monotonic::from_millis(millis)
+}
+
+fn pipeline() -> Pipeline {
+    Pipeline::new(&["helm".to_owned(), "other".to_owned()])
+}
+
+fn writing(formats: &[AlertFormat]) -> Pipeline {
+    let mut p = pipeline();
+    p.set_alert_output(&[(0, formats.to_vec())], false).unwrap();
+    p
+}
+
+fn identity(kind: &'static str) -> Identity {
+    Identity {
+        kind: kind.into(),
+        subject: Subject::OwnVessel,
+        origin: Origin::Engine("test".into()),
+    }
+}
+
+fn raise(p: &mut Pipeline, millis: u64, kind: &'static str, priority: Priority) {
+    let raise = Raise {
+        identity: identity(kind),
+        priority,
+        details: Details::default(),
+    };
+    p.raise(raise, ms(millis));
+}
+
+fn tick(p: &mut Pipeline, millis: u64) -> Vec<String> {
+    p.tick(ms(millis));
+    p.take_output()
+        .into_iter()
+        .map(|ready| match ready.outgoing {
+            Outgoing::Sentence(sentence) => sentence.as_str().to_owned(),
+            Outgoing::Message(message) => message.pgn().to_string(),
+        })
+        .collect()
+}
+
+/// What is written in each second from `from` to `to`, with the second.
+fn seconds(p: &mut Pipeline, from: u64, to: u64) -> Vec<(u64, String)> {
+    (from..=to)
+        .flat_map(|second| {
+            tick(p, second * 1000)
+                .into_iter()
+                .map(move |text| (second, text))
+        })
+        .collect()
+}
+
+/// The fields of an ALR: number, condition, acknowledge.
+fn alr(sentence: &str) -> (&str, &str, &str) {
+    let fields: Vec<&str> = sentence.split(',').collect();
+    (fields[2], fields[3], fields[4])
+}
+
+fn cautions(p: &Pipeline) -> usize {
+    p.alerts()
+        .load()
+        .iter()
+        .filter(|alert| alert.identity.kind == OUTPUT_STOPPED)
+        .count()
+}
+
+/// Criterion 1.
+#[test]
+fn nothing_is_written_unless_asked() {
+    let mut p = pipeline();
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    assert!(seconds(&mut p, 1, 30).is_empty());
+}
+
+/// Criteria 4 and 5.
+#[test]
+fn repeated_while_it_lives_and_ended_twice() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    let said = seconds(&mut p, 1, 60);
+    assert_eq!(said[0].0, 1);
+    assert!(said.windows(2).all(|two| two[1].0 - two[0].0 <= 10));
+    assert!(said.last().unwrap().0 > 50);
+    p.alerts.end(&identity("anchor.drag"), ms(61_000));
+    let ends = seconds(&mut p, 61, 120);
+    let at: Vec<u64> = ends.iter().map(|(second, _)| *second).collect();
+    assert_eq!(at, [61, 71]);
+    assert!(ends.iter().all(|(_, text)| alr(text).1 == "V"));
+}
+
+/// Criterion 3.
+#[test]
+fn an_acknowledgement_is_said_at_once() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    let first = tick(&mut p, 1000);
+    assert_eq!(alr(&first[0]).2, "V");
+    let id = p.alerts().load()[0].id;
+    p.acknowledge(id, "helm", ms(1500)).unwrap();
+    let after = tick(&mut p, 2000);
+    assert_eq!(alr(&after[0]).1, "A");
+    assert_eq!(alr(&after[0]).2, "A");
+}
+
+/// Criterion 6.
+#[test]
+fn unknown_is_still_active() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    tick(&mut p, 1000);
+    p.alerts.unknown(&identity("anchor.drag"), ms(1500));
+    let said = seconds(&mut p, 2, 15);
+    assert!(!said.is_empty());
+    assert!(said.iter().all(|(_, text)| alr(text).1 == "A"));
+}
+
+/// Criterion 7.
+#[test]
+fn neither_a_caution_nor_a_devices_alert_is_written() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "source.changed", Priority::Caution);
+    // A sounder's own alarm.
+    let body = "SDALR,,051,A,V,Shallow";
+    p.handle(&Event::Line {
+        connection: 1,
+        at: Duration::from_millis(200),
+        sender: None,
+        bytes: format!("${body}*{:02X}", ingest::nmea0183::checksum(body)).into_bytes(),
+    });
+    assert!(seconds(&mut p, 1, 15).is_empty());
+    assert!(!p.alerts().load().is_empty());
+}
+
+/// Criterion 8.
+#[test]
+fn each_alert_keeps_its_own_number() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    let first = tick(&mut p, 1000);
+    raise(&mut p, 1100, "mob", Priority::Emergency);
+    let second = tick(&mut p, 2000);
+    assert_ne!(alr(&first[0]).0, alr(&second[0]).0);
+    let later = seconds(&mut p, 3, 20);
+    for (_, text) in &later {
+        assert!([alr(&first[0]).0, alr(&second[0]).0].contains(&alr(text).0));
+    }
+    assert!(later.iter().any(|(_, t)| alr(t).0 == alr(&first[0]).0));
+    assert!(later.iter().any(|(_, t)| alr(t).0 == alr(&second[0]).0));
+}
+
+/// Criterion 9.
+#[test]
+fn what_comes_back_raises_nothing() {
+    for format in [AlertFormat::Alr, AlertFormat::Alf] {
+        let mut p = writing(&[format]);
+        raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+        let said = tick(&mut p, 1000);
+        p.handle(&Event::Line {
+            connection: 0,
+            at: Duration::from_millis(1100),
+            sender: None,
+            bytes: said[0].clone().into_bytes(),
+        });
+        let again = seconds(&mut p, 2, 8);
+        assert!(again.is_empty(), "{format:?}: {again:?}");
+        assert_eq!(p.alerts().load().len(), 1, "{format:?}");
+    }
+}
+
+/// Criterion 10.
+#[test]
+fn a_failed_write_is_told_once_and_ends() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    tick(&mut p, 1000);
+    p.alert_output_unsent(ms(1000));
+    tick(&mut p, 2000);
+    p.alert_output_unsent(ms(2000));
+    tick(&mut p, 3000);
+    assert_eq!(cautions(&p), 1);
+    let active = |p: &Pipeline| {
+        p.alerts().load().iter().any(|alert| {
+            alert.identity.kind == OUTPUT_STOPPED
+                && alert.condition == engine_api::Condition::Active
+        })
+    };
+    assert!(active(&p));
+    seconds(&mut p, 4, 20);
+    assert!(!active(&p));
+}
+
+/// Criterion 11.
+#[test]
+fn nothing_is_written_from_a_replayed_log() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    p.set_replaying(true);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    assert!(seconds(&mut p, 1, 30).is_empty());
+}
