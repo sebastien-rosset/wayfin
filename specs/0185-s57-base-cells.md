@@ -50,7 +50,7 @@ In the `chart` core crate, so that the store, the route check and the router are
 without a file. An S-101 reader (#713) fills the same model.
 
 - **Cell:** name, producing agency, edition, update number, issue date, intended usage, compilation
-  scale, horizontal datum, the vertical and sounding datums, and its features.
+  scale, the vertical and sounding datums, and its features. The horizontal datum is always WGS84.
 - **Feature:** the producer's identifier (agency, number, subdivision), a **class**, **geometry**,
   typed values, every other attribute as it was written, and its links to other features with their
   relationship (master, slave, peer). The identifier is **not a key**: NOAA cells repeat it, and every
@@ -100,8 +100,8 @@ In `chart-compiler`, which gets a library next to its binary. Both take bytes an
 A cell is **refused whole**, with a reason that names the record where there is one, when:
 
 - its structure is damaged: a record or field does not fit; a mandatory record (DSID, DSSI, DSPM) is
-  missing; the records are not as many as DSSI declares; two vector records have the same name; a
-  pointer is to a record that is not there; an edge lacks an end node; an area has a ring that does not
+  missing; the records are not as many as DSSI declares; two vector or two feature records have the
+  same name; a typed attribute is written twice in one record; a pointer is to a record that is not there; an edge lacks an end node; an area has a ring that does not
   close or a second outer ring; a coordinate is out of range; or a factor is zero;
 - its checksum is wrong;
 - it is not what this spec reads: an edition other than 3.1, a product that is not an ENC, a revision
