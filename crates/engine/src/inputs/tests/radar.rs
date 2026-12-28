@@ -50,3 +50,15 @@ fn the_water_speed_of_a_vhw_comes_before_that_of_a_vbw() {
     let reading = p.cell().load().get(&key, ms(200)).expect("a speed");
     assert_eq!(reading.value, Value::Number(5.0 * 1852.0 / 3600.0));
 }
+
+#[test]
+fn a_removed_connection_takes_its_radar_targets_with_it() {
+    let mut p = pipeline(&["radar"]);
+    let ttm = "RATTM,07,1.00,90.0,T,10.0,180.0,T,0.50,6.0,N,,T,,,A";
+    line(&mut p, 0, 100, sentence(ttm));
+    p.tick(ms(200));
+    assert_eq!(p.radar().load().len(), 1);
+    p.remove(0);
+    p.tick(ms(300));
+    assert!(p.radar().load().is_empty());
+}
