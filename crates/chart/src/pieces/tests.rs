@@ -131,6 +131,27 @@ fn an_area_that_cannot_be_cut_small_stays_within_four_times_its_positions() {
 }
 
 #[test]
+fn an_area_that_crosses_180_degrees_again_and_again_stays_within_four_times() {
+    let mut ring = Vec::new();
+    for i in 0..1_000 {
+        ring.push(p(HALF_TURN - 10, i * 200));
+        ring.push(p(-HALF_TURN + 10, i * 200 + 100));
+    }
+    ring.push(p(HALF_TURN - 1_000, DEGREE));
+    let total = ring.len();
+    assert!(count(&cut_area(vec![ring])) <= 4 * total);
+}
+
+#[test]
+fn rings_without_positions_are_left_out() {
+    // Found by fuzzing: the box of nothing overflowed.
+    assert_eq!(cut_area(vec![Vec::new()]), Vec::<Vec<Vec<Point>>>::new());
+    assert_eq!(cut_area(vec![Vec::new(), square(0, 0, 100, 1)]).len(), 0);
+    let ring = square(0, 0, 100, 1);
+    assert_eq!(cut_area(vec![ring.clone(), Vec::new()]), [vec![ring]]);
+}
+
+#[test]
 fn positions_all_in_one_place_are_not_cut_without_end() {
     let pieces = cut_area(vec![vec![p(5, 5); 1_000]]);
     assert!(count(&pieces) <= 4_000);
