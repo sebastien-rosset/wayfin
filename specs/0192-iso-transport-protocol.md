@@ -28,8 +28,9 @@ carried in NMEA 0183. A gateway that hands over whole messages has already joine
    where the PGN is an addressed one).
 2. **Given** a request to send from A to B and the data frames from A to B, **then** one message with
    destination B (none for a PGN that is not an addressed one).
-3. **Given** data frames repeated, or sent again after a later "clear to send", **then** the message is joined
-   once all of them have been heard, in any order.
+3. **Given** a transfer to one device with data frames repeated, or sent again after a later "clear to
+   send", **then** the message is joined once all of them have been heard, in any order. A broadcast is
+   never sent again: a skipped number drops it, so that a later one cannot fill the hole.
 4. **Given** transfers of several senders, or of one sender to several devices, at once, **then** each is
    joined by itself. A new announcement for the same sender and destination drops the open one.
 5. **Given** an abort from either end for that PGN, or the receiver's end of message acknowledgement while
