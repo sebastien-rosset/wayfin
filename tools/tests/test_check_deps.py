@@ -161,6 +161,14 @@ class CheckDepsTests(unittest.TestCase):
         self.assertIn("ingest depends on route, which is not in tools/allowed-deps.txt "
                       "(add it with a decision record)", errors)
 
+    def test_only_the_engine_and_the_chart_compiler_may_use_the_stores(self):
+        self.assertEqual(
+            check_deps.RESTRICTED_INTERNAL["database"], {"chart-compiler", "engine"}
+        )
+        self.assertEqual(
+            check_deps.RESTRICTED_INTERNAL_DEV["database"], {"chart-compiler", "engine"}
+        )
+
     def test_renderer_reached_from_core_is_rejected(self):
         self.fx.add("route", 'chart-render = { path = "../chart-render" }\n')
         errors = self.fx.errors()

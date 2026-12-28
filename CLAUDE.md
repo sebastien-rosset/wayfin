@@ -175,7 +175,7 @@ and weather routing).
 Others: `chart-render` (wgpu; only `head` may use it, and `engine` in its tests) · `engine` (assembly,
 end-to-end chart conformance) · `cli` (the headless binary, a client of `engine-api`) · `chart-compiler` · `plugin-host` · `head`
 (native UI) · `signalk` (the Signal K server, a client of `engine-api` that `cli` starts; ADR-0039) · `transport` (serial ports, sockets and log files as lines; threads and I/O; only `engine`
-may use it; ADR-0028) · `database` (the SQLite stores; only `engine` may use it; ADR-0032).
+may use it; ADR-0028) · `database` (the SQLite stores; only `engine` and `chart-compiler` may use it; ADR-0032, ADR-0006).
 
 Test behaviour in the core crate that owns it, never through a head or a rendered frame.
 

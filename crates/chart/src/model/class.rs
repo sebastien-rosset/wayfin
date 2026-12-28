@@ -110,6 +110,94 @@ pub enum Group {
 }
 
 impl Class {
+    /// Every class.
+    pub const ALL: [Self; 72] = [
+        Self::DepthArea,
+        Self::DredgedArea,
+        Self::DepthContour,
+        Self::Soundings,
+        Self::Land,
+        Self::Coastline,
+        Self::UnderwaterRock,
+        Self::Wreck,
+        Self::Obstruction,
+        Self::ShorelineConstruction,
+        Self::Pontoon,
+        Self::FloatingDock,
+        Self::Hulk,
+        Self::Pylon,
+        Self::Dam,
+        Self::Dyke,
+        Self::Causeway,
+        Self::Gate,
+        Self::LockBasin,
+        Self::MooringFacility,
+        Self::OffshorePlatform,
+        Self::FishingFacility,
+        Self::Bridge,
+        Self::OverheadCable,
+        Self::OverheadPipe,
+        Self::Conveyor,
+        Self::LateralBuoy,
+        Self::CardinalBuoy,
+        Self::IsolatedDangerBuoy,
+        Self::SafeWaterBuoy,
+        Self::SpecialBuoy,
+        Self::LateralBeacon,
+        Self::CardinalBeacon,
+        Self::IsolatedDangerBeacon,
+        Self::SafeWaterBeacon,
+        Self::SpecialBeacon,
+        Self::LightFloat,
+        Self::LightVessel,
+        Self::Light,
+        Self::Daymark,
+        Self::Topmark,
+        Self::RestrictedArea,
+        Self::AnchorageArea,
+        Self::SubmarineCable,
+        Self::CableArea,
+        Self::SubmarinePipeline,
+        Self::PipelineArea,
+        Self::MilitaryPracticeArea,
+        Self::CautionArea,
+        Self::PrecautionaryArea,
+        Self::Fairway,
+        Self::DeepWaterRouteCentreline,
+        Self::DeepWaterRoutePart,
+        Self::TwoWayRoutePart,
+        Self::RecommendedTrack,
+        Self::RecommendedCentreline,
+        Self::NavigationLine,
+        Self::TrafficLane,
+        Self::TrafficRoundabout,
+        Self::TrafficCrossing,
+        Self::TrafficBoundary,
+        Self::TrafficSeparationLine,
+        Self::TrafficSeparationZone,
+        Self::InshoreTrafficZone,
+        Self::Coverage,
+        Self::CompilationScale,
+        Self::DataQuality,
+        Self::UnsurveyedArea,
+        Self::SoundingDatumArea,
+        Self::VerticalDatumArea,
+        Self::BuoyageSystem,
+        Self::Other,
+    ];
+
+    /// The name the chart store knows it by.
+    #[must_use]
+    pub fn name(self) -> String {
+        format!("{self:?}")
+    }
+
+    /// The class of a name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|class| class.name() == name)
+    }
+
     /// The group of the class.
     #[must_use]
     pub const fn group(self) -> Group {
