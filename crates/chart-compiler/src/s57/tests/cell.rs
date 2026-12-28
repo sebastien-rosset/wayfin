@@ -319,10 +319,12 @@ fn a_value_that_cannot_be_read_is_unknown_with_a_warning() {
         read.warnings,
         [
             Warning::Unreadable {
+                update: 0,
                 record: 3,
                 attribute: 181
             },
             Warning::Unreadable {
+                update: 0,
                 record: 3,
                 attribute: 185
             }
@@ -485,8 +487,14 @@ fn features_that_share_an_identifier_are_kept_and_links_are_not_guessed() {
     assert_eq!(
         read.warnings,
         [
-            Warning::LinkAmbiguous { record: 6 },
-            Warning::LinkToNothing { record: 6 }
+            Warning::LinkAmbiguous {
+                update: 0,
+                record: 6
+            },
+            Warning::LinkToNothing {
+                update: 0,
+                record: 6
+            }
         ]
     );
 }
@@ -681,6 +689,7 @@ fn position_quality_written_twice_refuses_and_unreadable_warns() {
         assert_eq!(
             read.warnings,
             [Warning::Unreadable {
+                update: 0,
                 record: 3,
                 attribute: code
             }]
