@@ -65,8 +65,10 @@ fn header(name: &str, edition: u32, update: u32) -> Header {
 }
 
 fn feature(number: u32, class: Class, geometry: Geometry) -> Feature {
-    let mut values = Values::default();
-    values.depth_from = Value::Given(f64::from(number));
+    let values = Values {
+        depth_from: Value::Given(f64::from(number)),
+        ..Values::default()
+    };
     Feature {
         id: FeatureId {
             agency: 550,
@@ -285,8 +287,10 @@ fn what_an_older_cell_says_is_missing_marks_the_stored_one() {
     // The stored cell holds update 3.
     let got = charts.add(&behind(2, 3, Staleness::Damaged)).unwrap();
     assert_eq!(got, Added::Older { marked: false });
+    assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
+    // Update 4 is one the stored cell does not hold.
     let got = charts.add(&behind(2, 4, Staleness::Missing)).unwrap();
-    assert_eq!(got, Added::Older { marked: false });
+    assert_eq!(got, Added::Older { marked: true });
     let got = charts.add(&behind(1, 5, Staleness::Damaged)).unwrap();
     assert_eq!(got, Added::Older { marked: true });
     let stored = charts.header("A").unwrap().unwrap();

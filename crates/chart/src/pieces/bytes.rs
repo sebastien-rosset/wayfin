@@ -8,13 +8,23 @@ const SOUNDINGS: u8 = 1;
 const LINE: u8 = 2;
 const AREA: u8 = 3;
 
-struct Writer {
-    bytes: Vec<u8>,
+pub(crate) struct Writer {
+    pub(crate) bytes: Vec<u8>,
     last: Point,
 }
 
 impl Writer {
-    fn number(&mut self, mut n: u32) {
+    pub(crate) fn new() -> Self {
+        Self {
+            bytes: Vec::new(),
+            last: Point {
+                longitude: 0,
+                latitude: 0,
+            },
+        }
+    }
+
+    pub(crate) fn number(&mut self, mut n: u32) {
         while n >= 0x80 {
             self.bytes.push(n as u8 | 0x80);
             n >>= 7;
@@ -34,7 +44,7 @@ impl Writer {
         self.last = at;
     }
 
-    fn length(&mut self, n: usize) {
+    pub(crate) fn length(&mut self, n: usize) {
         self.number(u32::try_from(n).unwrap_or(u32::MAX));
     }
 
@@ -49,13 +59,7 @@ impl Writer {
 /// The shape as bytes.
 #[must_use]
 pub fn encode(shape: &Shape) -> Vec<u8> {
-    let mut to = Writer {
-        bytes: Vec::new(),
-        last: Point {
-            longitude: 0,
-            latitude: 0,
-        },
-    };
+    let mut to = Writer::new();
     match shape {
         Shape::Point(at) => {
             to.bytes.push(POINT);
@@ -84,19 +88,29 @@ pub fn encode(shape: &Shape) -> Vec<u8> {
     to.bytes
 }
 
-struct Reader<'a> {
-    rest: &'a [u8],
+pub(crate) struct Reader<'a> {
+    pub(crate) rest: &'a [u8],
     last: Point,
 }
 
-impl Reader<'_> {
-    fn byte(&mut self) -> Option<u8> {
+impl<'a> Reader<'a> {
+    pub(crate) fn new(rest: &'a [u8]) -> Self {
+        Self {
+            rest,
+            last: Point {
+                longitude: 0,
+                latitude: 0,
+            },
+        }
+    }
+
+    pub(crate) fn byte(&mut self) -> Option<u8> {
         let (&first, rest) = self.rest.split_first()?;
         self.rest = rest;
         Some(first)
     }
 
-    fn number(&mut self) -> Option<u32> {
+    pub(crate) fn number(&mut self) -> Option<u32> {
         let mut n = 0_u64;
         for shift in (0..35).step_by(7) {
             let byte = self.byte()?;
@@ -125,7 +139,7 @@ impl Reader<'_> {
     }
 
     /// A count of things of at least `each` bytes, which the rest can hold.
-    fn length(&mut self, each: usize) -> Option<usize> {
+    pub(crate) fn length(&mut self, each: usize) -> Option<usize> {
         let n = usize::try_from(self.number()?).ok()?;
         (n <= self.rest.len() / each).then_some(n)
     }
@@ -139,13 +153,7 @@ impl Reader<'_> {
 /// The shape of the bytes, if they are one.
 #[must_use]
 pub fn decode(bytes: &[u8]) -> Option<Shape> {
-    let mut from = Reader {
-        rest: bytes,
-        last: Point {
-            longitude: 0,
-            latitude: 0,
-        },
-    };
+    let mut from = Reader::new(bytes);
     let shape = match from.byte()? {
         POINT => Shape::Point(from.position()?),
         SOUNDINGS => {
