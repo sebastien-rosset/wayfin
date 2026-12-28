@@ -167,7 +167,7 @@ const CROWDED: usize = 5_000;
 
 /// The segments cut where they cross each other. `spade` can split crossing constraints itself,
 /// but panics on some real charts, so they are cut here before it sees them.
-fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
+pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
     let square = |value: f64| (value / SQUARE).floor() as i64;
     let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (place, &(a, b)) in segments.iter().enumerate() {
