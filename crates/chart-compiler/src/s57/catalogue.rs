@@ -22,10 +22,13 @@ pub fn read_catalogue(bytes: &[u8]) -> Result<Vec<CatalogueEntry>, Refusal> {
             record: Some(index),
             damage,
         };
-        let field = fields
-            .iter()
-            .find(|field| field.tag == b"CATD")
+        let mut listed = fields.iter().filter(|field| field.tag == b"CATD");
+        let field = listed
+            .next()
             .ok_or_else(|| damaged(Damage::MissingRecord))?;
+        if listed.next().is_some() {
+            return Err(damaged(Damage::Field));
+        }
         entries.push(entry(field.data).ok_or_else(|| damaged(Damage::Field))?);
     }
     if entries.is_empty() {
