@@ -115,7 +115,10 @@ fn serve(listener: &TcpListener, fed: &AtomicBool, stop: &AtomicBool, lines: &Mu
         match reader.read_line(&mut line) {
             Ok(0) => client = None,
             Ok(_) => {
-                lines.lock().expect("lines").push(line.trim_end().to_owned());
+                lines
+                    .lock()
+                    .expect("lines")
+                    .push(line.trim_end().to_owned());
                 line.clear();
             }
             Err(_) => {}
@@ -247,7 +250,11 @@ fn kept_in_the_document() {
     assert_eq!(again.course.len(), 1);
     assert_eq!(again.relay.len(), 1);
 
-    connect(&data, "nmea", &gateway.document("course_output = [\"rmb\"]\n"));
+    connect(
+        &data,
+        "nmea",
+        &gateway.document("course_output = [\"rmb\"]\n"),
+    );
     wait("the editor's choice", || {
         let now = output(&engine, "nmea")?;
         (now.course.first()?.name == "rmb" && now.relay.is_empty()).then_some(())
@@ -260,7 +267,11 @@ fn refused_and_left_as_it_was() {
     let gateway = Gateway::new();
     let data = data("refused");
     connect(&data, "nmea", &gateway.document(""));
-    connect(&data, "old", "schema = 1\nkind = \"log\"\nfile = \"none.log\"\n");
+    connect(
+        &data,
+        "old",
+        "schema = 1\nkind = \"log\"\nfile = \"none.log\"\n",
+    );
     let engine = engine::start(&data).expect("an engine");
     let control = engine.output_control("a");
     let unchanged = |id: &str, choice: &OutputChoice| {
@@ -270,8 +281,14 @@ fn refused_and_left_as_it_was() {
         refused
     };
 
-    assert_eq!(unchanged("none", &course(&["apb"])), OutputRefused::NoConnection);
-    assert_eq!(unchanged("../nmea", &course(&["apb"])), OutputRefused::NoConnection);
+    assert_eq!(
+        unchanged("none", &course(&["apb"])),
+        OutputRefused::NoConnection
+    );
+    assert_eq!(
+        unchanged("../nmea", &course(&["apb"])),
+        OutputRefused::NoConnection
+    );
     assert!(matches!(
         unchanged("old", &course(&["apb"])),
         OutputRefused::CannotCarry(_)

@@ -3,15 +3,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use config::document::{Document, DocumentType, Field, TableField};
 use config::{Kind as Holds, Literal};
+use engine_api::{Bearings, Carries, OutputChoice, OutputRefused};
 use ingest::mapping::assigned::{Assignment, MAX_ASSIGNED};
 use ingest::n2k::stream::GatewayFormat;
+use toml_edit::{Array, DocumentMut, Item};
 use transport::tcp::server::{Allowlist, DEFAULT_LIMIT, parse_allowlist};
 
 use super::course_output::{CourseBearings, CourseSentence};
@@ -87,6 +89,19 @@ pub struct Connection {
 }
 
 impl Connection {
+    /// What can be written to it (SPEC-0147, SPEC-0152, SPEC-0157).
+    pub fn carries(&self) -> Carries {
+        let messages = self.format == Some(GatewayFormat::ActisenseBinary);
+        let cable = matches!(self.kind, Kind::Tcp(_) | Kind::Serial(..));
+        let network = matches!(self.kind, Kind::Udp(_) if self.send_to.is_some())
+            || matches!(self.kind, Kind::Listen(..));
+        match self.format {
+            None if cable || network => Carries::Sentences,
+            _ if messages && cable => Carries::Messages,
+            _ => Carries::Nothing,
+        }
+    }
+
     /// The names this connection's sources take: its id, or one for each place of a server.
     pub fn names(&self) -> Vec<String> {
         match self.kind {
@@ -312,13 +327,104 @@ const OF_A_KIND: [&str; 7] = ["host", "port", "send_to", "path", "speed", "file"
 /// What a CAN interface is called where one is opened.
 const SOCKETCAN: &str = "socketcan";
 
+// --- Changing one -------------------------------------------------------------------------------
+
+/// The document `text` of the connection `id` with `choice` as its outputs (SPEC-0188). Every other
+/// key and every comment stays.
+pub fn with_outputs(id: &str, text: &str, choice: &OutputChoice) -> Result<String, OutputRefused> {
+    let unreadable = |problems: Vec<String>| OutputRefused::Unreadable(problems.join("; "));
+    read(id, text).map_err(unreadable)?;
+    let mut document: DocumentMut = text
+        .parse()
+        .map_err(|error: toml_edit::TomlError| unreadable(vec![error.to_string()]))?;
+    set_list(&mut document, "course_output", &choice.course);
+    set_list(&mut document, "relay", &choice.relay);
+    let bearings = match choice.bearings {
+        Bearings::Magnetic => "magnetic",
+        Bearings::True => "true",
+    };
+    if choice.course.is_empty() {
+        document.remove("course_bearings");
+    } else if choice.bearings == Bearings::True || document.contains_key("course_bearings") {
+        set(&mut document, "course_bearings", bearings.into());
+    }
+    let new = document.to_string();
+    read(id, &new).map_err(|problems| OutputRefused::CannotCarry(problems.join("; ")))?;
+    Ok(new)
+}
+
+fn set_list(document: &mut DocumentMut, key: &str, names: &[String]) {
+    if names.is_empty() {
+        document.remove(key);
+        return;
+    }
+    set(
+        document,
+        key,
+        names.iter().map(String::as_str).collect::<Array>().into(),
+    );
+}
+
+/// Puts `value` at `key`, keeping what is written around the old one.
+fn set(document: &mut DocumentMut, key: &str, mut value: toml_edit::Value) {
+    if let Some(old) = document.get(key).and_then(Item::as_value) {
+        *value.decor_mut() = old.decor().clone();
+    }
+    match document.get_mut(key) {
+        Some(item) => *item = Item::Value(value),
+        None => {
+            document.insert(key, Item::Value(value));
+        }
+    }
+}
+
+/// Writes `choice` into the document of the connection `id` in `data`, and gives its new text.
+pub fn write_outputs(
+    data: &Path,
+    id: &str,
+    choice: &OutputChoice,
+) -> Result<String, OutputRefused> {
+    // Only an id names a file, so that nothing outside the folder is ever written.
+    let path = data.join(DIRECTORY).join(format!("{id}.toml"));
+    if !is_id(id) || !path.exists() {
+        return Err(OutputRefused::NoConnection);
+    }
+    let text = read_file(&path).map_err(OutputRefused::Unreadable)?;
+    let new = with_outputs(id, &text, choice)?;
+    replace(&path, &new).map_err(|error| OutputRefused::NotWritten(error.to_string()))?;
+    Ok(new)
+}
+
+fn is_id(id: &str) -> bool {
+    let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    (1..=MAX_ID).contains(&id.len()) && id.bytes().all(good)
+}
+
+/// Replaces the file at `path` in one step, so that a crash leaves the old text or the new one.
+pub fn replace(path: &Path, text: &str) -> io::Result<()> {
+    // A link is followed, so that it stays a link.
+    let path = std::fs::canonicalize(path)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // Hidden, so that it is never read as a document.
+    let part = path.with_file_name(format!(".{name}.part"));
+    let written = File::create(&part).and_then(|mut file| {
+        file.set_permissions(std::fs::metadata(&path)?.permissions())?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    let replaced = written.and_then(|()| std::fs::rename(&part, &path));
+    if replaced.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    replaced
+}
+
 // --- One document -------------------------------------------------------------------------------
 
 /// The connection that the document with this id describes, or everything that is wrong with it, each
 /// as `field: why`.
 pub fn read(id: &str, text: &str) -> Result<Connection, Vec<String>> {
-    let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
-    if !(1..=MAX_ID).contains(&id.len()) || !id.bytes().all(good) {
+    if !is_id(id) {
         return Err(vec![
             "id: the name of the file is 1 to 32 ASCII letters, digits, - or _".to_owned(),
         ]);
@@ -648,6 +754,21 @@ impl Files {
     /// Takes the next reading.
     pub fn update(&mut self, reading: Reading) -> Update {
         self.settled.update(reading);
+        self.judge()
+    }
+
+    /// Takes a document that the engine has written itself, which counts at once.
+    pub fn written(&mut self, id: &str, text: String) -> Update {
+        self.settled.put(id, Some(Ok(text)));
+        self.judge()
+    }
+
+    /// The connections in force, by id.
+    pub fn in_force(&self) -> impl Iterator<Item = &Connection> {
+        self.good.values()
+    }
+
+    fn judge(&mut self) -> Update {
         let settled = self.settled.files();
         self.good.retain(|id, _| settled.contains_key(id));
 
@@ -761,3 +882,62 @@ pub(crate) fn read_file(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod outputs_tests {
+    //! SPEC-0188, criteria 5 to 7.
+
+    use super::*;
+
+    const TEXT: &str = "# mine\nschema = 1\nkind = \"tcp\" # the plotter\nhost = \"h\"\nport = 1\n\
+        relay = [\"depth\"] # for the old sounder\n\n[[transducer]]\ntype = \"C\"\nname = \"x\"\n\
+        path = \"environment.inside.refrigerator.temperature\"\n";
+
+    fn choice(course: &[&str], relay: &[&str]) -> OutputChoice {
+        OutputChoice {
+            course: course.iter().map(|&n| n.to_owned()).collect(),
+            bearings: Bearings::Magnetic,
+            relay: relay.iter().map(|&n| n.to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn only_the_output_keys_change() {
+        let new = with_outputs("a", TEXT, &choice(&["apb"], &["wind"])).expect("changed");
+        assert_eq!(
+            new,
+            TEXT.replace(
+                "[\"depth\"] # for the old sounder\n",
+                "[\"wind\"] # for the old sounder\ncourse_output = [\"apb\"]\n"
+            )
+        );
+        let off = with_outputs("a", &new, &choice(&[], &[])).expect("changed");
+        assert!(
+            !off.contains("relay") && !off.contains("course_output"),
+            "{off}"
+        );
+        assert!(
+            off.contains("# mine")
+                && off.contains("# the plotter")
+                && off.contains("[[transducer]]")
+        );
+    }
+
+    #[test]
+    fn a_file_is_replaced_whole_or_not_at_all() {
+        let folder = std::env::temp_dir().join(format!("replace-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let file = folder.join("a.toml");
+        std::fs::write(&file, "old").expect("old");
+        // What stands in the way of the part file stops the change.
+        std::fs::create_dir_all(folder.join(".a.toml.part")).expect("in the way");
+        assert!(replace(&file, "new").is_err());
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "old");
+        std::fs::remove_dir(folder.join(".a.toml.part")).expect("removed");
+        replace(&file, "new").expect("replaced");
+        assert_eq!(std::fs::read_to_string(&file).expect("read"), "new");
+        assert_eq!(std::fs::read_dir(&folder).expect("list").count(), 1);
+        std::fs::remove_dir_all(&folder).expect("removed");
+    }
+}

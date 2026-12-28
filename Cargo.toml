@@ -44,6 +44,7 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 rustls-native-certs = "0.8"
 # ADR-0029: saved settings (engine).
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml_edit = { version = "0.23", default-features = false, features = ["parse", "display"] }
 # ADR-0028: serial ports (transport crate). Default features off (no libudev, no port enumeration).
 serialport = { version = "4", default-features = false }
 # ADR-0031: gzip for recorded files (engine writes, transport reads). Rust back end.

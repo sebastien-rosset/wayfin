@@ -17,6 +17,7 @@ fn stopped() -> Handle {
             state: Some(LinkState::Connected),
             ..Connection::default()
         }],
+        outputs: Vec::new(),
         finished: false,
         transitions: VecDeque::new(),
         anchor: None,

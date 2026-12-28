@@ -8,13 +8,13 @@ use std::f64::consts::TAU;
 use std::time::Duration;
 
 use engine_api::{
-    Basis, Content, Details, Freshness, Identity, Key, Monotonic, Path, Priority, Quality, Reading,
-    Record, SourceHealth, SourceId, Statement, Subject, Value,
+    Basis, Content, Details, Freshness, Identity, Key, Monotonic, OutputFault, OutputState, Path,
+    Priority, Quality, Reading, Record, SourceHealth, SourceId, Statement, Subject, Value,
 };
 use geodesy::Angle;
 use ingest::output::{
     Decision, Notice, Outgoing, OutputGuard, OutputKind, OutputPolicy, Protocol, RelayKind,
-    RelayValue,
+    RelayValue, StopReason,
 };
 use navcore::alerts::{Alerts, Raise};
 use navcore::store::Snapshot;
@@ -24,6 +24,7 @@ use super::course_output::Ready;
 use records::Records;
 
 mod records;
+use super::course_output::fault;
 
 /// The kind of the caution for a relay that stopped.
 pub const RELAY_STOPPED: &str = "relay.stopped";
@@ -114,7 +115,9 @@ struct Channel {
     target: Target,
     /// `None` only if the default policy were refused, and then nothing is ever sent.
     guard: Option<OutputGuard>,
-    stopped: Vec<OutputKind>,
+    stopped: Vec<(OutputKind, StopReason)>,
+    /// What has been written since the outputs were switched.
+    sent: Vec<OutputKind>,
 }
 
 /// A new value that may be passed on at the next tick.
@@ -137,6 +140,10 @@ pub struct Relay {
     sent: Vec<(ConnectionId, Monotonic, RelayValue)>,
     /// A connection that is wanted is not there.
     orphaned: bool,
+    /// Whether a log is being read, when nothing is passed on.
+    replaying: bool,
+    /// When a write last failed.
+    failed: Option<Monotonic>,
     /// When something was last wrong.
     trouble: Option<Monotonic>,
     cautioned: bool,
@@ -165,6 +172,7 @@ impl Relay {
                         target,
                         guard: OutputGuard::new(OutputPolicy::default()).ok(),
                         stopped: Vec::new(),
+                        sent: Vec::new(),
                     },
                 },
             )
@@ -269,7 +277,10 @@ impl Relay {
             self.heard = later;
         }
         let at = Duration::from_nanos(now.as_nanos());
+        self.replaying = replaying;
         for channel in &mut self.channels {
+            // What is switched off has sent nothing.
+            channel.sent.retain(|sent| matches!(sent, OutputKind::Relay(kind) if channel.target.kinds.contains(kind)));
             let Some(guard) = &mut channel.guard else {
                 continue;
             };
@@ -335,6 +346,9 @@ impl Relay {
                 Decision::Hold(_) => continue,
             };
             self.sent.push((target.connection, now, value));
+            if !channel.sent.contains(&OutputKind::Relay(kind)) {
+                channel.sent.push(OutputKind::Relay(kind));
+            }
             self.ready.push(Ready {
                 connection: target.connection,
                 outgoing,
@@ -346,9 +360,9 @@ impl Relay {
         if self.channels.iter().any(|c| !c.stopped.is_empty()) {
             self.trouble = Some(now);
         }
-        self.trouble = self
-            .trouble
-            .filter(|&trouble| now.since(trouble) < TROUBLE_HOLDS);
+        let holds = |when: &Monotonic| now.since(*when) < TROUBLE_HOLDS;
+        self.failed = self.failed.filter(holds);
+        self.trouble = self.trouble.filter(holds);
         let stopped =
             self.orphaned || (replaying && !self.channels.is_empty()) || self.trouble.is_some();
         if stopped == self.cautioned {
@@ -371,6 +385,29 @@ impl Relay {
     pub fn unsent(&mut self, now: Monotonic) {
         if !self.channels.is_empty() {
             self.trouble = Some(now);
+            self.failed = Some(now);
+        }
+    }
+
+    /// What one of the kinds passed to `connection` is doing.
+    pub fn state(&self, connection: ConnectionId, kind: RelayKind) -> OutputState {
+        let channel = self
+            .channels
+            .iter()
+            .find(|channel| channel.target.connection == connection);
+        let Some(channel) = channel.filter(|_| !self.replaying) else {
+            return OutputState::Waiting;
+        };
+        if self.failed.is_some() {
+            return OutputState::Stopped(OutputFault::WriteFailed);
+        }
+        let kind = OutputKind::Relay(kind);
+        if let Some(&(_, reason)) = channel.stopped.iter().find(|(stopped, _)| *stopped == kind) {
+            OutputState::Stopped(fault(reason))
+        } else if channel.sent.contains(&kind) {
+            OutputState::Sending
+        } else {
+            OutputState::Waiting
         }
     }
 
@@ -385,10 +422,10 @@ impl Relay {
     }
 }
 
-fn note(stopped: &mut Vec<OutputKind>, notice: Notice) {
+fn note(stopped: &mut Vec<(OutputKind, StopReason)>, notice: Notice) {
     match notice {
-        Notice::Stopped { kind, .. } => stopped.push(kind),
-        Notice::Resumed { kind } => stopped.retain(|&other| other != kind),
+        Notice::Stopped { kind, reason } => stopped.push((kind, reason)),
+        Notice::Resumed { kind } => stopped.retain(|&(other, _)| other != kind),
     }
 }
 

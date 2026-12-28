@@ -142,6 +142,13 @@ pub enum Event {
         /// Why.
         reason: DownReason,
     },
+    /// A client changed what is written to a connection (SPEC-0188).
+    OutputsChanged {
+        /// The id of the connection.
+        connection: String,
+        /// The client.
+        client: String,
+    },
     /// A connection sends sentences longer than the standard allows; said once for each.
     OverStandardLength {
         /// The name of the connection.
