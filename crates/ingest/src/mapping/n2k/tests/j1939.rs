@@ -213,6 +213,28 @@ fn fault_codes_say_their_engine_lamp_and_name() {
     );
 }
 
+// SPEC-0193, criterion 5: only a whole list ends codes.
+#[test]
+fn a_message_that_lists_nothing_readable_is_not_a_list() {
+    let mapper = Mapper::new(Origin::new("can0"));
+    let list = |data: &[u8]| {
+        mapper.faults(&Message {
+            pgn: 65_226,
+            priority: 6,
+            source: 0,
+            destination: None,
+            time: None,
+            data: data.to_vec(),
+        })
+    };
+    let cut: [&[u8]; 5] = [&[], &[0], &[0, 0xFF], &[0x10, 0xFF, 100, 0, 1], &[0xFF; 8]];
+    for data in cut {
+        assert_eq!(list(data), None, "{data:?}");
+    }
+    let (_, none) = list(&[0, 0xFF, 0, 0, 0, 0, 0xFF, 0xFF]).expect("no fault");
+    assert!(none.faults.is_empty());
+}
+
 // SPEC-0193, criterion 7.
 #[test]
 fn at_most_32_codes_of_a_message_are_taken() {
