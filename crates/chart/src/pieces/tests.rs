@@ -389,3 +389,36 @@ proptest! {
         let _ = decode(&bytes);
     }
 }
+
+#[test]
+fn an_area_with_a_hole_listed_twice_is_not_lost() {
+    let hole = square(100, 100, 800, 100);
+    let rings = vec![square(0, 0, 1_000, 100), hole.clone(), hole];
+    let pieces = cut_area(rings.clone());
+    for at in [p(50, 50), p(500, 500), p(950, 950)] {
+        assert_eq!(in_any(&pieces, at), covers(&rings, at), "{at:?}");
+    }
+}
+
+#[test]
+fn a_cut_leaves_no_edge_across_a_gap() {
+    // A U open to the north, with many positions on its sides.
+    let mut ring = Vec::new();
+    ring.extend((0..100).map(|i| p(i * 30, 0)));
+    ring.extend((0..90).map(|i| p(3_000, i * 100)));
+    ring.extend((0..10).map(|i| p(3_000 - i * 100, 9_000)));
+    ring.extend((0..80).map(|i| p(2_000, 9_000 - i * 100)));
+    ring.extend((0..10).map(|i| p(2_000 - i * 100, 1_000)));
+    ring.extend((0..80).map(|i| p(1_000, 1_000 + i * 100)));
+    ring.extend((0..10).map(|i| p(1_000 - i * 100, 9_000)));
+    ring.extend((0..90).map(|i| p(0, 9_000 - i * 100)));
+    let pieces = cut_area(vec![ring.clone()]);
+    assert!(pieces.len() > 1);
+    let rings = [ring];
+    for y in 1_001..9_000 {
+        for x in [1_100, 1_500, 1_900] {
+            assert!(!in_any(&pieces, p(x, y)), "{x} {y}");
+        }
+        assert_eq!(in_any(&pieces, p(500, y)), covers(&rings, p(500, y)), "{y}");
+    }
+}

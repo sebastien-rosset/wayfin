@@ -171,6 +171,10 @@ fn a_cell_comes_back_as_it_was_added() {
     assert_eq!(charts.cells().unwrap(), [added.header().clone()]);
     assert_eq!(charts.header("A").unwrap().as_ref(), Some(added.header()));
     assert_eq!(charts.header("B").unwrap(), None);
+    let area = charts.feature("A", 0).unwrap().unwrap();
+    let corners = [(20.0, 10.0), (21.0, 10.0), (21.0, 11.0), (20.0, 11.0)];
+    let corners = corners.map(|(x, y)| Point::new(at(x, y))).to_vec();
+    assert_eq!(area.pieces[0].shape, Shape::Area(vec![corners]));
     for (place, feature) in added.features().iter().enumerate() {
         let got = charts.feature("A", place).unwrap().unwrap();
         assert_eq!(got.class, feature.class);
@@ -314,13 +318,13 @@ fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
         Staleness::Damaged,
         Staleness::OtherCell,
     ] {
-        assert!(charts.mark_behind("A", mark(why)).unwrap());
+        assert!(charts.mark_behind("A", mark(why), 3).unwrap());
         assert_eq!(charts.header("A").unwrap().unwrap().behind, Some(mark(why)));
         charts.add(&cell("A", 2, 3)).unwrap();
         assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
     }
     charts
-        .mark_behind("A", mark(Staleness::NewEdition))
+        .mark_behind("A", mark(Staleness::NewEdition), 3)
         .unwrap();
     charts.add(&cell("A", 2, 3)).unwrap();
     assert_eq!(
@@ -329,7 +333,11 @@ fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
     );
     charts.add(&cell("A", 3, 0)).unwrap();
     assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
-    assert!(!charts.mark_behind("B", mark(Staleness::Damaged)).unwrap());
+    assert!(
+        !charts
+            .mark_behind("B", mark(Staleness::Damaged), 3)
+            .unwrap()
+    );
 }
 
 #[test]
@@ -382,6 +390,14 @@ fn a_reader_sees_one_version_or_the_other() {
     while !writing.is_finished() {
         let found = reader.find(&everywhere(), None).unwrap();
         assert_eq!(places(&found), [("A", 0), ("A", 1), ("A", 2)]);
+        // All from one version: the two lie 20 degrees apart.
+        let west: std::collections::BTreeSet<i32> = found
+            .iter()
+            .flat_map(|f| &f.pieces)
+            .filter_map(|p| p.shape.bounds())
+            .map(|b| b.west / 200_000_000)
+            .collect();
+        assert_eq!(west.len(), 1, "{west:?}");
     }
     writing.join().unwrap();
 }
@@ -439,8 +455,81 @@ fn the_same_cells_give_the_same_results() {
         let mut charts = dir.open();
         charts.add(&cell("B", 1, 0)).unwrap();
         charts.add(&cell("A", 1, 0)).unwrap();
-        charts.find(&everywhere(), None).unwrap()
+        (
+            charts.cells().unwrap(),
+            charts.find(&everywhere(), None).unwrap(),
+        )
     };
     assert_eq!(results(), results());
     assert_eq!(Point::new(at(20.0, 10.0)).degrees(), (20.0, 10.0));
+}
+
+#[test]
+fn a_mark_stays_until_the_update_that_is_known_of_is_held() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 2, 1)).unwrap();
+    let behind = Behind {
+        next: 2,
+        why: Staleness::Missing,
+    };
+    // Update 3 is known to exist.
+    assert!(charts.mark_behind("A", behind, 3).unwrap());
+    for update in [1, 2] {
+        charts.add(&cell("A", 2, update)).unwrap();
+        let stored = charts.header("A").unwrap().unwrap();
+        assert_eq!(
+            stored.behind,
+            Some(Behind {
+                next: update + 1,
+                why: Staleness::Missing
+            })
+        );
+    }
+    charts.add(&cell("A", 2, 3)).unwrap();
+    assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
+}
+
+#[test]
+fn the_news_of_a_new_edition_outlasts_other_marks() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    let with = |edition, update, behind| {
+        let mut h = header("A", edition, update);
+        h.behind = behind;
+        cell_at(h, 20.0)
+    };
+    let new_edition = Behind {
+        next: 4,
+        why: Staleness::NewEdition,
+    };
+    let damaged = |next| {
+        Some(Behind {
+            next,
+            why: Staleness::Damaged,
+        })
+    };
+    charts.add(&with(2, 3, Some(new_edition))).unwrap();
+    charts.add(&with(2, 3, damaged(4))).unwrap();
+    charts.add(&with(2, 2, damaged(5))).unwrap();
+    charts.mark_behind("A", damaged(4).unwrap(), 3).unwrap();
+    charts.add(&with(2, 4, None)).unwrap();
+    assert_eq!(
+        charts.header("A").unwrap().unwrap().behind,
+        Some(new_edition)
+    );
+}
+
+#[test]
+fn an_earlier_edition_marks_nothing() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("A", 3, 0)).unwrap();
+    for why in [Staleness::NewEdition, Staleness::Missing] {
+        let mut old = header("A", 2, 4);
+        old.behind = Some(Behind { next: 5, why });
+        let got = charts.add(&cell_at(old, 20.0)).unwrap();
+        assert_eq!(got, Added::Older { marked: false });
+    }
+    assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
 }

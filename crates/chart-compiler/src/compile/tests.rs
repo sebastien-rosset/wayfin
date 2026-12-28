@@ -79,10 +79,14 @@ fn first() -> Option<Vec<u8>> {
     Some(rename(1, 2, "one").bytes())
 }
 
-fn cancel(number: u32) -> Option<Vec<u8>> {
-    let mut cancelled: Change = change(number, &[]);
+fn cancel_of(number: u32) -> Change {
+    let mut cancelled = change(number, &[]);
     cancelled.edition = "0";
-    Some(cancelled.bytes())
+    cancelled
+}
+
+fn cancel(number: u32) -> Option<Vec<u8>> {
+    Some(cancel_of(number).bytes())
 }
 
 fn outcomes(report: &Report) -> Vec<(&str, Outcome)> {
@@ -263,4 +267,70 @@ fn a_folder_without_a_catalogue_is_refused() {
         compile(&dir.0, &dir.data()),
         Err(CompileError::Catalogue(_))
     ));
+}
+
+#[test]
+fn updates_of_a_new_edition_alone_mark_the_stored_cell() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good()), (FIRST, first())]);
+    let mut newer = rename(1, 2, "four");
+    newer.edition = "4";
+    let report = dir.compile(&[(FIRST, Some(newer.bytes()))]);
+    assert_eq!(
+        outcomes(&report),
+        one(Outcome::UpdatesOnly { marked: true })
+    );
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::NewEdition))));
+}
+
+#[test]
+fn updates_of_an_earlier_edition_alone_mark_nothing() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    let mut older = rename(1, 2, "two");
+    older.edition = "2";
+    let report = dir.compile(&[(FIRST, Some(older.bytes()))]);
+    assert_eq!(
+        outcomes(&report),
+        one(Outcome::UpdatesOnly { marked: false })
+    );
+    assert_eq!(dir.stored(), Some((3, 0, None)));
+}
+
+#[test]
+fn a_cancellation_alone_removes_the_cell() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    let report = dir.compile(&[(FIRST, cancel(1))]);
+    assert_eq!(outcomes(&report), one(Outcome::Removed));
+    assert_eq!(dir.stored(), None);
+}
+
+#[test]
+fn a_mark_from_updates_alone_stays_until_they_are_held() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good()), (FIRST, first())]);
+    let second = Some(rename(2, 3, "two").bytes());
+    dir.compile(&[(SECOND, second.clone())]);
+    let report = dir.compile(&[(BASE, good()), (FIRST, first())]);
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+    assert!(report.failed(), "{report:?}");
+    let report = dir.compile(&[(BASE, good()), (FIRST, first()), (SECOND, second)]);
+    assert_eq!(dir.stored(), Some((3, 2, None)));
+    assert!(!report.failed());
+}
+
+#[test]
+fn another_agency_cannot_cancel_a_cell() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    let mut other: Change = cancel_of(1);
+    other.agency = 540;
+    for files in [
+        vec![(FIRST, Some(other.bytes()))],
+        vec![(BASE, None), (FIRST, Some(other.bytes()))],
+    ] {
+        dir.compile(&files);
+        assert_eq!(dir.stored().map(|s| (s.0, s.1)), Some((3, 0)));
+    }
 }

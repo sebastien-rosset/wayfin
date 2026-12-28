@@ -245,6 +245,18 @@ fn the_noaa_cells_compile_into_a_store_that_holds_them() {
         })
         .sum();
     assert_eq!(held, 93_176);
+    // The features, from the store and not the reader.
+    let stored: usize = charts
+        .cells()
+        .unwrap()
+        .iter()
+        .map(|header| {
+            (0..)
+                .take_while(|&place| charts.feature(&header.name, place).unwrap().is_some())
+                .count()
+        })
+        .sum();
+    assert_eq!(stored, 143_671);
 
     let step = (places.len() / 1000).max(1);
     let (mut asked, mut inside) = (0, 0);
