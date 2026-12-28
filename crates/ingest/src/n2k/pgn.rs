@@ -12,8 +12,13 @@ mod fields;
 pub use decode::{Decoded, DecodedField, MAX_REPEATS, Refusal, Value, decode, read_bits, to_si};
 pub use encode::{EncodeError, FieldValue, encode};
 
+/// Whether the definition of a number is J1939's (SPEC-0176).
+pub fn is_j1939(pgn: u32) -> bool {
+    fields::J1939.binary_search(&pgn).is_ok()
+}
+
 /// The version of the database the catalogue was generated from.
-pub const DATABASE_VERSION: &str = "9.2.0";
+pub const DATABASE_VERSION: &str = "10.1.0";
 
 /// How a PGN is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +171,8 @@ pub struct Repeat {
     pub size: u8,
     /// The order (1-based) of the field that holds the number of repetitions, when there is one.
     pub count_field: Option<u8>,
+    /// A set that repeats inside each repetition and ends it (SPEC-0177).
+    pub inner: Option<&'static Repeat>,
 }
 
 /// A definition and its fields: fixed, or fixed with strings of variable length (SPEC-0042).

@@ -44,7 +44,7 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
    fields of two bits or more; lookups have none).
 3. A definition is **left out** when it has no fields, when one of its fields has a type the generator knows
    it cannot read yet (#160: the strings of variable length, the key/value family), a variable length, a
-   condition, or when its repeating set is not last or it has a second one. The generator lists every
+   condition, or when its repeating set is not last or it has a second one that is not inside it (SPEC-0177). The generator lists every
    definition it left out, by number, id and reason, in a comment at the top of the file, so the gap is
    visible in review. It **fails**, naming the PGN and field, on a field type it has never heard of (a new
    release is looked at, not guessed at), a bit length of 0, a field that does not follow the previous one
@@ -53,7 +53,7 @@ Typed decoders (a `Position` from 129025, and so on) are the next specs, in grou
 4. Repeating field sets (21 of the 536 definitions) are written as `Repeat { start_field, size, count_field }`
    (1-based field orders, as the database gives them, `count_field` absent when it gives none). In every
    fixed-layout definition the set is the last `size` fields; a definition where it is not, or that has a
-   second set, is left out of the table with the reason (criterion 3).
+   second set that is not inside the first (SPEC-0177), is left out of the table with the reason (criterion 3).
 
 ### Reading (`ingest::n2k::pgn`)
 

@@ -311,7 +311,7 @@ class FieldsRenderTests(unittest.TestCase):
             RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
         )
         out = gen.render_fields(database(r), SHA)
-        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 1, count_field: Some(1) })", out)
+        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 1, count_field: Some(1), inner: None })", out)
 
     def test_a_repeating_set_without_a_count_field(self):
         r = fields_of(
@@ -320,7 +320,7 @@ class FieldsRenderTests(unittest.TestCase):
             RepeatingFieldSet1Size=1, RepeatingFieldSet1StartField=2,
         )
         out = gen.render_fields(database(r), SHA)
-        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 1, count_field: None })", out)
+        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 1, count_field: None, inner: None })", out)
 
     def test_names_are_escaped(self):
         f = simple_field(1, "x", "NUMBER", 0, 8)
@@ -373,7 +373,7 @@ class StringFieldTests(unittest.TestCase):
             RepeatingFieldSet1Size=2, RepeatingFieldSet1StartField=2, RepeatingFieldSet1CountField=1,
         )
         self.assertIn("[Definition; 1]", out)
-        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 2, count_field: Some(1) })", out)
+        self.assertIn("repeat: Some(Repeat { start_field: 2, size: 2, count_field: Some(1), inner: None })", out)
 
     def test_a_string_with_a_condition_is_still_left_out(self):
         out = gen.render_fields(database(fields_of(string_field(1, "s", BitOffset=0, Condition="x"))), SHA)
@@ -708,8 +708,8 @@ class CheckedInFieldsTests(unittest.TestCase):
     def test_the_vendored_database_has_the_counts_the_spec_gives(self):
         db = json.loads(gen.SOURCE.read_text(encoding="utf-8"))
         out = gen.render_fields(db, SHA)
-        self.assertIn("[Definition; 632]", out)
-        self.assertEqual(out.count("\n    FieldInfo {"), 5167)
+        self.assertIn("[Definition; 646]", out)
+        self.assertEqual(out.count("\n    FieldInfo {"), 5332)
 
 
 class CheckedInTests(unittest.TestCase):
@@ -721,7 +721,7 @@ class CheckedInTests(unittest.TestCase):
     def test_the_vendored_data_is_the_pinned_one(self):
         manifest = json.loads((ROOT / "third-party-data" / "sources.json").read_text(encoding="utf-8"))
         entry = next(e for e in manifest["sources"] if e["id"] == "canboat-pgn-database")
-        self.assertIn("/v9.2.0/", entry["files"][0]["url"])
+        self.assertIn("/v10.1.0/", entry["files"][0]["url"])
         self.assertEqual(gen.SOURCE.parent.as_posix(), (ROOT / entry["dest"]).as_posix())
 
 

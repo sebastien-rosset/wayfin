@@ -259,6 +259,40 @@ pub enum Message {
     ),
     /// PGN 60928.
     IsoAddressClaim(Box<IsoAddressClaim>),
+    /// PGN 61442.
+    ElectronicTransmissionController1(Box<ElectronicTransmissionController1>),
+    /// PGN 61443.
+    Ecu2(Box<Ecu2>),
+    /// PGN 61444.
+    Ecu1(Box<Ecu1>),
+    /// PGN 61445.
+    ElectronicTransmissionController2(Box<ElectronicTransmissionController2>),
+    /// PGN 61450.
+    EngineGasFlowRate1(Box<EngineGasFlowRate1>),
+    /// PGN 64709.
+    Aftertreatment1ScrExhaustGasTemperature2(Box<Aftertreatment1ScrExhaustGasTemperature2>),
+    /// PGN 64740.
+    EngineFuelProperties(Box<EngineFuelProperties>),
+    /// PGN 64751.
+    EngineFluidLevelPressure11(Box<EngineFluidLevelPressure11>),
+    /// PGN 64776.
+    EngineOilMessage(Box<EngineOilMessage>),
+    /// PGN 64777.
+    FuelConsumption(Box<FuelConsumption>),
+    /// PGN 64800.
+    Aftertreatment1DieselOxidationCatalyst(Box<Aftertreatment1DieselOxidationCatalyst>),
+    /// PGN 64908.
+    Aftertreatment1GasParameters(Box<Aftertreatment1GasParameters>),
+    /// PGN 64914.
+    EngineOperatingInformation(Box<EngineOperatingInformation>),
+    /// PGN 64946.
+    Aftertreatment1IntermediateGas(Box<Aftertreatment1IntermediateGas>),
+    /// PGN 64947.
+    Aftertreatment1OutletGas2(Box<Aftertreatment1OutletGas2>),
+    /// PGN 64948.
+    Aftertreatment1IntakeGas2(Box<Aftertreatment1IntakeGas2>),
+    /// PGN 64976.
+    IntakeExhaustConditions2(Box<IntakeExhaustConditions2>),
     /// PGN 65001.
     Bus1PhaseCBasicAcQuantities(Box<Bus1PhaseCBasicAcQuantities>),
     /// PGN 65002.
@@ -319,6 +353,50 @@ pub enum Message {
     GeneratorTotalAcPower(Box<GeneratorTotalAcPower>),
     /// PGN 65030.
     GeneratorAverageBasicAcQuantities(Box<GeneratorAverageBasicAcQuantities>),
+    /// PGN 65031.
+    ExhaustTemperature(Box<ExhaustTemperature>),
+    /// PGN 65130.
+    EngineFuelLubeSystems(Box<EngineFuelLubeSystems>),
+    /// PGN 65188.
+    EngineTemperature2(Box<EngineTemperature2>),
+    /// PGN 65189.
+    IntakeManifoldInformation2(Box<IntakeManifoldInformation2>),
+    /// PGN 65190.
+    IntakeManifoldInformation1(Box<IntakeManifoldInformation1>),
+    /// PGN 65201.
+    EcuHistory(Box<EcuHistory>),
+    /// PGN 65213.
+    FanDrive(Box<FanDrive>),
+    /// PGN 65214.
+    ElectronicEngineController4(Box<ElectronicEngineController4>),
+    /// PGN 65226.
+    ActiveTroubleCodes(Box<ActiveTroubleCodes>),
+    /// PGN 65243.
+    EngineFluidLevelPressure2(Box<EngineFluidLevelPressure2>),
+    /// PGN 65244.
+    IdleOperation(Box<IdleOperation>),
+    /// PGN 65247.
+    Ecu3(Box<Ecu3>),
+    /// PGN 65253.
+    EngineHours(Box<EngineHours>),
+    /// PGN 65257.
+    FuelConsumptionLiquid1(Box<FuelConsumptionLiquid1>),
+    /// PGN 65262.
+    EngineTemp1(Box<EngineTemp1>),
+    /// PGN 65263.
+    EngineFluidLevelPressure1(Box<EngineFluidLevelPressure1>),
+    /// PGN 65266.
+    FuelEconomy(Box<FuelEconomy>),
+    /// PGN 65269.
+    AmbientConditions(Box<AmbientConditions>),
+    /// PGN 65270.
+    InletExhaustConditions(Box<InletExhaustConditions>),
+    /// PGN 65271.
+    VehicleElectricalPower(Box<VehicleElectricalPower>),
+    /// PGN 65272.
+    TransmissionFluids1(Box<TransmissionFluids1>),
+    /// PGN 65276.
+    DashDisplay(Box<DashDisplay>),
     /// PGN 126208.
     NmeaAcknowledgeGroupFunction(Box<NmeaAcknowledgeGroupFunction>),
     /// PGN 126983.
@@ -621,8 +699,12 @@ pub enum Message {
     SimnetDeviceModeRequest(Box<SimnetDeviceModeRequest>),
     /// PGN 65305.
     SimnetSailingProcessorStatus(Box<SimnetSailingProcessorStatus>),
+    /// PGN 65305.
+    SimnetPilotModeChange(Box<SimnetPilotModeChange>),
     /// PGN 65309.
     NavicoWirelessBatteryStatus(Box<NavicoWirelessBatteryStatus>),
+    /// PGN 65311.
+    SeatalkMagneticVariation(Box<SeatalkMagneticVariation>),
     /// PGN 65312.
     NavicoWirelessSignalStatus(Box<NavicoWirelessSignalStatus>),
     /// PGN 65313.
@@ -711,6 +793,8 @@ pub enum Message {
     GarminNightMode(Box<GarminNightMode>),
     /// PGN 126720.
     GarminColorMode(Box<GarminColorMode>),
+    /// PGN 126720.
+    Seatalk1HeadingAndRudder(Box<Seatalk1HeadingAndRudder>),
     /// PGN 130816.
     SonichubInit2(Box<SonichubInit2>),
     /// PGN 130816.
@@ -786,9 +870,23 @@ pub enum Message {
     /// PGN 130822.
     NavicoUdbDatabaseShortReport5(Box<NavicoUdbDatabaseShortReport5>),
     /// PGN 130822.
-    NavicoUdbDatabaseObjectDump(Box<NavicoUdbDatabaseObjectDump>),
+    NavicoUdbDatabaseSettingsDump(Box<NavicoUdbDatabaseSettingsDump>),
     /// PGN 130822.
     NavicoUdbDatabaseShortReport7(Box<NavicoUdbDatabaseShortReport7>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump11(Box<NavicoUdbDatabaseTableDump11>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump12(Box<NavicoUdbDatabaseTableDump12>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump13(Box<NavicoUdbDatabaseTableDump13>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump14(Box<NavicoUdbDatabaseTableDump14>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump15(Box<NavicoUdbDatabaseTableDump15>),
+    /// PGN 130822.
+    NavicoUdbDatabaseTableDump18(Box<NavicoUdbDatabaseTableDump18>),
+    /// PGN 130822.
+    NavicoUdbDatabaseObjectDump(Box<NavicoUdbDatabaseObjectDump>),
     /// PGN 130823.
     NavicoDataTypeSourceDirectory(Box<NavicoDataTypeSourceDirectory>),
     /// PGN 130823.
@@ -854,6 +952,8 @@ pub enum Message {
     /// PGN 130850.
     SimnetCommandApFollowUp(Box<SimnetCommandApFollowUp>),
     /// PGN 130850.
+    SimnetCommandApNonFollowUp(Box<SimnetCommandApNonFollowUp>),
+    /// PGN 130850.
     SimnetCommandApChangeCourse(Box<SimnetCommandApChangeCourse>),
     /// PGN 130850.
     SimnetEventCommandTimer(Box<SimnetEventCommandTimer>),
@@ -866,7 +966,11 @@ pub enum Message {
     /// PGN 130851.
     SimnetApCommandReplyChangeCourse(Box<SimnetApCommandReplyChangeCourse>),
     /// PGN 130851.
+    SimnetApCommandReplyNonFollowUp(Box<SimnetApCommandReplyNonFollowUp>),
+    /// PGN 130851.
     SimnetApCommandReply(Box<SimnetApCommandReply>),
+    /// PGN 130851.
+    SimnetApCommandReplyChangeCourseType2(Box<SimnetApCommandReplyChangeCourseType2>),
     /// PGN 130852.
     NavicoDiagnosticData(Box<NavicoDiagnosticData>),
     /// PGN 130856.
@@ -936,9 +1040,19 @@ pub enum Message {
     /// PGN 130824.
     MercuryEngineKeyValueData(Box<MercuryEngineKeyValueData>),
     /// PGN 130825.
+    MercuryActiveTrimStatus(Box<MercuryActiveTrimStatus>),
+    /// PGN 130825.
     BepMarineProprietaryPgn130825(Box<BepMarineProprietaryPgn130825>),
     /// PGN 130825.
     MercuryCruiseControlData(Box<MercuryCruiseControlData>),
+    /// PGN 130825.
+    MercuryMaintenanceResetCommand(Box<MercuryMaintenanceResetCommand>),
+    /// PGN 130825.
+    MercuryMaintenanceResetResponse(Box<MercuryMaintenanceResetResponse>),
+    /// PGN 130825.
+    MercuryOilLevelCheckCommand(Box<MercuryOilLevelCheckCommand>),
+    /// PGN 130825.
+    MercuryOilLevelResetResponse(Box<MercuryOilLevelResetResponse>),
     /// PGN 130825.
     MercuryCommandResponse(Box<MercuryCommandResponse>),
     /// PGN 130826.
@@ -1572,6 +1686,23 @@ pub const MESSAGES: &[Entry] = &[
         &[(0, 8, 255)],
     ),
     (60928, "isoAddressClaim", &[]),
+    (61442, "electronicTransmissionController1", &[]),
+    (61443, "ecu2", &[]),
+    (61444, "ecu1", &[]),
+    (61445, "electronicTransmissionController2", &[]),
+    (61450, "engineGasFlowRate1", &[]),
+    (64709, "aftertreatment1ScrExhaustGasTemperature2", &[]),
+    (64740, "engineFuelProperties", &[]),
+    (64751, "engineFluidLevelPressure11", &[]),
+    (64776, "engineOilMessage", &[]),
+    (64777, "fuelConsumption", &[]),
+    (64800, "aftertreatment1DieselOxidationCatalyst", &[]),
+    (64908, "aftertreatment1GasParameters", &[]),
+    (64914, "engineOperatingInformation", &[]),
+    (64946, "aftertreatment1IntermediateGas", &[]),
+    (64947, "aftertreatment1OutletGas2", &[]),
+    (64948, "aftertreatment1IntakeGas2", &[]),
+    (64976, "intakeExhaustConditions2", &[]),
     (65001, "bus1PhaseCBasicAcQuantities", &[]),
     (65002, "bus1PhaseBBasicAcQuantities", &[]),
     (65003, "bus1PhaseABasicAcQuantities", &[]),
@@ -1602,6 +1733,28 @@ pub const MESSAGES: &[Entry] = &[
     (65028, "generatorTotalAcReactivePower", &[]),
     (65029, "generatorTotalAcPower", &[]),
     (65030, "generatorAverageBasicAcQuantities", &[]),
+    (65031, "exhaustTemperature", &[]),
+    (65130, "engineFuelLubeSystems", &[]),
+    (65188, "engineTemperature2", &[]),
+    (65189, "intakeManifoldInformation2", &[]),
+    (65190, "intakeManifoldInformation1", &[]),
+    (65201, "ecuHistory", &[]),
+    (65213, "fanDrive", &[]),
+    (65214, "electronicEngineController4", &[]),
+    (65226, "activeTroubleCodes", &[]),
+    (65243, "engineFluidLevelPressure2", &[]),
+    (65244, "idleOperation", &[]),
+    (65247, "ecu3", &[]),
+    (65253, "engineHours", &[]),
+    (65257, "fuelConsumptionLiquid1", &[]),
+    (65262, "engineTemp1", &[]),
+    (65263, "engineFluidLevelPressure1", &[]),
+    (65266, "fuelEconomy", &[]),
+    (65269, "ambientConditions", &[]),
+    (65270, "inletExhaustConditions", &[]),
+    (65271, "vehicleElectricalPower", &[]),
+    (65272, "transmissionFluids1", &[]),
+    (65276, "dashDisplay", &[]),
     (126208, "nmeaAcknowledgeGroupFunction", &[(0, 8, 2)]),
     (126983, "alert", &[]),
     (126984, "alertResponse", &[]),
@@ -1804,9 +1957,19 @@ pub const MESSAGES: &[Entry] = &[
         &[(0, 11, 1857), (13, 3, 4), (24, 8, 23)],
     ),
     (
+        65305,
+        "simnetPilotModeChange",
+        &[(0, 11, 1857), (13, 3, 4), (24, 8, 29)],
+    ),
+    (
         65309,
         "navicoWirelessBatteryStatus",
         &[(0, 11, 275), (13, 3, 4)],
+    ),
+    (
+        65311,
+        "seatalkMagneticVariation",
+        &[(0, 11, 1851), (13, 3, 4)],
     ),
     (
         65312,
@@ -2173,6 +2336,17 @@ pub const MESSAGES: &[Entry] = &[
         ],
     ),
     (
+        126720,
+        "seatalk1HeadingAndRudder",
+        &[
+            (0, 11, 1851),
+            (13, 3, 4),
+            (16, 8, 240),
+            (24, 8, 129),
+            (32, 8, 156),
+        ],
+    ),
+    (
         130816,
         "sonichubInit2",
         &[(0, 11, 275), (13, 3, 4), (24, 8, 1)],
@@ -2331,13 +2505,48 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130822,
-        "navicoUdbDatabaseObjectDump",
-        &[(0, 11, 275), (13, 3, 4), (24, 6, 6)],
+        "navicoUdbDatabaseSettingsDump",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 10)],
     ),
     (
         130822,
         "navicoUdbDatabaseShortReport7",
         &[(0, 11, 275), (13, 3, 4), (24, 6, 7)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump11",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 11)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump12",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 12)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump13",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 13)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump14",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 14)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump15",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 15)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseTableDump18",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6), (40, 8, 18)],
+    ),
+    (
+        130822,
+        "navicoUdbDatabaseObjectDump",
+        &[(0, 11, 275), (13, 3, 4), (24, 6, 6)],
     ),
     (
         130823,
@@ -2469,6 +2678,11 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130850,
+        "simnetCommandApNonFollowUp",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 13)],
+    ),
+    (
+        130850,
         "simnetCommandApChangeCourse",
         &[(0, 11, 1857), (13, 3, 4), (40, 8, 10), (48, 8, 26)],
     ),
@@ -2495,8 +2709,18 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130851,
+        "simnetApCommandReplyNonFollowUp",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 13)],
+    ),
+    (
+        130851,
         "simnetApCommandReply",
         &[(0, 11, 1857), (13, 3, 4), (40, 8, 10)],
+    ),
+    (
+        130851,
+        "simnetApCommandReplyChangeCourseType2",
+        &[(0, 11, 1857), (13, 3, 4), (40, 8, 2), (48, 8, 26)],
     ),
     (130852, "navicoDiagnosticData", &[(0, 11, 275), (13, 3, 4)]),
     (130856, "simnetAlarmMessage", &[(0, 11, 1857), (13, 3, 4)]),
@@ -2618,6 +2842,11 @@ pub const MESSAGES: &[Entry] = &[
     ),
     (
         130825,
+        "mercuryActiveTrimStatus",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 7)],
+    ),
+    (
+        130825,
         "bepMarineProprietaryPgn130825",
         &[(0, 11, 295), (13, 3, 4)],
     ),
@@ -2625,6 +2854,26 @@ pub const MESSAGES: &[Entry] = &[
         130825,
         "mercuryCruiseControlData",
         &[(0, 11, 144), (13, 3, 4), (16, 8, 4)],
+    ),
+    (
+        130825,
+        "mercuryMaintenanceResetCommand",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 1)],
+    ),
+    (
+        130825,
+        "mercuryMaintenanceResetResponse",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 2)],
+    ),
+    (
+        130825,
+        "mercuryOilLevelCheckCommand",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 12)],
+    ),
+    (
+        130825,
+        "mercuryOilLevelResetResponse",
+        &[(0, 11, 144), (13, 3, 4), (16, 8, 13)],
     ),
     (
         130825,
@@ -3212,6 +3461,55 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (60928, "isoAddressClaim") => {
             Message::IsoAddressClaim(Box::new(core::iso_address_claim(d)))
         }
+        (61442, "electronicTransmissionController1") => Message::ElectronicTransmissionController1(
+            Box::new(core::electronic_transmission_controller1(d)),
+        ),
+        (61443, "ecu2") => Message::Ecu2(Box::new(core::ecu2(d))),
+        (61444, "ecu1") => Message::Ecu1(Box::new(core::ecu1(d))),
+        (61445, "electronicTransmissionController2") => Message::ElectronicTransmissionController2(
+            Box::new(core::electronic_transmission_controller2(d)),
+        ),
+        (61450, "engineGasFlowRate1") => {
+            Message::EngineGasFlowRate1(Box::new(core::engine_gas_flow_rate1(d)))
+        }
+        (64709, "aftertreatment1ScrExhaustGasTemperature2") => {
+            Message::Aftertreatment1ScrExhaustGasTemperature2(Box::new(
+                core::aftertreatment1_scr_exhaust_gas_temperature2(d),
+            ))
+        }
+        (64740, "engineFuelProperties") => {
+            Message::EngineFuelProperties(Box::new(core::engine_fuel_properties(d)))
+        }
+        (64751, "engineFluidLevelPressure11") => {
+            Message::EngineFluidLevelPressure11(Box::new(core::engine_fluid_level_pressure11(d)))
+        }
+        (64776, "engineOilMessage") => {
+            Message::EngineOilMessage(Box::new(core::engine_oil_message(d)))
+        }
+        (64777, "fuelConsumption") => Message::FuelConsumption(Box::new(core::fuel_consumption(d))),
+        (64800, "aftertreatment1DieselOxidationCatalyst") => {
+            Message::Aftertreatment1DieselOxidationCatalyst(Box::new(
+                core::aftertreatment1_diesel_oxidation_catalyst(d),
+            ))
+        }
+        (64908, "aftertreatment1GasParameters") => {
+            Message::Aftertreatment1GasParameters(Box::new(core::aftertreatment1_gas_parameters(d)))
+        }
+        (64914, "engineOperatingInformation") => {
+            Message::EngineOperatingInformation(Box::new(core::engine_operating_information(d)))
+        }
+        (64946, "aftertreatment1IntermediateGas") => Message::Aftertreatment1IntermediateGas(
+            Box::new(core::aftertreatment1_intermediate_gas(d)),
+        ),
+        (64947, "aftertreatment1OutletGas2") => {
+            Message::Aftertreatment1OutletGas2(Box::new(core::aftertreatment1_outlet_gas2(d)))
+        }
+        (64948, "aftertreatment1IntakeGas2") => {
+            Message::Aftertreatment1IntakeGas2(Box::new(core::aftertreatment1_intake_gas2(d)))
+        }
+        (64976, "intakeExhaustConditions2") => {
+            Message::IntakeExhaustConditions2(Box::new(core::intake_exhaust_conditions2(d)))
+        }
         (65001, "bus1PhaseCBasicAcQuantities") => Message::Bus1PhaseCBasicAcQuantities(Box::new(
             core::bus1_phase_c_basic_ac_quantities(d),
         )),
@@ -3302,6 +3600,56 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (65030, "generatorAverageBasicAcQuantities") => Message::GeneratorAverageBasicAcQuantities(
             Box::new(core::generator_average_basic_ac_quantities(d)),
         ),
+        (65031, "exhaustTemperature") => {
+            Message::ExhaustTemperature(Box::new(core::exhaust_temperature(d)))
+        }
+        (65130, "engineFuelLubeSystems") => {
+            Message::EngineFuelLubeSystems(Box::new(core::engine_fuel_lube_systems(d)))
+        }
+        (65188, "engineTemperature2") => {
+            Message::EngineTemperature2(Box::new(core::engine_temperature2(d)))
+        }
+        (65189, "intakeManifoldInformation2") => {
+            Message::IntakeManifoldInformation2(Box::new(core::intake_manifold_information2(d)))
+        }
+        (65190, "intakeManifoldInformation1") => {
+            Message::IntakeManifoldInformation1(Box::new(core::intake_manifold_information1(d)))
+        }
+        (65201, "ecuHistory") => Message::EcuHistory(Box::new(core::ecu_history(d))),
+        (65213, "fanDrive") => Message::FanDrive(Box::new(core::fan_drive(d))),
+        (65214, "electronicEngineController4") => {
+            Message::ElectronicEngineController4(Box::new(core::electronic_engine_controller4(d)))
+        }
+        (65226, "activeTroubleCodes") => {
+            Message::ActiveTroubleCodes(Box::new(core::active_trouble_codes(d)))
+        }
+        (65243, "engineFluidLevelPressure2") => {
+            Message::EngineFluidLevelPressure2(Box::new(core::engine_fluid_level_pressure2(d)))
+        }
+        (65244, "idleOperation") => Message::IdleOperation(Box::new(core::idle_operation(d))),
+        (65247, "ecu3") => Message::Ecu3(Box::new(core::ecu3(d))),
+        (65253, "engineHours") => Message::EngineHours(Box::new(core::engine_hours(d))),
+        (65257, "fuelConsumptionLiquid1") => {
+            Message::FuelConsumptionLiquid1(Box::new(core::fuel_consumption_liquid1(d)))
+        }
+        (65262, "engineTemp1") => Message::EngineTemp1(Box::new(core::engine_temp1(d))),
+        (65263, "engineFluidLevelPressure1") => {
+            Message::EngineFluidLevelPressure1(Box::new(core::engine_fluid_level_pressure1(d)))
+        }
+        (65266, "fuelEconomy") => Message::FuelEconomy(Box::new(core::fuel_economy(d))),
+        (65269, "ambientConditions") => {
+            Message::AmbientConditions(Box::new(core::ambient_conditions(d)))
+        }
+        (65270, "inletExhaustConditions") => {
+            Message::InletExhaustConditions(Box::new(core::inlet_exhaust_conditions(d)))
+        }
+        (65271, "vehicleElectricalPower") => {
+            Message::VehicleElectricalPower(Box::new(core::vehicle_electrical_power(d)))
+        }
+        (65272, "transmissionFluids1") => {
+            Message::TransmissionFluids1(Box::new(core::transmission_fluids1(d)))
+        }
+        (65276, "dashDisplay") => Message::DashDisplay(Box::new(core::dash_display(d))),
         (126208, "nmeaAcknowledgeGroupFunction") => Message::NmeaAcknowledgeGroupFunction(
             Box::new(core::nmea_acknowledge_group_function(d)),
         ),
@@ -3681,9 +4029,15 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (65305, "simnetSailingProcessorStatus") => Message::SimnetSailingProcessorStatus(Box::new(
             navigators::simnet_sailing_processor_status(d),
         )),
+        (65305, "simnetPilotModeChange") => {
+            Message::SimnetPilotModeChange(Box::new(navigators::simnet_pilot_mode_change(d)))
+        }
         (65309, "navicoWirelessBatteryStatus") => Message::NavicoWirelessBatteryStatus(Box::new(
             navigators::navico_wireless_battery_status(d),
         )),
+        (65311, "seatalkMagneticVariation") => {
+            Message::SeatalkMagneticVariation(Box::new(navigators::seatalk_magnetic_variation(d)))
+        }
         (65312, "navicoWirelessSignalStatus") => Message::NavicoWirelessSignalStatus(Box::new(
             navigators::navico_wireless_signal_status(d),
         )),
@@ -3811,6 +4165,9 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (126720, "garminColorMode") => {
             Message::GarminColorMode(Box::new(navigators::garmin_color_mode(d)))
         }
+        (126720, "seatalk1HeadingAndRudder") => {
+            Message::Seatalk1HeadingAndRudder(Box::new(navigators::seatalk1_heading_and_rudder(d)))
+        }
         (130816, "sonichubInit2") => {
             Message::SonichubInit2(Box::new(navigators::sonichub_init2(d)))
         }
@@ -3922,12 +4279,33 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130822, "navicoUdbDatabaseShortReport5") => Message::NavicoUdbDatabaseShortReport5(
             Box::new(navigators::navico_udb_database_short_report5(d)),
         ),
-        (130822, "navicoUdbDatabaseObjectDump") => Message::NavicoUdbDatabaseObjectDump(Box::new(
-            navigators::navico_udb_database_object_dump(d),
-        )),
+        (130822, "navicoUdbDatabaseSettingsDump") => Message::NavicoUdbDatabaseSettingsDump(
+            Box::new(navigators::navico_udb_database_settings_dump(d)),
+        ),
         (130822, "navicoUdbDatabaseShortReport7") => Message::NavicoUdbDatabaseShortReport7(
             Box::new(navigators::navico_udb_database_short_report7(d)),
         ),
+        (130822, "navicoUdbDatabaseTableDump11") => Message::NavicoUdbDatabaseTableDump11(
+            Box::new(navigators::navico_udb_database_table_dump11(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump12") => Message::NavicoUdbDatabaseTableDump12(
+            Box::new(navigators::navico_udb_database_table_dump12(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump13") => Message::NavicoUdbDatabaseTableDump13(
+            Box::new(navigators::navico_udb_database_table_dump13(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump14") => Message::NavicoUdbDatabaseTableDump14(
+            Box::new(navigators::navico_udb_database_table_dump14(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump15") => Message::NavicoUdbDatabaseTableDump15(
+            Box::new(navigators::navico_udb_database_table_dump15(d)),
+        ),
+        (130822, "navicoUdbDatabaseTableDump18") => Message::NavicoUdbDatabaseTableDump18(
+            Box::new(navigators::navico_udb_database_table_dump18(d)),
+        ),
+        (130822, "navicoUdbDatabaseObjectDump") => Message::NavicoUdbDatabaseObjectDump(Box::new(
+            navigators::navico_udb_database_object_dump(d),
+        )),
         (130823, "navicoDataTypeSourceDirectory") => Message::NavicoDataTypeSourceDirectory(
             Box::new(navigators::navico_data_type_source_directory(d)),
         ),
@@ -4034,6 +4412,9 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130850, "simnetCommandApFollowUp") => {
             Message::SimnetCommandApFollowUp(Box::new(navigators::simnet_command_ap_follow_up(d)))
         }
+        (130850, "simnetCommandApNonFollowUp") => Message::SimnetCommandApNonFollowUp(Box::new(
+            navigators::simnet_command_ap_non_follow_up(d),
+        )),
         (130850, "simnetCommandApChangeCourse") => Message::SimnetCommandApChangeCourse(Box::new(
             navigators::simnet_command_ap_change_course(d),
         )),
@@ -4048,8 +4429,16 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130851, "simnetApCommandReplyChangeCourse") => Message::SimnetApCommandReplyChangeCourse(
             Box::new(navigators::simnet_ap_command_reply_change_course(d)),
         ),
+        (130851, "simnetApCommandReplyNonFollowUp") => Message::SimnetApCommandReplyNonFollowUp(
+            Box::new(navigators::simnet_ap_command_reply_non_follow_up(d)),
+        ),
         (130851, "simnetApCommandReply") => {
             Message::SimnetApCommandReply(Box::new(navigators::simnet_ap_command_reply(d)))
+        }
+        (130851, "simnetApCommandReplyChangeCourseType2") => {
+            Message::SimnetApCommandReplyChangeCourseType2(Box::new(
+                navigators::simnet_ap_command_reply_change_course_type2(d),
+            ))
         }
         (130852, "navicoDiagnosticData") => {
             Message::NavicoDiagnosticData(Box::new(navigators::navico_diagnostic_data(d)))
@@ -4153,12 +4542,27 @@ pub(crate) fn from_decoded(d: &Decoded<'_>) -> Option<Message> {
         (130824, "mercuryEngineKeyValueData") => {
             Message::MercuryEngineKeyValueData(Box::new(power::mercury_engine_key_value_data(d)))
         }
+        (130825, "mercuryActiveTrimStatus") => {
+            Message::MercuryActiveTrimStatus(Box::new(power::mercury_active_trim_status(d)))
+        }
         (130825, "bepMarineProprietaryPgn130825") => Message::BepMarineProprietaryPgn130825(
             Box::new(power::bep_marine_proprietary_pgn130825(d)),
         ),
         (130825, "mercuryCruiseControlData") => {
             Message::MercuryCruiseControlData(Box::new(power::mercury_cruise_control_data(d)))
         }
+        (130825, "mercuryMaintenanceResetCommand") => Message::MercuryMaintenanceResetCommand(
+            Box::new(power::mercury_maintenance_reset_command(d)),
+        ),
+        (130825, "mercuryMaintenanceResetResponse") => Message::MercuryMaintenanceResetResponse(
+            Box::new(power::mercury_maintenance_reset_response(d)),
+        ),
+        (130825, "mercuryOilLevelCheckCommand") => Message::MercuryOilLevelCheckCommand(Box::new(
+            power::mercury_oil_level_check_command(d),
+        )),
+        (130825, "mercuryOilLevelResetResponse") => Message::MercuryOilLevelResetResponse(
+            Box::new(power::mercury_oil_level_reset_response(d)),
+        ),
         (130825, "mercuryCommandResponse") => {
             Message::MercuryCommandResponse(Box::new(power::mercury_command_response(d)))
         }

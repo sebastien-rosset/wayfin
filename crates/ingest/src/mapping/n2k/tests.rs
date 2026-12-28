@@ -293,7 +293,7 @@ fn the_rapid_position_and_the_dilutions() {
     ));
 }
 
-// SPEC-0177, criterion 2.
+// SPEC-0179, criterion 2.
 #[test]
 fn the_dilutions_say_the_vertical_one_and_the_dimension() {
     const VDOP: &str = "navigation.gnss.verticalDilution";

@@ -21,7 +21,7 @@ about one fix. Today the first receiver can lose its satellites, the position mo
 
 `navigation.gnss.` followed by: `methodQuality`, `integrity`, `satellites`, `horizontalDilution`,
 `positionDilution`, `antennaAltitude`, `geoidalSeparation`, `differentialAge`, `differentialReference`,
-`verticalDilution`, `fixDimension` (SPEC-0177).
+`verticalDilution`, `fixDimension` (SPEC-0179).
 
 Speed and course over the ground do not follow: they are quantities of their own, and a receiver that sends
 only them is a good source of them.

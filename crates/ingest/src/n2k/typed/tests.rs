@@ -566,3 +566,16 @@ fn a_coordinate_a_hair_past_its_limit_is_clamped_and_one_further_is_refused() {
     assert_eq!(position_in_range(-PI / 2.0 - 1e-11, 0.0), None);
     assert_eq!(position_in_range(0.0, -PI - 1e-11), None);
 }
+
+#[test]
+fn a_charger_setting_that_asks_for_no_change_is_neither_off_nor_on() {
+    // canboat 10 names the codes of these two bits: 2 is reserved, 3 "take no action".
+    for (bits, wanted) in [(0, Some(false)), (1, Some(true)), (2, None), (3, None)] {
+        // Instance, battery instance, then the charger's enable in the lowest two bits.
+        let payload = [0, 0, 0b1111_1100 | bits, 0xff, 0xff, 0xff, 0xff, 0xff];
+        let Some(Typed::ChargerConfiguration(v)) = typed(127_510, &payload) else {
+            panic!("a charger configuration")
+        };
+        assert_eq!(v.enabled, wanted, "{bits}");
+    }
+}
