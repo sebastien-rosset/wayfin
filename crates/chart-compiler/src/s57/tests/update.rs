@@ -324,7 +324,13 @@ fn attributes_are_added_replaced_and_removed() {
             foid(1),
             attributes(
                 "ATTF",
-                &[(87, "2.5"), (88, "\x7f"), (116, "new"), (133, "9000")],
+                &[
+                    (87, "2.5"),
+                    (88, "\x7f"),
+                    (116, "new"),
+                    (133, "9000"),
+                    (117, "\x7f"),
+                ],
             ),
         ]],
     );
