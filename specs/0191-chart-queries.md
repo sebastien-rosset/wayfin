@@ -82,7 +82,14 @@ What counts, and the depth it gives:
 
 A negative depth dries. A depth that is absent or unknown is **unknown**: it is never left out and
 never read as deep. A covered place that no depth area, dredged area, land or unsurveyed area holds,
-in any cell, is unknown too. Of the soundings of one feature, the shallowest that counts is given.
+in any cell that counts, is unknown too. Of the soundings of one feature, the shallowest that counts is given.
+
+**Which cells count** (ADR-0020). The deciding usage is the highest for which the coverage of the
+cells of that usage or higher holds all within `within` of the position. A cell of a lower usage
+gives no depth area, dredged area, contour, sounding, land or unsurveyed area, and its zone of
+confidence does not make the answer one of low quality. Its rocks, wrecks and obstructions count. A
+cell that states no usage always counts, and no usage is decided by it. Gaps in the coverage
+narrower than 2 m are not seen.
 
 The answer is one of, the first that applies:
 
@@ -90,7 +97,7 @@ The answer is one of, the first that applies:
 2. **Unsurveyed**: an unsurveyed area counts.
 3. **No coverage**: no cell covers the position.
 4. **Unknown**: something that counts has no known depth. The shallowest known depth is still given.
-5. **Charted**: the shallowest depth of all that counts, from any cell (ADR-0020).
+5. **Charted**: the shallowest depth of all that counts.
 
 With it: each thing that counted, with its cell, place, class, depth or lack of it, distance,
 position accuracy where stated, and sounding datum (that of the sounding datum area holding the
@@ -115,8 +122,9 @@ be read, or a damaged value is reported as such, and no part of an answer is giv
 3. **Given** more than 50,000 features in an area, **then** the request is refused.
 4. **Given** marks and lights with each attribute of the table written, empty, unreadable and
    absent, **then** the typed values are as above.
-5. **Given** overlapping cells of different usage, **then** the depth is the shallowest of them and
-   every covering cell is listed.
+5. **Given** overlapping cells, **then** depth and land come from those of the highest usage that
+   cover all within the distance, the shallowest where several do, rocks, wrecks and obstructions
+   come from all, and every covering cell is listed.
 6. **Given** a sounding, rock or wreck within `within` and one just outside, **then** only the first
    counts; one with no known depth makes the answer unknown.
 7. **Given** a position on land, in an unsurveyed area, outside every coverage, or covered with no
@@ -158,9 +166,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    beside the edge of a chart. Alternative: judge the whole circle, which needs the union of the
    coverage polygons (as in 4), built with the route check (#708). Cost if wrong: a client reads the
    depth as holding everywhere within the distance.
-3. **Unsurveyed in any cell wins.** Alternative: only the most detailed cell's word counts. A coarse
-   chart's unsurveyed patch can then hide a harbour chart's soundings, which are still listed.
-   Cost if wrong: water reported unsurveyed that a finer chart surveyed.
+3. **The most detailed chart gives depth and land** (ADR-0020, 2026-12-28). It replaces "the
+   shallowest of every chart", under which the NOAA overview cell, with 0 m over Puget Sound, made
+   83% of the places that a harbour chart shows as 2 m or more answer less than 2 m (a 60 by 60
+   grid over the Washington cells). Cost if wrong: a shoal charted only as an area on a coarser
+   chart is not seen.
 4. **The area answer does not claim full coverage.** Saying whether all of a box is covered needs the
    union of coverage polygons; the route check needs that along a leg and is where it is built (#708).
    Cost if wrong: a client reads a gap as clear water, which the answer's wording warns against.
