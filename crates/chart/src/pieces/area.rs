@@ -163,8 +163,7 @@ fn line(rings: &[Ring], axis: usize, from: i64, to: i64) -> i64 {
 
 /// Cuts until each part has at most [`AREA_POSITIONS`], as far as that keeps the parts within
 /// [`GROWTH`] times the positions.
-fn split(rings: Vec<Ring>, out: &mut Vec<Vec<Ring>>) {
-    let mut room = (GROWTH - 1) * size(&rings);
+fn split(rings: Vec<Ring>, room: &mut usize, out: &mut Vec<Vec<Ring>>) {
     let mut waiting = vec![(rings, 0)];
     while let Some((rings, depth)) = waiting.pop() {
         let count = size(&rings);
@@ -179,11 +178,11 @@ fn split(rings: Vec<Ring>, out: &mut Vec<Vec<Ring>>) {
         let low = side(&rings, axis, line, true);
         let high = side(&rings, axis, line, false);
         let more = (size(&low) + size(&high)).saturating_sub(count);
-        if size(&low) >= count || size(&high) >= count || more > room {
+        if size(&low) >= count || size(&high) >= count || more > *room {
             out.push(rings);
             continue;
         }
-        room -= more;
+        *room -= more;
         for part in [high, low] {
             if !part.is_empty() {
                 waiting.push((part, depth + 1));
@@ -197,10 +196,16 @@ fn split(rings: Vec<Ring>, out: &mut Vec<Vec<Ring>>) {
 /// most four times the positions of the area.
 #[must_use]
 pub fn cut_area(rings: Vec<Vec<Point>>) -> Vec<Vec<Vec<Point>>> {
-    let mut frame: Vec<Ring> = rings.iter().map(|r| unwrapped(r)).collect();
-    let Some(outer) = frame.first() else {
+    // An area needs its outer ring; a hole without positions is no hole.
+    if rings.first().is_none_or(Vec::is_empty) {
         return Vec::new();
-    };
+    }
+    let mut frame: Vec<Ring> = rings
+        .iter()
+        .filter(|ring| !ring.is_empty())
+        .map(|r| unwrapped(r))
+        .collect();
+    let outer = &frame[0];
     let centre = {
         let b = bounds(std::slice::from_ref(outer));
         b[0] / 2 + b[1] / 2
@@ -214,9 +219,10 @@ pub fn cut_area(rings: Vec<Vec<Point>>) -> Vec<Vec<Vec<Point>>> {
         }
     }
     let b = bounds(&frame);
-    let mut parts = Vec::new();
+    let most = GROWTH * size(&frame);
+    let mut turns = Vec::new();
     if b[0] >= -HALF && b[1] <= HALF {
-        split(frame, &mut parts);
+        turns.push(frame);
     } else {
         // One part for each turn the area is in, brought back into the first.
         for turn in (b[0] + HALF).div_euclid(TURN)..=(b[1] + HALF).div_euclid(TURN) {
@@ -227,9 +233,14 @@ pub fn cut_area(rings: Vec<Vec<Point>>) -> Vec<Vec<Vec<Point>>> {
                 for p in part.iter_mut().flatten() {
                     p[0] -= turn * TURN;
                 }
-                split(part, &mut parts);
+                turns.push(part);
             }
         }
+    }
+    let mut room = most.saturating_sub(turns.iter().map(|rings| size(rings)).sum());
+    let mut parts = Vec::new();
+    for rings in turns {
+        split(rings, &mut room, &mut parts);
     }
     parts
         .into_iter()
