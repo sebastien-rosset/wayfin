@@ -215,3 +215,41 @@ fn any_parts_give_finite_shapes_and_no_panic() {
         }
     }
 }
+
+#[test]
+fn a_ring_takes_three_points_and_a_line_two() {
+    let line_of = |corners: &[ExtentPart]| match &shapes(corners)[..] {
+        [
+            AidArea {
+                shape: AidShape::Line { points, complete },
+                ..
+            },
+        ] => (points.len(), *complete),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(line_of(&[corner(1, 2), corner(2, 2)]), (2, false));
+    assert_eq!(line_of(&[corner(1, 1), corner(0, 1)]), (2, false));
+    assert!(shapes(&[corner(1, 3)]).is_empty());
+}
+
+#[test]
+fn a_radius_of_nothing_is_still_a_circle() {
+    let none = Extent::Circle { radius: Some(0.0) };
+    assert_eq!(shapes(&[part(none, at(50.0, -4.0))]).len(), 1);
+}
+
+#[test]
+fn a_side_without_its_line_is_drawn_as_a_line() {
+    let p = at(50.0, -4.0);
+    for (kind, from_start) in [
+        (AidLine::SectorSide, 0.0),
+        (AidLine::QuadrilateralSide, 500.0),
+    ] {
+        let area = shapes(&[line_part(kind, 90.0, 1000.0)]).remove(0);
+        assert_eq!(area.part, AidAreaPart::Side);
+        let AidShape::Line { points, .. } = area.shape else {
+            panic!("a line");
+        };
+        assert!((metres(p, points[0]) - from_start).abs() < 0.01);
+    }
+}
