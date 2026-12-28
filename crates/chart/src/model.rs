@@ -228,13 +228,77 @@ impl Cell {
         sounding_groups: Vec<SoundingGroup>,
         features: Vec<Feature>,
     ) -> Result<Self, BadGeometry> {
-        Ok(Self {
+        let cell = Self {
             header,
             nodes,
             edges,
             sounding_groups,
             features,
-        })
+        };
+        let nodes = cell.nodes.len();
+        if cell
+            .edges
+            .iter()
+            .any(|e| e.start >= nodes || e.end >= nodes)
+        {
+            return Err(BadGeometry {
+                feature: None,
+                fault: Fault::Missing,
+            });
+        }
+        for (index, feature) in cell.features.iter().enumerate() {
+            cell.check(&feature.geometry).map_err(|fault| BadGeometry {
+                feature: Some(index),
+                fault,
+            })?;
+        }
+        Ok(cell)
+    }
+
+    fn check(&self, geometry: &Geometry) -> Result<(), Fault> {
+        match geometry {
+            Geometry::None => Ok(()),
+            Geometry::Point(node) => self.nodes.get(*node).map(|_| ()).ok_or(Fault::Missing),
+            Geometry::Soundings(groups) => {
+                if groups.iter().all(|&g| g < self.sounding_groups.len()) {
+                    Ok(())
+                } else {
+                    Err(Fault::Missing)
+                }
+            }
+            Geometry::Lines(lines) => lines
+                .iter()
+                .try_for_each(|line| self.ends(line).map(|_| ())),
+            Geometry::Area { outer, holes } => {
+                std::iter::once(outer).chain(holes).try_for_each(|ring| {
+                    let (first, last) = self.ends(ring)?;
+                    if first == last {
+                        Ok(())
+                    } else {
+                        Err(Fault::Open)
+                    }
+                })
+            }
+        }
+    }
+
+    /// The first and last node of a run of edges, each of which starts where the one before ended.
+    fn ends(&self, run: &[EdgeUse]) -> Result<(usize, usize), Fault> {
+        let mut ends = None;
+        for used in run {
+            let edge = self.edges.get(used.edge).ok_or(Fault::Missing)?;
+            let (from, to) = if used.reversed {
+                (edge.end, edge.start)
+            } else {
+                (edge.start, edge.end)
+            };
+            ends = match ends {
+                None => Some((from, to)),
+                Some((first, last)) if last == from => Some((first, to)),
+                Some(_) => return Err(Fault::Open),
+            };
+        }
+        ends.ok_or(Fault::Open)
     }
 
     /// What the cell says of itself.
@@ -268,14 +332,36 @@ impl Cell {
     }
 
     /// Every feature with this identifier.
-    pub fn features_with_id(&self, _id: FeatureId) -> impl Iterator<Item = &Feature> {
-        std::iter::empty()
+    pub fn features_with_id(&self, id: FeatureId) -> impl Iterator<Item = &Feature> {
+        self.features.iter().filter(move |feature| feature.id == id)
     }
 
     /// The positions along a run of edges, each node between two edges given once. A closed ring
-    /// ends where it starts.
+    /// ends where it starts. An edge that the cell does not hold is left out.
     #[must_use]
-    pub fn positions(&self, _run: &[EdgeUse]) -> Vec<Position> {
-        Vec::new()
+    pub fn positions(&self, run: &[EdgeUse]) -> Vec<Position> {
+        let mut positions = Vec::new();
+        let mut at = None;
+        for used in run {
+            let Some(edge) = self.edges.get(used.edge) else {
+                continue;
+            };
+            let (from, to) = if used.reversed {
+                (edge.end, edge.start)
+            } else {
+                (edge.start, edge.end)
+            };
+            if at != Some(from) {
+                positions.extend(self.nodes.get(from).map(|node| node.position));
+            }
+            if used.reversed {
+                positions.extend(edge.between.iter().rev().copied());
+            } else {
+                positions.extend_from_slice(&edge.between);
+            }
+            positions.extend(self.nodes.get(to).map(|node| node.position));
+            at = Some(to);
+        }
+        positions
     }
 }
