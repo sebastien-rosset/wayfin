@@ -41,3 +41,12 @@ jobs:
       # Pull requests read only the start of each NMEA 2000 recording; this reads every line.
       - name: Every line of the NMEA 2000 recordings
         run: cargo test --release -p ingest --test n2k_recordings -- --ignored
+
+  routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      # Planning on all the cells of a region is too slow for a pull request.
+      - name: Routes on the NOAA charts
+        run: cargo test --release -p chart-compiler --test router -- --ignored --nocapture

@@ -85,9 +85,11 @@ The same problem on the same store gives the same answer.
 10. **Given** any route of the above, **then** `check_route` of its points with the same boat, profile
     and timing is clear.
 11. **Given** the same problem twice, **then** the answers are the same.
-12. **Given** the NOAA cells, **then** a route across Puget Sound is found and is clear.
-
-Not implemented: #711
+12. **Given** the NOAA cells, **then** a route across Puget Sound is found and is clear, and so is one
+    from off Brisbane Marina in San Francisco Bay to off Santa Cruz, which first leads away from the
+    goal, out through the Golden Gate and round the peninsula.
+13. **Given** a bridge, a cable, a lane or a closed area of a less detailed chart where a more
+    detailed one covers, **then** it does not bar the way, as in the route check (SPEC-0193).
 
 ## Design
 
@@ -96,7 +98,10 @@ No UI. No new dependency. A fuzz target solves problems over arbitrary features.
 ## Budgets
 
 `coastal_route_s_max_pi5` of `goals/budgets.toml` is for reference cases that need more than this
-base. The implementation records, on the NOAA cells, the time of a route of 20 NM and the machine.
+base. Measured on 2026-12-28 on the NOAA cells, release build, one core of a 4-core cloud x86-64
+machine: 7 NM in 1 s, 12 NM in 3 s, 31 NM in 45 s, and the 79 NM from Brisbane Marina to Santa Cruz
+in under 3 minutes. The time goes into testing legs, and into searching again after the check blocks a
+route (six searches for the longest). Making it faster: #809.
 
 ## Decisions
 
@@ -105,7 +110,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 1. **The route check has the last word.** The search uses the index, which is quick and knows the
    hazards only; the same check as for a drawn route then decides. Alternative: check each candidate
    leg, which reads the store thousands of times. Cost if wrong: a route is not found where one is,
-   after 20 rounds; a wrong route is not given.
+   after 20 rounds, or because what one round blocks closes a narrow way; a wrong route is not
+   given. The course at the start and the goal is the route's to choose, so a lane there does not
+   refuse them.
 2. **Shortest at one speed.** There is no performance model or current yet. Alternative: wait for
    them. Cost: under sail the route may not be the quickest, and it takes no account of the wind.
 3. **Channels are water like any other** (#804). A route does not keep to starboard in a channel or
@@ -119,8 +126,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 11 | `route::router::tests` | unit and property, on features built in the test |
-| 10, 12 | `crates/engine/tests/router.rs` | integration, on a compiled store |
+| 1 to 11, 13 | `route::router::tests` | unit, on features built in the test |
+| 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
+| 12 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
 
 It covers SPEC-0003 cases S2 and S4; the others need what is out of scope below.
 
@@ -128,4 +136,4 @@ It covers SPEC-0003 cases S2 and S4; the others need what is out of scope below.
 
 Weather, sails and polars: #2, #6. Water levels and tidal windows: #757. Ocean passages and wider
 areas: #803. Channel and traffic rules and preferences: #804. Naming the binding limits, and a time
-limit: #805. Race courses: #806. Berths: #763.
+limit: #805. Race courses: #806. Berths: #763. Speed: #809.
