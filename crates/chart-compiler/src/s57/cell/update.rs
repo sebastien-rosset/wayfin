@@ -13,9 +13,13 @@ use crate::s57::iso8211::{self, Field};
 use crate::s57::subfields::Subfields;
 use crate::s57::{Damage, Refusal};
 
-/// The most entries that the insertions and deletions of one cell's updates may shift along. It
-/// bounds the time that a hostile file can take; NOAA's updates shift a few thousand.
-const MAX_SHIFTED: usize = 1 << 26;
+/// The most entries of long lists that one cell's updates may make the reader go over again: those
+/// that insertions and deletions shift along, and the attributes held when more are merged in. It
+/// bounds the time that a hostile file can take; NOAA's updates need a few thousand.
+const MAX_REWORKED: usize = 1 << 26;
+
+/// How much dearer it is to index an attribute for a merge than to shift an entry along.
+const INDEXING: usize = 8;
 
 /// The value that removes an attribute.
 const REMOVE: &str = "\u{7f}";
@@ -72,19 +76,49 @@ impl From<Refusal> for Stop {
 }
 
 /// Applies `updates` to the records of a base cell, which read as `read`.
-pub(super) fn apply(
-    mut records: Records,
-    mut read: Read,
-    updates: &[Update<'_>],
-) -> Result<Read, Refusal> {
+pub(super) fn apply(records: Records, read: Read, updates: &[Update<'_>]) -> Result<Read, Refusal> {
     let Some(base) = records.identification.clone() else {
         return Ok(read);
     };
+    let (files, stop) = files(&base, updates)?;
+    if files.is_empty() && stop.is_none() {
+        return Ok(read);
+    }
+    let (mut state, failed) = changed(&records, &files);
+    let mut stop = failed.or(stop);
+    let behind = |stop: &Option<(u32, Stop)>| {
+        stop.as_ref()
+            .map(|&(next, Stop(why, _))| Behind { next, why })
+    };
+    // The cell is built once, when all that can be applied has been. Only when that fails is it
+    // built after each update, to find the one to stop before.
+    let mut read = match state.build(behind(&stop)) {
+        Ok(read) => read,
+        Err(_) => {
+            let (good, failed) = first_unreadable(&records, &files);
+            state = changed(&records, &files[..good]).0;
+            stop = failed;
+            state.build(behind(&stop))?
+        }
+    };
+    if let Some((update, Stop(_, Some(why)))) = stop {
+        read.warnings.push(Warning::UpdateRejected { update, why });
+    }
+    Ok(read)
+}
+
+/// The update files that follow one another from the base, and why they end if they do not reach
+/// the last one given. The number is that of the update they end before.
+#[allow(clippy::type_complexity)]
+fn files(
+    base: &Identification,
+    updates: &[Update<'_>],
+) -> Result<(Vec<File>, Option<(u32, Stop)>), Refusal> {
     // A re-issued base already holds the updates up to its own number.
     let wanted: Vec<&Update<'_>> = updates.iter().filter(|u| u.number > base.update).collect();
     let same_cell =
         |other: &Identification| (&other.name, other.agency) == (&base.name, base.agency);
-    let files: Vec<Option<Result<File, Refusal>>> = wanted
+    let read: Vec<Option<Result<File, Refusal>>> = wanted
         .iter()
         .map(|update| {
             update
@@ -96,17 +130,13 @@ pub(super) fn apply(
     let cancels = |file: &File| {
         same_cell(&file.identification) && file.identification.edition == 0 && file.is_empty()
     };
-    if files.iter().flatten().flatten().any(cancels) {
+    if read.iter().flatten().flatten().any(cancels) {
         return Err(Refusal::Cancelled);
     }
-    let mut shifts = MAX_SHIFTED;
-    for (update, file) in wanted.into_iter().zip(files) {
-        let applied = records
-            .identification
-            .as_ref()
-            .map_or(base.update, |i| i.update);
-        let next = applied.saturating_add(1);
-        let step = || -> Result<(Records, Read), Stop> {
+    let mut files = Vec::new();
+    let mut next = base.update.saturating_add(1);
+    for (update, file) in wanted.into_iter().zip(read) {
+        let follows = || -> Result<File, Stop> {
             if update.number != next {
                 return Err(Stop(Staleness::Sequence, None));
             }
@@ -127,27 +157,45 @@ pub(super) fn apply(
                 };
                 return Err(Stop(why, None));
             }
-            // A copy, so that an update is applied whole or not at all.
-            let mut changed = records.clone();
-            changed.change(file, &mut shifts)?;
-            let read = changed.build(None)?;
-            Ok((changed, read))
+            Ok(file)
         };
-        match step() {
-            Ok(applied) => (records, read) = applied,
-            Err(Stop(why, refused)) => {
-                read = records.build(Some(Behind { next, why }))?;
-                if let Some(why) = refused {
-                    read.warnings.push(Warning::UpdateRejected {
-                        update: update.number,
-                        why,
-                    });
-                }
-                break;
-            }
+        match follows() {
+            Ok(file) => files.push(file),
+            Err(stop) => return Ok((files, Some((next, stop)))),
+        }
+        next = next.saturating_add(1);
+    }
+    Ok((files, None))
+}
+
+/// The records after `files`, or after those before the first whose records do not follow from the
+/// ones held, which is then why.
+fn changed(base: &Records, files: &[File]) -> (Records, Option<(u32, Stop)>) {
+    let mut records = base.clone();
+    let mut rework = MAX_REWORKED;
+    for (good, file) in files.iter().enumerate() {
+        if let Err(why) = records.change(file, &mut rework) {
+            // The file that failed is half applied: start again without it.
+            let records = changed(base, &files[..good]).0;
+            return (records, Some((file.identification.update, why.into())));
         }
     }
-    Ok(read)
+    (records, None)
+}
+
+/// How many of `files` leave a cell that can be read, one after another, and why the next does not.
+fn first_unreadable(base: &Records, files: &[File]) -> (usize, Option<(u32, Stop)>) {
+    let mut records = base.clone();
+    let mut rework = MAX_REWORKED;
+    for (good, file) in files.iter().enumerate() {
+        let read = records
+            .change(file, &mut rework)
+            .and_then(|()| records.build(None));
+        if let Err(why) = read {
+            return (good, Some((file.identification.update, why.into())));
+        }
+    }
+    (files.len(), None)
 }
 
 /// Reads an update file.
@@ -258,7 +306,7 @@ fn splice<T>(
     list: &mut Vec<T>,
     control: Option<Control>,
     new: Vec<T>,
-    shifts: &mut usize,
+    rework: &mut usize,
 ) -> Result<(), Damage> {
     let Some(control) = control else {
         // Entries with nothing to say where they go.
@@ -282,7 +330,7 @@ fn splice<T>(
         return Err(Damage::Control);
     }
     if removed != added {
-        *shifts = shifts
+        *rework = rework
             .checked_sub(list.len() - end)
             .ok_or(Damage::Control)?;
     }
@@ -291,29 +339,51 @@ fn splice<T>(
 }
 
 /// Adds, replaces and removes attributes.
-fn merge(into: &mut Vec<(u16, String)>, from: Vec<(u16, String)>) -> Result<(), Damage> {
+fn merge(
+    into: &mut Vec<(u16, String)>,
+    from: &[(u16, String)],
+    rework: &mut usize,
+) -> Result<(), Damage> {
+    if from.is_empty() {
+        return Ok(());
+    }
+    *rework = rework
+        .checked_sub(into.len().saturating_mul(INDEXING))
+        .ok_or(Damage::Control)?;
+    // Where each attribute held is, so that a long record is not searched once for each new one.
+    let mut held: HashMap<u16, usize> = into
+        .iter()
+        .enumerate()
+        .map(|(place, &(code, _))| (code, place))
+        .collect();
+    let mut removed = vec![false; into.len()];
     let mut seen = std::collections::HashSet::new();
     for (code, text) in from {
         // Two values for one attribute: neither can be trusted.
-        if !seen.insert(code) {
+        if !seen.insert(*code) {
             return Err(Damage::Field);
         }
-        if text == REMOVE {
-            into.retain(|(held, _)| *held != code);
-        } else if let Some(held) = into.iter_mut().find(|(held, _)| *held == code) {
-            held.1 = text;
-        } else {
-            into.push((code, text));
+        match held.get(code) {
+            Some(&place) if text == REMOVE => removed[place] = true,
+            Some(&place) => into[place].1.clone_from(text),
+            None if text == REMOVE => {}
+            None => {
+                held.insert(*code, into.len());
+                into.push((*code, text.clone()));
+                removed.push(false);
+            }
         }
     }
+    let mut gone = removed.iter();
+    into.retain(|_| !gone.next().copied().unwrap_or(false));
     Ok(())
 }
 
 impl Vector {
-    fn modify(&mut self, change: VectorChange, shifts: &mut usize) -> Result<(), Damage> {
-        let new = change.vector;
-        merge(&mut self.attributes, new.attributes)?;
-        splice(&mut self.ends, change.ends, new.ends, shifts)?;
+    fn modify(&mut self, change: &VectorChange, rework: &mut usize) -> Result<(), Damage> {
+        let new = &change.vector;
+        merge(&mut self.attributes, &new.attributes, rework)?;
+        splice(&mut self.ends, change.ends, new.ends.clone(), rework)?;
         let soundings = !self.soundings.is_empty() || !new.soundings.is_empty();
         if soundings && !new.points.is_empty() {
             return Err(Damage::Field);
@@ -322,14 +392,23 @@ impl Vector {
             splice(
                 &mut self.soundings,
                 change.coordinates,
-                new.soundings,
-                shifts,
+                new.soundings.clone(),
+                rework,
             )?;
         } else if change.coordinates.is_none() && self.name.0 == EDGE && self.points.is_empty() {
             // The standard's one exception: a straight edge takes its points as they are.
-            self.points = new.points;
+            self.points.clone_from(&new.points);
         } else {
-            splice(&mut self.points, change.coordinates, new.points, shifts)?;
+            splice(
+                &mut self.points,
+                change.coordinates,
+                new.points.clone(),
+                rework,
+            )?;
+        }
+        // As in a base file: soundings are positions of their own, and never an edge's.
+        if !self.soundings.is_empty() && (self.name.0 == EDGE || !self.points.is_empty()) {
+            return Err(Damage::Field);
         }
         (self.update, self.record, self.version) = (new.update, new.record, new.version);
         Ok(())
@@ -337,15 +416,20 @@ impl Vector {
 }
 
 impl Object {
-    fn modify(&mut self, change: FeatureChange, shifts: &mut usize) -> Result<(), Damage> {
-        let new = change.object;
+    fn modify(&mut self, change: &FeatureChange, rework: &mut usize) -> Result<(), Damage> {
+        let new = &change.object;
         if (new.class, new.primitive, new.id) != (self.class, self.primitive, self.id) {
             return Err(Damage::Field);
         }
-        merge(&mut self.attributes, new.attributes)?;
-        merge(&mut self.national, new.national)?;
-        splice(&mut self.links, change.links, new.links, shifts)?;
-        splice(&mut self.spatial, change.spatial, new.spatial, shifts)?;
+        merge(&mut self.attributes, &new.attributes, rework)?;
+        merge(&mut self.national, &new.national, rework)?;
+        splice(&mut self.links, change.links, new.links.clone(), rework)?;
+        splice(
+            &mut self.spatial,
+            change.spatial,
+            new.spatial.clone(),
+            rework,
+        )?;
         (self.update, self.record, self.version) = (new.update, new.record, new.version);
         Ok(())
     }
@@ -407,23 +491,23 @@ impl<K: std::hash::Hash + Eq, T> Named<K, T> {
 
 impl Records {
     /// Changes the records as the file says, in its order.
-    fn change(&mut self, file: File, shifts: &mut usize) -> Result<(), Refusal> {
+    fn change(&mut self, file: &File, rework: &mut usize) -> Result<(), Refusal> {
         let at = |record, damage| Refusal::Damaged {
             record: Some(record),
             damage,
         };
         let mut vectors: Named<Name, Vector> =
             Named::new(std::mem::take(&mut self.vectors), |v| v.name);
-        for change in file.vectors {
+        for change in &file.vectors {
             let (key, record) = (change.vector.name, change.vector.record);
             let held = vectors.get(&key).map(|v| v.version);
             follows(change.instruction, held, change.vector.version).map_err(|d| at(record, d))?;
             match change.instruction {
-                INSERT => vectors.insert(key, change.vector),
+                INSERT => vectors.insert(key, change.vector.clone()),
                 DELETE => vectors.delete(&key),
                 _ => {
                     if let Some(vector) = vectors.get(&key) {
-                        vector.modify(change, shifts).map_err(|d| at(record, d))?;
+                        vector.modify(change, rework).map_err(|d| at(record, d))?;
                     }
                 }
             }
@@ -431,16 +515,16 @@ impl Records {
         self.vectors = vectors.into_records();
         let mut objects: Named<u32, Object> =
             Named::new(std::mem::take(&mut self.objects), |o| o.number);
-        for change in file.features {
+        for change in &file.features {
             let (key, record) = (change.object.number, change.object.record);
             let held = objects.get(&key).map(|o| o.version);
             follows(change.instruction, held, change.object.version).map_err(|d| at(record, d))?;
             match change.instruction {
-                INSERT => objects.insert(key, change.object),
+                INSERT => objects.insert(key, change.object.clone()),
                 DELETE => objects.delete(&key),
                 _ => {
                     if let Some(object) = objects.get(&key) {
-                        object.modify(change, shifts).map_err(|d| at(record, d))?;
+                        object.modify(change, rework).map_err(|d| at(record, d))?;
                     }
                 }
             }
