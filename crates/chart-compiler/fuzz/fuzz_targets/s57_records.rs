@@ -93,5 +93,5 @@ fuzz_target!(|bytes: &[u8]| {
     for fields in &records {
         file.extend(record(b'D', fields));
     }
-    let _ = chart_compiler::s57::read_cell(&file, None);
+    let _ = chart_compiler::s57::read_cell(&file, None, &[]);
 });

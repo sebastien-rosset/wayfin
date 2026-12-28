@@ -34,7 +34,7 @@ fn every_noaa_base_cell_is_read() {
                 let bytes = std::fs::read(root.join(entry.file.replace('\\', "/"))).unwrap();
                 assert!(bytes.len() < MAX_BYTES);
                 let checksum = entry.checksum.expect("a checksum for every cell");
-                match read_cell(&bytes, Some(checksum)) {
+                match read_cell(&bytes, Some(checksum), &[]) {
                     Ok(read) => {
                         cells += 1;
                         features += read.cell.features().len();

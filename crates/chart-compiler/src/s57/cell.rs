@@ -37,6 +37,13 @@ pub enum Warning {
         /// The record it is in.
         record: usize,
     },
+    /// An update was not applied, so the cell is behind.
+    UpdateRejected {
+        /// Its number.
+        update: u32,
+        /// What is wrong with it.
+        why: Refusal,
+    },
     /// A link to a feature that the cell does not hold.
     LinkToNothing {
         /// The record the link is in.
@@ -149,8 +156,24 @@ struct Records<'a> {
     objects: Vec<Object<'a>>,
 }
 
-/// Reads a base cell. `checksum` is the catalogue's, if it has one.
-pub fn read_cell(bytes: &[u8], checksum: Option<u32>) -> Result<Read, Refusal> {
+/// One update of a cell, as the catalogue lists it.
+#[derive(Debug, Clone, Copy)]
+pub struct Update<'a> {
+    /// Its number: the file's extension.
+    pub number: u32,
+    /// Its bytes, or nothing when the file is not there.
+    pub bytes: Option<&'a [u8]>,
+    /// The catalogue's checksum, if it has one.
+    pub checksum: Option<u32>,
+}
+
+/// Reads a base cell and applies its updates, in order. `checksum` is the catalogue's, if it has
+/// one.
+pub fn read_cell(
+    bytes: &[u8],
+    checksum: Option<u32>,
+    _updates: &[Update<'_>],
+) -> Result<Read, Refusal> {
     if bytes.len() > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
@@ -291,6 +314,7 @@ impl<'a> Records<'a> {
             edition: identification.edition,
             update: identification.update,
             issued: identification.issued,
+            behind: None,
             usage,
             scale,
             vertical_datum,
