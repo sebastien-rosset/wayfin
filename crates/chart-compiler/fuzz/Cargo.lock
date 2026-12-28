@@ -261,6 +261,7 @@ name = "route"
 version = "0.0.0"
 dependencies = [
  "chart",
+ "config",
  "engine-api",
  "envstore",
  "geodesy",
