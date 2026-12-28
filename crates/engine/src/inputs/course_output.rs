@@ -7,7 +7,8 @@ use std::borrow::Cow;
 use std::time::Duration;
 
 use engine_api::{
-    ActiveCourse, Details, Identity, LegMethod, Monotonic, Priority, SteerTo, Subject,
+    ActiveCourse, Details, Identity, LegMethod, Monotonic, OutputFault, OutputState, Priority,
+    SteerTo, Subject,
 };
 use geodesy::Angle;
 use ingest::n2k::course::{Arrival, Calculation, CourseValues, Navigation, Waypoint};
@@ -16,7 +17,9 @@ use ingest::nmea0183::parse::{
     Apb, ApbData, Bearing, BearingReference, Bod, Bwc, Bwr, CrossTrack, PositionMode, Rmb, RmbData,
     Steer, Talker, Validity, WaypointBearingData, WaypointId, Wpl, Xte, XteData,
 };
-use ingest::output::{Decision, Notice, Origin, Outgoing, OutputGuard, OutputKind, OutputPolicy};
+use ingest::output::{
+    Decision, Notice, Origin, Outgoing, OutputGuard, OutputKind, OutputPolicy, StopReason,
+};
 use navcore::alerts::{Alerts, Raise};
 use transport::ConnectionId;
 
@@ -57,6 +60,31 @@ impl CourseBearings {
             "true" => Some(CourseBearings::True),
             _ => None,
         }
+    }
+}
+
+impl CourseSentence {
+    /// What a connection document calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            CourseSentence::Apb => "apb",
+            CourseSentence::Rmb => "rmb",
+            CourseSentence::Xte => "xte",
+            CourseSentence::Bod => "bod",
+            CourseSentence::Bearing => "bearing",
+            CourseSentence::Waypoint => "waypoint",
+            CourseSentence::Navigation => "navigation",
+            CourseSentence::Route => "route",
+        }
+    }
+}
+
+/// The fault that a client reads for why the guard stopped an output.
+pub(crate) fn fault(reason: StopReason) -> OutputFault {
+    match reason {
+        StopReason::Stale => OutputFault::Stale,
+        StopReason::Silent => OutputFault::Silent,
+        StopReason::Origin | StopReason::Invalid => OutputFault::Unwritable,
     }
 }
 
@@ -138,8 +166,14 @@ pub struct CourseOutput {
     utc: Option<i64>,
     /// `None` only if the default policy were refused, and then nothing is ever sent.
     guard: Option<OutputGuard>,
-    /// The sentences that the guard says have stopped.
-    stopped: Vec<OutputKind>,
+    /// The sentences that the guard says have stopped, and why.
+    stopped: Vec<(OutputKind, StopReason)>,
+    /// What has been written since the outputs were switched.
+    sent: Vec<OutputKind>,
+    /// When a write last failed.
+    failed: Option<Monotonic>,
+    /// The method of the leg that is being written; `None` while nothing is.
+    method: Option<LegMethod>,
     /// When something was last wrong.
     trouble: Option<Monotonic>,
     /// The chosen connection went away.
@@ -160,6 +194,9 @@ impl Default for CourseOutput {
             utc: None,
             guard: OutputGuard::new(OutputPolicy::default()).ok(),
             stopped: Vec::new(),
+            sent: Vec::new(),
+            failed: None,
+            method: None,
             trouble: None,
             orphaned: false,
             replayed: false,
@@ -249,6 +286,8 @@ impl CourseOutput {
             }
         }
         self.stopped.clear();
+        self.sent.clear();
+        self.method = None;
         self.ready.clear();
     }
 
@@ -291,6 +330,7 @@ impl CourseOutput {
         };
         let at = Duration::from_nanos(now.as_nanos());
         let messages = self.messages;
+        self.method = Some(course.method);
         let wanted: Vec<OutputKind> = chosen
             .iter()
             .map(|s| s.kind(course.method, messages))
@@ -299,7 +339,8 @@ impl CourseOutput {
             let on = wanted.contains(&kind);
             guard.set_enabled(at, kind, on);
             if !on {
-                self.stopped.retain(|&stopped| stopped != kind);
+                self.stopped.retain(|&(stopped, _)| stopped != kind);
+                self.sent.retain(|&sent| sent != kind);
             }
         }
         // With no position there is nothing to compute from, however long ago the last one was.
@@ -309,7 +350,7 @@ impl CourseOutput {
         for kind in wanted {
             // A waypoint with no name says nothing an autopilot can use.
             if kind == OutputKind::Wpl && name(&course.destination.name).is_none() {
-                self.stopped.retain(|&stopped| stopped != kind);
+                self.stopped.retain(|&(stopped, _)| stopped != kind);
                 continue;
             }
             let bearings = self.bearings;
@@ -329,6 +370,9 @@ impl CourseOutput {
                 Decision::Message(message) => Outgoing::from(message),
                 Decision::Hold(_) => continue,
             };
+            if !self.sent.contains(&kind) {
+                self.sent.push(kind);
+            }
             self.ready.push(Ready {
                 connection: *connection,
                 outgoing,
@@ -339,8 +383,8 @@ impl CourseOutput {
         notices.extend(guard.tick(at));
         for notice in notices {
             match notice {
-                Notice::Stopped { kind, .. } => self.stopped.push(kind),
-                Notice::Resumed { kind } => self.stopped.retain(|&stopped| stopped != kind),
+                Notice::Stopped { kind, reason } => self.stopped.push((kind, reason)),
+                Notice::Resumed { kind } => self.stopped.retain(|&(stopped, _)| stopped != kind),
             }
         }
     }
@@ -349,9 +393,9 @@ impl CourseOutput {
         if !self.stopped.is_empty() {
             self.trouble = Some(now);
         }
-        self.trouble = self
-            .trouble
-            .filter(|&trouble| now.since(trouble) < TROUBLE_HOLDS);
+        let holds = |when: &Monotonic| now.since(*when) < TROUBLE_HOLDS;
+        self.failed = self.failed.filter(holds);
+        self.trouble = self.trouble.filter(holds);
         let stopped = self.orphaned || self.replayed || self.trouble.is_some();
         if stopped == self.cautioned {
             return;
@@ -373,6 +417,25 @@ impl CourseOutput {
     pub fn unsent(&mut self, now: Monotonic) {
         if self.to.is_some() {
             self.trouble = Some(now);
+            self.failed = Some(now);
+        }
+    }
+
+    /// What one of the chosen is doing.
+    pub fn state(&self, sentence: CourseSentence) -> OutputState {
+        let Some(method) = self.method else {
+            return OutputState::Waiting;
+        };
+        if self.failed.is_some() {
+            return OutputState::Stopped(OutputFault::WriteFailed);
+        }
+        let kind = sentence.kind(method, self.messages);
+        if let Some(&(_, reason)) = self.stopped.iter().find(|(stopped, _)| *stopped == kind) {
+            OutputState::Stopped(fault(reason))
+        } else if self.sent.contains(&kind) {
+            OutputState::Sending
+        } else {
+            OutputState::Waiting
         }
     }
 

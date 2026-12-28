@@ -25,7 +25,7 @@ give the autopilot a course or take it away.
 | State | Meaning |
 | --- | --- |
 | sending | on, something has been written, and neither waiting nor stopped |
-| waiting | on, with nothing to send and no caution: no active course, a restored course not yet touched, a replayed log, or no report to relay yet |
+| waiting | on, with nothing to send: no active course, a restored course not yet touched, a replayed log, or nothing to say or pass on yet |
 | stopped | the caution of SPEC-0145 or SPEC-0160 applies; with the reason: stale input, a value that cannot be written, silence, a failed write |
 | not open | the connection is disabled or cannot be opened |
 | not chosen | the course goes to a preferred connection (SPEC-0147, criterion 5) |
@@ -46,8 +46,6 @@ step, so a crash leaves one or the other.
 **Who did it.** Each change is a notice naming the connection and the client.
 
 ## Acceptance criteria
-
-Not implemented: #150
 
 1. **Given** a connection with no output fields, **then** a read says what it can carry and that nothing
    is on.
@@ -105,8 +103,8 @@ None of `goals/budgets.toml` applies.
 
 | Criterion | Test module |
 | --- | --- |
-| 1 to 4, 6, 8 to 10 | `crates/engine/tests/outputs.rs` |
-| 5 to 7 | `engine::inputs::documents::tests` |
+| 1 to 6, 8 to 10 | `crates/engine/tests/outputs.rs` |
+| 5 to 7 | `engine::inputs::documents::outputs_tests` |
 | 11 | a `compile_fail` doctest in `engine-api` |
 
 ## Out of scope
