@@ -224,3 +224,99 @@ fn antenna_ok_ends_the_fault_too() {
     watch.text("nmea0183:gps1:GPTXT", "ANTENNA OK", 2);
     assert_eq!(watch.alerts()[0].condition, Condition::Ended);
 }
+
+fn at_elevation(snr: f64, elevation: f64) -> Satellite {
+    Satellite {
+        elevation: Some(engine_api::Angle::from_degrees(elevation)),
+        ..satellite(SatelliteSystem::Gps, 1, snr)
+    }
+}
+
+#[test]
+fn a_satellite_in_two_sets_is_the_one_heard_best() {
+    for (first, second, kept) in [(30.0, 40.0, 2.0), (40.0, 30.0, 1.0), (30.0, 30.0, 1.0)] {
+        let mut watch = Watch::default();
+        watch.sky(in_view("a", vec![at_elevation(first, 1.0)]), 1);
+        watch.sky(in_view("b", vec![at_elevation(second, 2.0)]), 2);
+        let satellites = watch.list()[0].satellites.clone();
+        assert_eq!(satellites.len(), 1);
+        let elevation = satellites[0].elevation.unwrap().degrees().round();
+        assert_eq!(elevation, kept, "{first} {second}");
+    }
+}
+
+#[test]
+fn a_used_list_marks_only_its_constellation() {
+    let mut watch = Watch::default();
+    let both = vec![
+        satellite(SatelliteSystem::Galileo, 1, 1.0),
+        satellite(SatelliteSystem::BeiDou, 1, 1.0),
+    ];
+    watch.sky(in_view("a", both), 1);
+    let used = SkyReport::Used {
+        system: Some(SatelliteSystem::Galileo),
+        numbers: vec![1],
+    };
+    watch.sky(used, 2);
+    let marks: Vec<_> = watch.list()[0]
+        .satellites
+        .iter()
+        .map(|s| (s.system, s.used))
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            (Some(SatelliteSystem::Galileo), Some(true)),
+            (Some(SatelliteSystem::BeiDou), Some(false))
+        ]
+    );
+}
+
+#[test]
+fn the_sets_of_a_device_and_its_satellites_are_limited() {
+    let mut watch = Watch::default();
+    for n in 0..=MAX_SETS {
+        watch.sky(
+            in_view(
+                &n.to_string(),
+                vec![satellite(SatelliteSystem::Gps, 1, 1.0)],
+            ),
+            1,
+        );
+    }
+    assert_eq!(
+        watch.receivers.devices.values().next().unwrap().sets.len(),
+        MAX_SETS
+    );
+    let mut watch = Watch::default();
+    for (set, from, at) in [("a", 0, 1), ("b", 50, 2)] {
+        let satellites = (from..from + 50)
+            .map(|n| satellite(SatelliteSystem::Gps, n, 1.0))
+            .collect();
+        watch.sky(in_view(set, satellites), at);
+    }
+    assert_eq!(watch.list()[0].satellites.len(), MAX_SATELLITES);
+}
+
+#[test]
+fn a_text_is_kept_for_a_day_and_then_its_device_is_forgotten() {
+    let mut watch = Watch::default();
+    watch.text("nmea0183:gps1:GPTXT", "hello", 1);
+    watch.receivers.tick(secs(86_401));
+    assert_eq!(watch.list().len(), 1);
+    watch.receivers.tick(secs(86_402));
+    assert!(watch.list().is_empty());
+    assert!(watch.receivers.devices.is_empty());
+}
+
+#[test]
+fn the_list_is_published_at_most_once_a_second() {
+    let mut watch = Watch::default();
+    watch.text("nmea0183:gps1:GPTXT", "one", 1);
+    watch.receivers.tick(secs(1));
+    watch.text("nmea0183:gps1:GPTXT", "two", 1);
+    watch.receivers.tick(Monotonic::from_millis(1500));
+    assert_eq!(watch.list()[0].messages.len(), 1);
+    watch.receivers.tick(secs(2));
+    assert_eq!(watch.list()[0].messages.len(), 2);
+}
