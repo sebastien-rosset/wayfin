@@ -172,3 +172,10 @@ path = "fuzz_targets/relay_records.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "alert_output"
+path = "fuzz_targets/alert_output.rs"
+test = false
+doc = false
+bench = false
