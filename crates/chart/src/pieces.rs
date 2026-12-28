@@ -3,7 +3,7 @@
 //! the 180° meridian.
 
 mod area;
-mod bytes;
+pub(crate) mod bytes;
 
 #[cfg(test)]
 mod tests;
