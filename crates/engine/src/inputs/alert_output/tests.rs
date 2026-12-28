@@ -288,3 +288,107 @@ fn heard(p: &mut Pipeline, connection: ConnectionId, text: &str) {
         bytes: text.as_bytes().to_vec(),
     });
 }
+
+/// Criterion 3: each change of what is said is a new revision of the same alert.
+#[test]
+fn a_change_raises_the_revision() {
+    let mut p = writing(&[AlertFormat::Alf]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    // $ECALF,1,1,0,,B,priority,state,,number,instance,revision,escalation,text
+    let revision = |said: &[String]| said[0].split(',').nth(11).map(str::to_owned);
+    let first = tick(&mut p, 1000);
+    assert_eq!(revision(&first).as_deref(), Some("1"));
+    let id = p.alerts().load()[0].id;
+    p.acknowledge(id, "helm", ms(1500)).unwrap();
+    assert_eq!(revision(&tick(&mut p, 2000)).as_deref(), Some("2"));
+}
+
+/// Criterion 7: an alert that is now a caution has ended for the instruments.
+#[test]
+fn one_that_becomes_a_caution_is_ended() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    tick(&mut p, 1000);
+    raise(&mut p, 1500, "anchor.drag", Priority::Caution);
+    let said = seconds(&mut p, 2, 40);
+    let at: Vec<u64> = said.iter().map(|(second, _)| *second).collect();
+    assert_eq!(at, [2, 12]);
+    assert!(said.iter().all(|(_, text)| alr(text).1 == "V"));
+}
+
+/// Criterion 10: the caution ends once writing has been well for 11 s.
+#[test]
+fn the_caution_ends_after_eleven_seconds_of_quiet() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    p.alert_output_unsent(ms(1000));
+    let active = |p: &Pipeline| {
+        p.alerts().load().iter().any(|alert| {
+            alert.identity.kind == OUTPUT_STOPPED
+                && alert.condition == engine_api::Condition::Active
+        })
+    };
+    tick(&mut p, 1000);
+    assert!(active(&p));
+    tick(&mut p, 11_999);
+    assert!(active(&p));
+    tick(&mut p, 12_000);
+    assert!(!active(&p));
+}
+
+/// A connection that is gone is written to no more, and what waited for it is dropped.
+#[test]
+fn a_connection_that_is_removed_is_forgotten() {
+    let mut p = pipeline();
+    let formats = vec![AlertFormat::Alr];
+    p.set_alert_output(&[(0, formats.clone()), (1, formats)], false)
+        .unwrap();
+    assert_eq!(p.alerted(), [0, 1].into());
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    p.tick(ms(1000));
+    p.remove(1);
+    let to: Vec<ConnectionId> = p.take_output().iter().map(|r| r.connection).collect();
+    assert_eq!(to, [0]);
+    assert_eq!(p.alerted(), [0].into());
+    // It was wanted, so its going is told.
+    tick(&mut p, 2000);
+    assert_eq!(cautions(&p), 1);
+}
+
+/// One that nothing was written to goes without a word.
+#[test]
+fn another_connection_that_is_removed_is_not_told() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    p.remove(1);
+    tick(&mut p, 1000);
+    assert_eq!(cautions(&p), 0);
+    assert_eq!(p.alerted(), [0].into());
+}
+
+/// Criterion 9: what only looks like one of ours is another device's.
+#[test]
+fn an_alarm_of_another_number_is_heard() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    tick(&mut p, 1000);
+    let body = "ECALR,,002,A,V,Anchor drag";
+    let sum = ingest::nmea0183::checksum(body);
+    heard(&mut p, 1, &format!("${body}*{sum:02X}"));
+    seconds(&mut p, 2, 4);
+    assert_eq!(p.alerts().load().len(), 2);
+}
+
+/// Criterion 9: no sentence is an echo where none is written.
+#[test]
+fn a_sentence_is_heard_where_only_messages_are_written() {
+    let gateway = Some(GatewayFormat::ActisenseBinary);
+    let mut p = Pipeline::with_formats(&["bus".to_owned(), "other".to_owned()], &[gateway, None]);
+    p.set_alert_output(&[(0, vec![AlertFormat::Alert])], false)
+        .unwrap();
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    p.tick(ms(1000));
+    let body = "ECALR,,001,A,V,Anchor drag";
+    let sum = ingest::nmea0183::checksum(body);
+    heard(&mut p, 1, &format!("${body}*{sum:02X}"));
+    p.tick(ms(2000));
+    assert_eq!(p.alerts().load().len(), 2);
+}
