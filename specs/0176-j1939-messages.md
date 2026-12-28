@@ -3,7 +3,7 @@
 - **Charter job:** Monitor
 - **Owner:** product owner
 - **Decision records:** ADR-0026 (decision 6), ADR-0023
-- **Issue:** #491
+- **Issue:** #491, #675
 - **Builds on:** SPEC-0027 (field tables), SPEC-0057 (supplement), SPEC-0128 (generated messages), SPEC-0140 (rules)
 
 ## User story
@@ -46,7 +46,8 @@ Every definition of canboat 10.1.0's J1939 database whose number the NMEA 2000 d
    generator fails when the definition is not from the J1939 database, when a field reaches outside a
    reserved field or overlaps another, or when an entry has no source. It names:
    - 65269: cab temperature, ambient air temperature, air inlet temperature, road surface temperature;
-   - 65271: keyswitch battery potential.
+   - 65271: net battery current (1 A, offset -125 A), alternator current (1 A), charging system
+     potential (0.05 V) and keyswitch battery potential.
 8. **Fuel economy has a unit.** The instantaneous and average fuel economy of 65266 are read in m/m3
    (metres travelled per cubic metre of fuel), from km/L.
 9. **Recordings.** Every J1939 message of the public recordings decodes without a failure, and the
@@ -69,11 +70,17 @@ Ordered by cost of changing later. Merging accepts them as written.
    hand-written code. Alternative: only the 17, and a second change later. Recommendation: all.
 3. **Fill reserved bits through the supplement.** Alternative: take canboat's partial 65269 and 65271 as
    they are. Trade-off: about 40 lines of generator against no ambient temperature. Recommendation: fill
-   what two public sources agree on. The other three fields of 65271 are #675.
+   what two public sources agree on.
 4. **Fault codes over several frames are not reassembled here.** A gateway that passes whole messages
    gives every code. A raw CAN connection gives only a single-frame 65226 (one code); two or more codes
    are sent with the ISO transport protocol, which is #454. Alternative: do #454 first. Recommendation:
    keep them apart: it also affects NMEA 2000.
+5. **The charging system potential is 0.05 V a bit, by inference.** Its position (bytes 3 and 4) has a
+   public source, but no source this project may use states its resolution. The two other voltages of
+   the same message are 0.05 V a bit in two public sources. Alternative: leave the two bytes reserved.
+   Recommendation: name it, so the voltage an alternator charges at is read. If wrong: the value is off
+   by a constant factor, which a comparison with the battery voltage of the same message shows at once;
+   nothing on board uses it yet (#492).
 
 ## Design
 
@@ -99,7 +106,6 @@ None of `goals/budgets.toml` applies.
 
 - Using the values: store paths, alarms from fault codes (#492).
 - Reassembling the ISO transport protocol (#454).
-- The current and charging voltage fields of 65271 (#675).
 
 ## Sources
 
@@ -112,3 +118,11 @@ None of `goals/budgets.toml` applies.
 - Hatz H50 CAN protocol (public manual,
   https://dsp.hatz.com/images/docu-files/SPNFMI-CAN/H50_CAN-Protokoll.pdf): the keyswitch battery
   potential of 65271.
+- tractorhacking, PGN 65271 (CC BY 4.0, https://tractorhacking.github.io/idinfo/18FEF700.html; it cites
+  no origin for its layout): the positions and lengths of the net battery current, the alternator current
+  and the charging system potential.
+- voltage-j1939: the scale of the two currents and the offset of the net battery current. Its own
+  positions and lengths for them differ and are not used.
+- Faria Beede, datasheet 548941a (public manual,
+  https://fariabeede.com/site_manuals/beede_datasheets/548941a.pdf): the net battery current reaches
+  -125 to 125 A, which is what one byte gives at that scale and offset.
