@@ -61,6 +61,7 @@ const DBT: &str = "SDDBT,34.4,f,10.5,M,5.7,F";
 const DBK: &str = "SDDBK,34.4,f,10.5,M,5.7,F";
 const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
 const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
+const VBW: &str = "VMVBW,5.1,-0.2,A,5.4,0.3,A";
 const PGRME: &str = "PGRME,15.0,M,22.0,M,26.0,M";
 const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 /// The apparent wind.
@@ -161,6 +162,10 @@ fn cases() -> Vec<Case> {
         case(GSA, "navigation.gnss.positionDilution", 10, 1, &[14], Num(2.1)),
         // SPEC-0179.
         case(GSA, VDOP, 10, 1, &[16], Num(1.7)),
+        // The two-axis log (SPEC-0182).
+        case(VBW, "navigation.speedThroughWater", 2, 2, &[0, 2], Num(5.1 * KN)),
+        case(VBW, "navigation.speedThroughWaterTransverse", 2, 1, &[1, 2], Num(-0.2 * KN)),
+        case(VBW, "navigation.speedOverGround", 5, 3, &[3, 4, 5], Num((5.4 * KN).hypot(0.3 * KN))),
         // The error of the position (SPEC-0181).
         case(GST, "navigation.gnss.positionError", 10, 1, &[5, 6], Num(2.701_851_217_221_259)),
         case(PGRME, "navigation.gnss.positionError", 10, 2, &[0], Num(15.0)),
@@ -1690,7 +1695,8 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Vdr(_)
         | Sentence::Xdr(_)
         | Sentence::Gst(_)
-        | Sentence::Pgrme(_) => true,
+        | Sentence::Pgrme(_)
+        | Sentence::Vbw(_) => true,
         // Residuals of the fix (#255), satellites and texts, which fill no path.
         Sentence::Gbs(_)
         | Sentence::Grs(_)
@@ -1713,7 +1719,6 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Osd(_)
         // Datum, dual speeds and radar targets fill nothing yet (#444, #445).
         | Sentence::Dtm(_)
-        | Sentence::Vbw(_)
         | Sentence::Ttm(_)
         | Sentence::Tll(_)
         | Sentence::Alf(_)

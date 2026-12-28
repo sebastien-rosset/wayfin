@@ -53,10 +53,11 @@ A list beside the AIS targets, never mixed with them. A target is identified by 
 6. **Given** a TLB, **then** the held targets take the names, and no target is created.
 7. **Given** a lost status, **then** the target is gone.
 8. **Given** 30 s and 90 s of silence, **then** stale, then gone.
-9. **Given** two radars with target 1, **then** two targets.
+9. **Given** two radars with target 1, also two talkers on one connection, **then** two targets.
 10. **Given** PGN 128520, **then** the same as the matching TTM.
 11. **Given** 1001 targets, **then** 1000.
 12. **Given** any input, **then** nothing panics.
+13. **Given** a connection or device that is removed or withdrawn, **then** its targets are gone at once.
 
 ## Design
 

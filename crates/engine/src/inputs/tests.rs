@@ -18,6 +18,7 @@ mod date;
 mod datum;
 mod magnetic;
 mod priority;
+mod radar;
 mod receivers;
 mod senders;
 
