@@ -7,7 +7,7 @@ use engine_api::{
 };
 use route::profile::STANDARD;
 
-use super::{Dir, at, cell, with_unlit_buoy};
+use super::{Dir, at, cell, with_unlit_buoys};
 
 const BOAT: BoatDimensions = BoatDimensions {
     draft: 2.0,
@@ -188,7 +188,7 @@ fn a_profile_that_cannot_be_used_refuses_the_check() {
 #[test]
 fn an_unlit_mark_is_kept_farther_off_at_night() {
     let dir = Dir::new();
-    dir.add(&with_unlit_buoy(10.01, 50.20056));
+    dir.add(&with_unlit_buoys(&[(10.01, 50.20056)]));
     let point = |longitude| CheckPoint {
         position: at(longitude, 50.2),
         method: LegMethod::Rhumb,
@@ -214,4 +214,36 @@ fn an_unlit_mark_is_kept_farther_off_at_night() {
         assert!(!found.check.clear);
     }
     assert_eq!(day.profile.night.unlit_marks, 50.0);
+}
+
+// SPEC-0197, criterion 7: each leg keeps its own margins. An unlit buoy stands 62 m beside the
+// middle of each of two legs; the sun sets at 20:2x UTC at 10° E, 50° N on 2026-06-21 and rises
+// near 03:2x.
+#[test]
+fn only_the_marks_beside_night_legs_are_kept_farther_off() {
+    let dir = Dir::new();
+    dir.add(&with_unlit_buoys(&[(10.05, 50.20056), (10.15, 50.20056)]));
+    let points: Vec<CheckPoint> = [10.001, 10.1, 10.2]
+        .iter()
+        .map(|longitude| CheckPoint {
+            position: at(*longitude, 50.2),
+            method: LegMethod::Rhumb,
+        })
+        .collect();
+    // Each leg is about 7 km: an hour at 2 m/s.
+    for (departure, night) in [
+        ("2026-06-21T18:30:00Z", [false, true]),
+        ("2026-06-22T02:30:00Z", [true, false]),
+    ] {
+        let timing = RouteTiming::Departing {
+            at: utc_millis(departure).unwrap(),
+            speed: 2.0,
+        };
+        let found = open(&dir)
+            .check_route(&points, &BOAT, None, &timing)
+            .unwrap();
+        assert_eq!([found.legs[0].night, found.legs[1].night], night);
+        let legs: Vec<usize> = found.check.findings.iter().map(|f| f.leg).collect();
+        assert_eq!(legs, [usize::from(night[1])], "{departure}");
+    }
 }

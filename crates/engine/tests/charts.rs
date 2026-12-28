@@ -179,21 +179,23 @@ fn cell(
     .unwrap()
 }
 
-/// The cell of [`cell`] with no rocks and a special buoy with no light.
-fn with_unlit_buoy(longitude: f64, latitude: f64) -> Cell {
+/// The cell of [`cell`] with no rocks and a special buoy with no light at each place.
+fn with_unlit_buoys(places: &[(f64, f64)]) -> Cell {
     let base = cell("C1", 10.0, 50.0, 20.0, 0, None);
     let mut nodes = base.nodes().to_vec();
     let mut features = base.features().to_vec();
-    nodes.push(Node {
-        position: at(longitude, latitude),
-        quality: Quality::default(),
-    });
-    features.push(feature(
-        10,
-        Class::SpecialBuoy,
-        Geometry::Point(nodes.len() - 1),
-        Values::default(),
-    ));
+    for (number, &(longitude, latitude)) in (10..).zip(places) {
+        nodes.push(Node {
+            position: at(longitude, latitude),
+            quality: Quality::default(),
+        });
+        features.push(feature(
+            number,
+            Class::SpecialBuoy,
+            Geometry::Point(nodes.len() - 1),
+            Values::default(),
+        ));
+    }
     Cell::new(
         base.header().clone(),
         nodes,

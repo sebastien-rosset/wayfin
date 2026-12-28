@@ -40,7 +40,8 @@ unlit_marks = 150
 Any setting of SPEC-0194 may be in it, within the same limits. What it does not state takes the night
 value of Standard, where Standard has one: **50 m from unlit marks**. A setting at night is the safer
 of its value by day and its value at night (ADR-0017), so a night table never makes a margin less
-safe than by day. A setting is less safe than Standard at night as `night.<name>`.
+safe than by day. A setting that is less safe than Standard's night value is named `night.<name>`, unless it is the
+same by day and the day's name already says so.
 
 ## Each leg
 
@@ -94,14 +95,24 @@ Ordered by cost of changing later. Merging accepts them as written.
 1. **With no timing, the night margins apply.** Alternative: the margins of the day. A route checked
    with no time may well be sailed at night, and then day margins are too narrow without anyone
    knowing; night margins may close a passage that is fine by day, which giving a time opens.
+   Recommended: night. Cost if wrong: routes reported as not clear that a day sail would pass.
 2. **A leg is day or night as a whole** (ADR-0020), so a long leg that sails into the dusk keeps the
-   night margins all along. Cost: a point added to the route near sunset narrows that.
-3. **Night is sunset to sunrise.** Alternative: civil twilight (-6°), about half an hour later at
-   mid latitudes. ADR-0017 speaks of a twilight choice, which can become a setting of the profile (#778).
-4. **One speed for the route**, given with the time. The router will take the boat's performance
-   (ADR-0015, #711). Waits for tide or weather are not known to a check.
-5. **Standard at night** keeps 50 m from unlit marks instead of 30. Chosen here, not tried with
-   sailors. With no timing this is what Standard applies.
+   night margins all along. Recommended as the ADR has it. Cost: a point added to the route near
+   sunset narrows that.
+3. **Night is sunset to sunrise, with no allowance for running late.** A leg that ends a minute
+   before sunset keeps the day margins, although a slower boat or a wait would put it in the dark.
+   Alternatives: civil twilight (-6°), which is later and so keeps day margins longer, or a buffer of
+   time on each side. Recommended: sunset now, since it is the earlier of the two, and a buffer as a
+   setting of the profile if sailors want it (#778, the twilight choice of ADR-0017). Cost if wrong:
+   day margins on the end of a late passage.
+4. **One speed for the route**, given with the time. Alternative: a speed for each leg. The router
+   will take the boat's performance (ADR-0015, #711), so one speed is enough for checking a drawn
+   route. Cost if wrong: legs timed as day that a slow leg would make night.
+5. **Standard at night** keeps 50 m from unlit marks instead of 30: the same as from land and
+   dangers, since an unlit mark in the dark is no better seen than a rock. Not tried with sailors.
+   Cost if wrong: a number. With no timing this is what Standard applies.
+6. **Times from 1970 to 2099.** The calendar of the store starts in 1970, and the formula of the
+   sun's place is accurate for some decades around 2000. Cost if wrong: a constant.
 
 ## Tests
 
@@ -115,4 +126,4 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 Reduced visibility, heavy weather and short-handed: #777. Water levels and tides: #757. A screen for the
-timing: #779. A speed from the boat's performance, and waiting on the way: #711.
+timing: #779. A twilight other than sunset: #778. A speed from the boat's performance, and waiting on the way: #711.
