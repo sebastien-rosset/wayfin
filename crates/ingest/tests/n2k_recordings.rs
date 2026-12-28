@@ -448,7 +448,7 @@ fn check(found: &Found, expected: &Expected, refused: u64) {
 }
 
 const QUICK: [(&str, [u64; 5]); 5] = [
-    ("canboat", [221, 88_733, 85_890, 84_372, 102_037]),
+    ("canboat", [221, 88_731, 85_887, 84_369, 102_576]),
     ("go-nmea-client", [18, 3_430, 3_419, 3_419, 4_555]),
     ("open-ships-n2k", [2, 981, 981, 981, 1_398]),
     ("openskipper", [3, 4_187, 4_180, 4_180, 5_106]),
@@ -456,7 +456,7 @@ const QUICK: [(&str, [u64; 5]); 5] = [
 ];
 
 const EVERY: [(&str, [u64; 5]); 5] = [
-    ("canboat", [221, 2_191_479, 2_125_488, 2_040_414, 2_635_661]),
+    ("canboat", [221, 2_191_477, 2_125_485, 2_040_411, 2_636_200]),
     ("go-nmea-client", [18, 5_250, 5_226, 5_226, 6_937]),
     ("open-ships-n2k", [2, 981, 981, 981, 1_398]),
     ("openskipper", [3, 316_583, 316_417, 316_417, 367_567]),
@@ -522,4 +522,34 @@ fn a_positive_cross_track_error_is_right_of_the_track() {
     }
     assert!(agree > 1_000, "{agree}");
     assert_eq!(disagree, 0);
+}
+
+/// SPEC-0192, criterion 1: canboat's transport protocol samples. Its large one is 1779 bytes in 255
+/// frames, and it gives beside it the message those frames join to.
+#[test]
+fn the_transport_protocol_samples_are_joined() {
+    let read = |name: &str| {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../third-party-data/nmea2000/canboat/analyzer/tests")
+            .join(name);
+        std::fs::read_to_string(path).expect("a readable file")
+    };
+    let frames = read("iso-tp-large-payload-test.in");
+    let joined = assembled(frames.lines().filter_map(plain).filter_map(|message| {
+        let id = CanId::from_parts(
+            message.priority,
+            message.pgn,
+            message.source,
+            message.destination,
+        )?;
+        Frame::new(id, &message.data)
+    }));
+    let whole = read("iso-tp-preassembled-test.in");
+    let whole = whole.lines().find_map(plain).expect("a message");
+    let [message] = joined.as_slice() else {
+        panic!("{} messages", joined.len());
+    };
+    assert_eq!((message.pgn, message.source), (whole.pgn, whole.source));
+    assert_eq!(message.data, whole.data);
+    assert_eq!(message.data.len(), 1779);
 }

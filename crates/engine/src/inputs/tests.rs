@@ -16,6 +16,8 @@ mod course_date;
 mod course_magnetic;
 mod date;
 mod datum;
+mod dsc_bus;
+mod j1939;
 mod magnetic;
 mod priority;
 mod radar;

@@ -1,0 +1,7 @@
+# Test and fuzz code is not scanned. Its failed assertions print the values under test, positions
+# included, which `rust/cleartext-logging` reports as private data written to a log. It runs on made-up
+# data and ships in no binary. Everything else is scanned with every default query.
+paths-ignore:
+  - "crates/**/tests"
+  - "crates/**/tests.rs"
+  - "crates/*/fuzz"

@@ -23,7 +23,9 @@ Option 2. The router, in the `route` core crate, is a pure function of a **routi
 
 ### Problem
 
-- Start and goal, optionally with waypoints the route must pass; a departure time or window.
+- Start and goal, optionally with waypoints the route must pass. The timing is a departure time or
+  window, an arrival time, or none, when the route must hold at any time it might be sailed
+  (SPEC-0197).
 - Boat: performance model id and version (ADR-0015), length, beam, draft, air draft. Whether it
   is sailing or motoring is decided per leg by the router (it changes which traffic rules apply).
 - Weather selection: sources, model runs and ensemble members, as dataset ids (ADR-0007).

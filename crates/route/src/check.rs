@@ -51,6 +51,9 @@ const DETAILED: u8 = 4;
 /// The widest margin of position that data quality adds.
 const WIDEST: f64 = 500.0;
 
+/// The least margin of position that zones C, D and U may be given: that of zone B.
+const LEAST_ZONE_MARGIN: f64 = 50.0;
+
 /// The largest clearance that a limit may ask for.
 const LARGEST_CLEARANCE: f64 = 1_000.0;
 
@@ -98,10 +101,12 @@ fn valid(limits: &CheckLimits) -> bool {
         ]
         .into_iter()
         .all(|clearance| from(clearance, 1.0, LARGEST_CLEARANCE))
+        && from(limits.zone_margin, LEAST_ZONE_MARGIN, WIDEST)
+        && from(limits.lane_angle, 5_f64.to_radians(), 45_f64.to_radians())
 }
 
 /// The length of a leg in metres and its course where it starts.
-fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle) {
+pub(crate) fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle) {
     match method {
         LegMethod::Rhumb => {
             let inverse = rhumb_line::inverse(from, to);
@@ -115,7 +120,12 @@ fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle)
 }
 
 /// The place `along` metres from the start of a leg.
-fn on(from: Position, course: geodesy::Angle, method: LegMethod, along: f64) -> Option<Position> {
+pub(crate) fn on(
+    from: Position,
+    course: geodesy::Angle,
+    method: LegMethod,
+    along: f64,
+) -> Option<Position> {
     let along = Distance::from_metres(along);
     match method {
         LegMethod::Rhumb => rhumb_line::direct(from, course, along).ok(),
@@ -320,7 +330,11 @@ impl<'b> Around<'_, 'b> {
                 }
             }
         }
-        margins(zone).0
+        // ADR-0020: the zones worse than B have the margin that the limits say.
+        match zone {
+            1..=3 => margins(zone).0,
+            _ => self.limits.zone_margin,
+        }
     }
 
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
@@ -512,7 +526,7 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
         Class::TrafficSeparationZone | Class::TrafficSeparationLine => {
             Some(FindingKind::TrafficZone)
         }
-        Class::TrafficLane => lane(feature, course),
+        Class::TrafficLane => lane(feature, course, limits.lane_angle),
         _ => None,
     };
     // A note of a restriction never takes the place of what blocks.
@@ -523,7 +537,9 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
 }
 
 /// What taking a traffic lane on the course is.
-fn lane(feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
+fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
+    // A hair more, so that a course exactly at the angle is within it after the conversion.
+    let angle = angle.to_degrees() + 1e-9;
     let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
         return Some(FindingKind::LaneAngle);
     };
@@ -531,7 +547,7 @@ fn lane(feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
     let turn = turn.min(360.0 - turn);
     if turn >= 150.0 {
         Some(FindingKind::AgainstLane)
-    } else if turn <= 30.0 || (60.0..=120.0).contains(&turn) {
+    } else if turn <= angle || (90.0 - angle..=90.0 + angle).contains(&turn) {
         None
     } else {
         Some(FindingKind::LaneAngle)
@@ -746,7 +762,22 @@ pub fn check(
     limits: &CheckLimits,
     source: &dyn Source,
 ) -> Result<RouteCheck, ChartQueryError> {
-    if !(2..=MAX_CHECK_POINTS).contains(&points.len()) || !valid(limits) {
+    check_legs(points, &|_| *limits, source)
+}
+
+/// [`check`] with the limits of each leg, the one from point `leg` to the next (SPEC-0197).
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn check_legs(
+    points: &[CheckPoint],
+    limits_of: &dyn Fn(usize) -> CheckLimits,
+    source: &dyn Source,
+) -> Result<RouteCheck, ChartQueryError> {
+    if !(2..=MAX_CHECK_POINTS).contains(&points.len())
+        || !(0..points.len() - 1).all(|leg| valid(&limits_of(leg)))
+    {
         return Err(ChartQueryError::BadRequest);
     }
     let legs: Vec<_> = points
@@ -766,20 +797,20 @@ pub fn check(
         return Err(ChartQueryError::BadRequest);
     }
 
-    let hull = limits.beam / 2.0;
-    let widest = [
-        limits.land,
-        limits.dangers,
-        limits.lit_marks,
-        limits.unlit_marks,
-        limits.structures,
-    ]
-    .into_iter()
-    .fold(0.0, f64::max);
-    let looked = hull + widest.max(NEAR_HAZARDS) + WIDEST;
-
     let mut found = Found::default();
     for (index, &(from, to, method, (length, course))) in legs.iter().enumerate() {
+        let limits = &limits_of(index);
+        let hull = limits.beam / 2.0;
+        let widest = [
+            limits.land,
+            limits.dangers,
+            limits.lit_marks,
+            limits.unlit_marks,
+            limits.structures,
+        ]
+        .into_iter()
+        .fold(0.0, f64::max);
+        let looked = hull + widest.max(NEAR_HAZARDS) + WIDEST;
         let count = (length / PIECE).ceil().max(1.0);
         let step = length / count;
         let mut at = from;

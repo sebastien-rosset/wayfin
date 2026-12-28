@@ -14,14 +14,14 @@ sail it.
 ## What this is
 
 A client of `engine-api` asks the chart store of a data directory (SPEC-0191) to check a line of
-points, each leg a rhumb line or a great circle, against limits it gives. It gets **findings**, each
+points, each leg a rhumb line or a great circle, for its boat (draft, air draft, beam) with the
+margins of a routing profile (SPEC-0194). The two make the limits below. It gets **findings**, each
 with its leg, the place on the leg, how near the thing is, the cell and feature it came from, and
 whether it **blocks**. A route is **clear** when no finding blocks. The check is in the `route`
 crate, apart from any router, so that it verifies any route.
 
 No water level is predicted yet (#757), so no tide credit is taken: charted depths are used as
-they are, and water is assumed not to rise above the datum of a clearance. Routing profiles
-(ADR-0021) do not exist yet, so the client gives the limits.
+they are, and water is assumed not to rise above the datum of a clearance.
 
 ## Limits
 
@@ -33,6 +33,8 @@ they are, and water is assumed not to rise above the datum of a clearance. Routi
 | clearance overhead | 0.1 to 50 m |
 | beam | above 0 to 40 m |
 | clearances from land, dangers, lit marks, unlit marks and structures | each 1 to 1,000 m |
+| zone margin (SPEC-0194) | 50 to 500 m |
+| lane angle (SPEC-0194) | 5° to 45° |
 
 A value outside is refused. The **required depth** is draft plus the clearance under the keel. A
 clearance is measured from the hull: half the beam is added.
@@ -62,7 +64,7 @@ A depth, sounding or contour exactly at the required depth is deep enough.
 | area where entry is prohibited (RESTRN 7) | blocks |
 | area where entry is restricted or to be avoided (RESTRN 8, 14), military practice area, caution area, traffic separation zone or line, restriction that cannot be read | note |
 | traffic lane, course within 30° of the reverse of its direction | blocks |
-| traffic lane, course neither within 30° of its direction nor within 30° of square to it, or no direction known | note |
+| traffic lane, course neither within the lane angle of its direction nor within it of square to it, or no direction known | note |
 
 **Coverage**, within half the beam plus the largest clearance of the leg:
 
@@ -78,8 +80,8 @@ leg looked at, dangers from all.
 ## Quality of the data
 
 The clearance from a thing is made wider by the accuracy of its place: the accuracy it states, else
-that of the worst zone of confidence of its cell near the leg (A1 5 m, A2 20 m, B 50 m, C, D, U and
-none 500 m). The required depth is made deeper by that zone's accuracy of depth (A1 0.5 m + 1 %,
+that of the worst zone of confidence of its cell near the leg (A1 5 m, A2 20 m, B 50 m; C, D, U and
+none the profile's zone margin, 500 m in Standard). The required depth is made deeper by that zone's accuracy of depth (A1 0.5 m + 1 %,
 A2 and B 1 m + 2 %, C, D, U and none 2 m + 5 %). A stated accuracy counts up to 500 m. The zones of a cell near the leg are those within the
 widest clearance of it, and, for one thing, those as near the leg as it is. A thing of a less
 detailed cell beyond the widest clearance is left out only when the detailed coverage reaches it.
@@ -140,21 +142,20 @@ Ordered by cost of changing later. Merging accepts them as written.
    cable is the risk. Recommendation: leave it until a margin is chosen with sailors.
 2. **Zone margins as ADR-0020 has them.** 500 m for C, D and U closes channels charted U: of the finest
    zones on the same cells, 40 % are C, D, U. Each such finding says it rests on data quality, so a
-   client can tell it apart. Alternative: smaller margins (ADR-0020 change). Recommendation: keep,
-   and revisit with real routes.
-3. **The client gives the limits**, not a profile (#397). Cost if wrong: an API change when profiles
-   come.
+   client can tell it apart, and a profile may state less, down to 50 m (SPEC-0194).
+3. **The check takes limits**, whatever chose them: `engine-api` makes them of the boat and a routing
+   profile (SPEC-0194), and the check itself knows no profile.
 4. **Numbers chosen here**, each a constant that is cheap to change. Floors of 1 m on clearances and
    0.1 m under keel and overhead: not zero, as ADR-0017 asks, and small enough to stop no real use.
    Clearances up to 1,000 m: the work of the coverage test grows with the area looked at. 500 m as
    near hazards, about a quarter of a mile, and usage 4 (approach) as detailed enough: ADR-0020 leaves
    both open. 500 m as the most that a stated accuracy counts: the widest zone margin, and it bounds
    the box read; a thing stated to be worse than that can be missed. 30° either side of a lane's
-   direction and of square to it. 10,000 points and NM, and 1,000 findings: more than a passage needs.
+   direction and of square to it in Standard (SPEC-0194), and always 30° of its reverse as against it. 10,000 points and NM, and 1,000 findings: more than a passage needs.
    Pieces of 2 NM keep each box tight.
 5. **No water level** means no rise above a clearance's datum. A spring tide above mean high water can
    make a bridge lower than charted. Every pass under is a note with the datum.
-6. **Rule 9 and crossing angles beyond 30°** are left to the router.
+6. **Rule 9 and crossing angles beyond the lane angle** are left to the router.
 
 ## Tests
 
