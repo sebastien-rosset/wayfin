@@ -1,6 +1,6 @@
 [package]
 name = "route-fuzz"
-description = "Fuzz targets for the GPX reader (SPEC-0103), line simplification (SPEC-0172) and routing profiles (SPEC-0194). Not part of the workspace."
+description = "Fuzz targets for the GPX reader (SPEC-0103), line simplification (SPEC-0172), routing profiles (SPEC-0194) and the router (SPEC-0199). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -11,6 +11,8 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+chart = { path = "../../chart" }
+engine-api = { path = "../../engine-api" }
 route = { path = ".." }
 geodesy = { path = "../../geodesy" }
 
@@ -31,6 +33,13 @@ bench = false
 [[bin]]
 name = "profile"
 path = "fuzz_targets/profile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "router"
+path = "fuzz_targets/router.rs"
 test = false
 doc = false
 bench = false

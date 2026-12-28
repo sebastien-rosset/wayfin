@@ -66,7 +66,16 @@ pub struct Index {
     triangles: Vec<Triangle>,
     gates: Vec<Gate>,
     portals: Vec<Portal>,
+    /// Where the charts state the quality of their data, with the cell and the zone.
+    zones: Vec<(String, u8, hazards::Ring)>,
+    detail: hazards::Detail,
 }
+
+/// The zone of confidence where none is stated: unassessed.
+const UNASSESSED: u8 = 6;
+
+/// How far from a place the zone of confidence is asked for, east and north, in metres.
+const BESIDE: f64 = 1.0;
 
 impl Index {
     /// The index of the area. `features` are those with a piece whose box meets it, and `cells`
@@ -96,7 +105,24 @@ impl Index {
         hazards.unknown_water(&flat, &triangles);
         let gates = gates(&flat, features, &detail);
         let portals = portals(&flat, &hazards, &triangles);
+        let zones = features
+            .iter()
+            .filter(|f| f.class == Class::DataQuality)
+            .flat_map(|f| {
+                let zone = match f.record.values.zone_of_confidence {
+                    ChartValue::Given(zone) => zone,
+                    ChartValue::Absent | ChartValue::Unknown => UNASSESSED,
+                };
+                f.pieces.iter().filter_map(move |piece| match &piece.shape {
+                    Shape::Area(rings) => Some((f.cell.to_owned(), zone, rings.as_slice())),
+                    _ => None,
+                })
+            })
+            .map(|(cell, zone, rings)| (cell, zone, hazards::Ring::new(&flat, rings)))
+            .collect();
         Ok(Self {
+            zones,
+            detail,
             flat,
             hazards,
             triangles,
@@ -117,6 +143,44 @@ impl Index {
     ) -> Option<f64> {
         self.hazards
             .distance(self.flat.xy(from), self.flat.xy(to), hazard, within)
+    }
+
+    /// Whether what the cell says of the place counts, apart from dangers: no more detailed cell
+    /// covers it.
+    #[must_use]
+    pub fn decides(&self, cell: &str, at: Position) -> bool {
+        self.detail.decides(cell, self.flat.xy(at))
+    }
+
+    /// The worst zone of confidence (CATZOC) that the cells which decide at the place state
+    /// there; unassessed (6) where none does.
+    ///
+    /// A place is often on the edge between two cells, where neither holds it, so the four places
+    /// a metre from it on the diagonals are asked.
+    #[must_use]
+    pub fn zone(&self, at: Position) -> u8 {
+        let Xy { x, y } = self.flat.xy(at);
+        [
+            (-BESIDE, -BESIDE),
+            (-BESIDE, BESIDE),
+            (BESIDE, -BESIDE),
+            (BESIDE, BESIDE),
+        ]
+        .into_iter()
+        .map(|(east, north)| {
+            let at = Xy {
+                x: x + east,
+                y: y + north,
+            };
+            self.zones
+                .iter()
+                .filter(|(cell, _, ring)| ring.holds(at) && self.detail.decides(cell, at))
+                .map(|&(_, zone, _)| zone)
+                .max()
+                .unwrap_or(UNASSESSED)
+        })
+        .max()
+        .unwrap_or(UNASSESSED)
     }
 
     /// The triangles of the mesh.
