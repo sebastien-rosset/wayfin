@@ -210,3 +210,22 @@ fn the_waiting_list_is_bounded() {
         assert!(read(&mut lines, 1, &second(n)).is_ok(), "{n}");
     }
 }
+
+// Criterion 11: a second sentence joins only the first of its own device, message and alert.
+#[test]
+fn a_second_sentence_of_another_message_alert_or_device_joins_nothing() {
+    let mut lines = Sentences::new(origin());
+    read(&mut lines, 0, &half(1, "Engine ")).unwrap();
+    for other in [
+        "RAALF,2,2,5,,,,,SAL,3012,2,1,0,room",
+        "RAALF,2,2,4,,,,,SAL,3013,2,1,0,room",
+        "IIALF,2,2,4,,,,,SAL,3012,2,1,0,room",
+    ] {
+        assert_eq!(
+            read(&mut lines, 1, other),
+            Err(Rejection::NoValues),
+            "{other}"
+        );
+    }
+    assert!(read(&mut lines, 1, &half(2, "room")).is_ok());
+}
