@@ -33,6 +33,8 @@ they are, and water is assumed not to rise above the datum of a clearance.
 | clearance overhead | 0.1 to 50 m |
 | beam | above 0 to 40 m |
 | clearances from land, dangers, lit marks, unlit marks and structures | each 1 to 1,000 m |
+| zone margin (SPEC-0194) | 50 to 500 m |
+| lane angle (SPEC-0194) | 5° to 45° |
 
 A value outside is refused. The **required depth** is draft plus the clearance under the keel. A
 clearance is measured from the hull: half the beam is added.
@@ -62,7 +64,7 @@ A depth, sounding or contour exactly at the required depth is deep enough.
 | area where entry is prohibited (RESTRN 7) | blocks |
 | area where entry is restricted or to be avoided (RESTRN 8, 14), military practice area, caution area, traffic separation zone or line, restriction that cannot be read | note |
 | traffic lane, course within 30° of the reverse of its direction | blocks |
-| traffic lane, course neither within 30° of its direction nor within 30° of square to it, or no direction known | note |
+| traffic lane, course neither within the lane angle of its direction nor within it of square to it, or no direction known | note |
 
 **Coverage**, within half the beam plus the largest clearance of the leg:
 
@@ -78,8 +80,8 @@ leg looked at, dangers from all.
 ## Quality of the data
 
 The clearance from a thing is made wider by the accuracy of its place: the accuracy it states, else
-that of the worst zone of confidence of its cell near the leg (A1 5 m, A2 20 m, B 50 m, C, D, U and
-none 500 m). The required depth is made deeper by that zone's accuracy of depth (A1 0.5 m + 1 %,
+that of the worst zone of confidence of its cell near the leg (A1 5 m, A2 20 m, B 50 m; C, D, U and
+none the profile's zone margin, 500 m in Standard). The required depth is made deeper by that zone's accuracy of depth (A1 0.5 m + 1 %,
 A2 and B 1 m + 2 %, C, D, U and none 2 m + 5 %). A stated accuracy counts up to 500 m. The zones of a cell near the leg are those within the
 widest clearance of it, and, for one thing, those as near the leg as it is. A thing of a less
 detailed cell beyond the widest clearance is left out only when the detailed coverage reaches it.
