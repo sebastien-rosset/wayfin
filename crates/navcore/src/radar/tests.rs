@@ -51,8 +51,51 @@ fn a_position_is_kept_thirty_seconds_among_newer_tracks() {
     assert_eq!(targets[0].track.unwrap().value.distance, Some(100.0));
     take(&mut radar, TTM, track(1, 90.0, None), 31);
     assert!(list(&mut radar, 31)[0].position.is_some());
-    take(&mut radar, TTM, track(1, 80.0, None), 32);
-    assert!(list(&mut radar, 32)[0].position.is_none());
+    // Nothing new: the position's age alone changes the list.
+    assert!(list(&mut radar, 33)[0].position.is_none());
+}
+
+#[test]
+fn an_old_track_is_dropped_among_newer_positions() {
+    let mut radar = Radar::default();
+    take(&mut radar, TTM, track(1, 100.0, None), 1);
+    take(&mut radar, TTM, located(1), 31);
+    assert!(list(&mut radar, 31)[0].track.is_some());
+    assert!(list(&mut radar, 33)[0].track.is_none());
+}
+
+#[test]
+fn a_name_alone_is_published() {
+    let mut radar = Radar::default();
+    take(&mut radar, TTM, track(1, 1.0, None), 1);
+    assert_eq!(list(&mut radar, 1)[0].name, None);
+    let names = RadarReport::Names(vec![(1, "XXX".to_owned())]);
+    take(&mut radar, TTM, names, 2);
+    assert_eq!(list(&mut radar, 3)[0].name.as_deref(), Some("XXX"));
+}
+
+// Criterion 9: the talker tells two radars of one connection apart.
+#[test]
+fn two_radars_on_one_connection_are_told_apart_by_talker() {
+    let mut radar = Radar::default();
+    take(&mut radar, TTM, track(1, 1.0, None), 1);
+    take(&mut radar, "nmea0183:gps1:RATLL", located(1), 1);
+    take(&mut radar, "nmea0183:gps1:RBTTM", track(1, 2.0, None), 1);
+    let targets = list(&mut radar, 1);
+    assert_eq!(targets.len(), 2, "{targets:?}");
+    assert!(targets[0].track.is_some() && targets[0].position.is_some());
+}
+
+#[test]
+fn a_connection_that_is_lost_takes_its_targets_at_once() {
+    let mut radar = Radar::default();
+    take(&mut radar, TTM, track(1, 1.0, None), 1);
+    take(&mut radar, "nmea0183:gps2:RATTM", track(2, 2.0, None), 1);
+    assert_eq!(list(&mut radar, 1).len(), 2);
+    radar.lost(&["nmea0183:gps1:".to_owned()]);
+    let targets = list(&mut radar, 1);
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].number, 2);
 }
 
 #[test]
@@ -88,7 +131,7 @@ fn silence_makes_a_target_stale_and_then_gone() {
     assert!(!target.is_stale(secs(31)));
     assert!(target.is_stale(secs(32)));
     assert!(target.track.is_some());
-    assert_eq!(list(&mut radar, 91).len(), 1);
+    assert!(list(&mut radar, 91)[0].track.is_some());
     assert!(list(&mut radar, 92).is_empty());
 }
 
@@ -121,5 +164,9 @@ fn a_ninth_radar_takes_the_place_of_the_quietest() {
     }
     let targets = list(&mut radar, 10);
     assert_eq!(targets.len(), MAX_SENDERS);
-    assert!(targets.iter().all(|t| t.source.as_str() != "nmea0183:r0:"));
+    assert!(
+        targets
+            .iter()
+            .all(|t| t.source.as_str() != "nmea0183:r0:RA")
+    );
 }
