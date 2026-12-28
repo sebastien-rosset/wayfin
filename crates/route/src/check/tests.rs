@@ -538,7 +538,8 @@ fn zones_of_confidence_widen_the_margins() {
             .iter()
             .any(|f| f.kind == FindingKind::LowQuality)
     );
-    let shallow = run(sea("B", 4.6, 4));
+    // 2.5 m, and 2 m and 5 % of it: 4.625 m.
+    let shallow = run(sea("B", 4.65, 4));
     assert!(shallow.clear, "{:?}", shallow.findings);
     let shallow = run(sea("B", 4.5, 4));
     assert!(blocking(&shallow)[0].from_data_quality);
@@ -586,29 +587,30 @@ fn a_great_circle_and_the_180th_meridian() {
     let start = Position::from_degrees(50.0, 179.9).unwrap();
     let end = Position::from_degrees(50.0, -179.9).unwrap();
     let plane = Plane::at(Position::from_degrees(50.0, 180.0).unwrap());
-    let cover = |class, half: f64| {
-        let at = |x, y| plane.point(Xy { x, y });
-        // Two areas, one on each side of the meridian.
-        [(-half, -1.0), (1.0, half)].map(|(west, east)| {
-            let east = if east < 0.0 { 0.0 } else { east };
-            let west = if west > 0.0 { 0.0 } else { west };
+    // Two areas, one on each side of the meridian, as the store cuts them.
+    let sides = |class| {
+        [(179.7, 180.0), (-180.0, -179.7)].map(|(west, east): (f64, f64)| {
+            let p = |longitude: f64, latitude: f64| Point {
+                longitude: (longitude * 1e7).round() as i32,
+                latitude: (latitude * 1e7).round() as i32,
+            };
             thing(
                 "B",
                 class,
                 Shape::Area(vec![vec![
-                    at(west, -5000.0),
-                    at(east, -5000.0),
-                    at(east, 5000.0),
-                    at(west, 5000.0),
+                    p(west, 49.9),
+                    p(east, 49.9),
+                    p(east, 50.1),
+                    p(west, 50.1),
                 ]]),
             )
         })
     };
-    let mut things: Vec<Thing> = cover(Class::Coverage, 20_000.0)
+    let mut things: Vec<Thing> = sides(Class::Coverage)
         .into_iter()
         .map(|t| t.values(|v| v.coverage_category = Value::Given(1)))
         .collect();
-    things.extend(cover(Class::DepthArea, 20_000.0).map(|t| t.depth(20.0)));
+    things.extend(sides(Class::DepthArea).map(|t| t.depth(20.0)));
     let points = [
         CheckPoint {
             position: start,
