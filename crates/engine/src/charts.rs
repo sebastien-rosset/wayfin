@@ -3,27 +3,32 @@
 #[cfg(test)]
 mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckLimits, CheckPoint,
-    DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position, RouteCheck,
+    Area, BoatDimensions, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckPoint,
+    CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position,
+    ProfileEntry, ProfileRead, RouteTiming,
 };
-use route::check::{Source, check};
+use route::check::{Source, check_legs};
+
+use crate::routing_profiles;
 
 /// The chart store of one data directory.
 #[derive(Debug)]
 pub(crate) struct Charts {
     store: database::chart::Charts,
+    data: PathBuf,
 }
 
 impl Charts {
     pub(crate) fn open(data: &Path) -> Result<Self, ChartQueryError> {
         Ok(Self {
             store: database::chart::Charts::open(data).map_err(told)?,
+            data: data.to_path_buf(),
         })
     }
 }
@@ -92,8 +97,27 @@ impl ChartRead for Charts {
     fn check_route(
         &self,
         points: &[CheckPoint],
-        limits: &CheckLimits,
-    ) -> Result<RouteCheck, ChartQueryError> {
-        check(points, limits, self)
+        boat: &BoatDimensions,
+        profile: Option<&str>,
+        timing: &RouteTiming,
+    ) -> Result<CheckedRoute, ChartQueryError> {
+        let profile =
+            routing_profiles::resolve(&self.data, profile).map_err(ChartQueryError::Profile)?;
+        let legs = route::timing::legs(points, timing).ok_or(ChartQueryError::BadRequest)?;
+        let day = route::profile::limits(boat, &profile.settings);
+        let night = route::profile::limits(boat, &profile.night);
+        let dark = |leg: usize| legs.get(leg).is_none_or(|leg| leg.night);
+        let check = check_legs(points, &|leg| if dark(leg) { night } else { day }, self)?;
+        Ok(CheckedRoute {
+            profile,
+            legs,
+            check,
+        })
+    }
+}
+
+impl ProfileRead for Charts {
+    fn routing_profiles(&self) -> Result<Vec<ProfileEntry>, String> {
+        routing_profiles::list(&self.data)
     }
 }

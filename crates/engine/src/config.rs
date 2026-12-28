@@ -47,6 +47,12 @@ pub fn limit_schema() -> String {
 }
 
 #[cfg(test)]
+/// The JSON Schema of a routing profile document (SPEC-0194).
+pub fn routing_profile_schema() -> String {
+    route::profile::DOCUMENT.schema()
+}
+
+#[cfg(test)]
 /// The JSON Schema of the document of the anchor watch (SPEC-0106).
 pub fn anchor_schema() -> String {
     crate::anchor::DOCUMENT.schema()

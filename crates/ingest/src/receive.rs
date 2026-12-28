@@ -6,6 +6,7 @@ use crate::nmea0183::parse::Alr;
 use engine_api::CallNews;
 use engine_api::CourseReport as CourseStatement;
 use engine_api::DatumReport;
+use engine_api::FaultReport;
 use engine_api::MobReport;
 use engine_api::Priority;
 use engine_api::{Basis, Content, Context, Monotonic, Record, SourceId, Statement};
@@ -44,6 +45,8 @@ const DSC: u32 = 129_808;
 const DATUM: u32 = 129_044;
 /// The NMEA 2000 satellites message.
 const SATELLITES: u32 = 129_540;
+/// The J1939 message that lists fault codes (SPEC-0196).
+const FAULT_CODES: u32 = 65_226;
 /// The NMEA 2000 tracked target message.
 const TRACKED_TARGET: u32 = 128_520;
 
@@ -117,6 +120,13 @@ pub enum Received {
         /// Values for the store.
         entries: Vec<Statement>,
     },
+    /// The fault codes of an engine or its transmission (SPEC-0196).
+    Faults {
+        /// The device, as the names of its sources start.
+        device: String,
+        /// What it lists.
+        report: FaultReport,
+    },
     /// What a device says of one of its alerts (SPEC-0111).
     Alert(Box<DeviceReport>),
     /// The alerts a device lists as its own (SPEC-0180), never none.
@@ -153,6 +163,10 @@ impl Received {
             Self::BusCall(source, news) => vec![own(source, Record::Call(Box::new(news)))],
             Self::Mob(report) => vec![own(connection.clone(), Record::ManOverboard(report))],
             Self::Datum(report) => vec![own(report.source.clone(), Record::Datum(report))],
+            Self::Faults { device, report } => {
+                let source = SourceId::new(&device);
+                vec![own(source, Record::EngineFaults { device, report })]
+            }
             Self::Status {
                 device,
                 report,
@@ -519,6 +533,10 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
         return Ok(Received::Mob(report));
     }
 
+    if message.pgn == FAULT_CODES {
+        let (device, report) = mapper.faults(&message).ok_or(Rejection::NoValues)?;
+        return Ok(Received::Faults { device, report });
+    }
     if let Some((device, report)) = mapper.status(&message) {
         let entries = mapper.entries(&message, at);
         let entries = statements(entries, carried_n2k(message.pgn, &message.data));
