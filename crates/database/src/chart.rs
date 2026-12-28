@@ -25,7 +25,8 @@ const STORE: Store = Store {
     // None is made: the store can be compiled again from the cells.
     backup: "charts.db.backup",
     // 2: piles, marine farms, oil barriers and log ponds have classes of their own.
-    version: 2,
+    // 3: cancellations are kept.
+    version: 3,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -48,6 +49,14 @@ const STORE: Store = Store {
             sounding_datum INTEGER,
             -- The highest update of the edition that is known to exist.
             newest INTEGER NOT NULL);
+        -- The latest day on which a producer is known to have withdrawn a cell.
+        CREATE TABLE cancelled(
+            name TEXT NOT NULL,
+            agency INTEGER NOT NULL,
+            year INTEGER NOT NULL,
+            month INTEGER NOT NULL,
+            day INTEGER NOT NULL,
+            PRIMARY KEY (name, agency)) WITHOUT ROWID;
         CREATE TABLE feature(
             cell INTEGER NOT NULL REFERENCES cell(id),
             place INTEGER NOT NULL,
@@ -91,6 +100,8 @@ pub enum Added {
         /// Whether it was marked behind for what the older one says.
         marked: bool,
     },
+    /// Its producer has since withdrawn the cell, and it is not added.
+    Cancelled,
 }
 
 /// A feature from the store.
@@ -262,6 +273,29 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
         connection.execute(sql, [id])?;
     }
     Ok(true)
+}
+
+/// Whether the producer withdrew the cell on or after the day it was issued. A later issue is the
+/// producer's newer word and ends the cancellation.
+fn withdrawn(connection: &Connection, header: &Header) -> Result<bool, ChartError> {
+    let on: Option<(u16, u8, u8)> = connection
+        .query_row(
+            "SELECT year, month, day FROM cancelled WHERE name = ?1 AND agency = ?2",
+            params![header.name, header.agency],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    match on {
+        Some(on) if header.issued <= on => Ok(true),
+        Some(_) => {
+            connection.execute(
+                "DELETE FROM cancelled WHERE name = ?1 AND agency = ?2",
+                params![header.name, header.agency],
+            )?;
+            Ok(false)
+        }
+        None => Ok(false),
+    }
 }
 
 fn insert(
@@ -462,6 +496,9 @@ impl Charts {
     pub fn add(&mut self, cell: &Cell) -> Result<Added, ChartError> {
         let added = store::change(&mut self.connection, |change| {
             let mut header = cell.header().clone();
+            if withdrawn(change, &header)? {
+                return Ok(Added::Cancelled);
+            }
             let Some(old) = header_in(change, &header.name)? else {
                 insert(change, cell, &header, known_to(&header))?;
                 return Ok(Added::New);
@@ -507,13 +544,47 @@ impl Charts {
         Ok(added)
     }
 
-    /// Removes a cell and all of it; whether there was one.
+    /// Keeps that the agency withdrew the cell of the name on the day, so that no data issued up
+    /// to then is added again, and removes that agency's stored cell if it is as old; whether one
+    /// was removed.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn cancel(
+        &mut self,
+        name: &str,
+        agency: u16,
+        on: (u16, u8, u8),
+    ) -> Result<bool, ChartError> {
+        let removed = store::change(&mut self.connection, |change| {
+            change.execute(
+                "INSERT INTO cancelled(name, agency, year, month, day) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE SET \
+                 year = ?3, month = ?4, day = ?5 WHERE (?3, ?4, ?5) > (year, month, day)",
+                params![name, agency, on.0, on.1, on.2],
+            )?;
+            let old = header_in(change, name)?;
+            match old {
+                Some(old) if old.agency == agency && old.issued <= on => delete(change, name),
+                _ => Ok(false),
+            }
+        })?;
+        self.shrink();
+        Ok(removed)
+    }
+
+    /// Removes a cell and all of it, and forgets any cancellation of its name; whether there was
+    /// a cell.
     ///
     /// # Errors
     ///
     /// The database failed.
     pub fn remove(&mut self, name: &str) -> Result<bool, ChartError> {
-        let removed = store::change(&mut self.connection, |change| delete(change, name))?;
+        let removed = store::change(&mut self.connection, |change| {
+            change.execute("DELETE FROM cancelled WHERE name = ?1", [name])?;
+            delete(change, name)
+        })?;
         self.shrink();
         Ok(removed)
     }
