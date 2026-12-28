@@ -18,6 +18,7 @@ mod leg;
 pub mod magnetic;
 mod position;
 pub mod rhumb_line;
+pub mod sun;
 mod units;
 
 pub use leg::{Leg, LegKind, Offsets, SegmentDistance};

@@ -101,7 +101,7 @@ fn valid(limits: &CheckLimits) -> bool {
 }
 
 /// The length of a leg in metres and its course where it starts.
-fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle) {
+pub(crate) fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle) {
     match method {
         LegMethod::Rhumb => {
             let inverse = rhumb_line::inverse(from, to);
@@ -115,7 +115,12 @@ fn leg(from: Position, to: Position, method: LegMethod) -> (f64, geodesy::Angle)
 }
 
 /// The place `along` metres from the start of a leg.
-fn on(from: Position, course: geodesy::Angle, method: LegMethod, along: f64) -> Option<Position> {
+pub(crate) fn on(
+    from: Position,
+    course: geodesy::Angle,
+    method: LegMethod,
+    along: f64,
+) -> Option<Position> {
     let along = Distance::from_metres(along);
     match method {
         LegMethod::Rhumb => rhumb_line::direct(from, course, along).ok(),
@@ -773,7 +778,22 @@ pub fn check(
     limits: &CheckLimits,
     source: &dyn Source,
 ) -> Result<RouteCheck, ChartQueryError> {
-    if !(2..=MAX_CHECK_POINTS).contains(&points.len()) || !valid(limits) {
+    check_legs(points, &|_| *limits, source)
+}
+
+/// [`check`] with the limits of each leg, the one from point `leg` to the next (SPEC-0197).
+///
+/// # Errors
+///
+/// As [`check`].
+pub fn check_legs(
+    points: &[CheckPoint],
+    limits_of: &dyn Fn(usize) -> CheckLimits,
+    source: &dyn Source,
+) -> Result<RouteCheck, ChartQueryError> {
+    if !(2..=MAX_CHECK_POINTS).contains(&points.len())
+        || !(0..points.len() - 1).all(|leg| valid(&limits_of(leg)))
+    {
         return Err(ChartQueryError::BadRequest);
     }
     let legs: Vec<_> = points
@@ -793,20 +813,20 @@ pub fn check(
         return Err(ChartQueryError::BadRequest);
     }
 
-    let hull = limits.beam / 2.0;
-    let widest = [
-        limits.land,
-        limits.dangers,
-        limits.lit_marks,
-        limits.unlit_marks,
-        limits.structures,
-    ]
-    .into_iter()
-    .fold(0.0, f64::max);
-    let looked = hull + widest.max(NEAR_HAZARDS) + WIDEST;
-
     let mut found = Found::default();
     for (index, &(from, to, method, (length, course))) in legs.iter().enumerate() {
+        let limits = &limits_of(index);
+        let hull = limits.beam / 2.0;
+        let widest = [
+            limits.land,
+            limits.dangers,
+            limits.lit_marks,
+            limits.unlit_marks,
+            limits.structures,
+        ]
+        .into_iter()
+        .fold(0.0, f64::max);
+        let looked = hull + widest.max(NEAR_HAZARDS) + WIDEST;
         let count = (length / PIECE).ceil().max(1.0);
         let step = length / count;
         let mut at = from;
