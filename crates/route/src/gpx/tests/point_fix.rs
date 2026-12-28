@@ -1,4 +1,4 @@
-//! SPEC-0177, criteria 4, 6, 7 and 9: what a track point says about its fix.
+//! SPEC-0179, criteria 4, 6, 7 and 9: what a track point says about its fix.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

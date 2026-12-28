@@ -1,4 +1,4 @@
-//! What a track point says about how good its position was (SPEC-0177).
+//! What a track point says about how good its position was (SPEC-0179).
 
 use std::fmt::Write as _;
 
