@@ -1,4 +1,7 @@
 //! Any sequence of messages through one mapper: no panic, and no value that is not finite.
+//!
+//! Also SPEC-0181 criterion 11 and SPEC-0182 criterion 12.
+
 #![no_main]
 
 use ingest::mapping::Origin;

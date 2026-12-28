@@ -1,6 +1,8 @@
 //! SPEC-0051 criterion 2: a received line never panics, and accepted lines give entries of their
 //! connection, also through the receiver of a connection, which keeps state (SPEC-0073). Run with
 //! `cargo +nightly fuzz run receive` from `crates/ingest` (see ADR-0023).
+//!
+//! Also SPEC-0181 criterion 11, SPEC-0182 criterion 12 and SPEC-0183 criterion 6.
 
 #![no_main]
 

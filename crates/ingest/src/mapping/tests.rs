@@ -178,7 +178,7 @@ fn cases() -> Vec<Case> {
         case(GSA, "navigation.gnss.positionDilution", 10, 1, &[14], Num(2.1)),
         // SPEC-0179.
         case(GSA, VDOP, 10, 1, &[16], Num(1.7)),
-        // The two-axis log (SPEC-0182).
+        // The two-axis log (SPEC-0182, criterion 1).
         case(VBW, "navigation.speedThroughWater", 2, 2, &[0, 2], Num(5.1 * KN)),
         case(VBW, "navigation.speedThroughWaterTransverse", 2, 1, &[1, 2], Num(-0.2 * KN)),
         case(VBW, "navigation.speedOverGround", 5, 3, &[3, 4, 5], Num((5.4 * KN).hypot(0.3 * KN))),
@@ -499,6 +499,27 @@ fn a_pskpdpt_is_not_ranked_as_a_dpt() {
     let snapshot = rig.tick_at(0);
     let selected = snapshot.selected(&own("environment.depth.belowTransducer"));
     assert_eq!(selected.map(|s| s.as_str()), Some("nmea0183:b:SDDBT"));
+}
+
+// SPEC-0182, criterion 3: a ground speed needs both components and a good status.
+#[test]
+fn a_vbw_with_one_ground_component_or_a_void_status_gives_no_ground_speed() {
+    let ground = |body: &str| {
+        entries_of(body)
+            .into_iter()
+            .find(|entry| entry.key.path.as_str() == "navigation.speedOverGround")
+    };
+    assert!(ground(VBW).is_some_and(|e| !agrees(&e.report, Want::NoData)));
+    for body in [
+        with_fields(VBW, &[3], ""),
+        with_fields(VBW, &[4], ""),
+        with_fields(VBW, &[5], "V"),
+    ] {
+        assert!(
+            ground(&body).is_none_or(|e| agrees(&e.report, Want::NoData)),
+            "{body}"
+        );
+    }
 }
 
 // --- The table ------------------------------------------------------------------------------------
