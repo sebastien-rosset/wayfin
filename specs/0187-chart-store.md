@@ -131,6 +131,12 @@ No UI. No new dependency: SQLite and its R*-tree are in use (ADR-0032). `tools/c
 None in `goals/budgets.toml`. The implementation records, for the NOAA cells on the machine it names,
 the compile time, the store size, and query times at a point and in 1 NM and 10 NM boxes.
 
+Measured on 2026-12-28 on a 4-core 2.1 GHz Xeon VM, release build, file in the page cache: the 183
+cells compile in 29 s (a process for each), into 99 MB. Over 1,000 places of wrecks and obstructions,
+`find` of every class took, median and 99th percentile: at a point 0.57 and 0.90 ms (76 features), in
+a 1 NM box 1.6 and 3.7 ms (262 features), in a 10 NM box 25 and 62 ms (3,849 features). Opening the
+store checks the whole file, which took 0.17 s.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
@@ -163,12 +169,13 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1, 4 to 8, 10 | `database::chart::tests` | unit, on cells built in the test |
 | 2, 3 | `chart::pieces::tests` | unit and property |
-| 6 | `crates/chart-compiler/tests/compile.rs` | integration |
+| 6 | `chart_compiler::compile::tests` | unit, on exchange sets built in the test |
 | 8 | fuzz targets for the geometry decoder and the cutting | fuzz |
 | 9 | `crates/chart-compiler/tests/noaa.rs` | integration |
 
 ## Out of scope
 
 - Features and depth through `engine-api`, and telling a client that a cell is behind: #707.
+- Keeping a cancelled cell from coming back with an older set: #748.
 - Display tiles and drawing instructions: #712. The routing index: #710.
 - Where the engine keeps the store, and adding and removing charts through `engine-api`: #732.
