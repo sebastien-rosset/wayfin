@@ -321,6 +321,8 @@ fn says_each_state() {
         &gateway.document("course_output = [\"apb\"]\nrelay = [\"depth\"]\n"),
     );
     let second = Gateway::new();
+    // Only the first gives the position, so that it can go stale.
+    second.fed.store(false, Ordering::Release);
     connect(
         &data,
         "b",
