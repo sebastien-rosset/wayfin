@@ -513,6 +513,7 @@ impl<'a> Fields<'a> {
         self.0.push(FieldValue {
             id,
             repetition: 0,
+            inner: 0,
             value,
         });
     }

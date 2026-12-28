@@ -207,6 +207,7 @@ fn message(call: &Call, codes: &Codes) -> Option<OutputMessage> {
         values.push(FieldValue {
             id,
             repetition: 0,
+            inner: 0,
             value,
         });
     };

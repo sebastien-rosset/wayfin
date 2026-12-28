@@ -19,6 +19,7 @@ fn given<'a>(id: &'a str, value: Value<'static>) -> FieldValue<'a> {
     FieldValue {
         id,
         repetition: 0,
+        inner: 0,
         value,
     }
 }
@@ -137,6 +138,7 @@ fn a_repeating_set_is_written_with_its_count_and_names() {
     let waypoint = |repetition, id, value| FieldValue {
         id,
         repetition,
+        inner: 0,
         value,
     };
     let payload = encode(
@@ -237,9 +239,17 @@ fn every_definition_writes_what_it_reads() {
         let values: Vec<FieldValue<'_>> = definition
             .fields
             .iter()
+            // Part of `spn`, which is written whole (SPEC-0176).
+            .filter(|info| !(definition.pgn == 65_226 && info.id == "spnHigh"))
             .filter_map(|info| {
                 let value = match info.match_value {
                     Some(wanted) => Value::Code(u64::try_from(wanted).ok()?),
+                    // Its opcodes with a definition of their own are read as that one.
+                    None if definition.id == "mercuryCommandResponse" && info.id == "opcode" => {
+                        Value::Code(200)
+                    }
+                    // A fault code of the older layout has no number to write (SPEC-0176).
+                    None if definition.pgn == 65_226 && info.id == "cm" => Value::Number(0.0),
                     None => match info.kind {
                         // A key the table has, and a value as that key says.
                         FieldKind::DynamicKey => Value::Code(keyed::first_key(definition)?.0),
@@ -255,6 +265,7 @@ fn every_definition_writes_what_it_reads() {
                 // A count is left to the encoder.
                 let counts = definition.repeat.is_some_and(|r| {
                     r.count_field
+                        .or_else(|| r.inner.and_then(|inner| inner.count_field))
                         .and_then(|n| definition.fields.get(usize::from(n) - 1))
                         .is_some_and(|c| c.id == info.id)
                 });
@@ -372,6 +383,7 @@ fn a_repeating_set_has_no_gaps() {
         &[FieldValue {
             id: "wpId",
             repetition: 3,
+            inner: 0,
             value: Value::Number(1.0),
         }],
     );
@@ -385,6 +397,7 @@ fn a_payload_that_no_transport_carries_is_refused() {
         .map(|repetition| FieldValue {
             id: "wpId",
             repetition,
+            inner: 0,
             value: Value::Number(1.0),
         })
         .collect();
@@ -440,6 +453,7 @@ fn bytes_past_the_longest_message_are_refused() {
     values.push(FieldValue {
         id: "binaryData",
         repetition: 0,
+        inner: 0,
         value: Value::Bytes(&data),
     });
     assert_eq!(encode(binary, &values), Err(EncodeError::TooLong));
@@ -451,6 +465,7 @@ fn one_repetition_is_enough_and_there_are_at_most_255() {
     let at = |repetition| FieldValue {
         id: "wpId",
         repetition,
+        inner: 0,
         value: Value::Number(1.0),
     };
     let payload = encode(route, &[at(0)]).expect("one waypoint");

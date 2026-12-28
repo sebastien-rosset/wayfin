@@ -114,6 +114,21 @@ pub(super) fn any(d: &Decoded<'_>, id: &str, n: usize) -> Option<AnyValue> {
 }
 
 /// How many repetitions of the set of these fields the message has.
+/// One repetition of the repeating set on its own, where a field of the set inside it is at the
+/// repetition that is its place in that set (SPEC-0177).
+pub(super) fn table<'p>(d: &Decoded<'p>, n: usize) -> Decoded<'p> {
+    let fields = d.fields.iter().filter(|f| f.repetition == n);
+    Decoded {
+        definition: d.definition,
+        fields: fields
+            .map(|f| DecodedField {
+                repetition: f.inner,
+                ..f.clone()
+            })
+            .collect(),
+    }
+}
+
 pub(super) fn repetitions(d: &Decoded<'_>, ids: &[&str]) -> usize {
     d.fields
         .iter()
