@@ -36,6 +36,9 @@ All are in metres, larger is safer, and the least value is the floor:
 | `unlit_marks` | from marks without one | 1 to 1,000 | 30 |
 | `structures` | from structures in the water | 1 to 1,000 | 20 |
 
+The limits are those that SPEC-0193 gives the check. A mark without a light is kept at the larger
+of `lit_marks` and `unlit_marks` (SPEC-0193).
+
 The boat's draft, air draft and beam are not settings of a profile (ADR-0018): the client gives them
 with the boat.
 
@@ -55,7 +58,8 @@ land = 200.0
 that name is refused, since a template is not edited in place. A document with an unknown field, a
 value outside its limits or any other fault is refused as a whole; the check never falls back to
 Standard or to a part of the document. The documents are read when they are asked for, so a change
-takes effect at the next check. A list gives at most 64 documents and says so of each one more. The committed JSON Schema is
+takes effect at the next check. A list reads at most 64 documents and says so of each one more; a
+check reads the one document it names. The committed JSON Schema is
 `docs/routing-profile.schema.json`.
 
 ## Through `engine-api`
@@ -64,7 +68,7 @@ takes effect at the next check. A list gives at most 64 documents and says so of
   with its settings or everything that is wrong with it.
 - A client checks a route with the boat (draft, air draft, beam) and a profile id, or none, which
   means Standard. The answer holds the check of SPEC-0193 and the profile used: its id, name, every
-  setting in effect, and the names of the settings that are **less safe than Standard** (ADR-0021).
+  setting of it, and the names of the settings that are **less safe than Standard** (ADR-0021).
 
 ## Acceptance criteria
 
@@ -116,6 +120,12 @@ Ordered by cost of changing later. Merging accepts them as written.
 4. **A broken profile refuses the check.** ADR-0029 keeps the last good value of a setting; here
    nothing is held between checks, and another profile's margins in place of the one asked for would
    be wrong without the skipper seeing it.
+5. **A check takes its margins from a profile only.** A client that wants other margins writes a
+   profile; creating one through `engine-api` is #772. Alternative: overrides with each check, which
+   ADR-0018 has for a routing problem and which can be added when the router needs them. Cost: until
+   then a client with no access to the data directory has Standard and the profiles already there.
+6. **Numbers chosen here:** ids and names of 1 to 64 characters and 64 documents in a list, as for
+   connections. The limits of the settings are those of SPEC-0193.
 
 ## Tests
 

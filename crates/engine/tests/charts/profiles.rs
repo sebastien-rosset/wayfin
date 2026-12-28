@@ -133,6 +133,26 @@ fn a_check_uses_the_profile_asked_for_as_it_is_now() {
     assert!(check(&dir, 0.001, Some("standard")).unwrap().check.clear);
 }
 
+// Criterion 8.
+#[test]
+fn a_profile_changed_while_the_charts_are_open_counts_at_the_next_check() {
+    let dir = with_rocks();
+    let charts = open(&dir);
+    let point = |longitude| CheckPoint {
+        position: at(longitude, 50.501),
+        method: LegMethod::Rhumb,
+    };
+    let clear = |id| {
+        charts
+            .check_route(&[point(10.001), point(10.02)], &BOAT, Some(id))
+            .map(|found| found.check.clear)
+    };
+    dir.profile("mine", &named("Mine", "dangers = 200\n"));
+    assert_eq!(clear("mine"), Ok(false));
+    dir.profile("mine", &named("Mine", "dangers = 20\n"));
+    assert_eq!(clear("mine"), Ok(true));
+}
+
 // Criterion 9.
 #[test]
 fn a_profile_that_cannot_be_used_refuses_the_check() {
