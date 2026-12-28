@@ -1,0 +1,129 @@
+# SPEC-0179: The quality of a fix in GPX tracks
+
+- **Charter job:** Review
+- **Owner:** product owner
+- **Decision records:** ADR-0032, ADR-0013, ADR-0014, ADR-0027, ADR-0030
+- **Issues:** #477
+- **Builds on:** SPEC-0166 (the saved track), SPEC-0167 (values with the track), SPEC-0063 (the fix
+  follows the position), SPEC-0031, SPEC-0064
+
+## User story
+
+As a sailor who takes a track to another tool, I want each point to say how good its position was, so that
+I can tell a poor fix from a manoeuvre.
+
+## What is kept
+
+Two values that receivers send and the engine reads, but does not keep today:
+
+| Path | From | Value | Age limit | Rank |
+| --- | --- | --- | --- | --- |
+| `navigation.gnss.verticalDilution` | GSA VDOP, with a fix mode of 2 or 3 | the number | 10 s | 1 |
+| `navigation.gnss.verticalDilution` | PGN 129539 VDOP | the number | 10 s | 1 |
+| `navigation.gnss.fixDimension` | GSA fix mode | `2D` for 2, `3D` for 3 | 10 s | 1 |
+| `navigation.gnss.fixDimension` | PGN 129539 actual mode | `2D`, `3D` | 10 s | 1 |
+
+A GSA with a fix mode of 1 or none gives no valid data on both, as its other dilutions do. A 129539 whose
+actual mode is 1D or "automatic" gives no valid data on `fixDimension`, and one without the field gives
+nothing. Both paths follow the position (SPEC-0063).
+
+## What a GPX track says
+
+`export` writes these elements into each `trkpt` of a track that the boat made, in the order of GPX 1.1,
+with `time` in its place among them. A value is the one that the boat's value came from, in the moment with
+the point's time (SPEC-0167).
+
+| GPX | From | Written as |
+| --- | --- | --- |
+| `ele` | `navigation.gnss.antennaAltitude` | metres |
+| `magvar` | `navigation.magneticVariation` | degrees, 0 up to 360, west as 360 less the value |
+| `geoidheight` | `navigation.gnss.geoidalSeparation` | metres |
+| `fix` | `methodQuality`, `fixDimension` | the table below |
+| `sat` | `navigation.gnss.satellites` | a whole number |
+| `hdop`, `vdop`, `pdop` | `horizontalDilution`, `verticalDilution`, `positionDilution` | the number |
+| `ageofdgpsdata` | `navigation.gnss.differentialAge` | seconds |
+| `dgpsid` | `navigation.gnss.differentialReference` | a whole number, 0 to 1023 |
+
+| `methodQuality` | `fix` |
+| --- | --- |
+| `no GPS` | `none` |
+| `GNSS Fix` | `2d` or `3d` as `fixDimension` says; left out when it says nothing |
+| `DGNSS fix`, `RTK fixed integer`, `RTK float` | `dgps` |
+| `Precise GNSS` | `pps` |
+| any other word | left out |
+
+An element with no value in that moment is left out. So is a value that GPX cannot hold: not finite, a
+count that is not whole or is below 0, or a station above 1023. Nothing is written as zero in place of a
+missing value, or taken from another moment.
+
+## Acceptance criteria
+
+1. **Given** a GSA with a fix mode of 3, **then** `verticalDilution` is its VDOP and `fixDimension` is `3D`;
+   with 2, `2D`; with 1 or none, both are no valid data.
+2. **Given** a PGN 129539, **then** `verticalDilution` is its VDOP and `fixDimension` follows its actual
+   mode as above.
+3. **Given** two receivers, **then** both new paths come from the one that the position comes from.
+4. **Given** a track point whose moment has every value of the first table of the section above, **when**
+   the track is exported, **then** its `trkpt` has every element, in the order of GPX 1.1, with the values
+   converted as said.
+5. **Given** a moment that lacks a value, or a point with no moment or no time, **then** its element is
+   left out, and the points beside it change nothing.
+6. **Given** each word of `methodQuality`, with each `fixDimension` and without one, **then** `fix` is as
+   the table says.
+7. **Given** values from a source that was not selected, **then** they are not written.
+8. **Given** a track that the boat did not make, **then** its points have only position and time, even
+   when the boat kept values at the same instants.
+9. **Given** a value that GPX cannot hold, **then** it is left out, and the document is valid.
+10. **Given** no `values.db`, or one that cannot be read, **then** the track is exported with positions and
+    times.
+11. **Given** a part of a track (`--from`, `--to`), **then** its points have the same elements.
+
+## Budgets
+
+No entry of `goals/budgets.toml` covers an export. The implementation reports the time to export a track of
+100 000 points beside its values.
+
+## Design
+
+No UI.
+
+## Out of scope
+
+- Speed, course, depth and other values in `<extensions>`: #386. RTK fixed against float has no word in
+  GPX 1.1 and belongs there too.
+- Satellites in view and error figures: #255.
+- Keeping these fields of an imported file: #396.
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **Vertical dilution and 2D or 3D are kept**, as two new paths. Signal K has no path for either, so the
+   names are ours, beside its `horizontalDilution`. Alternative: leave out `vdop`, and never write `2d` or
+   `3d`; a plain GPS fix then has no `fix` element at all, which is most points of most boats. The cost is
+   two more values a moment, about 54 bytes, or 0.16 MB a day at one every 30 s. Cost if wrong: two paths
+   removed.
+2. **Only a track the boat made gets them.** Alternative: match any track by time. A track added by a
+   client at the same hours would then claim the quality of the boat's receiver. Cost if wrong: one
+   condition.
+3. **A values file that cannot be read does not stop the export.** The track is what was asked for; the
+   engine already reports the file (SPEC-0167). Alternative: refuse the export, which holds the positions
+   back until the file is repaired. Cost if wrong: one error passed on.
+4. **A plain fix of unknown dimension has no `fix`.** Alternative: write `3d`, which is usual at sea and
+   would be a claim no receiver made. Cost if wrong: one row of the table.
+5. **No setting.** The elements are standard, small and left out when unknown. A file grows from about 90
+   to about 300 bytes a point. Alternative: ask for them on each export. Cost if wrong: an option added.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1, 2 | `ingest::mapping::tests`, `ingest::mapping::n2k::tests` | unit |
+| 3 | `ingest::mapping::tests::every_gnss_path_follows` | unit |
+| 4, 6, 9 | `route::gpx::tests` | unit, property |
+| 4, 5, 7, 8, 10, 11 | `crates/database/tests/gpx_fix.rs` | unit (temporary directory) |
+
+## Sources
+
+GPX 1.1 schema, `wptType` (element order, `fixType`, `degreesType`, `dgpsStationType`):
+<https://www.topografix.com/GPX/1/1/>.
