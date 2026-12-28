@@ -53,6 +53,7 @@ const THING: DocumentType = DocumentType {
         name: "part",
         fields: &[field("name", TEXT, true, None)],
         max: 2,
+        single: false,
         description: "Parts.",
     }],
 };
@@ -176,4 +177,48 @@ proptest! {
     fn any_text_is_read_without_a_panic(text in ".*") {
         let _ = THING.parse(&text);
     }
+}
+
+/// A thing with one table that need not be there.
+const WITH_ONE: DocumentType = DocumentType {
+    title: "one",
+    fields: &[],
+    tables: &[TableField {
+        name: "night",
+        fields: &[field("name", TEXT, true, None)],
+        max: 1,
+        single: true,
+        description: "What differs at night.",
+    }],
+};
+
+#[test]
+fn a_single_table_is_read_as_one_and_not_as_a_list() {
+    let read = |text| WITH_ONE.parse(text);
+    let one = read("schema = 1\n[night]\nname = \"n\"\n").expect("one table");
+    assert_eq!(one.table("night")[0].text("name"), Some("n"));
+    assert!(
+        read("schema = 1\n")
+            .expect("none")
+            .table("night")
+            .is_empty()
+    );
+    for (text, fault) in [
+        (
+            "schema = 1\n[[night]]\nname = \"n\"\n",
+            "night: expected a table",
+        ),
+        ("schema = 1\nnight = 5\n", "night: expected a table"),
+        ("schema = 1\n[night]\n", "night.name: "),
+    ] {
+        let problems = read(text).expect_err(text);
+        assert!(problems[0].starts_with(fault), "{text}: {problems:?}");
+    }
+    let schema = WITH_ONE.schema();
+    assert!(
+        schema.contains(
+            "\"night\": {\"description\": \"What differs at night.\", \"type\": \"object\""
+        )
+    );
+    assert!(!schema.contains("maxItems"));
 }

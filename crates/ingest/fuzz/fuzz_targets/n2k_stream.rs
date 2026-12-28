@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use ingest::n2k::MAX_PAYLOAD_LEN;
+use ingest::n2k::transport::MAX_TRANSPORT_LEN;
 use ingest::n2k::fast::Limits;
 use ingest::n2k::stream::{GatewayFormat, GatewayReader};
 use ingest::stream::frame::{Framing, LineFramer, MAX_LINE_LEN};
@@ -43,7 +43,7 @@ fuzz_target!(|data: &[u8]| {
             now += Duration::from_millis(7);
             framer.push(chunk, |line| {
                 if let Some(message) = reader.line(now, line) {
-                    assert!(message.data.len() <= MAX_PAYLOAD_LEN);
+                    assert!(message.data.len() <= MAX_TRANSPORT_LEN);
                 }
             });
             assert!(framer.buffered() <= MAX_LINE_LEN);
