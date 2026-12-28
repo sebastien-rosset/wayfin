@@ -49,14 +49,15 @@ the route check and the router are built on that model and do not change.
 
 ## Refusals and warnings
 
-As SPEC-0185. A cell is refused when its structure is damaged (also: a record out of the counts its
-header declares, a reference to a record that is not there, a curve that does not begin and end on
+As SPEC-0185. A cell is refused when its structure is damaged (also: fewer records than its header
+declares, a reference to a record that is not there, a curve that does not begin and end on
 its points, a composite curve that refers to a later record, attributes nested more than 16 deep),
 when it is over 32 MB or expands to more than four million curve uses, or when it is not what this
 spec reads: another product or an edition other than 1.x or 2.x, a revision, a horizontal datum other
 than WGS84, or a curve interpolation other than linear, geodesic or loxodromic.
 
-A feature association whose code the cell does not define is a warning and no link.
+A feature association whose code the cell does not define, or to a feature that is not there, is a
+warning and no link. More records than the header declares are read, with a warning.
 
 ## Acceptance criteria
 
@@ -86,6 +87,9 @@ None in `goals/budgets.toml`.
    pass it. Alternative: drop the bridge when it has spans, which risks a mast. #818.
 3. **Geodesic and loxodromic curves are read as the model's straight segments.** The difference is
    under a metre for segments shorter than a few miles. Alternative: densify them.
+4. **More records than declared are read.** Nine IHO test cells declare one feature and one surface
+   fewer than they hold. Nothing is lost by reading them. Fewer than declared still refuses, as a
+   sign of a cut file. Alternative: refuse both, as for S-57, and not read those cells.
 
 ## Tests
 
