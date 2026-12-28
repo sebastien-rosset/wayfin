@@ -158,14 +158,11 @@ pub fn cut_line(line: &[Point]) -> Vec<Vec<Point>> {
     runs.push(run);
     let mut cut = Vec::new();
     for run in runs.iter().filter(|run| !run.is_empty()) {
-        let mut first = 0;
-        loop {
-            let last = (first + LINE_POSITIONS - 1).min(run.len() - 1);
-            cut.push(run[first..=last].to_vec());
-            if last == run.len() - 1 {
-                break;
-            }
-            first = last;
+        // The starts are counted before the first piece is taken: a loop that looked for the end
+        // could, if wrong, take pieces without end.
+        for first in (0..(run.len() - 1).max(1)).step_by(LINE_POSITIONS - 1) {
+            let end = (first + LINE_POSITIONS).min(run.len());
+            cut.push(run[first..end].to_vec());
         }
     }
     cut
