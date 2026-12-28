@@ -20,4 +20,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "s57_cell"
+path = "fuzz_targets/s57_cell.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

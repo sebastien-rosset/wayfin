@@ -145,6 +145,7 @@ name = "chart-compiler"
 version = "0.0.0"
 dependencies = [
  "chart",
+ "criterion",
  "engine-api",
  "geodesy",
 ]
