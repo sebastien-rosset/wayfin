@@ -44,9 +44,15 @@ impl Default for Radar {
     }
 }
 
-/// The sender of a source: its name without the message that carried it.
+/// The sender of a source: its name without the message that carried it. A sentence's talker is part
+/// of the sender, since two radars can share a connection.
 fn sender_of(source: &SourceId) -> &str {
     let name = source.as_str();
+    if name.starts_with("nmea0183:")
+        && let Some(sender) = name.len().checked_sub(3).and_then(|end| name.get(..end))
+    {
+        return sender;
+    }
     name.rfind([':', '/'])
         .and_then(|at| name.get(..=at))
         .unwrap_or(name)
@@ -70,6 +76,21 @@ impl Radar {
     /// The cell that readers load.
     pub fn cell(&self) -> RadarCell {
         self.cell.clone()
+    }
+
+    /// Drops the targets of the radars under these names: their connection or device is gone.
+    pub fn lost(&mut self, prefixes: &[String]) {
+        let before = self.senders.len();
+        self.senders.retain(|sender, _| {
+            !prefixes
+                .iter()
+                .any(|prefix| sender.starts_with(prefix.as_str()))
+        });
+        if before != self.senders.len() {
+            self.dirty = true;
+            // Not held back: what is gone is not shown as current.
+            self.published = None;
+        }
     }
 
     /// Takes a report of the radar behind `source`.
