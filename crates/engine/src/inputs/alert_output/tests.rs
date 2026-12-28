@@ -6,7 +6,7 @@ use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
 use ingest::n2k::stream::GatewayFormat;
 use ingest::output::{AlertFormat, Outgoing};
 use navcore::alerts::Raise;
-use transport::Event;
+use transport::{ConnectionId, Event};
 
 use crate::inputs::Pipeline;
 use crate::inputs::course_output::OUTPUT_STOPPED;
@@ -249,4 +249,42 @@ fn messages_that_come_back_raise_nothing() {
     }
     assert!(seconds(&mut p, 2, 8).is_empty());
     assert_eq!(p.alerts().load().len(), 1);
+}
+
+/// Criterion 9: it may come back on another connection than it went out on.
+#[test]
+fn what_comes_back_elsewhere_raises_nothing() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    let said = tick(&mut p, 1000);
+    heard(&mut p, 1, &said[0]);
+    seconds(&mut p, 2, 4);
+    assert_eq!(p.alerts().load().len(), 1);
+}
+
+/// Another device's alarm with the number of one of ours is not taken for an echo.
+#[test]
+fn another_devices_alarm_of_the_same_number_is_heard() {
+    let mut p = writing(&[AlertFormat::Alr]);
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    tick(&mut p, 1000);
+    for body in [
+        "ECALR,,001,A,V,High water in the bilge",
+        "SDALR,,001,A,V,Anchor drag",
+    ] {
+        let sum = ingest::nmea0183::checksum(body);
+        heard(&mut p, 1, &format!("${body}*{sum:02X}"));
+    }
+    seconds(&mut p, 2, 4);
+    assert_eq!(p.alerts().load().len(), 3);
+}
+
+/// A sentence that arrives on `connection`.
+fn heard(p: &mut Pipeline, connection: ConnectionId, text: &str) {
+    p.handle(&Event::Line {
+        connection,
+        at: Duration::from_millis(1100),
+        sender: None,
+        bytes: text.as_bytes().to_vec(),
+    });
 }

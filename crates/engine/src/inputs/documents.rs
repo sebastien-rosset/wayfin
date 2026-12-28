@@ -359,7 +359,7 @@ pub fn with_outputs(id: &str, text: &str, choice: &OutputChoice) -> Result<Strin
         Bearings::True => "true",
     };
     if choice.course.is_empty() {
-        document.remove("course_bearings");
+        remove(&mut document, "course_bearings");
     } else if choice.bearings == Bearings::True || document.contains_key("course_bearings") {
         set(&mut document, "course_bearings", bearings.into());
     }
@@ -370,7 +370,7 @@ pub fn with_outputs(id: &str, text: &str, choice: &OutputChoice) -> Result<Strin
 
 fn set_list(document: &mut DocumentMut, key: &str, names: &[String]) {
     if names.is_empty() {
-        document.remove(key);
+        remove(document, key);
         return;
     }
     set(
@@ -382,14 +382,67 @@ fn set_list(document: &mut DocumentMut, key: &str, names: &[String]) {
 
 /// Puts `value` at `key`, keeping what is written around the old one.
 fn set(document: &mut DocumentMut, key: &str, mut value: toml_edit::Value) {
+    let mut inside = Vec::new();
     if let Some(old) = document.get(key).and_then(Item::as_value) {
         *value.decor_mut() = old.decor().clone();
+        // A list that was written over several lines may have comments between its names.
+        let mut bare = old.clone();
+        bare.decor_mut().clear();
+        inside = comments(&bare.to_string());
+    }
+    if !inside.is_empty()
+        && let Some(mut name) = document.as_table_mut().key_mut(key)
+    {
+        let above = name.leaf_decor().prefix().and_then(|raw| raw.as_str());
+        let above = above.unwrap_or_default().to_owned();
+        name.leaf_decor_mut()
+            .set_prefix(format!("{above}{}\n", inside.join("\n")));
     }
     match document.get_mut(key) {
         Some(item) => *item = Item::Value(value),
         None => {
             document.insert(key, Item::Value(value));
         }
+    }
+}
+
+/// The comments in a piece of a document whose strings hold no `#`.
+fn comments(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.find('#').and_then(|at| line.get(at..)))
+        .map(|comment| comment.trim_end().to_owned())
+        .collect()
+}
+
+/// Takes `key` out. The comments above, inside and behind it stay where it was: after the value
+/// before it, which every document has.
+fn remove(document: &mut DocumentMut, key: &str) {
+    let table = document.as_table();
+    let above = table
+        .key(key)
+        .and_then(|name| name.leaf_decor().prefix())
+        .and_then(|raw| raw.as_str())
+        .unwrap_or_default();
+    let item = table.get(key).map(Item::to_string).unwrap_or_default();
+    let kept = comments(&format!("{above}\n{item}"));
+    let before = table
+        .iter()
+        .take_while(|(name, _)| *name != key)
+        .filter(|(_, item)| item.is_value())
+        .last()
+        .map(|(name, _)| name.to_owned());
+    if document.remove(key).is_none() || kept.is_empty() {
+        return;
+    }
+    if let Some(value) = before
+        .and_then(|name| document.get_mut(&name))
+        .and_then(Item::as_value_mut)
+    {
+        let behind = value.decor().suffix().and_then(|raw| raw.as_str());
+        let behind = behind.unwrap_or_default().to_owned();
+        value
+            .decor_mut()
+            .set_suffix(format!("{behind}\n{}", kept.join("\n")));
     }
 }
 
@@ -985,6 +1038,19 @@ mod outputs_tests {
                 && off.contains("# the plotter")
                 && off.contains("[[transducer]]")
         );
+    }
+
+    #[test]
+    fn comments_of_a_key_that_is_taken_out_or_written_over_stay() {
+        let text = "schema = 1\nkind = \"tcp\"\nhost = \"h\"\nport = 1\n# above\nrelay = [\n  \
+            # inside\n  \"depth\", # beside\n] # behind\n";
+        let kept = |text: &str| {
+            for comment in ["# above", "# inside", "# beside", "# behind"] {
+                assert!(text.contains(comment), "{comment}: {text}");
+            }
+        };
+        kept(&with_outputs("a", text, &choice(&[], &["wind"])).expect("changed"));
+        kept(&with_outputs("a", text, &choice(&[], &[])).expect("changed"));
     }
 
     #[test]
