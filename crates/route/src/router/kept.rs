@@ -11,9 +11,9 @@ use engine_api::Area;
 use super::water::Built;
 use crate::check::Revision;
 
-/// The most triangles that are kept: about 100 MB of the 500 MB of `goals/budgets.toml`, and more
-/// than any one of the areas of up to 25 NM measured on San Francisco Bay.
-const MOST_TRIANGLES: usize = 200_000;
+/// The most memory that is kept, of the 500 MB of `goals/budgets.toml`: one or two passage areas of
+/// up to 25 NM on San Francisco Bay, which took 50 to 80 MB each.
+const MOST_BYTES: usize = 150_000_000;
 
 #[derive(Debug)]
 struct Entry {
@@ -31,18 +31,24 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self::holding(MOST_TRIANGLES)
+        Self::holding(MOST_BYTES)
     }
 }
 
 impl Kept {
-    /// Keeps no more than this many triangles.
+    /// Keeps no more than about this many bytes.
     #[must_use]
     pub fn holding(most: usize) -> Self {
         Self {
             most,
             held: RefCell::default(),
         }
+    }
+
+    /// About how many bytes are kept.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.held.borrow().iter().map(|e| e.built.bytes()).sum()
     }
 
     /// What was built of the area, if the source is as it was then. What was built of a source
@@ -58,7 +64,7 @@ impl Kept {
     }
 
     pub(super) fn put(&self, area: Area, revision: Revision, built: Arc<Built>) {
-        if built.triangles() > self.most {
+        if built.bytes() > self.most {
             return;
         }
         let mut held = self.held.borrow_mut();
@@ -67,12 +73,12 @@ impl Kept {
             revision,
             built,
         });
-        let mut total: usize = held.iter().map(|entry| entry.built.triangles()).sum();
+        let mut total: usize = held.iter().map(|entry| entry.built.bytes()).sum();
         while total > self.most {
             let Some(gone) = held.pop_front() else {
                 break;
             };
-            total -= gone.built.triangles();
+            total -= gone.built.bytes();
         }
     }
 }

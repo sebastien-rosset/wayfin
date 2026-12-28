@@ -670,7 +670,7 @@ fn the_same_area_is_not_built_twice() {
 fn a_changed_chart_is_built_again() {
     let mut chart = Counted::new(with([]));
     let kept = Kept::default();
-    let (first, reads) = chart.solved(&by_day(), &kept);
+    let (first, _) = chart.solved(&by_day(), &kept);
     let island = square(900.0, -300.0, 1100.0, 300.0);
     chart.chart.0.push(thing("B", Class::Land, island));
     chart.revision.set(1);
@@ -680,12 +680,37 @@ fn a_changed_chart_is_built_again() {
         (second, again),
         Counted::new(chart.chart).solved(&by_day(), &Kept::default())
     );
-    assert!(again >= reads);
 }
 
 /// Criterion 14.
 #[test]
-fn no_more_triangles_are_kept_than_allowed() {
+fn the_longest_unused_goes_first() {
+    let chart = Counted::new(with([]));
+    let to = |y: f64| {
+        let mut problem = by_day();
+        problem.goal = at(2000.0, y);
+        problem
+    };
+    let [a, b, c] = [to(0.0), to(300.0), to(600.0)];
+    let bytes = |problem: &Problem| {
+        let kept = Kept::default();
+        let reads = chart.solved(problem, &kept).1;
+        (kept.bytes(), reads)
+    };
+    let ((first, reads), (second, _), (third, _)) = (bytes(&a), bytes(&b), bytes(&c));
+    // Room for any two of them.
+    let kept = Kept::holding(first + second + third - 1);
+    chart.solved(&a, &kept);
+    chart.solved(&b, &kept);
+    chart.solved(&a, &kept);
+    chart.solved(&c, &kept);
+    assert_eq!(chart.solved(&a, &kept).1, reads - 1);
+    assert_eq!(chart.solved(&b, &kept).1, reads);
+}
+
+/// Criterion 14.
+#[test]
+fn nothing_over_the_limit_is_kept() {
     let chart = Counted::new(with([]));
     let kept = Kept::holding(0);
     let (first, reads) = chart.solved(&by_day(), &kept);

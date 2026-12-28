@@ -8,7 +8,7 @@ use std::sync::Arc;
 use chart::cover::{Rings, holds_all};
 use chart::index::{Hazard, Index, Refused, Triangle, Water as At};
 use chart::model::{Class, Value};
-use chart::pieces::{Point, Shape};
+use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy, between};
 use chart::query::{Stored, marks};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
@@ -105,12 +105,29 @@ pub(super) struct Built {
     index: Index,
     bars: Vec<Barrier>,
     coverage: Vec<Covered>,
+    /// About the memory that all of this takes.
+    bytes: usize,
 }
 
+/// What a triangle and a position of a feature add to the memory of what is built, in bytes. On
+/// five areas of the NOAA cells the sum was 3 to 40% more than what was allocated.
+const PER_TRIANGLE: usize = 200;
+const PER_POSITION: usize = 90;
+
 impl Built {
-    pub(super) fn triangles(&self) -> usize {
-        self.index.triangles().len()
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
     }
+}
+
+fn positions(feature: &Stored<'_>) -> usize {
+    let of = |piece: &Piece| match &piece.shape {
+        Shape::Point(_) => 1,
+        Shape::Soundings(soundings) => soundings.len(),
+        Shape::Line(line) => line.len(),
+        Shape::Area(rings) => rings.iter().map(Vec::len).sum(),
+    };
+    feature.pieces.iter().map(of).sum()
 }
 
 /// What one solve knows of an area.
@@ -227,6 +244,8 @@ impl Water {
             source.near(area, &mut |features, cells| {
                 read = match Index::build(area, features, cells) {
                     Ok(index) => Ok(Built {
+                        bytes: PER_TRIANGLE * index.triangles().len()
+                            + PER_POSITION * features.iter().map(positions).sum::<usize>(),
                         index,
                         bars: features.iter().flat_map(bars).collect(),
                         coverage: coverage(features),
