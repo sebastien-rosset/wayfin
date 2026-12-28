@@ -20,6 +20,10 @@ const FIRST_OFF: f64 = 20.0;
 /// The times that the places of a way are moved towards the straight line past them.
 const PULLS: usize = 8;
 
+/// The most times that [`FIRST_OFF`] is doubled: past any edge in an area of 3°. The loops here
+/// are all counted, so that none can fill the memory.
+const DOUBLINGS: u32 = 20;
+
 /// The most places that are searched: two and a half times what 80 NM of coast takes, and under
 /// 1 GB.
 const MOST_PLACES: usize = 4_000_000;
@@ -137,11 +141,12 @@ impl Graph {
                     .unwrap_or(0) as u8;
                 let metres = length(from, to);
                 let mut parts = vec![0.5];
-                let mut off = FIRST_OFF;
-                while off < metres / 2.0 {
-                    parts.extend([off / metres, 1.0 - off / metres]);
-                    off *= 2.0;
-                }
+                parts.extend(
+                    (0..DOUBLINGS)
+                        .map(|doubling| FIRST_OFF * f64::from(1_u32 << doubling))
+                        .take_while(|&off| off < metres / 2.0)
+                        .flat_map(|off| [off / metres, 1.0 - off / metres]),
+                );
                 if graph.places.len() + parts.len() > most {
                     return None;
                 }
@@ -194,7 +199,10 @@ fn shortest(
         if node == 1 {
             let mut way = vec![at];
             let mut back = node;
-            while back != 0 {
+            for _ in 0..parents.len() {
+                if back == 0 {
+                    break;
+                }
                 back = (*parents.get(back)?)?;
                 way.push(*graph.places.get(back)?);
             }
@@ -251,7 +259,10 @@ fn shortened(way: &[Position], clear: &dyn Fn(Position, Position, f64) -> bool) 
     let along = sailed(way);
     let mut kept: Vec<Position> = way.first().copied().into_iter().collect();
     let mut at = 0;
-    while at + 1 < way.len() {
+    for _ in 1..way.len() {
+        if at + 1 >= way.len() {
+            break;
+        }
         let (Some(&from), Some(&before)) = (way.get(at), along.get(at)) else {
             break;
         };
@@ -259,7 +270,11 @@ fn shortened(way: &[Position], clear: &dyn Fn(Position, Position, f64) -> bool) 
         // Ever farther, then halving: trying every place from the far end takes the square.
         let (mut next, mut step) = (at + 1, 1);
         let mut beyond = way.len();
-        while next + 1 < beyond {
+        // Each turn moves one of the two on, so there are no more turns than places.
+        for _ in 0..way.len() {
+            if next + 1 >= beyond {
+                break;
+            }
             let j = (next + step).min(beyond - 1);
             if reaches(j) {
                 next = j;
