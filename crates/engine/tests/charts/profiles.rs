@@ -1,12 +1,13 @@
 //! SPEC-0194, criteria 7 to 9: routing profiles of a data directory through `engine-api`.
+//! SPEC-0197, criterion 7.
 
 use engine_api::{
     BoatDimensions, ChartQueryError, ChartRead, CheckPoint, CheckedRoute, FindingKind, LegMethod,
-    ProfileEntry, ProfileRead, ProfileSettings,
+    ProfileEntry, ProfileRead, ProfileSettings, RouteTiming, utc_millis,
 };
 use route::profile::STANDARD;
 
-use super::{Dir, at, cell};
+use super::{Dir, at, cell, with_unlit_buoys};
 
 const BOAT: BoatDimensions = BoatDimensions {
     draft: 2.0,
@@ -24,7 +25,12 @@ fn check(dir: &Dir, north: f64, profile: Option<&str>) -> Result<CheckedRoute, C
         position: at(longitude, 50.5 + north),
         method: LegMethod::Rhumb,
     };
-    open(dir).check_route(&[point(10.001), point(10.02)], &BOAT, profile)
+    open(dir).check_route(
+        &[point(10.001), point(10.02)],
+        &BOAT,
+        profile,
+        &RouteTiming::Any,
+    )
 }
 
 /// A cell of 20 m water with rocks of 1 m along its middle parallel.
@@ -144,7 +150,12 @@ fn a_profile_changed_while_the_charts_are_open_counts_at_the_next_check() {
     };
     let clear = |id| {
         charts
-            .check_route(&[point(10.001), point(10.02)], &BOAT, Some(id))
+            .check_route(
+                &[point(10.001), point(10.02)],
+                &BOAT,
+                Some(id),
+                &RouteTiming::Any,
+            )
             .map(|found| found.check.clear)
     };
     dir.profile("mine", &named("Mine", "dangers = 200\n"));
@@ -169,5 +180,70 @@ fn a_profile_that_cannot_be_used_refuses_the_check() {
             panic!("{id} was not refused");
         };
         assert!(said.contains(why), "{id}: {said}");
+    }
+}
+
+// SPEC-0197, criterion 7. The buoy is about 62 m north of the leg. With half the beam and the 20 m
+// of its zone of confidence, the day keeps 52 m and the night 72 m.
+#[test]
+fn an_unlit_mark_is_kept_farther_off_at_night() {
+    let dir = Dir::new();
+    dir.add(&with_unlit_buoys(&[(10.01, 50.20056)]));
+    let point = |longitude| CheckPoint {
+        position: at(longitude, 50.2),
+        method: LegMethod::Rhumb,
+    };
+    let check = |timing: RouteTiming| {
+        open(&dir)
+            .check_route(&[point(10.001), point(10.02)], &BOAT, None, &timing)
+            .unwrap()
+    };
+    let departing = |time: &str| RouteTiming::Departing {
+        at: utc_millis(time).unwrap(),
+        speed: 3.0,
+    };
+    let day = check(departing("2026-06-21T11:00:00Z"));
+    assert!(day.check.clear, "{:?}", day.check.findings);
+    assert!(!day.legs[0].night && day.legs[0].arrives.is_some());
+    for found in [
+        check(departing("2026-06-21T23:00:00Z")),
+        check(RouteTiming::Any),
+    ] {
+        assert!(found.legs[0].night);
+        assert_eq!(found.check.findings[0].kind, FindingKind::Mark);
+        assert!(!found.check.clear);
+    }
+    assert_eq!(day.profile.night.unlit_marks, 50.0);
+}
+
+// SPEC-0197, criterion 7: each leg keeps its own margins. An unlit buoy stands 62 m beside the
+// middle of each of two legs; the sun sets at 20:2x UTC at 10° E, 50° N on 2026-06-21 and rises
+// near 03:2x.
+#[test]
+fn only_the_marks_beside_night_legs_are_kept_farther_off() {
+    let dir = Dir::new();
+    dir.add(&with_unlit_buoys(&[(10.05, 50.20056), (10.15, 50.20056)]));
+    let points: Vec<CheckPoint> = [10.001, 10.1, 10.2]
+        .iter()
+        .map(|longitude| CheckPoint {
+            position: at(*longitude, 50.2),
+            method: LegMethod::Rhumb,
+        })
+        .collect();
+    // Each leg is about 7 km: an hour at 2 m/s.
+    for (departure, night) in [
+        ("2026-06-21T18:30:00Z", [false, true]),
+        ("2026-06-22T02:30:00Z", [true, false]),
+    ] {
+        let timing = RouteTiming::Departing {
+            at: utc_millis(departure).unwrap(),
+            speed: 2.0,
+        };
+        let found = open(&dir)
+            .check_route(&points, &BOAT, None, &timing)
+            .unwrap();
+        assert_eq!([found.legs[0].night, found.legs[1].night], night);
+        let legs: Vec<usize> = found.check.findings.iter().map(|f| f.leg).collect();
+        assert_eq!(legs, [usize::from(night[1])], "{departure}");
     }
 }

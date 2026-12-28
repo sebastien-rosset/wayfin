@@ -2,6 +2,40 @@
 
 use crate::RouteCheck;
 
+/// When a route is sailed: an input of each calculation, never part of a profile (SPEC-0197).
+///
+/// A time is in milliseconds since 1970-01-01 UTC; a speed is over the ground in metres per second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RouteTiming {
+    /// No time: what holds at every time the route might be sailed.
+    Any,
+    /// Leaving the first point at a time.
+    Departing {
+        /// When.
+        at: i64,
+        /// How fast, on every leg.
+        speed: f64,
+    },
+    /// Reaching the last point at a time.
+    Arriving {
+        /// When.
+        at: i64,
+        /// How fast, on every leg.
+        speed: f64,
+    },
+}
+
+/// One leg of a checked route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckedLeg {
+    /// When it is begun; `None` with no timing.
+    pub departs: Option<i64>,
+    /// When it is ended.
+    pub arrives: Option<i64>,
+    /// Whether it kept the night margins: there is, or with no timing may be, darkness on it.
+    pub night: bool,
+}
+
 /// The dimensions of the boat that a route is for, in metres (ADR-0018).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoatDimensions {
@@ -41,9 +75,12 @@ pub struct RoutingProfile {
     pub id: String,
     /// What the crew calls it.
     pub name: String,
-    /// Every setting in effect.
+    /// Every setting by day.
     pub settings: ProfileSettings,
-    /// The names of the settings that are less safe than those of the shipped Standard profile.
+    /// Every setting at night: the safer of day and night.
+    pub night: ProfileSettings,
+    /// The names of the settings that are less safe than those of the shipped Standard profile;
+    /// `night.<name>` for one at night.
     pub less_safe: Vec<String>,
 }
 
@@ -71,6 +108,8 @@ pub trait ProfileRead {
 pub struct CheckedRoute {
     /// The profile that gave the margins.
     pub profile: RoutingProfile,
+    /// Each leg of the line: when it is sailed, and which margins it kept.
+    pub legs: Vec<CheckedLeg>,
     /// What the chart says of the route at those margins (SPEC-0193).
     pub check: RouteCheck,
 }
