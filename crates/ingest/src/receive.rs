@@ -33,6 +33,7 @@ use crate::nmea0183::{ais, assemble};
 use engine_api::StatusReport;
 
 mod alerts;
+mod maker;
 mod radar;
 pub mod senders;
 mod sky;
@@ -191,6 +192,7 @@ pub struct Sentences {
     calls: DscAssembler,
     alert_texts: alerts::Pairs,
     parts: sky::Parts,
+    quality: maker::Quality,
 }
 
 impl Sentences {
@@ -210,6 +212,7 @@ impl Sentences {
             calls: DscAssembler::new(assemble::Limits::default()),
             alert_texts: alerts::Pairs::default(),
             parts: sky::Parts::default(),
+            quality: maker::Quality::default(),
         }
     }
 
@@ -307,9 +310,12 @@ impl Sentences {
 
     /// The values of a sentence, as the store is told them.
     fn values(&mut self, at: Duration, sentence: &Sentence) -> Result<Received, Rejection> {
+        // A quality fills no path of its own, so it is noted before the values are asked for.
+        self.quality.hear(at, sentence);
         values(sentence, &self.origin, &self.assigned).map(|entries| {
             let heard: Vec<SourceId> = entries.iter().map(|e| e.source.clone()).collect();
             let entries = self.measuring.apply(at, sentence, entries);
+            let entries = self.quality.apply(at, sentence, entries);
             let mut said = statements(entries, carried(sentence));
             // What is taken back from another source did not come with this time.
             for statement in said.iter_mut().filter(|s| !heard.contains(&s.source)) {
