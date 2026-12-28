@@ -5,3 +5,4 @@
 //! Navigation aids and isolated dangers are never decluttered.
 
 pub mod model;
+pub mod pieces;

@@ -1,0 +1,23 @@
+[package]
+name = "chart-fuzz"
+description = "Fuzz targets for the chart store's geometry and records (SPEC-0187). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+chart = { path = ".." }
+
+[[bin]]
+name = "cut_area"
+path = "fuzz_targets/cut_area.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
