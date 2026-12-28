@@ -1,0 +1,118 @@
+# SPEC-0197: The timing of a route check, and margins at night
+
+- **Charter job:** Plan, Navigate
+- **Owner:** product owner
+- **Decision records:** ADR-0014, ADR-0017, ADR-0018, ADR-0020, ADR-0021
+- **Issues:** #773. Builds on SPEC-0193 and SPEC-0194.
+
+## User story
+
+As a skipper or racer, I want to check a route either without saying when I will sail it, or for a
+departure or an arrival time, so that the same profile serves both and a leg sailed in the dark keeps
+the wider margins I gave for the night.
+
+## What this is
+
+The timing is an input of each calculation, beside the profile, and never part of a profile:
+
+| Timing | Meaning |
+| --- | --- |
+| any | no time: whatever holds at every time the route might be sailed |
+| departing | leaves the first point at a time, at a speed |
+| arriving | reaches the last point at a time, at a speed |
+
+A time is in UTC. The speed, 0.25 to 50 m/s as in SPEC-0173, is over the ground and the same on every
+leg. A time is from 1970 to the end of 2099, and so is every time of a leg.
+
+## Night margins of a profile
+
+A profile document may hold a table of the settings that differ at night (ADR-0021):
+
+```toml
+schema = 1
+name = "Cruise"
+unlit_marks = 40
+
+[night]
+unlit_marks = 150
+```
+
+Any setting of SPEC-0194 may be in it, within the same limits. What it does not state takes the night
+value of Standard, where Standard has one: **50 m from unlit marks**. A setting at night is the safer
+of its value by day and its value at night (ADR-0017), so a night table never makes a margin less
+safe than by day. A setting is less safe than Standard at night as `night.<name>`.
+
+## Each leg
+
+- **Any:** every leg keeps the night margins, since a leg may be sailed in the dark (ADR-0017: the night
+  set is on when darkness cannot be computed).
+- **Departing or arriving:** each leg has the times at which it is begun and ended, from its length on
+  its own path and the speed. It is a night leg when at some moment of it the sun is below the horizon
+  (its centre below -0.833°, the almanac's sunset) where the boat then is. A night leg keeps the night
+  margins and any other the margins of the day.
+
+**Water level.** There is no prediction yet (#757), so every timing takes the charted depths from chart
+datum with no tide credit, and overhead clearances as charted, as SPEC-0193 says. When there are
+predictions, **any** takes the lowest predicted level for depths and the highest for overhead
+clearances, and a timed check takes the level at the time of each leg (ADR-0020).
+
+## Through `engine-api`
+
+A client gives the timing with the boat and the profile. The answer holds, besides SPEC-0194's, the
+profile's settings at night and, for each leg, when it is begun and ended (absent for **any**) and
+whether it kept the night margins.
+
+## Acceptance criteria
+
+1. **Given** a place and a time, **then** the height of the sun is within 0.1° of an independent
+   almanac's.
+2. **Given** a document with a night table, **then** each setting at night is the safer of day and
+   night; **given** a value outside its limits or an unknown name in it, **then** the document is
+   refused and the fault is named.
+3. **Given** a route and a departure, **then** each leg has its times; **given** an arrival, **then**
+   the last leg ends at it.
+4. **Given** legs by day, by night, and across sunset or sunrise, **then** only those with a moment of
+   darkness are night legs.
+5. **Given** no timing, **then** every leg is a night leg and has no times.
+6. **Given** a speed or a time that is not allowed, **then** the check is refused.
+7. **Given** a mark farther than the day margin and nearer than the night margin, **when** a client
+   checks by day, by night and with no timing through `engine-api`, **then** it is found in the last
+   two only, on the legs that are night legs.
+
+## Design
+
+No UI. No new dependency. The sun is computed in `geodesy`, the times and night legs in `route`.
+
+## Budgets
+
+None of `goals/budgets.toml` changes.
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **With no timing, the night margins apply.** Alternative: the margins of the day. A route checked
+   with no time may well be sailed at night, and then day margins are too narrow without anyone
+   knowing; night margins may close a passage that is fine by day, which giving a time opens.
+2. **A leg is day or night as a whole** (ADR-0020), so a long leg that sails into the dusk keeps the
+   night margins all along. Cost: a point added to the route near sunset narrows that.
+3. **Night is sunset to sunrise.** Alternative: civil twilight (-6°), about half an hour later at
+   mid latitudes. ADR-0017 speaks of a twilight choice, which can become a setting of the profile.
+4. **One speed for the route**, given with the time. The router will take the boat's performance
+   (ADR-0015, #711). Waits for tide or weather are not known to a check.
+5. **Standard at night** keeps 50 m from unlit marks instead of 30. Chosen here, not tried with
+   sailors. With no timing this is what Standard applies.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 | `geodesy::sun::tests` | unit |
+| 2 | `route::profile::tests` | unit |
+| 3 to 6 | `route::timing::tests` | unit |
+| 7 | `crates/engine/tests/charts/profiles.rs` | integration |
+
+## Out of scope
+
+Reduced visibility, heavy weather and short-handed: #CONDITIONS_REST. Water levels and tides: #757. A
+speed from the boat's performance and waiting on the way: #711.
