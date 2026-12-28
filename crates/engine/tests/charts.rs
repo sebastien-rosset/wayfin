@@ -12,9 +12,12 @@ use chart::model::{
 };
 use database::chart::Charts;
 use engine_api::{
-    Area, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckLimits, CheckPoint, Distance,
-    FindingKind, LegMethod, MAX_CHART_FEATURES, Position,
+    Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
+    Distance, FindingKind, LegMethod, MAX_CHART_FEATURES, Position,
 };
+
+#[path = "charts/profiles.rs"]
+mod profiles;
 
 struct Dir(PathBuf);
 
@@ -25,6 +28,12 @@ impl Dir {
         let path = std::env::temp_dir().join(format!("charts-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
+    }
+
+    fn profile(&self, id: &str, text: &str) {
+        let folder = self.0.join("routing-profiles");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{id}.toml")), text).unwrap();
     }
 
     fn add(&self, cell: &Cell) {
@@ -480,31 +489,33 @@ fn a_route_is_checked_against_a_compiled_store() {
             },
         ]
     };
-    let limits = CheckLimits {
+    let boat = BoatDimensions {
         draft: 2.0,
-        under_keel: 0.5,
         air_draft: 15.0,
-        overhead: 1.0,
         beam: 4.0,
-        land: 50.0,
-        dangers: 40.0,
-        lit_marks: 30.0,
-        unlit_marks: 60.0,
-        structures: 20.0,
     };
     let dir = Dir::new();
-    let none = open(&dir).check_route(&leg(50.5), &limits).unwrap();
+    dir.profile(
+        "test",
+        "schema = 1\nname = \"Test\"\ndangers = 40\nlit_marks = 30\nunlit_marks = 60\n",
+    );
+    let check = |dir: &Dir, latitude| {
+        open(dir)
+            .check_route(&leg(latitude), &boat, Some("test"))
+            .unwrap()
+            .check
+    };
+    let none = check(&dir, 50.5);
     assert!(!none.clear);
     assert_eq!(none.findings[0].kind, FindingKind::NoCoverage);
 
     // Rocks every 7 m from 10° E.
     dir.add(&cell("C1", 10.0, 50.0, 20.0, 100, None));
-    let charts = open(&dir);
-    let over = charts.check_route(&leg(50.5), &limits).unwrap();
+    let over = check(&dir, 50.5);
     assert!(!over.clear);
     assert_eq!(over.findings[0].kind, FindingKind::Shallow { depth: 1.0 });
     assert_eq!(over.findings[0].cell.as_deref(), Some("C1"));
     assert_eq!(over.cells[0].name, "C1");
-    let away = charts.check_route(&leg(50.6), &limits).unwrap();
+    let away = check(&dir, 50.6);
     assert!(away.clear, "{:?}", away.findings);
 }

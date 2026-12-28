@@ -1,0 +1,182 @@
+//! SPEC-0194, criteria 1 to 5.
+
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use proptest::prelude::*;
+
+use super::*;
+
+fn cruise(settings: &str) -> Result<RoutingProfile, Vec<String>> {
+    read(
+        "cruise",
+        &format!("schema = 1\nname = \"Cruise\"\n{settings}"),
+    )
+}
+
+fn value(settings: &ProfileSettings, name: &str) -> f64 {
+    let at = PARAMETERS.iter().position(|p| p.name == name).unwrap();
+    values(settings)[at]
+}
+
+// Criterion 1.
+#[test]
+fn every_setting_is_declared_with_limits_that_hold_its_standard_value() {
+    let names: Vec<&str> = PARAMETERS.iter().map(|p| p.name).collect();
+    assert_eq!(
+        names,
+        [
+            "under_keel",
+            "overhead",
+            "land",
+            "dangers",
+            "lit_marks",
+            "unlit_marks",
+            "structures"
+        ]
+    );
+    for p in PARAMETERS {
+        assert!(!p.description.is_empty(), "{}", p.name);
+        assert!(
+            p.min > 0.0 && p.min <= p.standard && p.standard <= p.max,
+            "{}",
+            p.name
+        );
+        assert_eq!(value(&STANDARD, p.name), p.standard);
+        assert_eq!(p.safer, Safer::Larger);
+    }
+    assert_eq!(standard().id, STANDARD_ID);
+    assert_eq!(standard().name, "Standard");
+    assert_eq!(standard().settings, STANDARD);
+    assert!(standard().less_safe.is_empty());
+}
+
+// Criterion 2.
+#[test]
+fn what_a_document_states_is_used_and_the_rest_is_standard() {
+    let found = cruise("under_keel = 1.5\nland = 200").unwrap();
+    assert_eq!(
+        (found.id.as_str(), found.name.as_str()),
+        ("cruise", "Cruise")
+    );
+    let expected = ProfileSettings {
+        under_keel: 1.5,
+        land: 200.0,
+        ..STANDARD
+    };
+    assert_eq!(found.settings, expected);
+    assert_eq!(cruise("").unwrap().settings, STANDARD);
+}
+
+// Criterion 2.
+#[test]
+fn values_at_the_limits_are_taken() {
+    for p in PARAMETERS {
+        for limit in [p.min, p.max] {
+            let found = cruise(&format!("{} = {limit}", p.name)).unwrap();
+            assert_eq!(value(&found.settings, p.name), limit, "{}", p.name);
+        }
+    }
+}
+
+// Criterion 3.
+#[test]
+fn a_value_outside_its_limits_is_refused_by_name() {
+    for p in PARAMETERS {
+        for wrong in [p.min - 0.001, p.max + 0.001, 0.0, -1.0] {
+            let problems = cruise(&format!("{} = {wrong}", p.name)).unwrap_err();
+            assert!(problems[0].starts_with(p.name), "{problems:?}");
+        }
+        for wrong in ["nan", "inf", "\"10\"", "true"] {
+            let problems = cruise(&format!("{} = {wrong}", p.name)).unwrap_err();
+            assert!(problems[0].starts_with(p.name), "{problems:?}");
+        }
+    }
+}
+
+// Criterion 3.
+#[test]
+fn every_fault_of_a_document_is_named() {
+    let problems = read("x", "schema = 2\nlnd = 3\nland = 0").unwrap_err();
+    for start in ["schema", "name", "lnd", "land"] {
+        assert!(
+            problems.iter().any(|p| p.starts_with(start)),
+            "{problems:?}"
+        );
+    }
+    assert!(read("x", "not toml [").unwrap_err()[0].starts_with("not TOML"));
+    for name in [String::new(), "n".repeat(65)] {
+        assert!(read("x", &format!("schema = 1\nname = \"{name}\"")).is_err());
+    }
+}
+
+// Criterion 3.
+#[test]
+fn an_id_is_letters_digits_hyphens_and_underscores() {
+    for good in ["a", "In-shore_2", &"a".repeat(64)] {
+        assert!(is_id(good), "{good}");
+    }
+    for bad in ["", "a b", "a.b", "../x", "a/b", "é", &"a".repeat(65)] {
+        assert!(!is_id(bad), "{bad}");
+        assert!(read(bad, "schema = 1\nname = \"n\"").is_err(), "{bad}");
+    }
+    let problems = read(STANDARD_ID, "schema = 1\nname = \"Mine\"").unwrap_err();
+    assert!(problems[0].contains("shipped"), "{problems:?}");
+}
+
+// Criterion 4.
+#[test]
+fn settings_below_those_of_standard_are_named() {
+    let found = cruise("under_keel = 0.4\nland = 49.9\ndangers = 50\nstructures = 100").unwrap();
+    assert_eq!(found.less_safe, ["under_keel", "land"]);
+}
+
+// Criterion 4.
+#[test]
+fn which_way_is_less_safe_follows_the_direction() {
+    assert!(less(Safer::Larger, 1.0, 2.0));
+    assert!(!less(Safer::Larger, 2.0, 2.0));
+    assert!(!less(Safer::Larger, 3.0, 2.0));
+    assert!(less(Safer::Smaller, 3.0, 2.0));
+    assert!(!less(Safer::Smaller, 2.0, 2.0));
+    assert!(!less(Safer::Smaller, 1.0, 2.0));
+}
+
+// Criterion 5.
+#[test]
+fn the_limits_of_a_check_are_the_boat_and_the_profile() {
+    let boat = BoatDimensions {
+        draft: 2.1,
+        air_draft: 19.0,
+        beam: 4.2,
+    };
+    let settings = ProfileSettings {
+        under_keel: 1.0,
+        overhead: 2.0,
+        land: 3.0,
+        dangers: 4.0,
+        lit_marks: 5.0,
+        unlit_marks: 6.0,
+        structures: 7.0,
+    };
+    let expected = CheckLimits {
+        draft: 2.1,
+        under_keel: 1.0,
+        air_draft: 19.0,
+        overhead: 2.0,
+        beam: 4.2,
+        land: 3.0,
+        dangers: 4.0,
+        lit_marks: 5.0,
+        unlit_marks: 6.0,
+        structures: 7.0,
+    };
+    assert_eq!(limits(&boat, &settings), expected);
+}
+
+proptest! {
+    // Criterion 3.
+    #[test]
+    fn no_text_makes_the_reader_panic(id in ".{0,70}", text in ".{0,300}") {
+        let _ = read(&id, &text);
+    }
+}

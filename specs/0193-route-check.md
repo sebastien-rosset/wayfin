@@ -14,14 +14,14 @@ sail it.
 ## What this is
 
 A client of `engine-api` asks the chart store of a data directory (SPEC-0191) to check a line of
-points, each leg a rhumb line or a great circle, against limits it gives. It gets **findings**, each
+points, each leg a rhumb line or a great circle, for its boat (draft, air draft, beam) with the
+margins of a routing profile (SPEC-0194). The two make the limits below. It gets **findings**, each
 with its leg, the place on the leg, how near the thing is, the cell and feature it came from, and
 whether it **blocks**. A route is **clear** when no finding blocks. The check is in the `route`
 crate, apart from any router, so that it verifies any route.
 
 No water level is predicted yet (#757), so no tide credit is taken: charted depths are used as
-they are, and water is assumed not to rise above the datum of a clearance. Routing profiles
-(ADR-0021) do not exist yet, so the client gives the limits.
+they are, and water is assumed not to rise above the datum of a clearance.
 
 ## Limits
 
@@ -142,8 +142,8 @@ Ordered by cost of changing later. Merging accepts them as written.
    zones on the same cells, 40 % are C, D, U. Each such finding says it rests on data quality, so a
    client can tell it apart. Alternative: smaller margins (ADR-0020 change). Recommendation: keep,
    and revisit with real routes.
-3. **The client gives the limits**, not a profile (#397). Cost if wrong: an API change when profiles
-   come.
+3. **The check takes limits**, whatever chose them: `engine-api` makes them of the boat and a routing
+   profile (SPEC-0194), and the check itself knows no profile.
 4. **Numbers chosen here**, each a constant that is cheap to change. Floors of 1 m on clearances and
    0.1 m under keel and overhead: not zero, as ADR-0017 asks, and small enough to stop no real use.
    Clearances up to 1,000 m: the work of the coverage test grows with the area looked at. 500 m as
