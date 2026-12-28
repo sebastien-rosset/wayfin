@@ -19,7 +19,10 @@ against. Nothing is stored (ADR-0020). It has four parts.
 shallower than a depth the caller gives, or of no known depth; unsurveyed water; structures; lit marks;
 unlit marks. The kinds and what counts are those of the route check (SPEC-0193). The distance is
 **never more than the true one**: it is measured on a flat map whose scales are the least of the area,
-so it can be a little less.
+so it can be a little less. Water that a chart covers but gives no depth, land or unsurveyed area for
+is of no known depth. Where a finer chart takes over inside a hazard of a coarser one, the finer
+chart's boundary bounds what is left. Hazards more than 0.1° outside the area are left out, and there is
+no distance to water that no chart covers: the mesh says where that is, and the route check refuses it.
 
 **Mesh.** A triangulation whose edges follow the boundaries of land and depth areas of every cell.
 The boundaries are cut where they cross, and into pieces of at most 500 m. A piece that rounding to the
@@ -34,19 +37,19 @@ boat.
 **Portals.** The edges between a triangle whose middle is within 500 m of land or drying ground and one
 whose middle is not: where constrained water opens.
 
-An area of more than 3° of latitude or longitude, or with more than 6,000,000 positions of boundary, is
-refused.
+An area of more than 3° of latitude or longitude, or with more than 6,000,000 positions of boundary, or
+with more than 5,000 boundaries in one square of 200 m, is refused.
 
 ## Acceptance criteria
 
 1. **Given** land, shoals, dangers, structures and marks near a leg, **then** each kind gives its
    distance, 0 where the leg crosses it, and nothing farther than asked.
-2. **Given** shoals of several depths, **then** only those shallower than the caller's depth count; one
-   of no known depth always does.
+2. **Given** shoals and soundings of several depths, **then** only those shallower than the caller's
+   depth count; one of no known depth, and covered water with none charted, always does.
 3. **Given** any leg and point in an area, also across 180°, **then** the distance given is not more
    than the geodesic one and no less than 97 % of it in an area of half a degree within 60° of the equator.
 4. **Given** cells of different usage, **then** hazards and triangles follow the deciding cells, and
-   dangers come from all.
+   dangers come from all. A hazard of a coarser cell reaches up to where the finer chart starts.
 5. **Given** an island in a sea, **then** triangles inside it are land, those outside are water of the
    depth, outside every chart they say so, and neighbours share an edge.
 6. **Given** boundaries that cross or lie on each other, **then** the mesh is built.
@@ -73,7 +76,8 @@ and size of an index of a 20 NM passage area.
 2. **Numbers:** 300 m for a gate (wider channels are not constrained by their marks), 500 m for a portal
    (as SPEC-0193's near hazards), 3° and 6,000,000 positions. The densest waters we have, 1° by 0.8°
    of the San Juans and Puget Sound, are 5.2 million positions and need about 1 GB and 20 s on a
-   four-core cloud machine; a 20 NM area needs about 120 MB and 1.5 s. A lower limit would refuse that
+   four-core cloud machine; a 20 NM area needs about 120 MB and 1 s. 5,000 boundaries in 200 m are far
+   beyond any chart and keep a hostile one from running without end. A lower limit would refuse that
    passage. Cost if wrong: a small board runs out of memory before the limit refuses, and the router
    (#711) would have to build smaller areas and join them.
 
