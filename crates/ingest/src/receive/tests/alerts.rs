@@ -173,3 +173,40 @@ fn arc_and_acn_change_nothing() {
         assert_eq!(report(body), Err(Rejection::NoValues), "{body}");
     }
 }
+
+/// The first or second sentence of a warning of two with message identifier 4.
+fn half(part: u8, text: &str) -> String {
+    if part == 1 {
+        format!("RAALF,2,1,4,120000,B,W,V,SAL,3012,2,1,0,{text}")
+    } else {
+        format!("RAALF,2,2,4,,,,,SAL,3012,2,1,0,{text}")
+    }
+}
+
+// Criterion 11: a first half sent again replaces the one that waits.
+#[test]
+fn the_second_sentence_joins_the_latest_first_one() {
+    let mut lines = Sentences::new(origin());
+    read(&mut lines, 0, &half(1, "Lost ")).unwrap();
+    read(&mut lines, 1, &half(1, "Engine ")).unwrap();
+    let joined = match read(&mut lines, 1, &half(2, "room")).unwrap() {
+        Received::Alert(report) => report.says,
+        other => panic!("not an alert: {other:?}"),
+    };
+    assert_eq!(joined, DeviceSays::Text("Engine room".to_owned()));
+}
+
+// Criterion 11: at most eight first halves wait; the oldest is given up.
+#[test]
+fn the_waiting_list_is_bounded() {
+    let first = |n: u32| format!("RAALF,2,1,{n},120000,B,W,V,SAL,30{n:02},2,1,0,a");
+    let second = |n: u32| format!("RAALF,2,2,{n},,,,,SAL,30{n:02},2,1,0,b");
+    let mut lines = Sentences::new(origin());
+    for n in 0..9 {
+        read(&mut lines, 0, &first(n)).unwrap();
+    }
+    assert_eq!(read(&mut lines, 1, &second(0)), Err(Rejection::NoValues));
+    for n in 1..9 {
+        assert!(read(&mut lines, 1, &second(n)).is_ok(), "{n}");
+    }
+}
