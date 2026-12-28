@@ -166,5 +166,6 @@ Ordered by cost of changing later. Merging accepts them as written.
 ## Out of scope
 
 Water levels, tide credit and bridge opening times: #757. S-102: #76. The cells of each leg,
-charts that disagree, road tunnels and one view of the store for a whole check: #764.
+charts that disagree, road tunnels and one view of the store for a whole check: #764. A route that
+starts or ends in a berth is inside the clearances there and is not clear: #763.
 Warnings and protected areas: #23, #24. Routing profiles: #397. Racing marks and course sides: #711.
