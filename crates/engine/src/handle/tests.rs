@@ -33,6 +33,7 @@ fn stopped() -> Handle {
     Handle {
         cell: Store::new(navcore::store::Config::new()).cell(),
         alerts: navcore::alerts::Alerts::default().cell(),
+        receivers: navcore::receivers::Receivers::default().cell(),
         // Nobody takes what is asked.
         asks: std::sync::mpsc::channel().0,
         origin: Instant::now(),
@@ -125,4 +126,23 @@ fn an_engine_that_stopped_shows_the_watch_with_no_distance() {
     });
     let watch = engine.read().anchor().cloned().expect("a watch");
     assert_eq!(watch.distance, None);
+}
+
+#[test]
+fn an_engine_that_stopped_shows_no_satellites_as_in_view() {
+    let mut receivers = navcore::receivers::Receivers::default();
+    let satellites = engine_api::SkyReport::InView {
+        set: "GP".to_owned(),
+        satellites: Vec::new(),
+    };
+    let at = engine_api::Monotonic::ZERO;
+    receivers.sky(
+        &engine_api::SourceId::new("nmea0183:gps:GPGSV"),
+        satellites,
+        at,
+    );
+    receivers.tick(at);
+    let mut engine = stopped();
+    engine.receivers = receivers.cell();
+    assert!(engine.read().receivers().is_empty());
 }

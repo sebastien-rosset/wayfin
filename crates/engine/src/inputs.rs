@@ -43,6 +43,7 @@ use navcore::engine_warnings::EngineWarnings;
 use navcore::history::History;
 use navcore::limits::{Limit, Monitor, Sample};
 use navcore::own_mmsi::Check;
+use navcore::receivers::{Receivers, ReceiversCell};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
 use navcore::variation::MagneticVariation;
 use navcore::wind::TrueWind;
@@ -221,6 +222,7 @@ pub struct Pipeline {
     arrival_radius: f64,
     course: Option<engine_api::ActiveCourse>,
     device_alerts: DeviceAlerts,
+    receivers: Receivers,
     /// The connections that dropped since the last tick, as the names of their sources start.
     dropped: Vec<String>,
     /// Devices with more alerts than are kept, to be said.
@@ -301,6 +303,7 @@ impl Pipeline {
             arrival_radius: DEFAULT_ARRIVAL_RADIUS,
             course: None,
             device_alerts: DeviceAlerts::default(),
+            receivers: Receivers::default(),
             dropped: Vec::new(),
             device_problems: Vec::new(),
             own_mmsi: Check::default(),
@@ -788,6 +791,10 @@ impl Pipeline {
                 }
             }
             Record::Call(news) => self.dsc_calls.take(*news, &mut self.alerts, at),
+            Record::Sky(report) => self.receivers.sky(source, report, at),
+            Record::ReceiverText(text) => {
+                self.receivers.text(source, &text, &mut self.alerts, at);
+            }
             Record::ManOverboard(report) => self.beacons.notified(report, &mut self.alerts, at),
             Record::Datum(report) => self.datums.take(report, &mut self.alerts, at),
             Record::EngineStatus { device, report } => {
@@ -839,9 +846,12 @@ impl Pipeline {
         self.alerts.observe(&changes, &self.withdrawn, now);
         self.device_alerts
             .lost(&self.withdrawn, &mut self.alerts, now);
-        self.device_alerts
-            .lost(&std::mem::take(&mut self.dropped), &mut self.alerts, now);
+        let dropped = std::mem::take(&mut self.dropped);
+        self.device_alerts.lost(&dropped, &mut self.alerts, now);
         self.device_alerts.tick(&mut self.alerts, now);
+        self.receivers.lost(&self.withdrawn, &mut self.alerts, now);
+        self.receivers.lost(&dropped, &mut self.alerts, now);
+        self.receivers.tick(now);
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);
         self.anchor.step(position, &mut self.alerts, now);
@@ -1111,6 +1121,11 @@ impl Pipeline {
     /// Where readers load the alerts (SPEC-0099).
     pub fn alerts(&self) -> AlertsCell {
         self.alerts.cell()
+    }
+
+    /// Where readers load what the GNSS receivers say (SPEC-0181).
+    pub fn receivers(&self) -> ReceiversCell {
+        self.receivers.cell()
     }
 
     /// Acknowledges an alert for a person or a client; nothing here does it by itself.

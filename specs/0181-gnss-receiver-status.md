@@ -56,9 +56,10 @@ uses them, and `navigation.gnss.integrity` already carries the receiver's verdic
 3. **Given** two receivers, **then** the error is always that of the one whose position is selected.
 4. **Given** a limit on `positionError`, **then** it raises and ends as any limit.
 5. **Given** a GSV of three sentences and a GSA, **then** one list with the used ones marked; a lost sentence
-   gives no half list.
+   gives no half list. A GSA without a system identifier speaks of its talker's constellation, or for a talker of
+   several, of those its numbers belong to (1 to 64 GPS, 65 to 96 GLONASS).
 6. **Given** PGN 129540, **then** the same list.
-7. **Given** 10 s of silence, **then** the list is gone.
+7. **Given** 10 s of silence, or an engine that stopped, **then** the list is gone.
 8. **Given** each antenna text, **then** one caution; repeated, no second one; then an OK, it ends.
 9. **Given** another TXT, **then** it is readable and raises nothing.
 10. **Given** more devices, satellites or messages than the limits, **then** the limits hold.

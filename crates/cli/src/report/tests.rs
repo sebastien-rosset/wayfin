@@ -92,6 +92,7 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("navigation.gnss.geoidalSeparation", "m"),
         ("navigation.gnss.horizontalDilution", ""),
         ("navigation.gnss.positionDilution", ""),
+        ("navigation.gnss.positionError", "m"),
         ("navigation.gnss.satellites", ""),
         ("navigation.gnss.verticalDilution", ""),
         ("navigation.headingMagnetic", "rad"),

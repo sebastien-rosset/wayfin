@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::{
     ActiveCourse, Alert, AnchorWatch, EngineDate, ExtentPart, Group, Key, Monotonic, MotionReading,
-    Reading, ReceivedCourse, SafetyMessage, SourceReading, Target,
+    Reading, ReceivedCourse, Receiver, SafetyMessage, SourceReading, Target,
 };
 
 /// An immutable view of everything known at one publish. The engine's store implements it in its own
@@ -57,6 +57,7 @@ pub struct View {
     anchor: Option<AnchorWatch>,
     course: Option<ActiveCourse>,
     date: EngineDate,
+    receivers: Arc<Vec<Receiver>>,
 }
 
 impl View {
@@ -69,6 +70,7 @@ impl View {
             anchor: None,
             course: None,
             date: EngineDate::default(),
+            receivers: Arc::default(),
         }
     }
 
@@ -99,6 +101,18 @@ impl View {
         let mut view = self;
         view.date = date;
         view
+    }
+
+    /// The same view with these receivers, which the engine publishes beside the snapshot.
+    #[must_use]
+    pub fn with_receivers(mut self, receivers: Arc<Vec<Receiver>>) -> Self {
+        self.receivers = receivers;
+        self
+    }
+
+    /// What each GNSS receiver says of itself (SPEC-0181).
+    pub fn receivers(&self) -> &[Receiver] {
+        &self.receivers
     }
 
     /// When this view was taken, on the engine's monotonic clock.
