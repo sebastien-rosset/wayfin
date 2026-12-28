@@ -336,6 +336,29 @@ fn a_shape_comes_back_from_its_bytes() {
 }
 
 #[test]
+fn numbers_of_each_length_come_back() {
+    // Differences that take one to five bytes.
+    for longitude in [
+        0,
+        63,
+        64,
+        8_191,
+        8_192,
+        1_048_575,
+        1_048_576,
+        134_217_728,
+        HALF_TURN,
+    ] {
+        for longitude in [longitude, -longitude] {
+            let shape = Shape::Point(p(longitude, 0));
+            assert_eq!(decode(&encode(&shape)), Some(shape));
+        }
+    }
+    assert_eq!(encode(&Shape::Point(p(0, 0))), [0, 0, 0]);
+    assert_eq!(encode(&Shape::Point(p(64, -64))), [0, 0x80, 0x01, 0x7f]);
+}
+
+#[test]
 fn bytes_that_are_no_shape_are_none() {
     let good = encode(&Shape::Area(vec![square(0, 0, 100, 4)]));
     for end in 0..good.len() {
