@@ -490,6 +490,17 @@ fn selected(origins: &[&str], arrivals: &[(&str, &str)]) -> Option<String> {
     source.map(|source| source.as_str().to_owned())
 }
 
+// SPEC-0183, criterion 2: a name that ends in another sentence's type does not take its rank.
+#[test]
+fn a_pskpdpt_is_not_ranked_as_a_dpt() {
+    let mut rig = Rig::new(&["a", "b"]);
+    rig.receive("a", SKPDPT);
+    rig.receive("b", "SDDBT,8.2,f,2.5,M,1.4,F");
+    let snapshot = rig.tick_at(0);
+    let selected = snapshot.selected(&own("environment.depth.belowTransducer"));
+    assert_eq!(selected.map(|s| s.as_str()), Some("nmea0183:b:SDDBT"));
+}
+
 // --- The table ------------------------------------------------------------------------------------
 
 /// The rows of proprietary sentences, whose names are not three letters after a talker.

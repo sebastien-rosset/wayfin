@@ -859,6 +859,8 @@ impl Pipeline {
         self.receivers.lost(&self.withdrawn, &mut self.alerts, now);
         self.receivers.lost(&dropped, &mut self.alerts, now);
         self.receivers.tick(now);
+        self.radar.lost(&self.withdrawn);
+        self.radar.lost(&dropped);
         self.radar.tick(now);
         self.engine_warnings.tick(&mut self.alerts, now);
         let position = self.fresh_position(now);

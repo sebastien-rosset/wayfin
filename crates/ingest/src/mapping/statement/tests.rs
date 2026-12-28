@@ -86,6 +86,8 @@ fn an_offset_or_a_deviation_that_the_mapping_adds_is_computed() {
     };
     let surface = "environment.depth.belowSurface";
     assert_eq!(basis("SDDPT,3.0,0.5", surface), Some(Basis::Computed));
+    let kep = "PSKPDPT,0002.5,+01.0,0010,9,03,FWD";
+    assert_eq!(basis(kep, surface), Some(Basis::Computed));
     assert_eq!(basis("SDDBS,,f,3.0,M,,F", surface), Some(Basis::Measured));
     let heading = "navigation.headingMagnetic";
     assert_eq!(basis("HCHDG,101.5,1.0,E,,", heading), Some(Basis::Computed));

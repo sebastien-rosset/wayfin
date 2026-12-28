@@ -103,7 +103,7 @@ pub(crate) fn carried(sentence: &Sentence) -> Carried {
     let days = date.and_then(|date| u32::try_from(days(date)).ok());
     let seconds = time.map(|t| f64::from(t.hour) * 3600.0 + f64::from(t.minute) * 60.0 + t.second);
     let derived: &[&str] = match sentence {
-        Sentence::Dpt(_) => &DEPTHS_WITH_OFFSET,
+        Sentence::Dpt(_) | Sentence::Pskpdpt(_) => &DEPTHS_WITH_OFFSET,
         Sentence::Hdg(s) if s.deviation.is_some() => &CORRECTED_HEADING,
         _ => &[],
     };

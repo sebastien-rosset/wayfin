@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use engine_api::{AngleReference, Content, RadarReport, RadarStatus, Record};
+use engine_api::{AngleReference, Content, RadarReport, RadarStatus, RadarTrack, Record};
 
 use super::{origin, sentence};
 use crate::receive::Sentences;
@@ -65,4 +65,72 @@ fn a_tll_is_a_position_and_a_tlb_names() {
         report("RATLB,1,XXX,2,YYY"),
         RadarReport::Names(vec![(1, "XXX".to_owned()), (2, "YYY".to_owned())])
     );
+}
+
+/// PGN 128520 with these codes in these fields.
+fn tracked(codes: &[(&str, u64)]) -> Vec<u8> {
+    let definition = &crate::n2k::pgn::definitions(128_520)[0];
+    let mut data = vec![0u8; 28];
+    for (id, code) in codes {
+        let field = definition.fields.iter().find(|f| f.id == *id);
+        let field = field.unwrap_or_else(|| panic!("no field {id}"));
+        for bit in 0..usize::from(field.bit_length) {
+            if (code >> bit) & 1 == 1 {
+                let at = usize::from(field.bit_offset) + bit;
+                data[at / 8] |= 1 << (at % 8);
+            }
+        }
+    }
+    data
+}
+
+fn tracked_report(status: u64, reference: u64) -> (u16, Option<RadarStatus>, RadarTrack) {
+    let data = tracked(&[
+        ("targetId", 7),
+        ("trackStatus", status),
+        ("bearingReference", reference),
+        ("bearing", 15_708),
+        ("distance", 185_200),
+        ("course", 31_416),
+        ("speed", 514),
+        ("cpa", 92_600),
+        ("tcpa", 360_000),
+    ]);
+    match crate::receive::radar::track_2000(&data) {
+        Some(RadarReport::Track {
+            number,
+            status,
+            track,
+            ..
+        }) => (number, status, track),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_tracked_target_message_is_a_track() {
+    let (number, status, track) = tracked_report(2, 0);
+    assert_eq!(number, 7);
+    assert_eq!(status, Some(RadarStatus::Tracking));
+    assert!((track.distance.expect("distance") - 1852.0).abs() < 0.1);
+    assert!((track.speed.expect("speed") - 5.14).abs() < 0.01);
+    assert!((track.cpa.expect("cpa") - 926.0).abs() < 0.1);
+    assert!((track.tcpa.expect("tcpa") - 360.0).abs() < 0.1);
+    let bearing = track.bearing.expect("bearing");
+    assert_eq!(bearing.reference, AngleReference::True);
+    assert!((bearing.angle.degrees() - 90.0).abs() < 0.01);
+    let course = track.course.expect("course");
+    assert!((course.angle.degrees() - 180.0).abs() < 0.01);
+    for (code, expected) in [
+        (0, RadarStatus::Lost),
+        (1, RadarStatus::Acquiring),
+        (3, RadarStatus::Lost),
+    ] {
+        assert_eq!(tracked_report(code, 0).1, Some(expected), "{code}");
+    }
+    let magnetic = tracked_report(2, 1).2.bearing.expect("bearing");
+    assert_eq!(magnetic.reference, AngleReference::Magnetic);
+    // A bearing from nothing known is not a bearing.
+    let unknown = tracked_report(2, 2).2;
+    assert_eq!((unknown.bearing, unknown.course), (None, None));
 }
