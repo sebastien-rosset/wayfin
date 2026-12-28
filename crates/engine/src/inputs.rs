@@ -46,6 +46,7 @@ use navcore::own_mmsi::Check;
 use navcore::radar::{Radar, RadarCell};
 use navcore::receivers::{Receivers, ReceiversCell};
 use navcore::store::{ChangeReason, SnapshotCell, Store};
+use navcore::targets::raise_safety_text;
 use navcore::variation::MagneticVariation;
 use navcore::wind::TrueWind;
 use transport::file::LogFile;
@@ -781,7 +782,9 @@ impl Pipeline {
     fn apply_record(&mut self, index: usize, at: Monotonic, source: &SourceId, record: Record) {
         match record {
             Record::Station { mmsi, report } => {
-                self.store.apply_target(at, mmsi, source, *report);
+                if let Some(text) = self.store.apply_target(at, mmsi, source, *report) {
+                    raise_safety_text(&mut self.alerts, mmsi, &text, at);
+                }
             }
             Record::OwnMmsi(mmsi) => {
                 self.store.apply_own_mmsi(at, source, mmsi);
