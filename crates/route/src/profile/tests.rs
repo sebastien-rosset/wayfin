@@ -180,3 +180,47 @@ proptest! {
         let _ = read(&id, &text);
     }
 }
+
+// SPEC-0197, criterion 2.
+#[test]
+fn a_setting_at_night_is_the_safer_of_day_and_night() {
+    let found = cruise("unlit_marks = 40\nland = 80\n[night]\nland = 60\ndangers = 90").unwrap();
+    assert_eq!(found.settings.unlit_marks, 40.0);
+    let night = ProfileSettings {
+        // Standard's night value, since the table states none.
+        unlit_marks: 50.0,
+        // By day it is more, and a night table never makes it less.
+        land: 80.0,
+        dangers: 90.0,
+        ..found.settings
+    };
+    assert_eq!(found.night, night);
+    assert_eq!(standard().night.unlit_marks, 50.0);
+    assert_eq!(standard().night.land, STANDARD.land);
+    assert!(standard().less_safe.is_empty());
+}
+
+// SPEC-0197, criterion 2.
+#[test]
+fn settings_less_safe_at_night_are_named() {
+    let found = cruise("[night]\nunlit_marks = 40").unwrap();
+    assert_eq!(found.less_safe, ["night.unlit_marks"]);
+    let found = cruise("unlit_marks = 20\n[night]\nunlit_marks = 40").unwrap();
+    assert_eq!(found.less_safe, ["unlit_marks", "night.unlit_marks"]);
+    let found = cruise("unlit_marks = 200").unwrap();
+    assert!(found.less_safe.is_empty());
+}
+
+// SPEC-0197, criterion 2.
+#[test]
+fn a_fault_in_the_night_table_is_named() {
+    for (table, start) in [
+        ("[night]\nland = 0", "night.1.land"),
+        ("[night]\nlnd = 5", "night.1.lnd"),
+        ("night = 5", "night"),
+        ("[[night]]\nland = 5", "night"),
+    ] {
+        let problems = cruise(table).unwrap_err();
+        assert!(problems[0].starts_with(start), "{table}: {problems:?}");
+    }
+}

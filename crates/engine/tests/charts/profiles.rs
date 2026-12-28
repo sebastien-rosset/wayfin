@@ -1,12 +1,13 @@
 //! SPEC-0194, criteria 7 to 9: routing profiles of a data directory through `engine-api`.
+//! SPEC-0197, criterion 7.
 
 use engine_api::{
     BoatDimensions, ChartQueryError, ChartRead, CheckPoint, CheckedRoute, FindingKind, LegMethod,
-    ProfileEntry, ProfileRead, ProfileSettings,
+    ProfileEntry, ProfileRead, ProfileSettings, RouteTiming, utc_millis,
 };
 use route::profile::STANDARD;
 
-use super::{Dir, at, cell};
+use super::{Dir, at, cell, with_unlit_buoy};
 
 const BOAT: BoatDimensions = BoatDimensions {
     draft: 2.0,
@@ -24,7 +25,12 @@ fn check(dir: &Dir, north: f64, profile: Option<&str>) -> Result<CheckedRoute, C
         position: at(longitude, 50.5 + north),
         method: LegMethod::Rhumb,
     };
-    open(dir).check_route(&[point(10.001), point(10.02)], &BOAT, profile)
+    open(dir).check_route(
+        &[point(10.001), point(10.02)],
+        &BOAT,
+        profile,
+        &RouteTiming::Any,
+    )
 }
 
 /// A cell of 20 m water with rocks of 1 m along its middle parallel.
@@ -144,7 +150,12 @@ fn a_profile_changed_while_the_charts_are_open_counts_at_the_next_check() {
     };
     let clear = |id| {
         charts
-            .check_route(&[point(10.001), point(10.02)], &BOAT, Some(id))
+            .check_route(
+                &[point(10.001), point(10.02)],
+                &BOAT,
+                Some(id),
+                &RouteTiming::Any,
+            )
             .map(|found| found.check.clear)
     };
     dir.profile("mine", &named("Mine", "dangers = 200\n"));
@@ -170,4 +181,34 @@ fn a_profile_that_cannot_be_used_refuses_the_check() {
         };
         assert!(said.contains(why), "{id}: {said}");
     }
+}
+
+// SPEC-0197, criterion 7. The buoy is about 40 m north of the leg: beyond the 30 m of the day from
+// the hull, within the 50 m of the night.
+#[test]
+fn an_unlit_mark_is_kept_farther_off_at_night() {
+    let dir = Dir::new();
+    dir.add(&with_unlit_buoy(10.01, 50.20036));
+    let point = |longitude| CheckPoint {
+        position: at(longitude, 50.2),
+        method: LegMethod::Rhumb,
+    };
+    let check = |timing: RouteTiming| {
+        open(&dir)
+            .check_route(&[point(10.001), point(10.02)], &BOAT, None, &timing)
+            .unwrap()
+    };
+    let departing = |time: &str| RouteTiming::Departing {
+        at: utc_millis(time).unwrap(),
+        speed: 3.0,
+    };
+    let day = check(departing("2026-06-21T11:00:00Z"));
+    assert!(day.check.clear, "{:?}", day.check.findings);
+    assert!(!day.legs[0].night && day.legs[0].arrives.is_some());
+    for found in [check(departing("2026-06-21T23:00:00Z")), check(RouteTiming::Any)] {
+        assert!(found.legs[0].night);
+        assert_eq!(found.check.findings[0].kind, FindingKind::Mark);
+        assert!(!found.check.clear);
+    }
+    assert_eq!(day.profile.night.unlit_marks, 50.0);
 }

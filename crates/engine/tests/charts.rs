@@ -13,7 +13,7 @@ use chart::model::{
 use database::chart::Charts;
 use engine_api::{
     Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
-    Distance, FindingKind, LegMethod, MAX_CHART_FEATURES, Position,
+    Distance, FindingKind, LegMethod, MAX_CHART_FEATURES, Position, RouteTiming,
 };
 
 #[path = "charts/profiles.rs"]
@@ -174,6 +174,31 @@ fn cell(
         nodes,
         vec![ring],
         Vec::new(),
+        features,
+    )
+    .unwrap()
+}
+
+/// The cell of [`cell`] with no rocks and a special buoy with no light.
+fn with_unlit_buoy(longitude: f64, latitude: f64) -> Cell {
+    let base = cell("C1", 10.0, 50.0, 20.0, 0, None);
+    let mut nodes = base.nodes().to_vec();
+    let mut features = base.features().to_vec();
+    nodes.push(Node {
+        position: at(longitude, latitude),
+        quality: Quality::default(),
+    });
+    features.push(feature(
+        10,
+        Class::SpecialBuoy,
+        Geometry::Point(nodes.len() - 1),
+        Values::default(),
+    ));
+    Cell::new(
+        base.header().clone(),
+        nodes,
+        base.edges().to_vec(),
+        base.soundings().to_vec(),
         features,
     )
     .unwrap()
@@ -501,7 +526,7 @@ fn a_route_is_checked_against_a_compiled_store() {
     );
     let check = |dir: &Dir, latitude| {
         open(dir)
-            .check_route(&leg(latitude), &boat, Some("test"))
+            .check_route(&leg(latitude), &boat, Some("test"), &RouteTiming::Any)
             .unwrap()
             .check
     };
