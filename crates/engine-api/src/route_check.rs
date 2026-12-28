@@ -45,6 +45,11 @@ pub struct CheckLimits {
     pub unlit_marks: f64,
     /// From structures in the water: 1 to 1,000.
     pub structures: f64,
+    /// The margin of position of zones of confidence C, D and U, in metres: 50 to 500.
+    pub zone_margin: f64,
+    /// How far off a lane's direction, or off square to it, a course is not noted, in radians:
+    /// 5° to 45°.
+    pub lane_angle: f64,
 }
 
 /// What a finding is about. Depths and heights are in metres.

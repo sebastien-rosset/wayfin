@@ -46,7 +46,7 @@ pub struct Parameter {
 /// setting needs for documents to be read with it, checked and listed. The compiler names whichever
 /// of the two is missing.
 macro_rules! settings {
-    ($($field:ident: $unit:literal, $min:literal ..= $max:literal, $standard:literal, $safer:ident,
+    ($($field:ident: $unit:literal, $min:tt ..= $max:tt, $standard:tt, $safer:ident,
        $description:literal $(, night $night:literal)?;)+) => {
         /// Every setting.
         pub const PARAMETERS: &[Parameter] = &[$(Parameter {
@@ -142,6 +142,11 @@ const NAME: Field = Field {
     description: "What the crew calls the profile.",
 };
 
+/// The least, the greatest and the usual lane angle: 5°, 45° and 30°.
+const LEAST_ANGLE: f64 = 5_f64.to_radians();
+const MOST_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
+const USUAL_ANGLE: f64 = std::f64::consts::FRAC_PI_6;
+
 settings! {
     under_keel: "m", 0.1..=50.0, 0.5, Larger, "The clearance under the keel.";
     overhead: "m", 0.1..=50.0, 1.0, Larger, "The clearance above the mast.";
@@ -152,6 +157,10 @@ settings! {
     unlit_marks: "m", 1.0..=1000.0, 30.0, Larger, "The clearance from marks without a light.",
         night 50.0;
     structures: "m", 1.0..=1000.0, 20.0, Larger, "The clearance from structures in the water.";
+    zone_margin: "m", 50.0..=500.0, 500.0, Larger,
+        "The margin of position of zones of confidence C, D and U.";
+    lane_angle: "rad", LEAST_ANGLE..=MOST_ANGLE, USUAL_ANGLE, Smaller,
+        "How far off a traffic lane's direction, or off square to it, a course is not noted.";
 }
 
 /// Whether `value` is less safe than `than`.
@@ -243,6 +252,8 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         lit_marks,
         unlit_marks,
         structures,
+        zone_margin,
+        lane_angle,
     } = *settings;
     CheckLimits {
         draft: boat.draft,
@@ -255,5 +266,7 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         lit_marks,
         unlit_marks,
         structures,
+        zone_margin,
+        lane_angle,
     }
 }
