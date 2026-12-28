@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import re
 import tempfile
 import unittest
 
@@ -53,6 +54,18 @@ class RepositoryTests(unittest.TestCase):
         classes, _ = status.catalogue(ROOT)
         listed = {line.split()[1] for line in out.getvalue().splitlines() if line[:5].strip().isdigit()}
         self.assertEqual(listed, {acronym for acronym, _ in classes.values()})
+
+    def test_the_read_line_names_the_classes_the_reader_has_a_variant_for(self):
+        source = (ROOT / "crates/chart-compiler/src/s57/codes.rs").read_text(encoding="utf-8")
+        body = source[source.index("fn class("):source.index("_ => C::Other")]
+        codes = {int(code) for code in re.findall(r"^\s*(\d+) => C::", body, re.MULTILINE)}
+        classes, _ = status.catalogue(ROOT)
+        acronyms = {acronym for acronym, _ in classes.values()}
+        stages, _ = status.read_support(ROOT / status.SUPPORT, acronyms)
+        self.assertEqual(
+            {name for name, has in stages.items() if "read" in has},
+            {classes[code][0] for code in codes},
+        )
 
     def test_the_support_file_is_valid(self):
         with contextlib.redirect_stdout(io.StringIO()):
