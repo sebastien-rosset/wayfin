@@ -118,6 +118,8 @@ struct Channel {
     stopped: Vec<(OutputKind, StopReason)>,
     /// What has been written since the outputs were switched.
     sent: Vec<OutputKind>,
+    /// When a write to it last failed.
+    failed: Option<Monotonic>,
 }
 
 /// A new value that may be passed on at the next tick.
@@ -142,8 +144,6 @@ pub struct Relay {
     orphaned: bool,
     /// Whether a log is being read, when nothing is passed on.
     replaying: bool,
-    /// When a write last failed.
-    failed: Option<Monotonic>,
     /// When something was last wrong.
     trouble: Option<Monotonic>,
     cautioned: bool,
@@ -173,6 +173,7 @@ impl Relay {
                         guard: OutputGuard::new(OutputPolicy::default()).ok(),
                         stopped: Vec::new(),
                         sent: Vec::new(),
+                        failed: None,
                     },
                 },
             )
@@ -361,7 +362,9 @@ impl Relay {
             self.trouble = Some(now);
         }
         let holds = |when: &Monotonic| now.since(*when) < TROUBLE_HOLDS;
-        self.failed = self.failed.filter(holds);
+        for channel in &mut self.channels {
+            channel.failed = channel.failed.filter(holds);
+        }
         self.trouble = self.trouble.filter(holds);
         let stopped =
             self.orphaned || (replaying && !self.channels.is_empty()) || self.trouble.is_some();
@@ -382,10 +385,12 @@ impl Relay {
     }
 
     /// Says that something could not be handed over or written.
-    pub fn unsent(&mut self, now: Monotonic) {
-        if !self.channels.is_empty() {
-            self.trouble = Some(now);
-            self.failed = Some(now);
+    pub fn unsent(&mut self, connection: ConnectionId, now: Monotonic) {
+        for channel in &mut self.channels {
+            if channel.target.connection == connection {
+                self.trouble = Some(now);
+                channel.failed = Some(now);
+            }
         }
     }
 
@@ -398,7 +403,7 @@ impl Relay {
         let Some(channel) = channel.filter(|_| !self.replaying) else {
             return OutputState::Waiting;
         };
-        if self.failed.is_some() {
+        if channel.failed.is_some() {
             return OutputState::Stopped(OutputFault::WriteFailed);
         }
         let kind = OutputKind::Relay(kind);

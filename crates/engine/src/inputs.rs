@@ -6,7 +6,7 @@ pub mod course_output;
 pub mod documents;
 pub mod relay;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -644,8 +644,8 @@ impl Pipeline {
     }
 
     /// Says that a relayed value could not be handed to its connection or written.
-    pub fn relay_unsent(&mut self, now: Monotonic) {
-        self.relay.unsent(now);
+    pub fn relay_unsent(&mut self, connection: ConnectionId, now: Monotonic) {
+        self.relay.unsent(connection, now);
     }
 
     /// The connections on which what is sent on `to` may come back: itself, the other places of its
@@ -1403,7 +1403,7 @@ pub struct Inputs {
     /// How many sentences the output's connection had lost at the last look.
     output_lost: u64,
     /// The same for the connections that are passed values.
-    relay_lost: u64,
+    relay_lost: BTreeMap<ConnectionId, u64>,
     alert_lost: u64,
 }
 
@@ -1428,7 +1428,7 @@ impl Inputs {
             actions: None,
             transitions: Vec::new(),
             output_lost: 0,
-            relay_lost: 0,
+            relay_lost: BTreeMap::new(),
             alert_lost: 0,
         };
         inputs.apply(connections);
@@ -2033,14 +2033,10 @@ impl Inputs {
         })
     }
 
-    /// The writes that the connections that are passed values took and could not do.
-    fn relay_failures(&self) -> u64 {
-        self.pipeline
-            .relayed_to()
-            .into_iter()
-            .fold(0, |lost: u64, connection| {
-                lost.saturating_add(self.output_failures(Some(connection)))
-            })
+    /// The writes that each connection that is passed values took and could not do.
+    fn relay_failures(&self) -> BTreeMap<ConnectionId, u64> {
+        let to = self.pipeline.relayed_to().into_iter();
+        to.map(|id| (id, self.output_failures(Some(id)))).collect()
     }
 
     /// The open connection that has this id.
@@ -2069,7 +2065,11 @@ impl Inputs {
         let mut unsent = lost > self.output_lost;
         self.output_lost = lost;
         let lost = self.relay_failures();
-        let mut relay_unsent = lost > self.relay_lost;
+        for (&id, &count) in &lost {
+            if count > self.relay_lost.get(&id).copied().unwrap_or_default() {
+                self.pipeline.relay_unsent(id, now);
+            }
+        }
         self.relay_lost = lost;
         let lost = self.lost_of(self.pipeline.alerted());
         let mut alert_unsent = lost > self.alert_lost;
@@ -2084,7 +2084,7 @@ impl Inputs {
                 alert_unsent = true;
             }
             if !taken && relayed_to.contains(&ready.connection) {
-                relay_unsent = true;
+                self.pipeline.relay_unsent(ready.connection, now);
             }
             if !taken && self.pipeline.course_output() == Some(ready.connection) {
                 unsent = true;
@@ -2092,9 +2092,6 @@ impl Inputs {
         }
         if unsent {
             self.pipeline.output_unsent(now);
-        }
-        if relay_unsent {
-            self.pipeline.relay_unsent(now);
         }
         if alert_unsent {
             self.pipeline.alert_output_unsent(now);
@@ -2112,7 +2109,13 @@ impl Inputs {
             .running
             .iter()
             .find(|running| running.connection.id == document.id);
+        // Open is what is connected, on any place of a server.
+        let open = |id: &ConnectionId| {
+            let status = self.pipeline.statuses.get(usize::from(*id));
+            status.is_some_and(|status| status.state == Some(State::Connected))
+        };
         let id = running
+            .filter(|running| running.ids.iter().any(open))
             .and_then(|running| running.ids.first())
             .copied()
             .filter(|_| document.enabled);
