@@ -40,7 +40,7 @@ fn announce(control: u8, source: u8, destination: u8, pgn: u32, size: usize) -> 
 fn data(source: u8, destination: u8, bytes: &[u8]) -> Vec<Frame> {
     bytes
         .chunks(7)
-        .zip(1u8..)
+        .zip(1u8..=255)
         .map(|(chunk, number)| {
             let mut out = vec![number];
             out.extend_from_slice(chunk);

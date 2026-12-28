@@ -219,7 +219,7 @@ proptest! {
         let mut r = reader(format);
         for (i, line) in lines.iter().enumerate() {
             if let Some(m) = r.line(at(i as u64 * 3), line) {
-                prop_assert!(m.data.len() <= crate::n2k::MAX_PAYLOAD_LEN);
+                prop_assert!(m.data.len() <= crate::n2k::transport::MAX_TRANSPORT_LEN);
             }
             prop_assert!(r.open() <= Limits::default().max_messages);
         }
