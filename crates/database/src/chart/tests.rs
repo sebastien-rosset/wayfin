@@ -165,7 +165,7 @@ fn a_cell_comes_back_as_it_was_added() {
     let dir = Dir::new();
     let mut charts = dir.open();
     let added = cell("A", 2, 3);
-    assert_eq!(charts.add(&added).unwrap(), Added::New);
+    assert_eq!(charts.add(&added, &Sources::new()).unwrap(), Added::New);
     drop(charts);
     let charts = dir.open();
     assert_eq!(charts.cells().unwrap(), [added.header().clone()]);
@@ -199,9 +199,11 @@ fn a_cell_comes_back_as_it_was_added() {
 fn find_gives_what_is_in_the_area_in_order() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("B", 1, 0)).unwrap();
-    charts.add(&cell("A", 1, 0)).unwrap();
-    charts.add(&cell_at(header("C", 1, 0), 40.0)).unwrap();
+    charts.add(&cell("B", 1, 0), &Sources::new()).unwrap();
+    charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
+    charts
+        .add(&cell_at(header("C", 1, 0), 40.0), &Sources::new())
+        .unwrap();
     let inside = charts.find(&area(10.4, 10.6, 20.4, 20.6), None).unwrap();
     // The area's box holds the place; the corner point's does not.
     assert_eq!(places(&inside), [("A", 0), ("A", 2), ("B", 0), ("B", 2)]);
@@ -232,9 +234,15 @@ fn find_gives_what_is_in_the_area_in_order() {
 fn an_area_across_180_degrees_finds_both_sides() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell_at(header("EAST", 1, 0), 178.0)).unwrap();
-    charts.add(&cell_at(header("WEST", 1, 0), -179.0)).unwrap();
-    charts.add(&cell_at(header("OVER", 1, 0), 179.5)).unwrap();
+    charts
+        .add(&cell_at(header("EAST", 1, 0), 178.0), &Sources::new())
+        .unwrap();
+    charts
+        .add(&cell_at(header("WEST", 1, 0), -179.0), &Sources::new())
+        .unwrap();
+    charts
+        .add(&cell_at(header("OVER", 1, 0), 179.5), &Sources::new())
+        .unwrap();
     let found = charts
         .find(&area(10.0, 11.0, 178.5, -178.5), Some(&[Class::DepthArea]))
         .unwrap();
@@ -247,7 +255,9 @@ fn an_area_across_180_degrees_finds_both_sides() {
     assert_eq!(places(&found), [("OVER", 0)]);
     assert_eq!(found[0].pieces.len(), 1);
     // A wreck on the meridian is found from either side.
-    charts.add(&cell_at(header("LINE", 1, 0), 180.0)).unwrap();
+    charts
+        .add(&cell_at(header("LINE", 1, 0), 180.0), &Sources::new())
+        .unwrap();
     for (west, east) in [(179.0, 180.0), (-180.0, -179.9)] {
         let found = charts.find(&area(10.0, 10.0, west, east), Some(&[Class::Wreck]));
         assert!(places(&found.unwrap()).contains(&("LINE", 1)));
@@ -258,22 +268,28 @@ fn an_area_across_180_degrees_finds_both_sides() {
 fn a_newer_or_equal_cell_replaces_and_an_older_one_does_not() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 2, 3)).unwrap();
+    charts.add(&cell("A", 2, 3), &Sources::new()).unwrap();
     for (edition, update) in [(2, 3), (2, 4), (3, 0)] {
         let newer = cell("A", edition, update);
-        assert_eq!(charts.add(&newer).unwrap(), Added::Replaced);
+        assert_eq!(
+            charts.add(&newer, &Sources::new()).unwrap(),
+            Added::Replaced
+        );
         assert_eq!(charts.cells().unwrap(), [newer.header().clone()]);
     }
     assert_eq!(charts.find(&everywhere(), None).unwrap().len(), 3);
     for (edition, update) in [(2, 9), (1, 0)] {
         let older = cell_at(header("A", edition, update), 40.0);
-        assert_eq!(charts.add(&older).unwrap(), Added::Older { marked: false });
+        assert_eq!(
+            charts.add(&older, &Sources::new()).unwrap(),
+            Added::Older { marked: false }
+        );
     }
     assert_eq!(charts.header("A").unwrap(), Some(header("A", 3, 0)));
     let mut other = header("A", 9, 0);
     other.agency = 540;
     assert!(matches!(
-        charts.add(&cell_at(other, 20.0)),
+        charts.add(&cell_at(other, 20.0), &Sources::new()),
         Err(ChartError::OtherAgency)
     ));
 }
@@ -282,24 +298,32 @@ fn a_newer_or_equal_cell_replaces_and_an_older_one_does_not() {
 fn what_an_older_cell_says_is_missing_marks_the_stored_one() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 2, 3)).unwrap();
+    charts.add(&cell("A", 2, 3), &Sources::new()).unwrap();
     let behind = |update, next, why| {
         let mut h = header("A", 2, update);
         h.behind = Some(Behind { next, why });
         cell_at(h, 20.0)
     };
     // The stored cell holds update 3.
-    let got = charts.add(&behind(2, 3, Staleness::Damaged)).unwrap();
+    let got = charts
+        .add(&behind(2, 3, Staleness::Damaged), &Sources::new())
+        .unwrap();
     assert_eq!(got, Added::Older { marked: false });
     assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
     // Update 4 is one the stored cell does not hold.
-    let got = charts.add(&behind(2, 4, Staleness::Missing)).unwrap();
+    let got = charts
+        .add(&behind(2, 4, Staleness::Missing), &Sources::new())
+        .unwrap();
     assert_eq!(got, Added::Older { marked: true });
-    let got = charts.add(&behind(1, 5, Staleness::Damaged)).unwrap();
+    let got = charts
+        .add(&behind(1, 5, Staleness::Damaged), &Sources::new())
+        .unwrap();
     assert_eq!(got, Added::Older { marked: true });
     let stored = charts.header("A").unwrap().unwrap();
     assert_eq!((stored.update, stored.behind.map(|b| b.next)), (3, Some(5)));
-    let got = charts.add(&behind(0, 1, Staleness::NewEdition)).unwrap();
+    let got = charts
+        .add(&behind(0, 1, Staleness::NewEdition), &Sources::new())
+        .unwrap();
     assert_eq!(got, Added::Older { marked: true });
     let stored = charts.header("A").unwrap().unwrap();
     assert_eq!(stored.behind.map(|b| b.why), Some(Staleness::NewEdition));
@@ -309,7 +333,7 @@ fn what_an_older_cell_says_is_missing_marks_the_stored_one() {
 fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 2, 3)).unwrap();
+    charts.add(&cell("A", 2, 3), &Sources::new()).unwrap();
     let mark = |why| Behind { next: 4, why };
     for why in [
         Staleness::Missing,
@@ -320,18 +344,18 @@ fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
     ] {
         assert!(charts.mark_behind("A", mark(why), 3).unwrap());
         assert_eq!(charts.header("A").unwrap().unwrap().behind, Some(mark(why)));
-        charts.add(&cell("A", 2, 3)).unwrap();
+        charts.add(&cell("A", 2, 3), &Sources::new()).unwrap();
         assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
     }
     charts
         .mark_behind("A", mark(Staleness::NewEdition), 3)
         .unwrap();
-    charts.add(&cell("A", 2, 3)).unwrap();
+    charts.add(&cell("A", 2, 3), &Sources::new()).unwrap();
     assert_eq!(
         charts.header("A").unwrap().unwrap().behind,
         Some(mark(Staleness::NewEdition))
     );
-    charts.add(&cell("A", 3, 0)).unwrap();
+    charts.add(&cell("A", 3, 0), &Sources::new()).unwrap();
     assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
     assert!(
         !charts
@@ -344,8 +368,8 @@ fn a_mark_is_cleared_by_a_good_copy_but_not_the_news_of_a_new_edition() {
 fn a_removed_cell_leaves_nothing() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 1, 0)).unwrap();
-    charts.add(&cell("B", 1, 0)).unwrap();
+    charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
+    charts.add(&cell("B", 1, 0), &Sources::new()).unwrap();
     assert!(charts.remove("A").unwrap());
     assert!(!charts.remove("A").unwrap());
     assert_eq!(charts.find(&everywhere(), None).unwrap().len(), 3);
@@ -363,14 +387,18 @@ fn a_removed_cell_leaves_nothing() {
 fn a_cell_that_fails_half_way_leaves_the_old_one() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 1, 0)).unwrap();
+    charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
     let before = charts.find(&everywhere(), None).unwrap();
     dir.sql(
         "CREATE TRIGGER stop BEFORE INSERT ON feature WHEN new.place = 2
          BEGIN SELECT RAISE(ABORT, 'stop'); END",
     );
-    assert!(charts.add(&cell_at(header("A", 2, 0), 40.0)).is_err());
-    assert!(charts.add(&cell("B", 1, 0)).is_err());
+    assert!(
+        charts
+            .add(&cell_at(header("A", 2, 0), 40.0), &Sources::new())
+            .is_err()
+    );
+    assert!(charts.add(&cell("B", 1, 0), &Sources::new()).is_err());
     assert_eq!(charts.cells().unwrap(), [header("A", 1, 0)]);
     assert_eq!(charts.find(&everywhere(), None).unwrap(), before);
 }
@@ -379,12 +407,14 @@ fn a_cell_that_fails_half_way_leaves_the_old_one() {
 fn a_reader_sees_one_version_or_the_other() {
     let dir = Dir::new();
     let mut writer = dir.open();
-    writer.add(&cell("A", 1, 0)).unwrap();
+    writer.add(&cell("A", 1, 0), &Sources::new()).unwrap();
     let reader = dir.open();
     let writing = std::thread::spawn(move || {
         for edition in 2..40 {
             let x = f64::from(edition % 2) * 20.0 + 20.0;
-            writer.add(&cell_at(header("A", edition, 0), x)).unwrap();
+            writer
+                .add(&cell_at(header("A", edition, 0), x), &Sources::new())
+                .unwrap();
         }
     });
     while !writing.is_finished() {
@@ -439,7 +469,7 @@ fn a_damaged_value_is_reported() {
     ] {
         let dir = Dir::new();
         let mut charts = dir.open();
-        charts.add(&cell("A", 1, 0)).unwrap();
+        charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
         dir.sql(damage);
         let got = charts
             .cells()
@@ -453,8 +483,8 @@ fn the_same_cells_give_the_same_results() {
     let results = || {
         let dir = Dir::new();
         let mut charts = dir.open();
-        charts.add(&cell("B", 1, 0)).unwrap();
-        charts.add(&cell("A", 1, 0)).unwrap();
+        charts.add(&cell("B", 1, 0), &Sources::new()).unwrap();
+        charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
         (
             charts.cells().unwrap(),
             charts.find(&everywhere(), None).unwrap(),
@@ -468,7 +498,7 @@ fn the_same_cells_give_the_same_results() {
 fn a_mark_stays_until_the_update_that_is_known_of_is_held() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 2, 1)).unwrap();
+    charts.add(&cell("A", 2, 1), &Sources::new()).unwrap();
     let behind = Behind {
         next: 2,
         why: Staleness::Missing,
@@ -476,7 +506,7 @@ fn a_mark_stays_until_the_update_that_is_known_of_is_held() {
     // Update 3 is known to exist.
     assert!(charts.mark_behind("A", behind, 3).unwrap());
     for update in [1, 2] {
-        charts.add(&cell("A", 2, update)).unwrap();
+        charts.add(&cell("A", 2, update), &Sources::new()).unwrap();
         let stored = charts.header("A").unwrap().unwrap();
         assert_eq!(
             stored.behind,
@@ -486,7 +516,7 @@ fn a_mark_stays_until_the_update_that_is_known_of_is_held() {
             })
         );
     }
-    charts.add(&cell("A", 2, 3)).unwrap();
+    charts.add(&cell("A", 2, 3), &Sources::new()).unwrap();
     assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
 }
 
@@ -509,11 +539,17 @@ fn the_news_of_a_new_edition_outlasts_other_marks() {
             why: Staleness::Damaged,
         })
     };
-    charts.add(&with(2, 3, Some(new_edition))).unwrap();
-    charts.add(&with(2, 3, damaged(4))).unwrap();
-    charts.add(&with(2, 2, damaged(5))).unwrap();
+    charts
+        .add(&with(2, 3, Some(new_edition)), &Sources::new())
+        .unwrap();
+    charts
+        .add(&with(2, 3, damaged(4)), &Sources::new())
+        .unwrap();
+    charts
+        .add(&with(2, 2, damaged(5)), &Sources::new())
+        .unwrap();
     charts.mark_behind("A", damaged(4).unwrap(), 3).unwrap();
-    charts.add(&with(2, 4, None)).unwrap();
+    charts.add(&with(2, 4, None), &Sources::new()).unwrap();
     assert_eq!(
         charts.header("A").unwrap().unwrap().behind,
         Some(new_edition)
@@ -524,11 +560,11 @@ fn the_news_of_a_new_edition_outlasts_other_marks() {
 fn an_earlier_edition_marks_nothing() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("A", 3, 0)).unwrap();
+    charts.add(&cell("A", 3, 0), &Sources::new()).unwrap();
     for why in [Staleness::NewEdition, Staleness::Missing] {
         let mut old = header("A", 2, 4);
         old.behind = Some(Behind { next: 5, why });
-        let got = charts.add(&cell_at(old, 20.0)).unwrap();
+        let got = charts.add(&cell_at(old, 20.0), &Sources::new()).unwrap();
         assert_eq!(got, Added::Older { marked: false });
     }
     assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
@@ -539,8 +575,8 @@ fn an_earlier_edition_marks_nothing() {
 fn a_read_gives_the_cells_and_counts_what_was_asked_for() {
     let dir = Dir::new();
     let mut charts = dir.open();
-    charts.add(&cell("B", 1, 0)).unwrap();
-    charts.add(&cell("A", 1, 0)).unwrap();
+    charts.add(&cell("B", 1, 0), &Sources::new()).unwrap();
+    charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
     let wanted = [Class::Wreck];
     let (found, cells) = charts
         .read(&everywhere(), Some(&wanted), &[Class::Soundings], 2)
@@ -570,22 +606,29 @@ fn a_cancelled_cell_is_not_added_again_from_older_data() {
         header.issued = (2026, 3, day);
         cell_at(header, 10.0)
     };
-    charts.add(&issued(1)).unwrap();
+    charts.add(&issued(1), &Sources::new()).unwrap();
     // Another agency's cancellation removes nothing.
     assert!(!charts.cancel("B", 540, (2026, 3, 5)).unwrap());
     assert!(charts.cancel("B", 550, (2026, 3, 5)).unwrap());
     assert!(charts.cells().unwrap().is_empty());
     for day in [1, 5] {
-        assert_eq!(charts.add(&issued(day)).unwrap(), Added::Cancelled, "{day}");
+        assert_eq!(
+            charts.add(&issued(day), &Sources::new()).unwrap(),
+            Added::Cancelled,
+            "{day}"
+        );
     }
     assert!(charts.cells().unwrap().is_empty());
     // An earlier cancellation does not take the place of a later one.
     assert!(!charts.cancel("B", 550, (2026, 3, 2)).unwrap());
-    assert_eq!(charts.add(&issued(5)).unwrap(), Added::Cancelled);
+    assert_eq!(
+        charts.add(&issued(5), &Sources::new()).unwrap(),
+        Added::Cancelled
+    );
     // Data issued since is the producer's newer word, and ends the cancellation.
-    assert_eq!(charts.add(&issued(6)).unwrap(), Added::New);
+    assert_eq!(charts.add(&issued(6), &Sources::new()).unwrap(), Added::New);
     assert!(charts.remove("B").unwrap());
-    assert_eq!(charts.add(&issued(1)).unwrap(), Added::New);
+    assert_eq!(charts.add(&issued(1), &Sources::new()).unwrap(), Added::New);
 }
 
 #[test]
@@ -593,7 +636,47 @@ fn removing_a_cell_forgets_its_cancellation() {
     let dir = Dir::new();
     let mut charts = dir.open();
     assert!(!charts.cancel("B", 550, (2030, 1, 1)).unwrap());
-    assert_eq!(charts.add(&cell("B", 1, 0)).unwrap(), Added::Cancelled);
+    assert_eq!(
+        charts.add(&cell("B", 1, 0), &Sources::new()).unwrap(),
+        Added::Cancelled
+    );
     charts.remove("B").unwrap();
-    assert_eq!(charts.add(&cell("B", 1, 0)).unwrap(), Added::New);
+    assert_eq!(
+        charts.add(&cell("B", 1, 0), &Sources::new()).unwrap(),
+        Added::New
+    );
+}
+
+/// Criterion 12.
+#[test]
+fn the_files_of_a_cell_are_kept_with_it() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    let files = |text: &str| Sources::from([(0, vec![7; 10_000]), (1, text.into())]);
+    let one = Cell::new(header("A", 1, 1), vec![], vec![], vec![], vec![]).unwrap();
+    charts.add(&one, &files("one")).unwrap();
+    assert_eq!(charts.sources("A").unwrap(), files("one"));
+    assert_eq!(charts.sources("B").unwrap(), Sources::new());
+    // A newer cell brings its own, an older one none.
+    let two = Cell::new(header("A", 1, 2), vec![], vec![], vec![], vec![]).unwrap();
+    charts.add(&two, &files("two")).unwrap();
+    charts.add(&one, &files("one")).unwrap();
+    assert_eq!(charts.sources("A").unwrap(), files("two"));
+    dir.sql("UPDATE source SET bytes = x'00' WHERE number = 1");
+    assert!(matches!(
+        charts.sources("A"),
+        Err(ChartError::Unreadable(_))
+    ));
+    charts.remove("A").unwrap();
+    assert_eq!(charts.sources("A").unwrap(), Sources::new());
+}
+
+#[test]
+fn a_kept_file_that_unpacks_to_too_much_is_damaged() {
+    let packed = pack(&[7; 100]).unwrap();
+    assert_eq!(unpack(&packed, 100).unwrap(), [7; 100]);
+    assert!(matches!(
+        unpack(&packed, 99),
+        Err(ChartError::Unreadable(_))
+    ));
 }

@@ -10,7 +10,7 @@ use chart::model::{
     Attribute, Behind, Cell, Class, Code, Edge, EdgeUse, Feature, FeatureId, Geometry, Header,
     Node, Quality, Sounding, SoundingGroup, Staleness, Value, Values,
 };
-use database::chart::Charts;
+use database::chart::{Charts, Sources};
 use engine_api::{
     Area, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckLimits, CheckPoint, Distance,
     FindingKind, LegMethod, MAX_CHART_FEATURES, Position,
@@ -28,7 +28,10 @@ impl Dir {
     }
 
     fn add(&self, cell: &Cell) {
-        Charts::open(&self.0).unwrap().add(cell).unwrap();
+        Charts::open(&self.0)
+            .unwrap()
+            .add(cell, &Sources::new())
+            .unwrap();
     }
 }
 

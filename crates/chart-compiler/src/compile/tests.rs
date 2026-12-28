@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use chart::model::Staleness;
-use database::chart::Charts;
+use database::chart::{Charts, Sources};
 
 use super::*;
 use crate::s57::tests::build::{catd, file};
@@ -70,6 +70,7 @@ impl Drop for Dir {
 const BASE: &str = "XX5TEST1/XX5TEST1.000";
 const FIRST: &str = "XX5TEST1/XX5TEST1.001";
 const SECOND: &str = "XX5TEST1/XX5TEST1.002";
+const THIRD: &str = "XX5TEST1/XX5TEST1.003";
 
 fn good() -> Option<Vec<u8>> {
     Some(base().bytes())
@@ -198,18 +199,19 @@ fn a_cancelled_cell_is_removed_unless_the_stored_one_is_later() {
         cell.features().to_vec(),
     )
     .unwrap();
-    charts.add(&cell).unwrap();
+    charts.add(&cell, &Sources::new()).unwrap();
     drop(charts);
     let report = dir.compile(&[(BASE, good()), (FIRST, cancel(1))]);
     assert_eq!(outcomes(&report), one(Outcome::Cancelled));
     assert_eq!(dir.stored(), Some((9, 0, None)));
 }
 
+/// An update that the stored cell is not ready for: the one before it is not there.
 #[test]
 fn updates_without_their_base_mark_an_older_stored_cell() {
     let dir = Dir::new();
-    let second = Some(rename(2, 3, "two").bytes());
-    let report = dir.compile(&[(SECOND, second.clone())]);
+    let third = Some(rename(3, 4, "three").bytes());
+    let report = dir.compile(&[(THIRD, third.clone())]);
     assert_eq!(
         outcomes(&report),
         one(Outcome::UpdatesOnly { marked: false })
@@ -221,13 +223,88 @@ fn updates_without_their_base_mark_an_older_stored_cell() {
         one(Outcome::UpdatesOnly { marked: false })
     );
     assert_eq!(dir.stored(), Some((3, 1, None)));
-    let report = dir.compile(&[(SECOND, second)]);
+    let report = dir.compile(&[(THIRD, third)]);
     assert_eq!(
         outcomes(&report),
         one(Outcome::UpdatesOnly { marked: true })
     );
     assert!(report.failed());
     assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+}
+
+fn second() -> Option<Vec<u8>> {
+    Some(rename(2, 3, "two").bytes())
+}
+
+/// The features and kept files of the stored cell.
+fn content(dir: &Dir) -> String {
+    let charts = Charts::open(&dir.data()).unwrap();
+    let features: Vec<_> = (0..)
+        .map_while(|place| charts.feature("XX5TEST1", place).unwrap())
+        .collect();
+    format!("{features:?} {:?}", charts.sources("XX5TEST1").unwrap())
+}
+
+/// Criterion 12.
+#[test]
+fn a_set_of_updates_alone_brings_the_stored_cell_up_to_date() {
+    let whole = Dir::new();
+    whole.compile(&[(BASE, good()), (FIRST, first()), (SECOND, second())]);
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    for (file, bytes, update) in [(FIRST, first(), 1), (SECOND, second(), 2)] {
+        let report = dir.compile(&[(file, bytes)]);
+        assert_eq!(outcomes(&report), one(Outcome::Replaced));
+        assert!(!report.failed(), "{report:?}");
+        assert_eq!(dir.stored(), Some((3, update, None)));
+    }
+    assert_eq!(content(&dir), content(&whole));
+    // Both at once, to a cell that was marked behind for them.
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good()), (FIRST, None)]);
+    let report = dir.compile(&[(FIRST, first()), (SECOND, second())]);
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert!(!report.failed(), "{report:?}");
+    assert_eq!(content(&dir), content(&whole));
+    // An update that is already held, beside a new one, is passed over.
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good()), (FIRST, first())]);
+    let report = dir.compile(&[(FIRST, first()), (SECOND, second())]);
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert_eq!(content(&dir), content(&whole));
+}
+
+/// Criterion 12.
+#[test]
+fn updates_alone_are_applied_as_far_as_they_follow() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    let third = Some(rename(3, 4, "three").bytes());
+    let report = dir.compile(&[(FIRST, first()), (THIRD, third.clone())]);
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert!(report.failed());
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+    // The update in between completes it, with the last one again.
+    let report = dir.compile(&[(SECOND, second()), (THIRD, third)]);
+    assert!(!report.failed(), "{report:?}");
+    assert_eq!(dir.stored(), Some((3, 3, None)));
+}
+
+/// Criterion 12.
+#[test]
+fn an_update_alone_that_cannot_be_applied_changes_only_the_mark() {
+    for bad in [Some(b"not an update".to_vec()), None] {
+        let dir = Dir::new();
+        dir.compile(&[(BASE, good()), (FIRST, first())]);
+        let before = content(&dir);
+        let report = dir.compile(&[(SECOND, bad)]);
+        assert_eq!(
+            outcomes(&report),
+            one(Outcome::UpdatesOnly { marked: true })
+        );
+        assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+        assert_eq!(content(&dir), before);
+    }
 }
 
 #[test]
@@ -312,13 +389,18 @@ fn a_cancellation_alone_removes_the_cell() {
 fn a_mark_from_updates_alone_stays_until_they_are_held() {
     let dir = Dir::new();
     dir.compile(&[(BASE, good()), (FIRST, first())]);
-    let second = Some(rename(2, 3, "two").bytes());
-    dir.compile(&[(SECOND, second.clone())]);
+    let third = Some(rename(3, 4, "three").bytes());
+    dir.compile(&[(THIRD, third.clone())]);
     let report = dir.compile(&[(BASE, good()), (FIRST, first())]);
     assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
     assert!(report.failed(), "{report:?}");
-    let report = dir.compile(&[(BASE, good()), (FIRST, first()), (SECOND, second)]);
-    assert_eq!(dir.stored(), Some((3, 2, None)));
+    let report = dir.compile(&[
+        (BASE, good()),
+        (FIRST, first()),
+        (SECOND, second()),
+        (THIRD, third),
+    ]);
+    assert_eq!(dir.stored(), Some((3, 3, None)));
     assert!(!report.failed());
 }
 
