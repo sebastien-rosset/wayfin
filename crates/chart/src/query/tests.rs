@@ -118,7 +118,7 @@ fn ask(things: &[Thing], position: (f64, f64), within: f64) -> DepthAnswer {
     names.dedup();
     let cells: Vec<Header> = names.iter().map(|n| header(n)).collect();
     depth(
-        Position::new(position.1, position.0).unwrap(),
+        Position::from_degrees(position.1, position.0).unwrap(),
         Distance::from_metres(within),
         &stored,
         &cells,
@@ -269,7 +269,9 @@ fn a_hole_is_not_part_of_an_area() {
     // The edge of the hole is about 7 km away.
     assert_eq!(
         ask(&things, HERE, 8_000.0).depth,
-        ChartedDepth::Charted(1.0)
+        ChartedDepth::Unknown {
+            shallowest: Some(1.0)
+        }
     );
 }
 
@@ -309,19 +311,19 @@ fn across_the_180th_meridian() {
             "{longitude}"
         );
     }
-    let box_ = search_box(Position::new(0.0, 179.9999).unwrap(), 100.0);
+    let box_ = search_box(Position::from_degrees(0.0, 179.9999).unwrap(), 100.0);
     assert!(box_.west > box_.east, "{box_:?}");
 }
 
 #[test]
 fn the_search_box_holds_the_radius() {
-    let around = search_box(Position::new(60.0, 10.0).unwrap(), 1_000.0);
+    let around = search_box(Position::from_degrees(60.0, 10.0).unwrap(), 1_000.0);
     // 1 km is about 0.009 degrees of latitude, and 0.018 of longitude at 60 north.
     assert!(around.north - 60.0 >= 0.0089 && around.north - 60.0 < 0.011);
     assert!(around.east - 10.0 >= 0.0179 && around.east - 10.0 < 0.022);
-    let pole = search_box(Position::new(89.999, 0.0).unwrap(), 10_000.0);
+    let pole = search_box(Position::from_degrees(89.999, 0.0).unwrap(), 10_000.0);
     assert_eq!((pole.west, pole.east), (-180.0, 180.0));
-    let exact = search_box(Position::new(1.0, 1.0).unwrap(), 0.0);
+    let exact = search_box(Position::from_degrees(1.0, 1.0).unwrap(), 0.0);
     assert!(exact.south < 1.0 && exact.north > 1.0);
 }
 
@@ -425,7 +427,8 @@ fn an_area_answer_tells_what_meets_it() {
             },
             &stored,
             &[header("A")],
-            None,
+            // Coverage is read, not asked for.
+            Some(&[Class::Wreck]),
         )
     };
     let gap = inside(2.0, 2.5, 2.0, 2.5);

@@ -533,3 +533,29 @@ fn an_earlier_edition_marks_nothing() {
     }
     assert_eq!(charts.header("A").unwrap().unwrap().behind, None);
 }
+
+/// SPEC-0191, criteria 2 and 3.
+#[test]
+fn a_read_gives_the_cells_and_counts_what_was_asked_for() {
+    let dir = Dir::new();
+    let mut charts = dir.open();
+    charts.add(&cell("B", 1, 0)).unwrap();
+    charts.add(&cell("A", 1, 0)).unwrap();
+    let wanted = [Class::Wreck];
+    let (found, cells) = charts
+        .read(&everywhere(), Some(&wanted), &[Class::Soundings], 2)
+        .unwrap();
+    assert_eq!(places(&found), [("A", 1), ("A", 2), ("B", 1), ("B", 2)]);
+    let names: Vec<_> = cells.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["A", "B"]);
+    assert!(matches!(
+        charts.read(&everywhere(), Some(&wanted), &[], 1),
+        Err(ChartError::TooMany)
+    ));
+    // Three features of each cell have a place.
+    assert!(charts.read(&everywhere(), None, &[], 6).is_ok());
+    assert!(matches!(
+        charts.read(&everywhere(), None, &[], 5),
+        Err(ChartError::TooMany)
+    ));
+}

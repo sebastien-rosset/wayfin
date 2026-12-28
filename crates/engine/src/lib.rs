@@ -26,6 +26,7 @@
 mod actions;
 mod active_course;
 mod anchor;
+mod charts;
 mod config;
 mod copies;
 mod data_directory;
@@ -56,6 +57,19 @@ pub fn library(
     data: &Path,
 ) -> Result<impl LibraryRead + LibraryChange + std::fmt::Debug + use<>, LibraryError> {
     database::library::Library::open(data)
+}
+
+/// The charts of a data directory (SPEC-0191), as `chart-compiler` compiled them; none when it has
+/// compiled none. It starts no connection, and works beside an engine or a compiler that runs on
+/// the same directory.
+///
+/// # Errors
+///
+/// When the chart store cannot be read; it is left as it is.
+pub fn charts(
+    data: &Path,
+) -> Result<impl engine_api::ChartRead + std::fmt::Debug + use<>, engine_api::ChartQueryError> {
+    charts::Charts::open(data)
 }
 
 /// The values kept with the track in a data directory (SPEC-0167). It starts no connection,
