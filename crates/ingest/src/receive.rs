@@ -246,19 +246,19 @@ impl Sentences {
                 };
             }
             Sentence::Gsa(gsa) => {
-                let used = sky::used(&gsa);
                 let source = source(&self.origin, gsa.talker.as_str(), "GSA");
+                let used: Vec<Statement> = sky::used(&gsa)
+                    .into_iter()
+                    .map(|report| own(source.clone(), Record::Sky(report)))
+                    .collect();
                 let other = Sentence::Gsa(gsa);
-                let values = self.values(at, &other);
-                return match (values, used) {
-                    (Ok(Received::Values(mut said)), Some(report)) => {
-                        said.push(own(source, Record::Sky(report)));
+                return match self.values(at, &other) {
+                    Ok(Received::Values(mut said)) => {
+                        said.extend(used);
                         Ok(Received::Values(said))
                     }
-                    (Err(Rejection::NoValues), Some(report)) => {
-                        Ok(said_of(source, Record::Sky(report)))
-                    }
-                    (values, _) => values,
+                    Err(Rejection::NoValues) if !used.is_empty() => Ok(Received::Values(used)),
+                    values => values,
                 };
             }
             Sentence::Alf(alf) => return self.alert_texts.alf(at, &alf, &self.origin),

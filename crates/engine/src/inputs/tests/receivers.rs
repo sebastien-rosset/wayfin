@@ -52,3 +52,50 @@ fn satellites_from_sentences_and_messages_and_the_error_of_the_position() {
     assert!(used[1].0.starts_with("nmea2000:bus:"), "{used:?}");
     assert_eq!(used[1].1.first().map(|s| s.0), Some(9));
 }
+
+// Criterion 4.
+#[test]
+fn a_limit_on_the_position_error_raises_and_ends() {
+    let mut p = pipeline(&["gps"]);
+    let limit = crate::limits::read(
+        "accuracy",
+        "schema = 1\npath = \"navigation.gnss.positionError\"\nabove = 4\ndelay = 0\n",
+    )
+    .expect("a limit");
+    p.set_limits(&[limit], ms(0));
+    let live = |p: &Pipeline| {
+        let list = p.alerts().load();
+        let found = list.iter().find(|a| a.identity.kind == "limit");
+        found.map(|a| a.condition)
+    };
+    line(
+        &mut p,
+        0,
+        1000,
+        sentence("GPGST,123519,1.0,2,1,0,3.0,4.0,9.0"),
+    );
+    p.tick(ms(1100));
+    assert_eq!(live(&p), Some(engine_api::Condition::Active));
+    line(
+        &mut p,
+        0,
+        2000,
+        sentence("GPGST,123520,1.0,2,1,0,0.6,0.8,1.0"),
+    );
+    p.tick(ms(2100));
+    assert_eq!(live(&p), Some(engine_api::Condition::Ended));
+}
+
+// Criterion 6: the NMEA 2000 message gives the same list, with what it says of each.
+#[test]
+fn what_the_satellites_message_says_of_a_satellite() {
+    let mut p = gateways(&["bus"], &[ACTISENSE]);
+    let codes = [("satsInView", 1), ("prn", 40), ("snr", 4600), ("status", 2)];
+    line(&mut p, 0, 100, n2k(129_540, 15, &codes));
+    p.tick(ms(200));
+    let receivers = p.receivers().load();
+    let satellite = receivers[0].satellites[0];
+    assert_eq!(satellite.number, 40);
+    assert_eq!(satellite.snr_db, Some(46.0));
+    assert_eq!(satellite.used, Some(true));
+}

@@ -117,7 +117,7 @@ impl Device {
     }
 
     fn is_empty(&self) -> bool {
-        self.sets.is_empty() && self.messages.is_empty()
+        self.sets.is_empty() && self.used.is_empty() && self.messages.is_empty()
     }
 }
 
@@ -264,6 +264,8 @@ impl Receivers {
     fn list(&self) -> Vec<Receiver> {
         self.devices
             .iter()
+            // A used list alone says nothing to show a reader yet.
+            .filter(|(_, device)| !device.sets.is_empty() || !device.messages.is_empty())
             .map(|(name, device)| Receiver {
                 device: SourceId::new(name),
                 satellites: device.satellites(),

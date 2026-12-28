@@ -195,3 +195,32 @@ fn the_limits_hold() {
     watch.receivers.tick(secs(40));
     assert_eq!(watch.list().len(), MAX_DEVICES);
 }
+
+// A device heard of only by its used list keeps it, and is not listed until it has satellites.
+#[test]
+fn a_used_list_that_comes_first_marks_the_satellites_that_follow() {
+    let mut watch = Watch::default();
+    watch.sky(
+        SkyReport::Used {
+            system: Some(SatelliteSystem::Gps),
+            numbers: vec![1],
+        },
+        1,
+    );
+    watch.receivers.tick(secs(2));
+    assert!(watch.list().is_empty());
+    watch.sky(
+        in_view("GP", vec![satellite(SatelliteSystem::Gps, 1, 1.0)]),
+        3,
+    );
+    watch.receivers.tick(secs(4));
+    assert_eq!(watch.list()[0].satellites[0].used, Some(true));
+}
+
+#[test]
+fn antenna_ok_ends_the_fault_too() {
+    let mut watch = Watch::default();
+    watch.text("nmea0183:gps1:GPTXT", "ANTENNA OPEN", 1);
+    watch.text("nmea0183:gps1:GPTXT", "ANTENNA OK", 2);
+    assert_eq!(watch.alerts()[0].condition, Condition::Ended);
+}

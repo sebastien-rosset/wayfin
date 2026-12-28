@@ -480,10 +480,16 @@ impl Engine for Handle {
         let now = crate::inputs::monotonic(self.origin.elapsed());
         let computer = crate::inputs::computer_clock();
         let date = lock(&self.shared).dates.date(now, Some(computer));
+        // What an engine that stopped last saw is not in view.
+        let receivers = if self.has_failed() {
+            Arc::default()
+        } else {
+            self.receivers.load()
+        };
         View::new(data, now)
             .with_date(date)
             .with_alerts(alerts)
-            .with_receivers(self.receivers.load())
+            .with_receivers(receivers)
             .with_anchor(anchor)
             .with_course(course)
     }
