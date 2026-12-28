@@ -171,6 +171,8 @@ pub struct Repeat {
     pub size: u8,
     /// The order (1-based) of the field that holds the number of repetitions, when there is one.
     pub count_field: Option<u8>,
+    /// A set that repeats inside each repetition and ends it (SPEC-0177).
+    pub inner: Option<&'static Repeat>,
 }
 
 /// A definition and its fields: fixed, or fixed with strings of variable length (SPEC-0042).
