@@ -1,4 +1,4 @@
-//! SPEC-0194: the index of whatever geometry a store holds.
+//! SPEC-0195: the index of whatever geometry a store holds.
 
 #![no_main]
 
