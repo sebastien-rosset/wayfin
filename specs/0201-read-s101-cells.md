@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0006, ADR-0014, ADR-0020, ADR-0023, ADR-0030
 - **Issues:** #713 (tracker #715)
 
-Not implemented: #713
-
 ## User story
 
 As a skipper whose hydrographic office publishes S-101 charts, I want the engine to read them as
