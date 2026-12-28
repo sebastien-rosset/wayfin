@@ -1,4 +1,6 @@
 //! SPEC-0188: outputs read and switched through `engine-api`, on a running engine.
+//!
+//! Criterion 11 of SPEC-0188 is the `compile_fail` doctest of `OutputControl` in `engine-api`.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
