@@ -3,10 +3,13 @@
 #![allow(clippy::expect_used, clippy::panic)]
 
 use std::f64::consts::PI;
+use std::time::Duration;
 
+use ingest::n2k::fast::Limits;
 use ingest::n2k::pgn::{
-    Decoded, EncodeError, FieldValue, Refusal, Value, all_definitions, decode, encode,
+    Decoded, EncodeError, FieldValue, Refusal, Value, all_definitions, decode, encode, is_fast,
 };
+use ingest::n2k::stream::{GatewayFormat, GatewayReader};
 use ingest::n2k::typed::{Typed, typed};
 
 const RPM: f64 = PI / 30.0;
@@ -473,4 +476,36 @@ fn the_recorded_messages_decode() {
     let engine = read(65262, &sentinels);
     assert_eq!(value(&engine, "engineCoolantTemp", 0), Value::Reserved);
     assert_eq!(value(&engine, "engineFuelTemp", 0), Value::Reserved);
+}
+
+#[test]
+fn every_fault_code_of_a_broadcast_through_a_gateway_is_read() {
+    // SPEC-0192, criterion 8: two lamp bytes and three codes are 14 bytes, two data frames.
+    let lines = [
+        "17:33:21.000 R 1CECFF00 20 0E 00 02 FF CA FE 00",
+        "17:33:21.050 R 1CEBFF00 01 04 FF 64 00 01 01 6E",
+        "17:33:21.100 R 1CEBFF00 02 00 03 01 BE 00 02 01",
+    ];
+    let mut reader = GatewayReader::new(GatewayFormat::YachtDevicesRaw, Limits::default(), is_fast);
+    let messages: Vec<_> = lines
+        .iter()
+        .zip(0u64..)
+        .filter_map(|(line, n)| reader.line(Duration::from_millis(50 * n), line.as_bytes()))
+        .collect();
+    let [message] = messages.as_slice() else {
+        panic!("{messages:?}");
+    };
+    assert_eq!((message.pgn, message.source), (65226, 0));
+    let faults = read(message.pgn, &message.data);
+    let codes: Vec<_> = (0..3)
+        .map(|i| (spn(&faults, i), value(&faults, "fmi", i)))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            (Value::Code(100), Value::Number(1.0)),
+            (Value::Code(110), Value::Number(3.0)),
+            (Value::Code(190), Value::Number(2.0)),
+        ]
+    );
 }
