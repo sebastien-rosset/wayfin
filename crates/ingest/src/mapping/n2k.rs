@@ -564,7 +564,7 @@ impl Mapper {
             self.device(message.source)
         );
         let instance = self.j1939_engine(message.source);
-        Some((device, j1939::faults(&codes, message.source, instance)))
+        Some((device, j1939::faults(&codes, message.source, instance)?))
     }
 
     /// What was said at an address stays said, of whoever is there now. An address's word goes to

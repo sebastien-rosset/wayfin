@@ -83,8 +83,20 @@ pub(super) fn values(message: &J1939) -> Vec<(&'static str, Read)> {
     }
 }
 
-/// What a 65226 lists, of the engine `instance`, from the device at `address`.
-pub(super) fn faults(message: &ActiveTroubleCodes, address: u8, instance: u8) -> FaultReport {
+/// What a 65226 lists, of the engine `instance`, from the device at `address`; `None` for a message
+/// with no code that can be read, which says nothing of what is wrong.
+pub(super) fn faults(
+    message: &ActiveTroubleCodes,
+    address: u8,
+    instance: u8,
+) -> Option<FaultReport> {
+    let said = message
+        .items
+        .iter()
+        .any(|item| fault(item).is_some() || no_fault(item));
+    if !said {
+        return None;
+    }
     let part = if TRANSMISSIONS.contains(&address) {
         EnginePart::Transmission
     } else {
@@ -93,7 +105,7 @@ pub(super) fn faults(message: &ActiveTroubleCodes, address: u8, instance: u8) ->
     let red_stop = message
         .red_stop_lamp_status
         .is_some_and(|lamp| lamp.code == 1);
-    FaultReport {
+    Some(FaultReport {
         part,
         instance,
         priority: if red_stop {
@@ -107,7 +119,12 @@ pub(super) fn faults(message: &ActiveTroubleCodes, address: u8, instance: u8) ->
             .filter_map(fault)
             .take(MAX_FAULTS)
             .collect(),
-    }
+    })
+}
+
+/// SPN 0 with FMI 0: the device says that nothing is wrong.
+fn no_fault(item: &ActiveTroubleCodesItem) -> bool {
+    item.spn.is_some_and(|spn| spn.code == 0) && item.fmi == Some(0)
 }
 
 /// One code; `None` for "no fault" and for padding.

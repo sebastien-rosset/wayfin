@@ -186,6 +186,14 @@ impl EngineWarnings {
         alerts: &mut Alerts,
         at: Monotonic,
     ) {
+        // The list is all the device's codes, so none stays under an engine it was taken for.
+        for ((from, part, instance), heard) in &mut self.heard {
+            if &**from == device && *part == report.part && *instance != report.instance {
+                for gone in std::mem::take(&mut heard.live[CODES]) {
+                    alerts.end(&gone, at);
+                }
+            }
+        }
         let heard = self.hear(
             (Arc::<str>::from(device), report.part, report.instance),
             alerts,

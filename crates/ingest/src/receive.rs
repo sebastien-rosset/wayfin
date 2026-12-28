@@ -45,6 +45,8 @@ const DSC: u32 = 129_808;
 const DATUM: u32 = 129_044;
 /// The NMEA 2000 satellites message.
 const SATELLITES: u32 = 129_540;
+/// The J1939 message that lists fault codes (SPEC-0193).
+const FAULT_CODES: u32 = 65_226;
 /// The NMEA 2000 tracked target message.
 const TRACKED_TARGET: u32 = 128_520;
 
@@ -531,7 +533,8 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
         return Ok(Received::Mob(report));
     }
 
-    if let Some((device, report)) = mapper.faults(&message) {
+    if message.pgn == FAULT_CODES {
+        let (device, report) = mapper.faults(&message).ok_or(Rejection::NoValues)?;
         return Ok(Received::Faults { device, report });
     }
     if let Some((device, report)) = mapper.status(&message) {
