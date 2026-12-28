@@ -188,7 +188,7 @@ fn area(start: Position, goal: Position, times: f64) -> Option<Area> {
 pub fn solve(
     problem: &Problem,
     source: &dyn Source,
-    _kept: &Kept,
+    kept: &Kept,
 ) -> Result<Solved, ChartQueryError> {
     let Problem { start, goal, .. } = *problem;
     let direct = length(start, goal);
@@ -218,7 +218,7 @@ pub fn solve(
         let Some(area) = area(start, goal, times) else {
             break;
         };
-        let mut water = match Water::read(&area, source)? {
+        let mut water = match Water::read(&area, source, kept)? {
             Ok(water) => water,
             // The smaller area was searched and held no way.
             Err(_) if searched => break,
