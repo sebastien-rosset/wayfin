@@ -138,7 +138,9 @@ pub fn crossing(a: Xy, b: Xy, c: Xy, d: Xy) -> Option<f64> {
     let (rx, ry) = (b.x - a.x, b.y - a.y);
     let (sx, sy) = (d.x - c.x, d.y - c.y);
     let below = rx * sy - ry * sx;
-    if below == 0.0 {
+    // Parallel, to within what rounding leaves of two pieces of one line: a quotient of two
+    // such remainders would place a crossing anywhere.
+    if below.abs() <= 1e-12 * rx.hypot(ry) * sx.hypot(sy) {
         return None;
     }
     let t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / below;
