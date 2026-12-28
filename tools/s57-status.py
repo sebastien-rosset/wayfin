@@ -29,7 +29,7 @@ STAGES = ("read", "drawn", "checked")
 # The codes of S-57 edition 3.1, Appendix A. GDAL's tables hold more (later additions, inland ENC,
 # military layers).
 S57_CLASSES = {*range(1, 161), *range(300, 313), *range(400, 403), *range(500, 505)}
-S57_ATTRIBUTES = {*range(1, 30), *range(31, 189), *range(300, 305), *range(400, 403)}
+S57_ATTRIBUTES = {*range(1, 30), *range(31, 190), *range(300, 305), *range(400, 403)}
 
 
 def catalogue(root: pathlib.Path = ROOT) -> tuple:
