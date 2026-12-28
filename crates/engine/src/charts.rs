@@ -1,5 +1,6 @@
 //! The chart queries of SPEC-0191: the store read, and `chart` asked what it says.
 
+pub(crate) mod library;
 #[cfg(test)]
 mod tests;
 
@@ -9,8 +10,9 @@ use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckLimits, CheckPoint,
-    DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position, RouteCheck,
+    Area, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckLimits,
+    CheckPoint, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position,
+    RouteCheck,
 };
 use route::check::{Source, check};
 
@@ -65,6 +67,10 @@ impl Source for Charts {
 }
 
 impl ChartRead for Charts {
+    fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError> {
+        self.store.cells().map_err(told)
+    }
+
     fn features(
         &self,
         area: &Area,

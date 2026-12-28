@@ -72,6 +72,15 @@ pub fn charts(
     charts::Charts::open(data)
 }
 
+/// Adding and removing the charts of a data directory (SPEC-0198). `compiler` is the
+/// `chart-compiler` program; none means the one beside the program that calls this.
+pub fn chart_library(
+    data: &Path,
+    compiler: Option<&Path>,
+) -> impl engine_api::ChartChange + std::fmt::Debug + use<> {
+    charts::library::Library::new(data, compiler)
+}
+
 /// The values kept with the track in a data directory (SPEC-0167). It starts no connection,
 /// changes nothing, and works beside an engine that writes them.
 pub fn values(data: &Path) -> impl engine_api::KeptValues + std::fmt::Debug + use<> {

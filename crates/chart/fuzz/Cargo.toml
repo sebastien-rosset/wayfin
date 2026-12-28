@@ -44,3 +44,10 @@ doc = false
 bench = false
 
 [workspace]
+
+[[bin]]
+name = "report"
+path = "fuzz_targets/report.rs"
+test = false
+doc = false
+bench = false
