@@ -56,7 +56,9 @@ An ALF with no alert identifier or no state, and an ALA with no alarm type or co
 8. **Given** an ALA with condition `H`, **then** an alarm; with `N`, it ends; repeated, one alert.
 9. **Given** ARC or ACN, **then** no alert changes and nothing is written to any connection.
 10. **Given** a replayed log with ALF, ALC and ALA, **then** the alerts above.
-11. **Given** any sequence of these sentences, **then** nothing panics and the waiting list stays bounded.
+11. **Given** any sequence of these sentences, **then** nothing panics and the waiting list stays bounded. A first
+    half sent again takes the place of the one that waits, and a second joins only the first of its own device,
+    message identifier and alert.
 
 ## Design
 

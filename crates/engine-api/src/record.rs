@@ -176,6 +176,8 @@ pub enum DeviceSays {
     Text(String),
     /// Nothing that changes it, such as a test.
     Nothing,
+    /// The device's list of its alerts has this one (SPEC-0180): it was heard of, and no other.
+    Listed,
 }
 
 /// One message about an alert.

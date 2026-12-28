@@ -32,6 +32,7 @@ use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
 use engine_api::StatusReport;
 
+mod alerts;
 pub mod senders;
 
 /// The NMEA 2000 DSC call message (SPEC-0164).
@@ -111,6 +112,8 @@ pub enum Received {
     },
     /// What a device says of one of its alerts (SPEC-0111).
     Alert(Box<DeviceReport>),
+    /// The alerts a device lists as its own (SPEC-0180), never none.
+    AlertList(Vec<DeviceReport>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -164,6 +167,13 @@ impl Received {
                 let source = SourceId::new(&report.device);
                 vec![own(source, Record::DeviceAlert(report))]
             }
+            Self::AlertList(reports) => reports
+                .into_iter()
+                .map(|report| {
+                    let source = SourceId::new(&report.device);
+                    own(source, Record::DeviceAlert(Box::new(report)))
+                })
+                .collect(),
             Self::Ais(_, Said::Nothing) | Self::Waiting | Self::Incomplete | Self::Withdraw(_) => {
                 Vec::new()
             }
@@ -181,6 +191,7 @@ pub struct Sentences {
     assigned: Vec<Assignment>,
     carried: Box<Carried>,
     calls: DscAssembler,
+    alert_texts: alerts::Pairs,
 }
 
 impl Sentences {
@@ -198,6 +209,7 @@ impl Sentences {
             origin,
             ais: AisAssembler::new(assemble::Limits::default()),
             calls: DscAssembler::new(assemble::Limits::default()),
+            alert_texts: alerts::Pairs::default(),
         }
     }
 
@@ -219,6 +231,9 @@ impl Sentences {
                 return Ok(told_of(self.calls.push_expansion(at, expansion)));
             }
             Sentence::Alr(alr) => return device_alert(&alr, &self.origin),
+            Sentence::Alf(alf) => return self.alert_texts.alf(at, &alf, &self.origin),
+            Sentence::Alc(alc) => return alerts::alc(&alc, &self.origin),
+            Sentence::Ala(ala) => return alerts::ala(&ala, &self.origin),
             other @ (Sentence::Dtm(_) | Sentence::Pgrmm(_)) => {
                 return sentence_datum(&other, &self.origin);
             }

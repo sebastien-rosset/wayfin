@@ -338,3 +338,30 @@ fn a_successor_ends_only_the_same_alert_of_the_same_connection() {
         );
     }
 }
+
+// SPEC-0180, criterion 7: a list counts as hearing what it lists, and only that.
+#[test]
+fn a_list_keeps_only_what_it_lists_from_falling_silent() {
+    let mut watch = Watch::default();
+    watch.from(SOUNDER, 7, active(None), 0);
+    watch.from(SOUNDER, 8, active(None), 0);
+    watch.from(SOUNDER, 7, DeviceSays::Listed, 50);
+    watch.devices.tick(&mut watch.alerts, secs(70));
+    let conditions: Vec<_> = watch.list().iter().map(|a| a.condition).collect();
+    assert_eq!(conditions, [Condition::Active, Condition::Unknown]);
+    // Listed again, the silent one is heard again.
+    watch.from(SOUNDER, 8, DeviceSays::Listed, 80);
+    let conditions: Vec<_> = watch.list().iter().map(|a| a.condition).collect();
+    assert_eq!(conditions, [Condition::Active, Condition::Active]);
+}
+
+#[test]
+fn a_list_raises_nothing() {
+    let mut watch = Watch::default();
+    watch.says(DeviceSays::Listed, 0);
+    assert!(watch.list().is_empty());
+    watch.says(active(None), 1);
+    watch.says(DeviceSays::Over, 2);
+    watch.says(DeviceSays::Listed, 3);
+    assert_eq!(watch.one().condition, Condition::Ended);
+}
