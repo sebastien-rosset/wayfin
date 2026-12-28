@@ -42,7 +42,7 @@ In `engine-api`, beside those for waypoints and routes (ADR-0003):
 | --- | --- | --- |
 | `tracks` | read | lists tracks: id, revision, name, number of points, first and last time, whether current |
 | `track` | read | one track with its segments |
-| `export` | read | GPX now takes a track by its id: `trk` with a `trkseg` for each segment. With no id it is waypoints and routes, as before |
+| `export` | read | GPX now takes a track by its id: `trk` with a `trkseg` for each segment, and on each point what is kept of its fix (SPEC-0179). With no id it is waypoints and routes, as before |
 | `add_track` | change | saves a whole track |
 | `rename_track` | change | gives a track another name |
 | `delete` | change | deletes a track too |

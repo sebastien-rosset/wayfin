@@ -229,3 +229,5 @@ fn a_leg_setting_that_cannot_be_read_skips_the_route() {
         assert_eq!(d.skipped.len(), 1, "{leg}");
     }
 }
+
+mod point_fix;

@@ -74,14 +74,16 @@ missing value, or taken from another moment.
 8. **Given** a track that the boat did not make, **then** its points have only position and time, even
    when the boat kept values at the same instants.
 9. **Given** a value that GPX cannot hold, **then** it is left out, and the document is valid.
-10. **Given** no `values.db`, or one that cannot be read, **then** the track is exported with positions and
+10. **Given** no `values.db`, or one that cannot be read for any reason, **then** the track is exported with positions and
     times.
 11. **Given** a part of a track (`--from`, `--to`), **then** its points have the same elements.
 
 ## Budgets
 
-No entry of `goals/budgets.toml` covers an export. The implementation reports the time to export a track of
-100 000 points beside its values.
+No entry of `goals/budgets.toml` covers an export. Measured on 2026-12-28 on a 4-core x86 build machine,
+a track of 100 000 points with 40 values at each takes 4.4 s and 25 MB to export (0.05 s and 7 MB
+without values), from a values file that holds only those moments. Opening a values file checks the
+whole of it, so a fuller file adds to that time, once for each export.
 
 ## Design
 
@@ -120,7 +122,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1, 2 | `ingest::mapping::tests`, `ingest::mapping::n2k::tests` | unit |
 | 3 | `ingest::mapping::tests::every_gnss_path_follows` | unit |
-| 4, 6, 9 | `route::gpx::tests` | unit, property |
+| 4, 6, 7, 9 | `route::gpx::tests::point_fix` | unit, property |
 | 4, 5, 7, 8, 10, 11 | `crates/database/tests/gpx_fix.rs` | unit (temporary directory) |
 
 ## Sources
