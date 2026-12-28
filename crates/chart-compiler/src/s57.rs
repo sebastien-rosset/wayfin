@@ -4,8 +4,8 @@ mod catalogue;
 mod cell;
 mod codes;
 pub(crate) mod crc;
-mod iso8211;
-mod subfields;
+pub(crate) mod iso8211;
+pub(crate) mod subfields;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -83,4 +83,6 @@ pub enum Unsupported {
     Datum,
     /// Units other than metres and degrees.
     Units,
+    /// A curve interpolation other than linear, geodesic or loxodromic (S-101).
+    Interpolation,
 }
