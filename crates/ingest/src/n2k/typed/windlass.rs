@@ -317,13 +317,6 @@ pub struct WindlassMonitoringStatus {
     pub motor_time: Option<f64>,
 }
 
-/// The bit field as sent; absent when its bits are not all in the message.
-/// The first byte of a speed setting; all ones says nothing is set.
-fn first_byte(sent: Option<&Vec<u8>>) -> Option<u8> {
-    sent.and_then(|b| b.first().copied())
-        .filter(|b| *b != u8::MAX)
-}
-
 fn lookup<T>(sent: Option<Named>, from: fn(u64) -> Option<T>) -> Option<T> {
     sent.and_then(|s| from(s.code))
 }
@@ -337,7 +330,7 @@ pub(super) fn typed(message: &Message) -> Option<Typed> {
             direction: lookup(m.windlass_direction_control, WindlassDirection::from_code),
             anchor_docking_control: m.anchor_docking_control,
             speed_type: lookup(m.speed_control_type, SpeedType::from_code),
-            speed_control: first_byte(m.speed_control.as_ref()),
+            speed_control: m.speed_control.and_then(|v| u8::try_from(v).ok()),
             power_enabled: m.power_enable,
             mechanical_lock: m.mechanical_lock,
             deck_wash: m.deck_and_anchor_wash,
