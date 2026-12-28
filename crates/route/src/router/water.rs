@@ -15,6 +15,10 @@ use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
 use super::{Kept, Problem, length};
+
+#[cfg(test)]
+mod tests;
+
 use crate::check::{Source, clearance_under, lane, margins, nearest, restrictions};
 
 /// How far apart the places are that the zone of confidence is asked for along a leg, in metres.
