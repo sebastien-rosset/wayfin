@@ -127,7 +127,9 @@ The router reads chart features, never the rendered chart.
   navigable unless the user overrides per area.
 - **Data-quality margins** are added on top of the effective clearances: lateral margin from the
   stated position accuracy and depth margin from the stated depth accuracy (zone of confidence).
-  Zones C, D and U ("unassessed") get the largest margins and the leg is flagged.
+  Zones C, D and U ("unassessed") get the largest margins and the leg is flagged. A routing profile
+  may state a smaller lateral margin for these three, never less than that of zone B; a cell that
+  states no zone counts as U. The depth margin is not changed.
 - The result records the sources used per leg, so the user sees when a leg relies on a small-scale
   chart or on low-quality data.
 
