@@ -58,7 +58,16 @@ routing profile (ADR-0021), and the route says plainly where it could not keep t
 - **On passage** each clearance has a **wanted** value and a **minimum**. The route keeps the
   wanted value wherever a way exists that does, and comes nearer, never past the minimum, where the
   way needs it (a strait narrower than twice the wanted value), with a warning that names the place
-  and the distance kept.
+  and the distance kept. There it keeps as far from things on every side as the water allows, so
+  in a narrow passage it runs near the middle and does not hug the side that shortens it.
+- **The least bad way.** Where no way keeps the minimum (a pass narrower than twice it), the route
+  is still given, with the warnings. It gives up as little as it can: first the way whose worst
+  place is farthest from things, then the least length below the minimum, and near the middle of
+  what it passes through. It may give up the clearances from land, structures, marks and dangers,
+  the depth wanted under the keel and the data-quality margin, never a charted depth down to the
+  draft, and nothing on the list of what is never given. A way that keeps the minimum is preferred
+  however much longer it is; a skipper who wants the pass lowers the minimum for that computation.
+  Activating a route below the minimum asks the user to accept it.
 - **In close quarters** the profile's close-quarters values apply: clearances, depth under the
   keel and the data-quality margin, which there may be zero.
 - **Where close quarters are** is not guessed from a chart symbol. The router first looks for a
@@ -85,7 +94,8 @@ routing profile (ADR-0021), and the route says plainly where it could not keep t
   for them, as any leg does.
 - **What the result says.** Each leg names the set it was searched under and each place where a
   wanted value or a set was not kept. These are kept with the route when it is saved, activated or
-  exported. No course along a close-quarters leg is sent to the autopilot.
+  exported. No course along a close-quarters leg,
+  or along a leg below a passage minimum, is sent to the autopilot.
 
 ### Chart features used in routing and in the route check
 
