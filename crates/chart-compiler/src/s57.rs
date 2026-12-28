@@ -11,7 +11,7 @@ mod subfields;
 mod tests;
 
 pub use catalogue::{CatalogueEntry, read_catalogue};
-pub use cell::{Read, Warning, read_cell};
+pub use cell::{Read, Update, Warning, read_cell};
 
 /// The most bytes of one file. Appendix B.1 allows 5 MB.
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -23,6 +23,8 @@ pub enum Refusal {
     TooLarge,
     /// Its checksum is not the catalogue's.
     Checksum,
+    /// The producer has withdrawn the cell.
+    Cancelled,
     /// It is whole, but not something this reader reads.
     Unsupported(Unsupported),
     /// Its structure is damaged.
@@ -59,6 +61,12 @@ pub enum Damage {
     Coordinate,
     /// A multiplication factor is zero.
     Factor,
+    /// An update changes a record that is not there.
+    Target,
+    /// An update's record version is not the next one.
+    Version,
+    /// An update's control field does not fit what it changes.
+    Control,
 }
 
 /// What is read by another reader, or by none yet.
