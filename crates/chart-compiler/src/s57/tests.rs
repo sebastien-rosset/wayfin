@@ -2,6 +2,7 @@
 
 mod build;
 mod cell;
+mod update;
 
 use super::*;
 use build::{FT, UT, catd, file, record};

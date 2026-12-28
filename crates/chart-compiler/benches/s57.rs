@@ -29,14 +29,14 @@ fn read(criterion: &mut Criterion) {
         return;
     };
     criterion.bench_function("s57 largest cell", |bencher| {
-        bencher.iter(|| read_cell(largest, None));
+        bencher.iter(|| read_cell(largest, None, &[]));
     });
     let mut group = criterion.benchmark_group("s57");
     group.sample_size(10);
     group.bench_function("every cell", |bencher| {
         bencher.iter(|| {
             all.iter()
-                .filter_map(|bytes| read_cell(bytes, None).ok())
+                .filter_map(|bytes| read_cell(bytes, None, &[]).ok())
                 .count()
         });
     });

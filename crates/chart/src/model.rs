@@ -169,6 +169,32 @@ pub struct Feature {
     pub links: Vec<Link>,
 }
 
+/// Why a cell does not hold every update it was given (SPEC-0186).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Staleness {
+    /// The next update is not there.
+    Missing,
+    /// The next update given is not the next number.
+    Sequence,
+    /// The next update does not match its checksum.
+    Checksum,
+    /// The next update is damaged, or would damage the cell.
+    Damaged,
+    /// The next update is for another cell or another edition.
+    OtherCell,
+    /// A new edition of the cell has been published.
+    NewEdition,
+}
+
+/// A cell that is older than the updates published for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Behind {
+    /// The number of the first update it does not hold.
+    pub next: u32,
+    /// Why it does not.
+    pub why: Staleness,
+}
+
 /// What a cell says of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
@@ -182,6 +208,8 @@ pub struct Header {
     pub update: u32,
     /// The issue date as year, month and day.
     pub issued: (u16, u8, u8),
+    /// Set when the cell lacks an update it was given. Such a cell is not current.
+    pub behind: Option<Behind>,
     /// The intended usage (navigational purpose), 1 to 6.
     pub usage: Value<u8>,
     /// The compilation scale's denominator.

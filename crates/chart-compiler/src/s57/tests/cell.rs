@@ -11,11 +11,11 @@ fn at(latitude: f64, longitude: f64) -> Position {
 }
 
 fn read(cell: &CellFile) -> Read {
-    read_cell(&cell.bytes(), None).unwrap()
+    read_cell(&cell.bytes(), None, &[]).unwrap()
 }
 
 fn refused(cell: &CellFile) -> Refusal {
-    read_cell(&cell.bytes(), None).unwrap_err()
+    read_cell(&cell.bytes(), None, &[]).unwrap_err()
 }
 
 fn damage_of(cell: &CellFile) -> Damage {
@@ -706,7 +706,7 @@ fn an_undefined_orientation_usage_or_mask_refuses_the_cell() {
     // A mask that is not said is no mask.
     let mut cell = charted();
     cell.features[0].spatial[0].4 = 255;
-    assert!(read_cell(&cell.bytes(), None).is_ok());
+    assert!(read_cell(&cell.bytes(), None, &[]).is_ok());
 }
 
 #[test]
@@ -768,7 +768,7 @@ fn update_instructions_in_a_base_cell_refuse_it() {
 fn a_mandatory_record_that_is_missing_refuses_the_cell() {
     let empty = build::file(&[]);
     assert_eq!(
-        read_cell(&empty, None),
+        read_cell(&empty, None, &[]),
         Err(Refusal::Damaged {
             record: None,
             damage: Damage::MissingRecord
@@ -780,9 +780,9 @@ fn a_mandatory_record_that_is_missing_refuses_the_cell() {
 fn a_cell_must_match_its_checksum() {
     let bytes = water().bytes();
     let checksum = crc::crc32(&bytes);
-    assert!(read_cell(&bytes, Some(checksum)).is_ok());
+    assert!(read_cell(&bytes, Some(checksum), &[]).is_ok());
     assert_eq!(
-        read_cell(&bytes, Some(checksum ^ 1)),
+        read_cell(&bytes, Some(checksum ^ 1), &[]),
         Err(Refusal::Checksum)
     );
 }
@@ -790,7 +790,7 @@ fn a_cell_must_match_its_checksum() {
 #[test]
 fn a_cell_over_the_limit_is_refused() {
     assert_eq!(
-        read_cell(&vec![b'0'; MAX_BYTES + 1], None),
+        read_cell(&vec![b'0'; MAX_BYTES + 1], None, &[]),
         Err(Refusal::TooLarge)
     );
 }
@@ -801,14 +801,14 @@ fn any_cut_or_changed_byte_is_read_or_refused_without_a_panic() {
     cell.feature(depth_area(vec![along(1, 1, 1), along(2, 1, 1)]));
     let bytes = cell.bytes();
     for end in 0..bytes.len() {
-        assert!(read_cell(&bytes[..end], None).is_err(), "cut at {end}");
+        assert!(read_cell(&bytes[..end], None, &[]).is_err(), "cut at {end}");
     }
     for at in 0..bytes.len() {
         for byte in [0, b'9', UT, FT, 0xFF] {
             let mut changed = bytes.clone();
             changed[at] = byte;
-            let first = read_cell(&changed, None);
-            assert_eq!(first, read_cell(&changed, None), "byte {at}");
+            let first = read_cell(&changed, None, &[]);
+            assert_eq!(first, read_cell(&changed, None, &[]), "byte {at}");
         }
     }
 }
@@ -905,7 +905,7 @@ fn an_edge_ends_at_connected_nodes_and_a_point_is_one_node() {
 fn a_file_of_exactly_the_limit_is_not_too_large() {
     let at_limit = vec![b'0'; crate::s57::MAX_BYTES];
     assert!(matches!(
-        read_cell(&at_limit, None),
+        read_cell(&at_limit, None, &[]),
         Err(Refusal::Damaged { .. })
     ));
 }
