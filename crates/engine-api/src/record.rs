@@ -297,6 +297,8 @@ pub enum Record {
     DeviceAlert(Box<DeviceReport>),
     /// What a GNSS receiver says of its satellites (SPEC-0181).
     Sky(crate::SkyReport),
+    /// What a radar says of its targets (SPEC-0182).
+    Radar(Box<crate::RadarReport>),
     /// A text of a GNSS receiver.
     ReceiverText(String),
 }

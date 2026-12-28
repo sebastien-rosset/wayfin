@@ -103,6 +103,7 @@ fn every_path_of_the_mapping_is_printed_with_its_unit() {
         ("navigation.rateOfTurn", "rad/s"),
         ("navigation.speedOverGround", "m/s"),
         ("navigation.speedThroughWater", "m/s"),
+        ("navigation.speedThroughWaterTransverse", "m/s"),
         ("navigation.trip.log", "m"),
         ("steering.rudderAngle", "rad"),
     ];

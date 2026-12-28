@@ -58,6 +58,7 @@ pub struct View {
     course: Option<ActiveCourse>,
     date: EngineDate,
     receivers: Arc<Vec<Receiver>>,
+    radar_targets: Arc<Vec<crate::RadarTarget>>,
 }
 
 impl View {
@@ -71,6 +72,7 @@ impl View {
             course: None,
             date: EngineDate::default(),
             receivers: Arc::default(),
+            radar_targets: Arc::default(),
         }
     }
 
@@ -101,6 +103,19 @@ impl View {
         let mut view = self;
         view.date = date;
         view
+    }
+
+    /// The same view with these radar targets.
+    #[must_use]
+    pub fn with_radar_targets(mut self, targets: Arc<Vec<crate::RadarTarget>>) -> Self {
+        self.radar_targets = targets;
+        self
+    }
+
+    /// The targets the radars track (SPEC-0182). They are not AIS targets, and no alarm comes of them.
+    #[must_use]
+    pub fn radar_targets(&self) -> &[crate::RadarTarget] {
+        &self.radar_targets
     }
 
     /// The same view with these receivers, which the engine publishes beside the snapshot.
