@@ -57,13 +57,17 @@ The router reads chart features, never the rendered chart.
   water-level prediction, or one that is stale or past its horizon, the predicted level is taken
   as zero above chart datum, or the lowest predicted level for the period if that is lower; no
   tide credit is ever assumed.
-- **Vertical clearance.** A structure can be passed under when
-  `charted clearance − rise of water above the clearance datum ≥ air draft + overhead clearance`.
-  Bridges use their closed clearance unless an opening is scheduled; opening schedules come from
-  the user or a local-knowledge source, not from the ENC. Overhead cables and pipes use their safe
-  clearance. If the separation between the clearance datum and the water-level datum is unknown,
-  the water is taken at the highest level of the period (no credit for low water). An unknown
-  clearance is impassable unless the user overrides it for that feature.
+- **Vertical clearance.** A structure can be passed under when `charted clearance − rise of water
+  above the clearance datum ≥ air draft + overhead clearance`. Bridges use their closed clearance
+  unless an opening is scheduled; opening schedules come from the user or a local-knowledge source,
+  not from the ENC. Overhead cables and pipes use their safe clearance. A routing profile may opt
+  in to passing a cable that charts no safe clearance on its charted vertical clearance, less a
+  further margin that the profile states; it is off unless the user sets it, such a cable is named
+  in the result as passed on a clearance that is not a safe one, and no input from a non-user
+  source may set it. A cable with no clearance at all stays impassable. If the separation between
+  the clearance datum and the water-level datum is unknown, the water is taken at the highest level
+  of the period (no credit for low water). An unknown clearance is impassable unless the user
+  overrides it for that feature.
 - **Marks and lights.** Buoys and beacons with their category, and whether they are lit. A mark
   whose lit status is unknown uses the safer of the lit and unlit clearances. A navigational
   warning that a light is out of order (S-124) overrides the chart.
