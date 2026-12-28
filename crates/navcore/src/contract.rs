@@ -66,6 +66,7 @@ const CHARGING: &[&str] = &[
     "disabled",
     "fault",
 ];
+const DIMENSIONS: &[&str] = &["2D", "3D"];
 const INVERTING: &[&str] = &[
     "invert",
     "ac passthrough",
@@ -99,6 +100,8 @@ const PATHS: &[(&str, Contract)] = &[
     ("navigation.gnss.horizontalDilution", POSITIVE),
     ("navigation.gnss.positionDilution", POSITIVE),
     ("navigation.gnss.satellites", POSITIVE),
+    ("navigation.gnss.verticalDilution", POSITIVE),
+    ("navigation.gnss.fixDimension", Contract::Word(DIMENSIONS)),
     ("navigation.gnss.methodQuality", Contract::Word(METHODS)),
     ("navigation.gnss.integrity", Contract::Word(INTEGRITY)),
     // Seconds ahead of UTC, -12 h to +14 h (SPEC-0168).
