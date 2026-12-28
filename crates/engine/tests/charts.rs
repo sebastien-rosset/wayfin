@@ -10,7 +10,7 @@ use chart::model::{
     Attribute, Behind, Cell, Class, Code, Edge, EdgeUse, Feature, FeatureId, Geometry, Header,
     Node, Quality, Sounding, SoundingGroup, Staleness, Value, Values,
 };
-use database::chart::Charts;
+use database::chart::{Charts, Sources};
 use engine_api::{
     Area, BoatDimensions, ChartQueryError, ChartRead, ChartShape, ChartedDepth, CheckPoint,
     Distance, FindingKind, LegMethod, MAX_CHART_FEATURES, Position, RouteTiming,
@@ -18,6 +18,9 @@ use engine_api::{
 
 #[path = "charts/profiles.rs"]
 mod profiles;
+
+#[path = "charts/router.rs"]
+mod router;
 
 struct Dir(PathBuf);
 
@@ -37,7 +40,10 @@ impl Dir {
     }
 
     fn add(&self, cell: &Cell) {
-        Charts::open(&self.0).unwrap().add(cell).unwrap();
+        Charts::open(&self.0)
+            .unwrap()
+            .add(cell, &Sources::new())
+            .unwrap();
     }
 }
 

@@ -1,0 +1,144 @@
+//! The lines in which `chart-compiler compile --report` says what it did (SPEC-0198). The engine
+//! reads them from the compiler's process.
+
+#[cfg(test)]
+mod tests;
+
+use engine_api::{ChartImported, ChartOutcome};
+
+use crate::model::{Behind, Staleness};
+
+/// One line of a report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    /// A cell is done.
+    Cell(ChartImported),
+    /// Every cell is done.
+    Done,
+    /// The folder is not an exchange set that can be read.
+    NotASet(String),
+    /// The store cannot be used.
+    Store(String),
+}
+
+const STALENESS: [Staleness; 6] = [
+    Staleness::Missing,
+    Staleness::Sequence,
+    Staleness::Checksum,
+    Staleness::Damaged,
+    Staleness::OtherCell,
+    Staleness::NewEdition,
+];
+
+/// A field as it stands in a line: no tab or line end in it.
+fn escaped(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('\t', "\\t")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
+fn unescaped(field: &str) -> Option<String> {
+    let mut text = String::with_capacity(field.len());
+    let mut characters = field.chars();
+    while let Some(character) = characters.next() {
+        text.push(match character {
+            '\\' => match characters.next()? {
+                '\\' => '\\',
+                't' => '\t',
+                'n' => '\n',
+                'r' => '\r',
+                _ => return None,
+            },
+            '\r' | '\n' => return None,
+            other => other,
+        });
+    }
+    Some(text)
+}
+
+/// The line of a report, without its end.
+#[must_use]
+pub fn write(line: &Line) -> String {
+    let cell = match line {
+        Line::Done => return "done".to_owned(),
+        Line::NotASet(why) => return format!("set\t{}", escaped(why)),
+        Line::Store(why) => return format!("store\t{}", escaped(why)),
+        Line::Cell(cell) => cell,
+    };
+    let (outcome, marked, why) = match &cell.outcome {
+        ChartOutcome::Added => ("added", false, ""),
+        ChartOutcome::Replaced => ("replaced", false, ""),
+        ChartOutcome::Older { marked } => ("older", *marked, ""),
+        ChartOutcome::Removed => ("removed", false, ""),
+        ChartOutcome::Cancelled => ("cancelled", false, ""),
+        ChartOutcome::Withdrawn => ("withdrawn", false, ""),
+        ChartOutcome::Refused { marked, why } => ("refused", *marked, why.as_str()),
+        ChartOutcome::UpdatesOnly { marked } => ("updates-only", *marked, ""),
+    };
+    let (next, staleness) = cell.behind.map_or_else(Default::default, |behind| {
+        (behind.next.to_string(), format!("{:?}", behind.why))
+    });
+    let mut fields = vec![
+        "cell".to_owned(),
+        escaped(&cell.name),
+        outcome.to_owned(),
+        u8::from(marked).to_string(),
+        escaped(why),
+        next,
+        staleness,
+    ];
+    fields.extend(cell.warnings.iter().map(|warning| escaped(warning)));
+    fields.join("\t")
+}
+
+/// The line that `text` is, if it is one.
+#[must_use]
+pub fn read(text: &str) -> Option<Line> {
+    let mut fields = text.split('\t');
+    let line = match fields.next()? {
+        "done" => Line::Done,
+        "set" => Line::NotASet(unescaped(fields.next()?)?),
+        "store" => Line::Store(unescaped(fields.next()?)?),
+        "cell" => return cell(fields).map(Line::Cell),
+        _ => return None,
+    };
+    fields.next().is_none().then_some(line)
+}
+
+fn cell<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<ChartImported> {
+    let name = unescaped(fields.next()?)?;
+    let outcome = fields.next()?;
+    let marked = match fields.next()? {
+        "0" => false,
+        "1" => true,
+        _ => return None,
+    };
+    let why = unescaped(fields.next()?)?;
+    let outcome = match outcome {
+        "added" => ChartOutcome::Added,
+        "replaced" => ChartOutcome::Replaced,
+        "older" => ChartOutcome::Older { marked },
+        "removed" => ChartOutcome::Removed,
+        "cancelled" => ChartOutcome::Cancelled,
+        "withdrawn" => ChartOutcome::Withdrawn,
+        "refused" => ChartOutcome::Refused { marked, why },
+        "updates-only" => ChartOutcome::UpdatesOnly { marked },
+        _ => return None,
+    };
+    let behind = match (fields.next()?, fields.next()?) {
+        ("", "") => None,
+        (next, why) => Some(Behind {
+            next: next.parse().ok()?,
+            why: STALENESS
+                .into_iter()
+                .find(|one| format!("{one:?}") == why)?,
+        }),
+    };
+    Some(ChartImported {
+        name,
+        outcome,
+        behind,
+        warnings: fields.map(unescaped).collect::<Option<_>>()?,
+    })
+}

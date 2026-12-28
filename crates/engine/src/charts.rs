@@ -1,5 +1,6 @@
 //! The chart queries of SPEC-0191: the store read, and `chart` asked what it says.
 
+pub(crate) mod library;
 #[cfg(test)]
 mod tests;
 
@@ -9,9 +10,9 @@ use chart::model::Header;
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};
 use database::chart::{ChartError, Found};
 use engine_api::{
-    Area, BoatDimensions, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckPoint,
-    CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position,
-    ProfileEntry, ProfileRead, RouteTiming,
+    Area, BoatDimensions, ChartCell, ChartClass, ChartFeatures, ChartQueryError, ChartRead,
+    CheckPoint, CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES,
+    PlannedRoute, Position, ProfileEntry, ProfileRead, RouteAnswer, RouteTiming, RoutingProblem,
 };
 use route::check::{Source, check_legs};
 
@@ -70,6 +71,14 @@ impl Source for Charts {
 }
 
 impl ChartRead for Charts {
+    fn chart_file(&self, cell: &str, name: &str) -> Result<Option<Vec<u8>>, ChartQueryError> {
+        self.store.file(cell, name).map_err(told)
+    }
+
+    fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError> {
+        self.store.cells().map_err(told)
+    }
+
     fn features(
         &self,
         area: &Area,
@@ -92,6 +101,35 @@ impl ChartRead for Charts {
             .read(&area, Some(&DEPTH_CLASSES), &[], usize::MAX)
             .map_err(told)?;
         Ok(depth(position, within, &stored(&found), &cells))
+    }
+
+    fn plan_route(&self, problem: &RoutingProblem) -> Result<RouteAnswer, ChartQueryError> {
+        let profile = routing_profiles::resolve(&self.data, problem.profile.as_deref())
+            .map_err(ChartQueryError::Profile)?;
+        let wanted = route::router::Problem {
+            start: problem.start,
+            goal: problem.goal,
+            day: route::profile::limits(&problem.boat, &profile.settings),
+            night: route::profile::limits(&problem.boat, &profile.night),
+            timing: problem.timing,
+        };
+        Ok(match route::router::solve(&wanted, self)? {
+            route::router::Solved::NoRoute(why) => RouteAnswer::NoRoute(why),
+            route::router::Solved::Route {
+                points,
+                length,
+                legs,
+                check,
+            } => RouteAnswer::Route(Box::new(PlannedRoute {
+                points,
+                length,
+                checked: CheckedRoute {
+                    profile,
+                    legs,
+                    check,
+                },
+            })),
+        })
     }
 
     fn check_route(

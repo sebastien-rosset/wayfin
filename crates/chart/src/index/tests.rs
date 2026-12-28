@@ -236,6 +236,28 @@ fn hazards_and_triangles_follow_the_deciding_cells() {
 }
 
 #[test]
+fn a_place_on_the_edge_of_two_cells_has_the_zone_they_state() {
+    // SPEC-0199, criterion 2: neither cell holds a place on the edge they share.
+    let half = |cell, west: f64, east: f64, zone: u8| {
+        [
+            thing(cell, Class::Coverage, square(west, 0.0, east, 100.0))
+                .values(|v| v.coverage_category = Value::Given(1)),
+            thing(cell, Class::DataQuality, square(west, 0.0, east, 100.0))
+                .values(|v| v.zone_of_confidence = Value::Given(zone)),
+        ]
+    };
+    let things: Vec<Thing> = half("B", 0.0, 50.0, 1)
+        .into_iter()
+        .chain(half("C", 50.0, 100.0, 3))
+        .collect();
+    let index = build(&things);
+    assert_eq!(index.zone(at(25.0, 50.0)), 1);
+    assert_eq!(index.zone(at(50.0, 50.0)), 3);
+    assert_eq!(index.zone(at(75.0, 50.0)), 3);
+    assert_eq!(index.zone(at(100.0, 100.0)), 6);
+}
+
+#[test]
 fn an_island_in_a_sea_and_the_edge_of_the_chart() {
     // Criterion 5.
     let coverage = thing("B", Class::Coverage, square(0.0, 0.0, 80.0, 100.0))
@@ -499,5 +521,29 @@ proptest! {
             .count();
         let banded = super::hazards::Ring::new(&flat, std::slice::from_ref(&ring));
         prop_assert_eq!(banded.holds(at), crossings % 2 == 1);
+    }
+}
+
+#[test]
+fn the_worst_zone_around_a_corner_of_four_cells_is_the_places() {
+    // SPEC-0199, criterion 2.
+    let quarters = [(0.0, 0.0), (50.0, 0.0), (0.0, 50.0), (50.0, 50.0)];
+    for poor in 0..quarters.len() {
+        let things: Vec<Thing> = ["B", "C", "D", "E"]
+            .into_iter()
+            .zip(quarters)
+            .enumerate()
+            .flat_map(|(number, (cell, (west, south)))| {
+                let part = square(west, south, west + 50.0, south + 50.0);
+                let zone = if number == poor { 3 } else { 1 };
+                [
+                    thing(cell, Class::Coverage, part.clone())
+                        .values(|v| v.coverage_category = Value::Given(1)),
+                    thing(cell, Class::DataQuality, part)
+                        .values(|v| v.zone_of_confidence = Value::Given(zone)),
+                ]
+            })
+            .collect();
+        assert_eq!(build(&things).zone(at(50.0, 50.0)), 3, "{poor}");
     }
 }

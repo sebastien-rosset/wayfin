@@ -1,6 +1,8 @@
 //! Routing profiles as a client reads them, and a route checked with one (SPEC-0194). SI units.
 
-use crate::RouteCheck;
+use geodesy::{Distance, Position};
+
+use crate::{CheckPoint, Finding, RouteCheck};
 
 /// When a route is sailed: an input of each calculation, never part of a profile (SPEC-0197).
 ///
@@ -116,4 +118,54 @@ pub struct CheckedRoute {
     pub legs: Vec<CheckedLeg>,
     /// What the chart says of the route at those margins (SPEC-0193).
     pub check: RouteCheck,
+}
+
+/// What a route is wanted for (ADR-0018, SPEC-0199).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoutingProblem {
+    /// Where it starts.
+    pub start: Position,
+    /// Where it goes.
+    pub goal: Position,
+    /// The boat.
+    pub boat: BoatDimensions,
+    /// The routing profile, or none for the shipped Standard.
+    pub profile: Option<String>,
+    /// When it is sailed.
+    pub timing: RouteTiming,
+}
+
+/// What the router answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RouteAnswer {
+    /// A route, which the check found clear.
+    Route(Box<PlannedRoute>),
+    /// No route.
+    NoRoute(NoRoute),
+}
+
+/// A route that the router found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlannedRoute {
+    /// From the start to the goal, with rhumb legs.
+    pub points: Vec<CheckPoint>,
+    /// How long it is.
+    pub length: Distance,
+    /// The route checked, as `check_route` answers for the same boat, profile and timing.
+    pub checked: CheckedRoute,
+}
+
+/// Why there is no route.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NoRoute {
+    /// The start and the goal are farther apart than the router reaches.
+    TooFar,
+    /// The area between them holds more than the router takes.
+    TooMuch,
+    /// The margins cannot be kept at the start; what blocks there.
+    StartNotClear(Vec<Finding>),
+    /// The margins cannot be kept at the goal; what blocks there.
+    GoalNotClear(Vec<Finding>),
+    /// No clear way was found.
+    NoWay,
 }

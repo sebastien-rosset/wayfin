@@ -137,6 +137,7 @@ version = "0.0.0"
 dependencies = [
  "chart",
  "engine-api",
+ "flate2",
  "geodesy",
  "route",
  "rusqlite",

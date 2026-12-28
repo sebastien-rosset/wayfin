@@ -1,0 +1,139 @@
+# SPEC-0199: The router
+
+- **Charter job:** Plan
+- **Owner:** product owner
+- **Decision records:** ADR-0014, ADR-0018, ADR-0020, ADR-0021, ADR-0041
+- **Issues:** #711 (tracker #715). Builds on SPEC-0193, SPEC-0194, SPEC-0195 and SPEC-0197.
+
+## User story
+
+As a skipper or racer, I want to name where I start and where I am going and get a route that keeps
+my profile's margins from everything the chart shows, so that I do not have to draw it by hand.
+
+## What this is
+
+There is one router, for inland, coastal and ocean water, with and without weather (ADR-0020). This
+is its base: it goes round what the chart shows, at one speed, in an area of up to 3°. Weather, water
+levels and longer passages add moves and costs to the same search; they do not add another router.
+
+It is pure code in `route`: a problem goes in and an answer comes out (ADR-0018).
+
+## The problem
+
+| Part | What it is |
+| --- | --- |
+| start, goal | two positions |
+| boat | draft, air draft, beam (SPEC-0194) |
+| profile | the id of a routing profile, or none for Standard |
+| timing | any, departing at a time, or arriving at a time, the last two with a speed (SPEC-0197) |
+
+A client gives it to `engine-api` on the chart store of a data directory.
+
+## The answer
+
+Either a **route** or **no route**.
+
+A route is a line of points from the start to the goal with rhumb legs, its length, and the check of
+it as `check_route` would answer for the same boat, profile and timing: the profile used, the times
+and night margins of each leg, and the findings. It is always **clear**. A route that the check does
+not find clear is never given.
+
+No route says why:
+
+| Why | When |
+| --- | --- |
+| too far | the start and goal do not fit in an area of 3° |
+| too much | the area holds more than the routing index takes (SPEC-0195) |
+| start not clear, goal not clear | a leg cannot keep the margins at that end; the blocking findings there are given |
+| no way | no clear way was found in the area |
+
+## The search
+
+- The area is the box of start and goal, widened on each side by the larger of 3 NM and a quarter of
+  their distance, within 3°. If it holds no way, it is widened to twice that once.
+- The search goes over the routing index of the area (SPEC-0195). A leg is taken only if it keeps,
+  from every hazard of the index, the clearance of the profile, half the beam, and the margin of the
+  data's quality where it runs (SPEC-0193); depths need draft, the clearance under the keel and that
+  quality's margin of depth.
+- The shortest way is wanted, which at one speed is the soonest. Points are then left out where the
+  straight leg is as safe.
+- With a departure, a leg has the margins of the night if it would be sailed in the dark at that
+  time; with an arrival, the times are counted back from the goal; with any, every leg has them.
+- The route is then checked (SPEC-0193). What the check blocks that the index does not know (things
+  overhead, areas that may not be entered, a lane against its direction, too coarse a chart) is ruled
+  out and the search repeated, at most 20 times.
+
+The same problem on the same store gives the same answer.
+
+## Acceptance criteria
+
+1. **Given** open water, **then** the route is the straight leg.
+2. **Given** an island or a shoal between start and goal, **then** the route goes round it, keeps the
+   margins on every leg and is no more than 10 % longer than the shortest way that does.
+3. **Given** profiles with different clearances from land, **then** the route passes as far off as the
+   profile asks.
+4. **Given** a shoal that is deep enough for one draft and not for another, **then** the shallow boat
+   crosses it and the deep one goes round.
+5. **Given** an unlit mark that the night margin reaches and the day margin does not, **then** a
+   departure by day passes nearer than a departure in the dark or no timing.
+6. **Given** land with a gap wider than the margins, **then** the route goes through it; **given** no
+   gap wide enough, **then** there is no route.
+7. **Given** a start or goal within a margin, **then** no route says which end and what is there.
+8. **Given** a low cable, an area that may not be entered or a lane against the way, **then** the
+   route keeps out of it, or there is no route.
+9. **Given** start and goal too far apart, **then** no route says so.
+10. **Given** any route of the above, **then** `check_route` of its points with the same boat, profile
+    and timing is clear.
+11. **Given** the same problem twice, **then** the answers are the same.
+12. **Given** the NOAA cells, **then** a route across Puget Sound is found and is clear, and so is one
+    from off Brisbane Marina in San Francisco Bay to off Santa Cruz, which first leads away from the
+    goal, out through the Golden Gate and round the peninsula.
+13. **Given** a bridge, a cable, a lane or a closed area of a less detailed chart where a more
+    detailed one covers, **then** it does not bar the way, as in the route check (SPEC-0193).
+
+## Design
+
+No UI. No new dependency. A fuzz target solves problems over arbitrary features.
+
+## Budgets
+
+`coastal_route_s_max_pi5` of `goals/budgets.toml` is for reference cases that need more than this
+base. Measured on 2026-12-28 on the NOAA cells, release build, one core of a 4-core cloud x86-64
+machine: 7 NM in 1 s, 12 NM in 3 s, 31 NM in 45 s, and the 79 NM from Brisbane Marina to Santa Cruz
+in under 3 minutes. The time goes into testing legs, and into searching again after the check blocks a
+route (six searches for the longest). Making it faster: #809.
+
+## Decisions
+
+Ordered by cost of changing later. Merging accepts them as written.
+
+1. **The route check has the last word.** The search uses the index, which is quick and knows the
+   hazards only; the same check as for a drawn route then decides. Alternative: check each candidate
+   leg, which reads the store thousands of times. Cost if wrong: a route is not found where one is,
+   after 20 rounds, or because what one round blocks closes a narrow way; a wrong route is not
+   given. The course at the start and the goal is the route's to choose, so a lane there does not
+   refuse them.
+2. **Shortest at one speed.** There is no performance model or current yet. Alternative: wait for
+   them. Cost: under sail the route may not be the quickest, and it takes no account of the wind.
+3. **Channels are water like any other** (#804). A route does not keep to starboard in a channel or
+   prefer it, so it is a suggestion that the skipper must apply the rules of the road to.
+4. **A berth inside the margins gets no route** (#763, not decided). The crew starts the route outside
+   the marina.
+5. **Numbers chosen here:** the area's margins (3 NM, a quarter) and 20 rounds. Wider areas cost
+   memory and time (SPEC-0195); a way that needs a longer detour is not found.
+
+## Tests
+
+| Criterion | Test (path::name) | Kind |
+| --- | --- | --- |
+| 1 to 11, 13 | `route::router::tests` | unit, on features built in the test |
+| 10 | `crates/engine/tests/charts/router.rs` | integration, on a compiled store |
+| 12 | `crates/chart-compiler/tests/router.rs` | integration, on the NOAA cells; nightly, in release |
+
+It covers SPEC-0003 cases S2 and S4; the others need what is out of scope below.
+
+## Out of scope
+
+Weather, sails and polars: #2, #6. Water levels and tidal windows: #757. Ocean passages and wider
+areas: #803. Channel and traffic rules and preferences: #804. Naming the binding limits, and a time
+limit: #805. Race courses: #806. Berths: #763. Speed: #809.

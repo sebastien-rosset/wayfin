@@ -4,14 +4,18 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 
-use chart::model::{Behind, Cell, Class, Header, Staleness, Value};
+use chart::model::{Behind, Cell, Class, Code, Header, Staleness, Value};
 use chart::pieces::{Piece, decode, encode, pieces, qualities};
 use chart::record::{self, Record};
 use engine_api::Area;
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use route::extent::{check_area, spans};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -25,7 +29,10 @@ const STORE: Store = Store {
     // None is made: the store can be compiled again from the cells.
     backup: "charts.db.backup",
     // 2: piles, marine farms, oil barriers and log ponds have classes of their own.
-    version: 2,
+    // 3: cancellations are kept.
+    // 4: the files of each cell are kept.
+    // 5: so are the text and picture files that its features name.
+    version: 5,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);
@@ -48,6 +55,27 @@ const STORE: Store = Store {
             sounding_datum INTEGER,
             -- The highest update of the edition that is known to exist.
             newest INTEGER NOT NULL);
+        -- The latest day on which a producer is known to have withdrawn a cell.
+        CREATE TABLE cancelled(
+            name TEXT NOT NULL,
+            agency INTEGER NOT NULL,
+            year INTEGER NOT NULL,
+            month INTEGER NOT NULL,
+            day INTEGER NOT NULL,
+            PRIMARY KEY (name, agency)) WITHOUT ROWID;
+        -- The files the cell was read from, compressed: 0 is the base, then its updates.
+        CREATE TABLE source(
+            cell INTEGER NOT NULL REFERENCES cell(id),
+            number INTEGER NOT NULL,
+            bytes BLOB NOT NULL,
+            PRIMARY KEY (cell, number)) WITHOUT ROWID;
+        -- The text and picture files that the cell's features name (SPEC-0200), compressed. Kept
+        -- by the cell's name, so that replacing the cell keeps them.
+        CREATE TABLE file(
+            cell TEXT NOT NULL,
+            name TEXT NOT NULL COLLATE NOCASE,
+            bytes BLOB NOT NULL,
+            PRIMARY KEY (cell, name)) WITHOUT ROWID;
         CREATE TABLE feature(
             cell INTEGER NOT NULL REFERENCES cell(id),
             place INTEGER NOT NULL,
@@ -63,6 +91,41 @@ const STORE: Store = Store {
         CREATE INDEX piece_feature ON piece(cell, place);
         CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);",
 };
+
+/// The files a cell was read from: 0 is the base file, the others its updates.
+pub type Sources = BTreeMap<u32, Vec<u8>>;
+
+/// The most one kept file may unpack to, so that a damaged store cannot take all the memory.
+const MAX_SOURCE: u64 = 1 << 28;
+
+/// The most bytes of a text or picture file that is kept (SPEC-0200).
+pub const MAX_FILE: usize = 1 << 22;
+
+/// The attributes whose value names a file: PICREP, TXTDSC and NTXTDS.
+const NAMES_A_FILE: [u16; 3] = [120, 158, 304];
+
+/// The text and picture files of a cell, by name.
+pub type Files = BTreeMap<String, Vec<u8>>;
+
+fn pack(bytes: &[u8]) -> Result<Vec<u8>, ChartError> {
+    let mut packer = GzEncoder::new(Vec::new(), Compression::default());
+    packer
+        .write_all(bytes)
+        .and_then(|()| packer.finish())
+        .map_err(|_| damaged("source"))
+}
+
+fn unpack(packed: &[u8], most: u64) -> Result<Vec<u8>, ChartError> {
+    let mut bytes = Vec::new();
+    GzDecoder::new(packed)
+        .take(most + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| damaged("source"))?;
+    if bytes.len() as u64 > most {
+        return Err(damaged("source"));
+    }
+    Ok(bytes)
+}
 
 /// Why the chart store did not do what was asked.
 #[derive(Debug)]
@@ -91,6 +154,8 @@ pub enum Added {
         /// Whether it was marked behind for what the older one says.
         marked: bool,
     },
+    /// Its producer has since withdrawn the cell, and it is not added.
+    Cancelled,
 }
 
 /// A feature from the store.
@@ -244,6 +309,11 @@ fn known_to(header: &Header) -> u32 {
     }
 }
 
+fn delete_files(connection: &Connection, cell: &str) -> Result<(), ChartError> {
+    connection.execute("DELETE FROM file WHERE cell = ?1", [cell])?;
+    Ok(())
+}
+
 fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
     let id: Option<i64> = connection
         .query_row("SELECT id FROM cell WHERE name = ?1", [name], |row| {
@@ -257,6 +327,7 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
         "DELETE FROM box WHERE id IN (SELECT id FROM piece WHERE cell = ?1)",
         "DELETE FROM piece WHERE cell = ?1",
         "DELETE FROM feature WHERE cell = ?1",
+        "DELETE FROM source WHERE cell = ?1",
         "DELETE FROM cell WHERE id = ?1",
     ] {
         connection.execute(sql, [id])?;
@@ -264,11 +335,35 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
     Ok(true)
 }
 
+/// Whether the producer withdrew the cell on or after the day it was issued. A later issue is the
+/// producer's newer word and ends the cancellation.
+fn withdrawn(connection: &Connection, header: &Header) -> Result<bool, ChartError> {
+    let on: Option<(u16, u8, u8)> = connection
+        .query_row(
+            "SELECT year, month, day FROM cancelled WHERE name = ?1 AND agency = ?2",
+            params![header.name, header.agency],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    match on {
+        Some(on) if header.issued <= on => Ok(true),
+        Some(_) => {
+            connection.execute(
+                "DELETE FROM cancelled WHERE name = ?1 AND agency = ?2",
+                params![header.name, header.agency],
+            )?;
+            Ok(false)
+        }
+        None => Ok(false),
+    }
+}
+
 fn insert(
     connection: &Connection,
     cell: &Cell,
     header: &Header,
     newest: u32,
+    sources: &Sources,
 ) -> Result<(), ChartError> {
     connection.execute(
         "INSERT INTO cell(name, agency, edition, updated, year, month, day, behind_next, \
@@ -292,6 +387,11 @@ fn insert(
         ],
     )?;
     let id = connection.last_insert_rowid();
+    let mut source_row =
+        connection.prepare("INSERT INTO source(cell, number, bytes) VALUES (?1, ?2, ?3)")?;
+    for (number, bytes) in sources {
+        source_row.execute(params![id, number, pack(bytes)?])?;
+    }
     let mut feature_row = connection
         .prepare("INSERT INTO feature(cell, place, class, record) VALUES (?1,?2,?3,?4)")?;
     let mut piece_row = connection
@@ -453,17 +553,21 @@ impl Charts {
         let _ = self.connection.execute_batch("PRAGMA incremental_vacuum");
     }
 
-    /// Adds the cell, or replaces the one of its name unless that is newer. A newer stored cell is
+    /// Adds the cell, or replaces the one of its name unless that is newer, and keeps the files it
+    /// was read from, so that later updates can be applied to them. A newer stored cell is
     /// marked behind when the older one says what the stored one lacks.
     ///
     /// # Errors
     ///
     /// The stored cell of the name is another agency's, or the database failed. Nothing is changed.
-    pub fn add(&mut self, cell: &Cell) -> Result<Added, ChartError> {
+    pub fn add(&mut self, cell: &Cell, sources: &Sources) -> Result<Added, ChartError> {
         let added = store::change(&mut self.connection, |change| {
             let mut header = cell.header().clone();
+            if withdrawn(change, &header)? {
+                return Ok(Added::Cancelled);
+            }
             let Some(old) = header_in(change, &header.name)? else {
-                insert(change, cell, &header, known_to(&header))?;
+                insert(change, cell, &header, known_to(&header), sources)?;
                 return Ok(Added::New);
             };
             if old.agency != header.agency {
@@ -500,20 +604,58 @@ impl Charts {
                 }
             }
             delete(change, &header.name)?;
-            insert(change, cell, &header, newest)?;
+            insert(change, cell, &header, newest, sources)?;
             Ok::<_, ChartError>(Added::Replaced)
         })?;
         self.shrink();
         Ok(added)
     }
 
-    /// Removes a cell and all of it; whether there was one.
+    /// Keeps that the agency withdrew the cell of the name on the day, so that no data issued up
+    /// to then is added again, and removes that agency's stored cell if it is as old; whether one
+    /// was removed.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn cancel(
+        &mut self,
+        name: &str,
+        agency: u16,
+        on: (u16, u8, u8),
+    ) -> Result<bool, ChartError> {
+        let removed = store::change(&mut self.connection, |change| {
+            change.execute(
+                "INSERT INTO cancelled(name, agency, year, month, day) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE SET \
+                 year = ?3, month = ?4, day = ?5 WHERE (?3, ?4, ?5) > (year, month, day)",
+                params![name, agency, on.0, on.1, on.2],
+            )?;
+            let old = header_in(change, name)?;
+            match old {
+                Some(old) if old.agency == agency && old.issued <= on => {
+                    delete_files(change, name)?;
+                    delete(change, name)
+                }
+                _ => Ok(false),
+            }
+        })?;
+        self.shrink();
+        Ok(removed)
+    }
+
+    /// Removes a cell and all of it, and forgets any cancellation of its name; whether there was
+    /// a cell.
     ///
     /// # Errors
     ///
     /// The database failed.
     pub fn remove(&mut self, name: &str) -> Result<bool, ChartError> {
-        let removed = store::change(&mut self.connection, |change| delete(change, name))?;
+        let removed = store::change(&mut self.connection, |change| {
+            change.execute("DELETE FROM cancelled WHERE name = ?1", [name])?;
+            delete_files(change, name)?;
+            delete(change, name)
+        })?;
         self.shrink();
         Ok(removed)
     }
@@ -533,6 +675,108 @@ impl Charts {
         store::change(&mut self.connection, |change| {
             set_behind(change, name, behind, known)
         })
+    }
+
+    /// The files the stored cell of the name was read from; none if there is no such cell.
+    ///
+    /// # Errors
+    ///
+    /// A kept file is damaged, or the database failed.
+    pub fn sources(&self, name: &str) -> Result<Sources, ChartError> {
+        let mut rows = self.connection.prepare(
+            "SELECT number, source.bytes FROM source JOIN cell ON cell.id = source.cell \
+             WHERE name = ?1",
+        )?;
+        let mut sources = Sources::new();
+        let kept = rows.query_map([name], |row| {
+            Ok((row.get::<_, u32>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        for row in kept {
+            let (number, packed) = row?;
+            sources.insert(number, unpack(&packed, MAX_SOURCE)?);
+        }
+        Ok(sources)
+    }
+
+    /// The names of the files that the features of the stored cell refer to.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn referred(&self, cell: &str) -> Result<BTreeSet<String>, ChartError> {
+        let mut statement = self.connection.prepare(
+            "SELECT record FROM feature JOIN cell ON cell.id = feature.cell WHERE name = ?1",
+        )?;
+        let mut rows = statement.query([cell])?;
+        let mut names = BTreeSet::new();
+        while let Some(row) = rows.next()? {
+            let packed: Vec<u8> = row.get(0)?;
+            let record = record::decode(&packed).ok_or_else(|| damaged("feature"))?;
+            names.extend(
+                record
+                    .attributes
+                    .into_iter()
+                    .filter(|a| matches!(a.code, Code::Number(n) if NAMES_A_FILE.contains(&n)))
+                    .map(|a| a.text)
+                    .filter(|text| !text.is_empty()),
+            );
+        }
+        Ok(names)
+    }
+
+    /// The kept file of the cell and name, without regard to the case of the name.
+    ///
+    /// # Errors
+    ///
+    /// The kept file is damaged, or the database failed.
+    pub fn file(&self, cell: &str, name: &str) -> Result<Option<Vec<u8>>, ChartError> {
+        let packed: Option<Vec<u8>> = self
+            .connection
+            .query_row(
+                "SELECT bytes FROM file WHERE cell = ?1 AND name = ?2",
+                [cell, name],
+                |row| row.get(0),
+            )
+            .optional()?;
+        packed
+            .map(|packed| unpack(&packed, MAX_FILE as u64))
+            .transpose()
+    }
+
+    /// Makes the files of the cell be those of `names`: the one in `new`, else the one kept
+    /// before. All others of the cell are dropped.
+    ///
+    /// # Errors
+    ///
+    /// The database failed. Nothing is changed.
+    pub fn keep_files(
+        &mut self,
+        cell: &str,
+        names: &BTreeSet<String>,
+        new: &Files,
+    ) -> Result<(), ChartError> {
+        store::change(&mut self.connection, |change| {
+            let mut kept: Vec<String> = change
+                .prepare("SELECT name FROM file WHERE cell = ?1")?
+                .query_map([cell], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            kept.retain(|name| !names.iter().any(|n| n.eq_ignore_ascii_case(name)));
+            for name in kept {
+                change.execute(
+                    "DELETE FROM file WHERE cell = ?1 AND name = ?2",
+                    [cell, &name],
+                )?;
+            }
+            for (name, bytes) in new.iter().filter(|(_, bytes)| bytes.len() <= MAX_FILE) {
+                change.execute(
+                    "INSERT OR REPLACE INTO file(cell, name, bytes) VALUES (?1, ?2, ?3)",
+                    params![cell, name, pack(bytes)?],
+                )?;
+            }
+            Ok::<_, ChartError>(())
+        })?;
+        self.shrink();
+        Ok(())
     }
 
     /// What the stored cell of the name says of itself.

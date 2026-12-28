@@ -3,7 +3,7 @@
 mod catalogue;
 mod cell;
 mod codes;
-mod crc;
+pub(crate) mod crc;
 mod iso8211;
 mod subfields;
 
@@ -11,7 +11,7 @@ mod subfields;
 pub(crate) mod tests;
 
 pub use catalogue::{CatalogueEntry, read_catalogue};
-pub(crate) use cell::identity;
+pub(crate) use cell::{Identity, identity};
 pub use cell::{Read, Update, Warning, read_cell};
 
 /// The most bytes of one file. Appendix B.1 allows 5 MB.

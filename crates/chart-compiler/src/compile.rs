@@ -8,11 +8,14 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use chart::model::{Behind, Staleness};
-use database::chart::{Added, ChartError, Charts};
+use chart::model::{Behind, Header, Staleness};
+use database::chart::{Added, ChartError, Charts, MAX_FILE, Sources};
+use engine_api::{ChartImported, ChartOutcome};
 
+use crate::s57::crc::crc32;
 use crate::s57::{
-    CatalogueEntry, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue, read_cell,
+    CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue,
+    read_cell,
 };
 
 /// Why a cell of the set was not taken.
@@ -42,6 +45,8 @@ pub enum Outcome {
     Removed,
     /// It is cancelled, and there was nothing to remove: no cell, or one of a later edition.
     Cancelled,
+    /// The store holds a later cancellation of it, so it is not added.
+    Withdrawn,
     /// It was refused.
     Refused {
         /// Why.
@@ -49,7 +54,7 @@ pub enum Outcome {
         /// Whether the stored cell was marked behind.
         marked: bool,
     },
-    /// The set has updates of it and no base cell, so they cannot be applied.
+    /// The set has updates of it and no base cell, and they brought nothing to the stored one.
     UpdatesOnly {
         /// Whether the stored cell was marked behind, as they are newer than it.
         marked: bool,
@@ -121,12 +126,17 @@ fn root_of(folder: &Path) -> Option<PathBuf> {
 /// The bytes of a file the catalogue lists, if it is a file inside the set. One byte more than
 /// the reader takes is read of a larger one, so that it is refused and not held whole.
 fn read(root: &Path, name: &str) -> Option<Vec<u8>> {
+    read_most(root, name, MAX_BYTES)
+}
+
+/// As [`read`], reading at most one byte more than `most`.
+fn read_most(root: &Path, name: &str, most: usize) -> Option<Vec<u8>> {
     let path = root.join(name).canonicalize().ok()?;
     if !path.starts_with(root.canonicalize().ok()?) || !path.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    let most = u64::try_from(MAX_BYTES).ok()? + 1;
+    let most = u64::try_from(most).ok()? + 1;
     File::open(path)
         .ok()?
         .take(most)
@@ -182,6 +192,50 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
     cells
 }
 
+/// The files of a set that are not cells, by the folder they are in and their name in lower case.
+type Others = BTreeMap<(String, String), Listed>;
+
+/// A path of the catalogue as its folder and its name in lower case.
+fn split(file: &str) -> (String, String) {
+    let (folder, leaf) = file.rsplit_once('/').unwrap_or(("", file));
+    (folder.to_owned(), leaf.to_lowercase())
+}
+
+/// The files of the catalogue that a feature may name.
+fn others(catalogue: &[CatalogueEntry]) -> Others {
+    catalogue
+        .iter()
+        .map(|entry| {
+            let file = entry.file.replace('\\', "/");
+            let checksum = entry.checksum;
+            (split(&file), Listed { file, checksum })
+        })
+        .collect()
+}
+
+/// Keeps the files that the cell's features name: the set's where it has one that is sound, else
+/// the one kept before (SPEC-0200). `folder` is that of the cell's files in the set.
+fn keep_files(
+    charts: &mut Charts,
+    root: &Path,
+    cell: &str,
+    folder: &str,
+    others: &Others,
+) -> Result<(), ChartError> {
+    let names = charts.referred(cell)?;
+    let new = names
+        .iter()
+        .filter_map(|name| {
+            let listed = others.get(&(folder.to_owned(), name.to_lowercase()))?;
+            let bytes = read_most(root, &listed.file, MAX_FILE)?;
+            let sound =
+                bytes.len() <= MAX_FILE && listed.checksum.is_none_or(|sum| sum == crc32(&bytes));
+            sound.then(|| (name.clone(), bytes))
+        })
+        .collect();
+    charts.keep_files(cell, &names, &new)
+}
+
 /// Marks the stored cell of the name as lacking the update after its last. `newest` is the
 /// highest update known to exist, if one later than the stored cell's is. Whether there was a
 /// cell to mark.
@@ -201,40 +255,162 @@ fn mark(
     charts.mark_behind(name, behind, newest.unwrap_or(stored.update))
 }
 
-/// What the updates of a cell without its base say of the stored one: they cannot be applied, but
-/// they may withdraw it or show that it is old.
+/// The files to keep with a cell: its base and the updates it holds.
+fn kept(base: Vec<u8>, updates: Vec<(u32, Option<Vec<u8>>)>, to: u32) -> Sources {
+    let held = updates
+        .into_iter()
+        .filter(|&(number, _)| number <= to)
+        .filter_map(|(number, bytes)| Some((number, bytes?)));
+    std::iter::once((0, base)).chain(held).collect()
+}
+
+/// What applying the later updates of a set to a stored cell came to.
+#[derive(Default)]
+struct Applied {
+    /// What became of the cell, if they brought it further than it was.
+    outcome: Option<Outcome>,
+    /// Why they stopped short of the last of them.
+    why: Option<Staleness>,
+    warnings: Vec<Warning>,
+}
+
+/// Applies the set's later updates to the files kept of a stored cell.
+fn applied(
+    charts: &mut Charts,
+    root: &Path,
+    stored: &Header,
+    later: &[(u32, &Listed)],
+) -> Result<Applied, ChartError> {
+    let mut sources = match charts.sources(&stored.name) {
+        Ok(sources) => sources,
+        // Damaged files of one cell must not stop the set; the cell is marked instead.
+        Err(ChartError::Unreadable(_)) => Sources::new(),
+        Err(error) => return Err(error),
+    };
+    let damaged = Applied {
+        why: Some(Staleness::Damaged),
+        ..Applied::default()
+    };
+    let Some(base) = sources.remove(&0) else {
+        return Ok(damaged);
+    };
+    let new: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = later
+        .iter()
+        .map(|&(number, listed)| (number, read(root, &listed.file), listed.checksum))
+        .collect();
+    let held = sources
+        .range(..=stored.update)
+        .map(|(&number, bytes)| Update {
+            number,
+            bytes: Some(bytes),
+            checksum: None,
+        });
+    let updates: Vec<Update<'_>> = held
+        .chain(new.iter().map(|(number, bytes, checksum)| Update {
+            number: *number,
+            bytes: bytes.as_deref(),
+            checksum: *checksum,
+        }))
+        .collect();
+    // A base that no longer reads cannot take updates.
+    let Ok(Read { cell, warnings }) = read_cell(&base, None, &updates) else {
+        return Ok(damaged);
+    };
+    let why = cell.header().behind.map(|behind| behind.why);
+    let to = cell.header().update;
+    if to <= stored.update {
+        return Ok(Applied {
+            outcome: None,
+            why,
+            warnings,
+        });
+    }
+    sources.extend(
+        new.into_iter()
+            .filter_map(|(number, bytes, _)| Some((number, bytes?))),
+    );
+    sources.retain(|&number, _| number <= to);
+    sources.insert(0, base);
+    let outcome = match charts.add(&cell, &sources)? {
+        Added::Replaced => Outcome::Replaced,
+        Added::New => Outcome::Added,
+        Added::Older { marked } => Outcome::Older { marked },
+        Added::Cancelled => Outcome::Withdrawn,
+    };
+    Ok(Applied {
+        outcome: Some(outcome),
+        why,
+        warnings,
+    })
+}
+
+/// What the updates of a cell without its base do to the stored one: they are applied to it, they
+/// withdraw it, or they show that it is old.
 fn updates_only(
     charts: &mut Charts,
     root: &Path,
     name: String,
     files: &Files,
 ) -> Result<Entry, ChartError> {
-    let Some(stored) = charts.header(&name)? else {
+    let identities: Vec<(u32, Option<Identity>)> = files
+        .updates
+        .iter()
+        .map(|(&number, listed)| {
+            let identity = read(root, &listed.file).and_then(|b| identity(&b, listed.checksum));
+            (number, identity)
+        })
+        .collect();
+    let stored = charts.header(&name)?;
+    // Another producer's cell of the same name cannot be cancelled by this one.
+    let cancelled = identities
+        .iter()
+        .filter_map(|(_, identity)| identity.as_ref())
+        .find(|identity| {
+            identity.edition == 0 && stored.as_ref().is_none_or(|s| s.agency == identity.agency)
+        });
+    if let Some(cancelled) = cancelled
+        && charts.cancel(&name, cancelled.agency, cancelled.issued)?
+    {
+        return Ok(entry(name, Outcome::Removed));
+    }
+    let Some(stored) = stored else {
         return Ok(entry(name, Outcome::UpdatesOnly { marked: false }));
     };
-    let (mut cancelled, mut new_edition, mut newest) = (false, false, None);
-    for (&number, listed) in &files.updates {
-        let identity = read(root, &listed.file).and_then(|b| identity(&b, listed.checksum));
+    let (mut new_edition, mut later) = (false, Vec::new());
+    for ((number, identity), listed) in identities.iter().zip(files.updates.values()) {
         match identity {
-            // Another producer's cell of the same name.
-            Some((_, agency, _)) if agency != stored.agency => {}
-            Some((_, _, 0)) => cancelled = true,
-            Some((_, _, edition)) if edition > stored.edition => new_edition = true,
-            Some((_, _, edition)) if edition < stored.edition => {}
+            Some(identity) if identity.agency != stored.agency || identity.edition == 0 => {}
+            Some(identity) if identity.edition > stored.edition => new_edition = true,
+            Some(identity) if identity.edition < stored.edition => {}
             // Of this edition, or not to be read, which may be of this edition.
-            _ if number > stored.update => newest = Some(number),
+            _ if *number > stored.update => later.push((*number, listed)),
             _ => {}
         }
     }
-    if cancelled && charts.remove(&name)? {
-        return Ok(entry(name, Outcome::Removed));
-    }
-    let marked = if new_edition {
-        mark(charts, &name, Staleness::NewEdition, None)?
+    // Before the updates are applied, so that the cell is never without the mark in between.
+    let mut marked = new_edition && mark(charts, &name, Staleness::NewEdition, None)?;
+    let newest = later.last().map(|&(number, _)| number);
+    let done = if later.is_empty() {
+        Applied::default()
     } else {
-        newest.is_some() && mark(charts, &name, Staleness::Missing, newest)?
+        applied(charts, root, &stored, &later)?
     };
-    Ok(entry(name, Outcome::UpdatesOnly { marked }))
+    // What the cell still lacks of this set.
+    let reached = charts.header(&name)?.map_or(0, |header| header.update);
+    if !new_edition && newest.is_some_and(|newest| newest > reached) {
+        let why = done.why.unwrap_or(Staleness::Missing);
+        marked = mark(charts, &name, why, newest)?;
+    }
+    let behind = match done.outcome {
+        Some(_) => charts.header(&name)?.and_then(|header| header.behind),
+        None => None,
+    };
+    Ok(Entry {
+        outcome: done.outcome.unwrap_or(Outcome::UpdatesOnly { marked }),
+        name,
+        behind,
+        warnings: done.warnings,
+    })
 }
 
 fn entry(name: String, outcome: Outcome) -> Entry {
@@ -280,10 +456,13 @@ fn compile_cell(
         Ok(Read { cell, warnings }) => {
             let header = cell.header();
             let (name, mut behind) = (header.name.clone(), header.behind);
-            let outcome = match charts.add(&cell) {
+            let update = header.update;
+            let held = held.into_iter().map(|(number, bytes, _)| (number, bytes));
+            let outcome = match charts.add(&cell, &kept(bytes, held.collect(), update)) {
                 Ok(Added::New) => Outcome::Added,
                 Ok(Added::Replaced) => Outcome::Replaced,
                 Ok(Added::Older { marked }) => Outcome::Older { marked },
+                Ok(Added::Cancelled) => Outcome::Withdrawn,
                 // Another agency's cell is not marked for what this one says.
                 Err(ChartError::OtherAgency) => Outcome::Refused {
                     why: Why::OtherAgency,
@@ -304,9 +483,11 @@ fn compile_cell(
         }
         Err(Refusal::Cancelled) => {
             // The base beside the cancellation says whose edition is withdrawn.
-            let withdrawn = read_cell(&bytes, base.checksum, &[])
+            let header = read_cell(&bytes, base.checksum, &[])
                 .ok()
-                .map(|read| (read.cell.header().agency, read.cell.header().edition));
+                .map(|read| read.cell.header().clone());
+            let issued = header.as_ref().map(|h| (h.agency, h.issued));
+            let withdrawn = header.map(|h| (h.agency, h.edition));
             let stored = charts
                 .header(&name)?
                 .map(|header| (header.agency, header.edition));
@@ -319,7 +500,18 @@ fn compile_cell(
                     return Ok(entry(name, Outcome::Cancelled));
                 }
             }
-            let outcome = if charts.remove(&name)? {
+            // The day of the cancelling file, else of the base that it withdraws.
+            let cancelled = files.updates.values().find_map(|listed| {
+                read(root, &listed.file)
+                    .and_then(|b| identity(&b, listed.checksum))
+                    .filter(|identity| identity.edition == 0)
+            });
+            let on = cancelled.map(|c| (c.agency, c.issued)).or(issued);
+            let removed = match on {
+                Some((agency, on)) => charts.cancel(&name, agency, on)?,
+                None => charts.remove(&name)?,
+            };
+            let outcome = if removed {
                 Outcome::Removed
             } else {
                 Outcome::Cancelled
@@ -338,13 +530,63 @@ fn compile_cell(
 /// There is no catalogue to read, or the store cannot be used. What was stored before an error
 /// stays.
 pub fn compile(folder: &Path, data: &Path) -> Result<Report, CompileError> {
+    let mut report = Report { cells: Vec::new() };
+    compile_each(folder, data, &mut |entry| report.cells.push(entry))?;
+    Ok(report)
+}
+
+/// As [`compile`], but hands over each cell's entry as soon as the cell is done.
+///
+/// # Errors
+///
+/// As [`compile`].
+pub fn compile_each(
+    folder: &Path,
+    data: &Path,
+    then: &mut dyn FnMut(Entry),
+) -> Result<(), CompileError> {
     let root = root_of(folder).ok_or(CompileError::NoCatalogue)?;
     let catalogue = read(&root, CATALOGUE).ok_or(CompileError::NoCatalogue)?;
     let catalogue = read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
     let mut charts = Charts::open(data)?;
-    let cells = cells(catalogue)
-        .into_iter()
-        .map(|(name, files)| compile_cell(&mut charts, &root, name, &files))
-        .collect::<Result<_, _>>()?;
-    Ok(Report { cells })
+    let others = others(&catalogue);
+    for (name, files) in cells(catalogue) {
+        let folder = files
+            .base
+            .iter()
+            .chain(files.updates.values())
+            .map(|listed| split(&listed.file).0)
+            .next()
+            .unwrap_or_default();
+        let entry = compile_cell(&mut charts, &root, name, &files)?;
+        if matches!(entry.outcome, Outcome::Added | Outcome::Replaced) {
+            keep_files(&mut charts, &root, &entry.name, &folder, &others)?;
+        }
+        then(entry);
+    }
+    Ok(())
+}
+
+/// The entry as `engine-api` gives it.
+#[must_use]
+pub fn imported(entry: &Entry) -> ChartImported {
+    let outcome = match entry.outcome {
+        Outcome::Added => ChartOutcome::Added,
+        Outcome::Replaced => ChartOutcome::Replaced,
+        Outcome::Older { marked } => ChartOutcome::Older { marked },
+        Outcome::Removed => ChartOutcome::Removed,
+        Outcome::Cancelled => ChartOutcome::Cancelled,
+        Outcome::Withdrawn => ChartOutcome::Withdrawn,
+        Outcome::Refused { why, marked } => ChartOutcome::Refused {
+            marked,
+            why: format!("{why:?}"),
+        },
+        Outcome::UpdatesOnly { marked } => ChartOutcome::UpdatesOnly { marked },
+    };
+    ChartImported {
+        name: entry.name.clone(),
+        outcome,
+        behind: entry.behind,
+        warnings: entry.warnings.iter().map(|w| format!("{w:?}")).collect(),
+    }
 }
