@@ -27,6 +27,12 @@
 Decisions that change architecture, dependencies, interfaces or the charter need a decision record
 (`adr/`, see `adr/0000-template.md`). Small pull requests, one spec item each.
 
+`mise run spec-status` lists the acceptance criteria that have no test or are not implemented;
+`mise run spec-status 0103` lists every criterion of one spec. A test names what it covers in its
+comment (`SPEC-0103, criteria 6 to 10`), and a criterion without a test names an issue in its spec
+(`Not implemented: #N`). CI fails a new criterion that has neither. A tag says that a test claims to
+cover a criterion, not that the test is good.
+
 Before pushing, run `mise run check` (see the README for setup).
 
 ## Definition of done
