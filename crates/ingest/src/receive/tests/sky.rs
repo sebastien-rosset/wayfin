@@ -93,3 +93,44 @@ fn a_txt_is_its_words() {
         [Record::ReceiverText("ANTSTATUS=OK".to_owned())]
     );
 }
+
+// Criterion 5.
+#[test]
+fn a_lost_sentence_gives_no_half_list() {
+    let mut lines = Sentences::new(origin());
+    for body in [
+        "GPGSV,3,1,09,01,40,083,46,02,17,308,41,12,07,344,39,14,22,228,45",
+        "GPGSV,3,3,09,40,05,120,30",
+    ] {
+        let said = lines.receive(Duration::ZERO, sentence(body).as_bytes());
+        let records = said.map(|r| records(&r.into_statements(&engine_api::SourceId::new("gps1"))));
+        assert!(!matches!(&records, Ok(r) if !r.is_empty()), "{records:?}");
+    }
+}
+
+// Without a system identifier the talker says whose numbers they are, and for `GN` their range.
+#[test]
+fn a_gsa_without_a_system_identifier() {
+    let used = |body: &str| records(&statements(&mut Sentences::new(origin()), body));
+    let of = |system, numbers: &[u16]| {
+        Record::Sky(SkyReport::Used {
+            system: Some(system),
+            numbers: numbers.to_vec(),
+        })
+    };
+    assert_eq!(
+        used("GAGSA,A,3,05,09,,,,,,,,,,,1.8,1.0,1.5"),
+        [of(SatelliteSystem::Galileo, &[5, 9])]
+    );
+    assert_eq!(
+        used("GNGSA,A,3,70,71,,,,,,,,,,,1.8,1.0,1.5"),
+        [of(SatelliteSystem::Glonass, &[70, 71])]
+    );
+    assert_eq!(
+        used("GNGSA,A,3,03,40,70,,,,,,,,,,1.8,1.0,1.5"),
+        [
+            of(SatelliteSystem::Gps, &[3, 40]),
+            of(SatelliteSystem::Glonass, &[70])
+        ]
+    );
+}

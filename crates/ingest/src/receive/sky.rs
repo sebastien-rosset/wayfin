@@ -52,12 +52,12 @@ fn system(talker: &str, number: u16) -> Option<SatelliteSystem> {
     }
 }
 
-/// The satellites a GSA says the fix uses; `None` for one that names none.
-pub(super) fn used(gsa: &Gsa) -> Option<SkyReport> {
-    if gsa.satellites.is_empty() {
-        return None;
-    }
-    let system = gsa.system_id.and_then(|id| match id {
+/// The satellites a GSA says the fix uses, by constellation; none for one that names none.
+///
+/// Without a system identifier (before NMEA 4.11) the talker says whose numbers they are, and for a
+/// talker of several constellations their range.
+pub(super) fn used(gsa: &Gsa) -> Vec<SkyReport> {
+    let named = gsa.system_id.and_then(|id| match id {
         1 => Some(SatelliteSystem::Gps),
         2 => Some(SatelliteSystem::Glonass),
         3 => Some(SatelliteSystem::Galileo),
@@ -66,10 +66,31 @@ pub(super) fn used(gsa: &Gsa) -> Option<SkyReport> {
         6 => Some(SatelliteSystem::Navic),
         _ => None,
     });
-    Some(SkyReport::Used {
-        system,
-        numbers: gsa.satellites.clone(),
-    })
+    let named = named.or(match gsa.talker.as_str() {
+        "GL" => Some(SatelliteSystem::Glonass),
+        "GA" => Some(SatelliteSystem::Galileo),
+        "GB" | "BD" => Some(SatelliteSystem::BeiDou),
+        "GQ" => Some(SatelliteSystem::Qzss),
+        "GI" => Some(SatelliteSystem::Navic),
+        _ => None,
+    });
+    let mut by_system: Vec<(Option<SatelliteSystem>, Vec<u16>)> = Vec::new();
+    for &number in &gsa.satellites {
+        let system = named.or_else(|| match number {
+            1..=64 => Some(SatelliteSystem::Gps),
+            _ => GLONASS
+                .contains(&number)
+                .then_some(SatelliteSystem::Glonass),
+        });
+        match by_system.iter_mut().find(|(s, _)| *s == system) {
+            Some((_, numbers)) => numbers.push(number),
+            None => by_system.push((system, vec![number])),
+        }
+    }
+    by_system
+        .into_iter()
+        .map(|(system, numbers)| SkyReport::Used { system, numbers })
+        .collect()
 }
 
 impl Parts {
