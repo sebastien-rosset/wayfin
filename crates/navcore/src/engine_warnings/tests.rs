@@ -297,7 +297,7 @@ fn texts(alerts: &Alerts) -> Vec<(String, Condition)> {
         .collect()
 }
 
-// SPEC-0193, criteria 3 to 5.
+// SPEC-0196, criteria 3 to 5.
 #[test]
 fn each_fault_code_is_an_alert_until_it_is_no_longer_listed() {
     use Condition::{Active, Ended};
@@ -318,7 +318,7 @@ fn each_fault_code_is_an_alert_until_it_is_no_longer_listed() {
     assert!(list(&alerts).iter().all(|a| a.condition == Ended));
 }
 
-// SPEC-0193, criterion 6.
+// SPEC-0196, criterion 6.
 #[test]
 fn silence_and_a_new_name_leave_codes_unknown() {
     let mut warnings = EngineWarnings::default();
@@ -336,7 +336,7 @@ fn silence_and_a_new_name_leave_codes_unknown() {
     assert_eq!(list(&alerts)[0].condition, Condition::Ended);
 }
 
-// SPEC-0193, criterion 3.
+// SPEC-0196, criterion 3.
 #[test]
 fn a_red_lamp_raises_the_priority_of_a_live_code() {
     let mut warnings = EngineWarnings::default();
@@ -353,7 +353,7 @@ fn a_red_lamp_raises_the_priority_of_a_live_code() {
     );
 }
 
-// SPEC-0193, criteria 4 and 5: the engine that a device's codes are of can change while it runs.
+// SPEC-0196, criteria 4 and 5: the engine that a device's codes are of can change while it runs.
 #[test]
 fn codes_that_move_to_another_engine_leave_none_behind() {
     use Condition::{Active, Ended};
@@ -373,7 +373,7 @@ fn codes_that_move_to_another_engine_leave_none_behind() {
     assert!(list(&alerts).iter().all(|a| a.condition == Ended));
 }
 
-// SPEC-0193, criterion 4: a list speaks only for its own device and part.
+// SPEC-0196, criterion 4: a list speaks only for its own device and part.
 #[test]
 fn a_list_leaves_other_devices_and_parts_alone() {
     let of = |part, instance| FaultReport {

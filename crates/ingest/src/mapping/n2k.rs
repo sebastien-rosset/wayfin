@@ -281,7 +281,7 @@ pub struct Mapper {
     names: BTreeMap<u8, u64>,
     seen: BTreeSet<u64>,
     not_live: BTreeMap<Device, Monotonic>,
-    /// The engine that each device last named, in NMEA 2000 (SPEC-0193).
+    /// The engine that each device last named, in NMEA 2000 (SPEC-0196).
     engines: BTreeMap<Device, Option<u8>>,
     /// What completes a course (SPEC-0085).
     memory: Memory<Device>,
@@ -526,7 +526,7 @@ impl Mapper {
     }
 
     /// The engine of the J1939 messages of `address`: the one its device names, else by the address
-    /// (SPEC-0193).
+    /// (SPEC-0196).
     fn j1939_engine(&self, address: u8) -> u8 {
         self.engines
             .get(&self.device(address))
@@ -548,7 +548,7 @@ impl Mapper {
         }
     }
 
-    /// The device of a J1939 message that lists fault codes, and what it lists (SPEC-0193).
+    /// The device of a J1939 message that lists fault codes, and what it lists (SPEC-0196).
     pub fn faults(&self, message: &Message) -> Option<(String, FaultReport)> {
         if message.pgn != j1939::FAULTS {
             return None;

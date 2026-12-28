@@ -1,4 +1,4 @@
-//! Engine and transmission warnings (SPEC-0112) and fault codes (SPEC-0193): from the status words and
+//! Engine and transmission warnings (SPEC-0112) and fault codes (SPEC-0196): from the status words and
 //! the codes that a device sends, and the time, to what is to be raised or ended. Pure.
 
 use engine_api::{EnginePart, FaultReport, StatusReport};
@@ -84,7 +84,7 @@ struct Heard {
     live: [BTreeSet<Identity>; SAID],
 }
 
-/// What a device says of a part: two status words and a list of fault codes (SPEC-0193).
+/// What a device says of a part: two status words and a list of fault codes (SPEC-0196).
 const SAID: usize = 3;
 /// Which of them is the list.
 const CODES: usize = 2;
@@ -178,7 +178,7 @@ impl EngineWarnings {
         self.settle_orphans(device, report.part, report.instance, given, alerts, at);
     }
 
-    /// Takes the fault codes that `device` lists at `at`: all that are active (SPEC-0193).
+    /// Takes the fault codes that `device` lists at `at`: all that are active (SPEC-0196).
     pub fn faults(
         &mut self,
         device: &str,

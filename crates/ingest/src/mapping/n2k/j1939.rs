@@ -1,4 +1,4 @@
-//! The values and fault codes of J1939 messages (SPEC-0193). Nothing here panics on any value.
+//! The values and fault codes of J1939 messages (SPEC-0196). Nothing here panics on any value.
 
 use std::f64::consts::TAU;
 
