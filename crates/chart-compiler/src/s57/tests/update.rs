@@ -733,24 +733,23 @@ fn a_reissued_base_passes_over_the_updates_it_holds() {
 }
 
 #[test]
-fn a_long_edge_changed_very_often_is_refused_rather_than_worked_through() {
-    let mut cell = base();
-    cell.vectors[2].points = vec![(48.0, -122.9); 200_000];
-    let records: Vec<Vec<Raw>> = (0..1_000_u16)
+fn an_edge_grown_without_end_is_refused_rather_than_worked_through() {
+    // A record holds under 100 KB, so a long list is one that updates have grown: here by 8,000
+    // points at a time, each time in front of all the others.
+    let points = vec![(48.0, -122.9); 8_000];
+    let records: Vec<Vec<Raw>> = (0..160_u16)
         .map(|i| {
-            let mut fields = vec![
+            vec![
                 vrid(EDGE, 1, i + 2, MODIFY),
-                control("SGCC", if i % 2 == 0 { INSERT } else { DELETE }, 1, 1),
-            ];
-            if i % 2 == 0 {
-                fields.push(sg2d(&[(48.0, -122.9)]));
-            }
-            fields
+                control("SGCC", INSERT, 1, 8_000),
+                sg2d(&points),
+            ]
         })
         .collect();
     let records: Vec<&[Raw]> = records.iter().map(Vec::as_slice).collect();
-    let read = apply(&cell, &[change(1, &records)]);
+    let read = apply(&base(), &[change(1, &records)]);
     assert_eq!(behind(&read), Some((1, Staleness::Damaged)));
+    assert_holds(&read, &base());
 }
 
 #[test]

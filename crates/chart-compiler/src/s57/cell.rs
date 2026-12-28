@@ -1,13 +1,16 @@
 //! A base cell, `.000`: an S-57 edition 3.1 ENC in the binary implementation.
 //!
 //! The file is read in two passes. The first reads every record; the second turns the names that
-//! records call each other by into the indexes of the model.
+//! records call each other by into the indexes of the model. Updates change the records between
+//! the two, so the model's checks cover what they leave.
+
+mod update;
 
 use std::collections::HashMap;
 
 use chart::model::{
-    Attribute, Cell, Code, Edge, EdgeUse, Fault, Feature, FeatureId, Geometry, Header, Link, Node,
-    Quality, Relation, Sounding, SoundingGroup, Typed, Value, Values,
+    Attribute, Behind, Cell, Code, Edge, EdgeUse, Fault, Feature, FeatureId, Geometry, Header,
+    Link, Node, Quality, Relation, Sounding, SoundingGroup, Typed, Value, Values,
 };
 use geodesy::Position;
 
@@ -22,11 +25,22 @@ const CONNECTED: u8 = 120;
 const EDGE: u8 = 130;
 const FEATURE: u8 = 100;
 
+/// Update instructions. Every record of a base file inserts.
+const INSERT: u8 = 1;
+const DELETE: u8 = 2;
+const MODIFY: u8 = 3;
+
+/// Exchange purposes: a new data set and a revision of one.
+const BASE: u8 = 1;
+const REVISION: u8 = 2;
+
 /// Something in a cell that was read around. The cell is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warning {
     /// A typed attribute holds what it cannot. Its value is unknown.
     Unreadable {
+        /// The number of the update that wrote the record; 0 is the base file.
+        update: u32,
         /// The record it is in.
         record: usize,
         /// The attribute's code.
@@ -46,11 +60,15 @@ pub enum Warning {
     },
     /// A link to a feature that the cell does not hold.
     LinkToNothing {
+        /// The number of the update that wrote the record; 0 is the base file.
+        update: u32,
         /// The record the link is in.
         record: usize,
     },
     /// A link to an identifier that more than one feature has.
     LinkAmbiguous {
+        /// The number of the update that wrote the record; 0 is the base file.
+        update: u32,
         /// The record the link is in.
         record: usize,
     },
@@ -92,6 +110,7 @@ fn short<T>(read: Option<T>) -> Result<T, Bad> {
 type Name = (u8, u32);
 
 /// What `DSID` and `DSSI` say.
+#[derive(Clone)]
 struct Identification {
     record: usize,
     name: String,
@@ -108,6 +127,7 @@ struct Identification {
 }
 
 /// What `DSPM` says.
+#[derive(Clone)]
 struct Parameters {
     record: usize,
     scale: u32,
@@ -117,18 +137,23 @@ struct Parameters {
     sounding_factor: f64,
 }
 
-struct Vector<'a> {
+#[derive(Clone)]
+struct Vector {
+    /// The update that last wrote it, 0 for the base file, and the record's place in that file.
+    update: u32,
     record: usize,
     name: Name,
+    version: u16,
     /// Latitude and longitude as written.
     points: Vec<(i32, i32)>,
     soundings: Vec<(i32, i32, i32)>,
     /// The nodes an edge names, with 1 for its beginning and 2 for its end.
     ends: Vec<(Name, u8)>,
-    attributes: Option<&'a [u8]>,
+    attributes: Vec<(u16, String)>,
 }
 
 /// A feature's pointer to a vector record, with its codes as written.
+#[derive(Clone)]
 struct Pointer {
     name: Name,
     orientation: u8,
@@ -136,24 +161,27 @@ struct Pointer {
     mask: u8,
 }
 
-struct Object<'a> {
+#[derive(Clone)]
+struct Object {
+    update: u32,
     record: usize,
     number: u32,
+    version: u16,
     primitive: u8,
     class: u16,
     id: FeatureId,
-    attributes: Option<&'a [u8]>,
-    national: Option<&'a [u8]>,
+    attributes: Vec<(u16, String)>,
+    national: Vec<(u16, String)>,
     links: Vec<Link>,
     spatial: Vec<Pointer>,
 }
 
-#[derive(Default)]
-struct Records<'a> {
+#[derive(Clone, Default)]
+struct Records {
     identification: Option<Identification>,
     parameters: Option<Parameters>,
-    vectors: Vec<Vector<'a>>,
-    objects: Vec<Object<'a>>,
+    vectors: Vec<Vector>,
+    objects: Vec<Object>,
 }
 
 /// One update of a cell, as the catalogue lists it.
@@ -172,14 +200,9 @@ pub struct Update<'a> {
 pub fn read_cell(
     bytes: &[u8],
     checksum: Option<u32>,
-    _updates: &[Update<'_>],
+    updates: &[Update<'_>],
 ) -> Result<Read, Refusal> {
-    if bytes.len() > MAX_BYTES {
-        return Err(Refusal::TooLarge);
-    }
-    if checksum.is_some_and(|expected| expected != crc32(bytes)) {
-        return Err(Refusal::Checksum);
-    }
+    check_file(bytes, checksum)?;
     let all = iso8211::records(bytes)?;
     let mut records = Records::default();
     for (index, fields) in all.iter().enumerate().skip(1) {
@@ -187,7 +210,23 @@ pub fn read_cell(
             .take(index, fields)
             .map_err(|bad| refusal(Some(index), bad))?;
     }
-    records.build()
+    // The counts are of the base file, so they are checked before any update changes it.
+    if let (Some(header), Some(_)) = (&records.identification, &records.parameters) {
+        check_counts(&header.counts, &records.vectors, &records.objects)?;
+    }
+    let read = records.build(None)?;
+    update::apply(records, read, updates)
+}
+
+/// What is checked of a file before any of it is read.
+fn check_file(bytes: &[u8], checksum: Option<u32>) -> Result<(), Refusal> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    if checksum.is_some_and(|expected| expected != crc32(bytes)) {
+        return Err(Refusal::Checksum);
+    }
+    Ok(())
 }
 
 fn refusal(record: Option<usize>, bad: Bad) -> Refusal {
@@ -201,8 +240,27 @@ fn field<'a>(fields: &[Field<'a>], tag: &[u8]) -> Option<&'a [u8]> {
     fields.iter().find(|f| f.tag == tag).map(|f| f.data)
 }
 
-impl<'a> Records<'a> {
-    fn take(&mut self, record: usize, fields: &[Field<'a>]) -> Result<(), Bad> {
+/// A field written twice would have one of its two read and the other lost.
+fn once(fields: &[Field<'_>]) -> Result<(), Bad> {
+    let twice = |(index, f): (usize, &Field<'_>)| fields[..index].iter().any(|g| g.tag == f.tag);
+    if fields.iter().enumerate().any(twice) {
+        return Err(Damage::Field.into());
+    }
+    Ok(())
+}
+
+/// Passing over a field that is not known could lose a depth or a boundary.
+fn only(fields: &[Field<'_>], known: &[&[u8]]) -> Result<(), Bad> {
+    let known = |f: &Field<'_>| f.tag == b"0001" || known.contains(&f.tag);
+    if fields.iter().all(known) {
+        Ok(())
+    } else {
+        Err(Damage::Field.into())
+    }
+}
+
+impl Records {
+    fn take(&mut self, record: usize, fields: &[Field<'_>]) -> Result<(), Bad> {
         // Fields that only update files have.
         if [b"VRPC", b"SGCC", b"FFPC", b"FSPC"]
             .iter()
@@ -210,58 +268,57 @@ impl<'a> Records<'a> {
         {
             return Err(Unsupported::Revision.into());
         }
-        // A field written twice would have one of its two read and the other lost.
-        let twice =
-            |(index, f): (usize, &Field<'a>)| fields[..index].iter().any(|g| g.tag == f.tag);
-        if fields.iter().enumerate().any(twice) {
-            return Err(Damage::Field.into());
-        }
-        // Passing over a field that is not known could lose a depth or a boundary.
-        let only = |known: &[&[u8]]| {
-            let known = |f: &Field<'a>| f.tag == b"0001" || known.contains(&f.tag);
-            if fields.iter().all(known) {
-                Ok(())
-            } else {
-                Err(Bad::from(Damage::Field))
-            }
-        };
+        once(fields)?;
         if field(fields, b"DSID").or(field(fields, b"DSSI")).is_some() {
-            only(&[b"DSID", b"DSSI"])?;
+            only(fields, &[b"DSID", b"DSSI"])?;
             let (Some(data), Some(structure)) = (field(fields, b"DSID"), field(fields, b"DSSI"))
             else {
                 return Err(Damage::MissingRecord.into());
             };
-            let read = identification(record, data, structure)?;
+            let read = identification(record, data, structure, BASE)?;
             if self.identification.replace(read).is_some() {
                 return Err(Damage::Field.into());
             }
         } else if let Some(data) = field(fields, b"DSPM") {
-            only(&[b"DSPM"])?;
+            only(fields, &[b"DSPM"])?;
             if self.parameters.replace(parameters(record, data)?).is_some() {
                 return Err(Damage::Field.into());
             }
         } else if let Some(data) = field(fields, b"VRID") {
-            only(&[b"VRID", b"ATTV", b"VRPT", b"SG2D", b"SG3D"])?;
-            self.vectors.push(vector(record, data, fields)?);
+            only(fields, &[b"VRID", b"ATTV", b"VRPT", b"SG2D", b"SG3D"])?;
+            let (vector, instruction) = vector(record, data, fields)?;
+            if instruction != INSERT {
+                return Err(Unsupported::Revision.into());
+            }
+            self.vectors.push(vector);
         } else if let Some(data) = field(fields, b"FRID") {
-            only(&[b"FRID", b"FOID", b"ATTF", b"NATF", b"FFPT", b"FSPT"])?;
-            self.objects.push(object(record, data, fields)?);
+            only(
+                fields,
+                &[b"FRID", b"FOID", b"ATTF", b"NATF", b"FFPT", b"FSPT"],
+            )?;
+            // The levels of the text are in the header, which comes first.
+            let header = self.identification.as_ref().ok_or(Damage::MissingRecord)?;
+            let levels = (header.attribute_level, header.national_level);
+            let (object, instruction) = object(record, data, fields, levels)?;
+            if instruction != INSERT {
+                return Err(Unsupported::Revision.into());
+            }
+            self.objects.push(object);
         } else {
             return Err(Damage::Field.into());
         }
         Ok(())
     }
 
-    fn build(self) -> Result<Read, Refusal> {
+    fn build(&self, behind: Option<Behind>) -> Result<Read, Refusal> {
         let missing = Refusal::Damaged {
             record: None,
             damage: Damage::MissingRecord,
         };
-        let (Some(identification), Some(parameters)) = (self.identification, self.parameters)
+        let (Some(identification), Some(parameters)) = (&self.identification, &self.parameters)
         else {
             return Err(missing);
         };
-        check_counts(&identification.counts, &self.vectors, &self.objects)?;
         let mut warnings = Vec::new();
         let usage = code(identification.usage, 1..=6);
         if usage == Value::Unknown {
@@ -283,7 +340,7 @@ impl<'a> Records<'a> {
                 record: parameters.record,
             });
         }
-        let spatial = Spatial::new(&self.vectors, &parameters, &mut warnings)?;
+        let spatial = Spatial::new(&self.vectors, parameters, &mut warnings)?;
         let mut features = Vec::with_capacity(self.objects.len());
         let mut identifiers: HashMap<FeatureId, u32> = HashMap::new();
         for object in &self.objects {
@@ -298,23 +355,25 @@ impl<'a> Records<'a> {
             for link in &object.links {
                 match identifiers.get(&link.target) {
                     None => warnings.push(Warning::LinkToNothing {
+                        update: object.update,
                         record: object.record,
                     }),
                     Some(1) => {}
                     Some(_) => warnings.push(Warning::LinkAmbiguous {
+                        update: object.update,
                         record: object.record,
                     }),
                 }
             }
-            features.push(feature(object, &spatial, &identification, &mut warnings).map_err(at)?);
+            features.push(feature(object, &spatial, &mut warnings).map_err(at)?);
         }
         let header = Header {
-            name: identification.name,
+            name: identification.name.clone(),
             agency: identification.agency,
             edition: identification.edition,
             update: identification.update,
             issued: identification.issued,
-            behind: None,
+            behind,
             usage,
             scale,
             vertical_datum,
@@ -353,8 +412,8 @@ fn code(written: u8, defined: std::ops::RangeInclusive<u8>) -> Value<u8> {
 
 fn check_counts(
     declared: &[u32; 8],
-    vectors: &[Vector<'_>],
-    objects: &[Object<'_>],
+    vectors: &[Vector],
+    objects: &[Object],
 ) -> Result<(), Refusal> {
     let [
         meta,
@@ -389,7 +448,12 @@ fn digits<T: std::str::FromStr>(text: &[u8]) -> Result<T, Bad> {
     short(std::str::from_utf8(text).ok().and_then(|t| t.parse().ok()))
 }
 
-fn identification(record: usize, data: &[u8], structure: &[u8]) -> Result<Identification, Bad> {
+fn identification(
+    record: usize,
+    data: &[u8],
+    structure: &[u8],
+    purpose: u8,
+) -> Result<Identification, Bad> {
     let mut data = Subfields(data);
     short(data.bytes(5))?; // Record name and number.
     let exchange_purpose = short(data.u8())?;
@@ -416,7 +480,7 @@ fn identification(record: usize, data: &[u8], structure: &[u8]) -> Result<Identi
     if product != 1 {
         return Err(Unsupported::Product.into());
     }
-    if exchange_purpose != 1 {
+    if exchange_purpose != purpose {
         return Err(Unsupported::Revision.into());
     }
 
@@ -483,23 +547,25 @@ fn name(data: &mut Subfields<'_>) -> Result<Name, Bad> {
     Ok((short(data.u8())?, short(data.u32())?))
 }
 
-fn vector<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Vector<'a>, Bad> {
+/// A vector record and its update instruction.
+fn vector(record: usize, data: &[u8], fields: &[Field<'_>]) -> Result<(Vector, u8), Bad> {
     let mut data = Subfields(data);
     let own = name(&mut data)?;
-    short(data.u16())?; // Version.
-    if short(data.u8())? != 1 {
-        return Err(Unsupported::Revision.into());
-    }
+    let version = short(data.u16())?;
+    let instruction = short(data.u8())?;
     if ![ISOLATED, CONNECTED, EDGE].contains(&own.0) {
         return Err(Damage::Field.into());
     }
     let mut vector = Vector {
+        update: 0,
         record,
         name: own,
+        version,
         points: Vec::new(),
         soundings: Vec::new(),
         ends: Vec::new(),
-        attributes: field(fields, b"ATTV"),
+        // These are numbers, so text of one byte a character.
+        attributes: pairs(field(fields, b"ATTV").unwrap_or_default(), 1)?,
     };
     for part in fields {
         let data = Subfields(part.data);
@@ -534,36 +600,53 @@ fn vector<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Vector
     if !vector.soundings.is_empty() && (own.0 == EDGE || !vector.points.is_empty()) {
         return Err(Damage::Field.into());
     }
-    Ok(vector)
+    Ok((vector, instruction))
 }
 
-fn object<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Object<'a>, Bad> {
+/// A feature record and its update instruction. `levels` are those of the attributes and the
+/// national attributes.
+fn object(
+    record: usize,
+    data: &[u8],
+    fields: &[Field<'_>],
+    levels: (u8, u8),
+) -> Result<(Object, u8), Bad> {
     let mut data = Subfields(data);
     let (kind, number) = name(&mut data)?;
     let primitive = short(data.u8())?;
     short(data.u8())?; // Group.
     let class = short(data.u16())?;
-    short(data.u16())?; // Version.
-    if short(data.u8())? != 1 {
-        return Err(Unsupported::Revision.into());
-    }
+    let version = short(data.u16())?;
+    let instruction = short(data.u8())?;
     if kind != FEATURE || !matches!(primitive, 1..=3 | 255) {
         return Err(Damage::Field.into());
     }
-    let mut identifier = Subfields(field(fields, b"FOID").ok_or(Damage::Field)?);
-    let id = FeatureId {
-        agency: short(identifier.u16())?,
-        number: short(identifier.u32())?,
-        subdivision: short(identifier.u16())?,
+    // A record that deletes a feature holds nothing but its name.
+    let id = if instruction == DELETE {
+        FeatureId {
+            agency: 0,
+            number: 0,
+            subdivision: 0,
+        }
+    } else {
+        let mut identifier = Subfields(field(fields, b"FOID").ok_or(Damage::Field)?);
+        FeatureId {
+            agency: short(identifier.u16())?,
+            number: short(identifier.u32())?,
+            subdivision: short(identifier.u16())?,
+        }
     };
+    let text = |tag: &[u8], level| pairs(field(fields, tag).unwrap_or_default(), level);
     let mut object = Object {
+        update: 0,
         record,
         number,
+        version,
         primitive,
         class,
         id,
-        attributes: field(fields, b"ATTF"),
-        national: field(fields, b"NATF"),
+        attributes: text(b"ATTF", levels.0)?,
+        national: text(b"NATF", levels.1)?,
         links: Vec::new(),
         spatial: Vec::new(),
     };
@@ -603,7 +686,7 @@ fn object<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Object
             _ => {}
         }
     }
-    Ok(object)
+    Ok((object, instruction))
 }
 
 /// An entry of a repeating field that takes none of it.
@@ -640,7 +723,7 @@ struct Spatial {
 
 impl Spatial {
     fn new(
-        vectors: &[Vector<'_>],
+        vectors: &[Vector],
         parameters: &Parameters,
         warnings: &mut Vec<Warning>,
     ) -> Result<Self, Refusal> {
@@ -662,7 +745,7 @@ impl Spatial {
 
     fn add(
         &mut self,
-        vector: &Vector<'_>,
+        vector: &Vector,
         parameters: &Parameters,
         warnings: &mut Vec<Warning>,
     ) -> Result<(), Bad> {
@@ -852,11 +935,10 @@ impl Spatial {
 }
 
 /// The quality of position that a vector record states.
-fn quality(vector: &Vector<'_>, warnings: &mut Vec<Warning>) -> Result<Quality, Bad> {
+fn quality(vector: &Vector, warnings: &mut Vec<Warning>) -> Result<Quality, Bad> {
     let mut quality = Quality::default();
     let mut seen = Vec::new();
-    // These are numbers, so text of one byte a character.
-    for (attribute, text) in pairs(vector.attributes.unwrap_or_default(), 1)? {
+    for &(attribute, ref text) in &vector.attributes {
         if ![401, 402].contains(&attribute) {
             continue;
         }
@@ -867,7 +949,7 @@ fn quality(vector: &Vector<'_>, warnings: &mut Vec<Warning>) -> Result<Quality, 
         seen.push(attribute);
         let readable = if attribute == 401 {
             let mut values = Values::default();
-            let readable = values.set(Typed::PositionAccuracy, &text).is_ok();
+            let readable = values.set(Typed::PositionAccuracy, text).is_ok();
             quality.accuracy = values.position_accuracy;
             readable
         } else {
@@ -879,6 +961,7 @@ fn quality(vector: &Vector<'_>, warnings: &mut Vec<Warning>) -> Result<Quality, 
         };
         if !readable {
             warnings.push(Warning::Unreadable {
+                update: vector.update,
                 record: vector.record,
                 attribute,
             });
@@ -888,18 +971,14 @@ fn quality(vector: &Vector<'_>, warnings: &mut Vec<Warning>) -> Result<Quality, 
 }
 
 fn feature(
-    object: &Object<'_>,
+    object: &Object,
     spatial: &Spatial,
-    identification: &Identification,
     warnings: &mut Vec<Warning>,
 ) -> Result<Feature, Bad> {
     let mut values = Values::default();
     let mut attributes = Vec::new();
     let mut seen = Vec::new();
-    for (code, text) in pairs(
-        object.attributes.unwrap_or_default(),
-        identification.attribute_level,
-    )? {
+    for &(code, ref text) in &object.attributes {
         let unread = match codes::typed(code) {
             Some(which) => {
                 // Two values for one attribute: neither can be trusted.
@@ -907,7 +986,7 @@ fn feature(
                     return Err(Damage::Field.into());
                 }
                 seen.push(which);
-                if values.set(which, &text).is_ok() {
+                if values.set(which, text).is_ok() {
                     continue;
                 }
                 true
@@ -916,23 +995,21 @@ fn feature(
         };
         if unread {
             warnings.push(Warning::Unreadable {
+                update: object.update,
                 record: object.record,
                 attribute: code,
             });
         }
         attributes.push(Attribute {
             code: Code::Number(code),
-            text,
+            text: text.clone(),
             national: false,
         });
     }
-    for (code, text) in pairs(
-        object.national.unwrap_or_default(),
-        identification.national_level,
-    )? {
+    for (code, text) in &object.national {
         attributes.push(Attribute {
-            code: Code::Number(code),
-            text,
+            code: Code::Number(*code),
+            text: text.clone(),
             national: true,
         });
     }
