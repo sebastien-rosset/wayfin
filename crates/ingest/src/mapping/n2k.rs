@@ -11,13 +11,14 @@ use engine_api::{Key, Monotonic, Priority, SourceId, Value};
 
 use crate::n2k::typed::{AlertState, AlertTrigger, AlertType, GnssMode};
 use engine_api::{DeviceReport, DeviceSays};
-use engine_api::{EnginePart, StatusReport};
+use engine_api::{EnginePart, FaultReport, StatusReport};
 use geodesy::Angle;
 use navcore::store::Report;
 
 use engine_api::CourseReport;
 use engine_api::{MobReport, MobSays};
 
+mod j1939;
 mod more;
 pub(super) mod power;
 
@@ -28,7 +29,7 @@ use crate::n2k::Message;
 use crate::n2k::typed::MobStatus;
 use crate::n2k::typed::{
     DirectionReference, GnssIntegrity, GnssMethod, HumiditySource, PressureSource,
-    TemperatureSource, TimeSource, Typed, UtcStamp, WindReference, typed,
+    TemperatureSource, TimeSource, Typed, UtcStamp, WindReference, messages, typed,
 };
 
 /// One row of the table: a field of a PGN and the path it fills.
@@ -226,7 +227,10 @@ fn instance(message: &Typed) -> Option<u8> {
 
 /// Whether messages of this PGN can fill a path of the store.
 pub(crate) fn fills_paths(pgn: u32) -> bool {
-    power::PGNS.contains(&pgn) || more::PGNS.contains(&pgn) || ROWS.iter().any(|row| row.pgn == pgn)
+    power::PGNS.contains(&pgn)
+        || more::PGNS.contains(&pgn)
+        || j1939::PGNS.contains(&pgn)
+        || ROWS.iter().any(|row| row.pgn == pgn)
 }
 
 /// How long a GNSS device's "not live" method voids its other position messages.
@@ -277,6 +281,8 @@ pub struct Mapper {
     names: BTreeMap<u8, u64>,
     seen: BTreeSet<u64>,
     not_live: BTreeMap<Device, Monotonic>,
+    /// The engine that each device last named, in NMEA 2000 (SPEC-0193).
+    engines: BTreeMap<Device, Option<u8>>,
     /// What completes a course (SPEC-0085).
     memory: Memory<Device>,
     /// The device of the bus that the engine is (SPEC-0190).
@@ -291,6 +297,7 @@ impl Mapper {
             names: BTreeMap::new(),
             seen: BTreeSet::new(),
             not_live: BTreeMap::new(),
+            engines: BTreeMap::new(),
             memory: Memory::default(),
             own: OwnDevice::default(),
         }
@@ -518,9 +525,56 @@ impl Mapper {
             .collect()
     }
 
+    /// The engine of the J1939 messages of `address`: the one its device names, else by the address
+    /// (SPEC-0193).
+    fn j1939_engine(&self, address: u8) -> u8 {
+        self.engines
+            .get(&self.device(address))
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| j1939::instance_of_address(address))
+    }
+
+    /// Notes the engine a device names; one that names several names none.
+    fn note_engine(&mut self, device: Device, instance: u8) {
+        if instance >= power::INSTANCES
+            || (self.engines.len() >= MAX_NAMES && !self.engines.contains_key(&device))
+        {
+            return;
+        }
+        let named = self.engines.entry(device).or_insert(Some(instance));
+        if *named != Some(instance) {
+            *named = None;
+        }
+    }
+
+    /// The device of a J1939 message that lists fault codes, and what it lists (SPEC-0193).
+    pub fn faults(&self, message: &Message) -> Option<(String, FaultReport)> {
+        if message.pgn != j1939::FAULTS {
+            return None;
+        }
+        let Typed::Message(messages::Message::ActiveTroubleCodes(codes)) =
+            typed(message.pgn, &message.data)?
+        else {
+            return None;
+        };
+        let device = format!(
+            "{}{}",
+            own_prefix(&self.origin),
+            self.device(message.source)
+        );
+        let instance = self.j1939_engine(message.source);
+        Some((device, j1939::faults(&codes, message.source, instance)))
+    }
+
     /// What was said at an address stays said, of whoever is there now. An address's word goes to
     /// the name that claims it; a name keeps its own and leaves a copy behind.
     fn hand_over(&mut self, before: Device, after: Device) {
+        if let Device::Address(_) = before
+            && let Some(engine) = self.engines.remove(&before)
+        {
+            self.engines.entry(after).or_insert(engine);
+        }
         let said = match before {
             Device::Address(_) => self.not_live.remove(&before),
             Device::Name(_) => self.not_live.get(&before).copied(),
@@ -566,6 +620,14 @@ impl Mapper {
                 self.not_live.insert(sender, at);
             }
         }
+        match &value {
+            Typed::EngineRapid(v) => v.instance,
+            Typed::EngineDynamic(v) => v.instance,
+            Typed::Transmission(v) => v.instance,
+            _ => None,
+        }
+        .into_iter()
+        .for_each(|instance| self.note_engine(sender, instance));
         // 126992, 129025 and 129026 carry no quality of their own: the device's GNSS method speaks for
         // them.
         let voided = matches!(message.pgn, 126_992 | 129_025 | 129_026)
@@ -573,7 +635,21 @@ impl Mapper {
                 .not_live
                 .get(&sender)
                 .is_some_and(|&said| at.since(said) <= NOT_LIVE_FOR);
-        let device = match instance(&value) {
+        let j1939: Vec<(Cow<'static, str>, Read)> = match &value {
+            Typed::Message(found) => j1939::values(found),
+            _ => Vec::new(),
+        }
+        .into_iter()
+        .map(|(field, read)| {
+            let engine = self.j1939_engine(message.source);
+            (
+                Cow::Owned(format!("propulsion.engine{engine}.{field}")),
+                read,
+            )
+        })
+        .collect();
+        let engine = (!j1939.is_empty()).then(|| self.j1939_engine(message.source));
+        let device = match engine.or_else(|| instance(&value)) {
             Some(instance) => format!("{sender}.{instance}"),
             None => sender.to_string(),
         };
@@ -588,6 +664,7 @@ impl Mapper {
             .chain(more::values(&value))
             .map(|(path, read)| (Cow::Owned(path), read));
         rows.chain(power)
+            .chain(j1939)
             .filter_map(|(path, read)| {
                 let report = match read {
                     Read::Absent => return None,
