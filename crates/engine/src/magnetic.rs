@@ -1,8 +1,11 @@
-//! The magnetic model in force (SPEC-0148), and fetching a newer one (SPEC-0174).
+//! The magnetic models in force (SPEC-0148), following their files, and fetching a newer one
+//! (SPEC-0174).
 
+use std::ffi::OsString;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use engine_api::{
     Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
@@ -33,68 +36,87 @@ pub fn model_first(source: Option<&str>) -> bool {
     source != Some("instruments")
 }
 
-/// The model to use: of `built_in` and the files of the data directory, the one with the latest
-/// epoch, among those the highest degree, and a file before `built_in`. With what is wrong with a
-/// file that cannot be read or is older than `built_in`.
-pub fn load(directory: &Path, built_in: Option<Model>) -> (Option<Model>, Option<String>) {
-    let mut problems = Vec::new();
-    let mut best: Option<Model> = None;
-    for name in [FILE, HIGH_FILE] {
-        match read(&directory.join(name)) {
+/// The models to use: `built_in` and those of the files of the data directory, each for the dates of
+/// its years. Of one epoch the higher degree answers, then a file before a built-in model. With what
+/// is wrong with a file that cannot be read, or that `built_in` has a later release of.
+pub fn load(directory: &Path, built_in: Models) -> (Models, Option<String>) {
+    let (files, mut problems) = match model_files(directory) {
+        Ok(files) => (files, Vec::new()),
+        Err(error) => (Vec::new(), vec![error.to_string()]),
+    };
+    let mut found = Vec::new();
+    for (name, ..) in files {
+        let shown = name.to_string_lossy();
+        match read(&directory.join(&name)) {
+            // Removed since it was listed.
             Ok(None) => {}
-            Ok(Some(found)) => {
-                if built_in
-                    .as_ref()
-                    .is_some_and(|own| found.epoch() < own.epoch())
-                {
-                    problems.push(format!("{name}: older than the built-in model"));
-                } else if best.as_ref().is_none_or(|best| finer(&found, best)) {
-                    best = Some(found);
-                }
+            Ok(Some((model, _))) if built_in.supersedes(&model) => {
+                problems.push(format!("{shown}: older than the built-in model"));
             }
-            Err(why) => problems.push(format!("{name}: {why}")),
+            Ok(Some((model, _))) => found.push((model, name == FILE || name == HIGH_FILE)),
+            Err(why) => problems.push(format!("{shown}: {why}")),
         }
     }
-    let model = match (best, built_in) {
-        (Some(file), Some(own)) if finer(&own, &file) => Some(own),
-        (file, own) => file.or(own),
-    };
+    // The one that is to answer comes last: one without a release date before those with one.
+    found.sort_by(|(a, a_usual), (b, b_usual)| {
+        a.epoch().total_cmp(&b.epoch()).then_with(|| {
+            (a.degree(), a.released(), a_usual).cmp(&(b.degree(), b.released(), b_usual))
+        })
+    });
+    let models = found
+        .into_iter()
+        .fold(built_in, |models, (model, _)| models.with(model));
     let problem = (!problems.is_empty()).then(|| problems.join("; "));
-    (model, problem)
+    (models, problem)
 }
 
-/// Whether a model is to be taken before another: of a later epoch, or of the same and a higher
-/// degree.
-fn finer(model: &Model, than: &Model) -> bool {
-    model.epoch() > than.epoch()
-        || (model.epoch() == than.epoch() && model.degree() > than.degree())
+/// The name, size and time of change of each model file: what says that they changed.
+type Files = Vec<(OsString, u64, Option<SystemTime>)>;
+
+/// The model files of the data directory, those named `WMM*.COF`, by name.
+fn model_files(directory: &Path) -> std::io::Result<Files> {
+    let entries = match std::fs::read_dir(directory) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut files = Files::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        let bytes = name.as_encoded_bytes();
+        if bytes.starts_with(b"WMM") && bytes.ends_with(b".COF") {
+            // What cannot be looked at is listed all the same, and reading it says why.
+            let held = std::fs::metadata(directory.join(&name)).ok();
+            let size = held.as_ref().map_or(0, std::fs::Metadata::len);
+            files.push((name, size, held.and_then(|held| held.modified().ok())));
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
-/// The model of a file, `None` when there is no file.
-fn read(path: &Path) -> Result<Option<Model>, String> {
+/// The model of a file and the bytes it was read from, `None` when there is no file.
+fn read(path: &Path) -> Result<Option<(Model, Vec<u8>)>, String> {
     let mut bytes = Vec::new();
-    let read = std::fs::File::open(path)
-        .and_then(|file| file.take(MOST_BYTES + 1).read_to_end(&mut bytes));
+    // Only a regular file: opening a pipe would wait for someone to write to it.
+    let read = std::fs::metadata(path).and_then(|held| {
+        if !held.is_file() {
+            return Err(std::io::Error::other("not a regular file"));
+        }
+        std::fs::File::open(path)?
+            .take(MOST_BYTES + 1)
+            .read_to_end(&mut bytes)
+    });
     match read {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
         Ok(_) if bytes.len() as u64 > MOST_BYTES => Err("too long for a model".to_owned()),
         Ok(_) => Model::read(&bytes)
-            .map(Some)
+            .map(|model| Some((model, bytes)))
             .map_err(|error| error.to_string()),
     }
 }
 
-/// The models in force: the built-in ones, and `current`, which [`load`] chose.
-pub fn models(current: Option<Model>) -> Models {
-    let built_in = Models::built_in().unwrap_or_default();
-    match current {
-        Some(model) => built_in.with(model),
-        None => built_in,
-    }
-}
-
-/// The model in force as clients ask it.
+/// The models in force as clients ask them.
 #[derive(Debug)]
 pub struct InForce {
     models: Models,
@@ -103,11 +125,18 @@ pub struct InForce {
 
 impl InForce {
     /// What [`load`] found.
-    pub fn new((model, problem): (Option<Model>, Option<String>)) -> Self {
-        Self {
-            models: models(model),
-            problem,
-        }
+    pub fn new((models, problem): (Models, Option<String>)) -> Self {
+        Self { models, problem }
+    }
+
+    /// What the data directory holds now.
+    fn load(data: &Path) -> Self {
+        Self::new(load(data, Models::built_in().unwrap_or_default()))
+    }
+
+    /// The models, to compute with.
+    pub fn models(&self) -> Models {
+        self.models.clone()
     }
 }
 
@@ -154,10 +183,12 @@ fn described(model: &Model) -> MagneticModel {
     }
 }
 
-/// The models of a data directory, which an update replaces while they are asked.
+/// The models of a data directory, which change with its files while they are asked.
 #[derive(Debug, Clone)]
 pub struct Store {
     in_use: Arc<Mutex<Arc<InForce>>>,
+    /// The files as they were when `in_use` was read, held while it is read again.
+    seen: Arc<Mutex<Files>>,
     data: PathBuf,
     /// Where an update fetches from, and whether only HTTPS is followed.
     from: (String, bool),
@@ -168,15 +199,36 @@ pub struct Store {
 impl Store {
     /// The models of a data directory, and what is wrong with a file there that is not used.
     pub fn load(data: &Path) -> (Self, Option<String>) {
-        let found = load(data, Model::built_in().ok());
-        let problem = found.1.clone();
+        // Listed before it is read, so that a change meanwhile is seen at the next look.
+        let seen = model_files(data).unwrap_or_default();
+        let in_use = InForce::load(data);
+        let problem = in_use.problem.clone();
         let store = Self {
-            in_use: Arc::new(Mutex::new(Arc::new(InForce::new(found)))),
+            in_use: Arc::new(Mutex::new(Arc::new(in_use))),
+            seen: Arc::new(Mutex::new(seen)),
             data: data.to_owned(),
             from: (PUBLISHED.to_owned(), true),
             updating: Arc::default(),
         };
         (store, problem)
+    }
+
+    /// Reads the files again when they are not as they were, so that what another process wrote
+    /// is in force.
+    pub fn look(&self) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let files = model_files(&self.data).unwrap_or_default();
+        if files != *seen {
+            self.read_again(&mut seen, files);
+        }
+    }
+
+    /// Reads the files, which were listed as `files`, and takes them into use.
+    fn read_again(&self, seen: &mut Files, files: Files) -> Arc<InForce> {
+        let read = Arc::new(InForce::load(&self.data));
+        *self.in_use.lock().unwrap_or_else(PoisonError::into_inner) = Arc::clone(&read);
+        *seen = files;
+        read
     }
 
     /// Fetches from another address, as the tests do.
@@ -186,13 +238,9 @@ impl Store {
         self
     }
 
-    fn in_use(&self) -> Arc<InForce> {
+    /// What is in force now; another one after each change.
+    pub fn in_use(&self) -> Arc<InForce> {
         Arc::clone(&self.in_use.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    /// The models in force now.
-    pub fn models(&self) -> Models {
-        self.in_use().models.clone()
     }
 
     /// Fetches a published model, checks it whole, saves it and uses it (SPEC-0174). `today` is
@@ -204,9 +252,9 @@ impl Store {
         apply: impl FnOnce(Models),
     ) -> Result<ModelUpdated, ModelUpdateError> {
         let _one = self.updating.lock().unwrap_or_else(PoisonError::into_inner);
-        let (name, high) = match kind {
-            ModelKind::Standard => (FILE, false),
-            ModelKind::High => (HIGH_FILE, true),
+        let (name, stem, high) = match kind {
+            ModelKind::Standard => (FILE, "WMM", false),
+            ModelKind::High => (HIGH_FILE, "WMMHR", true),
         };
         let address = format!("{}/{name}", self.from.0);
         let bytes =
@@ -223,10 +271,8 @@ impl Store {
         // A file that cannot be read is no model to compare with: it is replaced.
         let there = read(&path);
         let built_in = Model::built_in().ok();
-        let replaced = [
-            there.as_ref().ok().and_then(Option::as_ref),
-            built_in.as_ref(),
-        ];
+        let held = there.as_ref().ok().and_then(Option::as_ref);
+        let replaced = [held.map(|(model, _)| model), built_in.as_ref()];
         if replaced
             .into_iter()
             .flatten()
@@ -235,22 +281,52 @@ impl Store {
             return Err(ModelUpdateError::Older);
         }
         let same = match &there {
-            Ok(Some(held)) => *held == found,
+            Ok(Some((held, _))) => *held == found,
             Ok(None) => built_in.as_ref() == Some(&found),
             Err(_) => false,
         };
         if same {
             return Ok(ModelUpdated::UpToDate);
         }
-        download::save(&path, &bytes)
-            .map_err(|error| ModelUpdateError::NotSaved(format!("{}: {error}", path.display())))?;
-        let (current, problem) = load(&self.data, built_in);
+        // A file of earlier years stays, under its epoch (SPEC-0174 criterion 10), unless a later
+        // release of it is kept already. It is the bytes that were judged that are kept.
+        let kept = held
+            .filter(|(held, _)| held.epoch() < found.epoch())
+            .map(|(held, bytes)| {
+                let path = self.data.join(format!("{stem}-{}.COF", held.epoch()));
+                (path, held, bytes)
+            })
+            .filter(|(path, held, _)| {
+                !matches!(read(path), Ok(Some((already, _))) if held.older_than(&already))
+            });
+        let not_saved = |path: &Path, error: std::io::Error| {
+            ModelUpdateError::NotSaved(format!("{}: {error}", path.display()))
+        };
+        // What the kept file held before, to put it back.
+        let mut before = None;
+        if let Some((kept, _, bytes)) = kept {
+            let held = read(&kept).ok().flatten().map(|(_, bytes)| bytes);
+            download::save(&kept, bytes).map_err(|error| not_saved(&kept, error))?;
+            before = Some((kept, held));
+        }
+        if let Err(error) = download::save(&path, &bytes) {
+            // A failed update leaves the directory as it was; what cannot be undone stays.
+            if let Some((kept, held)) = before {
+                let _ = match held {
+                    Some(held) => download::save(&kept, &held),
+                    None => std::fs::remove_file(&kept),
+                };
+            }
+            return Err(not_saved(&path, error));
+        }
         let saved = described(&found);
-        let in_use = InForce::new((current, problem));
+        let in_use = {
+            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            let files = model_files(&self.data).unwrap_or_default();
+            self.read_again(&mut seen, files)
+        };
         let today = in_use.model(today).unwrap_or_else(|| saved.clone());
-        let models = in_use.models.clone();
-        *self.in_use.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(in_use);
-        apply(models);
+        apply(in_use.models());
         Ok(ModelUpdated::Replaced { saved, today })
     }
 }

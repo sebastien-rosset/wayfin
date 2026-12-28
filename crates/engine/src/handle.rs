@@ -17,7 +17,7 @@ use engine_api::{
     Route, Safety, Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated,
     View, ZoneFileStatus, ZoneUpdate,
 };
-use geodesy::magnetic::{Date, LegCourse, Models, Variation};
+use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
 use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
@@ -72,7 +72,8 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         said.push(Event::Problem(problem));
     }
     let model_first = magnetic::model_first(saved.text(navcore::settings::VARIATION_SOURCE));
-    inputs.set_variation(magnetic.models(), model_first);
+    let in_force = magnetic.in_use();
+    inputs.set_variation(in_force.models(), model_first);
     let from_bow = match saved.get(navcore::settings::GNSS_FROM_BOW) {
         Some((::config::Value::Number(metres), _)) => Some(*metres),
         _ => None,
@@ -150,6 +151,8 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         run: Spans::default(),
         unmoved: Vec::new(),
         dated: Dated::No,
+        magnetic: magnetic.clone(),
+        in_force,
     };
     running.publish(Said::default());
     let stopped = Arc::clone(&stop);
@@ -296,7 +299,8 @@ impl Safety for ClientSafety {
 /// What a client asks of the engine's thread, with where the answer goes.
 #[derive(Debug)]
 enum Ask {
-    Models(Models, SyncSender<()>),
+    /// The magnetic models changed.
+    Models(SyncSender<()>),
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
     Silence(AlertId, String, SyncSender<Result<(), NotSilenced>>),
     SetAnchor(
@@ -417,9 +421,9 @@ impl MagneticUpdate for Handle {
             .millis
             .unwrap_or_else(crate::inputs::computer_clock);
         self.magnetic
-            .update_and(kind, magnetic::date_of(millis), |models| {
+            .update_and(kind, magnetic::date_of(millis), |_| {
                 // Nothing to do when the engine has stopped: the file is saved.
-                let _ = self.question(|reply| Ask::Models(models, reply));
+                let _ = self.question(Ask::Models);
             })
     }
 }
@@ -613,6 +617,9 @@ struct Running {
     /// Those that are still to be corrected, as (first, last, by how much).
     unmoved: Vec<(i64, i64, i64)>,
     dated: Dated,
+    magnetic: magnetic::Store,
+    /// The magnetic models that the inputs have.
+    in_force: Arc<magnetic::InForce>,
 }
 
 /// How far the correction of this run's times is (SPEC-0156).
@@ -636,6 +643,8 @@ impl Running {
             if looked.elapsed() >= READ_EVERY {
                 self.documents.look(&mut self.inputs, &mut said);
                 self.keeper.look(&mut self.inputs);
+                self.magnetic.look();
+                self.take_models(&mut said);
                 looked = Instant::now();
             }
             if let Some(problem) = self.keeper.keep(&self.inputs) {
@@ -645,6 +654,23 @@ impl Running {
             self.publish(said);
             answers.into_iter().for_each(|give| give());
         }
+    }
+
+    /// Gives the inputs the magnetic models in force when they changed, and says what is newly
+    /// wrong with a file (SPEC-0174).
+    fn take_models(&mut self, said: &mut Said) {
+        let now = self.magnetic.in_use();
+        if Arc::ptr_eq(&now, &self.in_force) {
+            return;
+        }
+        self.inputs.set_models(now.models());
+        if let Some(problem) = now
+            .problem()
+            .filter(|p| self.in_force.problem().as_ref() != Some(p))
+        {
+            said.push(Event::Problem(problem));
+        }
+        self.in_force = now;
     }
 
     /// Adds a point to the current track when one is due (SPEC-0166), and keeps the values of the
@@ -796,8 +822,10 @@ impl Running {
                 Ask::Course(op, to) => answer(to, self.keeper.act(op, &mut self.inputs)),
                 Ask::RaiseMob(client, to) => answer(to, self.inputs.raise_mob(&client)),
                 Ask::EndAlert(id, client, to) => answer(to, self.inputs.end_alert(id, &client)),
-                Ask::Models(models, to) => {
-                    self.inputs.set_models(models);
+                Ask::Models(to) => {
+                    let mut said = Said::default();
+                    self.take_models(&mut said);
+                    self.publish(said);
                     answer(to, ())
                 }
                 Ask::Track(of, from, until, to) => {

@@ -500,3 +500,40 @@ fn a_model_is_older_by_its_epoch_then_by_its_release_date() {
     assert!(!released(2025.0, "01/01/2020").older_than(&high));
     assert!(released(2020.0, "12/10/2019").older_than(&high));
 }
+
+// SPEC-0148 criterion 16.
+#[test]
+fn a_coarser_model_of_an_epoch_does_not_displace_a_finer_one() {
+    let high = Model::read(include_bytes!("../../data/WMMHR.COF")).unwrap();
+    let models = Models::default()
+        .with(high)
+        .with(Model::built_in().unwrap());
+    assert_eq!(models.on(date(2026.0)).unwrap().degree(), 133);
+}
+
+// SPEC-0148 criterion 6: what a later release of its epoch and degree takes the place of.
+#[test]
+fn a_model_is_superseded_by_a_later_release_of_its_epoch_and_degree_only() {
+    let of = |epoch: &str, released: &str| {
+        let text = include_str!("../../data/WMM.COF")
+            .replacen("2025.0", epoch, 1)
+            .replacen("11/13/2024", released, 1);
+        Model::read(text.as_bytes()).unwrap()
+    };
+    let held = of("2025.0", "11/13/2024");
+    assert_eq!(held.released(), Some((2024, 11, 13)));
+    assert_eq!(of("2025.0", "-").released(), None);
+    let models = Models::default().with(held);
+    assert!(models.supersedes(&of("2025.0", "11/12/2024")));
+    assert!(!models.supersedes(&of("2025.0", "11/13/2024")));
+    assert!(!models.supersedes(&of("2025.0", "11/14/2024")));
+    // Another epoch: older, but not of the years this one has.
+    assert!(!models.supersedes(&of("2020.0", "11/12/2024")));
+    // Another degree of the same epoch.
+    let high = Model::read(include_bytes!("../../data/WMMHR.COF")).unwrap();
+    assert!(
+        !Models::default()
+            .with(high)
+            .supersedes(&of("2025.0", "11/12/2024"))
+    );
+}

@@ -50,11 +50,13 @@ This is the course over the ground. The heading to steer also depends on current
 which this spec does not compute. Magnetic courses are computed when asked and never saved with a route, as
 they depend on the date.
 
-**Other model files.** The data directory may hold `WMM.COF` (degree 12) and `WMMHR.COF` (the high
-resolution model, degree 133). The terms of a file say its degree, whatever its name. Of those files and
-the built-in model, the one with the latest epoch is used, then the higher degree, then a file before the
-built-in one. A file that cannot be read, or is older than the built-in model, is reported like a bad
-setting. The files are read at start.
+**Other model files.** The data directory may hold coefficient files of degree 12 or 133 (the high
+resolution model), each named `WMM*.COF`, such as `WMM.COF` and `WMMHR.COF`. The terms of a file say its
+degree, whatever its name. Each joins the built-in models and answers the dates of its years, so that a file of
+later years leaves the present ones to the models that had them. Among models of one epoch, the higher degree is
+used, then a file before a built-in one. A file that cannot be read, or that a built-in model of its epoch and
+degree was released after, is not used and is reported like a bad setting. The files are read at start, and a
+running engine reads them again when they change (SPEC-0174).
 
 **Live value.** While the own position is fresh and good, the engine publishes
 `navigation.magneticVariation` from the source `derived:magnetic-model`, computed at that position for the
@@ -95,9 +97,9 @@ the uncertainty, the model and any mark. The default date is today.
    numbers, a value that is not finite, a degree that is not 12 or 133, a term twice or
    a term of its degree missing is refused with a
    reason. No input makes the reader panic (fuzz target).
-6. **Given** a `WMM.COF` in the data directory with a later or equal epoch, **then** it is used, unless a
-   `WMMHR.COF` of that epoch or later is there too (criterion 16); with an earlier epoch or an unreadable
-   one, it is not used and the problem is reported.
+6. **Given** a model file, **then** it answers the dates from its epoch to the next one among the models;
+   **given** one that cannot be read, or one released before the built-in model of its epoch and degree, it is not
+   used and the problem is reported.
 7. **Given** a fresh position, **then** the variation at it is published from `derived:magnetic-model`;
    **given** the position goes stale or is not good, **then** the value goes stale no later.
 8. **Given** an instrument and the model both live, **then** the setting says which is selected; **given**
@@ -121,9 +123,10 @@ the uncertainty, the model and any mark. The default date is today.
 15. **Given** NOAA's WMMHR2025 coefficient file, **then** it reads as a model of degree 133 that meets
     each of its published test values as in criterion 1, with the uncertainty `sqrt(0.25² + (5205 / H)²)`
     degrees. A file of degree 12 keeps the formula above.
-16. **Given** a `WMMHR.COF`, a `WMM.COF` or both in the data directory, **then** of them and the built-in
-    model the one with the latest epoch is used, and among equal epochs the higher degree, a file before
-    the built-in one.
+16. **Given** model files in the data directory, **then** each date is answered, of them and the built-in
+    models, by the one with the latest epoch not after it, among equal epochs the higher degree, a file before a
+    built-in one. **Given** files of two epochs, each date is answered by the model of its years, whatever the
+    files are named after `WMM`.
 17. **Given** a date, **then** the model with the latest epoch not after it answers. **Given** a date from
     2015.0 to 2025.0, **then** its variation is that of WMM2015v2 (before 2020.0) or WMM2020, meeting their
     published test values; **given** an earlier one, there is no value. A file for later years leaves the
@@ -181,8 +184,8 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
    computations, so marking it suspect would take the true heading from a boat with only a magnetic compass.
    The alternative is to stop computing. Cost: after 2029 the error grows until a newer file is installed.
 3. **A setting, not a priority list.** The source priority is built from tables and cannot be edited yet.
-4. **A file in the data directory replaces the built-in model when its epoch is not older.** An older file is
-   refused so that it cannot override a newer program. The uncertainty formula follows the degree of the file,
+4. **A file in the data directory answers the years of its epoch.** It cannot override a newer program: a later
+   built-in model answers its own years, and an earlier release of the same model is refused. The uncertainty formula follows the degree of the file,
    which may not be exact for a later model.
 5. **WMM2025 is built in; WMMHR2025 is read from a file.** The high resolution model differs by 0.03° to
    0.18° on average at points along some coasts, and at most 0.62° off Norway, for 534 kB more program and

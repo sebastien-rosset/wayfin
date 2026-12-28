@@ -36,12 +36,20 @@ a file whose date cannot be read counts as neither older nor newer. A file in th
 model is the one already there, or is the built-in one with no file there, succeeds as up to date and writes
 nothing. A failed request leaves the data directory and the model in force as they were.
 
+**Keeping the years before.** Before an update writes over a readable file of an earlier epoch, it saves that
+file beside it under its epoch, as `WMM-2025.COF` or `WMMHR-2025.COF`, so that those years keep their model
+(SPEC-0148 criterion 16). A later release for the same epoch replaces the file and nothing is kept. A file
+kept before is not written over by an earlier release of the same model.
+
 **Taking effect.** An engine that is asked uses the new model at once: the published variation, the magnetic courses
-and every later answer follow it. Which of the files and the built-in model answers is chosen as in SPEC-0148,
-so a standard model fetched beside a high resolution one of the same epoch is saved and does not answer, and
-a model whose epoch has not come does not answer yet. The result names the model saved and the one that
-answers today. An engine that another process fetched for, such as the command line's, reads the file at its
-next start, as one copied by hand.
+and every later answer follow it. Which model answers a date is chosen as in SPEC-0148, so a standard model
+fetched beside a high resolution one of the same epoch is saved and does not answer, and a model whose epoch has
+not come does not answer yet. The result names the model saved and the one that answers today.
+
+**Files from outside.** A running engine looks at the model files of the data directory about once a second. When
+one is added, changed or removed, as by `magnetic update` on the command line or a copy by hand, it reads them
+again and uses them as it would at a start, and reports what is wrong with a file that is not used. A copy
+by hand that is read half written is reported as cut short, and its model is missing until the next look.
 
 ## Acceptance criteria
 
@@ -65,6 +73,11 @@ next start, as one copied by hand.
 9. **Given** `magnetic status`, **then** the tool prints the model that answers today, the last year it holds
    for and any model file that is not used; **given** `magnetic update [high]`, **then** it prints what was
    done, and a failure is a failing exit.
+10. **Given** a readable file of an earlier epoch than the fetched model, **then** it is kept under its epoch and
+    answers its years, also after a restart; **given** one of the same epoch, nothing else is written.
+11. **Given** a running engine, **when** another process adds, changes or removes a model file, **then** the
+    published variation and the answers of `engine-api` follow it without a restart, and a file that is not used
+    is reported.
 
 ## Design
 
@@ -85,12 +98,11 @@ No entry of `goals/budgets.toml` changes. The program grows by the download's fe
 | 6 | `engine::magnetic::tests::update`, a running engine | integration |
 | 7 | `engine::magnetic::tests::update` | unit |
 | 9 | `crates/cli` binary tests | integration |
+| 10, 11 | `engine::magnetic::tests::update`, also with a running engine | integration |
 
 ## Out of scope
 
 - A screen that offers the update: #629.
-- A running engine reading a model that another process fetched, and keeping the model of the present
-  years when one of later years replaces its file: #669.
 - Telling a client that a newer model is published: nothing is asked of the network unasked. A model past its
   years raises the caution of SPEC-0148.
 - Fetching from NOAA itself: see decision 1.
@@ -112,9 +124,12 @@ Ordered by cost of changing later. If the maintainer does not answer, merging ac
 3. **The high resolution model is fetched only when asked for.** It is over 100 times the size and about 80
    times as long to evaluate (SPEC-0148 decision 5). The alternative is to fetch both at each update. Cost if
    wrong: one default.
-4. **A fetched model is used at once.** The alternative is at the next start, as a file copied by hand is.
+4. **A fetched model is used at once.** The alternative is at the next start.
    Variation then changes under way by the difference of the two models, only when someone asked for it. Cost
    if wrong: a restart is needed again.
 5. **Limits:** 1 MiB (twice the high resolution file, the limit for a file in the data directory), 20 s to
    connect and 300 s in all, as for the time zone file: enough for 540 KB at 2 KB/s. A later model of a higher
    degree needs a new reader and a higher limit.
+6. **The replaced model of earlier years is kept as `WMM-<year>.COF` or `WMMHR-<year>.COF`.** The files stay:
+   one of each kind for each five years, 4 KB or 540 KB. The alternative is to build each model into the
+   program when the next one appears, which covers the standard model only, and not until the app is updated.

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use engine_api::Magnetic;
-use geodesy::magnetic::{Date, Model};
+use geodesy::magnetic::{Date, Model, Models};
 
 use super::*;
 
@@ -24,12 +24,15 @@ fn folder(name: &str) -> PathBuf {
     folder
 }
 
-fn built_in() -> Option<Model> {
-    Some(Model::read(text(2025.0, "BUILT-IN").as_bytes()).expect("a model"))
+fn built_in() -> Models {
+    let model = Model::read(text(2025.0, "BUILT-IN").as_bytes()).expect("a model");
+    Models::default().with(model)
 }
 
-fn name(found: &(Option<Model>, Option<String>)) -> Option<&str> {
-    found.0.as_ref().map(Model::name)
+/// The model of a date after every epoch here: the newest.
+fn name(found: &(Models, Option<String>)) -> Option<&str> {
+    let late = Date::from_year(2040.0).expect("a date");
+    found.0.on(late).map(Model::name)
 }
 
 #[test]
@@ -44,14 +47,15 @@ fn a_file_no_older_than_the_built_in_model_replaces_it() {
         assert_eq!(name(&found), Some("NEWER"));
         assert_eq!(found.1, None);
     }
-    assert_eq!(name(&load(&data, None)), Some("NEWER"));
+    assert_eq!(name(&load(&data, Models::default())), Some("NEWER"));
 }
 
 #[test]
-fn an_older_or_bad_file_is_said_and_the_built_in_model_stays() {
+fn an_earlier_release_or_bad_file_is_said_and_the_built_in_model_stays() {
     let data = folder("older");
     let too_long = "x".repeat(2_000_000);
-    for content in [text(2020.0, "OLDER"), "nonsense".to_owned(), too_long] {
+    let earlier = text(2025.0, "OLDER").replace("01/01/2025", "01/01/2024");
+    for content in [earlier, "nonsense".to_owned(), too_long] {
         std::fs::write(data.join(FILE), content).expect("written");
         let found = load(&data, built_in());
         assert_eq!(name(&found), Some("BUILT-IN"));
@@ -76,7 +80,8 @@ fn of_two_files_the_newer_and_then_the_finer_one_is_used() {
     std::fs::write(data.join(FILE), text(2025.0, "COARSE")).expect("written");
     std::fs::remove_file(data.join(HIGH_FILE)).expect("removed");
     let fine = Model::read(high.as_bytes()).expect("a model");
-    assert_eq!(name(&load(&data, Some(fine))), Some("WMMHR-2025"));
+    let fine = Models::default().with(fine);
+    assert_eq!(name(&load(&data, fine)), Some("WMMHR-2025"));
 }
 
 #[test]
@@ -104,7 +109,10 @@ fn only_the_instruments_setting_puts_them_first() {
 #[test]
 fn each_date_is_answered_by_the_model_of_its_years() {
     let next = Model::read(text(2030.0, "NEXT").as_bytes()).expect("a model");
-    let in_force = InForce::new((Some(next), None));
+    let in_force = InForce::new((
+        Models::built_in().expect("the built-in models").with(next),
+        None,
+    ));
     let on = |year| {
         let date = Date::from_year(year).expect("a date");
         in_force.model(date).expect("a model").name
