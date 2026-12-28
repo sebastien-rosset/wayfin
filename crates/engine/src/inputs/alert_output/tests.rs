@@ -3,12 +3,13 @@
 use std::time::Duration;
 
 use engine_api::{Details, Identity, Monotonic, Origin, Priority, Subject};
+use ingest::n2k::stream::GatewayFormat;
 use ingest::output::{AlertFormat, Outgoing};
 use navcore::alerts::Raise;
-use transport::{ConnectionId, Event};
+use transport::Event;
 
-use crate::inputs::course_output::OUTPUT_STOPPED;
 use crate::inputs::Pipeline;
+use crate::inputs::course_output::OUTPUT_STOPPED;
 
 fn ms(millis: u64) -> Monotonic {
     Monotonic::from_millis(millis)
@@ -209,4 +210,42 @@ fn nothing_is_written_from_a_replayed_log() {
     p.set_replaying(true);
     raise(&mut p, 100, "anchor.drag", Priority::Alarm);
     assert!(seconds(&mut p, 1, 30).is_empty());
+}
+
+/// The body of the frame an Actisense gateway gives for a message that it received.
+fn received(pgn: u32, data: &[u8]) -> Vec<u8> {
+    let mut body = vec![2];
+    body.extend(&pgn.to_le_bytes()[..3]);
+    // To all, from address 5, at time 0.
+    body.extend([255, 5, 0, 0, 0, 0, data.len() as u8]);
+    body.extend(data);
+    let mut all = vec![0x93, body.len() as u8];
+    all.extend(&body);
+    let sum = all.iter().fold(0_u8, |sum, &byte| sum.wrapping_add(byte));
+    all.push(sum.wrapping_neg());
+    all
+}
+
+/// Criterion 9, for the messages of a gateway.
+#[test]
+fn messages_that_come_back_raise_nothing() {
+    let gateway = Some(GatewayFormat::ActisenseBinary);
+    let mut p = Pipeline::with_formats(&["bus".to_owned()], &[gateway]);
+    p.set_alert_output(&[(0, vec![AlertFormat::Alert])], false)
+        .unwrap();
+    raise(&mut p, 100, "anchor.drag", Priority::Alarm);
+    p.tick(ms(1000));
+    for ready in p.take_output() {
+        let Outgoing::Message(message) = ready.outgoing else {
+            panic!("a message");
+        };
+        p.handle(&Event::Line {
+            connection: 0,
+            at: Duration::from_millis(1100),
+            sender: None,
+            bytes: received(message.pgn(), message.data()),
+        });
+    }
+    assert!(seconds(&mut p, 2, 8).is_empty());
+    assert_eq!(p.alerts().load().len(), 1);
 }

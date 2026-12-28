@@ -1,6 +1,7 @@
 //! Connections to the data store (SPEC-0051): the threads of `transport`, the lines they read, and the
 //! store they fill. Connections come, change and go while it runs (SPEC-0077).
 
+pub mod alert_output;
 pub mod course_output;
 pub mod documents;
 pub mod relay;
@@ -60,9 +61,10 @@ use transport::{
     BaudMode, Config, ConnectionId, Endpoint, Event, Handle, Reason, State, send_to_all, spawn,
 };
 
+use alert_output::AlertOutput;
 use course_output::{CourseBearings, CourseOutput, CourseSentence, Ready};
 use documents::{Baud, Connection, Kind, preference};
-use ingest::output::{Protocol, RelayKind};
+use ingest::output::{AlertFormat, Protocol, RelayKind};
 use relay::{Relay, Target};
 
 use crate::actions::Service;
@@ -247,6 +249,7 @@ pub struct Pipeline {
     output: CourseOutput,
     /// The measured values passed on to other connections (SPEC-0160).
     relay: Relay,
+    alert_output: AlertOutput,
     /// A log is being read: its positions must not steer anything.
     replaying: bool,
 }
@@ -323,6 +326,7 @@ impl Pipeline {
             hears_output: Vec::new(),
             output: CourseOutput::default(),
             relay: Relay::default(),
+            alert_output: AlertOutput::default(),
             replaying: false,
         }
     }
@@ -375,6 +379,7 @@ impl Pipeline {
         self.hears_output.retain(|&other| other != index);
         self.output.removed(connection);
         self.relay.removed(connection);
+        self.alert_output.removed(connection);
         if self.output.connection().is_none() {
             self.forget_output();
         }
@@ -593,6 +598,46 @@ impl Pipeline {
         Ok(())
     }
 
+    /// Chooses the connections that alerts are written to (SPEC-0189). Refused for a connection that
+    /// is not there, or that cannot take one of the formats. `orphaned` says that a wanted connection
+    /// is not open.
+    pub fn set_alert_output(
+        &mut self,
+        to: &[(ConnectionId, Vec<AlertFormat>)],
+        orphaned: bool,
+    ) -> Result<(), NotAnOutput> {
+        let mut targets = Vec::new();
+        for (connection, formats) in to {
+            let slot = self.slots.get(usize::from(*connection));
+            let slot = slot.and_then(Option::as_ref).ok_or(NotAnOutput)?;
+            let protocol = match slot.source.format {
+                None => Protocol::Nmea0183,
+                Some(GatewayFormat::ActisenseBinary) => Protocol::Nmea2000,
+                Some(_) => return Err(NotAnOutput),
+            };
+            if formats.iter().any(|format| format.protocol() != protocol) {
+                return Err(NotAnOutput);
+            }
+            targets.push(alert_output::Target {
+                connection: *connection,
+                formats: formats.clone(),
+                hearers: self.hearers(usize::from(*connection)),
+            });
+        }
+        self.alert_output.choose(targets, orphaned);
+        Ok(())
+    }
+
+    /// The connections that alerts are written to.
+    pub fn alerted(&self) -> std::collections::BTreeSet<ConnectionId> {
+        self.alert_output.connections().collect()
+    }
+
+    /// Says that a report of an alert could not be handed to its connection or written.
+    pub fn alert_output_unsent(&mut self, now: Monotonic) {
+        self.alert_output.unsent(now);
+    }
+
     /// The connections that are passed values.
     pub fn relayed_to(&self) -> std::collections::BTreeSet<ConnectionId> {
         self.relay.connections()
@@ -649,6 +694,7 @@ impl Pipeline {
     pub fn take_output(&mut self) -> Vec<Ready> {
         let mut ready = self.output.take();
         ready.extend(self.relay.take());
+        ready.extend(self.alert_output.take());
         ready
     }
 
@@ -810,6 +856,10 @@ impl Pipeline {
                     .report(&device, report, &mut self.alerts, at);
             }
             Record::DeviceAlert(report) => {
+                // What was written here and is heard again is no alert of a device (SPEC-0189).
+                if self.alert_output.is_echo(index, &report) {
+                    return;
+                }
                 let Some(refused) = self.device_alerts.report(*report, &mut self.alerts, at) else {
                     return;
                 };
@@ -886,6 +936,9 @@ impl Pipeline {
         self.dsc_calls.tick(&mut self.alerts, now);
         self.assess(position, now);
         self.alerts.tick(now);
+        // Last, so that everything raised at this tick is written at it.
+        self.alert_output
+            .step(self.replaying, &mut self.alerts, now);
         self.withdrawn.clear();
         self.source_changes = self.source_changes.saturating_add(
             // A recovery is told among them, but changes no selection.
@@ -1351,6 +1404,7 @@ pub struct Inputs {
     output_lost: u64,
     /// The same for the connections that are passed values.
     relay_lost: u64,
+    alert_lost: u64,
 }
 
 impl Inputs {
@@ -1375,6 +1429,7 @@ impl Inputs {
             transitions: Vec::new(),
             output_lost: 0,
             relay_lost: 0,
+            alert_lost: 0,
         };
         inputs.apply(connections);
         inputs
@@ -1424,6 +1479,7 @@ impl Inputs {
         self.pipeline.prefer(&order);
         self.apply_course_output(&wanted, &mut problems);
         self.apply_relay(&wanted, &mut problems);
+        self.apply_alert_output(&wanted, &mut problems);
         self.finished &= self.ended();
         problems
     }
@@ -1949,6 +2005,34 @@ impl Inputs {
         self.relay_lost = self.relay_failures();
     }
 
+    /// Writes alerts as the documents say (SPEC-0189). Every place of a server is written to.
+    fn apply_alert_output(&mut self, wanted: &[&Connection], problems: &mut Vec<String>) {
+        let mut to = Vec::new();
+        let mut orphaned = false;
+        for connection in wanted.iter().filter(|c| !c.alert_output.is_empty()) {
+            let open = self
+                .running
+                .iter()
+                .find(|r| r.connection.id == connection.id);
+            match open.and_then(|running| running.ids.first()) {
+                Some(&id) => to.push((id, connection.alert_output.clone())),
+                None => orphaned = true,
+            }
+        }
+        // A connection that is open and asks for it can be written to: its document was checked.
+        if self.pipeline.set_alert_output(&to, orphaned).is_err() {
+            problems.push("alert_output: cannot be written to".to_owned());
+        }
+        self.alert_lost = self.lost_of(self.pipeline.alerted());
+    }
+
+    /// The writes that these connections took and could not do.
+    fn lost_of(&self, connections: std::collections::BTreeSet<ConnectionId>) -> u64 {
+        connections.into_iter().fold(0, |lost: u64, connection| {
+            lost.saturating_add(self.output_failures(Some(connection)))
+        })
+    }
+
     /// The writes that the connections that are passed values took and could not do.
     fn relay_failures(&self) -> u64 {
         self.pipeline
@@ -1987,11 +2071,18 @@ impl Inputs {
         let lost = self.relay_failures();
         let mut relay_unsent = lost > self.relay_lost;
         self.relay_lost = lost;
+        let lost = self.lost_of(self.pipeline.alerted());
+        let mut alert_unsent = lost > self.alert_lost;
+        self.alert_lost = lost;
         let relayed_to = self.pipeline.relayed_to();
+        let alerted = self.pipeline.alerted();
         for ready in self.pipeline.take_output() {
             let taken = self
                 .running_of(ready.connection)
                 .is_some_and(|running| send_to_all(&running.handles, ready.outgoing).is_ok());
+            if !taken && alerted.contains(&ready.connection) {
+                alert_unsent = true;
+            }
             if !taken && relayed_to.contains(&ready.connection) {
                 relay_unsent = true;
             }
@@ -2004,6 +2095,9 @@ impl Inputs {
         }
         if relay_unsent {
             self.pipeline.relay_unsent(now);
+        }
+        if alert_unsent {
+            self.pipeline.alert_output_unsent(now);
         }
     }
 

@@ -47,8 +47,6 @@ Nothing is sent from a replayed log.
 
 ## Acceptance criteria
 
-Not implemented: #368
-
 1. **Given** no `alert_output`, **then** nothing is written for any alert.
 2. **Given** `alr`, `alf` or `alert` and a raised alarm, **then** it is written within 1 s, and our own
    decoder reads it as an alert with the same priority (where the format has one), state and text.
