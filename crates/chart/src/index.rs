@@ -1,5 +1,5 @@
 //! What the router searches and tests against, built from the features of a passage area
-//! (SPEC-0194). Nothing is stored (ADR-0020).
+//! (SPEC-0195). Nothing is stored (ADR-0020).
 
 mod flat;
 mod hazards;
