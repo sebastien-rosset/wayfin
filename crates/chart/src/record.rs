@@ -58,7 +58,8 @@ fn float(to: &mut Writer, number: &f64) {
 fn read_float(from: &mut Reader<'_>) -> Option<f64> {
     let (number, rest) = from.rest.split_first_chunk::<8>()?;
     from.rest = rest;
-    Some(f64::from_le_bytes(*number))
+    // The store writes none that is not finite, and one would pass for a depth.
+    Some(f64::from_le_bytes(*number)).filter(|number| number.is_finite())
 }
 
 fn text(to: &mut Writer, text: &str) {

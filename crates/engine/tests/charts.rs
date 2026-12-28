@@ -418,11 +418,17 @@ fn across_the_180th_meridian() {
         .pieces
         .iter()
         .filter_map(|piece| match &piece.shape {
-            ChartShape::Area(rings) => Some(rings[0][0].longitude_degrees()),
+            ChartShape::Area(rings) => Some(rings.concat()),
             _ => None,
         })
+        .flatten()
+        .map(|position| position.longitude_degrees())
         .collect();
-    assert!(longitudes.iter().any(|&l| l > 0.0) && longitudes.iter().any(|&l| l < 0.0));
+    assert!(
+        longitudes.iter().any(|&l| l > 0.0 && l < 180.0)
+            && longitudes.iter().any(|&l| l < 0.0 && l > -180.0),
+        "{longitudes:?}"
+    );
     assert!(found.charted);
 }
 

@@ -414,6 +414,8 @@ pub fn area_answer(
 ) -> ChartFeatures {
     let mut answer = ChartFeatures::default();
     let mut covering = Vec::new();
+    // The cells that state a zone of confidence somewhere in the area.
+    let mut stating = Vec::new();
     for feature in features {
         let values = &feature.record.values;
         match feature.class {
@@ -423,9 +425,9 @@ pub fn area_answer(
                 covering.push(feature.cell);
             }
             Class::UnsurveyedArea => answer.unsurveyed |= meets(feature, area),
-            Class::DataQuality => {
-                answer.low_quality |= !matches!(values.zone_of_confidence, Value::Given(1..=3))
-                    && meets(feature, area);
+            Class::DataQuality if meets(feature, area) => {
+                stating.push(feature.cell);
+                answer.low_quality |= !matches!(values.zone_of_confidence, Value::Given(1..=3));
             }
             _ => {}
         }
@@ -434,6 +436,7 @@ pub fn area_answer(
         }
     }
     answer.charted = !covering.is_empty();
+    answer.low_quality |= covering.iter().any(|cell| !stating.contains(cell));
     answer.cells = cells
         .iter()
         .filter(|cell| {

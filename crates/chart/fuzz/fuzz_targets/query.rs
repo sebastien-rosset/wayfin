@@ -2,7 +2,7 @@
 
 #![no_main]
 
-use chart::model::{Class, Value};
+use chart::model::{Class, Header, Value};
 use chart::pieces::{Piece, decode};
 use chart::query::{Stored, area_answer, depth, marks, search_box};
 use chart::record;
@@ -33,6 +33,18 @@ fuzz_target!(|input: (f64, f64, f64, u8, &[u8], &[u8])| {
         pieces: &pieces,
     };
     let _ = marks(&record.attributes);
+    let cells = [Header {
+        name: "A".into(),
+        agency: 1,
+        edition: 1,
+        update: 0,
+        issued: (2026, 1, 1),
+        behind: None,
+        usage: Value::Unknown,
+        scale: Value::Unknown,
+        vertical_datum: Value::Unknown,
+        sounding_datum: Value::Unknown,
+    }];
     let answer = depth(position, Distance::from_metres(within), &[feature], &[]);
     assert!(answer.sources.iter().all(|s| s.distance.metres() <= within));
     let mut record = record.clone();
@@ -42,5 +54,8 @@ fuzz_target!(|input: (f64, f64, f64, u8, &[u8], &[u8])| {
         record: &record,
         ..feature
     };
-    let _ = area_answer(&search_box(position, within), &[coverage], &[], None);
+    let area = search_box(position, within);
+    let _ = area_answer(&area, &[coverage, feature], &cells, None);
+    let answer = depth(position, Distance::from_metres(within), &[coverage, feature], &cells);
+    assert!(answer.sources.iter().all(|s| s.depth.is_none_or(f64::is_finite)));
 });
