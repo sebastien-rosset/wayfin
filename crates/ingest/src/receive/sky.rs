@@ -148,7 +148,14 @@ pub(super) fn in_view_2000(payload: &[u8]) -> Option<SkyReport> {
                     Some(GnssSystem::Galileo) => Some(SatelliteSystem::Galileo),
                     Some(GnssSystem::BeiDou) => Some(SatelliteSystem::BeiDou),
                     Some(GnssSystem::Qzss) => Some(SatelliteSystem::Qzss),
-                    None => None,
+                    // The message itself names none, so the numbers say it, as in NMEA 0183.
+                    None => match number {
+                        1..=32 => Some(SatelliteSystem::Gps),
+                        _ if SBAS.contains(&number) => Some(SatelliteSystem::Sbas),
+                        _ => GLONASS
+                            .contains(&number)
+                            .then_some(SatelliteSystem::Glonass),
+                    },
                 },
                 number,
                 elevation: s.elevation,
