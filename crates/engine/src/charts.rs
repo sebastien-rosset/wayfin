@@ -11,9 +11,9 @@ use database::chart::{ChartError, Found};
 use engine_api::{
     Area, BoatDimensions, ChartClass, ChartFeatures, ChartQueryError, ChartRead, CheckPoint,
     CheckedRoute, DepthAnswer, Distance, MAX_CHART_FEATURES, MAX_DEPTH_RADIUS_METRES, Position,
-    ProfileEntry, ProfileRead,
+    ProfileEntry, ProfileRead, RouteTiming,
 };
-use route::check::{Source, check};
+use route::check::{Source, check_legs};
 
 use crate::routing_profiles;
 
@@ -99,12 +99,20 @@ impl ChartRead for Charts {
         points: &[CheckPoint],
         boat: &BoatDimensions,
         profile: Option<&str>,
+        timing: &RouteTiming,
     ) -> Result<CheckedRoute, ChartQueryError> {
         let profile =
             routing_profiles::resolve(&self.data, profile).map_err(ChartQueryError::Profile)?;
-        let limits = route::profile::limits(boat, &profile.settings);
-        let check = check(points, &limits, self)?;
-        Ok(CheckedRoute { profile, check })
+        let legs = route::timing::legs(points, timing).ok_or(ChartQueryError::BadRequest)?;
+        let day = route::profile::limits(boat, &profile.settings);
+        let night = route::profile::limits(boat, &profile.night);
+        let dark = |leg: usize| legs.get(leg).is_none_or(|leg| leg.night);
+        let check = check_legs(points, &|leg| if dark(leg) { night } else { day }, self)?;
+        Ok(CheckedRoute {
+            profile,
+            legs,
+            check,
+        })
     }
 }
 

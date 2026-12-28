@@ -198,7 +198,7 @@ fn with_unlit_buoy(longitude: f64, latitude: f64) -> Cell {
         base.header().clone(),
         nodes,
         base.edges().to_vec(),
-        base.soundings().to_vec(),
+        base.sounding_groups().to_vec(),
         features,
     )
     .unwrap()

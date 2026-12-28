@@ -53,6 +53,7 @@ const THING: DocumentType = DocumentType {
         name: "part",
         fields: &[field("name", TEXT, true, None)],
         max: 2,
+        single: false,
         description: "Parts.",
     }],
 };
