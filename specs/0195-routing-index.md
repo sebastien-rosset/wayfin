@@ -55,8 +55,6 @@ refused.
    open sea.
 9. **Given** an area too large or with too many positions, **then** it is refused.
 
-Not implemented: #710
-
 ## Design
 
 No UI. `spade` (ADR-0041). A fuzz target builds an index from arbitrary features.

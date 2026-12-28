@@ -49,6 +49,43 @@ pub const DEPTH_CLASSES: [Class; 12] = [
 /// The classes an area answer reads besides the ones asked for, to say what meets the area.
 pub const AREA_CLASSES: [Class; 3] = [Class::Coverage, Class::UnsurveyedArea, Class::DataQuality];
 
+/// The classes that are structures in the water, which a boat keeps off.
+pub const STRUCTURES: [Class; 16] = [
+    Class::ShorelineConstruction,
+    Class::Pontoon,
+    Class::FloatingDock,
+    Class::Hulk,
+    Class::Pylon,
+    Class::Dam,
+    Class::Dyke,
+    Class::Causeway,
+    Class::Gate,
+    Class::MooringFacility,
+    Class::OffshorePlatform,
+    Class::FishingFacility,
+    Class::Pile,
+    Class::MarineFarm,
+    Class::OilBarrier,
+    Class::LogPond,
+];
+
+/// The classes of floating and fixed marks, a light among them.
+pub const MARKS: [Class; 13] = [
+    Class::Light,
+    Class::LightFloat,
+    Class::LightVessel,
+    Class::LateralBuoy,
+    Class::CardinalBuoy,
+    Class::IsolatedDangerBuoy,
+    Class::SafeWaterBuoy,
+    Class::SpecialBuoy,
+    Class::LateralBeacon,
+    Class::CardinalBeacon,
+    Class::IsolatedDangerBeacon,
+    Class::SafeWaterBeacon,
+    Class::SpecialBeacon,
+];
+
 /// Units of a stored position in a degree.
 const UNITS: f64 = 1e7;
 
