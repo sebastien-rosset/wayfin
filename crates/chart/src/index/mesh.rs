@@ -1,0 +1,338 @@
+//! The mesh: a triangulation along the boundaries of land and depth areas (ADR-0041).
+
+use std::collections::HashMap;
+
+use engine_api::{Area, ChartValue};
+use geodesy::Position;
+use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
+
+use super::flat::{Flat, Xy};
+use super::hazards::{Detail, Ring};
+use crate::model::Class;
+use crate::pieces::Shape;
+use crate::plane::{along, between, crossing};
+use crate::query::Stored;
+
+/// What is at the middle of a triangle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Water {
+    /// Land.
+    Land,
+    /// Water of this charted depth in metres, the shallowest that the deciding cells give.
+    Depth(f64),
+    /// Water of no known depth.
+    Unknown,
+    /// Unsurveyed water.
+    Unsurveyed,
+    /// No chart.
+    Uncovered,
+}
+
+/// A triangle of the mesh.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Triangle {
+    /// Its corners, anticlockwise.
+    pub corners: [Position; 3],
+    /// The triangle across each edge, from corner 0 to 1, 1 to 2 and 2 to 0.
+    pub neighbours: [Option<usize>; 3],
+    /// What is at its middle.
+    pub water: Water,
+}
+
+impl Triangle {
+    /// The middle of the triangle.
+    #[must_use]
+    pub fn middle(&self) -> Position {
+        let [a, b, c] = self.corners;
+        // Longitudes are taken the short way from the first corner.
+        let turned = |other: Position| {
+            let step = other.longitude_degrees() - a.longitude_degrees();
+            step - 360.0 * (step / 360.0).round()
+        };
+        let longitude = a.longitude_degrees() + (turned(b) + turned(c)) / 3.0;
+        let longitude = longitude - 360.0 * (longitude / 360.0).round();
+        let latitude = (a.latitude_degrees() + b.latitude_degrees() + c.latitude_degrees()) / 3.0;
+        Position::from_degrees(latitude, longitude).unwrap_or(a)
+    }
+}
+
+/// The number of buckets along each side of the area, for finding what holds a place.
+const BUCKETS: i64 = 64;
+
+/// The areas that say what is at a place.
+struct Says<'a> {
+    areas: Vec<(&'a str, Class, Option<f64>, Ring)>,
+    buckets: HashMap<(i64, i64), Vec<usize>>,
+    size: (f64, f64),
+}
+
+impl<'a> Says<'a> {
+    fn bucket(&self, x: f64, y: f64) -> (i64, i64) {
+        let at = |value: f64, size: f64| ((value / size).floor() as i64).clamp(0, BUCKETS - 1);
+        (at(x, self.size.0), at(y, self.size.1))
+    }
+
+    fn new(flat: &Flat, corner: Xy, features: &[Stored<'a>]) -> Self {
+        let size = |side: f64| (side / BUCKETS as f64).max(1.0);
+        let mut says = Self {
+            areas: Vec::new(),
+            buckets: HashMap::new(),
+            size: (size(corner.x), size(corner.y)),
+        };
+        for feature in features {
+            let depth = match feature.record.values.depth_from {
+                ChartValue::Given(depth) => Some(depth),
+                ChartValue::Absent | ChartValue::Unknown => None,
+            };
+            if !matches!(
+                feature.class,
+                Class::Land | Class::UnsurveyedArea | Class::DepthArea | Class::DredgedArea
+            ) {
+                continue;
+            }
+            for piece in feature.pieces {
+                let Shape::Area(rings) = &piece.shape else {
+                    continue;
+                };
+                let ring = Ring::new(flat, rings);
+                let [west, east, south, north] = ring.bounds();
+                let (first, last) = (says.bucket(west, south), says.bucket(east, north));
+                for x in first.0..=last.0 {
+                    for y in first.1..=last.1 {
+                        says.buckets
+                            .entry((x, y))
+                            .or_default()
+                            .push(says.areas.len());
+                    }
+                }
+                says.areas.push((feature.cell, feature.class, depth, ring));
+            }
+        }
+        says
+    }
+
+    fn at(&self, at: Xy, detail: &Detail) -> Water {
+        if detail.level(at).is_none() {
+            return Water::Uncovered;
+        }
+        let mut unsurveyed = false;
+        let mut unknown = false;
+        let mut shallowest: Option<f64> = None;
+        for &place in self
+            .buckets
+            .get(&self.bucket(at.x, at.y))
+            .into_iter()
+            .flatten()
+        {
+            let Some((cell, class, depth, ring)) = self.areas.get(place) else {
+                continue;
+            };
+            if !ring.holds(at) || !detail.decides(cell, at) {
+                continue;
+            }
+            match (class, depth) {
+                (Class::Land, _) => return Water::Land,
+                (Class::UnsurveyedArea, _) => unsurveyed = true,
+                (_, None) => unknown = true,
+                (_, Some(depth)) => {
+                    shallowest = Some(shallowest.map_or(*depth, |s| s.min(*depth)));
+                }
+            }
+        }
+        match shallowest {
+            _ if unsurveyed => Water::Unsurveyed,
+            Some(depth) if !unknown => Water::Depth(depth),
+            _ => Water::Unknown,
+        }
+    }
+}
+
+type Cdt = ConstrainedDelaunayTriangulation<Point2<f64>>;
+
+/// The place to the centimetre, so that a position shared by two boundaries is one.
+fn snapped(at: Xy) -> Point2<f64> {
+    let snap = |value: f64| (value * 100.0).round() / 100.0;
+    Point2::new(snap(at.x), snap(at.y))
+}
+
+/// The side of a square of the grid that crossing boundaries are looked for in, in metres.
+const SQUARE: f64 = 200.0;
+
+/// The longest piece of a boundary in the mesh, in metres, so that a piece that rounding leaves
+/// out is a short one.
+const PIECE: f64 = 500.0;
+
+/// The segments cut where they cross each other. `spade` can split crossing constraints itself,
+/// but panics on some real charts, so they are cut here before it sees them.
+fn uncrossed(segments: &[(Xy, Xy)]) -> Vec<(Xy, Xy)> {
+    let square = |value: f64| (value / SQUARE).floor() as i64;
+    let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (place, &(a, b)) in segments.iter().enumerate() {
+        for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
+            for y in square(a.y.min(b.y))..=square(a.y.max(b.y)) {
+                squares.entry((x, y)).or_default().push(place);
+            }
+        }
+    }
+    let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); segments.len()];
+    for ((x, y), here) in &squares {
+        for (i, &one) in here.iter().enumerate() {
+            for &other in here.iter().skip(i + 1) {
+                let (Some(&(a, b)), Some(&(c, d))) = (segments.get(one), segments.get(other))
+                else {
+                    continue;
+                };
+                let Some(t) = crossing(a, b, c, d) else {
+                    continue;
+                };
+                let at = between(a, b, t);
+                // Once, in the square that holds the crossing.
+                if (square(at.x), square(at.y)) != (*x, *y) {
+                    continue;
+                }
+                for (place, t, from, to) in [(one, t, a, b), (other, along(at, c, d), c, d)] {
+                    // Neighbouring edges and the boundary that two areas share touch at their
+                    // ends, where there is nothing to cut.
+                    let inside = [from, to]
+                        .iter()
+                        .all(|end| (end.x - at.x).hypot(end.y - at.y) > 0.01);
+                    if let Some(cuts) = cuts.get_mut(place).filter(|_| inside) {
+                        cuts.push(t);
+                    }
+                }
+            }
+        }
+    }
+    let mut parts = Vec::with_capacity(segments.len());
+    for (&(a, b), mut cuts) in segments.iter().zip(cuts) {
+        cuts.sort_by(f64::total_cmp);
+        cuts.push(1.0);
+        let mut from = a;
+        for t in cuts {
+            let to = between(a, b, t);
+            // In short pieces, so that one that rounding leaves out of
+            // the mesh matters little.
+            let pieces = ((to.x - from.x).hypot(to.y - from.y) / PIECE)
+                .ceil()
+                .max(1.0) as u32;
+            let mut at = from;
+            for piece in 1..=pieces {
+                let next = between(from, to, f64::from(piece) / f64::from(pieces));
+                parts.push((at, next));
+                at = next;
+            }
+            from = to;
+        }
+    }
+    parts
+}
+
+/// The triangulation that has the segments as edges. All positions go in first and the edges
+/// after, so that no position is put into a triangulation that already has constraints. A part
+/// that rounding still makes cross an edge is left out: it is no longer than the rounding.
+fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Cdt {
+    let mut cdt = Cdt::new();
+    // The corners of the area, so that water with no boundary near is meshed too.
+    for corner in corners {
+        // A place that is not finite is refused, and there is none.
+        let _ = cdt.insert(snapped(corner));
+    }
+    let parts = uncrossed(segments);
+    // Each position once, in strips from south to north that are gone along in turn, so that
+    // each is near the one before and `spade` finds its place at once.
+    let key = |at: Xy| {
+        let at = snapped(at);
+        let strip = (at.x / SQUARE).floor() as i64;
+        let along = (at.y * 100.0).round() as i64;
+        let along = if strip % 2 == 0 { along } else { -along };
+        (strip, along, (at.x * 100.0).round() as i64)
+    };
+    let mut positions: Vec<Xy> = parts.iter().flat_map(|&(a, b)| [a, b]).collect();
+    positions.sort_by_cached_key(|&at| key(at));
+    positions.dedup_by_key(|at| key(*at));
+    let handles: HashMap<_, _> = positions
+        .iter()
+        .filter_map(|&at| Some((key(at), cdt.insert(snapped(at)).ok()?)))
+        .collect();
+    let edges: Vec<_> = parts
+        .iter()
+        .filter_map(|&(a, b)| Some((*handles.get(&key(a))?, *handles.get(&key(b))?)))
+        .collect();
+    for (from, to) in edges {
+        if from != to && cdt.can_add_constraint(from, to) {
+            cdt.add_constraint(from, to);
+        }
+    }
+    cdt
+}
+
+pub(crate) fn build(
+    flat: &Flat,
+    area: &Area,
+    features: &[Stored<'_>],
+    detail: &Detail,
+) -> Vec<Triangle> {
+    let Ok(corner) = Position::from_degrees(area.north, area.east) else {
+        return Vec::new();
+    };
+    let corner = flat.xy(corner);
+    let mut segments = Vec::new();
+    for feature in features {
+        if !matches!(
+            feature.class,
+            Class::Land
+                | Class::UnsurveyedArea
+                | Class::DepthArea
+                | Class::DredgedArea
+                | Class::Coverage
+        ) {
+            continue;
+        }
+        for piece in feature.pieces {
+            if let Shape::Area(rings) = &piece.shape {
+                for ring in rings {
+                    for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                        segments.push(flat.edge(a, b));
+                    }
+                }
+            }
+        }
+    }
+
+    let cdt = triangulate(
+        &segments,
+        [
+            (0.0, 0.0),
+            (corner.x, 0.0),
+            (corner.x, corner.y),
+            (0.0, corner.y),
+        ]
+        .map(|(x, y)| Xy { x, y }),
+    );
+
+    let says = Says::new(flat, corner, features);
+    let numbers: HashMap<usize, usize> = cdt
+        .inner_faces()
+        .enumerate()
+        .map(|(number, face)| (face.fix().index(), number))
+        .collect();
+    cdt.inner_faces()
+        .filter_map(|face| {
+            let points = face.vertices().map(|v| v.position());
+            let middle = Xy {
+                x: points.iter().map(|p| p.x).sum::<f64>() / 3.0,
+                y: points.iter().map(|p| p.y).sum::<f64>() / 3.0,
+            };
+            let [a, b, c] = points.map(|p| flat.back(Xy { x: p.x, y: p.y }));
+            let neighbours = face.adjacent_edges().map(|edge| {
+                let other = edge.rev().face().as_inner()?;
+                numbers.get(&other.fix().index()).copied()
+            });
+            Some(Triangle {
+                corners: [a?, b?, c?],
+                neighbours,
+                water: says.at(middle, detail),
+            })
+        })
+        .collect()
+}

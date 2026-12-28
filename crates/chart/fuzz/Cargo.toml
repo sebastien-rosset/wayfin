@@ -1,6 +1,6 @@
 [package]
 name = "chart-fuzz"
-description = "Fuzz targets for the chart store's geometry and records (SPEC-0187, SPEC-0191). Not part of the workspace."
+description = "Fuzz targets for the chart store's geometry and records (SPEC-0187, SPEC-0191, SPEC-0194). Not part of the workspace."
 version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
@@ -32,6 +32,13 @@ bench = false
 [[bin]]
 name = "query"
 path = "fuzz_targets/query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "index"
+path = "fuzz_targets/index.rs"
 test = false
 doc = false
 bench = false
