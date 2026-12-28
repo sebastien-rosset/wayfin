@@ -7,6 +7,7 @@ use super::*;
 
 mod alerts;
 mod datum;
+mod radar;
 mod sky;
 
 use crate::mapping::source_prefixes;
