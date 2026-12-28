@@ -33,6 +33,8 @@ const SENT_BACK_WITHIN: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 /// How long all has to be well before the caution ends.
 const TROUBLE_HOLDS: Duration = Duration::from_secs(11);
+/// How long a gateway may be down before it is said.
+const DOWN_PATIENCE: Duration = Duration::from_secs(5);
 /// The most frames that are waited for on one connection.
 const MAX_WAITED: usize = 256;
 /// The address tried first by an engine that never held one.
@@ -135,6 +137,9 @@ impl Join {
 pub struct Joins {
     identity: BusIdentity,
     joins: BTreeMap<ConnectionId, Join>,
+    /// Since when each connection that is to be joined has not been open. Apart from [`Join`], which
+    /// every new try to open starts over.
+    down: BTreeMap<ConnectionId, Monotonic>,
     ready: Vec<Ready>,
     trouble: Option<Monotonic>,
     cautioned: bool,
@@ -148,6 +153,7 @@ impl Default for Joins {
                 address: FIRST_ADDRESS,
             },
             joins: BTreeMap::new(),
+            down: BTreeMap::new(),
             ready: Vec::new(),
             trouble: None,
             cautioned: false,
@@ -188,6 +194,7 @@ impl Joins {
     /// The connections that the engine is to be a device on.
     pub fn choose(&mut self, connections: &BTreeSet<ConnectionId>) {
         self.joins.retain(|id, _| connections.contains(id));
+        self.down.retain(|id, _| connections.contains(id));
         for &id in connections {
             let identity = self.identity;
             self.joins.entry(id).or_insert_with(|| Join::new(identity));
@@ -220,12 +227,15 @@ impl Joins {
         for (&id, join) in &mut self.joins {
             if replaying {
                 *join = Join::new(self.identity);
+                self.down.clear();
                 self.ready.clear();
                 continue;
             }
             if !connected(id) {
+                self.down.entry(id).or_insert(now);
                 continue;
             }
+            self.down.remove(&id);
             let messages = if join.started {
                 join.claimer.tick(at)
             } else {
@@ -250,10 +260,15 @@ impl Joins {
     }
 
     fn judge(&mut self, alerts: &mut Alerts, now: Monotonic) {
-        let wrong = self
-            .joins
+        let down = self
+            .down
             .values()
-            .any(|join| join.broken.is_some() || join.claimer.failed());
+            .any(|&since| now.since(since) >= DOWN_PATIENCE);
+        let wrong = down
+            || self
+                .joins
+                .values()
+                .any(|join| join.broken.is_some() || join.claimer.failed());
         if wrong {
             self.trouble = Some(now);
         }
