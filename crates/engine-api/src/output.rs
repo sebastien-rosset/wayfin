@@ -103,6 +103,7 @@ pub enum OutputRefused {
 /// The operations of the *safety* group (ADR-0003) on what the engine writes to the boat. A client
 /// that holds only [`crate::Engine`] has none:
 ///
+// SPEC-0188, criterion 11.
 /// ```compile_fail,E0599
 /// use engine_api::{Engine, OutputChoice, OutputControl};
 ///
