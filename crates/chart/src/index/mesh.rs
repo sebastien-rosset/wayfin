@@ -169,18 +169,65 @@ const MOST_PIECES: f64 = 4_096.0;
 /// The most boundaries in one square: beyond it the comparing of each with each would not end.
 const CROWDED: usize = 5_000;
 
-/// The segments cut where they cross each other. `spade` can split crossing constraints itself,
-/// but panics on some real charts, so they are cut here before it sees them.
-pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
-    let square = |value: f64| value.div_euclid(SQUARE) as i64;
+/// The most places of boundaries in squares, over all of them. A short boundary takes one to
+/// three squares, so the most positions of an area stay well inside it, and boundaries that
+/// would fill the memory with squares are refused.
+const MOST_PLACES: i64 = 4 * super::MAX_POSITIONS as i64;
+
+/// How far beside a square, in metres, a segment still counts as passing through it, so that
+/// rounding cannot hide a crossing at the side of one.
+const SLACK: f64 = 0.01;
+
+/// The square of the grid that a coordinate is in.
+fn square(value: f64) -> i64 {
+    value.div_euclid(SQUARE) as i64
+}
+
+/// Each segment in the squares it passes through, column by column: not in all those of the box
+/// around it, which for a long slanting one are millions. None when there are too many.
+fn gridded(segments: &[(Xy, Xy)]) -> Option<HashMap<(i64, i64), Vec<usize>>> {
     let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    let mut left = MOST_PLACES;
     for (place, &(a, b)) in segments.iter().enumerate() {
-        for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
-            for y in square(a.y.min(b.y))..=square(a.y.max(b.y)) {
+        let (west, east) = (a.x.min(b.x), a.x.max(b.x));
+        let (first, last) = (square(west), square(east));
+        // Each column takes a place at least, so one that is too long is refused unwalked.
+        if last.saturating_sub(first) >= left {
+            return None;
+        }
+        for x in first..=last {
+            // The ends of the part of the segment in this column.
+            let height = |side: f64| {
+                if east > west {
+                    a.y + (side.clamp(west, east) - a.x) / (b.x - a.x) * (b.y - a.y)
+                } else {
+                    a.y
+                }
+            };
+            let (one, other) = if east > west {
+                let side = x as f64 * SQUARE;
+                (height(side - SLACK), height(side + SQUARE + SLACK))
+            } else {
+                (a.y, b.y)
+            };
+            let low = square(one.min(other) - SLACK);
+            let high = square(one.max(other) + SLACK);
+            left = left.saturating_sub(high.saturating_sub(low).saturating_add(1));
+            if left < 0 {
+                return None;
+            }
+            for y in low..=high {
                 squares.entry((x, y)).or_default().push(place);
             }
         }
     }
+    Some(squares)
+}
+
+/// The segments cut where they cross each other. `spade` can split crossing constraints itself,
+/// but panics on some real charts, so they are cut here before it sees them.
+pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
+    let squares = gridded(segments)?;
     if squares.values().any(|here| here.len() > CROWDED) {
         return None;
     }
