@@ -4,7 +4,6 @@
 //! A cell holds each node and edge once, and the geometry of its features refers to them, so that a
 //! boundary shared by many features is not copied.
 
-mod class;
 mod values;
 
 #[cfg(test)]
@@ -14,8 +13,11 @@ use std::collections::HashSet;
 
 use geodesy::Position;
 
-pub use class::{Class, Group};
-pub use values::{Typed, Unreadable, Value, Values};
+pub use engine_api::{
+    ChartBehind as Behind, ChartCell as Header, ChartClass as Class, ChartGroup as Group,
+    ChartStaleness as Staleness, ChartValue as Value, ChartValues as Values,
+};
+pub use values::{SetValue, Typed, Unreadable};
 
 /// The code of a class or attribute in its source: a number (S-57) or a name (S-101).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -167,57 +169,6 @@ pub struct Feature {
     pub attributes: Vec<Attribute>,
     /// Its links to other features.
     pub links: Vec<Link>,
-}
-
-/// Why a cell does not hold every update it was given (SPEC-0186).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Staleness {
-    /// The next update is not there.
-    Missing,
-    /// The next update given is not the next number.
-    Sequence,
-    /// The next update does not match its checksum.
-    Checksum,
-    /// The next update is damaged, or would damage the cell.
-    Damaged,
-    /// The next update is for another cell or another edition.
-    OtherCell,
-    /// A new edition of the cell has been published.
-    NewEdition,
-}
-
-/// A cell that is older than the updates published for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Behind {
-    /// The number of the first update it does not hold.
-    pub next: u32,
-    /// Why it does not.
-    pub why: Staleness,
-}
-
-/// What a cell says of itself.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Header {
-    /// The cell's name.
-    pub name: String,
-    /// The producing agency.
-    pub agency: u16,
-    /// The edition number.
-    pub edition: u32,
-    /// The number of the last update in the data; 0 is the base cell.
-    pub update: u32,
-    /// The issue date as year, month and day.
-    pub issued: (u16, u8, u8),
-    /// Set when the cell lacks an update it was given. Such a cell is not current.
-    pub behind: Option<Behind>,
-    /// The intended usage (navigational purpose), 1 to 6.
-    pub usage: Value<u8>,
-    /// The compilation scale's denominator.
-    pub scale: Value<u32>,
-    /// The datum of heights, as a `VERDAT` code.
-    pub vertical_datum: Value<u8>,
-    /// The datum of depths, as a `VERDAT` code.
-    pub sounding_datum: Value<u8>,
 }
 
 /// Why the parts do not make a cell.
