@@ -85,6 +85,7 @@ const PATHS: &[(&str, Contract)] = &[
     ("navigation.courseOverGroundMagnetic", DIRECTION),
     ("navigation.speedOverGround", POSITIVE),
     ("navigation.speedThroughWater", ANY),
+    ("navigation.speedThroughWaterTransverse", ANY),
     ("navigation.rateOfTurn", ANY),
     ("navigation.magneticDeviation", SIDES),
     ("navigation.magneticVariation", SIDES),

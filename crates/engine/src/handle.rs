@@ -23,6 +23,7 @@ use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
 use navcore::date::DateKeeper;
+use navcore::radar::RadarCell;
 use navcore::receivers::ReceiversCell;
 
 use crate::local_time::{self, Display};
@@ -117,6 +118,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let cell = inputs.pipeline().cell();
     let alerts = inputs.pipeline().alerts();
     let receivers = inputs.pipeline().receivers();
+    let radar = inputs.pipeline().radar();
     let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
     let shared = Arc::new(Mutex::new(Shared {
@@ -168,6 +170,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         cell,
         alerts,
         receivers,
+        radar,
         asks,
         origin,
         shared,
@@ -186,6 +189,7 @@ pub struct Handle {
     cell: SnapshotCell,
     alerts: AlertsCell,
     receivers: ReceiversCell,
+    radar: RadarCell,
     asks: Sender<Ask>,
     origin: Instant,
     shared: Arc<Mutex<Shared>>,
@@ -481,15 +485,16 @@ impl Engine for Handle {
         let computer = crate::inputs::computer_clock();
         let date = lock(&self.shared).dates.date(now, Some(computer));
         // What an engine that stopped last saw is not in view.
-        let receivers = if self.has_failed() {
-            Arc::default()
+        let (receivers, radar) = if self.has_failed() {
+            (Arc::default(), Arc::default())
         } else {
-            self.receivers.load()
+            (self.receivers.load(), self.radar.load())
         };
         View::new(data, now)
             .with_date(date)
             .with_alerts(alerts)
             .with_receivers(receivers)
+            .with_radar_targets(radar)
             .with_anchor(anchor)
             .with_course(course)
     }

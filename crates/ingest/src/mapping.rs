@@ -236,6 +236,10 @@ pub const ROWS: &[Row] = &[
     row("RSA", "starboard rudder", "steering.rudderAngle", 2, 1, read!(plain Rsa, |d| if_live(!d.starboard_void, angle(d.starboard)))),
     // Speed through the water and the log.
     row("VHW", "speed through water", "navigation.speedThroughWater", 2, 1, read!(plain Vhw, |d| number(d.speed_through_water))),
+    // The two-axis log (SPEC-0182). One ground component alone is not the speed over ground.
+    row("VBW", "water speed along the hull", "navigation.speedThroughWater", 2, 2, read!(plain Vbw, |d| number(d.water_longitudinal))),
+    row("VBW", "water speed across the hull", "navigation.speedThroughWaterTransverse", 2, 1, read!(plain Vbw, |d| number(d.water_transverse))),
+    row("VBW", "ground speed", "navigation.speedOverGround", 5, 3, read!(plain Vbw, |d| number(d.ground_longitudinal.zip(d.ground_transverse).map(|(ahead, across)| ahead.hypot(across))))),
     row("VLW", "total (water)", "navigation.log", 30, 1, read!(plain Vlw, |d| number(d.water_total))),
     row("VLW", "since reset (water)", "navigation.trip.log", 30, 1, read!(plain Vlw, |d| number(d.water_since_reset))),
     // Depth.
