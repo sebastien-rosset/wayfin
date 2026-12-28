@@ -27,7 +27,10 @@ no distance to water that no chart covers: the mesh says where that is, and the 
 **Mesh.** A triangulation whose edges follow the boundaries of land and depth areas of every cell.
 The boundaries are cut where they cross, and into pieces of at most 500 m. A piece that rounding to the
 centimetre makes cross an edge is split where they cross, so that no piece is left out. The mesh
-guides the search; the distances to hazards do not depend on it.
+guides the search. The distances to hazards do not depend on it, except the distance to water of
+unknown depth, which is taken from the triangles of that kind. It is therefore only as accurate as the
+mesh (positions rounded to the centimetre, one label for each triangle), and the promise above that a
+distance is never more than the true one holds for it only as far as the mesh does.
 Each triangle says what is at its middle, from the cells that decide there (SPEC-0191): land, water of
 a depth, water of unknown depth, unsurveyed, or no chart. It knows its neighbours. It depends on no
 boat.
