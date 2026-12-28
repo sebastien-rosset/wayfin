@@ -1,15 +1,169 @@
-//! A shape as bytes.
+//! A shape as bytes: a kind, then for each run its length and the difference of each position
+//! from the one before, as variable-length integers.
 
-use super::Shape;
+use super::{HALF_TURN, Point, QUARTER_TURN, Shape};
+
+const POINT: u8 = 0;
+const SOUNDINGS: u8 = 1;
+const LINE: u8 = 2;
+const AREA: u8 = 3;
+
+struct Writer {
+    bytes: Vec<u8>,
+    last: Point,
+}
+
+impl Writer {
+    fn number(&mut self, mut n: u32) {
+        while n >= 0x80 {
+            self.bytes.push(n as u8 | 0x80);
+            n >>= 7;
+        }
+        self.bytes.push(n as u8);
+    }
+
+    fn position(&mut self, at: Point) {
+        for (now, before) in [
+            (at.longitude, self.last.longitude),
+            (at.latitude, self.last.latitude),
+        ] {
+            let step = now.wrapping_sub(before);
+            // Small either way round zero is small.
+            self.number(((step << 1) ^ (step >> 31)) as u32);
+        }
+        self.last = at;
+    }
+
+    fn length(&mut self, n: usize) {
+        self.number(u32::try_from(n).unwrap_or(u32::MAX));
+    }
+
+    fn run(&mut self, run: &[Point]) {
+        self.length(run.len());
+        for &at in run {
+            self.position(at);
+        }
+    }
+}
 
 /// The shape as bytes.
 #[must_use]
-pub fn encode(_shape: &Shape) -> Vec<u8> {
-    Vec::new()
+pub fn encode(shape: &Shape) -> Vec<u8> {
+    let mut to = Writer {
+        bytes: Vec::new(),
+        last: Point {
+            longitude: 0,
+            latitude: 0,
+        },
+    };
+    match shape {
+        Shape::Point(at) => {
+            to.bytes.push(POINT);
+            to.position(*at);
+        }
+        Shape::Soundings(soundings) => {
+            to.bytes.push(SOUNDINGS);
+            to.length(soundings.len());
+            for &(at, depth) in soundings {
+                to.position(at);
+                to.bytes.extend_from_slice(&depth.to_le_bytes());
+            }
+        }
+        Shape::Line(run) => {
+            to.bytes.push(LINE);
+            to.run(run);
+        }
+        Shape::Area(rings) => {
+            to.bytes.push(AREA);
+            to.length(rings.len());
+            for ring in rings {
+                to.run(ring);
+            }
+        }
+    }
+    to.bytes
+}
+
+struct Reader<'a> {
+    rest: &'a [u8],
+    last: Point,
+}
+
+impl Reader<'_> {
+    fn byte(&mut self) -> Option<u8> {
+        let (&first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(first)
+    }
+
+    fn number(&mut self) -> Option<u32> {
+        let mut n = 0_u64;
+        for shift in (0..35).step_by(7) {
+            let byte = self.byte()?;
+            n |= u64::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                return u32::try_from(n).ok();
+            }
+        }
+        None
+    }
+
+    fn position(&mut self) -> Option<Point> {
+        let mut step = || {
+            let n = self.number()?;
+            Some((n >> 1) as i32 ^ -((n & 1) as i32))
+        };
+        let (east, north) = (step()?, step()?);
+        let at = Point {
+            longitude: self.last.longitude.wrapping_add(east),
+            latitude: self.last.latitude.wrapping_add(north),
+        };
+        self.last = at;
+        ((-HALF_TURN..=HALF_TURN).contains(&at.longitude)
+            && (-QUARTER_TURN..=QUARTER_TURN).contains(&at.latitude))
+        .then_some(at)
+    }
+
+    /// A count of things of at least `each` bytes, which the rest can hold.
+    fn length(&mut self, each: usize) -> Option<usize> {
+        let n = usize::try_from(self.number()?).ok()?;
+        (n <= self.rest.len() / each).then_some(n)
+    }
+
+    fn run(&mut self) -> Option<Vec<Point>> {
+        let n = self.length(2)?;
+        (0..n).map(|_| self.position()).collect()
+    }
 }
 
 /// The shape of the bytes, if they are one.
 #[must_use]
-pub fn decode(_bytes: &[u8]) -> Option<Shape> {
-    None
+pub fn decode(bytes: &[u8]) -> Option<Shape> {
+    let mut from = Reader {
+        rest: bytes,
+        last: Point {
+            longitude: 0,
+            latitude: 0,
+        },
+    };
+    let shape = match from.byte()? {
+        POINT => Shape::Point(from.position()?),
+        SOUNDINGS => {
+            let n = from.length(10)?;
+            let one = |_| {
+                let at = from.position()?;
+                let (depth, rest) = from.rest.split_first_chunk::<8>()?;
+                from.rest = rest;
+                Some((at, f64::from_le_bytes(*depth)))
+            };
+            Shape::Soundings((0..n).map(one).collect::<Option<_>>()?)
+        }
+        LINE => Shape::Line(from.run()?),
+        AREA => {
+            let n = from.length(1)?;
+            Shape::Area((0..n).map(|_| from.run()).collect::<Option<_>>()?)
+        }
+        _ => return None,
+    };
+    from.rest.is_empty().then_some(shape)
 }
