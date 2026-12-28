@@ -183,7 +183,7 @@ sentences carry it: 1 is preferred.
   talker is not known before a sentence arrives, so each place of the list is a pattern that
   stands for any talker (SPEC-0006, criterion 19; Decision 9). A source on a connection that was not given is
   kept as a reading and never selected (SPEC-0006, criterion 12).
-- **Following.** The nine paths under `navigation.gnss` follow `navigation.position`: `store_config` makes each origin a
+- **Following.** The eleven paths under `navigation.gnss` follow `navigation.position`: `store_config` makes each origin a
   device, and these paths take their values only from the connection that the position comes from (SPEC-0063).
 
 **The rows of SPEC-0068**: the date and time, the HDOP of a GSA, the last two fields of a GGA, the offset of a DPT, the
@@ -241,7 +241,7 @@ Examples are the sentences of the tests of SPEC-0005 to SPEC-0012; times come fr
     position gives `NoValidData`.
 17. **Given** an HDG of 98.3 degrees with a deviation of 10 degrees east, **then** `headingMagnetic` is 108.3 degrees; 88.3
     with 10 degrees west; 98.3 with no deviation; and the result stays in [0, 360) across north.
-18. **Given** a GSA with a fix mode of 1 or none, **then** its two dilutions give `NoValidData`, whatever the field says.
+18. **Given** a GSA with a fix mode of 1 or none, **then** its dilutions and `fixDimension` (SPEC-0177) give `NoValidData`, whatever the field says.
 19. **Given** a void MWV with reference `R`, **then** only the apparent paths give `NoValidData`; with `T`, only the
     true paths; with none or an unknown one, all four. So an instrument that alternates a valid apparent wind
     and a void true wind keeps its apparent wind.

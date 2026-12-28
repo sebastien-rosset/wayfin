@@ -91,7 +91,7 @@ No UI. In `navcore::store`:
   runs still give the same events in the same order (SPEC-0006, criterion 5), but those of the position now come first.
 - `ChangeReason` gains `Followed`.
 
-In `ingest::mapping`, a list names the nine paths, once per path and not per row, and `store_config` sets them and the
+In `ingest::mapping`, a list names the eleven paths, once per path and not per row, and `store_config` sets them and the
 devices. The list is a constant that criterion 13 checks, so `store_config` still returns a plain `Config`.
 
 In `engine::report`, the mark `not used` (criterion 12).
