@@ -26,7 +26,7 @@
 // With the J1939 definitions of canboat's J1939 database, version 10.1.0, SHA-256 d4128abb62ebd2a9420dc12136a3fc73e50a1d083f4ec2cb12f0800c9b23275a,
 // under the same licence.
 //
-// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 36d349eca2f423196c02fa51a22d9f3d6887e64dbe71a75f27b537e04cd97875.
+// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 3d0f3d83182fcf93f32f0e639bf768633285b4db5fcf88f1453a60ccb1014052.
 // Its entries are under the project's licence, and each is marked with its source.
 //
 // Left out because their layout is not fixed or not readable yet (SPEC-0027): 0 definitions.
@@ -2186,8 +2186,13 @@ static F83: [FieldInfo; 7] = [
 ];
 
 #[rustfmt::skip]
-static F84: [FieldInfo; 3] = [
-    FieldInfo { id: "reserved", name: "Reserved", kind: Reserved, bit_offset: 0, bit_length: 32, signed: false, resolution: 1.0, offset: 0.0, unit: "", match_value: None, unknown: None, out_of_range: None, reserved: None, range: None, names: Names::Unnamed },
+static F84: [FieldInfo; 5] = [
+    // supplement: public-reference, https://tractorhacking.github.io/idinfo/18FEF700.html (2026-12-28)
+    FieldInfo { id: "netBatteryCurrent", name: "Net Battery Current", kind: Number, bit_offset: 0, bit_length: 8, signed: false, resolution: 1.0, offset: -125.0, unit: "A", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(251), range: Some((f64::NEG_INFINITY, 125.0)), names: Names::Unnamed },
+    // supplement: public-reference, https://tractorhacking.github.io/idinfo/18FEF700.html (2026-12-28)
+    FieldInfo { id: "alternatorCurrent", name: "Alternator Current", kind: Number, bit_offset: 8, bit_length: 8, signed: false, resolution: 1.0, offset: 0.0, unit: "A", match_value: None, unknown: Some(255), out_of_range: Some(254), reserved: Some(251), range: Some((f64::NEG_INFINITY, 250.0)), names: Names::Unnamed },
+    // supplement: public-reference, https://tractorhacking.github.io/idinfo/18FEF700.html (2026-12-28)
+    FieldInfo { id: "chargingSystemPotential", name: "Charging System Potential", kind: Number, bit_offset: 16, bit_length: 16, signed: false, resolution: 0.05, offset: 0.0, unit: "V", match_value: None, unknown: Some(65535), out_of_range: Some(65024), reserved: Some(64256), range: Some((f64::NEG_INFINITY, 3212.75)), names: Names::Unnamed },
     FieldInfo { id: "batteryVoltage", name: "Battery Voltage", kind: Number, bit_offset: 32, bit_length: 16, signed: false, resolution: 0.05, offset: 0.0, unit: "V", match_value: None, unknown: Some(65535), out_of_range: Some(65024), reserved: Some(64256), range: Some((0.0, 3212.75)), names: Names::Unnamed },
     // supplement: manual, https://dsp.hatz.com/images/docu-files/SPNFMI-CAN/H50_CAN-Protokoll.pdf (2026-12-27)
     FieldInfo { id: "keyswitchBatteryPotential", name: "Keyswitch Battery Potential", kind: Number, bit_offset: 48, bit_length: 16, signed: false, resolution: 0.05, offset: 0.0, unit: "V", match_value: None, unknown: Some(65535), out_of_range: Some(65024), reserved: Some(64256), range: Some((f64::NEG_INFINITY, 3212.75)), names: Names::Unnamed },

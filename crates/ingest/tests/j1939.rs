@@ -201,6 +201,28 @@ fn the_fields_canboat_leaves_reserved_are_named() {
 }
 
 #[test]
+fn the_current_and_charging_fields_are_named() {
+    // Criterion 7: +10 A net at the battery, 60 A from the alternator, 14.4 V.
+    let payload = [135, 60, 0x20, 0x01, 0xff, 0xff, 0xff, 0xff];
+    near(number(65271, &payload, "netBatteryCurrent"), 10.0);
+    near(number(65271, &payload, "alternatorCurrent"), 60.0);
+    near(number(65271, &payload, "chargingSystemPotential"), 14.4);
+    // The ends of the current fields: a discharge of 125 A, and a charge of 125 A.
+    near(number(65271, &[0; 8], "netBatteryCurrent"), -125.0);
+    near(number(65271, &[0xfa; 8], "netBatteryCurrent"), 125.0);
+    near(number(65271, &[0xfa; 8], "alternatorCurrent"), 250.0);
+    // Criterion 4: not available is not 130 A or 3277 V.
+    let none = read(65271, &[0xff; 8]);
+    for id in [
+        "netBatteryCurrent",
+        "alternatorCurrent",
+        "chargingSystemPotential",
+    ] {
+        assert_eq!(value(&none, id, 0), Value::Unknown, "{id}");
+    }
+}
+
+#[test]
 fn fuel_economy_is_metres_per_cubic_metre() {
     // Criterion 8: 2.5 km/L.
     let payload = [0xff, 0xff, 0, 5, 0, 5, 0xff, 0xff];
