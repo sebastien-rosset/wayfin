@@ -3,3 +3,5 @@
 //! Produces GPU-independent drawing instructions, testable as data without a GPU or UI.
 //! Mariner settings are inputs to portrayal: changing them must never trigger recompilation.
 //! Navigation aids and isolated dangers are never decluttered.
+
+pub mod model;

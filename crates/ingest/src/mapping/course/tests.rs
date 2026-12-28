@@ -28,6 +28,8 @@ const WCV: &str = "GPWCV,4.2,N,WPT1,A";
 const ZTG: &str = "GPZTG,123519,014530,WPT1";
 const AAM: &str = "GPAAM,A,V,0.05,N,WPT1";
 const WFM: &str = "GPWFM,A";
+const APA: &str = "GPAPA,A,A,0.10,R,N,V,V,011,M,DEST";
+const HSC: &str = "GPHSC,40.0,T,39.0,M";
 
 const NM: f64 = 1852.0;
 const KN: f64 = NM / 3600.0;
@@ -216,15 +218,15 @@ fn the_order_of_the_table() {
             assert_eq!(part(&says), Some(expected), "{body}");
         }
     };
-    order(|s| s.leg, &[RMB, APB, BWC, BWR]);
+    order(|s| s.leg, &[RMB, APB, BWC, BWR, APA]);
     order(|s| s.origin.as_ref().map(|p| p.0), &[RMB, BOD]);
     order(|s| s.range.map(|p| p.0), &[RMB, BWC, BWR, APB]);
-    order(|s| s.cross_track_error.map(|p| p.0), &[RMB, APB, XTE]);
-    order(|s| s.track.map(|p| p.0), &[APB, BOD]);
+    order(|s| s.cross_track_error.map(|p| p.0), &[RMB, APB, XTE, APA]);
+    order(|s| s.track.map(|p| p.0), &[APB, BOD, APA]);
     order(|s| s.closing_speed.map(|p| p.0), &[RMB, WCV]);
     order(|s| s.time_to_go.map(|p| p.0), &[ZTG]);
-    order(|s| s.heading_to_steer.map(|p| p.0), &[APB]);
-    order(|s| s.arrived.map(|p| p.0), &[APB, AAM, RMB]);
+    order(|s| s.heading_to_steer.map(|p| p.0), &[APB, HSC]);
+    order(|s| s.arrived.map(|p| p.0), &[APB, AAM, RMB, APA]);
     order(|s| s.arrival_radius.map(|p| p.0), &[AAM]);
     order(|s| s.follows_route.map(|p| p.0), &[WFM]);
     for body in [XTE, WFM] {
@@ -536,4 +538,21 @@ fn a_device_keeps_no_more_than_2048_names_and_still_renames_one() {
     memory.list(1, &list(100, "Alki", mark()));
     let says = completed(&memory, &data, Monotonic::ZERO);
     assert_eq!(says.destination.as_deref(), Some("Alki"));
+}
+
+// SPEC-0183, criterion 4: APA as APB, after it; HSC only adds to a leg.
+#[test]
+fn an_hsc_and_an_apa_add_to_the_received_course() {
+    assert!(course(&[HSC]).is_none());
+    let alone = course(&[APA, HSC]).expect("a course");
+    let steer = value(alone.heading_to_steer).expect("a heading");
+    assert_eq!(degrees(steer.from_true), Some(40.0));
+    let error = value(alone.cross_track_error).expect("an error");
+    assert!(close(Some(error.distance), 0.10 * NM));
+    // The APB says the same things and is preferred.
+    let both = course(&[APB, APA, HSC]).expect("a course");
+    let error = value(both.cross_track_error).expect("an error");
+    assert!(close(Some(error.distance), 0.25 * NM));
+    let steer = value(both.heading_to_steer).expect("a heading");
+    assert_eq!(degrees(steer.from_true), Some(92.0));
 }

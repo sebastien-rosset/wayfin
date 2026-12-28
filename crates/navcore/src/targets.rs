@@ -11,6 +11,9 @@
 use engine_api::{ExtentReport, KindReport, MotionReport, Replaces, StaticReport, TargetReport};
 use std::collections::BTreeMap;
 
+use crate::alerts::{Alerts, Raise};
+use engine_api::{Details, Identity, Origin, Priority, Subject};
+
 use engine_api::{
     Aid, BeaconState, DistressBeacon, EXTENT_KEPT_FOR, Extent, ExtentPart, Fix, Group, Kind,
     LastPosition, NavigationStatus, Target, TargetDetails, Voyage,
@@ -92,6 +95,30 @@ fn replace<T>(held: &mut Option<Group<T>>, at: Monotonic, source: &SourceId, val
         quality: Quality::Good,
     });
     true
+}
+
+/// The kind of the alert for a safety text.
+const SAFETY_TEXT_KIND: &str = "ais.safety-text";
+
+/// Tells the crew of a safety text (SPEC-0184). It has no lasting condition, so it is raised and ended
+/// at once: it stays until acknowledged, one for each sender.
+pub fn raise_safety_text(alerts: &mut Alerts, from: u32, text: &str, at: Monotonic) {
+    let identity = Identity {
+        kind: SAFETY_TEXT_KIND.into(),
+        subject: Subject::Target(from),
+        origin: Origin::Engine("ais".into()),
+    };
+    let raise = Raise {
+        identity: identity.clone(),
+        priority: Priority::Caution,
+        details: Details {
+            text: Some(text.to_owned()),
+            ..Details::default()
+        },
+    };
+    // What there is no room for is counted by the manager.
+    let _ = alerts.raise(raise, at);
+    alerts.end(&identity, at);
 }
 
 /// Takes one part of an extent. Returns `false` if it is older than what it would replace.

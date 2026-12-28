@@ -1246,3 +1246,117 @@ fn safety_messages_publish_nothing_new_while_nothing_changes() {
     let before = at(&mut store, 2).sequence();
     assert_eq!(at(&mut store, 100).sequence(), before);
 }
+
+// --- SPEC-0184: the alert for a safety text --------------------------------------------------------
+
+mod safety_alerts {
+    use engine_api::{Alert, BeaconState};
+
+    use super::*;
+    use crate::alerts::Alerts;
+    use crate::targets::raise_safety_text;
+
+    const OWN: u32 = 244_000_001;
+
+    struct Watch {
+        store: Store,
+        alerts: Alerts,
+    }
+
+    impl Watch {
+        fn new() -> Self {
+            let mut store = Store::new(Config::new());
+            store.set_own_mmsi(Some(OWN));
+            Self {
+                store,
+                alerts: Alerts::default(),
+            }
+        }
+
+        fn said(&mut self, from: u32, to: Option<u32>, text: &str, at: u64) {
+            let report = TargetReport {
+                safety: Some(SafetyText {
+                    to,
+                    text: text.into(),
+                }),
+                ..TargetReport::default()
+            };
+            self.send(from, report, at);
+        }
+
+        fn send(&mut self, from: u32, report: TargetReport, at: u64) {
+            let new = self.store.apply_target(secs(at), from, &first(), report);
+            if let Some(text) = new {
+                raise_safety_text(&mut self.alerts, from, &text, secs(at));
+            }
+        }
+
+        fn alerts(&self) -> Vec<Alert> {
+            self.alerts.cell().load().to_vec()
+        }
+    }
+
+    #[test]
+    fn a_new_text_is_one_caution_and_a_repeat_is_nothing() {
+        let mut watch = Watch::new();
+        watch.said(SHIP, None, "Buoy adrift", 1);
+        watch.said(SHIP, None, "Buoy adrift", 2);
+        let alerts = watch.alerts();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].identity.kind, "ais.safety-text");
+        assert_eq!(alerts[0].details.text.as_deref(), Some("Buoy adrift"));
+        assert_eq!(alerts[0].condition, engine_api::Condition::Ended);
+        watch
+            .alerts
+            .acknowledge(alerts[0].id, "skipper", secs(3))
+            .expect("acknowledged");
+        assert!(watch.alerts().is_empty());
+        watch.said(SHIP, None, "Buoy adrift", 4);
+        assert!(watch.alerts().is_empty());
+    }
+
+    #[test]
+    fn a_new_text_of_the_same_sender_updates_its_alert() {
+        let mut watch = Watch::new();
+        watch.said(SHIP, None, "one", 1);
+        watch.said(SHIP, None, "two", 2);
+        let alerts = watch.alerts();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].details.text.as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn only_broadcasts_and_messages_to_us_raise() {
+        let mut watch = Watch::new();
+        watch.said(SHIP, Some(SHIP + 1), "to another", 1);
+        assert!(watch.alerts().is_empty());
+        watch.said(SHIP, Some(OWN), "to us", 2);
+        assert_eq!(watch.alerts().len(), 1);
+    }
+
+    #[test]
+    fn the_state_text_of_a_beacon_raises_nothing_here() {
+        let mut watch = Watch::new();
+        let report = TargetReport {
+            beacon: Some(BeaconState::Test),
+            safety: Some(SafetyText {
+                to: None,
+                text: "SART TEST".into(),
+            }),
+            ..TargetReport::default()
+        };
+        watch.send(970_000_001, report, 1);
+        assert!(watch.alerts().is_empty());
+    }
+}
+
+// SPEC-0184, criterion 8.
+#[test]
+fn a_shape_is_gone_nine_minutes_after_its_part() {
+    let mut store = store();
+    store.apply_target(secs(10), SHIP, &first(), part(circle(1.0), false));
+    let snapshot = at(&mut store, 11);
+    let aid = snapshot.target(SHIP).expect("the aid");
+    assert_eq!(aid.areas(secs(10 + 9 * MINUTE)).len(), 1);
+    assert!(aid.areas(secs(11 + 9 * MINUTE)).is_empty());
+}

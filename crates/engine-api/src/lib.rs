@@ -5,6 +5,7 @@
 //! `geodesy` and `config`. Nothing here is kept backward compatible before pre-release (ADR-0030).
 
 mod active_course;
+mod aid_area;
 mod alert;
 mod anchor;
 mod arrivals;
@@ -17,6 +18,8 @@ mod history;
 mod library;
 mod local_time;
 mod magnetic;
+mod radar;
+mod receiver;
 mod record;
 mod signal_k;
 mod snapshot;
@@ -29,6 +32,7 @@ mod values;
 pub use active_course::*;
 pub use alert::*;
 // A client that gives a position makes it with this, and needs no other crate.
+pub use aid_area::{AidArea, AidAreaPart, AidShape};
 pub use anchor::*;
 pub use arrivals::*;
 pub use beacons::*;
@@ -43,6 +47,8 @@ pub use history::*;
 pub use library::*;
 pub use local_time::*;
 pub use magnetic::*;
+pub use radar::*;
+pub use receiver::*;
 pub use record::*;
 pub use signal_k::*;
 pub use snapshot::*;

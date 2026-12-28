@@ -894,6 +894,12 @@ fn a_pattern_matches_its_sources_only() {
         (between("n:gps1:", "RMC"), "n:gps1:GPGLL", false),
         (between("n:gps1:", "RMC"), "n:gps2:GPRMC", false),
         (between("n:gps1:", "RMC"), "n:gps11:GPRMC", false),
+        // A sentence's name starts with a talker of at most two characters.
+        (between("n:gps1:", "DPT"), "n:gps1:PSKPDPT", false),
+        (between("n:gps1:", "SKPDPT"), "n:gps1:PSKPDPT", true),
+        (between("n:bus:", ":128267"), "n:bus:c0ffee:128267", true),
+        (between("n:wifi:", "RMC"), "n:wifi:10-0-0-7/GPRMC", true),
+        (between("n:wifi:", "DPT"), "n:wifi:10-0-0-7/PSKPDPT", false),
         (between("n:gps1:", "RMC"), "xn:gps1:GPRMC", false),
         (between("n:gps1:", "RMC"), "n:gps1:GPRMCx", false),
         (between("n:gps1:", "RMC"), "n:gps1:GPrmc", false),

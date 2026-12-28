@@ -32,12 +32,20 @@ use crate::nmea0183::tag;
 use crate::nmea0183::{ais, assemble};
 use engine_api::StatusReport;
 
+mod alerts;
+mod maker;
+mod radar;
 pub mod senders;
+mod sky;
 
 /// The NMEA 2000 DSC call message (SPEC-0164).
 const DSC: u32 = 129_808;
 /// The NMEA 2000 datum message.
 const DATUM: u32 = 129_044;
+/// The NMEA 2000 satellites message.
+const SATELLITES: u32 = 129_540;
+/// The NMEA 2000 tracked target message.
+const TRACKED_TARGET: u32 = 128_520;
 
 /// Why a line gave no entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +119,8 @@ pub enum Received {
     },
     /// What a device says of one of its alerts (SPEC-0111).
     Alert(Box<DeviceReport>),
+    /// The alerts a device lists as its own (SPEC-0180), never none.
+    AlertList(Vec<DeviceReport>),
     /// A sentence of an AIS message that needs more of them.
     Waiting,
     /// A gateway line that completes no message, or an address claim that changes nothing.
@@ -124,14 +134,6 @@ impl Received {
     /// What it says, as statements (SPEC-0162). `connection` names the source of what does not name
     /// its own.
     pub fn into_statements(self, connection: &SourceId) -> Vec<Statement> {
-        let record = |source: SourceId, subject: Context, record: Record| Statement {
-            subject,
-            content: Content::Record(Box::new(record)),
-            source,
-            basis: Basis::Measured,
-            valid: None,
-        };
-        let own = |source: SourceId, said: Record| record(source, Context::SelfVessel, said);
         match self {
             Self::Values(statements) => statements,
             Self::Ais(source, Said::Target { mmsi, report }) => {
@@ -164,6 +166,13 @@ impl Received {
                 let source = SourceId::new(&report.device);
                 vec![own(source, Record::DeviceAlert(report))]
             }
+            Self::AlertList(reports) => reports
+                .into_iter()
+                .map(|report| {
+                    let source = SourceId::new(&report.device);
+                    own(source, Record::DeviceAlert(Box::new(report)))
+                })
+                .collect(),
             Self::Ais(_, Said::Nothing) | Self::Waiting | Self::Incomplete | Self::Withdraw(_) => {
                 Vec::new()
             }
@@ -181,6 +190,9 @@ pub struct Sentences {
     assigned: Vec<Assignment>,
     carried: Box<Carried>,
     calls: DscAssembler,
+    alert_texts: alerts::Pairs,
+    parts: sky::Parts,
+    quality: maker::Quality,
 }
 
 impl Sentences {
@@ -198,6 +210,9 @@ impl Sentences {
             origin,
             ais: AisAssembler::new(assemble::Limits::default()),
             calls: DscAssembler::new(assemble::Limits::default()),
+            alert_texts: alerts::Pairs::default(),
+            parts: sky::Parts::default(),
+            quality: maker::Quality::default(),
         }
     }
 
@@ -219,22 +234,63 @@ impl Sentences {
                 return Ok(told_of(self.calls.push_expansion(at, expansion)));
             }
             Sentence::Alr(alr) => return device_alert(&alr, &self.origin),
+            Sentence::Gsv(gsv) => {
+                let source = source(&self.origin, gsv.talker.as_str(), "GSV");
+                return match self.parts.satellites(at, gsv) {
+                    sky::Part::Whole(report) => Ok(said_of(source, Record::Sky(report))),
+                    sky::Part::Waiting => Ok(Received::Waiting),
+                    sky::Part::Invalid => Err(Rejection::Invalid),
+                };
+            }
+            Sentence::Ttm(ttm) => {
+                let source = source(&self.origin, ttm.talker.as_str(), "TTM");
+                let report = radar::track(&ttm).ok_or(Rejection::NoValues)?;
+                return Ok(said_of(source, Record::Radar(Box::new(report))));
+            }
+            Sentence::Tll(tll) => {
+                let source = source(&self.origin, tll.talker.as_str(), "TLL");
+                let report = radar::position(&tll).ok_or(Rejection::NoValues)?;
+                return Ok(said_of(source, Record::Radar(Box::new(report))));
+            }
+            Sentence::Tlb(tlb) => {
+                let source = source(&self.origin, tlb.talker.as_str(), "TLB");
+                let report = radar::names(&tlb).ok_or(Rejection::NoValues)?;
+                return Ok(said_of(source, Record::Radar(Box::new(report))));
+            }
+            Sentence::Txt(txt) => {
+                let source = source(&self.origin, txt.talker.as_str(), "TXT");
+                return match self.parts.text(at, txt) {
+                    sky::Part::Whole(Some(text)) => Ok(said_of(source, Record::ReceiverText(text))),
+                    sky::Part::Whole(None) => Err(Rejection::NoValues),
+                    sky::Part::Waiting => Ok(Received::Waiting),
+                    sky::Part::Invalid => Err(Rejection::Invalid),
+                };
+            }
+            Sentence::Gsa(gsa) => {
+                let source = source(&self.origin, gsa.talker.as_str(), "GSA");
+                let used: Vec<Statement> = sky::used(&gsa)
+                    .into_iter()
+                    .map(|report| own(source.clone(), Record::Sky(report)))
+                    .collect();
+                let other = Sentence::Gsa(gsa);
+                return match self.values(at, &other) {
+                    Ok(Received::Values(mut said)) => {
+                        said.extend(used);
+                        Ok(Received::Values(said))
+                    }
+                    values => values,
+                };
+            }
+            Sentence::Alf(alf) => return self.alert_texts.alf(at, &alf, &self.origin),
+            Sentence::Alc(alc) => return alerts::alc(&alc, &self.origin),
+            Sentence::Ala(ala) => return alerts::ala(&ala, &self.origin),
             other @ (Sentence::Dtm(_) | Sentence::Pgrmm(_)) => {
                 return sentence_datum(&other, &self.origin);
             }
             other => {
                 return match course::statement(&other, &self.origin) {
                     Some((sender, statement)) => Ok(Received::Course(sender, Box::new(statement))),
-                    None => values(&other, &self.origin, &self.assigned).map(|entries| {
-                        let own: Vec<SourceId> = entries.iter().map(|e| e.source.clone()).collect();
-                        let entries = self.measuring.apply(at, &other, entries);
-                        let mut said = statements(entries, carried(&other));
-                        // What is taken back from another source did not come with this time.
-                        for statement in said.iter_mut().filter(|s| !own.contains(&s.source)) {
-                            statement.valid = None;
-                        }
-                        Received::Values(said)
-                    }),
+                    None => self.values(at, &other),
                 };
             }
         };
@@ -249,6 +305,23 @@ impl Sentences {
             source(&self.origin, frame.talker.as_str(), sentence_type),
             said(&message, frame.own, frame.talker),
         ))
+    }
+
+    /// The values of a sentence, as the store is told them.
+    fn values(&mut self, at: Duration, sentence: &Sentence) -> Result<Received, Rejection> {
+        // A quality fills no path of its own, so it is noted before the values are asked for.
+        self.quality.hear(at, sentence);
+        values(sentence, &self.origin, &self.assigned).map(|entries| {
+            let heard: Vec<SourceId> = entries.iter().map(|e| e.source.clone()).collect();
+            let entries = self.measuring.apply(at, sentence, entries);
+            let entries = self.quality.apply(at, sentence, entries);
+            let mut said = statements(entries, carried(sentence));
+            // What is taken back from another source did not come with this time.
+            for statement in said.iter_mut().filter(|s| !heard.contains(&s.source)) {
+                statement.valid = None;
+            }
+            Received::Values(said)
+        })
     }
 
     /// Gives up the messages that have waited too long for their next sentence. Returns the calls
@@ -270,6 +343,26 @@ impl Sentences {
         .into_iter()
         .fold(0, u64::saturating_add)
     }
+}
+
+fn record(source: SourceId, subject: Context, record: Record) -> Statement {
+    Statement {
+        subject,
+        content: Content::Record(Box::new(record)),
+        source,
+        basis: Basis::Measured,
+        valid: None,
+    }
+}
+
+/// A record of the own vessel.
+fn own(source: SourceId, said: Record) -> Statement {
+    record(source, Context::SelfVessel, said)
+}
+
+/// A line that says one record and no value.
+fn said_of(source: SourceId, said: Record) -> Received {
+    Received::Values(vec![own(source, said)])
 }
 
 fn told_of(events: Vec<CallEvent>) -> Received {
@@ -386,6 +479,17 @@ fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received,
     if message.pgn == DSC {
         let news = said_n2k_call(&message).ok_or(Rejection::NoValues)?;
         return Ok(Received::BusCall(mapper.source(&message), news));
+    }
+    if message.pgn == TRACKED_TARGET {
+        let report = radar::track_2000(&message.data).ok_or(Rejection::NoValues)?;
+        return Ok(said_of(
+            mapper.source(&message),
+            Record::Radar(Box::new(report)),
+        ));
+    }
+    if message.pgn == SATELLITES {
+        let report = sky::in_view_2000(&message.data).ok_or(Rejection::NoValues)?;
+        return Ok(said_of(mapper.source(&message), Record::Sky(report)));
     }
     if message.pgn == DATUM {
         return message_datum(mapper, &message);

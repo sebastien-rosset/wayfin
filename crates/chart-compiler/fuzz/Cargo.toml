@@ -1,0 +1,37 @@
+[package]
+name = "chart-compiler-fuzz"
+description = "Fuzz targets for the chart readers (SPEC-0185). Not part of the workspace."
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+chart-compiler = { path = ".." }
+
+[[bin]]
+name = "s57_catalogue"
+path = "fuzz_targets/s57_catalogue.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "s57_cell"
+path = "fuzz_targets/s57_cell.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "s57_records"
+path = "fuzz_targets/s57_records.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

@@ -11,12 +11,16 @@ use engine_api::Subject;
 
 use super::*;
 
+mod alert_sentences;
 mod course_date;
 mod course_magnetic;
 mod date;
 mod datum;
 mod magnetic;
 mod priority;
+mod radar;
+mod receivers;
+mod safety;
 mod senders;
 
 const POSITION: &str = "navigation.position";
