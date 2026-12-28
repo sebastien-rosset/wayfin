@@ -4,7 +4,7 @@ const UNIT_END: u8 = 0x1f;
 
 /// What is left of a field. Each read returns `None` when the field is too short.
 #[derive(Clone, Copy)]
-pub(super) struct Subfields<'a>(pub &'a [u8]);
+pub(crate) struct Subfields<'a>(pub &'a [u8]);
 
 impl<'a> Subfields<'a> {
     pub fn is_empty(&self) -> bool {

@@ -547,9 +547,15 @@ fn chart_feature(feature: &Stored<'_>) -> ChartFeature {
 /// Metres in a nautical mile.
 const NAUTICAL_MILE: f64 = 1_852.0;
 
-/// The value of an attribute number: absent, or unknown when what is written is not one.
-fn read<T>(attributes: &[Attribute], number: u16, of: impl FnOnce(&str) -> Option<T>) -> Value<T> {
-    let mut all = attributes.iter().filter(|a| a.code == Code::Number(number));
+/// The value of an attribute by its S-57 number or its S-101 name: absent, or unknown when what
+/// is written is not one.
+fn read<T>(
+    attributes: &[Attribute],
+    number: u16,
+    name: &str,
+    of: impl FnOnce(&str) -> Option<T>,
+) -> Value<T> {
+    let mut all = attributes.iter().filter(|a| is(a, number, name));
     // The one that is not in the national language, when there are both.
     let first = all.clone().find(|a| !a.national).or_else(|| all.next());
     match first {
@@ -557,6 +563,24 @@ fn read<T>(attributes: &[Attribute], number: u16, of: impl FnOnce(&str) -> Optio
         Some(a) if a.text.is_empty() => Value::Unknown,
         Some(a) => of(&a.text).map_or(Value::Unknown, Value::Given),
     }
+}
+
+fn is(attribute: &Attribute, number: u16, name: &str) -> bool {
+    match &attribute.code {
+        Code::Number(written) => *written == number,
+        Code::Name(written) => &**written == name,
+    }
+}
+
+/// A list of codes: one text with commas (S-57), or the name written once for each (S-101).
+fn list(attributes: &[Attribute], number: u16, name: &str) -> Value<Vec<u8>> {
+    let mut all = attributes.iter().filter(|a| is(a, number, name)).peekable();
+    if all.peek().is_none() {
+        return Value::Absent;
+    }
+    all.map(|a| code_list(&a.text))
+        .collect::<Option<Vec<_>>>()
+        .map_or(Value::Unknown, |codes| Value::Given(codes.concat()))
 }
 
 fn text(written: &str) -> Option<String> {
@@ -585,28 +609,30 @@ fn angle(written: &str) -> Option<Angle> {
         .map(Angle::from_degrees)
 }
 
-/// What a mark or light shows, from its attributes as written (the numbers of S-57 Appendix A).
+/// What a mark or light shows, from its attributes as written: the numbers of S-57 Appendix A, or
+/// the names of S-101. The sectors of an S-101 light are not read yet (#819).
 #[must_use]
 pub fn marks(attributes: &[Attribute]) -> Marks {
+    let one = |number, name| read(attributes, number, name, one_code);
     Marks {
-        name: read(attributes, 116, text),
-        colours: read(attributes, 75, code_list),
-        colour_pattern: read(attributes, 76, code_list),
-        buoy_shape: read(attributes, 4, one_code),
-        beacon_shape: read(attributes, 2, one_code),
-        lateral: read(attributes, 36, one_code),
-        cardinal: read(attributes, 13, one_code),
-        light_category: read(attributes, 37, code_list),
-        characteristic: read(attributes, 107, one_code),
-        group: read(attributes, 141, text),
-        period: read(attributes, 142, not_negative),
-        visibility: read(attributes, 108, code_list),
-        height: read(attributes, 95, number),
-        range: read(attributes, 178, |w| {
+        name: read(attributes, 116, "featureName.name", text),
+        colours: list(attributes, 75, "colour"),
+        colour_pattern: list(attributes, 76, "colourPattern"),
+        buoy_shape: one(4, "buoyShape"),
+        beacon_shape: one(2, "beaconShape"),
+        lateral: one(36, "categoryOfLateralMark"),
+        cardinal: one(13, "categoryOfCardinalMark"),
+        light_category: list(attributes, 37, "categoryOfLight"),
+        characteristic: one(107, "rhythmOfLight.lightCharacteristic"),
+        group: read(attributes, 141, "rhythmOfLight.signalGroup", text),
+        period: read(attributes, 142, "rhythmOfLight.signalPeriod", not_negative),
+        visibility: list(attributes, 108, "lightVisibility"),
+        height: read(attributes, 95, "height", number),
+        range: read(attributes, 178, "valueOfNominalRange", |w| {
             not_negative(w).map(|miles| Distance::from_metres(miles * NAUTICAL_MILE))
         }),
-        sector_from: read(attributes, 136, angle),
-        sector_to: read(attributes, 137, angle),
-        orientation: read(attributes, 117, angle),
+        sector_from: read(attributes, 136, "", angle),
+        sector_to: read(attributes, 137, "", angle),
+        orientation: read(attributes, 117, "orientation.orientationValue", angle),
     }
 }

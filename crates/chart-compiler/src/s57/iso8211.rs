@@ -6,13 +6,13 @@ const FIELD_END: u8 = 0x1e;
 const LEADER: usize = 24;
 
 /// One field of a record: its tag and its bytes, without the field terminator.
-pub(super) struct Field<'a> {
+pub(crate) struct Field<'a> {
     pub tag: &'a [u8],
     pub data: &'a [u8],
 }
 
 /// The records of a file, the data descriptive record first, each as its fields.
-pub(super) fn records(bytes: &[u8]) -> Result<Vec<Vec<Field<'_>>>, Refusal> {
+pub(crate) fn records(bytes: &[u8]) -> Result<Vec<Vec<Field<'_>>>, Refusal> {
     if bytes.len() > MAX_BYTES {
         return Err(Refusal::TooLarge);
     }
