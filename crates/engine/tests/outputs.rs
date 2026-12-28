@@ -320,11 +320,17 @@ fn says_each_state() {
         "a",
         &gateway.document("course_output = [\"apb\"]\nrelay = [\"depth\"]\n"),
     );
+    let second = Gateway::new();
     connect(
         &data,
         "b",
-        "schema = 1\nkind = \"tcp\"\nhost = \"127.0.0.1\"\nport = 9\ncourse_output = [\"apb\"]\n\
-         priority = 200\n",
+        &second.document("course_output = [\"apb\"]\npriority = 200\n"),
+    );
+    // Nothing listens there.
+    connect(
+        &data,
+        "d",
+        "schema = 1\nkind = \"tcp\"\nhost = \"127.0.0.1\"\nport = 9\nrelay = [\"depth\"]\n",
     );
     connect(
         &data,
@@ -336,6 +342,7 @@ fn says_each_state() {
     wait("no course", || all(&engine, "a", OutputState::Waiting));
     wait("not chosen", || all(&engine, "b", OutputState::NotChosen));
     wait("not open", || all(&engine, "c", OutputState::NotOpen));
+    wait("refused", || all(&engine, "d", OutputState::NotOpen));
 
     let deck = engine.safety("deck");
     wait("a position", || deck.go_to(there()).ok());

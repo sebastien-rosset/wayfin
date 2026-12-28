@@ -328,7 +328,7 @@ fn an_unsent_value_is_said_for_a_while() {
     depth(&mut p, 0, 100, "4.2");
     tick(&mut p, 150);
     assert!(!cautioned(&p));
-    p.relay_unsent(ms(200));
+    p.relay_unsent(1, ms(200));
     tick(&mut p, 250);
     assert!(cautioned(&p));
     // Depths that keep coming, so that nothing else is wrong.
@@ -344,7 +344,7 @@ fn an_unsent_value_is_said_for_a_while() {
 
     // With nowhere to write, there is nothing to say.
     let mut p = pipeline();
-    p.relay_unsent(ms(100));
+    p.relay_unsent(1, ms(100));
     tick(&mut p, 150);
     assert!(!cautioned(&p));
 }
