@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use engine_api::{Call, CallNews, Monotonic, Record, SourceId, TargetReport};
-use ingest::output::{Protocol, RelayKind, RelayRecord};
+use ingest::output::{OutputKind, Protocol, RelayKind, RelayRecord};
 use transport::ConnectionId;
 
 use super::{Channel, ECHO, note};
@@ -190,6 +190,9 @@ impl Records {
                     continue;
                 }
                 sent.push((now, new.what.clone()));
+                if !channel.sent.contains(&OutputKind::Relay(kind)) {
+                    channel.sent.push(OutputKind::Relay(kind));
+                }
                 ready.extend(written.outgoing.into_iter().map(|outgoing| Ready {
                     connection,
                     outgoing,

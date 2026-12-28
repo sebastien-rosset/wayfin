@@ -170,6 +170,9 @@ fn words(event: &Event) -> String {
         Event::Disconnected { connection, reason } => {
             format!("{connection}: disconnected: {reason:?}")
         }
+        Event::OutputsChanged { connection, client } => {
+            format!("{connection}: outputs changed by {client}")
+        }
         Event::OverStandardLength { connection } => {
             format!("{connection}: sends sentences longer than the standard")
         }
