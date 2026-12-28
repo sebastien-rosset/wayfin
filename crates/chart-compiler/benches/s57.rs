@@ -19,6 +19,9 @@ fn cells(of: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// A base cell and its update files, numbered.
+type Updated<'a> = (&'a Vec<u8>, Vec<(u32, Vec<u8>)>);
+
 fn read(criterion: &mut Criterion) {
     let mut paths = Vec::new();
     cells(
@@ -42,7 +45,7 @@ fn read(criterion: &mut Criterion) {
         });
     });
     // Each cell beside its update files, in their order.
-    let with_updates: Vec<(&Vec<u8>, Vec<(u32, Vec<u8>)>)> = paths
+    let with_updates: Vec<Updated<'_>> = paths
         .iter()
         .zip(&all)
         .map(|(path, base)| {
