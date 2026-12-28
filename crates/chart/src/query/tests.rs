@@ -1,4 +1,6 @@
 //! SPEC-0191, criteria 4 to 9 and 11.
+//!
+//! "A" is a cell of usage 3, the others of usage 5.
 
 use engine_api::{Angle, Area, ChartedDepth, DepthAnswer, Distance};
 use geodesy::Position;
@@ -133,16 +135,16 @@ fn east(metres: f64) -> Point {
 }
 
 #[test]
-fn the_shallowest_covering_source_wins() {
-    // Criterion 5.
+fn the_shallowest_covering_source_of_a_level_wins() {
+    // Criterion 5: "B" and "C" are of the same usage.
     let answer = ask(
         &[
-            covered("A"),
-            water("A", 10.0),
-            good("A"),
             covered("B"),
-            water("B", 7.5),
+            water("B", 10.0),
             good("B"),
+            covered("C"),
+            water("C", 7.5),
+            good("C"),
         ],
         HERE,
         0.0,
@@ -152,6 +154,83 @@ fn the_shallowest_covering_source_wins() {
     assert_eq!(answer.sources.len(), 2);
     assert!(!answer.low_quality);
     assert_eq!(answer.sources[0].datum, Value::Given(12));
+}
+
+#[test]
+fn the_most_detailed_source_gives_the_depth_and_the_land() {
+    // Criterion 5: "A" is of usage 3, "B" of usage 5.
+    for coarse in [
+        water("A", 0.0),
+        thing("A", Class::Land, square(9.0, 49.0, 11.0, 51.0)),
+        thing("A", Class::UnsurveyedArea, square(9.0, 49.0, 11.0, 51.0)),
+        thing("A", Class::DredgedArea, square(9.0, 49.0, 11.0, 51.0)).depth(1.0),
+        thing(
+            "A",
+            Class::DepthContour,
+            Shape::Line(vec![east(5.0), east(20.0)]),
+        )
+        .depth(1.0),
+        thing(
+            "A",
+            Class::Soundings,
+            Shape::Soundings(vec![(east(5.0), 1.0)]),
+        ),
+    ] {
+        let things = [
+            covered("A"),
+            coarse,
+            covered("B"),
+            water("B", 10.0),
+            good("B"),
+        ];
+        let answer = ask(&things, HERE, 50.0);
+        assert_eq!(answer.depth, ChartedDepth::Charted(10.0));
+        assert!(answer.sources.iter().all(|s| s.cell == "B"));
+        // The coarse cell covers the place and is told, but its zone does not lower the answer.
+        assert_eq!(answer.zones.len(), 2);
+        assert!(!answer.low_quality);
+    }
+}
+
+#[test]
+fn a_danger_of_a_less_detailed_source_counts() {
+    // Criterion 5.
+    for class in [Class::Wreck, Class::UnderwaterRock, Class::Obstruction] {
+        let danger = thing("A", class, Shape::Point(east(10.0))).depth(2.0);
+        let things = [
+            covered("A"),
+            danger,
+            covered("B"),
+            water("B", 10.0),
+            good("B"),
+        ];
+        assert_eq!(ask(&things, HERE, 50.0).depth, ChartedDepth::Charted(2.0));
+    }
+}
+
+#[test]
+fn a_detailed_chart_that_says_nothing_of_the_place_leaves_it_unknown() {
+    // Criterion 5: the coarse depth does not fill the gap.
+    let things = [covered("A"), water("A", 10.0), covered("B"), good("B")];
+    assert_eq!(
+        ask(&things, HERE, 0.0).depth,
+        ChartedDepth::Unknown { shallowest: None }
+    );
+}
+
+#[test]
+fn a_coarse_source_counts_where_the_detailed_coverage_does_not_hold_all_of_the_circle() {
+    // Criterion 5: "B" ends 30 m east of the place.
+    let edge = 10.0 + 30.0 / 71_700.0;
+    let things = [
+        covered("A"),
+        water("A", 2.0),
+        thing("B", Class::Coverage, square(9.0, 49.0, edge, 51.0)).category(1),
+        thing("B", Class::DepthArea, square(9.0, 49.0, edge, 51.0)).depth(10.0),
+        good("B"),
+    ];
+    assert_eq!(ask(&things, HERE, 20.0).depth, ChartedDepth::Charted(10.0));
+    assert_eq!(ask(&things, HERE, 40.0).depth, ChartedDepth::Charted(2.0));
 }
 
 #[test]
@@ -227,12 +306,13 @@ fn land_unsurveyed_and_uncovered_places() {
     assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Land);
 
     let unsurveyed = thing("A", Class::UnsurveyedArea, square(9.9, 49.9, 10.1, 50.1));
+    // Of the same usage as the cell that surveyed it.
     let things = [
         covered("A"),
         good("A"),
         unsurveyed,
-        covered("B"),
-        water("B", 3.0),
+        covered("A"),
+        water("A", 3.0),
     ];
     assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Unsurveyed);
 
