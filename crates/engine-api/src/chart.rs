@@ -358,6 +358,10 @@ pub enum ChartClass {
     MooringFacility,
     OffshorePlatform,
     FishingFacility,
+    Pile,
+    MarineFarm,
+    OilBarrier,
+    LogPond,
     Bridge,
     OverheadCable,
     OverheadPipe,
@@ -440,7 +444,7 @@ pub enum ChartGroup {
 
 impl ChartClass {
     /// Every class.
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 76] = [
         Self::DepthArea,
         Self::DredgedArea,
         Self::DepthContour,
@@ -463,6 +467,10 @@ impl ChartClass {
         Self::MooringFacility,
         Self::OffshorePlatform,
         Self::FishingFacility,
+        Self::Pile,
+        Self::MarineFarm,
+        Self::OilBarrier,
+        Self::LogPond,
         Self::Bridge,
         Self::OverheadCable,
         Self::OverheadPipe,
@@ -547,7 +555,11 @@ impl ChartClass {
             | C::LockBasin
             | C::MooringFacility
             | C::OffshorePlatform
-            | C::FishingFacility => ChartGroup::Structure,
+            | C::FishingFacility
+            | C::Pile
+            | C::MarineFarm
+            | C::OilBarrier
+            | C::LogPond => ChartGroup::Structure,
             C::Bridge | C::OverheadCable | C::OverheadPipe | C::Conveyor => ChartGroup::Overhead,
             C::LateralBuoy
             | C::CardinalBuoy

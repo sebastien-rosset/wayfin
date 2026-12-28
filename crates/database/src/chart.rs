@@ -24,7 +24,8 @@ const STORE: Store = Store {
     file: FILE,
     // None is made: the store can be compiled again from the cells.
     backup: "charts.db.backup",
-    version: 1,
+    // 2: piles, marine farms, oil barriers and log ponds have classes of their own.
+    version: 2,
     shrinks: true,
     schema: "
         CREATE TABLE meta(changes INTEGER NOT NULL);

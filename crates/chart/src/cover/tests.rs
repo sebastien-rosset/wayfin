@@ -119,3 +119,18 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// Regression: on the NOAA cells a part halved by rounding made `clamp` panic.
+    #[test]
+    fn the_inside_of_a_part_is_never_the_wrong_way_round(
+        low in 0.0..1.0_f64,
+        width in 0.0..0.01_f64,
+        length in 0.001..100_000.0_f64,
+    ) {
+        let high = low + width;
+        let (from, to) = inside(low, high, length);
+        prop_assert!(from <= to);
+        prop_assert!(from >= low && to <= high.max(from));
+    }
+}
