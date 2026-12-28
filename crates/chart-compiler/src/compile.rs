@@ -213,17 +213,35 @@ fn kept(base: Vec<u8>, updates: Vec<(u32, Option<Vec<u8>>)>, to: u32) -> Sources
     std::iter::once((0, base)).chain(held).collect()
 }
 
-/// Applies the set's later updates to the files kept of a stored cell. The entry of the cell that
-/// they make, if they bring it further than it is.
+/// What applying the later updates of a set to a stored cell came to.
+#[derive(Default)]
+struct Applied {
+    /// What became of the cell, if they brought it further than it was.
+    outcome: Option<Outcome>,
+    /// Why they stopped short of the last of them.
+    why: Option<Staleness>,
+    warnings: Vec<Warning>,
+}
+
+/// Applies the set's later updates to the files kept of a stored cell.
 fn applied(
     charts: &mut Charts,
     root: &Path,
     stored: &Header,
     later: &[(u32, &Listed)],
-) -> Result<Option<Entry>, ChartError> {
-    let mut sources = charts.sources(&stored.name)?;
+) -> Result<Applied, ChartError> {
+    let mut sources = match charts.sources(&stored.name) {
+        Ok(sources) => sources,
+        // Damaged files of one cell must not stop the set; the cell is marked instead.
+        Err(ChartError::Unreadable(_)) => Sources::new(),
+        Err(error) => return Err(error),
+    };
+    let damaged = Applied {
+        why: Some(Staleness::Damaged),
+        ..Applied::default()
+    };
     let Some(base) = sources.remove(&0) else {
-        return Ok(None);
+        return Ok(damaged);
     };
     let new: Vec<(u32, Option<Vec<u8>>, Option<u32>)> = later
         .iter()
@@ -245,11 +263,16 @@ fn applied(
         .collect();
     // A base that no longer reads cannot take updates.
     let Ok(Read { cell, warnings }) = read_cell(&base, None, &updates) else {
-        return Ok(None);
+        return Ok(damaged);
     };
+    let why = cell.header().behind.map(|behind| behind.why);
     let to = cell.header().update;
     if to <= stored.update {
-        return Ok(None);
+        return Ok(Applied {
+            outcome: None,
+            why,
+            warnings,
+        });
     }
     sources.extend(
         new.into_iter()
@@ -263,12 +286,11 @@ fn applied(
         Added::Older { marked } => Outcome::Older { marked },
         Added::Cancelled => Outcome::Withdrawn,
     };
-    Ok(Some(Entry {
-        name: stored.name.clone(),
-        outcome,
-        behind: None,
+    Ok(Applied {
+        outcome: Some(outcome),
+        why,
         warnings,
-    }))
+    })
 }
 
 /// What the updates of a cell without its base do to the stored one: they are applied to it, they
@@ -314,25 +336,30 @@ fn updates_only(
             _ => {}
         }
     }
+    // Before the updates are applied, so that the cell is never without the mark in between.
+    let mut marked = new_edition && mark(charts, &name, Staleness::NewEdition, None)?;
     let newest = later.last().map(|&(number, _)| number);
     let done = if later.is_empty() {
-        None
+        Applied::default()
     } else {
         applied(charts, root, &stored, &later)?
     };
     // What the cell still lacks of this set.
     let reached = charts.header(&name)?.map_or(0, |header| header.update);
-    let marked = if new_edition {
-        mark(charts, &name, Staleness::NewEdition, None)?
-    } else {
-        newest.is_some_and(|newest| newest > reached)
-            && mark(charts, &name, Staleness::Missing, newest)?
+    if !new_edition && newest.is_some_and(|newest| newest > reached) {
+        let why = done.why.unwrap_or(Staleness::Missing);
+        marked = mark(charts, &name, why, newest)?;
+    }
+    let behind = match done.outcome {
+        Some(_) => charts.header(&name)?.and_then(|header| header.behind),
+        None => None,
     };
-    let Some(mut done) = done else {
-        return Ok(entry(name, Outcome::UpdatesOnly { marked }));
-    };
-    done.behind = charts.header(&name)?.and_then(|header| header.behind);
-    Ok(done)
+    Ok(Entry {
+        outcome: done.outcome.unwrap_or(Outcome::UpdatesOnly { marked }),
+        name,
+        behind,
+        warnings: done.warnings,
+    })
 }
 
 fn entry(name: String, outcome: Outcome) -> Entry {
