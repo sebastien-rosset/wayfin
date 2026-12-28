@@ -80,8 +80,9 @@ missing value, or taken from another moment.
 
 ## Budgets
 
-No entry of `goals/budgets.toml` covers an export. The implementation reports the time to export a track of
-100 000 points beside its values.
+No entry of `goals/budgets.toml` covers an export. Measured on 2026-12-28 on a 4-core x86 build machine,
+a track of 100 000 points with 40 values at each takes 4.4 s and 25 MB to export (0.05 s and 7 MB
+without values).
 
 ## Design
 
@@ -120,7 +121,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1, 2 | `ingest::mapping::tests`, `ingest::mapping::n2k::tests` | unit |
 | 3 | `ingest::mapping::tests::every_gnss_path_follows` | unit |
-| 4, 6, 9 | `route::gpx::tests` | unit, property |
+| 4, 6, 7, 9 | `route::gpx::tests::point_fix` | unit, property |
 | 4, 5, 7, 8, 10, 11 | `crates/database/tests/gpx_fix.rs` | unit (temporary directory) |
 
 ## Sources

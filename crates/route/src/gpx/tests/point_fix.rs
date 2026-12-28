@@ -105,7 +105,10 @@ fn every_element_is_written_in_the_order_of_gpx() {
     ] {
         assert_eq!(element(&text, name), Some(expected), "{name}");
     }
-    let magvar: f64 = element(&text, "magvar").expect("magvar").parse().expect("a number");
+    let magvar: f64 = element(&text, "magvar")
+        .expect("magvar")
+        .parse()
+        .expect("a number");
     assert!((magvar - 357.0).abs() < 1e-9, "{magvar}");
 }
 
@@ -161,7 +164,11 @@ fn a_value_that_was_not_selected_is_not_written() {
 fn a_value_that_gpx_cannot_hold_is_left_out() {
     for (path, name, value) in [
         ("navigation.gnss.antennaAltitude", "ele", f64::NAN),
-        ("navigation.gnss.geoidalSeparation", "geoidheight", f64::INFINITY),
+        (
+            "navigation.gnss.geoidalSeparation",
+            "geoidheight",
+            f64::INFINITY,
+        ),
         ("navigation.magneticVariation", "magvar", f64::NAN),
         ("navigation.gnss.horizontalDilution", "hdop", f64::INFINITY),
         ("navigation.gnss.satellites", "sat", 7.5),
