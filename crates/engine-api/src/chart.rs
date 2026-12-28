@@ -5,7 +5,7 @@ use std::fmt;
 
 use geodesy::{Angle, Distance, Position};
 
-use crate::Area;
+use crate::{Area, CheckLimits, CheckPoint, RouteCheck};
 
 /// The most features that one query of an area gives.
 pub const MAX_CHART_FEATURES: usize = 50_000;
@@ -36,6 +36,17 @@ pub trait ChartRead {
     ///
     /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
     fn depth(&self, position: Position, within: Distance) -> Result<DepthAnswer, ChartQueryError>;
+
+    /// Checks a line of points against the chart at the limits (SPEC-0192).
+    ///
+    /// # Errors
+    ///
+    /// The line or the limits are not allowed, or the store cannot be read.
+    fn check_route(
+        &self,
+        points: &[CheckPoint],
+        limits: &CheckLimits,
+    ) -> Result<RouteCheck, ChartQueryError>;
 }
 
 /// Why the charts gave no answer. No part of one is given.

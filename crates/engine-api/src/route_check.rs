@@ -1,0 +1,153 @@
+//! The check of a route against the chart (SPEC-0192). SI units, WGS84.
+
+use geodesy::{Distance, Position};
+
+use crate::{ChartCell, ChartClass, ChartValue, LegMethod};
+
+/// The most points of a line that is checked.
+pub const MAX_CHECK_POINTS: usize = 10_000;
+
+/// The longest line that is checked, in metres: 10,000 NM.
+pub const MAX_CHECK_METRES: f64 = 18_520_000.0;
+
+/// The most findings of one check.
+pub const MAX_FINDINGS: usize = 1_000;
+
+/// A point of a line to check.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CheckPoint {
+    /// Where it is.
+    pub position: Position,
+    /// The path of the leg that ends here. The first point's is not used.
+    pub method: LegMethod,
+}
+
+/// What the boat needs. Clearances are measured from the hull. All in metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CheckLimits {
+    /// The draft: above 0 to 30.
+    pub draft: f64,
+    /// The clearance under the keel: 0.1 to 50.
+    pub under_keel: f64,
+    /// The height above the water: above 0 to 100.
+    pub air_draft: f64,
+    /// The clearance above the mast: 0.1 to 50.
+    pub overhead: f64,
+    /// The width of the boat: above 0 to 40.
+    pub beam: f64,
+    /// From land and coastline: 1 to 5,000.
+    pub land: f64,
+    /// From shoals, dangers and unsurveyed water: 1 to 5,000.
+    pub dangers: f64,
+    /// From marks with a light: 1 to 5,000.
+    pub lit_marks: f64,
+    /// From marks without one: 1 to 5,000.
+    pub unlit_marks: f64,
+    /// From structures in the water: 1 to 5,000.
+    pub structures: f64,
+}
+
+/// What a finding is about. Depths and heights are in metres.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FindingKind {
+    /// Land or coastline is within the clearance.
+    Land,
+    /// Water shallower than the boat needs is within the clearance.
+    Shallow {
+        /// The charted depth; negative dries.
+        depth: f64,
+    },
+    /// Something of no known depth is within the clearance, or covered water states none.
+    UnknownDepth,
+    /// Unsurveyed water is within the clearance.
+    Unsurveyed,
+    /// A structure is within the clearance.
+    Structure,
+    /// A mark is within the clearance.
+    Mark,
+    /// Something overhead is lower than the boat needs, or its height is not known.
+    OverheadTooLow {
+        /// The charted clearance.
+        clearance: Option<f64>,
+    },
+    /// A pass under something high enough.
+    PassUnder {
+        /// The charted clearance.
+        clearance: f64,
+        /// The datum it is above, as a `VERDAT` code.
+        datum: ChartValue<u8>,
+    },
+    /// An area that may not be entered.
+    EntryProhibited,
+    /// An area to take care in, or whose entry is restricted.
+    Restricted,
+    /// A traffic lane taken against its direction.
+    AgainstLane,
+    /// A traffic lane crossed or followed at an angle that is neither, or of no known direction.
+    LaneAngle,
+    /// A traffic separation zone or line is entered.
+    TrafficZone,
+    /// Water that no chart covers.
+    NoCoverage,
+    /// Hazards near the leg, with no chart detailed enough to show all of them.
+    CoarseChart,
+    /// A chart of zone of confidence C, D or unassessed, or of none, is near the leg.
+    LowQuality,
+}
+
+impl FindingKind {
+    /// Whether a route with such a finding is not clear.
+    #[must_use]
+    pub const fn blocks(&self) -> bool {
+        matches!(
+            self,
+            Self::Land
+                | Self::Shallow { .. }
+                | Self::UnknownDepth
+                | Self::Unsurveyed
+                | Self::Structure
+                | Self::Mark
+                | Self::OverheadTooLow { .. }
+                | Self::EntryProhibited
+                | Self::AgainstLane
+                | Self::NoCoverage
+                | Self::CoarseChart
+        )
+    }
+}
+
+/// One thing the check found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finding {
+    /// The leg, from 0: the one from point `leg` to the next.
+    pub leg: usize,
+    /// What it is.
+    pub kind: FindingKind,
+    /// The place on the leg nearest to it.
+    pub position: Position,
+    /// How far along the leg that place is.
+    pub along: Distance,
+    /// How far from the track the thing is; 0 where the track crosses it.
+    pub distance: Distance,
+    /// The cell it is charted in.
+    pub cell: Option<String>,
+    /// Where the feature is among those of its cell, from 0.
+    pub place: Option<usize>,
+    /// What the feature is.
+    pub class: Option<ChartClass>,
+    /// Whether it is found only because the margins of data quality were added.
+    pub from_data_quality: bool,
+}
+
+/// The answer to a check.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RouteCheck {
+    /// The findings, those that block first, then in order along the line.
+    pub findings: Vec<Finding>,
+    /// Whether there were more than [`MAX_FINDINGS`].
+    pub truncated: bool,
+    /// Whether no finding, given or left out, blocks.
+    pub clear: bool,
+    /// The cells the findings and coverage rest on.
+    pub cells: Vec<ChartCell>,
+}
