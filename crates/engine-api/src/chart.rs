@@ -2,6 +2,7 @@
 //! made of (SPEC-0185). SI units, WGS84.
 
 use std::fmt;
+use std::path::Path;
 
 use geodesy::{Angle, Distance, Position};
 
@@ -15,6 +16,13 @@ pub const MAX_DEPTH_RADIUS_METRES: f64 = 10_000.0;
 
 /// The chart store of a data directory, read.
 pub trait ChartRead {
+    /// Every installed cell, in the order of names (SPEC-0198).
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be read.
+    fn installed(&self) -> Result<Vec<ChartCell>, ChartQueryError>;
+
     /// Every feature of those classes (or of any) with a piece whose box meets the area, in the
     /// order of cell name and place.
     ///
@@ -48,6 +56,106 @@ pub trait ChartRead {
         limits: &CheckLimits,
     ) -> Result<RouteCheck, ChartQueryError>;
 }
+
+/// Adding and removing charts (SPEC-0198).
+pub trait ChartChange {
+    /// Compiles the exchange set in `folder` into the store, with the compiler as its own
+    /// process, and answers for each cell in the order it was done. It returns when the compiler
+    /// has ended.
+    ///
+    /// # Errors
+    ///
+    /// The compiler cannot be run, the folder is not an exchange set, the store cannot be used, or
+    /// the compiler stopped before it had finished.
+    fn add_set(&mut self, folder: &Path) -> Result<Vec<ChartImported>, ChartImportError>;
+
+    /// Removes a cell and forgets a cancellation of it; whether there was a cell of the name.
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be used.
+    fn remove(&mut self, name: &str) -> Result<bool, ChartQueryError>;
+}
+
+/// What became of one cell of an exchange set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChartOutcome {
+    /// It is new to the store.
+    Added,
+    /// It took the place of the stored one, or its updates were applied to it.
+    Replaced,
+    /// The stored cell is newer.
+    Older {
+        /// Whether that one was marked behind for what this one says.
+        marked: bool,
+    },
+    /// It is cancelled, and the stored cell was removed.
+    Removed,
+    /// It is cancelled, and there was nothing to remove.
+    Cancelled,
+    /// The store holds a later cancellation of it, so it is not added.
+    Withdrawn,
+    /// It was refused.
+    Refused {
+        /// Whether the stored cell was marked behind.
+        marked: bool,
+        /// Why, as the compiler said it.
+        why: String,
+    },
+    /// The set has only updates of it, and they brought nothing to the store.
+    UpdatesOnly {
+        /// Whether the stored cell was marked behind.
+        marked: bool,
+    },
+}
+
+/// The answer of an import for one cell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartImported {
+    /// Its name.
+    pub name: String,
+    /// What became of it.
+    pub outcome: ChartOutcome,
+    /// Set when the cell lacks an update it was given.
+    pub behind: Option<ChartBehind>,
+    /// What the compiler warned of.
+    pub warnings: Vec<String>,
+}
+
+/// Why an import did not finish.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChartImportError {
+    /// The compiler cannot be run.
+    NoCompiler(String),
+    /// The folder is not an exchange set that can be read.
+    NotAnExchangeSet(String),
+    /// The chart store cannot be used.
+    Store(String),
+    /// The compiler stopped before it had finished.
+    Stopped {
+        /// The cells it had finished, which stay as they say.
+        done: Vec<ChartImported>,
+        /// What is known of why.
+        why: String,
+    },
+}
+
+impl fmt::Display for ChartImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoCompiler(why) => write!(f, "the chart compiler cannot be run: {why}"),
+            Self::NotAnExchangeSet(why) => write!(f, "not an exchange set: {why}"),
+            Self::Store(why) => write!(f, "the chart store cannot be used: {why}"),
+            Self::Stopped { done, why } => write!(
+                f,
+                "the chart compiler stopped after {} cells: {why}",
+                done.len()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ChartImportError {}
 
 /// Why the charts gave no answer. No part of one is given.
 #[derive(Debug, Clone, PartialEq, Eq)]
