@@ -83,8 +83,7 @@ None in `goals/budgets.toml`.
    model changes and stored cells are compiled again (allowed at this stage).
 2. **A bridge without a clearance of its own stays a bridge.** Its spans carry the clearances, but
    the bridge may also cover water no span does. A route may be refused under a bridge that could
-   pass it. Alternative: drop the bridge when it has spans, which risks a mast. Follow-up in the
-   deferred issues.
+   pass it. Alternative: drop the bridge when it has spans, which risks a mast. #818.
 3. **Geodesic and loxodromic curves are read as the model's straight segments.** The difference is
    under a metre for segments shorter than a few miles. Alternative: densify them.
 
@@ -99,6 +98,6 @@ None in `goals/budgets.toml`.
 
 ## Out of scope
 
-- Update files, S-100 exchange sets (`CATALOG.XML`) and adding S-101 charts to the library: deferred.
-- Light sectors and other complex light attributes in the marks: deferred.
+- Update files, S-100 exchange sets (`CATALOG.XML`) and adding S-101 charts to the library: #817.
+- Light sectors and other complex light attributes in the marks: #819.
 - Portrayal (#712) and encrypted datasets (S-100 Part 15, #714).
