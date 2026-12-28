@@ -211,6 +211,9 @@ pub const ROWS: &[Row] = &[
     row("GNS", "differential station", "navigation.gnss.differentialReference", 10, 1, read!(valid Gns, |d| station(d.differential_station, d.differential_age))),
     row("GGA", "differential age", "navigation.gnss.differentialAge", 10, 2, read!(plain Gga, |d| number(d.differential_age))),
     row("GGA", "differential station", "navigation.gnss.differentialReference", 10, 2, read!(plain Gga, |d| station(d.differential_station, d.differential_age))),
+    // The receiver's own estimate of its horizontal error (SPEC-0181).
+    row("GST", "position error", "navigation.gnss.positionError", 10, 1, read!(plain Gst, |d| number(d.latitude_deviation.zip(d.longitude_deviation).map(|(north, east)| north.hypot(east))))),
+    row("GRME", "position error", "navigation.gnss.positionError", 10, 2, read!(plain Pgrme, |d| number(d.horizontal))),
     // How the fix was made and whether the receiver trusts it (SPEC-0053).
     row("GGA", "fix quality", "navigation.gnss.methodQuality", 5, 1, read!(plain Gga, |d| gga_method(d.quality))),
     row("GNS", "modes", "navigation.gnss.methodQuality", 5, 2, read!(valid Gns, |d| gns_method(&d.modes))),
@@ -295,7 +298,7 @@ pub const ROWS: &[Row] = &[
 
 /// The paths that say something about one fix, and so follow `navigation.position`: their values come
 /// from the connection that the position comes from (SPEC-0063).
-const FOLLOW_THE_POSITION: [&str; 11] = [
+const FOLLOW_THE_POSITION: [&str; 12] = [
     "navigation.gnss.methodQuality",
     "navigation.gnss.integrity",
     "navigation.gnss.satellites",
@@ -307,6 +310,7 @@ const FOLLOW_THE_POSITION: [&str; 11] = [
     "navigation.gnss.differentialReference",
     "navigation.gnss.verticalDilution",
     "navigation.gnss.fixDimension",
+    "navigation.gnss.positionError",
 ];
 
 // --- What the rows are made of --------------------------------------------------------------------

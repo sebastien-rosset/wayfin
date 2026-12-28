@@ -23,6 +23,7 @@ use navcore::alerts::AlertsCell;
 use navcore::anchor::{Watch, ahead, radius_in_range};
 use navcore::collision::Limits;
 use navcore::date::DateKeeper;
+use navcore::receivers::ReceiversCell;
 
 use crate::local_time::{self, Display};
 use navcore::store::SnapshotCell;
@@ -115,6 +116,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
 
     let cell = inputs.pipeline().cell();
     let alerts = inputs.pipeline().alerts();
+    let receivers = inputs.pipeline().receivers();
     let (asks, asked) = mpsc::channel();
     let origin = inputs.origin();
     let shared = Arc::new(Mutex::new(Shared {
@@ -165,6 +167,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         copies: Some(copies),
         cell,
         alerts,
+        receivers,
         asks,
         origin,
         shared,
@@ -182,6 +185,7 @@ pub struct Handle {
     signal_k: Option<SignalKServer>,
     cell: SnapshotCell,
     alerts: AlertsCell,
+    receivers: ReceiversCell,
     asks: Sender<Ask>,
     origin: Instant,
     shared: Arc<Mutex<Shared>>,
@@ -479,6 +483,7 @@ impl Engine for Handle {
         View::new(data, now)
             .with_date(date)
             .with_alerts(alerts)
+            .with_receivers(self.receivers.load())
             .with_anchor(anchor)
             .with_course(course)
     }
