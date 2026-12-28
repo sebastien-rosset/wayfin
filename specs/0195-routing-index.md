@@ -56,7 +56,8 @@ with more than 5,000 boundaries in one square of 200 m, is refused.
 7. **Given** pairs of lateral marks across a channel and a lone one, **then** the gates are the pairs.
 8. **Given** a harbour opening onto open water, **then** there are portals at its mouth and none in the
    open sea.
-9. **Given** an area too large or with too many positions, **then** it is refused.
+9. **Given** an area too large, with too many positions or with boundaries too long to compare,
+   **then** it is refused.
 
 ## Design
 
