@@ -51,6 +51,7 @@ fn the_water_speed_of_a_vhw_comes_before_that_of_a_vbw() {
     assert_eq!(reading.value, Value::Number(5.0 * 1852.0 / 3600.0));
 }
 
+// Criterion 13.
 #[test]
 fn a_removed_connection_takes_its_radar_targets_with_it() {
     let mut p = pipeline(&["radar"]);
