@@ -1,8 +1,9 @@
-//! SPEC-0185: the time to read the largest NOAA base cell, and all of them.
+//! SPEC-0185 and SPEC-0186: the time to read the largest NOAA base cell, all of them, and all of
+//! them with their updates.
 
 use std::path::{Path, PathBuf};
 
-use chart_compiler::s57::read_cell;
+use chart_compiler::s57::{Update, read_cell};
 use criterion::{Criterion, criterion_group, criterion_main};
 
 fn cells(of: &Path, found: &mut Vec<PathBuf>) {
@@ -37,6 +38,38 @@ fn read(criterion: &mut Criterion) {
         bencher.iter(|| {
             all.iter()
                 .filter_map(|bytes| read_cell(bytes, None, &[]).ok())
+                .count()
+        });
+    });
+    // Each cell beside its update files, in their order.
+    let with_updates: Vec<(&Vec<u8>, Vec<(u32, Vec<u8>)>)> = paths
+        .iter()
+        .zip(&all)
+        .map(|(path, base)| {
+            let updates = (1..1000_u32)
+                .map_while(|number| {
+                    let bytes = std::fs::read(path.with_extension(format!("{number:03}"))).ok()?;
+                    Some((number, bytes))
+                })
+                .collect();
+            (base, updates)
+        })
+        .collect();
+    group.bench_function("every cell with its updates", |bencher| {
+        bencher.iter(|| {
+            with_updates
+                .iter()
+                .filter_map(|(base, files)| {
+                    let updates: Vec<Update<'_>> = files
+                        .iter()
+                        .map(|(number, bytes)| Update {
+                            number: *number,
+                            bytes: Some(bytes),
+                            checksum: None,
+                        })
+                        .collect();
+                    read_cell(base, None, &updates).ok()
+                })
                 .count()
         });
     });
