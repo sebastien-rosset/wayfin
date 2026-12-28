@@ -22,9 +22,9 @@ reference; `chart-render` evaluates it on the GPU. Raster charts are stored as W
 - **Code.** The store's schema, writing and reading are in `database` with the other SQLite stores
   (ADR-0032). `chart-compiler` may use that crate, as `engine` does.
 
-The routing index (ADR-0020), built by the `chart` crate, holds the navigable mesh, hazard distance
-fields per clearance class and depth threshold, and a feature index with the attributes routing
-needs. Display quilting and routing source selection are independent.
+The routing index (ADR-0020), built by the `chart` crate, holds the navigable mesh and a feature
+index with the attributes routing needs. Hazard distances are not stored: they are computed from the
+features when a leg is tested. Display quilting and routing source selection are independent.
 
 ## Open
 
