@@ -768,3 +768,156 @@ fn any_damaged_byte_leaves_an_answer_and_the_same_one() {
         assert_eq!(first, read_cell(&cell, None, &updates), "byte {index}");
     }
 }
+
+#[test]
+fn an_update_that_leaves_soundings_beside_a_position_is_damaged() {
+    let mut cell = base();
+    cell.node(ISOLATED, 30, 48.05, -122.95);
+    let update = change(
+        1,
+        &[&[
+            vrid(ISOLATED, 30, 2, MODIFY),
+            control("SGCC", INSERT, 1, 1),
+            sg3d(&[(48.05, -122.95, 9.0)]),
+        ]],
+    );
+    let read = apply(&cell, &[update]);
+    assert_eq!(behind(&read), Some((1, Staleness::Damaged)));
+    assert_holds(&read, &cell);
+}
+
+#[test]
+fn a_change_of_every_kind_works_at_the_start_the_middle_and_the_end() {
+    let points = |at: &[f64]| -> Vec<(f64, f64)> { at.iter().map(|&x| (48.0, x)).collect() };
+    let mut cell = base();
+    cell.vectors[2].points = points(&[-122.9, -122.8, -122.7]);
+    let edit = |version, instruction, index, value: &[f64]| {
+        let mut fields = vec![
+            vrid(EDGE, 1, version, MODIFY),
+            control("SGCC", instruction, index, 1),
+        ];
+        if !value.is_empty() {
+            fields.push(sg2d(&points(value)));
+        }
+        fields
+    };
+    let records = [
+        edit(2, MODIFY, 2, &[-122.81]),
+        edit(3, INSERT, 2, &[-122.85]),
+        edit(4, INSERT, 5, &[-122.6]),
+        edit(5, DELETE, 3, &[]),
+        edit(6, DELETE, 4, &[]),
+        edit(7, MODIFY, 3, &[-122.71]),
+    ];
+    let records: Vec<&[Raw]> = records.iter().map(Vec::as_slice).collect();
+    let read = apply(&cell, &[change(1, &records)]);
+    cell.vectors[2].points = points(&[-122.9, -122.85, -122.71]);
+    assert_holds(&read, &cell);
+}
+
+/// The base with 10,000 points on its first edge, and 5,000 changes that add a point at `index`
+/// and take it away again.
+fn worked_edge(index: u16) -> (CellFile, Change) {
+    let mut cell = base();
+    cell.vectors[2].points = vec![(48.0, -122.9); 10_000];
+    let records: Vec<Vec<Raw>> = (0..5_000_u16)
+        .map(|i| {
+            let add = i % 2 == 0;
+            let instruction = if add { INSERT } else { DELETE };
+            let mut fields = vec![
+                vrid(EDGE, 1, i + 2, MODIFY),
+                control("SGCC", instruction, index, 1),
+            ];
+            if add {
+                fields.push(sg2d(&[(48.0, -122.9)]));
+            }
+            fields
+        })
+        .collect();
+    let records: Vec<&[Raw]> = records.iter().map(Vec::as_slice).collect();
+    let update = change(1, &records);
+    (cell, update)
+}
+
+#[test]
+fn a_long_edge_can_be_changed_thousands_of_times() {
+    for index in [1, 10_001] {
+        let (cell, update) = worked_edge(index);
+        let read = apply(&cell, &[update]);
+        assert_eq!(behind(&read), None, "{index}");
+        assert_holds(&read, &cell);
+    }
+}
+
+#[test]
+fn a_long_list_of_attributes_rewritten_without_end_is_refused() {
+    let text = "1";
+    let many: Vec<(u16, &str)> = (1_000..9_000).map(|code| (code, text)).collect();
+    let mut records = vec![vec![
+        frid(1, 3, 42, 2, MODIFY),
+        foid(1),
+        attributes("ATTF", &many),
+    ]];
+    records.extend((0..10_000_u16).map(|i| {
+        vec![
+            frid(1, 3, 42, i + 3, MODIFY),
+            foid(1),
+            attributes("ATTF", &[(1_000, "2")]),
+        ]
+    }));
+    let records: Vec<&[Raw]> = records.iter().map(Vec::as_slice).collect();
+    let read = apply(&base(), &[change(1, &records)]);
+    assert_eq!(behind(&read), Some((1, Staleness::Damaged)));
+}
+
+/// An update that moves the end of the first edge to another node, or back.
+fn open_ring(number: u32, version: u16, node: u32) -> Change {
+    change(
+        number,
+        &[&[
+            vrid(EDGE, 1, version, MODIFY),
+            control("VRPC", MODIFY, 2, 1),
+            vrpt(&[(node, 2)]),
+        ]],
+    )
+}
+
+#[test]
+fn the_cell_stops_before_the_update_that_leaves_it_unreadable() {
+    let mut cell = base();
+    cell.node(CONNECTED, 5, 48.2, -122.8);
+    let updates = [
+        rename(1, 2, "one"),
+        open_ring(2, 2, 5),
+        rename(3, 3, "three"),
+    ];
+    let read = apply(&cell, &updates);
+    assert_eq!(behind(&read), Some((2, Staleness::Damaged)));
+    assert_eq!(read.cell.header().update, 1);
+    assert_eq!(named(&read), "one");
+    // What a later update puts right was never wrong in the cell that is read.
+    let read = apply(&cell, &[open_ring(1, 2, 5), open_ring(2, 3, 2)]);
+    assert_eq!(behind(&read), None);
+    assert_holds(&read, &cell);
+}
+
+#[test]
+fn a_control_field_with_no_entries_or_an_unknown_instruction_is_damaged() {
+    for field in [control("FSPC", 4, 1, 1), control("FSPC", MODIFY, 1, 0)] {
+        let mut fields = vec![frid(1, 3, 42, 2, MODIFY), foid(1), field];
+        if fields[2].1[3] != 0 {
+            fields.push(fspt(&[(1, 1, 1, 2)]));
+        }
+        let read = apply(&base(), &[change(1, &[&fields])]);
+        assert!(matches!(
+            read.warnings[..],
+            [Warning::UpdateRejected {
+                why: Refusal::Damaged {
+                    damage: Damage::Control,
+                    ..
+                },
+                ..
+            }]
+        ));
+    }
+}
