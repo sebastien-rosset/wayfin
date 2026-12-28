@@ -44,7 +44,36 @@ Option 3. Safety rules come first in this record; the search design follows.
 - **Inputs from non-user sources only tighten.** Hard limits and settings in a routing problem
   that come from AI models, language models, plugins or CEL rules can only make the effective
   settings safer. The profile in a problem must come from a recorded user selection (ADR-0021).
-- **Hard limits are never relaxed by the router** (ADR-0018).
+- **Hard limits are never relaxed by the router** (ADR-0018), except on the end legs below, where
+  what is given up is named and the leg is never called checked.
+
+### Leaving and reaching a berth: end legs
+
+A boat in a marina is nearer to pontoons than any clearance, in water that a chart may show as
+shallow, unknown or poorly surveyed. It is also there, afloat, and can leave. A router that answers
+"no route" from there fails the commonest request there is: a route from where the boat is.
+
+- **When.** The start or the goal cannot keep the effective settings. The router first looks for a
+  route that keeps them everywhere; only when an end cannot does it add an end leg there.
+- **What it is.** The way from that end to the first water from which a route that passes the check
+  goes on. It may bend. Everything between the two end legs passes the check as any route does.
+- **Never given up.** An end leg does not cross charted land, coastline or the charted line or area
+  of a structure, does not pass a bridge or cable without the overhead clearance, does not cross
+  water that no chart covers, and does not enter an area where entry is prohibited. If no way
+  remains, there is no route, and the result says what closes it.
+- **May be given up, and each is named where it is:** the clearances from land, structures, marks
+  and dangers; the data-quality margins; the clearance under the keel and the charted depth, unknown
+  depth included; the minimum detail of chart; unsurveyed water.
+- **Which way.** As little of it as can be in water that gives anything up; after that, as far from
+  charted things and in water charted as deep as can be. Where the charted deepest water is still
+  less than the boat draws, the result says so with both figures.
+- **Position off the water.** A position that charts as land, from the error of the position fix or
+  of the chart, is joined to the nearest charted water by a straight piece of the end leg. It is the
+  one piece that may cross charted land, and it has a length limit set by the router's spec.
+- **What the result says.** A route with an end leg is not clear. It is marked as checked between
+  stated points and unverified outside them, with the findings and the length of each end leg.
+- **Never steered.** An end leg is a guide to the eye. It is not sent to the autopilot as a course
+  to steer, and nothing presents it as a way to manoeuvre in a berth.
 
 ### Chart features used in routing and in the route check
 
@@ -177,7 +206,8 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
   and tack costs (ADR-0015), or by motoring where the problem allows it.
 - **Isochrone moves** in open water: fans of headings from the performance model.
 - **Wait moves:** holding position (motoring or hove-to where the problem allows it) or anchoring
-  where permitted, to wait for tide, current, a bridge opening or weather.
+  where permitted, to wait for tide, current, a bridge opening or weather. Staying moored at the
+  start until a later departure is always one of them, whatever the profile allows elsewhere.
 - **Portals** where constrained water opens up (harbour mouths, strait ends, a channel's last
   gate). The search chooses the portal and when it is reached; there is no fixed seam.
 
@@ -220,6 +250,8 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
 - Every leg is tested as a whole segment against the chart hazards and the dynamic hazard index,
   never only at its end point. A leg that comes within a clearance is split and retried, so a
   large step can cost accuracy but cannot cross land, a shoal or an obstruction.
+- A passage that is wide and deep enough for the boat at the effective settings is found. Where the
+  mesh or a sector of the pruning would miss it, that is a fault of the router, not of the water.
 - After the search, local optimisation in a corridor removes grid artefacts, then the full engine
   route check runs.
 
