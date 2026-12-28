@@ -5,6 +5,7 @@
 mod tests;
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::Path;
 
 use chart::model::{Behind, Cell, Class, Header, Staleness, Value};
@@ -307,29 +308,27 @@ fn piece_of(shape: &[u8], quality: &[u8]) -> Result<Piece, ChartError> {
     })
 }
 
-/// A feature without its pieces.
+fn class_of(name: Option<&str>) -> Result<Class, ChartError> {
+    name.and_then(Class::from_name)
+        .ok_or_else(|| damaged("class"))
+}
+
+/// A feature without its pieces, from the values of its row.
 fn found(
-    connection: &Connection,
-    id: i64,
     cell: &str,
     place: usize,
-) -> Result<Option<Found>, ChartError> {
-    let mut statement =
-        connection.prepare("SELECT class, record FROM feature WHERE cell=?1 AND place=?2")?;
-    let at = i64::try_from(place).map_err(|_| damaged("place"))?;
-    let row: Option<(String, Vec<u8>)> = statement
-        .query_row(params![id, at], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()?;
-    row.map(|(class, bytes)| {
-        Ok(Found {
-            cell: cell.to_owned(),
-            place,
-            class: Class::from_name(&class).ok_or_else(|| damaged("class"))?,
-            record: record::decode(&bytes).ok_or_else(|| damaged("feature"))?,
-            pieces: Vec::new(),
-        })
+    class: Option<&str>,
+    record: Option<&[u8]>,
+) -> Result<Found, ChartError> {
+    Ok(Found {
+        cell: cell.to_owned(),
+        place,
+        class: class_of(class)?,
+        record: record
+            .and_then(record::decode)
+            .ok_or_else(|| damaged("feature"))?,
+        pieces: Vec::new(),
     })
-    .transpose()
 }
 
 /// Degrees in the units of the boxes, rounded outwards.
@@ -454,46 +453,47 @@ impl Charts {
         check_area(area).map_err(|_| ChartError::BadArea)?;
         // One view of the store for all that is read.
         let view = self.connection.unchecked_transaction()?;
-        let mut features: BTreeMap<(String, usize), (i64, BTreeMap<i64, Piece>)> = BTreeMap::new();
-        {
-            let mut statement = view.prepare(
-                "SELECT c.name, p.cell, p.place, p.id, f.class, p.shape, p.quality \
-                 FROM box b JOIN piece p ON p.id = b.id \
-                 JOIN feature f ON f.cell = p.cell AND f.place = p.place \
-                 JOIN cell c ON c.id = p.cell \
-                 WHERE b.east >= ?1 AND b.west <= ?2 AND b.north >= ?3 AND b.south <= ?4",
-            )?;
-            for span in spans(area) {
-                let [west, east, south, north] =
-                    units(span.south, span.north, span.west, span.east);
-                let mut rows = statement.query(params![west, east, south, north])?;
-                while let Some(row) = rows.next()? {
-                    if let Some(wanted) = classes {
-                        let class: String = row.get(4)?;
-                        let class = Class::from_name(&class).ok_or_else(|| damaged("class"))?;
-                        if !wanted.contains(&class) {
-                            continue;
-                        }
-                    }
-                    let place =
-                        usize::try_from(row.get::<_, i64>(2)?).map_err(|_| damaged("place"))?;
-                    let (_, pieces) = features
-                        .entry((row.get(0)?, place))
-                        .or_insert((row.get(1)?, BTreeMap::new()));
-                    let shape: Vec<u8> = row.get(5)?;
-                    let quality: Vec<u8> = row.get(6)?;
-                    pieces.insert(row.get(3)?, piece_of(&shape, &quality)?);
+        let mut features: BTreeMap<(String, usize), (Found, BTreeMap<i64, Piece>)> =
+            BTreeMap::new();
+        let mut statement = view.prepare(
+            "SELECT c.name, p.place, p.id, f.class, p.shape, p.quality, f.record \
+             FROM box b JOIN piece p ON p.id = b.id \
+             JOIN feature f ON f.cell = p.cell AND f.place = p.place \
+             JOIN cell c ON c.id = p.cell \
+             WHERE b.east >= ?1 AND b.west <= ?2 AND b.north >= ?3 AND b.south <= ?4",
+        )?;
+        for span in spans(area) {
+            let [west, east, south, north] = units(span.south, span.north, span.west, span.east);
+            let mut rows = statement.query(params![west, east, south, north])?;
+            while let Some(row) = rows.next()? {
+                let class = row.get_ref(3)?.as_str().ok();
+                if let Some(wanted) = classes
+                    && !wanted.contains(&class_of(class)?)
+                {
+                    continue;
                 }
+                let place = usize::try_from(row.get::<_, i64>(1)?).map_err(|_| damaged("place"))?;
+                let shape: Vec<u8> = row.get(4)?;
+                let quality: Vec<u8> = row.get(5)?;
+                let piece = piece_of(&shape, &quality)?;
+                let (_, pieces) = match features.entry((row.get(0)?, place)) {
+                    Entry::Occupied(known) => known.into_mut(),
+                    Entry::Vacant(new) => {
+                        let record = row.get_ref(6)?.as_blob().ok();
+                        let one = found(&new.key().0, place, class, record)?;
+                        new.insert((one, BTreeMap::new()))
+                    }
+                };
+                pieces.insert(row.get(2)?, piece);
             }
         }
-        features
-            .into_iter()
-            .map(|((cell, place), (id, pieces))| {
-                let mut one = found(&view, id, &cell, place)?.ok_or_else(|| damaged("feature"))?;
+        Ok(features
+            .into_values()
+            .map(|(mut one, pieces)| {
                 one.pieces = pieces.into_values().collect();
-                Ok(one)
+                one
             })
-            .collect()
+            .collect())
     }
 
     /// One feature with all its pieces.
@@ -511,12 +511,22 @@ impl Charts {
         let Some(id) = id else {
             return Ok(None);
         };
-        let Some(mut one) = found(&view, id, cell, place)? else {
+        let at = i64::try_from(place).map_err(|_| damaged("place"))?;
+        let one = view
+            .query_row(
+                "SELECT class, record FROM feature WHERE cell=?1 AND place=?2",
+                params![id, at],
+                |row| {
+                    let class = row.get_ref(0)?.as_str().ok();
+                    Ok(found(cell, place, class, row.get_ref(1)?.as_blob().ok()))
+                },
+            )
+            .optional()?;
+        let Some(mut one) = one.transpose()? else {
             return Ok(None);
         };
         let mut statement = view
             .prepare("SELECT shape, quality FROM piece WHERE cell=?1 AND place=?2 ORDER BY id")?;
-        let at = i64::try_from(place).map_err(|_| damaged("place"))?;
         let mut rows = statement.query(params![id, at])?;
         while let Some(row) = rows.next()? {
             let shape: Vec<u8> = row.get(0)?;
