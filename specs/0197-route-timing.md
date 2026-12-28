@@ -97,7 +97,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 2. **A leg is day or night as a whole** (ADR-0020), so a long leg that sails into the dusk keeps the
    night margins all along. Cost: a point added to the route near sunset narrows that.
 3. **Night is sunset to sunrise.** Alternative: civil twilight (-6°), about half an hour later at
-   mid latitudes. ADR-0017 speaks of a twilight choice, which can become a setting of the profile.
+   mid latitudes. ADR-0017 speaks of a twilight choice, which can become a setting of the profile (#778).
 4. **One speed for the route**, given with the time. The router will take the boat's performance
    (ADR-0015, #711). Waits for tide or weather are not known to a check.
 5. **Standard at night** keeps 50 m from unlit marks instead of 30. Chosen here, not tried with
@@ -114,5 +114,5 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 ## Out of scope
 
-Reduced visibility, heavy weather and short-handed: #CONDITIONS_REST. Water levels and tides: #757. A
-speed from the boat's performance and waiting on the way: #711.
+Reduced visibility, heavy weather and short-handed: #777. Water levels and tides: #757. A screen for the
+timing: #779. A speed from the boat's performance, and waiting on the way: #711.

@@ -139,7 +139,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 Each is an issue labelled `deferred`: more templates and the user's choice of a default profile
 (#771); creating and saving profiles through `engine-api`, with immutable versions
-(#772); condition overrides for night, reduced visibility, heavy weather and short-handed
-(#773); the boat's dimensions as settings (#774). A saved route naming its profile:
+(#772); margins at night (SPEC-0197, #773) and for reduced visibility, heavy weather and
+short-handed (#777); the boat's dimensions as settings (#774). A saved route naming its profile:
 #397. Weather limits, preferences, motoring and sail use come with the routers that read them
 (#711). Course-mark and traffic-scheme clearances come with race courses and the router (#711).

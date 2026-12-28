@@ -6,7 +6,7 @@ mod tests;
 
 use config::Kind;
 use config::Literal;
-use config::document::{DocumentType, Field, Record};
+use config::document::{Document, DocumentType, Field, Record, TableField};
 use engine_api::{BoatDimensions, CheckLimits, ProfileSettings, RoutingProfile};
 
 /// The id of the shipped profile.
@@ -36,6 +36,8 @@ pub struct Parameter {
     pub standard: f64,
     /// Which way is safer.
     pub safer: Safer,
+    /// Its value at night in Standard, where that differs from the day's.
+    pub night: Option<f64>,
     /// What it means.
     pub description: &'static str,
 }
@@ -45,7 +47,7 @@ pub struct Parameter {
 /// of the two is missing.
 macro_rules! settings {
     ($($field:ident: $unit:literal, $min:literal ..= $max:literal, $standard:literal, $safer:ident,
-       $description:literal;)+) => {
+       $description:literal $(, night $night:literal)?;)+) => {
         /// Every setting.
         pub const PARAMETERS: &[Parameter] = &[$(Parameter {
             name: stringify!($field),
@@ -54,6 +56,7 @@ macro_rules! settings {
             max: $max,
             standard: $standard,
             safer: Safer::$safer,
+            night: first([$($night)?]),
             description: $description,
         }),+];
 
@@ -70,12 +73,36 @@ macro_rules! settings {
                 default: Some(Literal::Number($standard)),
                 description: $description,
             }),+],
-            tables: &[],
+            tables: &[TableField {
+                name: NIGHT,
+                fields: &[$(Field {
+                    name: stringify!($field),
+                    kind: Kind::Number { unit: $unit, min: $min, max: $max },
+                    required: false,
+                    default: None,
+                    description: $description,
+                }),+],
+                max: 1,
+                single: true,
+                description: "The settings that differ at night.",
+            }],
         };
 
         /// The values, in the order of [`PARAMETERS`].
         fn values(settings: &ProfileSettings) -> [f64; PARAMETERS.len()] {
             [$(settings.$field),+]
+        }
+
+        /// The settings at night: the safer of the day's and what the night table says, or
+        /// Standard's night value where it says nothing.
+        fn at_night(day: &ProfileSettings, table: Option<&Record>) -> ProfileSettings {
+            ProfileSettings {
+                $($field: {
+                    let stated = table.and_then(|t| t.number(stringify!($field)));
+                    let night = stated.or(first([$($night)?]));
+                    night.map_or(day.$field, |night| safest(Safer::$safer, day.$field, night))
+                }),+
+            }
         }
 
         /// The settings of a document that was read; Standard's where it states none.
@@ -85,6 +112,22 @@ macro_rules! settings {
             }
         }
     };
+}
+
+/// The table of the settings that differ at night.
+const NIGHT: &str = "night";
+
+/// The value of a list of none or one.
+const fn first<const N: usize>(values: [f64; N]) -> Option<f64> {
+    match values.first_chunk::<1>() {
+        Some([value]) => Some(*value),
+        None => None,
+    }
+}
+
+/// The safer of two values.
+fn safest(safer: Safer, one: f64, other: f64) -> f64 {
+    if less(safer, one, other) { other } else { one }
 }
 
 /// The name that the crew calls a profile by.
@@ -106,7 +149,8 @@ settings! {
     dangers: "m", 1.0..=1000.0, 50.0, Larger,
         "The clearance from shoals, dangers and unsurveyed water.";
     lit_marks: "m", 1.0..=1000.0, 20.0, Larger, "The clearance from marks with a light.";
-    unlit_marks: "m", 1.0..=1000.0, 30.0, Larger, "The clearance from marks without a light.";
+    unlit_marks: "m", 1.0..=1000.0, 30.0, Larger, "The clearance from marks without a light.",
+        night 50.0;
     structures: "m", 1.0..=1000.0, 20.0, Larger, "The clearance from structures in the water.";
 }
 
@@ -118,14 +162,33 @@ fn less(safer: Safer, value: f64, than: f64) -> bool {
     }
 }
 
-/// The names of the settings that are less safe than those of Standard.
-fn less_safe(settings: &ProfileSettings) -> Vec<String> {
-    PARAMETERS
-        .iter()
-        .zip(values(settings))
-        .filter(|(parameter, value)| less(parameter.safer, *value, parameter.standard))
-        .map(|(parameter, _)| parameter.name.to_owned())
-        .collect()
+/// The names of the settings that are less safe than those of Standard, by day and at night.
+/// A setting that is the same day and night is named once.
+fn less_safe(day: &ProfileSettings, night: &ProfileSettings) -> Vec<String> {
+    let standard_night = at_night(&STANDARD, None);
+    let each = || PARAMETERS.iter().zip(values(day)).zip(values(night));
+    let by_day = each()
+        .filter(|((p, day), _)| less(p.safer, *day, p.standard))
+        .map(|((p, _), _)| p.name.to_owned());
+    let by_night = each()
+        .zip(values(&standard_night))
+        .filter(|(((p, day), night), usual)| {
+            less(p.safer, *night, *usual) && !(night == day && less(p.safer, *day, p.standard))
+        })
+        .map(|(((p, _), _), _)| format!("{NIGHT}.{}", p.name));
+    by_day.chain(by_night).collect()
+}
+
+/// A profile of these settings.
+fn profile(id: &str, name: &str, day: ProfileSettings, table: Option<&Record>) -> RoutingProfile {
+    let night = at_night(&day, table);
+    RoutingProfile {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        less_safe: less_safe(&day, &night),
+        settings: day,
+        night,
+    }
 }
 
 /// Whether a text is the id of a profile: 1 to 64 letters, digits, `-` and `_`. Such a text names a
@@ -141,12 +204,7 @@ pub fn is_id(text: &str) -> bool {
 /// The shipped profile.
 #[must_use]
 pub fn standard() -> RoutingProfile {
-    RoutingProfile {
-        id: STANDARD_ID.to_owned(),
-        name: "Standard".to_owned(),
-        settings: STANDARD,
-        less_safe: Vec::new(),
-    }
+    profile(STANDARD_ID, "Standard", STANDARD, None)
 }
 
 /// The profile that the document of this id describes, or everything that is wrong with it.
@@ -163,14 +221,14 @@ pub fn read(id: &str, text: &str) -> Result<RoutingProfile, Vec<String>> {
         let why = "the shipped profile is not edited: copy it under another name";
         return Err(vec![why.to_owned()]);
     }
-    let fields = DOCUMENT.parse(text)?.fields;
-    let settings = stated(&fields);
-    Ok(RoutingProfile {
-        id: id.to_owned(),
-        name: fields.text(NAME.name).unwrap_or_default().to_owned(),
-        less_safe: less_safe(&settings),
-        settings,
-    })
+    let document: Document = DOCUMENT.parse(text)?;
+    let fields = &document.fields;
+    Ok(profile(
+        id,
+        fields.text(NAME.name).unwrap_or_default(),
+        stated(fields),
+        document.table(NIGHT).first(),
+    ))
 }
 
 /// The limits of a route check: the boat's dimensions and the profile's margins.

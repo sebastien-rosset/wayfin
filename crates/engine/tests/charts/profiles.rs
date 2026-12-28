@@ -183,12 +183,12 @@ fn a_profile_that_cannot_be_used_refuses_the_check() {
     }
 }
 
-// SPEC-0197, criterion 7. The buoy is about 40 m north of the leg: beyond the 30 m of the day from
-// the hull, within the 50 m of the night.
+// SPEC-0197, criterion 7. The buoy is about 62 m north of the leg. With half the beam and the 20 m
+// of its zone of confidence, the day keeps 52 m and the night 72 m.
 #[test]
 fn an_unlit_mark_is_kept_farther_off_at_night() {
     let dir = Dir::new();
-    dir.add(&with_unlit_buoy(10.01, 50.20036));
+    dir.add(&with_unlit_buoy(10.01, 50.20056));
     let point = |longitude| CheckPoint {
         position: at(longitude, 50.2),
         method: LegMethod::Rhumb,
@@ -205,7 +205,10 @@ fn an_unlit_mark_is_kept_farther_off_at_night() {
     let day = check(departing("2026-06-21T11:00:00Z"));
     assert!(day.check.clear, "{:?}", day.check.findings);
     assert!(!day.legs[0].night && day.legs[0].arrives.is_some());
-    for found in [check(departing("2026-06-21T23:00:00Z")), check(RouteTiming::Any)] {
+    for found in [
+        check(departing("2026-06-21T23:00:00Z")),
+        check(RouteTiming::Any),
+    ] {
         assert!(found.legs[0].night);
         assert_eq!(found.check.findings[0].kind, FindingKind::Mark);
         assert!(!found.check.clear);

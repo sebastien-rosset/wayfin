@@ -29,6 +29,8 @@ pub struct TableField {
     pub fields: &'static [Field],
     /// The most tables.
     pub max: usize,
+    /// Whether it is one table (`[name]`) rather than a list.
+    pub single: bool,
     /// What it means.
     pub description: &'static str,
 }
@@ -184,9 +186,14 @@ impl DocumentType {
             let Some(found) = table.remove(list.name) else {
                 continue;
             };
-            let toml::Value::Array(items) = found else {
-                problems.push(format!("{}: expected tables", list.name));
-                continue;
+            let items = match found {
+                toml::Value::Table(table) if list.single => vec![toml::Value::Table(table)],
+                toml::Value::Array(items) if !list.single => items,
+                _ => {
+                    let expected = if list.single { "a table" } else { "tables" };
+                    problems.push(format!("{}: expected {expected}", list.name));
+                    continue;
+                }
             };
             if items.len() > list.max {
                 problems.push(format!("{}: at most {}", list.name, list.max));
@@ -231,16 +238,22 @@ impl DocumentType {
                 .filter(|field| field.required)
                 .map(|field| quoted(field.name))
                 .collect();
-            properties.push(format!(
-                "    {}: {{\"type\": \"array\", \"maxItems\": {}, \"description\": {}, \"items\": \
-                 {{\"type\": \"object\", \"additionalProperties\": false, \"required\": [{}], \
-                 \"properties\": {{{}}}}}}}",
-                quoted(list.name),
-                list.max,
-                quoted(list.description),
+            let table = format!(
+                "\"type\": \"object\", \"additionalProperties\": false, \"required\": [{}], \
+                 \"properties\": {{{}}}",
                 needed.join(", "),
                 fields.join(", ")
-            ));
+            );
+            let (name, what) = (quoted(list.name), quoted(list.description));
+            properties.push(if list.single {
+                format!("    {name}: {{\"description\": {what}, {table}}}")
+            } else {
+                format!(
+                    "    {name}: {{\"type\": \"array\", \"maxItems\": {}, \"description\": {what}, \
+                     \"items\": {{{table}}}}}",
+                    list.max
+                )
+            });
         }
         format!(
             "{{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \
