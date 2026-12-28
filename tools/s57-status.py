@@ -26,7 +26,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATALOGUE = "third-party-data/gdal-s57/gdal-3.13.4"
 SUPPORT = "tools/s57-support.txt"
 STAGES = ("read", "drawn", "checked")
-EXTENSIONS = 500  # codes from here up are not in S-57 itself (inland ENC, military layers)
+# The codes of S-57 edition 3.1, Appendix A. GDAL's tables hold more (later additions, inland ENC,
+# military layers).
+S57_CLASSES = {*range(1, 161), *range(300, 313), *range(400, 403), *range(500, 505)}
+S57_ATTRIBUTES = {*range(1, 30), *range(31, 189), *range(300, 305), *range(400, 403)}
 
 
 def catalogue(root: pathlib.Path = ROOT) -> tuple:
@@ -71,6 +74,13 @@ def read_support(path: pathlib.Path, known: set) -> tuple:
     return dict(stages), errors
 
 
+def groups(table: dict, standard: set) -> tuple:
+    return (
+        ("S-57 edition 3.1", [c for c in table if c in standard]),
+        ("Additions and extensions", [c for c in table if c not in standard]),
+    )
+
+
 def main(args: list, root: pathlib.Path = ROOT) -> int:
     classes, attributes = catalogue(root)
     stages, errors = read_support(root / SUPPORT, {acronym for acronym, _ in classes.values()})
@@ -86,16 +96,15 @@ def main(args: list, root: pathlib.Path = ROOT) -> int:
         print(" code acronym  in charts  name")
         for code, (acronym, name) in sorted(attributes.items()):
             print(f"{code:5} {acronym:8} {used_attributes[code]:9}  {name}")
-        print(f"\n{len(attributes)} attributes, {sum(c in used_attributes for c in attributes)} in the reference cells.")
+        for title, group in groups(attributes, S57_ATTRIBUTES):
+            seen = sum(c in used_attributes for c in group)
+            print(f"\n{title}: {len(group)} attributes, {seen} in the reference cells.")
         return 0
     print(f" code acronym  in charts  {' '.join(f'{s:7}' for s in STAGES)}  name")
     for code, (acronym, name) in sorted(classes.items()):
         has = " ".join(f"{'yes' if s in stages.get(acronym, ()) else '-':7}" for s in STAGES)
         print(f"{code:5} {acronym:8} {used[code]:9}  {has}  {name}")
-    for title, group in (
-        ("S-57", [c for c in classes if c < EXTENSIONS]),
-        ("Extensions", [c for c in classes if c >= EXTENSIONS]),
-    ):
+    for title, group in groups(classes, S57_CLASSES):
         seen = [c for c in group if used[c]]
         done = ", ".join(
             f"{sum(s in stages.get(classes[c][0], ()) for c in group)} {s}" for s in STAGES
