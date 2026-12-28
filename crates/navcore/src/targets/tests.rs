@@ -1296,6 +1296,7 @@ mod safety_alerts {
         }
     }
 
+    // SPEC-0184, criterion 2.
     #[test]
     fn a_new_text_is_one_caution_and_a_repeat_is_nothing() {
         let mut watch = Watch::new();
@@ -1325,6 +1326,7 @@ mod safety_alerts {
         assert_eq!(alerts[0].details.text.as_deref(), Some("two"));
     }
 
+    // SPEC-0184, criterion 3.
     #[test]
     fn only_broadcasts_and_messages_to_us_raise() {
         let mut watch = Watch::new();
@@ -1334,6 +1336,7 @@ mod safety_alerts {
         assert_eq!(watch.alerts().len(), 1);
     }
 
+    // SPEC-0184, criterion 4.
     #[test]
     fn the_state_text_of_a_beacon_raises_nothing_here() {
         let mut watch = Watch::new();
