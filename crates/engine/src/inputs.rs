@@ -14,8 +14,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use engine_api::Monotonic;
 use engine_api::{
-    AlertId, Content, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised, NotSilenced,
-    Record, SavedCourse, SourceId, Statement, Transition,
+    AlertId, Bearings, Content, Identity, Kind as Station, NotAcknowledged, NotEnded, NotRaised,
+    NotSilenced, Output, OutputState, Record, SavedCourse, SourceId, Statement, Switched,
+    Transition,
 };
 use engine_api::{
     DateSource, EngineDate, Freshness, Key, Quality, Reading, RefusedValue, SourceHealth, Value,
@@ -2003,6 +2004,56 @@ impl Inputs {
         }
         if relay_unsent {
             self.pipeline.relay_unsent(now);
+        }
+    }
+
+    /// What each of these documents says is written to the boat, and what each part is doing
+    /// (SPEC-0188).
+    pub fn outputs<'a>(&self, documents: impl Iterator<Item = &'a Connection>) -> Vec<Output> {
+        documents.map(|document| self.output_of(document)).collect()
+    }
+
+    fn output_of(&self, document: &Connection) -> Output {
+        let running = self
+            .running
+            .iter()
+            .find(|running| running.connection.id == document.id);
+        let id = running
+            .and_then(|running| running.ids.first())
+            .copied()
+            .filter(|_| document.enabled);
+        let course = |sentence: CourseSentence| match id {
+            None => OutputState::NotOpen,
+            Some(id) if self.pipeline.course_output() != Some(id) => OutputState::NotChosen,
+            Some(_) => self.pipeline.output.state(sentence),
+        };
+        let relay = |kind: RelayKind| match id {
+            None => OutputState::NotOpen,
+            Some(id) => self.pipeline.relay.state(id, kind),
+        };
+        Output {
+            connection: document.id.clone(),
+            carries: document.carries(),
+            course: document
+                .course_output
+                .iter()
+                .map(|&sentence| Switched {
+                    name: sentence.name().to_owned(),
+                    state: course(sentence),
+                })
+                .collect(),
+            bearings: match document.course_bearings {
+                CourseBearings::Magnetic => Bearings::Magnetic,
+                CourseBearings::True => Bearings::True,
+            },
+            relay: document
+                .relay
+                .iter()
+                .map(|&kind| Switched {
+                    name: kind.name().to_owned(),
+                    state: relay(kind),
+                })
+                .collect(),
         }
     }
 

@@ -104,7 +104,7 @@ None of `goals/budgets.toml` applies.
 | Criterion | Test module |
 | --- | --- |
 | 1 to 6, 8 to 10 | `crates/engine/tests/outputs.rs` |
-| 5 to 7 | `engine::inputs::documents::tests::outputs` |
+| 5 to 7 | `engine::inputs::documents::outputs_tests` |
 | 11 | a `compile_fail` doctest in `engine-api` |
 
 ## Out of scope

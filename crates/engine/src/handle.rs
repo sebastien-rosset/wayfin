@@ -13,9 +13,9 @@ use engine_api::{
     CoursePoint, CourseRefused, DisplayZone, DownReason, Engine, Event, History, Id, KEPT_NOTICES,
     KEPT_TRANSITIONS, Known, LinkState, LocalTime, LocalTimeError, LocalTimes, LoggedPoint,
     Magnetic, MagneticError, MagneticModel, MagneticUpdate, ModelKind, ModelUpdateError,
-    ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Placed,
-    Route, Safety, Sample, SignalKServer, TrackPoint, Tracked, Transition, UpdateError, Updated,
-    View, ZoneFileStatus, ZoneUpdate,
+    ModelUpdated, Monotonic, NotAcknowledged, NotEnded, NotRaised, NotSilenced, Notice, Output,
+    OutputChoice, OutputControl, OutputRefused, Placed, Route, Safety, Sample, SignalKServer,
+    TrackPoint, Tracked, Transition, UpdateError, Updated, View, ZoneFileStatus, ZoneUpdate,
 };
 use geodesy::magnetic::{Date, LegCourse, Variation};
 use geodesy::{Distance, Leg, Position};
@@ -36,7 +36,7 @@ use crate::anchor::{self, Saved};
 use crate::config;
 use crate::copies::{self, Copies};
 use crate::inputs::Inputs;
-use crate::inputs::documents::{Files, read_directory, read_folder};
+use crate::inputs::documents::{self, Files, Update, read_directory, read_folder};
 use crate::limits;
 use crate::magnetic;
 use crate::recording::{self, Recorder};
@@ -124,6 +124,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
     let shared = Arc::new(Mutex::new(Shared {
         said,
         connections: Vec::new(),
+        outputs: Vec::new(),
         finished: false,
         transitions: VecDeque::new(),
         anchor: None,
@@ -209,6 +210,29 @@ impl Handle {
             client: client.to_owned(),
             asks: self.asks.clone(),
         }
+    }
+}
+
+impl Handle {
+    /// The switching of outputs for a client that is named `client` (SPEC-0188). It is of the
+    /// *safety* group, as [`Handle::safety`].
+    #[must_use]
+    pub fn output_control(&self, client: &str) -> ClientSafety {
+        self.safety(client)
+    }
+}
+
+impl OutputControl for ClientSafety {
+    fn set_outputs(&self, connection: &str, choice: &OutputChoice) -> Result<(), OutputRefused> {
+        self.ask(|to| {
+            Ask::SetOutputs(
+                connection.to_owned(),
+                choice.clone(),
+                self.client.clone(),
+                to,
+            )
+        })
+        .unwrap_or(Err(OutputRefused::EngineStopped))
     }
 }
 
@@ -307,6 +331,12 @@ impl Safety for ClientSafety {
 /// What a client asks of the engine's thread, with where the answer goes.
 #[derive(Debug)]
 enum Ask {
+    SetOutputs(
+        String,
+        OutputChoice,
+        String,
+        SyncSender<Result<(), OutputRefused>>,
+    ),
     /// The magnetic models changed.
     Models(SyncSender<()>),
     Acknowledge(AlertId, String, SyncSender<Result<(), NotAcknowledged>>),
@@ -499,6 +529,13 @@ impl Engine for Handle {
             .with_course(course)
     }
 
+    fn outputs(&self) -> Vec<Output> {
+        if self.has_failed() {
+            return Vec::new();
+        }
+        lock(&self.shared).outputs.clone()
+    }
+
     fn connections(&self) -> Vec<Connection> {
         // What an engine that stopped last saw is not how things are.
         if self.has_failed() {
@@ -557,6 +594,7 @@ impl Drop for Handle {
 struct Shared {
     said: Said,
     connections: Vec<Connection>,
+    outputs: Vec<Output>,
     finished: bool,
     /// The last [`KEPT_TRANSITIONS`] of the alerts.
     transitions: VecDeque<Transition>,
@@ -759,6 +797,26 @@ impl Running {
         }
     }
 
+    /// Writes the outputs of a connection into its document and applies it (SPEC-0188).
+    fn set_outputs(
+        &mut self,
+        id: &str,
+        choice: &OutputChoice,
+        client: String,
+    ) -> Result<(), OutputRefused> {
+        let data = self.documents.data.clone();
+        let text = documents::write_outputs(&data, id, choice)?;
+        let update = self.documents.files.written(id, text);
+        let mut said = Said::default();
+        self.documents.apply(update, &mut self.inputs, &mut said);
+        said.push(Event::OutputsChanged {
+            connection: id.to_owned(),
+            client,
+        });
+        self.publish(said);
+        Ok(())
+    }
+
     fn set_anchor(
         &mut self,
         anchor: Option<Position>,
@@ -826,6 +884,9 @@ impl Running {
         let asked: Vec<Ask> = self.asked.try_iter().collect();
         for ask in asked {
             answers.push(match ask {
+                Ask::SetOutputs(id, choice, client, to) => {
+                    answer(to, self.set_outputs(&id, &choice, client))
+                }
                 Ask::Acknowledge(id, client, to) => {
                     answer(to, self.inputs.acknowledge(id, &client))
                 }
@@ -867,6 +928,7 @@ impl Running {
     /// so that a client that sees the engine finished has all of it.
     fn publish(&mut self, said: Said) {
         let connections = self.connections();
+        let outputs = self.inputs.outputs(self.documents.files.in_force());
         let transitions = self.inputs.take_transitions();
         let mut shared = lock(&self.shared);
         for notice in said.kept {
@@ -889,6 +951,7 @@ impl Running {
         shared.display = self.documents.display;
         shared.dates = self.inputs.pipeline().dates().clone();
         shared.connections = connections;
+        shared.outputs = outputs;
         shared.finished = self.inputs.is_finished();
     }
 
@@ -1032,19 +1095,11 @@ impl Documents {
         let failed = match read_directory(&self.data) {
             Ok(reading) => {
                 let update = self.files.update(reading);
-                update
-                    .problems
-                    .iter()
-                    .for_each(|problem| said.push(Event::Problem(problem.clone())));
-                self.connections = update.connections.iter().map(|c| c.id.clone()).collect();
-                inputs.apply(&update.connections)
+                self.follow(update, inputs, said)
             }
             Err(error) => vec![format!("{}: {error}", self.data.display())],
         };
-        for new in failed.iter().filter(|f| !self.failed.contains(*f)) {
-            said.push(Event::Problem(new.clone()));
-        }
-        self.failed = failed.into_iter().collect();
+        self.say_failed(failed, said);
         self.look_at_recordings(inputs, said);
         self.look_at_actions(inputs, said);
         self.look_at_limits(inputs, said);
@@ -1059,6 +1114,29 @@ impl Documents {
         for problem in inputs.take_device_problems() {
             said.push(Event::Problem(problem));
         }
+    }
+
+    /// Makes the connections what a reading says, and gives what could not be opened.
+    fn follow(&mut self, update: Update, inputs: &mut Inputs, said: &mut Said) -> Vec<String> {
+        update
+            .problems
+            .iter()
+            .for_each(|problem| said.push(Event::Problem(problem.clone())));
+        self.connections = update.connections.iter().map(|c| c.id.clone()).collect();
+        inputs.apply(&update.connections)
+    }
+
+    /// Makes the connections what they are now, without waiting for the next look.
+    fn apply(&mut self, update: Update, inputs: &mut Inputs, said: &mut Said) {
+        let failed = self.follow(update, inputs, said);
+        self.say_failed(failed, said);
+    }
+
+    fn say_failed(&mut self, failed: Vec<String>, said: &mut Said) {
+        for new in failed.iter().filter(|f| !self.failed.contains(*f)) {
+            said.push(Event::Problem(new.clone()));
+        }
+        self.failed = failed.into_iter().collect();
     }
 
     /// Reads the limit documents (SPEC-0110). A folder that cannot be read leaves them as they are.

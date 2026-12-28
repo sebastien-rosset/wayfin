@@ -19,3 +19,4 @@ socket2            # ADR-0036: bounding what TCP holds back (transport crate)
 tungstenite        # ADR-0039: the WebSocket of the Signal K server (signalk crate), handshake only
 httparse           # ADR-0039: request heads of the Signal K server (signalk crate)
 serde_json         # ADR-0039: the JSON of Signal K (signalk crate)
+toml_edit          # ADR-0040: changing a saved document in place (engine crate)
