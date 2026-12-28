@@ -51,6 +51,9 @@ const DETAILED: u8 = 4;
 /// The widest margin of position that data quality adds.
 const WIDEST: f64 = 500.0;
 
+/// The least margin of position that zones C, D and U may be given: that of zone B.
+const LEAST_ZONE_MARGIN: f64 = 50.0;
+
 /// The largest clearance that a limit may ask for.
 const LARGEST_CLEARANCE: f64 = 1_000.0;
 
@@ -98,6 +101,8 @@ fn valid(limits: &CheckLimits) -> bool {
         ]
         .into_iter()
         .all(|clearance| from(clearance, 1.0, LARGEST_CLEARANCE))
+        && from(limits.zone_margin, LEAST_ZONE_MARGIN, WIDEST)
+        && from(limits.lane_angle, 5_f64.to_radians(), 45_f64.to_radians())
 }
 
 /// The length of a leg in metres and its course where it starts.
@@ -325,7 +330,11 @@ impl<'b> Around<'_, 'b> {
                 }
             }
         }
-        margins(zone).0
+        // ADR-0020: the zones worse than B have the margin that the limits say.
+        match zone {
+            1..=3 => margins(zone).0,
+            _ => self.limits.zone_margin,
+        }
     }
 
     /// Whether the depth is too little, and whether only the margin of depth makes it so.
@@ -517,7 +526,7 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
         Class::TrafficSeparationZone | Class::TrafficSeparationLine => {
             Some(FindingKind::TrafficZone)
         }
-        Class::TrafficLane => lane(feature, course),
+        Class::TrafficLane => lane(feature, course, limits.lane_angle),
         _ => None,
     };
     // A note of a restriction never takes the place of what blocks.
@@ -528,7 +537,9 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
 }
 
 /// What taking a traffic lane on the course is.
-fn lane(feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
+fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
+    // A hair more, so that a course exactly at the angle is within it after the conversion.
+    let angle = angle.to_degrees() + 1e-9;
     let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
         return Some(FindingKind::LaneAngle);
     };
@@ -536,7 +547,7 @@ fn lane(feature: &Stored<'_>, course: f64) -> Option<FindingKind> {
     let turn = turn.min(360.0 - turn);
     if turn >= 150.0 {
         Some(FindingKind::AgainstLane)
-    } else if turn <= 30.0 || (60.0..=120.0).contains(&turn) {
+    } else if turn <= angle || (90.0 - angle..=90.0 + angle).contains(&turn) {
         None
     } else {
         Some(FindingKind::LaneAngle)

@@ -24,7 +24,8 @@ Each is declared once, with its unit, limits, value in Standard, the direction t
 (ADR-0017) and a description. A new setting is one declaration and one field. A profile that does not
 state a setting takes the value of Standard, so profiles written before the setting stay good.
 
-All are in metres, larger is safer, and the least value is the floor:
+All are in SI units. For all but `lane_angle` larger is safer and the least value is the floor; for
+`lane_angle` smaller is safer and the greatest value is the floor:
 
 | Name | What it keeps | Limits | Standard |
 | --- | --- | --- | --- |
@@ -35,6 +36,15 @@ All are in metres, larger is safer, and the least value is the floor:
 | `lit_marks` | from marks with a light | 1 to 1,000 | 20 |
 | `unlit_marks` | from marks without one | 1 to 1,000 | 30 |
 | `structures` | from structures in the water | 1 to 1,000 | 20 |
+| `zone_margin` | the margin of position of zones of confidence C, D and U (ADR-0020), in metres | 50 to 500 | 500 |
+| `lane_angle` | how far off a traffic lane's direction, or off square to it, a course is not noted, in radians | 0.0873 (5°) to 0.785 (45°) | 0.524 (30°) |
+
+`zone_margin` is added to the clearances where a cell states zone C, D or U, or none, and a feature
+states no accuracy of its own; the margin of depth is not changed. It widens what is looked at under
+the hull too: with a smaller margin, a low bridge or cable, an area that may not be entered or a
+lane taken the wrong way in such a cell is found only nearer to the leg. `lane_angle` only says which
+courses through a lane are not noted: a course within 30° of the reverse of the lane's direction is
+against it and blocks, whatever the angle (SPEC-0193).
 
 The limits are those that SPEC-0193 gives the check. A mark without a light is kept at the larger
 of `lit_marks` and `unlit_marks` (SPEC-0193).
@@ -90,6 +100,9 @@ check reads the one document it names. The committed JSON Schema is
    those of that document, or of Standard.
 9. **Given** a profile id that is not one, names no document or names a refused one, **then** the check
    is refused and says why.
+10. **Given** a zone margin and a lane angle, **then** the check uses them: a smaller margin narrows
+    only zones worse than B, and the angle never changes what is against a lane. Unless stated they
+    are 500 m and 30°.
 
 ## Design
 
@@ -126,12 +139,20 @@ Ordered by cost of changing later. Merging accepts them as written.
    then a client with no access to the data directory has Standard and the profiles already there.
 6. **Numbers chosen here:** ids and names of 1 to 64 characters and 64 documents in a list, as for
    connections. The limits of the settings are those of SPEC-0193.
+7. **The zone margin may go down to 50 m, that of zone B** (ADR-0020), for a skipper who knows a
+   place. Alternative: keep 500 m fixed. Cost if wrong: a poorly surveyed danger that lies nearer
+   than charted is not found; the note of low quality still says the data is poor.
+8. **The lane angle is in radians**, as every value is SI, and a screen converts it. One angle serves
+   both following and crossing, as the check had it. It is 5° to 45°: under 5° a course along a lane
+   is noted for the ordinary wander of a heading, and at 45° following and crossing cover all but
+   courses 135° to 150° off the lane's direction, so more would say nothing.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 1 to 5 | `route::profile::tests` | unit, property |
+| 10 | `route::profile::tests`, `route::check::tests` | unit |
 | 6 | `engine::config::tests` | unit |
 | 7, 8, 9 | `crates/engine/tests/charts/profiles.rs` | integration |
 
