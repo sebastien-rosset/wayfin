@@ -5,8 +5,6 @@
 - **Decision records:** ADR-0006, ADR-0014, ADR-0020, ADR-0023, ADR-0030, ADR-0032
 - **Issues:** #706 (tracker #715). Builds on SPEC-0185 and SPEC-0186.
 
-Not implemented: #706
-
 ## User story
 
 As a skipper or racer, I want my charts compiled once into a store that finds what is near a place at
@@ -72,19 +70,25 @@ east crosses 180°. `find` may give a piece that is just outside the area; it ne
 is in it. Its results are in the order of cell name and place.
 
 **What `add` keeps.** A cell replaces the stored one unless it is older: a lower edition, or the same
-edition with a lower update number. An older cell changes nothing, except that when it says an update
-the stored cell does not hold is missing or bad, or that there is a new edition, the stored cell is
-marked behind in the same way. A cell of the same name from another agency is refused.
+edition with a lower update number. An older cell changes nothing, except that one of the same edition
+which says an update the stored cell does not hold is missing or bad, or that there is a new edition,
+marks the stored cell behind in the same way. A cell of the same name from another agency is refused.
+
+The store remembers the highest update of the edition known to exist. A cell added without it is marked
+behind, also when it says nothing is missing. News of a new edition stays until a later edition is
+compiled.
 
 **Compiling.** `chart-compiler compile <exchange set folder> <data directory>` reads the catalogue, then
 each cell with its updates, and adds it to `charts.db` in the data directory. A listed update that is
 not there is passed to the reader as absent. A file name that leads out of the folder is not read. Then:
 
 - A **cancelled** cell is removed from the store, unless the stored edition is higher than that of the
-  base cell beside the cancellation.
+  base cell beside the cancellation. Another agency cannot cancel it.
 - A **refused** cell leaves the stored cell of that name, marked behind as damaged.
-- Updates **without their base cell** in the set cannot be applied to a stored cell. If they are newer
-  than it, it is marked behind (#737).
+- Updates **without their base cell** in the set cannot be applied to a stored cell (#737). Their
+  headers are read: a cancellation removes the stored cell, a higher edition marks it behind with a
+  new edition, and a later update of its edition marks it behind. Those of another agency or an
+  earlier edition do nothing.
 - Each cell is one transaction. The command reports what was added, replaced, removed, marked and
   refused, with the warnings, and fails if any cell was refused or left behind.
 
@@ -127,6 +131,12 @@ No UI. No new dependency: SQLite and its R*-tree are in use (ADR-0032). `tools/c
 None in `goals/budgets.toml`. The implementation records, for the NOAA cells on the machine it names,
 the compile time, the store size, and query times at a point and in 1 NM and 10 NM boxes.
 
+Measured on 2026-12-28 on a 4-core 2.1 GHz Xeon VM, release build, file in the page cache: the 183
+cells compile in 29 s (a process for each), into 99 MB. Over 1,000 places of wrecks and obstructions,
+`find` of every class took, median and 99th percentile: at a point 0.57 and 0.90 ms (76 features), in
+a 1 NM box 1.6 and 3.7 ms (262 features), in a 10 NM box 25 and 62 ms (3,849 features). Opening the
+store checks the whole file, which took 0.17 s.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
@@ -159,12 +169,13 @@ Ordered by cost of changing later. Merging accepts them as written.
 | --- | --- | --- |
 | 1, 4 to 8, 10 | `database::chart::tests` | unit, on cells built in the test |
 | 2, 3 | `chart::pieces::tests` | unit and property |
-| 6 | `crates/chart-compiler/tests/compile.rs` | integration |
+| 6 | `chart_compiler::compile::tests` | unit, on exchange sets built in the test |
 | 8 | fuzz targets for the geometry decoder and the cutting | fuzz |
 | 9 | `crates/chart-compiler/tests/noaa.rs` | integration |
 
 ## Out of scope
 
 - Features and depth through `engine-api`, and telling a client that a cell is behind: #707.
+- Keeping a cancelled cell from coming back with an older set: #748.
 - Display tiles and drawing instructions: #712. The routing index: #710.
 - Where the engine keeps the store, and adding and removing charts through `engine-api`: #732.

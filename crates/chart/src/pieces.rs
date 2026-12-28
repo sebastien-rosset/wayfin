@@ -60,7 +60,8 @@ pub enum Shape {
     Soundings(Vec<(Point, f64)>),
     /// A run of a line.
     Line(Vec<Point>),
-    /// Part of an area: an outer ring and its holes, none repeating its first position.
+    /// Part of an area: its rings, none repeating its first position. A place is in it when it is
+    /// inside an odd number of them.
     Area(Vec<Vec<Point>>),
 }
 
@@ -158,12 +159,11 @@ pub fn cut_line(line: &[Point]) -> Vec<Vec<Point>> {
     runs.push(run);
     let mut cut = Vec::new();
     for run in runs.iter().filter(|run| !run.is_empty()) {
-        // The starts are counted before the first piece is taken: a loop that looked for the end
-        // could, if wrong, take pieces without end.
-        for first in (0..(run.len() - 1).max(1)).step_by(LINE_POSITIONS - 1) {
-            let end = (first + LINE_POSITIONS).min(run.len());
-            cut.push(run[first..end].to_vec());
-        }
+        let firsts = (0..(run.len() - 1).max(1)).step_by(LINE_POSITIONS - 1);
+        cut.extend(firsts.map(|first| {
+            let last = (first + LINE_POSITIONS - 1).min(run.len() - 1);
+            run[first..=last].to_vec()
+        }));
     }
     cut
 }

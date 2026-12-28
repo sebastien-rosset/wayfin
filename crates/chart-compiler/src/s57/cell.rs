@@ -6,6 +6,8 @@
 
 mod update;
 
+pub(crate) use update::identity;
+
 use std::collections::HashMap;
 
 use chart::model::{

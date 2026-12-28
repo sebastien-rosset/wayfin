@@ -3,6 +3,8 @@
 //! The work is done in a frame whose longitudes run on past 180°, and each part is brought back
 //! into one turn at the end.
 
+use std::collections::BTreeMap;
+
 use super::{AREA_POSITIONS, HALF_TURN, Point};
 
 /// A position whose longitude may be beyond one turn.
@@ -16,32 +18,31 @@ const GROWTH: usize = 4;
 /// The most cuts one inside another.
 const DEPTH: u32 = 48;
 
-/// Whether the place is in the area of the rings or on its edge.
-///
-/// A cut can leave a hole and the outer ring along the same line. A place on an even number of
-/// rings is judged by which side of them it is on, so that such a line is not in the area.
+/// Whether the place is in the area of the rings or on its edge: inside an odd number of them,
+/// or on any.
 #[must_use]
 pub fn covers(rings: &[Vec<Point>], at: Point) -> bool {
     let (x, y) = (i128::from(at.longitude), i128::from(at.latitude));
-    let (mut inside, mut edges) = (false, 0_usize);
+    let mut inside = false;
     for ring in rings {
-        let mut on = false;
         for (i, a) in ring.iter().enumerate() {
             let b = ring[(i + 1) % ring.len()];
             let (ax, ay) = (i128::from(a.longitude), i128::from(a.latitude));
             let (bx, by) = (i128::from(b.longitude), i128::from(b.latitude));
             let cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-            on |= cross == 0
+            if cross == 0
                 && (ax.min(bx)..=ax.max(bx)).contains(&x)
-                && (ay.min(by)..=ay.max(by)).contains(&y);
+                && (ay.min(by)..=ay.max(by)).contains(&y)
+            {
+                return true;
+            }
             // A ray to the east crosses the edge.
-            if (ay > y) != (by > y) && (cross > 0) == (by > ay) && cross != 0 {
+            if (ay > y) != (by > y) && (cross > 0) == (by > ay) {
                 inside = !inside;
             }
         }
-        edges += usize::from(on);
     }
-    if edges % 2 == 1 { true } else { inside }
+    inside
 }
 
 /// The ring with longitudes that do not jump at 180°. A ring that goes round the earth is as it
@@ -123,26 +124,80 @@ fn twice_area(ring: &[At]) -> i128 {
     sum.abs()
 }
 
-/// One side of a cut, or nothing when no area is left there.
+/// The rings of what is on one side of a line, by the rule that a place is in the area when it is
+/// inside an odd number of rings.
+///
+/// Each ring is clipped by itself, which leaves it running along the line, also where there is no
+/// area: across the gap between two arms, or over a hole and the ring around it. So what runs
+/// along the line is taken together: a stretch gone over an even number of times is no boundary.
+/// What is left is put together into rings again.
 fn side(rings: &[Ring], axis: usize, line: i64, low: bool) -> Vec<Ring> {
-    let outer = rings.first().map(|r| clip(r, axis, line, low));
-    let Some(outer) = outer.filter(|r| r.len() >= 3) else {
-        return Vec::new();
-    };
-    let mut part = vec![outer];
-    part.extend(
-        rings[1..]
-            .iter()
-            .map(|r| clip(r, axis, line, low))
-            .filter(|r| r.len() >= 3 && twice_area(r) > 0),
-    );
-    let holes: i128 = part[1..].iter().map(|r| twice_area(r)).sum();
-    let b = bounds(&part);
-    // Thinner than about two units is what rounding leaves where a hole was.
-    if twice_area(&part[0]) - holes <= 4 * i128::from(b[1] - b[0] + b[3] - b[2]) {
-        return Vec::new();
+    let other = 1 - axis;
+    let mut edges: Vec<(At, At)> = Vec::new();
+    let mut ends = Vec::new();
+    for ring in rings {
+        let ring = clip(ring, axis, line, low);
+        for (i, &a) in ring.iter().enumerate() {
+            let b = ring[(i + 1) % ring.len()];
+            if a[axis] == line && b[axis] == line {
+                ends.extend([a[other], b[other]]);
+            } else {
+                edges.push((a, b));
+            }
+        }
     }
-    part
+    // The stretches gone over an odd number of times lie between every other place where an
+    // odd number of edges end.
+    ends.sort_unstable();
+    let mut odd: Vec<i64> = Vec::new();
+    for end in ends {
+        if odd.last() == Some(&end) {
+            odd.pop();
+        } else {
+            odd.push(end);
+        }
+    }
+    let on = |v| {
+        let mut at = [line; 2];
+        at[other] = v;
+        at
+    };
+    edges.extend(odd.as_chunks::<2>().0.iter().map(|&[a, b]| (on(a), on(b))));
+    stitch(&edges)
+}
+
+/// The edges as closed rings. An even number of them end at every place. Rings of no area are
+/// left out.
+fn stitch(edges: &[(At, At)]) -> Vec<Ring> {
+    let mut at: BTreeMap<At, Vec<usize>> = BTreeMap::new();
+    for (i, &(a, b)) in edges.iter().enumerate() {
+        at.entry(a).or_default().push(i);
+        at.entry(b).or_default().push(i);
+    }
+    let mut used = vec![false; edges.len()];
+    let mut rings = Vec::new();
+    for (first, &(start, mut end)) in edges.iter().enumerate() {
+        if std::mem::replace(&mut used[first], true) {
+            continue;
+        }
+        let mut ring = vec![start];
+        while end != start {
+            ring.push(end);
+            let next = at
+                .get_mut(&end)
+                .and_then(|here| std::iter::from_fn(|| here.pop()).find(|&i| !used[i]));
+            let Some(next) = next else {
+                break;
+            };
+            used[next] = true;
+            let (a, b) = edges[next];
+            end = if a == end { b } else { a };
+        }
+        if ring.len() >= 3 && twice_area(&ring) > 0 {
+            rings.push(ring);
+        }
+    }
+    rings
 }
 
 fn size(rings: &[Ring]) -> usize {
@@ -195,7 +250,8 @@ fn split(rings: Vec<Ring>, room: &mut usize, out: &mut Vec<Vec<Ring>>) {
     }
 }
 
-/// The area as parts that cover what it covers: the first ring of each is its outer one. Each has
+/// The area as parts that cover what it covers, a place being in a part when [`covers`] says so of
+/// its rings, which may be more than one outer ring. Each has
 /// at most [`AREA_POSITIONS`] where that can be done, none crosses 180°, and together they have at
 /// most four times the positions of the area.
 #[must_use]
