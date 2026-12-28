@@ -162,13 +162,17 @@ const SQUARE: f64 = 200.0;
 /// out is a short one.
 const PIECE: f64 = 500.0;
 
+/// The most pieces of one boundary: 2,000 km, far past the widest area. A count that is computed
+/// is bounded, so that nothing can fill the memory.
+const MOST_PIECES: f64 = 4_096.0;
+
 /// The most boundaries in one square: beyond it the comparing of each with each would not end.
 const CROWDED: usize = 5_000;
 
 /// The segments cut where they cross each other. `spade` can split crossing constraints itself,
 /// but panics on some real charts, so they are cut here before it sees them.
 pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
-    let square = |value: f64| (value / SQUARE).floor() as i64;
+    let square = |value: f64| value.div_euclid(SQUARE) as i64;
     let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (place, &(a, b)) in segments.iter().enumerate() {
         for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
@@ -220,7 +224,7 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
             // the mesh matters little.
             let pieces = ((to.x - from.x).hypot(to.y - from.y) / PIECE)
                 .ceil()
-                .max(1.0) as u32;
+                .clamp(1.0, MOST_PIECES) as u32;
             let mut at = from;
             for piece in 1..=pieces {
                 let next = between(from, to, f64::from(piece) / f64::from(pieces));
