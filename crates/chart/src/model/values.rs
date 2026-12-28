@@ -3,7 +3,7 @@
 /// A value that was not written, that could not be known, or that was given.
 ///
 /// No default is ever put in the place of the first two.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Value<T> {
     /// Not written.
     #[default]
