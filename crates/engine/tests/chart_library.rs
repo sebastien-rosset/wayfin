@@ -144,6 +144,17 @@ mod with_a_stand_in {
     }
 
     #[test]
+    fn a_compiler_that_says_nonsense_and_stays_is_ended() {
+        let began = std::time::Instant::now();
+        let stopped = add("lingers");
+        assert!(
+            matches!(&stopped, Err(ChartImportError::Stopped { done, .. }) if done.is_empty()),
+            "{stopped:?}"
+        );
+        assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
     fn what_fails_as_a_whole_is_said() {
         assert_eq!(
             add("not-a-set"),
