@@ -1,4 +1,4 @@
-//! SPEC-0194, criteria 1 to 9. "A" is a cell of usage 3, the others of usage 5.
+//! SPEC-0195, criteria 1 to 9. "A" is a cell of usage 3, the others of usage 5.
 
 use engine_api::{Area, ChartValue};
 use geodesy::{Position, geodesic};
