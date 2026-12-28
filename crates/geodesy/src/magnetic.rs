@@ -322,6 +322,11 @@ impl Model {
         self.epoch
     }
 
+    /// Year, month and day of its release, where the file gives them.
+    pub fn released(&self) -> Option<(u16, u8, u8)> {
+        self.released
+    }
+
     /// Whether the model was made before another: of an earlier epoch, or of the same epoch and
     /// degree and released on an earlier day.
     pub fn older_than(&self, other: &Model) -> bool {
@@ -483,12 +488,21 @@ impl Models {
             .with(Model::built_in()?))
     }
 
-    /// With one more model. It answers in place of one of the same epoch.
+    /// With one more model. It answers in place of one of the same epoch and no higher degree.
     #[must_use]
     pub fn with(mut self, model: Model) -> Self {
-        let place = self.0.partition_point(|held| held.epoch <= model.epoch);
+        let place = self.0.partition_point(|held| {
+            held.epoch < model.epoch || (held.epoch == model.epoch && held.degree <= model.degree)
+        });
         self.0.insert(place, model);
         self
+    }
+
+    /// Whether one of these is a later release of a model: of its epoch and degree.
+    pub fn supersedes(&self, model: &Model) -> bool {
+        self.0.iter().any(|held| {
+            held.epoch == model.epoch && held.degree == model.degree && model.older_than(held)
+        })
     }
 
     /// The model of a date: the one with the latest epoch not after it, or else the earliest,
