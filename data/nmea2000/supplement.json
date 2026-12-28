@@ -624,6 +624,47 @@
       "pgn": 65271,
       "definition": "vehicleElectricalPower",
       "source": {
+        "kind": "public-reference",
+        "reference": "https://tractorhacking.github.io/idinfo/18FEF700.html",
+        "date": "2026-12-28"
+      },
+      "fields": [
+        {
+          "Id": "netBatteryCurrent",
+          "Name": "Net Battery Current",
+          "FieldType": "NUMBER",
+          "BitOffset": 0,
+          "BitLength": 8,
+          "Unit": "A",
+          "Resolution": 1,
+          "Offset": -125
+        },
+        {
+          "Id": "alternatorCurrent",
+          "Name": "Alternator Current",
+          "FieldType": "NUMBER",
+          "BitOffset": 8,
+          "BitLength": 8,
+          "Unit": "A",
+          "Resolution": 1,
+          "Offset": 0
+        },
+        {
+          "Id": "chargingSystemPotential",
+          "Name": "Charging System Potential",
+          "FieldType": "NUMBER",
+          "BitOffset": 16,
+          "BitLength": 16,
+          "Unit": "V",
+          "Resolution": 0.05,
+          "Offset": 0
+        }
+      ]
+    },
+    {
+      "pgn": 65271,
+      "definition": "vehicleElectricalPower",
+      "source": {
         "kind": "manual",
         "reference": "https://dsp.hatz.com/images/docu-files/SPNFMI-CAN/H50_CAN-Protokoll.pdf",
         "date": "2026-12-27"

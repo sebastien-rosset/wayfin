@@ -2023,6 +2023,12 @@ pub(super) fn inlet_exhaust_conditions(d: &Decoded<'_>) -> InletExhaustCondition
 /// PGN 65271: Vehicle Electrical Power.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VehicleElectricalPower {
+    /// Net Battery Current, A.
+    pub net_battery_current: Option<f64>,
+    /// Alternator Current, A.
+    pub alternator_current: Option<f64>,
+    /// Charging System Potential, V.
+    pub charging_system_potential: Option<f64>,
     /// Battery Voltage, V.
     pub battery_voltage: Option<f64>,
     /// Keyswitch Battery Potential, V.
@@ -2031,6 +2037,9 @@ pub struct VehicleElectricalPower {
 
 pub(super) fn vehicle_electrical_power(d: &Decoded<'_>) -> VehicleElectricalPower {
     VehicleElectricalPower {
+        net_battery_current: quantity(d, "netBatteryCurrent", 0),
+        alternator_current: quantity(d, "alternatorCurrent", 0),
+        charging_system_potential: quantity(d, "chargingSystemPotential", 0),
         battery_voltage: quantity(d, "batteryVoltage", 0),
         keyswitch_battery_potential: quantity(d, "keyswitchBatteryPotential", 0),
     }
