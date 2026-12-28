@@ -31,7 +31,7 @@ fn west(edge: &(Xy, Xy)) -> f64 {
 }
 
 /// The box of an edge, grown by `by` to every side: west, east, south, north.
-fn grown((a, b): (Xy, Xy), by: f64) -> [f64; 4] {
+pub(crate) fn grown((a, b): (Xy, Xy), by: f64) -> [f64; 4] {
     [
         a.x.min(b.x) - by,
         a.x.max(b.x) + by,
@@ -41,7 +41,7 @@ fn grown((a, b): (Xy, Xy), by: f64) -> [f64; 4] {
 }
 
 /// Whether two boxes share a place.
-fn overlap(one: [f64; 4], other: [f64; 4]) -> bool {
+pub(crate) fn overlap(one: [f64; 4], other: [f64; 4]) -> bool {
     one[0] <= other[1] && other[0] <= one[1] && one[2] <= other[3] && other[2] <= one[3]
 }
 

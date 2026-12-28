@@ -6,6 +6,7 @@ use engine_api::ChartValue;
 
 use super::flat::{Flat, Xy, clip};
 use super::mesh::{Triangle, Water};
+use crate::cover::{grown, overlap};
 use crate::model::{Class, Header};
 use crate::pieces::{Point, Shape};
 use crate::plane::{between, edge_to_edge, point_to_edge};
@@ -133,8 +134,7 @@ impl Ring {
 
     /// Whether the place is inside an odd number of the rings.
     pub(crate) fn holds(&self, at: Xy) -> bool {
-        let [west, east, south, north] = self.bounds;
-        if at.x < west || at.x > east || at.y < south || at.y > north {
+        if !overlap(self.bounds, grown((at, at), 0.0)) {
             return false;
         }
         let crossings = self
@@ -397,14 +397,8 @@ impl Hazards {
         let Some(usage) = detail.usages.get(cell).copied().flatten() else {
             return;
         };
-        let [west, east, south, north] = ring.bounds();
         for &(of, a, b) in finer {
-            if of <= usage
-                || a.x.max(b.x) < west
-                || a.x.min(b.x) > east
-                || a.y.max(b.y) < south
-                || a.y.min(b.y) > north
-            {
+            if of <= usage || !overlap(grown((a, b), 0.0), ring.bounds()) {
                 continue;
             }
             let Some((a, b)) = clip(a, b, self.kept) else {
