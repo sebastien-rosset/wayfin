@@ -62,6 +62,16 @@ const DBK: &str = "SDDBK,34.4,f,10.5,M,5.7,F";
 const DBS: &str = "SDDBS,34.4,f,10.5,M,5.7,F";
 const GST: &str = "GPGST,123519.00,1.6,2.4,1.5,87.0,2.1,1.7,3.9";
 const VBW: &str = "VMVBW,5.1,-0.2,A,5.4,0.3,A";
+const PHTRO: &str = "PHTRO,10.37,P,2.50,T";
+const PSXN: &str = "PSXN,23,0.30,-0.97,298.57,0.13";
+const PRDID: &str = "PRDID,-10.37,2.34,230.34";
+const PFEC: &str = "PFEC,GPatt,298.5,+01.2,-03.4";
+const SKPDPT: &str = "PSKPDPT,0002.5,+01.0,0010,9,03,FWD";
+const SKPDPT_KEEL: &str = "PSKPDPT,0002.5,-01.0,0010,9,03,FWD";
+const PNKEP_SPEED: &str = "PNKEP,01,8.3,N,15.4,K";
+const PNKEP_TACK: &str = "PNKEP,02,344.4";
+const PNKEP_ANGLE: &str = "PNKEP,03,152.0,55.2,67.1";
+const VPW: &str = "IIVPW,4.5,N,2.3,M";
 const PGRME: &str = "PGRME,15.0,M,22.0,M,26.0,M";
 const GSA: &str = "GPGSA,A,3,04,05,09,12,24,,,,,,,,2.1,1.2,1.7";
 /// The apparent wind.
@@ -131,9 +141,15 @@ struct Case {
 
 impl Case {
     fn sentence(&self) -> &'static str {
-        // A proprietary address is a P and four letters (PGRME, SPEC-0181).
-        let start = if self.body.starts_with('P') { 1 } else { 2 };
-        &self.body[start..self.body.find(',').unwrap_or(start)]
+        // A proprietary sentence is named by what follows its P (PGRME, PSXN,23).
+        match self.body.strip_prefix('P') {
+            Some(rest) => ROWS
+                .iter()
+                .map(|row| row.sentence)
+                .find(|name| rest.starts_with(name))
+                .unwrap_or(""),
+            None => &self.body[2..5],
+        }
     }
 }
 
@@ -166,6 +182,24 @@ fn cases() -> Vec<Case> {
         case(VBW, "navigation.speedThroughWater", 2, 2, &[0, 2], Num(5.1 * KN)),
         case(VBW, "navigation.speedThroughWaterTransverse", 2, 1, &[1, 2], Num(-0.2 * KN)),
         case(VBW, "navigation.speedOverGround", 5, 3, &[3, 4, 5], Num((5.4 * KN).hypot(0.3 * KN))),
+        // Sentences of one maker (SPEC-0183).
+        case(PHTRO, "navigation.attitude.pitch", 2, 2, &[0, 1], Num(-10.37 * DEG)),
+        case(PHTRO, "navigation.attitude.roll", 2, 2, &[2, 3], Num(-2.50 * DEG)),
+        case(PSXN, "navigation.attitude.roll", 2, 3, &[1], Num(-0.30 * DEG)),
+        case(PSXN, "navigation.attitude.pitch", 2, 3, &[2], Num(-0.97 * DEG)),
+        case(PSXN, "navigation.headingTrue", 2, 4, &[3], Num(298.57 * DEG)),
+        case(PSXN, "environment.heave", 2, 1, &[4], Num(-0.13)),
+        case(PRDID, "navigation.headingTrue", 2, 5, &[2], Num(230.34 * DEG)),
+        case(PFEC, "navigation.headingTrue", 2, 6, &[1], Num(298.5 * DEG)),
+        case(SKPDPT, "environment.depth.belowTransducer", 5, 3, &[0], Num(2.5)),
+        case(SKPDPT, "environment.depth.belowSurface", 5, 3, &[0, 1], Num(3.5)),
+        case(SKPDPT, "environment.depth.surfaceToTransducer", 5, 2, &[1], Num(1.0)),
+        case(SKPDPT_KEEL, "environment.depth.belowKeel", 5, 3, &[0, 1], Num(1.5)),
+        case(SKPDPT_KEEL, "environment.depth.transducerToKeel", 5, 2, &[1], Num(1.0)),
+        case(PNKEP_SPEED, "performance.targetSpeed", 5, 1, &[1, 3], Num(8.3 * KN)),
+        case(PNKEP_TACK, "performance.tackMagnetic", 5, 1, &[1], Num(344.4 * DEG)),
+        case(PNKEP_ANGLE, "performance.targetAngle", 5, 1, &[1], Num(152.0 * DEG)),
+        case(VPW, "performance.velocityMadeGood", 5, 1, &[0, 2], Num(4.5 * KN)),
         // The error of the position (SPEC-0181).
         case(GST, "navigation.gnss.positionError", 10, 1, &[5, 6], Num(2.701_851_217_221_259)),
         case(PGRME, "navigation.gnss.positionError", 10, 2, &[0], Num(15.0)),
@@ -297,12 +331,14 @@ fn wants(body: &str) -> Vec<(&'static str, Want)> {
 /// The same with these fields empty: the rows that read one of them are absent.
 fn wants_without(body: &str, empty: &[usize]) -> Vec<(&'static str, Want)> {
     let mut cases = cases();
-    if body == DPT_KEEL {
-        // Its first row is that of the other DPT.
-        cases.retain(|case| case.body != DPT || case.fields == [0]);
-        cases
-            .iter_mut()
-            .for_each(|case| case.body = body_or(case.body, DPT, DPT_KEEL));
+    for (first, keel) in [(DPT, DPT_KEEL), (SKPDPT, SKPDPT_KEEL)] {
+        if body == keel {
+            // Its first row is that of the other sentence.
+            cases.retain(|case| case.body != first || case.fields == [0]);
+            cases
+                .iter_mut()
+                .for_each(|case| case.body = body_or(case.body, first, keel));
+        }
     }
     cases
         .iter()
@@ -456,6 +492,20 @@ fn selected(origins: &[&str], arrivals: &[(&str, &str)]) -> Option<String> {
 
 // --- The table ------------------------------------------------------------------------------------
 
+/// The rows of proprietary sentences, whose names are not three letters after a talker.
+const PROPRIETARY: [&str; 10] = [
+    "GRME",
+    "HTRO",
+    "SXN,23",
+    "RDID",
+    "FEC,GPatt",
+    "SKPDPT",
+    "NKEP,01",
+    "NKEP,02",
+    "NKEP,03",
+    "GRMZ",
+];
+
 // Criterion 1.
 #[test]
 fn the_table_is_well_formed() {
@@ -471,12 +521,16 @@ fn the_table_is_well_formed() {
             "twice in the table: {row:?}"
         );
         // A supported type may reject an empty sentence, but it is never `Unsupported`.
-        // A proprietary address is a P and four letters.
-        let talker = if row.sentence.len() == 4 { "P" } else { "GP" };
+        // A proprietary name is what follows the P of its address.
+        let talker = if PROPRIETARY.contains(&row.sentence) {
+            "P"
+        } else {
+            "GP"
+        };
         let body = format!("{talker}{},", row.sentence);
         let parsed = parse(&format!("${body}*{:02X}", checksum(&body)));
         assert!(
-            matches!(row.sentence.len(), 3 | 4) && !matches!(parsed, Ok(Sentence::Unsupported(_))),
+            !matches!(parsed, Ok(Sentence::Unsupported(_))),
             "not a supported sentence: {row:?}"
         );
         by_path.entry(row.path).or_default().push(row);
@@ -904,7 +958,11 @@ proptest! {
             for entry in entries(&parsed, &Origin::new("gps1")) {
                 let path = entry.key.path.as_str();
                 prop_assert!(
-                    ROWS.iter().any(|row| body[..body.find(',').unwrap_or(0)].ends_with(row.sentence) && row.path == path),
+                    ROWS
+                        .iter()
+                        .any(|row| body.get(1..).is_some_and(|b| b.starts_with(row.sentence)
+                            || b.get(1..).is_some_and(|b| b.starts_with(row.sentence)))
+                            && row.path == path),
                     "{} gave {}, which is not in its rows", edited, path
                 );
             }
@@ -1696,7 +1754,16 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Xdr(_)
         | Sentence::Gst(_)
         | Sentence::Pgrme(_)
-        | Sentence::Vbw(_) => true,
+        | Sentence::Vbw(_)
+        | Sentence::Phtro(_)
+        | Sentence::Psxn23(_)
+        | Sentence::Prdid(_)
+        | Sentence::Pfecatt(_)
+        | Sentence::Pskpdpt(_)
+        | Sentence::Pnkep01(_)
+        | Sentence::Pnkep02(_)
+        | Sentence::Pnkep03(_)
+        | Sentence::Vpw(_) => true,
         // Residuals of the fix (#255), satellites and texts, which fill no path.
         Sentence::Gbs(_)
         | Sentence::Grs(_)
@@ -1705,16 +1772,8 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Pgrmz(_)
         | Sentence::Pashr(_)
         | Sentence::Pgrmm(_)
-        | Sentence::Pnkep01(_)
-        | Sentence::Pnkep02(_)
-        | Sentence::Pnkep03(_)
-        | Sentence::Prdid(_)
-        | Sentence::Phtro(_)
-        | Sentence::Pskpdpt(_)
         | Sentence::Psxn20(_)
-        | Sentence::Psxn23(_)
         | Sentence::Ptnlavr(_)
-        | Sentence::Pfecatt(_)
         | Sentence::Pfechve(_)
         | Sentence::Osd(_)
         // Datum, dual speeds and radar targets fill nothing yet (#444, #445).
@@ -1727,7 +1786,6 @@ fn is_mapped(sentence: &Sentence) -> bool {
         | Sentence::Acn(_)
         | Sentence::Ala(_)
         | Sentence::Hsc(_)
-        | Sentence::Vpw(_)
         | Sentence::Rsd(_)
         | Sentence::Msk(_)
         | Sentence::Mss(_)
