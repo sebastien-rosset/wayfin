@@ -104,10 +104,18 @@ The router reads chart features, never the rendered chart.
 
 - The compiled store keeps every cell, including overlaps (ADR-0006). Display quilting is a
   separate decision and never changes routing.
-- **Depth takes the shallowest source.** Where several sources cover a place (ENC cells of
-  different scales, S-102), the charted depth used is the shallowest among them, and point
-  dangers from every covering source apply. Where sources disagree by more than their stated
-  accuracy, the leg is flagged.
+- **The most detailed source gives the depth and the land.** At each place, depth areas, dredged
+  areas, depth contours, soundings, land, coastline and unsurveyed areas come from the sources of
+  the highest usage band (S-57) or smallest display scale (S-101) whose coverage holds that place.
+  Where several of that level cover it, the shallowest is used and land or unsurveyed water in any
+  of them counts. A less detailed source is never used to fill a gap in a more detailed one: a
+  covered place that it says nothing about is unknown. A small-scale chart generalises a whole
+  coast into shallow water or land (the NOAA overview cell says 0 m over Puget Sound), so taking
+  the shallowest of every scale would close water that the harbour charts show to be deep.
+- **Dangers count from every source.** Rocks, wrecks and obstructions of every covering source
+  apply, whatever its scale. S-102 (ADR-0019) takes part in the depth, and where it and the chart
+  differ the shallower is used. Where sources disagree by more than their stated accuracy, the leg
+  is flagged.
 - **Other features** come from the most detailed source covering the place: smallest display
   scale (S-101) or highest usage band (S-57), then better data quality, then the most recent issue
   or update date.
