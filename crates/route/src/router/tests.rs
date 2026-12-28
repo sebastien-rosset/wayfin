@@ -512,3 +512,15 @@ fn the_widest_area_is_one_the_index_takes() {
         );
     }
 }
+
+/// Criterion 2: SPEC-0003 cases S2, a tiny islet on the direct line, and S4, an obstruction just
+/// too shallow.
+#[test]
+fn a_thing_of_a_few_metres_on_the_line_is_not_stepped_over() {
+    let islet = thing("B", Class::Land, square(999.0, -1.0, 1001.0, 1.0));
+    let obstruction = thing("B", Class::Obstruction, point(1000.0, 0.0)).depth(2.4);
+    for one in [islet, obstruction] {
+        let (places, _) = route(&by_day(), &with([one]));
+        assert!(passes(&places, 1000.0, 0.0) >= 40.0, "{places:?}");
+    }
+}
