@@ -33,6 +33,7 @@ fn stopped() -> Handle {
     Handle {
         cell: Store::new(navcore::store::Config::new()).cell(),
         alerts: navcore::alerts::Alerts::default().cell(),
+        receivers: navcore::receivers::Receivers::default().cell(),
         // Nobody takes what is asked.
         asks: std::sync::mpsc::channel().0,
         origin: Instant::now(),

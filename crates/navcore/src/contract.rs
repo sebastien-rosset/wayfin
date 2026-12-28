@@ -99,6 +99,7 @@ const PATHS: &[(&str, Contract)] = &[
     ("navigation.gnss.differentialReference", ANY),
     ("navigation.gnss.horizontalDilution", POSITIVE),
     ("navigation.gnss.positionDilution", POSITIVE),
+    ("navigation.gnss.positionError", POSITIVE),
     ("navigation.gnss.satellites", POSITIVE),
     ("navigation.gnss.verticalDilution", POSITIVE),
     ("navigation.gnss.fixDimension", Contract::Word(DIMENSIONS)),
