@@ -246,6 +246,28 @@ pub struct StatusReport {
     pub words: [Option<u16>; 2],
 }
 
+/// One active fault code of an engine or its transmission (SPEC-0193).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fault {
+    /// The code, the same while the fault is the same: SPN and failure mode.
+    pub code: u32,
+    /// What it is, in words.
+    pub text: String,
+}
+
+/// The fault codes that one message lists: all that are active.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FaultReport {
+    /// What they are about.
+    pub part: EnginePart,
+    /// Which one.
+    pub instance: u8,
+    /// How urgent they are.
+    pub priority: Priority,
+    /// The codes; none when there is no fault.
+    pub faults: Vec<Fault>,
+}
+
 /// What one message says of the datum its sender's positions are in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DatumReport {
@@ -292,6 +314,13 @@ pub enum Record {
         device: String,
         /// What it says.
         report: StatusReport,
+    },
+    /// The fault codes of an engine or its transmission (SPEC-0193).
+    EngineFaults {
+        /// The device, as the names of its sources start.
+        device: String,
+        /// What it lists.
+        report: FaultReport,
     },
     /// What a device says of one of its alerts.
     DeviceAlert(Box<DeviceReport>),

@@ -1,7 +1,7 @@
-//! Engine and transmission warnings (SPEC-0112): from the status words that a device sends, and the
-//! time, to what is to be raised or ended. Pure.
+//! Engine and transmission warnings (SPEC-0112) and fault codes (SPEC-0193): from the status words and
+//! the codes that a device sends, and the time, to what is to be raised or ended. Pure.
 
-use engine_api::{EnginePart, StatusReport};
+use engine_api::{EnginePart, FaultReport, StatusReport};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -78,11 +78,16 @@ const NOT_GIVEN: u16 = u16::MAX;
 struct Heard {
     /// When the device last said anything.
     at: Monotonic,
-    /// When each word was last given.
-    words: [Monotonic; 2],
-    /// The alerts that each word has raised and not ended.
-    live: [BTreeSet<Identity>; 2],
+    /// When each word, and the list of fault codes, was last given.
+    words: [Monotonic; SAID],
+    /// The alerts that each has raised and not ended.
+    live: [BTreeSet<Identity>; SAID],
 }
+
+/// What a device says of a part: two status words and a list of fault codes (SPEC-0193).
+const SAID: usize = 3;
+/// Which of them is the list.
+const CODES: usize = 2;
 
 type Sender = (Arc<str>, EnginePart, u8);
 
@@ -92,7 +97,7 @@ pub struct EngineWarnings {
     heard: BTreeMap<Sender, Heard>,
     /// What devices that lost their name had raised, until one of the same connection speaks for the
     /// same part.
-    orphans: BTreeMap<Sender, [BTreeSet<Identity>; 2]>,
+    orphans: BTreeMap<Sender, [BTreeSet<Identity>; SAID]>,
 }
 
 /// The connection of a device `nmea2000:<connection>:<device>`. A further sender of a connection,
@@ -105,7 +110,7 @@ fn connection(device: &str) -> &str {
         .map_or(device, |(connection, _)| connection)
 }
 
-fn unknown(live: &[BTreeSet<Identity>; 2], alerts: &mut Alerts, now: Monotonic) {
+fn unknown(live: &[BTreeSet<Identity>; SAID], alerts: &mut Alerts, now: Monotonic) {
     for identity in live.iter().flatten() {
         alerts.unknown(identity, now);
     }
@@ -120,16 +125,11 @@ impl EngineWarnings {
         alerts: &mut Alerts,
         at: Monotonic,
     ) {
-        let key = (Arc::<str>::from(device), report.part, report.instance);
-        if !self.heard.contains_key(&key) && self.heard.len() >= MAX_FOLLOWED {
-            self.make_room(alerts, at);
-        }
-        let heard = self.heard.entry(key).or_insert_with(|| Heard {
+        let heard = self.hear(
+            (Arc::<str>::from(device), report.part, report.instance),
+            alerts,
             at,
-            words: [at; 2],
-            live: Default::default(),
-        });
-        heard.at = at;
+        );
         let table = match report.part {
             EnginePart::Engine => ENGINE,
             EnginePart::Transmission => TRANSMISSION,
@@ -174,14 +174,90 @@ impl EngineWarnings {
                 }
             }
         }
-        // Whoever speaks for this part now has said what is so, word by word.
+        let given = [given[0].is_some(), given[1].is_some(), false];
+        self.settle_orphans(device, report.part, report.instance, given, alerts, at);
+    }
+
+    /// Takes the fault codes that `device` lists at `at`: all that are active (SPEC-0193).
+    pub fn faults(
+        &mut self,
+        device: &str,
+        report: &FaultReport,
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) {
+        let heard = self.hear(
+            (Arc::<str>::from(device), report.part, report.instance),
+            alerts,
+            at,
+        );
+        let kind = match report.part {
+            EnginePart::Engine => "engine.fault",
+            EnginePart::Transmission => "transmission.fault",
+        };
+        let subject = Subject::Instance(format!("engine{}", report.instance).into());
+        let mut listed = BTreeSet::new();
+        for fault in &report.faults {
+            let identity = Identity {
+                kind: kind.into(),
+                subject: subject.clone(),
+                origin: Origin::Device {
+                    source: device.into(),
+                    id: fault.code,
+                },
+            };
+            listed.insert(identity.clone());
+            let raise = Raise {
+                identity,
+                priority: report.priority,
+                details: Details {
+                    text: Some(fault.text.clone()),
+                    ..Details::default()
+                },
+            };
+            // What there is no room for is counted by the manager.
+            let _ = alerts.raise(raise, at);
+        }
+        heard.words[CODES] = at;
+        for gone in heard.live[CODES].difference(&listed) {
+            alerts.end(gone, at);
+        }
+        heard.live[CODES] = listed;
+        let given = [false, false, true];
+        self.settle_orphans(device, report.part, report.instance, given, alerts, at);
+    }
+
+    /// The memory of a sender, heard now.
+    fn hear(&mut self, key: Sender, alerts: &mut Alerts, at: Monotonic) -> &mut Heard {
+        if !self.heard.contains_key(&key) && self.heard.len() >= MAX_FOLLOWED {
+            self.make_room(alerts, at);
+        }
+        let heard = self.heard.entry(key).or_insert_with(|| Heard {
+            at,
+            words: [at; SAID],
+            live: Default::default(),
+        });
+        heard.at = at;
+        heard
+    }
+
+    /// Whoever speaks for this part now has said what is so, of what it gave.
+    fn settle_orphans(
+        &mut self,
+        device: &str,
+        part: EnginePart,
+        instance: u8,
+        given: [bool; SAID],
+        alerts: &mut Alerts,
+        at: Monotonic,
+    ) {
         let here = connection(device);
-        self.orphans.retain(|(old, part, instance), live| {
-            if connection(old) != here || (*part, *instance) != (report.part, report.instance) {
+        self.orphans.retain(|(old, old_part, old_instance), live| {
+            if connection(old) != here || (*old_part, *old_instance) != (part, instance) {
                 return true;
             }
-            for (identities, word) in live.iter_mut().zip(given) {
-                if word.is_some() {
+            for (identities, given) in live.iter_mut().zip(given) {
+                if given {
                     for identity in std::mem::take(identities) {
                         alerts.end(&identity, at);
                     }
