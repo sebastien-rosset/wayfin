@@ -50,7 +50,7 @@ In the `chart` core crate, so that the store, the route check and the router are
 without a file. An S-101 reader (#713) fills the same model.
 
 - **Cell:** name, producing agency, edition, update number, issue date, intended usage, compilation
-  scale, horizontal datum, the vertical and sounding datums, and its features.
+  scale, the vertical and sounding datums, and its features. The horizontal datum is always WGS84.
 - **Feature:** the producer's identifier (agency, number, subdivision), a **class**, **geometry**,
   typed values, every other attribute as it was written, and its links to other features with their
   relationship (master, slave, peer). The identifier is **not a key**: NOAA cells repeat it, and every
@@ -99,10 +99,15 @@ In `chart-compiler`, which gets a library next to its binary. Both take bytes an
 
 A cell is **refused whole**, with a reason that names the record where there is one, when:
 
-- its structure is damaged: a record or field does not fit; a mandatory record (DSID, DSSI, DSPM) is
-  missing; the records are not as many as DSSI declares; two vector records have the same name; a
-  pointer is to a record that is not there; an edge lacks an end node; an area has a ring that does not
-  close or a second outer ring; a coordinate is out of range; or a factor is zero;
+- its structure is damaged: a record or field does not fit, or the fields do not cover the record's
+  field area once each; a mandatory record (DSID, DSSI, DSPM) is missing; the records are not as many
+  as DSSI declares; two vector or two feature records have the same name; a record or field is of a
+  kind the reader does not know; a header record, a field of a record, a typed attribute or a
+  position quality is written twice; soundings are beside positions, or on an edge; a pointer is to a
+  record that is not there, or has an orientation, usage or mask the standard does not define (a
+  line's edge may leave its usage unsaid, and any edge its mask); a feature names an edge or a
+  sounding record twice; an edge lacks an end node; an area has a ring that does not close or a second
+  outer ring; a coordinate is out of range; or a factor is zero;
 - its checksum is wrong;
 - it is not what this spec reads: an edition other than 3.1, a product that is not an ENC, a revision
   (update) file, a horizontal datum other than WGS84, or units other than metres;
@@ -111,8 +116,10 @@ A cell is **refused whole**, with a reason that names the record where there is 
 An encrypted file is not recognised as such; it is refused as damaged. A catalogue is refused when its
 structure is damaged or it is over 32 MB.
 
-A **warning** keeps the cell: a typed value that cannot be read (it becomes unknown), or a link to a
-feature that the cell does not hold, or to an identifier that more than one feature has.
+A **warning** keeps the cell: a typed value or a position quality that cannot be read (it becomes
+unknown); an intended usage, compilation scale or datum in the header that the standard does not
+define (it becomes unknown); or a link to a feature that the cell does not hold, or to an identifier
+that more than one feature has.
 
 ## Acceptance criteria
 
@@ -141,6 +148,8 @@ feature that the cell does not hold, or to an identifier that more than one feat
     checksums, each with as many features as its DSSI declares, and 93,146 soundings in all (a new
     snapshot updates these figures).
 11. **Given** the same bytes, **then** the same result, in the same order.
+12. **Given** a header whose intended usage, scale or datum the standard does not define, **then** the
+    cell is read, that value is unknown, and there is a warning. No default takes its place.
 
 The pull request also records where the reader and recdis differ on the NOAA cells, and which is right.
 recdis is not a dependency and no test needs it.
@@ -182,14 +191,18 @@ Ordered by cost of changing later. Merging accepts them as written.
    will want (#712, #707). Cost if wrong: a data file added later.
 7. **32 MB a file.** Appendix B.1 allows 5 MB and the largest NOAA cell is 4.7 MB. The limit bounds
    memory and leaves room for producers that exceed the standard. Cost if wrong: a number changes.
+8. **A field or record the reader does not know refuses the cell.** S-57 defines records that an ENC
+   does not use, and none of the NOAA cells has one. Alternative: pass over it with a warning. An
+   unknown field may be positions or a depth in another form, and passing over it would leave a chart
+   that looks complete. Cost if wrong: a producer's cell is refused until the field is added.
 
 ## Tests
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1 to 6, 8, 11 | `chart-compiler::s57::tests` | unit, on cells built in the test |
-| 7 | `chart-compiler::s57::catalogue::tests` | unit |
-| 9 | `crates/chart-compiler/fuzz` (`s57_cell`, `s57_catalogue`) | fuzz |
+| 1 to 6, 8, 11, 12 | `chart-compiler::s57::tests` | unit, on cells built in the test |
+| 7 | `chart-compiler::s57::tests` | unit |
+| 9 | `crates/chart-compiler/fuzz` (`s57_cell`, `s57_records`, `s57_catalogue`) | fuzz |
 | 10 | `crates/chart-compiler/tests/noaa.rs` | integration |
 
 ## Out of scope
