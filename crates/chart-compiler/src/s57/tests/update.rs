@@ -821,12 +821,12 @@ fn a_change_of_every_kind_works_at_the_start_the_middle_and_the_end() {
     assert_holds(&read, &cell);
 }
 
-/// The base with 10,000 points on its first edge, and 5,000 changes that add a point at `index`
+/// The base with 10,000 points on its first edge, and 3,000 changes that add a point at `index`
 /// and take it away again.
 fn worked_edge(index: u16) -> (CellFile, Change) {
     let mut cell = base();
     cell.vectors[2].points = vec![(48.0, -122.9); 10_000];
-    let records: Vec<Vec<Raw>> = (0..5_000_u16)
+    let records: Vec<Vec<Raw>> = (0..3_000_u16)
         .map(|i| {
             let add = i % 2 == 0;
             let instruction = if add { INSERT } else { DELETE };

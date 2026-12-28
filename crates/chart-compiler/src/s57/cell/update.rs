@@ -16,7 +16,7 @@ use crate::s57::{Damage, Refusal};
 /// The most entries of long lists that one cell's updates may make the reader go over again: those
 /// that insertions and deletions shift along, and the attributes held when more are merged in. It
 /// bounds the time that a hostile file can take; NOAA's updates need a few thousand.
-const MAX_REWORKED: usize = 1 << 26;
+const MAX_REWORKED: usize = 1 << 25;
 
 /// How much dearer it is to index an attribute for a merge than to shift an entry along.
 const INDEXING: usize = 8;
