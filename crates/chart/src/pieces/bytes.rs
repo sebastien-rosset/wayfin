@@ -164,7 +164,8 @@ pub fn decode(bytes: &[u8]) -> Option<Shape> {
                 let at = from.position()?;
                 let (depth, rest) = from.rest.split_first_chunk::<8>()?;
                 from.rest = rest;
-                Some((at, f64::from_le_bytes(*depth)))
+                let depth = f64::from_le_bytes(*depth);
+                depth.is_finite().then_some((at, depth))
             };
             Shape::Soundings((0..n).map(one).collect::<Option<_>>()?)
         }

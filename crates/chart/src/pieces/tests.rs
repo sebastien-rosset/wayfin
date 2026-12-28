@@ -469,3 +469,12 @@ fn a_cut_leaves_no_edge_across_a_gap() {
         assert_eq!(in_any(&pieces, p(500, y)), covers(&rings, p(500, y)), "{y}");
     }
 }
+
+/// SPEC-0191, criterion 12.
+#[test]
+fn a_sounding_that_is_not_finite_is_no_shape() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        let shape = Shape::Soundings(vec![(p(1, 1), bad)]);
+        assert_eq!(decode(&encode(&shape)), None, "{bad}");
+    }
+}

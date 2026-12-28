@@ -1,0 +1,586 @@
+//! Charted features and depth, as a client reads them (SPEC-0191), and the parts of a chart they are
+//! made of (SPEC-0185). SI units, WGS84.
+
+use std::fmt;
+
+use geodesy::{Angle, Distance, Position};
+
+use crate::Area;
+
+/// The most features that one query of an area gives.
+pub const MAX_CHART_FEATURES: usize = 50_000;
+
+/// The farthest from a position that a depth query looks.
+pub const MAX_DEPTH_RADIUS_METRES: f64 = 10_000.0;
+
+/// The chart store of a data directory, read.
+pub trait ChartRead {
+    /// Every feature of those classes (or of any) with a piece whose box meets the area, in the
+    /// order of cell name and place.
+    ///
+    /// # Errors
+    ///
+    /// The area is not one, there are more than [`MAX_CHART_FEATURES`], or the store cannot be read.
+    fn features(
+        &self,
+        area: &Area,
+        classes: Option<&[ChartClass]>,
+    ) -> Result<ChartFeatures, ChartQueryError>;
+
+    /// How deep the charts say it is within `within` of the position.
+    ///
+    /// The distance is what things are looked for in. Coverage, and that there is a depth area, are
+    /// judged at the position only: the answer does not say that all within the distance is charted.
+    ///
+    /// # Errors
+    ///
+    /// The distance is not from 0 to [`MAX_DEPTH_RADIUS_METRES`], or the store cannot be read.
+    fn depth(&self, position: Position, within: Distance) -> Result<DepthAnswer, ChartQueryError>;
+}
+
+/// Why the charts gave no answer. No part of one is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChartQueryError {
+    /// The area or distance asked for is not one.
+    BadRequest,
+    /// The area holds more than [`MAX_CHART_FEATURES`].
+    TooMany,
+    /// The store is of another version, is damaged or cannot be read.
+    Unreadable(String),
+    /// Reading it failed.
+    Failed(String),
+}
+
+impl fmt::Display for ChartQueryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadRequest => f.write_str("the request is not a valid one"),
+            Self::TooMany => f.write_str("the area holds too many features"),
+            Self::Unreadable(why) => write!(f, "the chart store cannot be read: {why}"),
+            Self::Failed(why) => write!(f, "reading the chart store failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for ChartQueryError {}
+
+/// The features of an area.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChartFeatures {
+    /// The features, in the order of cell name and place.
+    pub features: Vec<ChartFeature>,
+    /// The cells used: those that gave a feature or whose coverage meets the area.
+    pub cells: Vec<ChartCell>,
+    /// Whether the coverage of a cell meets the area. It does **not** say that all of the area is
+    /// covered.
+    pub charted: bool,
+    /// Whether an unsurveyed area meets the area.
+    pub unsurveyed: bool,
+    /// Whether a zone of confidence C, D or unassessed meets the area.
+    pub low_quality: bool,
+}
+
+/// A charted thing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartFeature {
+    /// The name of its cell.
+    pub cell: String,
+    /// Where it is among the features of its cell, from 0.
+    pub place: usize,
+    /// What it is.
+    pub class: ChartClass,
+    /// Its class as the source wrote it.
+    pub source: String,
+    /// Its pieces that meet the area.
+    pub pieces: Vec<ChartPiece>,
+    /// Its typed values.
+    pub values: ChartValues,
+    /// Every other attribute, as written.
+    pub attributes: Vec<ChartAttribute>,
+    /// What a mark or light shows.
+    pub marks: Marks,
+}
+
+/// An attribute as it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartAttribute {
+    /// Its code in the source.
+    pub code: String,
+    /// Its text; empty means written without a value.
+    pub text: String,
+    /// Whether it is in the national language.
+    pub national: bool,
+}
+
+/// Part of the geometry of a feature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChartPiece {
+    /// Where it is.
+    pub shape: ChartShape,
+    /// Quality of position (QUAPOS), for the pieces of lines and points that state one.
+    pub quality: ChartValue<u8>,
+    /// Accuracy of position in metres (POSACC).
+    pub accuracy: ChartValue<f64>,
+}
+
+/// The shape of a piece.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChartShape {
+    /// A point.
+    Point(Position),
+    /// Soundings, each with its depth in metres.
+    Soundings(Vec<(Position, f64)>),
+    /// A run of a line.
+    Line(Vec<Position>),
+    /// Part of an area: its rings, none repeating its first position. A place is in it when it is
+    /// inside an odd number of them. Edges added by cutting are inside the area.
+    Area(Vec<Vec<Position>>),
+}
+
+/// What a mark or a light shows, as charted. Codes are those of S-57 Appendix A.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Marks {
+    /// Its name (OBJNAM).
+    pub name: ChartValue<String>,
+    /// Its colours (COLOUR).
+    pub colours: ChartValue<Vec<u8>>,
+    /// How they are arranged (COLPAT).
+    pub colour_pattern: ChartValue<Vec<u8>>,
+    /// The shape of a buoy (BOYSHP).
+    pub buoy_shape: ChartValue<u8>,
+    /// The shape of a beacon (BCNSHP).
+    pub beacon_shape: ChartValue<u8>,
+    /// The side of a channel (CATLAM).
+    pub lateral: ChartValue<u8>,
+    /// The quadrant of a cardinal mark (CATCAM).
+    pub cardinal: ChartValue<u8>,
+    /// The categories of a light (CATLIT).
+    pub light_category: ChartValue<Vec<u8>>,
+    /// The rhythm of a light (LITCHR).
+    pub characteristic: ChartValue<u8>,
+    /// Its group of flashes (SIGGRP).
+    pub group: ChartValue<String>,
+    /// Its period in seconds (SIGPER).
+    pub period: ChartValue<f64>,
+    /// When it is seen (LITVIS).
+    pub visibility: ChartValue<Vec<u8>>,
+    /// Its height in metres (HEIGHT).
+    pub height: ChartValue<f64>,
+    /// Its nominal range (VALNMR).
+    pub range: ChartValue<Distance>,
+    /// Where its sector starts (SECTR1).
+    pub sector_from: ChartValue<Angle>,
+    /// Where its sector ends (SECTR2).
+    pub sector_to: ChartValue<Angle>,
+    /// Its orientation (ORIENT).
+    pub orientation: ChartValue<Angle>,
+}
+
+/// What the charts say of the depth at a place, the first of these that applies.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ChartedDepth {
+    /// There is land.
+    Land,
+    /// There is an unsurveyed area.
+    Unsurveyed,
+    /// No cell covers the position.
+    NoCoverage,
+    /// Something there has no known depth. `shallowest` is the least of the known ones.
+    Unknown {
+        /// The shallowest known depth in metres.
+        shallowest: Option<f64>,
+    },
+    /// The shallowest charted depth in metres; negative dries.
+    Charted(f64),
+}
+
+/// The answer to a depth query.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DepthAnswer {
+    /// How deep.
+    pub depth: ChartedDepth,
+    /// Everything that counted.
+    pub sources: Vec<DepthSource>,
+    /// The cells used: those that cover the position or gave a source.
+    pub cells: Vec<ChartCell>,
+    /// The zone of confidence (CATZOC) at the position for each covering cell.
+    pub zones: Vec<(String, ChartValue<u8>)>,
+    /// Whether a covering cell has a zone C, D or unassessed, or states none.
+    pub low_quality: bool,
+}
+
+/// One thing that counted in a depth query.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DepthSource {
+    /// The name of its cell.
+    pub cell: String,
+    /// Where it is among the features of its cell, from 0.
+    pub place: usize,
+    /// What it is.
+    pub class: ChartClass,
+    /// The depth it gives in metres, or none when it gives none: unknown, or land or an unsurveyed
+    /// area.
+    pub depth: Option<f64>,
+    /// How far from the position it is; 0 when the position is in it.
+    pub distance: Distance,
+    /// The accuracy of its position in metres, where stated.
+    pub accuracy: Option<f64>,
+    /// The datum its depth is below, as a `VERDAT` code.
+    pub datum: ChartValue<u8>,
+}
+
+/// A value that was not written, that could not be known, or that was given.
+///
+/// No default is ever put in the place of the first two.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ChartValue<T> {
+    /// Not written.
+    #[default]
+    Absent,
+    /// Written empty, or not readable as what it should be.
+    Unknown,
+    /// Given.
+    Given(T),
+}
+
+/// The typed values of a feature. Depths are positive downwards; a negative depth dries.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[allow(missing_docs)] // The names are those of the S-57 attributes, given in SPEC-0185.
+pub struct ChartValues {
+    pub depth_from: ChartValue<f64>,
+    pub depth_to: ChartValue<f64>,
+    pub contour_depth: ChartValue<f64>,
+    pub sounding_depth: ChartValue<f64>,
+    pub vertical_clearance: ChartValue<f64>,
+    pub closed_clearance: ChartValue<f64>,
+    pub open_clearance: ChartValue<f64>,
+    pub safe_clearance: ChartValue<f64>,
+    pub horizontal_clearance: ChartValue<f64>,
+    pub sounding_accuracy: ChartValue<f64>,
+    pub position_accuracy: ChartValue<f64>,
+    pub water_level: ChartValue<u8>,
+    pub sounding_quality: ChartValue<Vec<u8>>,
+    pub exposition: ChartValue<u8>,
+    pub vertical_datum: ChartValue<u8>,
+    pub coverage_category: ChartValue<u8>,
+    pub zone_of_confidence: ChartValue<u8>,
+    pub scale_minimum: ChartValue<u32>,
+}
+
+/// Why a cell does not hold every update it was given (SPEC-0186).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartStaleness {
+    /// The next update is not there.
+    Missing,
+    /// The next update given is not the next number.
+    Sequence,
+    /// The next update does not match its checksum.
+    Checksum,
+    /// The next update is damaged, or would damage the cell.
+    Damaged,
+    /// The next update is for another cell or another edition.
+    OtherCell,
+    /// A new edition of the cell has been published.
+    NewEdition,
+}
+
+/// A cell that is older than the updates published for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChartBehind {
+    /// The number of the first update it does not hold.
+    pub next: u32,
+    /// Why it does not.
+    pub why: ChartStaleness,
+}
+
+/// What a cell says of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChartCell {
+    /// The cell's name.
+    pub name: String,
+    /// The producing agency.
+    pub agency: u16,
+    /// The edition number.
+    pub edition: u32,
+    /// The number of the last update in the data; 0 is the base cell.
+    pub update: u32,
+    /// The issue date as year, month and day.
+    pub issued: (u16, u8, u8),
+    /// Set when the cell lacks an update it was given. Such a cell is not current.
+    pub behind: Option<ChartBehind>,
+    /// The intended usage (navigational purpose), 1 to 6.
+    pub usage: ChartValue<u8>,
+    /// The compilation scale's denominator.
+    pub scale: ChartValue<u32>,
+    /// The datum of heights, as a `VERDAT` code.
+    pub vertical_datum: ChartValue<u8>,
+    /// The datum of depths, as a `VERDAT` code.
+    pub sounding_datum: ChartValue<u8>,
+}
+
+/// The object classes the engine acts on, and [`ChartClass::Other`].
+///
+/// The list is closed, so that a new class makes the compiler point at every place that must handle
+/// it. `Other` never means safe water.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(missing_docs)] // The names say what each is; the source standard defines them.
+pub enum ChartClass {
+    DepthArea,
+    DredgedArea,
+    DepthContour,
+    Soundings,
+    Land,
+    Coastline,
+    UnderwaterRock,
+    Wreck,
+    Obstruction,
+    ShorelineConstruction,
+    Pontoon,
+    FloatingDock,
+    Hulk,
+    Pylon,
+    Dam,
+    Dyke,
+    Causeway,
+    Gate,
+    LockBasin,
+    MooringFacility,
+    OffshorePlatform,
+    FishingFacility,
+    Bridge,
+    OverheadCable,
+    OverheadPipe,
+    Conveyor,
+    LateralBuoy,
+    CardinalBuoy,
+    IsolatedDangerBuoy,
+    SafeWaterBuoy,
+    SpecialBuoy,
+    LateralBeacon,
+    CardinalBeacon,
+    IsolatedDangerBeacon,
+    SafeWaterBeacon,
+    SpecialBeacon,
+    LightFloat,
+    LightVessel,
+    Light,
+    Daymark,
+    Topmark,
+    RestrictedArea,
+    AnchorageArea,
+    SubmarineCable,
+    CableArea,
+    SubmarinePipeline,
+    PipelineArea,
+    MilitaryPracticeArea,
+    CautionArea,
+    PrecautionaryArea,
+    Fairway,
+    DeepWaterRouteCentreline,
+    DeepWaterRoutePart,
+    TwoWayRoutePart,
+    RecommendedTrack,
+    RecommendedCentreline,
+    NavigationLine,
+    TrafficLane,
+    TrafficRoundabout,
+    TrafficCrossing,
+    TrafficBoundary,
+    TrafficSeparationLine,
+    TrafficSeparationZone,
+    InshoreTrafficZone,
+    Coverage,
+    CompilationScale,
+    DataQuality,
+    UnsurveyedArea,
+    SoundingDatumArea,
+    VerticalDatumArea,
+    BuoyageSystem,
+    /// Any other class; the feature keeps its source code.
+    Other,
+}
+
+/// The classes that are alike to a route or a check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChartGroup {
+    /// Depth areas, contours and soundings.
+    Depth,
+    /// Land and coastline.
+    Land,
+    /// Rocks, wrecks and obstructions.
+    Danger,
+    /// Built or moored things in the water.
+    Structure,
+    /// Things passed under.
+    Overhead,
+    /// Buoys, beacons and lights.
+    Mark,
+    /// Restricted areas and cautions.
+    Restriction,
+    /// Fairways, tracks and traffic schemes.
+    Channel,
+    /// What the chart covers, at what scale and how well.
+    Coverage,
+    /// Datum and buoyage areas.
+    Datum,
+    /// Anything else.
+    Other,
+}
+
+impl ChartClass {
+    /// Every class.
+    pub const ALL: [Self; 72] = [
+        Self::DepthArea,
+        Self::DredgedArea,
+        Self::DepthContour,
+        Self::Soundings,
+        Self::Land,
+        Self::Coastline,
+        Self::UnderwaterRock,
+        Self::Wreck,
+        Self::Obstruction,
+        Self::ShorelineConstruction,
+        Self::Pontoon,
+        Self::FloatingDock,
+        Self::Hulk,
+        Self::Pylon,
+        Self::Dam,
+        Self::Dyke,
+        Self::Causeway,
+        Self::Gate,
+        Self::LockBasin,
+        Self::MooringFacility,
+        Self::OffshorePlatform,
+        Self::FishingFacility,
+        Self::Bridge,
+        Self::OverheadCable,
+        Self::OverheadPipe,
+        Self::Conveyor,
+        Self::LateralBuoy,
+        Self::CardinalBuoy,
+        Self::IsolatedDangerBuoy,
+        Self::SafeWaterBuoy,
+        Self::SpecialBuoy,
+        Self::LateralBeacon,
+        Self::CardinalBeacon,
+        Self::IsolatedDangerBeacon,
+        Self::SafeWaterBeacon,
+        Self::SpecialBeacon,
+        Self::LightFloat,
+        Self::LightVessel,
+        Self::Light,
+        Self::Daymark,
+        Self::Topmark,
+        Self::RestrictedArea,
+        Self::AnchorageArea,
+        Self::SubmarineCable,
+        Self::CableArea,
+        Self::SubmarinePipeline,
+        Self::PipelineArea,
+        Self::MilitaryPracticeArea,
+        Self::CautionArea,
+        Self::PrecautionaryArea,
+        Self::Fairway,
+        Self::DeepWaterRouteCentreline,
+        Self::DeepWaterRoutePart,
+        Self::TwoWayRoutePart,
+        Self::RecommendedTrack,
+        Self::RecommendedCentreline,
+        Self::NavigationLine,
+        Self::TrafficLane,
+        Self::TrafficRoundabout,
+        Self::TrafficCrossing,
+        Self::TrafficBoundary,
+        Self::TrafficSeparationLine,
+        Self::TrafficSeparationZone,
+        Self::InshoreTrafficZone,
+        Self::Coverage,
+        Self::CompilationScale,
+        Self::DataQuality,
+        Self::UnsurveyedArea,
+        Self::SoundingDatumArea,
+        Self::VerticalDatumArea,
+        Self::BuoyageSystem,
+        Self::Other,
+    ];
+
+    /// The name the chart store knows it by.
+    #[must_use]
+    pub fn name(self) -> String {
+        format!("{self:?}")
+    }
+
+    /// The class of a name.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|class| class.name() == name)
+    }
+
+    /// The group of the class.
+    #[must_use]
+    pub const fn group(self) -> ChartGroup {
+        use ChartClass as C;
+        match self {
+            C::DepthArea | C::DredgedArea | C::DepthContour | C::Soundings => ChartGroup::Depth,
+            C::Land | C::Coastline => ChartGroup::Land,
+            C::UnderwaterRock | C::Wreck | C::Obstruction => ChartGroup::Danger,
+            C::ShorelineConstruction
+            | C::Pontoon
+            | C::FloatingDock
+            | C::Hulk
+            | C::Pylon
+            | C::Dam
+            | C::Dyke
+            | C::Causeway
+            | C::Gate
+            | C::LockBasin
+            | C::MooringFacility
+            | C::OffshorePlatform
+            | C::FishingFacility => ChartGroup::Structure,
+            C::Bridge | C::OverheadCable | C::OverheadPipe | C::Conveyor => ChartGroup::Overhead,
+            C::LateralBuoy
+            | C::CardinalBuoy
+            | C::IsolatedDangerBuoy
+            | C::SafeWaterBuoy
+            | C::SpecialBuoy
+            | C::LateralBeacon
+            | C::CardinalBeacon
+            | C::IsolatedDangerBeacon
+            | C::SafeWaterBeacon
+            | C::SpecialBeacon
+            | C::LightFloat
+            | C::LightVessel
+            | C::Light
+            | C::Daymark
+            | C::Topmark => ChartGroup::Mark,
+            C::RestrictedArea
+            | C::AnchorageArea
+            | C::SubmarineCable
+            | C::CableArea
+            | C::SubmarinePipeline
+            | C::PipelineArea
+            | C::MilitaryPracticeArea
+            | C::CautionArea
+            | C::PrecautionaryArea => ChartGroup::Restriction,
+            C::Fairway
+            | C::DeepWaterRouteCentreline
+            | C::DeepWaterRoutePart
+            | C::TwoWayRoutePart
+            | C::RecommendedTrack
+            | C::RecommendedCentreline
+            | C::NavigationLine
+            | C::TrafficLane
+            | C::TrafficRoundabout
+            | C::TrafficCrossing
+            | C::TrafficBoundary
+            | C::TrafficSeparationLine
+            | C::TrafficSeparationZone
+            | C::InshoreTrafficZone => ChartGroup::Channel,
+            C::Coverage | C::CompilationScale | C::DataQuality | C::UnsurveyedArea => {
+                ChartGroup::Coverage
+            }
+            C::SoundingDatumArea | C::VerticalDatumArea | C::BuoyageSystem => ChartGroup::Datum,
+            C::Other => ChartGroup::Other,
+        }
+    }
+}
