@@ -1,5 +1,8 @@
 //! The chart queries of SPEC-0191: the store read, and `chart` asked what it says.
 
+#[cfg(test)]
+mod tests;
+
 use std::path::Path;
 
 use chart::query::{AREA_CLASSES, DEPTH_CLASSES, Stored, area_answer, depth, search_box};

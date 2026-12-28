@@ -94,7 +94,7 @@ fn header(name: &str) -> Header {
         update: 0,
         issued: (2026, 1, 1),
         behind: None,
-        usage: Value::Given(4),
+        usage: Value::Given(if name == "A" { 3 } else { 5 }),
         scale: Value::Given(20_000),
         vertical_datum: Value::Absent,
         sounding_datum: Value::Given(12),
@@ -445,4 +445,132 @@ fn an_area_answer_tells_what_meets_it() {
         assert!(answer.charted, "{south} {north} {west} {east}");
         assert_eq!(answer.cells.len(), 1);
     }
+}
+
+#[test]
+fn a_dredged_area_gives_its_depth() {
+    // Criterion 5.
+    let dredged = thing("A", Class::DredgedArea, square(9.0, 49.0, 11.0, 51.0)).depth(6.0);
+    let things = [covered("A"), good("A"), dredged];
+    assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Charted(6.0));
+}
+
+#[test]
+fn the_worst_zone_of_a_cell_is_its_zone() {
+    // Criterion 9.
+    let unknown = || {
+        let mut t = good("A");
+        t.record.values.zone_of_confidence = Value::Unknown;
+        t
+    };
+    for (zones, worst) in [
+        (vec![good("A").zone(1), good("A").zone(5)], Value::Given(5)),
+        (vec![good("A").zone(5), good("A").zone(1)], Value::Given(5)),
+        (vec![good("A").zone(1), unknown()], Value::Unknown),
+    ] {
+        let mut things = vec![covered("A"), water("A", 5.0)];
+        things.extend(zones);
+        let answer = ask(&things, HERE, 0.0);
+        assert_eq!(answer.zones, vec![("A".to_owned(), worst)]);
+        assert!(answer.low_quality);
+    }
+}
+
+#[test]
+fn a_source_states_its_accuracy_and_datum() {
+    // Criteria 5 and 6.
+    let mut datum = thing("A", Class::SoundingDatumArea, square(9.0, 49.0, 11.0, 51.0));
+    datum.record.values.vertical_datum = Value::Given(23);
+    let mut rock = thing("A", Class::UnderwaterRock, Shape::Point(east(5.0))).depth(2.0);
+    rock.record.values.position_accuracy = Value::Given(10.0);
+    rock.record.qualities = vec![crate::model::Quality {
+        position: Value::Absent,
+        accuracy: Value::Given(25.0),
+    }];
+    let things = [covered("A"), water("A", 10.0), good("A"), datum, rock];
+    let answer = ask(&things, HERE, 10.0);
+    let source = answer
+        .sources
+        .iter()
+        .find(|s| s.class == Class::UnderwaterRock)
+        .unwrap();
+    assert_eq!(source.accuracy, Some(25.0));
+    assert_eq!(source.datum, Value::Given(23));
+}
+
+#[test]
+fn every_mark_value_can_be_absent_empty_or_unreadable() {
+    // Criterion 4.
+    assert_eq!(marks(&[]), engine_api::Marks::default());
+    let numbers = [
+        116, 75, 76, 4, 2, 36, 13, 37, 107, 141, 142, 108, 95, 178, 136, 137, 117,
+    ];
+    let empty: Vec<_> = numbers.iter().map(|&n| attribute(n, "")).collect();
+    let read = marks(&empty);
+    let unknown = |read: &engine_api::Marks| {
+        [
+            read.name == Value::Unknown,
+            read.colours == Value::Unknown,
+            read.colour_pattern == Value::Unknown,
+            read.buoy_shape == Value::Unknown,
+            read.beacon_shape == Value::Unknown,
+            read.lateral == Value::Unknown,
+            read.cardinal == Value::Unknown,
+            read.light_category == Value::Unknown,
+            read.characteristic == Value::Unknown,
+            read.group == Value::Unknown,
+            read.period == Value::Unknown,
+            read.visibility == Value::Unknown,
+            read.height == Value::Unknown,
+            read.range == Value::Unknown,
+            read.sector_from == Value::Unknown,
+            read.sector_to == Value::Unknown,
+            read.orientation == Value::Unknown,
+        ]
+    };
+    assert_eq!(unknown(&read), [true; 17]);
+    let bad: Vec<_> = numbers.iter().map(|&n| attribute(n, "x")).collect();
+    let mut expected = [true; 17];
+    // Text is as it is written.
+    expected[0] = false;
+    expected[9] = false;
+    assert_eq!(unknown(&marks(&bad)), expected);
+}
+
+#[test]
+fn the_international_attribute_is_read_before_the_national() {
+    // Criterion 4.
+    let mut national = attribute(116, "Vert");
+    national.national = true;
+    let both = [national.clone(), attribute(116, "Green")];
+    assert_eq!(marks(&both).name, Value::Given("Green".to_owned()));
+    assert_eq!(marks(&[national]).name, Value::Given("Vert".to_owned()));
+}
+
+#[test]
+fn a_covering_cell_without_a_zone_makes_an_area_low_quality() {
+    // Criterion 9.
+    let answer = |things: &[Thing]| {
+        let stored: Vec<Stored<'_>> = things
+            .iter()
+            .enumerate()
+            .map(|(place, t)| Stored {
+                cell: t.cell,
+                place,
+                class: t.class,
+                record: &t.record,
+                pieces: &t.pieces,
+            })
+            .collect();
+        let area = Area {
+            south: 49.5,
+            north: 50.5,
+            west: 9.5,
+            east: 10.5,
+        };
+        area_answer(&area, &stored, &[header("A"), header("B")], None)
+    };
+    assert!(!answer(&[covered("A"), good("A")]).low_quality);
+    assert!(answer(&[covered("A"), good("A"), covered("B")]).low_quality);
+    assert!(!answer(&[]).low_quality);
 }
