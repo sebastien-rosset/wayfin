@@ -563,3 +563,18 @@ fn what_is_no_regular_file_is_not_read() {
         .expect("a problem");
     assert!(problem.starts_with(FILE), "{problem}");
 }
+
+// SPEC-0148 criterion 16: of two files that are alike in all else, the usual name answers.
+#[test]
+fn of_two_files_of_one_release_the_usual_name_answers() {
+    for (usual, other) in [(FILE, "WMM-z.COF"), (HIGH_FILE, "WMMHR-z.COF")] {
+        let data = folder(&format!("usual-{usual}"));
+        let of = |name: &str| match usual {
+            FILE => model(2025.0, name, "12/01/2026"),
+            _ => HIGH.replacen("WMMHR-2025", name, 1),
+        };
+        put(&data, usual, &of("USUAL"));
+        put(&data, other, &of("OTHER"));
+        assert_eq!(named(&Store::load(&data).0, 2026.0), "USUAL");
+    }
+}
