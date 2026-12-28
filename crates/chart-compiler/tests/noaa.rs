@@ -7,9 +7,15 @@
 // Helpers of a test file are not inside a test function, where `unwrap` is allowed.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use chart::model::{Cell, Class, Geometry};
+use chart::pieces::{Point, Shape, covers};
+use chart_compiler::compile::compile;
 use chart_compiler::s57::{MAX_BYTES, Update, read_catalogue, read_cell};
+use database::chart::Charts;
+use engine_api::Area;
 
 fn folders(of: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(of)
@@ -114,4 +120,172 @@ fn every_noaa_cell_takes_its_updates() {
         (cells, applied, features, soundings),
         (183, 89, 143_671, 93_176)
     );
+}
+
+/// Every `ENC_ROOT` of the snapshot.
+fn exchange_sets() -> Vec<PathBuf> {
+    let noaa = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third-party-data/noaa");
+    ["enc-ca", "enc-wa"]
+        .iter()
+        .flat_map(|area| folders(&noaa.join(area)))
+        .map(|cell| cell.join("ENC_ROOT"))
+        .collect()
+}
+
+/// The cells of an exchange set with their updates.
+fn read_set(root: &Path) -> Vec<Cell> {
+    let bytes_of = |file: &str| std::fs::read(root.join(file.replace('\\', "/"))).unwrap();
+    let catalogue = read_catalogue(&bytes_of("CATALOG.031")).unwrap();
+    catalogue
+        .iter()
+        .filter(|e| e.file.ends_with(".000"))
+        .map(|base| {
+            let stem = base.file.strip_suffix("000").unwrap();
+            let mut listed: Vec<(u32, Vec<u8>, Option<u32>)> = catalogue
+                .iter()
+                .filter_map(|entry| {
+                    let number = entry.file.strip_prefix(stem)?.parse().ok()?;
+                    (number > 0).then(|| (number, bytes_of(&entry.file), entry.checksum))
+                })
+                .collect();
+            listed.sort_by_key(|update| update.0);
+            let updates: Vec<Update<'_>> = listed
+                .iter()
+                .map(|(number, bytes, checksum)| Update {
+                    number: *number,
+                    bytes: Some(bytes),
+                    checksum: *checksum,
+                })
+                .collect();
+            read_cell(&bytes_of(&base.file), base.checksum, &updates)
+                .unwrap()
+                .cell
+        })
+        .collect()
+}
+
+fn rings(cell: &Cell, geometry: &Geometry) -> Option<Vec<Vec<Point>>> {
+    let Geometry::Area { outer, holes } = geometry else {
+        return None;
+    };
+    let ring = |ring| {
+        let mut points: Vec<Point> = cell.positions(ring).into_iter().map(Point::new).collect();
+        points.pop();
+        points
+    };
+    Some(
+        std::iter::once(outer)
+            .chain(holes)
+            .map(|r| ring(r))
+            .collect(),
+    )
+}
+
+/// SPEC-0187, criterion 9.
+#[test]
+fn the_noaa_cells_compile_into_a_store_that_holds_them() {
+    let data = std::env::temp_dir().join(format!("noaa-charts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir(&data).unwrap();
+    let mut cells = Vec::new();
+    for set in exchange_sets() {
+        let report = compile(&set, &data).unwrap();
+        assert!(!report.failed(), "{report:?}");
+        cells.extend(report.cells);
+    }
+    assert_eq!(cells.len(), 183);
+    let charts = Charts::open(&data).unwrap();
+    assert_eq!(charts.cells().unwrap().len(), 183);
+
+    // Each area of each cell, from the reader itself.
+    let mut areas = Vec::new();
+    let mut places = Vec::new();
+    let (mut features, mut soundings) = (0, 0);
+    for set in exchange_sets() {
+        for cell in read_set(&set) {
+            let name = cell.header().name.clone();
+            features += cell.features().len();
+            soundings += cell
+                .sounding_groups()
+                .iter()
+                .map(|group| group.soundings.len())
+                .sum::<usize>();
+            for (place, feature) in cell.features().iter().enumerate() {
+                if let Some(rings) = rings(&cell, &feature.geometry) {
+                    // With its box, so that most places are passed over at once.
+                    let bounds = Shape::Area(rings.clone()).bounds().unwrap();
+                    areas.push((name.clone(), place, rings, bounds));
+                }
+            }
+            places.extend(
+                cell.nodes()
+                    .iter()
+                    .step_by(97)
+                    .map(|n| Point::new(n.position)),
+            );
+        }
+    }
+    assert_eq!((features, soundings), (143_671, 93_176));
+    let held: usize = charts
+        .find(
+            &Area {
+                south: -90.0,
+                north: 90.0,
+                west: -180.0,
+                east: 180.0,
+            },
+            Some(&[Class::Soundings]),
+        )
+        .unwrap()
+        .iter()
+        .flat_map(|found| &found.pieces)
+        .map(|piece| match &piece.shape {
+            Shape::Soundings(some) => some.len(),
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(held, 93_176);
+
+    let step = (places.len() / 1000).max(1);
+    let (mut asked, mut inside) = (0, 0);
+    for near in places.iter().step_by(step) {
+        // Beside a charted position rather than on it, where boundaries run.
+        let at = Point {
+            longitude: near.longitude + 1_373,
+            latitude: near.latitude + 2_111,
+        };
+        let (longitude, latitude) = at.degrees();
+        let area = Area {
+            south: latitude,
+            north: latitude,
+            west: longitude,
+            east: longitude,
+        };
+        let stored: BTreeSet<(String, usize)> = charts
+            .find(&area, None)
+            .unwrap()
+            .into_iter()
+            .filter(|found| {
+                found
+                    .pieces
+                    .iter()
+                    .any(|p| matches!(&p.shape, Shape::Area(rings) if covers(rings, at)))
+            })
+            .map(|found| (found.cell, found.place))
+            .collect();
+        let read: BTreeSet<(String, usize)> = areas
+            .iter()
+            .filter(|(_, _, rings, b)| {
+                (b.west..=b.east).contains(&at.longitude)
+                    && (b.south..=b.north).contains(&at.latitude)
+                    && covers(rings, at)
+            })
+            .map(|(cell, place, _, _)| (cell.clone(), *place))
+            .collect();
+        assert_eq!(stored, read, "{at:?}");
+        asked += 1;
+        inside += read.len();
+    }
+    assert!(asked >= 1000 && inside > asked, "{asked} {inside}");
+    let _ = std::fs::remove_dir_all(&data);
 }
