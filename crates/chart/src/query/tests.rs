@@ -1,0 +1,445 @@
+//! SPEC-0191, criteria 4 to 9 and 11.
+
+use engine_api::{Angle, Area, ChartedDepth, DepthAnswer, Distance};
+use geodesy::Position;
+
+use super::*;
+use crate::model::{Attribute, Class, Code, FeatureId, Header, Value, Values};
+use crate::pieces::{Piece, Point, Shape};
+use crate::record::Record;
+
+/// A feature of a test.
+struct Thing {
+    cell: &'static str,
+    class: Class,
+    record: Record,
+    pieces: Vec<Piece>,
+}
+
+fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
+    Thing {
+        cell,
+        class,
+        record: Record {
+            id: FeatureId {
+                agency: 1,
+                number: 1,
+                subdivision: 0,
+            },
+            source: Code::Number(1),
+            values: Values::default(),
+            attributes: Vec::new(),
+            links: Vec::new(),
+            qualities: Vec::new(),
+        },
+        pieces: vec![Piece {
+            shape,
+            quality: Default::default(),
+        }],
+    }
+}
+
+impl Thing {
+    fn depth(mut self, metres: f64) -> Self {
+        self.record.values.depth_from = Value::Given(metres);
+        self.record.values.sounding_depth = Value::Given(metres);
+        self.record.values.contour_depth = Value::Given(metres);
+        self
+    }
+
+    fn category(mut self, coverage: u8) -> Self {
+        self.record.values.coverage_category = Value::Given(coverage);
+        self
+    }
+
+    fn zone(mut self, zone: u8) -> Self {
+        self.record.values.zone_of_confidence = Value::Given(zone);
+        self
+    }
+}
+
+fn p(longitude: f64, latitude: f64) -> Point {
+    Point {
+        longitude: (longitude * 1e7).round() as i32,
+        latitude: (latitude * 1e7).round() as i32,
+    }
+}
+
+fn square(west: f64, south: f64, east: f64, north: f64) -> Shape {
+    Shape::Area(vec![vec![
+        p(west, south),
+        p(east, south),
+        p(east, north),
+        p(west, north),
+    ]])
+}
+
+fn covered(cell: &'static str) -> Thing {
+    thing(cell, Class::Coverage, square(9.0, 49.0, 11.0, 51.0)).category(1)
+}
+
+fn water(cell: &'static str, metres: f64) -> Thing {
+    thing(cell, Class::DepthArea, square(9.0, 49.0, 11.0, 51.0)).depth(metres)
+}
+
+fn good(cell: &'static str) -> Thing {
+    thing(cell, Class::DataQuality, square(9.0, 49.0, 11.0, 51.0)).zone(2)
+}
+
+fn header(name: &str) -> Header {
+    Header {
+        name: name.to_owned(),
+        agency: 1,
+        edition: 1,
+        update: 0,
+        issued: (2026, 1, 1),
+        behind: None,
+        usage: Value::Given(4),
+        scale: Value::Given(20_000),
+        vertical_datum: Value::Absent,
+        sounding_datum: Value::Given(12),
+    }
+}
+
+fn ask(things: &[Thing], position: (f64, f64), within: f64) -> DepthAnswer {
+    let stored: Vec<Stored<'_>> = things
+        .iter()
+        .enumerate()
+        .map(|(place, t)| Stored {
+            cell: t.cell,
+            place,
+            class: t.class,
+            record: &t.record,
+            pieces: &t.pieces,
+        })
+        .collect();
+    let mut names: Vec<&str> = things.iter().map(|t| t.cell).collect();
+    names.sort_unstable();
+    names.dedup();
+    let cells: Vec<Header> = names.iter().map(|n| header(n)).collect();
+    depth(
+        Position::new(position.1, position.0).unwrap(),
+        Distance::from_metres(within),
+        &stored,
+        &cells,
+    )
+}
+
+const HERE: (f64, f64) = (10.0, 50.0);
+
+/// About `metres` east of `HERE`.
+fn east(metres: f64) -> Point {
+    p(10.0 + metres / 71_700.0, 50.0)
+}
+
+#[test]
+fn the_shallowest_covering_source_wins() {
+    // Criterion 5.
+    let answer = ask(
+        &[
+            covered("A"),
+            water("A", 10.0),
+            good("A"),
+            covered("B"),
+            water("B", 7.5),
+            good("B"),
+        ],
+        HERE,
+        0.0,
+    );
+    assert_eq!(answer.depth, ChartedDepth::Charted(7.5));
+    assert_eq!(answer.cells.len(), 2);
+    assert_eq!(answer.sources.len(), 2);
+    assert!(!answer.low_quality);
+    assert_eq!(answer.sources[0].datum, Value::Given(12));
+}
+
+#[test]
+fn point_dangers_count_within_the_radius_only() {
+    // Criterion 6.
+    for class in [Class::Wreck, Class::UnderwaterRock, Class::Obstruction] {
+        let near = thing("A", class, Shape::Point(east(90.0))).depth(2.0);
+        let things = [covered("A"), water("A", 10.0), good("A"), near];
+        assert_eq!(ask(&things, HERE, 100.0).depth, ChartedDepth::Charted(2.0));
+        assert_eq!(ask(&things, HERE, 80.0).depth, ChartedDepth::Charted(10.0));
+    }
+    let sounding = thing(
+        "A",
+        Class::Soundings,
+        Shape::Soundings(vec![
+            (east(50.0), 4.0),
+            (east(60.0), 3.0),
+            (east(500.0), 1.0),
+        ]),
+    );
+    let things = [covered("A"), water("A", 10.0), good("A"), sounding];
+    let answer = ask(&things, HERE, 100.0);
+    assert_eq!(answer.depth, ChartedDepth::Charted(3.0));
+    let source = answer
+        .sources
+        .iter()
+        .find(|s| s.class == Class::Soundings)
+        .unwrap();
+    assert!((source.distance.metres() - 60.0).abs() < 1.0);
+
+    let contour = thing(
+        "A",
+        Class::DepthContour,
+        Shape::Line(vec![east(30.0), east(200.0)]),
+    )
+    .depth(5.0);
+    let things = [covered("A"), water("A", 10.0), good("A"), contour];
+    assert_eq!(ask(&things, HERE, 40.0).depth, ChartedDepth::Charted(5.0));
+}
+
+#[test]
+fn a_thing_of_unknown_depth_makes_the_answer_unknown() {
+    // Criteria 6 and 8.
+    let rock = thing("A", Class::UnderwaterRock, Shape::Point(east(10.0)));
+    let things = [covered("A"), water("A", 10.0), good("A"), rock];
+    let answer = ask(&things, HERE, 20.0);
+    assert_eq!(
+        answer.depth,
+        ChartedDepth::Unknown {
+            shallowest: Some(10.0)
+        }
+    );
+    let shallow_end_missing = thing("A", Class::DepthArea, square(9.0, 49.0, 11.0, 51.0));
+    let things = [covered("A"), good("A"), shallow_end_missing];
+    assert_eq!(
+        ask(&things, HERE, 0.0).depth,
+        ChartedDepth::Unknown { shallowest: None }
+    );
+}
+
+#[test]
+fn a_depth_area_that_dries_is_negative() {
+    // Criterion 8.
+    let things = [covered("A"), water("A", -1.5), good("A")];
+    assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Charted(-1.5));
+}
+
+#[test]
+fn land_unsurveyed_and_uncovered_places() {
+    // Criterion 7.
+    let land = thing("A", Class::Land, square(9.9, 49.9, 10.1, 50.1));
+    let things = [covered("A"), water("A", 10.0), good("A"), land];
+    assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Land);
+
+    let unsurveyed = thing("A", Class::UnsurveyedArea, square(9.9, 49.9, 10.1, 50.1));
+    let things = [
+        covered("A"),
+        good("A"),
+        unsurveyed,
+        covered("B"),
+        water("B", 3.0),
+    ];
+    assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Unsurveyed);
+
+    assert_eq!(ask(&[], HERE, 0.0).depth, ChartedDepth::NoCoverage);
+    let elsewhere = thing("A", Class::Coverage, square(0.0, 0.0, 1.0, 1.0)).category(1);
+    assert_eq!(ask(&[elsewhere], HERE, 0.0).depth, ChartedDepth::NoCoverage);
+    // A coverage of category 2 is where there is no data.
+    let not_covered = thing("A", Class::Coverage, square(9.0, 49.0, 11.0, 51.0)).category(2);
+    assert_eq!(
+        ask(&[not_covered], HERE, 0.0).depth,
+        ChartedDepth::NoCoverage
+    );
+
+    let things = [covered("A"), good("A")];
+    assert_eq!(
+        ask(&things, HERE, 0.0).depth,
+        ChartedDepth::Unknown { shallowest: None }
+    );
+}
+
+#[test]
+fn a_hole_is_not_part_of_an_area() {
+    // Criterion 7.
+    let ring = Shape::Area(vec![
+        vec![p(9.0, 49.0), p(11.0, 49.0), p(11.0, 51.0), p(9.0, 51.0)],
+        vec![p(9.9, 49.9), p(10.1, 49.9), p(10.1, 50.1), p(9.9, 50.1)],
+    ]);
+    let holed = thing("A", Class::DepthArea, ring).depth(1.0);
+    let things = [covered("A"), good("A"), holed];
+    assert_eq!(
+        ask(&things, HERE, 0.0).depth,
+        ChartedDepth::Unknown { shallowest: None }
+    );
+    // The edge of the hole is about 7 km away.
+    assert_eq!(
+        ask(&things, HERE, 8_000.0).depth,
+        ChartedDepth::Charted(1.0)
+    );
+}
+
+#[test]
+fn zones_of_confidence_tell_of_low_quality() {
+    // Criterion 9.
+    for (zone, low) in [
+        (1, false),
+        (2, false),
+        (3, false),
+        (4, true),
+        (5, true),
+        (6, true),
+    ] {
+        let quality = thing("A", Class::DataQuality, square(9.0, 49.0, 11.0, 51.0)).zone(zone);
+        let answer = ask(&[covered("A"), water("A", 5.0), quality], HERE, 0.0);
+        assert_eq!(answer.low_quality, low, "zone {zone}");
+        assert_eq!(answer.zones, vec![("A".to_owned(), Value::Given(zone))]);
+    }
+    let answer = ask(&[covered("A"), water("A", 5.0)], HERE, 0.0);
+    assert!(answer.low_quality);
+    assert_eq!(answer.zones, vec![("A".to_owned(), Value::Absent)]);
+}
+
+#[test]
+fn across_the_180th_meridian() {
+    // Criterion 11.
+    let cover = thing("A", Class::Coverage, square(179.0, -1.0, 180.0, 1.0)).category(1);
+    let other = thing("A", Class::Coverage, square(-180.0, -1.0, -179.0, 1.0)).category(1);
+    let west = thing("A", Class::DepthArea, square(179.0, -1.0, 180.0, 1.0)).depth(20.0);
+    let rock = thing("A", Class::UnderwaterRock, Shape::Point(p(-179.9999, 0.0))).depth(2.0);
+    let things = [cover, other, west, rock];
+    for longitude in [180.0, -180.0, 179.9999] {
+        assert_eq!(
+            ask(&things, (longitude, 0.0), 100.0).depth,
+            ChartedDepth::Charted(2.0),
+            "{longitude}"
+        );
+    }
+    let box_ = search_box(Position::new(0.0, 179.9999).unwrap(), 100.0);
+    assert!(box_.west > box_.east, "{box_:?}");
+}
+
+#[test]
+fn the_search_box_holds_the_radius() {
+    let around = search_box(Position::new(60.0, 10.0).unwrap(), 1_000.0);
+    // 1 km is about 0.009 degrees of latitude, and 0.018 of longitude at 60 north.
+    assert!(around.north - 60.0 >= 0.0089 && around.north - 60.0 < 0.011);
+    assert!(around.east - 10.0 >= 0.0179 && around.east - 10.0 < 0.022);
+    let pole = search_box(Position::new(89.999, 0.0).unwrap(), 10_000.0);
+    assert_eq!((pole.west, pole.east), (-180.0, 180.0));
+    let exact = search_box(Position::new(1.0, 1.0).unwrap(), 0.0);
+    assert!(exact.south < 1.0 && exact.north > 1.0);
+}
+
+fn attribute(code: u16, text: &str) -> Attribute {
+    Attribute {
+        code: Code::Number(code),
+        text: text.to_owned(),
+        national: false,
+    }
+}
+
+#[test]
+fn marks_and_lights_are_typed() {
+    // Criterion 4.
+    let written = [
+        attribute(116, "Green 3"),
+        attribute(75, "3,1"),
+        attribute(76, "1"),
+        attribute(4, "2"),
+        attribute(2, "1"),
+        attribute(36, "1"),
+        attribute(13, "4"),
+        attribute(37, "5"),
+        attribute(107, "4"),
+        attribute(141, "(2)"),
+        attribute(142, "6.5"),
+        attribute(108, "3"),
+        attribute(95, "12"),
+        attribute(178, "2"),
+        attribute(136, "10"),
+        attribute(137, "95.5"),
+        attribute(117, "270"),
+    ];
+    let marks = marks(&written);
+    assert_eq!(marks.name, Value::Given("Green 3".to_owned()));
+    assert_eq!(marks.colours, Value::Given(vec![3, 1]));
+    assert_eq!(marks.colour_pattern, Value::Given(vec![1]));
+    assert_eq!(marks.buoy_shape, Value::Given(2));
+    assert_eq!(marks.beacon_shape, Value::Given(1));
+    assert_eq!(marks.lateral, Value::Given(1));
+    assert_eq!(marks.cardinal, Value::Given(4));
+    assert_eq!(marks.light_category, Value::Given(vec![5]));
+    assert_eq!(marks.characteristic, Value::Given(4));
+    assert_eq!(marks.group, Value::Given("(2)".to_owned()));
+    assert_eq!(marks.period, Value::Given(6.5));
+    assert_eq!(marks.visibility, Value::Given(vec![3]));
+    assert_eq!(marks.height, Value::Given(12.0));
+    assert_eq!(marks.range, Value::Given(Distance::from_metres(3_704.0)));
+    assert_eq!(marks.sector_from, Value::Given(Angle::from_degrees(10.0)));
+    assert_eq!(marks.sector_to, Value::Given(Angle::from_degrees(95.5)));
+    assert_eq!(marks.orientation, Value::Given(Angle::from_degrees(270.0)));
+}
+
+#[test]
+fn an_empty_unreadable_or_missing_mark_value() {
+    // Criterion 4.
+    let marks = marks(&[
+        attribute(116, ""),
+        attribute(75, "1,x"),
+        attribute(4, "0"),
+        attribute(142, "-1"),
+        attribute(178, "nan"),
+        attribute(136, "361"),
+    ]);
+    assert_eq!(marks.name, Value::Unknown);
+    assert_eq!(marks.colours, Value::Unknown);
+    assert_eq!(marks.buoy_shape, Value::Unknown);
+    assert_eq!(marks.period, Value::Unknown);
+    assert_eq!(marks.range, Value::Unknown);
+    assert_eq!(marks.sector_from, Value::Unknown);
+    assert_eq!(marks.lateral, Value::Absent);
+    assert_eq!(marks.height, Value::Absent);
+}
+
+#[test]
+fn an_area_answer_tells_what_meets_it() {
+    // Criteria 2 and 7: an L-shaped coverage whose box meets the area but which does not.
+    let l = Shape::Area(vec![vec![
+        p(0.0, 0.0),
+        p(3.0, 0.0),
+        p(3.0, 1.0),
+        p(1.0, 1.0),
+        p(1.0, 3.0),
+        p(0.0, 3.0),
+    ]]);
+    let cover = thing("A", Class::Coverage, l).category(1);
+    let stored = [Stored {
+        cell: cover.cell,
+        place: 0,
+        class: cover.class,
+        record: &cover.record,
+        pieces: &cover.pieces,
+    }];
+    let inside = |south, north, west, east| {
+        area_answer(
+            &Area {
+                south,
+                north,
+                west,
+                east,
+            },
+            &stored,
+            &[header("A")],
+            None,
+        )
+    };
+    let gap = inside(2.0, 2.5, 2.0, 2.5);
+    assert!(!gap.charted);
+    assert!(gap.cells.is_empty());
+    for (south, north, west, east) in [
+        // Inside it, around it, across an edge and holding a corner.
+        (0.2, 0.4, 0.2, 0.4),
+        (-1.0, 4.0, -1.0, 4.0),
+        (0.5, 1.5, 2.0, 2.5),
+        (2.9, 3.5, -0.5, 0.5),
+    ] {
+        let answer = inside(south, north, west, east);
+        assert!(answer.charted, "{south} {north} {west} {east}");
+        assert_eq!(answer.cells.len(), 1);
+    }
+}
