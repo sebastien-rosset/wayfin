@@ -245,6 +245,29 @@
         "*.LOG"
       ],
       "tree_sha256": "36a8eadf3720ac0a689d7261735295bc2df0cc4233a106d99fbdf603c00c3dbe"
+    },
+    {
+      "id": "gdal-s57-catalogue",
+      "dest": "third-party-data/gdal-s57/gdal-3.13.4",
+      "kind": "http",
+      "files": [
+        {
+          "url": "https://raw.githubusercontent.com/OSGeo/gdal/v3.13.4/ogr/ogrsf_frmts/s57/data/s57objectclasses.csv",
+          "filename": "s57objectclasses.csv",
+          "sha256": "06acd7c27d8b9cc0e02db9136aff60c9c95cfad2f5c0cbbd9cdf8aa4d07d8716"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/OSGeo/gdal/v3.13.4/ogr/ogrsf_frmts/s57/data/s57attributes.csv",
+          "filename": "s57attributes.csv",
+          "sha256": "f4b6dfe2e82fea5e7ee433e13683292a3fa09bb66750428e4b1578f99a46d2de"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/OSGeo/gdal/v3.13.4/LICENSE.TXT",
+          "filename": "LICENSE.TXT",
+          "sha256": "1dae3468e81d00da56e2936f74d33b8b3ad09d726437f19ce209a5dabea41f77"
+        }
+      ],
+      "tree_sha256": "5e274fbcde49462a1af490278b2aad3207c04b2151d5625250218720246fdb98"
     }
   ]
 }
