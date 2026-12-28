@@ -231,7 +231,7 @@ pub(crate) struct Hazards {
 }
 
 fn square(value: f64) -> i64 {
-    (value / SQUARE).floor() as i64
+    value.div_euclid(SQUARE) as i64
 }
 
 fn given(value: &ChartValue<f64>) -> f64 {
@@ -368,7 +368,7 @@ impl Hazards {
     fn fill(&mut self, ring: Ring, kind: Kind, cell: Option<&str>) {
         let [west, east, south, north] = ring.bounds();
         let [kept_west, kept_east, kept_south, kept_north] = self.kept;
-        let coarse = |value: f64| (value / AREA_SQUARE).floor() as i64;
+        let coarse = |value: f64| value.div_euclid(AREA_SQUARE) as i64;
         for x in coarse(west.max(kept_west))..=coarse(east.min(kept_east)) {
             for y in coarse(south.max(kept_south))..=coarse(north.min(kept_north)) {
                 self.holding
@@ -410,7 +410,7 @@ impl Hazards {
             }
             // A metre to each side of the boundary.
             let (side_x, side_y) = ((a.y - b.y) / length, (b.x - a.x) / length);
-            let parts = (length / BIT).ceil().max(1.0);
+            let parts = (length / BIT).ceil().clamp(1.0, BITS);
             for part in 0..parts as u32 {
                 let from = between(a, b, f64::from(part) / parts);
                 let to = between(a, b, f64::from(part + 1) / parts);
@@ -452,7 +452,7 @@ impl Hazards {
 
     /// Whether an area of one of the kinds, of a cell that decides there, holds the place.
     fn inside(&self, at: Xy, wanted: &[Hazard]) -> bool {
-        let coarse = |value: f64| (value / AREA_SQUARE).floor() as i64;
+        let coarse = |value: f64| value.div_euclid(AREA_SQUARE) as i64;
         self.holding
             .get(&(coarse(at.x), coarse(at.y)))
             .into_iter()
