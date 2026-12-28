@@ -134,3 +134,88 @@ fn a_gsa_without_a_system_identifier() {
         ]
     );
 }
+
+// The talker of a GSV says whose satellites they are.
+#[test]
+fn the_constellation_of_each_talker() {
+    use SatelliteSystem::{BeiDou, Galileo, Glonass, Gps, Navic, Qzss};
+    for (talker, number, system) in [
+        ("GP", 7, Some(Gps)),
+        ("GL", 7, Some(Glonass)),
+        ("GA", 7, Some(Galileo)),
+        ("GB", 7, Some(BeiDou)),
+        ("BD", 7, Some(BeiDou)),
+        ("GQ", 7, Some(Qzss)),
+        ("GI", 7, Some(Navic)),
+        ("GN", 70, Some(Glonass)),
+        ("GN", 7, None),
+    ] {
+        let said = statements(
+            &mut Sentences::new(origin()),
+            &format!("{talker}GSV,1,1,01,{number:02},40,083,46"),
+        );
+        let Some(Record::Sky(SkyReport::InView { satellites, .. })) = records(&said).pop() else {
+            panic!("{said:?}");
+        };
+        assert_eq!(satellites[0].system, system, "{talker} {number}");
+    }
+}
+
+// A GSA says its constellation by the identifier, and before NMEA 4.11 by its talker.
+#[test]
+fn the_constellation_of_a_gsa() {
+    use SatelliteSystem::{BeiDou, Galileo, Glonass, Gps, Navic, Qzss};
+    let system = |body: &str| match records(&statements(&mut Sentences::new(origin()), body)).pop()
+    {
+        Some(Record::Sky(SkyReport::Used { system, .. })) => system,
+        other => panic!("{body}: {other:?}"),
+    };
+    for (id, expected) in (1..).zip([Gps, Glonass, Galileo, BeiDou, Qzss, Navic]) {
+        let body = format!("GNGSA,A,3,07,,,,,,,,,,,,1.8,1.0,1.5,{id}");
+        assert_eq!(system(&body), Some(expected), "{id}");
+    }
+    for (talker, expected) in [
+        ("GL", Glonass),
+        ("GA", Galileo),
+        ("GB", BeiDou),
+        ("BD", BeiDou),
+        ("GQ", Qzss),
+        ("GI", Navic),
+    ] {
+        let body = format!("{talker}GSA,A,3,07,,,,,,,,,,,,1.8,1.0,1.5");
+        assert_eq!(system(&body), Some(expected), "{talker}");
+    }
+}
+
+#[test]
+fn a_gsa_with_values_or_satellites_alone() {
+    let mut lines = Sentences::new(origin());
+    let satellites = records(&statements(&mut lines, "GPGSA,,,07,,,,,,,,,,,,,,"));
+    assert_eq!(satellites.len(), 1);
+    let values = statements(&mut lines, "GPGSA,A,3,,,,,,,,,,,,,1.8,1.0,1.5");
+    assert!(
+        !values.is_empty() && records(&values).is_empty(),
+        "{values:?}"
+    );
+}
+
+// Criterion 6: the augmentation satellites of PGN 129540 are told apart by their numbers.
+#[test]
+fn the_augmentation_satellites_of_the_message() {
+    let mut payload = vec![0xff, 0xff, 2];
+    for prn in [9, 40] {
+        payload.extend([prn, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xf2]);
+    }
+    let Some(SkyReport::InView { satellites, .. }) = crate::receive::sky::in_view_2000(&payload)
+    else {
+        panic!("no satellites");
+    };
+    let systems: Vec<_> = satellites.iter().map(|s| (s.number, s.system)).collect();
+    assert_eq!(
+        systems,
+        [
+            (9, Some(SatelliteSystem::Gps)),
+            (40, Some(SatelliteSystem::Sbas))
+        ]
+    );
+}

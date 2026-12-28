@@ -275,7 +275,6 @@ impl Sentences {
                         said.extend(used);
                         Ok(Received::Values(said))
                     }
-                    Err(Rejection::NoValues) if !used.is_empty() => Ok(Received::Values(used)),
                     values => values,
                 };
             }
