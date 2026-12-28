@@ -20,6 +20,7 @@ mod magnetic;
 mod priority;
 mod radar;
 mod receivers;
+mod safety;
 mod senders;
 
 const POSITION: &str = "navigation.position";

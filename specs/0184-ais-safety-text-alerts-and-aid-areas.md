@@ -29,7 +29,8 @@ condition: it is raised and ended at once, so it stays until acknowledged and is
 
 ### The shape
 
-`Target::areas(now)` gives the shapes of the parts heard in the last 9 minutes.
+`Target::areas(now)` gives the shapes of the parts heard in the last 9 minutes. A polygon is also incomplete when the
+number of lines sent is more than one over the numbered corners held.
 
 | Parts | Shape |
 | --- | --- |
@@ -65,8 +66,8 @@ minutes, and incomplete ones say so.
 No UI.
 
 - `navcore::targets` reports whether a message is new; a few lines in `navcore` raise and end the alert.
-- `engine-api`: `enum Area { Circle { centre, radius }, Ring { points }, Line { points, complete }, Sector {
-  centre, radius, from, to } }` and `Target::areas`, a pure function of the parts that uses `geodesy` for the
+- `engine-api`: `AidArea { part, shape }` with `enum AidShape { Circle { centre, radius }, Ring { points }, Line {
+  points, complete }, Sector { centre, radius, from, to } }` and `Target::areas`, a pure function of the parts that uses `geodesy` for the
   ends of lines. It is in `engine-api` so that a client over a network computes it the same way.
 
 ## Budgets
@@ -78,8 +79,8 @@ No new entry. Shapes are computed when asked, from at most 20 parts.
 | Criterion | Test | Kind |
 | --- | --- | --- |
 | 1 to 4 | `navcore::targets::tests::safety_alerts` | unit, manual clock |
-| 5 to 8 | `engine_api::tests::areas` | table |
-| 9 | `engine_api::tests::areas::any_parts` | property |
+| 5 to 8 | `engine_api::aid_area::tests` | table |
+| 9 | `engine_api::aid_area::tests::any_parts_give_finite_shapes_and_no_panic` | generated, fixed sequence |
 
 ## Out of scope
 

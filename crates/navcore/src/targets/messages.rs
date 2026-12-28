@@ -24,10 +24,18 @@ pub(crate) struct Messages {
 
 impl Messages {
     /// Takes a message that `from` sent.
-    pub(crate) fn apply(&mut self, at: Monotonic, from: u32, source: &SourceId, said: SafetyText) {
+    /// Returns whether the message is one that was not held.
+    pub(crate) fn apply(
+        &mut self,
+        at: Monotonic,
+        from: u32,
+        source: &SourceId,
+        said: SafetyText,
+    ) -> bool {
         let known = self.held.iter().position(|message| {
             message.from == from && message.to == said.to && message.text == said.text
         });
+        let new = known.is_none();
         let message = match known {
             Some(index) => {
                 let mut message = self.held.remove(index);
@@ -55,6 +63,7 @@ impl Messages {
             self.held.remove(0);
         }
         self.published = None;
+        new
     }
 
     /// Drops what has not been heard for too long. Returns whether anything is to be published.
