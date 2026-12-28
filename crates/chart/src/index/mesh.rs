@@ -112,9 +112,9 @@ impl<'a> Says<'a> {
     }
 
     fn at(&self, at: Xy, detail: &Detail) -> Water {
-        if detail.level(at).is_none() {
+        let Some(level) = detail.level(at) else {
             return Water::Uncovered;
-        }
+        };
         let mut unsurveyed = false;
         let mut unknown = false;
         let mut shallowest: Option<f64> = None;
@@ -127,7 +127,7 @@ impl<'a> Says<'a> {
             let Some((cell, class, depth, ring)) = self.areas.get(place) else {
                 continue;
             };
-            if !ring.holds(at) || !detail.decides(cell, at) {
+            if !ring.holds(at) || !detail.decides_at(cell, level) {
                 continue;
             }
             match (class, depth) {
@@ -184,9 +184,29 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
         return None;
     }
     let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); segments.len()];
+    // The box of each segment of a square, from west to east, so that only segments whose boxes
+    // meet are compared. Rounding may leave the boxes of two that cross just apart.
+    const APART: f64 = 0.001;
+    let mut boxes: Vec<(f64, f64, f64, f64, usize)> = Vec::new();
     for ((x, y), here) in &squares {
-        for (i, &one) in here.iter().enumerate() {
-            for &other in here.iter().skip(i + 1) {
+        boxes.clear();
+        boxes.extend(here.iter().filter_map(|&place| {
+            let &(a, b) = segments.get(place)?;
+            let (west, east) = (a.x.min(b.x), a.x.max(b.x));
+            Some((west, east, a.y.min(b.y), a.y.max(b.y), place))
+        }));
+        boxes.sort_unstable_by(|one, other| one.0.total_cmp(&other.0));
+        for (i, &(_, east, south, north, one)) in boxes.iter().enumerate() {
+            for &(west, _, other_south, other_north, other) in boxes.iter().skip(i + 1) {
+                if west > east + APART {
+                    break;
+                }
+                if other_south > north + APART || south > other_north + APART {
+                    continue;
+                }
+                // In the order of the segments, which says from which of them the place of a
+                // crossing is worked out.
+                let (one, other) = (one.min(other), one.max(other));
                 let (Some(&(a, b)), Some(&(c, d))) = (segments.get(one), segments.get(other))
                 else {
                     continue;
@@ -202,9 +222,10 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
                 for (place, t, from, to) in [(one, t, a, b), (other, along(at, c, d), c, d)] {
                     // Neighbouring edges and the boundary that two areas share touch at their
                     // ends, where there is nothing to cut.
-                    let inside = [from, to]
-                        .iter()
-                        .all(|end| (end.x - at.x).hypot(end.y - at.y) > 0.01);
+                    let inside = [from, to].iter().all(|end| {
+                        let (dx, dy) = (end.x - at.x, end.y - at.y);
+                        dx * dx + dy * dy > 0.01 * 0.01
+                    });
                     if let Some(cuts) = cuts.get_mut(place).filter(|_| inside) {
                         cuts.push(t);
                     }
@@ -273,6 +294,66 @@ pub(super) fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt
     Some(cdt)
 }
 
+/// What is at each triangle, in the order of the faces.
+///
+/// Every boundary of an area that says what is somewhere is an edge of the triangulation, so all
+/// triangles that are reached from one another without crossing such an edge are alike. Only the
+/// middle of the largest of them is asked, which is the one furthest from where rounding to the
+/// centimetre could put it on the other side of a boundary.
+fn water(cdt: &Cdt, says: &Says<'_>, detail: &Detail) -> Vec<Water> {
+    let mut regions = vec![None; cdt.num_all_faces()];
+    let mut largest: Vec<(f64, Xy)> = Vec::new();
+    let mut reached = Vec::new();
+    for start in cdt.inner_faces() {
+        if regions.get(start.fix().index()) != Some(&None) {
+            continue;
+        }
+        let region = largest.len();
+        largest.push((f64::NEG_INFINITY, Xy { x: 0.0, y: 0.0 }));
+        reached.push(start.fix());
+        if let Some(place) = regions.get_mut(start.fix().index()) {
+            *place = Some(region);
+        }
+        while let Some(face) = reached.pop() {
+            let face = cdt.face(face);
+            let [a, b, c] = face.positions();
+            let area = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
+            if let Some(best) = largest.get_mut(region).filter(|best| area > best.0) {
+                *best = (
+                    area,
+                    Xy {
+                        x: (a.x + b.x + c.x) / 3.0,
+                        y: (a.y + b.y + c.y) / 3.0,
+                    },
+                );
+            }
+            for edge in face.adjacent_edges() {
+                if edge.is_constraint_edge() {
+                    continue;
+                }
+                let Some(next) = edge.rev().face().as_inner() else {
+                    continue;
+                };
+                if let Some(place @ None) = regions.get_mut(next.fix().index()) {
+                    *place = Some(region);
+                    reached.push(next.fix());
+                }
+            }
+        }
+    }
+    let said: Vec<Water> = largest.iter().map(|&(_, at)| says.at(at, detail)).collect();
+    cdt.inner_faces()
+        .map(|face| {
+            regions
+                .get(face.fix().index())
+                .copied()
+                .flatten()
+                .and_then(|region| said.get(region).copied())
+                .unwrap_or(Water::Uncovered)
+        })
+        .collect()
+}
+
 pub(crate) fn build(
     flat: &Flat,
     area: &Area,
@@ -319,28 +400,28 @@ pub(crate) fn build(
     )?;
 
     let says = Says::new(flat, corner, features);
-    let numbers: HashMap<usize, usize> = cdt
-        .inner_faces()
-        .enumerate()
-        .map(|(number, face)| (face.fix().index(), number))
-        .collect();
+    // The number of each triangle, by the index of its face.
+    let mut numbers = vec![None; cdt.num_all_faces()];
+    for (number, face) in cdt.inner_faces().enumerate() {
+        if let Some(place) = numbers.get_mut(face.fix().index()) {
+            *place = Some(number);
+        }
+    }
+    let number_of = |index: usize| numbers.get(index).copied().flatten();
+    let water = water(&cdt, &says, detail);
     let triangles = cdt
         .inner_faces()
-        .filter_map(|face| {
+        .zip(water)
+        .filter_map(|(face, water)| {
             let points = face.vertices().map(|v| v.position());
-            let middle = Xy {
-                x: points.iter().map(|p| p.x).sum::<f64>() / 3.0,
-                y: points.iter().map(|p| p.y).sum::<f64>() / 3.0,
-            };
             let [a, b, c] = points.map(|p| flat.back(Xy { x: p.x, y: p.y }));
-            let neighbours = face.adjacent_edges().map(|edge| {
-                let other = edge.rev().face().as_inner()?;
-                numbers.get(&other.fix().index()).copied()
-            });
+            let neighbours = face
+                .adjacent_edges()
+                .map(|edge| number_of(edge.rev().face().as_inner()?.fix().index()));
             Some(Triangle {
                 corners: [a?, b?, c?],
                 neighbours,
-                water: says.at(middle, detail),
+                water,
             })
         })
         .collect();
