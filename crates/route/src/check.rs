@@ -11,7 +11,7 @@ use chart::cover::{Rings, holds_all};
 use chart::model::{Class, Header, Value};
 use chart::pieces::{Point, Shape};
 use chart::plane::{Plane, Xy, along, between, crossing, point_to_edge};
-use chart::query::{Stored, deciding_usage, marks, search_box, usage_of};
+use chart::query::{MARKS, STRUCTURES, Stored, deciding_usage, marks, search_box, usage_of};
 use engine_api::{
     Area, ChartCell, ChartQueryError, ChartValue, CheckLimits, CheckPoint, Finding, FindingKind,
     LegMethod, MAX_CHECK_METRES, MAX_CHECK_POINTS, MAX_FINDINGS, RouteCheck,
@@ -424,40 +424,13 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
                 false,
                 around.distance(feature),
             ),
-            Class::ShorelineConstruction
-            | Class::Pontoon
-            | Class::FloatingDock
-            | Class::Hulk
-            | Class::Pylon
-            | Class::Dam
-            | Class::Dyke
-            | Class::Causeway
-            | Class::Gate
-            | Class::MooringFacility
-            | Class::OffshorePlatform
-            | Class::FishingFacility
-            | Class::Pile
-            | Class::MarineFarm
-            | Class::OilBarrier
-            | Class::LogPond => (
+            class if STRUCTURES.contains(&class) => (
                 FindingKind::Structure,
                 limits.structures,
                 false,
                 around.distance(feature),
             ),
-            Class::Light
-            | Class::LightFloat
-            | Class::LightVessel
-            | Class::LateralBuoy
-            | Class::CardinalBuoy
-            | Class::IsolatedDangerBuoy
-            | Class::SafeWaterBuoy
-            | Class::SpecialBuoy
-            | Class::LateralBeacon
-            | Class::CardinalBeacon
-            | Class::IsolatedDangerBeacon
-            | Class::SafeWaterBeacon
-            | Class::SpecialBeacon => {
+            class if MARKS.contains(&class) => {
                 let shows_light = matches!(feature.class, Class::Light)
                     || feature.pieces.iter().any(|piece| match &piece.shape {
                         Shape::Point(at) => lit.iter().any(|light| {

@@ -5,6 +5,7 @@
 //! Navigation aids and isolated dangers are never decluttered.
 
 pub mod cover;
+pub mod index;
 pub mod model;
 pub mod pieces;
 pub mod plane;
