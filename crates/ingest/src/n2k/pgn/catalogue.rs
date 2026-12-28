@@ -26,7 +26,7 @@
 // With the J1939 definitions of canboat's J1939 database, version 10.1.0, SHA-256 d4128abb62ebd2a9420dc12136a3fc73e50a1d083f4ec2cb12f0800c9b23275a,
 // under the same licence.
 //
-// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 36d349eca2f423196c02fa51a22d9f3d6887e64dbe71a75f27b537e04cd97875.
+// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 3d0f3d83182fcf93f32f0e639bf768633285b4db5fcf88f1453a60ccb1014052.
 // Its entries are under the project's licence, and each is marked with its source.
 
 use super::PgnInfo;
