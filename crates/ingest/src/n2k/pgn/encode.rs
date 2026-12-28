@@ -3,7 +3,7 @@
 
 use core::ops::RangeInclusive;
 
-use super::decode::{between, is_proprietary, named_field, sized};
+use super::decode::{between, is_proprietary, j1939, named_field, sized};
 use super::{
     Definition, FieldInfo, FieldKind, MAX_REPEATS, Names, Refusal, Transmission, Value, decode,
     lookup, to_si,
@@ -80,6 +80,11 @@ pub fn encode(
     };
     let (plain, rest) = fields.split_at(start);
     let (set, after) = rest.split_at(size);
+    // The high bits of a fault code's SPN are part of the one value `spn` (SPEC-0176).
+    let split_spn = definition.pgn == j1939::FAULT_CODES;
+    if split_spn && values.iter().any(|v| v.id == "spnHigh") {
+        return Err(EncodeError::NoSuchField("spnHigh".to_owned()));
+    }
 
     let mut repetitions = 0;
     for value in values {
@@ -112,7 +117,12 @@ pub fn encode(
     for (group, repetition) in groups {
         let in_set = core::ptr::eq(group.as_ptr(), set.as_ptr()) && !set.is_empty();
         for (at, info) in group.iter().enumerate() {
-            let given = given_of(values, info.id, repetition);
+            let mut given = given_of(values, info.id, repetition);
+            let part;
+            if split_spn && matches!(info.id, "spn" | "spnHigh") {
+                part = spn_part(info.id, given_of(values, "spn", repetition))?;
+                given = part.as_ref();
+            }
             if info.kind == FieldKind::DynamicValue {
                 let bytes = keyed_value(group, values, repetition, given)?;
                 writer.put_bytes(&bytes);
@@ -147,6 +157,21 @@ pub fn encode(
         }
     }
     finish(definition, writer)
+}
+
+/// What one of the two fields of an SPN holds of the whole number.
+fn spn_part(id: &str, whole: Option<&Value<'_>>) -> Result<Option<Value<'static>>, EncodeError> {
+    let low = (1u64 << j1939::SPN_LOW_BITS) - 1;
+    let (of_low, of_high) = match whole {
+        Some(Value::Code(code)) if code >> j1939::SPN_LOW_BITS <= 7 => (
+            Value::Code(code & low),
+            Value::Number((code >> j1939::SPN_LOW_BITS) as f64),
+        ),
+        None | Some(Value::Unknown) => return Ok(None),
+        Some(Value::Code(_)) => return Err(EncodeError::Range("spn")),
+        Some(_) => return Err(EncodeError::WrongType("spn")),
+    };
+    Ok(Some(if id == "spn" { of_low } else { of_high }))
 }
 
 /// Pads to the definition's length, holds the payload to what its number carries and judges it.
