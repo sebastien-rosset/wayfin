@@ -523,3 +523,27 @@ proptest! {
         prop_assert_eq!(banded.holds(at), crossings % 2 == 1);
     }
 }
+
+#[test]
+fn the_worst_zone_around_a_corner_of_four_cells_is_the_places() {
+    // SPEC-0199, criterion 2.
+    let quarters = [(0.0, 0.0), (50.0, 0.0), (0.0, 50.0), (50.0, 50.0)];
+    for poor in 0..quarters.len() {
+        let things: Vec<Thing> = ["B", "C", "D", "E"]
+            .into_iter()
+            .zip(quarters)
+            .enumerate()
+            .flat_map(|(number, (cell, (west, south)))| {
+                let part = square(west, south, west + 50.0, south + 50.0);
+                let zone = if number == poor { 3 } else { 1 };
+                [
+                    thing(cell, Class::Coverage, part.clone())
+                        .values(|v| v.coverage_category = Value::Given(1)),
+                    thing(cell, Class::DataQuality, part)
+                        .values(|v| v.zone_of_confidence = Value::Given(zone)),
+                ]
+            })
+            .collect();
+        assert_eq!(build(&things).zone(at(50.0, 50.0)), 3, "{poor}");
+    }
+}

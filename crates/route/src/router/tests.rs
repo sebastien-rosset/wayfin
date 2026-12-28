@@ -7,6 +7,7 @@ use chart::plane::{Plane, Xy};
 use chart::query::Stored;
 use chart::record::Record;
 use engine_api::Area;
+use geodesy::sun;
 
 use super::*;
 
@@ -523,4 +524,78 @@ fn a_thing_of_a_few_metres_on_the_line_is_not_stepped_over() {
         let (places, _) = route(&by_day(), &with([one]));
         assert!(passes(&places, 1000.0, 0.0) >= 40.0, "{places:?}");
     }
+}
+
+/// The first time after noon when the sun at the origin is below `degrees`.
+fn sinks_below(degrees: f64) -> i64 {
+    (0..24 * 60)
+        .map(|minute| NOON + minute * 60_000)
+        .find(|&time| sun::elevation(origin(), time).degrees() < degrees)
+        .unwrap()
+}
+
+/// Criterion 5: the night margins are for when the sun is down.
+#[test]
+fn the_dark_starts_when_the_sun_is_down() {
+    let departing = |at| problem(RouteTiming::Departing { at, speed: 2.0 });
+    let unlit = |problem: Problem, sailed| problem.limits(origin(), sailed).unlit_marks;
+    assert!((unlit(departing(sinks_below(0.5)), 0.0) - DAY.unlit_marks).abs() < 1e-9);
+    assert!((unlit(departing(sinks_below(-1.2)), 0.0) - NIGHT.unlit_marks).abs() < 1e-9);
+    // Ten minutes before dark, 2.4 km at 2 m/s is reached after it, and 1.2 km is not.
+    let dusk = sinks_below(-0.833) - 600_000;
+    assert!((unlit(departing(dusk), 600.0) - DAY.unlit_marks).abs() < 1e-9);
+    assert!((unlit(departing(dusk), 2_400.0) - NIGHT.unlit_marks).abs() < 1e-9);
+    // Counted back from an arrival, the same distance is that long before it.
+    let arriving = problem(RouteTiming::Arriving {
+        at: dusk + 1_200_000,
+        speed: 2.0,
+    });
+    assert!((unlit(arriving, 600.0) - NIGHT.unlit_marks).abs() < 1e-9);
+    assert!((unlit(arriving, 2_400.0) - DAY.unlit_marks).abs() < 1e-9);
+}
+
+/// Criterion 5: with an arrival, the start is as dark as when it is left.
+#[test]
+fn an_arrival_after_dark_leaves_the_start_by_day() {
+    let chart = with([thing("B", Class::SpecialBuoy, point(0.0, 100.0))]);
+    // 2 km at 0.6 m/s is 55 minutes.
+    let late = problem(RouteTiming::Arriving {
+        at: sinks_below(-0.833) + 1_800_000,
+        speed: 0.6,
+    });
+    route(&late, &chart);
+}
+
+/// The route check's last word: what the search did not know is kept off in the next one.
+#[test]
+fn what_the_check_blocks_is_searched_round() {
+    let rock = thing("B", Class::UnderwaterRock, point(1000.0, 0.0))
+        .depth(1.0)
+        .values(|v| v.position_accuracy = Value::Given(300.0));
+    let (places, _) = route(&by_day(), &with([rock]));
+    assert!(passes(&places, 1000.0, 0.0) >= 300.0, "{places:?}");
+}
+
+#[test]
+fn the_area_reaches_a_quarter_of_the_way_beyond_both_ends() {
+    let place = |latitude, longitude| Position::from_degrees(latitude, longitude).unwrap();
+    let close = |one: f64, other: f64| (one - other).abs() < 0.002;
+    // 1° of latitude at 60° N is 111.4 km, a quarter of which is 0.2507° of latitude.
+    let one = area(place(59.5, 10.0), place(60.5, 10.0), 1.0).unwrap();
+    assert!(
+        close(one.south, 59.249) && close(one.north, 60.751),
+        "{one:?}"
+    );
+    assert!(close(one.west, 9.499) && close(one.east, 10.501), "{one:?}");
+    // And to the west, across 180°.
+    let across = area(place(0.0, -179.5), place(0.0, 179.5), 1.0).unwrap();
+    assert!(
+        close(across.west, 179.249) && close(across.east, -179.249),
+        "{across:?}"
+    );
+    // Ends 3° apart fit, and none farther.
+    assert!(area(place(0.0, 0.0), place(3.0, 0.0), 1.0).is_some());
+    assert!(area(place(0.0, 0.0), place(0.0, 3.0), 1.0).is_some());
+    assert!(area(place(0.0, 0.0), place(3.1, 0.0), 1.0).is_none());
+    assert!(area(place(0.0, 0.0), place(0.0, 3.1), 1.0).is_none());
 }
