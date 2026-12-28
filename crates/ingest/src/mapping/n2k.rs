@@ -238,6 +238,15 @@ const MOB_STATUS_END: usize = 6;
 /// ISO address claim, which says which device is at an address.
 pub const ADDRESS_CLAIM: u32 = 60_928;
 
+/// The device of the bus that the engine is (SPEC-0190).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnDevice {
+    /// Its NAME; `None` while it has not joined.
+    pub name: Option<u64>,
+    /// The addresses it holds.
+    pub addresses: Vec<u8>,
+}
+
 /// The address that a device uses to say it could not claim one; 255 is everybody.
 const NO_ADDRESS: u8 = 254;
 
@@ -270,6 +279,8 @@ pub struct Mapper {
     not_live: BTreeMap<Device, Monotonic>,
     /// What completes a course (SPEC-0085).
     memory: Memory<Device>,
+    /// The device of the bus that the engine is (SPEC-0190).
+    own: OwnDevice,
 }
 
 impl Mapper {
@@ -281,6 +292,7 @@ impl Mapper {
             seen: BTreeSet::new(),
             not_live: BTreeMap::new(),
             memory: Memory::default(),
+            own: OwnDevice::default(),
         }
     }
 
@@ -289,6 +301,22 @@ impl Mapper {
         let prefix = own_prefix(&self.origin);
         let device = self.device(message.source);
         SourceId::new(&format!("{prefix}{device}:{}", message.pgn))
+    }
+
+    /// Says which device of the bus the engine is.
+    pub fn set_own(&mut self, own: &OwnDevice) {
+        if self.own != *own {
+            self.own = own.clone();
+        }
+    }
+
+    /// Whether the engine said this: a claim of its NAME, or anything else from an address it holds.
+    pub fn is_own(&self, message: &Message) -> bool {
+        if message.pgn == ADDRESS_CLAIM {
+            let name = <[u8; 8]>::try_from(message.data.as_slice()).map(u64::from_le_bytes);
+            return self.own.name.is_some() && name.ok() == self.own.name;
+        }
+        self.own.addresses.contains(&message.source)
     }
 
     /// What a message says of one of its sender's alerts (SPEC-0111). `None` for any other message

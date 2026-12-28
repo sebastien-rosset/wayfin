@@ -57,8 +57,6 @@ its address while it holds it, is not used or relayed.
 
 ## Acceptance criteria
 
-Not implemented: #74
-
 1. **Given** a `ydraw` connection with nothing switched on, **then** nothing is written to it.
 2. **Given** something switched on, **then** the request, the claim and then the output are written, with
    the waits above.
@@ -73,7 +71,8 @@ Not implemented: #74
    SPEC-0150 with the values of the course.
 8. **Given** `relay`, **then** SPEC-0160 and SPEC-0164 apply, and nothing goes from NMEA 2000 to NMEA 2000.
 9. **Given** no `T` line within 2 s, or one with another source address, **then** nothing more of the course
-   or relay is written and the caution is raised; it ends when a claim is sent back as written.
+   or relay is written and the caution is raised; it ends when a claim is sent back as written. A gateway that stays unconnected for 5 s raises the caution
+   too.
 10. **Given** the engine's frames on another connection, **then** nothing is taken from them.
 11. **Given** the connection is lost and opened again, **then** the engine joins again before sending.
 12. **Given** the output is switched off, or a log is replayed, **then** no course or value is written.
@@ -84,7 +83,7 @@ Not implemented: #74
 Ordered by cost of changing later. Merging accepts them as written.
 
 1. **Which manufacturer code is in the NAME.** A code is assigned by NMEA to members, and the project has
-   none. Proposed: 2046, chosen as unlikely to be in use, kept in one constant. canboatjs uses 999.
+   none. Proposed: 2040, chosen as unlikely to be in use, kept in one constant (the codes from 2045 up say "reserved", "out of range" and "not available"). canboatjs uses 999.
    Alternative: join only when the user types a code, which no user can obtain. Trade-off: some display may
    hide or misname an unknown maker, and nothing sent here is certified. Cost if wrong: a number, and
    devices that remembered the old NAME see a new device.

@@ -330,6 +330,7 @@ impl Shared {
             let bytes = match &*outgoing {
                 Outgoing::Sentence(sentence) => format!("{}\r\n", sentence.as_str()).into_bytes(),
                 Outgoing::Message(message) => actisense_send_frame(message),
+                Outgoing::Frames(frames) => frames.raw_lines(),
             };
             if write_within(writer, &bytes, WRITE_TIMEOUT) {
                 self.update(|stats| stats.sent += 1);
@@ -373,7 +374,7 @@ impl Handle {
 
     /// Writes to the connection, within [`SEND_PATIENCE`] or not at all (SPEC-0144): a sentence
     /// followed by `CR LF`, a message in the frame that asks an Actisense gateway to send it
-    /// (SPEC-0152).
+    /// (SPEC-0152), frames as the RAW lines of a Yacht Devices gateway (SPEC-0190).
     pub fn send(&self, outgoing: impl Into<Outgoing>) -> Result<(), SendError> {
         self.queue(Arc::new(outgoing.into()))
     }

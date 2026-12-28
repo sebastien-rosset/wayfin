@@ -29,7 +29,7 @@ const ALL: [CourseSentence; 6] = [
 fn text(outgoing: &ingest::output::Outgoing) -> String {
     match outgoing {
         ingest::output::Outgoing::Sentence(sentence) => sentence.as_str().to_owned(),
-        ingest::output::Outgoing::Message(message) => panic!("not a sentence: {message:?}"),
+        other => panic!("not a sentence: {other:?}"),
     }
 }
 

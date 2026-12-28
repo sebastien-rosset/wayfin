@@ -54,7 +54,7 @@ fn text(outgoing: &[Outgoing]) -> Vec<String> {
         .iter()
         .map(|o| match o {
             Outgoing::Sentence(s) => s.as_str().to_owned(),
-            Outgoing::Message(_) => panic!("a sentence"),
+            other => panic!("a sentence: {other:?}"),
         })
         .collect()
 }
