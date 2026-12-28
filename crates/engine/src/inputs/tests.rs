@@ -18,6 +18,7 @@ mod date;
 mod datum;
 mod magnetic;
 mod priority;
+mod receivers;
 mod senders;
 
 const POSITION: &str = "navigation.position";
