@@ -9,9 +9,10 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use chart::model::{Behind, Header, Staleness};
-use database::chart::{Added, ChartError, Charts, Sources};
+use database::chart::{Added, ChartError, Charts, MAX_FILE, Sources};
 use engine_api::{ChartImported, ChartOutcome};
 
+use crate::s57::crc::crc32;
 use crate::s57::{
     CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue,
     read_cell,
@@ -125,12 +126,17 @@ fn root_of(folder: &Path) -> Option<PathBuf> {
 /// The bytes of a file the catalogue lists, if it is a file inside the set. One byte more than
 /// the reader takes is read of a larger one, so that it is refused and not held whole.
 fn read(root: &Path, name: &str) -> Option<Vec<u8>> {
+    read_most(root, name, MAX_BYTES)
+}
+
+/// As [`read`], reading at most one byte more than `most`.
+fn read_most(root: &Path, name: &str, most: usize) -> Option<Vec<u8>> {
     let path = root.join(name).canonicalize().ok()?;
     if !path.starts_with(root.canonicalize().ok()?) || !path.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    let most = u64::try_from(MAX_BYTES).ok()? + 1;
+    let most = u64::try_from(most).ok()? + 1;
     File::open(path)
         .ok()?
         .take(most)
@@ -184,6 +190,50 @@ fn cells(catalogue: Vec<CatalogueEntry>) -> BTreeMap<String, Files> {
         }
     }
     cells
+}
+
+/// The files of a set that are not cells, by the folder they are in and their name in lower case.
+type Others = BTreeMap<(String, String), Listed>;
+
+/// A path of the catalogue as its folder and its name in lower case.
+fn split(file: &str) -> (String, String) {
+    let (folder, leaf) = file.rsplit_once('/').unwrap_or(("", file));
+    (folder.to_owned(), leaf.to_lowercase())
+}
+
+/// The files of the catalogue that a feature may name.
+fn others(catalogue: &[CatalogueEntry]) -> Others {
+    catalogue
+        .iter()
+        .map(|entry| {
+            let file = entry.file.replace('\\', "/");
+            let checksum = entry.checksum;
+            (split(&file), Listed { file, checksum })
+        })
+        .collect()
+}
+
+/// Keeps the files that the cell's features name: the set's where it has one that is sound, else
+/// the one kept before (SPEC-0200). `folder` is that of the cell's files in the set.
+fn keep_files(
+    charts: &mut Charts,
+    root: &Path,
+    cell: &str,
+    folder: &str,
+    others: &Others,
+) -> Result<(), ChartError> {
+    let names = charts.referred(cell)?;
+    let new = names
+        .iter()
+        .filter_map(|name| {
+            let listed = others.get(&(folder.to_owned(), name.to_lowercase()))?;
+            let bytes = read_most(root, &listed.file, MAX_FILE)?;
+            let sound =
+                bytes.len() <= MAX_FILE && listed.checksum.is_none_or(|sum| sum == crc32(&bytes));
+            sound.then(|| (name.clone(), bytes))
+        })
+        .collect();
+    charts.keep_files(cell, &names, &new)
 }
 
 /// Marks the stored cell of the name as lacking the update after its last. `newest` is the
@@ -499,8 +549,20 @@ pub fn compile_each(
     let catalogue = read(&root, CATALOGUE).ok_or(CompileError::NoCatalogue)?;
     let catalogue = read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
     let mut charts = Charts::open(data)?;
+    let others = others(&catalogue);
     for (name, files) in cells(catalogue) {
-        then(compile_cell(&mut charts, &root, name, &files)?);
+        let folder = files
+            .base
+            .iter()
+            .chain(files.updates.values())
+            .map(|listed| split(&listed.file).0)
+            .next()
+            .unwrap_or_default();
+        let entry = compile_cell(&mut charts, &root, name, &files)?;
+        if matches!(entry.outcome, Outcome::Added | Outcome::Replaced) {
+            keep_files(&mut charts, &root, &entry.name, &folder, &others)?;
+        }
+        then(entry);
     }
     Ok(())
 }

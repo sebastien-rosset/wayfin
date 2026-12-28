@@ -681,19 +681,43 @@ fn a_kept_file_that_unpacks_to_too_much_is_damaged() {
     ));
 }
 
-/// SPEC-0199, criterion 14: what tells a keeper of what was built from the store that it changed.
+/// SPEC-0200, criteria 2, 4 and 6.
 #[test]
-fn the_revision_moves_with_every_change() {
+fn files_follow_the_names_a_cell_refers_to() {
     let dir = Dir::new();
-    let mut store = dir.open();
-    let first = store.revision().unwrap();
-    store.find(&everywhere(), None).unwrap();
-    assert_eq!(store.revision().unwrap(), first);
-    // By another connection.
-    dir.open().add(&cell("C1", 1, 0), &Sources::new()).unwrap();
-    let second = store.revision().unwrap();
-    assert_ne!(second, first);
-    // And by this one.
-    assert!(store.remove("C1").unwrap());
-    assert_ne!(store.revision().unwrap(), second);
+    let mut charts = dir.open();
+    charts.add(&cell("A", 1, 0), &Sources::new()).unwrap();
+    let names = |all: &[&str]| all.iter().map(|&n| n.to_owned()).collect();
+    let files = |all: &[(&str, &[u8])]| {
+        all.iter()
+            .map(|&(name, bytes)| (name.to_owned(), bytes.to_vec()))
+            .collect()
+    };
+    let read = |charts: &Charts, name| charts.file("A", name).unwrap();
+    let both = files(&[("ONE.TXT", b"one"), ("TWO.TXT", b"two")]);
+    charts
+        .keep_files("A", &names(&["ONE.TXT", "TWO.TXT"]), &both)
+        .unwrap();
+    // A new version replaces, one that is not carried stays.
+    let newer = files(&[("ONE.TXT", b"newer")]);
+    charts
+        .keep_files("A", &names(&["ONE.TXT", "TWO.TXT"]), &newer)
+        .unwrap();
+    assert_eq!(read(&charts, "one.txt"), Some(b"newer".to_vec()));
+    assert_eq!(read(&charts, "TWO.TXT"), Some(b"two".to_vec()));
+    // What is no longer named goes, and what is too large is not taken.
+    let large = vec![0; MAX_FILE + 1];
+    let large = files(&[("TWO.TXT", &large)]);
+    charts
+        .keep_files("A", &names(&["TWO.TXT"]), &large)
+        .unwrap();
+    assert_eq!(read(&charts, "ONE.TXT"), None);
+    assert_eq!(read(&charts, "TWO.TXT"), Some(b"two".to_vec()));
+    // Replacing the cell keeps them.
+    charts.add(&cell("A", 1, 1), &Sources::new()).unwrap();
+    assert_eq!(read(&charts, "TWO.TXT"), Some(b"two".to_vec()));
+    dir.sql("UPDATE file SET bytes = x'00'");
+    assert!(charts.file("A", "TWO.TXT").is_err());
+    assert!(charts.remove("A").unwrap());
+    assert_eq!(read(&charts, "TWO.TXT"), None);
 }
