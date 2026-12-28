@@ -19,6 +19,7 @@ A value is used only when its meaning and sign are stated by the source it was d
 | --- | --- | --- | --- |
 | PHTRO | pitch (positive bow up), roll (negated: the sentence is positive port up) | `navigation.attitude.pitch`, `.roll` | after NMEA 2000 and XDR |
 | PSXN `23` | pitch (positive bow up), roll (negated: positive port up) | `navigation.attitude.pitch`, `.roll` | after NMEA 2000 and XDR |
+| PSXN `23` | heave (negated: the sentence is positive down) | `environment.heave`, positive up | after NMEA 2000 |
 | PSXN `23`, PRDID | true heading | `navigation.headingTrue` | after THS, HDT and VHW |
 | PFEC `GPatt` | heading | `navigation.headingTrue` | after THS, HDT and VHW |
 | PSKPDPT | depth below the transducer, transducer offset | `environment.depth.belowTransducer` and the offset paths | after DPT and DBT |
@@ -33,7 +34,7 @@ A value is used only when its meaning and sign are stated by the source it was d
 rules of DPT's.
 
 **PSXN quality.** A `20` of the same device heard in the last 5 s that says `2` (invalid) voids the `23`
-values it covers: heading for the heading code, pitch and roll for the attitude code. With no recent `20`, the
+values it covers: heading for the heading code, pitch and roll for the attitude code, heave for the height code. With no recent `20`, the
 values are taken as sent.
 
 ## What is not used
@@ -41,7 +42,6 @@ values are taken as sent.
 | Sentences | Why |
 | --- | --- |
 | roll and pitch of PRDID and PFEC; PFEC `GPhve` | the public sources give no sign (SPEC-0125, Decision 2) |
-| heave of PSXN `23` | PGN 127252, which fills the same path, has a sign that is not interpreted (SPEC-0048, Decision 1), so a failover could flip it |
 | PTNL `AVR` | its angles are of the line between two antennas, whose mounting is not said |
 | PNKEP `03` performance figures | a percentage of an unstated reference |
 | BEC, XTR | dead reckoned, so not live |
@@ -99,11 +99,17 @@ Ordered by cost of changing later. Merging accepts them as written.
    local variation.
 3. **The instrument's targets fill the standard `performance.*` paths.** When the engine computes its own (#9)
    they become one source among others. Cost if wrong: a rename.
-4. **PSXN heave waits for the sign of PGN 127252.** Alternative: negate PSXN's and use it now. Cost if wrong: a
-   boat with only a Seapath has no heave until a capture or manual settles 127252.
+4. **PGN 127252's heave is taken as positive up**, and PSXN's is negated to match (maintainer, 2026-12-28).
+   No authoritative source states the sign: canboat, ttlappalainen's library and the Furuno SCX-20 manual name
+   the field only. The public implementations found that state one say up, with no measurement. Alternative:
+   leave PSXN heave unused until a sensor is lifted and read. Cost if wrong: flip PSXN's sign and say that
+   127252 is positive down. This settles the sign that SPEC-0048, Decision 1, did not interpret, for heave only.
 5. **Loran-C and older systems are recorded as not used**, which closes their part of #469 and #460.
 
 ## Sources
+
+Heave sign: WaveHat (MIT) `lib/n2k`; signalk-nmea2000-emitter-cannon (Apache-2.0) `conversions/heave.ts`;
+pynmea2 (MIT) `proprietary/sxn.py` for PSXN's.
 
 Signal K `nmea0183-signalk` 3.20.1 (Apache-2.0): `VPW`, `HSC`, `proprietary/PNKEP`. SPEC-0120 to 0125 for
 the rest. No GPL code was read.
