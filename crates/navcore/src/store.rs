@@ -69,7 +69,17 @@ impl SourcePattern {
                 .as_str()
                 .strip_prefix(&**prefix)
                 .and_then(|rest| rest.strip_suffix(&**suffix))
-                .is_some_and(|middle| !middle.is_empty() && !middle.contains(':')),
+                .is_some_and(|middle| {
+                    // Before a sentence's name, after any sender's tag, is a talker: two characters,
+                    // or the P of a proprietary one. Else `DPT` would also stand for `PSKPDPT`.
+                    !middle.is_empty()
+                        && !middle.contains(':')
+                        && (suffix.starts_with(':')
+                            || middle
+                                .rsplit('/')
+                                .next()
+                                .is_some_and(|talker| talker.chars().nth(2).is_none()))
+                }),
         }
     }
 }
