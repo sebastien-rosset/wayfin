@@ -6,7 +6,7 @@ use engine_api::{Area, ChartValue};
 use geodesy::Position;
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 
-use super::flat::{Flat, Xy};
+use super::flat::{Flat, Xy, clip};
 use super::hazards::{Detail, Ring};
 use crate::model::Class;
 use crate::pieces::Shape;
@@ -162,9 +162,12 @@ const SQUARE: f64 = 200.0;
 /// out is a short one.
 const PIECE: f64 = 500.0;
 
+/// The most boundaries in one square: beyond it the comparing of each with each would not end.
+const CROWDED: usize = 5_000;
+
 /// The segments cut where they cross each other. `spade` can split crossing constraints itself,
 /// but panics on some real charts, so they are cut here before it sees them.
-fn uncrossed(segments: &[(Xy, Xy)]) -> Vec<(Xy, Xy)> {
+fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
     let square = |value: f64| (value / SQUARE).floor() as i64;
     let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (place, &(a, b)) in segments.iter().enumerate() {
@@ -173,6 +176,9 @@ fn uncrossed(segments: &[(Xy, Xy)]) -> Vec<(Xy, Xy)> {
                 squares.entry((x, y)).or_default().push(place);
             }
         }
+    }
+    if squares.values().any(|here| here.len() > CROWDED) {
+        return None;
     }
     let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); segments.len()];
     for ((x, y), here) in &squares {
@@ -224,20 +230,21 @@ fn uncrossed(segments: &[(Xy, Xy)]) -> Vec<(Xy, Xy)> {
             from = to;
         }
     }
-    parts
+    Some(parts)
 }
 
 /// The triangulation that has the segments as edges. All positions go in first and the edges
 /// after, so that no position is put into a triangulation that already has constraints. A part
-/// that rounding still makes cross an edge is left out: it is no longer than the rounding.
-fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Cdt {
+/// that rounding still makes cross an edge is left out: it is no longer than [`PIECE`]. None when
+/// boundaries are too crowded to compare.
+fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt> {
     let mut cdt = Cdt::new();
     // The corners of the area, so that water with no boundary near is meshed too.
     for corner in corners {
         // A place that is not finite is refused, and there is none.
         let _ = cdt.insert(snapped(corner));
     }
-    let parts = uncrossed(segments);
+    let parts = uncrossed(segments)?;
     // Each position once, in strips from south to north that are gone along in turn, so that
     // each is near the one before and `spade` finds its place at once.
     let key = |at: Xy| {
@@ -263,7 +270,7 @@ fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Cdt {
             cdt.add_constraint(from, to);
         }
     }
-    cdt
+    Some(cdt)
 }
 
 pub(crate) fn build(
@@ -271,9 +278,9 @@ pub(crate) fn build(
     area: &Area,
     features: &[Stored<'_>],
     detail: &Detail,
-) -> Vec<Triangle> {
+) -> Option<Vec<Triangle>> {
     let Ok(corner) = Position::from_degrees(area.north, area.east) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let corner = flat.xy(corner);
     let mut segments = Vec::new();
@@ -291,8 +298,9 @@ pub(crate) fn build(
         for piece in feature.pieces {
             if let Shape::Area(rings) = &piece.shape {
                 for ring in rings {
+                    let ring = flat.line(ring);
                     for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
-                        segments.push(flat.edge(a, b));
+                        segments.extend(clip(a, b, flat.area()));
                     }
                 }
             }
@@ -308,7 +316,7 @@ pub(crate) fn build(
             (0.0, corner.y),
         ]
         .map(|(x, y)| Xy { x, y }),
-    );
+    )?;
 
     let says = Says::new(flat, corner, features);
     let numbers: HashMap<usize, usize> = cdt
@@ -316,7 +324,8 @@ pub(crate) fn build(
         .enumerate()
         .map(|(number, face)| (face.fix().index(), number))
         .collect();
-    cdt.inner_faces()
+    let triangles = cdt
+        .inner_faces()
         .filter_map(|face| {
             let points = face.vertices().map(|v| v.position());
             let middle = Xy {
@@ -334,5 +343,6 @@ pub(crate) fn build(
                 water: says.at(middle, detail),
             })
         })
-        .collect()
+        .collect();
+    Some(triangles)
 }
