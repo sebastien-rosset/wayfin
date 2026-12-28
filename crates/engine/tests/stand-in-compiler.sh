@@ -14,6 +14,10 @@ case "$(basename "$3")" in
         ;;
     silent) ;;
     junk) printf 'what is this\n' ;;
+    lingers)
+        printf 'what is this\n'
+        exec sleep 60
+        ;;
     long) head -c 2000000 /dev/zero | tr '\0' x ;;
     not-a-set) printf 'set\tno catalogue\n' ;;
     no-store) printf 'store\tdamaged\n' ;;
