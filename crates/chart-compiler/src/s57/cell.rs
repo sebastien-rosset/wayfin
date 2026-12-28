@@ -6,7 +6,7 @@
 
 mod update;
 
-pub(crate) use update::identity;
+pub(crate) use update::{Identity, identity};
 
 use std::collections::HashMap;
 
