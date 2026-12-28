@@ -173,7 +173,7 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     way out is gone round, not over; with the basin closed there is no route and the result names
     the breakwater; and from a start with a route that keeps the settings there is no departure leg.
 
-Not implemented: #763, criteria 27 and 28
+Not implemented: #815, criteria 27 and 28
 
 ## Design
 
