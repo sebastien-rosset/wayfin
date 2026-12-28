@@ -140,7 +140,7 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
     after dark.
 21. **Given** S19, **then** a result is returned within the profile's time limit plus 10 %; it is
     either a route that passes criterion 2's checks, flagged with its estimated accuracy when the
-    target was not met, or "no checked route found in time". Never an unchecked route.
+    target was not met, or "no checked route found in time". Never an unchecked route; end legs (criterion 27) are marked as unverified.
 22. **Given** R5, **when** solved, **then** the route ends at the anchorage inside the anchoring
     restrictions and depth limits for anchoring, and uses no traffic lane against
     its direction.
@@ -165,10 +165,13 @@ Unless stated, "solved" means solved with a test profile whose accuracy target i
 27. **Given** S22, **when** solved, **then** a route is returned from the start to the goal; its
     departure leg crosses no pontoon and no land, ends at the first water from which the rest keeps
     the effective settings, and names what it gives up, with the charted depth and the draft; the
-    rest passes criterion 2's check; the result is not marked clear.
+    rest passes criterion 2's check; the result is not marked clear. The same holds from a wide
+    basin that keeps the settings but whose only entrance does not. **When** the route is activated,
+    no course along the departure leg is sent to the autopilot.
 28. **Given** S23, **when** solved, **then** the reversed case has an arrival leg that satisfies
-    criterion 27's conditions at the goal; with the basin closed there is no route and the result
-    names the breakwater; and a start that keeps the effective settings has no departure leg.
+    criterion 27's conditions at the goal; a charted rock shallower than the draft on the shortest
+    way out is gone round, not over; with the basin closed there is no route and the result names
+    the breakwater; and from a start with a route that keeps the settings there is no departure leg.
 
 Not implemented: #763, criteria 27 and 28
 

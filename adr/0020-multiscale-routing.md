@@ -45,33 +45,46 @@ Option 3. Safety rules come first in this record; the search design follows.
   that come from AI models, language models, plugins or CEL rules can only make the effective
   settings safer. The profile in a problem must come from a recorded user selection (ADR-0021).
 - **Hard limits are never relaxed by the router** (ADR-0018), except on the end legs below, where
-  what is given up is named and the leg is never called checked.
+  what is given up is named and the leg is never called checked. No other part of a route is left
+  unchecked.
 
 ### Leaving and reaching a berth: end legs
 
 A boat in a marina is nearer to pontoons than any clearance, in water that a chart may show as
 shallow, unknown or poorly surveyed. It is also there, afloat, and can leave. A router that answers
-"no route" from there fails the commonest request there is: a route from where the boat is.
+"no route" from there fails the commonest request there is: a route from where the boat is. An end
+leg is the one exception to the rules above, to the floors of ADR-0017 and to the hard limits of
+ADR-0018, and only as far as this section says.
 
-- **When.** The start or the goal cannot keep the effective settings. The router first looks for a
-  route that keeps them everywhere; only when an end cannot does it add an end leg there.
+- **When.** The router first looks for a route that keeps the effective settings everywhere. It adds
+  an end leg only where no such route leaves the start or reaches the goal, whether the end itself
+  is too close to something or the way out of its basin is too narrow.
 - **What it is.** The way from that end to the first water from which a route that passes the check
   goes on. It may bend. Everything between the two end legs passes the check as any route does.
 - **Never given up.** An end leg does not cross charted land, coastline or the charted line or area
-  of a structure, does not pass a bridge or cable without the overhead clearance, does not cross
-  water that no chart covers, and does not enter an area where entry is prohibited. If no way
-  remains, there is no route, and the result says what closes it.
-- **May be given up, and each is named where it is:** the clearances from land, structures, marks
-  and dangers; the data-quality margins; the clearance under the keel and the charted depth, unknown
-  depth included; the minimum detail of chart; unsurveyed water.
-- **Which way.** As little of it as can be in water that gives anything up; after that, as far from
-  charted things and in water charted as deep as can be. Where the charted deepest water is still
-  less than the boat draws, the result says so with both figures.
-- **Position off the water.** A position that charts as land, from the error of the position fix or
-  of the chart, is joined to the nearest charted water by a straight piece of the end leg. It is the
-  one piece that may cross charted land, and it has a length limit set by the router's spec.
+  of a structure; does not pass over a rock, wreck, obstruction or pile shallower than the draft or
+  of unknown depth; does not pass a bridge or cable without the overhead clearance; does not cross
+  water that no chart covers; and does not enter a prohibited area, a user exclusion zone, a race
+  keep-out area or a new danger of a navigational warning. If no way remains, there is no route, and
+  the result says what closes it.
+- **May be given up, and nothing else, each named where it is:** the clearances from land,
+  structures, marks and dangers; the data-quality margins; the clearance under the keel and the
+  charted depth of an area, unknown depth and drying ground included; the minimum detail of chart;
+  unsurveyed water; a lock or gate that opens.
+- **Which way.** First the way whose shallowest charted depth is deepest, up to what the boat
+  needs; then the one with the least length that gives anything up; then the one farthest from
+  charted things. Where the charted depth is less than the boat draws, the result says so with both
+  figures.
+- **Water levels.** Once they are predicted, an end leg uses them and may wait at the berth for
+  them, as any leg does.
+- **Length.** An end leg has a length limit, set by the router's spec. Past it there is no route,
+  and the result says what stops the checked route from reaching that end.
+- **Position off the water.** A position that charts as land or on a structure, from the error of
+  the position fix or of the chart, is joined to the nearest charted water by a straight piece of
+  the end leg. It is the one piece that may cross them, and it has its own length limit.
 - **What the result says.** A route with an end leg is not clear. It is marked as checked between
-  stated points and unverified outside them, with the findings and the length of each end leg.
+  stated points and unverified outside them, with the findings and the length of each end leg. The
+  marks are kept with the route when it is saved, activated or exported.
 - **Never steered.** An end leg is a guide to the eye. It is not sent to the autopilot as a course
   to steer, and nothing presents it as a way to manoeuvre in a berth.
 
@@ -233,7 +246,7 @@ The router (`route`, a core crate) runs one time-dependent search from start to 
   accuracy target, the router returns the best route found, with its estimated accuracy and a
   flag that the target was not met. Safety never depends on the limit: the returned route has
   passed the same leg checks and the full engine route check. If no route that passes the checks
-  has been found within the limit, the result says so; it never returns an unchecked route.
+  has been found within the limit, the result says so; it never returns an unchecked route (end legs, marked as such, apart).
 - The time limit is the user's choice per profile. The solve-time budgets in
   `goals/budgets.toml` are the engine's own performance targets on reference cases, checked in
   CI.
