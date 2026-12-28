@@ -1,0 +1,4 @@
+//! Chart compiler: the readers of chart files. It runs as its own process, so that a bad file may
+//! crash it and never the engine.
+
+pub mod s57;

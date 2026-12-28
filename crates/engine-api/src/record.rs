@@ -176,6 +176,8 @@ pub enum DeviceSays {
     Text(String),
     /// Nothing that changes it, such as a test.
     Nothing,
+    /// The device's list of its alerts has this one (SPEC-0180): it was heard of, and no other.
+    Listed,
 }
 
 /// One message about an alert.
@@ -293,4 +295,10 @@ pub enum Record {
     },
     /// What a device says of one of its alerts.
     DeviceAlert(Box<DeviceReport>),
+    /// What a GNSS receiver says of its satellites (SPEC-0181).
+    Sky(crate::SkyReport),
+    /// What a radar says of its targets (SPEC-0182).
+    Radar(Box<crate::RadarReport>),
+    /// A text of a GNSS receiver.
+    ReceiverText(String),
 }

@@ -335,8 +335,13 @@ fn unit(path: &str) -> &'static str {
         "environment.current.drift" => "m/s",
         _ if path.starts_with("environment.current.") => "rad",
         _ if path.starts_with("navigation.attitude.") => "rad",
+        "environment.heave" => "m",
+        "performance.targetSpeed" | "performance.velocityMadeGood" => "m/s",
+        "performance.tackMagnetic" | "performance.targetAngle" => "rad",
         "navigation.log" | "navigation.trip.log" => "m",
-        "navigation.gnss.antennaAltitude" | "navigation.gnss.geoidalSeparation" => "m",
+        "navigation.gnss.antennaAltitude"
+        | "navigation.gnss.geoidalSeparation"
+        | "navigation.gnss.positionError" => "m",
         "navigation.gnss.differentialAge" => "s",
         "navigation.rateOfTurn" => "rad/s",
         "environment.outside.pressure" => "Pa",

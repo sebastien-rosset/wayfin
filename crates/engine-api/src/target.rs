@@ -539,6 +539,12 @@ impl Target {
         })
     }
 
+    /// The shapes of the parts heard lately (SPEC-0184).
+    pub fn areas(&self, now: Monotonic) -> Vec<crate::AidArea> {
+        let parts: Vec<_> = self.extents(now).map(|group| &group.value).collect();
+        crate::aid_area::areas(&parts)
+    }
+
     /// Its state as a distress beacon.
     pub fn beacon(&self) -> Option<&Group<BeaconState>> {
         self.beacon.as_ref()

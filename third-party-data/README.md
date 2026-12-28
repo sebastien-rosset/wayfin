@@ -16,6 +16,7 @@ commit). Release bundles never include this folder.
 | `canboat/` | The NMEA 2000 PGN database (canboat 10.1.0), source of the generated PGN tables (ADR-0026) | Apache-2.0 repository; NMEA claims copyright on the database content, no separate licence stated; see `canboat/README.md` (issue #40, ADR-0026 "Open") | pinned file, fetched by `tools/fetch_third_party_data.py` |
 | `nmea2000/` | Public NMEA 2000 recordings from five projects, run through the decoders | Apache-2.0, MIT, and CC BY-SA 3.0 (OpenSkipper); see `nmea2000/README.md` | pinned commits, fetched by `tools/fetch_third_party_data.py` |
 | `gpsd/` | Recorded NMEA 0183 and AIS logs from gpsd, run through the decoders | BSD-2-Clause; see `gpsd/README.md` | pinned commit, fetched by `tools/fetch_third_party_data.py` |
+| `gdal-s57/` | S-57 object class and attribute tables | MIT; see `gdal-s57/README.md` | pinned release, fetched by `tools/fetch_third_party_data.py` |
 
 ## Rules
 
