@@ -252,18 +252,19 @@ impl Cell {
             });
         }
         for (index, feature) in cell.features.iter().enumerate() {
-            cell.check(&feature.geometry).map_err(|fault| BadGeometry {
+            let at = |fault| BadGeometry {
                 feature: Some(index),
                 fault,
-            })?;
+            };
+            cell.check(&feature.geometry).map_err(at)?;
+            if repeats(&feature.geometry) {
+                return Err(at(Fault::Repeated));
+            }
         }
         Ok(cell)
     }
 
     fn check(&self, geometry: &Geometry) -> Result<(), Fault> {
-        if repeats(geometry) {
-            return Err(Fault::Repeated);
-        }
         match geometry {
             Geometry::None => Ok(()),
             Geometry::Point(node) => self.nodes.get(*node).map(|_| ()).ok_or(Fault::Missing),
