@@ -198,6 +198,7 @@ fn write(pgn: u32, values: &[(&str, Value<'static>)]) -> Result<Vec<u8>, EncodeE
         .map(|(id, value)| FieldValue {
             id,
             repetition: 0,
+            inner: 0,
             value: value.clone(),
         })
         .collect();
@@ -228,12 +229,14 @@ pub fn route_information(
         .map(|(id, value)| FieldValue {
             id,
             repetition,
+            inner: 0,
             value,
         })
     };
     let mut values = vec![FieldValue {
         id: "routeName",
         repetition: 0,
+        inner: 0,
         value: Value::Text(fitted(name)),
     }];
     values.extend(end(0, ORIGIN_NUMBER, origin));

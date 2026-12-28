@@ -156,7 +156,7 @@ fn cases() -> Vec<Case> {
         case(GNS, "navigation.gnss.horizontalDilution", 10, 2, &[7], Num(0.9)),
         case(GSA, "navigation.gnss.horizontalDilution", 10, 3, &[15], Num(1.2)),
         case(GSA, "navigation.gnss.positionDilution", 10, 1, &[14], Num(2.1)),
-        // SPEC-0177.
+        // SPEC-0179.
         case(GSA, VDOP, 10, 1, &[16], Num(1.7)),
         case(GSA, DIMENSION, 10, 1, &[1], Code("3D")),
         case(GGA, "navigation.gnss.antennaAltitude", 10, 1, &[8], Num(545.4)),
@@ -789,7 +789,7 @@ fn a_gsa_without_a_fix_gives_no_valid_dilution() {
     }
 }
 
-// SPEC-0177, criterion 1.
+// SPEC-0179, criterion 1.
 #[test]
 fn a_gsa_says_whether_the_fix_has_two_or_three_dimensions() {
     for (mode, word) in [("2", "2D"), ("3", "3D")] {

@@ -82,6 +82,27 @@ class AdditionTests(unittest.TestCase):
         self.assertIn('id: "other"', catalogue)
 
 
+class LookupTests(unittest.TestCase):
+    """A supplement's field may use a table of names that the database has."""
+
+    def database(self) -> dict:
+        db = known()
+        db["LookupEnumerations"] = [{"Name": "SIDE", "EnumValues": [{"Name": "Port", "Value": 2}]}]
+        return db
+
+    def test_a_field_takes_the_names_of_a_table_of_the_database(self):
+        ours = definition(Fields=[field("side", 0, 8, FieldType="LOOKUP", LookupEnumeration="SIDE")])
+        _, fields = merged(supplement([ours]), self.database())
+        row = next(line for line in fields.splitlines() if 'FieldInfo { id: "side"' in line)
+        self.assertIn("names: Names::Values(", row)
+        self.assertIn('(2, "Port")', fields)
+
+    def test_a_table_the_database_does_not_have_is_refused(self):
+        ours = definition(Fields=[field("side", 0, 8, FieldType="LOOKUP", LookupEnumeration="NONE_SUCH")])
+        with self.assertRaisesRegex(gen.GeneratorError, "no table 'NONE_SUCH'"):
+            merged(supplement([ours]), self.database())
+
+
 class CorrectionTests(unittest.TestCase):
     def row_of(self, fields: str, ident: str) -> str:
         return next(line for line in fields.splitlines() if f'FieldInfo {{ id: "{ident}"' in line)
@@ -203,7 +224,7 @@ class FileTests(unittest.TestCase):
 
     def test_the_repository_has_a_supplement(self):
         data = json.loads(gen.SUPPLEMENT.read_text())
-        self.assertEqual(sorted(data), ["corrections", "definitions"])
+        self.assertEqual(sorted(data), ["corrections", "definitions", "fields"])
 
 
 if __name__ == "__main__":
