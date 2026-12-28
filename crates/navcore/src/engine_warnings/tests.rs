@@ -372,3 +372,28 @@ fn codes_that_move_to_another_engine_leave_none_behind() {
     warnings.faults("nmea2000:a:0", &other(&[]), &mut alerts, secs(3));
     assert!(list(&alerts).iter().all(|a| a.condition == Ended));
 }
+
+// SPEC-0193, criterion 4: a list speaks only for its own device and part.
+#[test]
+fn a_list_leaves_other_devices_and_parts_alone() {
+    let of = |part, instance| FaultReport {
+        part,
+        instance,
+        ..codes(&[1])
+    };
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    let engine = of(EnginePart::Engine, 0);
+    warnings.faults("nmea2000:a:0", &engine, &mut alerts, secs(1));
+    // Another device, and another part of the first, of another engine.
+    let second = of(EnginePart::Engine, 1);
+    warnings.faults("nmea2000:a:1", &second, &mut alerts, secs(2));
+    let gearbox = of(EnginePart::Transmission, 1);
+    warnings.faults("nmea2000:a:0", &gearbox, &mut alerts, secs(3));
+    assert_eq!(list(&alerts).len(), 3);
+    assert!(
+        list(&alerts)
+            .iter()
+            .all(|a| a.condition == Condition::Active)
+    );
+}

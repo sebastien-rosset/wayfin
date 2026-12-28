@@ -5,6 +5,7 @@ use std::f64::consts::TAU;
 use engine_api::{EnginePart, Fault, FaultReport, Priority};
 
 use crate::mapping::{Read, code, number};
+use crate::n2k::typed::messages::Named;
 use crate::n2k::typed::messages::{ActiveTroubleCodes, ActiveTroubleCodesItem, Message as J1939};
 
 /// The message that lists the active fault codes.
@@ -124,7 +125,7 @@ pub(super) fn faults(
 
 /// SPN 0 with FMI 0: the device says that nothing is wrong.
 fn no_fault(item: &ActiveTroubleCodesItem) -> bool {
-    item.spn.is_some_and(|spn| spn.code == 0) && item.fmi == Some(0)
+    matches!((item.spn, item.fmi), (Some(Named { code: 0, .. }), Some(0)))
 }
 
 /// One code; `None` for "no fault" and for padding.
@@ -133,7 +134,7 @@ fn fault(item: &ActiveTroubleCodesItem) -> Option<Fault> {
     let Some(spn) = item.spn else {
         // The older layout has no readable number; 31 with none is how padding reads.
         return (failure < 31).then(|| Fault {
-            code: (1 << 24) | failure,
+            code: (1 << 24) + failure,
             text: format!("Unknown code, FMI {failure}"),
         });
     };
@@ -146,7 +147,7 @@ fn fault(item: &ActiveTroubleCodesItem) -> Option<Fault> {
         None => format!("SPN {number}, FMI {failure}"),
     };
     Some(Fault {
-        code: (number << 5) | failure,
+        code: number * 32 + failure,
         text,
     })
 }
