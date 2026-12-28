@@ -4,11 +4,18 @@
 
 use std::time::Duration;
 
-use geodesy::Position;
-use ingest::n2k::course::{CROSS_TRACK_ERROR, CourseValues, NAVIGATION_DATA, Waypoint};
+use geodesy::{Angle, Position};
+use ingest::n2k::Message;
+use ingest::n2k::course::{
+    CROSS_TRACK_ERROR, Calculation, CourseValues, NAVIGATION_DATA, Navigation, Waypoint,
+};
+use ingest::n2k::fast::Limits;
 use ingest::n2k::gateway::{ActisenseFrame, actisense_send_frame, parse_actisense_binary};
+use ingest::n2k::pgn::is_fast;
+use ingest::n2k::stream::{GatewayFormat, GatewayReader};
+use ingest::nmea0183::parse::BearingReference;
 use ingest::output::{
-    Decision, Held, Notice, Origin, OutputGuard, OutputKind, OutputMessage, OutputPolicy,
+    Decision, Frames, Held, Notice, Origin, OutputGuard, OutputKind, OutputMessage, OutputPolicy,
 };
 
 fn guard() -> OutputGuard {
@@ -219,4 +226,92 @@ fn a_checksum_of_10_is_doubled_too() {
     });
     let frame = found.expect("a checksum of 10");
     assert_eq!(frame[frame.len() - 4..], [0x10, 0x10, 0x10, 0x03]);
+}
+
+/// SPEC-0190, criterion 7: what is written as RAW lines reads back as the message.
+#[test]
+fn raw_lines_read_back_as_the_message() {
+    let message = allowed(5.0).expect("allowed");
+    let (pgn, data) = (message.pgn(), message.data().to_vec());
+    let frames = message.framed(100, 3).expect("frames");
+    let lines = String::from_utf8(frames.raw_lines()).expect("text");
+    assert!(lines.ends_with("\r\n"));
+    let mut reader = GatewayReader::new(GatewayFormat::YachtDevicesRaw, Limits::default(), is_fast);
+    let read: Vec<_> = lines
+        .lines()
+        .filter_map(|line| {
+            // As the gateway hands a frame on.
+            reader.line(secs(1), format!("12:00:00.000 R {line}").as_bytes())
+        })
+        .collect();
+    let [read] = &read[..] else {
+        panic!("one message: {read:?}");
+    };
+    assert_eq!(
+        (read.pgn, read.source, read.data.as_slice()),
+        (pgn, 100, &data[..])
+    );
+}
+
+#[test]
+fn only_the_management_of_an_address_is_framed_without_the_guard() {
+    let mut message = Message {
+        pgn: CROSS_TRACK_ERROR,
+        priority: 3,
+        source: 1,
+        destination: None,
+        time: None,
+        data: vec![0; 8],
+    };
+    assert!(Frames::management(&message, 0).is_none());
+    message.pgn = 60_928;
+    let frames = Frames::management(&message, 0).expect("a claim");
+    assert_eq!(frames.raw_lines(), b"0CEEFF01 00 00 00 00 00 00 00 00\r\n");
+}
+
+/// SPEC-0190, criterion 7: a message of several frames reads back too.
+#[test]
+fn a_long_message_reads_back_from_its_raw_lines() {
+    let at = Position::from_degrees(48.2, 11.7).expect("a position");
+    let mut guard = guard();
+    guard.set_enabled(Duration::ZERO, OutputKind::NavigationPgn, true);
+    let outcome = guard.submit_message(
+        secs(1),
+        OutputKind::NavigationPgn,
+        Origin::Engine,
+        Duration::ZERO,
+        || CourseValues::Navigation {
+            sid: 2,
+            leg: Navigation {
+                distance: 1200.0,
+                calculation: Calculation::GreatCircle,
+                arrived: false,
+                reference: BearingReference::True,
+                leg_bearing: Angle::from_degrees(45.0),
+                bearing: Angle::from_degrees(47.0),
+                destination: at,
+                closing_speed: Some(3.0),
+                arrival: None,
+            },
+        },
+    );
+    let Decision::Message(message) = outcome.decision else {
+        panic!("navigation data: {outcome:?}");
+    };
+    let data = message.data().to_vec();
+    let frames = message.framed(100, 5).expect("frames");
+    assert!(frames.frames().len() > 1);
+    let mut reader = GatewayReader::new(GatewayFormat::YachtDevicesRaw, Limits::default(), is_fast);
+    let lines = String::from_utf8(frames.raw_lines()).expect("text");
+    let read: Vec<_> = lines
+        .lines()
+        .filter_map(|line| reader.line(secs(1), format!("12:00:00.000 R {line}").as_bytes()))
+        .collect();
+    let [read] = &read[..] else {
+        panic!("one message: {read:?}");
+    };
+    assert_eq!(
+        (read.pgn, read.data.as_slice()),
+        (NAVIGATION_DATA, &data[..])
+    );
 }

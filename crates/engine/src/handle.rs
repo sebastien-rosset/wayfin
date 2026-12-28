@@ -109,6 +109,7 @@ pub fn start(data: &Path) -> Result<Handle, String> {
         Err(error) => said.push(Event::NotRecording(error.to_string())),
     }
     inputs.act_with(Service::new(data));
+    inputs.identify(data);
     let mut documents = Documents::new(data.to_owned(), registry);
     // What is wrong with the settings has been said.
     documents.alarm_problems = saved.problems.iter().cloned().collect();

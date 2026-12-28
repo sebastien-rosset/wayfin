@@ -16,7 +16,7 @@ use crate::mapping::ais::{Said, is_ais, said, said_n2k};
 use crate::mapping::assigned::{self, Assignment};
 use crate::mapping::dsc::said_n2k as said_n2k_call;
 use crate::mapping::fix::Measuring;
-use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, fills_paths};
+use crate::mapping::n2k::{ADDRESS_CLAIM, Mapper, OwnDevice, fills_paths};
 use crate::mapping::statement::{carried, carried_n2k, statements};
 use crate::mapping::{Entry, Origin, course, dsc, source};
 use crate::n2k::Message;
@@ -196,6 +196,11 @@ pub struct Sentences {
 }
 
 impl Sentences {
+    /// Says which device of the bus the engine is, for what sentences carry of it (SPEC-0190).
+    pub fn set_own(&mut self, own: &OwnDevice) {
+        self.carried.mapper.set_own(own);
+    }
+
     /// The receiver of one connection.
     pub fn new(origin: Origin) -> Self {
         Self::with_assigned(origin, Vec::new())
@@ -443,6 +448,11 @@ impl Gateway {
         self
     }
 
+    /// Says which device of the bus the engine is, whose messages are not input (SPEC-0190).
+    pub fn set_own(&mut self, own: &OwnDevice) {
+        self.mapper.set_own(own);
+    }
+
     /// What one line read at `at` gives.
     pub fn receive(&mut self, at: Duration, line: &[u8]) -> Result<Received, Rejection> {
         let before = self.reader.counters();
@@ -464,6 +474,10 @@ impl Gateway {
 
 /// What a whole NMEA 2000 message read at `at` gives.
 fn told(mapper: &mut Mapper, at: Duration, message: Message) -> Result<Received, Rejection> {
+    // What the engine itself said, heard on any connection (SPEC-0190).
+    if mapper.is_own(&message) {
+        return Ok(Received::Incomplete);
+    }
     if message.pgn == ADDRESS_CLAIM {
         let gone = mapper.claim(&message);
         return Ok(if gone.is_empty() {
