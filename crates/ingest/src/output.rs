@@ -9,8 +9,10 @@ use crate::nmea0183::encode::{EncodeError, MAX_OUTPUT_LEN};
 use crate::nmea0183::parse::Talker;
 use crate::nmea0183::validate;
 
+mod alerts;
 mod records;
 mod relay;
+pub use alerts::{AlertFormat, AlertLevel, AlertReport, carried_text};
 pub use records::{RelayRecord, Written};
 pub use relay::{Protocol, RelayKind, RelayValue};
 
