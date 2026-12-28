@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use chart::model::{
     Attribute, Cell, Code, Edge, EdgeUse, Fault, Feature, FeatureId, Geometry, Header, Link, Node,
-    Quality, Relation, Sounding, SoundingGroup, Value, Values,
+    Quality, Relation, Sounding, SoundingGroup, Typed, Value, Values,
 };
 use geodesy::Position;
 
@@ -86,6 +86,7 @@ type Name = (u8, u32);
 
 /// What `DSID` and `DSSI` say.
 struct Identification {
+    record: usize,
     name: String,
     agency: u16,
     edition: u32,
@@ -101,6 +102,7 @@ struct Identification {
 
 /// What `DSPM` says.
 struct Parameters {
+    record: usize,
     scale: u32,
     vertical_datum: u8,
     sounding_datum: u8,
@@ -119,11 +121,12 @@ struct Vector<'a> {
     attributes: Option<&'a [u8]>,
 }
 
+/// A feature's pointer to a vector record, with its codes as written.
 struct Pointer {
     name: Name,
-    reversed: bool,
+    orientation: u8,
     usage: u8,
-    masked: bool,
+    mask: u8,
 }
 
 struct Object<'a> {
@@ -184,15 +187,44 @@ impl<'a> Records<'a> {
         {
             return Err(Unsupported::Revision.into());
         }
-        if let Some(data) = field(fields, b"DSID") {
-            let structure = field(fields, b"DSSI").ok_or(Damage::MissingRecord)?;
-            self.identification = Some(identification(data, structure)?);
+        // A field written twice would have one of its two read and the other lost.
+        let twice =
+            |(index, f): (usize, &Field<'a>)| fields[..index].iter().any(|g| g.tag == f.tag);
+        if fields.iter().enumerate().any(twice) {
+            return Err(Damage::Field.into());
+        }
+        // Passing over a field that is not known could lose a depth or a boundary.
+        let only = |known: &[&[u8]]| {
+            let known = |f: &Field<'a>| f.tag == b"0001" || known.contains(&f.tag);
+            if fields.iter().all(known) {
+                Ok(())
+            } else {
+                Err(Bad::from(Damage::Field))
+            }
+        };
+        if field(fields, b"DSID").or(field(fields, b"DSSI")).is_some() {
+            only(&[b"DSID", b"DSSI"])?;
+            let (Some(data), Some(structure)) = (field(fields, b"DSID"), field(fields, b"DSSI"))
+            else {
+                return Err(Damage::MissingRecord.into());
+            };
+            let read = identification(record, data, structure)?;
+            if self.identification.replace(read).is_some() {
+                return Err(Damage::Field.into());
+            }
         } else if let Some(data) = field(fields, b"DSPM") {
-            self.parameters = Some(parameters(data)?);
+            only(&[b"DSPM"])?;
+            if self.parameters.replace(parameters(record, data)?).is_some() {
+                return Err(Damage::Field.into());
+            }
         } else if let Some(data) = field(fields, b"VRID") {
+            only(&[b"VRID", b"ATTV", b"VRPT", b"SG2D", b"SG3D"])?;
             self.vectors.push(vector(record, data, fields)?);
         } else if let Some(data) = field(fields, b"FRID") {
+            only(&[b"FRID", b"FOID", b"ATTF", b"NATF", b"FFPT", b"FSPT"])?;
             self.objects.push(object(record, data, fields)?);
+        } else {
+            return Err(Damage::Field.into());
         }
         Ok(())
     }
@@ -207,8 +239,28 @@ impl<'a> Records<'a> {
             return Err(missing);
         };
         check_counts(&identification.counts, &self.vectors, &self.objects)?;
-        let spatial = Spatial::new(&self.vectors, &parameters)?;
         let mut warnings = Vec::new();
+        let usage = code(identification.usage, 1..=6);
+        if usage == Value::Unknown {
+            warnings.push(Warning::UnreadableHeader {
+                record: identification.record,
+            });
+        }
+        let scale = match parameters.scale {
+            0 => Value::Unknown,
+            scale => Value::Given(scale),
+        };
+        let vertical_datum = code(parameters.vertical_datum, 1..=30);
+        let sounding_datum = code(parameters.sounding_datum, 1..=30);
+        if scale == Value::Unknown
+            || vertical_datum == Value::Unknown
+            || sounding_datum == Value::Unknown
+        {
+            warnings.push(Warning::UnreadableHeader {
+                record: parameters.record,
+            });
+        }
+        let spatial = Spatial::new(&self.vectors, &parameters, &mut warnings)?;
         let mut features = Vec::with_capacity(self.objects.len());
         let mut identifiers: HashMap<FeatureId, u32> = HashMap::new();
         for object in &self.objects {
@@ -239,10 +291,10 @@ impl<'a> Records<'a> {
             edition: identification.edition,
             update: identification.update,
             issued: identification.issued,
-            usage: Value::Given(identification.usage),
-            scale: Value::Given(parameters.scale),
-            vertical_datum: Value::Given(parameters.vertical_datum),
-            sounding_datum: Value::Given(parameters.sounding_datum),
+            usage,
+            scale,
+            vertical_datum,
+            sounding_datum,
         };
         let cell = Cell::new(
             header,
@@ -258,10 +310,20 @@ impl<'a> Records<'a> {
                 .map(|o| o.record),
             damage: match bad.fault {
                 Fault::Missing => Damage::Pointer,
-                Fault::Open | Fault::Repeated => Damage::Ring,
+                Fault::Open => Damage::Ring,
+                Fault::Repeated => Damage::Repeated,
             },
         })?;
         Ok(Read { cell, warnings })
+    }
+}
+
+/// A coded value of the header, unknown when the standard does not define it.
+fn code(written: u8, defined: std::ops::RangeInclusive<u8>) -> Value<u8> {
+    if defined.contains(&written) {
+        Value::Given(written)
+    } else {
+        Value::Unknown
     }
 }
 
@@ -303,7 +365,7 @@ fn digits<T: std::str::FromStr>(text: &[u8]) -> Result<T, Bad> {
     short(std::str::from_utf8(text).ok().and_then(|t| t.parse().ok()))
 }
 
-fn identification(data: &[u8], structure: &[u8]) -> Result<Identification, Bad> {
+fn identification(record: usize, data: &[u8], structure: &[u8]) -> Result<Identification, Bad> {
     let mut data = Subfields(data);
     short(data.bytes(5))?; // Record name and number.
     let exchange_purpose = short(data.u8())?;
@@ -348,6 +410,7 @@ fn identification(data: &[u8], structure: &[u8]) -> Result<Identification, Bad> 
     let file = short(std::str::from_utf8(file).ok())?;
     let name = file.split_once('.').map_or(file, |(name, _)| name);
     Ok(Identification {
+        record,
         name: name.to_owned(),
         agency,
         edition,
@@ -360,7 +423,7 @@ fn identification(data: &[u8], structure: &[u8]) -> Result<Identification, Bad> 
     })
 }
 
-fn parameters(data: &[u8]) -> Result<Parameters, Bad> {
+fn parameters(record: usize, data: &[u8]) -> Result<Parameters, Bad> {
     let mut data = Subfields(data);
     short(data.bytes(5))?; // Record name and number.
     let horizontal_datum = short(data.u8())?;
@@ -383,6 +446,7 @@ fn parameters(data: &[u8]) -> Result<Parameters, Bad> {
         return Err(Damage::Factor.into());
     }
     Ok(Parameters {
+        record,
         scale,
         vertical_datum,
         sounding_datum,
@@ -438,6 +502,10 @@ fn vector<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Vector
             }
             _ => {}
         }
+    }
+    // Soundings are positions of their own: not beside others, and never an edge's.
+    if !vector.soundings.is_empty() && (own.0 == EDGE || !vector.points.is_empty()) {
+        return Err(Damage::Field.into());
     }
     Ok(vector)
 }
@@ -497,9 +565,9 @@ fn object<'a>(record: usize, data: &[u8], fields: &[Field<'a>]) -> Result<Object
                     let name = name(&mut data)?;
                     object.spatial.push(Pointer {
                         name,
-                        reversed: short(data.u8())? == 2,
+                        orientation: short(data.u8())?,
                         usage: short(data.u8())?,
-                        masked: short(data.u8())? == 1,
+                        mask: short(data.u8())?,
                     });
                 }
             }
@@ -536,7 +604,11 @@ struct Spatial {
 }
 
 impl Spatial {
-    fn new(vectors: &[Vector<'_>], parameters: &Parameters) -> Result<Self, Refusal> {
+    fn new(
+        vectors: &[Vector<'_>],
+        parameters: &Parameters,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<Self, Refusal> {
         let mut spatial = Self {
             nodes: Vec::new(),
             edges: Vec::new(),
@@ -547,13 +619,18 @@ impl Spatial {
         let (edges, nodes): (Vec<_>, Vec<_>) = vectors.iter().partition(|v| v.name.0 == EDGE);
         for vector in nodes.into_iter().chain(edges) {
             spatial
-                .add(vector, parameters)
+                .add(vector, parameters, warnings)
                 .map_err(|bad| refusal(Some(vector.record), bad))?;
         }
         Ok(spatial)
     }
 
-    fn add(&mut self, vector: &Vector<'_>, parameters: &Parameters) -> Result<(), Bad> {
+    fn add(
+        &mut self,
+        vector: &Vector<'_>,
+        parameters: &Parameters,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<(), Bad> {
         let position = |latitude: i32, longitude: i32| {
             let latitude = f64::from(latitude) / parameters.coordinate_factor;
             let longitude = f64::from(longitude) / parameters.coordinate_factor;
@@ -563,7 +640,7 @@ impl Spatial {
             }
             Position::from_degrees(latitude, longitude).map_err(|_| Damage::Coordinate.into())
         };
-        let quality = quality(vector.attributes)?;
+        let quality = quality(vector, warnings)?;
         let points = vector
             .points
             .iter()
@@ -652,11 +729,19 @@ impl Spatial {
                 let Place::Edge(edge) = place else {
                     return Err(Bad::from(Damage::Pointer));
                 };
+                // A line's edges need no usage; an area's say which ring they are.
+                let usage_said = matches!(pointer.usage, 1..=3);
+                if !matches!(pointer.orientation, 1 | 2)
+                    || !(usage_said || (primitive == 2 && pointer.usage == 255))
+                    || !matches!(pointer.mask, 1 | 2 | 255)
+                {
+                    return Err(Damage::Field.into());
+                }
                 let used = EdgeUse {
                     edge,
-                    reversed: pointer.reversed,
+                    reversed: pointer.orientation == 2,
                     data_limit: pointer.usage == 3,
-                    masked: pointer.masked,
+                    masked: pointer.mask == 1,
                 };
                 Ok((used, pointer.usage))
             })
@@ -731,24 +816,37 @@ impl Spatial {
     }
 }
 
-fn quality(attributes: Option<&[u8]>) -> Result<Quality, Bad> {
+/// The quality of position that a vector record states.
+fn quality(vector: &Vector<'_>, warnings: &mut Vec<Warning>) -> Result<Quality, Bad> {
     let mut quality = Quality::default();
+    let mut seen = Vec::new();
     // These are numbers, so text of one byte a character.
-    for (code, text) in pairs(attributes.unwrap_or_default(), 1)? {
-        match code {
-            401 => {
-                let mut values = Values::default();
-                // Unreadable accuracy is unknown, which is all there is to say of it here.
-                let _ = values.set(chart::model::Typed::PositionAccuracy, &text);
-                quality.accuracy = values.position_accuracy;
-            }
-            402 => {
-                quality.position = match text.parse() {
-                    Ok(code @ 1..=11) => Value::Given(code),
-                    _ => Value::Unknown,
-                };
-            }
-            _ => {}
+    for (attribute, text) in pairs(vector.attributes.unwrap_or_default(), 1)? {
+        if ![401, 402].contains(&attribute) {
+            continue;
+        }
+        // Two values for one attribute: neither can be trusted.
+        if seen.contains(&attribute) {
+            return Err(Damage::Field.into());
+        }
+        seen.push(attribute);
+        let readable = if attribute == 401 {
+            let mut values = Values::default();
+            let readable = values.set(Typed::PositionAccuracy, &text).is_ok();
+            quality.accuracy = values.position_accuracy;
+            readable
+        } else {
+            quality.position = match text.parse() {
+                Ok(code @ 1..=11) => Value::Given(code),
+                _ => Value::Unknown,
+            };
+            text.is_empty() || quality.position != Value::Unknown
+        };
+        if !readable {
+            warnings.push(Warning::Unreadable {
+                record: vector.record,
+                attribute,
+            });
         }
     }
     Ok(quality)

@@ -27,4 +27,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "s57_records"
+path = "fuzz_targets/s57_records.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
