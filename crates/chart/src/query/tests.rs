@@ -164,10 +164,25 @@ fn the_most_detailed_source_gives_the_depth_and_the_land() {
         thing("A", Class::Land, square(9.0, 49.0, 11.0, 51.0)),
         thing("A", Class::UnsurveyedArea, square(9.0, 49.0, 11.0, 51.0)),
         thing("A", Class::DredgedArea, square(9.0, 49.0, 11.0, 51.0)).depth(1.0),
-        thing("A", Class::DepthContour, Shape::Line(vec![east(5.0), east(20.0)])).depth(1.0),
-        thing("A", Class::Soundings, Shape::Soundings(vec![(east(5.0), 1.0)])),
+        thing(
+            "A",
+            Class::DepthContour,
+            Shape::Line(vec![east(5.0), east(20.0)]),
+        )
+        .depth(1.0),
+        thing(
+            "A",
+            Class::Soundings,
+            Shape::Soundings(vec![(east(5.0), 1.0)]),
+        ),
     ] {
-        let things = [covered("A"), coarse, covered("B"), water("B", 10.0), good("B")];
+        let things = [
+            covered("A"),
+            coarse,
+            covered("B"),
+            water("B", 10.0),
+            good("B"),
+        ];
         let answer = ask(&things, HERE, 50.0);
         assert_eq!(answer.depth, ChartedDepth::Charted(10.0));
         assert!(answer.sources.iter().all(|s| s.cell == "B"));
@@ -182,7 +197,13 @@ fn a_danger_of_a_less_detailed_source_counts() {
     // Criterion 5.
     for class in [Class::Wreck, Class::UnderwaterRock, Class::Obstruction] {
         let danger = thing("A", class, Shape::Point(east(10.0))).depth(2.0);
-        let things = [covered("A"), danger, covered("B"), water("B", 10.0), good("B")];
+        let things = [
+            covered("A"),
+            danger,
+            covered("B"),
+            water("B", 10.0),
+            good("B"),
+        ];
         assert_eq!(ask(&things, HERE, 50.0).depth, ChartedDepth::Charted(2.0));
     }
 }
@@ -285,12 +306,13 @@ fn land_unsurveyed_and_uncovered_places() {
     assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Land);
 
     let unsurveyed = thing("A", Class::UnsurveyedArea, square(9.9, 49.9, 10.1, 50.1));
+    // Of the same usage as the cell that surveyed it.
     let things = [
         covered("A"),
         good("A"),
         unsurveyed,
-        covered("B"),
-        water("B", 3.0),
+        covered("A"),
+        water("A", 3.0),
     ];
     assert_eq!(ask(&things, HERE, 0.0).depth, ChartedDepth::Unsurveyed);
 
