@@ -257,3 +257,34 @@ fn switched_off_or_replayed_nothing_of_the_boat_is_written() {
     depth(&mut p, 3000);
     assert!(tick(&mut p, 3000).is_empty());
 }
+
+fn state(p: &mut Pipeline, millis: u64, state: State) {
+    p.handle(&Event::State {
+        connection: 1,
+        at: Duration::from_millis(millis),
+        state,
+    });
+}
+
+/// Criterion 9: a gateway that is down is no quieter than one that takes nothing.
+#[test]
+fn a_gateway_that_stays_down_is_said() {
+    let mut p = relaying();
+    join(&mut p);
+    state(&mut p, 2500, State::Disconnected(transport::Reason::Closed));
+    tick(&mut p, 3000);
+    assert!(!cautioned(&p));
+    // It keeps being tried, and keeps failing.
+    state(&mut p, 6000, State::Disconnected(transport::Reason::Closed));
+    tick(&mut p, 9000);
+    assert!(cautioned(&p));
+    tick(&mut p, 40_000);
+    assert!(cautioned(&p));
+    state(&mut p, 41_000, State::Connected);
+    for millis in [41_000, 42_000, 43_000] {
+        let written = tick(&mut p, millis);
+        echo(&mut p, millis, &written);
+    }
+    tick(&mut p, 52_000);
+    assert!(!cautioned(&p));
+}

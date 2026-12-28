@@ -71,7 +71,8 @@ its address while it holds it, is not used or relayed.
    SPEC-0150 with the values of the course.
 8. **Given** `relay`, **then** SPEC-0160 and SPEC-0164 apply, and nothing goes from NMEA 2000 to NMEA 2000.
 9. **Given** no `T` line within 2 s, or one with another source address, **then** nothing more of the course
-   or relay is written and the caution is raised; it ends when a claim is sent back as written.
+   or relay is written and the caution is raised; it ends when a claim is sent back as written. A gateway that stays unconnected for 5 s raises the caution
+   too.
 10. **Given** the engine's frames on another connection, **then** nothing is taken from them.
 11. **Given** the connection is lost and opened again, **then** the engine joins again before sending.
 12. **Given** the output is switched off, or a log is replayed, **then** no course or value is written.
