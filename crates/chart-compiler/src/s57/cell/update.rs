@@ -75,6 +75,18 @@ impl From<Refusal> for Stop {
     }
 }
 
+/// What an update file says it is for: the cell's name, its agency and the edition, 0 for a
+/// cancellation. Nothing of a file that cannot be read.
+pub(crate) fn identity(bytes: &[u8], checksum: Option<u32>) -> Option<(String, u16, u32)> {
+    check_file(bytes, checksum).ok()?;
+    let identification = file(bytes).ok()?.identification;
+    Some((
+        identification.name,
+        identification.agency,
+        identification.edition,
+    ))
+}
+
 /// Applies `updates` to the records of a base cell, which read as `read`.
 pub(super) fn apply(records: Records, read: Read, updates: &[Update<'_>]) -> Result<Read, Refusal> {
     let Some(base) = records.identification.clone() else {

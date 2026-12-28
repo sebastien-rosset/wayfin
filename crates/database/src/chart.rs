@@ -44,7 +44,9 @@ const STORE: Store = Store {
             usage INTEGER,
             scale INTEGER,
             vertical_datum INTEGER,
-            sounding_datum INTEGER);
+            sounding_datum INTEGER,
+            -- The highest update of the edition that is known to exist.
+            newest INTEGER NOT NULL);
         CREATE TABLE feature(
             cell INTEGER NOT NULL REFERENCES cell(id),
             place INTEGER NOT NULL,
@@ -208,11 +210,35 @@ fn header_in(connection: &Connection, name: &str) -> Result<Option<Header>, Char
     rows.next()?.map(header_of).transpose()
 }
 
-fn set_behind(connection: &Connection, name: &str, behind: Behind) -> Result<bool, ChartError> {
+/// Marks the stored cell, unless it is known to have a new edition and this says something else,
+/// and notes the highest update known to exist.
+fn set_behind(
+    connection: &Connection,
+    name: &str,
+    behind: Behind,
+    known: u32,
+) -> Result<bool, ChartError> {
     Ok(connection.execute(
-        "UPDATE cell SET behind_next = ?2, behind_why = ?3 WHERE name = ?1",
-        params![name, behind.next, why_name(behind.why)],
+        "UPDATE cell SET newest = max(newest, ?4), \
+         behind_next = iif(behind_why IS ?5 AND ?3 IS NOT ?5, behind_next, ?2), \
+         behind_why = iif(behind_why IS ?5 AND ?3 IS NOT ?5, behind_why, ?3) \
+         WHERE name = ?1",
+        params![
+            name,
+            behind.next,
+            why_name(behind.why),
+            known,
+            why_name(Staleness::NewEdition)
+        ],
     )? > 0)
+}
+
+/// The highest update that a header says exists.
+fn known_to(header: &Header) -> u32 {
+    match header.behind {
+        Some(behind) if behind.why != Staleness::NewEdition => header.update.max(behind.next),
+        _ => header.update,
+    }
 }
 
 fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
@@ -235,11 +261,16 @@ fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
     Ok(true)
 }
 
-fn insert(connection: &Connection, cell: &Cell, header: &Header) -> Result<(), ChartError> {
+fn insert(
+    connection: &Connection,
+    cell: &Cell,
+    header: &Header,
+    newest: u32,
+) -> Result<(), ChartError> {
     connection.execute(
         "INSERT INTO cell(name, agency, edition, updated, year, month, day, behind_next, \
-         behind_why, usage, scale, vertical_datum, sounding_datum) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+         behind_why, usage, scale, vertical_datum, sounding_datum, newest) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
         params![
             header.name,
             header.agency,
@@ -254,6 +285,7 @@ fn insert(connection: &Connection, cell: &Cell, header: &Header) -> Result<(), C
             stored(&header.scale),
             stored(&header.vertical_datum),
             stored(&header.sounding_datum),
+            newest,
         ],
     )?;
     let id = connection.last_insert_rowid();
@@ -368,29 +400,44 @@ impl Charts {
         let added = store::change(&mut self.connection, |change| {
             let mut header = cell.header().clone();
             let Some(old) = header_in(change, &header.name)? else {
-                insert(change, cell, &header)?;
+                insert(change, cell, &header, known_to(&header))?;
                 return Ok(Added::New);
             };
             if old.agency != header.agency {
                 return Err(ChartError::OtherAgency);
             }
+            let same = header.edition == old.edition;
             if (header.edition, header.update) < (old.edition, old.update) {
+                // What an earlier edition lacks says nothing of this one.
                 let lacking = header.behind.filter(|behind| {
-                    behind.why == Staleness::NewEdition || behind.next > old.update
+                    same && (behind.why == Staleness::NewEdition || behind.next > old.update)
                 });
                 if let Some(behind) = lacking {
-                    set_behind(change, &header.name, behind)?;
+                    set_behind(change, &header.name, behind, known_to(&header))?;
                 }
                 return Ok(Added::Older {
                     marked: lacking.is_some(),
                 });
             }
-            // A new edition stays announced when the same old one is compiled again.
-            if header.behind.is_none() && header.edition == old.edition {
-                header.behind = old.behind.filter(|b| b.why == Staleness::NewEdition);
+            let mut newest = known_to(&header);
+            if same {
+                let known: u32 = change.query_row(
+                    "SELECT newest FROM cell WHERE name = ?1",
+                    [&header.name],
+                    |row| row.get(0),
+                )?;
+                newest = newest.max(known);
+                if let Some(new_edition) = old.behind.filter(|b| b.why == Staleness::NewEdition) {
+                    header.behind = Some(new_edition);
+                } else if header.behind.is_none() && header.update < known {
+                    header.behind = Some(Behind {
+                        next: header.update.saturating_add(1),
+                        why: old.behind.map_or(Staleness::Missing, |b| b.why),
+                    });
+                }
             }
             delete(change, &header.name)?;
-            insert(change, cell, &header)?;
+            insert(change, cell, &header, newest)?;
             Ok::<_, ChartError>(Added::Replaced)
         })?;
         self.shrink();
@@ -408,14 +455,20 @@ impl Charts {
         Ok(removed)
     }
 
-    /// Marks a cell as lacking an update; whether there was one.
+    /// Marks a cell as lacking an update; whether there was one. `known` is the highest update of
+    /// its edition known to exist: a cell added later that does not hold it is marked too.
     ///
     /// # Errors
     ///
     /// The database failed.
-    pub fn mark_behind(&mut self, name: &str, behind: Behind) -> Result<bool, ChartError> {
+    pub fn mark_behind(
+        &mut self,
+        name: &str,
+        behind: Behind,
+        known: u32,
+    ) -> Result<bool, ChartError> {
         store::change(&mut self.connection, |change| {
-            set_behind(change, name, behind)
+            set_behind(change, name, behind, known)
         })
     }
 

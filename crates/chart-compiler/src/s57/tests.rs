@@ -1,8 +1,8 @@
 //! SPEC-0185, criteria 6, 7 and 9: the records of a file and the catalogue. Cells are in `cell`.
 
-mod build;
+pub(crate) mod build;
 mod cell;
-mod update;
+pub(crate) mod update;
 
 use super::*;
 use build::{FT, UT, catd, file, record};
