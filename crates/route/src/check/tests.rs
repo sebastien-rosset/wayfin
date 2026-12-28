@@ -8,6 +8,8 @@ use chart::record::Record;
 use engine_api::{ChartValue, Finding, FindingKind, LegMethod, MAX_FINDINGS};
 use geodesy::Position;
 
+mod boundaries;
+
 use super::*;
 
 const LIMITS: CheckLimits = CheckLimits {
