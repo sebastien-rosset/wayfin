@@ -354,7 +354,10 @@ fn an_edge_used_twice_by_one_feature_is_refused() {
     let twice = vec![along(0, false), along(0, true)];
     for geometry in [
         area(twice.clone(), Vec::new()),
-        feature(1, Geometry::Lines(vec![vec![along(1, false)], vec![along(1, false)]])),
+        feature(
+            1,
+            Geometry::Lines(vec![vec![along(1, false)], vec![along(1, false)]]),
+        ),
         feature(1, Geometry::Soundings(vec![0, 0])),
     ] {
         let cell = Cell::new(
