@@ -244,6 +244,14 @@ fn a_file_name_that_leads_out_of_the_set_is_not_read() {
 }
 
 #[test]
+fn the_catalogue_that_lists_itself_is_no_cell() {
+    let dir = Dir::new();
+    let root = dir.set(&[("CATALOG.031", None), (BASE, good())]);
+    let report = compile(&root, &dir.data()).unwrap();
+    assert_eq!(outcomes(&report), one(Outcome::Added));
+}
+
+#[test]
 fn a_folder_without_a_catalogue_is_refused() {
     let dir = Dir::new();
     assert!(matches!(
