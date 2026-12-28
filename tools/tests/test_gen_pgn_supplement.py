@@ -203,7 +203,7 @@ class FileTests(unittest.TestCase):
 
     def test_the_repository_has_a_supplement(self):
         data = json.loads(gen.SUPPLEMENT.read_text())
-        self.assertEqual(sorted(data), ["corrections", "definitions"])
+        self.assertEqual(sorted(data), ["corrections", "definitions", "fields"])
 
 
 if __name__ == "__main__":

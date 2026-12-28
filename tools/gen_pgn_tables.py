@@ -4,14 +4,17 @@
     python3 tools/gen_pgn_tables.py            # write catalogue.rs and fields.rs in crates/ingest/src/n2k/pgn/
     python3 tools/gen_pgn_tables.py --check    # fail if either file is not what would be written
 
-The database is `third-party-data/canboat/canboat-10.1.0/canboat.json` (ADR-0026, option 4). The output is
+The database is `third-party-data/canboat/canboat-10.1.0/canboat.json` (ADR-0026, option 4). Canboat's J1939
+database, `canboat-j1939-10.1.0/canboat-j1939.json`, adds the definitions of the numbers it lacks (ADR-0026
+decision 6, SPEC-0176). The output is
 the same for the same input: rows sorted by PGN and, within a number, in the database's order; no dates.
 The eight "fallback" definitions describe a range of numbers, not a PGN: they are not rows, but the
 script checks that each is there and has the type the hand-written ranges of `pgn.rs` assume, so a new
 release that changes them is looked at and not guessed at.
 
 The project's supplement, `data/nmea2000/supplement.json`, is merged in first (ADR-0026 decision 5, SPEC-0057):
-definitions canboat lacks and corrections to its fields, each with its source.
+definitions canboat lacks, corrections to its fields and, in J1939 definitions, fields in bits canboat leaves
+reserved, each with its source.
 
 `fields.rs` (SPEC-0027) holds the fields of the definitions whose layout is fixed, and the names of
 their lookups (SPEC-0083). The others are
@@ -32,6 +35,16 @@ OUTPUT = ROOT / "crates" / "ingest" / "src" / "n2k" / "pgn" / "catalogue.rs"
 FIELDS_OUTPUT = OUTPUT.with_name("fields.rs")
 SUPPLEMENT = ROOT / "data" / "nmea2000" / "supplement.json"
 SUPPLEMENT_NAME = SUPPLEMENT.relative_to(ROOT).as_posix()
+J1939_SOURCE = ROOT / "third-party-data" / "canboat" / "canboat-j1939-10.1.0" / "canboat-j1939.json"
+# Where `take_j1939` marks a definition as J1939's, and where `load` notes the file for the headers.
+J1939_MARK = "_j1939"
+J1939_FILE = "_j1939_file"
+# The database's table of names a lookup field refers to, by the key that names it.
+NAME_SECTIONS = {
+    "LookupEnumeration": "LookupEnumerations",
+    "LookupBitEnumeration": "LookupBitEnumerations",
+    "LookupIndirectEnumeration": "LookupIndirectEnumerations",
+}
 
 # The keys of a supplement's entries (SPEC-0057). Anything else is refused: a misspelt key would be ignored.
 SOURCE_KEYS = {"kind", "reference", "date"}
@@ -46,6 +59,7 @@ FIELD_KEYS = {
     "Match", "UnknownValue", "OutOfRangeValue", "ReservedValue", "RangeMin", "RangeMax",
 }
 CORRECTION_KEYS = {"pgn", "definition", "field", "key", "was", "now", "source"}
+FILL_KEYS = {"pgn", "definition", "fields", "source"}
 CORRECTABLE = {"Unit", "Resolution", "Offset", "Signed", "Name", "RangeMin", "RangeMax"}
 # Where `merge` notes the source of a definition or a field, for the comment in the generated files.
 MARK = "_supplement"
@@ -178,7 +192,7 @@ def source_note(what: str, source) -> str:
 
 
 # SI units the database uses nowhere that a supplement may give (SPEC-0057). `pgn::to_si` knows each.
-ADDED_UNITS = {"m/s2"}
+ADDED_UNITS = {"m/s2", "km/L"}
 
 
 def check_unit(what: str, unit, units: set) -> None:
@@ -243,9 +257,105 @@ def correct(database: dict, entry: dict, note: str, units: set, seen: set) -> No
     field.setdefault(MARK, []).append(note)
 
 
+# J1939 fields whose raw numbers from 0xFB up are values: a gear (251 is one canboat's range takes) and an
+# address, which names a device.
+FULL_RANGE = ("transmissionSelectedGear", "transmissionCurrentGear", "sourceAddressOfControllingDevice")
+
+
+def mark_no_value(field: dict) -> None:
+    """J1939's codes for "no value" (SPEC-0176). In a measurement of a byte or more a top byte of 0xFF is
+    not available, 0xFE an error and 0xFB to 0xFD are reserved. In a two-bit state, or a shorter measurement
+    with a unit, all ones is not available and one less an error. The range ends below them."""
+    bits = field.get("BitLength")
+    if field.get("FieldType") not in ("NUMBER", "DURATION") or not isinstance(bits, int):
+        return
+    step, offset = field.get("Resolution", 1), field.get("Offset", 0)
+    if bits >= 8:
+        if field["Id"].startswith(FULL_RANGE):
+            return
+        shift = bits - 8
+        field["UnknownValue"] = (1 << bits) - 1
+        field["OutOfRangeValue"] = 0xFE << shift
+        field["ReservedValue"] = 0xFB << shift
+        highest = (0xFB << shift) - 1
+    elif bits == 2 or (bits > 2 and field.get("Unit")):
+        field["UnknownValue"] = (1 << bits) - 1
+        field["OutOfRangeValue"] = (1 << bits) - 2
+        highest = (1 << bits) - 3
+    else:
+        return
+    highest = highest * step + offset
+    field["RangeMax"] = min(field.get("RangeMax", highest), highest)
+
+
+def add_names(database: dict, theirs: dict, entry: dict) -> None:
+    """Adds the tables of names that a definition's lookups use."""
+    for field in entry.get("Fields") or []:
+        for key, section in NAME_SECTIONS.items():
+            name = field.get(key)
+            if name is None:
+                continue
+            found = [t for t in theirs.get(section, []) if t["Name"] == name]
+            if len(found) != 1:
+                raise GeneratorError(f"J1939 PGN {entry['PGN']}: there is no table {name!r}")
+            ours = [t for t in database.get(section, []) if t["Name"] == name]
+            if not ours:
+                database.setdefault(section, []).append(copy.deepcopy(found[0]))
+            elif ours[0] != found[0]:
+                raise GeneratorError(f"the table {name!r} differs between the two databases")
+
+
+def take_j1939(database: dict, j1939: dict) -> dict:
+    """The database with every J1939 definition of a number it lacks (SPEC-0176). The arguments are not
+    changed."""
+    if j1939.get("Protocol") != "j1939":
+        raise GeneratorError("the J1939 database does not say it is of the J1939 protocol")
+    merged = copy.deepcopy(database)
+    have = {e["PGN"] for e in database["PGNs"] if not e.get("Fallback")}
+    for theirs in j1939["PGNs"]:
+        # A fallback, or a catch-all for a range (its id starts with the range), is no definition.
+        if theirs.get("Fallback") or theirs["PGN"] in have or theirs["Id"].startswith("0x"):
+            continue
+        entry = copy.deepcopy(theirs)
+        entry[J1939_MARK] = True
+        for field in entry.get("Fields") or []:
+            mark_no_value(field)
+        # A list of any length is sent with the transport protocol when it does not fit in one frame.
+        if entry.get("RepeatingFieldSet1Size"):
+            entry["Type"] = "ISO"
+        add_names(merged, j1939, entry)
+        merged["PGNs"].append(entry)
+    return merged
+
+
+def fill_reserved(entry: dict, added: dict, note: str) -> None:
+    """Puts a field in bits that are reserved, and keeps the rest of them reserved."""
+    where = f"PGN {entry['PGN']} {entry['Id']}: field {added.get('Id')}"
+    start, bits = added.get("BitOffset"), added.get("BitLength")
+    if not isinstance(start, int) or not isinstance(bits, int) or bits <= 0:
+        raise GeneratorError(f"{where}: it needs a bit offset and a bit length")
+    fields = entry["Fields"]
+    for at, old in enumerate(fields):
+        low, high = old.get("BitOffset", 0), old.get("BitOffset", 0) + old.get("BitLength", 0)
+        if old["FieldType"] == "RESERVED" and low <= start and start + bits <= high:
+            break
+    else:
+        raise GeneratorError(f"{where}: its bits are not all reserved")
+    if any(f.get("Id") == added["Id"] for f in fields):
+        raise GeneratorError(f"{where}: the id is already used")
+    new = copy.deepcopy(added)
+    new[MARK] = [note]
+    mark_no_value(new)
+    gap = lambda a, b: {**old, "BitOffset": a, "BitLength": b - a}
+    pieces = ([gap(low, start)] if low < start else []) + [new] + ([gap(start + bits, high)] if start + bits < high else [])
+    fields[at : at + 1] = pieces
+    for number, spare in enumerate(f for f in fields if f["FieldType"] == "RESERVED"):
+        spare["Id"] = "reserved" if number == 0 else f"reserved{number + 1}"
+
+
 def merge(database: dict, supplement: dict) -> dict:
     """The database with the supplement's corrections and definitions (SPEC-0057). The argument is not changed."""
-    check_keys("the supplement", supplement, {"definitions", "corrections"}, {"definitions", "corrections"})
+    check_keys("the supplement", supplement, {"definitions", "corrections"}, {"definitions", "corrections", "fields"})
     merged = copy.deepcopy(database)
     units = {f["Unit"] for e in database["PGNs"] for f in e.get("Fields") or [] if "Unit" in f}
     seen = set()
@@ -265,6 +375,17 @@ def merge(database: dict, supplement: dict) -> dict:
         check_addition(entry, [e for e in merged["PGNs"] if not e.get("Fallback")])
         entry[MARK] = note
         merged["PGNs"].append(entry)
+    for index, filled in enumerate(supplement.get("fields", [])):
+        what = f"fields {index + 1}"
+        check_keys(what, filled, FILL_KEYS - {"source"}, FILL_KEYS)
+        note = source_note(what, filled.get("source"))
+        found = [e for e in merged["PGNs"] if e.get(J1939_MARK) and (e["PGN"], e["Id"]) == (filled["pgn"], filled["definition"])]
+        if not found:
+            raise GeneratorError(f"{what}: there is no J1939 definition with this PGN and id")
+        for field in filled["fields"]:
+            check_keys(f"{what}, a field", field, {"Id", "FieldType"}, FIELD_KEYS)
+            check_unit(what, field.get("Unit"), units)
+            fill_reserved(found[0], field, note)
     return merged
 
 
@@ -311,6 +432,13 @@ def header(database: dict, sha256: str, what: str, supplement_sha: str = None) -
     ]
     for line in database["Copyright"].strip("\n").split("\n"):
         lines.append(("// " + line).rstrip())
+    if J1939_FILE in database:
+        version, sha = database[J1939_FILE]
+        lines += [
+            "//",
+            f"// With the J1939 definitions of canboat's J1939 database, version {version}, SHA-256 {sha},",
+            "// under the same licence.",
+        ]
     if supplement_sha:
         lines += [
             "//",
@@ -668,16 +796,52 @@ def render_fields(database: dict, sha256: str, supplement_sha: str = None) -> st
     if kinds:
         lines.append("use super::FieldKind::{" + ", ".join(sorted(kinds)) + "};")
     lines += ["use super::{Definition, FieldInfo, Names, Repeat};", ""]
+    j1939 = sorted({e["PGN"] for e in rows if e.get(J1939_MARK)})
+    if j1939:
+        lines += [
+            "/// The numbers whose definition is J1939's, in order.",
+            "#[rustfmt::skip]",
+            f"pub(super) static J1939: [u32; {len(j1939)}] = [{', '.join(map(str, j1939))}];",
+            "",
+        ]
     text = "\n".join(lines) + "\n" + "\n".join(names.tables + tables)
     text += f"\n#[rustfmt::skip]\npub(super) static DEFINITIONS: [Definition; {len(included)}] = [\n"
     text += "\n".join(definitions) + ("\n" if definitions else "") + "];\n"
     return text
 
 
-def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPUT, supplement: pathlib.Path = None) -> int:
-    """`supplement` defaults to the repository's when the source is the vendored database, and to none otherwise."""
-    if supplement is None and source == SOURCE:
-        supplement = SUPPLEMENT
+def load(source: pathlib.Path, supplement: pathlib.Path = None, j1939: pathlib.Path = None) -> tuple:
+    """The merged database the tables are written from, the SHA-256 of the NMEA 2000 database and that of the
+    supplement when it has entries."""
+    data = source.read_bytes()
+    database = json.loads(data.decode("utf-8"))
+    if j1939 is not None:
+        theirs = read_json(j1939)
+        database = take_j1939(database, theirs[0])
+        database[J1939_FILE] = (theirs[0]["Version"], theirs[1])
+    supplement_sha = None
+    if supplement is not None:
+        extra, sha = read_json(supplement)
+        database = merge(database, extra)
+        if any(extra.values()):
+            supplement_sha = sha
+    return database, (hashlib.sha256(data).hexdigest(), supplement_sha)
+
+
+def read_json(path: pathlib.Path) -> tuple:
+    try:
+        data = path.read_bytes()
+        return json.loads(data.decode("utf-8")), hashlib.sha256(data).hexdigest()
+    except (OSError, ValueError) as error:
+        raise GeneratorError(f"{path.name}: cannot be read: {error}") from error
+
+
+def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPUT, supplement: pathlib.Path = None, j1939: pathlib.Path = None) -> int:
+    """`supplement` and `j1939` default to the repository's when the source is the vendored database, and to
+    none otherwise."""
+    if source == SOURCE:
+        supplement = supplement or SUPPLEMENT
+        j1939 = j1939 or J1939_SOURCE
     unknown = [a for a in argv if a != "--check"]
     if unknown:
         print(f"unknown option {unknown[0]!r}; usage: gen_pgn_tables.py [--check]", file=sys.stderr)
@@ -686,21 +850,8 @@ def main(argv: list, source: pathlib.Path = SOURCE, output: pathlib.Path = OUTPU
     if not source.is_file():
         print(f"{source} is missing: run tools/fetch_third_party_data.py fetch canboat-pgn-database", file=sys.stderr)
         return 1
-    data = source.read_bytes()
-    sha256 = hashlib.sha256(data).hexdigest()
     try:
-        database = json.loads(data.decode("utf-8"))
-        supplement_sha = None
-        if supplement is not None:
-            try:
-                extra_data = supplement.read_bytes()
-                extra = json.loads(extra_data.decode("utf-8"))
-            except (OSError, ValueError) as error:
-                print(f"{supplement.name}: cannot be read: {error}", file=sys.stderr)
-                return 1
-            database = merge(database, extra)
-            if extra["definitions"] or extra["corrections"]:
-                supplement_sha = hashlib.sha256(extra_data).hexdigest()
+        database, (sha256, supplement_sha) = load(source, supplement, j1939)
         outputs = [
             (output, render(database, sha256, supplement_sha)),
             (output.with_name("fields.rs"), render_fields(database, sha256, supplement_sha)),

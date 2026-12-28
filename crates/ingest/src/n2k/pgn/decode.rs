@@ -6,6 +6,8 @@
 
 use super::{Definition, FieldInfo, FieldKind, Names, definitions};
 
+pub(super) mod j1939;
+
 /// The most repetitions of a repeating set that [`decode`] returns (SPEC-0027 Decision 4).
 pub const MAX_REPEATS: usize = 255;
 
@@ -196,6 +198,12 @@ pub fn to_si(unit: &str) -> Option<(f64, &'static str)> {
         "K" => (1.0, "K"),
         "Pa" => (1.0, "Pa"),
         "m/s" => (1.0, "m/s"),
+        // J1939 (SPEC-0176).
+        "r" => (2.0 * PI, "rad"),
+        "cP" => (0.001, "Pa.s"),
+        "g/cm3" => (1000.0, "kg/m3"),
+        "kg/h" => (1.0 / 3600.0, "kg/s"),
+        "km/L" => (1.0e6, "m/m3"),
         // Not in the database: the project's supplement gives it (SPEC-0057).
         "m/s2" => (1.0, "m/s2"),
         "W" => (1.0, "W"),
@@ -262,7 +270,11 @@ pub(super) fn read<'a>(definition: &'static Definition, payload: &'a [u8]) -> De
             }
         }
     }
-    Decoded { definition, fields }
+    let mut decoded = Decoded { definition, fields };
+    if super::is_j1939(definition.pgn) {
+        j1939::apply(&mut decoded, payload);
+    }
+    decoded
 }
 
 /// The fields before the repeating set, the fields of the set and the fields after it.
@@ -483,7 +495,18 @@ fn read_group<'a>(definition: &'static Definition, payload: &'a [u8]) -> Decoded
                     _ => None,
                 };
                 let field_or_value = field.unwrap_or(info);
-                let (value, unit) = named_value(field_or_value, payload, &mut cursor);
+                let at = cursor.bit;
+                let (mut value, unit) = named_value(field_or_value, payload, &mut cursor);
+                let of_j1939 = pgn
+                    .and_then(|pgn| u32::try_from(pgn).ok())
+                    .is_some_and(super::is_j1939);
+                if of_j1939 {
+                    let bits = usize::from(field_or_value.bit_length);
+                    let raw = read_bits(payload, at, bits, false);
+                    if let Some(none) = raw.and_then(|r| j1939::no_value(field_or_value, r)) {
+                        value = none;
+                    }
+                }
                 fields.push(DecodedField {
                     info: field_or_value,
                     repetition,

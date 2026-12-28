@@ -23,14 +23,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 2caf432a763d305905cc51fd488beb255a34acbdc932b85fbad76352ae48b6b2.
+// With the J1939 definitions of canboat's J1939 database, version 10.1.0, SHA-256 d4128abb62ebd2a9420dc12136a3fc73e50a1d083f4ec2cb12f0800c9b23275a,
+// under the same licence.
+//
+// Merged with the project's supplement, data/nmea2000/supplement.json, SHA-256 251685cd74dddedabc37cc70c64e319f30183dc2a6960006799e89bc35c21099.
 // Its entries are under the project's licence, and each is marked with its source.
 
 use super::PgnInfo;
 use super::Transmission::{Fast, Iso, Single};
 
 #[rustfmt::skip]
-pub(super) static ENTRIES: [PgnInfo; 646] = [
+pub(super) static ENTRIES: [PgnInfo; 685] = [
     PgnInfo { pgn: 59392, id: "isoAcknowledgement", description: "ISO Acknowledgement", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
     PgnInfo { pgn: 59904, id: "isoRequest", description: "ISO Request", transmission: Single, priority: Some(6), length: Some(3), min_length: None, complete: true },
     PgnInfo { pgn: 60160, id: "isoTransportProtocolDataTransfer", description: "ISO Transport Protocol, Data Transfer", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
@@ -48,6 +51,23 @@ pub(super) static ENTRIES: [PgnInfo; 646] = [
     PgnInfo { pgn: 61184, id: "furunoCommand", description: "Furuno: Command", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 61184, id: "furunoRemoteKeyboardReport", description: "Furuno: Remote Keyboard Report", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 61184, id: "furunoRemotePointerReport", description: "Furuno: Remote Pointer Report", transmission: Single, priority: Some(7), length: Some(8), min_length: None, complete: false },
+    PgnInfo { pgn: 61442, id: "electronicTransmissionController1", description: "Electronic Transmission Controller 1", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
+    PgnInfo { pgn: 61443, id: "ecu2", description: "ECU #2", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 61444, id: "ecu1", description: "ECU #1", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 61445, id: "electronicTransmissionController2", description: "Electronic Transmission Controller 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 61450, id: "engineGasFlowRate1", description: "Engine Gas Flow Rate 1", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64709, id: "aftertreatment1ScrExhaustGasTemperature2", description: "Aftertreatment 1 SCR Exhaust Gas Temperature 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64740, id: "engineFuelProperties", description: "Engine Fuel Properties", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64751, id: "engineFluidLevelPressure11", description: "Engine Fluid Level/Pressure 11", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64776, id: "engineOilMessage", description: "Engine Oil Message", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64777, id: "fuelConsumption", description: "Fuel Consumption (Liquid)", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64800, id: "aftertreatment1DieselOxidationCatalyst", description: "Aftertreatment 1 Diesel Oxidation Catalyst", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64908, id: "aftertreatment1GasParameters", description: "Aftertreatment 1 Gas Parameters", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64914, id: "engineOperatingInformation", description: "Engine Operating Information", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64946, id: "aftertreatment1IntermediateGas", description: "Aftertreatment 1 Intermediate Gas", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64947, id: "aftertreatment1OutletGas2", description: "Aftertreatment 1 Outlet Gas 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64948, id: "aftertreatment1IntakeGas2", description: "Aftertreatment 1 Intake Gas 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 64976, id: "intakeExhaustConditions2", description: "Intake/Exhaust Conditions 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
     PgnInfo { pgn: 65001, id: "bus1PhaseCBasicAcQuantities", description: "Bus #1 Phase C Basic AC Quantities", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65002, id: "bus1PhaseBBasicAcQuantities", description: "Bus #1 Phase B Basic AC Quantities", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65003, id: "bus1PhaseABasicAcQuantities", description: "Bus #1 Phase A Basic AC Quantities", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: false },
@@ -78,7 +98,29 @@ pub(super) static ENTRIES: [PgnInfo; 646] = [
     PgnInfo { pgn: 65028, id: "generatorTotalAcReactivePower", description: "Generator Total AC Reactive Power", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65029, id: "generatorTotalAcPower", description: "Generator Total AC Power", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65030, id: "generatorAverageBasicAcQuantities", description: "Generator Average Basic AC Quantities", transmission: Single, priority: Some(3), length: Some(8), min_length: None, complete: false },
+    PgnInfo { pgn: 65031, id: "exhaustTemperature", description: "Exhaust Temperature", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65130, id: "engineFuelLubeSystems", description: "Engine Fuel/Lube Systems", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65188, id: "engineTemperature2", description: "Engine Temperature 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65189, id: "intakeManifoldInformation2", description: "Intake Manifold Information 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65190, id: "intakeManifoldInformation1", description: "Intake Manifold Information 1", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65201, id: "ecuHistory", description: "ECU History", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65213, id: "fanDrive", description: "Fan Drive", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65214, id: "electronicEngineController4", description: "Electronic Engine Controller 4", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: false },
+    PgnInfo { pgn: 65226, id: "activeTroubleCodes", description: "Active Trouble Codes", transmission: Iso, priority: None, length: None, min_length: Some(2), complete: false },
     PgnInfo { pgn: 65240, id: "isoCommandedAddress", description: "ISO Commanded Address", transmission: Iso, priority: Some(6), length: Some(9), min_length: None, complete: false },
+    PgnInfo { pgn: 65243, id: "engineFluidLevelPressure2", description: "Engine Fluid Level/Pressure 2", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65244, id: "idleOperation", description: "Idle Operation", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65247, id: "ecu3", description: "ECU #3", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65253, id: "engineHours", description: "Engine Hours, Revolutions", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65257, id: "fuelConsumptionLiquid1", description: "Fuel Consumption (Liquid) 1", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65262, id: "engineTemp1", description: "Engine Temp #1", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65263, id: "engineFluidLevelPressure1", description: "Engine Fluid Level/Pressure 1", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65266, id: "fuelEconomy", description: "Fuel Economy", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65269, id: "ambientConditions", description: "Ambient Conditions", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
+    PgnInfo { pgn: 65270, id: "inletExhaustConditions", description: "Inlet/Exhaust Conditions", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65271, id: "vehicleElectricalPower", description: "Vehicle Electrical Power", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
+    PgnInfo { pgn: 65272, id: "transmissionFluids1", description: "Transmission Fluids 1", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
+    PgnInfo { pgn: 65276, id: "dashDisplay", description: "Dash Display", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: true },
     PgnInfo { pgn: 65280, id: "furunoHeave", description: "Furuno: Heave", transmission: Single, priority: Some(2), length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65280, id: "hondaEngineData", description: "Honda: Engine Data", transmission: Single, priority: None, length: Some(8), min_length: None, complete: false },
     PgnInfo { pgn: 65280, id: "yanmarEngineDataA", description: "Yanmar: Engine Data A", transmission: Single, priority: Some(6), length: Some(8), min_length: None, complete: false },
