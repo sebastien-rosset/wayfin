@@ -229,7 +229,7 @@ fn updates_without_their_base_mark_an_older_stored_cell() {
         one(Outcome::UpdatesOnly { marked: true })
     );
     assert!(report.failed());
-    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Sequence))));
 }
 
 fn second() -> Option<Vec<u8>> {
@@ -283,7 +283,7 @@ fn updates_alone_are_applied_as_far_as_they_follow() {
     let report = dir.compile(&[(FIRST, first()), (THIRD, third.clone())]);
     assert_eq!(outcomes(&report), one(Outcome::Replaced));
     assert!(report.failed());
-    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Sequence))));
     // The update in between completes it, with the last one again.
     let report = dir.compile(&[(SECOND, second()), (THIRD, third)]);
     assert!(!report.failed(), "{report:?}");
@@ -293,7 +293,10 @@ fn updates_alone_are_applied_as_far_as_they_follow() {
 /// Criterion 12.
 #[test]
 fn an_update_alone_that_cannot_be_applied_changes_only_the_mark() {
-    for bad in [Some(b"not an update".to_vec()), None] {
+    for (bad, why) in [
+        (Some(b"not an update".to_vec()), Staleness::Damaged),
+        (None, Staleness::Missing),
+    ] {
         let dir = Dir::new();
         dir.compile(&[(BASE, good()), (FIRST, first())]);
         let before = content(&dir);
@@ -302,8 +305,61 @@ fn an_update_alone_that_cannot_be_applied_changes_only_the_mark() {
             outcomes(&report),
             one(Outcome::UpdatesOnly { marked: true })
         );
-        assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+        assert_eq!(
+            report.cells[0].warnings.is_empty(),
+            why == Staleness::Missing
+        );
+        assert_eq!(dir.stored(), Some((3, 1, Some(why))));
         assert_eq!(content(&dir), before);
+    }
+}
+
+/// Criterion 12: what stopped the updates is said as for a whole set.
+#[test]
+fn a_damaged_update_after_good_ones_is_named() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    let bad = Some(b"not an update".to_vec());
+    let report = dir.compile(&[(FIRST, first()), (SECOND, bad)]);
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert!(!report.cells[0].warnings.is_empty());
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Damaged))));
+}
+
+/// Criterion 12.
+#[test]
+fn a_new_edition_beside_an_update_of_this_one_marks_the_updated_cell() {
+    let dir = Dir::new();
+    dir.compile(&[(BASE, good())]);
+    let mut notice = rename(2, 3, "two");
+    notice.edition = "4";
+    let report = dir.compile(&[(FIRST, first()), (SECOND, Some(notice.bytes()))]);
+    assert_eq!(outcomes(&report), one(Outcome::Replaced));
+    assert!(report.failed());
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::NewEdition))));
+}
+
+/// Criterion 12: damaged kept files mark their cell and do not stop the set.
+#[test]
+fn damaged_kept_files_leave_the_cell_marked() {
+    for sql in [
+        "UPDATE source SET bytes = x'00'",
+        "DELETE FROM source",
+        "UPDATE source SET bytes = (SELECT bytes FROM source WHERE number = 1) WHERE number = 0",
+    ] {
+        let dir = Dir::new();
+        dir.compile(&[(BASE, good()), (FIRST, first())]);
+        rusqlite::Connection::open(dir.data().join(database::chart::FILE))
+            .unwrap()
+            .execute_batch(sql)
+            .unwrap();
+        let report = dir.compile(&[(SECOND, second())]);
+        assert_eq!(
+            outcomes(&report),
+            one(Outcome::UpdatesOnly { marked: true }),
+            "{sql}"
+        );
+        assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Damaged))));
     }
 }
 
@@ -392,7 +448,7 @@ fn a_mark_from_updates_alone_stays_until_they_are_held() {
     let third = Some(rename(3, 4, "three").bytes());
     dir.compile(&[(THIRD, third.clone())]);
     let report = dir.compile(&[(BASE, good()), (FIRST, first())]);
-    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Missing))));
+    assert_eq!(dir.stored(), Some((3, 1, Some(Staleness::Sequence))));
     assert!(report.failed(), "{report:?}");
     let report = dir.compile(&[
         (BASE, good()),
