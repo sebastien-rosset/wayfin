@@ -11,6 +11,7 @@ use proptest::prelude::*;
 use super::*;
 
 mod datetime;
+mod j1939;
 mod more;
 mod offset;
 mod order;

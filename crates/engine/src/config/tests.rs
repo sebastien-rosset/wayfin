@@ -153,6 +153,14 @@ fn the_committed_limit_schema_is_what_the_fields_generate() {
     assert_eq!(limit_schema(), committed);
 }
 
+// SPEC-0194, criterion 6.
+#[test]
+fn the_committed_routing_profile_schema_is_what_the_fields_generate() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/routing-profile.schema.json");
+    let committed = std::fs::read_to_string(path).expect("docs/routing-profile.schema.json");
+    assert_eq!(routing_profile_schema(), committed);
+}
+
 // SPEC-0108, criterion 8.
 #[test]
 fn a_limit_of_an_alarm_under_its_floor_leaves_the_one_in_force() {

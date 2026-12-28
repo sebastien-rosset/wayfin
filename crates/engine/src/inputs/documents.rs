@@ -332,6 +332,7 @@ pub const DOCUMENT: DocumentType = DocumentType {
             ),
         ],
         max: MAX_ASSIGNED,
+        single: false,
         description: "What the transducers of XDR sentences measure.",
     }],
 };

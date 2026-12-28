@@ -933,6 +933,10 @@ impl Pipeline {
                 self.engine_warnings
                     .report(&device, report, &mut self.alerts, at);
             }
+            Record::EngineFaults { device, report } => {
+                self.engine_warnings
+                    .faults(&device, &report, &mut self.alerts, at);
+            }
             Record::DeviceAlert(report) => {
                 // What was written here and is heard again is no alert of a device (SPEC-0189).
                 if self.alert_output.is_echo(&report) {

@@ -37,6 +37,7 @@ mod limits;
 mod local_time;
 mod magnetic;
 mod recording;
+mod routing_profiles;
 mod signal_k;
 mod track_log;
 mod values;
@@ -68,7 +69,10 @@ pub fn library(
 /// When the chart store cannot be read; it is left as it is.
 pub fn charts(
     data: &Path,
-) -> Result<impl engine_api::ChartRead + std::fmt::Debug + use<>, engine_api::ChartQueryError> {
+) -> Result<
+    impl engine_api::ChartRead + engine_api::ProfileRead + std::fmt::Debug + use<>,
+    engine_api::ChartQueryError,
+> {
     charts::Charts::open(data)
 }
 
