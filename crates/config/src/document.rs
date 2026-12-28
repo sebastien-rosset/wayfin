@@ -205,7 +205,11 @@ impl DocumentType {
                     problems.push(format!("{}: expected tables", list.name));
                     break;
                 };
-                let prefix = format!("{}.{number}.", list.name);
+                let prefix = if list.single {
+                    format!("{}.", list.name)
+                } else {
+                    format!("{}.{number}.", list.name)
+                };
                 records.push(record(list.fields, item, &prefix, &mut problems));
             }
             document.tables.insert(list.name, records);
