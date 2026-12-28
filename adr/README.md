@@ -48,6 +48,7 @@ pull request. Full context for each is in `docs/plan.md`.
 | [0037](0037-time-zones-through-jiff-and-iana-time-zone.md) | Time zone rules through `jiff`, the computer's zone name through `iana-time-zone` |
 | [0038](0038-http-downloads-through-ureq.md) | Downloads use `ureq` with rustls, from `engine` only |
 | [0039](0039-signal-k-server.md) | Signal K is served by a small server crate, with `tungstenite`, `httparse` and `serde_json` |
+| [0040](0040-documents-edited-through-toml-edit.md) | The engine edits saved documents through `toml_edit` |
 
 Ideas that shaped these records are GitHub issues labelled `idea`; `arch-now` marks the ones that
 affect a data model or interface the basics define now.
