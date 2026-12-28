@@ -431,20 +431,102 @@ fn each_class_is_known_by_its_old_and_new_names() {
     let pairs = [
         ("DepthArea", Class::DepthArea),
         ("DredgedArea", Class::DredgedArea),
+        ("DepthContour", Class::DepthContour),
+        ("Sounding", Class::Soundings),
         ("LandArea", Class::Land),
-        ("BuoyLateral", Class::LateralBuoy),
-        ("LateralBuoy", Class::LateralBuoy),
-        ("BeaconCardinal", Class::CardinalBeacon),
-        ("CardinalBeacon", Class::CardinalBeacon),
+        ("Coastline", Class::Coastline),
         ("UnderwaterAwashRock", Class::UnderwaterRock),
-        ("CableOverhead", Class::OverheadCable),
+        ("Wreck", Class::Wreck),
+        ("Obstruction", Class::Obstruction),
+        ("FoulGround", Class::Obstruction),
+        ("ShorelineConstruction", Class::ShorelineConstruction),
+        ("Pontoon", Class::Pontoon),
+        ("FloatingDock", Class::FloatingDock),
+        ("Hulk", Class::Hulk),
+        ("PylonBridgeSupport", Class::Pylon),
+        ("Dam", Class::Dam),
+        ("Dyke", Class::Dyke),
+        ("Causeway", Class::Causeway),
+        ("Gate", Class::Gate),
+        ("LockBasin", Class::LockBasin),
+        ("MooringWarpingFacility", Class::MooringFacility),
+        ("MooringBuoy", Class::MooringFacility),
+        ("Dolphin", Class::MooringFacility),
+        ("Bollard", Class::MooringFacility),
+        ("OffshorePlatform", Class::OffshorePlatform),
+        ("FishingFacility", Class::FishingFacility),
+        ("Pile", Class::Pile),
+        ("MarineFarmCulture", Class::MarineFarm),
+        ("OilBarrier", Class::OilBarrier),
+        ("LogPond", Class::LogPond),
+        ("Bridge", Class::Bridge),
         ("SpanFixed", Class::Bridge),
         ("SpanOpening", Class::Bridge),
-        ("Bridge", Class::Bridge),
+        ("CableOverhead", Class::OverheadCable),
+        ("PipelineOverhead", Class::OverheadPipe),
+        ("Conveyor", Class::Conveyor),
+        ("BuoyLateral", Class::LateralBuoy),
+        ("LateralBuoy", Class::LateralBuoy),
+        ("BuoyCardinal", Class::CardinalBuoy),
+        ("CardinalBuoy", Class::CardinalBuoy),
+        ("BuoyIsolatedDanger", Class::IsolatedDangerBuoy),
+        ("IsolatedDangerBuoy", Class::IsolatedDangerBuoy),
+        ("BuoySafeWater", Class::SafeWaterBuoy),
+        ("SafeWaterBuoy", Class::SafeWaterBuoy),
+        ("BuoySpecialPurposeGeneral", Class::SpecialBuoy),
+        ("SpecialPurposeGeneralBuoy", Class::SpecialBuoy),
+        ("BeaconLateral", Class::LateralBeacon),
+        ("LateralBeacon", Class::LateralBeacon),
+        ("BeaconCardinal", Class::CardinalBeacon),
+        ("CardinalBeacon", Class::CardinalBeacon),
+        ("BeaconIsolatedDanger", Class::IsolatedDangerBeacon),
+        ("IsolatedDangerBeacon", Class::IsolatedDangerBeacon),
+        ("BeaconSafeWater", Class::SafeWaterBeacon),
+        ("SafeWaterBeacon", Class::SafeWaterBeacon),
+        ("BeaconSpecialPurposeGeneral", Class::SpecialBeacon),
+        ("SpecialPurposeGeneralBeacon", Class::SpecialBeacon),
+        ("LightFloat", Class::LightFloat),
+        ("LightVessel", Class::LightVessel),
+        ("LightAllAround", Class::Light),
+        ("LightSectored", Class::Light),
+        ("LightAirObstruction", Class::Light),
+        ("LightFogDetector", Class::Light),
+        ("Daymark", Class::Daymark),
+        ("Topmark", Class::Topmark),
+        ("RestrictedArea", Class::RestrictedArea),
+        ("RestrictedAreaNavigational", Class::RestrictedArea),
+        ("RestrictedAreaRegulatory", Class::RestrictedArea),
+        ("AnchorageArea", Class::AnchorageArea),
+        ("CableSubmarine", Class::SubmarineCable),
+        ("CableArea", Class::CableArea),
+        ("PipelineSubmarineOnLand", Class::SubmarinePipeline),
+        ("SubmarinePipelineArea", Class::PipelineArea),
+        ("MilitaryPracticeArea", Class::MilitaryPracticeArea),
+        ("CautionArea", Class::CautionArea),
+        ("PrecautionaryArea", Class::PrecautionaryArea),
+        ("Fairway", Class::Fairway),
+        ("DeepWaterRouteCentreline", Class::DeepWaterRouteCentreline),
+        ("DeepWaterRoutePart", Class::DeepWaterRoutePart),
+        ("TwoWayRoutePart", Class::TwoWayRoutePart),
+        ("RecommendedTrack", Class::RecommendedTrack),
+        ("RecommendedRouteCentreline", Class::RecommendedCentreline),
+        ("NavigationLine", Class::NavigationLine),
+        ("TrafficSeparationSchemeLanePart", Class::TrafficLane),
+        (
+            "TrafficSeparationSchemeRoundabout",
+            Class::TrafficRoundabout,
+        ),
+        ("TrafficSeparationSchemeCrossing", Class::TrafficCrossing),
+        ("TrafficSeparationSchemeBoundary", Class::TrafficBoundary),
+        ("SeparationZoneOrLine", Class::TrafficSeparationZone),
+        ("TrafficSeparationZone", Class::TrafficSeparationZone),
+        ("InshoreTrafficZone", Class::InshoreTrafficZone),
         ("DataCoverage", Class::Coverage),
         ("QualityOfBathymetricData", Class::DataQuality),
+        ("UnsurveyedArea", Class::UnsurveyedArea),
         ("SoundingDatum", Class::SoundingDatumArea),
         ("VerticalDatumOfData", Class::VerticalDatumArea),
+        ("NavigationalSystemOfMarks", Class::BuoyageSystem),
         ("SomethingNew", Class::Other),
     ];
     let mut built = Built::new();
@@ -685,9 +767,15 @@ fn each_reason_for_refusal_is_given() {
         read_cell(&Built::new().bytes(), Some(1)),
         Err(Refusal::Checksum)
     );
+    // The size is checked first, and a file of just the most bytes is read.
+    let most = crate::s57::MAX_BYTES;
     assert_eq!(
-        read_cell(&vec![b'0'; crate::s57::MAX_BYTES + 1], None),
+        read_cell(&vec![b'0'; most + 1], Some(1)),
         Err(Refusal::TooLarge)
+    );
+    assert_eq!(
+        read_cell(&vec![b'0'; most], Some(1)),
+        Err(Refusal::Checksum)
     );
 }
 
@@ -736,4 +824,105 @@ fn cut_and_changed_files_do_not_panic() {
             let _ = read_cell(&changed, None);
         }
     }
+}
+
+#[test]
+fn the_other_typed_values_are_filled_and_the_least_clearance_counts() {
+    let mut built = Built::new();
+    built.feature(
+        1,
+        "CableOverhead",
+        &[
+            ("valueOfDepthContour", 1, 0, "5"),
+            ("verticalDatum", 1, 0, "3"),
+            ("verticalClearanceSafe", 1, 0, ""),
+            ("verticalClearanceValue", 1, 3, "14"),
+            ("horizontalClearanceFixed", 1, 0, ""),
+            ("horizontalClearanceValue", 1, 5, "30"),
+            ("horizontalClearanceOpen", 1, 0, ""),
+            ("horizontalClearanceValue", 1, 7, "20"),
+        ],
+        &[],
+    );
+    let read = built.read().unwrap();
+    let values = &read.cell.features()[0].values;
+    assert_eq!(values.contour_depth, Value::Given(5.0));
+    assert_eq!(values.vertical_datum, Value::Given(3));
+    assert_eq!(values.safe_clearance, Value::Given(14.0));
+    assert_eq!(values.horizontal_clearance, Value::Given(20.0));
+    assert!(read.warnings.is_empty());
+}
+
+#[test]
+fn a_feature_has_one_point_or_one_surface() {
+    assert_eq!(
+        damage(|b| b.feature(1, "Pile", &[], &[(POINT, 1, 255), (POINT, 2, 255)])),
+        Damage::Pointer
+    );
+    assert_eq!(
+        damage(|b| {
+            b.composite(1, &(1..=4).map(|c| (CURVE, c, 1)).collect::<Vec<_>>());
+            b.surface(1, &[(COMPOSITE, 1, 1, 1)]);
+            b.feature(1, "LandArea", &[], &[(SURFACE, 1, 1), (SURFACE, 1, 1)]);
+        }),
+        Damage::Pointer
+    );
+}
+
+#[test]
+fn a_record_may_be_numbered_and_names_and_ends_are_bounded() {
+    let mut built = Built::new();
+    built.point(1, 0, 0);
+    built.records[0].insert(0, ("0001", F::default().u32(1).0));
+    assert!(built.read().is_ok());
+    let longest: &'static str = "n".repeat(128).leak();
+    let mut built = Built::new();
+    built.feature(1, longest, &[], &[]);
+    assert!(built.read().is_ok());
+    // A point named as both ends and another as the end.
+    assert_eq!(
+        damage(|b| {
+            b.curve(9, (1, 1), &[(0, 0), (0, 0)]);
+            b.records.last_mut().unwrap()[1].1 =
+                F::default().u8(POINT).u32(1).u8(3).u8(POINT).u32(2).u8(2).0;
+        }),
+        Damage::EndNode
+    );
+}
+
+#[test]
+fn the_origin_is_added_and_the_date_line_is_a_coordinate() {
+    let mut built = Built::new();
+    built.point(1, 0, 1_800_000_000);
+    assert_eq!(
+        built.read().unwrap().cell.nodes()[0]
+            .position
+            .longitude_degrees()
+            .abs(),
+        180.0
+    );
+    let mut built = Built::new();
+    built.point(1, 0, 0);
+    let mut bytes = built.bytes();
+    // DSSI begins with the three origins.
+    let at = bytes
+        .windows(4)
+        .position(|w| w == 10_000_000_u32.to_le_bytes())
+        .unwrap()
+        - 24;
+    bytes[at..at + 8].copy_from_slice(&2.0_f64.to_le_bytes());
+    bytes[at + 8..at + 16].copy_from_slice(&3.0_f64.to_le_bytes());
+    let position = read_cell(&bytes, None).unwrap().cell.nodes()[0].position;
+    assert_eq!(position.longitude_degrees(), 2.0);
+    assert_eq!(position.latitude_degrees(), 3.0);
+}
+
+#[test]
+fn either_name_of_the_world_datum_is_enough() {
+    let mut built = Built::new();
+    built.point(1, 0, 0);
+    let mut bytes = built.bytes();
+    let at = bytes.windows(5).position(|w| w == b"WGS84").unwrap();
+    bytes[at..at + 5].copy_from_slice(b"other");
+    assert!(read_cell(&bytes, None).is_ok());
 }
