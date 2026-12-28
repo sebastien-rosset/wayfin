@@ -40,6 +40,8 @@ name = "chart-fuzz"
 version = "0.0.0"
 dependencies = [
  "chart",
+ "engine-api",
+ "geodesy",
  "libfuzzer-sys",
 ]
 

@@ -1,5 +1,7 @@
 //! SPEC-0191, criteria 1 to 3 and 10 to 12: queries of a compiled store through `engine-api`.
 
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -36,7 +38,7 @@ impl Drop for Dir {
 }
 
 fn at(longitude: f64, latitude: f64) -> Position {
-    Position::new(latitude, longitude).unwrap()
+    Position::from_degrees(latitude, longitude).unwrap()
 }
 
 fn header(name: &str, behind: Option<Behind>) -> Header {
@@ -233,7 +235,7 @@ fn features_of_an_area_come_as_compiled() {
     assert_eq!(rock.marks.name, Value::Given("thing 10".to_owned()));
     assert_eq!(rock.attributes[0].code, "116");
     assert!(
-        matches!(rock.pieces[0].shape, ChartShape::Point(p) if (p.latitude() - 50.5).abs() < 1e-7)
+        matches!(rock.pieces[0].shape, ChartShape::Point(p) if (p.latitude_degrees() - 50.5).abs() < 1e-7)
     );
 
     let rocks = charts

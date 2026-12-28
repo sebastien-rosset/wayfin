@@ -106,8 +106,6 @@ be read, or a damaged value is reported as such, and no part of an answer is giv
 
 ## Acceptance criteria
 
-Not implemented: #707
-
 1. **Given** a data directory without a store, **then** every depth answer is no coverage and every
    feature answer is empty and says there is no chart.
 2. **Given** a compiled store, **when** features of classes in an area are asked, also one across
@@ -166,7 +164,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 4 to 9, 11 | `chart::query::tests` | unit, on features built in the test |
-| 1 to 3, 10 to 12 | `crates/engine/tests/charts.rs` | integration, on stores built in the test |
+| 1 to 3, 10 to 12 | `crates/engine/tests/charts.rs`, `database::chart::tests` | integration, on stores built in the test |
 
 ## Out of scope
 
