@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "routing profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "name"],
+  "properties": {
+    "schema": {"const": 1, "description": "The version of the layout."},
+    "name": {"type": "string", "pattern": "^.{1,64}$", "description": "What the crew calls the profile."},
+    "under_keel": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "default": 0.5, "description": "The clearance under the keel."},
+    "overhead": {"type": "number", "minimum": 0.1, "maximum": 50, "x-unit": "m", "default": 1, "description": "The clearance above the mast."},
+    "land": {"type": "number", "minimum": 1, "maximum": 1000, "x-unit": "m", "default": 50, "description": "The clearance from land and coastline."},
+    "dangers": {"type": "number", "minimum": 1, "maximum": 1000, "x-unit": "m", "default": 50, "description": "The clearance from shoals, dangers and unsurveyed water."},
+    "lit_marks": {"type": "number", "minimum": 1, "maximum": 1000, "x-unit": "m", "default": 20, "description": "The clearance from marks with a light."},
+    "unlit_marks": {"type": "number", "minimum": 1, "maximum": 1000, "x-unit": "m", "default": 30, "description": "The clearance from marks without a light."},
+    "structures": {"type": "number", "minimum": 1, "maximum": 1000, "x-unit": "m", "default": 20, "description": "The clearance from structures in the water."}
+  }
+}
