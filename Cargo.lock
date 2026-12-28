@@ -158,6 +158,7 @@ dependencies = [
  "database",
  "engine-api",
  "geodesy",
+ "rusqlite",
 ]
 
 [[package]]

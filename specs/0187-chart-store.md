@@ -94,8 +94,9 @@ not there is passed to the reader as absent. A file name that leads out of the f
   as far as they follow one another from its last update, with the same checks as in a whole set
   (SPEC-0186); the cell is then replaced. Their headers say the rest: a cancellation removes the
   stored cell and is kept, a higher edition marks it behind with a new edition, and a later update
-  of its edition that was not applied marks it behind. Those of another agency, an earlier edition
-  or a number the cell already holds do nothing.
+  of its edition that was not applied marks it behind, with the reason a whole set would give.
+  Those of another agency, an earlier edition or a number the cell already holds do nothing. A cell
+  whose kept files are damaged is marked behind as damaged, and the rest of the set is compiled.
 - Each cell is one transaction. The command reports what was added, replaced, removed, marked and
   refused, with the warnings, and fails if any cell was refused or left behind.
 
@@ -131,7 +132,7 @@ is left as it is and reported.
     before it does not add the cell, a later issue does, and removing the name forgets it.
 12. **Given** a stored cell and a set with only later updates of it, **then** it holds the same as
     if the whole set had been compiled, as far as the updates follow; one that is damaged, missing
-    or does not follow leaves the cell as it was, marked behind.
+    or does not follow leaves the cell as it was, marked behind for that reason.
 
 ## Design
 
@@ -177,7 +178,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    changes records of the file, not of the store. Alternative: keep the records instead of the
    files, which would need a second format of everything the reader reads. Cost: see the size below,
    and `flate2` (ADR-0031) is used by `database` too.
-8. **One file for all cells.** Alternative: a file a cell, which makes replacing one a rename but every
+8. **Applying later updates can clear a damaged mark.** A refused base marks the stored cell, and it
+   may have been a newer edition; later updates of the stored edition then make it whole and clear
+   the mark, as compiling the whole set of that edition again does. Alternative: only a whole set
+   clears it. Cost if wrong: a newer edition goes unnoticed until its next file.
+9. **One file for all cells.** Alternative: a file a cell, which makes replacing one a rename but every
    query a search of many files.
 
 ## Tests

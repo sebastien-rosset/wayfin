@@ -19,6 +19,7 @@ geodesy.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+rusqlite.workspace = true
 
 [[bench]]
 name = "s57"
