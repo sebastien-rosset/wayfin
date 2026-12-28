@@ -158,15 +158,14 @@ fn snapped(at: Xy) -> Point2<f64> {
 /// The side of a square of the grid that crossing boundaries are looked for in, in metres.
 const SQUARE: f64 = 200.0;
 
-/// The longest piece of a boundary in the mesh, in metres, so that a piece that rounding leaves
-/// out is a short one.
+/// The longest piece of a boundary in the mesh, in metres.
 const PIECE: f64 = 500.0;
 
 /// The most boundaries in one square: beyond it the comparing of each with each would not end.
 const CROWDED: usize = 5_000;
 
-/// The segments cut where they cross each other. `spade` can split crossing constraints itself,
-/// but panics on some real charts, so they are cut here before it sees them.
+/// The segments cut where they cross each other, so that `spade` is left only the crossings that
+/// rounding makes, and the number of them is bounded by [`CROWDED`].
 pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
     let square = |value: f64| (value / SQUARE).floor() as i64;
     let mut squares: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
@@ -216,8 +215,6 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
         let mut from = a;
         for t in cuts {
             let to = between(a, b, t);
-            // In short pieces, so that one that rounding leaves out of
-            // the mesh matters little.
             let pieces = ((to.x - from.x).hypot(to.y - from.y) / PIECE)
                 .ceil()
                 .max(1.0) as u32;
@@ -234,8 +231,7 @@ pub(super) fn uncrossed(segments: &[(Xy, Xy)]) -> Option<Vec<(Xy, Xy)>> {
 }
 
 /// The triangulation that has the segments as edges. All positions go in first and the edges
-/// after, so that no position is put into a triangulation that already has constraints. A part
-/// that rounding still makes cross an edge is left out: it is no longer than [`PIECE`]. None when
+/// after. A part that rounding still makes cross an edge is split where they cross. None when
 /// boundaries are too crowded to compare.
 pub(super) fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt> {
     let mut cdt = Cdt::new();
@@ -266,8 +262,8 @@ pub(super) fn triangulate(segments: &[(Xy, Xy)], corners: [Xy; 4]) -> Option<Cdt
         .filter_map(|&(a, b)| Some((*handles.get(&key(a))?, *handles.get(&key(b))?)))
         .collect();
     for (from, to) in edges {
-        if from != to && cdt.can_add_constraint(from, to) {
-            cdt.add_constraint(from, to);
+        if from != to {
+            cdt.add_constraint_and_split(from, to, |at| at);
         }
     }
     Some(cdt)

@@ -31,7 +31,9 @@ signalk = { path = "crates/signalk" }
 # ADR-0022: geodesic direct and inverse (geodesy crate). Default features off (area calculations).
 geographiclib-rs = { version = "0.2", default-features = false }
 # ADR-0041: the triangulation of the routing mesh (chart crate).
-spade = "2.15"
+# A fork with the fixes that `add_constraint_and_split` needs, until spade releases them
+# (ADR-0041).
+spade = { git = "https://github.com/sebastien-rosset/spade", rev = "0421964a7d51123d7a4a854887245878d4755632" }
 # ADR-0022: property tests, dev-dependency only. Default features off (no fork or timeout).
 # ADR-0023: benchmarks, dev-dependency only. Default features off (no plots, rayon or clap).
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
