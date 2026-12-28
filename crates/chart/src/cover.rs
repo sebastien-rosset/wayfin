@@ -30,6 +30,38 @@ fn west(edge: &(Xy, Xy)) -> f64 {
     edge.0.x.min(edge.1.x)
 }
 
+/// The box of an edge, grown by `by` to every side: west, east, south, north.
+fn grown((a, b): (Xy, Xy), by: f64) -> [f64; 4] {
+    [
+        a.x.min(b.x) - by,
+        a.x.max(b.x) + by,
+        a.y.min(b.y) - by,
+        a.y.max(b.y) + by,
+    ]
+}
+
+/// Whether two boxes share a place.
+fn overlap(one: [f64; 4], other: [f64; 4]) -> bool {
+    one[0] <= other[1] && other[0] <= one[1] && one[2] <= other[3] && other[2] <= one[3]
+}
+
+/// The places of the edges whose boxes meet `of`. The edges are in order from west to east and
+/// none is wider than `longest`, so only those that start near it are compared.
+fn meeting(
+    edges: &[(Xy, Xy)],
+    longest: f64,
+    of: [f64; 4],
+) -> impl Iterator<Item = (usize, (Xy, Xy))> + '_ {
+    let first = edges.partition_point(|edge| west(edge) < of[0] - longest);
+    edges
+        .iter()
+        .copied()
+        .enumerate()
+        .skip(first)
+        .take_while(move |(_, edge)| west(edge) <= of[1])
+        .filter(move |&(_, edge)| overlap(grown(edge, 0.0), of))
+}
+
 /// The part of an edge of `length` metres from `low` to `high` of it, taken half a metre in from
 /// each end, or to its middle when it is shorter than a metre. The two are never the wrong way
 /// round, which rounding would make them when the part is halved.
@@ -63,11 +95,10 @@ pub fn holds_all(plane: &Plane, areas: &[Rings<'_>], from: Xy, to: Xy, radius: f
         })
         .collect();
     let held = |at: Xy| {
-        boxed.iter().any(|&([west, east, south, north], rings)| {
-            (west - BESIDE..=east + BESIDE).contains(&at.x)
-                && (south - BESIDE..=north + BESIDE).contains(&at.y)
-                && plane.holds(rings, at)
-        })
+        let here = grown((at, at), BESIDE);
+        boxed
+            .iter()
+            .any(|&(box_of, rings)| overlap(box_of, here) && plane.holds(rings, at))
     };
     if radius <= 0.0 {
         return [from, between(from, to, 0.5), to].into_iter().all(held);
@@ -97,18 +128,8 @@ pub fn holds_all(plane: &Plane, areas: &[Rings<'_>], from: Xy, to: Xy, radius: f
             return true;
         }
         let mut cuts = vec![0.0, 1.0];
-        let (low_x, high_x) = (a.x.min(b.x) - TOUCHES, a.x.max(b.x) + TOUCHES);
-        let (low_y, high_y) = (a.y.min(b.y) - TOUCHES, a.y.max(b.y) + TOUCHES);
-        let first = edges.partition_point(|edge| west(edge) < low_x - longest);
-        for (other, &(c, d)) in edges.iter().enumerate().skip(first) {
-            if c.x.min(d.x) > high_x {
-                break;
-            }
-            if other == place
-                || c.x.max(d.x) < low_x
-                || c.y.min(d.y) > high_y
-                || c.y.max(d.y) < low_y
-            {
+        for (other, (c, d)) in meeting(&edges, longest, grown((a, b), TOUCHES)) {
+            if other == place {
                 continue;
             }
             cuts.extend(crossing(a, b, c, d));
