@@ -40,7 +40,9 @@ All are in SI units. For all but `lane_angle` larger is safer and the least valu
 | `lane_angle` | how far off a traffic lane's direction, or off square to it, a course is not noted, in radians | 0.0873 (5°) to 0.785 (45°) | 0.524 (30°) |
 
 `zone_margin` is added to the clearances where a cell states zone C, D or U, or none, and a feature
-states no accuracy of its own; the margin of depth is not changed. `lane_angle` only says which
+states no accuracy of its own; the margin of depth is not changed. It widens what is looked at under
+the hull too: with a smaller margin, a low bridge or cable, an area that may not be entered or a
+lane taken the wrong way in such a cell is found only nearer to the leg. `lane_angle` only says which
 courses through a lane are not noted: a course within 30° of the reverse of the lane's direction is
 against it and blocks, whatever the angle (SPEC-0193).
 
@@ -141,7 +143,9 @@ Ordered by cost of changing later. Merging accepts them as written.
    place. Alternative: keep 500 m fixed. Cost if wrong: a poorly surveyed danger that lies nearer
    than charted is not found; the note of low quality still says the data is poor.
 8. **The lane angle is in radians**, as every value is SI, and a screen converts it. One angle serves
-   both following and crossing, as the check had it.
+   both following and crossing, as the check had it. It is 5° to 45°: under 5° a course along a lane
+   is noted for the ordinary wander of a heading, and at 45° following and crossing cover all but
+   courses 135° to 150° off the lane's direction, so more would say nothing.
 
 ## Tests
 

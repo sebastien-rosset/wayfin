@@ -142,8 +142,7 @@ Ordered by cost of changing later. Merging accepts them as written.
    cable is the risk. Recommendation: leave it until a margin is chosen with sailors.
 2. **Zone margins as ADR-0020 has them.** 500 m for C, D and U closes channels charted U: of the finest
    zones on the same cells, 40 % are C, D, U. Each such finding says it rests on data quality, so a
-   client can tell it apart. Alternative: smaller margins (ADR-0020 change). Recommendation: keep,
-   and revisit with real routes.
+   client can tell it apart, and a profile may state less, down to 50 m (SPEC-0194).
 3. **The check takes limits**, whatever chose them: `engine-api` makes them of the boat and a routing
    profile (SPEC-0194), and the check itself knows no profile.
 4. **Numbers chosen here**, each a constant that is cheap to change. Floors of 1 m on clearances and
@@ -152,11 +151,11 @@ Ordered by cost of changing later. Merging accepts them as written.
    near hazards, about a quarter of a mile, and usage 4 (approach) as detailed enough: ADR-0020 leaves
    both open. 500 m as the most that a stated accuracy counts: the widest zone margin, and it bounds
    the box read; a thing stated to be worse than that can be missed. 30° either side of a lane's
-   direction and of square to it. 10,000 points and NM, and 1,000 findings: more than a passage needs.
+   direction and of square to it in Standard (SPEC-0194), and always 30° of its reverse as against it. 10,000 points and NM, and 1,000 findings: more than a passage needs.
    Pieces of 2 NM keep each box tight.
 5. **No water level** means no rise above a clearance's datum. A spring tide above mean high water can
    make a bridge lower than charted. Every pass under is a note with the datum.
-6. **Rule 9 and crossing angles beyond 30°** are left to the router.
+6. **Rule 9 and crossing angles beyond the lane angle** are left to the router.
 
 ## Tests
 

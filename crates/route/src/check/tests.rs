@@ -799,3 +799,24 @@ fn the_lane_angle_says_what_is_noted_and_not_what_is_against() {
     assert_eq!(lane(5.0, "245"), Some(FindingKind::AgainstLane));
     assert_eq!(lane(45.0, "230"), Some(FindingKind::LaneAngle));
 }
+
+// SPEC-0194, criterion 10: what is looked for under the hull is widened by the zone margin too.
+#[test]
+fn a_smaller_zone_margin_also_narrows_what_is_looked_at_overhead() {
+    // A low cable 200 m beside the leg in a cell of zone C.
+    let blocked = |zone_margin| {
+        let limits = CheckLimits {
+            zone_margin,
+            ..LIMITS
+        };
+        let beside = Shape::Line(vec![m(900.0, 200.0), m(1100.0, 200.0)]);
+        let cable = thing("B", Class::OverheadCable, beside)
+            .values(|v| v.safe_clearance = Value::Given(5.0));
+        let mut things = sea("B", 20.0, 4);
+        things.push(cable);
+        let answer = check(&line(&[origin(), at(2000.0, 0.0)]), &limits, &Chart(things)).unwrap();
+        !answer.clear
+    };
+    assert!(blocked(500.0));
+    assert!(!blocked(50.0));
+}
