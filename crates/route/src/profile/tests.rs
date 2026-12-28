@@ -31,7 +31,9 @@ fn every_setting_is_declared_with_limits_that_hold_its_standard_value() {
             "dangers",
             "lit_marks",
             "unlit_marks",
-            "structures"
+            "structures",
+            "zone_margin",
+            "lane_angle"
         ]
     );
     for p in PARAMETERS {
@@ -42,7 +44,13 @@ fn every_setting_is_declared_with_limits_that_hold_its_standard_value() {
             p.name
         );
         assert_eq!(value(&STANDARD, p.name), p.standard);
-        assert_eq!(p.safer, Safer::Larger);
+        // A lane is taken as followed or crossed within less of an angle by the careful.
+        let safer = if p.name == "lane_angle" {
+            Safer::Smaller
+        } else {
+            Safer::Larger
+        };
+        assert_eq!(p.safer, safer, "{}", p.name);
     }
     assert_eq!(standard().id, STANDARD_ID);
     assert_eq!(standard().name, "Standard");
@@ -157,6 +165,8 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         lit_marks: 5.0,
         unlit_marks: 6.0,
         structures: 7.0,
+        zone_margin: 80.0,
+        lane_angle: 0.2,
     };
     let expected = CheckLimits {
         draft: 2.1,
@@ -169,6 +179,8 @@ fn the_limits_of_a_check_are_the_boat_and_the_profile() {
         lit_marks: 5.0,
         unlit_marks: 6.0,
         structures: 7.0,
+        zone_margin: 80.0,
+        lane_angle: 0.2,
     };
     assert_eq!(limits(&boat, &settings), expected);
 }
@@ -251,4 +263,15 @@ fn a_fault_in_the_night_table_is_named() {
         let problems = cruise(table).unwrap_err();
         assert!(problems[0].starts_with(start), "{table}: {problems:?}");
     }
+}
+
+// SPEC-0194, criterion 10.
+#[test]
+fn the_zone_margin_and_lane_angle_are_those_of_adr_0020_unless_stated() {
+    assert_eq!(STANDARD.zone_margin, 500.0);
+    assert!((STANDARD.lane_angle.to_degrees() - 30.0).abs() < 1e-9);
+    let found = cruise("zone_margin = 60\nlane_angle = 0.6").unwrap();
+    assert_eq!(found.less_safe, ["zone_margin", "lane_angle"]);
+    let careful = cruise("lane_angle = 0.2\n[night]\nlane_angle = 0.6").unwrap();
+    assert_eq!(careful.night.lane_angle, 0.2);
 }
