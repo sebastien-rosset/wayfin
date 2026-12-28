@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use chart::model::{
     Attribute, Behind, Cell, Code, Edge, EdgeUse, Fault, Feature, FeatureId, Geometry, Header,
-    Link, Node, Quality, Relation, Sounding, SoundingGroup, Typed, Value, Values,
+    Link, Node, Quality, Relation, SetValue, Sounding, SoundingGroup, Typed, Value, Values,
 };
 use geodesy::Position;
 

@@ -1,0 +1,464 @@
+//! SPEC-0191, criteria 1 to 3 and 10 to 12: queries of a compiled store through `engine-api`.
+
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use chart::model::{
+    Attribute, Behind, Cell, Class, Code, Edge, EdgeUse, Feature, FeatureId, Geometry, Header,
+    Node, Quality, Sounding, SoundingGroup, Staleness, Value, Values,
+};
+use database::chart::Charts;
+use engine_api::{
+    Area, ChartQueryError, ChartRead, ChartShape, ChartedDepth, Distance, MAX_CHART_FEATURES,
+    Position,
+};
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("charts-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn add(&self, cell: &Cell) {
+        Charts::open(&self.0).unwrap().add(cell).unwrap();
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn at(longitude: f64, latitude: f64) -> Position {
+    Position::from_degrees(latitude, longitude).unwrap()
+}
+
+fn header(name: &str, behind: Option<Behind>) -> Header {
+    Header {
+        name: name.into(),
+        agency: 550,
+        edition: 1,
+        update: 0,
+        issued: (2026, 12, 1),
+        behind,
+        usage: Value::Given(5),
+        scale: Value::Given(12_000),
+        vertical_datum: Value::Absent,
+        sounding_datum: Value::Given(12),
+    }
+}
+
+fn feature(number: u32, class: Class, geometry: Geometry, values: Values) -> Feature {
+    Feature {
+        id: FeatureId {
+            agency: 550,
+            number,
+            subdivision: 1,
+        },
+        class,
+        source: Code::Number(42),
+        geometry,
+        values,
+        attributes: vec![Attribute {
+            code: Code::Number(116),
+            text: format!("thing {number}"),
+            national: false,
+        }],
+        links: Vec::new(),
+    }
+}
+
+/// A cell covering the degree square at (`west`, `south`): coverage, a depth area of `metres`,
+/// good quality, and `points` rocks of 1 m along its middle.
+fn cell(
+    name: &str,
+    west: f64,
+    south: f64,
+    metres: f64,
+    points: usize,
+    behind: Option<Behind>,
+) -> Cell {
+    let east = if west + 1.0 > 180.0 {
+        west - 359.0
+    } else {
+        west + 1.0
+    };
+    let node = |position| Node {
+        position,
+        quality: Quality::default(),
+    };
+    let ring = Edge {
+        start: 0,
+        end: 0,
+        between: vec![
+            at(east, south),
+            at(east, south + 1.0),
+            at(west, south + 1.0),
+        ],
+        quality: Quality::default(),
+    };
+    let area = || Geometry::Area {
+        outer: vec![EdgeUse {
+            edge: 0,
+            reversed: false,
+            data_limit: false,
+            masked: false,
+        }],
+        holes: Vec::new(),
+    };
+    let mut nodes = vec![node(at(west, south))];
+    let mut features = vec![
+        feature(
+            1,
+            Class::Coverage,
+            area(),
+            Values {
+                coverage_category: Value::Given(1),
+                ..Values::default()
+            },
+        ),
+        feature(
+            2,
+            Class::DepthArea,
+            area(),
+            Values {
+                depth_from: Value::Given(metres),
+                ..Values::default()
+            },
+        ),
+        feature(
+            3,
+            Class::DataQuality,
+            area(),
+            Values {
+                zone_of_confidence: Value::Given(2),
+                ..Values::default()
+            },
+        ),
+    ];
+    for i in 0..points {
+        nodes.push(node(at(
+            west + (i % 1000) as f64 * 1e-4,
+            south + 0.5 + (i / 1000) as f64 * 1e-4,
+        )));
+        features.push(feature(
+            10 + u32::try_from(i).unwrap(),
+            Class::UnderwaterRock,
+            Geometry::Point(i + 1),
+            Values {
+                sounding_depth: Value::Given(1.0),
+                ..Values::default()
+            },
+        ));
+    }
+    Cell::new(
+        header(name, behind),
+        nodes,
+        vec![ring],
+        Vec::new(),
+        features,
+    )
+    .unwrap()
+}
+
+fn area(south: f64, north: f64, west: f64, east: f64) -> Area {
+    Area {
+        south,
+        north,
+        west,
+        east,
+    }
+}
+
+fn open(dir: &Dir) -> impl ChartRead {
+    engine::charts(&dir.0).unwrap()
+}
+
+fn metres(m: f64) -> Distance {
+    Distance::from_metres(m)
+}
+
+#[test]
+fn without_a_store_there_is_no_chart() {
+    // Criterion 1.
+    let dir = Dir::new();
+    let charts = open(&dir);
+    let depth = charts.depth(at(10.5, 50.5), metres(100.0)).unwrap();
+    assert_eq!(depth.depth, ChartedDepth::NoCoverage);
+    assert!(depth.cells.is_empty() && depth.sources.is_empty());
+    let found = charts
+        .features(&area(50.0, 51.0, 10.0, 11.0), None)
+        .unwrap();
+    assert!(found.features.is_empty() && found.cells.is_empty() && !found.charted);
+}
+
+#[test]
+fn features_of_an_area_come_as_compiled() {
+    // Criterion 2.
+    let dir = Dir::new();
+    dir.add(&cell("B", 10.0, 50.0, 8.0, 1, None));
+    dir.add(&cell("A", 10.0, 50.0, 9.0, 0, None));
+    let charts = open(&dir);
+    let found = charts.features(&area(50.4, 50.6, 9.9, 10.1), None).unwrap();
+    let order: Vec<_> = found
+        .features
+        .iter()
+        .map(|f| (f.cell.as_str(), f.place))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("A", 0),
+            ("A", 1),
+            ("A", 2),
+            ("B", 0),
+            ("B", 1),
+            ("B", 2),
+            ("B", 3)
+        ]
+    );
+    assert!(found.charted && !found.unsurveyed && !found.low_quality);
+    let names: Vec<_> = found.cells.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["A", "B"]);
+    let rock = &found.features[6];
+    assert_eq!(rock.class, Class::UnderwaterRock);
+    assert_eq!(rock.source, "42");
+    assert_eq!(rock.values.sounding_depth, Value::Given(1.0));
+    assert_eq!(rock.marks.name, Value::Given("thing 10".to_owned()));
+    assert_eq!(rock.attributes[0].code, "116");
+    assert!(
+        matches!(rock.pieces[0].shape, ChartShape::Point(p) if (p.latitude_degrees() - 50.5).abs() < 1e-7)
+    );
+
+    let rocks = charts
+        .features(&area(50.4, 50.6, 9.9, 10.1), Some(&[Class::UnderwaterRock]))
+        .unwrap();
+    assert_eq!(rocks.features.len(), 1);
+    // The coverage meets the area even when only rocks are asked for.
+    assert!(rocks.charted);
+    assert_eq!(rocks.cells.len(), 2);
+    let away = charts.features(&area(0.0, 1.0, 0.0, 1.0), None).unwrap();
+    assert!(away.features.is_empty() && !away.charted);
+}
+
+#[test]
+fn too_many_features_are_refused() {
+    // Criterion 3.
+    let dir = Dir::new();
+    dir.add(&cell("A", 10.0, 50.0, 8.0, MAX_CHART_FEATURES, None));
+    let charts = open(&dir);
+    let whole = area(49.0, 52.0, 9.0, 12.0);
+    assert_eq!(charts.features(&whole, None), Err(ChartQueryError::TooMany));
+    let rocks = charts
+        .features(&whole, Some(&[Class::UnderwaterRock]))
+        .unwrap();
+    assert_eq!(rocks.features.len(), MAX_CHART_FEATURES);
+}
+
+/// A covered square of 10 m with one more feature over its middle.
+fn with(name: &str, class: Class, depth: Option<f64>, point: bool) -> Cell {
+    let (west, south) = (10.0, 50.0);
+    let base = cell(name, west, south, 10.0, 0, None);
+    let value = depth.map_or(Value::Absent, Value::Given);
+    let values = Values {
+        depth_from: value.clone(),
+        contour_depth: value.clone(),
+        sounding_depth: value,
+        ..Values::default()
+    };
+    let mut nodes = base.nodes().to_vec();
+    nodes.push(Node {
+        position: at(west + 0.5, south + 0.5),
+        quality: Quality::default(),
+    });
+    let mut edges = base.edges().to_vec();
+    edges.push(Edge {
+        start: 1,
+        end: 1,
+        between: vec![
+            at(west + 0.6, south + 0.5),
+            at(west + 0.6, south + 0.6),
+            at(west + 0.5, south + 0.6),
+        ],
+        quality: Quality::default(),
+    });
+    let used = vec![EdgeUse {
+        edge: 1,
+        reversed: false,
+        data_limit: false,
+        masked: false,
+    }];
+    let (geometry, groups) = if class == Class::Soundings {
+        let group = SoundingGroup {
+            soundings: vec![Sounding {
+                position: at(west + 0.5, south + 0.5),
+                depth: depth.unwrap_or_default(),
+            }],
+            quality: Quality::default(),
+        };
+        (Geometry::Soundings(vec![0]), vec![group])
+    } else if point {
+        (Geometry::Point(1), Vec::new())
+    } else if class == Class::DepthContour {
+        (Geometry::Lines(vec![used]), Vec::new())
+    } else {
+        let area = Geometry::Area {
+            outer: used,
+            holes: Vec::new(),
+        };
+        (area, Vec::new())
+    };
+    let mut features = base.features().to_vec();
+    features.push(feature(9, class, geometry, values));
+    Cell::new(header(name, None), nodes, edges, groups, features).unwrap()
+}
+
+#[test]
+fn everything_that_gives_a_depth_is_read_from_the_store() {
+    // Criteria 6 and 7.
+    for (class, depth, point, expected) in [
+        (Class::Wreck, Some(2.0), true, ChartedDepth::Charted(2.0)),
+        (
+            Class::Obstruction,
+            Some(2.0),
+            false,
+            ChartedDepth::Charted(2.0),
+        ),
+        (
+            Class::UnderwaterRock,
+            Some(2.0),
+            true,
+            ChartedDepth::Charted(2.0),
+        ),
+        (
+            Class::Soundings,
+            Some(3.0),
+            true,
+            ChartedDepth::Charted(3.0),
+        ),
+        (
+            Class::DepthContour,
+            Some(5.0),
+            false,
+            ChartedDepth::Charted(5.0),
+        ),
+        (
+            Class::DredgedArea,
+            Some(4.0),
+            false,
+            ChartedDepth::Charted(4.0),
+        ),
+        (Class::Land, None, false, ChartedDepth::Land),
+        (Class::UnsurveyedArea, None, false, ChartedDepth::Unsurveyed),
+        (
+            Class::Wreck,
+            None,
+            true,
+            ChartedDepth::Unknown {
+                shallowest: Some(10.0),
+            },
+        ),
+    ] {
+        let dir = Dir::new();
+        dir.add(&with("A", class, depth, point));
+        let answer = open(&dir).depth(at(10.5, 50.5), metres(10.0)).unwrap();
+        assert_eq!(answer.depth, expected, "{class:?}");
+    }
+}
+
+#[test]
+fn a_cell_that_is_behind_says_so() {
+    // Criterion 10.
+    let dir = Dir::new();
+    let behind = Behind {
+        next: 3,
+        why: Staleness::Missing,
+    };
+    dir.add(&cell("A", 10.0, 50.0, 8.0, 0, Some(behind)));
+    let charts = open(&dir);
+    let depth = charts.depth(at(10.5, 50.5), metres(0.0)).unwrap();
+    assert_eq!(depth.depth, ChartedDepth::Charted(8.0));
+    assert_eq!(depth.cells[0].behind, Some(behind));
+    let found = charts
+        .features(&area(50.0, 51.0, 10.0, 11.0), None)
+        .unwrap();
+    assert_eq!(found.cells[0].behind, Some(behind));
+}
+
+#[test]
+fn across_the_180th_meridian() {
+    // Criteria 2 and 11.
+    let dir = Dir::new();
+    dir.add(&cell("A", 179.5, 0.0, 6.0, 0, None));
+    let charts = open(&dir);
+    for longitude in [179.8, 180.0, -180.0, -179.8] {
+        let depth = charts.depth(at(longitude, 0.5), metres(100.0)).unwrap();
+        assert_eq!(depth.depth, ChartedDepth::Charted(6.0), "{longitude}");
+    }
+    let found = charts
+        .features(&area(0.0, 1.0, 179.9, -179.9), None)
+        .unwrap();
+    let order: Vec<_> = found
+        .features
+        .iter()
+        .map(|f| (f.cell.as_str(), f.place))
+        .collect();
+    assert_eq!(order, [("A", 0), ("A", 1), ("A", 2)]);
+    assert_eq!(found.cells.len(), 1);
+    // The parts on both sides of the meridian are given.
+    let longitudes: Vec<f64> = found.features[1]
+        .pieces
+        .iter()
+        .filter_map(|piece| match &piece.shape {
+            ChartShape::Area(rings) => Some(rings.concat()),
+            _ => None,
+        })
+        .flatten()
+        .map(|position| position.longitude_degrees())
+        .collect();
+    assert!(
+        longitudes.iter().any(|&l| l > 0.0 && l < 180.0)
+            && longitudes.iter().any(|&l| l < 0.0 && l > -180.0),
+        "{longitudes:?}"
+    );
+    assert!(found.charted);
+}
+
+#[test]
+fn a_bad_request_and_a_bad_store_are_told_apart() {
+    // Criterion 12.
+    let dir = Dir::new();
+    dir.add(&cell("A", 10.0, 50.0, 8.0, 0, None));
+    let charts = open(&dir);
+    for within in [-1.0, 10_001.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            charts.depth(at(10.5, 50.5), metres(within)),
+            Err(ChartQueryError::BadRequest)
+        );
+    }
+    for bad in [
+        area(51.0, 50.0, 10.0, 11.0),
+        area(50.0, 91.0, 10.0, 11.0),
+        area(f64::NAN, 1.0, 0.0, 1.0),
+    ] {
+        assert_eq!(
+            charts.features(&bad, None),
+            Err(ChartQueryError::BadRequest)
+        );
+    }
+    drop(charts);
+    let other = Dir::new();
+    std::fs::write(other.0.join(database::chart::FILE), b"not a store at all").unwrap();
+    assert!(matches!(
+        engine::charts(&other.0),
+        Err(ChartQueryError::Unreadable(_))
+    ));
+}

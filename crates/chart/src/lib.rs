@@ -6,4 +6,5 @@
 
 pub mod model;
 pub mod pieces;
+pub mod query;
 pub mod record;

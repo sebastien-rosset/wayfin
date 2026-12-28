@@ -42,7 +42,8 @@ A piece just outside the area may be given; one in it is never left out. An area
 than 50,000 features is refused.
 
 The answer says whether **any** used cell covers part of the area (none: there is no chart there),
-whether an unsurveyed area meets it, and whether a zone of confidence C, D or unassessed does. It
+whether an unsurveyed area meets it, and whether it is of low quality: a zone of confidence C, D or
+unassessed meets it, or a covering cell states no zone in it. It
 does not say that all of the area is covered; a client must not take an empty part of it for clear
 water. The coverage features are in the answer when asked for.
 
@@ -106,8 +107,6 @@ be read, or a damaged value is reported as such, and no part of an answer is giv
 
 ## Acceptance criteria
 
-Not implemented: #707
-
 1. **Given** a data directory without a store, **then** every depth answer is no coverage and every
    feature answer is empty and says there is no chart.
 2. **Given** a compiled store, **when** features of classes in an area are asked, also one across
@@ -141,6 +140,11 @@ answers from features, with no file; `engine` reads the store.
 None in `goals/budgets.toml`. The implementation records, on the NOAA cells and the machine it names,
 the time of a depth query with `within` 100 m and of a feature query of a 1 NM box.
 
+Measured on 2026-12-28 on a 4-core 2.1 GHz Xeon VM, release build, file in the page cache, over 1,000
+places of wrecks and obstructions on the 183 cells: a depth query took 0.69 ms median and 1.22 ms at
+the 99th percentile; a feature query of every class in a 1 NM box 3.2 and 8.2 ms (262 features,
+median). Opening the store took 0.2 s.
+
 ## Decisions
 
 Ordered by cost of changing later. Merging accepts them as written.
@@ -149,16 +153,21 @@ Ordered by cost of changing later. Merging accepts them as written.
    distance. Alternative: the engine picks one from the chart's position accuracy. The client knows
    its own uncertainty and purpose; a picked number would hide it. The stated accuracy of each thing
    is given, not added. Cost if wrong: an API change, or a client that passes 0 and misses a rock.
-2. **Unsurveyed in any cell wins.** Alternative: only the most detailed cell's word counts. A coarse
+2. **Coverage is judged at the position, not over the whole distance.** A rock within `within` is
+   found, but water within it that no chart covers is not noticed: the answer can be a charted depth
+   beside the edge of a chart. Alternative: judge the whole circle, which needs the union of the
+   coverage polygons (as in 4), built with the route check (#708). Cost if wrong: a client reads the
+   depth as holding everywhere within the distance.
+3. **Unsurveyed in any cell wins.** Alternative: only the most detailed cell's word counts. A coarse
    chart's unsurveyed patch can then hide a harbour chart's soundings, which are still listed.
    Cost if wrong: water reported unsurveyed that a finer chart surveyed.
-3. **The area answer does not claim full coverage.** Saying whether all of a box is covered needs the
+4. **The area answer does not claim full coverage.** Saying whether all of a box is covered needs the
    union of coverage polygons; the route check needs that along a leg and is where it is built (#708).
    Cost if wrong: a client reads a gap as clear water, which the answer's wording warns against.
-4. **Marks and lights are typed when read from the store, not at compile.** The store already holds
+5. **Marks and lights are typed when read from the store, not at compile.** The store already holds
    the attributes as written, so a change to their typing needs no recompile. The cost is parsing at
    each query.
-5. **50,000 features.** A 10 NM box on the NOAA cells gives about 3,800 in 62 ms (SPEC-0187), so
+6. **50,000 features.** A 10 NM box on the NOAA cells gives about 3,800 in 62 ms (SPEC-0187), so
    50,000 is near a second and far more than a client can use at once. Cost if wrong: one number.
 
 ## Tests
@@ -166,7 +175,7 @@ Ordered by cost of changing later. Merging accepts them as written.
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
 | 4 to 9, 11 | `chart::query::tests` | unit, on features built in the test |
-| 1 to 3, 10 to 12 | `crates/engine/tests/charts.rs` | integration, on stores built in the test |
+| 1 to 3, 10 to 12 | `crates/engine/tests/charts.rs`, `database::chart::tests` | integration, on stores built in the test |
 
 ## Out of scope
 

@@ -1,9 +1,10 @@
 //! SPEC-0187, criteria 1 and 8.
 
+use crate::model::SetValue as _;
 use proptest::prelude::*;
 
 use super::*;
-use crate::model::{Class, Relation, Typed, Value};
+use crate::model::{Class, Quality, Relation, Typed, Value};
 
 fn full() -> Record {
     let mut values = Values::default();
@@ -106,5 +107,20 @@ proptest! {
     #[test]
     fn no_bytes_make_the_record_reader_panic(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
         let _ = (decode(&bytes), decode_quality(&bytes));
+    }
+}
+
+/// SPEC-0191, criterion 12: a number that is none is damage, not a depth.
+#[test]
+fn a_number_that_is_not_finite_is_no_record() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut record = full();
+        record.values.depth_from = Value::Given(bad);
+        assert_eq!(decode(&encode(&record)), None, "{bad}");
+        let quality = Quality {
+            position: Value::Absent,
+            accuracy: Value::Given(bad),
+        };
+        assert_eq!(decode_quality(&encode_quality(&quality)), None, "{bad}");
     }
 }

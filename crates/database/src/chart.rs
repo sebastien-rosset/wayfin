@@ -74,6 +74,8 @@ pub enum ChartError {
     OtherAgency,
     /// The area asked for is not one.
     BadArea,
+    /// The area holds more features than were allowed for.
+    TooMany,
 }
 
 /// What [`Charts::add`] did.
@@ -373,6 +375,66 @@ fn units(south: f64, north: f64, west: f64, east: f64) -> [i64; 4] {
     ]
 }
 
+/// See [`Charts::find`] and [`Charts::read`].
+fn find_in(
+    view: &Connection,
+    area: &Area,
+    classes: Option<&[Class]>,
+    also: &[Class],
+    limit: usize,
+) -> Result<Vec<Found>, ChartError> {
+    check_area(area).map_err(|_| ChartError::BadArea)?;
+    let mut count = 0;
+    let mut features: BTreeMap<(String, usize), (Found, BTreeMap<i64, Piece>)> = BTreeMap::new();
+    let mut statement = view.prepare(
+        "SELECT c.name, p.place, p.id, f.class, p.shape, p.quality, f.record \
+         FROM box b JOIN piece p ON p.id = b.id \
+         JOIN feature f ON f.cell = p.cell AND f.place = p.place \
+         JOIN cell c ON c.id = p.cell \
+         WHERE b.east >= ?1 AND b.west <= ?2 AND b.north >= ?3 AND b.south <= ?4",
+    )?;
+    for span in spans(area) {
+        let [west, east, south, north] = units(span.south, span.north, span.west, span.east);
+        let mut rows = statement.query(params![west, east, south, north])?;
+        while let Some(row) = rows.next()? {
+            let class = row.get_ref(3)?.as_str().ok();
+            // Whether it is one of those asked for, which count towards the limit.
+            let mut asked = true;
+            if let Some(wanted) = classes {
+                let class = class_of(class)?;
+                asked = wanted.contains(&class);
+                if !asked && !also.contains(&class) {
+                    continue;
+                }
+            }
+            let place = usize::try_from(row.get::<_, i64>(1)?).map_err(|_| damaged("place"))?;
+            let shape: Vec<u8> = row.get(4)?;
+            let quality: Vec<u8> = row.get(5)?;
+            let piece = piece_of(&shape, &quality)?;
+            let (_, pieces) = match features.entry((row.get(0)?, place)) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => {
+                    let record = row.get_ref(6)?.as_blob().ok();
+                    count += usize::from(asked);
+                    if count > limit {
+                        return Err(ChartError::TooMany);
+                    }
+                    let one = found(&new.key().0, place, class, record)?;
+                    new.insert((one, BTreeMap::new()))
+                }
+            };
+            pieces.insert(row.get(2)?, piece);
+        }
+    }
+    Ok(features
+        .into_values()
+        .map(|(mut one, pieces)| {
+            one.pieces = pieces.into_values().collect();
+            one
+        })
+        .collect())
+}
+
 impl Charts {
     /// Opens the store of the data directory, making an empty one when there is none.
     ///
@@ -503,50 +565,35 @@ impl Charts {
     ///
     /// The area is not one, a stored value is damaged, or the database failed.
     pub fn find(&self, area: &Area, classes: Option<&[Class]>) -> Result<Vec<Found>, ChartError> {
-        check_area(area).map_err(|_| ChartError::BadArea)?;
         // One view of the store for all that is read.
         let view = self.connection.unchecked_transaction()?;
-        let mut features: BTreeMap<(String, usize), (Found, BTreeMap<i64, Piece>)> =
-            BTreeMap::new();
-        let mut statement = view.prepare(
-            "SELECT c.name, p.place, p.id, f.class, p.shape, p.quality, f.record \
-             FROM box b JOIN piece p ON p.id = b.id \
-             JOIN feature f ON f.cell = p.cell AND f.place = p.place \
-             JOIN cell c ON c.id = p.cell \
-             WHERE b.east >= ?1 AND b.west <= ?2 AND b.north >= ?3 AND b.south <= ?4",
-        )?;
-        for span in spans(area) {
-            let [west, east, south, north] = units(span.south, span.north, span.west, span.east);
-            let mut rows = statement.query(params![west, east, south, north])?;
-            while let Some(row) = rows.next()? {
-                let class = row.get_ref(3)?.as_str().ok();
-                if let Some(wanted) = classes
-                    && !wanted.contains(&class_of(class)?)
-                {
-                    continue;
-                }
-                let place = usize::try_from(row.get::<_, i64>(1)?).map_err(|_| damaged("place"))?;
-                let shape: Vec<u8> = row.get(4)?;
-                let quality: Vec<u8> = row.get(5)?;
-                let piece = piece_of(&shape, &quality)?;
-                let (_, pieces) = match features.entry((row.get(0)?, place)) {
-                    Entry::Occupied(known) => known.into_mut(),
-                    Entry::Vacant(new) => {
-                        let record = row.get_ref(6)?.as_blob().ok();
-                        let one = found(&new.key().0, place, class, record)?;
-                        new.insert((one, BTreeMap::new()))
-                    }
-                };
-                pieces.insert(row.get(2)?, piece);
+        find_in(&view, area, classes, &[], usize::MAX)
+    }
+
+    /// What [`Charts::find`] gives of the classes and of those in `also`, with the headers of their
+    /// cells, all as the store is at one moment.
+    ///
+    /// # Errors
+    ///
+    /// As [`Charts::find`], and when more than `limit` features are of the classes asked for.
+    pub fn read(
+        &self,
+        area: &Area,
+        classes: Option<&[Class]>,
+        also: &[Class],
+        limit: usize,
+    ) -> Result<(Vec<Found>, Vec<Header>), ChartError> {
+        let view = self.connection.unchecked_transaction()?;
+        let found = find_in(&view, area, classes, also, limit)?;
+        let mut cells: Vec<Header> = Vec::new();
+        for one in &found {
+            // They come in the order of their cells.
+            if cells.last().is_none_or(|cell| cell.name != one.cell) {
+                let header = header_in(&view, &one.cell)?;
+                cells.push(header.ok_or_else(|| damaged("cell"))?);
             }
         }
-        Ok(features
-            .into_values()
-            .map(|(mut one, pieces)| {
-                one.pieces = pieces.into_values().collect();
-                one
-            })
-            .collect())
+        Ok((found, cells))
     }
 
     /// One feature with all its pieces.

@@ -1,18 +1,6 @@
-//! Typed values of a feature, and their three states (SPEC-0185).
+//! Reading the typed values of a feature from what was written (SPEC-0185).
 
-/// A value that was not written, that could not be known, or that was given.
-///
-/// No default is ever put in the place of the first two.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Value<T> {
-    /// Not written.
-    #[default]
-    Absent,
-    /// Written empty, or not readable as what it should be.
-    Unknown,
-    /// Given.
-    Given(T),
-}
+use engine_api::{ChartValue as Value, ChartValues};
 
 /// The attributes that are typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,34 +47,19 @@ pub enum Typed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unreadable;
 
-/// The typed values of a feature. Depths are positive downwards; a negative depth dries.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[allow(missing_docs)] // Each field is documented on its `Typed` variant.
-pub struct Values {
-    pub depth_from: Value<f64>,
-    pub depth_to: Value<f64>,
-    pub contour_depth: Value<f64>,
-    pub sounding_depth: Value<f64>,
-    pub vertical_clearance: Value<f64>,
-    pub closed_clearance: Value<f64>,
-    pub open_clearance: Value<f64>,
-    pub safe_clearance: Value<f64>,
-    pub horizontal_clearance: Value<f64>,
-    pub sounding_accuracy: Value<f64>,
-    pub position_accuracy: Value<f64>,
-    pub water_level: Value<u8>,
-    pub sounding_quality: Value<Vec<u8>>,
-    pub exposition: Value<u8>,
-    pub vertical_datum: Value<u8>,
-    pub coverage_category: Value<u8>,
-    pub zone_of_confidence: Value<u8>,
-    pub scale_minimum: Value<u32>,
-}
-
-impl Values {
+/// Puts a written attribute into its typed value.
+pub trait SetValue {
     /// Stores an attribute as written. Empty text is unknown; text that is not what the attribute
     /// holds is unknown and reported.
-    pub fn set(&mut self, which: Typed, text: &str) -> Result<(), Unreadable> {
+    ///
+    /// # Errors
+    ///
+    /// The text is not what the attribute holds.
+    fn set(&mut self, which: Typed, text: &str) -> Result<(), Unreadable>;
+}
+
+impl SetValue for ChartValues {
+    fn set(&mut self, which: Typed, text: &str) -> Result<(), Unreadable> {
         match which {
             Typed::DepthFrom => store(&mut self.depth_from, text, finite),
             Typed::DepthTo => store(&mut self.depth_to, text, finite),
