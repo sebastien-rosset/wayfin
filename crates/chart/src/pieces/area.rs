@@ -220,15 +220,19 @@ fn line(rings: &[Ring], axis: usize, from: i64, to: i64) -> i64 {
 /// [`GROWTH`] times the positions.
 fn split(rings: Vec<Ring>, room: &mut usize, out: &mut Vec<Vec<Ring>>) {
     let mut waiting = vec![(rings, 0)];
+    // Each cut leaves fewer positions on both sides, so there are fewer cuts than positions. The
+    // count holds that even if the test of it were wrong.
+    let mut cuts = GROWTH * size(&waiting[0].0);
     while let Some((rings, depth)) = waiting.pop() {
         let count = size(&rings);
         let b = bounds(&rings);
         let axis = usize::from(b[1] - b[0] < b[3] - b[2]);
         let (from, to) = (b[2 * axis], b[2 * axis + 1]);
-        if count <= AREA_POSITIONS || depth >= DEPTH || to - from <= 1 {
+        if count <= AREA_POSITIONS || depth >= DEPTH || to - from <= 1 || cuts == 0 {
             out.push(rings);
             continue;
         }
+        cuts -= 1;
         let line = line(&rings, axis, from, to);
         let low = side(&rings, axis, line, true);
         let high = side(&rings, axis, line, false);
