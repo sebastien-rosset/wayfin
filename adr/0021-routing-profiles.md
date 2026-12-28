@@ -33,10 +33,15 @@ A routing profile is a named, user-owned set of routing settings, each with a de
 
 - **Clearances** per feature class (land and coastline, dangers, lit marks, unlit marks, course
   marks, structures, traffic-scheme boundaries), under-keel clearance and overhead clearance,
-  measured from the hull (ADR-0020).
+  measured from the hull (ADR-0020). There are two sets (ADR-0020): **passage**, where each
+  clearance has a wanted value and a minimum, and **close quarters**, for leaving and arriving,
+  with its own clearances, under-keel clearance, data-quality margin and length limit. Passage
+  clearances may be set in nautical miles.
 - **Condition overrides:** for each condition (night, reduced visibility, heavy weather,
   short-handed), the settings it changes in this profile, and the thresholds that trigger heavy
-  weather. A race profile and a solo-cruise profile can have different night clearances.
+  weather. A race profile and a solo-cruise profile can have different night clearances. Each set
+  has its own overrides: the night margins of passage do not close a marina.
+- **Manoeuvres:** wider passage clearances around a tack or a gybe, which conditions may widen.
 - **Hard limits:** maximum true wind and gust, maximum significant wave height, no-go upwind
   angle, and similar.
 - **Preferences and costs:** weights for time, comfort and risk; avoid gybes at night; prefer
@@ -72,7 +77,9 @@ A routing profile is a named, user-owned set of routing settings, each with a de
   when saved.
 - A profile with any safety setting less safe than the shipped *Standard* template is marked as
   such wherever it is shown or in use.
-- **Conditions only add safety.** Within a profile, the effective value of a setting is the safest
+- **The skipper decides.** A close-quarters value less safe than the passage one is the ordinary
+  case and is not by itself marked. Warnings say where a route came nearer than wanted.
+- **Conditions only add safety.** Within a set of a profile, the effective value of a setting is the safest
   among the profile's own value and the condition overrides that are active and list it.
 - **The user** creates, edits, selects or activates profiles, or a client the user's policy grants
   it (ADR-0003), an AI one included. Without that grant a model proposes a profile or a change, shown
@@ -102,5 +109,5 @@ A routing profile is a named, user-owned set of routing settings, each with a de
 
 ## Revisit when
 
-Users routinely need different settings for different legs of one passage, which would call for
-profiles per leg or per area.
+Passage and close quarters are not enough: users routinely need other settings for particular
+legs or areas, such as margins saved for a home berth or a known anchorage.
