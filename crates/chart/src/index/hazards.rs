@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use engine_api::ChartValue;
 
-use super::flat::{Flat, Xy};
+use super::flat::{Flat, Xy, clip};
+use super::mesh::{Triangle, Water};
 use crate::model::{Class, Header};
 use crate::pieces::{Point, Shape};
 use crate::plane::{between, edge_to_edge, point_to_edge};
@@ -85,10 +86,11 @@ const BANDS: usize = 512;
 
 impl Ring {
     pub(crate) fn new(flat: &Flat, rings: &[Vec<Point>]) -> Self {
-        let rings: Vec<Vec<Xy>> = rings
-            .iter()
-            .map(|ring| ring.iter().map(|&at| flat.stored(at)).collect())
-            .collect();
+        Self::of(rings.iter().map(|ring| flat.line(ring)).collect())
+    }
+
+    /// The ring of places of the map.
+    fn of(rings: Vec<Vec<Xy>>) -> Self {
         let bounds = rings.iter().flatten().fold(
             [
                 f64::INFINITY,
@@ -221,6 +223,8 @@ pub(crate) struct Hazards {
     edges: Vec<Edge>,
     areas: Vec<Filled>,
     squares: HashMap<(i64, i64), Vec<usize>>,
+    /// The box that edges are kept in: west, east, south, north.
+    kept: [f64; 4],
     /// The areas whose box meets each coarse square.
     holding: HashMap<(i64, i64), Vec<usize>>,
     detail: Detail,
@@ -242,6 +246,8 @@ fn kind_of(feature: &Stored<'_>, lit: bool) -> Option<(Kind, bool)> {
     let values = &feature.record.values;
     Some(match feature.class {
         Class::DepthArea | Class::DredgedArea => (Kind::Depth(given(&values.depth_from)), false),
+        // Each sounding has its own depth.
+        Class::Soundings => (Kind::Depth(f64::NEG_INFINITY), false),
         Class::DepthContour => (Kind::Depth(given(&values.contour_depth)), false),
         Class::UnderwaterRock | Class::Wreck | Class::Obstruction => {
             (Kind::Depth(given(&values.sounding_depth)), true)
@@ -283,11 +289,37 @@ impl Hazards {
             areas: Vec::new(),
             squares: HashMap::new(),
             holding: HashMap::new(),
-            detail: Detail {
-                coverage: Vec::new(),
-                usages: HashMap::new(),
-            },
+            kept: flat.kept(),
+            detail: detail.clone(),
         };
+        // The boundaries of where charts have data, with the usage of each.
+        let finer: Vec<(u8, Xy, Xy)> = features
+            .iter()
+            .filter(|f| {
+                f.class == Class::Coverage
+                    && f.record.values.coverage_category == ChartValue::Given(1)
+            })
+            .flat_map(|f| {
+                let usage = detail.usages.get(f.cell).copied().flatten().unwrap_or(0);
+                f.pieces
+                    .iter()
+                    .filter_map(|piece| match &piece.shape {
+                        Shape::Area(rings) => Some(rings),
+                        _ => None,
+                    })
+                    .flatten()
+                    .flat_map(move |ring| {
+                        let ring = flat.line(ring);
+                        let next = ring.iter().cycle().skip(1);
+                        let edges: Vec<_> = ring
+                            .iter()
+                            .zip(next)
+                            .map(|(&a, &b)| (usage, a, b))
+                            .collect();
+                        edges
+                    })
+            })
+            .collect();
         for feature in features {
             let lit = MARKS.contains(&feature.class) && shows_light(feature);
             let Some((kind, everywhere)) = kind_of(feature, lit) else {
@@ -307,9 +339,8 @@ impl Hazards {
                         }
                     }
                     Shape::Line(line) => {
-                        for pair in line.windows(2) {
+                        for pair in flat.line(line).windows(2) {
                             if let &[a, b] = pair {
-                                let (a, b) = (flat.stored(a), flat.stored(b));
                                 built.edge(a, b, kind, cell, detail);
                             }
                         }
@@ -317,33 +348,112 @@ impl Hazards {
                     Shape::Area(rings) => {
                         let ring = Ring::new(flat, rings);
                         for one in rings {
+                            let one = flat.line(one);
                             for (&a, &b) in one.iter().zip(one.iter().cycle().skip(1)) {
-                                let (a, b) = (flat.stored(a), flat.stored(b));
                                 built.edge(a, b, kind, cell, detail);
                             }
                         }
-                        let [west, east, south, north] = ring.bounds();
-                        let coarse = |value: f64| (value / AREA_SQUARE).floor() as i64;
-                        for x in coarse(west)..=coarse(east) {
-                            for y in coarse(south)..=coarse(north) {
-                                built
-                                    .holding
-                                    .entry((x, y))
-                                    .or_default()
-                                    .push(built.areas.len());
-                            }
+                        if let Some(cell) = cell {
+                            built.finer_edges(&ring, kind, cell, &finer, detail);
                         }
-                        built.areas.push(Filled {
-                            ring,
-                            kind,
-                            cell: cell.map(str::to_owned),
-                        });
+                        built.fill(ring, kind, cell);
                     }
                 }
             }
         }
-        built.detail = detail.clone();
         built
+    }
+
+    /// Adds an area that edges have been added for.
+    fn fill(&mut self, ring: Ring, kind: Kind, cell: Option<&str>) {
+        let [west, east, south, north] = ring.bounds();
+        let [kept_west, kept_east, kept_south, kept_north] = self.kept;
+        let coarse = |value: f64| (value / AREA_SQUARE).floor() as i64;
+        for x in coarse(west.max(kept_west))..=coarse(east.min(kept_east)) {
+            for y in coarse(south.max(kept_south))..=coarse(north.min(kept_north)) {
+                self.holding
+                    .entry((x, y))
+                    .or_default()
+                    .push(self.areas.len());
+            }
+        }
+        self.areas.push(Filled {
+            ring,
+            kind,
+            cell: cell.map(str::to_owned),
+        });
+    }
+
+    /// Where a finer chart takes over inside an area of a coarser one, the finer chart's
+    /// boundary bounds what is left of the area.
+    fn finer_edges(
+        &mut self,
+        ring: &Ring,
+        kind: Kind,
+        cell: &str,
+        finer: &[(u8, Xy, Xy)],
+        detail: &Detail,
+    ) {
+        let Some(usage) = detail.usages.get(cell).copied().flatten() else {
+            return;
+        };
+        let [west, east, south, north] = ring.bounds();
+        for &(of, a, b) in finer {
+            if of <= usage
+                || a.x.max(b.x) < west
+                || a.x.min(b.x) > east
+                || a.y.max(b.y) < south
+                || a.y.min(b.y) > north
+            {
+                continue;
+            }
+            let Some((a, b)) = clip(a, b, self.kept) else {
+                continue;
+            };
+            let length = (b.x - a.x).hypot(b.y - a.y);
+            if length == 0.0 {
+                continue;
+            }
+            // A metre to each side of the boundary.
+            let (side_x, side_y) = ((a.y - b.y) / length, (b.x - a.x) / length);
+            let parts = (length / BIT).ceil().max(1.0);
+            for part in 0..parts as u32 {
+                let from = between(a, b, f64::from(part) / parts);
+                let to = between(a, b, f64::from(part + 1) / parts);
+                let middle = between(from, to, 0.5);
+                let left = [1.0, -1.0].into_iter().any(|side| {
+                    let at = Xy {
+                        x: middle.x + side * side_x,
+                        y: middle.y + side * side_y,
+                    };
+                    ring.holds(at) && detail.decides(cell, at)
+                });
+                if left {
+                    self.push(from, to, kind);
+                }
+            }
+        }
+    }
+
+    /// Adds the water of the mesh that no depth is charted for, which is a hazard like a depth
+    /// area that says it does not know.
+    pub(crate) fn unknown_water(&mut self, flat: &Flat, triangles: &[Triangle]) {
+        let unknown = |place: Option<usize>| {
+            place
+                .and_then(|place| triangles.get(place))
+                .is_some_and(|t| t.water == Water::Unknown)
+        };
+        let kind = Kind::Depth(f64::NEG_INFINITY);
+        for triangle in triangles.iter().filter(|t| t.water == Water::Unknown) {
+            let corners = triangle.corners.map(|at| flat.xy(at));
+            let next = corners.iter().cycle().skip(1);
+            for ((&a, &b), neighbour) in corners.iter().zip(next).zip(triangle.neighbours) {
+                if !unknown(neighbour) {
+                    self.push(a, b, kind);
+                }
+            }
+            self.fill(Ring::of(vec![corners.to_vec()]), kind, None);
+        }
     }
 
     /// Whether an area of one of the kinds, of a cell that decides there, holds the place.
@@ -373,6 +483,9 @@ impl Hazards {
             self.push(a, b, kind);
             return;
         };
+        let Some((a, b)) = clip(a, b, self.kept) else {
+            return;
+        };
         let parts = ((b.x - a.x).hypot(b.y - a.y) / BIT).ceil().clamp(1.0, BITS);
         for part in 0..parts as u32 {
             let from = between(a, b, f64::from(part) / parts);
@@ -385,6 +498,9 @@ impl Hazards {
     }
 
     fn push(&mut self, a: Xy, b: Xy, kind: Kind) {
+        let Some((a, b)) = clip(a, b, self.kept) else {
+            return;
+        };
         let place = self.edges.len();
         self.edges.push(Edge { a, b, kind });
         for x in square(a.x.min(b.x))..=square(a.x.max(b.x)) {
@@ -439,8 +555,8 @@ impl Hazards {
             square(from.y.min(to.y) - within),
             square(from.y.max(to.y) + within),
         );
-        let wide = (east - west).saturating_add(1);
-        let high = (north - south).saturating_add(1);
+        let wide = east.saturating_sub(west).saturating_add(1);
+        let high = north.saturating_sub(south).saturating_add(1);
         if wide.saturating_mul(high) > self.squares.len() as i64 {
             (0..self.edges.len()).for_each(&mut take);
         } else {

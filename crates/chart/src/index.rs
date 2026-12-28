@@ -91,8 +91,9 @@ impl Index {
             return Err(Refused::TooMuch);
         }
         let detail = hazards::Detail::new(&flat, features, cells);
-        let hazards = hazards::Hazards::build(&flat, features, &detail);
-        let triangles = mesh::build(&flat, area, features, &detail);
+        let mut hazards = hazards::Hazards::build(&flat, features, &detail);
+        let triangles = mesh::build(&flat, area, features, &detail).ok_or(Refused::TooMuch)?;
+        hazards.unknown_water(&flat, &triangles);
         let gates = gates(&flat, features, &detail);
         let portals = portals(&flat, &hazards, &triangles);
         Ok(Self {
