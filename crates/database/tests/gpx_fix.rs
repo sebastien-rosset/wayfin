@@ -1,4 +1,4 @@
-//! SPEC-0177, criteria 4, 5, 7, 8, 10 and 11: an exported track says how good its positions were.
+//! SPEC-0179, criteria 4, 5, 7, 8, 10 and 11: an exported track says how good its positions were.
 
 #![allow(clippy::expect_used)]
 

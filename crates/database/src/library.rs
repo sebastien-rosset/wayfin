@@ -539,7 +539,7 @@ fn new_name(time: Option<i64>) -> String {
     }
 }
 
-/// What the kept values say of the positions of a track, by the time of the point (SPEC-0177).
+/// What the kept values say of the positions of a track, by the time of the point (SPEC-0179).
 /// Nothing when they cannot be read, whatever the reason: the track is exported all the same, and
 /// an engine that records says what is wrong with the file.
 fn fixes(store: &ValuesStore, track: &Track) -> BTreeMap<i64, PointFix> {

@@ -115,7 +115,7 @@ pub fn write(waypoints: &[Item<Waypoint>], routes: &[Item<Route>]) -> String {
 
 /// A document that [`write`] made, with these tracks after what it holds (SPEC-0166): a `trk` each,
 /// with a `trkseg` for each segment. Beside each track is what is known of its positions, by the
-/// time of the point (SPEC-0177).
+/// time of the point (SPEC-0179).
 pub fn with_tracks(mut document: String, tracks: &[(Track, BTreeMap<i64, PointFix>)]) -> String {
     if tracks.is_empty() {
         return document;
