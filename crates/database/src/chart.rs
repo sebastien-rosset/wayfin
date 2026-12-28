@@ -4,16 +4,61 @@
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use chart::model::{Behind, Cell, Class, Header};
-use chart::pieces::Piece;
-use chart::record::Record;
+use chart::model::{Behind, Cell, Class, Header, Staleness, Value};
+use chart::pieces::{Piece, decode, encode, pieces, qualities};
+use chart::record::{self, Record};
 use engine_api::Area;
-use rusqlite::Connection;
+use route::extent::{check_area, spans};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use crate::store::{self, Store, Unusable};
 
 /// The store's file in the data directory.
 pub const FILE: &str = "charts.db";
+
+const STORE: Store = Store {
+    file: FILE,
+    // None is made: the store can be compiled again from the cells.
+    backup: "charts.db.backup",
+    version: 1,
+    shrinks: true,
+    schema: "
+        CREATE TABLE meta(changes INTEGER NOT NULL);
+        INSERT INTO meta VALUES (0);
+        -- A value of three states is NULL when absent and -1 when unknown.
+        CREATE TABLE cell(
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            agency INTEGER NOT NULL,
+            edition INTEGER NOT NULL,
+            updated INTEGER NOT NULL,
+            year INTEGER NOT NULL,
+            month INTEGER NOT NULL,
+            day INTEGER NOT NULL,
+            behind_next INTEGER,
+            behind_why TEXT,
+            usage INTEGER,
+            scale INTEGER,
+            vertical_datum INTEGER,
+            sounding_datum INTEGER);
+        CREATE TABLE feature(
+            cell INTEGER NOT NULL REFERENCES cell(id),
+            place INTEGER NOT NULL,
+            class TEXT NOT NULL,
+            record BLOB NOT NULL,
+            PRIMARY KEY (cell, place)) WITHOUT ROWID;
+        CREATE TABLE piece(
+            id INTEGER PRIMARY KEY,
+            cell INTEGER NOT NULL,
+            place INTEGER NOT NULL,
+            shape BLOB NOT NULL,
+            quality BLOB NOT NULL);
+        CREATE INDEX piece_feature ON piece(cell, place);
+        CREATE VIRTUAL TABLE box USING rtree_i32(id, west, east, south, north);",
+};
 
 /// Why the chart store did not do what was asked.
 #[derive(Debug)]
@@ -63,45 +108,421 @@ pub struct Charts {
     connection: Connection,
 }
 
+impl From<rusqlite::Error> for ChartError {
+    fn from(error: rusqlite::Error) -> Self {
+        match error {
+            // A stored value that is not of the kind or size the store writes.
+            rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::FromSqlConversionFailure(..) => Self::Unreadable(error.to_string()),
+            other => Unusable::from(other).into(),
+        }
+    }
+}
+
+impl From<Unusable> for ChartError {
+    fn from(unusable: Unusable) -> Self {
+        match unusable {
+            Unusable::Unreadable(why) => Self::Unreadable(why),
+            Unusable::Busy(why) | Unusable::Failed(why) => Self::Failed(why),
+        }
+    }
+}
+
+/// A saved value that is not what the store writes.
+fn damaged(what: &str) -> ChartError {
+    ChartError::Unreadable(format!("a saved {what} is not valid"))
+}
+
+/// The names the reasons to be behind are stored by.
+const WHY: [(Staleness, &str); 6] = [
+    (Staleness::Missing, "missing"),
+    (Staleness::Sequence, "sequence"),
+    (Staleness::Checksum, "checksum"),
+    (Staleness::Damaged, "damaged"),
+    (Staleness::OtherCell, "other cell"),
+    (Staleness::NewEdition, "new edition"),
+];
+
+fn why_name(why: Staleness) -> &'static str {
+    WHY.iter()
+        .find(|(one, _)| *one == why)
+        .map_or("damaged", |(_, name)| name)
+}
+
+fn stored<T: Copy + Into<i64>>(value: &Value<T>) -> Option<i64> {
+    match value {
+        Value::Absent => None,
+        Value::Unknown => Some(-1),
+        Value::Given(given) => Some((*given).into()),
+    }
+}
+
+fn loaded<T: TryFrom<i64>>(stored: Option<i64>) -> Result<Value<T>, ChartError> {
+    match stored {
+        None => Ok(Value::Absent),
+        Some(-1) => Ok(Value::Unknown),
+        Some(given) => T::try_from(given)
+            .map(Value::Given)
+            .map_err(|_| damaged("header")),
+    }
+}
+
+const CELLS: &str = "SELECT name, agency, edition, updated, year, month, day, behind_next, \
+                     behind_why, usage, scale, vertical_datum, sounding_datum FROM cell";
+
+fn header_of(row: &Row<'_>) -> Result<Header, ChartError> {
+    let behind = match (
+        row.get::<_, Option<u32>>(7)?,
+        row.get::<_, Option<String>>(8)?,
+    ) {
+        (None, None) => None,
+        (Some(next), Some(why)) => Some(Behind {
+            next,
+            why: WHY
+                .iter()
+                .find(|(_, name)| *name == why)
+                .ok_or_else(|| damaged("header"))?
+                .0,
+        }),
+        _ => return Err(damaged("header")),
+    };
+    Ok(Header {
+        name: row.get(0)?,
+        agency: row.get(1)?,
+        edition: row.get(2)?,
+        update: row.get(3)?,
+        issued: (row.get(4)?, row.get(5)?, row.get(6)?),
+        behind,
+        usage: loaded(row.get(9)?)?,
+        scale: loaded(row.get(10)?)?,
+        vertical_datum: loaded(row.get(11)?)?,
+        sounding_datum: loaded(row.get(12)?)?,
+    })
+}
+
+fn header_in(connection: &Connection, name: &str) -> Result<Option<Header>, ChartError> {
+    let mut statement = connection.prepare(&format!("{CELLS} WHERE name = ?1"))?;
+    let mut rows = statement.query([name])?;
+    rows.next()?.map(header_of).transpose()
+}
+
+fn set_behind(connection: &Connection, name: &str, behind: Behind) -> Result<bool, ChartError> {
+    Ok(connection.execute(
+        "UPDATE cell SET behind_next = ?2, behind_why = ?3 WHERE name = ?1",
+        params![name, behind.next, why_name(behind.why)],
+    )? > 0)
+}
+
+fn delete(connection: &Connection, name: &str) -> Result<bool, ChartError> {
+    let id: Option<i64> = connection
+        .query_row("SELECT id FROM cell WHERE name = ?1", [name], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let Some(id) = id else {
+        return Ok(false);
+    };
+    for sql in [
+        "DELETE FROM box WHERE id IN (SELECT id FROM piece WHERE cell = ?1)",
+        "DELETE FROM piece WHERE cell = ?1",
+        "DELETE FROM feature WHERE cell = ?1",
+        "DELETE FROM cell WHERE id = ?1",
+    ] {
+        connection.execute(sql, [id])?;
+    }
+    Ok(true)
+}
+
+fn insert(connection: &Connection, cell: &Cell, header: &Header) -> Result<(), ChartError> {
+    connection.execute(
+        "INSERT INTO cell(name, agency, edition, updated, year, month, day, behind_next, \
+         behind_why, usage, scale, vertical_datum, sounding_datum) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            header.name,
+            header.agency,
+            header.edition,
+            header.update,
+            header.issued.0,
+            header.issued.1,
+            header.issued.2,
+            header.behind.map(|b| b.next),
+            header.behind.map(|b| why_name(b.why)),
+            stored(&header.usage),
+            stored(&header.scale),
+            stored(&header.vertical_datum),
+            stored(&header.sounding_datum),
+        ],
+    )?;
+    let id = connection.last_insert_rowid();
+    let mut feature_row = connection
+        .prepare("INSERT INTO feature(cell, place, class, record) VALUES (?1,?2,?3,?4)")?;
+    let mut piece_row = connection
+        .prepare("INSERT INTO piece(cell, place, shape, quality) VALUES (?1,?2,?3,?4)")?;
+    let mut box_row = connection
+        .prepare("INSERT INTO box(id, west, east, south, north) VALUES (?1,?2,?3,?4,?5)")?;
+    for (place, feature) in cell.features().iter().enumerate() {
+        let place = i64::try_from(place).map_err(|_| damaged("place"))?;
+        let record = Record {
+            id: feature.id,
+            source: feature.source.clone(),
+            values: feature.values.clone(),
+            attributes: feature.attributes.clone(),
+            links: feature.links.clone(),
+            qualities: qualities(cell, feature),
+        };
+        feature_row.execute(params![
+            id,
+            place,
+            feature.class.name(),
+            record::encode(&record)
+        ])?;
+        for piece in pieces(cell, feature) {
+            let Some(bounds) = piece.shape.bounds() else {
+                continue;
+            };
+            piece_row.execute(params![
+                id,
+                place,
+                encode(&piece.shape),
+                record::encode_quality(&piece.quality)
+            ])?;
+            box_row.execute(params![
+                connection.last_insert_rowid(),
+                bounds.west,
+                bounds.east,
+                bounds.south,
+                bounds.north
+            ])?;
+        }
+    }
+    Ok(())
+}
+
+fn piece_of(shape: &[u8], quality: &[u8]) -> Result<Piece, ChartError> {
+    Ok(Piece {
+        shape: decode(shape).ok_or_else(|| damaged("shape"))?,
+        quality: record::decode_quality(quality).ok_or_else(|| damaged("quality"))?,
+    })
+}
+
+/// A feature without its pieces.
+fn found(
+    connection: &Connection,
+    id: i64,
+    cell: &str,
+    place: usize,
+) -> Result<Option<Found>, ChartError> {
+    let mut statement =
+        connection.prepare("SELECT class, record FROM feature WHERE cell=?1 AND place=?2")?;
+    let at = i64::try_from(place).map_err(|_| damaged("place"))?;
+    let row: Option<(String, Vec<u8>)> = statement
+        .query_row(params![id, at], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    row.map(|(class, bytes)| {
+        Ok(Found {
+            cell: cell.to_owned(),
+            place,
+            class: Class::from_name(&class).ok_or_else(|| damaged("class"))?,
+            record: record::decode(&bytes).ok_or_else(|| damaged("feature"))?,
+            pieces: Vec::new(),
+        })
+    })
+    .transpose()
+}
+
+/// Degrees in the units of the boxes, rounded outwards.
+fn units(south: f64, north: f64, west: f64, east: f64) -> [i64; 4] {
+    [
+        (west * 1e7).floor() as i64,
+        (east * 1e7).ceil() as i64,
+        (south * 1e7).floor() as i64,
+        (north * 1e7).ceil() as i64,
+    ]
+}
+
 impl Charts {
     /// Opens the store of the data directory, making an empty one when there is none.
-    pub fn open(_data: &Path) -> Result<Self, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    ///
+    /// # Errors
+    ///
+    /// The file is of another version or cannot be read, or the database failed.
+    pub fn open(data: &Path) -> Result<Self, ChartError> {
+        Ok(Self {
+            connection: store::open(data, &STORE)?,
+        })
     }
 
-    /// Adds the cell, or replaces the one of its name unless that is newer.
-    pub fn add(&mut self, _cell: &Cell) -> Result<Added, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    /// Gives back the room of what a change removed. Failing to is no harm.
+    fn shrink(&self) {
+        let _ = self.connection.execute_batch("PRAGMA incremental_vacuum");
+    }
+
+    /// Adds the cell, or replaces the one of its name unless that is newer. A newer stored cell is
+    /// marked behind when the older one says what the stored one lacks.
+    ///
+    /// # Errors
+    ///
+    /// The stored cell of the name is another agency's, or the database failed. Nothing is changed.
+    pub fn add(&mut self, cell: &Cell) -> Result<Added, ChartError> {
+        let added = store::change(&mut self.connection, |change| {
+            let mut header = cell.header().clone();
+            let Some(old) = header_in(change, &header.name)? else {
+                insert(change, cell, &header)?;
+                return Ok(Added::New);
+            };
+            if old.agency != header.agency {
+                return Err(ChartError::OtherAgency);
+            }
+            if (header.edition, header.update) < (old.edition, old.update) {
+                let lacking = header.behind.filter(|behind| {
+                    behind.why == Staleness::NewEdition || behind.next > old.update
+                });
+                if let Some(behind) = lacking {
+                    set_behind(change, &header.name, behind)?;
+                }
+                return Ok(Added::Older {
+                    marked: lacking.is_some(),
+                });
+            }
+            // A new edition stays announced when the same old one is compiled again.
+            if header.behind.is_none() && header.edition == old.edition {
+                header.behind = old.behind.filter(|b| b.why == Staleness::NewEdition);
+            }
+            delete(change, &header.name)?;
+            insert(change, cell, &header)?;
+            Ok::<_, ChartError>(Added::Replaced)
+        })?;
+        self.shrink();
+        Ok(added)
     }
 
     /// Removes a cell and all of it; whether there was one.
-    pub fn remove(&mut self, _name: &str) -> Result<bool, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn remove(&mut self, name: &str) -> Result<bool, ChartError> {
+        let removed = store::change(&mut self.connection, |change| delete(change, name))?;
+        self.shrink();
+        Ok(removed)
     }
 
     /// Marks a cell as lacking an update; whether there was one.
-    pub fn mark_behind(&mut self, _name: &str, _behind: Behind) -> Result<bool, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn mark_behind(&mut self, name: &str, behind: Behind) -> Result<bool, ChartError> {
+        store::change(&mut self.connection, |change| {
+            set_behind(change, name, behind)
+        })
     }
 
     /// What the stored cell of the name says of itself.
-    pub fn header(&self, _name: &str) -> Result<Option<Header>, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    ///
+    /// # Errors
+    ///
+    /// A stored value is damaged, or the database failed.
+    pub fn header(&self, name: &str) -> Result<Option<Header>, ChartError> {
+        header_in(&self.connection, name)
     }
 
     /// Every cell, in the order of their names.
+    ///
+    /// # Errors
+    ///
+    /// A stored value is damaged, or the database failed.
     pub fn cells(&self) -> Result<Vec<Header>, ChartError> {
-        Err(ChartError::Failed(String::new()))
+        let mut statement = self.connection.prepare(&format!("{CELLS} ORDER BY name"))?;
+        let mut rows = statement.query([])?;
+        let mut cells = Vec::new();
+        while let Some(row) = rows.next()? {
+            cells.push(header_of(row)?);
+        }
+        Ok(cells)
     }
 
     /// Each feature of the classes (or of any) with a piece whose box meets the area, with those
     /// pieces, in the order of cell name and place.
-    pub fn find(&self, _area: &Area, _classes: Option<&[Class]>) -> Result<Vec<Found>, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    ///
+    /// # Errors
+    ///
+    /// The area is not one, a stored value is damaged, or the database failed.
+    pub fn find(&self, area: &Area, classes: Option<&[Class]>) -> Result<Vec<Found>, ChartError> {
+        check_area(area).map_err(|_| ChartError::BadArea)?;
+        // One view of the store for all that is read.
+        let view = self.connection.unchecked_transaction()?;
+        let mut features: BTreeMap<(String, usize), (i64, BTreeMap<i64, Piece>)> = BTreeMap::new();
+        {
+            let mut statement = view.prepare(
+                "SELECT c.name, p.cell, p.place, p.id, f.class, p.shape, p.quality \
+                 FROM box b JOIN piece p ON p.id = b.id \
+                 JOIN feature f ON f.cell = p.cell AND f.place = p.place \
+                 JOIN cell c ON c.id = p.cell \
+                 WHERE b.east >= ?1 AND b.west <= ?2 AND b.north >= ?3 AND b.south <= ?4",
+            )?;
+            for span in spans(area) {
+                let [west, east, south, north] =
+                    units(span.south, span.north, span.west, span.east);
+                let mut rows = statement.query(params![west, east, south, north])?;
+                while let Some(row) = rows.next()? {
+                    if let Some(wanted) = classes {
+                        let class: String = row.get(4)?;
+                        let class = Class::from_name(&class).ok_or_else(|| damaged("class"))?;
+                        if !wanted.contains(&class) {
+                            continue;
+                        }
+                    }
+                    let place =
+                        usize::try_from(row.get::<_, i64>(2)?).map_err(|_| damaged("place"))?;
+                    let (_, pieces) = features
+                        .entry((row.get(0)?, place))
+                        .or_insert((row.get(1)?, BTreeMap::new()));
+                    let shape: Vec<u8> = row.get(5)?;
+                    let quality: Vec<u8> = row.get(6)?;
+                    pieces.insert(row.get(3)?, piece_of(&shape, &quality)?);
+                }
+            }
+        }
+        features
+            .into_iter()
+            .map(|((cell, place), (id, pieces))| {
+                let mut one = found(&view, id, &cell, place)?.ok_or_else(|| damaged("feature"))?;
+                one.pieces = pieces.into_values().collect();
+                Ok(one)
+            })
+            .collect()
     }
 
     /// One feature with all its pieces.
-    pub fn feature(&self, _cell: &str, _place: usize) -> Result<Option<Found>, ChartError> {
-        Err(ChartError::Failed(String::new()))
+    ///
+    /// # Errors
+    ///
+    /// A stored value is damaged, or the database failed.
+    pub fn feature(&self, cell: &str, place: usize) -> Result<Option<Found>, ChartError> {
+        let view = self.connection.unchecked_transaction()?;
+        let id: Option<i64> = view
+            .query_row("SELECT id FROM cell WHERE name = ?1", [cell], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        let Some(mut one) = found(&view, id, cell, place)? else {
+            return Ok(None);
+        };
+        let mut statement = view
+            .prepare("SELECT shape, quality FROM piece WHERE cell=?1 AND place=?2 ORDER BY id")?;
+        let at = i64::try_from(place).map_err(|_| damaged("place"))?;
+        let mut rows = statement.query(params![id, at])?;
+        while let Some(row) = rows.next()? {
+            let shape: Vec<u8> = row.get(0)?;
+            let quality: Vec<u8> = row.get(1)?;
+            one.pieces.push(piece_of(&shape, &quality)?);
+        }
+        Ok(Some(one))
     }
 }
