@@ -107,7 +107,11 @@ impl DeviceAlerts {
             number,
             says,
         } = report;
-        // Anything the device says of its alerts shows that it is there.
+        if says == DeviceSays::Listed {
+            self.listed(&(device, about, number), alerts, at);
+            return None;
+        }
+        // Anything else the device says of its alerts shows that it is there.
         for (_, followed) in self
             .followed
             .iter_mut()
@@ -117,7 +121,7 @@ impl DeviceAlerts {
         }
         let key = (device, about, number);
         let (priority, text, acknowledged) = match says {
-            DeviceSays::Nothing => return None,
+            DeviceSays::Nothing | DeviceSays::Listed => return None,
             DeviceSays::Over => {
                 if let Some(followed) = self.followed.get_mut(&key) {
                     followed.live = false;
@@ -167,6 +171,18 @@ impl DeviceAlerts {
         let raised = Self::raise(&key, followed, alerts, at);
         followed.live |= raised;
         (!raised).then_some(Refused::List(key.0))
+    }
+
+    /// A list names one of the device's alerts: that one is heard, and nothing is raised by it.
+    fn listed(&mut self, key: &Named, alerts: &mut Alerts, at: Monotonic) {
+        let Some(followed) = self.followed.get_mut(key) else {
+            return;
+        };
+        followed.heard = at;
+        if followed.live && followed.unknown {
+            followed.unknown = false;
+            Self::raise(key, followed, alerts, at);
+        }
     }
 
     /// Makes room for another alert of a device: one that cannot be told and that a person has
