@@ -181,3 +181,67 @@ fn the_same_identity_gives_the_same_name_and_first_address() {
     second.start(ms(0));
     assert_eq!(second.tick(ms(1000))[0].source, 100);
 }
+
+/// Criterion 2: every field of the NAME is in its place: unique number 1234, manufacturer 2040,
+/// function 130, class 25, industry group 4, and able to take any address.
+#[test]
+fn every_field_of_the_name_is_in_its_place() {
+    assert_eq!(identity().name(), 0xc0328200ff0004d2);
+}
+
+/// Criteria 3 and 4: the claim can be sent again once an address is asked for, and not before.
+#[test]
+fn the_last_claim_can_be_made_again() {
+    let mut claimer = Claimer::new(identity());
+    assert_eq!(claimer.claim_again(), None);
+    claimer.start(ms(0));
+    assert_eq!(claimer.claim_again(), None);
+    claimer.tick(ms(1000));
+    assert_eq!(claimer.claim_again().map(|m| m.source), Some(100));
+    claimer.tick(ms(2000));
+    assert_eq!(claimer.claim_again().map(|m| m.source), Some(100));
+    assert!(!claimer.failed());
+
+    let mut none = Claimer::new(identity());
+    none.start(ms(0));
+    for address in 0..=251 {
+        none.hear(ms(500), &claim(address, u64::from(address) + 1));
+    }
+    none.tick(ms(1000));
+    assert_eq!(none.claim_again().map(|m| m.source), Some(NO_ADDRESS));
+}
+
+/// Criterion 3: a claim of another address changes nothing, however low the NAME.
+#[test]
+fn a_claim_of_another_address_does_not_move_it() {
+    let mut claimer = joined();
+    assert!(claimer.hear(ms(3000), &claim(99, 1)).is_empty());
+    assert_eq!(claimer.address(), Some(100));
+}
+
+/// Criterion 5: the lists go to who asked, or to all when the asker has no address.
+#[test]
+fn the_lists_go_to_who_asked() {
+    let mut claimer = joined();
+    for (source, to) in [(5, Some(5)), (251, Some(251)), (NO_ADDRESS, None)] {
+        let said = claimer.hear(ms(3000), &request(source, None, 126_464));
+        assert!(said.iter().all(|m| m.destination == to), "{source}");
+    }
+}
+
+/// Criterion 5: each heartbeat counts one on.
+#[test]
+fn heartbeats_are_numbered_in_turn() {
+    let mut claimer = joined();
+    let numbers: Vec<u8> = [62, 122, 182]
+        .iter()
+        .flat_map(|second| claimer.tick(ms(second * 1000)))
+        .map(|beat| {
+            let Some(Typed::Heartbeat(said)) = typed(126_993, &beat.data) else {
+                panic!("a heartbeat");
+            };
+            said.sequence_counter.expect("a number")
+        })
+        .collect();
+    assert_eq!(numbers, [0, 1, 2]);
+}

@@ -1429,3 +1429,30 @@ fn the_words_of_an_alert_name_the_same_alert() {
         (state.device, state.about, state.number)
     );
 }
+
+/// SPEC-0190, criterion 10: the engine's own claim is told by its NAME, and anything else by its
+/// address.
+#[test]
+fn only_what_the_engine_said_is_its_own() {
+    let said = |pgn: u32, source: u8, data: Vec<u8>| crate::n2k::Message {
+        pgn,
+        priority: 6,
+        source,
+        destination: None,
+        time: None,
+        data,
+    };
+    let claim = |name: u64| said(60_928, 9, name.to_le_bytes().to_vec());
+    let mut mapper = Mapper::new(Origin::new("can0"));
+    // Before it joins, nothing is: not even a claim that cannot be read.
+    assert!(!mapper.is_own(&said(60_928, 9, Vec::new())));
+    assert!(!mapper.is_own(&said(127_250, 100, Vec::new())));
+    mapper.set_own(&OwnDevice {
+        name: Some(7),
+        addresses: vec![100],
+    });
+    assert!(mapper.is_own(&claim(7)));
+    assert!(!mapper.is_own(&claim(8)));
+    assert!(mapper.is_own(&said(127_250, 100, Vec::new())));
+    assert!(!mapper.is_own(&said(127_250, 101, Vec::new())));
+}
