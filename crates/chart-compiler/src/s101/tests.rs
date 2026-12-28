@@ -385,15 +385,8 @@ fn points_curves_surfaces_and_soundings_are_held() {
     built.composite(1, &[(CURVE, 1, 1), (CURVE, 2, 1)]);
     built.composite(2, &[(COMPOSITE, 1, 2)]);
     built.soundings(1, &[(50, 50, 1234), (60, 60, -50)]);
-    built.surface(
-        1,
-        &[
-            (COMPOSITE, 1, 1, 1),
-            (CURVE, 3, 1, 1),
-            (CURVE, 4, 1, 1),
-            (CURVE, 5, 2, 2),
-        ],
-    );
+    built.composite(3, &[(COMPOSITE, 1, 1), (CURVE, 3, 1), (CURVE, 4, 1)]);
+    built.surface(1, &[(COMPOSITE, 3, 1, 1), (CURVE, 5, 2, 2)]);
     built.feature(1, "DepthArea", &[], &[(SURFACE, 1, 1)]);
     built.mask(2, 1);
     built.mask(3, 2);
@@ -617,6 +610,17 @@ fn quality_links_and_header_are_read() {
     assert_eq!(header.scale, Value::Given(22_000));
 }
 
+/// Some IHO test cells declare fewer records than they hold.
+#[test]
+fn more_records_than_declared_are_read_with_a_warning() {
+    let mut built = Built::new();
+    built.feature(1, "Coastline", &[], &[]);
+    built.counts[6] = 0;
+    let read = built.read().unwrap();
+    assert_eq!(read.cell.features().len(), 1);
+    assert_eq!(read.warnings.len(), 1);
+}
+
 fn refused(change: impl FnOnce(&mut Built)) -> Refusal {
     let mut built = Built::new();
     square(&mut built);
@@ -713,7 +717,8 @@ fn another_datum_and_another_curve_are_not_read() {
 fn cut_and_changed_files_do_not_panic() {
     let mut built = Built::new();
     square(&mut built);
-    built.surface(1, &(1..=4).map(|c| (CURVE, c, 1, 1)).collect::<Vec<_>>());
+    built.composite(1, &(1..=4).map(|c| (CURVE, c, 1)).collect::<Vec<_>>());
+    built.surface(1, &[(COMPOSITE, 1, 1, 1)]);
     built.feature(
         1,
         "LandArea",
