@@ -60,8 +60,6 @@ is one line.
 7. **Given** the compiler itself and a set with a refused file, **then** its lines read back as the
    outcomes of the cells and it ends with the last line.
 
-Not implemented: #732
-
 ## Design
 
 No UI. No new dependency.
@@ -88,9 +86,9 @@ Ordered by cost of changing later. Merging accepts them as written.
 
 | Criterion | Test (path::name) | Kind |
 | --- | --- | --- |
-| 1, 5 | `engine::tests::chart_library` | integration |
-| 2 to 4 | `engine::tests::chart_library`, with a stand-in compiler | integration (Unix) |
-| 6 | `chart::report::tests` | unit and property |
+| 1, 5 | `crates/engine/tests/chart_library.rs` | integration |
+| 2 to 4 | `crates/engine/tests/chart_library.rs`, with a stand-in compiler | integration (Unix) |
+| 6 | `chart::report::tests`, fuzz target `report` | unit, property and fuzz |
 | 7 | `crates/chart-compiler/tests/report.rs` | integration |
 
 ## Out of scope

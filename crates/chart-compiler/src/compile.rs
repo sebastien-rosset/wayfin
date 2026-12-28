@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use chart::model::{Behind, Header, Staleness};
 use database::chart::{Added, ChartError, Charts, Sources};
+use engine_api::{ChartImported, ChartOutcome};
 
 use crate::s57::{
     CatalogueEntry, Identity, MAX_BYTES, Read, Refusal, Update, Warning, identity, read_catalogue,
@@ -479,13 +480,51 @@ fn compile_cell(
 /// There is no catalogue to read, or the store cannot be used. What was stored before an error
 /// stays.
 pub fn compile(folder: &Path, data: &Path) -> Result<Report, CompileError> {
+    let mut report = Report { cells: Vec::new() };
+    compile_each(folder, data, &mut |entry| report.cells.push(entry))?;
+    Ok(report)
+}
+
+/// As [`compile`], but hands over each cell's entry as soon as the cell is done.
+///
+/// # Errors
+///
+/// As [`compile`].
+pub fn compile_each(
+    folder: &Path,
+    data: &Path,
+    then: &mut dyn FnMut(Entry),
+) -> Result<(), CompileError> {
     let root = root_of(folder).ok_or(CompileError::NoCatalogue)?;
     let catalogue = read(&root, CATALOGUE).ok_or(CompileError::NoCatalogue)?;
     let catalogue = read_catalogue(&catalogue).map_err(CompileError::Catalogue)?;
     let mut charts = Charts::open(data)?;
-    let cells = cells(catalogue)
-        .into_iter()
-        .map(|(name, files)| compile_cell(&mut charts, &root, name, &files))
-        .collect::<Result<_, _>>()?;
-    Ok(Report { cells })
+    for (name, files) in cells(catalogue) {
+        then(compile_cell(&mut charts, &root, name, &files)?);
+    }
+    Ok(())
+}
+
+/// The entry as `engine-api` gives it.
+#[must_use]
+pub fn imported(entry: &Entry) -> ChartImported {
+    let outcome = match entry.outcome {
+        Outcome::Added => ChartOutcome::Added,
+        Outcome::Replaced => ChartOutcome::Replaced,
+        Outcome::Older { marked } => ChartOutcome::Older { marked },
+        Outcome::Removed => ChartOutcome::Removed,
+        Outcome::Cancelled => ChartOutcome::Cancelled,
+        Outcome::Withdrawn => ChartOutcome::Withdrawn,
+        Outcome::Refused { why, marked } => ChartOutcome::Refused {
+            marked,
+            why: format!("{why:?}"),
+        },
+        Outcome::UpdatesOnly { marked } => ChartOutcome::UpdatesOnly { marked },
+    };
+    ChartImported {
+        name: entry.name.clone(),
+        outcome,
+        behind: entry.behind,
+        warnings: entry.warnings.iter().map(|w| format!("{w:?}")).collect(),
+    }
 }
