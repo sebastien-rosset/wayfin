@@ -54,8 +54,8 @@ Every definition of canboat 10.1.0's J1939 database whose number the NMEA 2000 d
    recorded fault codes and temperatures give the values their bytes state.
 10. **Never panics.** The `n2k_decode` and `n2k_typed` fuzz targets reach every added definition with any
     payload.
-11. **Nothing else changes.** No J1939 value reaches the data store, and every NMEA 2000 definition decodes
-    as before.
+11. **Nothing else changes.** Every NMEA 2000 definition decodes as before. (What of J1939 reaches the data
+    store is SPEC-0193.)
 
 ## Decisions
 

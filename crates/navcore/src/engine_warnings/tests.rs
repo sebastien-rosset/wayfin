@@ -1,6 +1,6 @@
 //! Tests for SPEC-0112, criteria 1 to 6.
 
-use engine_api::{Alert, Change, Condition, Monotonic, Origin, Priority, Subject};
+use engine_api::{Alert, Change, Condition, Fault, Monotonic, Origin, Priority, Subject};
 
 use super::*;
 use crate::alerts::Alerts;
@@ -270,4 +270,85 @@ fn a_device_that_was_dropped_still_ends_what_it_clears() {
     assert_eq!(conditions(&alerts)[0], Condition::Unknown);
     warnings.report("first", engine(0, 0, 0), &mut alerts, secs(3));
     assert_eq!(conditions(&alerts)[0], Condition::Ended);
+}
+
+fn codes(listed: &[u32]) -> FaultReport {
+    FaultReport {
+        part: EnginePart::Engine,
+        instance: 0,
+        priority: Priority::Warning,
+        faults: listed
+            .iter()
+            .map(|&code| Fault {
+                code,
+                text: format!("code {code}"),
+            })
+            .collect(),
+    }
+}
+
+fn texts(alerts: &Alerts) -> Vec<(String, Condition)> {
+    list(alerts)
+        .iter()
+        .map(|a| {
+            let text = a.details.text.clone().unwrap_or_default();
+            (text, a.condition)
+        })
+        .collect()
+}
+
+// SPEC-0193, criteria 3 to 5.
+#[test]
+fn each_fault_code_is_an_alert_until_it_is_no_longer_listed() {
+    use Condition::{Active, Ended};
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.faults("nmea2000:a:0", &codes(&[1, 2]), &mut alerts, secs(1));
+    warnings.faults("nmea2000:a:0", &codes(&[1, 2]), &mut alerts, secs(2));
+    let raised = list(&alerts);
+    assert_eq!(raised.len(), 2);
+    assert_eq!(raised[0].identity.kind.as_ref(), "engine.fault");
+    assert_eq!(raised[0].priority, Priority::Warning);
+    warnings.faults("nmea2000:a:0", &codes(&[2]), &mut alerts, secs(3));
+    assert_eq!(
+        texts(&alerts),
+        [("code 1".to_owned(), Ended), ("code 2".to_owned(), Active)]
+    );
+    warnings.faults("nmea2000:a:0", &codes(&[]), &mut alerts, secs(4));
+    assert!(list(&alerts).iter().all(|a| a.condition == Ended));
+}
+
+// SPEC-0193, criterion 6.
+#[test]
+fn silence_and_a_new_name_leave_codes_unknown() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.faults("nmea2000:a:0", &codes(&[1]), &mut alerts, secs(1));
+    warnings.tick(&mut alerts, secs(30));
+    assert_eq!(list(&alerts)[0].condition, Condition::Active);
+    warnings.tick(&mut alerts, secs(31));
+    assert_eq!(list(&alerts)[0].condition, Condition::Unknown);
+    warnings.faults("nmea2000:a:0", &codes(&[1]), &mut alerts, secs(32));
+    warnings.withdraw(&["nmea2000:a:0:".to_owned()], &mut alerts, secs(33));
+    assert_eq!(list(&alerts)[0].condition, Condition::Unknown);
+    // Its successor lists nothing: the old codes are over.
+    warnings.faults("nmea2000:a:abc", &codes(&[]), &mut alerts, secs(34));
+    assert_eq!(list(&alerts)[0].condition, Condition::Ended);
+}
+
+// SPEC-0193, criterion 3.
+#[test]
+fn a_red_lamp_raises_the_priority_of_a_live_code() {
+    let mut warnings = EngineWarnings::default();
+    let mut alerts = Alerts::default();
+    warnings.faults("a", &codes(&[1]), &mut alerts, secs(1));
+    let red = FaultReport {
+        priority: Priority::Alarm,
+        ..codes(&[1])
+    };
+    warnings.faults("a", &red, &mut alerts, secs(2));
+    assert_eq!(
+        kinds(&alerts),
+        [("engine.fault".to_owned(), Priority::Alarm)]
+    );
 }
