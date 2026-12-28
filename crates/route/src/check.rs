@@ -565,7 +565,8 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
 
 /// What taking a traffic lane on the course is.
 fn lane(feature: &Stored<'_>, course: f64, angle: f64) -> Option<FindingKind> {
-    let angle = angle.to_degrees();
+    // A hair more, so that a course exactly at the angle is within it after the conversion.
+    let angle = angle.to_degrees() + 1e-9;
     let Some(orientation) = given(&marks(&feature.record.attributes).orientation) else {
         return Some(FindingKind::LaneAngle);
     };
