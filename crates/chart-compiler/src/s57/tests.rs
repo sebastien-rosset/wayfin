@@ -164,7 +164,8 @@ fn directory_entries_must_cover_the_field_area_once() {
 #[test]
 fn a_record_that_lists_two_files_is_refused() {
     let one = catd(0, "A.000", "");
-    let fields = iso8211::records(&file(&[one])).unwrap().remove(1);
+    let bytes = file(&[one]);
+    let fields = iso8211::records(&bytes).unwrap().remove(1);
     let mut entry = fields[1].data.to_vec();
     entry.push(FT);
     let two = record(
