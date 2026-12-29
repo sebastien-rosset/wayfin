@@ -3,17 +3,18 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use chart::cover::{Rings, holds_all};
 use chart::index::{Hazard, Index, Refused, Triangle, Water as At};
 use chart::model::{Class, Value};
-use chart::pieces::{Point, Shape};
+use chart::pieces::{Piece, Point, Shape};
 use chart::plane::{Plane, Xy, between};
 use chart::query::{Stored, marks};
 use engine_api::{Area, ChartQueryError, CheckLimits, Finding, NoRoute};
 use geodesy::{Position, rhumb_line};
 
-use super::{Problem, length};
+use super::{Kept, Problem, length};
 
 #[cfg(test)]
 mod tests;
@@ -27,6 +28,7 @@ const ZONES_EVERY: f64 = 500.0;
 const MOST_ZONES: f64 = 64.0;
 
 /// What is never passed under or through by some boats.
+#[derive(Debug)]
 enum Bar {
     /// Something overhead with this clearance, if it is known.
     Overhead(Option<f64>),
@@ -37,6 +39,7 @@ enum Bar {
 }
 
 /// An area where a chart has data.
+#[derive(Debug)]
 struct Covered {
     rings: Vec<Vec<Point>>,
     /// Its box, when the area is that box.
@@ -86,6 +89,7 @@ fn coverage(features: &[Stored<'_>]) -> Vec<Covered> {
 }
 
 /// A thing that bars some boats, with the cell that says so and the box it is in.
+#[derive(Debug)]
 struct Barrier {
     cell: String,
     bar: Bar,
@@ -99,13 +103,43 @@ struct Ruled {
     radius: f64,
 }
 
-pub(super) struct Water {
+/// What the charts alone give of an area, whoever sails it.
+#[derive(Debug)]
+pub(super) struct Built {
     index: Index,
     bars: Vec<Barrier>,
+    coverage: Vec<Covered>,
+    /// About the memory that all of this takes.
+    bytes: usize,
+}
+
+/// What a triangle and a position of a feature add to the memory of what is built, in bytes. On
+/// five areas of the NOAA cells the sum was 3 to 40% more than what was allocated.
+const PER_TRIANGLE: usize = 200;
+const PER_POSITION: usize = 90;
+
+impl Built {
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+}
+
+fn positions(feature: &Stored<'_>) -> usize {
+    let of = |piece: &Piece| match &piece.shape {
+        Shape::Point(_) => 1,
+        Shape::Soundings(soundings) => soundings.len(),
+        Shape::Line(line) => line.len(),
+        Shape::Area(rings) => rings.iter().map(Vec::len).sum(),
+    };
+    feature.pieces.iter().map(of).sum()
+}
+
+/// What one solve knows of an area.
+pub(super) struct Water {
+    built: Arc<Built>,
     /// The zone of confidence by square, as each was first asked for.
     zones: RefCell<HashMap<(i64, i64), u8>>,
     ruled: Vec<Ruled>,
-    coverage: Vec<Covered>,
 }
 
 /// The side of a square of the zone cache in degrees: about 11 m.
@@ -143,6 +177,7 @@ impl Span {
 }
 
 /// The corners of the box of a shape.
+#[derive(Debug)]
 struct Bounds([Point; 4]);
 
 impl Bounds {
@@ -197,26 +232,44 @@ fn point(at: Position) -> Point {
 }
 
 impl Water {
-    /// Reads the area. The inner error says why the router does not take it.
+    /// Reads the area, or takes what was built of it before. The inner error says why the router
+    /// does not take it.
     pub(super) fn read(
         area: &Area,
         source: &dyn Source,
+        kept: &Kept,
     ) -> Result<Result<Self, NoRoute>, ChartQueryError> {
-        let mut read = Err(NoRoute::NoWay);
-        source.near(area, &mut |features, cells| {
-            read = match Index::build(area, features, cells) {
-                Ok(index) => Ok(Self {
-                    index,
-                    bars: features.iter().flat_map(bars).collect(),
-                    zones: RefCell::default(),
-                    coverage: coverage(features),
-                    ruled: Vec::new(),
-                }),
-                Err(Refused::Area) => Err(NoRoute::TooFar),
-                Err(Refused::TooMuch) => Err(NoRoute::TooMuch),
+        // Taken before the features, so that a change between the two is seen the next time.
+        let revision = source.revision()?;
+        let built = if let Some(built) = kept.get(area, revision) {
+            built
+        } else {
+            let mut read = Err(NoRoute::NoWay);
+            source.near(area, &mut |features, cells| {
+                read = match Index::build(area, features, cells) {
+                    Ok(index) => Ok(Built {
+                        bytes: PER_TRIANGLE * index.triangles().len()
+                            + PER_POSITION * features.iter().map(positions).sum::<usize>(),
+                        index,
+                        bars: features.iter().flat_map(bars).collect(),
+                        coverage: coverage(features),
+                    }),
+                    Err(Refused::Area) => Err(NoRoute::TooFar),
+                    Err(Refused::TooMuch) => Err(NoRoute::TooMuch),
+                };
+            })?;
+            let built = match read {
+                Ok(built) => Arc::new(built),
+                Err(why) => return Ok(Err(why)),
             };
-        })?;
-        Ok(read)
+            kept.put(*area, revision, Arc::clone(&built));
+            built
+        };
+        Ok(Ok(Self {
+            built,
+            zones: RefCell::default(),
+            ruled: Vec::new(),
+        }))
     }
 
     /// The zone of confidence at the middle of the square that holds the place.
@@ -229,12 +282,12 @@ impl Water {
         *self.zones.borrow_mut().entry(key).or_insert_with(|| {
             let middle = |part: i64| (part as f64 + 0.5) * SQUARE;
             let middle = Position::from_degrees(middle(key.0), middle(key.1)).unwrap_or(at);
-            self.index.zone(middle)
+            self.built.index.zone(middle)
         })
     }
 
     pub(super) fn triangles(&self) -> &[Triangle] {
-        self.index.triangles()
+        self.built.index.triangles()
     }
 
     /// Whether the triangle is water that this boat might use.
@@ -289,7 +342,10 @@ impl Water {
         .into_iter()
         .all(|(hazard, clearance)| {
             let within = hull + clearance + position;
-            self.index.distance(from, to, hazard, within).is_none()
+            self.built
+                .index
+                .distance(from, to, hazard, within)
+                .is_none()
         }) && !self.barred(&plane, a, b, inverse.course.degrees(), position, limits)
             && !self
                 .ruled
@@ -309,7 +365,7 @@ impl Water {
     ) -> bool {
         let hull = limits.beam / 2.0;
         let leg = Span::of([a, b].into_iter());
-        self.bars.iter().any(|barrier| {
+        self.built.bars.iter().any(|barrier| {
             let Barrier {
                 cell,
                 bar,
@@ -349,7 +405,7 @@ impl Water {
             distance <= within && {
                 let (longitude, latitude) = plane.point(between(a, b, part)).degrees();
                 Position::from_degrees(latitude, longitude)
-                    .map_or(true, |at| self.index.decides(cell, at))
+                    .map_or(true, |at| self.built.index.decides(cell, at))
             }
         })
     }
@@ -358,13 +414,18 @@ impl Water {
     fn covered(&self, plane: &Plane, a: Xy, b: Xy, reach: f64) -> bool {
         let leg = Span::of([a, b].into_iter());
         // Most legs lie well inside one cell's rectangle, which is quick to see.
-        let inside = self.coverage.iter().any(|one| {
+        let inside = self.built.coverage.iter().any(|one| {
             one.rectangle
                 .as_ref()
                 .is_some_and(|bounds| bounds.holds(plane, leg, reach))
         });
         inside || {
-            let rings: Vec<Rings<'_>> = self.coverage.iter().map(|c| c.rings.as_slice()).collect();
+            let rings: Vec<Rings<'_>> = self
+                .built
+                .coverage
+                .iter()
+                .map(|c| c.rings.as_slice())
+                .collect();
             holds_all(plane, &rings, a, b, reach)
         }
     }

@@ -252,16 +252,11 @@ fn gates(flat: &Flat, features: &[Stored<'_>], detail: &hazards::Detail) -> Vec<
 fn portals(flat: &Flat, hazards: &hazards::Hazards, triangles: &[Triangle]) -> Vec<Portal> {
     let navigable = |t: &Triangle| matches!(t.water, Water::Depth(depth) if depth > 0.0);
     // Whether land or drying ground is near the middle of the triangle.
+    let land = [Hazard::Land, Hazard::Shallow { required: 0.001 }];
+    let mut nearby = hazards.nearby(&land, CONSTRAINED);
     let constrained: Vec<bool> = triangles
         .iter()
-        .map(|t| {
-            navigable(t)
-                && hazards.near(
-                    flat.xy(t.middle()),
-                    &[Hazard::Land, Hazard::Shallow { required: 0.001 }],
-                    CONSTRAINED,
-                )
-        })
+        .map(|t| navigable(t) && nearby.near(flat.xy(t.middle())))
         .collect();
     let mut found = Vec::new();
     for (from, triangle) in triangles.iter().enumerate() {

@@ -526,6 +526,20 @@ impl Charts {
         })
     }
 
+    /// Another pair once anything in the store has been changed, by this connection or another.
+    ///
+    /// # Errors
+    ///
+    /// The database failed.
+    pub fn revision(&self) -> Result<(i64, i64), ChartError> {
+        // The first moves with the commits of other connections, the second with the rows that
+        // this one changes.
+        let read = "SELECT data_version, total_changes() FROM pragma_data_version";
+        Ok(self
+            .connection
+            .query_row(read, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
+    }
+
     /// Gives back the room of what a change removed. Failing to is no harm.
     fn shrink(&self) {
         let _ = self.connection.execute_batch("PRAGMA incremental_vacuum");

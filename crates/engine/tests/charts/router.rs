@@ -67,3 +67,22 @@ fn what_cannot_be_planned_is_said() {
         Err(ChartQueryError::Profile(_))
     ));
 }
+
+/// Criterion 14: what was built for a route is not used once a chart changes.
+#[test]
+fn a_route_after_a_new_chart_keeps_off_what_it_shows() {
+    let dir = Dir::new();
+    dir.add(&cell("C1", 10.0, 50.0, 20.0, 0, None));
+    let charts = open(&dir);
+    let asked = problem(at(10.005, 50.495), at(10.005, 50.505));
+    let RouteAnswer::Route(before) = charts.plan_route(&asked).unwrap() else {
+        panic!("no route");
+    };
+    assert_eq!(before.points.len(), 2);
+    // A newer edition of the cell, with the row of rocks.
+    dir.add(&cell("C1", 10.0, 50.0, 20.0, 100, None));
+    let RouteAnswer::Route(after) = charts.plan_route(&asked).unwrap() else {
+        panic!("no route");
+    };
+    assert!(after.points.len() > 2, "{after:?}");
+}
