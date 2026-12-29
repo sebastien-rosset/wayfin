@@ -411,6 +411,20 @@ pub struct ChartValues {
     pub coverage_category: ChartValue<u8>,
     pub zone_of_confidence: ChartValue<u8>,
     pub scale_minimum: ChartValue<u32>,
+    /// The depth taken for a dredged area that charts none, from the areas beside it (SPEC-0204);
+    /// absent for every other feature.
+    pub depth_taken: ChartValue<f64>,
+}
+
+impl ChartValues {
+    /// The least depth of a depth area or dredged area: the charted one, or else the one taken.
+    #[must_use]
+    pub fn area_depth(&self) -> Option<f64> {
+        match (&self.depth_from, &self.depth_taken) {
+            (ChartValue::Given(depth), _) | (_, ChartValue::Given(depth)) => Some(*depth),
+            _ => None,
+        }
+    }
 }
 
 /// Why a cell does not hold every update it was given (SPEC-0186).

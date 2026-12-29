@@ -266,7 +266,10 @@ fn given(value: &ChartValue<f64>) -> f64 {
 fn kind_of(feature: &Stored<'_>, lit: bool) -> Option<(Kind, bool)> {
     let values = &feature.record.values;
     Some(match feature.class {
-        Class::DepthArea | Class::DredgedArea => (Kind::Depth(given(&values.depth_from)), false),
+        Class::DepthArea | Class::DredgedArea => {
+            let depth = values.area_depth().unwrap_or(f64::NEG_INFINITY);
+            (Kind::Depth(depth), false)
+        }
         // Each sounding has its own depth.
         Class::Soundings => (Kind::Depth(f64::NEG_INFINITY), false),
         Class::DepthContour => (Kind::Depth(given(&values.contour_depth)), false),
