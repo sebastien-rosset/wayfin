@@ -874,7 +874,12 @@ fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
 
 /// A dredged area across the leg that charts no depth, with the depth taken for it.
 fn uncharted(taken: Option<f64>) -> Thing {
-    thing("B", Class::DredgedArea, square(900.0, -100.0, 1100.0, 100.0)).values(|v| {
+    thing(
+        "B",
+        Class::DredgedArea,
+        square(900.0, -100.0, 1100.0, 100.0),
+    )
+    .values(|v| {
         v.depth_from = Value::Unknown;
         v.depth_taken = taken.map_or(Value::Absent, Value::Given);
     })

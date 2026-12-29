@@ -143,6 +143,7 @@ fn values(to: &mut Writer, v: &Values) {
         to.bytes.extend_from_slice(codes);
     });
     value(to, &v.scale_minimum, |to, &scale| to.number(scale));
+    value(to, &v.depth_taken, float);
 }
 
 fn read_values(from: &mut Reader<'_>) -> Option<Values> {
@@ -171,6 +172,7 @@ fn read_values(from: &mut Reader<'_>) -> Option<Values> {
             Some(codes.to_vec())
         })?,
         scale_minimum: read_value(from, |f| f.number())?,
+        depth_taken: read_value(from, read_float)?,
     })
 }
 

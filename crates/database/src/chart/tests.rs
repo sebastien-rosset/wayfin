@@ -834,7 +834,7 @@ fn channel_cell() -> Cell {
             6,
             Class::DredgedArea,
             Some(9.0),
-            ring(&[(1, false), (8, false), (4, true), (7, true)]),
+            ring(&[(0, false), (7, false), (3, true), (6, true)]),
         ),
     ];
     Cell::new(header("C", 1, 0), nodes, edges, Vec::new(), features).unwrap()

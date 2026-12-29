@@ -394,7 +394,7 @@ fn hazard(around: &Around<'_, '_>, feature: &Stored<'_>, lit: &[Position]) -> Op
     let limits = around.limits;
     let values = &feature.record.values;
     let depth = match feature.class {
-        Class::DepthArea | Class::DredgedArea => Some(given(&values.depth_from)),
+        Class::DepthArea | Class::DredgedArea => Some(values.area_depth()),
         Class::DepthContour => Some(given(&values.contour_depth)),
         Class::UnderwaterRock | Class::Wreck | Class::Obstruction => {
             Some(given(&values.sounding_depth))
@@ -738,6 +738,18 @@ fn look(
             Class::UnderwaterRock | Class::Wreck | Class::Obstruction
         );
         let less_detailed = !danger && !around.decides(feature.cell);
+        // The depth of this area is not charted: a leg over it says what was taken (SPEC-0204).
+        if feature.class == Class::DredgedArea
+            && !less_detailed
+            && given(&feature.record.values.depth_from).is_none()
+            && let Some(depth) = given(&feature.record.values.depth_taken)
+        {
+            let (distance, at) = around.distance(feature);
+            if distance <= hull {
+                let kind = FindingKind::DredgedDepthTaken { depth };
+                found.add(finding(kind, at, distance, Some(feature), false));
+            }
+        }
         if let Some(hazard) = hazard(&around, feature, &lit) {
             let margin = around.position_margin(feature, hazard.at, hazard.distance);
             let clear_by = hull + hazard.clearance;
