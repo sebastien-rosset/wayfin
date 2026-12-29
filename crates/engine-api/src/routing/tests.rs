@@ -137,3 +137,12 @@ fn only_a_leg_with_no_set_or_on_passage_may_be_steered() {
         assert_eq!(course(set).may_steer(), may, "{set:?}");
     }
 }
+
+// SPEC-0206, criterion 11.
+#[test]
+fn a_solve_is_stopped_once_it_is_told_to() {
+    let stop = Stop::default();
+    assert!(!stop.stopped());
+    stop.stop();
+    assert!(stop.stopped());
+}
