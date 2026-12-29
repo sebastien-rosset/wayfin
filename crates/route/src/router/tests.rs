@@ -401,7 +401,7 @@ fn a_gap_is_taken_when_it_is_wide_enough() {
     assert!(passes(&places, 1000.0, 0.0) < 50.0);
     // Narrower than the boat.
     let (problem, chart) = walls(3.0);
-    assert_eq!(none(&problem, &chart), NoRoute::NoWay);
+    assert!(matches!(none(&problem, &chart), NoRoute::NoWay(_)));
 }
 
 /// Criterion 7. An end on land with no water near is named; nearer to water it is joined to it
@@ -449,7 +449,10 @@ fn a_cable_is_passed_under_on_its_charted_clearance_when_opted_in() {
         thing("B", Class::OverheadCable, across)
             .values(|v| v.vertical_clearance = Value::Given(40.0))
     };
-    assert_eq!(none(&by_day(), &with([cable()])), NoRoute::NoWay);
+    assert!(matches!(
+        none(&by_day(), &with([cable()])),
+        NoRoute::NoWay(_)
+    ));
     let mut opted = by_day();
     opted.day.cable_margin = Some(5.0);
     opted.night.cable_margin = Some(5.0);
@@ -520,7 +523,10 @@ fn a_bar_of_a_less_detailed_chart_is_left_to_the_finer_one() {
     chart.0.extend(sea("A", 20.0, 1));
     assert_eq!(route(&by_day(), &chart).0.len(), 2);
     // The same bridge where the finer chart has it is in the way.
-    assert_eq!(none(&by_day(), &with([bridge("B")])), NoRoute::NoWay);
+    assert!(matches!(
+        none(&by_day(), &with([bridge("B")])),
+        NoRoute::NoWay(_)
+    ));
 }
 
 /// Criteria 1 and 8: the course at an end is the route's to choose.
@@ -557,7 +563,7 @@ fn no_way_is_made_against_a_lane() {
         ])
     };
     assert_eq!(route(&by_day(), &shores("90")).0.len(), 2);
-    assert_eq!(none(&by_day(), &shores("270")), NoRoute::NoWay);
+    assert!(matches!(none(&by_day(), &shores("270")), NoRoute::NoWay(_)));
 }
 
 /// Criterion 6: water that no chart covers is gone round.
@@ -803,4 +809,38 @@ fn nothing_over_the_limit_is_kept() {
     let kept = Kept::holding(0);
     let (first, reads) = chart.solved(&by_day(), &kept);
     assert_eq!(chart.solved(&by_day(), &kept), (first, reads));
+}
+
+/// SPEC-0003, criterion 28: a long way with no route names what stands between, not what else
+/// was in the way of a leg that was tried.
+#[test]
+fn a_way_that_is_closed_names_what_closes_it_only() {
+    let land = |west: f64, south: f64, east: f64, north: f64| {
+        thing("B", Class::Land, square(west, south, east, north))
+    };
+    // A wall from shore to shore far along, and an island that is only gone round.
+    let chart = with([
+        land(-25_000.0, 2_000.0, 27_000.0, 25_000.0),
+        land(-25_000.0, -25_000.0, 27_000.0, -2_000.0),
+        land(1_000.0, -500.0, 1_200.0, 500.0),
+        thing(
+            "B",
+            Class::ShorelineConstruction,
+            square(12_000.0, -2_100.0, 12_100.0, 2_100.0),
+        ),
+    ]);
+    let arriving = problem(RouteTiming::Arriving {
+        at: NOON,
+        speed: 3.0,
+    });
+    // Whichever end the search starts from, the wall is what is named.
+    for mut problem in [by_day(), arriving] {
+        problem.goal = at(20_000.0, 0.0);
+        let why = none(&problem, &chart);
+        let NoRoute::NoWay(closing) = &why else {
+            panic!("{why:?}");
+        };
+        let classes: Vec<_> = closing.iter().map(|found| found.class).collect();
+        assert_eq!(classes, [Some(Class::ShorelineConstruction)]);
+    }
 }
