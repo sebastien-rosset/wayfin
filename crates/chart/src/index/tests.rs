@@ -578,6 +578,17 @@ fn rocks_and_structures_give_the_mesh_places() {
     for (east, north) in [(50.0, 50.0), (20.0, 20.0), (21.0, 20.2), (70.0, 71.0)] {
         assert!(corner(east, north), "{east} {north}");
     }
+    // A line or a point of what says where water is gives none, nor does a thing outside.
+    let islet = thing("B", Class::Land, Shape::Point(p(30.0, 80.0)));
+    let contour = thing(
+        "B",
+        Class::DepthArea,
+        Shape::Line(vec![p(40.0, 80.0), p(40.0, 81.0)]),
+    );
+    let outside = thing("B", Class::UnderwaterRock, Shape::Point(p(130.0, 50.0)));
+    let without = build(&[covered("B"), sea("B", 10.0)]);
+    let with = build(&[covered("B"), sea("B", 10.0), islet, contour, outside]);
+    assert_eq!(with.triangles().len(), without.triangles().len());
     // What is at a triangle is still what the areas say.
     for triangle in index.triangles() {
         assert!(matches!(triangle.water, Water::Depth(_) | Water::Uncovered));

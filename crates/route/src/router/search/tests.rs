@@ -181,3 +181,42 @@ fn the_goal_is_looked_at_from_its_own_side() {
         "nothing else leads there"
     );
 }
+
+// SPEC-0003, criterion 29: close quarters end at the first water where the passage margins hold.
+#[test]
+fn a_leg_in_close_quarters_is_parted_where_the_passage_margins_hold_again() {
+    // Passage margins hold everywhere but between 13 and 16 of the way east.
+    let way = [at(0.0, 0.0), at(10.0, 0.0), at(20.0, 0.0), at(30.0, 0.0)];
+    let east = |place: Position| length(way[0], place) / length(way[0], at(1.0, 0.0));
+    let tight = |west: f64, east_end: f64| {
+        move |from: Position, to: Position, sailed: f64| {
+            // Each leg is asked about with how far was sailed to its start.
+            assert!((sailed - length(way[0], from)).abs() < 0.01, "{sailed}");
+            let clear = east(to) <= west || east(from) >= east_end;
+            Some(if clear { 0 } else { levels::CLOSE })
+        }
+    };
+    let found = |way: &[Position], shut, level: Level<'_>| {
+        parted(way, shut, level)
+            .into_iter()
+            .map(|place| east(place).round())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        found(&way, [false; 2], &tight(13.0, 16.0)),
+        [0.0, 10.0, 13.0, 16.0, 20.0, 30.0]
+    );
+    // A leg alone is parted only on the side away from an end that is shut.
+    let leg = [way[0], way[1]];
+    assert_eq!(found(&leg, [false; 2], &tight(0.0, 3.0)), [0.0, 10.0]);
+    assert_eq!(
+        found(&leg, [true, false], &tight(0.0, 3.0)),
+        [0.0, 3.0, 10.0]
+    );
+    assert_eq!(
+        found(&leg, [false, true], &tight(7.0, 10.1)),
+        [0.0, 7.0, 10.0]
+    );
+    // Nothing of a leg is taken off a shut end towards its way out.
+    assert_eq!(found(&leg, [true, false], &tight(7.0, 10.1)), [0.0, 10.0]);
+}
