@@ -721,3 +721,20 @@ fn files_follow_the_names_a_cell_refers_to() {
     assert!(charts.remove("A").unwrap());
     assert_eq!(read(&charts, "TWO.TXT"), None);
 }
+
+/// SPEC-0199, criterion 14: what tells a keeper of what was built from the store that it changed.
+#[test]
+fn the_revision_moves_with_every_change() {
+    let dir = Dir::new();
+    let mut store = dir.open();
+    let first = store.revision().unwrap();
+    store.find(&everywhere(), None).unwrap();
+    assert_eq!(store.revision().unwrap(), first);
+    // By another connection.
+    dir.open().add(&cell("C1", 1, 0), &Sources::new()).unwrap();
+    let second = store.revision().unwrap();
+    assert_ne!(second, first);
+    // And by this one.
+    assert!(store.remove("C1").unwrap());
+    assert_ne!(store.revision().unwrap(), second);
+}
