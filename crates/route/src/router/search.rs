@@ -305,6 +305,49 @@ fn shortest(graph: &Graph, level: Level<'_>) -> Option<Vec<Position>> {
     None
 }
 
+/// Whether no way from the end keeps the passage set: none reaches the other end, or gets
+/// farther from this one than close quarters do (SPEC-0203, criterion 5). `level` says which
+/// margins a leg keeps, asked without close quarters.
+fn shut(graph: &Graph, end: usize, reach: f64, level: Level<'_>) -> bool {
+    let Some(&centre) = graph.places.get(end) else {
+        return true;
+    };
+    let other = 1 - end.min(1);
+    let mut seen = vec![false; graph.places.len()];
+    let mut open = vec![(end, 0.0)];
+    if let Some(first) = seen.get_mut(end) {
+        *first = true;
+    }
+    while let Some((node, sailed)) = open.pop() {
+        let Some(&at) = graph.places.get(node) else {
+            continue;
+        };
+        let around = graph.borders.get(node).into_iter().flatten();
+        let next = around
+            .filter_map(|&triangle| graph.around.get(triangle))
+            .flatten()
+            .map(|&(next, _)| next)
+            .chain((node == end).then_some(other));
+        for next in next {
+            let (Some(&false), Some(&place)) = (seen.get(next), graph.places.get(next)) else {
+                continue;
+            };
+            let kept = level(at, place, sailed);
+            if kept.is_none_or(|kept| kept > levels::MINIMUM) {
+                continue;
+            }
+            if next == other || length(centre, place) > reach {
+                return false;
+            }
+            if let Some(found) = seen.get_mut(next) {
+                *found = true;
+            }
+            open.push((next, sailed + length(at, place)));
+        }
+    }
+    true
+}
+
 /// The distance along the way to each of its places.
 fn sailed(way: &[Position]) -> Vec<f64> {
     let mut total = 0.0;
@@ -426,7 +469,8 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
     } else {
         [problem.start, problem.goal]
     };
-    let level = |from: Position, to: Position, so_far: f64| {
+    let graph = Graph::new(water, problem, ends, lowest, MOST_PLACES).ok_or(NoRoute::TooMuch)?;
+    let of = |from: Position, to: Position, so_far: f64, close_by: [bool; 2]| {
         let far = so_far + length(from, to);
         let (first, second) = if back { (to, from) } else { (from, to) };
         let clear = |kept: u8| {
@@ -436,15 +480,15 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
             water.clear(first, second, &one, floor)
                 && (one == other || water.clear(first, second, &other, floor))
         };
-        // Close quarters are only near an end.
-        let near = |end: Position| {
-            [from, to]
+        // Close quarters are only near an end that is shut.
+        let near = |(end, shut): (Position, bool)| {
+            shut && [from, to]
                 .into_iter()
                 .all(|place| length(end, place) <= problem.close.length)
         };
         // Wanted, the minimum, close quarters, the lowest at sea, then a berth, each once.
         let minimum = lowest.min(levels::MINIMUM);
-        let ending = ends.into_iter().any(near);
+        let ending = ends.into_iter().zip(close_by).any(near);
         let at_sea = lowest.min(levels::LOWEST_AT_SEA);
         let tried = [
             Some(0),
@@ -455,7 +499,11 @@ pub(super) fn way(problem: &Problem, water: &Water, lowest: u8) -> Result<Option
         ];
         tried.into_iter().flatten().find(|&kept| clear(kept))
     };
-    let graph = Graph::new(water, problem, ends, lowest, MOST_PLACES).ok_or(NoRoute::TooMuch)?;
+    // Looked for only where the search may use close quarters at all.
+    let passage = |from, to, so_far| of(from, to, so_far, [false; 2]);
+    let close_by = [0, 1]
+        .map(|end| lowest >= levels::CLOSE && shut(&graph, end, problem.close.length, &passage));
+    let level = |from, to, so_far| of(from, to, so_far, close_by);
     let Some(way) = shortest(&graph, &level) else {
         return Ok(None);
     };

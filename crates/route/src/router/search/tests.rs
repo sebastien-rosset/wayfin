@@ -130,3 +130,54 @@ fn a_pulled_leg_knows_how_far_was_sailed_to_it() {
     });
     assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
 }
+
+fn east(longitude: f64) -> Position {
+    Position::from_degrees(0.0, longitude).unwrap()
+}
+
+/// The two ends, and a place in the one triangle that the first end borders.
+fn beside_the_start(longitude: f64) -> Graph {
+    Graph {
+        places: vec![east(0.0), east(0.1), east(longitude)],
+        around: vec![vec![(0, 3), (2, 0)]],
+        borders: vec![vec![0], Vec::new(), vec![0]],
+    }
+}
+
+// SPEC-0203, criterion 5: an end is shut where the passage set gets no farther than the length
+// of close quarters from it.
+#[test]
+fn an_end_is_shut_until_the_passage_set_gets_past_the_length() {
+    let graph = beside_the_start(0.001);
+    let passage = |_, _, _| Some(levels::MINIMUM);
+    let tight = |_, _, _| Some(levels::CLOSE);
+    let reach = length(east(0.0), east(0.001));
+    // To the other end over no triangle at all, which the passage set may or may not keep.
+    let across = |_, to: Position, _| (to == east(0.1)).then_some(0);
+    assert!(!shut(&graph, 0, 10_000.0, &across));
+    assert!(shut(&graph, 0, reach, &|from, to, so_far| {
+        passage(from, to, so_far).filter(|_| to != east(0.1))
+    }));
+    let near = |_, to: Position, _| (to == east(0.001)).then_some(0);
+    assert!(
+        shut(&graph, 0, reach, &near),
+        "as far as the length is not past it"
+    );
+    assert!(!shut(&graph, 0, reach - 0.001, &near));
+    assert!(shut(&graph, 0, reach - 0.001, &|from, to, so_far| {
+        tight(from, to, so_far).filter(|_| to != east(0.1))
+    }));
+}
+
+#[test]
+fn the_goal_is_looked_at_from_its_own_side() {
+    let graph = beside_the_start(0.001);
+    // Only the way to the start is kept: the goal reaches it directly, over no triangle.
+    let to_start = |_, to: Position, _| (to == east(0.0)).then_some(0);
+    assert!(!shut(&graph, 1, 10_000.0, &to_start));
+    let to_goal = |_, to: Position, _| (to == east(0.1)).then_some(0);
+    assert!(
+        shut(&graph, 1, 10_000.0, &to_goal),
+        "nothing else leads there"
+    );
+}

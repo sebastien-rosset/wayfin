@@ -39,6 +39,7 @@ length = 1000.0
 | 9 | `route::router::tests::sets` | unit |
 | 14 | `route::margins::tests`, `route::router::tests::sets`, `database/tests/library.rs`, `navcore` `active_course::tests` | unit |
 | 10 | `engine` `course_output::tests`, `signalk/tests/server.rs`, `engine-api` `routing::tests` | unit |
+| 12 | `crates/route/tests/reference.rs` | unit |
 | 11 | `chart-compiler/tests/router.rs::a_route_from_a_marina_berth_is_found` | NOAA, nightly |
 | `land` | 50 | 25 | 0.5 |
 | `dangers` | 50 | 25 | 0.5 |
@@ -56,8 +57,6 @@ and `cable_margin` are the same in every set. The night table changes wanted val
 minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
-
-Not implemented: #815, criteria 12
 
 1. **Given** a profile document with the two tables, **then** each set has the values stated and
    Standard's where it states none; a minimum above its wanted value, a value outside its limits or
@@ -143,6 +142,10 @@ Ordered by cost of changing later. Merging accepts them as written.
 8. **A course that is not steered is also not served by the Signal K server**, since a client of
    it may steer the boat. Alternative: serve it, and leave the check to each client. Cost if
    wrong: an app over Signal K shows no next point while leaving a berth.
+9. **An end is in close quarters only where the passage set gets no farther than `length` from
+   it.** Without this, a narrow pass near a start in open water was taken under close quarters,
+   against criterion 5. Cost if wrong: from a harbour wider than `length` with a narrow entrance,
+   the way out counts as below the minimum, with the same warnings.
 
 ## Tests
 
