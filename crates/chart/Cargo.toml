@@ -18,4 +18,9 @@ navcore.workspace = true
 spade.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "index"
+harness = false

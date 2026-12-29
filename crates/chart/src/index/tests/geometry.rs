@@ -1,9 +1,10 @@
 //! SPEC-0195: the flat map, the grids and the mesh's cutting, against plain working out.
 
 use geodesy::geodesic;
+use spade::{Point2, Triangulation};
 
 use super::super::flat::{Flat, Xy, clip};
-use super::super::mesh::uncrossed;
+use super::super::mesh::{triangulate, uncrossed};
 use super::*;
 use crate::plane::point_to_edge;
 
@@ -326,6 +327,47 @@ proptest! {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_piece_that_rounding_makes_cross_is_still_followed() {
+    // SPEC-0195, criterion 10.
+    // Cut where they cross and rounded to the centimetre, one piece of these three boundaries
+    // crosses another.
+    let segments = [
+        (xy(0.08, 0.48), xy(0.82, 0.52)),
+        (xy(0.04, 0.91), xy(0.52, 0.45)),
+        (xy(0.74, 0.87), xy(0.32, 0.10)),
+    ];
+    let corners = [xy(-9.0, -9.0), xy(9.0, -9.0), xy(9.0, 9.0), xy(-9.0, 9.0)];
+    let cdt = triangulate(&segments, corners).unwrap();
+    // The vertex at a position, to the centimetre.
+    let vertex = |at: Xy| {
+        let snap = |value: f64| (value * 100.0).round() / 100.0;
+        cdt.locate_vertex(Point2::new(snap(at.x), snap(at.y)))
+            .unwrap()
+            .fix()
+    };
+    for (a, b) in uncrossed(&segments).unwrap() {
+        let (from, to) = (vertex(a), vertex(b));
+        // Along edges of the mesh that are boundaries, without leaving the piece.
+        let mut seen = vec![from];
+        let mut next = vec![from];
+        while let Some(here) = next.pop() {
+            for edge in cdt.vertex(here).out_edges() {
+                let there = edge.to();
+                let at = xy(there.position().x, there.position().y);
+                if edge.is_constraint_edge()
+                    && point_to_edge(at, a, b) < 0.02
+                    && !seen.contains(&there.fix())
+                {
+                    seen.push(there.fix());
+                    next.push(there.fix());
+                }
+            }
+        }
+        assert!(seen.contains(&to), "{a:?} to {b:?}");
     }
 }
 
