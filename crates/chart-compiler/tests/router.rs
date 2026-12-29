@@ -144,4 +144,14 @@ fn a_route_from_brisbane_round_the_peninsula_to_santa_cruz_is_found() {
             .any(|p| p.latitude_degrees() > 37.80 && p.longitude_degrees() < -122.47),
         "{route:?}"
     );
+    // No run of short legs, as when the way was made against the lane off the city front in
+    // zigzags (SPEC-0199, criterion 15).
+    let short = |pair: &[Position]| {
+        geodesy::rhumb_line::inverse(pair[0], pair[1])
+            .distance
+            .metres()
+            < 250.0
+    };
+    let legs: Vec<bool> = route.windows(2).map(short).collect();
+    assert!(!legs.windows(2).any(|two| two == [true, true]), "{route:?}");
 }
