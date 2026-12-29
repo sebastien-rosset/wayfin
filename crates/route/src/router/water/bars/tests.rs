@@ -125,3 +125,10 @@ proptest! {
         }
     }
 }
+
+/// SPEC-0199, criterion 19: how many squares a box covers decides how it is found.
+#[test]
+fn the_squares_of_a_box_are_counted_with_both_ends() {
+    assert_eq!(count((3, 5), (3, 5)), 1);
+    assert_eq!(count((-1, 2), (0, 4)), 6);
+}
