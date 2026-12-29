@@ -23,8 +23,11 @@ fn record(identifier: u8, fields: &[(&str, Vec<u8>)]) -> Vec<u8> {
     entries.push(FIELD_END);
     let base = 24 + entries.len();
     let length = base + area.len();
-    let mut record = format!("{length:05}3{} 1 09{base:05}   5504", char::from(identifier))
-        .into_bytes();
+    let mut record = format!(
+        "{length:05}3{} 1 09{base:05}   5504",
+        char::from(identifier)
+    )
+    .into_bytes();
     record.extend(entries);
     record.extend(area);
     record
@@ -121,5 +124,8 @@ fuzz_target!(|bytes: &[u8]| {
         checksum: None,
     };
     let read = chart_compiler::s57::read_cell(&base(), None, &[update]);
-    assert!(read.is_ok(), "an update never refuses a sound base: {read:?}");
+    assert!(
+        read.is_ok(),
+        "an update never refuses a sound base: {read:?}"
+    );
 });

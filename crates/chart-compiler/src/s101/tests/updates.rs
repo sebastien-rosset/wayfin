@@ -1,6 +1,6 @@
 //! SPEC-0207, criteria 1 to 8, on base and update files built here.
 
-use chart::model::{Behind, Staleness, Value};
+use chart::model::{Behind, Relation, Staleness, Value};
 
 use super::*;
 use crate::s57::Update;
@@ -58,12 +58,7 @@ impl Change {
     }
 
     fn head(kind: u8, id: u32, version: u16, instruction: u8) -> Vec<u8> {
-        F::default()
-            .u8(kind)
-            .u32(id)
-            .u16(version)
-            .u8(instruction)
-            .0
+        F::default().u8(kind).u32(id).u16(version).u8(instruction).0
     }
 
     /// A spatial record; `counted` is its place in the header's counts.
@@ -267,20 +262,11 @@ fn soundings_edges_components_and_rings_change_at_their_places() {
     across.add("SEGH", F::default().u8(4));
     across.add("C2IL", F::default().i32(100).i32(100).i32(0).i32(0));
     across.spatial(4, "CCID", COMPOSITE, 1, 2, MODIFY);
-    across.control("CCOC", MODIFY, 3, 2);
-    across.add("CUCO", F::default().u8(CURVE).u32(10).u8(1).u8(CURVE).u32(10).u8(1));
-    let mut delete = Change::new(4);
-    delete.file.records = across.file.records.clone();
-    delete.file.counts = across.file.counts;
-    let last = delete.file.records.last_mut().unwrap();
-    last[1].1 = F::default().u8(DELETE).u16(4).u16(1).0;
-    last[2].1 = F::default().u8(CURVE).u32(10).u8(1).0;
-    // Modifying two places with one component twice does not join up; replacing the third side
-    // with it and deleting the fourth does.
-    last[1].1 = F::default().u8(MODIFY).u16(3).u16(1).0;
-    delete.spatial(4, "CCID", COMPOSITE, 1, 3, MODIFY);
-    delete.control("CCOC", DELETE, 4, 1);
-    let read = read_with(&base(), &[&change, &delete]).unwrap();
+    across.control("CCOC", MODIFY, 3, 1);
+    across.add("CUCO", F::default().u8(CURVE).u32(10).u8(1));
+    across.spatial(4, "CCID", COMPOSITE, 1, 3, MODIFY);
+    across.control("CCOC", DELETE, 4, 1);
+    let read = read_with(&base(), &[&change, &across]).unwrap();
     assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
     assert_eq!(read.cell.header().update, 4);
     let Geometry::Area { outer, .. } = &read.cell.features()[0].geometry else {
@@ -397,4 +383,125 @@ fn a_cancelled_cell_is_refused_and_a_reissue_is_passed_over() {
     let read = read_with(&base(), &[&Change::new(2), &Change::new(3)]).unwrap();
     assert_eq!(read.cell.header().update, 3);
     assert_eq!(read.cell.header().behind, None);
+}
+
+#[test]
+fn information_associations_masks_segments_and_later_composites_change() {
+    // Criteria 1 to 3.
+    let mut base = base();
+    base.information(
+        1,
+        "SpatialQuality",
+        &[("qualityOfHorizontalMeasurement", 1, 0, "4")],
+    );
+    base.point(8, 70, 70);
+    base.inas(1);
+    base.composite(2, &[(CURVE, 4, 1)]);
+    base.feature(5, "Obstruction", &[], &[(POINT, 8, 255)]);
+    base.feature(6, "Pile", &[], &[(COMPOSITE, 2, 1)]);
+
+    let mut change = Change::new(3);
+    change.spatial(0, "IRID", INFORMATION, 1, 2, MODIFY);
+    let class = index_of(&mut change.file.informations, "SpatialQuality");
+    change.file.records.last_mut().unwrap()[0].1 = F::default()
+        .u8(INFORMATION)
+        .u32(1)
+        .u16(class)
+        .u16(2)
+        .u8(MODIFY)
+        .0;
+    change.attributes(&[("qualityOfHorizontalMeasurement", 1, 0, MODIFY, "5")]);
+    // The obstruction and the pile are linked, and the pile's line is masked.
+    change.feature(5, "Obstruction", 2, MODIFY);
+    let association = index_of(&mut change.file.associations, "StructureEquipment");
+    let role = index_of(&mut change.file.roles, "supports");
+    change.add(
+        "FASC",
+        F::default()
+            .u8(FEATURE)
+            .u32(6)
+            .u16(association)
+            .u16(role)
+            .u8(INSERT),
+    );
+    change.feature(6, "Pile", 2, MODIFY);
+    change.add("MASK", F::default().u8(CURVE).u32(4).u8(2).u8(INSERT));
+    // A composite written later, which the older one comes to use.
+    change.spatial(4, "CCID", COMPOSITE, 3, 1, INSERT);
+    change.add("CUCO", F::default().u8(CURVE).u32(3).u8(1));
+    change.spatial(4, "CCID", COMPOSITE, 2, 2, MODIFY);
+    change.control("CCOC", INSERT, 1, 1);
+    change.add("CUCO", F::default().u8(COMPOSITE).u32(3).u8(1));
+    // A segment added after the only one of the second side.
+    change.spatial(3, "CRID", CURVE, 2, 2, MODIFY);
+    change.control("SECC", INSERT, 2, 1);
+    change.add("SEGH", F::default().u8(4));
+    let out_and_back = [100, 100, 150, 50, 100, 100];
+    change.add(
+        "C2IL",
+        out_and_back.iter().fold(F::default(), |f, &v| f.i32(v)),
+    );
+    // Two words on the segments of one record are not allowed.
+    change.control("SECC", DELETE, 1, 1);
+    let read = read_with(&base, &[&change]).unwrap();
+    assert_eq!(read.cell.header().update, 2);
+    change.file.records.last_mut().unwrap().pop();
+    let read = read_with(&base, &[&change]).unwrap();
+    assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
+    let features = read.cell.features();
+    assert_eq!(features[3].links.len(), 1);
+    assert_eq!(features[3].links[0].relation, Relation::Master);
+    let Geometry::Lines(lines) = &features[4].geometry else {
+        panic!();
+    };
+    assert_eq!(lines.iter().map(Vec::len).sum::<usize>(), 2);
+    assert!(lines.iter().flatten().any(|u| u.masked));
+    let point = read.cell.nodes().last().unwrap();
+    assert_eq!(point.quality.position, Value::Given(5));
+    assert_eq!(read.cell.edges()[1].between.len(), 2);
+
+    let mut shorter = Change::new(4);
+    shorter.spatial(3, "CRID", CURVE, 2, 3, MODIFY);
+    shorter.control("SECC", DELETE, 2, 1);
+    let read = read_with(&base, &[&change, &shorter]).unwrap();
+    assert_eq!(read.cell.header().behind, None, "{:?}", read.warnings);
+    assert!(read.cell.edges()[1].between.is_empty());
+}
+
+#[test]
+fn cut_and_changed_updates_do_not_panic() {
+    // Criterion 9.
+    let mut change = Change::new(3);
+    change.spatial(2, "MRID", MULTI, 1, 2, MODIFY);
+    change.control("COCC", INSERT, 2, 1);
+    change.add("C3IL", F::default().u8(1).i32(55).i32(55).i32(1500));
+    change.feature(3, "Pile", 2, MODIFY);
+    change.attributes(&[
+        ("featureName", 1, 0, MODIFY, ""),
+        ("name", 1, 1, MODIFY, "second"),
+    ]);
+    let (base, bytes) = (base().bytes(), change.file.bytes());
+    let read = |bytes: &[u8]| {
+        let update = Update {
+            number: 3,
+            bytes: Some(bytes),
+            checksum: None,
+        };
+        assert!(read_cell(&base, None, &[update]).is_ok() || bytes.len() > 1);
+    };
+    for end in 0..bytes.len() {
+        read(&bytes[..end]);
+    }
+    for at in 0..bytes.len() {
+        for value in [0, 1, 2, 3, 0x1f, 0x7f, 0xff] {
+            let mut changed = bytes.clone();
+            changed[at] = value;
+            let update = Update {
+                number: 3,
+                bytes: Some(&changed),
+                checksum: None,
+            };
+            let _ = read_cell(&base, None, &[update]);
+        }
+    }
 }
