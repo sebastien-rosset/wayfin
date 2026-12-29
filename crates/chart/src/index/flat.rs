@@ -149,9 +149,11 @@ pub(crate) fn clip(a: Xy, b: Xy, [west, east, south, north]: [f64; 4]) -> Option
         }
     }
     (low <= high).then(|| {
+        // Held to the box: rounding can put an end far off it, and what lists the edge by
+        // the squares it covers counts on it staying inside.
         let at = |t: f64| Xy {
-            x: a.x + t * dx,
-            y: a.y + t * dy,
+            x: (a.x + t * dx).max(west).min(east),
+            y: (a.y + t * dy).max(south).min(north),
         };
         (at(low), at(high))
     })
