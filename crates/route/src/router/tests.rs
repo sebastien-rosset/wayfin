@@ -535,22 +535,6 @@ fn a_gap_in_the_charts_is_gone_round() {
     assert!(places.len() > 2 && length > 2_800.0, "{length}");
 }
 
-/// SPEC-0199, criterion 16: a cable with only a charted clearance bars the way unless the profile
-/// opts in.
-#[test]
-fn a_cable_is_passed_under_on_its_charted_clearance_when_opted_in() {
-    let cable = || {
-        let across = Shape::Line(vec![m(1000.0, -25_000.0), m(1000.0, 25_000.0)]);
-        thing("B", Class::OverheadCable, across)
-            .values(|v| v.vertical_clearance = Value::Given(40.0))
-    };
-    assert_eq!(none(&by_day(), &with([cable()])), NoRoute::NoWay);
-    let mut opted = by_day();
-    opted.day.cable_margin = Some(5.0);
-    opted.night.cable_margin = Some(5.0);
-    assert_eq!(route(&opted, &with([cable()])).0.len(), 2);
-}
-
 /// Criterion 9.
 #[test]
 fn ends_on_the_other_side_of_the_world_are_too_far() {

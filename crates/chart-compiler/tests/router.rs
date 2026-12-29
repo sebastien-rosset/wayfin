@@ -152,7 +152,7 @@ fn routes_across_puget_sound_are_found() {
 #[ignore = "compiles the NOAA cells of Washington; run in release"]
 fn tacoma_narrows_is_passed_only_when_the_profile_opts_in_for_cables() {
     let (_dir, store) = compiled("enc-wa");
-    let narrows = ((47.235, -122.565), (47.305, -122.545));
+    let narrows = ((47.22838, -122.58853), (47.31827, -122.54909));
     // A zone margin of 500 m leaves no room in the sound.
     let off = CheckLimits {
         zone_margin: 50.0,

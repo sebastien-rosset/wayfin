@@ -827,7 +827,7 @@ fn a_smaller_zone_margin_also_narrows_what_is_looked_at_overhead() {
     assert!(!blocked(50.0));
 }
 
-// SPEC-0193, criterion 13: a profile may opt in to passing a cable that charts no safe clearance
+// SPEC-0193, criterion 14: a profile may opt in to passing a cable that charts no safe clearance
 // on its charted one, less its margin.
 #[test]
 fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {

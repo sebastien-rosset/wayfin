@@ -61,12 +61,15 @@ macro_rules! settings {
         }),+];
 
         /// The settings of Standard.
-        pub const STANDARD: ProfileSettings = ProfileSettings { $($field: $standard),+ };
+        pub const STANDARD: ProfileSettings = ProfileSettings {
+            $($field: $standard,)+
+            cable_margin: None,
+        };
 
         /// What a profile document is made of.
         pub const DOCUMENT: DocumentType = DocumentType {
             title: "routing profile",
-            fields: &[NAME, $(Field {
+            fields: &[NAME, CABLE_MARGIN, $(Field {
                 name: stringify!($field),
                 kind: Kind::Number { unit: $unit, min: $min, max: $max },
                 required: false,
@@ -97,6 +100,7 @@ macro_rules! settings {
         /// Standard's night value where it says nothing.
         fn at_night(day: &ProfileSettings, table: Option<&Record>) -> ProfileSettings {
             ProfileSettings {
+                cable_margin: day.cable_margin,
                 $($field: {
                     let stated = table.and_then(|t| t.number(stringify!($field)));
                     let night = stated.or(first([$($night)?]));
@@ -108,7 +112,8 @@ macro_rules! settings {
         /// The settings of a document that was read; Standard's where it states none.
         fn stated(record: &Record) -> ProfileSettings {
             ProfileSettings {
-                $($field: record.number(stringify!($field)).unwrap_or($standard)),+
+                $($field: record.number(stringify!($field)).unwrap_or($standard),)+
+                cable_margin: record.number(CABLE_MARGIN.name),
             }
         }
     };
@@ -140,6 +145,21 @@ const NAME: Field = Field {
     required: true,
     default: None,
     description: "What the crew calls the profile.",
+};
+
+/// The margin under a cable that charts no safe clearance (ADR-0020). Not among the settings of
+/// the macro: Standard has none, and the night keeps the day's.
+const CABLE_MARGIN: Field = Field {
+    name: "cable_margin",
+    kind: Kind::Number {
+        unit: "m",
+        min: 0.1,
+        max: 50.0,
+    },
+    required: false,
+    default: None,
+    description: "Pass under a cable that charts no safe clearance, keeping this far below its \
+                  charted one. Not stated: such a cable is in the way.",
 };
 
 /// The least, the greatest and the usual lane angle: 5°, 45° and 30°.
@@ -185,7 +205,9 @@ fn less_safe(day: &ProfileSettings, night: &ProfileSettings) -> Vec<String> {
             less(p.safer, *night, *usual) && !(night == day && less(p.safer, *day, p.standard))
         })
         .map(|(((p, _), _), _)| format!("{NIGHT}.{}", p.name));
-    by_day.chain(by_night).collect()
+    // Standard passes no cable on a clearance that is not a safe one.
+    let cables = day.cable_margin.map(|_| CABLE_MARGIN.name.to_owned());
+    by_day.chain(cables).chain(by_night).collect()
 }
 
 /// A profile of these settings.
@@ -254,6 +276,7 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         structures,
         zone_margin,
         lane_angle,
+        cable_margin,
     } = *settings;
     CheckLimits {
         draft: boat.draft,
@@ -268,5 +291,6 @@ pub fn limits(boat: &BoatDimensions, settings: &ProfileSettings) -> CheckLimits 
         structures,
         zone_margin,
         lane_angle,
+        cable_margin,
     }
 }
