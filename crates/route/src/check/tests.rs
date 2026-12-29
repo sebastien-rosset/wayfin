@@ -871,3 +871,27 @@ fn a_cable_is_passed_on_its_charted_clearance_only_when_the_profile_says_so() {
         low
     );
 }
+
+/// A dredged area across the leg that charts no depth, with the depth taken for it.
+fn uncharted(taken: Option<f64>) -> Thing {
+    thing("B", Class::DredgedArea, square(900.0, -100.0, 1100.0, 100.0)).values(|v| {
+        v.depth_from = Value::Unknown;
+        v.depth_taken = taken.map_or(Value::Absent, Value::Given);
+    })
+}
+
+/// SPEC-0204, criteria 2 and 3.
+#[test]
+fn a_dredged_area_with_no_depth_is_judged_by_the_depth_taken() {
+    let kinds = |taken| {
+        run(with([uncharted(taken)]))
+            .findings
+            .iter()
+            .map(|f| f.kind.clone())
+            .collect::<Vec<_>>()
+    };
+    let note = FindingKind::DredgedDepthTaken { depth: 12.0 };
+    assert_eq!(kinds(Some(12.0)), [note]);
+    assert!(kinds(Some(1.0)).contains(&FindingKind::Shallow { depth: 1.0 }));
+    assert!(kinds(None).contains(&FindingKind::UnknownDepth));
+}
