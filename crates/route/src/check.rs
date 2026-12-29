@@ -596,7 +596,9 @@ fn under(around: &Around<'_, '_>, feature: &Stored<'_>, course: f64) -> Option<F
     }
     let by_class = match feature.class {
         Class::CautionArea | Class::MilitaryPracticeArea => Some(FindingKind::Restricted),
-        Class::TrafficSeparationZone | Class::TrafficSeparationLine if limits.traffic_rules => {
+        // With the traffic rules off only one that is also restricted comes here, and the note
+        // of that takes the place of this one.
+        Class::TrafficSeparationZone | Class::TrafficSeparationLine => {
             Some(FindingKind::TrafficZone)
         }
         Class::TrafficLane if limits.traffic_rules => lane(feature, course, limits.lane_angle),
