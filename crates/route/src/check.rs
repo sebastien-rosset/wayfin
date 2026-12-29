@@ -18,8 +18,19 @@ use engine_api::{
 };
 use geodesy::{Distance, Position, geodesic, rhumb_line};
 
+/// A state of the features of a [`Source`]; only whether two are equal means anything.
+pub type Revision = (i64, i64);
+
 /// Where the features of the chart come from.
 pub trait Source {
+    /// What says whether the features are those of an earlier call: it is another once any of
+    /// them has changed.
+    ///
+    /// # Errors
+    ///
+    /// The store cannot be read.
+    fn revision(&self) -> Result<Revision, ChartQueryError>;
+
     /// Calls `then` with every feature that has a piece whose box meets the area, and the headers
     /// of their cells.
     ///
