@@ -80,8 +80,9 @@ fn a_gap_narrower_than_the_minimum_is_the_least_bad_way() {
         .iter()
         .map(|found| found.distance.metres())
         .fold(f64::INFINITY, f64::min);
-    // The chart's own 5 m of position margin is kept, so 8 m is the most there is.
-    assert!((4.9..8.5).contains(&distance), "{warnings:?}");
+    // From the line: half the beam, a quarter of the minimum and the chart's own 5 m of position
+    // margin at least, and no more than half the gap.
+    assert!((11.9..15.0).contains(&distance), "{warnings:?}");
 }
 
 // SPEC-0203, criterion 4: the depth wanted under the keel is given up, the draft never. The
