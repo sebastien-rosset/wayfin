@@ -35,8 +35,6 @@ Time limit. SPEC-0003 criterion 21, case S19.
 10. **Given** a solve that ends before the limit, **then** the answer is the same as with no limit.
 11. **Given** a client that stops a solve, **then** it ends within 1 s and returns nothing.
 
-Not implemented: #805
-
 ## Design
 
 Backend only; a client reads the names and the flag from the route answer.

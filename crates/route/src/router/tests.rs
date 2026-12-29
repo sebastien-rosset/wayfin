@@ -16,6 +16,7 @@ use super::*;
 use crate::check::Revision;
 
 mod berth;
+mod binding;
 mod channel;
 mod close;
 mod limits;
@@ -422,7 +423,7 @@ fn an_end_far_inside_land_is_named() {
     };
     let why = none(&by_day(), &near(-20.0));
     assert!(
-        matches!(&why, NoRoute::StartNotClear(found) if found[0].class == Some(Class::Land)),
+        matches!(&why, NoRoute::StartNotClear(found) if found[0].found.class == Some(Class::Land)),
         "{why:?}"
     );
     let why = none(&by_day(), &near(1980.0));
@@ -855,7 +856,7 @@ fn a_way_that_is_closed_names_what_closes_it_only() {
         let NoRoute::NoWay(closing) = &why else {
             panic!("{why:?}");
         };
-        let classes: Vec<_> = closing.iter().map(|found| found.class).collect();
+        let classes: Vec<_> = closing.iter().map(|named| named.found.class).collect();
         assert_eq!(classes, [Some(wall)]);
     }
 }

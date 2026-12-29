@@ -88,6 +88,7 @@ fn values_at_the_limits_are_taken() {
 }
 
 // Criterion 3.
+// SPEC-0205, criterion 5: a lane angle above 45° is one such value.
 #[test]
 fn a_value_outside_its_limits_is_refused_by_name() {
     for p in PARAMETERS {
