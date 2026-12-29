@@ -42,8 +42,8 @@ length = 1000.0
 All in metres. Passage clearances go up to 2 NM (3,704 m). A minimum is at most its wanted value,
 and a minimum not stated is the smaller of Standard's and the wanted value. Close-quarters
 clearances and `zone_margin` go down to 0, `under_keel` to 0.1, `length` is 50 to 5,000. `overhead`
-and `cable_margin` are the same in every set. The night table changes wanted values only, and a
-minimum is raised to no more than it was.
+and `cable_margin` are the same in every set. The night table changes wanted values only: the
+minima and the close-quarters values are the same day and night.
 
 ## Acceptance criteria
 

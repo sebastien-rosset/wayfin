@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use engine_api::Margins;
 use proptest::prelude::*;
 
 use super::*;
@@ -312,4 +313,99 @@ fn the_cable_margin_is_off_unless_stated() {
             "{wrong}"
         );
     }
+}
+
+fn margins(values: [f64; 7]) -> Margins {
+    let [
+        under_keel,
+        land,
+        dangers,
+        lit_marks,
+        unlit_marks,
+        structures,
+        zone_margin,
+    ] = values;
+    Margins {
+        under_keel,
+        land,
+        dangers,
+        lit_marks,
+        unlit_marks,
+        structures,
+        zone_margin,
+    }
+}
+
+// SPEC-0203, criterion 1: the sets of Standard.
+#[test]
+fn standard_has_the_three_sets_of_the_spec() {
+    let found = standard();
+    let minimum = margins([0.3, 25.0, 25.0, 10.0, 15.0, 10.0, 50.0]);
+    assert_eq!(found.minimum, minimum);
+    let close = margins([0.2, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0]);
+    assert_eq!(found.close_quarters.margins, close);
+    assert_eq!(found.close_quarters.length, 1_000.0);
+}
+
+// SPEC-0203, criterion 1: each table gives what it states and Standard's where it does not, and a
+// minimum not stated is never above the wanted value.
+#[test]
+fn a_set_is_what_its_table_states() {
+    let found = cruise(
+        "land = 10\nunlit_marks = 200\n[minimum]\ndangers = 40\n\
+         [close_quarters]\nland = 2\nlength = 300",
+    )
+    .unwrap();
+    let minimum = margins([0.3, 10.0, 40.0, 10.0, 15.0, 10.0, 50.0]);
+    assert_eq!(found.minimum, minimum);
+    let close = margins([0.2, 2.0, 0.5, 0.5, 0.5, 0.5, 0.0]);
+    assert_eq!(found.close_quarters.margins, close);
+    assert_eq!(found.close_quarters.length, 300.0);
+}
+
+// SPEC-0203, criterion 1: what is refused.
+#[test]
+fn a_set_outside_its_limits_is_refused() {
+    for (text, start) in [
+        ("[minimum]\nland = 60", "minimum.land"),
+        ("land = 30\n[minimum]\nland = 40", "minimum.land"),
+        ("[minimum]\nland = 0.5", "minimum.land"),
+        ("[minimum]\nlnd = 5", "minimum.lnd"),
+        ("[minimum]\noverhead = 1", "minimum.overhead"),
+        ("[minimum]\nlength = 100", "minimum.length"),
+        ("[close_quarters]\nland = -1", "close_quarters.land"),
+        (
+            "[close_quarters]\nunder_keel = 0",
+            "close_quarters.under_keel",
+        ),
+        ("[close_quarters]\nlength = 40", "close_quarters.length"),
+        ("[close_quarters]\nlength = 6000", "close_quarters.length"),
+        ("land = 3705", "land"),
+    ] {
+        let problems = cruise(text).unwrap_err();
+        assert!(problems[0].starts_with(start), "{text}: {problems:?}");
+    }
+    assert!(cruise("land = 3704\n[close_quarters]\nland = 0").is_ok());
+}
+
+// SPEC-0203, criterion 1: a value less safe than Standard's is named with its set.
+#[test]
+fn a_less_safe_value_is_named_with_its_set() {
+    let found = cruise(
+        "[minimum]\nland = 20\ndangers = 30\n\
+         [close_quarters]\nunder_keel = 0.1\nland = 0\nlength = 2000",
+    )
+    .unwrap();
+    assert_eq!(
+        found.less_safe,
+        [
+            "minimum.land",
+            "close_quarters.under_keel",
+            "close_quarters.land",
+            "close_quarters.length",
+        ]
+    );
+    // A minimum that follows a lower wanted value down is named too.
+    let found = cruise("land = 10").unwrap();
+    assert_eq!(found.less_safe, ["land", "minimum.land"]);
 }
