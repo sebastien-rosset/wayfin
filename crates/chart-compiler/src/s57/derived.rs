@@ -5,7 +5,7 @@
 #[cfg(test)]
 mod tests;
 
-use chart::model::{Attribute, Cell, Class, Code, Feature, Geometry, Value};
+use chart::model::{Attribute, Cell, Class, Code, EdgeUse, Feature, Geometry, Value};
 use chart::pieces::{Bounds, Point, Shape, covers, pieces};
 
 const CATOBS: u16 = 42;
@@ -17,6 +17,10 @@ const WATLEV: u16 = 187;
 
 /// The most comparisons of positions and boxes for one cell. The NOAA cells ask for far less.
 const WORK: u64 = 500_000_000;
+/// The most positions of depth areas, and places in their strips, that are held at once: features
+/// may share edges, so the areas of a small file can be far larger than it. The NOAA cells hold far
+/// fewer.
+const HELD: u64 = 8_000_000;
 /// 180 degrees in the units of a [`Point`].
 const HALF_TURN: i64 = 1_800_000_000;
 
@@ -100,7 +104,8 @@ struct Over {
 const STRIPS: usize = 64;
 
 impl Over {
-    fn new(bounds: Bounds, rings: &[Vec<Point>], depth: Depth) -> Self {
+    /// `None` when its strips would hold more than `most` places.
+    fn new(bounds: Bounds, rings: &[Vec<Point>], depth: Depth, mut most: u64) -> Option<Self> {
         let edges: Vec<[Point; 2]> = rings
             .iter()
             .flat_map(|ring| (0..ring.len()).map(|i| [ring[i], ring[(i + 1) % ring.len()]]))
@@ -117,10 +122,11 @@ impl Over {
             for strip in
                 over.strip(a.latitude.min(b.latitude))..=over.strip(a.latitude.max(b.latitude))
             {
+                most = most.checked_sub(1)?;
                 over.strips[strip].push(index);
             }
         }
-        over
+        Some(over)
     }
 
     /// The strip of a latitude; the first or the last for one outside the area.
@@ -197,11 +203,11 @@ fn clearance(said: &Said, around: &Around) -> Option<f64> {
         _ => -15.0,
     };
     match said.hazard {
-        Hazard::Obstruction if matches!(said.water_level, Some(1 | 2 | 7)) => None,
+        // Always dry, or nearly: the guide gives none where the depths around are charted.
+        Hazard::Obstruction if matches!(said.water_level, Some(1 | 2 | 7)) && least.is_some() => {
+            None
+        }
         Hazard::Obstruction | Hazard::Rock => {
-            if said.hazard == Hazard::Rock && matches!(said.water_level, Some(1 | 2)) {
-                return None;
-            }
             match least {
                 Some(depth) if within => Some(depth),
                 // A foul area.
@@ -213,7 +219,7 @@ fn clearance(said: &Said, around: &Around) -> Option<f64> {
             (Some(depth), _) if within => depth,
             // A dangerous wreck is category 2; category 1 is not dangerous to shipping.
             (Some(depth), Some(1)) => (depth - 66.0).max(20.1),
-            (None, Some(1)) if !matches!(said.water_level, Some(4 | 5)) => 20.1,
+            (None, Some(1)) if matches!(said.water_level, None | Some(3)) => 20.1,
             (_, None) if matches!(said.water_level, Some(3 | 5)) => 0.0,
             _ => -15.0,
         }),
@@ -244,11 +250,14 @@ fn said(feature: &Feature) -> Option<Said> {
         hazard,
         sounded: code(&feature.written, VALSOU).is_some(),
         height: hazard != Hazard::Rock && code(&feature.written, HEIGHT).is_some(),
+        // A category that is there and cannot be read is not the same as none.
         category: match hazard {
-            Hazard::Obstruction => number(CATOBS),
-            Hazard::Wreck => number(CATWRK),
+            Hazard::Obstruction => Some(CATOBS),
+            Hazard::Wreck => Some(CATWRK),
             Hazard::Rock => None,
-        },
+        }
+        .and_then(|n| feature.written.iter().find(|a| a.code == Code::Number(n)))
+        .map(|a| a.text.trim().parse().unwrap_or(0)),
         exposition: number(EXPSOU),
         water_level: number(WATLEV),
     })
@@ -299,7 +308,24 @@ fn bounds(rings: &[Vec<Point>]) -> Option<Bounds> {
     }))
 }
 
-fn areas(cell: &Cell) -> Vec<Over> {
+/// The positions of the geometry, counted without gathering them.
+fn length(cell: &Cell, geometry: &Geometry) -> u64 {
+    let run = |run: &Vec<EdgeUse>| -> u64 {
+        run.iter()
+            .filter_map(|used| cell.edges().get(used.edge))
+            .map(|edge| edge.between.len() as u64 + 2)
+            .sum()
+    };
+    match geometry {
+        Geometry::None | Geometry::Soundings(_) | Geometry::Point(_) => 1,
+        Geometry::Lines(lines) => lines.iter().map(run).sum(),
+        Geometry::Area { outer, holes } => run(outer) + holes.iter().map(run).sum::<u64>(),
+    }
+}
+
+/// The areas that say how deep the water is; `None` when they are more than may be held, as a part
+/// of them could miss the shoalest.
+fn areas(cell: &Cell, mut held: u64) -> Option<Vec<Over>> {
     let mut found = Vec::new();
     for feature in cell.features() {
         let depth = match (feature.class, &feature.values.depth_from) {
@@ -308,14 +334,21 @@ fn areas(cell: &Cell) -> Vec<Over> {
             (Class::DepthArea | Class::DredgedArea, _) => Depth::Unknown,
             _ => continue,
         };
+        held = held.checked_sub(length(cell, &feature.geometry))?;
         for rings in parts(cell, feature) {
             let Some(bounds) = bounds(&rings) else {
                 continue;
             };
-            found.push(Over::new(bounds, &rings, depth));
+            let over = Over::new(bounds, &rings, depth, held)?;
+            held -= over
+                .strips
+                .iter()
+                .map(|strip| strip.len() as u64)
+                .sum::<u64>();
+            found.push(over);
         }
     }
-    found
+    Some(found)
 }
 
 /// The box of one position.
@@ -332,7 +365,7 @@ fn apart(a: Bounds, b: Bounds) -> bool {
     a.east < b.west || b.east < a.west || a.north < b.south || b.north < a.south
 }
 
-/// Whether two segments cross, each with an end on both sides of the other.
+/// Whether two segments meet: they cross, touch or run along each other.
 fn cross(a: Point, b: Point, c: Point, d: Point) -> bool {
     let side = |from: Point, to: Point, at: Point| {
         let along = (
@@ -345,7 +378,20 @@ fn cross(a: Point, b: Point, c: Point, d: Point) -> bool {
         );
         (along.0 * off.1 - along.1 * off.0).signum()
     };
-    side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+    // Whether a place in line with the segment is on it.
+    let within = |from: Point, to: Point, at: Point| {
+        (from.longitude.min(to.longitude)..=from.longitude.max(to.longitude))
+            .contains(&at.longitude)
+            && (from.latitude.min(to.latitude)..=from.latitude.max(to.latitude))
+                .contains(&at.latitude)
+    };
+    let (first, second) = (side(a, b, c), side(a, b, d));
+    let (third, fourth) = (side(c, d, a), side(c, d, b));
+    (first * second < 0 && third * fourth < 0)
+        || (first == 0 && within(a, b, c))
+        || (second == 0 && within(a, b, d))
+        || (third == 0 && within(c, d, a))
+        || (fourth == 0 && within(c, d, b))
 }
 
 /// The positions of a part of a hazard, and whether it is an area.
@@ -358,77 +404,107 @@ fn runs(shape: &Shape) -> (Vec<&[Point]>, bool) {
     }
 }
 
-/// Whether the area meets the part, and what it cost to say.
-fn meets(area: &Over, shape: &Shape) -> (bool, u64) {
+/// Takes the cost from the work that is left, and says whether there was enough.
+fn spend(work: &mut u64, cost: u64) -> bool {
+    let enough = *work >= cost;
+    *work = work.saturating_sub(cost);
+    enough
+}
+
+/// Whether the area meets the part; `None` when the work ran out.
+fn meets(area: &Over, shape: &Shape, work: &mut u64) -> Option<bool> {
     let (runs, closed) = runs(shape);
-    let mut cost = 0;
-    let mut told = |(met, spent): (bool, u64)| {
-        cost += spent;
-        met
-    };
-    let met = runs
-        .iter()
-        .flat_map(|run| run.iter())
-        .any(|&at| told(area.covers(at)))
-        || runs.iter().any(|run| {
-            let last = if closed {
-                run.len()
-            } else {
-                run.len().saturating_sub(1)
-            };
-            (0..last).any(|i| told(area.crossed(run[i], run[(i + 1) % run.len()])))
-        })
-        // An area of the hazard may hold the whole of a small depth area.
-        || matches!(shape, Shape::Area(rings)
-            if shape.bounds().is_some_and(|own| {
-                area.edges
-                    .iter()
-                    .any(|&[at, _]| !apart(own, point(at)) && covers(rings, at))
-            }));
-    if closed {
-        cost += area.edges.len() as u64 * runs.iter().map(|run| run.len() as u64).sum::<u64>();
+    for &at in runs.iter().flat_map(|run| run.iter()) {
+        let (met, cost) = area.covers(at);
+        if !spend(work, cost) {
+            return None;
+        }
+        if met {
+            return Some(true);
+        }
     }
-    (met, cost)
+    for run in &runs {
+        let last = if closed {
+            run.len()
+        } else {
+            run.len().saturating_sub(1)
+        };
+        for i in 0..last {
+            let (met, cost) = area.crossed(run[i], run[(i + 1) % run.len()]);
+            if !spend(work, cost) {
+                return None;
+            }
+            if met {
+                return Some(true);
+            }
+        }
+    }
+    // An area of the hazard may hold the whole of a small depth area.
+    let (Shape::Area(rings), Some(own)) = (shape, shape.bounds()) else {
+        return Some(false);
+    };
+    let positions: u64 = runs.iter().map(|run| run.len() as u64).sum();
+    for &[at, _] in &area.edges {
+        let inside = !apart(own, point(at));
+        if !spend(work, if inside { positions + 1 } else { 1 }) {
+            return None;
+        }
+        if inside && covers(rings, at) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// The attributes to add to each hazard of the cell, by its index, and how many hazards the work
 /// ran out before.
 pub(super) fn depths(cell: &Cell) -> (Vec<(usize, Vec<Attribute>)>, usize) {
-    depths_within(cell, WORK)
+    depths_within(cell, WORK, HELD)
 }
 
-fn depths_within(cell: &Cell, mut work: u64) -> (Vec<(usize, Vec<Attribute>)>, usize) {
-    if !cell.features().iter().any(|f| said(f).is_some()) {
-        return (Vec::new(), 0);
+/// What the areas of the cell say about the hazard; `None` when the work ran out.
+fn around(cell: &Cell, feature: &Feature, areas: &[Over], work: &mut u64) -> Option<Around> {
+    // Before its positions are gathered.
+    if !spend(work, length(cell, &feature.geometry)) {
+        return None;
     }
-    let areas = areas(cell);
-    let mut added = Vec::new();
-    let mut left = 0;
-    for (index, feature) in cell.features().iter().enumerate() {
-        let Some(said) = said(feature) else {
+    let mut around = Around::default();
+    for part in pieces(cell, feature) {
+        let Some(bounds) = part.shape.bounds() else {
             continue;
         };
-        let mut around = Around::default();
-        for part in pieces(cell, feature) {
-            let Some(bounds) = part.shape.bounds() else {
-                continue;
-            };
-            work = work.saturating_sub(areas.len() as u64);
-            for area in areas.iter().filter(|a| !apart(a.bounds, bounds)) {
-                if work == 0 {
-                    break;
-                }
-                let (met, cost) = meets(area, &part.shape);
-                work = work.saturating_sub(cost);
-                if met {
-                    around.add(area.depth);
-                }
+        if !spend(work, areas.len() as u64) {
+            return None;
+        }
+        for area in areas.iter().filter(|a| !apart(a.bounds, bounds)) {
+            if meets(area, &part.shape, work)? {
+                around.add(area.depth);
             }
         }
-        if work == 0 {
+    }
+    Some(around)
+}
+
+fn depths_within(cell: &Cell, mut work: u64, held: u64) -> (Vec<(usize, Vec<Attribute>)>, usize) {
+    let hazards: Vec<(usize, &Feature, Said)> = cell
+        .features()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, feature)| Some((index, feature, said(feature)?)))
+        .collect();
+    if hazards.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let Some(areas) = areas(cell, held) else {
+        return (Vec::new(), hazards.len());
+    };
+    let mut added = Vec::new();
+    let mut left = 0;
+    for (index, feature, said) in hazards {
+        let Some(around) = around(cell, feature, &areas, &mut work) else {
             left += 1;
             continue;
-        }
+        };
         let attributes: Vec<Attribute> = [
             ("surroundingDepth", around.surrounding()),
             ("defaultClearanceDepth", clearance(&said, &around)),
