@@ -353,6 +353,10 @@ fn what_is_passed_under_and_what_a_note_does_not_hide() {
 struct Asked(Chart, RefCell<Vec<Area>>);
 
 impl Source for Asked {
+    fn revision(&self) -> Result<Revision, ChartQueryError> {
+        Ok((0, 0))
+    }
+
     fn near(
         &self,
         area: &Area,
