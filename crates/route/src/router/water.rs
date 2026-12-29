@@ -712,7 +712,7 @@ fn barriers(feature: &Stored<'_>) -> Vec<Barrier> {
         } else if restrictions(feature).0 {
             Some(true)
         } else {
-            let directed = marks(&feature.record.attributes).orientation;
+            let directed = marks(feature.record.told()).orientation;
             let lane = feature.class == Class::TrafficLane && matches!(directed, Value::Given(_));
             lane.then_some(false)
         }

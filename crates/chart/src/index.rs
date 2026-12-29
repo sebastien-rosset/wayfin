@@ -237,7 +237,7 @@ fn gates(flat: &Flat, features: &[Stored<'_>], detail: &hazards::Detail) -> Vec<
         .iter()
         .filter(|f| matches!(f.class, Class::LateralBuoy | Class::LateralBeacon))
         .filter_map(|f| {
-            let ChartValue::Given(category) = marks(&f.record.attributes).lateral else {
+            let ChartValue::Given(category) = marks(f.record.told()).lateral else {
                 return None;
             };
             let port = match category {

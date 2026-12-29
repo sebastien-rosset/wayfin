@@ -29,8 +29,10 @@ fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
                 subdivision: 0,
             },
             source: Code::Number(1),
+            name: "".into(),
             values: Values::default(),
             attributes: Vec::new(),
+            written: Vec::new(),
             links: Vec::new(),
             qualities: Vec::new(),
         },
@@ -56,7 +58,7 @@ impl Thing {
 
     fn lateral(mut self, category: &str) -> Self {
         self.record.attributes.push(Attribute {
-            code: Code::Number(36),
+            code: s101(36),
             text: category.to_owned(),
             national: false,
         });
@@ -607,4 +609,15 @@ fn rocks_and_structures_give_the_mesh_places() {
     for triangle in index.triangles() {
         assert!(matches!(triangle.water, Water::Depth(_) | Water::Uncovered));
     }
+}
+
+/// The S-101 name of what the S-57 number of the attribute means.
+fn s101(number: u16) -> Code {
+    Code::Name(
+        match number {
+            36 => "categoryOfLateralMark",
+            _ => panic!("{number}"),
+        }
+        .into(),
+    )
 }

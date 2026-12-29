@@ -61,8 +61,10 @@ fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
                 subdivision: 0,
             },
             source: Code::Number(1),
+            name: "".into(),
             values: Values::default(),
             attributes: Vec::new(),
+            written: Vec::new(),
             links: Vec::new(),
             qualities: Vec::new(),
         },
@@ -86,7 +88,7 @@ impl Thing {
 
     fn attribute(mut self, code: u16, text: &str) -> Self {
         self.record.attributes.push(Attribute {
-            code: Code::Number(code),
+            code: s101(code),
             text: text.to_owned(),
             national: false,
         });
@@ -415,6 +417,30 @@ fn something_overhead_is_passed_under_only_when_high_enough() {
         Shape::Line(vec![m(1000.0, 8.0), m(1000.0, 100.0)]),
     );
     assert!(one(beside).is_none());
+}
+
+#[test]
+fn a_restriction_of_either_kind_of_cell_is_found() {
+    // SPEC-0202, criterion 7: converted, written once for each code, and written by S-57 alone,
+    // where S-101 does not allow the code on the feature type.
+    let over = || square(900.0, -100.0, 1100.0, 100.0);
+    let anchorage = || thing("B", Class::AnchorageArea, over());
+    let mut s101_cell = anchorage().attribute(131, "3");
+    s101_cell.record.attributes.push(Attribute {
+        code: Code::Name("restriction[2]".into()),
+        text: "7".to_owned(),
+        national: false,
+    });
+    let mut s57_cell = anchorage();
+    s57_cell.record.written.push(Attribute {
+        code: Code::Number(131),
+        text: "7".to_owned(),
+        national: false,
+    });
+    for thing in [s101_cell, s57_cell] {
+        let found = one(thing).unwrap();
+        assert_eq!(found.kind, FindingKind::EntryProhibited);
+    }
 }
 
 #[test]
@@ -899,4 +925,16 @@ fn a_dredged_area_with_no_depth_is_judged_by_the_depth_taken() {
     assert_eq!(kinds(Some(12.0)), [note]);
     assert!(kinds(Some(1.0)).contains(&FindingKind::Shallow { depth: 1.0 }));
     assert!(kinds(None).contains(&FindingKind::UnknownDepth));
+}
+
+/// The S-101 name of what the S-57 number of the attribute means.
+fn s101(number: u16) -> Code {
+    Code::Name(
+        match number {
+            131 => "restriction",
+            117 => "orientationValue",
+            _ => panic!("{number}"),
+        }
+        .into(),
+    )
 }

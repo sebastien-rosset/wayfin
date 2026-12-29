@@ -529,6 +529,7 @@ fn chart_feature(feature: &Stored<'_>) -> ChartFeature {
         place: feature.place,
         class: feature.class,
         source: code(&record.source),
+        name: record.name.to_string(),
         pieces: feature.pieces.iter().filter_map(chart_piece).collect(),
         values: record.values.clone(),
         attributes: record
@@ -540,24 +541,33 @@ fn chart_feature(feature: &Stored<'_>) -> ChartFeature {
                 national: a.national,
             })
             .collect(),
-        marks: marks(&record.attributes),
+        marks: marks(record.told()),
     }
 }
 
 /// Metres in a nautical mile.
 const NAUTICAL_MILE: f64 = 1_852.0;
 
-/// The value of an attribute by its S-57 number or its S-101 name: absent, or unknown when what
-/// is written is not one.
+/// The value of the attribute with the S-57 number or at the first of the S-101 paths that the
+/// feature has: absent, or unknown
+/// when what is written is not one.
 fn read<T>(
     attributes: &[Attribute],
     number: u16,
-    name: &str,
+    paths: &[&str],
     of: impl FnOnce(&str) -> Option<T>,
 ) -> Value<T> {
-    let mut all = attributes.iter().filter(|a| is(a, number, name));
-    // The one that is not in the national language, when there are both.
-    let first = all.clone().find(|a| !a.national).or_else(|| all.next());
+    let numbered = |a: &&Attribute| a.code == Code::Number(number);
+    let first = std::iter::once(None)
+        .chain(paths.iter().map(|&path| Some(path)))
+        .find_map(|path| {
+            let mut all = attributes.iter().filter(|a| match path {
+                None => numbered(a),
+                Some(path) => name(a) == Some(path),
+            });
+            // The one that is not in the national language, when there are both.
+            all.clone().find(|a| !a.national).or_else(|| all.next())
+        });
     match first {
         None => Value::Absent,
         Some(a) if a.text.is_empty() => Value::Unknown,
@@ -565,22 +575,39 @@ fn read<T>(
     }
 }
 
-fn is(attribute: &Attribute, number: u16, name: &str) -> bool {
+/// The path of the attribute under its S-101 name.
+fn name(attribute: &Attribute) -> Option<&str> {
     match &attribute.code {
-        Code::Number(written) => *written == number,
-        Code::Name(written) => &**written == name,
+        Code::Name(name) => Some(name),
+        Code::Number(_) => None,
     }
 }
 
-/// A list of codes: one text with commas (S-57), or the name written once for each (S-101).
-fn list(attributes: &[Attribute], number: u16, name: &str) -> Value<Vec<u8>> {
-    let mut all = attributes.iter().filter(|a| is(a, number, name)).peekable();
-    if all.peek().is_none() {
-        return Value::Absent;
+/// Whether the attribute is one of a list: the path, or the path with the index of a repeat.
+fn listed(attribute: &Attribute, path: &str) -> bool {
+    name(attribute)
+        .and_then(|name| name.strip_prefix(path))
+        .is_some_and(|rest| rest.is_empty() || (rest.starts_with('[') && !rest.contains('.')))
+}
+
+/// A list of codes, which S-101 writes once for each, from the first of the paths that has any.
+fn list(attributes: &[Attribute], number: u16, paths: &[&str]) -> Value<Vec<u8>> {
+    for path in std::iter::once(None).chain(paths.iter().map(|&path| Some(path))) {
+        let mut all = attributes
+            .iter()
+            .filter(|a| match path {
+                None => a.code == Code::Number(number),
+                Some(path) => listed(a, path),
+            })
+            .peekable();
+        if all.peek().is_some() {
+            return all
+                .map(|a| code_list(&a.text))
+                .collect::<Option<Vec<_>>>()
+                .map_or(Value::Unknown, |codes| Value::Given(codes.concat()));
+        }
     }
-    all.map(|a| code_list(&a.text))
-        .collect::<Option<Vec<_>>>()
-        .map_or(Value::Unknown, |codes| Value::Given(codes.concat()))
+    Value::Absent
 }
 
 fn text(written: &str) -> Option<String> {
@@ -609,30 +636,90 @@ fn angle(written: &str) -> Option<Angle> {
         .map(Angle::from_degrees)
 }
 
-/// What a mark or light shows, from its attributes as written: the numbers of S-57 Appendix A, or
-/// the names of S-101. The sectors of an S-101 light are not read yet (#819).
+/// What a mark or light shows, from the attributes of [`Record::told`]: S-57 numbers or S-101
+/// names. Of a light with sectors, the first sector is read; the others are not yet (#819).
 #[must_use]
 pub fn marks(attributes: &[Attribute]) -> Marks {
-    let one = |number, name| read(attributes, number, name, one_code);
+    let one = |number, paths: &[&str]| read(attributes, number, paths, one_code);
     Marks {
-        name: read(attributes, 116, "featureName.name", text),
-        colours: list(attributes, 75, "colour"),
-        colour_pattern: list(attributes, 76, "colourPattern"),
-        buoy_shape: one(4, "buoyShape"),
-        beacon_shape: one(2, "beaconShape"),
-        lateral: one(36, "categoryOfLateralMark"),
-        cardinal: one(13, "categoryOfCardinalMark"),
-        light_category: list(attributes, 37, "categoryOfLight"),
-        characteristic: one(107, "rhythmOfLight.lightCharacteristic"),
-        group: read(attributes, 141, "rhythmOfLight.signalGroup", text),
-        period: read(attributes, 142, "rhythmOfLight.signalPeriod", not_negative),
-        visibility: list(attributes, 108, "lightVisibility"),
-        height: read(attributes, 95, "height", number),
-        range: read(attributes, 178, "valueOfNominalRange", |w| {
-            not_negative(w).map(|miles| Distance::from_metres(miles * NAUTICAL_MILE))
-        }),
-        sector_from: read(attributes, 136, "", angle),
-        sector_to: read(attributes, 137, "", angle),
-        orientation: read(attributes, 117, "orientation.orientationValue", angle),
+        name: read(attributes, 116, &["featureName.name"], text),
+        colours: list(
+            attributes,
+            75,
+            &["colour", "sectorCharacteristics.lightSector.colour"],
+        ),
+        colour_pattern: list(attributes, 76, &["colourPattern"]),
+        buoy_shape: one(4, &["buoyShape"]),
+        beacon_shape: one(2, &["beaconShape"]),
+        lateral: one(36, &["categoryOfLateralMark"]),
+        cardinal: one(13, &["categoryOfCardinalMark"]),
+        light_category: list(attributes, 37, &["categoryOfLight"]),
+        characteristic: one(
+            107,
+            &[
+                "rhythmOfLight.lightCharacteristic",
+                "sectorCharacteristics.lightCharacteristic",
+            ],
+        ),
+        group: read(
+            attributes,
+            141,
+            &[
+                "rhythmOfLight.signalGroup",
+                "sectorCharacteristics.signalGroup",
+                "signalGroup",
+            ],
+            text,
+        ),
+        period: read(
+            attributes,
+            142,
+            &[
+                "rhythmOfLight.signalPeriod",
+                "sectorCharacteristics.signalPeriod",
+                "signalPeriod",
+            ],
+            not_negative,
+        ),
+        visibility: list(
+            attributes,
+            108,
+            &[
+                "lightVisibility",
+                "sectorCharacteristics.lightSector.lightVisibility",
+            ],
+        ),
+        height: read(attributes, 95, &["height"], number),
+        range: read(
+            attributes,
+            178,
+            &[
+                "valueOfNominalRange",
+                "sectorCharacteristics.lightSector.valueOfNominalRange",
+            ],
+            |w| not_negative(w).map(|miles| Distance::from_metres(miles * NAUTICAL_MILE)),
+        ),
+        sector_from: read(
+            attributes,
+            136,
+            &["sectorCharacteristics.lightSector.sectorLimit.sectorLimitOne.sectorBearing"],
+            angle,
+        ),
+        sector_to: read(
+            attributes,
+            137,
+            &["sectorCharacteristics.lightSector.sectorLimit.sectorLimitTwo.sectorBearing"],
+            angle,
+        ),
+        orientation: read(
+            attributes,
+            117,
+            &[
+                "orientation.orientationValue",
+                "orientationValue",
+                "sectorCharacteristics.lightSector.directionalCharacter.orientation.orientationValue",
+            ],
+            angle,
+        ),
     }
 }

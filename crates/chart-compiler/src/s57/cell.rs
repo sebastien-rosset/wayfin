@@ -17,6 +17,7 @@ use chart::model::{
 use geodesy::Position;
 
 use super::codes;
+use super::convert;
 use super::crc::crc32;
 use super::iso8211::{self, Field};
 use super::subfields::Subfields;
@@ -41,6 +42,15 @@ const REVISION: u8 = 2;
 pub enum Warning {
     /// A typed attribute holds what it cannot. Its value is unknown.
     Unreadable {
+        /// The number of the update that wrote the record; 0 is the base file.
+        update: u32,
+        /// The record it is in.
+        record: usize,
+        /// The attribute's code.
+        attribute: u16,
+    },
+    /// An attribute holds a value that S-101 does not allow. It is kept as written only.
+    Disallowed {
         /// The number of the update that wrote the record; 0 is the base file.
         update: u32,
         /// The record it is in.
@@ -369,6 +379,7 @@ impl Records {
             }
             features.push(feature(object, &spatial, &mut warnings).map_err(at)?);
         }
+        convert::nest_topmarks(&mut features);
         let header = Header {
             name: identification.name.clone(),
             agency: identification.agency,
@@ -978,50 +989,64 @@ fn feature(
     warnings: &mut Vec<Warning>,
 ) -> Result<Feature, Bad> {
     let mut values = Values::default();
-    let mut attributes = Vec::new();
+    let mut written = Vec::new();
     let mut seen = Vec::new();
+    let mut held = Vec::new();
     for &(code, ref text) in &object.attributes {
-        let unread = match codes::typed(code) {
-            Some(which) => {
-                // Two values for one attribute: neither can be trusted.
-                if seen.contains(&which) {
-                    return Err(Damage::Field.into());
-                }
-                seen.push(which);
-                if values.set(which, text).is_ok() {
-                    continue;
-                }
-                true
-            }
-            None => false,
+        written.push(Attribute {
+            code: Code::Number(code),
+            text: text.clone(),
+            national: false,
+        });
+        let Some(which) = codes::typed(code) else {
+            continue;
         };
-        if unread {
+        // Two values for one attribute: neither can be trusted.
+        if seen.contains(&which) {
+            return Err(Damage::Field.into());
+        }
+        seen.push(which);
+        if values.set(which, text).is_ok() {
+            held.push(code);
+        } else {
             warnings.push(Warning::Unreadable {
                 update: object.update,
                 record: object.record,
                 attribute: code,
             });
         }
-        attributes.push(Attribute {
-            code: Code::Number(code),
-            text: text.clone(),
-            national: false,
-        });
     }
     for (code, text) in &object.national {
-        attributes.push(Attribute {
+        written.push(Attribute {
             code: Code::Number(*code),
             text: text.clone(),
             national: true,
+        });
+    }
+    let geometry = spatial.geometry(object.primitive, &object.spatial)?;
+    let shape = match &geometry {
+        Geometry::Point(_) | Geometry::Soundings(_) => Some(convert::Shape::Point),
+        Geometry::Lines(_) => Some(convert::Shape::Line),
+        Geometry::Area { .. } => Some(convert::Shape::Area),
+        Geometry::None => None,
+    };
+    let converted = convert::convert(object.class, shape, &written, &held);
+    for attribute in converted.disallowed {
+        warnings.push(Warning::Disallowed {
+            update: object.update,
+            record: object.record,
+            attribute,
         });
     }
     Ok(Feature {
         id: object.id,
         class: codes::class(object.class),
         source: Code::Number(object.class),
-        geometry: spatial.geometry(object.primitive, &object.spatial)?,
+        name: converted.name,
+        geometry,
         values,
-        attributes,
+        attributes: converted.attributes,
+        written,
         links: object.links.clone(),
     })
 }

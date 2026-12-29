@@ -123,12 +123,14 @@ fn record(direction: &str) -> Record {
             subdivision: 0,
         },
         source: Code::Number(1),
+        name: "".into(),
         values: Values::default(),
         attributes: vec![Attribute {
-            code: Code::Number(117),
+            code: Code::Name("orientationValue".into()),
             text: direction.to_owned(),
             national: false,
         }],
+        written: Vec::new(),
         links: Vec::new(),
         qualities: Vec::new(),
     }

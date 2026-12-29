@@ -100,8 +100,10 @@ fn thing(cell: &'static str, class: Class, shape: Shape) -> Thing {
                 subdivision: 0,
             },
             source: Code::Number(1),
+            name: "".into(),
             values: Values::default(),
             attributes: Vec::new(),
+            written: Vec::new(),
             links: Vec::new(),
             qualities: Vec::new(),
         },
@@ -125,7 +127,7 @@ impl Thing {
 
     fn attribute(mut self, code: u16, text: &str) -> Self {
         self.record.attributes.push(Attribute {
-            code: Code::Number(code),
+            code: s101(code),
             text: text.to_owned(),
             national: false,
         });
@@ -862,4 +864,16 @@ fn a_way_that_is_closed_names_what_closes_it_only() {
         let classes: Vec<_> = closing.iter().map(|named| named.found.class).collect();
         assert_eq!(classes, [Some(wall)]);
     }
+}
+
+/// The S-101 name of what the S-57 number of the attribute means.
+fn s101(number: u16) -> Code {
+    Code::Name(
+        match number {
+            131 => "restriction",
+            117 => "orientationValue",
+            _ => panic!("{number}"),
+        }
+        .into(),
+    )
 }

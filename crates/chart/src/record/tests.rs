@@ -42,12 +42,14 @@ fn full() -> Record {
     Record {
         id,
         source: Code::Name("DepthArea".into()),
+        name: "".into(),
         values,
         attributes: vec![Attribute {
             code: Code::Number(116),
             text: "Île aux Œufs".into(),
             national: true,
         }],
+        written: Vec::new(),
         links: vec![
             link(Relation::Master),
             link(Relation::Slave),
@@ -67,8 +69,10 @@ fn full() -> Record {
 fn a_record_comes_back_from_its_bytes() {
     let empty = Record {
         source: Code::Number(42),
+        name: "".into(),
         values: Values::default(),
         attributes: Vec::new(),
+        written: Vec::new(),
         links: Vec::new(),
         qualities: Vec::new(),
         ..full()
