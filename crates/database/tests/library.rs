@@ -10,9 +10,10 @@ use std::process::{Command, Stdio};
 use common::{directory, route, waypoint};
 use database::library::{BACKUP, FILE, Library};
 use engine_api::{
-    Id, Invalid, LegMethod, LibraryChange, LibraryError, LibraryRead, Points, SavedCourse,
-    SavedRoute,
+    FindingKind, Id, Invalid, LegMargins, LegMethod, LegSet, LegWarning, LibraryChange,
+    LibraryError, LibraryRead, Points, SavedCourse, SavedRoute,
 };
+use geodesy::Distance;
 
 #[test]
 fn what_is_saved_is_there_when_opened_again() {
@@ -412,4 +413,37 @@ fn the_active_course_is_kept_until_there_is_none() {
     assert_eq!(library.active_course(), Ok(Some(going)));
     library.set_active_course(None).expect("saved");
     assert_eq!(library.active_course(), Ok(None));
+}
+
+// SPEC-0203, criterion 14.
+#[test]
+fn the_margins_of_a_leg_are_there_when_opened_again() {
+    let data = directory("margins");
+    let mut library = Library::open(&data).expect("open");
+    let mut plan = route("Out", &[(1.0, 2.0), (3.0, 4.0)]);
+    plan.points[1].margins = Some(LegMargins {
+        set: LegSet::CloseQuarters,
+        warnings: vec![LegWarning {
+            kind: FindingKind::Shallow { depth: 1.0 },
+            position: plan.points[0].position,
+            distance: Distance::from_metres(2.5),
+        }],
+    });
+    let saved = library.add_route(&plan).expect("route");
+    let course = SavedCourse {
+        points: plan.points.clone(),
+        route: None,
+        index: 1,
+        leg_start: plan.points[0].position,
+        arrived: false,
+        short: false,
+        held: false,
+    };
+    library.set_active_course(Some(&course)).expect("course");
+    drop(library);
+
+    let library = Library::open(&data).expect("open");
+    assert_eq!(library.route(&saved.id).expect("get"), saved);
+    assert_eq!(library.route(&saved.id).expect("get").data, plan);
+    assert_eq!(library.active_course(), Ok(Some(course)));
 }

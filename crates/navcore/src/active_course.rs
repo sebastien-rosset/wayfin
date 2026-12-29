@@ -5,8 +5,8 @@ use std::borrow::Cow;
 
 use engine_api::{
     ActiveCourse, CoursePoint, CourseRefused, DateSource, Details, EngineDate, FollowedRoute, Id,
-    Identity, LegMethod, LegValues, MagneticLeg, Monotonic, Origin, Priority, Route, RoutePoint,
-    Saved, SavedCourse, SavedRoute, SteerTo, Subject,
+    Identity, LegMargins, LegMethod, LegValues, MagneticLeg, Monotonic, Origin, Priority, Route,
+    RoutePoint, Saved, SavedCourse, SavedRoute, SteerTo, Subject,
 };
 use geodesy::{Angle, Leg, LegKind, Position, geodesic, rhumb_line};
 
@@ -45,6 +45,7 @@ pub(crate) struct Stop {
     pub(crate) method: LegMethod,
     pub(crate) radius: Option<f64>,
     pub(crate) cross_track_limit: Option<f64>,
+    pub(crate) margins: Option<LegMargins>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,10 +107,13 @@ pub(crate) fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
             let at = if reversed { n - 1 - i } else { i };
             let point = route.points.get(at)?;
             // Reversed, the leg that ends here is the one that ended at the point left behind.
-            let leg = match (reversed, i) {
-                (_, 0) => engine_api::Leg::default(),
-                (false, _) => point.leg,
-                (true, _) => route.points.get(at + 1)?.leg,
+            let (leg, margins) = match (reversed, i) {
+                (_, 0) => (engine_api::Leg::default(), None),
+                (false, _) => (point.leg, point.margins.clone()),
+                (true, _) => {
+                    let left = route.points.get(at + 1)?;
+                    (left.leg, left.margins.clone())
+                }
             };
             Some(Stop {
                 point: CoursePoint {
@@ -119,6 +123,7 @@ pub(crate) fn stops(route: &Route, reversed: bool) -> Vec<Stop> {
                 method: leg.method,
                 radius: leg.arrival_radius,
                 cross_track_limit: leg.cross_track_limit,
+                margins,
             })
         })
         .collect()
@@ -229,6 +234,7 @@ impl Navigator {
             method: LegMethod::Rhumb,
             radius: None,
             cross_track_limit: None,
+            margins: None,
         };
         alerts.end(&identity(), at);
         self.state = Some(State::new(vec![stop], None, 0, from));
@@ -379,6 +385,7 @@ impl Navigator {
                         arrival_radius: stop.radius,
                         cross_track_limit: stop.cross_track_limit,
                     },
+                    margins: stop.margins.clone(),
                 })
                 .collect(),
             route: state.route.as_ref().map(|followed| SavedRoute {
@@ -412,6 +419,7 @@ impl Navigator {
                         method: point.leg.method,
                         radius: point.leg.arrival_radius,
                         cross_track_limit: point.leg.cross_track_limit,
+                        margins: point.margins,
                     })
                     .collect();
                 let route = saved.route.map(|route| Followed {
