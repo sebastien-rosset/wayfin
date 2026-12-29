@@ -6,7 +6,7 @@ use chart::model::{Class, Header, Value};
 use chart::pieces::{Piece, decode};
 use chart::query::Stored;
 use chart::record;
-use engine_api::{Area, ChartQueryError, CheckLimits, RouteTiming};
+use engine_api::{Area, ChartQueryError, CheckLimits, Margins, RouteTiming};
 use geodesy::Position;
 use libfuzzer_sys::fuzz_target;
 use route::check::{Revision, Source};
@@ -110,6 +110,16 @@ fuzz_target!(|input: (u8, (i16, i16), u8, &[u8], Vec<(u8, Vec<u8>)>)| {
         goal,
         day: limits,
         night: limits,
+        // Lower than wanted, so that the lowered margins are searched too.
+        minimum: Margins {
+            under_keel: 0.3,
+            land: 25.0,
+            dangers: 25.0,
+            lit_marks: 10.0,
+            unlit_marks: 15.0,
+            structures: 10.0,
+            zone_margin: 50.0,
+        },
         timing,
     };
     if let Ok(Solved::Route { check, .. }) = solve(&problem, &things, &Kept::default()) {

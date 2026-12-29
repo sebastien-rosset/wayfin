@@ -117,3 +117,16 @@ fn a_way_that_keeps_more_is_taken_though_it_is_longer() {
     assert_eq!(way(7, 4), long);
     assert_eq!(way(4, 7), short);
 }
+
+// SPEC-0203, criteria 3 and 4: a leg that is moved is asked about with the distance sailed to
+// where it starts, as the night depends on it.
+#[test]
+fn a_pulled_leg_knows_how_far_was_sailed_to_it() {
+    let mut way = vec![at(0.0, 0.0), at(10.0, 8.0), at(20.0, 0.0)];
+    let start = way[0];
+    pulled(&mut way, &|from, _, so_far| {
+        assert!((so_far - length(start, from)).abs() < 1e-6, "{so_far}");
+        Some(0)
+    });
+    assert!(way[1].latitude_degrees() < 1e-4, "{way:?}");
+}
